@@ -1,0 +1,31 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-3
+spec:
+  goal: A pages-worker owns pages and their Yjs documents in D1, with one merge function that every content write goes through.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/policy-engine
+    - default/keeper/policy-engine-tests
+    - default/keeper/policy-worker
+    - default/keeper/config-worker-tests
+    - tasks/KP-3.TaskContract.yaml
+    - .gitignore
+    - pnpm-lock.yaml
+    - AGENTS.md
+  doneWhen:
+    - migration 200 creates kp_pages, kp_page_docs, kp_blocks, kp_page_versions, kp_favorites and kp_recents and is registered with its checksum
+    - pages can be created, listed by parent, read, renamed, moved, reordered, trashed with their subtree, restored and deleted for good
+    - POST doc merges a Yjs update, rebuilds the block projection in the same batch and returns what the caller lacks
+    - a test applies two concurrent updates to one page and both edits survive
+    - an agent actor or a ten minute gap writes a version row
+    - page actions exist in the policy engine and a viewer can read but not write
+    - the pages-worker tests run in CI under a verify profile
+  gates: []

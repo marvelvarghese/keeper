@@ -57,6 +57,11 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "organization.integration.manage",
     "organization.integration.token.issue",
     "project.repo_link.write",
+    "page.read",
+    "page.create",
+    "page.update",
+    "page.delete",
+    "page.purge",
   ],
   admin: [
     "organization.read",
@@ -98,6 +103,11 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "organization.integration.manage",
     "organization.integration.token.issue",
     "project.repo_link.write",
+    "page.read",
+    "page.create",
+    "page.update",
+    "page.delete",
+    "page.purge",
   ],
   builder: [
     "organization.read",
@@ -114,6 +124,12 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "project.webhook.read",
     "organization.metering.read",
     "organization.integration.read",
+    // Pages: a builder writes and trashes, but only an owner or admin
+    // deletes for good.
+    "page.read",
+    "page.create",
+    "page.update",
+    "page.delete",
   ],
   viewer: [
     "organization.read",
@@ -126,11 +142,13 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "project.webhook.read",
     "organization.metering.read",
     "organization.integration.read",
+    "page.read",
   ],
   billing_admin: [
     "organization.read",
     "billing.read",
     "billing.manage",
+    "page.read",
   ],
 };
 
@@ -247,6 +265,13 @@ const ALL_KNOWN_ACTIONS: ReadonlySet<string> = new Set([
   "organization.integration.manage",
   "organization.integration.token.issue",
   "project.repo_link.write",
+  // Pages (apps/pages-worker). Organization-level: a page belongs to the
+  // workspace, not to a project, so no project role grants these.
+  "page.read",
+  "page.create",
+  "page.update",
+  "page.delete",
+  "page.purge",
 ]);
 
 function isOrgRole(role: string): role is OrganizationRole {

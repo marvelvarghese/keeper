@@ -9,11 +9,13 @@ Keeper is a multi-tenant SaaS on Cloudflare alone.
 `apps/api-edge` is the only public Worker; it reaches twelve bounded-context
 Workers (`apps/*-worker`: identity, membership, projects, policy, events,
 config, metering, billing, notifications, webhooks, integrations, admin)
-over service bindings. `apps/web-console-next` is the Keeper app (sign-in, the
-workspace frame, settings; the component keeps the baseline console's name),
-and it talks only to the edge. The data plane is a D1 database per environment
-and a KV namespace for the edge's idempotency store. `stage` and `prod` deploy;
-`dev` only verifies.
+over service bindings. A thirteenth, `apps/pages-worker` (pages, their Yjs
+documents and the block projection), is deployed but not yet bound to the
+edge. `apps/web-console-next` is the Keeper app (sign-in, the workspace frame,
+settings; the component keeps the baseline console's name), and it talks only
+to the edge. The data plane is a D1 database per environment and a KV
+namespace for the edge's idempotency store. `stage` and `prod` deploy; `dev`
+only verifies.
 
 ## Read first, in this order
 

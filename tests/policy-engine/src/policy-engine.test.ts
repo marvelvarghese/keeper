@@ -686,7 +686,7 @@ describe("listEffectivePermissions", () => {
     expect(result.derivedScope.orgId).toBe("org_1");
 
     const allowed = result.permissions.filter((p) => p.allow);
-    expect(allowed.length).toBe(31);
+    expect(allowed.length).toBe(36);
   });
 
   it("returns limited permissions for viewer", () => {
@@ -703,6 +703,7 @@ describe("listEffectivePermissions", () => {
       "organization.metering.read",
       "organization.read",
       "organization.webhook.read",
+      "page.read",
       "project.list",
       "project.webhook.read",
     ]);
@@ -720,6 +721,7 @@ describe("listEffectivePermissions", () => {
       "billing.manage",
       "billing.read",
       "organization.read",
+      "page.read",
     ]);
   });
 
@@ -1014,5 +1016,51 @@ describe("project.repo_link.write (saas-integrations IG3)", () => {
         authReq("project.repo_link.write", ORG, [projectFact("project_builder", ORG, "p1")], "p1"),
       ).allow,
     ).toBe(false);
+  });
+});
+
+// ── Pages (apps/pages-worker) ────────────────────────────────
+//
+// Organization-level actions. Owner and admin hold all five; a builder writes
+// and trashes but cannot delete for good; a viewer and a billing admin read.
+describe("page actions", () => {
+  const PAGE_ACTIONS = ["page.read", "page.create", "page.update", "page.delete", "page.purge"];
+  const expected: Record<string, string[]> = {
+    owner: PAGE_ACTIONS,
+    admin: PAGE_ACTIONS,
+    builder: ["page.read", "page.create", "page.update", "page.delete"],
+    viewer: ["page.read"],
+    billing_admin: ["page.read"],
+  };
+
+  for (const [role, allowedActions] of Object.entries(expected)) {
+    for (const action of PAGE_ACTIONS) {
+      const shouldAllow = allowedActions.includes(action);
+      it(`${role} ${shouldAllow ? "can" : "cannot"} ${action}`, () => {
+        const result = authorize(authReq(action, "org_1", [orgFact(role, "org_1")]));
+        expect(result.allow).toBe(shouldAllow);
+        expect(result.reason).toBe(shouldAllow ? `org_${role}` : "no_matching_role");
+      });
+    }
+  }
+
+  it("needs no projectId: a page belongs to the workspace", () => {
+    const result = authorize(authReq("page.update", "org_1", [orgFact("builder", "org_1")]));
+    expect(result.allow).toBe(true);
+    expect(result.derivedScope).toEqual({ orgId: "org_1" });
+  });
+
+  it("is not granted by a membership of another organization", () => {
+    const result = authorize(authReq("page.read", "org_1", [orgFact("owner", "org_2")]));
+    expect(result.allow).toBe(false);
+  });
+
+  it("is not granted by any project role", () => {
+    for (const role of ["project_admin", "project_builder", "project_viewer"]) {
+      for (const action of PAGE_ACTIONS) {
+        const result = authorize(authReq(action, "org_1", [projectFact(role, "org_1", "prj_1")], "prj_1"));
+        expect(result.allow).toBe(false);
+      }
+    }
   });
 });

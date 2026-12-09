@@ -183,5 +183,14 @@ export const manifest: MigrationManifest = {
       description:
         "Connection pointer on the inbound-delivery inbox (nullable connection_id + partial index) — lets the per-connection delivery log scope precisely; attributed by the IG2 cron drain",
     },
+    {
+      id: "200_pages_core",
+      context: "pages",
+      path: "200_pages_core/up.sql",
+      checksum:
+        "c62f437d3875375900294d2d08b6cf1335948d43aa76995ea5ab5ce5ba3790c1",
+      description:
+        "Pages persistence foundation — pages in a tree with fractional positions (unique among siblings) and a subtree-aware trash, each page's Yjs document as base64 text with a seq, the block projection rebuilt on every merge, versions, and per-member favorites and recents",
+    },
   ],
 };

@@ -85,6 +85,7 @@ const D1_WORKER_TEMPLATES = [
   "apps/membership-worker/wrangler.template.jsonc",
   "apps/metering-worker/wrangler.template.jsonc",
   "apps/notifications-worker/wrangler.template.jsonc",
+  "apps/pages-worker/wrangler.template.jsonc",
   "apps/projects-worker/wrangler.template.jsonc",
   "apps/webhooks-worker/wrangler.template.jsonc",
 ];

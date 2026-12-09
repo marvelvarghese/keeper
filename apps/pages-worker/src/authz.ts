@@ -1,0 +1,67 @@
+import type { PageAction } from "@saas/contracts/pages";
+import type { Uuid } from "@saas/db/ids";
+import type { Env } from "./env.js";
+import { errorResponse } from "./http.js";
+import { fetchAuthorizationContext } from "./membership-client.js";
+import { authorizeViaPolicy } from "./policy-client.js";
+
+export interface ActorContext {
+  /** A public subject id: `usr_<hex>`, or a service principal's. */
+  subjectId: string;
+  /** `user | service_principal | workflow | system`. */
+  subjectType: string;
+}
+
+/** The bindings a page route needs, proven present. */
+export interface PageRouteEnv {
+  db: D1Database;
+  membership: Fetcher;
+  policy: Fetcher;
+}
+
+/** 503 when a binding is missing — the same answer every worker gives. */
+export function requireBindings(env: Env, requestId: string): PageRouteEnv | Response {
+  if (!env.PLATFORM_DB || !env.MEMBERSHIP_WORKER || !env.POLICY_WORKER) {
+    return errorResponse("internal_error", "Service unavailable", 503, requestId);
+  }
+  return { db: env.PLATFORM_DB, membership: env.MEMBERSHIP_WORKER, policy: env.POLICY_WORKER };
+}
+
+/**
+ * The baseline's two-call authorization: the caller's membership facts from
+ * membership-worker, then a decision on a named action from policy-worker.
+ * Anything short of an explicit allow is a deny, and the caller answers a deny
+ * with 404 `not_found` — the baseline hides what the actor may not see.
+ */
+export async function isAllowed(
+  bindings: PageRouteEnv,
+  actor: ActorContext,
+  orgId: Uuid,
+  action: PageAction,
+  requestId: string,
+  pageId?: Uuid,
+): Promise<boolean> {
+  const context = await fetchAuthorizationContext(
+    bindings.membership,
+    actor.subjectId,
+    actor.subjectType,
+    orgId,
+    requestId,
+  );
+  if (!context.ok) return false;
+
+  const decision = await authorizeViaPolicy(
+    bindings.policy,
+    actor.subjectId,
+    actor.subjectType,
+    action,
+    pageId ? { kind: "page", id: pageId, orgId } : { kind: "page", orgId },
+    context.memberships,
+    requestId,
+  );
+  return decision.allow;
+}
+
+export function denied(requestId: string): Response {
+  return errorResponse("not_found", "Not found", 404, requestId);
+}
