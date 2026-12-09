@@ -1,19 +1,19 @@
 import {
-  validateDisplayName,
-  toDisplayNameValue,
+  DISPLAY_NAME_MAX,
   buildProfilePatch,
   initials,
-  DISPLAY_NAME_MAX,
-} from "@web-console-next/components/account/profile";
+  isDisplayNameValid,
+  toDisplayNameValue,
+} from "@web-console-next/lib/profile";
 
-describe("validateDisplayName", () => {
+describe("isDisplayNameValid", () => {
   it("allows empty (clears the name)", () => {
-    expect(validateDisplayName("").ok).toBe(true);
-    expect(validateDisplayName("   ").ok).toBe(true);
+    expect(isDisplayNameValid("")).toBe(true);
+    expect(isDisplayNameValid("   ")).toBe(true);
   });
   it("rejects over the bound, accepts at the bound", () => {
-    expect(validateDisplayName("a".repeat(DISPLAY_NAME_MAX)).ok).toBe(true);
-    expect(validateDisplayName("a".repeat(DISPLAY_NAME_MAX + 1)).ok).toBe(false);
+    expect(isDisplayNameValid("a".repeat(DISPLAY_NAME_MAX))).toBe(true);
+    expect(isDisplayNameValid("a".repeat(DISPLAY_NAME_MAX + 1))).toBe(false);
   });
 });
 
@@ -37,6 +37,9 @@ describe("buildProfilePatch", () => {
   it("emits null when clearing a previously-set name", () => {
     expect(buildProfilePatch("Ada", "")).toEqual({ displayName: null });
   });
+  it("never touches lastOrgSlug, which the frame owns", () => {
+    expect(buildProfilePatch("Ada", "Grace")).not.toHaveProperty("lastOrgSlug");
+  });
 });
 
 describe("initials", () => {
@@ -47,7 +50,8 @@ describe("initials", () => {
     expect(initials(null, "ada.lovelace@x.io")).toBe("AL");
     expect(initials("", "ada@x.io")).toBe("AD");
   });
-  it("handles a single token", () => {
+  it("handles a single token, and nothing at all", () => {
     expect(initials("Madonna", "m@x.io")).toBe("MA");
+    expect(initials(null, null)).toBe("?");
   });
 });

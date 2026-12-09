@@ -2,47 +2,37 @@
 
 import * as React from "react";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import { cn } from "@/lib/cn";
 
 export const TooltipProvider = TooltipPrimitive.Provider;
-export const Tooltip = TooltipPrimitive.Root;
-export const TooltipTrigger = TooltipPrimitive.Trigger;
-
-export const TooltipContent = React.forwardRef<
-  React.ElementRef<typeof TooltipPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content>
->(({ className, sideOffset = 4, ...props }, ref) => (
-  <TooltipPrimitive.Portal>
-    <TooltipPrimitive.Content
-      ref={ref}
-      sideOffset={sideOffset}
-      className={cn(
-        "z-50 overflow-hidden rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md",
-        "data-[state=delayed-open]:animate-fade-in",
-        className,
-      )}
-      {...props}
-    />
-  </TooltipPrimitive.Portal>
-));
-TooltipContent.displayName = "TooltipContent";
 
 /**
- * Convenience wrapper for the common single-label case. For richer content use
- * the primitives directly. Requires a `TooltipProvider` ancestor (mounted once
- * in the app providers).
+ * A label for an icon button, with its shortcut if it has one. Requires a
+ * `TooltipProvider` ancestor (mounted once in the app providers).
  */
-export function InfoTooltip({
+export function Tooltip({
   label,
+  shortcut,
+  side = "bottom",
   children,
 }: {
-  label: React.ReactNode;
+  label: string;
+  shortcut?: string;
+  side?: "top" | "right" | "bottom" | "left";
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <TooltipPrimitive.Root>
+      <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Portal>
+        <TooltipPrimitive.Content
+          side={side}
+          sideOffset={6}
+          className="z-[60] flex items-center gap-1.5 rounded-sm bg-toast px-2 py-1 text-xs font-medium text-toast-foreground shadow-float data-[state=delayed-open]:animate-fade-in"
+        >
+          {label}
+          {shortcut ? <span className="opacity-60">{shortcut}</span> : null}
+        </TooltipPrimitive.Content>
+      </TooltipPrimitive.Portal>
+    </TooltipPrimitive.Root>
   );
 }

@@ -1,0 +1,211 @@
+"use client";
+
+import * as React from "react";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { SettingsDialog } from "@/components/settings/settings-dialog";
+import {
+  readLastWorkspaceSlug,
+  readSidebarState,
+  writeLastWorkspaceSlug,
+  writeSidebarState,
+} from "@/lib/local-state";
+import { screenTitle } from "@/lib/nav";
+import { useSession } from "@/lib/session";
+import { parseSettingsParam, settingsHref, SETTINGS_PARAM, type SettingsSection } from "@/lib/settings-link";
+import { shortcutFor } from "@/lib/shortcuts";
+import { SIDEBAR_ATTRIBUTE, type SidebarState } from "@/lib/sidebar-state";
+import { useDropExpiredSession, useProfile, useWorkspaces } from "@/lib/use-account";
+import { useRequireAuth } from "@/lib/use-require-auth";
+import { FrameProvider, type Frame } from "./frame-context";
+import { SearchDialog } from "./search-dialog";
+import { Sidebar, SidebarSkeleton } from "./sidebar";
+import { Topbar } from "./topbar";
+
+const PHONE = "(max-width: 767px)";
+
+/**
+ * The app's frame, around every screen under `/w/<workspace>`: the sidebar
+ * (docked, collapsible, a drawer under 768px), the top bar, and the two things
+ * that open over any screen, quick find and Settings.
+ *
+ * It also owns the entry checks. No session: sign in, then come back. A
+ * workspace the person is not in: back to the root, which finds one they are.
+ * The shape of the frame is on screen from the first paint; its contents mount
+ * once the workspace is known, so nothing asks the API without one.
+ */
+export function AppFrame({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname() ?? "";
+  const search = useSearchParams();
+  const slug = useParams<{ workspace: string }>()?.workspace ?? "";
+  const { client } = useSession();
+
+  const signedIn = useRequireAuth();
+  const workspaces = useWorkspaces(signedIn);
+  const profile = useProfile(signedIn);
+  useDropExpiredSession(workspaces.error, profile.error);
+
+  const workspace = workspaces.data?.find((w) => w.slug === slug) ?? null;
+
+  // Not one of theirs (removed from it, a stale link, a typo): forget it and
+  // let the root choose.
+  const unknown = workspaces.data !== null && workspace === null;
+  React.useEffect(() => {
+    if (!unknown) return;
+    if (readLastWorkspaceSlug() === slug) writeLastWorkspaceSlug(null);
+    router.replace("/");
+  }, [unknown, slug, router]);
+
+  // Remember the workspace: in this browser at once, and on the profile so it
+  // follows the person to another device. Writing the profile is also what
+  // ends "first run" (src/lib/landing.ts).
+  const recorded = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!workspace || !profile.data) return;
+    writeLastWorkspaceSlug(workspace.slug);
+    if (recorded.current === workspace.slug || profile.data.lastOrgSlug === workspace.slug) return;
+    recorded.current = workspace.slug;
+    client.auth.updateProfile({ lastOrgSlug: workspace.slug }).catch(() => {
+      // Best-effort: this browser still remembers. Try again on a later visit.
+      if (recorded.current === workspace.slug) recorded.current = null;
+    });
+  }, [workspace, profile.data, client]);
+
+  // --- Sidebar: docked state on <html>, drawer state here -------------------
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const setDocked = React.useCallback((state: SidebarState) => {
+    writeSidebarState(state);
+    if (state === "collapsed") document.documentElement.setAttribute(SIDEBAR_ATTRIBUTE, "collapsed");
+    else document.documentElement.removeAttribute(SIDEBAR_ATTRIBUTE);
+  }, []);
+  const openSidebar = React.useCallback(() => {
+    if (window.matchMedia(PHONE).matches) setDrawerOpen(true);
+    else setDocked("open");
+  }, [setDocked]);
+  const toggleSidebar = React.useCallback(() => {
+    if (window.matchMedia(PHONE).matches) setDrawerOpen((open) => !open);
+    else setDocked(readSidebarState() === "collapsed" ? "open" : "collapsed");
+  }, [setDocked]);
+  // A phone turned sideways, a window dragged wider: the drawer has no place
+  // above 768px.
+  React.useEffect(() => {
+    const phone = window.matchMedia(PHONE);
+    const onChange = () => {
+      if (!phone.matches) setDrawerOpen(false);
+    };
+    phone.addEventListener("change", onChange);
+    return () => phone.removeEventListener("change", onChange);
+  }, []);
+
+  // --- Settings: its open section is in the address -------------------------
+  const section = parseSettingsParam(search?.get(SETTINGS_PARAM));
+  const [focusInvite, setFocusInvite] = React.useState(false);
+  const setSection = React.useCallback(
+    (next: SettingsSection | null) => {
+      router.replace(settingsHref(window.location.pathname, window.location.search, next), {
+        scroll: false,
+      });
+    },
+    [router],
+  );
+  const openSettings = React.useCallback<Frame["openSettings"]>(
+    (next = "account", opts) => {
+      setFocusInvite(opts?.focusInvite === true);
+      setSection(next);
+    },
+    [setSection],
+  );
+
+  // --- Quick find -----------------------------------------------------------
+  const [searchOpen, setSearchOpen] = React.useState(false);
+  const openSearch = React.useCallback(() => setSearchOpen(true), []);
+
+  // --- Shortcuts ------------------------------------------------------------
+  const settingsOpen = section !== null;
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const shortcut = shortcutFor(e);
+      if (!shortcut) return;
+      e.preventDefault();
+      if (shortcut === "search") setSearchOpen((open) => !open);
+      else if (shortcut === "sidebar") toggleSidebar();
+      else if (settingsOpen) setSection(null);
+      else openSettings("account");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggleSidebar, openSettings, setSection, settingsOpen]);
+
+  // --- The top bar's border appears once the page has scrolled --------------
+  const [scrolled, setScrolled] = React.useState(false);
+  const onScroll = (e: React.UIEvent<HTMLElement>) => {
+    const next = e.currentTarget.scrollTop > 0;
+    setScrolled((cur) => (cur === next ? cur : next));
+  };
+
+  const frame = React.useMemo<Frame | null>(
+    () =>
+      workspace
+        ? {
+            workspace,
+            workspaces: workspaces.data ?? [],
+            user: profile.data,
+            openSearch,
+            openSettings,
+          }
+        : null,
+    [workspace, workspaces.data, profile.data, openSearch, openSettings],
+  );
+
+  const failed = !frame && workspaces.error && workspaces.error.code !== "unauthenticated";
+
+  return (
+    <FrameProvider value={frame}>
+    <div className="flex h-dvh overflow-hidden bg-background">
+      <aside className="app-sidebar w-60 shrink-0 bg-sidebar">
+        {frame ? <Sidebar onCollapse={() => setDocked("collapsed")} /> : <SidebarSkeleton />}
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar title={frame ? screenTitle(pathname) : ""} scrolled={scrolled} onOpenSidebar={openSidebar} />
+        <main className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
+          {frame ? (
+            children
+          ) : failed ? (
+            <div className="mx-auto w-full max-w-[900px] px-6 pt-20 md:px-24">
+              <p className="text-muted-foreground">Couldn&apos;t load your workspace.</p>
+              <Button variant="secondary" className="mt-3" onClick={workspaces.reload}>
+                Try again
+              </Button>
+            </div>
+          ) : null}
+        </main>
+      </div>
+      {frame ? (
+        <>
+          <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+            <SheetContent aria-describedby={undefined}>
+              <SheetTitle className="sr-only">Sidebar</SheetTitle>
+              <Sidebar onNavigate={() => setDrawerOpen(false)} />
+            </SheetContent>
+          </Sheet>
+          <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
+          <SettingsDialog
+            section={section}
+            focusInvite={focusInvite}
+            onSectionChange={(next) => {
+              setFocusInvite(false);
+              setSection(next);
+            }}
+            onClose={() => {
+              setFocusInvite(false);
+              setSection(null);
+            }}
+          />
+        </>
+      ) : null}
+    </div>
+    </FrameProvider>
+  );
+}

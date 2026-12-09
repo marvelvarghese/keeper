@@ -6,23 +6,28 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 
+/**
+ * Three buttons: primary (the accent fill), secondary (a border, nothing
+ * else) and quiet (no border, a hover fill). `destructive` is the primary
+ * button of a confirmation that removes something.
+ */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm",
-        destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-        outline: "border border-border bg-background hover:bg-accent hover:text-accent-foreground",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
-        link: "text-primary underline-offset-4 hover:underline",
+        default: "bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80",
+        secondary: "border border-input bg-transparent text-foreground hover:bg-hover active:bg-selected",
+        quiet: "text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected",
+        destructive:
+          "bg-destructive-strong text-destructive-foreground hover:bg-destructive-strong/90 active:bg-destructive-strong/80",
+        link: "h-auto rounded-sm px-0 text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-md px-3 text-xs",
-        lg: "h-10 rounded-md px-6",
-        icon: "h-9 w-9",
+        default: "h-8 px-3",
+        sm: "h-7 px-2",
+        lg: "h-9 px-4",
+        icon: "h-7 w-7",
       },
     },
     defaultVariants: { variant: "default", size: "default" },
@@ -34,46 +39,38 @@ export interface ButtonProps
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
   /**
-   * Show a leading spinner and disable the button while an async action runs
-   * (Vercel-style). Ignored when `asChild` (Slot accepts a single child).
+   * Show a leading spinner and disable the button while an async action runs.
+   * Ignored when `asChild` (Slot accepts a single child).
    */
   loading?: boolean;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, loading = false, disabled, children, ...props }, ref) => {
-    const Comp = asChild ? Slot : "button";
-    const showSpinner = loading && !asChild;
+  ({ className, variant, size, asChild = false, loading = false, disabled, children, type, ...props }, ref) => {
+    const classes = cn(buttonVariants({ variant, size }), className);
+    // Radix `Slot` runs `React.Children.only`, so under `asChild` the child is
+    // passed through alone: a `{cond ? <Spinner/> : null}` sibling, even a
+    // null one, would make it throw.
+    if (asChild) {
+      return (
+        <Slot ref={ref} className={classes} {...props}>
+          {children}
+        </Slot>
+      );
+    }
     return (
-      <Comp
-        className={cn(buttonVariants({ variant, size, className }))}
+      <button
         ref={ref}
-        disabled={disabled || showSpinner}
+        type={type ?? "button"}
+        className={classes}
+        disabled={disabled || loading}
         aria-busy={loading || undefined}
         {...props}
       >
-        {/*
-          When `asChild`, `Comp` is Radix `Slot`, which requires exactly ONE
-          React element child (it runs `React.Children.only`). A
-          `{showSpinner ? … : null}` sibling counts as a second child even when
-          it renders `null`, so emitting it in the Slot case throws
-          "React.Children.only expected to receive a single React element child"
-          at render time. The spinner is already suppressed for `asChild` (see
-          `showSpinner`), so pass the single child straight through; only the
-          real <button> gets the optional leading spinner.
-        */}
-        {asChild ? (
-          children
-        ) : (
-          <>
-            {showSpinner ? <Loader2 className="animate-spin" aria-hidden /> : null}
-            {children}
-          </>
-        )}
-      </Comp>
+        {loading ? <Loader2 className="animate-spin" aria-hidden /> : null}
+        {children}
+      </button>
     );
   },
 );
 Button.displayName = "Button";
-
-export { buttonVariants };

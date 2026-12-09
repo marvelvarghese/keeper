@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-5
+spec:
+  goal: The baseline console UI is gone and the Keeper app frame stands in its place, with sign-in, first run, home, sidebar and settings with members.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/sdk
+    - default/keeper/contracts
+    - tasks/KP-5.TaskContract.yaml
+    - pnpm-lock.yaml
+    - AGENTS.md
+  doneWhen:
+    - no baseline console screen or route is reachable; the old shell, projects, billing, webhooks and usage screens are deleted
+    - a person signs in with an email code in the new sign-in screen and lands on Home in their workspace
+    - the sidebar has the workspace switcher, Home, Settings and Invite members, collapses, and is a drawer on a phone
+    - Settings is a dialog with My account, Workspace and Members; an owner can invite by email, change a role and remove a member
+    - light and dark follow the system and every screen works at 375px
+    - the console builds from source, its test suite passes, and the deploy smoke test still passes
+  gates: []
