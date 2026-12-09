@@ -16,10 +16,7 @@
   },
   "include": [
     "src/**/*.ts",
-    "../../apps/web-console-next/src/components/ui/button.tsx",
-    "../../apps/web-console-next/src/components/webhooks/rotate-flow.ts",
-    "../../apps/web-console-next/src/components/webhooks/endpoint-crud.ts",
-    "../../apps/web-console-next/src/components/webhooks/delivery-history.ts"
+    "../../apps/web-console-next/src/components/ui/button.tsx"
   ],
   "exclude": ["node_modules", "dist"]
 }
