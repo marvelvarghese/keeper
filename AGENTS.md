@@ -11,7 +11,9 @@ Workers (`apps/*-worker`: identity, membership, projects, policy, events,
 config, metering, billing, notifications, webhooks, integrations, admin)
 over service bindings. A thirteenth, `apps/pages-worker` (pages, their Yjs
 documents and the block projection), is deployed but not yet bound to the
-edge. `apps/web-console-next` is the console, and it talks only to the edge. The data plane is a D1 database per environment and a KV
+edge. `apps/web-console-next` is the Keeper app (sign-in, the workspace frame,
+settings; the component keeps the baseline console's name), and it talks only
+to the edge. The data plane is a D1 database per environment and a KV
 namespace for the edge's idempotency store. `stage` and `prod` deploy; `dev`
 only verifies.
 
@@ -27,9 +29,9 @@ only verifies.
 4. [apps/api-edge/docs/overview.md](apps/api-edge/docs/overview.md) — the
    edge and what it depends on. Every component carries the same three pages
    in its `docs/`: overview, architecture, runbook.
-5. `apps/web-console-next` — the console.
+5. `apps/web-console-next` — the app; its README lists the screens.
 6. `packages/contracts` — the API, tenancy, event and error types the
-   Workers and the console share. A change to an API's shape starts here.
+   Workers and the app share. A change to an API's shape starts here.
 
 ## How a change lands
 

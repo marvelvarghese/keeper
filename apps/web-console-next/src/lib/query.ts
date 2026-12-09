@@ -1,28 +1,21 @@
 "use client";
 
-import * as React from "react";
-import {
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-  type QueryKey,
-} from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import type { ApiResult } from "./api";
 
 export { qk } from "./query-keys";
 
 /**
- * Client query cache for the console (Task 0130 / PERF1).
+ * Client query cache.
  *
- * `useApiQuery` is the cache-backed replacement for the old bespoke `useAsync`.
- * It keeps the same `{ data, loading, error, reload }` surface so call sites
- * stay small, but adds: a shared cache keyed per resource+scope (so navigating
- * back to a visited page paints instantly from cache), stale-while-revalidate
- * (background refetch), and automatic in-flight request dedupe.
+ * `useApiQuery` reads through react-query and hands back a small
+ * `{ data, loading, error, reload }`: a shared cache keyed per resource+scope
+ * (a visited screen paints instantly from cache), stale-while-revalidate, and
+ * in-flight request dedupe.
  *
  * The queryFn unwraps the `ApiResult` envelope: on `ok` it returns the data, on
  * error it throws the `{ code, message }` body so react-query records it as an
- * error and we re-surface it in the same shape the UI already consumes.
+ * error and it is re-surfaced in the same shape.
  */
 
 export interface AsyncState<T> {
@@ -60,32 +53,4 @@ export function useApiQuery<T>(
       void qc.invalidateQueries({ queryKey: key });
     },
   };
-}
-
-/**
- * Prefetch a query into the cache (warm on hover/intent). Safe to call
- * repeatedly — react-query dedupes and respects `staleTime`.
- */
-export function prefetchApi<T>(
-  qc: QueryClient,
-  key: QueryKey,
-  fn: () => Promise<ApiResult<T>>,
-): void {
-  void qc.prefetchQuery({
-    queryKey: key,
-    queryFn: async () => {
-      const r = await fn();
-      if (!r.ok) throw r.error;
-      return r.data;
-    },
-  });
-}
-
-/** Returns a stable `prefetch(key, fn)` callback bound to the query client. */
-export function usePrefetch(): <T>(key: QueryKey, fn: () => Promise<ApiResult<T>>) => void {
-  const qc = useQueryClient();
-  return React.useCallback(
-    <T,>(key: QueryKey, fn: () => Promise<ApiResult<T>>) => prefetchApi(qc, key, fn),
-    [qc],
-  );
 }

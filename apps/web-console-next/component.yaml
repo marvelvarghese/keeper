@@ -2,7 +2,7 @@ apiVersion: sourceplane.io/v1
 kind: Component
 metadata:
   name: web-console-next
-  description: Next.js 15 + opennextjs/cloudflare delivery of the keeper web console (per-environment, Workers + Static Assets)
+  description: Next.js 15 + opennextjs/cloudflare delivery of the Keeper app (per-environment, Workers + Static Assets)
 spec:
   type: cloudflare-workers-assets-turbo
   lifecycle: production
@@ -69,9 +69,9 @@ spec:
   # - `next` itself, not `pnpm exec next` (two idle pnpm processes, ~200 MB);
   # - its heap is capped at 1 GiB, so it can never starve the agent.
   #   Measured: up in ~17 s, ~830 MB with three pages compiled.
-  # The token-free pages (the landing page, /login, /demo's mock gallery)
-  # show in full. Pages behind sign-in show the sign-in prompt: stage's
-  # sign-in does not return to a preview host.
+  # The sign-in screen (/login) shows in full. Everything else is behind
+  # sign-in and sends the visitor there: stage's sign-in does not return to a
+  # preview host.
   preview:
     run:
       - sh
@@ -120,16 +120,19 @@ spec:
     # building; otherwise it runs `turbo run build --filter=@saas/web-console-next`.
     buildCommand: node scripts/console-artifact.mjs build
 
-    # Smoke: follow redirects (root `redirect("/orgs")` is a 307) and confirm
-    # the SSR'd page contains the console marker. The api-edge worker is the
-    # same hostname pattern as before.
+    # Smoke: confirm the server-rendered `/` is the app, by the
+    # <meta name="application-name" content="Keeper"> its root layout renders
+    # (src/app/layout.tsx `applicationName`, from `appName()` in
+    # src/lib/app-config.ts; tests/web-console-next pins the name). The root
+    # page redirects in the browser, so the document curl reads is `/` itself.
+    # The api-edge worker is the same hostname pattern as before.
     # Buffer curl into a variable before grepping so `grep -q` matching early
     # cannot SIGPIPE curl and produce a flaky exit-23 race (observed on prod
     # in main CI run 26628207777 even though the site was live).
     # `${WORKERS_DEV_SUBDOMAIN}` is exported by the composition's deploy/smoke
     # step from the `workersDevSubdomain` parameter above (BF3: no duplicated
     # subdomain literal here).
-    smokeCommand: "html=$(curl -sfL \"${DEPLOYED_URL}/\") && echo \"${html}\" | grep -q 'keeper Console' && health=$(curl -sf \"https://keeper-api-edge-${ORUN_ENVIRONMENT}.${WORKERS_DEV_SUBDOMAIN}.workers.dev/health\") && echo \"${health}\" | grep -q ok"
+    smokeCommand: "html=$(curl -sfL \"${DEPLOYED_URL}/\") && echo \"${html}\" | grep -q 'name=\"application-name\" content=\"Keeper\"' && health=$(curl -sf \"https://keeper-api-edge-${ORUN_ENVIRONMENT}.${WORKERS_DEV_SUBDOMAIN}.workers.dev/health\") && echo \"${health}\" | grep -q ok"
   labels:
     team: platform
     layer: delivery

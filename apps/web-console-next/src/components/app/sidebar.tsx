@@ -1,0 +1,158 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { ChevronsLeft, Home, Search, Settings, UserPlus, type LucideIcon } from "lucide-react";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/cn";
+import { useMembers } from "@/lib/use-members";
+import { useShortcutHint } from "@/lib/use-shortcut-hint";
+import { buildSidebarNav, isNavActive, type NavIcon, type NavItem } from "@/lib/nav";
+import { useFrame } from "./frame-context";
+import { WorkspaceSwitcher } from "./workspace-switcher";
+
+const ICONS: Record<NavIcon, LucideIcon> = {
+  search: Search,
+  home: Home,
+  settings: Settings,
+  invite: UserPlus,
+};
+
+// A sidebar row: 30px tall, 4px radius, an 18px icon in the faint colour, the
+// label in the secondary colour at medium weight. Hover fills; the current
+// row is filled and in the full text colour.
+const ROW =
+  "group/row flex h-[30px] w-full items-center gap-2 rounded-sm px-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-hover active:bg-selected";
+
+function Row({
+  item,
+  onAction,
+  onNavigate,
+}: {
+  item: NavItem;
+  onAction: (id: NavItem["id"]) => void;
+  onNavigate: (() => void) | undefined;
+}) {
+  const pathname = usePathname() ?? "";
+  const Icon = ICONS[item.icon];
+  const content = (
+    <>
+      <Icon className="h-[18px] w-[18px] shrink-0 text-faint" aria-hidden />
+      <span className="truncate">{item.label}</span>
+    </>
+  );
+  if (item.kind === "link") {
+    const current = isNavActive(pathname, item.href);
+    return (
+      <Link
+        href={item.href}
+        onClick={() => onNavigate?.()}
+        aria-current={current ? "page" : undefined}
+        className={cn(ROW, current && "bg-selected text-foreground hover:bg-selected")}
+      >
+        {content}
+      </Link>
+    );
+  }
+  return (
+    <button type="button" className={ROW} onClick={() => onAction(item.id)}>
+      {content}
+    </button>
+  );
+}
+
+/**
+ * The sidebar's contents, the same docked and in the phone's drawer.
+ *
+ *   workspace switcher
+ *   Search, Home
+ *   `pages`                      ← Favorites and the page tree mount here
+ *   Settings, Invite members     ← inviting only for owners and admins
+ *
+ * `pages` is the seam for the page tree: whatever is passed renders between
+ * the two groups, in the sidebar's scrolling area. Nothing is passed yet.
+ */
+export function Sidebar({
+  pages,
+  onCollapse,
+  onNavigate,
+}: {
+  pages?: React.ReactNode;
+  /** Collapse the docked sidebar; leave unset in the drawer. */
+  onCollapse?: () => void;
+  /** Called when a row leaves the sidebar (the drawer closes itself on it). */
+  onNavigate?: () => void;
+}) {
+  const { workspace, openSearch, openSettings } = useFrame();
+  const { canManage } = useMembers(workspace.id);
+  const nav = React.useMemo(
+    () => buildSidebarNav(workspace.slug, { canInvite: canManage }),
+    [workspace.slug, canManage],
+  );
+  const sidebarHint = useShortcutHint("\\");
+
+  const onAction = (id: NavItem["id"]) => {
+    onNavigate?.();
+    if (id === "search") openSearch();
+    else if (id === "settings") openSettings("account");
+    else if (id === "invite") openSettings("members", { focusInvite: true });
+  };
+
+  return (
+    <div className="group/sidebar flex h-full min-h-0 w-full flex-col pt-safe">
+      <div className="flex h-11 shrink-0 items-center gap-0.5 px-2">
+        <WorkspaceSwitcher onNavigate={onNavigate} />
+        {onCollapse ? (
+          <Tooltip label="Close sidebar" shortcut={sidebarHint}>
+            <button
+              type="button"
+              onClick={onCollapse}
+              aria-label="Close sidebar"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-[opacity,background-color] hover:bg-hover hover:text-foreground focus-visible:opacity-100 active:bg-selected group-hover/sidebar:opacity-100"
+            >
+              <ChevronsLeft className="h-4 w-4" aria-hidden />
+            </button>
+          </Tooltip>
+        ) : null}
+      </div>
+      <nav aria-label="Workspace" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <ul className="space-y-px">
+          {nav.top.map((item) => (
+            <li key={item.id}>
+              <Row item={item} onAction={onAction} onNavigate={onNavigate} />
+            </li>
+          ))}
+        </ul>
+        {pages}
+        <ul className="mt-4 space-y-px">
+          {nav.bottom.map((item) => (
+            <li key={item.id}>
+              <Row item={item} onAction={onAction} onNavigate={onNavigate} />
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </div>
+  );
+}
+
+/** The sidebar's shape while the workspace is still loading. */
+export function SidebarSkeleton() {
+  return (
+    <div className="flex h-full w-full flex-col" aria-hidden>
+      <div className="flex h-11 items-center gap-2 px-4">
+        <span className="h-5 w-5 rounded-sm bg-hover" />
+        <span className="h-3 w-28 rounded-sm bg-hover" />
+      </div>
+      <div className="space-y-px px-2">
+        {[64, 48].map((w) => (
+          <div key={w} className="flex h-[30px] items-center gap-2 px-2">
+            <span className="h-[18px] w-[18px] rounded-sm bg-hover" />
+            <span className="h-3 rounded-sm bg-hover" style={{ width: w }} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -2,76 +2,136 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Keeper's tokens. Two kinds of value:
+ *   - solid colours are RGB channels ("47 111 235"), so Tailwind can apply an
+ *     alpha to them (`ring-ring/35`);
+ *   - translucent colours are complete values, used as they are.
+ * tailwind.config.mjs maps both. Light is the default; `.dark` is set on
+ * <html> by next-themes, which follows the system.
+ */
 @layer base {
   :root {
-    --font-sans: "Inter", system-ui, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+    color-scheme: light;
 
-    /* Light theme — "paper" surface */
-    --background: 0 0% 100%;
-    --foreground: 240 10% 4%;
-    --card: 0 0% 100%;
-    --card-foreground: 240 10% 4%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 4%;
-    --primary: 245 80% 60%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 240 5% 96%;
-    --secondary-foreground: 240 6% 10%;
-    --muted: 240 5% 96%;
-    --muted-foreground: 240 4% 46%;
-    --accent: 240 5% 96%;
-    --accent-foreground: 240 6% 10%;
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 100%;
-    --warning: 38 92% 50%;
-    --warning-foreground: 26 83% 14%;
-    --success: 142 71% 45%;
-    --success-foreground: 0 0% 100%;
-    --border: 240 6% 90%;
-    --input: 240 6% 90%;
-    --ring: 245 80% 60%;
-    --radius: 0.625rem;
+    --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial,
+      sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* Surfaces */
+    --background: 255 255 255;
+    --sidebar: 247 247 245;
+    --card: 255 255 255;
+    --popover: 255 255 255;
+
+    /* Text. Secondary is 0.70, not 0.65: 0.65 measures 4.2:1 on the page and
+       3.9:1 on the sidebar, under the AA the same brief requires. */
+    --foreground: #37352f;
+    --card-foreground: #37352f;
+    --popover-foreground: #37352f;
+    --muted-foreground: rgba(55, 53, 47, 0.7);
+    --faint: rgba(55, 53, 47, 0.45);
+
+    /* Lines and fills */
+    --border: rgba(55, 53, 47, 0.09);
+    --input: rgba(55, 53, 47, 0.09);
+    --hover: rgba(55, 53, 47, 0.06);
+    --selected: rgba(55, 53, 47, 0.1);
+    --secondary: rgba(55, 53, 47, 0.06);
+    --secondary-foreground: #37352f;
+    --muted: rgba(55, 53, 47, 0.06);
+    --accent: rgba(55, 53, 47, 0.06);
+    --accent-foreground: #37352f;
+
+    /* The one colour: primary button, links, focus ring, selection */
+    --primary: 47 111 235;
+    --primary-foreground: 255 255 255;
+    --ring: 47 111 235;
+
+    /* Danger is #E5484D for lines and rings. As text, and as a fill under
+       white text, it measures 3.9:1, so those use the stronger red (5.3:1). */
+    --destructive: 229 72 77;
+    --destructive-strong: 205 43 49;
+    --destructive-foreground: 255 255 255;
+
+    /* Things that float */
+    --overlay: rgba(15, 15, 15, 0.6);
+    --shadow-float: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1),
+      0 9px 24px rgba(15, 15, 15, 0.2);
+    --toast: 55 53 47;
+    --toast-foreground: 255 255 255;
+
+    --radius: 6px;
   }
 
   .dark {
-    /* Dark theme — "Linear/Vercel" carbon */
-    --background: 240 10% 4%;
-    --foreground: 0 0% 98%;
-    --card: 240 8% 7%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 8% 7%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 245 90% 68%;
-    --primary-foreground: 240 10% 4%;
-    --secondary: 240 6% 12%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 6% 12%;
-    --muted-foreground: 240 5% 64%;
-    --accent: 240 6% 14%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 75% 60%;
-    --destructive-foreground: 0 0% 98%;
-    --warning: 38 95% 60%;
-    --warning-foreground: 26 83% 10%;
-    --success: 142 65% 55%;
-    --success-foreground: 0 0% 100%;
-    --border: 240 6% 16%;
-    --input: 240 6% 16%;
-    --ring: 245 90% 68%;
+    color-scheme: dark;
+
+    --background: 25 25 25;
+    --sidebar: 32 32 32;
+    --card: 25 25 25;
+    --popover: 37 37 37;
+
+    /* Secondary is 0.50, not 0.46: 0.46 measures 4.4:1 on a dialog. */
+    --foreground: rgba(255, 255, 255, 0.81);
+    --card-foreground: rgba(255, 255, 255, 0.81);
+    --popover-foreground: rgba(255, 255, 255, 0.81);
+    --muted-foreground: rgba(255, 255, 255, 0.5);
+    --faint: rgba(255, 255, 255, 0.28);
+
+    --border: rgba(255, 255, 255, 0.094);
+    --input: rgba(255, 255, 255, 0.094);
+    --hover: rgba(255, 255, 255, 0.055);
+    --selected: rgba(255, 255, 255, 0.09);
+    --secondary: rgba(255, 255, 255, 0.055);
+    --secondary-foreground: rgba(255, 255, 255, 0.81);
+    --muted: rgba(255, 255, 255, 0.055);
+    --accent: rgba(255, 255, 255, 0.055);
+    --accent-foreground: rgba(255, 255, 255, 0.81);
+
+    /* White on #5B8DEF is 3.2:1, so the label on the accent is the page
+       colour here (5.4:1). */
+    --primary: 91 141 239;
+    --primary-foreground: 25 25 25;
+    --ring: 91 141 239;
+
+    --destructive: 255 99 105;
+    --destructive-strong: 255 99 105;
+    --destructive-foreground: 25 25 25;
+
+    --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3),
+      0 9px 24px rgba(0, 0, 0, 0.5);
+    --toast: 58 58 58;
+    --toast-foreground: 255 255 255;
   }
 
   * {
     @apply border-border;
   }
+  /* The root stays at the browser's 16px, so Tailwind's rem sizes are the
+     pixels they are named for (w-60 is the 240px sidebar); 14px is the UI's
+     text size, set on the body. */
   html,
   body {
-    @apply bg-background text-foreground antialiased;
+    @apply bg-background text-foreground;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    font-size: 14px;
+    line-height: 1.5;
   }
   ::selection {
-    background: hsl(var(--primary) / 0.35);
+    background: rgb(var(--primary) / 0.28);
+  }
+  ::placeholder {
+    color: var(--faint);
+  }
+  /* One focus look everywhere: the accent ring. Inputs draw their own. */
+  :focus-visible {
+    outline: 2px solid rgb(var(--ring) / 0.6);
+    outline-offset: 1px;
   }
 
   /* Respect the OS "reduce motion" setting: collapse animations/transitions to
@@ -88,28 +148,53 @@
   }
 }
 
-@layer utilities {
-  .scrollbar-thin::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+/*
+ * The sidebar's collapsed state lives on <html data-sidebar="collapsed">, set
+ * before first paint by the inline script in the root layout (from
+ * localStorage) and afterwards by the frame. Styling it here, rather than from
+ * React state, is what keeps a reload from flashing the sidebar open.
+ * Under 768px the sidebar is a drawer, so the docked one never shows.
+ */
+@layer components {
+  .app-sidebar {
+    display: none;
   }
-  .scrollbar-thin::-webkit-scrollbar-thumb {
-    background: hsl(var(--border));
-    border-radius: 4px;
+  .app-sidebar-open {
+    display: inline-flex;
+  }
+  @media (min-width: 768px) {
+    .app-sidebar {
+      display: flex;
+      margin-left: 0;
+      transition: margin-left 200ms cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    .app-sidebar-open {
+      display: none;
+    }
+    html[data-sidebar="collapsed"] .app-sidebar {
+      margin-left: -240px;
+      visibility: hidden;
+      transition:
+        margin-left 200ms cubic-bezier(0.32, 0.72, 0, 1),
+        visibility 0s 200ms;
+    }
+    html[data-sidebar="collapsed"] .app-sidebar-open {
+      display: inline-flex;
+    }
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--selected) transparent;
   }
 
-  /* iOS safe-area helpers (notch / home indicator). Used by the sticky topbar,
-     the bottom tab bar, and the slide-out drawer. */
+  /* iOS safe-area helpers (notch / home indicator). */
   .pt-safe {
     padding-top: env(safe-area-inset-top);
   }
   .pb-safe {
     padding-bottom: env(safe-area-inset-bottom);
-  }
-  .pl-safe {
-    padding-left: env(safe-area-inset-left);
-  }
-  .pr-safe {
-    padding-right: env(safe-area-inset-right);
   }
 }

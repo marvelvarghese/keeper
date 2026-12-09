@@ -1,0 +1,81 @@
+/**
+ * What this browser remembers between visits, beside the session token
+ * (session.tsx): the workspace last opened, whether the welcome screen has
+ * been shown, where a sign-in through a provider should return to, and the
+ * sidebar's state. Low-sensitivity hints, all of them; every read tolerates a
+ * browser that refuses storage.
+ *
+ * Keys are built per call: the storage prefix is runtime config
+ * (saas-console-artifact CA1).
+ */
+
+import { appConfig } from "./app-config";
+import { parseSidebarState, sidebarStorageKey, type SidebarState } from "./sidebar-state";
+
+const key = (name: string): string => `${appConfig().storagePrefix}.${name}`;
+
+function read(storage: "localStorage" | "sessionStorage", name: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window[storage].getItem(name);
+  } catch {
+    return null;
+  }
+}
+
+function write(storage: "localStorage" | "sessionStorage", name: string, value: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (value === null) window[storage].removeItem(name);
+    else window[storage].setItem(name, value);
+  } catch {
+    /* storage is unavailable: the hint is simply not kept */
+  }
+}
+
+// --- The workspace last opened --------------------------------------------
+
+export function readLastWorkspaceSlug(): string | null {
+  return read("localStorage", key("last-org"));
+}
+
+export function writeLastWorkspaceSlug(slug: string | null): void {
+  write("localStorage", key("last-org"), slug || null);
+}
+
+// --- The welcome screen, shown once ---------------------------------------
+
+// Remembered per person (their user id), so a second account signing in on the
+// same browser still gets its own welcome.
+
+export function readWelcomed(userId: string | null): boolean {
+  return userId !== null && read("localStorage", key("welcomed")) === userId;
+}
+
+export function writeWelcomed(userId: string): void {
+  write("localStorage", key("welcomed"), userId);
+}
+
+// --- Where a provider sign-in returns to ----------------------------------
+// The address leaves for the provider and comes back to /auth/callback, so the
+// destination waits here, in this tab only.
+
+export function stashReturnTo(path: string | null): void {
+  write("sessionStorage", key("return-to"), path);
+}
+
+export function takeReturnTo(): string | null {
+  const value = read("sessionStorage", key("return-to"));
+  write("sessionStorage", key("return-to"), null);
+  return value;
+}
+
+// --- The sidebar ----------------------------------------------------------
+
+export function readSidebarState(): SidebarState {
+  return parseSidebarState(read("localStorage", sidebarStorageKey(appConfig().storagePrefix)));
+}
+
+export function writeSidebarState(state: SidebarState): void {
+  write("localStorage", sidebarStorageKey(appConfig().storagePrefix), state);
+}

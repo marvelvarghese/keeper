@@ -2,20 +2,15 @@
 
 import * as React from "react";
 import * as ToastPrimitive from "@radix-ui/react-toast";
-import { X } from "lucide-react";
-import { cn } from "@/lib/cn";
-
-type ToastKind = "default" | "success" | "warning" | "error";
 
 interface ToastItem {
   id: number;
-  kind: ToastKind;
-  title: string;
-  description?: string | undefined;
+  message: string;
 }
 
 interface ToastCtx {
-  toast: (t: Omit<ToastItem, "id">) => void;
+  /** Say one short line at the bottom of the screen. */
+  toast: (message: string) => void;
 }
 
 const Ctx = React.createContext<ToastCtx | null>(null);
@@ -26,44 +21,32 @@ export function useToast(): ToastCtx {
   return c;
 }
 
+/** Toasts: bottom-centre, a dark pill, one line. */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = React.useState<ToastItem[]>([]);
-  const toast = React.useCallback((t: Omit<ToastItem, "id">) => {
-    setItems((cur) => [...cur, { ...t, id: Date.now() + Math.random() }]);
+  const nextId = React.useRef(0);
+  const toast = React.useCallback((message: string) => {
+    nextId.current += 1;
+    const id = nextId.current;
+    setItems((cur) => [...cur, { id, message }]);
   }, []);
+  const value = React.useMemo(() => ({ toast }), [toast]);
   return (
-    <Ctx.Provider value={{ toast }}>
-      <ToastPrimitive.Provider swipeDirection="right">
+    <Ctx.Provider value={value}>
+      <ToastPrimitive.Provider swipeDirection="down" duration={3500}>
         {children}
         {items.map((t) => (
           <ToastPrimitive.Root
             key={t.id}
-            duration={4500}
             onOpenChange={(open) => {
               if (!open) setItems((cur) => cur.filter((x) => x.id !== t.id));
             }}
-            className={cn(
-              "group pointer-events-auto relative flex w-full items-center gap-3 overflow-hidden rounded-lg border p-4 pr-8 shadow-lg",
-              "data-[state=open]:animate-fade-in bg-popover text-popover-foreground",
-              t.kind === "success" && "border-success/30",
-              t.kind === "warning" && "border-warning/30",
-              t.kind === "error" && "border-destructive/30",
-            )}
+            className="pointer-events-auto flex h-9 max-w-full items-center rounded-full bg-toast px-4 text-sm text-toast-foreground shadow-float data-[state=closed]:animate-fade-out data-[state=open]:animate-toast-in"
           >
-            <div className="grid gap-1">
-              <ToastPrimitive.Title className="text-sm font-semibold">{t.title}</ToastPrimitive.Title>
-              {t.description && (
-                <ToastPrimitive.Description className="text-xs text-muted-foreground">
-                  {t.description}
-                </ToastPrimitive.Description>
-              )}
-            </div>
-            <ToastPrimitive.Close className="absolute right-2 top-2 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground">
-              <X className="h-3.5 w-3.5" />
-            </ToastPrimitive.Close>
+            <ToastPrimitive.Title className="truncate">{t.message}</ToastPrimitive.Title>
           </ToastPrimitive.Root>
         ))}
-        <ToastPrimitive.Viewport className="fixed bottom-0 right-0 z-[100] flex max-h-screen w-full flex-col-reverse gap-2 p-4 sm:bottom-4 sm:right-4 sm:max-w-sm" />
+        <ToastPrimitive.Viewport className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)] outline-none" />
       </ToastPrimitive.Provider>
     </Ctx.Provider>
   );
