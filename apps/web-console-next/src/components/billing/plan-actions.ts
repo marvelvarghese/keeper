@@ -100,15 +100,19 @@ export function planChangeAction(opts: {
   return opts.manageable ? "change" : "checkout";
 }
 
-/** Curated, safe-to-display feature bullets per plan code for the change-plan cards. */
+/**
+ * Curated, safe-to-display feature bullets per plan code for the change-plan
+ * cards. The numbers restate billing-worker's plan catalogue
+ * (apps/billing-worker/src/plan-catalog.ts); change them together.
+ */
 export function planFeatureLines(code: string): string[] {
   switch (code) {
     case "free":
-      return ["Up to 3 projects", "Up to 5 members", "Community support"];
+      return ["Up to 3 projects", "Up to 50 members", "Up to 3 organizations", "Community support"];
     case "pro":
-      return ["Up to 25 projects", "Up to 20 members", "Custom domains", "Priority support"];
+      return ["Up to 25 projects", "Up to 100 members", "Up to 5 organizations", "Custom domains", "Priority support"];
     case "business":
-      return ["Up to 100 projects", "Up to 50 members", "Multiple organizations", "Custom domains"];
+      return ["Up to 100 projects", "Up to 250 members", "Up to 10 organizations", "Custom domains"];
     case "enterprise":
       return ["Unlimited projects & members", "SSO & advanced security", "Dedicated support"];
     default:

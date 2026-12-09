@@ -102,6 +102,20 @@ describe("planFeatureLines", () => {
     expect(planFeatureLines("free").length).toBeGreaterThan(0);
     expect(planFeatureLines("nope")).toEqual([]);
   });
+
+  // The cards restate billing-worker's plan catalogue (KP-2 raised it: free
+  // holds a small team and more than one workspace).
+  it("states the catalogue's member and organization limits", () => {
+    expect(planFeatureLines("free")).toEqual(
+      expect.arrayContaining(["Up to 50 members", "Up to 3 organizations"]),
+    );
+    expect(planFeatureLines("pro")).toEqual(
+      expect.arrayContaining(["Up to 100 members", "Up to 5 organizations"]),
+    );
+    expect(planFeatureLines("business")).toEqual(
+      expect.arrayContaining(["Up to 250 members", "Up to 10 organizations"]),
+    );
+  });
 });
 
 describe("formatPlanPrice", () => {
