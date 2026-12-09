@@ -46,8 +46,18 @@ pnpm --filter @saas/pages-worker-tests test
 - **409 `conflict` from `POST …/doc`**: more than five merges raced on one
   page. Nothing was written for that request; the caller sends the same update
   again.
+- **409 `conflict` from create, move, reorder, restore or a favorite**: eight
+  attempts in a row lost their sibling position (or, for restore, their
+  parent) to another writer. Nothing was written; the caller sends it again.
 - **413 `doc_too_large`**: the page's encoded document would pass 1 MB
-  (about 4,500 blocks). The page must be split; nothing was written.
+  (about 4,500 blocks), or the request body passed its cap while being read.
+  The page must be split; nothing was written.
+- **413 `bad_request` from create or update**: the JSON body is over 16 KB.
+- **A block is in the editor but not in `GET …/blocks`**: its type is one the
+  server's BlockNote schema does not know. It is stored and merged like any
+  other; only the projection cannot show it. Update `@blocknote/server-util`.
+- **A page keeps "only" 100 versions**: retention. Each write that stores a
+  version drops that page's versions beyond its newest 100.
 - **Bundle too large / slow start**: the bundle is about 1.7 MB gzipped,
   nearly all of it BlockNote, ProseMirror and React (limit 10 MB). Keep the
   BlockNote import lazy (`src/doc/editor.ts`).

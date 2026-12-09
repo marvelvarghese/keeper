@@ -27,6 +27,10 @@ fragment named `PAGE_DOC_FRAGMENT` (`"document"`, exported from
 - `kp_blocks` is a projection of it — one row per block, flattened depth-first
   with `parent_id`, `position` and `depth`, and the block's plain text. It is
   replaced in the same atomic batch that writes the document.
+- The server reads a document with BlockNote's server editor, which knows a
+  fixed set of block types. A node of a type it does not know (written by a
+  newer editor in a browser) has no row in the projection, but it stays in the
+  stored document: see "Reading never writes" below.
 
 ## The one merge function
 
@@ -39,7 +43,8 @@ it. It has no HTTP in it.
 3. In one `executeBatch`: write the document with `seq + 1`, bump the page's
    `updated_at` / `updated_by`, write a version row when the actor is not a
    person (reason `agent`) or the page's newest version is older than ten
-   minutes or absent (reason `autosave`), and replace the page's block rows.
+   minutes or absent (reason `autosave`), drop the page's versions beyond its
+   newest 100 (`PAGE_VERSION_RETENTION`), and replace the page's block rows.
 4. Return the new `seq` and the Yjs diff the caller lacks, computed from the
    state vector it sent.
 
@@ -56,11 +61,18 @@ no-op, and for the same reason a client that gets 409 simply sends again.
 
 **Batch size.** Block rows travel as one JSON parameter per statement, read
 back with `json_each` (D1 allows 100 bound parameters per statement), 500 rows
-or 400,000 characters per statement. Up to 24 such statements ride in the
-first batch with the document, the `seq` check and the version; a larger
-projection overflows into follow-up batches that are not atomic with the
-document, which the next merge repairs. At the 1 MB document limit the first
-batch is enough.
+or 400,000 characters per statement. Up to 24 such statements ride in the one
+batch with the document, the `seq` check and the version. There is no second
+batch: a projection that would need more is refused with `doc_too_large` and
+nothing is written, so the projection is never behind its document and there
+is nothing to repair. A document within the 1 MB limit fits.
+
+**Reading never writes.** The editor's two conversions go through
+y-prosemirror, which deletes from the Yjs document it is given any node its
+schema cannot build. So the stored document is never handed to them. The
+projection is read from a throwaway copy of the encoded state. A block type
+the server does not know is therefore missing from `kp_blocks` and intact in
+`kp_page_docs`.
 
 **Seeding.** A new page's document is seeded with one empty paragraph (through
 `mergeUpdate`, without a version). A BlockNote document has one root node, and
@@ -70,7 +82,21 @@ have two. Seeding gives every reader the same root to write into.
 
 `appendBlocksUpdate` builds the update that appends BlockNote blocks to a
 page's current document (for agents); it writes nothing, and its result goes
-to `mergeUpdate`. `readBlocks` reads the projection.
+to `mergeUpdate`. An append only adds: the new blocks are converted by the
+editor in a scratch document and their Yjs nodes are copied to the end of the
+page's root block group. Existing content is not read through the editor and
+not rewritten, so existing blocks keep their ids, unknown block types survive,
+and the update merges in either order with what a person is typing.
+`readBlocks` reads the projection and its `seq` in one batch.
+
+## Request bodies
+
+Every route that reads a body reads it through one helper that counts bytes
+as they arrive and stops at the limit: 16 KB (`PAGE_JSON_BODY_MAX_BYTES`) for
+create and update, the base64 of 1 MB plus 256 KB for the merge. A declared
+Content-Length over the limit is refused without reading; a body with no
+Content-Length is cut off when it passes the limit. Both answer 413
+(`bad_request`, or `doc_too_large` on the merge).
 
 BlockNote's server editor is imported lazily, on the first document route in
 an isolate; it, ProseMirror and React are most of the bundle. Only its Yjs
@@ -80,21 +106,41 @@ conversions are used — its Markdown and HTML helpers need a DOM and are not.
 
 - Sibling order is a fractional index (`fractional-indexing`): a base-62 string
   compared as plain bytes, so a move rewrites one row.
+- No two siblings share a position: a unique index on (organization, parent,
+  position) covers trashed pages too. Create, move, reorder and
+  restore-to-top are read, compute, write; when two of them compute the same
+  position the index refuses the second, which reads and computes again, up to
+  eight times, then 409 `conflict`. A member's favorites are ordered the same
+  way under the same rule.
 - A move checks for a cycle in the statement that performs it.
 - Trashing stamps the page and its live descendants with `trashed_at` and
   `trashed_root` (the page that was trashed). Restore brings back the rows
   carrying that `trashed_root`, so a page trashed earlier inside the subtree
   stays in the trash. Only a trashed root can be restored; if its parent is
   still in the trash it comes back at the top level.
-- Deleting for good removes a trashed page's subtree with its documents,
-  blocks, versions, favorites and recents in one atomic batch.
+- Restore is one statement that checks the decision it carries out: in place
+  only if the parent is still live, to the top level only if it still is not.
+  A parent trashed or restored between the read and the write restores
+  nothing, and the handler reads and decides again. A live page is never left
+  under a trashed one.
+- Deleting for good removes a trashed page's trashed subtree with its
+  documents, blocks, versions, favorites and recents in one atomic batch. The
+  walk follows trashed pages only, so it cannot take a live page.
 
 ## Audit
 
 `page.created`, `page.moved` (a change of parent — not a rename or a reorder),
 `page.trashed`, `page.restored` and `page.purged` are appended with their audit
 entries through `@saas/db/events`, category `pages`. A document merge is not
-audited.
+audited. The audit write is not atomic with the change it records; a new page
+is seeded before its `page.created` is appended, so a failed audit write
+leaves a complete page behind a 503.
+
+## Not found
+
+A page that does not exist and a page the caller may not see answer with the
+same body: 404 `not_found`, "Not found" — the baseline's, as projects-worker
+answers for a project. There is no page-specific code to tell them apart.
 
 ## Boundaries
 

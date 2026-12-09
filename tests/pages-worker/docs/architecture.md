@@ -22,6 +22,16 @@ from `tests/pages-worker`.
 `src/harness.ts` holds all of that, plus `Tab`: a stand-in for a browser tab
 holding a Yjs document.
 
+- **Races**: the database has an `intercept` hook that runs before each
+  statement reaches the engine. A test uses it to land another request between
+  a handler's read and its write (a parent trashed mid-restore, a position
+  taken mid-create) or to make one statement fail. With no hook set nothing is
+  awaited, so parallel requests interleave as they would without it.
+- **Bodies**: `call` can send a body as a stream with no Content-Length, or
+  with a declared length, to exercise the size cap both ways.
+- `src/editor-unavailable.test.ts` replaces the editor module with one that
+  fails to load; it imports the worker only after that.
+
 ## Boundaries
 
 A test package, not a runtime: it holds no credentials and opens no

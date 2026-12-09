@@ -28,7 +28,7 @@ All under `/v1/organizations/{org}`, in the `{ data, meta }` envelope.
 | `GET /favorites`, `PUT` / `DELETE /favorites/{pageId}` | The caller's own favorites | `page.read` |
 | `GET /recents` | The caller's own recently opened pages | `page.read` |
 
-Errors are the baseline's codes plus `page_not_found` (404), `page_in_trash` (409), `page_cycle` (409) and `doc_too_large` (413). An actor without the needed action gets 404 `not_found`, as everywhere in the baseline.
+Errors are the baseline's codes plus `page_in_trash` (409), `page_cycle` (409) and `doc_too_large` (413). A page that does not exist and an actor without the needed action get the same 404 `not_found`, as everywhere in the baseline. A body over its size limit gets 413; a write that kept losing a race gets 409 `conflict` and can be sent again.
 
 ## Depends on
 
