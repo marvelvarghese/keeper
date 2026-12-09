@@ -15,6 +15,7 @@ spec:
     - default/keeper/pages-worker-tests
     - tasks/KP-4.TaskContract.yaml
     - pnpm-lock.yaml
+    - AGENTS.md
   doneWhen:
     - every pages-worker route answers through the edge under /v1/organizations/{org}, with query strings and bodies forwarded
     - document saves have their own rate-limit family and are not blocked by the 60 per minute write cap

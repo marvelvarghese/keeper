@@ -128,14 +128,6 @@ export class InternalError extends KeeperError {
 // Pages (`client.pages`) — the codes pages-worker adds to the baseline's
 // ---------------------------------------------------------------------------
 
-/** 404 `page_not_found`: no such page in this organization. */
-export class PageNotFoundError extends NotFoundError {
-  constructor(init: KeeperErrorInit) {
-    super(init);
-    this.name = "PageNotFoundError";
-  }
-}
-
 /**
  * 409 `page_in_trash`: a write to a page that is in the trash, or a restore
  * of a page that went to the trash with an enclosing one.
@@ -244,8 +236,6 @@ export async function decodeError(
   };
 
   switch (envelope.code) {
-    case PAGE_ERROR_CODES.PAGE_NOT_FOUND:
-      return new PageNotFoundError(init);
     case PAGE_ERROR_CODES.PAGE_IN_TRASH:
       return new PageInTrashError(init);
     case PAGE_ERROR_CODES.PAGE_CYCLE:

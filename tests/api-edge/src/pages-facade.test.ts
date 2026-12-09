@@ -351,7 +351,7 @@ describe("handlePagesRoute forwarding", () => {
   it("passes pages-worker's status and error envelope straight through", async () => {
     for (const [status, code] of [
       [201, null],
-      [404, "page_not_found"],
+      [404, "not_found"],
       [409, "conflict"],
       [409, "page_in_trash"],
       [413, "doc_too_large"],
@@ -529,11 +529,11 @@ describe("pages rate-limit families", () => {
       identity: { limit: 240, windowSec: 60 },
       org: { limit: 3000, windowSec: 60 },
     });
-    // The other pages routes keep the ordinary caps, like `project`.
-    expect(__rateLimitConfigForTest.pages).toEqual(__rateLimitConfigForTest.project);
+    // The other pages routes are mostly reads (the tree, Home, opening a
+    // page), which share the family's buckets: five times the ordinary caps.
     expect(__rateLimitConfigForTest.pages).toEqual({
-      identity: { limit: 60, windowSec: 60 },
-      org: { limit: 300, windowSec: 60 },
+      identity: { limit: 300, windowSec: 60 },
+      org: { limit: 3000, windowSec: 60 },
     });
   });
 

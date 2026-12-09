@@ -20,8 +20,8 @@ repo is the source of truth. A migration is never reverted: the tables stay.
 
 ## Verify
 
-The deploy lane's own verify/smoke is the gate. The worker has no public URL
-and no edge route yet; `GET /health` over a service binding reports whether
+The deploy lane's own verify/smoke is the gate. The worker has no public URL;
+the edge forwards the pages routes to it, and `GET /health` over a service binding reports whether
 its three bindings are configured. Its behaviour is covered by
 `tests/pages-worker`, which CI runs (profile `verify`).
 

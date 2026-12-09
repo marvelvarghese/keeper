@@ -12,7 +12,6 @@ import {
   NotFoundError,
   PageCycleError,
   PageInTrashError,
-  PageNotFoundError,
   RateLimitError,
   UnauthenticatedError,
   ValidationError,
@@ -486,19 +485,11 @@ describe("PagesClient — typed errors", () => {
     });
   });
 
-  it("page_not_found is a PageNotFoundError and still a NotFoundError", async () => {
-    const { fetch } = captureFetch(failure("page_not_found", 404));
-    const error = await client(fetch).pages.get(ORG, PAGE).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(PageNotFoundError);
-    expect(error).toBeInstanceOf(NotFoundError);
-    expect((error as PageNotFoundError).code).toBe("page_not_found");
-  });
-
-  it("a denied actor's plain not_found stays a NotFoundError", async () => {
+  it("a missing page and a denied one are the same NotFoundError", async () => {
     const { fetch } = captureFetch(failure("not_found", 404));
     const error = await client(fetch).pages.get(ORG, PAGE).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NotFoundError);
-    expect(error).not.toBeInstanceOf(PageNotFoundError);
+    expect((error as NotFoundError).code).toBe("not_found");
   });
 
   it("a move under a descendant is PageCycleError", async () => {

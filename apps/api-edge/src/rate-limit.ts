@@ -85,7 +85,8 @@ interface FamilyConfig {
  *     session token is shared by all of a person's tabs, so the identity
  *     bucket is 240 — four tabs saving once a second, sustained. The org
  *     bucket is 3000: fifty people doing the same. Every other pages route
- *     (`pages`) keeps the ordinary caps.
+ *     (`pages`) is mostly reads, which share the family's buckets: opening
+ *     the app loads the tree, Home and a page at once, so it gets 300/3000.
  */
 const LIMITS: Record<RouteFamily, FamilyConfig> = {
   auth: {
@@ -129,8 +130,8 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     org: { limit: 300, windowSec: 60 },
   },
   pages: {
-    identity: { limit: 60, windowSec: 60 },
-    org: { limit: 300, windowSec: 60 },
+    identity: { limit: 300, windowSec: 60 },
+    org: { limit: 3000, windowSec: 60 },
   },
   pages_doc: {
     identity: { limit: 240, windowSec: 60 },

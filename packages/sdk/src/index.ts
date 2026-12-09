@@ -137,7 +137,6 @@ export {
   UnsupportedError,
   InternalError,
   RateLimitError,
-  PageNotFoundError,
   PageInTrashError,
   PageCycleError,
   DocTooLargeError,

@@ -99,9 +99,10 @@ export type SaveDocOptions = Omit<RequestOptions, "idempotencyKey">;
  * Org-scoped: every method takes `orgId` (`org_…`) first. Maps to
  * `apps/pages-worker` through the api-edge `pages-facade`.
  *
- * Errors beyond the baseline's: `PageNotFoundError` (404 `page_not_found`),
- * `PageInTrashError` (409 `page_in_trash`), `PageCycleError` (409
- * `page_cycle`) and `DocTooLargeError` (413 `doc_too_large`).
+ * Errors beyond the baseline's: `PageInTrashError` (409 `page_in_trash`),
+ * `PageCycleError` (409 `page_cycle`) and `DocTooLargeError` (413
+ * `doc_too_large`). A missing page and a page the caller may not see both
+ * answer the baseline's `NotFoundError`, with one body.
  */
 export class PagesClient {
   constructor(private readonly transport: Transport) {}

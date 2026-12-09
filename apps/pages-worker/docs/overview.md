@@ -2,7 +2,7 @@
 
 Cloudflare Worker for pages and their documents — the page tree, the Yjs document with its one merge function, the block projection, trash, favorites and recents
 
-Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage`, `prod`; `dev` is verify-only). Not publicly routable, and not yet bound to `api-edge`: the edge facade and the SDK client land in a later task. Its routes already use the public paths (`/v1/organizations/{org}/pages…`), so the facade forwards them unchanged.
+Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage`, `prod`; `dev` is verify-only). Not publicly routable: `api-edge` reaches it over the `PAGES_WORKER` service binding and forwards the public paths (`/v1/organizations/{org}/pages…`) unchanged. `client.pages` in `@saas/sdk` is the typed client.
 
 ## What it owns
 
