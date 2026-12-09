@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { handleCreateOrganization } from "@membership-worker/handlers/create-organization";
+import { isSoloMode } from "@membership-worker/solo-mode";
 import { decideOrgCreationGate } from "@membership-worker/billing-client";
 import type { Env } from "@membership-worker/env";
 import type { ActorContext } from "@membership-worker/router";
@@ -194,5 +198,46 @@ describe("handleCreateOrganization — MO2 additional-org gate", () => {
     expect(fanOutCalls).toHaveLength(1);
     expect(fanOutCalls[0]!.parent).toBe("org_000000000000000000000000000000a1");
     expect(fanOutCalls[0]!.child).toBe("org_000000000000000000000000000000bb");
+  });
+});
+
+// ── What ships: the committed template every environment is rendered from ──
+
+describe("shipped wrangler.template.jsonc (KP-2: Keeper is not a Solo product)", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const raw = readFileSync(
+    resolve(here, "../../../apps/membership-worker/wrangler.template.jsonc"),
+    "utf8",
+  );
+  // The template only carries whole-line comments.
+  const template = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "")) as {
+    vars: Record<string, string>;
+    env: Record<string, { vars: Record<string, string> }>;
+  };
+  const blocks: Array<[string, Record<string, string>]> = [
+    ["top-level (local)", template.vars],
+    ...Object.entries(template.env).map(([name, block]): [string, Record<string, string>] => [
+      name,
+      block.vars,
+    ]),
+  ];
+
+  it("covers local, dev, stage and prod", () => {
+    expect(blocks.map(([name]) => name)).toEqual(["top-level (local)", "dev", "stage", "prod"]);
+  });
+
+  it.each(blocks)('%s: SOLO_MODE is "false"', (_name, vars) => {
+    expect(vars.SOLO_MODE).toBe("false");
+    expect(isSoloMode(vars as unknown as Env)).toBe(false);
+  });
+
+  it("with the shipped stage vars a second workspace is the plan's call, not a 403", async () => {
+    const shipped = { ...template.env.stage!.vars } as unknown as Env;
+    const second = makeDeps({
+      existing: [org("00000000-0000-0000-0000-0000000000a1", "2026-01-01T00:00:00Z")],
+      entitlements: { [MULTI]: allowed(MULTI, "boolean", null), [LIMIT]: allowed(LIMIT, "quantity", 3) },
+    });
+    const res = await handleCreateOrganization(req(), shipped, "req_t", ACTOR, second);
+    expect(res.status).toBe(201);
   });
 });
