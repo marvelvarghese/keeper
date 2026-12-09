@@ -1,10 +1,57 @@
 # @saas/web-console-next
 
-Next.js 15 + [opennextjs/cloudflare](https://github.com/opennextjs/opennextjs-cloudflare) delivery of the keeper web console.
+The Keeper app: a notes-and-databases workspace in Notion's layout, under its
+own name and mark. Next.js 15 (App Router) delivered on Cloudflare Workers by
+[opennextjs/cloudflare](https://github.com/opennextjs/opennextjs-cloudflare).
+The component keeps the name it had as the baseline's console; nothing of that
+console's screens remains.
 
-Wired against the same `@saas/contracts` typed envelope as `apps/web-console`,
-deployed via the same `cloudflare-pages-turbo` orun composition (with
-`outputDir: .open-next/assets` instead of `dist/`).
+It is client-rendered and talks only to `api-edge`, cross-origin, with a bearer
+token, through `@saas/sdk`. Nothing authenticates on the server.
+
+## Screens
+
+| Address | What it is |
+|---|---|
+| `/` | Redirects: signed out to `/login`; signed in to the last workspace's Home |
+| `/login` | Sign in: an email, then the six-digit code sent to it; a button per configured OAuth provider |
+| `/auth/callback` | Where an OAuth sign-in returns (the token arrives in the URL fragment) |
+| `/welcome` | First run, shown once after a person's first sign-in |
+| `/create-workspace` | A name and Continue: for an account with no workspace, and from the switcher |
+| `/w/[workspace]/home` | Home, inside the frame |
+| `/w/[workspace]/…?settings=account\|workspace\|members` | Settings, a dialog over any screen |
+
+The frame (`src/components/app/app-frame.tsx`) is the sidebar (workspace
+switcher, Search, Home, Settings, Invite members; collapsible, a drawer under
+768px), the top bar, quick find (cmd-K) and Settings (cmd-,).
+
+## Layout of the source
+
+- `src/app` — routes. A page is a server component that sets the title and
+  renders one client screen.
+- `src/components/app` — the frame. `src/components/auth` — the screens before
+  it. `src/components/home`, `src/components/settings`.
+- `src/components/ui` — the local primitives (Radix + Tailwind), styled only
+  through the tokens in `src/styles/globals.css`.
+- `src/lib` — the wire (`session.tsx`, `api.ts`, `query.ts`, `app-config.ts`)
+  and the app's rules as plain, dependency-free `.ts` files (`landing.ts`,
+  `redirect.ts`, `roles.ts`, `members.ts`, `nav.ts`, `settings-link.ts`, …),
+  unit-tested in `tests/web-console-next`.
+
+## Where pages will mount
+
+Pages, the page tree and the editor are not here yet. Their places are:
+
+- the sidebar's `pages` prop (`src/components/app/sidebar.tsx`), between
+  Search/Home and Settings: Favorites and the page tree;
+- `HomeView`'s `actions` and `children` (`src/components/home/home-view.tsx`):
+  "New page", then "Recently visited" and "Favorites";
+- `useSearchResults` (`src/components/app/search-source.ts`): what quick find
+  shows;
+- the top bar's `title` and `actions` (`src/components/app/topbar.tsx`): the
+  breadcrumb and a page's buttons;
+- `useFrame()` (`src/components/app/frame-context.tsx`): the workspace (its
+  `id` is what the API takes), the person, and `openSettings` / `openSearch`.
 
 ## Scripts
 
@@ -15,21 +62,19 @@ pnpm -F @saas/web-console-next lint         # eslint
 pnpm -F @saas/web-console-next build        # next build (standalone) + opennextjs-cloudflare build
 ```
 
+`next dev` with no environment set offers both API targets and uses the first,
+**stage**; `CONSOLE_DEPLOY_ENV=stage` (or `prod`) locks it to one. The edge's
+CORS allows `http://localhost:<port>` and `http://127.0.0.1:<port>`. On an API
+running with debug delivery, the sign-in code comes back in the response and
+the code step shows it ("Dev code: …"), so sign-in needs no mailbox.
+
 The `build` script runs Next's standalone build (configured via
 `output: "standalone"` + `outputFileTracingRoot` in `next.config.mjs`) and
 then invokes `opennextjs-cloudflare build --skipBuild
---skipWranglerConfigCheck`, which reads `.next/standalone/**` and emits the
-Cloudflare Pages-compatible bundle into `.open-next/`:
-
-- `.open-next/assets/**` — static assets the `cloudflare-pages-turbo`
-  orun component publishes (matches `outputDir` in `component.yaml`).
-- `.open-next/worker.js` — Pages Function entrypoint, referenced from
-  `wrangler.jsonc#main`.
-
-`open-next.config.ts` keeps the in-memory `dummy` overrides for the
-incremental cache / tag cache / queue — this app has no R2/KV/D1 bindings
-and runs fully session-authenticated, so no persistent caching layer is
-needed.
+--skipWranglerConfigCheck`, which reads `.next/standalone/**` and emits
+`.open-next/`: `assets/**` (static assets) and `worker.js` (the Worker
+entrypoint, `wrangler.jsonc#main`). `open-next.config.ts` has no R2/KV cache:
+the app is session-authenticated and caches nothing on the server.
 
 ## Live preview
 
@@ -38,8 +83,8 @@ for its **Preview** tab (`spec.preview` in `component.yaml`, named by
 `preview:` in `intent.yaml`). It is the console alone: `next dev` on
 127.0.0.1:3001, talking to the product's deployed **stage** API, with only
 its own packages installed and a 1 GiB heap, so it fits beside the agent in
-the session's box. No Worker runs locally. Token-free pages (`/`, `/login`,
-`/demo`) render in full; pages behind sign-in show the sign-in prompt.
+the session's box. No Worker runs locally. `/login` renders in full; every
+other address is behind sign-in and sends the visitor there.
 
 ```sh
 orun preview start     # waits for :3001
@@ -48,68 +93,14 @@ orun preview logs web-console-next
 orun preview stop
 ```
 
-## Parity vs. apps/web-console
+## Identity and deployment
 
-| Surface                     | web-console (Vite) | web-console-next (Next 15) |
-|-----------------------------|--------------------|----------------------------|
-| Login (email-code)          | ✅ inline form     | ✅ Zod form + tabs         |
-| Login (bearer token paste)  | ✅                 | ✅                         |
-| Org listing                 | ✅                 | ✅ card grid               |
-| Create organization         | ✅                 | ✅ Zod dialog form         |
-| Projects list               | ✅                 | ✅ card grid + status      |
-| Create project              | ✅                 | ✅ Zod dialog form         |
-| Members list                | ✅                 | ✅ table + role badges     |
-| Remove member               | ✅                 | ✅                         |
-| Invitations list            | ✅                 | ✅ table + status badges   |
-| Create invitation           | ✅                 | ✅ Zod dialog form (role enum) |
-| Revoke invitation           | ✅                 | ✅                         |
-| API keys list               | ✅                 | ✅ table                   |
-| Create API key + one-time secret reveal | ✅      | ✅ reveal modal + copy     |
-| Revoke API key              | ✅                 | ✅                         |
-| Environments list           | ✅                 | ✅ card grid               |
-| Create environment          | ✅                 | ✅ Zod dialog form         |
-| Environment detail          | (basic)            | ✅ identity card           |
-| Audit log                   | ✅                 | ✅ category filter         |
-| Billing (plan/ents/invoices)| ✅                 | ✅ + precondition_failed UX|
-| Config / org identifiers    | partial            | ✅                         |
-| Target switching            | ✅                 | ✅ (sidebar + palette)     |
-| Dark mode                   | ❌                 | ✅ next-themes (default)   |
-| Empty states + skeletons    | minimal            | ✅ across every list       |
-| Cmd-K command palette       | ❌                 | ✅                         |
-| URL-driven scope            | sessionStorage     | ✅ `useParams`             |
-| Designed precondition_failed UX | ❌             | ✅ four reason-coded shapes|
+The product's name, API host and storage prefix are read per request from the
+Worker's `vars` (`wrangler.jsonc`, `src/lib/app-config.ts`), so one build
+serves any environment. `appName()` is the name on screen ("Keeper"), and the
+root layout renders it as `<meta name="application-name">`: the deploy smoke
+test in `component.yaml` greps the server-rendered `/` for that tag.
 
-## Notable design choices
-
-- **Tailwind 3.4 + Next 15.0 stable** rather than Tailwind v4-beta + Next 15 alpha (risk reduction).
-- **Design system co-located** in `src/components/ui/`; promoting to `packages/ui` is a future task.
-- **URL is the source of truth for scope**: `/orgs/[orgSlug]/projects/[projectSlug]/environments/[envSlug]`. We never cache scope in storage so cross-tab tenant isolation is enforced.
-- **Per-target `ApiClient` instance** constructed by `SessionProvider`, not a module singleton.
-- **Error envelope preserves `meta.requestId`** on the failure branch so `PreconditionInsight` can always surface request IDs.
-- **`NEXT_PUBLIC_DEPLOY_ENV`** mirrors the old `VITE_DEPLOY_ENV` build-time lock — when set, the target switcher is hidden.
-- **`/demo`** is a token-free showcase route used for verifier screenshots.
-- **`ZodForm`** is the canonical contracts→form proof: a single Zod schema feeds validation, types, and the rendered fields.
-
-## Designed `precondition_failed` UX
-
-Reason codes (per `ai/context/current.md`):
-
-- `limit_reached` — entitlement quota exhausted; offer upgrade.
-- `disabled` — feature exists on a higher plan; offer upgrade.
-- `not_configured` — no entitlement record; offer "talk to sales".
-- `malformed_limit` — defensive; surfaces request ID for support escalation.
-
-All four shapes are rendered on `/demo` for screenshot evidence.
-
-## Deployment
-
-Identical orun composition pattern to `apps/web-console`:
-
-- `spec.type: cloudflare-pages-turbo`
-- `outputDir: .open-next/assets` (opennextjs/cloudflare output)
-- `environmentBuildVar: NEXT_PUBLIC_DEPLOY_ENV` (was `VITE_DEPLOY_ENV`)
-- Per-env Cloudflare Pages projects: `keeper-web-console-next-{dev,stage,prod}`
-- Smoke probe identical to the existing console.
-
-Verification is via the same `verify`/`deploy` profile split, so this app
-fits cleanly into the existing platform pipeline.
+`component.yaml` builds through `scripts/console-artifact.mjs`, which uses the
+pinned prebuilt artifact only while the sources still hash to
+`console-artifact.pin.json`; any change here builds from source.

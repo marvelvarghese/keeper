@@ -2,7 +2,7 @@ apiVersion: sourceplane.io/v1
 kind: Component
 metadata:
   name: web-console-next-tests
-  description: The console's tests (navigation, organizations, audit and settings views, app config, UI components), run on dev
+  description: The Keeper app's tests (sign-in and landing rules, the redirect check, roles and members, navigation, settings links, app config, UI components), run on dev
 spec:
   type: turbo-package
   lifecycle: production
