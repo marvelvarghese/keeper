@@ -2,7 +2,7 @@ import {
   DEFAULT_APP_CONFIG,
   RUNTIME_KEYS,
   apiEdgeWorkersDevUrl,
-  consoleTitle,
+  appName,
   environmentFromHost,
   resolveAppConfig,
   type AppConfig,
@@ -19,20 +19,21 @@ const acme: Record<string, string> = {
   CONSOLE_STORAGE_PREFIX: "acme-cloud.next",
 };
 
+const cfgOf = (productName: string): AppConfig => resolveAppConfig({ CONSOLE_PRODUCT_NAME: productName });
+
 describe("resolveAppConfig", () => {
   it("with no vars is exactly the compiled-in identity", () => {
     expect(resolveAppConfig({})).toEqual(DEFAULT_APP_CONFIG);
   });
 
   it("takes each field from its runtime var", () => {
-    const cfg = resolveAppConfig({ ...acme, CONSOLE_SALES_EMAIL: "sales@acme.dev", CONSOLE_DEPLOY_ENV: "stage" });
+    const cfg = resolveAppConfig({ ...acme, CONSOLE_DEPLOY_ENV: "stage" });
     expect(cfg).toEqual({
       productName: "Acme Cloud",
       productDescription: DEFAULT_APP_CONFIG.productDescription,
       workersDevSubdomain: "acme-inc",
       apiWorkerPrefix: "acme-cloud-api-edge",
       storagePrefix: "acme-cloud.next",
-      salesEmail: "sales@acme.dev",
       deployEnv: "stage",
     });
   });
@@ -49,9 +50,8 @@ describe("resolveAppConfig", () => {
 describe("derivations follow the runtime config", () => {
   const cfg: AppConfig = resolveAppConfig(acme);
 
-  it("builds the product's api-edge URL and title", () => {
+  it("builds the product's api-edge URL", () => {
     expect(apiEdgeWorkersDevUrl("prod", cfg)).toBe("https://acme-cloud-api-edge-prod.acme-inc.workers.dev");
-    expect(consoleTitle(cfg)).toBe("Acme Cloud Console");
   });
 
   it("offers both targets when no deploy env is set", () => {
@@ -68,6 +68,24 @@ describe("derivations follow the runtime config", () => {
     expect(deployEnv(locked)).toBe("prod");
     expect(apiTargets(locked)).toEqual([{ name: "prod", url: "https://acme-cloud-api-edge-prod.acme-inc.workers.dev" }]);
     expect(isLocked(locked)).toBe(true);
+  });
+});
+
+// The name the app shows, and the one the deploy smoke test greps the
+// server-rendered `/` for (apps/web-console-next/component.yaml).
+describe("appName", () => {
+  it("is Keeper for this tree, as deployed (`keeper` in wrangler.jsonc)", () => {
+    expect(appName(DEFAULT_APP_CONFIG)).toBe("Keeper");
+    expect(appName(resolveAppConfig({ CONSOLE_PRODUCT_NAME: "keeper" }))).toBe("Keeper");
+  });
+
+  it("leaves a name that already has capitals alone", () => {
+    expect(appName(cfgOf("Acme Cloud"))).toBe("Acme Cloud");
+    expect(appName(cfgOf("iNotes"))).toBe("INotes");
+  });
+
+  it("never says Console: that was the baseline's title", () => {
+    expect(appName(DEFAULT_APP_CONFIG)).not.toMatch(/console/i);
   });
 });
 

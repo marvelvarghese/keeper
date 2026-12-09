@@ -1,0 +1,279 @@
+"use client";
+
+import * as React from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useSession, readStoredToken } from "@/lib/session";
+import { createClient, wrap } from "@/lib/api";
+import { appName } from "@/lib/app-config";
+import { CODE_LENGTH, normalizeCode, signInErrorMessage } from "@/lib/auth-errors";
+import { stashReturnTo } from "@/lib/local-state";
+import { isEmail } from "@/lib/members";
+import { resolveLanding } from "@/lib/resolve-landing";
+import { OAUTH_CALLBACK_PATH } from "@/lib/routes";
+import { CenteredScreen, FieldError } from "./centered";
+import { PROVIDER_ICONS } from "./provider-icons";
+
+interface Challenge {
+  id: string;
+  email: string;
+  /** The code itself, which only an API running with debug delivery returns. */
+  devCode: string | null;
+}
+
+/**
+ * Sign in: an email, then the six-digit code sent to it. There are no
+ * passwords, so there is no sign-up form either: a new email is a new account.
+ * Providers the API reports as configured get a button above the email field.
+ */
+export function LoginScreen() {
+  const router = useRouter();
+  const next = useSearchParams().get("next");
+  const { client, target, setToken } = useSession();
+
+  // Somebody already signed in has no business here: send them into the app.
+  // Checked once, on mount; a sign-in on this screen navigates by itself.
+  const [leaving, setLeaving] = React.useState(false);
+  const checked = React.useRef(false);
+  React.useEffect(() => {
+    if (checked.current) return;
+    checked.current = true;
+    if (!readStoredToken()) return;
+    setLeaving(true);
+    void resolveLanding(client, next).then((path) => router.replace(path));
+  }, [client, next, router]);
+
+  // Only providers the API says are configured get a button. The form waits
+  // for the answer (one small request) so the buttons never push it down.
+  const providers = useQuery({
+    queryKey: ["oauthProviders", target.url],
+    queryFn: async () => (await client.auth.listOAuthProviders()).providers,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+
+  const [challenge, setChallenge] = React.useState<Challenge | null>(null);
+  const [email, setEmail] = React.useState("");
+
+  const signedIn = React.useCallback(
+    async (token: string) => {
+      setToken(token);
+      router.replace(await resolveLanding(createClient(target, token), next));
+    },
+    [next, router, setToken, target],
+  );
+
+  const startOAuth = (providerId: string) => {
+    stashReturnTo(next);
+    window.location.href = client.auth.oauthStartUrl(
+      providerId,
+      `${window.location.origin}${OAUTH_CALLBACK_PATH}`,
+    );
+  };
+
+  return (
+    <CenteredScreen heading={`Log in to ${appName()}`}>
+      {leaving || providers.isPending ? (
+        <div aria-busy>
+          <Skeleton className="h-4 w-10" />
+          <Skeleton className="mt-1.5 h-9 w-full" />
+          <Skeleton className="mt-3 h-8 w-full" />
+        </div>
+      ) : challenge ? (
+        <CodeStep
+          challenge={challenge}
+          onSignedIn={signedIn}
+          onBack={() => setChallenge(null)}
+        />
+      ) : (
+        <>
+          {providers.data && providers.data.length > 0 ? (
+            <div className="mb-5">
+              <div className="space-y-2">
+                {providers.data.map((p) => (
+                  <Button
+                    key={p.id}
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => startOAuth(p.id)}
+                  >
+                    {PROVIDER_ICONS[p.id] ?? null}
+                    Continue with {p.displayName}
+                  </Button>
+                ))}
+              </div>
+              <div className="mt-5 flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                or
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            </div>
+          ) : null}
+          <EmailStep email={email} onEmailChange={setEmail} onChallenge={setChallenge} />
+        </>
+      )}
+    </CenteredScreen>
+  );
+}
+
+function EmailStep({
+  email,
+  onEmailChange,
+  onChallenge,
+}: {
+  email: string;
+  onEmailChange: (value: string) => void;
+  onChallenge: (challenge: Challenge) => void;
+}) {
+  const { client } = useSession();
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const address = email.trim();
+    if (!isEmail(address)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const r = await wrap(() => client.auth.loginStart({ email: address }));
+    setBusy(false);
+    if (!r.ok) {
+      setError(signInErrorMessage(r.error, "email"));
+      return;
+    }
+    onChallenge({
+      id: r.data.challengeId,
+      email: address,
+      devCode: r.data.delivery.code ?? null,
+    });
+  };
+
+  return (
+    <form onSubmit={submit} noValidate>
+      <Label htmlFor="email">Email</Label>
+      <Input
+        id="email"
+        type="email"
+        name="email"
+        autoComplete="email"
+        autoCapitalize="none"
+        spellCheck={false}
+        autoFocus
+        className="mt-1.5"
+        placeholder="you@example.com"
+        value={email}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? "email-error" : undefined}
+        onChange={(e) => {
+          onEmailChange(e.target.value);
+          if (error) setError(null);
+        }}
+      />
+      <FieldError id="email-error">{error}</FieldError>
+      <Button type="submit" className="mt-3 w-full" loading={busy}>
+        Continue
+      </Button>
+    </form>
+  );
+}
+
+function CodeStep({
+  challenge,
+  onSignedIn,
+  onBack,
+}: {
+  challenge: Challenge;
+  onSignedIn: (token: string) => Promise<void>;
+  onBack: () => void;
+}) {
+  const { client } = useSession();
+  const [code, setCode] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  // The code a request is in flight for, so typing the sixth digit and
+  // pressing Enter do not both send it.
+  const sending = React.useRef<string | null>(null);
+
+  // A refused code leaves the field ready to be typed over.
+  React.useEffect(() => {
+    if (!error) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [error]);
+
+  const submit = async (value: string) => {
+    if (value.length !== CODE_LENGTH) {
+      setError("Enter the six-digit code.");
+      return;
+    }
+    if (sending.current === value) return;
+    sending.current = value;
+    setBusy(true);
+    setError(null);
+    const r = await wrap(() => client.auth.loginComplete({ challengeId: challenge.id, code: value }));
+    if (!r.ok) {
+      sending.current = null;
+      setBusy(false);
+      setError(signInErrorMessage(r.error, "code"));
+      return;
+    }
+    // Stay busy: the next thing the person sees is the app.
+    await onSignedIn(r.data.token);
+  };
+
+  return (
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit(code);
+      }}
+    >
+      <Label htmlFor="code" className="break-words text-sm font-normal">
+        Enter the code we sent to <span className="text-foreground">{challenge.email}</span>
+      </Label>
+      <Input
+        ref={inputRef}
+        id="code"
+        name="code"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="[0-9]*"
+        maxLength={CODE_LENGTH}
+        autoFocus
+        className="mt-2 font-mono tracking-[0.3em]"
+        placeholder="000000"
+        value={code}
+        disabled={busy}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? "code-error" : challenge.devCode ? "dev-code" : undefined}
+        onChange={(e) => {
+          const value = normalizeCode(e.target.value);
+          setCode(value);
+          if (error) setError(null);
+          if (value.length === CODE_LENGTH) void submit(value);
+        }}
+      />
+      <FieldError id="code-error">{error}</FieldError>
+      {challenge.devCode ? (
+        <p id="dev-code" className="mt-2 text-xs text-muted-foreground">
+          Dev code: <span className="font-mono">{challenge.devCode}</span>
+        </p>
+      ) : null}
+      <Button type="submit" className="mt-3 w-full" loading={busy}>
+        Continue
+      </Button>
+      <Button variant="quiet" className="mt-2 w-full" disabled={busy} onClick={onBack}>
+        Use a different email
+      </Button>
+    </form>
+  );
+}

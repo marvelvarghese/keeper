@@ -2,12 +2,22 @@
 
 import * as React from "react";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { SessionProvider, useSession } from "@/lib/session";
 import { ToastProvider } from "@/components/ui/toast";
-import { CommandPaletteProvider } from "@/components/shell/command-palette";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setAppConfig, type AppConfig } from "@/lib/app-config";
+
+const FINAL_CODES = new Set([
+  "bad_request",
+  "unauthenticated",
+  "forbidden",
+  "not_found",
+  "conflict",
+  "validation_failed",
+  "precondition_failed",
+  "unsupported",
+]);
 
 function makeQueryClient(): QueryClient {
   return new QueryClient({
@@ -19,7 +29,9 @@ function makeQueryClient(): QueryClient {
         staleTime: 30_000,
         gcTime: 5 * 60_000,
         refetchOnWindowFocus: false,
-        retry: 1,
+        // One retry for a blip. An answer the API gave on purpose (not found,
+        // not signed in, not allowed) would only be given again.
+        retry: (failures, error) => failures < 1 && !FINAL_CODES.has((error as { code?: string })?.code ?? ""),
       },
     },
   });
@@ -31,18 +43,16 @@ function makeQueryClient(): QueryClient {
  */
 function CacheResetOnAuthChange() {
   const { token } = useSession();
-  const qc = React.useContext(QueryClientCtx);
+  const qc = useQueryClient();
   const prev = React.useRef(token);
   React.useEffect(() => {
     if (prev.current !== token) {
       prev.current = token;
-      qc?.clear();
+      qc.clear();
     }
   }, [token, qc]);
   return null;
 }
-
-const QueryClientCtx = React.createContext<QueryClient | null>(null);
 
 export function Providers({ config, children }: { config: AppConfig; children: React.ReactNode }) {
   // Install the runtime config the root layout resolved on the server
@@ -55,18 +65,16 @@ export function Providers({ config, children }: { config: AppConfig; children: R
   const [queryClient] = React.useState(makeQueryClient);
 
   return (
-    <NextThemesProvider attribute="class" defaultTheme="dark" enableSystem={false}>
+    // The theme follows the system; light when the system does not say. A
+    // choice made in Settings (Light / Dark) is remembered by next-themes.
+    <NextThemesProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>
-        <QueryClientCtx.Provider value={queryClient}>
-          <SessionProvider>
-            <CacheResetOnAuthChange />
-            <ToastProvider>
-              <TooltipProvider delayDuration={200}>
-                <CommandPaletteProvider>{children}</CommandPaletteProvider>
-              </TooltipProvider>
-            </ToastProvider>
-          </SessionProvider>
-        </QueryClientCtx.Provider>
+        <SessionProvider>
+          <CacheResetOnAuthChange />
+          <ToastProvider>
+            <TooltipProvider delayDuration={400}>{children}</TooltipProvider>
+          </ToastProvider>
+        </SessionProvider>
       </QueryClientProvider>
     </NextThemesProvider>
   );

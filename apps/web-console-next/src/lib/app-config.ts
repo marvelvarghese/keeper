@@ -1,7 +1,7 @@
-// Instance identity for the web console (saas-bootstrap-factory BF3 seam).
+// Instance identity for the app (saas-bootstrap-factory BF3 seam).
 //
-// Branding strings, deployment hostnames, contact addresses, and storage-key
-// namespaces live here so a new instance of the starter retargets one file.
+// Branding strings, deployment hostnames and storage-key namespaces live here
+// so a new instance of the starter retargets one file.
 // Do not add behavior — values and trivial derivations only.
 //
 // RUNTIME, NOT BUILD (saas-console-artifact CA1). Every value below can be
@@ -13,7 +13,7 @@
 // what the rebrand rewrites, so they stay this tree's own identity.
 
 export interface AppConfig {
-  /** Product/brand name shown across the console. */
+  /** Product name as deployed (`keeper`); `appName()` is how it is shown. */
   productName: string;
   /** Marketing-facing product description (document metadata). */
   productDescription: string;
@@ -23,8 +23,6 @@ export interface AppConfig {
   apiWorkerPrefix: string;
   /** Namespace prefix for console localStorage keys. */
   storagePrefix: string;
-  /** Sales contact surfaced by the billing upgrade UX. */
-  salesEmail: string;
   /** The single environment this deploy serves; unset offers every target. */
   deployEnv: string | undefined;
 }
@@ -40,11 +38,10 @@ const BUILD_DEPLOY_ENV: string | undefined =
 /** This tree's own identity: what a deploy with no runtime `vars` serves. */
 export const DEFAULT_APP_CONFIG: AppConfig = {
   productName: "keeper",
-  productDescription: "Next-gen control plane for your projects, environments, and entitlements.",
+  productDescription: "A workspace for notes and databases.",
   workersDevSubdomain: "cookpool",
   apiWorkerPrefix: "keeper-api-edge",
   storagePrefix: "keeper.next",
-  salesEmail: "sales@sourceplane.ai",
   deployEnv: BUILD_DEPLOY_ENV,
 };
 
@@ -55,7 +52,6 @@ export const RUNTIME_KEYS: Record<keyof AppConfig, string> = {
   workersDevSubdomain: "CONSOLE_WORKERS_DEV_SUBDOMAIN",
   apiWorkerPrefix: "CONSOLE_API_WORKER_PREFIX",
   storagePrefix: "CONSOLE_STORAGE_PREFIX",
-  salesEmail: "CONSOLE_SALES_EMAIL",
   deployEnv: "CONSOLE_DEPLOY_ENV",
 };
 
@@ -96,7 +92,6 @@ export function resolveAppConfig(
     workersDevSubdomain: pick("workersDevSubdomain") ?? defaults.workersDevSubdomain,
     apiWorkerPrefix: pick("apiWorkerPrefix") ?? defaults.apiWorkerPrefix,
     storagePrefix: pick("storagePrefix") ?? defaults.storagePrefix,
-    salesEmail: pick("salesEmail") ?? defaults.salesEmail,
     deployEnv: pick("deployEnv") ?? defaults.deployEnv ?? environmentFromHost(host),
   };
 }
@@ -131,9 +126,14 @@ export function setAppConfig(config: AppConfig): void {
   current = config;
 }
 
-/** Browser/document title of the console. */
-export function consoleTitle(config: AppConfig = appConfig()): string {
-  return `${config.productName} Console`;
+/**
+ * The name the app shows: the product name with a capital first letter, so the
+ * deployed `keeper` reads "Keeper" in the title, on the sign-in screen and in
+ * the web manifest. A name that already has capitals is left as it is.
+ */
+export function appName(config: AppConfig = appConfig()): string {
+  const name = config.productName.trim();
+  return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 /** api-edge workers.dev URL for a given environment name. */

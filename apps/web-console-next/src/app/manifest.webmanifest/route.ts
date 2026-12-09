@@ -1,23 +1,25 @@
-import { appConfig } from "@/lib/app-config";
+import { appConfig, appName } from "@/lib/app-config";
 
 // The web app manifest, built per request from the runtime config
-// (saas-console-artifact CA2) instead of a static file in public/, so a console
+// (saas-console-artifact CA2) instead of a static file in public/, so an app
 // built from one tree names the product it is deployed as. The root layout's
-// metadata links it at /manifest.webmanifest.
+// metadata links it at /manifest.webmanifest. The icon is the mark
+// (src/app/icon.svg), which Next serves at /icon.svg.
 export const dynamic = "force-dynamic";
 
 export function GET(): Response {
   const config = appConfig();
+  const name = appName(config);
   const manifest = {
-    name: `${config.productName} Console`,
-    short_name: config.productName,
-    description: "Control plane for your projects, environments, and entitlements.",
-    start_url: "/orgs",
+    name,
+    short_name: name,
+    description: config.productDescription,
+    start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#09090b",
-    theme_color: "#09090b",
-    orientation: "portrait-primary",
+    background_color: "#ffffff",
+    theme_color: "#ffffff",
+    icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
   };
   return new Response(JSON.stringify(manifest, null, 2), {
     headers: { "content-type": "application/manifest+json; charset=utf-8" },

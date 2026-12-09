@@ -3,17 +3,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "@web-console-next/components/ui/button";
 
 /**
- * Regression for the billing-page crash (prod/stage, "Something went wrong" on
- * load). `<Button asChild>` renders through Radix `Slot`, which requires exactly
- * ONE React element child (it runs `React.Children.only`). The button used to
- * emit a `{showSpinner ? <Loader2/> : null}` sibling unconditionally; under
- * `asChild` that `null` still counts as a second child, so `Slot` threw
- * "React.Children.only expected to receive a single React element child" the
- * moment the component rendered. The billing page's "Change plan" button is
- * `asChild`, so the page crashed on load for every org.
+ * `<Button asChild>` renders through Radix `Slot`, which requires exactly ONE
+ * React element child (it runs `React.Children.only`). A button that emits a
+ * `{loading ? <Spinner/> : null}` sibling under `asChild` makes `Slot` throw
+ * the moment it renders, even when the sibling is `null`: that crashed a whole
+ * page of the baseline. The app uses `asChild` for buttons that are links
+ * (not-found, the error screen), so the single-child contract stays locked.
  *
- * These tests render the real Button via `react-dom/server` and lock the
- * single-child contract so the regression can't return.
+ * These tests render the real Button via `react-dom/server`.
  */
 describe("Button asChild", () => {
   it("renders a single-child Slot without throwing and preserves the child element", () => {
@@ -21,12 +18,12 @@ describe("Button asChild", () => {
       React.createElement(
         Button,
         { asChild: true },
-        React.createElement("a", { href: "/orgs/acme/settings/billing/change-plan" }, "Change plan"),
+        React.createElement("a", { href: "/w/acme/home" }, "Back to Home"),
       ),
     );
     // Slot merges Button's classes onto the child <a> rather than throwing.
-    expect(html).toContain("Change plan");
-    expect(html).toContain('href="/orgs/acme/settings/billing/change-plan"');
+    expect(html).toContain("Back to Home");
+    expect(html).toContain('href="/w/acme/home"');
     expect(html).toContain("<a ");
     expect(html).not.toContain("<button");
   });

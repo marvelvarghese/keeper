@@ -1,27 +1,21 @@
-// Console-side glue for `@saas/sdk` (Task 0104).
+// App-side glue for `@saas/sdk`.
 //
-// The hand-rolled fetch/decode/envelope client that used to live here was
-// deleted; all wire I/O now goes through the typed `Keeper` resource
-// clients in `@saas/sdk`. This file keeps only what is intrinsically a
-// console concern:
+// All wire I/O goes through the typed `Keeper` resource clients in
+// `@saas/sdk`. This file keeps only what is the app's own concern:
 //
-//   - `ApiTarget` / `apiTargets` / `deployEnv` / `isLocked` — the multi-target
-//     switcher the console exposes for stage/prod parity testing. The SDK
-//     deliberately doesn't carry "which environment am I pointed at",
-//     because that's a deployment-shape decision.
-//   - `createClient` — constructs a `Keeper` against a target, wired
-//     to a bearer token (or none).
-//   - `ApiResult<T>` / `ApiErrorBody` / `wrap` — the result-envelope shape
-//     `useAsync` and the precondition-failed UX consume. `wrap` adapts a
-//     `Promise<T>` + thrown `KeeperError` into the same shape the
-//     old hand-rolled client produced, so call-site ergonomics are
-//     unchanged. NO route strings, NO header building, NO JSON decoding
-//     happens here — that all comes from the SDK.
+//   - `ApiTarget` / `apiTargets` / `deployEnv` / `isLocked` — which API this
+//     build talks to. A deploy is locked to its own environment; an unlocked
+//     build (local `next dev`) defaults to stage. The SDK deliberately doesn't
+//     carry "which environment am I pointed at".
+//   - `createClient` — constructs a `Keeper` against a target, wired to a
+//     bearer token (or none).
+//   - `ApiResult<T>` / `ApiErrorBody` / `wrap` — the result envelope the query
+//     hook and the screens consume. `wrap` adapts a `Promise<T>` + thrown
+//     `KeeperError` into it. NO route strings, NO header building, NO JSON
+//     decoding happens here — that all comes from the SDK.
 
 import { Keeper, KeeperError, type ClientOptions } from "@saas/sdk";
 import { DEPLOY_ENVIRONMENTS, apiEdgeWorkersDevUrl, appConfig, type AppConfig } from "./app-config";
-
-export type ApiClient = Keeper;
 
 export interface ApiTarget {
   name: string;
@@ -71,9 +65,8 @@ export function createClient(target: ApiTarget, token: string | null): Keeper {
 /**
  * Adapt an SDK promise into the `ApiResult<T>` envelope. Typed
  * `KeeperError` subclasses surface as `{ ok: false }` carrying the
- * same `code`/`message`/`reason`/`details`/`requestId` fields the
- * precondition-failed insight UX depends on. Network errors collapse to
- * `code: "network_error"` to match the old shape.
+ * envelope's `code`/`message`/`reason`/`details`/`requestId`. Network errors
+ * collapse to `code: "network_error"`.
  */
 export async function wrap<T>(fn: () => Promise<T>): Promise<ApiResult<T>> {
   try {
