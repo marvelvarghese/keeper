@@ -5,7 +5,7 @@ from `apps/api-edge`, deployed per environment by its CI lane.
 
 ## Bindings and wiring
 
-- **Service bindings** → `projects-worker`, `events-worker`, `config-worker`, `webhooks-worker`, `billing-worker`, `integrations-worker`, `identity-worker`, `membership-worker`, `metering-worker`, `notifications-worker` —
+- **Service bindings** → `projects-worker`, `events-worker`, `config-worker`, `webhooks-worker`, `billing-worker`, `integrations-worker`, `identity-worker`, `membership-worker`, `metering-worker`, `notifications-worker`, `pages-worker` —
   in-process RPC to sibling Workers; no public hops between contexts.
 - **Wired configuration** (resolved at deploy time from job-output
   secrets published by the infrastructure terraform; names only):
@@ -13,6 +13,27 @@ from `apps/api-edge`, deployed per environment by its CI lane.
 - **`PLATFORM_DB`** is a D1 binding. SQLite types apply: timestamps are
   ISO-8601 text, JSON is text, booleans are 0/1, and there is no
   interactive transaction (see `packages/db/src/d1`).
+
+## Pages routes
+
+`src/pages-facade.ts` forwards `/v1/organizations/{org}/pages…`, `/trash`,
+`/favorites…` and `/recents` to `pages-worker` (binding `PAGES_WORKER`) with
+the path and query string unchanged, the actor headers, and the request body
+on `POST` and `PATCH`. The body is passed on as a stream and never read at the
+edge, so there is no edge-side size limit; pages-worker enforces its own.
+
+A document save (`POST …/pages/{id}/doc`) differs from every other write in
+two ways:
+
+- **Rate limit.** It is counted under its own family, `pages_doc`: 240 a
+  minute per bearer token and 3000 a minute per organization, against 60 and
+  300 for the `pages` family and most others. An editor autosaves every second
+  or two and a session token is shared by all of a person's tabs.
+- **Idempotency.** It passes `{ idempotency: "off" }` to `replayOrExecute`: an
+  `Idempotency-Key` header on it is ignored, not validated and not forwarded,
+  and the response is never stored. Merging a Yjs update twice is a no-op, so
+  a retry needs no replay store — and a stored answer would be a stale `seq`
+  and diff of up to a megabyte, at one KV write per save.
 
 ## Boundaries
 

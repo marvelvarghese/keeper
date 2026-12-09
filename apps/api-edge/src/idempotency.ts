@@ -139,6 +139,18 @@ export function validateIdempotencyKey(
   );
 }
 
+export interface ReplayOptions {
+  /**
+   * `"off"` keeps a route out of the replay store: its `Idempotency-Key`
+   * header is neither validated nor looked up, and its response is never
+   * written to KV. For writes that are idempotent by construction and too
+   * frequent or too large to store — a document save merges a Yjs update,
+   * which changes nothing the second time, and answers with up to a megabyte
+   * of document. Default: replay as described below.
+   */
+  idempotency?: "replay" | "off";
+}
+
 /**
  * Single chokepoint for unsafe-method requests: validate the header, replay
  * a stored response on cache hit, otherwise invoke `downstream` once, store
@@ -150,7 +162,8 @@ export function validateIdempotencyKey(
  * deciding that.
  *
  * On safe methods or absent keys, this function is effectively a pass-
- * through that just calls `downstream()`.
+ * through that just calls `downstream()`. So it is for a route that passes
+ * `options.idempotency: "off"` — the rate-limit gate still runs first.
  */
 export async function replayOrExecute(
   request: Request,
@@ -158,6 +171,7 @@ export async function replayOrExecute(
   env: Env,
   routeFamily: RouteFamily,
   downstream: () => Promise<Response>,
+  options: ReplayOptions = {},
 ): Promise<Response> {
   // PERF6: time the edge gate (rate-limit + idempotency) so a single response
   // carries the full breakdown. The gate runs BEFORE the facade's own
@@ -179,7 +193,9 @@ export async function replayOrExecute(
   let response: Response;
 
   // Safe methods: never cache, never validate; pass through (still decorated).
-  if (!UNSAFE_METHODS.has(request.method)) {
+  // A route that opted out of replay is treated the same way, whatever its
+  // method: the rate limit applies, the `Idempotency-Key` header is ignored.
+  if (!UNSAFE_METHODS.has(request.method) || options.idempotency === "off") {
     response = mergeRateLimitHeaders(await downstream(), rateHeaders);
   } else {
     const parsed = parseIdempotencyKey(request.headers.get("idempotency-key"));

@@ -57,7 +57,9 @@ export type RouteFamily =
   | "billing"
   | "audit"
   | "notifications"
-  | "integrations";
+  | "integrations"
+  | "pages"
+  | "pages_doc";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -78,6 +80,12 @@ interface FamilyConfig {
  *   - `auth`: tighter — login/logout flows are the brute-force target.
  *   - everything else (writes/reads): 60/300 per minute identity/org.
  *   - `audit` is read-only and trusted further; raised to 120/600.
+ *   - `pages_doc` is one route, `POST …/pages/{id}/doc` (a document save).
+ *     An editor autosaves every second or two while someone types, and a
+ *     session token is shared by all of a person's tabs, so the identity
+ *     bucket is 240 — four tabs saving once a second, sustained. The org
+ *     bucket is 3000: fifty people doing the same. Every other pages route
+ *     (`pages`) keeps the ordinary caps.
  */
 const LIMITS: Record<RouteFamily, FamilyConfig> = {
   auth: {
@@ -119,6 +127,14 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   integrations: {
     identity: { limit: 60, windowSec: 60 },
     org: { limit: 300, windowSec: 60 },
+  },
+  pages: {
+    identity: { limit: 60, windowSec: 60 },
+    org: { limit: 300, windowSec: 60 },
+  },
+  pages_doc: {
+    identity: { limit: 240, windowSec: 60 },
+    org: { limit: 3000, windowSec: 60 },
   },
 };
 

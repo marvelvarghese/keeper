@@ -100,6 +100,10 @@
         {
           "binding": "INTEGRATIONS_WORKER",
           "service": "keeper-integrations-worker-stage"
+        },
+        {
+          "binding": "PAGES_WORKER",
+          "service": "keeper-pages-worker-stage"
         }
       ],
       "durable_objects": {
@@ -170,6 +174,10 @@
         {
           "binding": "INTEGRATIONS_WORKER",
           "service": "keeper-integrations-worker-prod"
+        },
+        {
+          "binding": "PAGES_WORKER",
+          "service": "keeper-pages-worker-prod"
         }
       ],
       "durable_objects": {
