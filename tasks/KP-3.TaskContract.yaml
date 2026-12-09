@@ -9,6 +9,7 @@ spec:
     - default/keeper/pages-worker-tests
     - default/keeper/db
     - default/keeper/db-tests
+    - default/keeper/db-migrate
     - default/keeper/contracts
     - default/keeper/contracts-tests
     - default/keeper/policy-engine

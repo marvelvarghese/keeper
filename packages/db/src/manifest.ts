@@ -188,7 +188,7 @@ export const manifest: MigrationManifest = {
       context: "pages",
       path: "200_pages_core/up.sql",
       checksum:
-        "361d8fd89338dfc3bf2779c84b3d7b088acdaa3c62db8f2d668ab271c5fa6290",
+        "8c5d16eb88005da80e18128b04dfe336757f3d9f304b5eb1afa2433f451a60de",
       description:
         "Pages persistence foundation — pages in a tree with fractional positions and a subtree-aware trash, each page's Yjs document as base64 text with a seq, the block projection rebuilt on every merge, versions, and per-member favorites and recents",
     },
