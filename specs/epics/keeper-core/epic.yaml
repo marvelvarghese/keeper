@@ -1,0 +1,44 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-core
+  key: KP
+spec:
+  title: "Keeper core: pages, databases, sharing and MCP"
+  summary: "An open-source workspace for notes and databases in the Notion mould, where a page is one shared document that people edit in the browser and agents edit over MCP."
+  state: backlog
+  milestones:
+    - name: "KP0 — the spec"
+      exitCriteria:
+        - "the doc set is on main and registered in Orunbase"
+      tasks: [KP-1]
+    - name: "KP1 — the app, pages and the block editor"
+      exitCriteria:
+        - "a new person signs up in the Keeper UI on prod, creates nested pages, writes with blocks, reloads and finds them"
+        - "an image dropped on a page is stored and shown again after reload"
+      tasks: []
+    - name: "KP2 — the MCP server"
+      exitCriteria:
+        - "Claude connects to the prod MCP URL with OAuth and creates a page the member sees in the sidebar"
+        - "an agent's edit shows in the page's history under the connection's name and can be undone"
+      tasks: []
+    - name: "KP3 — live collaboration, history and comments"
+      exitCriteria:
+        - "two browsers on one page see each other's cursors and typing within a second"
+        - "a member restores yesterday's version of a page and replies to a comment on a block"
+      tasks: []
+    - name: "KP4 — databases"
+      exitCriteria:
+        - "a member builds a task database and looks at it as a table, a board, a list and a calendar"
+        - "an agent queries that database with a filter and adds a row over MCP"
+      tasks: []
+    - name: "KP5 — sharing and search"
+      exitCriteria:
+        - "a page shared with one guest is the only page that guest can open"
+        - "a published page opens signed out, and search finds a word from any page the member can read"
+      tasks: []
+    - name: "KP6 — import, export and the open-source release"
+      exitCriteria:
+        - "a Notion export zip of 50 pages imports with its tree, and a page exports to Markdown"
+        - "the repository is public with a licence and a self-host guide that a stranger can follow"
+      tasks: []

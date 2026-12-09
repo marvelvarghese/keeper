@@ -1,0 +1,15 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-1
+spec:
+  goal: The keeper-core epic's doc set, parity ledger and first contract are on main and attached to the epic in Orunbase.
+  affects:
+    - specs/epics/keeper-core/**
+    - tasks/KP-1.TaskContract.yaml
+  doneWhen:
+    - specs/epics/keeper-core holds README, design, implementation-plan, risks, parity-check and status
+    - the epic keeper-core in Orunbase has milestones KP0 to KP6 in order
+    - orun spec push has attached the documents to the epic
+    - task KP-1 reads done after the merge
+  gates: []
