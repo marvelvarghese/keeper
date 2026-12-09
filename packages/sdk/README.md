@@ -141,7 +141,73 @@ client.projects.list(orgId)
 client.projects.get(orgId, projectId)
 client.projects.create(orgId, { name }, { idempotencyKey })
 client.projects.archive(orgId, projectId)
+
+client.pages.create(orgId, { title, parentId })
+client.pages.list(orgId, { parent, limit, cursor })   // → { pages, nextCursor }
+client.pages.get(orgId, pageId)                        // → { page, breadcrumb }
+client.pages.update(orgId, pageId, { title, parentId, afterId })
+client.pages.trash(orgId, pageId)
+client.pages.restore(orgId, pageId)
+client.pages.purge(orgId, pageId)
+client.pages.listTrash(orgId, { limit, cursor })       // → { pages, nextCursor }
+client.pages.getDoc(orgId, pageId)                     // → { state: Uint8Array, seq }
+client.pages.saveDoc(orgId, pageId, { update, stateVector }) // → { seq, update: Uint8Array }
+client.pages.pullDoc(orgId, pageId, stateVector)        // → { seq, update: Uint8Array }
+client.pages.getBlocks(orgId, pageId)
+client.pages.listFavorites(orgId)
+client.pages.addFavorite(orgId, pageId)
+client.pages.removeFavorite(orgId, pageId)
+client.pages.listRecents(orgId, { limit })
 ```
+
+### Page documents
+
+A page's content is a Yjs document. `getDoc` and `saveDoc` take and return
+`Uint8Array`s and do the base64 the wire needs; `getDocRaw` / `saveDocRaw`
+keep the wire shape, and `bytesToBase64` / `base64ToBytes` are exported.
+
+```ts
+import * as Y from "yjs";
+import { ConflictError, DocTooLargeError, PAGE_DOC_FRAGMENT } from "@saas/sdk";
+
+const REMOTE = Symbol("remote");
+const doc = new Y.Doc();
+const { state } = await client.pages.getDoc(orgId, pageId);
+Y.applyUpdate(doc, state, REMOTE);
+
+// Everything written locally since the last successful save.
+const pending: Uint8Array[] = [];
+doc.on("update", (update, origin) => {
+  if (origin !== REMOTE) pending.push(update);
+});
+// … the editor binds to doc.getXmlFragment(PAGE_DOC_FRAGMENT) …
+
+async function save(): Promise<void> {
+  const batch = pending.splice(0);
+  try {
+    const { update } = await client.pages.saveDoc(orgId, pageId, {
+      update: Y.mergeUpdates(batch),          // what the server lacks
+      stateVector: Y.encodeStateVector(doc),  // so it answers with what we lack
+    });
+    Y.applyUpdate(doc, update, REMOTE);       // one call saves and pulls
+  } catch (err) {
+    pending.unshift(...batch);                // nothing was lost: keep it
+    if (err instanceof ConflictError) {
+      // 409 conflict: others were writing. Call save() again.
+    } else if (err instanceof DocTooLargeError) {
+      // 413 doc_too_large (err.maxBytes): retrying cannot help.
+    } else throw err;
+  }
+}
+```
+
+With nothing to save, `client.pages.pullDoc(orgId, pageId, Y.encodeStateVector(doc))`
+fetches what others wrote (it is a save of an empty update, so it needs the
+same permission and counts against the same rate limit: 240 a minute per
+token). A caller that may only read polls `getDoc` instead.
+
+A document save takes no `idempotencyKey`: merging the same Yjs update twice
+changes nothing, and the edge ignores the header on that route.
 
 All request / response types are re-exported from this package; consumers do
 not need to import `@saas/contracts` directly.

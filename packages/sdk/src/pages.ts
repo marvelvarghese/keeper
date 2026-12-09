@@ -1,0 +1,421 @@
+import type {
+  CreatePageRequest,
+  CreatePageResponse,
+  DeleteFavoriteResponse,
+  GetPageDocResponse,
+  GetPageResponse,
+  ListFavoritesResponse,
+  ListPageBlocksResponse,
+  ListPagesResponse,
+  ListRecentsResponse,
+  ListTrashResponse,
+  MergePageDocRequest,
+  MergePageDocResponse,
+  PublicPage,
+  PurgePageResponse,
+  PutFavoriteResponse,
+  RestorePageResponse,
+  TrashPageResponse,
+  UpdatePageRequest,
+  UpdatePageResponse,
+} from "@saas/contracts/pages";
+
+import { base64ToBytes, bytesToBase64 } from "./base64.js";
+import type { RequestOptions, Transport } from "./transport.js";
+
+/** Query for {@link PagesClient.list}. */
+export interface ListPagesQuery {
+  /**
+   * The page whose children to list. Omit it, or pass `null` or `"root"`, for
+   * the top level.
+   */
+  parent?: string | null;
+  /** Page size (server default 50, at most 100). */
+  limit?: number;
+  /** Opaque continuation cursor: a previous call's `nextCursor`. */
+  cursor?: string;
+}
+
+/** Query for {@link PagesClient.listTrash}. */
+export interface ListTrashQuery {
+  limit?: number;
+  cursor?: string;
+}
+
+/** Query for {@link PagesClient.listRecents}. */
+export interface ListRecentsQuery {
+  /** How many to return (server default 20). */
+  limit?: number;
+}
+
+/**
+ * One page of pages, with the server's continuation cursor (`meta.cursor`).
+ * `nextCursor` is `null` when there is nothing more; otherwise pass it back
+ * as `query.cursor`.
+ */
+export interface PagesPage {
+  pages: PublicPage[];
+  nextCursor: string | null;
+}
+
+/** A page's document as {@link PagesClient.getDoc} returns it. */
+export interface PageDoc {
+  /** The whole Yjs document as one state update: `Y.applyUpdate(doc, state)`. */
+  state: Uint8Array;
+  /** Bumps by one on every merge that changes the document; 0 = none stored. */
+  seq: number;
+}
+
+/** What {@link PagesClient.saveDoc} sends. */
+export interface SaveDocInput {
+  /** A Yjs update (v1 encoding), e.g. `Y.encodeStateAsUpdate(doc, lastSyncedVector)`. */
+  update: Uint8Array;
+  /**
+   * The caller's state vector AFTER its own changes
+   * (`Y.encodeStateVector(doc)`). With it the answer holds only what the
+   * caller lacks; without it, the whole document.
+   */
+  stateVector?: Uint8Array;
+}
+
+/** What {@link PagesClient.saveDoc} returns. */
+export interface SavedDoc {
+  seq: number;
+  /** What the caller lacks, as a Yjs update. Applying it is idempotent. */
+  update: Uint8Array;
+}
+
+/**
+ * Options for a document save. There is no `idempotencyKey`: merging a Yjs
+ * update twice changes nothing, so a save is retried by sending it again, and
+ * the edge ignores the header on this route.
+ */
+export type SaveDocOptions = Omit<RequestOptions, "idempotencyKey">;
+
+/**
+ * Pages resource client: the page tree, each page's document and block
+ * projection, the trash, and the caller's own favorites and recents.
+ *
+ * Org-scoped: every method takes `orgId` (`org_…`) first. Maps to
+ * `apps/pages-worker` through the api-edge `pages-facade`.
+ *
+ * Errors beyond the baseline's: `PageNotFoundError` (404 `page_not_found`),
+ * `PageInTrashError` (409 `page_in_trash`), `PageCycleError` (409
+ * `page_cycle`) and `DocTooLargeError` (413 `doc_too_large`).
+ */
+export class PagesClient {
+  constructor(private readonly transport: Transport) {}
+
+  // -------------------------------------------------------------------------
+  // The tree
+  // -------------------------------------------------------------------------
+
+  /**
+   * POST /v1/organizations/:orgId/pages
+   *
+   * Pass `idempotencyKey` in `opts` for safe retry semantics.
+   */
+  create(
+    orgId: string,
+    body: CreatePageRequest = {},
+    opts: RequestOptions = {},
+  ): Promise<CreatePageResponse> {
+    return this.transport.request<CreatePageResponse>(
+      { method: "POST", path: `${orgPath(orgId)}/pages`, body },
+      opts,
+    );
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/pages?parent=<pageId|root>
+   *
+   * One page's children in sidebar order (each with `hasChildren`), or the
+   * top level. Cursor-paged: see {@link PagesPage}.
+   */
+  async list(
+    orgId: string,
+    query: ListPagesQuery = {},
+    opts: RequestOptions = {},
+  ): Promise<PagesPage> {
+    const params: Record<string, string | number | undefined> = {};
+    if (query.parent !== undefined) params.parent = query.parent ?? "root";
+    if (query.limit !== undefined) params.limit = query.limit;
+    if (query.cursor !== undefined) params.cursor = query.cursor;
+    const { data, meta } = await this.transport.requestWithEnvelope<ListPagesResponse>(
+      { method: "GET", path: `${orgPath(orgId)}/pages`, query: params },
+      opts,
+    );
+    return { pages: data.pages, nextCursor: meta.cursor ?? null };
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/pages/:pageId
+   *
+   * The page and its breadcrumb. For a person this also records the visit
+   * that {@link listRecents} reads.
+   */
+  get(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<GetPageResponse> {
+    return this.transport.request<GetPageResponse>(
+      { method: "GET", path: pagePath(orgId, pageId) },
+      opts,
+    );
+  }
+
+  /**
+   * PATCH /v1/organizations/:orgId/pages/:pageId
+   *
+   * Rename, re-decorate, move (`parentId`) or reorder (`afterId` /
+   * `beforeId`). Throws `PageCycleError` for a move under the page itself or
+   * one of its descendants, `PageInTrashError` for a page in the trash.
+   */
+  update(
+    orgId: string,
+    pageId: string,
+    body: UpdatePageRequest,
+    opts: RequestOptions = {},
+  ): Promise<UpdatePageResponse> {
+    return this.transport.request<UpdatePageResponse>(
+      { method: "PATCH", path: pagePath(orgId, pageId), body },
+      opts,
+    );
+  }
+
+  /**
+   * DELETE /v1/organizations/:orgId/pages/:pageId
+   *
+   * Moves the page and its live descendants to the trash.
+   */
+  trash(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<TrashPageResponse> {
+    return this.transport.request<TrashPageResponse>(
+      { method: "DELETE", path: pagePath(orgId, pageId) },
+      opts,
+    );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/pages/:pageId/restore
+   *
+   * Brings back exactly what that trashing took. Only the page that was
+   * trashed can be restored — for a page that went with an enclosing one,
+   * `PageInTrashError.trashedRoot` names the page to restore instead.
+   */
+  restore(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<RestorePageResponse> {
+    return this.transport.request<RestorePageResponse>(
+      { method: "POST", path: `${pagePath(orgId, pageId)}/restore` },
+      opts,
+    );
+  }
+
+  /**
+   * DELETE /v1/organizations/:orgId/pages/:pageId?permanent=1
+   *
+   * Deletes a page that is in the trash, with its subtree, for good. A page
+   * that is not in the trash answers `ConflictError`.
+   */
+  purge(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PurgePageResponse> {
+    return this.transport.request<PurgePageResponse>(
+      { method: "DELETE", path: pagePath(orgId, pageId), query: { permanent: 1 } },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/trash — trashed roots, newest first. */
+  async listTrash(
+    orgId: string,
+    query: ListTrashQuery = {},
+    opts: RequestOptions = {},
+  ): Promise<PagesPage> {
+    const params: Record<string, string | number | undefined> = {};
+    if (query.limit !== undefined) params.limit = query.limit;
+    if (query.cursor !== undefined) params.cursor = query.cursor;
+    const { data, meta } = await this.transport.requestWithEnvelope<ListTrashResponse>(
+      { method: "GET", path: `${orgPath(orgId)}/trash`, query: params },
+      opts,
+    );
+    return { pages: data.pages, nextCursor: meta.cursor ?? null };
+  }
+
+  // -------------------------------------------------------------------------
+  // The document
+  // -------------------------------------------------------------------------
+
+  /**
+   * GET /v1/organizations/:orgId/pages/:pageId/doc
+   *
+   * The whole document as bytes, ready for `Y.applyUpdate`.
+   */
+  async getDoc(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PageDoc> {
+    const raw = await this.getDocRaw(orgId, pageId, opts);
+    return { state: base64ToBytes(raw.state), seq: raw.seq };
+  }
+
+  /** {@link getDoc} with the wire shape: `state` stays base64. */
+  getDocRaw(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<GetPageDocResponse> {
+    return this.transport.request<GetPageDocResponse>(
+      { method: "GET", path: `${pagePath(orgId, pageId)}/doc` },
+      opts,
+    );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/pages/:pageId/doc
+   *
+   * Merge a Yjs update into the page's document, and pull what others wrote:
+   * apply the returned `update` to the local document. One call is both the
+   * save and the pull.
+   *
+   * Errors to branch on:
+   * - `ConflictError` (409 `conflict`): the page was being written by others
+   *   and the server gave up merging. Nothing was lost — send the same update
+   *   again.
+   * - `DocTooLargeError` (413 `doc_too_large`): the merged document would
+   *   exceed `maxBytes`. Retrying cannot help; stop saving and tell the user.
+   * - `PageInTrashError` (409 `page_in_trash`): the page is read-only until
+   *   it is restored.
+   * - `RateLimitError` (429): wait `retryAfterSeconds`, then send again.
+   */
+  async saveDoc(
+    orgId: string,
+    pageId: string,
+    input: SaveDocInput,
+    opts: SaveDocOptions = {},
+  ): Promise<SavedDoc> {
+    const body: MergePageDocRequest = { update: bytesToBase64(input.update) };
+    if (input.stateVector !== undefined) body.stateVector = bytesToBase64(input.stateVector);
+    const raw = await this.saveDocRaw(orgId, pageId, body, opts);
+    return { seq: raw.seq, update: base64ToBytes(raw.update) };
+  }
+
+  /**
+   * Pull what others wrote without saving anything: a {@link saveDoc} of an
+   * empty update. Pass `Y.encodeStateVector(doc)` to get only what the local
+   * document lacks; without it the answer is the whole document.
+   *
+   * It is a POST to the document route, so it needs the right to edit the
+   * page and counts as a document save for rate limiting. A caller that may
+   * only read uses {@link getDoc}.
+   */
+  pullDoc(
+    orgId: string,
+    pageId: string,
+    stateVector?: Uint8Array,
+    opts: SaveDocOptions = {},
+  ): Promise<SavedDoc> {
+    const input: SaveDocInput = { update: EMPTY_YJS_UPDATE };
+    if (stateVector !== undefined) input.stateVector = stateVector;
+    return this.saveDoc(orgId, pageId, input, opts);
+  }
+
+  /** {@link saveDoc} with the wire shape: `update` and `stateVector` stay base64. */
+  saveDocRaw(
+    orgId: string,
+    pageId: string,
+    body: MergePageDocRequest,
+    opts: SaveDocOptions = {},
+  ): Promise<MergePageDocResponse> {
+    return this.transport.request<MergePageDocResponse>(
+      { method: "POST", path: `${pagePath(orgId, pageId)}/doc`, body },
+      withoutIdempotencyKey(opts),
+    );
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/pages/:pageId/blocks
+   *
+   * The document's blocks, flattened in document order, with the `seq` they
+   * were projected from.
+   */
+  getBlocks(
+    orgId: string,
+    pageId: string,
+    opts: RequestOptions = {},
+  ): Promise<ListPageBlocksResponse> {
+    return this.transport.request<ListPageBlocksResponse>(
+      { method: "GET", path: `${pagePath(orgId, pageId)}/blocks` },
+      opts,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Favorites and recents — the caller's own
+  // -------------------------------------------------------------------------
+
+  /** GET /v1/organizations/:orgId/favorites */
+  listFavorites(orgId: string, opts: RequestOptions = {}): Promise<ListFavoritesResponse> {
+    return this.transport.request<ListFavoritesResponse>(
+      { method: "GET", path: `${orgPath(orgId)}/favorites` },
+      opts,
+    );
+  }
+
+  /**
+   * PUT /v1/organizations/:orgId/favorites/:pageId
+   *
+   * Idempotent: a page that is already a favorite keeps its place.
+   */
+  addFavorite(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PutFavoriteResponse> {
+    return this.transport.request<PutFavoriteResponse>(
+      { method: "PUT", path: favoritePath(orgId, pageId) },
+      opts,
+    );
+  }
+
+  /**
+   * DELETE /v1/organizations/:orgId/favorites/:pageId
+   *
+   * Idempotent: `removed` is false when the page was not a favorite.
+   */
+  removeFavorite(
+    orgId: string,
+    pageId: string,
+    opts: RequestOptions = {},
+  ): Promise<DeleteFavoriteResponse> {
+    return this.transport.request<DeleteFavoriteResponse>(
+      { method: "DELETE", path: favoritePath(orgId, pageId) },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/recents — most recently opened first. */
+  listRecents(
+    orgId: string,
+    query: ListRecentsQuery = {},
+    opts: RequestOptions = {},
+  ): Promise<ListRecentsResponse> {
+    const params: Record<string, string | number | undefined> = {};
+    if (query.limit !== undefined) params.limit = query.limit;
+    return this.transport.request<ListRecentsResponse>(
+      { method: "GET", path: `${orgPath(orgId)}/recents`, query: params },
+      opts,
+    );
+  }
+}
+
+/** `Y.encodeStateAsUpdate(new Y.Doc())`: a Yjs update (v1) that holds nothing. */
+const EMPTY_YJS_UPDATE = new Uint8Array([0, 0]);
+
+function orgPath(orgId: string): string {
+  return `/v1/organizations/${encodeURIComponent(orgId)}`;
+}
+
+function pagePath(orgId: string, pageId: string): string {
+  return `${orgPath(orgId)}/pages/${encodeURIComponent(pageId)}`;
+}
+
+function favoritePath(orgId: string, pageId: string): string {
+  return `${orgPath(orgId)}/favorites/${encodeURIComponent(pageId)}`;
+}
+
+/**
+ * Drop an `idempotencyKey` that reached a document save anyway (a general
+ * `RequestOptions` object passed along): the options type leaves it out, the
+ * compiler does not stop a wider object.
+ */
+function withoutIdempotencyKey(opts: RequestOptions): RequestOptions {
+  if (opts.idempotencyKey === undefined) return opts;
+  const rest: RequestOptions = {};
+  if (opts.signal !== undefined) rest.signal = opts.signal;
+  if (opts.requestId !== undefined) rest.requestId = opts.requestId;
+  if (opts.headers !== undefined) rest.headers = opts.headers;
+  return rest;
+}

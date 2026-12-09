@@ -4,13 +4,15 @@
 //   { error: { code: string, message: string, details: object, requestId?: string } }
 // where `code` is one of `ERROR_CODES` from `@saas/contracts/errors`. Unknown
 // codes (forward compatibility) fall back to the generic `KeeperError`
-// base class with the raw envelope preserved.
+// base class with the raw envelope preserved. pages-worker's own codes
+// (`PAGE_ERROR_CODES` from `@saas/contracts/pages`) have classes too.
 //
 // `RateLimitError` decodes the `Retry-After` and `X-RateLimit-{Limit,Remaining,
 // Reset}-<scope>` headers Task 0097 (B3 second half) emits. Header decoding is
 // defensive: missing headers yield `null`, never throw.
 
 import { ERROR_CODES, type ErrorCode } from "@saas/contracts/errors";
+import { PAGE_ERROR_CODES } from "@saas/contracts/pages";
 
 /** Raw error envelope as it comes off the wire. */
 export interface ErrorEnvelope {
@@ -122,6 +124,61 @@ export class InternalError extends KeeperError {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Pages (`client.pages`) — the codes pages-worker adds to the baseline's
+// ---------------------------------------------------------------------------
+
+/** 404 `page_not_found`: no such page in this organization. */
+export class PageNotFoundError extends NotFoundError {
+  constructor(init: KeeperErrorInit) {
+    super(init);
+    this.name = "PageNotFoundError";
+  }
+}
+
+/**
+ * 409 `page_in_trash`: a write to a page that is in the trash, or a restore
+ * of a page that went to the trash with an enclosing one.
+ *
+ * Deliberately NOT a `ConflictError`: a 409 `conflict` on a document save
+ * means "send it again", and this does not.
+ */
+export class PageInTrashError extends KeeperError {
+  /** The page to restore instead, when the server names one (`pg_…`). */
+  readonly trashedRoot: string | null;
+
+  constructor(init: KeeperErrorInit) {
+    super(init);
+    this.name = "PageInTrashError";
+    const raw = init.envelope.details["trashedRoot"];
+    this.trashedRoot = typeof raw === "string" ? raw : null;
+  }
+}
+
+/** 409 `page_cycle`: a move that would put a page under itself or a descendant. */
+export class PageCycleError extends KeeperError {
+  constructor(init: KeeperErrorInit) {
+    super(init);
+    this.name = "PageCycleError";
+  }
+}
+
+/**
+ * 413 `doc_too_large`: the merged document would exceed the size limit.
+ * Sending the update again cannot succeed.
+ */
+export class DocTooLargeError extends KeeperError {
+  /** The limit in bytes of encoded document, when the server states it. */
+  readonly maxBytes: number | null;
+
+  constructor(init: KeeperErrorInit) {
+    super(init);
+    this.name = "DocTooLargeError";
+    const raw = init.envelope.details["maxBytes"];
+    this.maxBytes = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+  }
+}
+
 /** Per-scope rate-limit window (org or identity). */
 export interface RateLimitWindow {
   scope: "org" | "identity";
@@ -185,6 +242,19 @@ export async function decodeError(
     requestId,
     response,
   };
+
+  switch (envelope.code) {
+    case PAGE_ERROR_CODES.PAGE_NOT_FOUND:
+      return new PageNotFoundError(init);
+    case PAGE_ERROR_CODES.PAGE_IN_TRASH:
+      return new PageInTrashError(init);
+    case PAGE_ERROR_CODES.PAGE_CYCLE:
+      return new PageCycleError(init);
+    case PAGE_ERROR_CODES.DOC_TOO_LARGE:
+      return new DocTooLargeError(init);
+    default:
+      break;
+  }
 
   switch (envelope.code as ErrorCode) {
     case ERROR_CODES.BAD_REQUEST:
