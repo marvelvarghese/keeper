@@ -46,8 +46,8 @@ spec:
   # the infra components; wire-live renders the wrangler template from
   # these instead of Secrets Manager documents.
   secretEnv:
-    WIRING_CLOUDFLARE_D1_STAGE: "secret://ws_E6DGPGYZ/keeper/stage/WIRING_CLOUDFLARE_D1"
-    WIRING_CLOUDFLARE_D1_PROD: "secret://ws_E6DGPGYZ/keeper/prod/WIRING_CLOUDFLARE_D1"
+    WIRING_CLOUDFLARE_D1_STAGE: "secret://ws_P02N2KWX/keeper/stage/WIRING_CLOUDFLARE_D1"
+    WIRING_CLOUDFLARE_D1_PROD: "secret://ws_P02N2KWX/keeper/prod/WIRING_CLOUDFLARE_D1"
 
   subscribe:
     environments:
