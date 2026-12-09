@@ -1,0 +1,836 @@
+import * as Y from "yjs";
+import { PAGE_DOC_FRAGMENT, PAGE_DOC_MAX_BYTES } from "@saas/contracts/pages";
+import { createPagesRepository, type PagesRepository } from "@saas/db/pages";
+import {
+  appendBlocksUpdate,
+  buildAppendBlocksUpdate,
+  mergeUpdate,
+  readBlocks,
+} from "@pages-worker/doc/merge";
+import { inlineText, projectBlocks } from "@pages-worker/doc/project";
+import {
+  AGENT,
+  BUILDER,
+  ORG_A,
+  OWNER,
+  Tab,
+  createWorld,
+  executorFor,
+  fromBase64,
+  pageUuid,
+  toBase64,
+  type World,
+} from "./harness";
+
+let world: World;
+
+beforeEach(() => {
+  world = createWorld();
+});
+
+afterEach(() => {
+  world.close();
+});
+
+async function createPage(title = "Doc"): Promise<string> {
+  const res = await world.call("POST", "/pages", { body: { title } });
+  expect(res.status).toBe(201);
+  return res.body.data.page.id as string;
+}
+
+/** Save a tab's pending edits over HTTP and apply what the server sends back. */
+async function save(tab: Tab, page: string, actor = OWNER): Promise<number> {
+  const res = await world.call("POST", `/pages/${page}/doc`, {
+    actor,
+    body: { update: toBase64(tab.takeUpdate()), stateVector: toBase64(tab.stateVector()) },
+  });
+  expect(res.status).toBe(200);
+  tab.receive(res.body.data.update);
+  return res.body.data.seq as number;
+}
+
+/** Open a page in a new tab: load the stored document. */
+async function open(page: string): Promise<Tab> {
+  const res = await world.call("GET", `/pages/${page}/doc`);
+  expect(res.status).toBe(200);
+  const tab = new Tab();
+  tab.receive(res.body.data.state);
+  return tab;
+}
+
+/** Open a page and make its document exactly these blocks, saved. */
+async function write(page: string, ...blocks: Parameters<Tab["replace"]>): Promise<Tab> {
+  const tab = await open(page);
+  await tab.replace(...blocks);
+  await save(tab, page);
+  return tab;
+}
+
+async function blockTexts(page: string): Promise<string[]> {
+  const res = await world.call("GET", `/pages/${page}/blocks`);
+  expect(res.status).toBe(200);
+  return (res.body.data.blocks as Array<{ text: string }>).map((b) => b.text);
+}
+
+function versions(): Array<{ reason: string; actor: string; actor_type: string; created_at: string }> {
+  return world.database.db
+    .prepare("SELECT reason, actor, actor_type, created_at FROM kp_page_versions ORDER BY created_at, rowid")
+    .all() as Array<{ reason: string; actor: string; actor_type: string; created_at: string }>;
+}
+
+describe("the document over HTTP", () => {
+  it("starts seeded: one empty paragraph at seq 1, the same for every reader", async () => {
+    const page = await createPage();
+    const first = await open(page);
+    const second = await open(page);
+    expect(await first.texts()).toEqual([""]);
+    expect((await first.blocks())[0]!.id).toBe((await second.blocks())[0]!.id);
+    expect((await world.call("GET", `/pages/${page}/doc`)).body.data.seq).toBe(1);
+  });
+
+  it("answers an empty document at seq 0 for a page that has none", async () => {
+    const page = await createPage();
+    world.database.db.exec("DELETE FROM kp_page_docs; DELETE FROM kp_blocks;");
+    const res = await world.call("GET", `/pages/${page}/doc`);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ state: toBase64(Y.encodeStateAsUpdate(new Y.Doc())), seq: 0 });
+    const blocks = await world.call("GET", `/pages/${page}/blocks`);
+    expect(blocks.body.data).toEqual({ blocks: [], seq: 0 });
+
+    // And the first merge on it starts from nothing.
+    const tab = new Tab();
+    await tab.append({ type: "paragraph", content: "first ever" });
+    expect(await save(tab, page)).toBe(1);
+    expect(await blockTexts(page)).toEqual(["first ever"]);
+  });
+
+  it("round-trips: merge an update, read the document and its blocks back", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    await tab.replace(
+      { type: "heading", props: { level: 2 }, content: "Plan" },
+      { type: "paragraph", content: "First paragraph" },
+    );
+
+    const seq = await save(tab, page);
+    expect(seq).toBe(2);
+
+    // A second reader gets exactly the same document.
+    const reader = await open(page);
+    expect(await reader.texts()).toEqual(["Plan", "First paragraph"]);
+    expect(toBase64(Y.encodeStateAsUpdate(reader.doc))).toBe(toBase64(Y.encodeStateAsUpdate(tab.doc)));
+
+    const blocks = await world.call("GET", `/pages/${page}/blocks`);
+    expect(blocks.body.data.seq).toBe(2);
+    expect(blocks.body.data.blocks).toEqual([
+      expect.objectContaining({ position: 0, depth: 0, parentId: null, type: "heading", text: "Plan" }),
+      expect.objectContaining({ position: 1, depth: 0, parentId: null, type: "paragraph", text: "First paragraph" }),
+    ]);
+    expect(blocks.body.data.blocks[0].props).toMatchObject({ level: 2 });
+    expect(blocks.body.data.blocks[0].id).toEqual((await tab.blocks())[0]!.id);
+  });
+
+  it("bumps the page's updated_at and updated_by, and seq by one per merge", async () => {
+    const page = await createPage();
+    const before = (await world.call("GET", `/pages/${page}`)).body.data.page;
+    await new Promise((resolveTimer) => setTimeout(resolveTimer, 5));
+
+    const tab = await open(page);
+    tab.type(0, "one");
+    expect(await save(tab, page, BUILDER)).toBe(2);
+    tab.type(0, " two");
+    expect(await save(tab, page, BUILDER)).toBe(3);
+
+    const after = (await world.call("GET", `/pages/${page}`)).body.data.page;
+    expect(after.updatedBy).toBe(BUILDER.subjectId);
+    expect(after.createdBy).toBe(OWNER.subjectId);
+    expect(after.updatedAt > before.updatedAt).toBe(true);
+    expect(await blockTexts(page)).toEqual(["one two"]);
+  });
+
+  it("writes the document, the page, the version and the projection in ONE batch", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    tab.type(0, "atomic");
+    world.database.batches.length = 0;
+    await save(tab, page);
+
+    // Exactly one batch for the merge: no statement of it ran on its own.
+    expect(world.database.batches).toHaveLength(1);
+    const tables = world.database.batches[0]!.map((sql) => /(?:INTO|UPDATE|FROM)\s+(kp_\w+)/.exec(sql)?.[1]);
+    expect(tables).toEqual(["kp_page_docs", "kp_pages", "kp_page_versions", "kp_blocks", "kp_blocks"]);
+  });
+
+  it("writes nothing and keeps seq when the update changes nothing", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    tab.type(0, "once");
+    const update = toBase64(tab.takeUpdate());
+    const first = await world.call("POST", `/pages/${page}/doc`, { body: { update } });
+    expect(first.body.data.seq).toBe(2);
+
+    world.database.batches.length = 0;
+    // A replay of the same update, and an empty update.
+    const replay = await world.call("POST", `/pages/${page}/doc`, { body: { update } });
+    const empty = await world.call("POST", `/pages/${page}/doc`, {
+      body: { update: toBase64(Y.encodeStateAsUpdate(new Y.Doc())) },
+    });
+    expect(replay.body.data.seq).toBe(2);
+    expect(empty.body.data.seq).toBe(2);
+    expect(world.database.batches).toHaveLength(0);
+    expect(await blockTexts(page)).toEqual(["once"]);
+  });
+
+  it("returns the whole document when the caller sends no state vector", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    tab.type(0, "everything");
+    const res = await world.call("POST", `/pages/${page}/doc`, { body: { update: toBase64(tab.takeUpdate()) } });
+    const fresh = new Tab();
+    fresh.receive(res.body.data.update);
+    expect(await fresh.texts()).toEqual(["everything"]);
+  });
+
+  it("validates the body", async () => {
+    const page = await createPage();
+    const cases: Array<[unknown, string]> = [
+      [{}, "update"],
+      [{ update: "" }, "update"],
+      [{ update: "not base64 !!!" }, "update"],
+      // Valid base64, but not a Yjs update.
+      [{ update: toBase64(new Uint8Array([9, 9, 9, 250, 1, 2])) }, "update"],
+      [{ update: "AAA=", stateVector: 12 }, "stateVector"],
+      [{ update: "AAA=", stateVector: "***" }, "stateVector"],
+    ];
+    for (const [body, field] of cases) {
+      const res = await world.call("POST", `/pages/${page}/doc`, { body });
+      expect({ body, status: res.status }).toEqual({ body, status: 422 });
+      expect(Object.keys((res.body.error?.details as { fields: object }).fields)).toEqual([field]);
+    }
+    expect((await world.call("POST", `/pages/${page}/doc`, { rawBody: "nope" })).status).toBe(422);
+    // Nothing but the seed was ever written.
+    expect((await world.call("GET", `/pages/${page}/doc`)).body.data.seq).toBe(1);
+  });
+
+  it("refuses to write to a page in the trash but still lets it be read", async () => {
+    const page = await createPage();
+    const tab = await write(page, { type: "paragraph", content: "kept" });
+    await world.call("DELETE", `/pages/${page}`);
+
+    tab.type(0, " and more");
+    const res = await world.call("POST", `/pages/${page}/doc`, { body: { update: toBase64(tab.takeUpdate()) } });
+    expect(res.status).toBe(409);
+    expect(res.body.error?.code).toBe("page_in_trash");
+
+    expect((await world.call("GET", `/pages/${page}/doc`)).body.data.seq).toBe(2);
+    expect(await blockTexts(page)).toEqual(["kept"]);
+  });
+
+  it("answers page_not_found for a page that does not exist", async () => {
+    const ghost = "pg_00000000000000000000000000000000";
+    for (const [method, path, body] of [
+      ["GET", `/pages/${ghost}/doc`, undefined],
+      ["POST", `/pages/${ghost}/doc`, { update: "AAA=" }],
+      ["GET", `/pages/${ghost}/blocks`, undefined],
+    ] as const) {
+      const res = await world.call(method, path, { body });
+      expect(res.status).toBe(404);
+      expect(res.body.error?.code).toBe("page_not_found");
+    }
+  });
+});
+
+describe("two tabs, no live connection", () => {
+  it("on a brand-new page both start from the seeded root, so both first edits land in one tree", async () => {
+    const page = await createPage();
+    const a = await open(page);
+    const b = await open(page);
+    a.type(0, "typed in A");
+    await b.append({ type: "paragraph", content: "added in B" });
+    await save(a, page);
+    await save(b, page);
+    await save(a, page);
+    expect(await a.texts()).toEqual(["typed in A", "added in B"]);
+    expect(await b.texts()).toEqual(["typed in A", "added in B"]);
+    expect(a.doc.getXmlFragment(PAGE_DOC_FRAGMENT).length).toBe(1);
+    expect(await blockTexts(page)).toEqual(["typed in A", "added in B"]);
+  });
+
+  it("WITHOUT the seed, two independent first writes would each create their own root", async () => {
+    // This is the hazard seedDoc exists to remove, pinned down: neither update
+    // is lost by the merge, but the document ends up with two roots and an
+    // editor (and so the projection) reads only one of them.
+    const page = await createPage();
+    world.database.db.exec("DELETE FROM kp_page_docs; DELETE FROM kp_blocks;");
+    const a = new Tab();
+    const b = new Tab();
+    await a.append({ type: "paragraph", content: "root made by A" });
+    await b.append({ type: "paragraph", content: "root made by B" });
+    await save(a, page);
+    await save(b, page);
+
+    const merged = await open(page);
+    expect(merged.doc.getXmlFragment(PAGE_DOC_FRAGMENT).length).toBe(2);
+    expect(await blockTexts(page)).toHaveLength(1);
+  });
+
+  it("converge by saving: each save returns what that tab lacks", async () => {
+    const page = await createPage();
+    await write(page, { type: "paragraph", content: "Shared start" });
+
+    const a = await open(page);
+    const b = await open(page);
+
+    // Both edit before either saves.
+    await a.append({ type: "paragraph", content: "from tab A" });
+    b.type(0, " — edited in tab B");
+
+    expect(await save(a, page)).toBe(3);
+    // B's save carries B's edit up and brings A's block down.
+    expect(await save(b, page)).toBe(4);
+    expect(await b.texts()).toEqual(["Shared start — edited in tab B", "from tab A"]);
+
+    // A has not heard of B's edit yet; its next save (even with nothing new) fetches it.
+    expect(await a.texts()).toEqual(["Shared start", "from tab A"]);
+    expect(await save(a, page)).toBe(4);
+    expect(await a.texts()).toEqual(["Shared start — edited in tab B", "from tab A"]);
+
+    expect(await blockTexts(page)).toEqual(["Shared start — edited in tab B", "from tab A"]);
+    expect(toBase64(Y.encodeStateAsUpdate(a.doc))).toBe(toBase64(Y.encodeStateAsUpdate(b.doc)));
+  });
+});
+
+describe("mergeUpdate under concurrency", () => {
+  /**
+   * Holds every `getPageDoc` until `readers` merges have all read, so they are
+   * guaranteed to have read the SAME seq before any of them writes — the exact
+   * overlap the optimistic check exists for.
+   */
+  function overlapping(repo: PagesRepository, readers: number) {
+    let arrived = 0;
+    let release!: () => void;
+    const allRead = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+    const stats = { saves: 0, conflicts: 0 };
+    const wrapped: PagesRepository = {
+      ...repo,
+      async getPageDoc(orgId, pageId) {
+        const result = await repo.getPageDoc(orgId, pageId);
+        arrived += 1;
+        if (arrived <= readers) {
+          if (arrived === readers) release();
+          await allRead;
+        }
+        return result;
+      },
+      async saveDoc(input) {
+        stats.saves += 1;
+        const result = await repo.saveDoc(input);
+        if (!result.ok && result.error.kind === "conflict") stats.conflicts += 1;
+        return result;
+      },
+    };
+    return { repo: wrapped, stats };
+  }
+
+  it("keeps both of two overlapping updates to one page", async () => {
+    const page = await createPage();
+    const pageId = pageUuid(page);
+    await write(page, { type: "paragraph", content: "base" });
+
+    const a = await open(page);
+    const b = await open(page);
+    await a.append({ type: "paragraph", content: "edit A" });
+    await b.append({ type: "heading", content: "edit B" });
+
+    const executor = executorFor(world.database);
+    const { repo, stats } = overlapping(createPagesRepository(executor), 2);
+
+    const [first, second] = await Promise.all([
+      mergeUpdate(executor, { orgId: ORG_A, pageId, update: a.takeUpdate(), actor: OWNER }, { repo }),
+      mergeUpdate(executor, { orgId: ORG_A, pageId, update: b.takeUpdate(), actor: BUILDER }, { repo }),
+    ]);
+
+    expect(first.ok && second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+    // Both read seq 2. One wrote seq 3; the other lost the check, re-read and wrote seq 4.
+    expect(stats).toEqual({ saves: 3, conflicts: 1 });
+    expect([first.value.seq, second.value.seq].sort()).toEqual([3, 4]);
+
+    // Both edits are in the stored document …
+    const reader = await open(page);
+    const texts = await reader.texts();
+    expect(texts[0]).toBe("base");
+    expect([...texts].sort()).toEqual(["base", "edit A", "edit B"]);
+    // … and in the projection, which matches the document block for block.
+    expect(await blockTexts(page)).toEqual(texts);
+    expect((await world.call("GET", `/pages/${page}/doc`)).body.data.seq).toBe(4);
+  });
+
+  it("keeps all of five overlapping updates", async () => {
+    const page = await createPage();
+    const pageId = pageUuid(page);
+    const executor = executorFor(world.database);
+    const { repo, stats } = overlapping(createPagesRepository(executor), 5);
+
+    const tabs = await Promise.all(
+      [0, 1, 2, 3, 4].map(async (n) => {
+        const tab = await open(page);
+        await tab.append({ type: "paragraph", content: `writer ${n}` });
+        return tab;
+      }),
+    );
+    const results = await Promise.all(
+      tabs.map((tab) => mergeUpdate(executor, { orgId: ORG_A, pageId, update: tab.takeUpdate(), actor: OWNER }, { repo })),
+    );
+
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(results.map((r) => (r.ok ? r.value.seq : -1)).sort()).toEqual([2, 3, 4, 5, 6]);
+    // 5 + 4 + 3 + 2 + 1 attempts: each round one writer wins.
+    expect(stats).toEqual({ saves: 15, conflicts: 10 });
+    expect((await blockTexts(page)).sort()).toEqual(["", ...[0, 1, 2, 3, 4].map((n) => `writer ${n}`)]);
+    expect(world.database.count("kp_page_docs")).toBe(1);
+  });
+
+  it("gives up with a conflict, having written nothing, when it never wins", async () => {
+    const page = await createPage();
+    const pageId = pageUuid(page);
+    const executor = executorFor(world.database);
+    const real = createPagesRepository(executor);
+    let saves = 0;
+    const repo: PagesRepository = {
+      ...real,
+      async saveDoc() {
+        saves += 1;
+        return { ok: false, error: { kind: "conflict", entity: "page_doc" } };
+      },
+    };
+    const tab = await open(page);
+    tab.type(0, "unlucky");
+    const result = await mergeUpdate(executor, { orgId: ORG_A, pageId, update: tab.takeUpdate(), actor: OWNER }, { repo });
+    expect(result).toEqual({ ok: false, error: "conflict" });
+    expect(saves).toBe(5);
+  });
+
+  it("notices a page trashed between its read and its write", async () => {
+    const page = await createPage();
+    const pageId = pageUuid(page);
+    const executor = executorFor(world.database);
+    const real = createPagesRepository(executor);
+    let trashed = false;
+    const repo: PagesRepository = {
+      ...real,
+      async saveDoc(input) {
+        if (!trashed) {
+          trashed = true;
+          await real.trashPage(ORG_A, pageId, new Date());
+        }
+        return real.saveDoc(input);
+      },
+    };
+    const tab = await open(page);
+    tab.type(0, "too late");
+    const result = await mergeUpdate(executor, { orgId: ORG_A, pageId, update: tab.takeUpdate(), actor: OWNER }, { repo });
+    expect(result).toEqual({ ok: false, error: "page_in_trash" });
+    // Still only the seed: the losing batch wrote nothing at all.
+    expect(world.database.count("kp_page_docs", "seq = 1")).toBe(1);
+    expect(await blockTexts(page)).toEqual([""]);
+  });
+});
+
+describe("versions", () => {
+  const T0 = new Date("2026-03-01T10:00:00.000Z");
+  const minutes = (n: number) => new Date(T0.getTime() + n * 60_000);
+
+  async function mergeAt(page: string, tab: Tab, at: Date, actor = OWNER) {
+    const result = await mergeUpdate(
+      executorFor(world.database),
+      { orgId: ORG_A, pageId: pageUuid(page), update: tab.takeUpdate(), actor },
+      { now: () => at },
+    );
+    expect(result.ok).toBe(true);
+  }
+
+  it("snapshots a person's edits at most once every ten minutes", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    tab.type(0, "a");
+
+    // No version yet (the seed writes none) → the first merge writes one.
+    expect(versions()).toEqual([]);
+    await mergeAt(page, tab, T0);
+    expect(versions().map((v) => v.reason)).toEqual(["autosave"]);
+
+    // Within ten minutes of the newest version: none.
+    for (const at of [minutes(1), minutes(5), minutes(10)]) {
+      tab.type(0, "b");
+      await mergeAt(page, tab, at);
+    }
+    expect(versions()).toHaveLength(1);
+
+    // The newest version is now older than ten minutes → a second one.
+    tab.type(0, "c");
+    await mergeAt(page, tab, new Date(minutes(10).getTime() + 1));
+    expect(versions().map((v) => [v.reason, v.created_at])).toEqual([
+      ["autosave", "2026-03-01T10:00:00.000Z"],
+      ["autosave", "2026-03-01T10:10:00.001Z"],
+    ]);
+    expect(versions()[1]).toMatchObject({ actor: OWNER.subjectId, actor_type: "user" });
+
+    // And the window restarts from that version.
+    tab.type(0, "d");
+    await mergeAt(page, tab, minutes(15));
+    expect(versions()).toHaveLength(2);
+  });
+
+  it("snapshots every write by a non-human actor, with reason agent", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    tab.type(0, "human");
+    await mergeAt(page, tab, T0);
+
+    tab.type(0, " + agent");
+    await mergeAt(page, tab, minutes(1), AGENT);
+    tab.type(0, " + agent again");
+    await mergeAt(page, tab, minutes(2), AGENT);
+
+    expect(versions().map((v) => [v.reason, v.actor, v.actor_type])).toEqual([
+      ["autosave", OWNER.subjectId, "user"],
+      ["agent", AGENT.subjectId, "service_principal"],
+      ["agent", AGENT.subjectId, "service_principal"],
+    ]);
+
+    // An agent's version is recent, so a person's edit right after writes none.
+    tab.type(0, " + human");
+    await mergeAt(page, tab, minutes(3));
+    expect(versions()).toHaveLength(3);
+  });
+
+  it("stores in each version the document as it was after that merge", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    tab.type(0, "v1");
+    await mergeAt(page, tab, T0);
+    tab.type(0, " then v2");
+    await mergeAt(page, tab, minutes(11));
+
+    const rows = world.database.db
+      .prepare("SELECT id, page_id, org_id, state_b64 FROM kp_page_versions ORDER BY created_at")
+      .all() as Array<{ id: string; page_id: string; org_id: string; state_b64: string }>;
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ page_id: pageUuid(page), org_id: ORG_A });
+    const texts = await Promise.all(
+      rows.map(async (row) => {
+        const restored = new Tab();
+        restored.receive(row.state_b64);
+        return (await restored.texts())[0];
+      }),
+    );
+    expect(texts).toEqual(["v1", "v1 then v2"]);
+  });
+
+  it("over HTTP, an agent's merge writes an agent version", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    tab.type(0, "by an agent");
+    await save(tab, page, AGENT);
+    expect(versions().map((v) => v.reason)).toEqual(["agent"]);
+  });
+});
+
+describe("doc_too_large", () => {
+  it("refuses a merge whose document would exceed 1 MB, writing nothing", async () => {
+    const page = await createPage();
+    await write(page, { type: "paragraph", content: "small" });
+
+    // Two updates that each fit but together do not.
+    const half = "x".repeat(600_000);
+    const tab = await open(page);
+    await tab.append({ type: "paragraph", content: half });
+    const first = tab.takeUpdate();
+    expect(first.length).toBeLessThan(PAGE_DOC_MAX_BYTES);
+    expect((await world.call("POST", `/pages/${page}/doc`, { body: { update: toBase64(first) } })).status).toBe(200);
+
+    await tab.append({ type: "paragraph", content: half });
+    const second = tab.takeUpdate();
+    expect(second.length).toBeLessThan(PAGE_DOC_MAX_BYTES);
+    const res = await world.call("POST", `/pages/${page}/doc`, { body: { update: toBase64(second) } });
+    expect(res.status).toBe(413);
+    expect(res.body.error?.code).toBe("doc_too_large");
+    expect(res.body.error?.details).toEqual({ maxBytes: 1_048_576 });
+
+    // The stored document is still the one before the refused merge.
+    expect((await world.call("GET", `/pages/${page}/doc`)).body.data.seq).toBe(3);
+    expect((await blockTexts(page)).map((text) => text.length)).toEqual([5, 600_000]);
+  });
+
+  it("refuses an update that is itself over the limit before decoding it", async () => {
+    const page = await createPage();
+    const huge = toBase64(new Uint8Array(PAGE_DOC_MAX_BYTES + 1024));
+    const res = await world.call("POST", `/pages/${page}/doc`, { body: { update: huge } });
+    expect(res.status).toBe(413);
+    expect(res.body.error?.code).toBe("doc_too_large");
+
+    const direct = await mergeUpdate(executorFor(world.database), {
+      orgId: ORG_A,
+      pageId: pageUuid(page),
+      update: new Uint8Array(PAGE_DOC_MAX_BYTES + 1),
+      actor: OWNER,
+    });
+    expect(direct).toEqual({ ok: false, error: "doc_too_large" });
+  });
+});
+
+describe("the block projection", () => {
+  it("flattens nested blocks depth-first with parent, position and depth", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    await tab.replace(
+      { type: "heading", props: { level: 1 }, content: "Title" },
+      {
+        type: "bulletListItem",
+        content: "parent",
+        children: [
+          {
+            type: "bulletListItem",
+            content: "child",
+            children: [{ type: "checkListItem", props: { checked: true }, content: "grandchild" }],
+          },
+          { type: "bulletListItem", content: "second child" },
+        ],
+      },
+      { type: "paragraph", content: "after" },
+    );
+    await save(tab, page);
+
+    const res = await world.call("GET", `/pages/${page}/blocks`);
+    const blocks = res.body.data.blocks as Array<{
+      id: string;
+      parentId: string | null;
+      position: number;
+      depth: number;
+      type: string;
+      text: string;
+      props: Record<string, unknown>;
+    }>;
+    expect(blocks.map((b) => [b.position, b.depth, b.type, b.text])).toEqual([
+      [0, 0, "heading", "Title"],
+      [1, 0, "bulletListItem", "parent"],
+      [2, 1, "bulletListItem", "child"],
+      [3, 2, "checkListItem", "grandchild"],
+      [4, 1, "bulletListItem", "second child"],
+      [5, 0, "paragraph", "after"],
+    ]);
+    expect(blocks[2]!.parentId).toBe(blocks[1]!.id);
+    expect(blocks[3]!.parentId).toBe(blocks[2]!.id);
+    expect(blocks[4]!.parentId).toBe(blocks[1]!.id);
+    expect(blocks[5]!.parentId).toBeNull();
+    expect(blocks[3]!.props).toMatchObject({ checked: true });
+    expect(new Set(blocks.map((b) => b.id)).size).toBe(6);
+  });
+
+  it("takes text from styled runs, links and table cells", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    await tab.replace(
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "bold ", styles: { bold: true } },
+          { type: "link", href: "https://example.test", content: "a link" },
+          { type: "text", text: " tail", styles: {} },
+        ],
+      },
+      { type: "table", content: { type: "tableContent", rows: [{ cells: ["a", "b"] }, { cells: ["c", "d"] }] } },
+      { type: "codeBlock", props: { language: "ts" }, content: "const x = 1;" },
+      { type: "image", props: { url: "https://example.test/a.png", caption: "a caption" } },
+    );
+    await save(tab, page);
+
+    const blocks = (await world.call("GET", `/pages/${page}/blocks`)).body.data.blocks as Array<{
+      type: string;
+      text: string;
+      props: Record<string, unknown>;
+    }>;
+    expect(blocks.map((b) => [b.type, b.text])).toEqual([
+      ["paragraph", "bold a link tail"],
+      ["table", "a\tb\nc\td"],
+      ["codeBlock", "const x = 1;"],
+      ["image", ""],
+    ]);
+    expect(blocks[3]!.props).toMatchObject({ url: "https://example.test/a.png", caption: "a caption" });
+  });
+
+  it("is replaced, not appended to, on every merge", async () => {
+    const page = await createPage();
+    const tab = await write(
+      page,
+      { type: "paragraph", content: "one" },
+      { type: "paragraph", content: "two" },
+      { type: "paragraph", content: "three" },
+    );
+    expect(world.database.count("kp_blocks")).toBe(3);
+
+    // Delete the middle block in the tab.
+    const group = tab.doc.getXmlFragment(PAGE_DOC_FRAGMENT).get(0) as Y.XmlElement;
+    group.delete(1, 1);
+    await save(tab, page);
+    expect(await blockTexts(page)).toEqual(["one", "three"]);
+    expect(world.database.count("kp_blocks")).toBe(2);
+  });
+
+  it("chunks a large projection across statements inside the one batch", async () => {
+    const page = await createPage();
+    const blocks = Array.from({ length: 2_000 }, (_, n) => ({ type: "paragraph", content: `p${n}` }));
+    const tab = await open(page);
+    await tab.replace(...blocks);
+    world.database.batches.length = 0;
+    await save(tab, page);
+
+    // 2,000 blocks at 500 per statement: four inserts, all riding with the
+    // document, the page and the version.
+    expect(world.database.batches).toHaveLength(1);
+    expect(world.database.batches[0]!.filter((sql) => /INSERT INTO kp_blocks/.test(sql))).toHaveLength(4);
+    expect(world.database.batches[0]![0]).toMatch(/INSERT INTO kp_page_docs/);
+
+    expect(world.database.count("kp_blocks")).toBe(2_000);
+    const read = await readBlocks(executorFor(world.database), { orgId: ORG_A, pageId: pageUuid(page) });
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(read.value.seq).toBe(2);
+    expect(read.value.blocks.map((b) => b.position)).toEqual(blocks.map((_, n) => n));
+    expect(read.value.blocks[1_999]!.text).toBe("p1999");
+  });
+
+  it("survives duplicate and missing block ids rather than failing the merge", () => {
+    const rows = projectBlocks([
+      { id: "same", type: "paragraph", content: "first", children: [] },
+      { id: "same", type: "paragraph", content: "second", children: [{ type: "paragraph", content: "no id" }] },
+      "not a block",
+      { id: "", content: [{ type: "text", text: "typeless" }] },
+    ]);
+    expect(rows.map((r) => [r.id, r.parentId, r.position, r.depth, r.type, r.text])).toEqual([
+      ["same", null, 0, 0, "paragraph", "first"],
+      ["same~1", null, 1, 0, "paragraph", "second"],
+      ["block-2", "same~1", 2, 1, "paragraph", "no id"],
+      ["block-3", null, 3, 0, "unknown", "typeless"],
+    ]);
+    expect(projectBlocks("not a document")).toEqual([]);
+    expect(inlineText(undefined)).toBe("");
+    expect(inlineText([{ type: "mention", props: { user: "u" } }, "plain"])).toBe("plain");
+  });
+
+  it("stores a duplicated block id from a real merged document", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    await tab.replace(
+      { id: "dup", type: "paragraph", content: "left" },
+      { id: "dup", type: "paragraph", content: "right" },
+    );
+    const res = await world.call("POST", `/pages/${page}/doc`, { body: { update: toBase64(tab.takeUpdate()) } });
+    expect(res.status).toBe(200);
+    expect(await blockTexts(page)).toEqual(["left", "right"]);
+  });
+});
+
+describe("appendBlocksUpdate", () => {
+  it("builds an update that appends blocks and merges like any other write", async () => {
+    const page = await createPage();
+    const pageId = pageUuid(page);
+    const executor = executorFor(world.database);
+
+    const first = await appendBlocksUpdate(executor, {
+      orgId: ORG_A,
+      pageId,
+      blocks: [{ type: "heading", props: { level: 1 }, content: "From an agent" }],
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    // Built against the seeded document, and it wrote nothing by itself.
+    expect(first.value.seq).toBe(1);
+    expect((await world.call("GET", `/pages/${page}/doc`)).body.data.seq).toBe(1);
+    const merged = await mergeUpdate(executor, { orgId: ORG_A, pageId, update: first.value.update, actor: AGENT });
+    expect(merged.ok && merged.value.seq).toBe(2);
+
+    // A person has the page open and is typing in the heading …
+    const person = await open(page);
+    person.type(1, " (seen)");
+
+    // … while the agent appends two more blocks, one nested.
+    const second = await appendBlocksUpdate(executor, {
+      orgId: ORG_A,
+      pageId,
+      blocks: [
+        { type: "paragraph", content: "second" },
+        { type: "bulletListItem", content: "list", children: [{ type: "bulletListItem", content: "nested" }] },
+      ],
+    });
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    const full = (await world.call("GET", `/pages/${page}/doc`)).body.data.state as string;
+    // A diff of the new blocks, not a rewrite of the page.
+    expect(second.value.update.length).toBeLessThan(fromBase64(full).length + 400);
+    expect((await mergeUpdate(executor, { orgId: ORG_A, pageId, update: second.value.update, actor: AGENT })).ok).toBe(true);
+
+    // The person saves: their edit and the agent's blocks are all there, and
+    // the heading is still ONE block with its original id.
+    const headingId = (await person.blocks())[1]!.id;
+    await save(person, page);
+    const blocks = (await world.call("GET", `/pages/${page}/blocks`)).body.data.blocks as Array<{
+      id: string;
+      text: string;
+      depth: number;
+    }>;
+    expect(blocks.map((b) => [b.depth, b.text])).toEqual([
+      [0, ""],
+      [0, "From an agent (seen)"],
+      [0, "second"],
+      [0, "list"],
+      [1, "nested"],
+    ]);
+    expect(blocks[1]!.id).toBe(headingId);
+    expect(await person.texts()).toEqual(["", "From an agent (seen)", "second", "list"]);
+    expect(world.database.count("kp_page_versions", "reason = 'agent'")).toBe(2);
+  });
+
+  it("refuses a missing or trashed page, and blocks it cannot build", async () => {
+    const executor = executorFor(world.database);
+    const ghost = await appendBlocksUpdate(executor, {
+      orgId: ORG_A,
+      pageId: pageUuid("pg_00000000000000000000000000000000"),
+      blocks: [{ type: "paragraph", content: "x" }],
+    });
+    expect(ghost).toEqual({ ok: false, error: "page_not_found" });
+
+    const page = await createPage();
+    const bad = await appendBlocksUpdate(executor, {
+      orgId: ORG_A,
+      pageId: pageUuid(page),
+      blocks: [{ type: "no-such-block-type", content: "x" }],
+    });
+    expect(bad).toEqual({ ok: false, error: "invalid_update" });
+
+    await world.call("DELETE", `/pages/${page}`);
+    const trashed = await appendBlocksUpdate(executor, {
+      orgId: ORG_A,
+      pageId: pageUuid(page),
+      blocks: [{ type: "paragraph", content: "x" }],
+    });
+    expect(trashed).toEqual({ ok: false, error: "page_in_trash" });
+  });
+
+  it("buildAppendBlocksUpdate leaves the existing blocks' identity alone", async () => {
+    const tab = new Tab();
+    await tab.append({ type: "paragraph", content: "kept" });
+    const state = Y.encodeStateAsUpdate(tab.doc);
+    const before = (await tab.blocks())[0]!.id;
+
+    const update = await buildAppendBlocksUpdate(state, [{ type: "paragraph", content: "added" }]);
+    tab.receive(update);
+    const after = await tab.blocks();
+    expect(after.map((b) => b.id)[0]).toBe(before);
+    expect(await tab.texts()).toEqual(["kept", "added"]);
+    expect(after[1]!.id).toEqual(expect.any(String));
+  });
+});

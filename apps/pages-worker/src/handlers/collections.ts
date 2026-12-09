@@ -1,0 +1,136 @@
+import type { Uuid } from "@saas/db/ids";
+import { denied, isAllowed, requireBindings } from "../authz.js";
+import { successResponse, validationError } from "../http.js";
+import { pagePublicId } from "../ids.js";
+import { decodeTimeCursor, encodeTimeCursor, parseLimit, parsePageParams } from "../pagination.js";
+import { keyAfter } from "../positions.js";
+import { toPublicFavorite, toPublicPage, toPublicRecent } from "../present.js";
+import { pageInTrash, pageNotFound, unavailable, withDatabase, type RouteContext } from "./shared.js";
+
+// The trash, and the two per-member lists. Favorites and recents are keyed by
+// the caller's own subject id: nobody reads or edits another member's.
+
+const DEFAULT_RECENTS = 20;
+
+// ── GET /trash ───────────────────────────────────────────────
+
+export async function handleListTrash(ctx: RouteContext): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  const paging = parsePageParams(new URL(ctx.request.url), decodeTimeCursor);
+  if (!paging.ok) return validationError(requestId, { [paging.field]: [paging.reason] });
+
+  return withDatabase(bindings.db, requestId, async (repo) => {
+    const [allowed, trash] = await Promise.all([
+      isAllowed(bindings, actor, orgId, "page.read", requestId),
+      repo.listTrash(orgId, paging.value),
+    ]);
+    if (!allowed) return denied(requestId);
+    if (!trash.ok) return unavailable(requestId);
+
+    const cursor = trash.value.nextCursor
+      ? encodeTimeCursor(trash.value.nextCursor.at, trash.value.nextCursor.id)
+      : null;
+    return Response.json(
+      { data: { pages: trash.value.items.map(toPublicPage) }, meta: { requestId, cursor } },
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  });
+}
+
+// ── GET /favorites ───────────────────────────────────────────
+
+export async function handleListFavorites(ctx: RouteContext): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  return withDatabase(bindings.db, requestId, async (repo) => {
+    const [allowed, favorites] = await Promise.all([
+      isAllowed(bindings, actor, orgId, "page.read", requestId),
+      repo.listFavorites(orgId, actor.subjectId),
+    ]);
+    if (!allowed) return denied(requestId);
+    if (!favorites.ok) return unavailable(requestId);
+    return successResponse({ favorites: favorites.value.map(toPublicFavorite) }, requestId);
+  });
+}
+
+// ── PUT /favorites/{pageId} ──────────────────────────────────
+
+export async function handlePutFavorite(ctx: RouteContext, pageId: Uuid): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId, pageId))) return denied(requestId);
+
+  return withDatabase(bindings.db, requestId, async (repo) => {
+    const page = await repo.getPage(orgId, pageId);
+    if (!page.ok) return page.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
+    if (page.value.trashedAt) return pageInTrash(requestId);
+
+    const last = await repo.lastFavoritePosition(orgId, actor.subjectId);
+    if (!last.ok) return unavailable(requestId);
+    // Idempotent: a page that is already a favorite keeps its place.
+    const saved = await repo.putFavorite({
+      orgId,
+      userId: actor.subjectId,
+      pageId,
+      position: keyAfter(last.value),
+      createdAt: new Date(),
+    });
+    if (!saved.ok) return unavailable(requestId);
+
+    return successResponse(
+      {
+        favorite: {
+          page: toPublicPage(page.value),
+          position: saved.value.position,
+          createdAt: saved.value.createdAt.toISOString(),
+        },
+      },
+      requestId,
+    );
+  });
+}
+
+// ── DELETE /favorites/{pageId} ───────────────────────────────
+
+export async function handleDeleteFavorite(ctx: RouteContext, pageId: Uuid): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId, pageId))) return denied(requestId);
+
+  return withDatabase(bindings.db, requestId, async (repo) => {
+    // Idempotent: removing a page that is not a favorite is not an error.
+    const removed = await repo.deleteFavorite(orgId, actor.subjectId, pageId);
+    if (!removed.ok) return unavailable(requestId);
+    return successResponse({ pageId: pagePublicId(pageId), removed: removed.value }, requestId);
+  });
+}
+
+// ── GET /recents ─────────────────────────────────────────────
+
+export async function handleListRecents(ctx: RouteContext): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  const limit = parseLimit(new URL(ctx.request.url), DEFAULT_RECENTS);
+  if (!limit.ok) return validationError(requestId, { [limit.field]: [limit.reason] });
+
+  return withDatabase(bindings.db, requestId, async (repo) => {
+    const [allowed, recents] = await Promise.all([
+      isAllowed(bindings, actor, orgId, "page.read", requestId),
+      repo.listRecents(orgId, actor.subjectId, limit.value),
+    ]);
+    if (!allowed) return denied(requestId);
+    if (!recents.ok) return unavailable(requestId);
+    return successResponse({ recents: recents.value.map(toPublicRecent) }, requestId);
+  });
+}

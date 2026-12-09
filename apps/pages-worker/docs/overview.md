@@ -1,0 +1,42 @@
+# pages-worker
+
+Cloudflare Worker for pages and their documents — the page tree, the Yjs document with its one merge function, the block projection, trash, favorites and recents
+
+Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage`, `prod`; `dev` is verify-only). Not publicly routable, and not yet bound to `api-edge`: the edge facade and the SDK client land in a later task. Its routes already use the public paths (`/v1/organizations/{org}/pages…`), so the facade forwards them unchanged.
+
+## What it owns
+
+The bounded context `pages`: the tables `kp_pages`, `kp_page_docs`, `kp_blocks`, `kp_page_versions`, `kp_favorites` and `kp_recents` (migration `200_pages_core`), reached through `@saas/db/pages`. Wire types are in `@saas/contracts/pages`.
+
+## Routes
+
+All under `/v1/organizations/{org}`, in the `{ data, meta }` envelope.
+
+| Method and path | What it does | Policy action |
+|---|---|---|
+| `POST /pages` | Create a page (`parentId?`, `title?`, `icon?`, `afterId?`) | `page.create` |
+| `GET /pages?parent=<id\|root>` | Children in sidebar order, each with `hasChildren`; cursor-paged | `page.read` |
+| `GET /pages/{id}` | The page and its breadcrumb; records a recent visit for a person | `page.read` |
+| `PATCH /pages/{id}` | Rename, re-decorate, move (`parentId`) or reorder (`afterId` / `beforeId`) | `page.update` |
+| `DELETE /pages/{id}` | Move to the trash with its whole subtree | `page.delete` |
+| `POST /pages/{id}/restore` | Bring back exactly what that trashing took | `page.delete` |
+| `DELETE /pages/{id}?permanent=1` | Delete a trashed page and its subtree for good | `page.purge` |
+| `GET /pages/{id}/doc` | The Yjs document (`state`, base64) and its `seq` | `page.read` |
+| `POST /pages/{id}/doc` | Merge a Yjs update; returns the new `seq` and what the caller lacks | `page.update` |
+| `GET /pages/{id}/blocks` | The block projection, in document order | `page.read` |
+| `GET /trash` | Trashed roots, newest first; cursor-paged | `page.read` |
+| `GET /favorites`, `PUT` / `DELETE /favorites/{pageId}` | The caller's own favorites | `page.read` |
+| `GET /recents` | The caller's own recently opened pages | `page.read` |
+
+Errors are the baseline's codes plus `page_not_found` (404), `page_in_trash` (409), `page_cycle` (409) and `doc_too_large` (413). An actor without the needed action gets 404 `not_found`, as everywhere in the baseline.
+
+## Depends on
+
+- **membership-worker** — Cloudflare Worker for the Membership org runtime
+- **db-migrate** — Applies database migrations to the stage and prod Cloudflare D1 databases
+- **policy-worker** — Cloudflare Worker for policy authorization decisions
+- **cloudflare-d1** — Provisions the Cloudflare D1 platform database for stage and prod
+
+## Depended on by
+
+- (none yet — `api-edge` and the MCP worker come next)

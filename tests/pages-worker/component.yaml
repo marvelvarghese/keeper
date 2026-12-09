@@ -1,0 +1,36 @@
+apiVersion: sourceplane.io/v1
+kind: Component
+metadata:
+  name: pages-worker-tests
+  description: pages-worker's tests — the page tree, the merge function and the block projection against a real SQLite engine — run on dev
+spec:
+  type: turbo-package
+  lifecycle: production
+  owner: platform
+  # Its pages, attached to it in the workspace's catalog: what the Docs
+  # library shows for it, and what the catalog's docs and runbook checks read.
+  # Generated from what this manifest declares
+  # (tooling/catalog/gen-component-docs.mjs).
+  docs:
+    overview: docs/overview.md
+    pages:
+      - { path: docs/architecture.md, role: architecture, title: Architecture }
+      - { path: docs/runbook.md, role: runbook, title: Runbook }
+  domain: starter-tests
+  path: tests/pages-worker
+  subscribe:
+    environments:
+      - name: dev
+        # `verify`, not the `quick-check` the other test components use:
+        # quick-check only installs. verify runs preBuildCommand — the jest
+        # suite — then build and typecheck, so this suite is a real CI check.
+        profile: verify
+  parameters:
+    nodeVersion: "22"
+    pnpmVersion: "10.12.1"
+    buildCommand: pnpm exec turbo run build --filter=./
+    typecheckCommand: pnpm exec turbo run typecheck --filter=./
+    preBuildCommand: pnpm exec turbo run test --filter=./
+  labels:
+    team: platform
+    layer: test
