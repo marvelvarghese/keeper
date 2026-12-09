@@ -1,0 +1,91 @@
+"use client";
+
+import * as React from "react";
+import { Building2, CircleUser, Users, type LucideIcon } from "lucide-react";
+import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/cn";
+import { SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-link";
+import { AccountSection } from "./account-section";
+import { MembersSection } from "./members-section";
+import { WorkspaceSection } from "./workspace-section";
+
+const ICONS: Record<SettingsSection, LucideIcon> = {
+  account: CircleUser,
+  workspace: Building2,
+  members: Users,
+};
+
+/**
+ * Settings: a large dialog over the app with its own navigation on the
+ * sidebar's background. Under 768px it fills the screen and the navigation is
+ * a row of tabs. Which section is open is in the address (`?settings=…`), so
+ * the frame owns it and passes it in.
+ */
+export function SettingsDialog({
+  section,
+  focusInvite,
+  onSectionChange,
+  onClose,
+}: {
+  /** The open section, or null when Settings is closed. */
+  section: SettingsSection | null;
+  /** Put the cursor in the invite field once Members has loaded ("Invite members"). */
+  focusInvite: boolean;
+  onSectionChange: (section: SettingsSection) => void;
+  onClose: () => void;
+}) {
+  // Keep showing the last section while the dialog animates shut.
+  const lastSection = React.useRef<SettingsSection>("account");
+  if (section) lastSection.current = section;
+  const shown = section ?? lastSection.current;
+
+  return (
+    <Dialog open={section !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent
+        hideClose
+        aria-describedby={undefined}
+        className="flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 md:h-[80vh] md:w-[min(1150px,calc(100vw-100px))] md:flex-row md:rounded-lg"
+      >
+        <DialogTitle className="sr-only">Settings</DialogTitle>
+        <div className="flex shrink-0 items-center gap-1 bg-sidebar px-2 pb-2 pt-[calc(env(safe-area-inset-top)+8px)] md:w-60 md:items-start md:py-3">
+          <nav
+            aria-label="Settings"
+            className="flex min-w-0 flex-1 gap-1 overflow-x-auto md:flex-col md:gap-px md:overflow-visible"
+          >
+            {SETTINGS_SECTIONS.map((id) => {
+              const Icon = ICONS[id];
+              const current = id === shown;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={current ? "page" : undefined}
+                  onClick={() => onSectionChange(id)}
+                  className={cn(
+                    "flex h-[30px] shrink-0 items-center gap-2 rounded-sm px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-hover active:bg-selected",
+                    current && "bg-selected text-foreground hover:bg-selected",
+                  )}
+                >
+                  <Icon className="hidden h-[18px] w-[18px] shrink-0 text-faint md:block" aria-hidden />
+                  {SETTINGS_LABELS[id]}
+                </button>
+              );
+            })}
+          </nav>
+          <DialogCloseButton className="shrink-0 md:hidden" />
+        </div>
+        <div className="scrollbar-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
+          <section className="mx-auto w-full max-w-[720px] px-5 pb-16 pt-6 md:px-12 md:pt-9">
+            <h2 className="border-b pb-3 text-base font-semibold">{SETTINGS_LABELS[shown]}</h2>
+            <div className="pt-5">
+              {shown === "account" ? <AccountSection /> : null}
+              {shown === "workspace" ? <WorkspaceSection /> : null}
+              {shown === "members" ? <MembersSection focusInvite={focusInvite} /> : null}
+            </div>
+          </section>
+        </div>
+        <DialogCloseButton className="absolute right-3 top-3 hidden md:inline-flex" />
+      </DialogContent>
+    </Dialog>
+  );
+}

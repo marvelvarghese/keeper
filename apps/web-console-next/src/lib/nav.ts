@@ -1,0 +1,56 @@
+/**
+ * The sidebar as data. Two groups, with the page tree's slot between them:
+ *
+ *   Search, Home            ← `top`
+ *   (Favorites, Pages)      ← mounted by components/app/sidebar-pages.tsx
+ *   Settings, Invite members ← `bottom` (inviting, for those who may)
+ *
+ * A `link` row goes to an address and can be the current one; an `action` row
+ * opens something (search, settings) and is wired by the frame. Dependency-free.
+ */
+
+import { workspaceHomePath } from "./routes";
+
+export type NavIcon = "search" | "home" | "settings" | "invite";
+
+export type NavItem =
+  | { id: "home"; kind: "link"; label: string; icon: NavIcon; href: string }
+  | { id: "search" | "settings" | "invite"; kind: "action"; label: string; icon: NavIcon };
+
+export interface SidebarNav {
+  top: NavItem[];
+  bottom: NavItem[];
+}
+
+export interface SidebarNavOptions {
+  /** May this person invite? Only then is "Invite members" offered (roles.ts). */
+  canInvite: boolean;
+}
+
+export function buildSidebarNav(workspaceSlug: string, { canInvite }: SidebarNavOptions): SidebarNav {
+  const bottom: NavItem[] = [{ id: "settings", kind: "action", label: "Settings", icon: "settings" }];
+  if (canInvite) bottom.push({ id: "invite", kind: "action", label: "Invite members", icon: "invite" });
+  return {
+    top: [
+      { id: "search", kind: "action", label: "Search", icon: "search" },
+      { id: "home", kind: "link", label: "Home", icon: "home", href: workspaceHomePath(workspaceSlug) },
+    ],
+    bottom,
+  };
+}
+
+/** Is `pathname` this link, or something inside it? */
+export function isNavActive(pathname: string, href: string): boolean {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  return path === href || path.startsWith(`${href}/`);
+}
+
+/**
+ * What the top bar calls the screen at `pathname`: the breadcrumb until pages
+ * exist to supply their own. Empty for an address the app does not know.
+ */
+export function screenTitle(pathname: string): string {
+  const segments = pathname.split("/").filter(Boolean);
+  if (segments[0] !== "w" || segments.length < 3) return "";
+  return segments[2] === "home" ? "Home" : "";
+}
