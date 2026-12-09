@@ -18,6 +18,13 @@
   //       wrangler secret put OAUTH_STATE_SECRET         --env <env>
   //   - Each OAuth app's authorized redirect/callback URL must be:
   //       {OAUTH_REDIRECT_BASE_URL}/v1/auth/oauth/{github|google}/callback
+  //
+  // Workspace provisioning at sign-in (KP-2):
+  //   - SOLO_MODE "false": Keeper is a multi-member workspace product. Must
+  //     match api-edge and membership-worker.
+  //   - FIRST_WORKSPACE "true": a user who belongs to no organization gets one
+  //     "<name>'s workspace" on sign-in, so nobody meets a setup step
+  //     (src/first-workspace.ts). Independent of SOLO_MODE; identity-worker only.
   "vars": {
     "ENVIRONMENT": "local",
     "DEBUG_DELIVERY": "true",
@@ -25,7 +32,8 @@
     "GOOGLE_OAUTH_CLIENT_ID": "",
     "OAUTH_REDIRECT_BASE_URL": "http://localhost:8787",
     "OAUTH_ALLOWED_CONSOLE_ORIGINS": "http://localhost:3000",
-    "SOLO_MODE": "true"
+    "SOLO_MODE": "false",
+    "FIRST_WORKSPACE": "true"
   },
   "env": {
     "dev": {
@@ -36,7 +44,8 @@
         "GOOGLE_OAUTH_CLIENT_ID": "",
         "OAUTH_REDIRECT_BASE_URL": "",
         "OAUTH_ALLOWED_CONSOLE_ORIGINS": "https://keeper-web-console-next-dev.cookpool.workers.dev",
-        "SOLO_MODE": "true"
+        "SOLO_MODE": "false",
+        "FIRST_WORKSPACE": "true"
       }
     },
     "stage": {
@@ -47,7 +56,8 @@
         "GOOGLE_OAUTH_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
         "OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-stage.cookpool.workers.dev",
         "OAUTH_ALLOWED_CONSOLE_ORIGINS": "https://stage.keeper.example.com,https://keeper-web-console-next-stage.cookpool.workers.dev",
-        "SOLO_MODE": "true"
+        "SOLO_MODE": "false",
+        "FIRST_WORKSPACE": "true"
       },
       "d1_databases": [
         {
@@ -79,7 +89,8 @@
         "GOOGLE_OAUTH_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
         "OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-prod.cookpool.workers.dev",
         "OAUTH_ALLOWED_CONSOLE_ORIGINS": "https://prod.keeper.example.com,https://keeper-web-console-next-prod.cookpool.workers.dev",
-        "SOLO_MODE": "true"
+        "SOLO_MODE": "false",
+        "FIRST_WORKSPACE": "true"
       },
       "d1_databases": [
         {

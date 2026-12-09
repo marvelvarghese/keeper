@@ -14,7 +14,8 @@
 // Reuses the existing membership contract unchanged (no new endpoints, no schema
 // change): GET /v1/organizations to check, POST /v1/organizations to bootstrap,
 // both with the standard actor headers the api-edge would set. Flip SOLO_MODE
-// off and this is inert — the baseline never auto-creates an org.
+// off and this is inert; what a user gets at sign-in is then FIRST_WORKSPACE's
+// call (./first-workspace.ts, which is also what the sign-in handlers invoke).
 
 import type { Env } from "./env.js";
 
