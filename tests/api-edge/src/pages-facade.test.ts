@@ -576,8 +576,8 @@ describe("pages rate-limit families", () => {
         "req_edge_1",
         pathnameOf(path),
       );
-      expect(response.headers.get("X-RateLimit-Limit-identity")).toBe("60");
-      expect(response.headers.get("X-RateLimit-Limit-org")).toBe("300");
+      expect(response.headers.get("X-RateLimit-Limit-identity")).toBe("300");
+      expect(response.headers.get("X-RateLimit-Limit-org")).toBe("3000");
     }
     expect(kv.store.has(`rl:v1:org:pages:${ORG}`)).toBe(true);
     expect(kvKeys(kv, "rl:v1:identity:pages:bearer:")).toHaveLength(1);
@@ -593,10 +593,10 @@ describe("pages rate-limit families", () => {
       "req_edge_1",
       `${BASE}/pages/${PAGE}/doc`,
     );
-    expect(response.headers.get("X-RateLimit-Limit-identity")).toBe("60");
+    expect(response.headers.get("X-RateLimit-Limit-identity")).toBe("300");
   });
 
-  it("is not stopped by the 60 a minute write cap: 200 saves pass while page updates stop at 60", async () => {
+  it("is not stopped by the pages write cap: 200 saves pass while page updates stop at 300", async () => {
     const kv = createFakeKv();
     const { fetcher: identity } = createIdentityFetcher();
     const { fetcher: pages, calls } = createFakeFetcher();
@@ -610,7 +610,7 @@ describe("pages rate-limit families", () => {
       // Exhaust the `pages` write bucket with renames.
       let renamed = 0;
       let lastRename: Response | null = null;
-      for (let i = 0; i < 61; i++) {
+      for (let i = 0; i < 301; i++) {
         lastRename = await handlePagesRoute(
           makeRequest("PATCH", `${BASE}/pages/${PAGE}`, { body: JSON.stringify({ title: `t${i}` }) }),
           env,
@@ -619,7 +619,7 @@ describe("pages rate-limit families", () => {
         );
         if (lastRename.status === 200) renamed++;
       }
-      expect(renamed).toBe(60);
+      expect(renamed).toBe(300);
       expect(lastRename!.status).toBe(429);
       expect(lastRename!.headers.get("Retry-After")).not.toBeNull();
       expect(((await lastRename!.json()) as { error: { code: string } }).error.code).toBe("rate_limited");
