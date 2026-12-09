@@ -7,8 +7,12 @@ export interface Env {
   DEBUG_DELIVERY: string;
   // M0 / Solo profile switch. "true" auto-provisions one invisible personal
   // organization per user on first session (see ./solo-mode.ts); absent or any
-  // other value keeps the baseline (no auto-org). Deploy-time var, not a secret.
+  // other value leaves that to FIRST_WORKSPACE. Deploy-time var, not a secret.
   SOLO_MODE?: string;
+  // First-sign-in workspace (KP-2). "true" gives a user who belongs to no
+  // organization one "<name>'s workspace" at sign-in (see ./first-workspace.ts);
+  // absent or any other value creates nothing. Read only when SOLO_MODE is off.
+  FIRST_WORKSPACE?: string;
 
   // --- OAuth sign-in (B1) ---
   // Non-secret vars live in wrangler.jsonc; secrets are set via

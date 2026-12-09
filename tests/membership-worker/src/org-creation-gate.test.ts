@@ -1,9 +1,18 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { handleCreateOrganization } from "@membership-worker/handlers/create-organization";
+import { isSoloMode } from "@membership-worker/solo-mode";
 import { decideOrgCreationGate } from "@membership-worker/billing-client";
 import type { Env } from "@membership-worker/env";
 import type { ActorContext } from "@membership-worker/router";
 import type { CheckBillingEntitlementResponse } from "@saas/contracts/billing";
-import type { Organization, MembershipResult, BootstrapOrganizationInput } from "@saas/db/membership";
+import type {
+  Organization,
+  MembershipResult,
+  BootstrapOrganizationInput,
+  RoleAssignment,
+} from "@saas/db/membership";
 
 const ACTOR: ActorContext = { subjectId: "usr_1", subjectType: "user" };
 const env = { ENVIRONMENT: "test" } as Env;
@@ -194,5 +203,200 @@ describe("handleCreateOrganization — MO2 additional-org gate", () => {
     expect(fanOutCalls).toHaveLength(1);
     expect(fanOutCalls[0]!.parent).toBe("org_000000000000000000000000000000a1");
     expect(fanOutCalls[0]!.child).toBe("org_000000000000000000000000000000bb");
+  });
+});
+
+// KP-2: with members and invitations on, a user is often a member of someone
+// else's workspace. "The account" the gate reasons about is the organizations
+// the actor OWNS; a membership in another tenant must not be read as theirs.
+describe("handleCreateOrganization — the account is the orgs the actor owns", () => {
+  const THEIRS = "00000000-0000-0000-0000-0000000000a1"; // older, somebody else's
+  const MINE = "00000000-0000-0000-0000-0000000000b2"; // newer, the actor's own
+
+  function role(orgId: string, name: string, over: Partial<RoleAssignment> = {}): RoleAssignment {
+    return {
+      id: `ra_${orgId}_${name}`,
+      orgId,
+      subjectId: ACTOR.subjectId,
+      subjectType: "user",
+      role: name,
+      scopeKind: "organization",
+      scopeRef: null,
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      revokedAt: null,
+      ...over,
+    };
+  }
+
+  function makeOwnershipDeps(opts: {
+    existing: Organization[];
+    roles: Record<string, RoleAssignment[]> | "error";
+    multiOrg?: CheckBillingEntitlementResponse;
+    limit?: number;
+  }) {
+    const seen = {
+      parentOrgId: undefined as string | null | undefined,
+      entitlementOrgs: [] as string[],
+      roleLookups: [] as string[],
+      assignedPlanTo: [] as string[],
+      fannedOutFrom: [] as string[],
+    };
+    const deps = {
+      repo: {
+        bootstrapOrganization: async (input: BootstrapOrganizationInput) => {
+          seen.parentOrgId = input.org.parentOrgId;
+          return {
+            ok: true as const,
+            value: {
+              org: org("00000000-0000-0000-0000-0000000000cc", "2026-06-01T00:00:00Z"),
+              member: { id: "m", orgId: "o", subjectId: "usr_1", subjectType: "user", status: "active", createdAt: new Date(), updatedAt: new Date() },
+              roleAssignment: role("o", "owner"),
+            },
+          };
+        },
+      },
+      listOrgsForSubject: async (): Promise<MembershipResult<Organization[]>> => ({ ok: true, value: opts.existing }),
+      listRolesForSubject: async (orgId: string, subjectId: string): Promise<MembershipResult<RoleAssignment[]>> => {
+        seen.roleLookups.push(`${orgId}:${subjectId}`);
+        if (opts.roles === "error") return { ok: false, error: { kind: "internal", message: "db down" } };
+        return { ok: true, value: opts.roles[orgId] ?? [] };
+      },
+      checkEntitlement: async (_b: Fetcher, orgId: string, key: string) => {
+        seen.entitlementOrgs.push(orgId);
+        return {
+          kind: "decision" as const,
+          decision:
+            key === MULTI
+              ? (opts.multiOrg ?? allowed(MULTI, "boolean", null))
+              : allowed(LIMIT, "quantity", opts.limit ?? 3),
+        };
+      },
+      assignPlan: async (orgId: string) => {
+        seen.assignedPlanTo.push(orgId);
+        return { kind: "ok" as const };
+      },
+      fanOut: async (parent: string) => {
+        seen.fannedOutFrom.push(parent);
+        return { kind: "ok" as const };
+      },
+    };
+    return { deps, seen };
+  }
+
+  it("a member of someone else's workspace who owns none creates a standalone first org", async () => {
+    const { deps, seen } = makeOwnershipDeps({
+      existing: [org(THEIRS, "2026-01-01T00:00:00Z")],
+      roles: { [THEIRS]: [role(THEIRS, "builder")] },
+      // Were the other tenant's plan consulted, this would be a 412.
+      multiOrg: denied(MULTI, "disabled"),
+    });
+    const res = await handleCreateOrganization(req(), env, "req_t", ACTOR, deps);
+    expect(res.status).toBe(201);
+    expect(seen.roleLookups).toEqual([`${THEIRS}:usr_1`]);
+    expect(seen.entitlementOrgs).toEqual([]); // nobody's plan was read
+    expect(seen.parentOrgId).toBeNull(); // not a child of the other tenant
+    expect(seen.fannedOutFrom).toEqual([]);
+    expect(seen.assignedPlanTo).toEqual(["org_000000000000000000000000000000cc"]); // free, its own
+  });
+
+  it("the billing parent is the actor's own org, not an older org they only belong to", async () => {
+    const { deps, seen } = makeOwnershipDeps({
+      existing: [org(THEIRS, "2026-01-01T00:00:00Z"), org(MINE, "2026-03-01T00:00:00Z")],
+      roles: { [THEIRS]: [role(THEIRS, "admin")], [MINE]: [role(MINE, "owner")] },
+    });
+    const res = await handleCreateOrganization(req(), env, "req_t", ACTOR, deps);
+    expect(res.status).toBe(201);
+    expect(seen.parentOrgId).toBe(MINE);
+    expect(new Set(seen.entitlementOrgs)).toEqual(new Set(["org_000000000000000000000000000000b2"]));
+    expect(seen.fannedOutFrom).toEqual(["org_000000000000000000000000000000b2"]);
+  });
+
+  it("memberships in other tenants do not spend the actor's limit.organizations", async () => {
+    // Belongs to three orgs, owns one; the plan allows two.
+    const others = ["a1", "a3", "a4"].map((n) => `00000000-0000-0000-0000-0000000000${n}`);
+    const { deps } = makeOwnershipDeps({
+      existing: [...others.map((id) => org(id, "2026-01-01T00:00:00Z")), org(MINE, "2026-03-01T00:00:00Z")],
+      roles: { [MINE]: [role(MINE, "owner")], ...Object.fromEntries(others.map((id) => [id, [role(id, "viewer")]])) },
+      limit: 2,
+    });
+    const res = await handleCreateOrganization(req(), env, "req_t", ACTOR, deps);
+    expect(res.status).toBe(201);
+  });
+
+  it("still blocks at the limit when the actor owns that many", async () => {
+    const mine2 = "00000000-0000-0000-0000-0000000000b3";
+    const { deps } = makeOwnershipDeps({
+      existing: [org(MINE, "2026-03-01T00:00:00Z"), org(mine2, "2026-04-01T00:00:00Z")],
+      roles: { [MINE]: [role(MINE, "owner")], [mine2]: [role(mine2, "owner")] },
+      limit: 2,
+    });
+    const res = await handleCreateOrganization(req(), env, "req_t", ACTOR, deps);
+    expect(res.status).toBe(412);
+    expect(JSON.stringify(await res.json())).toContain("limit_reached");
+  });
+
+  it("only an active, organization-wide owner role counts as owning", async () => {
+    const { deps, seen } = makeOwnershipDeps({
+      existing: [org(THEIRS, "2026-01-01T00:00:00Z"), org(MINE, "2026-03-01T00:00:00Z")],
+      roles: {
+        [THEIRS]: [role(THEIRS, "owner", { revokedAt: new Date("2026-02-01T00:00:00Z") })],
+        [MINE]: [role(MINE, "owner", { scopeKind: "project", scopeRef: "prj" })],
+      },
+      multiOrg: denied(MULTI, "disabled"),
+    });
+    const res = await handleCreateOrganization(req(), env, "req_t", ACTOR, deps);
+    expect(res.status).toBe(201); // owns neither → a first org
+    expect(seen.parentOrgId).toBeNull();
+  });
+
+  it("fails closed (503) when the roles cannot be read", async () => {
+    const { deps, seen } = makeOwnershipDeps({
+      existing: [org(MINE, "2026-03-01T00:00:00Z")],
+      roles: "error",
+    });
+    const res = await handleCreateOrganization(req(), env, "req_t", ACTOR, deps);
+    expect(res.status).toBe(503);
+    expect(seen.parentOrgId).toBeUndefined(); // nothing was created
+  });
+});
+
+// ── What ships: the committed template every environment is rendered from ──
+
+describe("shipped wrangler.template.jsonc (KP-2: Keeper is not a Solo product)", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const raw = readFileSync(
+    resolve(here, "../../../apps/membership-worker/wrangler.template.jsonc"),
+    "utf8",
+  );
+  // The template only carries whole-line comments.
+  const template = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "")) as {
+    vars: Record<string, string>;
+    env: Record<string, { vars: Record<string, string> }>;
+  };
+  const blocks: Array<[string, Record<string, string>]> = [
+    ["top-level (local)", template.vars],
+    ...Object.entries(template.env).map(([name, block]): [string, Record<string, string>] => [
+      name,
+      block.vars,
+    ]),
+  ];
+
+  it("covers local, dev, stage and prod", () => {
+    expect(blocks.map(([name]) => name)).toEqual(["top-level (local)", "dev", "stage", "prod"]);
+  });
+
+  it.each(blocks)('%s: SOLO_MODE is "false"', (_name, vars) => {
+    expect(vars.SOLO_MODE).toBe("false");
+    expect(isSoloMode(vars as unknown as Env)).toBe(false);
+  });
+
+  it("with the shipped stage vars a second workspace is the plan's call, not a 403", async () => {
+    const shipped = { ...template.env.stage!.vars } as unknown as Env;
+    const second = makeDeps({
+      existing: [org("00000000-0000-0000-0000-0000000000a1", "2026-01-01T00:00:00Z")],
+      entitlements: { [MULTI]: allowed(MULTI, "boolean", null), [LIMIT]: allowed(LIMIT, "quantity", 3) },
+    });
+    const res = await handleCreateOrganization(req(), shipped, "req_t", ACTOR, second);
+    expect(res.status).toBe(201);
   });
 });

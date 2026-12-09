@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import worker from "@api-edge/index";
 import { isSoloMode, isSoloSuppressed } from "@api-edge/solo-mode";
 
@@ -183,6 +186,55 @@ describe("worker.fetch with SOLO_MODE off (baseline restored)", () => {
 
   it("allows creating an org (POST /v1/organizations) in baseline", async () => {
     const res = await worker.fetch(req("/v1/organizations", "POST"), env as never);
+    expect(res.status).not.toBe(404);
+  });
+});
+
+// ── What ships: the committed template every environment is rendered from ──
+
+describe("shipped wrangler.template.jsonc (KP-2: Keeper is not a Solo product)", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const raw = readFileSync(resolve(here, "../../../apps/api-edge/wrangler.template.jsonc"), "utf8");
+  // The template only carries whole-line comments.
+  const template = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "")) as {
+    vars: Record<string, string>;
+    env: Record<string, { vars: Record<string, string> }>;
+  };
+  const blocks: Array<[string, Record<string, string>]> = [
+    ["top-level (local)", template.vars],
+    ...Object.entries(template.env).map(([name, block]): [string, Record<string, string>] => [
+      name,
+      block.vars,
+    ]),
+  ];
+
+  it("covers local, dev, stage and prod", () => {
+    expect(blocks.map(([name]) => name)).toEqual(["top-level (local)", "dev", "stage", "prod"]);
+  });
+
+  it.each(blocks)('%s: SOLO_MODE is "false"', (_name, vars) => {
+    expect(vars.SOLO_MODE).toBe("false");
+    expect(isSoloMode(vars as never)).toBe(false);
+  });
+
+  // The shipped value, through the worker: the routes Solo hid now reach their
+  // facade (the stub bindings answer 200) instead of the edge's 404.
+  it.each([
+    ["/v1/organizations/org_x/members", "GET"],
+    ["/v1/organizations/org_x/members/mbr_y", "DELETE"],
+    ["/v1/organizations/org_x/invitations", "GET"],
+    ["/v1/organizations/org_x/invitations", "POST"],
+    ["/v1/organizations/org_x/invitations/accept", "POST"],
+    ["/v1/organizations/org_x/invitations/inv_y", "DELETE"],
+    ["/v1/organizations/org_x/api-keys", "GET"],
+    ["/v1/organizations/org_x/projects", "GET"],
+    ["/v1/organizations/org_x/usage", "GET"],
+    ["/v1/organizations/org_x/webhooks/endpoints", "GET"],
+    ["/v1/organizations/org_x/integrations", "GET"],
+    ["/v1/organizations", "POST"],
+  ])("with the shipped stage vars, %s %s is not 404", async (path, method) => {
+    const env = { ...makeEnv(false), ...template.env.stage!.vars };
+    const res = await worker.fetch(req(path, method), env as never);
     expect(res.status).not.toBe(404);
   });
 });

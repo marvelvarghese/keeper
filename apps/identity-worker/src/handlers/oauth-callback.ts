@@ -14,7 +14,7 @@ import {
 } from "../oauth/config.js";
 import { getConfiguredProvider, type OAuthProvider } from "../oauth/providers.js";
 import { verifyState } from "../oauth/state.js";
-import { ensurePersonalOrg } from "../solo-mode.js";
+import { ensureFirstWorkspace } from "../first-workspace.js";
 
 const CALLBACK_RE = /^\/v1\/auth\/oauth\/([^/]+)\/callback$/;
 
@@ -134,9 +134,10 @@ export async function handleOAuthCallback(
       return redirectToConsole(state.r, `error=${reason}`);
     }
 
-    // M0 / Solo profile: provision the user's invisible personal workspace
-    // before handing the token back to the console. No-op off the profile.
-    await ensurePersonalOrg(env, requestId, result.user);
+    // A user who belongs to no organization gets their workspace before the
+    // token goes back to the console (FIRST_WORKSPACE; the Solo personal org
+    // under SOLO_MODE). Best-effort, and no requests when both are off.
+    await ensureFirstWorkspace(env, requestId, result.user);
 
     const fragment =
       `token=${encodeURIComponent(result.token)}` +

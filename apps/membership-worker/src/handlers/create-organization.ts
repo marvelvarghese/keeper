@@ -1,6 +1,11 @@
 import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
-import type { MembershipRepository, MembershipResult, Organization } from "@saas/db/membership";
+import type {
+  MembershipRepository,
+  MembershipResult,
+  Organization,
+  RoleAssignment,
+} from "@saas/db/membership";
 import type { EventsRepository } from "@saas/db/events";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createMembershipRepository, effectiveBillingOrgId } from "@saas/db/membership";
@@ -53,6 +58,16 @@ export interface CreateOrganizationDeps {
   checkEntitlement?: typeof checkBillingEntitlement;
   /** Injectable "orgs this subject belongs to" lookup for the gate (tests). */
   listOrgsForSubject?: (subjectId: string) => Promise<MembershipResult<Organization[]>>;
+  /**
+   * Injectable "this subject's active roles in that org" lookup, which the gate
+   * uses to keep only the orgs the subject OWNS. When `deps` is provided
+   * WITHOUT this, every org `listOrgsForSubject` returns counts as owned (the
+   * pre-KP-2 handler tests). Production always reads the role assignments.
+   */
+  listRolesForSubject?: (
+    orgId: string,
+    subjectId: string,
+  ) => Promise<MembershipResult<RoleAssignment[]>>;
   /** Injectable child entitlement fan-out seam for tests (MO3). */
   fanOut?: (parentOrgPublicId: string, childOrgPublicId: string) => Promise<FanOutResult>;
 }
@@ -64,12 +79,24 @@ type GateOutcome =
   | { kind: "allow_child"; parentOrgIdHex: string }
   | { kind: "block"; response: Response };
 
+/** An active organization-wide `owner` role. */
+function isOrganizationOwnerRole(role: RoleAssignment): boolean {
+  return role.role === "owner" && role.scopeKind === "organization" && role.revokedAt === null;
+}
+
 /**
  * MO2 gate: creating an *additional* org (the account already owns ≥1) requires
  * the billing parent to have `feature.multi_org` enabled and to be under
  * `limit.organizations`. The first/bootstrap org is always allowed. The billing
  * parent is the account's earliest-created org (resolved through
  * `effectiveBillingOrgId`). Fails closed (503) on any service/repo error.
+ *
+ * "The account" is the orgs the actor OWNS, not every org they belong to
+ * (KP-2). With members and invitations on, a user is routinely a member of
+ * somebody else's older workspace; counting it would check that workspace's
+ * plan, spend its `limit.organizations`, and link the new org to it as a child,
+ * so the new org's billing would read the other tenant's subscription. An actor
+ * who owns nothing is creating their first org: standalone, on the free plan.
  *
  * Under the M0/Solo profile the account is capped at its one personal org, so an
  * additional org is denied outright — before (and independent of) the billing
@@ -85,7 +112,7 @@ async function gateAdditionalOrg(
   actor: ActorContext,
   requestId: string,
   deps: CreateOrganizationDeps | undefined,
-  gateRepo: Pick<MembershipRepository, "listOrganizationsForSubject"> | null,
+  gateRepo: Pick<MembershipRepository, "listOrganizationsForSubject" | "listRoleAssignments"> | null,
 ): Promise<GateOutcome> {
   // Skip the gate for the legacy deps path that doesn't opt into billing.
   if (deps && !deps.checkEntitlement) return { kind: "allow" };
@@ -99,7 +126,22 @@ async function gateAdditionalOrg(
   if (!orgsRes.ok) {
     return { kind: "block", response: errorResponse("internal_error", "Service unavailable", 503, requestId) };
   }
-  const existing = orgsRes.value;
+  // Keep the orgs the actor owns (see above). One small read per membership,
+  // on a path that runs once per created organization.
+  const rolesFn =
+    deps?.listRolesForSubject ??
+    (gateRepo ? (orgId: string, sid: string) => gateRepo.listRoleAssignments(asUuid(orgId), sid) : null);
+  let existing = orgsRes.value;
+  if (rolesFn && existing.length > 0) {
+    const roles = await Promise.all(existing.map((o) => rolesFn(o.id, actor.subjectId)));
+    if (roles.some((r) => !r.ok)) {
+      return { kind: "block", response: errorResponse("internal_error", "Service unavailable", 503, requestId) };
+    }
+    existing = existing.filter((_, i) => {
+      const r = roles[i]!;
+      return r.ok && r.value.some(isOrganizationOwnerRole);
+    });
+  }
   if (existing.length === 0) return { kind: "allow" }; // first/bootstrap org — always allowed
 
   // Solo profile: the user IS the tenant — one org per account, full stop. This

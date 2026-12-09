@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Env } from "../../../apps/identity-worker/src/env";
 import {
   isSoloMode,
@@ -131,5 +134,41 @@ describe("ensurePersonalOrg", () => {
       fetch: () => Promise.reject(new Error("connection refused")),
     };
     await expect(ensurePersonalOrg(envWith(fetcher, true), "req_9", USER)).resolves.toBeUndefined();
+  });
+});
+
+// ── What ships: the committed template every environment is rendered from ──
+
+describe("shipped wrangler.template.jsonc (KP-2: Keeper is not a Solo product)", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const raw = readFileSync(
+    resolve(here, "../../../apps/identity-worker/wrangler.template.jsonc"),
+    "utf8",
+  );
+  // The template only carries whole-line comments (its strings hold URLs, so a
+  // bare `//` matcher would eat them).
+  const template = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "")) as {
+    vars: Record<string, string>;
+    env: Record<string, { vars: Record<string, string> }>;
+  };
+  const blocks: Array<[string, Record<string, string>]> = [
+    ["top-level (local)", template.vars],
+    ...Object.entries(template.env).map(([name, block]): [string, Record<string, string>] => [
+      name,
+      block.vars,
+    ]),
+  ];
+
+  it("covers local, dev, stage and prod", () => {
+    expect(blocks.map(([name]) => name)).toEqual(["top-level (local)", "dev", "stage", "prod"]);
+  });
+
+  it.each(blocks)('%s: SOLO_MODE is "false"', (_name, vars) => {
+    expect(vars.SOLO_MODE).toBe("false");
+    expect(isSoloMode(vars as unknown as Env)).toBe(false);
+  });
+
+  it.each(blocks)('%s: FIRST_WORKSPACE is "true"', (_name, vars) => {
+    expect(vars.FIRST_WORKSPACE).toBe("true");
   });
 });

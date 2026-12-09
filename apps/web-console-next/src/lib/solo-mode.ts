@@ -6,10 +6,11 @@
  * relabel "Organization" → "Account", and land on the one auto-provisioned
  * personal workspace. See specs/profiles/solo-m0.md.
  *
- * Sourced from `NEXT_PUBLIC_SOLO_MODE`, inlined at build time (next.config.mjs
- * defaults it to "true" for this Keeper instance). Set it to "false" and rebuild
- * to restore the full multi-tenant baseline — nothing here is removed, only
- * gated, so the switch is fully reversible.
+ * Sourced from `NEXT_PUBLIC_SOLO_MODE`, inlined at build time. next.config.mjs
+ * defaults it to "false": Keeper is a multi-member workspace product (KP-2),
+ * so the console ships the full multi-tenant surface. Nothing here is removed,
+ * only gated; building with "true" (together with the three workers' SOLO_MODE)
+ * brings the Solo profile back.
  */
 
 // Module-scoped typing for the build-time env. The literal

@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-2
+spec:
+  goal: Keeper runs as a multi-member workspace product; solo mode is off in the edge, identity, membership and the console on stage and prod.
+  affects:
+    - default/keeper/api-edge
+    - default/keeper/identity-worker
+    - default/keeper/membership-worker
+    - default/keeper/billing-worker
+    - default/keeper/web-console-next
+    - default/keeper/api-edge-tests
+    - default/keeper/identity-worker-tests
+    - default/keeper/membership-worker-tests
+    - default/keeper/billing-worker-tests
+    - default/keeper/web-console-next-tests
+    - tasks/KP-2.TaskContract.yaml
+  doneWhen:
+    - SOLO_MODE is false in every env of api-edge, identity-worker and membership-worker, and the console builds with it false
+    - a new user still gets one workspace on first sign-in and can create a second
+    - members and invitations routes answer through the edge instead of 404
+    - an owner can invite a member by email and the free plan allows at least 50 members
+    - the touched jest suites pass locally
+  gates: []

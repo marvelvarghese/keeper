@@ -38,10 +38,12 @@ const nextConfig = {
   },
   env: {
     NEXT_PUBLIC_DEPLOY_ENV: process.env.NEXT_PUBLIC_DEPLOY_ENV ?? "",
-    // M0 / Solo profile (Keeper ships single-user). Build with
-    // NEXT_PUBLIC_SOLO_MODE=false to restore the full multi-tenant baseline.
-    // See specs/profiles/solo-m0.md.
-    NEXT_PUBLIC_SOLO_MODE: process.env.NEXT_PUBLIC_SOLO_MODE ?? "true",
+    // Solo profile switch, inlined at build time (src/lib/solo-mode.ts).
+    // Keeper is a multi-member workspace product (KP-2), so the default is
+    // "false": the workspace switcher, members and invitations show. It must
+    // agree with SOLO_MODE in api-edge, identity-worker and membership-worker;
+    // build with NEXT_PUBLIC_SOLO_MODE=true only together with those.
+    NEXT_PUBLIC_SOLO_MODE: process.env.NEXT_PUBLIC_SOLO_MODE ?? "false",
   },
 };
 
