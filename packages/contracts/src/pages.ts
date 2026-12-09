@@ -1,0 +1,246 @@
+// Pages: the wire types of `apps/pages-worker` (bounded context `pages`).
+//
+// A page's content is a Yjs document. The server stores it encoded
+// (`kp_page_docs.state_b64`) and keeps a flat projection of its blocks
+// (`kp_blocks`) that is rebuilt on every merge. Binary values (a Yjs update, a
+// state vector, the encoded document) cross the wire as standard base64 inside
+// JSON, because neither the SDK transport nor the SQL executor carries bytes.
+
+/**
+ * The name of the Yjs XML fragment that holds a page's BlockNote document.
+ * The server projection and the browser editor must bind to the same name:
+ * `ydoc.getXmlFragment(PAGE_DOC_FRAGMENT)`.
+ */
+export const PAGE_DOC_FRAGMENT = "document";
+
+/** A page's encoded Yjs state may not exceed this many bytes (before base64). */
+export const PAGE_DOC_MAX_BYTES = 1_048_576;
+
+/** A user's edits snapshot a version when the newest one is older than this. */
+export const PAGE_VERSION_AUTOSAVE_INTERVAL_MS = 10 * 60 * 1000;
+
+export const PAGE_KINDS = ["page", "database", "row"] as const;
+export type PageKind = (typeof PAGE_KINDS)[number];
+
+export const PAGE_VERSION_REASONS = ["autosave", "agent", "restore", "manual"] as const;
+export type PageVersionReason = (typeof PAGE_VERSION_REASONS)[number];
+
+/** Error codes pages-worker answers with, beyond the baseline `ERROR_CODES`. */
+export const PAGE_ERROR_CODES = {
+  /** 404 — no such page in this organization. */
+  PAGE_NOT_FOUND: "page_not_found",
+  /** 409 — a write to a page that is in the trash (restore it first). */
+  PAGE_IN_TRASH: "page_in_trash",
+  /** 409 — a move that would put a page under itself or one of its descendants. */
+  PAGE_CYCLE: "page_cycle",
+  /** 413 — the merged document would exceed `PAGE_DOC_MAX_BYTES`. */
+  DOC_TOO_LARGE: "doc_too_large",
+} as const;
+
+export type PageErrorCode = (typeof PAGE_ERROR_CODES)[keyof typeof PAGE_ERROR_CODES];
+
+/** Policy actions pages-worker authorizes against (see `@saas/policy-engine`). */
+export const PAGE_ACTIONS = [
+  "page.read",
+  "page.create",
+  "page.update",
+  "page.delete",
+  "page.purge",
+] as const;
+
+export type PageAction = (typeof PAGE_ACTIONS)[number];
+
+export interface PublicPage {
+  /** `pg_<32 hex>` */
+  id: string;
+  /** `org_<32 hex>` */
+  orgId: string;
+  /** The enclosing page, or null for a top-level page. */
+  parentId: string | null;
+  kind: PageKind;
+  /** The database a `row` belongs to; null for every other kind. */
+  databaseId: string | null;
+  title: string;
+  icon: string | null;
+  cover: string | null;
+  /** Fractional index among siblings; compare as plain (byte-order) strings. */
+  position: string;
+  /** Public subject id of the actor (`usr_…`, or a service principal's). */
+  createdBy: string;
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+  /** Set while the page is in the trash. */
+  trashedAt: string | null;
+  /** The page whose trashing took this one with it (itself for a trashed root). */
+  trashedRoot: string | null;
+  /** True when the page has at least one child that is not in the trash. */
+  hasChildren: boolean;
+}
+
+/** One step of a breadcrumb: an ancestor, outermost first. */
+export interface PublicPageCrumb {
+  id: string;
+  title: string;
+  icon: string | null;
+}
+
+export interface CreatePageRequest {
+  /** Omit or null for a top-level page. */
+  parentId?: string | null;
+  title?: string;
+  icon?: string | null;
+  /** Place the page right after this sibling; default is the end of the list. */
+  afterId?: string;
+  /** Only `page` can be created today. */
+  kind?: PageKind;
+}
+
+export interface CreatePageResponse {
+  page: PublicPage;
+}
+
+export interface ListPagesResponse {
+  pages: PublicPage[];
+}
+
+export interface GetPageResponse {
+  page: PublicPage;
+  /** The page's ancestors, outermost first; empty for a top-level page. */
+  breadcrumb: PublicPageCrumb[];
+}
+
+export interface UpdatePageRequest {
+  title?: string;
+  icon?: string | null;
+  cover?: string | null;
+  /** Move under this page; null moves to the top level. */
+  parentId?: string | null;
+  /** Place right after this sibling (of the target parent). */
+  afterId?: string;
+  /** Place right before this sibling (of the target parent). */
+  beforeId?: string;
+}
+
+export interface UpdatePageResponse {
+  page: PublicPage;
+}
+
+export interface TrashPageResponse {
+  page: PublicPage;
+  /** How many pages went to the trash: the page and its live descendants. */
+  trashedCount: number;
+}
+
+export interface RestorePageResponse {
+  page: PublicPage;
+  restoredCount: number;
+}
+
+export interface PurgePageResponse {
+  /** The purged page's id. */
+  id: string;
+  purgedCount: number;
+}
+
+export interface ListTrashResponse {
+  /** Trashed roots only — the pages a person actually moved to the trash. */
+  pages: PublicPage[];
+}
+
+// ── The document ─────────────────────────────────────────────
+
+export interface GetPageDocResponse {
+  /** The whole Yjs document as one base64 state update. */
+  state: string;
+  /**
+   * Bumps by one on every merge that changes the document. A new page is
+   * seeded with one empty paragraph, so it starts at 1; 0 means the page has
+   * no stored document (and `state` is then an empty Yjs document).
+   */
+  seq: number;
+}
+
+export interface MergePageDocRequest {
+  /** A Yjs update (v1 encoding), base64. */
+  update: string;
+  /**
+   * The caller's Yjs state vector (base64) AFTER applying its own changes.
+   * When present, the response's `update` holds only what the caller lacks;
+   * when absent it holds the whole document.
+   */
+  stateVector?: string;
+}
+
+export interface MergePageDocResponse {
+  seq: number;
+  /** What the caller lacks, as a base64 Yjs update. Applying it is idempotent. */
+  update: string;
+}
+
+// ── The block projection ─────────────────────────────────────
+
+export interface PublicBlock {
+  /** The block's id inside the document (BlockNote's block id). */
+  id: string;
+  /** The enclosing block, or null at the top level. */
+  parentId: string | null;
+  /** Document order across the whole page, depth-first, from 0. */
+  position: number;
+  /** 0 at the top level. */
+  depth: number;
+  type: string;
+  props: Record<string, unknown>;
+  /** Plain text of the block's own inline content (table cells included). */
+  text: string;
+}
+
+export interface ListPageBlocksResponse {
+  blocks: PublicBlock[];
+  /** The document `seq` this projection was built from. */
+  seq: number;
+}
+
+/**
+ * A BlockNote block as a caller supplies it (a `PartialBlock`): only `type`
+ * is required, ids are generated when missing.
+ */
+export interface PageBlockInput {
+  id?: string;
+  type: string;
+  props?: Record<string, unknown>;
+  content?: unknown;
+  children?: PageBlockInput[];
+}
+
+// ── Favorites and recents (per member) ───────────────────────
+
+export interface PublicFavorite {
+  page: PublicPage;
+  /** Fractional index among the member's favorites. */
+  position: string;
+  createdAt: string;
+}
+
+export interface PutFavoriteResponse {
+  favorite: PublicFavorite;
+}
+
+export interface DeleteFavoriteResponse {
+  pageId: string;
+  /** False when the page was not a favorite; removing is idempotent. */
+  removed: boolean;
+}
+
+export interface ListFavoritesResponse {
+  favorites: PublicFavorite[];
+}
+
+export interface PublicRecent {
+  page: PublicPage;
+  visitedAt: string;
+}
+
+export interface ListRecentsResponse {
+  recents: PublicRecent[];
+}

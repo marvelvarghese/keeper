@@ -19,5 +19,6 @@ Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage
 - **membership-worker** — Cloudflare Worker for the Membership org runtime
 - **metering-worker** — Cloudflare Worker for the Metering API surface (usage recording, quota checks)
 - **notifications-worker** — Cloudflare Worker for the Notifications bounded context
+- **pages-worker** — Cloudflare Worker for pages and their documents — the page tree, the Yjs document with its one merge function, the block projection, trash, favorites and recents
 - **projects-worker** — Cloudflare Worker for the Projects runtime
 - **webhooks-worker** — Cloudflare Worker for webhook endpoint, subscription, and delivery-attempt management

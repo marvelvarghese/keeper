@@ -66,4 +66,4 @@ spec:
     surface: policy
     runtime: cloudflare
 # ci: trigger full-component verification (orun v2.12.0 upgrade — PR #183)
-# orun: redeploy 01-product 20261209T223800Z
+# orun: redeploy KP-3 20261210T000000Z
