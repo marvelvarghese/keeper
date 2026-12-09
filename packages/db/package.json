@@ -12,6 +12,7 @@
     "./membership": "./src/membership/index.ts",
     "./events": "./src/events/index.ts",
     "./projects": "./src/projects/index.ts",
+    "./pages": "./src/pages/index.ts",
     "./config": "./src/config/index.ts",
     "./webhooks": "./src/webhooks/index.ts",
     "./metering": "./src/metering/index.ts",

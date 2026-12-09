@@ -1,0 +1,214 @@
+import type { Uuid } from "../ids/index.js";
+
+export type PagesRepositoryError =
+  | { kind: "not_found" }
+  /** A guarded write found the row changed underneath it (a lost race). */
+  | { kind: "conflict"; entity: string }
+  | { kind: "internal"; message: string };
+
+export type PagesResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: PagesRepositoryError };
+
+export interface Page {
+  id: string;
+  orgId: string;
+  parentId: string | null;
+  kind: string;
+  databaseId: string | null;
+  title: string;
+  icon: string | null;
+  cover: string | null;
+  /** Fractional index among siblings; byte-ordered text. */
+  position: string;
+  /** Public subject ids (`usr_…`), not UUIDs. */
+  createdBy: string;
+  updatedBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+  trashedAt: Date | null;
+  trashedRoot: string | null;
+  /** True when at least one child is not in the trash. */
+  hasChildren: boolean;
+}
+
+export interface PageCrumb {
+  id: string;
+  title: string;
+  icon: string | null;
+}
+
+export interface CreatePageInput {
+  id: Uuid;
+  orgId: Uuid;
+  parentId: Uuid | null;
+  kind: string;
+  title: string;
+  icon: string | null;
+  position: string;
+  /** Public subject id of the creating actor. */
+  actor: string;
+  createdAt: Date;
+}
+
+/** `undefined` leaves a column alone; `null` clears a nullable one. */
+export interface UpdatePageInput {
+  title?: string;
+  icon?: string | null;
+  cover?: string | null;
+  /** Present (even as null = top level) only when the page moves. */
+  parentId?: Uuid | null;
+  position?: string;
+  /** Public subject id of the acting actor. */
+  actor: string;
+  updatedAt: Date;
+}
+
+export interface PositionCursor {
+  position: string;
+  id: string;
+}
+
+export interface TimeCursor {
+  /** ISO-8601 instant. */
+  at: string;
+  id: string;
+}
+
+export interface PagedResult<T, C> {
+  items: T[];
+  nextCursor: C | null;
+}
+
+export interface Favorite {
+  page: Page;
+  position: string;
+  createdAt: Date;
+}
+
+export interface Recent {
+  page: Page;
+  visitedAt: Date;
+}
+
+// ── The document ─────────────────────────────────────────────
+
+export interface StoredPageDoc {
+  /** The page the document belongs to — read in the same query as the doc. */
+  page: { id: string; trashedAt: Date | null };
+  /** Null until the first merge. */
+  stateB64: string | null;
+  /** 0 until the first merge. */
+  seq: number;
+}
+
+export interface BlockRow {
+  /** The block's id inside the document. */
+  id: string;
+  parentId: string | null;
+  position: number;
+  depth: number;
+  type: string;
+  props: Record<string, unknown>;
+  text: string;
+}
+
+export interface SaveDocVersionInput {
+  id: Uuid;
+  reason: "autosave" | "agent" | "restore" | "manual";
+  /**
+   * When set, the version is written only if the page has no version at or
+   * after this instant (the autosave rule); when absent it is always written.
+   */
+  unlessNewerThan?: Date;
+}
+
+export interface SaveDocInput {
+  orgId: Uuid;
+  pageId: Uuid;
+  /** The `seq` the caller read; 0 when it read no document. */
+  expectedSeq: number;
+  stateB64: string;
+  blocks: BlockRow[];
+  /** Public subject id and type of the acting actor. */
+  actor: string;
+  actorType: string;
+  now: Date;
+  version: SaveDocVersionInput | null;
+}
+
+export interface PagesRepository {
+  createPage(input: CreatePageInput): Promise<PagesResult<Page>>;
+  getPage(orgId: Uuid, pageId: Uuid): Promise<PagesResult<Page>>;
+  listChildren(
+    orgId: Uuid,
+    parentId: Uuid | null,
+    params: { limit: number; cursor: PositionCursor | null },
+  ): Promise<PagesResult<PagedResult<Page, PositionCursor>>>;
+  /** Ancestors of a page, outermost first. */
+  getAncestors(orgId: Uuid, pageId: Uuid): Promise<PagesResult<PageCrumb[]>>;
+  /** True when `candidateId` is `pageId` itself or lies anywhere beneath it. */
+  isSelfOrDescendant(orgId: Uuid, pageId: Uuid, candidateId: Uuid): Promise<PagesResult<boolean>>;
+
+  /** The greatest sibling position under a parent (trashed siblings included), or null. */
+  lastChildPosition(orgId: Uuid, parentId: Uuid | null): Promise<PagesResult<string | null>>;
+  /** The smallest sibling position strictly greater than `position`, or null. */
+  nextSiblingPosition(orgId: Uuid, parentId: Uuid | null, position: string): Promise<PagesResult<string | null>>;
+  /** The greatest sibling position strictly smaller than `position`, or null. */
+  previousSiblingPosition(orgId: Uuid, parentId: Uuid | null, position: string): Promise<PagesResult<string | null>>;
+
+  /**
+   * Rename, re-decorate, move or reorder a live page in one guarded statement:
+   * a trashed page, or a move that would create a cycle, changes nothing and
+   * answers `conflict`. `updated_at` / `updated_by` change only with the
+   * title, icon or cover, not with a move or a reorder.
+   */
+  updatePage(orgId: Uuid, pageId: Uuid, input: UpdatePageInput): Promise<PagesResult<Page>>;
+
+  /** Move a live page and its live descendants to the trash. Value = rows trashed. */
+  trashPage(orgId: Uuid, pageId: Uuid, at: Date): Promise<PagesResult<number>>;
+  /**
+   * Bring back everything one trashing took. `moveToTop` re-homes the root at
+   * the top level (its old parent is gone or still in the trash).
+   */
+  restorePage(
+    orgId: Uuid,
+    rootId: Uuid,
+    moveToTop: { position: string } | null,
+  ): Promise<PagesResult<number>>;
+  /** Delete a trashed page, its subtree and everything hanging off them. Value = pages deleted. */
+  purgePage(orgId: Uuid, pageId: Uuid): Promise<PagesResult<number>>;
+  /** Trashed roots, most recently trashed first. */
+  listTrash(
+    orgId: Uuid,
+    params: { limit: number; cursor: TimeCursor | null },
+  ): Promise<PagesResult<PagedResult<Page, TimeCursor>>>;
+
+  putFavorite(input: {
+    orgId: Uuid;
+    userId: string;
+    pageId: Uuid;
+    position: string;
+    createdAt: Date;
+  }): Promise<PagesResult<{ position: string; createdAt: Date }>>;
+  deleteFavorite(orgId: Uuid, userId: string, pageId: Uuid): Promise<PagesResult<boolean>>;
+  lastFavoritePosition(orgId: Uuid, userId: string): Promise<PagesResult<string | null>>;
+  /** The member's favorites whose page is not in the trash, in favorite order. */
+  listFavorites(orgId: Uuid, userId: string): Promise<PagesResult<Favorite[]>>;
+
+  touchRecent(orgId: Uuid, userId: string, pageId: Uuid, at: Date): Promise<PagesResult<true>>;
+  /** The member's recently visited live pages, newest first. */
+  listRecents(orgId: Uuid, userId: string, limit: number): Promise<PagesResult<Recent[]>>;
+
+  /** The page and its stored document in one read; `not_found` when the page is not in the org. */
+  getPageDoc(orgId: Uuid, pageId: Uuid): Promise<PagesResult<StoredPageDoc>>;
+  /**
+   * The one atomic write of a merge: the document with `seq + 1`, the page's
+   * `updated_*`, a version when asked, and the block projection. Answers
+   * `conflict` — with nothing written — when `expectedSeq` is stale or the page
+   * was trashed or removed since it was read.
+   */
+  saveDoc(input: SaveDocInput): Promise<PagesResult<{ seq: number }>>;
+  /** The block projection in document order, with the `seq` it was built from. */
+  listBlocks(orgId: Uuid, pageId: Uuid): Promise<PagesResult<{ blocks: BlockRow[]; seq: number }>>;
+}
