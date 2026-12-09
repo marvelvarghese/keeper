@@ -11,8 +11,11 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\d{3}Z$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// fractional-indexing keys are base-62 digits.
-const POSITION_RE = /^[0-9A-Za-z]{1,256}$/;
+// fractional-indexing keys are base-62 digits. They are short, but a key
+// grows by a character or so each time something is placed into the same gap,
+// so the bound is a sanity limit well above any real key, not a tight one: a
+// cursor the server issued itself must always be accepted back.
+const POSITION_RE = /^[0-9A-Za-z]{1,2048}$/;
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; field: string; reason: string };
 

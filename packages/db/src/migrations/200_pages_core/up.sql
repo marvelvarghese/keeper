@@ -37,6 +37,13 @@ CREATE TABLE IF NOT EXISTS kp_pages (
 CREATE INDEX IF NOT EXISTS kp_pages_org_parent_position_idx
   ON kp_pages (org_id, parent_id, position);
 
+-- No two siblings share a position, trashed ones included. Two writers that
+-- computed the same slot collide here and the loser picks again. A second
+-- index because NULL parents are distinct to a plain unique index, and the
+-- COALESCE that closes that gap is not what the tree queries filter on.
+CREATE UNIQUE INDEX IF NOT EXISTS kp_pages_org_parent_position_uidx
+  ON kp_pages (org_id, COALESCE(parent_id, ''), position);
+
 -- The trash, newest first, and the live-page filter
 CREATE INDEX IF NOT EXISTS kp_pages_org_trashed_idx
   ON kp_pages (org_id, trashed_at);
@@ -76,9 +83,6 @@ CREATE TABLE IF NOT EXISTS kp_blocks (
 -- column kp_blocks.props: JSON text.
 -- column kp_blocks.text: Plain text of the inline content of the block itself.
 
-CREATE INDEX IF NOT EXISTS kp_blocks_org_idx
-  ON kp_blocks (org_id);
-
 CREATE INDEX IF NOT EXISTS kp_blocks_page_position_idx
   ON kp_blocks (page_id, position);
 
@@ -94,7 +98,8 @@ CREATE TABLE IF NOT EXISTS kp_page_versions (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
--- Newest version of a page first: the ten-minute autosave rule and the history list
+-- Newest version of a page first: the ten-minute autosave rule, the history
+-- list, and the retention delete that keeps the newest rows of a page
 CREATE INDEX IF NOT EXISTS kp_page_versions_page_created_idx
   ON kp_page_versions (page_id, created_at DESC, id DESC);
 
@@ -108,7 +113,8 @@ CREATE TABLE IF NOT EXISTS kp_favorites (
   PRIMARY KEY (user_id, page_id)
 );
 
-CREATE INDEX IF NOT EXISTS kp_favorites_org_user_position_idx
+-- The favorites of a member in order, and no two of them in one slot
+CREATE UNIQUE INDEX IF NOT EXISTS kp_favorites_org_user_position_uidx
   ON kp_favorites (org_id, user_id, position);
 
 CREATE INDEX IF NOT EXISTS kp_favorites_page_idx

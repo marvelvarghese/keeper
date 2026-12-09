@@ -33,12 +33,19 @@ const PAGE_SELECT = `SELECT p.*,
 // columns would cap a multi-row VALUES at eleven blocks.
 const BLOCKS_PER_STATEMENT = 500;
 const BLOCK_JSON_CHARS_PER_STATEMENT = 400_000;
-// Block statements that ride in the first (atomic) batch with the document,
-// the seq check and the version. A larger projection overflows into follow-up
-// batches of the same size.
+// Block statements that ride in the one atomic batch with the document, the
+// seq check and the version. A projection that needs more is refused
+// (`too_large`): the projection is never written apart from its document.
 const BLOCK_STATEMENTS_PER_BATCH = 24;
 
 const SEQ_GUARD_RE = /NOT NULL constraint failed: kp_page_docs\.seq/i;
+// The two unique position indexes of migration 200. SQLite names an index on
+// an expression by the index, and one on plain columns by its columns.
+const PAGE_POSITION_TAKEN_RE = /UNIQUE constraint failed: index 'kp_pages_org_parent_position_uidx'/i;
+const FAVORITE_POSITION_TAKEN_RE =
+  /UNIQUE constraint failed: kp_favorites\.org_id, kp_favorites\.user_id, kp_favorites\.position/i;
+
+const POSITION_TAKEN: PagesResult<never> = { ok: false, error: { kind: "conflict", entity: "position" } };
 
 function messageOf(err: unknown): string {
   if (typeof err === "string") return err;
@@ -131,12 +138,14 @@ function blockInsertStatements(orgId: string, pageId: string, blocks: BlockRow[]
   return statements;
 }
 
-// The subtree of a TRASHED page: the seed refuses a live page, so a purge that
-// raced a restore deletes nothing.
+// The TRASHED subtree of a trashed page. The seed refuses a live page, so a
+// purge that raced a restore deletes nothing; the walk refuses one too, so
+// whatever else has gone wrong a purge can never take a page that is live.
 const TRASHED_SUBTREE = `WITH RECURSIVE sub(id) AS (
   SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2 AND trashed_at IS NOT NULL
   UNION
-  SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1
+  SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id
+  WHERE p.org_id = $1 AND p.trashed_at IS NOT NULL
 )`;
 
 export function createPagesRepository(executor: SqlExecutor): PagesRepository {
@@ -193,7 +202,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           return { ok: false, error: { kind: "conflict", entity: "parent" } };
         }
         return { ok: true, value: mapPage(result.rows[0]!) };
-      } catch {
+      } catch (err: unknown) {
+        if (PAGE_POSITION_TAKEN_RE.test(messageOf(err))) return POSITION_TAKEN;
         return internal("Failed to create page");
       }
     },
@@ -350,7 +360,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           return { ok: false, error: { kind: "conflict", entity: "page" } };
         }
         return repo.getPage(orgId, pageId);
-      } catch {
+      } catch (err: unknown) {
+        if (PAGE_POSITION_TAKEN_RE.test(messageOf(err))) return POSITION_TAKEN;
         return internal("Failed to update page");
       }
     },
@@ -379,25 +390,46 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
 
     async restorePage(orgId, rootId, moveToTop): Promise<PagesResult<number>> {
       try {
-        const statements: SqlStatement[] = [
-          {
-            text: `UPDATE kp_pages SET trashed_at = NULL, trashed_root = NULL
-                   WHERE org_id = $1 AND trashed_root = $2 AND trashed_at IS NOT NULL
-                   RETURNING id`,
-            params: [orgId, rootId],
-          },
-        ];
-        if (moveToTop) {
-          statements.push({
-            text: `UPDATE kp_pages SET parent_id = NULL, position = $3 WHERE org_id = $1 AND id = $2`,
-            params: [orgId, rootId, moveToTop.position],
-          });
-        }
-        const results = await executeBatch(executor, statements);
-        const restored = results[0]?.rowCount ?? 0;
-        if (restored === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
-        return { ok: true, value: restored };
-      } catch {
+        // ONE statement, and the caller's decision is checked inside it.
+        //
+        // The caller read the root's parent and decided where the subtree
+        // comes back: in place (the parent is live, or there is none) or at the
+        // top level (the parent is gone or in the trash). That parent can be
+        // trashed or restored before this write. A restore in place under a
+        // parent that has since been trashed would leave live pages inside a
+        // trashed subtree. So the statement restores nothing unless the parent
+        // is still as the caller saw it, and the caller reads again.
+        const liveParent = `EXISTS (
+            SELECT 1 FROM kp_pages root JOIN kp_pages parent
+              ON parent.org_id = root.org_id AND parent.id = root.parent_id
+            WHERE root.org_id = $1 AND root.id = $2 AND parent.trashed_at IS NULL
+          )`;
+        const result = moveToTop
+          ? await executor.execute<Row>(
+              `UPDATE kp_pages SET
+                 trashed_at = NULL,
+                 trashed_root = NULL,
+                 parent_id = CASE WHEN id = $2 THEN NULL ELSE parent_id END,
+                 position = CASE WHEN id = $2 THEN $3 ELSE position END
+               WHERE org_id = $1 AND trashed_root = $2 AND trashed_at IS NOT NULL
+                 AND NOT ${liveParent}
+               RETURNING id`,
+              [orgId, rootId, moveToTop.position],
+            )
+          : await executor.execute<Row>(
+              `UPDATE kp_pages SET trashed_at = NULL, trashed_root = NULL
+               WHERE org_id = $1 AND trashed_root = $2 AND trashed_at IS NOT NULL
+                 AND (
+                   EXISTS (SELECT 1 FROM kp_pages root WHERE root.org_id = $1 AND root.id = $2 AND root.parent_id IS NULL)
+                   OR ${liveParent}
+                 )
+               RETURNING id`,
+              [orgId, rootId],
+            );
+        if (result.rowCount === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
+        return { ok: true, value: result.rowCount };
+      } catch (err: unknown) {
+        if (PAGE_POSITION_TAKEN_RE.test(messageOf(err))) return POSITION_TAKEN;
         return internal("Failed to restore page");
       }
     },
@@ -467,7 +499,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           ok: true,
           value: { position: row.position as string, createdAt: new Date(row.created_at as string) },
         };
-      } catch {
+      } catch (err: unknown) {
+        if (FAVORITE_POSITION_TAKEN_RE.test(messageOf(err))) return POSITION_TAKEN;
         return internal("Failed to save favorite");
       }
     },
@@ -582,6 +615,13 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
     },
 
     async saveDoc(input: SaveDocInput): Promise<PagesResult<{ seq: number }>> {
+      // The projection is written with its document or not at all. One that
+      // would not fit the batch is refused before anything is written.
+      const blockStatements = blockInsertStatements(input.orgId, input.pageId, input.blocks);
+      if (blockStatements.length > BLOCK_STATEMENTS_PER_BATCH) {
+        return { ok: false, error: { kind: "too_large" } };
+      }
+
       const now = input.now.toISOString();
       const statements: SqlStatement[] = [
         // THE OPTIMISTIC CHECK, and the reason kp_page_docs.seq is NOT NULL.
@@ -641,6 +681,19 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
                  SELECT $1, $2, $3, $4, $5, $6, $7, $8${condition}`,
           params: versionParams,
         });
+        // Retention, in the batch that may have added a row: keep the newest
+        // `keep` versions of this page. The subquery walks
+        // kp_page_versions_page_created_idx in its own order and never touches
+        // the table; rows fall out by primary key.
+        statements.push({
+          text: `DELETE FROM kp_page_versions
+                 WHERE org_id = $2 AND id IN (
+                   SELECT id FROM kp_page_versions WHERE page_id = $1
+                   ORDER BY created_at DESC, id DESC
+                   LIMIT -1 OFFSET $3
+                 )`,
+          params: [input.pageId, input.orgId, Math.max(1, Math.floor(input.version.keep))],
+        });
       }
 
       statements.push({
@@ -648,57 +701,43 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         params: [input.pageId],
       });
 
-      const blockStatements = blockInsertStatements(input.orgId, input.pageId, input.blocks);
-      statements.push(...blockStatements.slice(0, BLOCK_STATEMENTS_PER_BATCH));
+      statements.push(...blockStatements);
 
-      let seq: number;
       try {
         const results = await executeBatch(executor, statements);
         const row = results[0]?.rows[0];
         if (!row || row.seq === null || row.seq === undefined) {
           return internal("Failed to save page document");
         }
-        seq = Number(row.seq);
+        return { ok: true, value: { seq: Number(row.seq) } };
       } catch (err: unknown) {
         if (SEQ_GUARD_RE.test(messageOf(err))) {
           return { ok: false, error: { kind: "conflict", entity: "page_doc" } };
         }
         return internal("Failed to save page document");
       }
-
-      // A projection too large for one batch finishes in follow-up batches.
-      // They are not atomic with the document: if one fails the stored
-      // document is still right and the next merge rebuilds the projection.
-      try {
-        for (let i = BLOCK_STATEMENTS_PER_BATCH; i < blockStatements.length; i += BLOCK_STATEMENTS_PER_BATCH) {
-          await executeBatch(executor, blockStatements.slice(i, i + BLOCK_STATEMENTS_PER_BATCH));
-        }
-      } catch {
-        return internal("Failed to save the block projection");
-      }
-
-      return { ok: true, value: { seq } };
     },
 
     async listBlocks(orgId, pageId): Promise<PagesResult<{ blocks: BlockRow[]; seq: number }>> {
       try {
-        const [blocks, doc] = await Promise.all([
-          executor.execute<Row>(
-            `SELECT id, parent_id, position, depth, type, props, text
-             FROM kp_blocks WHERE page_id = $1 AND org_id = $2
-             ORDER BY position ASC`,
-            [pageId, orgId],
-          ),
-          executor.execute<Row>(
-            `SELECT seq FROM kp_page_docs WHERE page_id = $1 AND org_id = $2`,
-            [pageId, orgId],
-          ),
+        // One batch, so one snapshot: a merge that lands between two separate
+        // reads could pair the rows of one seq with the number of another.
+        const params = [pageId, orgId];
+        const [blocks, doc] = await executeBatch(executor, [
+          {
+            text: `SELECT id, parent_id, position, depth, type, props, text
+                   FROM kp_blocks WHERE page_id = $1 AND org_id = $2
+                   ORDER BY position ASC`,
+            params,
+          },
+          { text: `SELECT seq FROM kp_page_docs WHERE page_id = $1 AND org_id = $2`, params },
         ]);
+        const seqRow = doc?.rows[0];
         return {
           ok: true,
           value: {
-            blocks: blocks.rows.map(mapBlock),
-            seq: doc.rows[0] ? Number(doc.rows[0].seq) : 0,
+            blocks: (blocks?.rows ?? []).map(mapBlock),
+            seq: seqRow ? Number(seqRow.seq) : 0,
           },
         };
       } catch {

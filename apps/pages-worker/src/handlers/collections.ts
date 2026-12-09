@@ -5,7 +5,15 @@ import { pagePublicId } from "../ids.js";
 import { decodeTimeCursor, encodeTimeCursor, parseLimit, parsePageParams } from "../pagination.js";
 import { keyAfter } from "../positions.js";
 import { toPublicFavorite, toPublicPage, toPublicRecent } from "../present.js";
-import { pageInTrash, pageNotFound, unavailable, withDatabase, type RouteContext } from "./shared.js";
+import {
+  pageInTrash,
+  pageNotFound,
+  POSITION_ATTEMPTS,
+  positionConflict,
+  unavailable,
+  withDatabase,
+  type RouteContext,
+} from "./shared.js";
 
 // The trash, and the two per-member lists. Favorites and recents are keyed by
 // the caller's own subject id: nobody reads or edits another member's.
@@ -72,28 +80,34 @@ export async function handlePutFavorite(ctx: RouteContext, pageId: Uuid): Promis
     if (!page.ok) return page.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (page.value.trashedAt) return pageInTrash(requestId);
 
-    const last = await repo.lastFavoritePosition(orgId, actor.subjectId);
-    if (!last.ok) return unavailable(requestId);
-    // Idempotent: a page that is already a favorite keeps its place.
-    const saved = await repo.putFavorite({
-      orgId,
-      userId: actor.subjectId,
-      pageId,
-      position: keyAfter(last.value),
-      createdAt: new Date(),
-    });
-    if (!saved.ok) return unavailable(requestId);
-
-    return successResponse(
-      {
-        favorite: {
-          page: toPublicPage(page.value),
-          position: saved.value.position,
-          createdAt: saved.value.createdAt.toISOString(),
-        },
-      },
-      requestId,
-    );
+    // Two tabs of one member adding favorites at once compute the same end
+    // position; the unique index refuses the second, which computes again.
+    for (let attempt = 0; attempt < POSITION_ATTEMPTS; attempt++) {
+      const last = await repo.lastFavoritePosition(orgId, actor.subjectId);
+      if (!last.ok) return unavailable(requestId);
+      // Idempotent: a page that is already a favorite keeps its place.
+      const saved = await repo.putFavorite({
+        orgId,
+        userId: actor.subjectId,
+        pageId,
+        position: keyAfter(last.value),
+        createdAt: new Date(),
+      });
+      if (saved.ok) {
+        return successResponse(
+          {
+            favorite: {
+              page: toPublicPage(page.value),
+              position: saved.value.position,
+              createdAt: saved.value.createdAt.toISOString(),
+            },
+          },
+          requestId,
+        );
+      }
+      if (saved.error.kind !== "conflict") return unavailable(requestId);
+    }
+    return positionConflict(requestId);
   });
 }
 

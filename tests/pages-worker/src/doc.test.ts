@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { PAGE_DOC_FRAGMENT, PAGE_DOC_MAX_BYTES } from "@saas/contracts/pages";
+import { PAGE_DOC_FRAGMENT, PAGE_DOC_MAX_BYTES, PAGE_VERSION_RETENTION } from "@saas/contracts/pages";
 import { createPagesRepository, type PagesRepository } from "@saas/db/pages";
 import {
   appendBlocksUpdate,
@@ -158,7 +158,15 @@ describe("the document over HTTP", () => {
     // Exactly one batch for the merge: no statement of it ran on its own.
     expect(world.database.batches).toHaveLength(1);
     const tables = world.database.batches[0]!.map((sql) => /(?:INTO|UPDATE|FROM)\s+(kp_\w+)/.exec(sql)?.[1]);
-    expect(tables).toEqual(["kp_page_docs", "kp_pages", "kp_page_versions", "kp_blocks", "kp_blocks"]);
+    // The second kp_page_versions statement is the retention delete.
+    expect(tables).toEqual([
+      "kp_page_docs",
+      "kp_pages",
+      "kp_page_versions",
+      "kp_page_versions",
+      "kp_blocks",
+      "kp_blocks",
+    ]);
   });
 
   it("writes nothing and keeps seq when the update changes nothing", async () => {
@@ -226,7 +234,7 @@ describe("the document over HTTP", () => {
     expect(await blockTexts(page)).toEqual(["kept"]);
   });
 
-  it("answers page_not_found for a page that does not exist", async () => {
+  it("answers the baseline not_found for a page that does not exist", async () => {
     const ghost = "pg_00000000000000000000000000000000";
     for (const [method, path, body] of [
       ["GET", `/pages/${ghost}/doc`, undefined],
@@ -235,7 +243,7 @@ describe("the document over HTTP", () => {
     ] as const) {
       const res = await world.call(method, path, { body });
       expect(res.status).toBe(404);
-      expect(res.body.error?.code).toBe("page_not_found");
+      expect(res.body.error?.code).toBe("not_found");
     }
   });
 });
@@ -530,6 +538,45 @@ describe("versions", () => {
     expect(texts).toEqual(["v1", "v1 then v2"]);
   });
 
+  it("keeps a page's newest versions and drops the rest in the batch that adds one", async () => {
+    expect(PAGE_VERSION_RETENTION).toBe(100);
+    const page = await createPage();
+    const other = await createPage("Other");
+    const executor = executorFor(world.database);
+    const mergeKeeping = async (id: string, tab: Tab, at: Date) => {
+      const result = await mergeUpdate(
+        executor,
+        { orgId: ORG_A, pageId: pageUuid(id), update: tab.takeUpdate(), actor: AGENT },
+        { now: () => at, versionRetention: 3 },
+      );
+      expect(result.ok).toBe(true);
+    };
+
+    // Another page's versions are never counted against this one.
+    const otherTab = await open(other);
+    otherTab.type(0, "other");
+    await mergeKeeping(other, otherTab, minutes(0));
+
+    const tab = await open(page);
+    for (let n = 1; n <= 6; n++) {
+      tab.type(0, `${n}`);
+      world.database.batches.length = 0;
+      await mergeKeeping(page, tab, minutes(n));
+      // Never more than three, and the trim rode in the merge's one batch.
+      expect(world.database.count("kp_page_versions", `page_id = '${pageUuid(page)}'`)).toBe(Math.min(n, 3));
+      expect(world.database.batches).toHaveLength(1);
+    }
+
+    const kept = world.database.db
+      .prepare("SELECT created_at, state_b64 FROM kp_page_versions WHERE page_id = ? ORDER BY created_at")
+      .all(pageUuid(page)) as Array<{ created_at: string; state_b64: string }>;
+    expect(kept.map((row) => row.created_at)).toEqual([4, 5, 6].map((n) => minutes(n).toISOString()));
+    const newest = new Tab();
+    newest.receive(kept[2]!.state_b64);
+    expect(await newest.texts()).toEqual(["123456"]);
+    expect(world.database.count("kp_page_versions", `page_id = '${pageUuid(other)}'`)).toBe(1);
+  });
+
   it("over HTTP, an agent's merge writes an agent version", async () => {
     const page = await createPage();
     const tab = await open(page);
@@ -563,6 +610,60 @@ describe("doc_too_large", () => {
     // The stored document is still the one before the refused merge.
     expect((await world.call("GET", `/pages/${page}/doc`)).body.data.seq).toBe(3);
     expect((await blockTexts(page)).map((text) => text.length)).toEqual([5, 600_000]);
+  });
+
+  it("refuses a body that declares more than the limit, without reading it", async () => {
+    const page = await createPage();
+    const res = await world.call("POST", `/pages/${page}/doc`, {
+      rawBody: JSON.stringify({ update: "AAA=" }),
+      headers: { "content-length": String(4 * 1_048_576) },
+    });
+    expect(res.status).toBe(413);
+    expect(res.body.error?.code).toBe("doc_too_large");
+    expect(res.body.error?.details).toEqual({ maxBytes: 1_048_576 });
+  });
+
+  it("stops reading a streamed body at the limit when no length is declared", async () => {
+    const page = await createPage();
+    // 256 MB on offer, 256 KB at a time, with no Content-Length.
+    const pulled = { chunks: 0, cancelled: false };
+    const chunk = new Uint8Array(262_144).fill(0x41);
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (pulled.chunks >= 1_024) return controller.close();
+          pulled.chunks += 1;
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          pulled.cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const res = await world.call("POST", `/pages/${page}/doc`, { stream });
+    expect(res.status).toBe(413);
+    expect(res.body.error?.code).toBe("doc_too_large");
+    // The cap is the base64 of 1 MB plus 256 KB of envelope: about 1.6 MB,
+    // seven chunks. It never took the eighth, let alone the thousandth.
+    expect(pulled.chunks).toBeLessThanOrEqual(8);
+    expect(pulled.cancelled).toBe(true);
+    expect((await world.call("GET", `/pages/${page}/doc`)).body.data.seq).toBe(1);
+  });
+
+  it("refuses a merge whose projection would not fit the one atomic batch", async () => {
+    const page = await createPage();
+    const executor = executorFor(world.database);
+    const real = createPagesRepository(executor);
+    const repo: PagesRepository = { ...real, saveDoc: async () => ({ ok: false, error: { kind: "too_large" } }) };
+    const tab = await open(page);
+    tab.type(0, "too many blocks, say");
+    const result = await mergeUpdate(
+      executor,
+      { orgId: ORG_A, pageId: pageUuid(page), update: tab.takeUpdate(), actor: OWNER },
+      { repo },
+    );
+    expect(result).toEqual({ ok: false, error: "doc_too_large" });
   });
 
   it("refuses an update that is itself over the limit before decoding it", async () => {
@@ -721,6 +822,21 @@ describe("the block projection", () => {
     expect(inlineText([{ type: "mention", props: { user: "u" } }, "plain"])).toBe("plain");
   });
 
+  it("reads the projection and its seq in one batch", async () => {
+    const page = await createPage();
+    await write(page, { type: "paragraph", content: "one" }, { type: "paragraph", content: "two" });
+    world.database.batches.length = 0;
+    const res = await world.call("GET", `/pages/${page}/blocks`);
+    expect(res.body.data.seq).toBe(2);
+    expect(res.body.data.blocks).toHaveLength(2);
+    // Rows and seq come from one snapshot: no merge can land between them.
+    expect(world.database.batches).toHaveLength(1);
+    expect(world.database.batches[0]!.map((sql) => /FROM\s+(kp_\w+)/.exec(sql)?.[1])).toEqual([
+      "kp_blocks",
+      "kp_page_docs",
+    ]);
+  });
+
   it("stores a duplicated block id from a real merged document", async () => {
     const page = await createPage();
     const tab = await open(page);
@@ -801,7 +917,7 @@ describe("appendBlocksUpdate", () => {
       pageId: pageUuid("pg_00000000000000000000000000000000"),
       blocks: [{ type: "paragraph", content: "x" }],
     });
-    expect(ghost).toEqual({ ok: false, error: "page_not_found" });
+    expect(ghost).toEqual({ ok: false, error: "not_found" });
 
     const page = await createPage();
     const bad = await appendBlocksUpdate(executor, {

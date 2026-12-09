@@ -19,21 +19,42 @@ export const PAGE_DOC_MAX_BYTES = 1_048_576;
 /** A user's edits snapshot a version when the newest one is older than this. */
 export const PAGE_VERSION_AUTOSAVE_INTERVAL_MS = 10 * 60 * 1000;
 
+/**
+ * How many versions a page keeps. The write that stores a version also drops
+ * the page's versions beyond its newest this-many, in the same atomic batch.
+ */
+export const PAGE_VERSION_RETENTION = 100;
+
+/**
+ * The largest JSON body pages-worker reads on any route but the document
+ * merge (whose cap follows `PAGE_DOC_MAX_BYTES`). Counted in bytes as the body
+ * is read, so a body with no Content-Length is held to it too.
+ */
+export const PAGE_JSON_BODY_MAX_BYTES = 16_384;
+
 export const PAGE_KINDS = ["page", "database", "row"] as const;
 export type PageKind = (typeof PAGE_KINDS)[number];
 
 export const PAGE_VERSION_REASONS = ["autosave", "agent", "restore", "manual"] as const;
 export type PageVersionReason = (typeof PAGE_VERSION_REASONS)[number];
 
-/** Error codes pages-worker answers with, beyond the baseline `ERROR_CODES`. */
+/**
+ * Error codes pages-worker answers with, beyond the baseline `ERROR_CODES`.
+ *
+ * There is no code for a missing page: a page that does not exist and a page
+ * the caller may not see answer with ONE body, the baseline's 404 `not_found`
+ * ("Not found"), exactly as projects-worker answers for a project. A distinct
+ * code would tell a caller without access which page ids exist.
+ */
 export const PAGE_ERROR_CODES = {
-  /** 404 — no such page in this organization. */
-  PAGE_NOT_FOUND: "page_not_found",
   /** 409 — a write to a page that is in the trash (restore it first). */
   PAGE_IN_TRASH: "page_in_trash",
   /** 409 — a move that would put a page under itself or one of its descendants. */
   PAGE_CYCLE: "page_cycle",
-  /** 413 — the merged document would exceed `PAGE_DOC_MAX_BYTES`. */
+  /**
+   * 413 — the merged document would exceed `PAGE_DOC_MAX_BYTES`, or its block
+   * projection would not fit the one atomic batch that writes it.
+   */
   DOC_TOO_LARGE: "doc_too_large",
 } as const;
 

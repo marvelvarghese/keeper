@@ -188,9 +188,9 @@ export const manifest: MigrationManifest = {
       context: "pages",
       path: "200_pages_core/up.sql",
       checksum:
-        "8c5d16eb88005da80e18128b04dfe336757f3d9f304b5eb1afa2433f451a60de",
+        "c62f437d3875375900294d2d08b6cf1335948d43aa76995ea5ab5ce5ba3790c1",
       description:
-        "Pages persistence foundation — pages in a tree with fractional positions and a subtree-aware trash, each page's Yjs document as base64 text with a seq, the block projection rebuilt on every merge, versions, and per-member favorites and recents",
+        "Pages persistence foundation — pages in a tree with fractional positions (unique among siblings) and a subtree-aware trash, each page's Yjs document as base64 text with a seq, the block projection rebuilt on every merge, versions, and per-member favorites and recents",
     },
   ],
 };

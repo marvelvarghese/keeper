@@ -128,12 +128,20 @@ describe("migration 200_pages_core", () => {
     }
     for (const index of [
       "kp_pages_org_parent_position_idx",
+      "kp_pages_org_parent_position_uidx",
       "kp_pages_org_trashed_idx",
-      "kp_blocks_org_idx",
       "kp_blocks_page_position_idx",
+      "kp_page_versions_page_created_idx",
+      "kp_favorites_org_user_position_uidx",
     ]) {
       expect(names).toContain(index);
     }
+    // No query filters blocks by organization alone; the index was dead weight.
+    expect(names).not.toContain("kp_blocks_org_idx");
+    const unique = (h.db.prepare("SELECT name FROM pragma_index_list('kp_pages') WHERE \"unique\" = 1").all() as {
+      name: string;
+    }[]).map((row) => row.name);
+    expect(unique).toContain("kp_pages_org_parent_position_uidx");
     const keys = (table: string) =>
       (h.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string; pk: number }[])
         .filter((column) => column.pk > 0)
@@ -229,14 +237,129 @@ describe("pages repository: the tree", () => {
   it("finds neighbouring positions strictly on either side", async () => {
     const h = harness();
     const parent = await page(h, "Parent");
-    for (const position of ["a0", "a1", "a1", "a3"]) await page(h, position, parent, position);
+    for (const position of ["a0", "a1", "a3"]) await page(h, position, parent, position);
     expect(await h.repo.lastChildPosition(ORG, parent)).toEqual({ ok: true, value: "a3" });
     expect(await h.repo.lastChildPosition(ORG, null)).toEqual({ ok: true, value: "a0" });
-    // Two siblings share "a1": the neighbour of "a1" is never "a1" itself.
     expect(await h.repo.nextSiblingPosition(ORG, parent, "a1")).toEqual({ ok: true, value: "a3" });
     expect(await h.repo.previousSiblingPosition(ORG, parent, "a1")).toEqual({ ok: true, value: "a0" });
     expect(await h.repo.nextSiblingPosition(ORG, parent, "a3")).toEqual({ ok: true, value: null });
     expect(await h.repo.previousSiblingPosition(ORG, parent, "a0")).toEqual({ ok: true, value: null });
+    h.db.close();
+  });
+
+  it("refuses a position a sibling already holds, on create, move and reorder", async () => {
+    const h = harness();
+    const taken = { ok: false, error: { kind: "conflict", entity: "position" } };
+    const make = (parentId: ReturnType<typeof uuid> | null, position: string, orgId = ORG) =>
+      h.repo.createPage({
+        id: uuid(), orgId, parentId, kind: "page", title: position, icon: null, position, actor: "usr_x", createdAt: AT,
+      });
+
+    // At the top level, where parent_id is NULL (and NULLs are distinct to a
+    // plain unique index), and under a parent.
+    const top = await page(h, "Top", null, "a0");
+    expect(await make(null, "a0")).toEqual(taken);
+    const first = await page(h, "First", top, "a0");
+    expect(await make(top, "a0")).toEqual(taken);
+    expect(h.count("kp_pages")).toBe(2);
+
+    // The same position is free under another parent and in another organization.
+    expect((await make(first, "a0")).ok).toBe(true);
+    expect((await make(null, "a0", OTHER_ORG)).ok).toBe(true);
+
+    // A trashed sibling still holds its position: it comes back to it on restore.
+    const gone = await page(h, "Gone", top, "a1");
+    await h.repo.trashPage(ORG, gone, AT);
+    expect(await make(top, "a1")).toEqual(taken);
+
+    // Reorder onto a sibling, and move onto a position taken under the new parent.
+    const second = await page(h, "Second", top, "a2");
+    const update = { actor: "usr_x", updatedAt: AT };
+    expect(await h.repo.updatePage(ORG, second, { ...update, position: "a0" })).toEqual(taken);
+    const elsewhere = await page(h, "Elsewhere", null, "a5");
+    expect(await h.repo.updatePage(ORG, elsewhere, { ...update, parentId: top, position: "a2" })).toEqual(taken);
+    expect(await h.repo.updatePage(ORG, elsewhere, { ...update, parentId: null, position: "a0" })).toEqual(taken);
+    const still = await h.repo.getPage(ORG, elsewhere);
+    expect(still.ok && [still.value.parentId, still.value.position]).toEqual([null, "a5"]);
+
+    // A free position is taken as before.
+    const moved = await h.repo.updatePage(ORG, elsewhere, { ...update, parentId: top, position: "a3" });
+    expect(moved.ok && [moved.value.parentId, moved.value.position]).toEqual([top, "a3"]);
+    h.db.close();
+  });
+
+  it("restores in place only while the parent is live, and to the top only while it is not", async () => {
+    const h = harness();
+    const lost = { ok: false, error: { kind: "conflict", entity: "page" } };
+    const p = await page(h, "P");
+    const x = await page(h, "X", p);
+    const y = await page(h, "Y", x);
+    const state = (id: ReturnType<typeof uuid>) =>
+      h.db.prepare("SELECT parent_id, position, trashed_at IS NULL AS live FROM kp_pages WHERE id = ?").get(id);
+
+    // X is live: a restore restores nothing, and must not move it either.
+    expect(await h.repo.restorePage(ORG, x, { position: "zz" })).toEqual(lost);
+    expect(await h.repo.restorePage(ORG, x, null)).toEqual(lost);
+    expect(state(x)).toEqual({ parent_id: p, position: "a0", live: 1 });
+
+    // X in the trash under a live P: in place works, to the top does not.
+    await h.repo.trashPage(ORG, x, AT);
+    expect(await h.repo.restorePage(ORG, x, { position: "zz" })).toEqual(lost);
+    expect(state(x)).toEqual({ parent_id: p, position: "a0", live: 0 });
+
+    // P trashed after X: in place is refused, and nothing comes back live under it.
+    await h.repo.trashPage(ORG, p, AT);
+    expect(await h.repo.restorePage(ORG, x, null)).toEqual(lost);
+    expect(h.count("kp_pages", "trashed_at IS NULL")).toBe(0);
+
+    // To the top level: X moves, Y stays under X, both live, in one statement.
+    h.batches.length = 0;
+    expect(await h.repo.restorePage(ORG, x, { position: "a7" })).toEqual({ ok: true, value: 2 });
+    expect(h.batches).toEqual([]);
+    expect(state(x)).toEqual({ parent_id: null, position: "a7", live: 1 });
+    expect(state(y)).toEqual({ parent_id: x, position: "a0", live: 1 });
+    expect(state(p)).toMatchObject({ live: 0 });
+
+    // A top-level position that is taken is a position conflict, with nothing restored.
+    const q = await page(h, "Q", null, "b0");
+    const z = await page(h, "Z", q);
+    await h.repo.trashPage(ORG, z, AT);
+    await h.repo.trashPage(ORG, q, AT);
+    expect(await h.repo.restorePage(ORG, z, { position: "a7" })).toEqual({
+      ok: false,
+      error: { kind: "conflict", entity: "position" },
+    });
+    expect(state(z)).toEqual({ parent_id: q, position: "a0", live: 0 });
+
+    // A trashed root with no parent, and one whose parent was purged.
+    expect(await h.repo.restorePage(ORG, p, null)).toEqual({ ok: true, value: 1 });
+    expect(await h.repo.purgePage(ORG, q)).toEqual({ ok: true, value: 2 });
+    h.db.close();
+  });
+
+  it("never purges a live page, even one sitting under a trashed parent", async () => {
+    const h = harness();
+    const parent = await page(h, "Parent");
+    const live = await page(h, "Live child", parent);
+    const liveGrandchild = await page(h, "Live grandchild", live);
+    const dead = await page(h, "Trashed child", parent, "a1");
+    await h.repo.saveDoc({
+      orgId: ORG, pageId: live, expectedSeq: 0, stateB64: "bGl2ZQ==", blocks: [block(0)],
+      actor: "usr_x", actorType: "user", now: AT, version: { id: uuid(), reason: "agent", keep: 10 },
+    });
+    // The state no code path should produce, made by hand: the parent in the
+    // trash with a live page still under it.
+    await h.repo.trashPage(ORG, dead, AT);
+    h.db.prepare("UPDATE kp_pages SET trashed_at = ?, trashed_root = id WHERE id = ?").run(AT.toISOString(), parent);
+
+    // The parent and its trashed child go; the live child, the page under it
+    // and everything hanging off them stay.
+    expect(await h.repo.purgePage(ORG, parent)).toEqual({ ok: true, value: 2 });
+    expect(h.count("kp_pages", `id IN ('${parent}', '${dead}')`)).toBe(0);
+    expect(h.count("kp_pages", `id IN ('${live}', '${liveGrandchild}')`)).toBe(2);
+    expect(h.count("kp_page_docs")).toBe(1);
+    expect(h.count("kp_blocks")).toBe(1);
+    expect(h.count("kp_page_versions")).toBe(1);
     h.db.close();
   });
 
@@ -297,7 +420,7 @@ describe("pages repository: saveDoc", () => {
     for (const stale of [0, 2, 7]) {
       const lost = await h.repo.saveDoc({
         ...input(id, stale, [block(5), block(6)], "bG9zZXI="),
-        version: { id: uuid(), reason: "agent" },
+        version: { id: uuid(), reason: "agent", keep: 10 },
       });
       expect(lost).toEqual({ ok: false, error: { kind: "conflict", entity: "page_doc" } });
     }
@@ -338,7 +461,7 @@ describe("pages repository: saveDoc", () => {
 
     const first = await h.repo.saveDoc({
       ...input(id, 0, []),
-      version: { id: uuid(), reason: "autosave", unlessNewerThan: cutoff },
+      version: { id: uuid(), reason: "autosave", unlessNewerThan: cutoff, keep: 10 },
     });
     expect(first.ok).toBe(true);
     expect(h.count("kp_page_versions")).toBe(1);
@@ -346,12 +469,12 @@ describe("pages repository: saveDoc", () => {
     // The version just written is newer than the cutoff: no second one.
     await h.repo.saveDoc({
       ...input(id, 1, []),
-      version: { id: uuid(), reason: "autosave", unlessNewerThan: cutoff },
+      version: { id: uuid(), reason: "autosave", unlessNewerThan: cutoff, keep: 10 },
     });
     expect(h.count("kp_page_versions")).toBe(1);
 
     // Unconditional.
-    await h.repo.saveDoc({ ...input(id, 2, []), version: { id: uuid(), reason: "agent" } });
+    await h.repo.saveDoc({ ...input(id, 2, []), version: { id: uuid(), reason: "agent", keep: 10 } });
     const rows = h.db.prepare("SELECT reason, actor, actor_type, org_id FROM kp_page_versions ORDER BY rowid").all();
     expect(rows).toEqual([
       { reason: "autosave", actor: "usr_writer", actor_type: "user", org_id: ORG },
@@ -375,20 +498,103 @@ describe("pages repository: saveDoc", () => {
     h.db.close();
   });
 
-  it("keeps the document, seq and version in the first batch when the projection overflows it", async () => {
+  it("keeps only the newest versions of a page, trimmed in the batch that adds one", async () => {
+    const h = harness();
+    const id = await page(h, "Doc");
+    const other = await page(h, "Other", null, "a1");
+    const at = (n: number) => new Date(Date.UTC(2026, 1, 2, 0, n));
+    const ids: string[] = [];
+    await h.repo.saveDoc({ ...input(other, 0, []), version: { id: uuid(), reason: "agent", keep: 2 } });
+
+    for (let n = 0; n < 5; n++) {
+      const versionId = uuid();
+      ids.push(versionId);
+      h.batches.length = 0;
+      const saved = await h.repo.saveDoc({
+        ...input(id, n, [block(0)]),
+        now: at(n),
+        version: { id: versionId, reason: "agent", keep: 2 },
+      });
+      expect(saved).toEqual({ ok: true, value: { seq: n + 1 } });
+      // doc + page + version + retention + delete blocks + one insert: one batch.
+      expect(h.batches).toEqual([6]);
+      expect(h.count("kp_page_versions", `page_id = '${id}'`)).toBe(Math.min(n + 1, 2));
+    }
+    const kept = h.db.prepare("SELECT id FROM kp_page_versions WHERE page_id = ? ORDER BY created_at").all(id);
+    expect(kept).toEqual([{ id: ids[3] }, { id: ids[4] }]);
+    // Another page's versions are not counted, and not touched.
+    expect(h.count("kp_page_versions", `page_id = '${other}'`)).toBe(1);
+
+    // An autosave that writes no version (one is recent) trims nothing extra,
+    // and a nonsensical keep still keeps the newest one.
+    await h.repo.saveDoc({
+      ...input(id, 5, []),
+      now: at(5),
+      version: { id: uuid(), reason: "autosave", unlessNewerThan: at(0), keep: 2 },
+    });
+    expect(h.count("kp_page_versions", `page_id = '${id}'`)).toBe(2);
+    await h.repo.saveDoc({ ...input(id, 6, []), now: at(6), version: { id: uuid(), reason: "agent", keep: 0 } });
+    expect(h.count("kp_page_versions", `page_id = '${id}'`)).toBe(1);
+    h.db.close();
+  });
+
+  it("finds the versions to drop by walking the page-and-time index, without a sort", () => {
+    const h = harness();
+    const plan = (
+      h.db
+        .prepare(
+          `EXPLAIN QUERY PLAN
+           DELETE FROM kp_page_versions
+           WHERE org_id = ? AND id IN (
+             SELECT id FROM kp_page_versions WHERE page_id = ?
+             ORDER BY created_at DESC, id DESC
+             LIMIT -1 OFFSET ?
+           )`,
+        )
+        .all("o", "p", 100) as { detail: string }[]
+    ).map((row) => row.detail);
+    expect(plan.some((detail) => /USING COVERING INDEX kp_page_versions_page_created_idx \(page_id=\?\)/.test(detail))).toBe(true);
+    expect(plan.some((detail) => /TEMP B-TREE/.test(detail))).toBe(false);
+    expect(plan.some((detail) => /SCAN kp_page_versions(?! USING)/.test(detail))).toBe(false);
+    h.db.close();
+  });
+
+  it("refuses a projection that would not fit the one batch, writing nothing", async () => {
     const h = harness();
     const id = await page(h, "Huge");
-    // 500 rows per statement, 24 block statements per batch: 12,100 rows is
-    // 25 statements, one more than the first batch carries.
-    const blocks = Array.from({ length: 12_100 }, (_, n) => block(n, `t${n}`));
+    await h.repo.saveDoc(input(id, 0, [block(0)], "c21hbGw="));
+    // 500 rows per statement, 24 block statements per batch: 12,000 rows fit
+    // exactly; 12,001 need a 25th statement.
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => block(i, `t${i}`));
     h.batches.length = 0;
-    const saved = await h.repo.saveDoc({ ...input(id, 0, blocks), version: { id: uuid(), reason: "agent" } });
-    expect(saved).toEqual({ ok: true, value: { seq: 1 } });
-    // doc + page + version + delete + 24 inserts, then the 25th insert alone.
-    expect(h.batches).toEqual([28, 1]);
-    expect(h.count("kp_blocks")).toBe(12_100);
+    const refused = await h.repo.saveDoc({
+      ...input(id, 1, rows(12_001), "aHVnZQ=="),
+      version: { id: uuid(), reason: "agent", keep: 10 },
+    });
+    expect(refused).toEqual({ ok: false, error: { kind: "too_large" } });
+    // Not a statement ran: the document, its seq, the projection and the
+    // versions are what they were.
+    expect(h.batches).toEqual([]);
+    const stored = await h.repo.getPageDoc(ORG, id);
+    expect(stored.ok && stored.value).toMatchObject({ stateB64: "c21hbGw=", seq: 1 });
+    expect(h.count("kp_blocks")).toBe(1);
+    expect(h.count("kp_page_versions")).toBe(0);
+
+    // The largest projection that fits is written whole, in the one batch.
+    const saved = await h.repo.saveDoc({
+      ...input(id, 1, rows(12_000)),
+      version: { id: uuid(), reason: "agent", keep: 10 },
+    });
+    expect(saved).toEqual({ ok: true, value: { seq: 2 } });
+    // doc + page + version + retention + delete + 24 inserts.
+    expect(h.batches).toEqual([29]);
+    expect(h.count("kp_blocks")).toBe(12_000);
+    h.batches.length = 0;
     const listed = await h.repo.listBlocks(ORG, id);
-    expect(listed.ok && listed.value.blocks[12_099]).toEqual(block(12_099, "t12099"));
+    expect(listed.ok && listed.value.seq).toBe(2);
+    expect(listed.ok && listed.value.blocks[11_999]).toEqual(block(11_999, "t11999"));
+    // The rows and the seq are read in one batch: one snapshot.
+    expect(h.batches).toEqual([2]);
     h.db.close();
   });
 
@@ -416,6 +622,14 @@ describe("pages repository: favorites and recents", () => {
     expect(first.ok && again.ok && again.value).toEqual({ position: "a0", createdAt: AT });
     await h.repo.putFavorite({ orgId: ORG, userId: "usr_1", pageId: b, position: "a1", createdAt: AT });
     await h.repo.putFavorite({ orgId: ORG, userId: "usr_2", pageId: b, position: "a0", createdAt: AT });
+
+    // A position one of the member's favorites holds is refused for another
+    // page of theirs; another member may hold the same one.
+    const c = await page(h, "C", null, "a2");
+    expect(
+      await h.repo.putFavorite({ orgId: ORG, userId: "usr_1", pageId: c, position: "a1", createdAt: AT }),
+    ).toEqual({ ok: false, error: { kind: "conflict", entity: "position" } });
+    expect(h.count("kp_favorites")).toBe(3);
 
     expect(await h.repo.lastFavoritePosition(ORG, "usr_1")).toEqual({ ok: true, value: "a1" });
     const mine = await h.repo.listFavorites(ORG, "usr_1");

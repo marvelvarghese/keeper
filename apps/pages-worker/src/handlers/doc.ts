@@ -8,7 +8,7 @@ import { toPublicBlock } from "../present.js";
 import {
   pageInTrash,
   pageNotFound,
-  readJsonObject,
+  readJsonBody,
   unavailable,
   withDatabase,
   type RouteContext,
@@ -32,7 +32,7 @@ function docTooLarge(requestId: string): Response {
 
 function mergeErrorResponse(error: MergeErrorCode, requestId: string): Response {
   switch (error) {
-    case "page_not_found":
+    case "not_found":
       return pageNotFound(requestId);
     case "page_in_trash":
       return pageInTrash(requestId);
@@ -77,11 +77,15 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
 
-  const declaredLength = Number(ctx.request.headers.get("content-length") ?? "0");
-  if (declaredLength > MAX_BODY_BYTES) return docTooLarge(requestId);
-
-  const body = await readJsonObject(ctx.request);
-  if (!body) return validationError(requestId, { body: ["Request body must be a JSON object"] });
+  // Counted as it is read: a body that declares no length, or lies about it,
+  // is cut off at the limit rather than buffered whole.
+  const read = await readJsonBody(ctx.request, MAX_BODY_BYTES);
+  if (!read.ok) {
+    return read.reason === "too_large"
+      ? docTooLarge(requestId)
+      : validationError(requestId, { body: ["Request body must be a JSON object"] });
+  }
+  const body = read.value;
 
   if (typeof body.update !== "string" || body.update.length === 0) {
     return validationError(requestId, { update: ["Must be a base64 Yjs update"] });

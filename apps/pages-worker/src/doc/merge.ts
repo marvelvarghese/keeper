@@ -12,6 +12,7 @@ import {
   PAGE_DOC_FRAGMENT,
   PAGE_DOC_MAX_BYTES,
   PAGE_VERSION_AUTOSAVE_INTERVAL_MS,
+  PAGE_VERSION_RETENTION,
   type PageBlockInput,
 } from "@saas/contracts/pages";
 import type { SqlExecutor } from "@saas/db/d1";
@@ -47,8 +48,9 @@ export interface MergeUpdateInput {
 }
 
 export type MergeErrorCode =
-  | "page_not_found"
+  | "not_found"
   | "page_in_trash"
+  /** Over `PAGE_DOC_MAX_BYTES`, or a projection that would not fit the one atomic batch. */
   | "doc_too_large"
   /** The bytes are not a Yjs update, or the document they produce cannot be read. */
   | "invalid_update"
@@ -76,6 +78,8 @@ export interface MergeOptions {
   skipVersion?: boolean;
   /** Replaces the repository built from `db` (tests). */
   repo?: PagesRepository;
+  /** How many versions the page keeps; `PAGE_VERSION_RETENTION` unless a test says otherwise. */
+  versionRetention?: number;
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -111,7 +115,9 @@ async function projectDoc(doc: Y.Doc): Promise<BlockRow[]> {
  * 3. Write, in ONE atomic batch: the document with `seq + 1`, the page's
  *    `updated_at` / `updated_by`, the block projection, and a version row when
  *    the actor is not a person (reason `agent`) or the page's newest version
- *    is older than ten minutes or absent (reason `autosave`).
+ *    is older than ten minutes or absent (reason `autosave`) — and with a
+ *    version, the delete that keeps the page's newest
+ *    `PAGE_VERSION_RETENTION`.
  * 4. Return the new `seq` and the diff the caller lacks.
  *
  * CONCURRENCY. Two merges may overlap on one page. The write is optimistic on
@@ -136,7 +142,7 @@ export async function mergeUpdate(
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const stored = await repo.getPageDoc(input.orgId, input.pageId);
     if (!stored.ok) {
-      return { ok: false, error: stored.error.kind === "not_found" ? "page_not_found" : "internal" };
+      return { ok: false, error: stored.error.kind === "not_found" ? "not_found" : "internal" };
     }
     if (stored.value.page.trashedAt) return { ok: false, error: "page_in_trash" };
 
@@ -173,6 +179,7 @@ export async function mergeUpdate(
     }
 
     const now = clock();
+    const keep = options.versionRetention ?? PAGE_VERSION_RETENTION;
     let version: SaveDocVersionInput | null = null;
     if (!options.skipVersion) {
       version =
@@ -181,8 +188,9 @@ export async function mergeUpdate(
               id: crypto.randomUUID() as Uuid,
               reason: "autosave",
               unlessNewerThan: new Date(now.getTime() - PAGE_VERSION_AUTOSAVE_INTERVAL_MS),
+              keep,
             }
-          : { id: crypto.randomUUID() as Uuid, reason: "agent" };
+          : { id: crypto.randomUUID() as Uuid, reason: "agent", keep };
     }
 
     const saved = await repo.saveDoc({
@@ -197,6 +205,7 @@ export async function mergeUpdate(
       version,
     });
     if (saved.ok) return { ok: true, value: { seq: saved.value.seq, update: diff } };
+    if (saved.error.kind === "too_large") return { ok: false, error: "doc_too_large" };
     if (saved.error.kind !== "conflict") return { ok: false, error: "internal" };
     // Lost the race (or the page was trashed meanwhile): read again and redo.
   }
@@ -242,7 +251,7 @@ export async function loadDoc(
   const repo = options.repo ?? createPagesRepository(db);
   const stored = await repo.getPageDoc(input.orgId, input.pageId);
   if (!stored.ok) {
-    return { ok: false, error: stored.error.kind === "not_found" ? "page_not_found" : "internal" };
+    return { ok: false, error: stored.error.kind === "not_found" ? "not_found" : "internal" };
   }
   const state =
     stored.value.stateB64 === null

@@ -1,6 +1,6 @@
 import { PAGE_ERROR_CODES } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
-import type { UpdatePageInput } from "@saas/db/pages";
+import type { Page, PagesResult, UpdatePageInput } from "@saas/db/pages";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -13,7 +13,9 @@ import {
   pageInTrash,
   pageLabel,
   pageNotFound,
-  readJsonObject,
+  POSITION_ATTEMPTS,
+  positionConflict,
+  readSmallJsonObject,
   unavailable,
   withDatabase,
   type RouteContext,
@@ -31,6 +33,11 @@ function readPageId(value: unknown, nullable: boolean): Uuid | null | undefined 
   if (value === null) return nullable ? null : false;
   if (typeof value !== "string") return false;
   return parsePagePublicId(value) ?? false;
+}
+
+/** The write lost its sibling position to another writer: compute it again. */
+function isPositionTaken(result: PagesResult<unknown>): boolean {
+  return !result.ok && result.error.kind === "conflict" && result.error.entity === "position";
 }
 
 function readText(
@@ -57,8 +64,8 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
 
-  const body = await readJsonObject(ctx.request);
-  if (!body) return validationError(requestId, { body: ["Request body must be a JSON object"] });
+  const body = await readSmallJsonObject(ctx.request, requestId);
+  if (body instanceof Response) return body;
 
   const fields: Fields = {};
   const title = readText(body, "title", TITLE_MAX, false, fields) ?? "";
@@ -82,45 +89,60 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
       const parentPage = await repo.getPage(orgId, parent);
       if (!parentPage.ok) {
         return parentPage.error.kind === "not_found"
-          ? pageNotFound(requestId, "Parent page not found")
+          ? pageNotFound(requestId)
           : unavailable(requestId);
       }
       if (parentPage.value.trashedAt) return pageInTrash(requestId, "The parent page is in the trash");
     }
 
-    let position: string;
-    if (afterId) {
-      const after = await repo.getPage(orgId, afterId);
-      if (!after.ok && after.error.kind !== "not_found") return unavailable(requestId);
-      if (!after.ok || after.value.trashedAt || after.value.parentId !== parent) {
-        return validationError(requestId, { afterId: ["Must be a page under the same parent"] });
+    // Read the neighbours, compute a position, insert. Another writer can
+    // take that position between the read and the insert; the unique index on
+    // (parent, position) then refuses this one, and it reads and computes again.
+    let created: PagesResult<Page> | null = null;
+    for (let attempt = 0; attempt < POSITION_ATTEMPTS; attempt++) {
+      let position: string;
+      if (afterId) {
+        const after = await repo.getPage(orgId, afterId);
+        if (!after.ok && after.error.kind !== "not_found") return unavailable(requestId);
+        if (!after.ok || after.value.trashedAt || after.value.parentId !== parent) {
+          return validationError(requestId, { afterId: ["Must be a page under the same parent"] });
+        }
+        const next = await repo.nextSiblingPosition(orgId, parent, after.value.position);
+        if (!next.ok) return unavailable(requestId);
+        position = keyBetween(after.value.position, next.value) ?? keyAfter(after.value.position);
+      } else {
+        const last = await repo.lastChildPosition(orgId, parent);
+        if (!last.ok) return unavailable(requestId);
+        position = keyAfter(last.value);
       }
-      const next = await repo.nextSiblingPosition(orgId, parent, after.value.position);
-      if (!next.ok) return unavailable(requestId);
-      position = keyBetween(after.value.position, next.value) ?? keyAfter(after.value.position);
-    } else {
-      const last = await repo.lastChildPosition(orgId, parent);
-      if (!last.ok) return unavailable(requestId);
-      position = keyAfter(last.value);
-    }
 
-    const created = await repo.createPage({
-      id: crypto.randomUUID() as Uuid,
-      orgId,
-      parentId: parent,
-      kind: "page",
-      title,
-      icon,
-      position,
-      actor: actor.subjectId,
-      createdAt: new Date(),
-    });
+      created = await repo.createPage({
+        id: crypto.randomUUID() as Uuid,
+        orgId,
+        parentId: parent,
+        kind: "page",
+        title,
+        icon,
+        position,
+        actor: actor.subjectId,
+        createdAt: new Date(),
+      });
+      if (created.ok || !isPositionTaken(created)) break;
+    }
+    if (!created) return unavailable(requestId);
     if (!created.ok) {
+      if (isPositionTaken(created)) return positionConflict(requestId);
       // The parent was trashed or removed between the check and the insert.
       return created.error.kind === "conflict"
         ? pageInTrash(requestId, "The parent page is no longer available")
         : unavailable(requestId);
     }
+
+    // Every reader of the new page must start from the same document root
+    // (see seedDoc). Best effort: without it the page is still valid, empty.
+    // Before the audit event, not after: if the audit write fails this answers
+    // 503, and the page it leaves behind is then at least a complete one.
+    await seedDoc(executor, { orgId, pageId: created.value.id as Uuid, actor }, { repo }).catch(() => null);
 
     const audited = await appendPageEvent(
       executor,
@@ -131,10 +153,6 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
       { parentId: parent ? pagePublicId(parent) : null },
     );
     if (!audited) return unavailable(requestId);
-
-    // Every reader of the new page must start from the same document root
-    // (see seedDoc). Best effort: without it the page is still valid, empty.
-    await seedDoc(executor, { orgId, pageId: created.value.id as Uuid, actor }, { repo }).catch(() => null);
 
     return successResponse({ page: toPublicPage(created.value) }, requestId, 201);
   });
@@ -155,7 +173,7 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
   let parent: Uuid | null = null;
   if (parentParam !== null && parentParam !== "root") {
     parent = parsePagePublicId(parentParam);
-    if (!parent) return pageNotFound(requestId, "Parent page not found");
+    if (!parent) return pageNotFound(requestId);
   }
 
   return withDatabase(bindings.db, requestId, async (repo) => {
@@ -169,7 +187,7 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
     if (!allowed) return denied(requestId);
     if (parentPage && !parentPage.ok) {
       return parentPage.error.kind === "not_found"
-        ? pageNotFound(requestId, "Parent page not found")
+        ? pageNotFound(requestId)
         : unavailable(requestId);
     }
     if (!children.ok) return unavailable(requestId);
@@ -221,8 +239,8 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
 
-  const body = await readJsonObject(ctx.request);
-  if (!body) return validationError(requestId, { body: ["Request body must be a JSON object"] });
+  const body = await readSmallJsonObject(ctx.request, requestId);
+  if (body instanceof Response) return body;
 
   const fields: Fields = {};
   const title = readText(body, "title", TITLE_MAX, false, fields);
@@ -267,7 +285,7 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
       const parentPage = await repo.getPage(orgId, targetParent);
       if (!parentPage.ok) {
         return parentPage.error.kind === "not_found"
-          ? pageNotFound(requestId, "Parent page not found")
+          ? pageNotFound(requestId)
           : unavailable(requestId);
       }
       if (parentPage.value.trashedAt) return pageInTrash(requestId, "The parent page is in the trash");
@@ -283,38 +301,46 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
       }
     }
 
-    // Where it lands among its (new) siblings.
-    let position: string | undefined;
+    // Where it lands among its (new) siblings: read the neighbours, compute a
+    // position, write. If another writer took that position meanwhile the
+    // unique index refuses the write, and this reads and computes again.
     const anchorId = afterId ?? beforeId;
-    if (anchorId) {
-      const field = afterId ? "afterId" : "beforeId";
-      const anchor = anchorId === pageId ? null : await repo.getPage(orgId, anchorId);
-      if (anchor && !anchor.ok && anchor.error.kind !== "not_found") return unavailable(requestId);
-      if (!anchor || !anchor.ok || anchor.value.trashedAt || anchor.value.parentId !== targetParent) {
-        return validationError(requestId, { [field]: ["Must be another page under the target parent"] });
+    let updated: PagesResult<Page> | null = null;
+    for (let attempt = 0; attempt < POSITION_ATTEMPTS; attempt++) {
+      let position: string | undefined;
+      if (anchorId) {
+        const field = afterId ? "afterId" : "beforeId";
+        const anchor = anchorId === pageId ? null : await repo.getPage(orgId, anchorId);
+        if (anchor && !anchor.ok && anchor.error.kind !== "not_found") return unavailable(requestId);
+        if (!anchor || !anchor.ok || anchor.value.trashedAt || anchor.value.parentId !== targetParent) {
+          return validationError(requestId, { [field]: ["Must be another page under the target parent"] });
+        }
+        const at = anchor.value.position;
+        const neighbour = afterId
+          ? await repo.nextSiblingPosition(orgId, targetParent, at)
+          : await repo.previousSiblingPosition(orgId, targetParent, at);
+        if (!neighbour.ok) return unavailable(requestId);
+        const between = afterId ? keyBetween(at, neighbour.value) : keyBetween(neighbour.value, at);
+        // No key between them: the anchor moved between the two reads.
+        if (!between) continue;
+        position = between;
+      } else if (moving) {
+        const last = await repo.lastChildPosition(orgId, targetParent);
+        if (!last.ok) return unavailable(requestId);
+        position = keyAfter(last.value);
       }
-      const at = anchor.value.position;
-      const neighbour = afterId
-        ? await repo.nextSiblingPosition(orgId, targetParent, at)
-        : await repo.previousSiblingPosition(orgId, targetParent, at);
-      if (!neighbour.ok) return unavailable(requestId);
-      const between = afterId ? keyBetween(at, neighbour.value) : keyBetween(neighbour.value, at);
-      if (!between) return unavailable(requestId);
-      position = between;
-    } else if (moving) {
-      const last = await repo.lastChildPosition(orgId, targetParent);
-      if (!last.ok) return unavailable(requestId);
-      position = keyAfter(last.value);
+
+      const input: UpdatePageInput = { actor: actor.subjectId, updatedAt: new Date() };
+      if (title !== undefined && title !== null) input.title = title;
+      if (icon !== undefined) input.icon = icon;
+      if (cover !== undefined) input.cover = cover;
+      if (moving) input.parentId = targetParent;
+      if (position !== undefined) input.position = position;
+
+      updated = await repo.updatePage(orgId, pageId, input);
+      if (updated.ok || !isPositionTaken(updated)) break;
     }
-
-    const input: UpdatePageInput = { actor: actor.subjectId, updatedAt: new Date() };
-    if (title !== undefined && title !== null) input.title = title;
-    if (icon !== undefined) input.icon = icon;
-    if (cover !== undefined) input.cover = cover;
-    if (moving) input.parentId = targetParent;
-    if (position !== undefined) input.position = position;
-
-    const updated = await repo.updatePage(orgId, pageId, input);
+    if (!updated || isPositionTaken(updated)) return positionConflict(requestId);
     if (!updated.ok) {
       // The guarded statement matched nothing: the page was trashed, or the
       // tree changed so that this move would now close a loop.
@@ -428,32 +454,45 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
   if (!(await isAllowed(bindings, actor, orgId, "page.delete", requestId, pageId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
-    const current = await repo.getPage(orgId, pageId);
-    if (!current.ok) return current.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     const notInTrash = () => errorResponse("conflict", "The page is not in the trash", 409, requestId);
-    if (!current.value.trashedAt) return notInTrash();
-    if (current.value.trashedRoot && current.value.trashedRoot !== pageId) {
-      // It went to the trash as part of a larger subtree; that is what restores.
-      return pageInTrash(requestId, "The page was trashed with an enclosing page; restore that page", {
-        trashedRoot: pagePublicId(current.value.trashedRoot),
-      });
-    }
 
-    // If the place it lived is gone or still in the trash, it comes back at
-    // the top level rather than hanging off a page nobody can open.
-    let moveToTop: { position: string } | null = null;
-    if (current.value.parentId) {
-      const parentPage = await repo.getPage(orgId, current.value.parentId as Uuid);
-      if (!parentPage.ok && parentPage.error.kind !== "not_found") return unavailable(requestId);
-      if (!parentPage.ok || parentPage.value.trashedAt) {
-        const last = await repo.lastChildPosition(orgId, null);
-        if (!last.ok) return unavailable(requestId);
-        moveToTop = { position: keyAfter(last.value) };
+    // Read, decide where the page comes back, write — and the write checks the
+    // decision (see restorePage). If the parent was trashed or restored in
+    // between, or the top-level position was taken, nothing was written:
+    // read and decide again.
+    let restoredCount: number | null = null;
+    for (let attempt = 0; attempt < POSITION_ATTEMPTS && restoredCount === null; attempt++) {
+      const current = await repo.getPage(orgId, pageId);
+      if (!current.ok) return current.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
+      if (!current.value.trashedAt) return notInTrash();
+      if (current.value.trashedRoot && current.value.trashedRoot !== pageId) {
+        // It went to the trash as part of a larger subtree; that is what restores.
+        return pageInTrash(requestId, "The page was trashed with an enclosing page; restore that page", {
+          trashedRoot: pagePublicId(current.value.trashedRoot),
+        });
       }
+
+      // If the place it lived is gone or still in the trash, it comes back at
+      // the top level rather than hanging off a page nobody can open.
+      let moveToTop: { position: string } | null = null;
+      if (current.value.parentId) {
+        const parentPage = await repo.getPage(orgId, current.value.parentId as Uuid);
+        if (!parentPage.ok && parentPage.error.kind !== "not_found") return unavailable(requestId);
+        if (!parentPage.ok || parentPage.value.trashedAt) {
+          const last = await repo.lastChildPosition(orgId, null);
+          if (!last.ok) return unavailable(requestId);
+          moveToTop = { position: keyAfter(last.value) };
+        }
+      }
+
+      const restored = await repo.restorePage(orgId, pageId, moveToTop);
+      if (restored.ok) restoredCount = restored.value;
+      else if (restored.error.kind !== "conflict") return unavailable(requestId);
+    }
+    if (restoredCount === null) {
+      return errorResponse("conflict", "The page changed while it was being restored; try again", 409, requestId);
     }
 
-    const restored = await repo.restorePage(orgId, pageId, moveToTop);
-    if (!restored.ok) return restored.error.kind === "conflict" ? notInTrash() : unavailable(requestId);
     const page = await repo.getPage(orgId, pageId);
     if (!page.ok) return unavailable(requestId);
 
@@ -463,10 +502,10 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
       "page.restored",
       page.value,
       `Restored ${pageLabel(page.value)} from the trash`,
-      { restoredCount: restored.value },
+      { restoredCount },
     );
     if (!audited) return unavailable(requestId);
 
-    return successResponse({ page: toPublicPage(page.value), restoredCount: restored.value }, requestId);
+    return successResponse({ page: toPublicPage(page.value), restoredCount }, requestId);
   });
 }

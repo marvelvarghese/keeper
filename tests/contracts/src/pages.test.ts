@@ -4,9 +4,11 @@ import {
   PAGE_DOC_FRAGMENT,
   PAGE_DOC_MAX_BYTES,
   PAGE_ERROR_CODES,
+  PAGE_JSON_BODY_MAX_BYTES,
   PAGE_KINDS,
   PAGE_VERSION_AUTOSAVE_INTERVAL_MS,
   PAGE_VERSION_REASONS,
+  PAGE_VERSION_RETENTION,
 } from "@saas/contracts/pages";
 import type {
   CreatePageRequest,
@@ -63,15 +65,25 @@ describe("contracts: pages constants", () => {
     expect([...PAGE_VERSION_REASONS]).toEqual(["autosave", "agent", "restore", "manual"]);
   });
 
-  it("adds four error codes without touching the baseline's", () => {
+  it("keeps a page's newest 100 versions and reads at most 16 KB of JSON outside the merge", () => {
+    expect(PAGE_VERSION_RETENTION).toBe(100);
+    expect(PAGE_JSON_BODY_MAX_BYTES).toBe(16 * 1024);
+  });
+
+  it("adds three error codes without touching the baseline's", () => {
     expect(PAGE_ERROR_CODES).toEqual({
-      PAGE_NOT_FOUND: "page_not_found",
       PAGE_IN_TRASH: "page_in_trash",
       PAGE_CYCLE: "page_cycle",
       DOC_TOO_LARGE: "doc_too_large",
     });
     const baseline = Object.values(ERROR_CODES) as string[];
     for (const code of Object.values(PAGE_ERROR_CODES)) expect(baseline).not.toContain(code);
+  });
+
+  it("has no code of its own for a missing page: that is the baseline's not_found", () => {
+    // A page that is not there and a page the caller may not see answer alike.
+    expect(Object.values(PAGE_ERROR_CODES)).not.toContain("page_not_found");
+    expect(ERROR_CODES.NOT_FOUND).toBe("not_found");
   });
 
   it("lists the five page policy actions", () => {

@@ -2,8 +2,14 @@ import type { Uuid } from "../ids/index.js";
 
 export type PagesRepositoryError =
   | { kind: "not_found" }
-  /** A guarded write found the row changed underneath it (a lost race). */
+  /**
+   * A guarded write lost a race. `entity` says which guard: `position` — the
+   * sibling slot the caller computed was taken meanwhile (pick again); anything
+   * else — the row it was aimed at changed underneath it (read again).
+   */
   | { kind: "conflict"; entity: string }
+  /** The block projection would not fit the one atomic batch of a merge. */
+  | { kind: "too_large" }
   | { kind: "internal"; message: string };
 
 export type PagesResult<T> =
@@ -121,6 +127,11 @@ export interface SaveDocVersionInput {
    * after this instant (the autosave rule); when absent it is always written.
    */
   unlessNewerThan?: Date;
+  /**
+   * Retention: after this write the page keeps only its newest `keep`
+   * versions (at least 1); older ones are deleted in the same batch.
+   */
+  keep: number;
 }
 
 export interface SaveDocInput {
@@ -138,6 +149,10 @@ export interface SaveDocInput {
 }
 
 export interface PagesRepository {
+  /**
+   * `conflict` on `parent` when the parent is not a live page of the
+   * organization; `conflict` on `position` when a sibling holds the position.
+   */
   createPage(input: CreatePageInput): Promise<PagesResult<Page>>;
   getPage(orgId: Uuid, pageId: Uuid): Promise<PagesResult<Page>>;
   listChildren(
@@ -160,16 +175,22 @@ export interface PagesRepository {
   /**
    * Rename, re-decorate, move or reorder a live page in one guarded statement:
    * a trashed page, or a move that would create a cycle, changes nothing and
-   * answers `conflict`. `updated_at` / `updated_by` change only with the
-   * title, icon or cover, not with a move or a reorder.
+   * answers `conflict` on `page`; a position another sibling already holds
+   * answers `conflict` on `position`. `updated_at` / `updated_by` change only
+   * with the title, icon or cover, not with a move or a reorder.
    */
   updatePage(orgId: Uuid, pageId: Uuid, input: UpdatePageInput): Promise<PagesResult<Page>>;
 
   /** Move a live page and its live descendants to the trash. Value = rows trashed. */
   trashPage(orgId: Uuid, pageId: Uuid, at: Date): Promise<PagesResult<number>>;
   /**
-   * Bring back everything one trashing took. `moveToTop` re-homes the root at
-   * the top level (its old parent is gone or still in the trash).
+   * Bring back everything one trashing took, in one statement that also checks
+   * where it comes back. With `moveToTop` null the root returns in place, and
+   * only if it has no parent or its parent is live; with `moveToTop` it is
+   * re-homed at the top level, and only if its parent is gone or in the trash.
+   * `conflict` on `page` when nothing was restored (not in the trash, or the
+   * parent is not as the caller decided — read again); `conflict` on
+   * `position` when the top-level slot was taken.
    */
   restorePage(
     orgId: Uuid,
@@ -184,6 +205,7 @@ export interface PagesRepository {
     params: { limit: number; cursor: TimeCursor | null },
   ): Promise<PagesResult<PagedResult<Page, TimeCursor>>>;
 
+  /** A repeat keeps the first position. `conflict` on `position` when the slot was taken. */
   putFavorite(input: {
     orgId: Uuid;
     userId: string;
@@ -204,9 +226,11 @@ export interface PagesRepository {
   getPageDoc(orgId: Uuid, pageId: Uuid): Promise<PagesResult<StoredPageDoc>>;
   /**
    * The one atomic write of a merge: the document with `seq + 1`, the page's
-   * `updated_*`, a version when asked, and the block projection. Answers
-   * `conflict` — with nothing written — when `expectedSeq` is stale or the page
-   * was trashed or removed since it was read.
+   * `updated_*`, a version when asked (and the retention that goes with it),
+   * and the block projection. Answers `conflict` — with nothing written — when
+   * `expectedSeq` is stale or the page was trashed or removed since it was
+   * read, and `too_large` — with nothing written — when the projection would
+   * not fit that one batch.
    */
   saveDoc(input: SaveDocInput): Promise<PagesResult<{ seq: number }>>;
   /** The block projection in document order, with the `seq` it was built from. */

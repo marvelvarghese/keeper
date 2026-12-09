@@ -8,8 +8,10 @@ import {
   OWNER,
   VIEWER,
   createWorld,
+  pageUuid,
   type World,
 } from "./harness";
+import { keyAfter } from "@pages-worker/positions";
 
 // pages store the actor's PUBLIC subject id in created_by / updated_by (they
 // are TEXT columns, not UUID ones), which is what these assert on.
@@ -155,7 +157,7 @@ describe("POST /pages", () => {
       body: { parentId: "pg_00000000000000000000000000000000" },
     });
     expect(missing.status).toBe(404);
-    expect(missing.body.error?.code).toBe("page_not_found");
+    expect(missing.body.error?.code).toBe("not_found");
 
     const parent = await createPage({ title: "Parent" });
     await world.call("DELETE", `/pages/${parent}`);
@@ -222,7 +224,7 @@ describe("GET /pages", () => {
     expect((await world.call("GET", "/pages?cursor=nope")).status).toBe(422);
     const unknown = await world.call("GET", "/pages?parent=pg_00000000000000000000000000000000");
     expect(unknown.status).toBe(404);
-    expect(unknown.body.error?.code).toBe("page_not_found");
+    expect(unknown.body.error?.code).toBe("not_found");
   });
 });
 
@@ -246,13 +248,13 @@ describe("GET /pages/{id}", () => {
     expect(top.body.data.page.hasChildren).toBe(true);
   });
 
-  it("answers page_not_found for an unknown or malformed id", async () => {
+  it("answers the baseline not_found for an unknown or malformed id", async () => {
     const unknown = await world.call("GET", "/pages/pg_00000000000000000000000000000000");
     expect(unknown.status).toBe(404);
-    expect(unknown.body.error?.code).toBe("page_not_found");
+    expect(unknown.body.error?.code).toBe("not_found");
     const malformed = await world.call("GET", "/pages/banana");
     expect(malformed.status).toBe(404);
-    expect(malformed.body.error?.code).toBe("page_not_found");
+    expect(malformed.body.error?.code).toBe("not_found");
   });
 });
 
@@ -383,7 +385,7 @@ describe("PATCH /pages/{id}", () => {
       body: { parentId: "pg_00000000000000000000000000000000" },
     });
     expect(missing.status).toBe(404);
-    expect(missing.body.error?.code).toBe("page_not_found");
+    expect(missing.body.error?.code).toBe("not_found");
 
     const wrongAnchor = await world.call("PATCH", `/pages/${page}`, { body: { afterId: nested } });
     expect(wrongAnchor.status).toBe(422);
@@ -587,7 +589,7 @@ describe("organization isolation", () => {
     for (const [method, path, body] of routes) {
       const res = await world.call(method, path, { actor: OUTSIDER, org: ORG_B_PUBLIC, body });
       expect({ method, path, status: res.status }).toEqual({ method, path, status: 404 });
-      expect(res.body.error?.code).toBe("page_not_found");
+      expect(res.body.error?.code).toBe("not_found");
     }
 
     // And nothing of A shows up in B's lists.
@@ -612,7 +614,7 @@ describe("organization isolation", () => {
       body: { parentId: inA },
     });
     expect(res.status).toBe(404);
-    expect(res.body.error?.code).toBe("page_not_found");
+    expect(res.body.error?.code).toBe("not_found");
   });
 });
 
@@ -723,7 +725,7 @@ describe("favorites and recents", () => {
 
     const missing = await world.call("PUT", "/favorites/pg_00000000000000000000000000000000");
     expect(missing.status).toBe(404);
-    expect(missing.body.error?.code).toBe("page_not_found");
+    expect(missing.body.error?.code).toBe("not_found");
   });
 
   it("records a visit when a person opens a page, newest first, once per page", async () => {
@@ -751,5 +753,398 @@ describe("favorites and recents", () => {
     const a = await createPage({ title: "A" });
     expect((await world.call("GET", `/pages/${a}`, { actor: AGENT })).status).toBe(200);
     expect(world.database.count("kp_recents")).toBe(0);
+  });
+});
+
+// ── Races between a handler's read and its write ─────────────
+//
+// D1 has no interactive transaction, so every handler here is read, decide,
+// write — and another request can land in between. `intercept` puts one there.
+
+/** Run `action` once, just before the first statement matching `pattern` reaches the engine. */
+function justBefore(pattern: RegExp, action: () => Promise<unknown>): void {
+  let fired = false;
+  world.database.intercept = async (query) => {
+    if (fired || !pattern.test(query)) return;
+    fired = true;
+    await action();
+  };
+}
+
+const RESTORE_WRITE = /UPDATE kp_pages SET\s+trashed_at = NULL/;
+
+function pageRow(id: string): { parent_id: string | null; trashed_at: string | null; position: string } | undefined {
+  return world.database.db
+    .prepare("SELECT parent_id, trashed_at, position FROM kp_pages WHERE id = ?")
+    .get(pageUuid(id)) as { parent_id: string | null; trashed_at: string | null; position: string } | undefined;
+}
+
+describe("restore racing the parent", () => {
+  it("does not come back under a parent trashed between its read and its write; a purge of that parent spares it", async () => {
+    const p = await createPage({ title: "P" });
+    const x = await createPage({ title: "X", parentId: p });
+    const y = await createPage({ title: "Y", parentId: x });
+    await world.call("DELETE", `/pages/${x}`);
+
+    // The restore reads P as live; P goes to the trash before the restore writes.
+    justBefore(RESTORE_WRITE, () => world.call("DELETE", `/pages/${p}`));
+    const restored = await world.call("POST", `/pages/${x}/restore`);
+    world.database.intercept = null;
+
+    // It decided again on what was then true: P is in the trash, so X comes
+    // back at the top level, with Y, and nothing live is left inside P.
+    expect(restored.status).toBe(200);
+    expect(restored.body.data.restoredCount).toBe(2);
+    expect(restored.body.data.page.parentId).toBeNull();
+    expect(pageRow(p)?.trashed_at).not.toBeNull();
+    expect(pageRow(x)).toMatchObject({ parent_id: null, trashed_at: null });
+    expect(pageRow(y)).toMatchObject({ parent_id: pageUuid(x), trashed_at: null });
+    expect(world.database.count("kp_pages", `trashed_at IS NULL AND parent_id = '${pageUuid(p)}'`)).toBe(0);
+
+    const purged = await world.call("DELETE", `/pages/${p}?permanent=1`);
+    expect(purged.body.data).toEqual({ id: p, purgedCount: 1 });
+    expect((await world.call("GET", `/pages/${x}`)).status).toBe(200);
+    expect((await world.call("GET", `/pages/${y}`)).status).toBe(200);
+    expect(world.database.count("kp_page_docs")).toBe(2);
+  });
+
+  it("comes back in place when the parent it saw in the trash was restored before its write", async () => {
+    const p = await createPage({ title: "P" });
+    const x = await createPage({ title: "X", parentId: p });
+    await world.call("DELETE", `/pages/${x}`);
+    await world.call("DELETE", `/pages/${p}`);
+
+    justBefore(RESTORE_WRITE, () => world.call("POST", `/pages/${p}/restore`));
+    const restored = await world.call("POST", `/pages/${x}/restore`);
+    world.database.intercept = null;
+
+    expect(restored.status).toBe(200);
+    expect(restored.body.data.page.parentId).toBe(p);
+    expect(await childTitles(p)).toEqual(["X"]);
+    expect(await childTitles()).toEqual(["P"]);
+  });
+
+  it("gives up with 409 when the parent never holds still", async () => {
+    const p = await createPage({ title: "P" });
+    const x = await createPage({ title: "X", parentId: p });
+    await world.call("DELETE", `/pages/${x}`);
+
+    // Before every restore write, flip P: into the trash, out of it, …
+    let flips = 0;
+    let busy = false;
+    world.database.intercept = async (query) => {
+      if (busy || !RESTORE_WRITE.test(query)) return;
+      busy = true;
+      flips += 1;
+      await world.call(flips % 2 === 1 ? "DELETE" : "POST", flips % 2 === 1 ? `/pages/${p}` : `/pages/${p}/restore`);
+      busy = false;
+    };
+    const restored = await world.call("POST", `/pages/${x}/restore`);
+    world.database.intercept = null;
+
+    expect(restored.status).toBe(409);
+    expect(restored.body.error?.code).toBe("conflict");
+    expect(flips).toBe(8);
+    expect(pageRow(x)?.trashed_at).not.toBeNull();
+  });
+});
+
+describe("sibling positions under concurrency", () => {
+  function positionsUnder(parent: string | null): string[] {
+    const rows = world.database.db
+      .prepare(
+        `SELECT position FROM kp_pages WHERE parent_id IS ${parent ? `'${pageUuid(parent)}'` : "NULL"} ORDER BY position`,
+      )
+      .all() as Array<{ position: string }>;
+    return rows.map((row) => row.position);
+  }
+
+  it("gives six parallel creates six different positions", async () => {
+    const results = await Promise.all(
+      [0, 1, 2, 3, 4, 5].map((n) => world.call("POST", "/pages", { body: { title: `page ${n}` } })),
+    );
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201, 201, 201, 201]);
+    const positions = results.map((r) => r.body.data.page.position as string);
+    expect(new Set(positions).size).toBe(6);
+    expect(positionsUnder(null)).toEqual([...positions].sort());
+    expect((await childTitles()).sort()).toEqual([0, 1, 2, 3, 4, 5].map((n) => `page ${n}`));
+    // One page each, seeded and audited once: a lost round wrote nothing.
+    expect(world.database.count("kp_pages")).toBe(6);
+    expect(world.database.count("kp_page_docs")).toBe(6);
+    expect(auditTypes()).toHaveLength(6);
+  });
+
+  it("gives parallel creates into the same gap different positions, all inside it", async () => {
+    const first = await world.call("POST", "/pages", { body: { title: "first" } });
+    const last = await world.call("POST", "/pages", { body: { title: "last" } });
+    const results = await Promise.all(
+      [0, 1, 2, 3].map((n) =>
+        world.call("POST", "/pages", { body: { title: `between ${n}`, afterId: first.body.data.page.id } }),
+      ),
+    );
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+    const positions = results.map((r) => r.body.data.page.position as string);
+    expect(new Set(positions).size).toBe(4);
+    for (const position of positions) {
+      expect(position > first.body.data.page.position).toBe(true);
+      expect(position < last.body.data.page.position).toBe(true);
+    }
+    const titles = await childTitles();
+    expect(titles[0]).toBe("first");
+    expect(titles[5]).toBe("last");
+  });
+
+  it("gives parallel moves under one parent different positions", async () => {
+    const parent = await createPage({ title: "Parent" });
+    const pages: string[] = [];
+    for (const n of [0, 1, 2, 3, 4, 5]) pages.push(await createPage({ title: `m${n}` }));
+
+    const results = await Promise.all(
+      pages.map((page) => world.call("PATCH", `/pages/${page}`, { body: { parentId: parent } })),
+    );
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200, 200]);
+    expect(new Set(positionsUnder(parent)).size).toBe(6);
+    expect((await childTitles(parent)).sort()).toEqual(["m0", "m1", "m2", "m3", "m4", "m5"]);
+  });
+
+  it("gives parallel reorders to the same slot different positions", async () => {
+    const anchor = await createPage({ title: "anchor" });
+    const pages: string[] = [];
+    for (const n of [0, 1, 2, 3]) pages.push(await createPage({ title: `r${n}` }));
+
+    const results = await Promise.all(
+      pages.map((page) => world.call("PATCH", `/pages/${page}`, { body: { beforeId: anchor } })),
+    );
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect(new Set(positionsUnder(null)).size).toBe(5);
+    const titles = await childTitles();
+    expect(titles[4]).toBe("anchor");
+    expect(titles.slice(0, 4).sort()).toEqual(["r0", "r1", "r2", "r3"]);
+  });
+
+  it("gives parallel restores to the top level different positions", async () => {
+    const orphans: string[] = [];
+    for (const n of [0, 1, 2, 3]) {
+      const parent = await createPage({ title: `parent ${n}` });
+      const child = await createPage({ title: `orphan ${n}`, parentId: parent });
+      await world.call("DELETE", `/pages/${child}`);
+      await world.call("DELETE", `/pages/${parent}`);
+      orphans.push(child);
+    }
+    const results = await Promise.all(orphans.map((page) => world.call("POST", `/pages/${page}/restore`)));
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect(results.every((r) => r.body.data.page.parentId === null)).toBe(true);
+    // Four trashed parents and four restored orphans share the top level.
+    expect(new Set(positionsUnder(null)).size).toBe(8);
+    expect((await childTitles()).sort()).toEqual([0, 1, 2, 3].map((n) => `orphan ${n}`));
+  });
+
+  it("gives parallel favorites of one member different positions", async () => {
+    const pages: string[] = [];
+    for (const n of [0, 1, 2, 3]) pages.push(await createPage({ title: `f${n}` }));
+    const results = await Promise.all(pages.map((page) => world.call("PUT", `/favorites/${page}`)));
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect(new Set(results.map((r) => r.body.data.favorite.position)).size).toBe(4);
+    expect((await world.call("GET", "/favorites")).body.data.favorites).toHaveLength(4);
+  });
+
+  it("answers 409 conflict, having created nothing, when the position is taken every time", async () => {
+    await createPage({ title: "existing" });
+    // A rival that always gets there first: before each insert, it takes the
+    // very position the handler has just computed.
+    let rivals = 0;
+    world.database.intercept = (query) => {
+      if (!/INSERT INTO kp_pages/.test(query)) return;
+      const last = world.database.db
+        .prepare("SELECT position FROM kp_pages WHERE parent_id IS NULL ORDER BY position DESC LIMIT 1")
+        .get() as { position: string };
+      rivals += 1;
+      world.database.db
+        .prepare(
+          "INSERT INTO kp_pages (id, org_id, title, position, created_by, updated_by) VALUES (?, ?, 'rival', ?, 'u', 'u')",
+        )
+        .run(`rival-${rivals}`, pageUuid(ORG_A_PUBLIC), keyAfter(last.position));
+    };
+    const res = await world.call("POST", "/pages", { body: { title: "unlucky" } });
+    world.database.intercept = null;
+
+    expect(res.status).toBe(409);
+    expect(res.body.error?.code).toBe("conflict");
+    expect(rivals).toBe(8);
+    expect(await childTitles()).not.toContain("unlucky");
+    expect(world.database.count("kp_pages")).toBe(1 + 8);
+    expect(world.database.count("kp_page_docs")).toBe(1);
+  });
+});
+
+describe("request bodies are held to a size", () => {
+  const LIMIT = 16_384;
+
+  /** A body of `chunks` chunks that never declares its length; counts what was actually pulled. */
+  function endless(chunkBytes: number, chunks: number) {
+    const pulled = { chunks: 0, cancelled: false };
+    const chunk = new Uint8Array(chunkBytes).fill(0x20);
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (pulled.chunks >= chunks) return controller.close();
+          pulled.chunks += 1;
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          pulled.cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { stream, pulled };
+  }
+
+  function streamed(text: string, pieces: number): ReadableStream<Uint8Array> {
+    const bytes = new TextEncoder().encode(text);
+    const size = Math.ceil(bytes.length / pieces);
+    let offset = 0;
+    return new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset >= bytes.length) return controller.close();
+        controller.enqueue(bytes.slice(offset, offset + size));
+        offset += size;
+      },
+    });
+  }
+
+  it("refuses a create or an update that declares more than 16 KB, without reading it", async () => {
+    const page = await createPage({ title: "Target" });
+    for (const [method, path] of [
+      ["POST", "/pages"],
+      ["PATCH", `/pages/${page}`],
+    ] as const) {
+      const res = await world.call(method, path, {
+        rawBody: JSON.stringify({ title: "small" }),
+        headers: { "content-length": String(LIMIT + 1) },
+      });
+      expect({ method, status: res.status }).toEqual({ method, status: 413 });
+      expect(res.body.error?.code).toBe("bad_request");
+      expect(res.body.error?.details).toEqual({ maxBytes: LIMIT });
+    }
+    expect(await childTitles()).toEqual(["Target"]);
+  });
+
+  it("stops reading a streamed create or update at 16 KB when no length is declared", async () => {
+    const page = await createPage({ title: "Target" });
+    for (const [method, path] of [
+      ["POST", "/pages"],
+      ["PATCH", `/pages/${page}`],
+    ] as const) {
+      // 64 MB on offer, 4 KB at a time.
+      const { stream, pulled } = endless(4_096, 16_384);
+      const res = await world.call(method, path, { stream });
+      expect({ method, status: res.status }).toEqual({ method, status: 413 });
+      expect(res.body.error?.code).toBe("bad_request");
+      // It took what crosses the limit and no more, then let go of the body.
+      expect(pulled.chunks).toBeLessThanOrEqual(LIMIT / 4_096 + 2);
+      expect(pulled.cancelled).toBe(true);
+    }
+    expect(await childTitles()).toEqual(["Target"]);
+  });
+
+  it("still reads a body that arrives in chunks, and one right at the limit", async () => {
+    const chunked = await world.call("POST", "/pages", { stream: streamed(JSON.stringify({ title: "Chunked" }), 5) });
+    expect(chunked.status).toBe(201);
+    expect(chunked.body.data.page.title).toBe("Chunked");
+
+    // Padded with whitespace to exactly the limit, and to one byte over.
+    const json = JSON.stringify({ title: "Exact" });
+    const exact = await world.call("POST", "/pages", { rawBody: json + " ".repeat(LIMIT - json.length) });
+    expect(exact.status).toBe(201);
+    const over = await world.call("POST", "/pages", { rawBody: json + " ".repeat(LIMIT - json.length + 1) });
+    expect(over.status).toBe(413);
+
+    const notUtf8 = await world.call("POST", "/pages", {
+      stream: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]));
+          controller.close();
+        },
+      }),
+    });
+    expect(notUtf8.status).toBe(422);
+    const empty = await world.call("POST", "/pages");
+    expect(empty.status).toBe(422);
+  });
+});
+
+describe("a failed audit write", () => {
+  it("leaves the page it could not report seeded like any other", async () => {
+    world.database.intercept = (query) => {
+      if (/INSERT INTO events_/.test(query)) throw new Error("events table is unavailable");
+    };
+    const res = await world.call("POST", "/pages", { body: { title: "Half reported" } });
+    world.database.intercept = null;
+    expect(res.status).toBe(503);
+
+    // The page exists (the audit is not atomic with it), and it has its document.
+    expect(world.database.count("kp_pages", "title = 'Half reported'")).toBe(1);
+    expect(world.database.count("kp_page_docs", "seq = 1")).toBe(1);
+    expect(world.database.count("kp_blocks")).toBe(1);
+  });
+});
+
+describe("one answer for a page that is not there", () => {
+  it("answers a missing page and a page the caller may not touch with the same body", async () => {
+    const page = await createPage({ title: "Exists" });
+    const ghost = "pg_00000000000000000000000000000000";
+    const expected = { code: "not_found", message: "Not found", details: {}, requestId: "req_test" };
+
+    const answers = [
+      // Does not exist, asked by someone who could see it if it did.
+      await world.call("GET", `/pages/${ghost}`),
+      await world.call("PATCH", `/pages/${ghost}`, { body: { title: "x" } }),
+      await world.call("DELETE", `/pages/${ghost}`),
+      await world.call("POST", `/pages/${ghost}/restore`),
+      await world.call("GET", `/pages/${ghost}/doc`),
+      await world.call("GET", `/pages/${ghost}/blocks`),
+      await world.call("PUT", `/favorites/${ghost}`),
+      await world.call("GET", `/pages?parent=${ghost}`),
+      await world.call("POST", "/pages", { body: { parentId: ghost } }),
+      await world.call("GET", "/pages/not-a-page-id"),
+      // Exists, asked by someone who may not do that.
+      await world.call("PATCH", `/pages/${page}`, { actor: VIEWER, body: { title: "x" } }),
+      await world.call("DELETE", `/pages/${page}`, { actor: VIEWER }),
+      await world.call("GET", `/pages/${page}`, { actor: OUTSIDER }),
+      await world.call("GET", `/pages/${page}/doc`, { actor: OUTSIDER }),
+    ];
+    for (const answer of answers) {
+      expect(answer.status).toBe(404);
+      expect(answer.body).toEqual({ error: expected });
+    }
+  });
+});
+
+describe("a long position", () => {
+  it("pages through siblings whose position is longer than 256 characters", async () => {
+    // Placing into the same gap again and again grows the key without bound.
+    const long = `a0${"V".repeat(400)}`;
+    const insert = world.database.db.prepare(
+      "INSERT INTO kp_pages (id, org_id, title, position, created_by, updated_by) VALUES (?, ?, ?, ?, 'u', 'u')",
+    );
+    insert.run("11111111-1111-4111-8111-111111111111", pageUuid(ORG_A_PUBLIC), "long one", long);
+    insert.run("22222222-2222-4222-8222-222222222222", pageUuid(ORG_A_PUBLIC), "long two", `${long}V`);
+    await createPage({ title: "after" });
+
+    const first = await world.call("GET", "/pages?limit=1");
+    expect(first.body.data.pages[0].title).toBe("long one");
+    const second = await world.call("GET", `/pages?limit=1&cursor=${encodeURIComponent(first.body.meta!.cursor!)}`);
+    expect(second.status).toBe(200);
+    expect(second.body.data.pages[0].title).toBe("long two");
+    const third = await world.call("GET", `/pages?limit=1&cursor=${encodeURIComponent(second.body.meta!.cursor!)}`);
+    expect(third.status).toBe(200);
+    expect(third.body.data.pages[0].title).toBe("after");
+
+    // Still bounded, and still only base-62.
+    const cursor = (position: string) =>
+      encodeURIComponent(btoa(JSON.stringify({ v: 1, p: position, i: "11111111-1111-4111-8111-111111111111" })));
+    expect((await world.call("GET", `/pages?cursor=${cursor("a".repeat(2_049))}`)).status).toBe(422);
+    expect((await world.call("GET", `/pages?cursor=${cursor("a0'--")}`)).status).toBe(422);
   });
 });

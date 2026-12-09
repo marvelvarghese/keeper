@@ -1,11 +1,11 @@
-import { PAGE_ERROR_CODES } from "@saas/contracts/pages";
+import { PAGE_ERROR_CODES, PAGE_JSON_BODY_MAX_BYTES } from "@saas/contracts/pages";
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
 import type { ActorContext } from "../authz.js";
 import type { Env } from "../env.js";
-import { errorResponse } from "../http.js";
+import { errorResponse, validationError } from "../http.js";
 import { orgPublicId, pagePublicId } from "../ids.js";
 
 /** What the router hands every organization-scoped handler. */
@@ -18,8 +18,13 @@ export interface RouteContext {
   orgId: Uuid;
 }
 
-export function pageNotFound(requestId: string, message = "Page not found"): Response {
-  return errorResponse(PAGE_ERROR_CODES.PAGE_NOT_FOUND, message, 404, requestId);
+/**
+ * A page that is not there. The body is the one `denied` answers with, byte
+ * for byte, as projects-worker answers for a project: a caller who may not see
+ * a page must not be able to tell it from one that does not exist.
+ */
+export function pageNotFound(requestId: string): Response {
+  return errorResponse("not_found", "Not found", 404, requestId);
 }
 
 export function pageInTrash(
@@ -50,15 +55,80 @@ export async function withDatabase(
   }
 }
 
-export async function readJsonObject(request: Request): Promise<Record<string, unknown> | null> {
-  let body: unknown;
+/** Attempts at a read-compute-write that lost its sibling position to another writer. */
+export const POSITION_ATTEMPTS = 8;
+
+export function positionConflict(requestId: string): Response {
+  return errorResponse("conflict", "The order changed while this was being placed; try again", 409, requestId);
+}
+
+export type JsonBody =
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false; reason: "too_large" | "invalid" };
+
+/**
+ * Read a request body as a JSON object, holding it to `maxBytes`.
+ *
+ * Content-Length is only what the sender says: a chunked body has none, and
+ * `request.json()` would buffer whatever arrives. So the declared length is
+ * the fast refusal and the limit itself is enforced on the bytes: the body is
+ * read chunk by chunk, counted, and abandoned the moment it passes the limit.
+ */
+export async function readJsonBody(request: Request, maxBytes: number): Promise<JsonBody> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null && Number(declared) > maxBytes) return { ok: false, reason: "too_large" };
+  if (!request.body) return { ok: false, reason: "invalid" };
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
   try {
-    body = await request.json();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false, reason: "too_large" };
+      }
+      chunks.push(value);
+    }
   } catch {
-    return null;
+    return { ok: false, reason: "invalid" };
   }
-  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-  return body as Record<string, unknown>;
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes));
+  } catch {
+    return { ok: false, reason: "invalid" };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, reason: "invalid" };
+  return { ok: true, value: parsed as Record<string, unknown> };
+}
+
+/**
+ * The JSON body of every route but the document merge: an object of at most
+ * `PAGE_JSON_BODY_MAX_BYTES`, or the response that refuses it.
+ */
+export async function readSmallJsonObject(
+  request: Request,
+  requestId: string,
+): Promise<Record<string, unknown> | Response> {
+  const body = await readJsonBody(request, PAGE_JSON_BODY_MAX_BYTES);
+  if (body.ok) return body.value;
+  if (body.reason === "too_large") {
+    return errorResponse("bad_request", "Payload too large", 413, requestId, {
+      maxBytes: PAGE_JSON_BODY_MAX_BYTES,
+    });
+  }
+  return validationError(requestId, { body: ["Request body must be a JSON object"] });
 }
 
 export type PageEventType =

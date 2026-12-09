@@ -66,6 +66,12 @@ export interface TestDatabase {
   binding: D1Binding;
   /** How many atomic batches ran, and the statements of each. */
   batches: string[][];
+  /**
+   * Runs before every statement reaches the engine (each statement of a batch
+   * before the batch begins). This is how a test lands another request in the
+   * gap between a handler's read and its write, or makes one statement fail.
+   */
+  intercept: ((query: string) => Promise<void> | void) | null;
   count(table: string, where?: string): number;
   close(): void;
 }
@@ -85,6 +91,7 @@ export function createTestDatabase(): TestDatabase {
   }
 
   const batches: string[][] = [];
+  const hooks: Pick<TestDatabase, "intercept"> = { intercept: null };
 
   interface Statement {
     query: string;
@@ -107,11 +114,17 @@ export function createTestDatabase(): TestDatabase {
           return { results: rows, success: true };
         },
         all<T>() {
-          try {
-            return Promise.resolve(statement.runSync() as { results: T[]; success: boolean });
-          } catch (err) {
-            return Promise.reject(err);
-          }
+          const run = () => {
+            try {
+              return Promise.resolve(statement.runSync() as { results: T[]; success: boolean });
+            } catch (err) {
+              return Promise.reject(err);
+            }
+          };
+          // Without an interceptor nothing is awaited, so the interleaving of
+          // concurrent requests is exactly what it is without this seam.
+          const hook = hooks.intercept;
+          return hook ? Promise.resolve(hook(query)).then(run) : run();
         },
       };
       return statement;
@@ -122,16 +135,23 @@ export function createTestDatabase(): TestDatabase {
     // "concurrent" merges in a test can interleave between their statements
     // exactly where they can on D1 — between batches, never inside one.
     batch(statements: Statement[]) {
-      batches.push(statements.map((s) => s.query));
-      db.exec("BEGIN");
-      try {
-        const results = statements.map((s) => s.runSync());
-        db.exec("COMMIT");
-        return Promise.resolve(results);
-      } catch (err) {
-        db.exec("ROLLBACK");
-        return Promise.reject(err);
-      }
+      const run = () => {
+        batches.push(statements.map((s) => s.query));
+        db.exec("BEGIN");
+        try {
+          const results = statements.map((s) => s.runSync());
+          db.exec("COMMIT");
+          return Promise.resolve(results);
+        } catch (err) {
+          db.exec("ROLLBACK");
+          return Promise.reject(err);
+        }
+      };
+      const hook = hooks.intercept;
+      if (!hook) return run();
+      return statements
+        .reduce((before, s) => before.then(() => hook(s.query)), Promise.resolve())
+        .then(run);
     },
   } as unknown as D1Binding;
 
@@ -139,6 +159,12 @@ export function createTestDatabase(): TestDatabase {
     db,
     binding,
     batches,
+    get intercept() {
+      return hooks.intercept;
+    },
+    set intercept(hook) {
+      hooks.intercept = hook;
+    },
     count(table: string, where?: string): number {
       const sql = `SELECT COUNT(*) AS n FROM ${table}${where ? ` WHERE ${where}` : ""}`;
       return (db.prepare(sql).get() as { n: number }).n;
@@ -206,7 +232,16 @@ export interface World {
   call(
     method: string,
     path: string,
-    options?: { actor?: Actor | null; body?: unknown; org?: string; rawBody?: string },
+    options?: {
+      actor?: Actor | null;
+      body?: unknown;
+      org?: string;
+      rawBody?: string;
+      /** A body that arrives in chunks with no Content-Length, as a chunked upload does. */
+      stream?: ReadableStream<Uint8Array>;
+      /** Extra request headers (a declared Content-Length, say). */
+      headers?: Record<string, string>;
+    },
   ): Promise<{ status: number; body: Envelope }>;
   close(): void;
 }
@@ -240,14 +275,19 @@ export function createWorld(): World {
         headers["x-actor-subject-id"] = actor.subjectId;
         headers["x-actor-subject-type"] = actor.subjectType;
       }
-      const init: RequestInit = { method, headers };
-      if (options.rawBody !== undefined) {
+      const init: RequestInit & { duplex?: "half" } = { method, headers };
+      if (options.stream !== undefined) {
+        headers["content-type"] = "application/json";
+        init.body = options.stream;
+        init.duplex = "half";
+      } else if (options.rawBody !== undefined) {
         headers["content-type"] = "application/json";
         init.body = options.rawBody;
       } else if (options.body !== undefined) {
         headers["content-type"] = "application/json";
         init.body = JSON.stringify(options.body);
       }
+      Object.assign(headers, options.headers ?? {});
       const org = options.org ?? ORG_A_PUBLIC;
       const response = await route(new Request(`https://pages.internal/v1/organizations/${org}${path}`, init), env);
       return { status: response.status, body: (await response.json()) as Envelope };
@@ -339,9 +379,35 @@ export class Tab {
     return Y.encodeStateVector(this.doc);
   }
 
+  /** Read from a copy: the editor deletes what its schema cannot read from the document it is given. */
   async blocks(): Promise<TestBlock[]> {
     const editor = await getEditor();
-    return editor.yXmlFragmentToBlocks(this.doc.getXmlFragment(PAGE_DOC_FRAGMENT)) as TestBlock[];
+    const copy = new Y.Doc();
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(this.doc));
+    return editor.yXmlFragmentToBlocks(copy.getXmlFragment(PAGE_DOC_FRAGMENT)) as TestBlock[];
+  }
+
+  /** The document's Yjs tree as markup: what is really stored, known to the server's schema or not. */
+  markup(): string {
+    return this.doc.getXmlFragment(PAGE_DOC_FRAGMENT).toString();
+  }
+
+  /**
+   * Turn the n-th top-level block into a block type the server's schema does
+   * not have, the way a newer editor's custom block would arrive.
+   */
+  makeUnknown(blockIndex: number, nodeName: string, text: string): void {
+    const group = this.doc.getXmlFragment(PAGE_DOC_FRAGMENT).get(0) as Y.XmlElement;
+    const container = group.get(blockIndex) as Y.XmlElement;
+    this.doc.transact(() => {
+      container.delete(0, container.length);
+      const node = new Y.XmlElement(nodeName);
+      node.setAttribute("tone", "warning");
+      const content = new Y.XmlText();
+      content.insert(0, text);
+      node.insert(0, [content]);
+      container.insert(0, [node]);
+    });
   }
 
   /** The text of each top-level block, in order. */
