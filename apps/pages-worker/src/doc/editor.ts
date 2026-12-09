@@ -8,12 +8,23 @@ import type * as Y from "yjs";
 // them, so the tree, trash and favorites routes do not pay to evaluate them.
 
 /**
- * The two conversions this worker uses, typed structurally. BlockNote's own
- * signatures are generic over a block schema; blocks are handled here as plain
- * JSON so a block type this worker has never seen still round-trips.
+ * The two conversions this worker uses, typed structurally: BlockNote's own
+ * signatures are generic over a block schema, and blocks are handled here as
+ * plain JSON.
+ *
+ * NEITHER CONVERSION ROUND-TRIPS WHAT THE SCHEMA DOES NOT KNOW. Both go
+ * through y-prosemirror, which, on meeting a Yjs node it cannot build a
+ * ProseMirror node for, DELETES that node from the Yjs document it is reading.
+ * So a node type from a newer editor is dropped, and reading is a write. The
+ * rule that follows, kept by merge.ts: never hand either conversion a page's
+ * real document, only a throwaway copy or a scratch document.
  */
 export interface DocEditor {
-  /** The fragment's document as BlockNote blocks (`[]` for an empty fragment). */
+  /**
+   * The fragment's document as BlockNote blocks (`[]` for an empty fragment).
+   * MUTATES the fragment's document when it holds a node the schema does not
+   * know (see above); call it on a copy.
+   */
   yXmlFragmentToBlocks(fragment: Y.XmlFragment): unknown[];
   /**
    * Write `blocks` into `fragment` as the minimal change from what it holds:

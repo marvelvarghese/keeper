@@ -19,6 +19,7 @@ import {
   fromBase64,
   pageUuid,
   toBase64,
+  type TestBlock,
   type World,
 } from "./harness";
 
@@ -822,6 +823,22 @@ describe("the block projection", () => {
     expect(inlineText([{ type: "mention", props: { user: "u" } }, "plain"])).toBe("plain");
   });
 
+  it("never makes up an id that another block already has", () => {
+    const ids = (document: unknown[]) => projectBlocks(document).map((row) => row.id);
+    const block = (id?: string) => ({ ...(id === undefined ? {} : { id }), type: "paragraph", content: "x" });
+
+    // The id it would make up for the third block is the first block's real id.
+    expect(ids([block("a~2"), block("a"), block("a")])).toEqual(["a~2", "a", "a~2~1"]);
+    // … and a later block may really be called what an earlier one was renamed to.
+    expect(ids([block("a"), block("a"), block("a~1")])).toEqual(["a", "a~1", "a~1~2"]);
+    // A block without an id next to one really called `block-1`.
+    expect(ids([block("block-1"), block()])).toEqual(["block-1", "block-1~1"]);
+    expect(ids([block(), block("block-0"), block("block-0")])).toEqual(["block-0", "block-0~1", "block-0~2"]);
+
+    const many = ids([block("a~2"), block("a~2~1"), block("a"), block("a"), block("a"), block("a~2")]);
+    expect(new Set(many).size).toBe(many.length);
+  });
+
   it("reads the projection and its seq in one batch", async () => {
     const page = await createPage();
     await write(page, { type: "paragraph", content: "one" }, { type: "paragraph", content: "two" });
@@ -948,5 +965,224 @@ describe("appendBlocksUpdate", () => {
     expect(after.map((b) => b.id)[0]).toBe(before);
     expect(await tab.texts()).toEqual(["kept", "added"]);
     expect(after[1]!.id).toEqual(expect.any(String));
+  });
+});
+
+// The server's editor knows a fixed set of block types. A browser running a
+// newer editor can store one it does not know; `makeUnknown` builds that. The
+// editor's conversions DELETE such a node from the Yjs document they are given,
+// so neither a merge nor an append may ever hand them the stored document.
+describe("content the server's schema does not know", () => {
+  const CALLOUT = '<callout tone="warning">careful</callout>';
+
+  /** A page holding [paragraph "before", callout "careful", paragraph "after"], saved by a person's tab. */
+  async function pageWithCallout(): Promise<{ page: string; tab: Tab }> {
+    const page = await createPage();
+    const tab = await open(page);
+    await tab.replace(
+      { type: "paragraph", content: "before" },
+      { type: "paragraph", content: "placeholder" },
+      { type: "paragraph", content: "after" },
+    );
+    tab.makeUnknown(1, "callout", "careful");
+    expect(tab.markup()).toContain(CALLOUT);
+    await save(tab, page);
+    return { page, tab };
+  }
+
+  it("is stored untouched by a merge, and by reading the page", async () => {
+    const { page } = await pageWithCallout();
+
+    // The merge projected the document, and projecting did not strip it.
+    expect((await open(page)).markup()).toContain(CALLOUT);
+    // The projection lists what the server can read; reading it changes nothing.
+    expect(await blockTexts(page)).toEqual(["before", "after"]);
+    await world.call("GET", `/pages/${page}/blocks`);
+    expect((await open(page)).markup()).toContain(CALLOUT);
+
+    // A later merge by someone else keeps it too.
+    const other = await open(page);
+    other.type(0, " that");
+    await save(other, page, BUILDER);
+    const reader = await open(page);
+    expect(reader.markup()).toContain(CALLOUT);
+    expect(reader.markup()).toContain("before that");
+  });
+
+  it("survives an append: the update adds blocks and removes nothing", async () => {
+    const { page, tab } = await pageWithCallout();
+    const executor = executorFor(world.database);
+    const pageId = pageUuid(page);
+    const containers = (markup: string) => markup.match(/<blockcontainer id="[^"]+"/g) ?? [];
+    const before = containers(tab.markup());
+    expect(before).toHaveLength(3);
+
+    const appended = await appendBlocksUpdate(executor, {
+      orgId: ORG_A,
+      pageId,
+      blocks: [{ type: "paragraph", content: "from the agent" }],
+    });
+    expect(appended.ok).toBe(true);
+    if (!appended.ok) return;
+    const merged = await mergeUpdate(executor, { orgId: ORG_A, pageId, update: appended.value.update, actor: AGENT });
+    expect(merged.ok).toBe(true);
+
+    // The stored document: the callout, the three original blocks under their
+    // original ids, and the new block after them.
+    const stored = await open(page);
+    expect(stored.markup()).toContain(CALLOUT);
+    expect(containers(stored.markup()).slice(0, 3)).toEqual(before);
+    expect(containers(stored.markup())).toHaveLength(4);
+    expect(await blockTexts(page)).toEqual(["before", "after", "from the agent"]);
+
+    // The person's tab, which never reloaded, gets the append and keeps its callout.
+    tab.receive(appended.value.update);
+    expect(tab.markup()).toContain(CALLOUT);
+    expect(tab.markup()).toBe(stored.markup());
+  });
+
+  it("buildAppendBlocksUpdate deletes nothing from the document it is given", async () => {
+    const tab = new Tab();
+    await tab.replace({ type: "paragraph", content: "one" }, { type: "paragraph", content: "x" }, { type: "paragraph", content: "three" });
+    tab.makeUnknown(1, "callout", "careful");
+    tab.takeUpdate();
+    const state = Y.encodeStateAsUpdate(tab.doc);
+
+    const update = await buildAppendBlocksUpdate(state, [{ type: "heading", content: "added" }]);
+    // Applying it deletes nothing. (The update does carry the document's
+    // delete set, as every Yjs diff does; the point is that it adds none.)
+    let deleted = 0;
+    tab.doc.on("afterTransaction", (transaction: Y.Transaction) => {
+      deleted += transaction.deleteSet.clients.size;
+    });
+    tab.receive(update);
+    expect(tab.markup()).toContain(CALLOUT);
+    expect(deleted).toBe(0);
+    expect(tab.markup()).toMatch(/one<\/paragraph>.*careful<\/callout>.*three<\/paragraph>.*added<\/heading>/);
+  });
+});
+
+describe("an append while a person types", () => {
+  it("merges with the person's edit in either order, and both survive", async () => {
+    const page = await createPage();
+    const base = await write(
+      page,
+      { type: "paragraph", content: "zero" },
+      { type: "paragraph", content: "one" },
+      { type: "paragraph", content: "two" },
+    );
+    const state = Y.encodeStateAsUpdate(base.doc);
+    const originalIds = (await base.blocks()).map((block) => block.id);
+
+    // From the same starting document: a person types in block 1 …
+    const human = new Tab();
+    human.receive(state);
+    human.type(1, " and a half");
+    const humanUpdate = human.takeUpdate();
+    // … and an agent appends.
+    const agentUpdate = await buildAppendBlocksUpdate(state, [{ type: "paragraph", content: "appended" }]);
+
+    const humanFirst = new Tab();
+    humanFirst.receive(state);
+    humanFirst.receive(humanUpdate);
+    humanFirst.receive(agentUpdate);
+
+    const agentFirst = new Tab();
+    agentFirst.receive(state);
+    agentFirst.receive(agentUpdate);
+    agentFirst.receive(humanUpdate);
+
+    for (const tab of [humanFirst, agentFirst]) {
+      expect(await tab.texts()).toEqual(["zero", "one and a half", "two", "appended"]);
+      expect((await tab.blocks()).map((block) => block.id).slice(0, 3)).toEqual(originalIds);
+    }
+    expect(humanFirst.markup()).toBe(agentFirst.markup());
+
+    // And through the server, in the order that loses the race on purpose:
+    // the agent builds its update, the person saves first, the agent merges.
+    const executor = executorFor(world.database);
+    const pageId = pageUuid(page);
+    const built = await appendBlocksUpdate(executor, {
+      orgId: ORG_A,
+      pageId,
+      blocks: [{ type: "paragraph", content: "appended" }],
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    base.type(1, " and a half");
+    await save(base, page);
+    expect((await mergeUpdate(executor, { orgId: ORG_A, pageId, update: built.value.update, actor: AGENT })).ok).toBe(true);
+    expect(await blockTexts(page)).toEqual(["zero", "one and a half", "two", "appended"]);
+    const blocks = (await world.call("GET", `/pages/${page}/blocks`)).body.data.blocks as Array<{ id: string }>;
+    expect(blocks.map((block) => block.id).slice(0, 3)).toEqual(originalIds);
+  });
+
+  it("carries nested blocks, props, styled text and links across intact", async () => {
+    const tab = new Tab();
+    await tab.replace({ type: "paragraph", content: "existing" });
+    const state = Y.encodeStateAsUpdate(tab.doc);
+
+    const appended = [
+      { id: "given-id", type: "heading", props: { level: 3 }, content: "Title" },
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "plain ", styles: {} },
+          { type: "text", text: "bold", styles: { bold: true } },
+          { type: "text", text: " and ", styles: {} },
+          { type: "text", text: "both", styles: { italic: true, textColor: "red" } },
+          { type: "link", href: "https://example.com/x", content: [{ type: "text", text: "a link", styles: {} }] },
+        ],
+      },
+      {
+        type: "bulletListItem",
+        content: "outer",
+        children: [
+          {
+            type: "bulletListItem",
+            content: "middle",
+            children: [{ type: "checkListItem", props: { checked: true }, content: "inner" }],
+          },
+        ],
+      },
+    ];
+
+    // What the editor itself makes of those blocks, for comparison.
+    const reference = new Tab();
+    await reference.replace(...appended);
+    const expected = await reference.blocks();
+
+    tab.receive(await buildAppendBlocksUpdate(state, appended));
+    const got = (await tab.blocks()).slice(1);
+
+    const strip = (block: TestBlock): unknown => ({
+      type: block.type,
+      props: block.props,
+      content: block.content,
+      children: (block.children ?? []).map(strip),
+    });
+    expect(got.map(strip)).toEqual(expected.map(strip));
+    expect(got[0]!.id).toBe("given-id");
+    expect(got[0]!.props).toMatchObject({ level: 3 });
+    expect(got[2]!.children![0]!.children![0]).toMatchObject({ type: "checkListItem", props: { checked: true } });
+    expect(JSON.stringify(got[1]!.content)).toContain('"bold":true');
+    expect(JSON.stringify(got[1]!.content)).toContain("https://example.com/x");
+    // Every appended block has an id of its own.
+    const ids = projectBlocks(await tab.blocks()).map((row) => row.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toHaveLength(6);
+  });
+
+  it("creates the root for a page that has no document yet, and appends nothing for no blocks", async () => {
+    const fresh = new Tab();
+    fresh.receive(await buildAppendBlocksUpdate(null, [{ type: "paragraph", content: "first ever" }]));
+    expect(await fresh.texts()).toEqual(["first ever"]);
+    expect(fresh.markup().match(/<blockgroup>/g)).toHaveLength(1);
+
+    const state = Y.encodeStateAsUpdate(fresh.doc);
+    const nothing = await buildAppendBlocksUpdate(state, []);
+    const before = fresh.markup();
+    fresh.receive(nothing);
+    expect(fresh.markup()).toBe(before);
   });
 });

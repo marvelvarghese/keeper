@@ -5,8 +5,11 @@ import type { BlockRow } from "@saas/db/pages";
 // whole page; `parentId` and `depth` keep the nesting.
 //
 // Blocks are read structurally (`unknown` in, plain rows out) rather than
-// through BlockNote's schema generics: the projection must not break because
-// a newer editor wrote a block type this worker has never heard of.
+// through BlockNote's schema generics, so a block shaped a little differently
+// than expected still becomes a row. What arrives here is what the server
+// editor could read, though: a node type its schema does not know is NOT in
+// the blocks it returns, so it has no row. It is still in the stored document
+// (the projection is built from a copy, see `projectState` in merge.ts).
 
 type Loose = Record<string, unknown>;
 
@@ -42,7 +45,9 @@ export function inlineText(content: unknown): string {
  * key). The editor keeps ids unique, but two people splitting the same block
  * at the same moment can leave a duplicate in the merged document until one of
  * their editors repairs it — so a repeated or missing id is disambiguated
- * here rather than allowed to fail the whole merge.
+ * here rather than allowed to fail the whole merge. The made-up id is checked
+ * against every id already used, so it cannot itself collide with a block
+ * that really is called that.
  */
 export function projectBlocks(document: unknown): BlockRow[] {
   const rows: BlockRow[] = [];
@@ -53,8 +58,9 @@ export function projectBlocks(document: unknown): BlockRow[] {
     for (const block of blocks) {
       if (!isRecord(block)) continue;
       const position = rows.length;
-      let id = typeof block.id === "string" && block.id.length > 0 ? block.id : `block-${position}`;
-      if (seen.has(id)) id = `${id}~${position}`;
+      const given = typeof block.id === "string" && block.id.length > 0 ? block.id : `block-${position}`;
+      let id = given;
+      for (let n = 0; seen.has(id); n++) id = n === 0 ? `${given}~${position}` : `${given}~${position}~${n}`;
       seen.add(id);
 
       rows.push({

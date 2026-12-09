@@ -5,7 +5,15 @@
 // A page's content is a Yjs document. `kp_page_docs.state_b64` holds it and is
 // the source of truth; `kp_blocks` is a projection rebuilt from it in the same
 // atomic batch, so a reader of the projection is never ahead of or behind the
-// document.
+// document. There is no second, later write of the projection and nothing to
+// repair: a projection too large for that one batch refuses the merge
+// (`doc_too_large`).
+//
+// READING NEVER WRITES. The editor's conversions delete, from the Yjs document
+// they are given, any node their schema cannot build (see editor.ts). So the
+// document that is stored is never passed to them: the projection is read from
+// a throwaway copy, and an append builds its new blocks in a scratch document
+// and copies only those nodes across.
 
 import * as Y from "yjs";
 import {
@@ -24,7 +32,7 @@ import {
   type SaveDocVersionInput,
 } from "@saas/db/pages";
 import { base64ToBytes, bytesToBase64 } from "../base64.js";
-import { getEditor } from "./editor.js";
+import { getEditor, type DocEditor } from "./editor.js";
 import { projectBlocks } from "./project.js";
 
 /** Whole-merge attempts before giving up on a page under heavy contention. */
@@ -57,6 +65,7 @@ export type MergeErrorCode =
   | "invalid_state_vector"
   /** Lost the optimistic race `MAX_ATTEMPTS` times; the caller may simply retry. */
   | "conflict"
+  /** Storage failed, or the editor could not be loaded. Nothing about the request is wrong. */
   | "internal";
 
 export type MergeResult<T> = { ok: true; value: T } | { ok: false; error: MergeErrorCode };
@@ -101,9 +110,14 @@ function docFromState(stateB64: string | null): Y.Doc | null {
   return doc;
 }
 
-async function projectDoc(doc: Y.Doc): Promise<BlockRow[]> {
-  const editor = await getEditor();
-  return projectBlocks(editor.yXmlFragmentToBlocks(doc.getXmlFragment(PAGE_DOC_FRAGMENT)));
+/**
+ * The block rows of an encoded document. Read from a throwaway copy: the
+ * editor deletes what it cannot read from the document it is handed.
+ */
+function projectState(editor: DocEditor, state: Uint8Array): BlockRow[] {
+  const copy = new Y.Doc();
+  Y.applyUpdate(copy, state);
+  return projectBlocks(editor.yXmlFragmentToBlocks(copy.getXmlFragment(PAGE_DOC_FRAGMENT)));
 }
 
 /**
@@ -169,9 +183,17 @@ export async function mergeUpdate(
     }
     if (after.length > PAGE_DOC_MAX_BYTES) return { ok: false, error: "doc_too_large" };
 
+    // Loading the editor is not part of judging the update: if the module
+    // fails to load, nothing is wrong with what the caller sent.
+    let editor: DocEditor;
+    try {
+      editor = await getEditor();
+    } catch {
+      return { ok: false, error: "internal" };
+    }
     let blocks: BlockRow[];
     try {
-      blocks = await projectDoc(doc);
+      blocks = projectState(editor, after);
     } catch {
       // The update decoded, but what it built is not a document this editor
       // can read. Refuse it rather than store content nobody can open.
@@ -276,30 +298,93 @@ export async function readBlocks(
   return { ok: true, value: result.value };
 }
 
+/** The stored document is not shaped like a page document; an append has nowhere to go. */
+class UnreadableDocumentError extends Error {}
+
+type XmlNode = Y.XmlElement | Y.XmlText;
+
+/**
+ * A deep, unattached copy of a Yjs XML node: element name, every attribute
+ * whatever its type, text with its formatting, children in order. (Yjs's own
+ * `clone()` has copied only string attributes in some releases.)
+ */
+function cloneXmlNode(node: unknown): XmlNode {
+  if (node instanceof Y.XmlText) {
+    const text = new Y.XmlText();
+    text.applyDelta(node.toDelta());
+    return text;
+  }
+  if (node instanceof Y.XmlElement) {
+    const element = new Y.XmlElement(node.nodeName);
+    const attributes = node.getAttributes() as Record<string, unknown>;
+    for (const [name, value] of Object.entries(attributes)) {
+      if (value !== undefined) element.setAttribute(name, value as string);
+    }
+    element.insert(0, node.toArray().map(cloneXmlNode));
+    return element;
+  }
+  throw new Error("Unexpected node in a page document");
+}
+
+function rootBlockGroup(fragment: Y.XmlFragment): Y.XmlElement | null {
+  for (const node of fragment.toArray()) {
+    if (node instanceof Y.XmlElement && node.nodeName === "blockGroup") return node;
+  }
+  return null;
+}
+
+/**
+ * The append itself (see `buildAppendBlocksUpdate`). Throws
+ * `UnreadableDocumentError` for a document with no block group to append to,
+ * and whatever the editor throws for blocks it cannot build.
+ */
+function appendUpdate(editor: DocEditor, state: Uint8Array | null, blocks: PageBlockInput[]): Uint8Array {
+  const doc = new Y.Doc();
+  if (state) Y.applyUpdate(doc, state);
+  const baseline = Y.encodeStateVector(doc);
+  if (blocks.length === 0) return Y.encodeStateAsUpdate(doc, baseline);
+
+  // The new blocks, and nothing else, go through the editor — in a scratch
+  // document, which is the only one it is allowed to rewrite.
+  const scratch = editor.blocksToYXmlFragment(blocks, new Y.Doc().getXmlFragment(PAGE_DOC_FRAGMENT));
+  const built = rootBlockGroup(scratch);
+  if (!built) throw new Error("The editor built no blocks");
+
+  const fragment = doc.getXmlFragment(PAGE_DOC_FRAGMENT);
+  doc.transact(() => {
+    if (fragment.length === 0) {
+      // No document yet (an unseeded page): this write creates the root.
+      fragment.insert(0, scratch.toArray().map(cloneXmlNode));
+      return;
+    }
+    const group = rootBlockGroup(fragment);
+    if (!group) throw new UnreadableDocumentError("The page document has no block group");
+    group.insert(group.length, built.toArray().map(cloneXmlNode));
+  });
+
+  return Y.encodeStateAsUpdate(doc, baseline);
+}
+
 /**
  * Build the Yjs update that appends `blocks` to the end of a document, given
  * that document's current state (null for a page with no document yet).
  *
- * The blocks are written into the SAME Yjs document the page already has —
- * existing blocks keep their Yjs identity and their ids, so the update is a
- * small diff that merges cleanly with whatever people are typing meanwhile.
- * (Building a fresh document from "old blocks + new blocks" would instead
- * duplicate the page when merged.) Blocks without an id get one.
+ * AN APPEND ONLY ADDS. The update is nothing but the insertion of the new
+ * blocks' nodes at the end of the document's root block group. The existing
+ * content is not read through the editor and not rewritten, so:
+ *   • existing blocks keep their Yjs identity and their ids, and the update
+ *     merges, in either order, with whatever people are typing meanwhile;
+ *   • a node the server's schema does not know — a block type from a newer
+ *     editor — is left exactly as it is. (The editor would delete it: see
+ *     editor.ts. That is why the new blocks are converted in a scratch
+ *     document and then copied across node by node.)
+ * Blocks without an id get one.
  */
 export async function buildAppendBlocksUpdate(
   state: Uint8Array | null,
   blocks: PageBlockInput[],
 ): Promise<Uint8Array> {
-  const editor = await getEditor();
-  const doc = new Y.Doc();
-  if (state) Y.applyUpdate(doc, state);
-  const baseline = Y.encodeStateVector(doc);
-
-  const fragment = doc.getXmlFragment(PAGE_DOC_FRAGMENT);
-  const existing = editor.yXmlFragmentToBlocks(fragment);
-  editor.blocksToYXmlFragment([...existing, ...blocks], fragment);
-
-  return Y.encodeStateAsUpdate(doc, baseline);
+  return appendUpdate(await getEditor(), state, blocks);
 }
 
 /**
@@ -314,10 +399,18 @@ export async function appendBlocksUpdate(
   const loaded = await loadDoc(db, input, options);
   if (!loaded.ok) return loaded;
   if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
+  let editor: DocEditor;
   try {
-    const update = await buildAppendBlocksUpdate(loaded.value.seq === 0 ? null : loaded.value.state, input.blocks);
-    return { ok: true, value: { update, seq: loaded.value.seq } };
+    editor = await getEditor();
   } catch {
-    return { ok: false, error: "invalid_update" };
+    return { ok: false, error: "internal" };
+  }
+  try {
+    const update = appendUpdate(editor, loaded.value.seq === 0 ? null : loaded.value.state, input.blocks);
+    return { ok: true, value: { update, seq: loaded.value.seq } };
+  } catch (err: unknown) {
+    // Blocks the editor cannot build are the caller's; a stored document
+    // with no place to append to is not.
+    return { ok: false, error: err instanceof UnreadableDocumentError ? "internal" : "invalid_update" };
   }
 }
