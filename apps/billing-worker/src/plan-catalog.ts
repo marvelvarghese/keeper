@@ -51,11 +51,19 @@ export const DEFAULT_PLAN_CODE = "free";
  *   - `limit.organizations` (quantity) — how many orgs the account may own.
  * Per D3 (per-org inherited limits), every other key is a per-org limit that
  * applies to each org the account owns; only `limit.organizations` is
- * account-level. Multi-org unlocks at Business.
+ * account-level. membership-worker's create-organization gate reads both.
  *
- * These keys are materialized like any other entitlement, but **nothing reads
- * them yet** — the org-creation gate is MO2 — so adding them is behavior-neutral
- * beyond the rows that get written on plan assignment.
+ * Keeper (KP-2) is a workspace product people share, so the tiers start
+ * higher than the baseline's: `free` holds a small team (50 members) and lets
+ * an account own more than one workspace (3). Every tier above keeps at least
+ * what the tier below grants, so an upgrade never takes a member seat or a
+ * workspace away: members 50 / 100 / 250 / unlimited, organizations
+ * 3 / 5 / 10 / unlimited. `limit.projects` and `limit.environments` are the
+ * baseline's values.
+ *
+ * Entitlements are MATERIALIZED per org when a plan is assigned. Changing a
+ * number here changes what the next assignment writes; an org that already has
+ * rows keeps them until its plan is assigned again.
  *
  * No-regress rule: never reduce a limit on an in-use plan code (every org is on
  * `free`). `free` therefore keeps `limit.environments = 3` (its current value)
@@ -80,10 +88,10 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     entitlements: [
       { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: 3 },
       { entitlementKey: "limit.environments", valueType: "quantity", enabled: true, limitValue: 3 },
-      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 5 },
+      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 50 },
       { entitlementKey: "feature.custom_domains", valueType: "boolean", enabled: false, limitValue: null },
-      { entitlementKey: "feature.multi_org", valueType: "boolean", enabled: false, limitValue: null },
-      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: 1 },
+      { entitlementKey: "feature.multi_org", valueType: "boolean", enabled: true, limitValue: null },
+      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: 3 },
     ],
   },
   {
@@ -97,10 +105,10 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     entitlements: [
       { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: 25 },
       { entitlementKey: "limit.environments", valueType: "quantity", enabled: true, limitValue: 3 },
-      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 20 },
+      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 100 },
       { entitlementKey: "feature.custom_domains", valueType: "boolean", enabled: true, limitValue: null },
-      { entitlementKey: "feature.multi_org", valueType: "boolean", enabled: false, limitValue: null },
-      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: 1 },
+      { entitlementKey: "feature.multi_org", valueType: "boolean", enabled: true, limitValue: null },
+      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: 5 },
     ],
   },
   {
@@ -114,10 +122,10 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     entitlements: [
       { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: 100 },
       { entitlementKey: "limit.environments", valueType: "quantity", enabled: true, limitValue: 5 },
-      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 50 },
+      { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 250 },
       { entitlementKey: "feature.custom_domains", valueType: "boolean", enabled: true, limitValue: null },
       { entitlementKey: "feature.multi_org", valueType: "boolean", enabled: true, limitValue: null },
-      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: 5 },
+      { entitlementKey: "limit.organizations", valueType: "quantity", enabled: true, limitValue: 10 },
     ],
   },
   {

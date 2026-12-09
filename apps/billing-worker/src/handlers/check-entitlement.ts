@@ -47,14 +47,15 @@ interface ParsedRequest {
  * rows, so this map is normally never consulted. It is retained as a
  * **last-resort safety net** so a transient plan-assignment failure during
  * bootstrap can't hard-block the REQUIRED create-project/environment/invite
- * flows. The values are kept >= the free plan's so the net never grants more
- * than the plan. Remove this map only once bootstrap assignment is proven
- * reliable end-to-end (and a backfill covers any pre-0128 orgs).
+ * flows. The values match the free plan's (plan-catalog.ts), so the net grants
+ * exactly what the plan would have: `limit.members` is 50 with it (KP-2).
+ * Remove this map only once bootstrap assignment is proven reliable end-to-end
+ * (and a backfill covers any pre-0128 orgs).
  */
 const DEFAULT_TIER_ENTITLEMENTS: Record<string, number> = {
   "limit.projects": 3,
   "limit.environments": 3,
-  "limit.members": 5,
+  "limit.members": 50,
   // saas-integrations D4 default recommendation (activation-friendly,
   // Vercel-style): GitHub integration available on the default tier with one
   // repo link. Catalog rows override these the moment plans configure them.

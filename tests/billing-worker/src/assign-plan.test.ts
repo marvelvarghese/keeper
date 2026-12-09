@@ -43,6 +43,34 @@ describe("plan catalog", () => {
     expect(byKey["limit.members"]).toBeGreaterThanOrEqual(5);
   });
 
+  it("free holds a small team: at least 50 members (KP-2)", () => {
+    const free = getPlanDefinition(DEFAULT_PLAN_CODE)!;
+    const members = free.entitlements.find((e) => e.entitlementKey === "limit.members")!;
+    expect(members.enabled).toBe(true);
+    expect(members.valueType).toBe("quantity");
+    expect(members.limitValue).toBe(50);
+  });
+
+  it("no tier grants less than the tier below it (an upgrade never removes a seat or a workspace)", () => {
+    const value = (code: string, key: string): number => {
+      const e = getPlanDefinition(code)!.entitlements.find((x) => x.entitlementKey === key)!;
+      if (!e.enabled) return 0;
+      if (e.valueType === "boolean") return 1;
+      return e.limitValue ?? Number.POSITIVE_INFINITY; // null = unlimited
+    };
+    const codes = PLAN_CATALOG.map((p) => p.code);
+    const keys = getPlanDefinition("free")!.entitlements.map((e) => e.entitlementKey);
+    for (const key of keys) {
+      for (let i = 1; i < codes.length; i++) {
+        expect([key, codes[i], value(codes[i]!, key) >= value(codes[i - 1]!, key)]).toEqual([
+          key,
+          codes[i],
+          true,
+        ]);
+      }
+    }
+  });
+
   it("DEFAULT_PLAN_CODE is a known plan", () => {
     expect(isKnownPlanCode(DEFAULT_PLAN_CODE)).toBe(true);
     expect(getPlanDefinition(DEFAULT_PLAN_CODE)).not.toBeNull();
@@ -58,13 +86,14 @@ describe("plan catalog", () => {
     const orgLimit = (code: string) =>
       getPlanDefinition(code)!.entitlements.find((e) => e.entitlementKey === "limit.organizations")!;
 
-    // Multi-org unlocks at Business; free/pro stay single-org.
-    expect(multiOrg("free").enabled).toBe(false);
-    expect(orgLimit("free").limitValue).toBe(1);
-    expect(multiOrg("pro").enabled).toBe(false);
-    expect(orgLimit("pro").limitValue).toBe(1);
+    // KP-2: every tier may own more than one workspace, free included (a user
+    // can create a second); the number grows with the tier.
+    expect(multiOrg("free").enabled).toBe(true);
+    expect(orgLimit("free").limitValue).toBe(3);
+    expect(multiOrg("pro").enabled).toBe(true);
+    expect(orgLimit("pro").limitValue).toBe(5);
     expect(multiOrg("business").enabled).toBe(true);
-    expect(orgLimit("business").limitValue).toBe(5);
+    expect(orgLimit("business").limitValue).toBe(10);
     expect(multiOrg("enterprise").enabled).toBe(true);
     expect(orgLimit("enterprise").limitValue).toBeNull(); // unlimited
   });
