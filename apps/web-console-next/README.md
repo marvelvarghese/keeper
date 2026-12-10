@@ -19,12 +19,14 @@ token, through `@saas/sdk`. Nothing authenticates on the server.
 | `/welcome` | First run, shown once after a person's first sign-in: name the workspace, or skip |
 | `/invite/[token]` | Where an invitation's link opens: sign in if needed, then "Join <workspace>" |
 | `/create-workspace` | A name and Continue: for an account with no workspace, and from the switcher |
-| `/w/[workspace]/home` | Home, inside the frame |
+| `/w/[workspace]/home` | Home, inside the frame: recent pages, favorites, New page |
+| `/w/[workspace]/p/[pageId]` | A page: icon, title and the BlockNote editor; read-only while in the trash |
 | `/w/[workspace]/…?settings=account\|workspace\|members` | Settings, a dialog over any screen |
 
 The frame (`src/components/app/app-frame.tsx`) is the sidebar (workspace
-switcher, Search, Home, Settings, Invite members; collapsible, a drawer under
-768px), the top bar, quick find (cmd-K) and Settings (cmd-,).
+switcher, Search, Home, Favorites, the page tree, Trash, Settings, Invite
+members; collapsible, a drawer under 768px), the top bar, quick find (cmd-K)
+and Settings (cmd-,).
 
 ## Layout of the source
 
@@ -40,20 +42,21 @@ switcher, Search, Home, Settings, Invite members; collapsible, a drawer under
   `settings-link.ts`, …),
   unit-tested in `tests/web-console-next`.
 
-## Where pages will mount
+## Pages
 
-Pages, the page tree and the editor are not here yet. Their places are:
-
-- the sidebar's `pages` prop (`src/components/app/sidebar.tsx`), between
-  Search/Home and Settings: Favorites and the page tree;
-- `HomeView`'s `actions` and `children` (`src/components/home/home-view.tsx`):
-  "New page", then "Recently visited" and "Favorites";
-- `useSearchResults` (`src/components/app/search-source.ts`): what quick find
-  shows;
-- the top bar's `title` and `actions` (`src/components/app/topbar.tsx`): the
-  breadcrumb and a page's buttons;
-- `useFrame()` (`src/components/app/frame-context.tsx`): the workspace (its
-  `id` is what the API takes), the person, and `openSettings` / `openSearch`.
+- `src/components/pages` — the sidebar's tree, favorites and trash
+  (`sidebar-pages.tsx`, `trash-popover.tsx`), the page screen
+  (`page-screen.tsx`), and `use-pages.ts`: the shared queries and the
+  optimistic actions (create, rename, move, trash, restore, purge, favorite).
+- `src/components/editor` — BlockNote 0.57 (Mantine UI) bound to the page's
+  Yjs document (`PAGE_DOC_FRAGMENT`), loaded with `next/dynamic` by the page
+  route only. Its schema is BlockNote's default, the one pages-worker reads.
+- `src/lib/doc-sync.ts` — the autosave loop: local updates are queued and
+  saved through `POST …/doc` every second, the answer is applied with a remote
+  origin, and an idle visible page pulls every 10 s. Live collaboration is a
+  later milestone.
+- A screen puts its breadcrumb and buttons in the top bar through
+  `useFrame().topbar` (portals into the bar's two slots).
 
 ## Scripts
 
