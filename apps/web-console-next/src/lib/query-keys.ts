@@ -14,4 +14,14 @@ export const qk = {
   invitations: (orgId: string) => ["invitations", orgId] as const,
   /** What an invitation link is for. Keyed by a short prefix, never the whole token. */
   invitationPreview: (token: string) => ["invitationPreview", token.slice(0, 12)] as const,
+  /** Everything about a workspace's pages; invalidating it refreshes them all. */
+  pages: (orgId: string) => ["pages", orgId] as const,
+  /** One parent's children (`"root"` for the top level), cursor-paged. */
+  pageChildren: (orgId: string, parentId: string | null) =>
+    ["pages", orgId, "children", parentId ?? "root"] as const,
+  /** One page and its breadcrumb. */
+  page: (orgId: string, pageId: string) => ["pages", orgId, "page", pageId] as const,
+  favorites: (orgId: string) => ["pages", orgId, "favorites"] as const,
+  recents: (orgId: string) => ["pages", orgId, "recents"] as const,
+  trash: (orgId: string) => ["pages", orgId, "trash"] as const,
 };
