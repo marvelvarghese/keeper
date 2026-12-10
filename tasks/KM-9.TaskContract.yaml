@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KM-9
+spec:
+  goal: An independent security review of the whole agent door has passed, its findings are fixed with tests, and MCP is enabled on prod.
+  affects:
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/web-console-next
+    - specs/epics/keeper-mcp/**
+    - tasks/KM-9.TaskContract.yaml
+  doneWhen:
+    - a reviewer who wrote none of KM-1 to KM-8 reviewed tokens, OAuth, confinement, header trust, envelope and rate limits
+    - the report is in specs/epics/keeper-mcp/security-review.md with each finding and its state
+    - each fixed finding has a test that fails before and passes after; anything not fixed is accepted by the owner in writing
+    - MCP_ENABLED is true on prod and /mcp and the OAuth metadata answer on the prod edge
+  gates: []

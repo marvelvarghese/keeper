@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-2
+spec:
+  goal: pages-worker creates databases and serves their properties, views, rows and values, and the page tree no longer lists rows.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/contracts
+    - tasks/KD-2.TaskContract.yaml
+  doneWhen:
+    - POST pages with kind database makes a database with a Status property and a Table view, in one batch
+    - property, view, row and value routes create, read, update and delete as design.md section 2 says, each with tests
+    - a wrong value for a type answers 422 property_type_mismatch; deleting a property removes its values in the same batch
+    - GET pages by parent never returns a row; trashing a database trashes its rows and restore brings them back
+    - every route calls requireDatabaseAccess, and a viewer can read but not write
+  gates: []

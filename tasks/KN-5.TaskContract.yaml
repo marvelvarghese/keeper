@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KN-5
+spec:
+  goal: Keeper installs as an app from desktop and phone browsers, opens offline once installed, and tells the person when a new version is ready.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KN-5.TaskContract.yaml
+  doneWhen:
+    - the manifest has PNG icons 192, 512 and maskable 512, an apple-touch-icon, shortcuts, and the deploy smoke still passes
+    - Lighthouse installability passes on stage; the app installs from Chrome on macOS and Android and opens offline
+    - iOS Add to Home Screen gives the Keeper icon and an app that opens offline, recorded with a screenshot in the PR
+    - Install app shows in the workspace menu only where installable; a new deploy shows the Reload toast
+  gates: []

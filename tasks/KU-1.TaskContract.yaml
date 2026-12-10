@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KU-1
+spec:
+  goal: Page content can be read and appended as Markdown over the REST API, and the public API is documented in an OpenAPI file that a test keeps in step with the edge.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/sdk
+    - default/keeper/blocks
+    - docs/api/**
+    - tasks/KU-1.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - GET pages/{id}/content returns Markdown, POST appends it through mergeUpdate, and POST pages accepts content
+    - an append by a service principal is stored as an agent version and can be restored
+    - docs/api/openapi.yaml, README.md and events.md are on main; GET /v1/openapi.json answers signed out on stage
+    - the coverage test fails for an undocumented pages route not on the UNDOCUMENTED list, and passes now
+  gates: []

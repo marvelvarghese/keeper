@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-2
+spec:
+  goal: The console answers on the owner's custom domain, set by the Setting the domain later procedure in one pull request.
+  affects:
+    - default/keeper/cloudflare-domain
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/identity-worker
+    - default/keeper/notifications-worker
+    - default/keeper/billing-worker
+    - intent.yaml
+    - .rebrand/values.json
+    - tasks/KR-2.TaskContract.yaml
+  doneWhen:
+    - the owner created the domain's zone in the Cloudflare account Keeper deploys into
+    - keeper.example.com is gone from the repository and productdomain is set; the cloudflare-domain subscribe block is restored
+    - after the merge https://stage.<domain> and https://prod.<domain> serve the console and sign-in works from both
+    - the docs phase has written the custom-domain URLs into ai/context/deployment.md
+  gates: []

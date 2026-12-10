@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KN-7
+spec:
+  goal: Desktop releases are signed, notarised and update themselves, using certificates the owner provides.
+  affects:
+    - apps/desktop/**
+    - .github/workflows/desktop.yml
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-core/parity-check.md
+    - tasks/KN-7.TaskContract.yaml
+  doneWhen:
+    - macOS builds are signed and notarised and open without a Gatekeeper warning
+    - Windows builds are code-signed; the release workflow reads every signing secret by name only
+    - an installed build updates itself to the next tagged release through the Tauri updater
+    - parity row 41 is verified on prod and ticked in parity-check.md
+  gates: []

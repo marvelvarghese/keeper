@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-6
+spec:
+  goal: Comments exist as threads on blocks - created, replied to, edited, deleted, resolved and reopened through the edge and the SDK.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/policy-engine
+    - default/keeper/policy-engine-tests
+    - default/keeper/policy-worker
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - tasks/KC-6.TaskContract.yaml
+  doneWhen:
+    - a new migration creates kp_comments, registered with its checksum; page.comment is in the engine for owner to viewer
+    - comments list open or resolved threads; a reply joins a thread; resolving sets resolved_at on the first comment
+    - only the author edits a comment; the author, owner or admin deletes one, which keeps the row as deleted
+    - a viewer can comment, a member of another workspace gets 404, and comment events are written
+    - the routes answer through the edge, client.pages has the comment methods, and an independent review passed
+  gates: []

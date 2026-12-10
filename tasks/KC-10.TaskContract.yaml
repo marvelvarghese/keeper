@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-10
+spec:
+  goal: A mention or a reply also reaches the person by email, through two new notifications-worker templates.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/notifications-worker
+    - default/keeper/notifications-worker-tests
+    - default/keeper/identity-worker
+    - default/keeper/identity-worker-tests
+    - default/keeper/contracts
+    - default/keeper/config-worker-tests
+    - tasks/KC-10.TaskContract.yaml
+  doneWhen:
+    - notifications-worker renders page.mentioned and comment.created with who, page, snippet and a link to the block
+    - pages-worker is an allowed notifications actor and identity lookup caller, and binds both workers
+    - each new inbox item enqueues one email keyed by the item id after the batch; a failed send never fails the write
+    - on stage a mention records a debug delivery with the right template and recipient
+  gates: []

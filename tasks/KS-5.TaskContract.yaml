@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KS-5
+spec:
+  goal: The live room and every MCP tool decide access through pages-worker's one access function, with agent scopes applied inside it.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/sync-worker
+    - default/keeper/sync-worker-tests
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
+    - tasks/KS-5.TaskContract.yaml
+  doneWhen:
+    - the room admits a socket only at view or above and drops updates from a caller below edit
+    - a grant change makes the page's room re-check its sockets, and sockets re-check every five minutes
+    - a connection's read or write limit and root page are applied inside resolveAccess, and agent-scope.ts no longer walks the tree itself
+    - each MCP tool is listed in a test that calls it on a page outside access and gets not found
+    - an independent review of this pull request passed before merge
+  gates: []

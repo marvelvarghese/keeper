@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-8
+spec:
+  goal: A database shows as a month calendar by one of its date properties.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KD-8.TaskContract.yaml
+  doneWhen:
+    - a calendar view picks a date property and shows rows on their start dates, spanning to their end dates
+    - each month asks only for its own rows with a within filter
+    - dragging a row to another day changes its date; New on a day makes a row on that date
+    - rows without a date are reachable from a No date count
+    - the month-grid logic lives in a plain module with jest tests
+  gates: []

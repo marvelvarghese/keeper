@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KN-6
+spec:
+  goal: A Tauri 2 desktop app for macOS, Windows and Linux opens the hosted Keeper, works offline, handles keeper:// links and captures quick notes.
+  affects:
+    - apps/desktop/**
+    - .github/workflows/desktop.yml
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - docs/keeper/STATE.md
+    - tasks/KN-6.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - a desktop-v tag builds unsigned macOS, Windows and Linux artefacts in GitHub Actions that open the prod app
+    - the desktop window works offline as the web app does, tested on macOS and one Linux distribution
+    - keeper:// links open the right page, and the app's Copy link offers the desktop form inside Tauri
+    - Cmd/Ctrl+Shift+K opens a quick note that becomes a page through the outbox, offline included
+    - STATE.md records how to build and where the artefacts are
+  gates: []

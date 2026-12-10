@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KM-7
+spec:
+  goal: The edge serves /mcp on stage, forwarding to mcp-worker without resolving a session, behind a flag that keeps prod closed.
+  affects:
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/config-worker-tests
+    - specs/epics/keeper-mcp/IMPLEMENTATION-STATUS.md
+    - tasks/KM-7.TaskContract.yaml
+  doneWhen:
+    - POST /mcp reaches mcp-worker with Authorization and the original URL, and skips resolveActor
+    - the mcp rate family is keyed on the token hash; MCP_ENABLED is true on stage and false on prod, where /mcp is 404
+    - api-edge binds MCP_WORKER and declares the dependsOn edge; the edge suite passes
+    - from Claude Code with a stage token, a page with a to-do checklist is created and appears in the member's sidebar
+    - get_page then update_block changes one block only, and the change is in the page's versions under the connection
+  gates: []

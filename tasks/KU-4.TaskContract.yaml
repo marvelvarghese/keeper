@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KU-4
+spec:
+  goal: Database automations are matched in the request that changes a row, queued in the same batch, and run by the workspace scheduler with retries as their author.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/sdk
+    - default/keeper/notifications-worker
+    - default/keeper/notifications-worker-tests
+    - tasks/KU-4.TaskContract.yaml
+  doneWhen:
+    - kp_automations and kp_automation_runs are migrated, and runs are inserted in the same executeBatch as the row change
+    - WorkspaceScheduler claims queued runs once each, runs actions as the author, retries at 1, 5, 30 min, then fails
+    - writes made by an automation trigger no automation, and a test proves it
+    - add_row, set_values, notify and emit_event work against the automation routes in a worker test with a real schema
+    - an author who lost access makes the run skipped and the automation disabled with a reason
+  gates: []

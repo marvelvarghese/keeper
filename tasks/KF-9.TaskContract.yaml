@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KF-9
+spec:
+  goal: Dragging pages in the sidebar and blocks in the editor works under real pointer input, checked on stage and fixed where it does not.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-files/IMPLEMENTATION-STATUS.md
+    - tasks/KF-9.TaskContract.yaml
+  doneWhen:
+    - with real pointer drags on stage, reorder, nest under a page, move out to top level and drop on a collapsed page each work
+    - a block dragged by its handle moves to the drop line and keeps its content after reload
+    - each case and its result is recorded in IMPLEMENTATION-STATUS.md with the date
+    - every bug found has a fix and a unit test of the drop computation that fails before and passes after
+  gates: []

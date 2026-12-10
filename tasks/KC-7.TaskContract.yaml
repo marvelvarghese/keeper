@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-7
+spec:
+  goal: A member comments on a block from the page, reads and replies to threads beside their blocks, and resolves them.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KC-7.TaskContract.yaml
+  doneWhen:
+    - the block menu has Comment; a block with open threads shows a faint count in its right margin
+    - a thread popover shows the comments, a reply field, and Resolve; resolved threads leave the margin
+    - a top-bar button opens a panel of open threads in document order, deleted-block threads last, with a Resolved toggle
+    - on stage two members comment, reply and resolve on one block; it works by keyboard and as a sheet at 375px
+  gates: []

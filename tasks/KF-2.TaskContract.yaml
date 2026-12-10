@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KF-2
+spec:
+  goal: pages-worker stores uploaded files behind a FileStore seam, serves them from signed URLs it checks itself, and can seed a page left at seq 0.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/config-worker-tests
+    - tasks/KF-2.TaskContract.yaml
+  doneWhen:
+    - a new migration creates kp_files and is registered with its checksum; the sqlite schema test applies it twice
+    - POST pages/{id}/files streams to the store, refuses over 50 MiB or a lying length, and writes the row only after the bytes
+    - GET files/{id} returns a one-hour signed URL; the content route refuses a bad or expired signature with 404
+    - risky types are served as attachments with nosniff and a sandbox CSP; deleting a page for good deletes its files
+    - POST pages/{id}/seed seeds only at seq 0, and a test of two concurrent seeds ends with one root
+    - FILES binding and FILE_URL_SECRET are wired in stage and prod; the pages-worker suite passes
+  gates: []

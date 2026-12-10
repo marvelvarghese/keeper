@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-mcp
+  key: KM
+spec:
+  title: "Keeper MCP: agents read and write the workspace"
+  summary: "An MCP server at the edge's /mcp path, with agent connections that are read or write, optionally confined to one page tree, made by bearer token or OAuth, where every agent write is a version named for its connection."
+  state: backlog
+  milestones:
+    - name: "KM1 — agent connections"
+      exitCriteria:
+        - "on stage a member opens Settings, Agents, creates a write token confined to one page, sees it once, and revokes it"
+        - "pages-worker refuses a read connection's write and a confined connection's read outside its tree, with tests"
+        - "a write made as a connection shows in kp_page_versions under the connection's id, with the state before it kept"
+      tasks: [KM-1, KM-2, KM-3, KM-4]
+    - name: "KM2 — the tools, over a token"
+      exitCriteria:
+        - "Claude Code, given the stage /mcp URL and a token, makes a page with a checklist that the member sees in the sidebar"
+        - "get_page returns Markdown with block ids inside the data envelope, and update_block changes only that block"
+        - "a tool manifest test pins the ten tool names and their input schemas"
+      tasks: [KM-5, KM-6, KM-7]
+    - name: "KM3 — OAuth, reviewed, on prod"
+      exitCriteria:
+        - "adding the prod MCP URL to Claude opens Keeper's consent screen, and approving returns the client connected"
+        - "an independent security review of the agent door passed, and its findings are fixed with tests"
+        - "parity rows 15 to 17 are verified on prod and keeper-core reads KP2 shipped"
+      tasks: [KM-8, KM-9, KM-10]

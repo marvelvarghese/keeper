@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-3
+spec:
+  goal: The editor syncs through the room with the HTTP autosave as fallback, and shows who is on the page with named cursors.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/sdk
+    - tasks/KC-3.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - lib/room-sync.ts runs sync and awareness, gets a fresh ticket per reconnect, and is tested with a fake socket and clock
+    - the editor falls back to HTTP DocSync if no ticket, no open in 5 s, or 3 drops a minute, and retries the room every 60 s
+    - two browsers on stage see each other's typing within a second and each other's named, coloured cursors
+    - the top bar shows up to five others and +n, an agent under its connection name; works at 375px and in dark
+    - with WebSockets blocked on stage, edits save over HTTP, and nothing is lost when the room returns
+  gates: []

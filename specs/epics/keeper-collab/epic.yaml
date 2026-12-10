@@ -1,0 +1,33 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-collab
+  key: KC
+spec:
+  title: "Keeper collaboration: the live room, history, comments and the inbox"
+  summary: "One Durable Object room per page with cursors and presence, version history with preview and restore, block comments with threads, mentions of people and pages, an in-app inbox with email, and the MCP tools for versions and comments."
+  state: backlog
+  milestones:
+    - name: "KC1 — the live room"
+      exitCriteria:
+        - "on stage two browsers on one page see each other's named cursors, and text typed in one shows in the other within a second"
+        - "with WebSockets blocked, editing still saves over HTTP, and the page converges when the socket returns"
+        - "an agent's append_blocks appears in an open page without a reload, with the agent in the presence bar"
+        - "a room with no sockets holds no memory: hibernation is seen in the sync-worker logs"
+      tasks: [KC-1, KC-2, KC-3]
+    - name: "KC2 — history"
+      exitCriteria:
+        - "a member opens a page's history, previews an earlier version read-only, and restores it"
+        - "the restore is itself a version, and the state before it can be restored in turn"
+      tasks: [KC-4, KC-5]
+    - name: "KC3 — comments and mentions"
+      exitCriteria:
+        - "a member comments on a block, another replies, and the thread is resolved and reopened"
+        - "typing @ in a page or a comment offers members and pages; a page mention shows the page's live title"
+      tasks: [KC-6, KC-7, KC-8]
+    - name: "KC4 — inbox, email and agent tools"
+      exitCriteria:
+        - "a mentioned member sees the mention in the sidebar Inbox and gets an email for it, and opening it lands on the block"
+        - "over MCP an agent lists versions, restores one, reads comments, adds one and resolves a thread"
+        - "parity rows 18 to 21 are verified on prod and keeper-core reads KP3 shipped"
+      tasks: [KC-9, KC-10, KC-11, KC-12]

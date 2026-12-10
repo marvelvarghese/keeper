@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KF-6
+spec:
+  goal: A pasted link can become a bookmark block that shows the linked page's title and site, fetched safely by pages-worker.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KF-6.TaskContract.yaml
+  doneWhen:
+    - POST link-previews returns title, description and site name from og tags or the title element
+    - tests show the route refuses non-http schemes, IP literals and localhost, stops after 3 redirects, 5 s and 256 KB
+    - pasting a bare URL on an empty line offers Bookmark, and the slash menu has Bookmark
+    - the block shows title, one line of description and hostname, fetches no third-party image, and survives reload on stage
+  gates: []

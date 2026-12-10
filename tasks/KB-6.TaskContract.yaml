@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KB-6
+spec:
+  goal: A button block runs a list of actions (insert blocks, add a database row, set this row's values, open a link) as the person who clicks it.
+  affects:
+    - default/keeper/blocks
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/blocks
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KB-6.TaskContract.yaml
+  doneWhen:
+    - button is registered in pages-worker's server editor schema via packages/blocks and the schema parity test passes
+    - packages/contracts exports the Action union in design 2.6, with a validator used by the app and pages-worker
+    - on stage a button inserts a checklist below itself, and another adds a row with @today and @me filled in
+    - a viewer's add_row click is refused by the existing route; open_url accepts https only
+  gates: []

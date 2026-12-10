@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KB-4
+spec:
+  goal: A block can be synced across pages as one document that every holder can edit, with access no wider than the pages that show it.
+  affects:
+    - default/keeper/blocks
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - default/keeper/blocks
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KB-4.TaskContract.yaml
+  doneWhen:
+    - syncedBlock is registered in pages-worker's server editor schema, and kp_synced_blocks and kp_synced_refs are migrated on stage and prod
+    - the synced document is merged by mergeUpdate with a synced target, and kp_synced_refs is rebuilt from pages on merge
+    - one edit shows on three pages on stage; Unsync copies content into the page; orphans purge after 30 days
+    - tests prove a guest, a restricted origin and a forged syncedId from an agent read nothing extra
+    - an independent review of the access rule passed, recorded in the PR
+  gates: []

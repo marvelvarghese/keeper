@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-automation
+  key: KU
+spec:
+  title: "Keeper automation: public API, webhooks, database automations, Slack, GitHub, web clipper"
+  summary: "Keeper becomes programmable without an agent: a documented REST API with API keys, outbound webhooks with a screen, automations that act when a database changes, a Slack and a GitHub integration, and a browser extension that clips pages into the workspace."
+  state: backlog
+  milestones:
+    - name: "KU1 — the public API and webhooks"
+      exitCriteria:
+        - "an admin creates an API key in Settings and a curl script from the docs creates a page with Markdown content on stage"
+        - "a webhook endpoint added in Settings receives a signed page.created event within a minute and a delivery can be replayed"
+      tasks: [KU-1, KU-2, KU-3]
+    - name: "KU2 — database automations"
+      exitCriteria:
+        - "when a task's Status becomes Done, an automation sets Completed on to today and notifies the assignee in the inbox"
+        - "a failing automation action shows in the run log with its error, and is retried before it is marked failed"
+      tasks: [KU-4, KU-5]
+    - name: "KU3 — integrations and the web clipper"
+      exitCriteria:
+        - "an automation posts a message to a Slack channel when a row is added"
+        - "a GitHub pull request URL in a database row shows its title and state and updates when the PR merges"
+        - "the clipper extension saves an article as a Markdown page in the chosen workspace and parent page"
+      tasks: [KU-6, KU-7, KU-8]

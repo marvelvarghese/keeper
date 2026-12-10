@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KA-1
+spec:
+  goal: A sandboxed formula language exists as one dependency-free package that parses, type-checks and evaluates Keeper formulas identically on the server and in the browser.
+  affects:
+    - default/keeper/formula
+    - packages/formula/**
+    - tasks/KA-1.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - packages/formula exports parse, check and evaluate, and its component.yaml uses the verify profile so its vitest suite gates the PR
+    - every function in keeper-databases-plus design 1.5 has a test, and every out-of-scope construct (map, let, regex) is a parse error
+    - source over 2,000 chars, ASTs over 500 nodes or 32 deep, and runs over 10,000 steps fail with a named error, never a hang
+    - check returns result type, volatility and dependencies; a formula using now() is volatile
+    - the package imports nothing, and a test asserts no eval, Function or RegExp constructor appears in its source
+  gates: []

@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KN-4
+spec:
+  goal: A member's recent and favourite pages are kept available offline within a size cap, refused edits are kept for export, and signing out removes everything local.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KN-4.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - the offline set holds pages opened in 14 days and favourites, capped at 200 pages or 50 MB, fetched in the background
+    - the sidebar, Home and quick find by title work offline from the persisted cache; other pages show Not available offline
+    - edits the server refuses after reconnect appear under Unsynced changes with Export as Markdown and Discard
+    - sign-out deletes every keeper IndexedDB database and the service worker data caches, checked in devtools on stage
+    - a second account in the same browser sees nothing of the first, verified on stage and recorded in the PR
+  gates: []

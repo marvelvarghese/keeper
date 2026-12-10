@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KB-1
+spec:
+  goal: The browser editor and pages-worker's server editor are built from packages/blocks (created by KF-4) alone, a test proves they match, and an app older than a page's schema cannot save to it.
+  affects:
+    - default/keeper/blocks
+    - packages/blocks/**
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KB-1.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - apps/pages-worker/src/doc/editor.ts builds ServerBlockNoteEditor from packages/blocks, and the app's schema.ts uses the same configs
+    - a parity test in tests/pages-worker fails when a block or inline type is in one schema and not the other, and passes now
+    - the PR records a workerd round-trip of a custom block and the pages-worker bundle size before and after
+    - a document carries its schema version; a save from an older app answers 409 schema_too_new and the editor goes read-only
+    - custom blocks added earlier by KF or KC are declared in the package, with no second schema path left
+  gates: []

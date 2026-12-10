@@ -1,0 +1,200 @@
+# Keeper: where things stand, and how work lands
+
+Read this before changing anything. It records what is built, what is live,
+how a change gets from a branch to production, and the traps already hit.
+Keep it current: every pull request that changes one of these facts edits
+this file in the same commit.
+
+Last updated: 2026-12-10, after `keeper-core` PR #10 and the roadmap (KP-9).
+
+## 1. The product
+
+Keeper is an open-source workspace of pages and databases in the Notion
+mould, with an MCP server so agents read and write the same workspace with
+the same permissions. AFFiNE and AppFlowy are references for features and
+feel; no code is taken from them.
+
+The roadmap is one epic per milestone, indexed in
+[`specs/epics/README.md`](../../specs/epics/README.md). The parity ledger,
+one row per thing a Notion user does, is
+[`specs/epics/keeper-core/parity-check.md`](../../specs/epics/keeper-core/parity-check.md).
+
+## 2. What is live
+
+| | Stage | Prod |
+|---|---|---|
+| App | https://keeper-web-console-next-stage.cookpool.workers.dev | https://keeper-web-console-next-prod.cookpool.workers.dev |
+| API (the only public Worker) | https://keeper-api-edge-stage.cookpool.workers.dev | https://keeper-api-edge-prod.cookpool.workers.dev |
+
+- Repository: `marvelvarghese/keeper` (private until the release epic makes
+  it public). Default branch `main`; every merge deploys stage, then prod.
+- Orunbase workspace `keeper` (`ws_P02N2KWX`) in account
+  `openproduct-3qgmqphg`. Cloudflare account: the `Marvelvarghese18`
+  connection, workers.dev subdomain `cookpool`.
+- Built from `cirrus-baseline` `baseline-v29`.
+
+**Signing in.** There are no passwords: sign-in is a six-digit email code,
+or OAuth. On **stage**, `DEBUG_DELIVERY` is on: no email is sent, and the
+API returns the code (the app shows "Dev code: …" under the field). On
+**prod** no email can be delivered yet (`EMAIL_FROM_ADDRESS` is the
+`example.com` placeholder) and no OAuth client secret is set, so **nobody can
+sign in on prod**. Fixing that is the first task of the release epic and needs
+the owner (a sending domain, or Google OAuth credentials). Test on stage
+with throwaway `…@example.com` addresses.
+
+## 3. What is built (as of keeper-core KP1)
+
+| Area | Where | State |
+|---|---|---|
+| Workspaces with members, roles, invitations, rename | membership-worker, identity-worker, api-edge | done (PR #4, #9) |
+| First sign-in creates "<name>'s workspace"; an invite sign-in does not | identity-worker `src/first-workspace.ts` | done |
+| Pages tree, Yjs documents, block projection, versions, favourites, recents, trash | `apps/pages-worker`, migration `200_pages_core` | done (PR #5) |
+| Pages at the edge, rate families `pages` (300/3000) and `pages_doc` (240/3000), `client.pages` in the SDK | api-edge `src/pages-facade.ts`, `packages/sdk/src/pages.ts` | done (PR #7) |
+| The Keeper app replacing the baseline console: sign-in, welcome, Home, sidebar, Settings dialog | `apps/web-console-next` | done (PR #6) |
+| Page tree, page screen, BlockNote editor, autosave, Home recents and favourites, trash, cmd-K by title | `apps/web-console-next` | done (PR #10) |
+| Identity worker internal (was public on workers.dev) | identity-worker template, `tests/config-worker/src/internal-workers.test.ts` | done (PR #8) |
+
+Not built yet, by epic: file uploads, callout, covers (`keeper-files`); MCP
+(`keeper-mcp`); live cursors, history UI, comments, inbox
+(`keeper-collab`); databases (`keeper-databases`); sharing, guests, publish,
+full-text search, backlinks (`keeper-sharing`); import, export, templates,
+prod sign-in, open-source release (`keeper-release`); then the later parity
+epics.
+
+## 4. The architecture in one screen
+
+- `apps/api-edge` is the only public Worker. It authenticates the bearer
+  token, rate-limits, and forwards to internal Workers over service bindings
+  with `x-actor-subject-id`, `x-actor-subject-type` and `x-actor-email`.
+  **Internal Workers trust those headers, so every internal Worker must keep
+  `workers_dev: false` in stage and prod.** A test enforces it.
+- Bounded-context Workers: identity, membership, projects, policy, config,
+  events, webhooks, metering, billing, notifications, integrations, admin,
+  and Keeper's own `pages-worker`. Authorization is: membership's
+  authorization-context, then policy-worker's `authorize` with an action
+  from `packages/policy-engine` (unknown actions are denied). Unauthorized
+  answers 404, the same as "not found".
+- Data: one D1 database per environment, migrations in
+  `packages/db/src/migrations/NNN_<context>_<name>/up.sql`, registered with
+  their SHA-256 in `packages/db/src/manifest.ts`, applied on merge by
+  `infra/db-migrate`.
+- **A page is a Yjs document.** `kp_page_docs.state_b64` is the source of
+  truth; `kp_blocks` is a projection rebuilt in the same D1 batch by
+  `mergeUpdate` in `apps/pages-worker/src/doc/merge.ts`, the only writer of
+  page content. The app binds BlockNote to the document (fragment
+  `PAGE_DOC_FRAGMENT = "document"`) and never creates content locally; new
+  pages are seeded server-side. `appendBlocksUpdate` adds blocks without
+  touching existing ones; projection reads a copy, never the stored doc.
+- The app (`apps/web-console-next`) is Next 15.0.3 on a React 19 RC pin,
+  fully client-rendered, calling the edge cross-origin through `@saas/sdk`
+  with a bearer token from `localStorage`. Routes: `/login`, `/welcome`,
+  `/invite/[token]`, `/create-workspace`, `/w/[workspace]/home`,
+  `/w/[workspace]/p/[pageId]`; Settings is `?settings=account|workspace|members`.
+  The UI language is [`docs/keeper/ui-brief.md`](ui-brief.md).
+
+The full map of the baseline (worker anatomy, edge facades, wiring,
+migrations, console internals) is [`docs/keeper/baseline-map.md`](baseline-map.md).
+
+## 5. How a change lands
+
+One task, one branch, one pull request. Everything below is done with `git`,
+`gh` and the `orun` CLI (or the Orunbase MCP tools).
+
+1. **The task.** Each epic lists its tasks under its milestones in
+   `specs/epics/<epic>/epic.yaml`, with a contract at
+   `tasks/<KEY>.TaskContract.yaml` (`metadata.name: <KEY>`, `goal`,
+   `affects`, `doneWhen`, `gates: []`). Create it in Orunbase before the
+   branch: `orun task create --prefix <CODE> --adopt <KEY> --milestone <mls_…>
+   --title "…" --brief "…" --contract tasks/<KEY>.TaskContract.yaml`.
+   `affects` names components as `default/keeper/<component>` (component
+   names are `metadata.name` in each `component.yaml`), plus plain paths for
+   non-component files. Keep each `doneWhen` line under 200 characters or the
+   contract silently fails to attach.
+2. **The branch** is `orun/<KEY>-<slug>`. **Every commit** ends with the
+   trailer `Orun-Task: <KEY>` (and a `Co-Authored-By` line naming the agent).
+3. **Before the PR:** run the touched suites (section 6), `typecheck`,
+   `lint`, and `orun task check <KEY> --base origin/main` (run
+   `orun catalog refresh` once per checkout first).
+4. **The PR:** `orun pr open --task <KEY> --epic <epic-slug> --title "…"
+   --body-file body.md` (it appends the manifest block). The body says what,
+   why, what was checked with numbers, and what is known not to work.
+5. **Review.** Changes to auth, sign-in, invitations, sharing or anything
+   that crosses tenants get an independent review before merge. Fix what it
+   finds on the same branch, with a test that fails before and passes after.
+6. **Merge** only when every check is green and the PR is mergeable: squash.
+   Never force-push a shared branch; merge `main` into it instead.
+7. **Watch the deploy** (`gh run list --branch main`, `gh run watch`). If a
+   lane fails on something transient (a D1 `401 Authentication error` has
+   happened once), `gh run rerun <id> --failed` once, then investigate.
+8. **Verify on stage** in a browser with a throwaway account, and record
+   what you saw in the PR or the epic's `IMPLEMENTATION-STATUS.md`. A parity
+   row is only ticked after it was done on a deployed environment.
+
+## 6. Tests
+
+- Worker tests are jest under `tests/<component>`: `cd tests/<component> &&
+  pnpm test`. The SDK, CLI and webhook-verifier use vitest in their package.
+- **The baseline's CI does not run the old jest suites** (their component
+  profile is `quick-check`). New test components (`tests/pages-worker`) use
+  `profile: verify` so they gate. Local runs are the evidence for the rest:
+  report exact commands and counts in the PR.
+- `tests/api-edge`, `tests/membership-worker` (and other suites that read a
+  rendered config) need `pnpm --filter @saas/<worker> wire:fixture` first on
+  a fresh checkout.
+- `tests/pages-worker` runs the real router and repository on `node:sqlite`
+  with every migration applied.
+- The app's jest suite (`tests/web-console-next`) has no DOM: keep logic in
+  plain `.ts` modules and test those.
+
+## 7. Traps already hit
+
+- **CI plans only components whose own files changed.** Changing a shared
+  package (`packages/contracts`, `policy-engine`, `db`, `sdk`) does not
+  redeploy the Workers that bundle it. Bump the last-line
+  `# orun: redeploy <task> <stamp>` marker in each affected Worker's
+  `component.yaml`.
+- **D1 limits:** at most 100 bound parameters per statement (use
+  `selectWhereIn` from `@saas/db/d1` for `IN` lists); about 2 MB per row;
+  `executor.transaction()` is not atomic, `executeBatch` is. The SQL
+  executor cannot bind a BLOB: Yjs state is base64 text.
+- **Migrations** are split on top-level `;` and run without a transaction:
+  idempotent statements only, no triggers, no `;` or quotes inside comments.
+  Never edit an applied migration; add the next number (200 is taken; use
+  210 and up, in tens).
+- **A service binding to a Worker that does not exist yet fails the deploy.**
+  Land a new Worker before the binding that points at it.
+- **Never edit a rendered `wrangler.jsonc`**; edit `wrangler.template.jsonc`.
+  Never hand-edit `pnpm-lock.yaml` (merge `main`'s, then `pnpm install`),
+  `console-artifact.pin.json`, `.rebrand/values.json`, or
+  `ai/context/deployment.md`.
+- **The deploy smoke** greps the app's `/` for
+  `<meta name="application-name" content="Keeper">`. Keep it.
+- **BlockNote 0.57** needs `@blocknote/mantine` with Mantine 8.3 (Mantine 9
+  needs React 19.2). Its Markdown and HTML helpers need a DOM and do not run
+  in a Worker; Markdown conversion on the server is Keeper's own.
+- **Edge rate limits:** writes 60/min per token by default; document saves
+  have their own family. A new chatty route needs its own family.
+- **Do not run `pkill`/`killall` by pattern** on a shared machine; stop only
+  the processes you started, by id.
+
+## 8. Credentials and rules
+
+- Push to GitHub as `marvelvarghese` (`gh auth token -u marvelvarghese`).
+- `orun` calls need `ORUN_BACKEND_URL=https://api.orunbase.com`,
+  `ORUN_WORKSPACE=ws_P02N2KWX`, `ORUN_NO_TUI=1`.
+- Never print, commit or log a secret. Runtime secrets are set with
+  `orun secrets set <KEY> --org ws_P02N2KWX --env <env>`, and inspected by
+  name only.
+- The owner allows merging a PR once every check is green. Anything
+  destructive (deleting data, repositories, workspaces), anything that costs
+  money, and publishing the repository are the owner's calls.
+
+## Session log
+
+- 2026-12-10, Claude Code (software-factory). Bootstrapped Keeper, landed
+  keeper-core KP0 and most of KP1 (PRs #3–#10), fixed the public identity
+  worker (#8; also KickKo, Paytrol and the cirrus baseline), and split the
+  rest of the roadmap into one epic per milestone (KP-9). Next: keeper-files
+  KF-1. Open owner questions: prod sign-in (sending domain or Google OAuth),
+  whether viewers may see member emails (they can today, as in Notion), the
+  product name, the licence, and deleting the leftover `notepool` build.

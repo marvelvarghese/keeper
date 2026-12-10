@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KU-3
+spec:
+  goal: Owners and admins manage outbound webhooks in Settings over the baseline's webhooks worker, choosing events from a catalogue of every event Keeper emits.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/sdk
+    - docs/api/**
+    - tasks/KU-3.TaskContract.yaml
+  doneWhen:
+    - packages/contracts lists every event type pages-worker appends, a test enforces it, and docs/api/events.md is generated
+    - database.row.updated is emitted with changed property ids and no text values, unless KD already emits it
+    - on stage an endpoint added in Settings gets a signed page.created within a minute that webhook-verifier accepts
+    - the endpoint page lists deliveries with Replay, and Disable, Rotate secret and Delete work
+  gates: []

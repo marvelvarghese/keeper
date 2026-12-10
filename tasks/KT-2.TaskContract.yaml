@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KT-2
+spec:
+  goal: Pages belong to a teamspace, and a teamspace's access mode and members are the base of keeper-sharing's effective access for the pages in it.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/sdk
+    - default/keeper/config-worker-tests
+    - tasks/KT-2.TaskContract.yaml
+  doneWhen:
+    - kp_teamspaces and kp_pages.teamspace_id are migrated, and the sibling index is swapped for one that includes teamspace_id
+    - POST teamspaces creates the project, the owner role and the row, and archives the project if a later step fails
+    - tests for open, closed and private teamspaces repeat the tree, search, backlinks and MCP leak checks and pass
+    - a page grant inside a teamspace adds a guest; a restricted page inside it is cut off from members
+    - moving a page between sections rewrites its subtree's teamspace_id in one batch; an independent review passed
+  gates: []

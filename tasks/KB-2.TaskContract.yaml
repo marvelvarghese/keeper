@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KB-2
+spec:
+  goal: A page can be laid out in two or three columns and can hold a live table of contents.
+  affects:
+    - default/keeper/blocks
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/blocks
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KB-2.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - columnList, column and tableOfContents are registered in pages-worker's server editor schema via packages/blocks
+    - the schema parity test passes and kp_blocks has rows for both columns with their children nested in reading order
+    - on stage Two columns and Table of contents from the slash menu survive reload, and drag between columns works
+    - get_page renders columns and the contents marker, and the licence of xl-multi-column is recorded in the PR
+  gates: []

@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KF-8
+spec:
+  goal: Sub-page links show the child's live title, code blocks are themed for light mode, and the app never mounts an editor on an unseeded document.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KF-8.TaskContract.yaml
+  doneWhen:
+    - the slash menu's Page inserts a pageLink node; it shows the child's icon and title from the query cache and opens it
+    - renaming the child updates the link in the parent without a write to the parent; a trashed child shows struck through
+    - code blocks use a light theme in light mode and a dark one in dark mode, both legible at AA contrast
+    - opening a page at seq 0 seeds it through the seed route before the editor mounts; a failed seed shows Retry, never an editor
+  gates: []

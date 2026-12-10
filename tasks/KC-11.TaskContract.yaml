@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-11
+spec:
+  goal: Agents can list and restore versions and list, add and resolve comments over MCP, within their connection's scope.
+  affects:
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
+    - tasks/KC-11.TaskContract.yaml
+  doneWhen:
+    - mcp-worker has list_versions, restore_version, list_comments, add_comment and resolve_comment; the manifest test pins 15
+    - a read connection lists only the read tools, and pages-worker refuses its writes; confinement applies to all five
+    - comment text comes back inside the data envelope; writes take an idempotency key
+    - from Claude on stage an agent restores a version and adds and resolves a comment the member then sees
+  gates: []

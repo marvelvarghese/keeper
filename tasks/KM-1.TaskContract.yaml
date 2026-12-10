@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KM-1
+spec:
+  goal: A member can create, list and revoke agent connections through the edge and the SDK, with tokens shown once and stored hashed.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/policy-engine
+    - default/keeper/policy-engine-tests
+    - default/keeper/policy-worker
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - tasks/KM-1.TaskContract.yaml
+  doneWhen:
+    - a new migration creates kp_agent_connections with a unique token_hash and is registered with its checksum
+    - POST agent-connections returns a kpa_ token once; only its SHA-256 is stored; a viewer can make read ones only
+    - members list their own connections, owners and admins all; revoke sets revoked_at; agent_connection actions are in the engine
+    - the internal resolve route answers only to mcp-worker over a binding and compares hashes in constant time
+    - a kpa_ token sent to any /v1/organizations route at the edge answers 401
+    - client.agents covers list, create and revoke; touched suites pass and an independent review passed
+  gates: []

@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KB-5
+spec:
+  goal: Links from allow-listed providers embed as sandboxed frames, and the app ships a Content-Security-Policy that permits only those frames.
+  affects:
+    - default/keeper/blocks
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - default/keeper/blocks
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KB-5.TaskContract.yaml
+  doneWhen:
+    - embed is registered in pages-worker's server editor schema via packages/blocks and the schema parity test passes
+    - YouTube, Vimeo, Loom and Figma links embed on stage in frames with the sandbox attribute in design 2.5
+    - a stored embedUrl that the allow-list does not produce is not framed, asserted by a unit test
+    - the resolve route fetches only fixed oEmbed endpoints, never returns provider html, and times out at 3 s
+    - the app enforces the CSP in design 2.5 on stage with no console violations on login, home and a page
+  gates: []

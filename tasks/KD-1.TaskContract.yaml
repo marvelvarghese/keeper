@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-1
+spec:
+  goal: D1 holds databases, their properties, typed row values, row people and views, with a repository and wire types to read and write them.
+  affects:
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - tasks/KD-1.TaskContract.yaml
+  doneWhen:
+    - a new migration creates kp_databases, kp_db_properties, kp_row_values, kp_row_people, kp_db_views and kp_pages_database_rows_idx, registered with its checksum
+    - the migration runs twice on node:sqlite without error, and is applied on stage and prod after the merge
+    - the repository writes a value with its sort_text and sort_num for each of the 15 types, tested per type
+    - packages/contracts exports the database wire types and the 15 property types
+  gates: []

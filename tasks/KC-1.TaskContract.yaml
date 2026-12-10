@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-1
+spec:
+  goal: A new internal sync-worker holds one hibernating PageRoom per page that relays Yjs sync and awareness and persists each person's edits through pages-worker.
+  affects:
+    - apps/sync-worker/**
+    - default/keeper/sync-worker
+    - default/keeper/sync-worker-tests
+    - default/keeper/config-worker-tests
+    - .gitignore
+    - tasks/KC-1.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - sync-worker deploys with workers_dev false, a SQLite PageRoom namespace in every env, and a binding to pages-worker
+    - the room uses acceptWebSocket and socket attachments, so it holds no state in memory once every socket is closed
+    - updates are stored before they are relayed; a 2 s alarm flushes each person's merged updates as that person
+    - a flush answered 404 drops that person's pending updates and closes their sockets with 4403
+    - tests drive two fake sockets through sync, update and awareness, and a restart that keeps pending updates
+    - the sync-worker suite runs in CI under profile verify
+  gates: []

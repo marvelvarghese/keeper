@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KA-7
+spec:
+  goal: A member turns a database into a form that members or anyone with a link can submit to create a row, without the form ever exposing existing rows.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KA-7.TaskContract.yaml
+  doneWhen:
+    - a form view with ordered, required questions is built in the app, and its public link opens signed out at /f/<slug>
+    - a submission creates a row by Form; keys the form does not ask are ignored and invalid values answer 422
+    - the public route has no session, rate family public_forms answers 429 past 10/min per IP, and a revoked link answers 410
+    - no public response contains row data, asserted by a test over every public form route
+    - an independent review of the public route and the internal caller check passed, recorded in the PR
+  gates: []

@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KF-5
+spec:
+  goal: A member puts images, files and videos into a page by slash menu, drop or paste, and they render again after reload from signed URLs.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KF-5.TaskContract.yaml
+  doneWhen:
+    - HIDDEN_SLASH_ITEMS no longer hides image, video and file; audio and headings 4 to 6 stay hidden
+    - an uploaded file is stored in the document as keeper://file/<id> and resolveFileUrl turns it into a signed URL, cached until near expiry
+    - dropping or pasting an image uploads it in place; a file over 50 MB is refused before upload with one toast
+    - a failed upload leaves a block that says so and can retry
+    - on stage an image, a PDF and an mp4 survive reload, in light and dark and at 375px
+  gates: []

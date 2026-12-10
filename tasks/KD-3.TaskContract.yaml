@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-3
+spec:
+  goal: The query route turns a view's filters and sorts into one indexed SQL statement over the typed columns, fast at 5,000 rows.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - tasks/KD-3.TaskContract.yaml
+  doneWhen:
+    - POST databases/{id}/query accepts a viewId or a filter and sorts, and pages with a cursor of at most 100 rows
+    - every operator in design.md section 1.2 has a test whose result matches a brute-force filter over the same rows
+    - the largest allowed filter binds fewer than 100 parameters, asserted in a test
+    - over 5,000 seeded rows a two-condition filter with a sort returns its first page, and EXPLAIN QUERY PLAN shows the indexes used
+    - an invalid filter answers 422 invalid_filter with the path of the bad condition
+  gates: []

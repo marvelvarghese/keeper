@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KF-3
+spec:
+  goal: Files are reachable through the edge and the SDK - uploads with a token, downloads from a signed URL with none.
+  affects:
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - default/keeper/contracts
+    - tasks/KF-3.TaskContract.yaml
+  doneWhen:
+    - the edge forwards upload, file, seed and link-preview routes to pages-worker, streaming the upload body unread
+    - uploads count in a new files rate-limit family and skip the idempotency store; x-file-name is an allowed CORS header
+    - GET /v1/files/{id}/content needs no session, forwards Range, and is limited per client IP
+    - client.pages has uploadFile, getFile, seed and linkPreview with typed results and vitest tests
+    - on stage a file uploaded through the edge downloads from its signed URL in a browser with no token
+  gates: []

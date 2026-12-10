@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KT-7
+spec:
+  goal: An identity provider provisions and deprovisions a workspace's people and groups over SCIM 2.0 with a token that can do nothing else.
+  affects:
+    - default/keeper/identity-worker
+    - default/keeper/identity-worker-tests
+    - default/keeper/membership-worker
+    - default/keeper/membership-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/contracts
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-core/parity-check.md
+    - tasks/KT-7.TaskContract.yaml
+  doneWhen:
+    - /scim/v2/{org}/Users and Groups answer an IdP's SCIM client on stage through the new scim facade and family
+    - deactivating a user removes the org membership and revokes their sessions, keeping their other workspaces
+    - a SCIM token is refused by every /v1 route and an API key by every SCIM route, by test
+    - Settings → Security creates a SCIM token shown once, shows last used and revokes it
+    - parity row 42 is verified on prod and ticked; an independent review passed
+  gates: []

@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KB-7
+spec:
+  goal: A date mention can carry a reminder that reaches its author's inbox and email at the time set, fired by a per-workspace Durable Object alarm.
+  affects:
+    - default/keeper/blocks
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/notifications-worker
+    - default/keeper/notifications-worker-tests
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/config-worker-tests
+    - tasks/KB-7.TaskContract.yaml
+  doneWhen:
+    - dateMention is registered in pages-worker's server editor schema via packages/blocks and the schema parity test passes
+    - kp_reminders is migrated, and each merge upserts and cancels a page's reminders from its document in the same batch
+    - WorkspaceScheduler is bound in every wrangler env and deploys on stage; it keeps no state outside D1
+    - on stage a reminder 2 minutes out lands in the inbox and as a page.reminder email within a minute of due
+    - deleting the mention cancels the reminder; parity row 40 is verified on prod and ticked
+  gates: []

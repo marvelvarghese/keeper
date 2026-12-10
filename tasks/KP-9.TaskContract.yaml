@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-9
+spec:
+  goal: The rest of the roadmap is one epic per milestone with full doc sets and task contracts, and the as-built handoff and an Antigravity prompt are in the repository.
+  affects:
+    - specs/epics/**
+    - tasks/**
+    - docs/keeper/**
+    - AGENTS.md
+  doneWhen:
+    - specs/epics holds keeper-core plus eleven epics, each with epic.yaml, README, design, plan, risks and status
+    - every task in every epic.yaml has a contract under tasks/ that orun task check accepts
+    - every epic, milestone and task is registered in Orunbase with its contract attached
+    - docs/keeper holds STATE.md, the baseline map, the UI brief and the Antigravity prompt
+    - keeper-core's status, departures and parity ledger match what shipped
+  gates: []

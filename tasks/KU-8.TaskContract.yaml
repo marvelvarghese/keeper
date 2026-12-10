@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KU-8
+spec:
+  goal: A browser extension clips an article or a selection into a chosen page as Markdown, signed in with a revocable session delegated from the app.
+  affects:
+    - default/keeper/web-clipper
+    - apps/web-clipper/**
+    - default/keeper/identity-worker
+    - default/keeper/identity-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-core/parity-check.md
+    - tasks/KU-8.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - POST /v1/auth/sessions/delegate mints a labelled 90-day session; Connected apps lists and revokes it
+    - the token reaches the extension only through the content script on /clipper/connect with a matching nonce
+    - unpacked Chrome and Firefox builds save an article as a Markdown page under a chosen parent on stage
+    - the web-clipper component builds and typechecks in CI; an independent review of the session flow passed
+    - parity row 43 is verified on prod and ticked in parity-check.md
+  gates: []

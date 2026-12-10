@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KS-2
+spec:
+  goal: Members search the full text of their workspace and list a page's backlinks through the edge and the SDK.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - tasks/KS-2.TaskContract.yaml
+  doneWhen:
+    - GET search returns ranked pages with a marker-delimited snippet and the first matching block id, 20 at a time with a cursor
+    - user input is rebuilt from quoted words; a query trying OR org:<other> finds nothing outside the caller's workspace
+    - GET backlinks lists live linking pages of the same workspace
+    - both routes answer through the edge and client.pages.search and client.pages.backlinks exist with tests
+  gates: []

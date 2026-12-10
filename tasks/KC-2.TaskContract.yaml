@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-2
+spec:
+  goal: A browser reaches a page's room through the edge with a single-use ticket, and pages-worker pushes every write not made by the room into it.
+  affects:
+    - default/keeper/sync-worker
+    - default/keeper/sync-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - default/keeper/config-worker-tests
+    - tasks/KC-2.TaskContract.yaml
+  doneWhen:
+    - POST room-ticket returns a 60 s HMAC ticket bound to user, page and write access, from pages-worker's new access route
+    - tests refuse a ticket that is expired, reused, for another page, mis-signed, or from an origin not allowed
+    - the edge routes the upgrade before preflight and returns the 101 object untouched, tested; the ticket route has a rate family
+    - pages-worker broadcasts non-room merges to the room fire and forget, naming an agent; the binding cycle is acknowledged
+    - on stage a socket opens from the app origin with a ticket and receives an HTTP save made in another tab
+    - an independent review of the ticket and the edge passage passed
+  gates: []

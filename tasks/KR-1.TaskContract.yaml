@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-1
+spec:
+  goal: People can sign in on prod, by an email code from a verified sending domain and/or with Google, once the owner provides the domain or the OAuth client.
+  affects:
+    - default/keeper/notifications-worker
+    - default/keeper/notifications-worker-tests
+    - default/keeper/identity-worker
+    - default/keeper/identity-worker-tests
+    - docs/keeper/STATE.md
+    - tasks/KR-1.TaskContract.yaml
+  doneWhen:
+    - the owner verified mail.<domain> in Email Service with its DNS records, or provided a Google OAuth client with the prod callback URI
+    - EMAIL_FROM_ADDRESS is on the verified domain in stage and prod, and DEBUG_DELIVERY stays off on prod
+    - the owner set GOOGLE_OAUTH_CLIENT_SECRET and OAUTH_STATE_SECRET on prod; their names show in orun secrets, values never
+    - a new person with a real address signs in on prod by email code or Google, and a prod invitation email arrives
+    - STATE.md no longer says nobody can sign in on prod
+  gates: []

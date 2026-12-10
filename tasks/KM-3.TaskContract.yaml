@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KM-3
+spec:
+  goal: pages-worker can append, replace and delete single blocks, return a page's content as blocks, and search titles, all through mergeUpdate.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - tasks/KM-3.TaskContract.yaml
+  doneWhen:
+    - POST blocks appends after a given block or at the end; PATCH and DELETE blocks/{id} touch only that block's node
+    - a test edits one block while a concurrent update types into another; both edits survive the merge
+    - a block type the server schema lacks is left byte-identical by all three routes; an unknown block id is 404 block_not_found
+    - GET content returns BlockNote JSON read from a copy, never from the stored document
+    - GET pages?q= returns up to 20 title matches in the workspace, confined for an agent; the suite passes
+  gates: []

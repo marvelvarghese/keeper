@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-12
+spec:
+  goal: keeper-core KP3 is closed - parity rows 18 to 21 verified on prod, and the epics, ledger and state file say so.
+  affects:
+    - specs/epics/keeper-core/**
+    - specs/epics/keeper-collab/**
+    - docs/keeper/STATE.md
+    - tasks/KC-12.TaskContract.yaml
+  doneWhen:
+    - rows 18 to 21 were each done on prod in two browsers or with an MCP client, and carry that date in parity-check.md
+    - a row that cannot be done on prod yet (sign-in, email domain) is marked with the reason, not ticked
+    - the hibernation check and the HTTP fallback check are recorded in IMPLEMENTATION-STATUS.md
+    - keeper-core status reads KP3 shipped; STATE.md lists the room, history, comments and inbox and any new trap
+  gates: []

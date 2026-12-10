@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-9
+spec:
+  goal: Mentions, comments and replies put items in an in-app inbox of Keeper's own, shown from the sidebar.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/contracts
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KC-9.TaskContract.yaml
+  doneWhen:
+    - a new migration creates kp_inbox_items; new page mentions write items in the merge batch, once per block per day
+    - comment mentions and replies to a thread write items for the right people, never the actor or anyone who cannot read
+    - GET inbox lists own items with unread count; PATCH marks read or archived; read-all works; others' items are 404
+    - the sidebar Inbox shows the unread count and a panel; choosing an item opens the block and marks it read
+  gates: []

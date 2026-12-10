@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KN-2
+spec:
+  goal: The app loads without a network and keeps each opened page's document on the device, merging it with the server's on reconnect.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KN-2.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - the PR records the spike result on serving cached App Router HTML for another page id, and the fallback chosen
+    - public/sw.js precaches the build's static chunks, falls back to cached navigations, and never caches edge API responses
+    - a page document persists in y-indexeddb; offline on stage an opened page reloads with its edits and they sync on reconnect
+    - two browsers editing one page offline converge to both edits on reconnect, verified on stage and recorded in the PR
+    - the top bar shows an offline icon and a sending state, and nothing when all changes are on the server
+  gates: []

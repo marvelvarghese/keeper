@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KU-6
+spec:
+  goal: A workspace adds Slack channels by incoming-webhook URL and automations post messages to them.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KU-6.TaskContract.yaml
+  doneWhen:
+    - kp_slack_destinations is migrated; URLs are AES-GCM encrypted with KEEPER_SECRET_KEY and never returned
+    - only https://hooks.slack.com/services/ URLs are accepted, by test, and Send test posts one line on stage
+    - an automation posts to Slack when a row is added, paced at one message a second per destination
+    - a 404 or 410 from Slack disables the destination with the reason; an independent review passed
+  gates: []

@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KA-2
+spec:
+  goal: A database property can relate rows to rows of another database, one-way or both ways, stored as relation rows that queries can filter on.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/sdk
+    - tasks/KA-2.TaskContract.yaml
+  doneWhen:
+    - migration NNN_pages_relations adds kp_row_relations, kp_formula_deps and the three kp_row_values columns, applied on stage and prod
+    - creating a two-way relation makes a property on each database, and a link added from either side reads back from both
+    - the relations route lists only target rows the caller can read and counts the rest as hidden
+    - the query route filters on relation contains, does not contain and is empty, as indexed SQL
+    - purging a row deletes its relation rows both ways in the purge batch; trashing keeps them
+  gates: []

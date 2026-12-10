@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-6
+spec:
+  goal: Any page, or a page with its sub-pages, exports to Markdown or HTML, from the app and over MCP.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
+    - tasks/KR-6.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - GET export returns one page as Markdown or HTML, or a subtree as a zip with images and databases as CSV, capped at 500 pages
+    - only pages the caller can read are exported
+    - a page exported to Markdown and re-imported has the same blocks for every KP1 block type (test)
+    - the page menu's Export downloads the file; MCP export_page returns Markdown or HTML and is pinned in the manifest test
+  gates: []

@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-databases-plus
+  key: KA
+spec:
+  title: "Keeper databases plus: relations, rollups, formulas, more views, forms"
+  summary: "Databases that point at each other and compute: relations, rollups and a safe formula language that sort and filter on the server, then timeline, gallery and chart views, and forms that add rows."
+  state: backlog
+  milestones:
+    - name: "KA1 — relations, rollups and formulas"
+      exitCriteria:
+        - "on stage a Projects database relates to a Tasks database both ways, and a rollup shows each project's open task count"
+        - "a formula property computes a due-soon flag, and a view sorted and filtered by it returns the right rows from the server"
+      tasks: [KA-1, KA-2, KA-3, KA-4]
+    - name: "KA2 — timeline, gallery and chart views"
+      exitCriteria:
+        - "the Tasks database shows as a timeline where dragging a bar changes the dates, and as a gallery of cards"
+        - "a chart view shows tasks per status as bars, computed on the server over 5,000 rows in under a second"
+      tasks: [KA-5, KA-6]
+    - name: "KA3 — forms"
+      exitCriteria:
+        - "a member builds a form on a database, opens its public link signed out, submits it, and the row appears"
+        - "the public form never shows existing rows, and a burst of submissions from one address is refused"
+      tasks: [KA-7]

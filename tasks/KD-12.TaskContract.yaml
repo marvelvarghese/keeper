@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-12
+spec:
+  goal: Agents read and write databases over MCP with get_database, query_database, create_row, update_row and add_property.
+  affects:
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
+    - specs/epics/keeper-core/parity-check.md
+    - specs/epics/keeper-databases/IMPLEMENTATION-STATUS.md
+    - specs/epics/keeper-databases/README.md
+    - specs/epics/keeper-databases/epic.yaml
+    - tasks/KD-12.TaskContract.yaml
+  doneWhen:
+    - the five tools exist with values by property name, unknown options refused, and the manifest test pins their names and schemas
+    - a read connection is refused on create_row, update_row and add_property
+    - from Claude on stage, what is overdue in Tasks answers from query_database, and add a task due Friday creates the row
+    - parity rows 22-27 carry the date they were done on a deployed environment, and the status file records KD1-KD4
+  gates: []

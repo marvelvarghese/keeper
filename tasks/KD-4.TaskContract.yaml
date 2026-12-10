@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-4
+spec:
+  goal: The database routes are reachable through the edge and through client.databases in the SDK.
+  affects:
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - default/keeper/contracts
+    - default/keeper/pages-worker
+    - tasks/KD-4.TaskContract.yaml
+  doneWhen:
+    - every database route and GET my-tasks answers through the edge, anchored patterns only, unknown paths 404
+    - the SDK has client.databases covering every route with typed results, with vitest tests
+    - on stage a script creates a database, 5,000 rows and runs a two-condition query through the edge in under 300 ms
+    - the api-edge and sdk suites pass locally, with counts in the PR
+  gates: []
