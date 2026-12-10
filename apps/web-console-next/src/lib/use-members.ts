@@ -8,17 +8,16 @@ import type { PublicMember } from "@saas/contracts/membership";
 /**
  * A workspace's members: one shared, cached query.
  *
- * The API answers owners and admins only (`organization.member.list` in the
- * policy engine) and tells everyone else the workspace is not found. Nothing
- * else at the edge says what the signed-in person's role is, so this is also
- * how the app learns it: a list that loads means they may manage members,
- * which is what `canManage` reports. It is false while loading, so a control
- * that depends on it appears rather than disappears.
+ * Every member of a workspace may list its members, each with a name and an
+ * email. The list is read whole: the API pages it (100 at a time) and this
+ * follows the cursor to the end, so a large workspace is not cut at a page.
+ *
+ * What the signed-in person may DO here is not read off this list: their role
+ * comes with the workspace itself (`workspace.role`, src/lib/roles.ts).
  */
-export function useMembers(orgId: string): AsyncState<PublicMember[]> & { canManage: boolean } {
+export function useMembers(orgId: string, enabled = true): AsyncState<PublicMember[]> {
   const { client } = useSession();
-  const members = useApiQuery(qk.members(orgId), () =>
-    wrap(async () => (await client.memberships.listMembers(orgId)).members),
-  );
-  return { ...members, canManage: members.data !== null };
+  return useApiQuery(qk.members(orgId), () => wrap(() => client.memberships.listAllMembers(orgId)), {
+    enabled,
+  });
 }

@@ -3,6 +3,8 @@ import { handleHealth } from "./handlers/health.js";
 import { handleCreateOrganization } from "./handlers/create-organization.js";
 import { handleListOrganizations } from "./handlers/list-organizations.js";
 import { handleGetOrganization } from "./handlers/get-organization.js";
+import { handleUpdateOrganization } from "./handlers/update-organization.js";
+import { handlePreviewInvitation } from "./handlers/preview-invitation.js";
 import { handleListMembers } from "./handlers/list-members.js";
 import { handleUpdateMemberRole } from "./handlers/update-member-role.js";
 import { handleRemoveMember } from "./handlers/remove-member.js";
@@ -43,6 +45,7 @@ const ORG_MEMBER_ID_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)$/;
 const ORG_INVITATIONS_ACCEPT_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/accept$/;
 const ORG_INVITATIONS_RE = /^\/v1\/organizations\/([^/]+)\/invitations$/;
 const ORG_INVITATION_ID_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/([^/]+)$/;
+const INVITATION_PREVIEW_PATH = "/v1/invitations/preview";
 const SP_BINDINGS_PATH = "/v1/internal/membership/service-principal-bindings";
 const SP_BINDING_ID_RE = /^\/v1\/internal\/membership\/service-principal-bindings\/([^/]+)$/;
 
@@ -114,6 +117,20 @@ export async function route(request: Request, env: Env): Promise<Response> {
           return errorResponse("unauthenticated", "Authentication required", 401, requestId);
         }
         return handleListOrganizations(env, requestId, actor, url);
+      }
+      return methodNotAllowed(requestId);
+    }
+
+    // What an invitation link may show its holder (KP-6). The caller is a
+    // signed-in person: api-edge resolves the session and sends who they are.
+    if (url.pathname === INVITATION_PREVIEW_PATH) {
+      if (request.method === "POST") {
+        const actor = resolveActor(request);
+        const actorEmail = request.headers.get("x-actor-email");
+        if (!actor || !actorEmail) {
+          return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+        }
+        return handlePreviewInvitation(request, env, requestId, { ...actor, email: actorEmail });
       }
       return methodNotAllowed(requestId);
     }
@@ -194,10 +211,13 @@ export async function route(request: Request, env: Env): Promise<Response> {
 
     const orgMatch = url.pathname.match(ORG_ID_RE);
     if (orgMatch) {
-      if (request.method === "GET") {
+      if (request.method === "GET" || request.method === "PATCH") {
         const actor = resolveActor(request);
         if (!actor) {
           return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+        }
+        if (request.method === "PATCH") {
+          return handleUpdateOrganization(request, env, requestId, actor, orgMatch[1]!);
         }
         return handleGetOrganization(env, requestId, actor, orgMatch[1]!);
       }

@@ -8,6 +8,8 @@
 // double-submit, a signed-but-attacker-minted state would enable login CSRF
 // (logging a victim into the attacker's account).
 
+import { SIGN_IN_INTENTS, type SignInIntent } from "@saas/contracts/auth";
+
 export interface OAuthStatePayload {
   /** Random nonce, mirrored into the state cookie for double-submit CSRF defense. */
   n: string;
@@ -17,6 +19,12 @@ export interface OAuthStatePayload {
   r: string;
   /** Expiry, epoch milliseconds. */
   exp: number;
+  /**
+   * Why the person is signing in, when the app said (KP-6): "invite" for
+   * somebody following an invitation link. Absent otherwise. Signed with the
+   * rest, so the callback reads back exactly what `start` validated.
+   */
+  i?: SignInIntent;
 }
 
 function bytesToBase64url(bytes: Uint8Array): string {
@@ -98,11 +106,16 @@ export async function verifyState(
   }
   if (!parsed || typeof parsed !== "object") return null;
 
-  const { n, p, r, exp } = parsed as Record<string, unknown>;
+  const { n, p, r, exp, i } = parsed as Record<string, unknown>;
   if (typeof n !== "string" || typeof p !== "string" || typeof r !== "string" || typeof exp !== "number") {
     return null;
   }
   if (exp <= nowMs) return null;
+  // The intent is optional; a value that is not one of the known intents
+  // makes the whole state invalid rather than being quietly dropped.
+  if (i !== undefined && !(typeof i === "string" && (SIGN_IN_INTENTS as readonly string[]).includes(i))) {
+    return null;
+  }
 
-  return { n, p, r, exp };
+  return { n, p, r, exp, ...(i !== undefined ? { i: i as SignInIntent } : {}) };
 }

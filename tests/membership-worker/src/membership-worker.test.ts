@@ -171,6 +171,10 @@ function createFakeRepository(): MembershipRepository & { _orgs: Map<string, Org
     async countBillableMembers() { return { ok: false, error: { kind: "internal" as const, message: "not implemented" } }; },
     async listChildOrganizations() { return { ok: true as const, value: [] }; },
     async setOrganizationStatus() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async updateOrganizationName() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async getActiveMemberBySubject() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async findInvitationByTokenHash() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async listOrganizationRolesForSubject() { return { ok: true as const, value: new Map() }; },
   };
 
   return repo;

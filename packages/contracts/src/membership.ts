@@ -9,6 +9,19 @@ export interface PublicOrganization {
    */
   status?: string;
   createdAt: string;
+  /**
+   * The caller's organization-wide role here (`owner`, `admin`, …): the
+   * highest of their active organization-scoped assignments, or null when they
+   * hold none (a project-only member). Set by every route that returns an
+   * organization to a signed-in caller, so a client never has to infer it.
+   */
+  role: string | null;
+}
+
+/** The caller's own membership of an organization. */
+export interface OrganizationMembership {
+  role: string;
+  joinedAt: string;
 }
 
 export interface CreateOrganizationRequest {
@@ -18,11 +31,21 @@ export interface CreateOrganizationRequest {
 
 export interface CreateOrganizationResponse {
   organization: PublicOrganization;
-  membership: {
-    role: string;
-    joinedAt: string;
-  };
+  membership: OrganizationMembership;
 }
+
+/** PATCH /v1/organizations/{org}. The name is all that can change; the slug stays. */
+export interface UpdateOrganizationRequest {
+  name: string;
+}
+
+export interface UpdateOrganizationResponse {
+  organization: PublicOrganization;
+}
+
+/** Membership's bounds on an organization name, for create and rename alike. */
+export const ORGANIZATION_NAME_MIN = 1;
+export const ORGANIZATION_NAME_MAX = 100;
 
 export interface ListOrganizationsResponse {
   organizations: PublicOrganization[];
@@ -30,6 +53,11 @@ export interface ListOrganizationsResponse {
 
 export interface GetOrganizationResponse {
   organization: PublicOrganization;
+  /**
+   * The caller's membership, in the shape `POST /v1/organizations` returns it.
+   * Null for a caller that is authorized without a member row.
+   */
+  membership: OrganizationMembership | null;
 }
 
 export interface PublicMemberRoleAssignment {
@@ -44,6 +72,14 @@ export interface PublicMember {
   status: string;
   joinedAt: string;
   roles: PublicMemberRoleAssignment[];
+  /**
+   * Who the member is, on `GET …/members` only. api-edge composes both from
+   * identity-worker after membership has authorized the list. Null for a
+   * member that is not a user (a service principal), for a user identity no
+   * longer knows, and when identity could not be asked.
+   */
+  displayName?: string | null;
+  email?: string | null;
 }
 
 export interface ListMembersResponse {
@@ -97,6 +133,37 @@ export interface RemoveMemberResponse {
 
 export interface AcceptInvitationRequest {
   token: string;
+}
+
+/** POST /v1/invitations/preview: what the holder of an invitation link may see. */
+export interface PreviewInvitationRequest {
+  token: string;
+}
+
+export const INVITATION_PREVIEW_STATUSES = ["pending", "expired", "revoked", "accepted"] as const;
+export type InvitationPreviewStatus = (typeof INVITATION_PREVIEW_STATUSES)[number];
+
+/**
+ * An invitation as its link shows it to a signed-in person. It carries the
+ * workspace's id (to address the accept route) and name, the invited address
+ * masked, and whether that address is the caller's.
+ *
+ * `status` is anything but `pending` only for the invited person themselves.
+ * For anybody else a token that is unknown, expired, revoked or used answers
+ * the same 404.
+ */
+export interface InvitationPreview {
+  organizationId: string;
+  organizationName: string;
+  /** The invited address, masked: `a***@example.com`. */
+  emailHint: string;
+  /** Is the signed-in person the one this was sent to? */
+  emailMatches: boolean;
+  status: InvitationPreviewStatus;
+}
+
+export interface PreviewInvitationResponse {
+  invitation: InvitationPreview;
 }
 
 export interface AcceptInvitationResponse {

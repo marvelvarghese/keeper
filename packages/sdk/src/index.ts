@@ -70,7 +70,8 @@ export class Keeper {
 export { OrganizationsClient } from "./organizations.js";
 export { ProjectsClient } from "./projects.js";
 export { EnvironmentsClient } from "./environments.js";
-export { MembershipsClient } from "./memberships.js";
+export { MembershipsClient, MAX_PAGE_SIZE } from "./memberships.js";
+export type { PageQuery } from "./memberships.js";
 export {
   ApiKeysClient,
   type ListApiKeysResponse,

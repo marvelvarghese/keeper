@@ -5,6 +5,7 @@ import type {
   LoginStartResponse,
   LogoutResponse,
   OAuthProvidersResponse,
+  SignInIntent,
   ProfileResponse,
   SessionResponse,
   UpdateProfileRequest,
@@ -85,12 +86,16 @@ export class AuthClient {
    * @param providerId provider id from {@link listOAuthProviders} (e.g. "github")
    * @param returnTo   absolute URL the user is returned to after sign-in
    *                   (must be an allow-listed console origin server-side)
+   * @param intent     why the person is signing in, when the app knows:
+   *                   `"invite"` for somebody following an invitation link,
+   *                   so a first sign-in does not also make them a workspace
    */
-  oauthStartUrl(providerId: string, returnTo: string): string {
+  oauthStartUrl(providerId: string, returnTo: string, intent?: SignInIntent): string {
     const url = new URL(
       `${this.transport.baseUrl}/v1/auth/oauth/${encodeURIComponent(providerId)}/start`,
     );
     url.searchParams.set("return_to", returnTo);
+    if (intent) url.searchParams.set("intent", intent);
     return url.toString();
   }
 

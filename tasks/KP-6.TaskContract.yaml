@@ -1,0 +1,37 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-6
+spec:
+  goal: A workspace can be renamed, shows its members by name, tells each person their role, and an invited person can join from the email link.
+  affects:
+    - default/keeper/membership-worker
+    - default/keeper/membership-worker-tests
+    - default/keeper/identity-worker
+    - default/keeper/identity-worker-tests
+    - default/keeper/notifications-worker
+    - default/keeper/notifications-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/policy-engine
+    - default/keeper/policy-engine-tests
+    - default/keeper/policy-worker
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/config-worker-tests
+    - tasks/KP-6.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - an owner or admin renames the workspace in Settings and the sidebar shows the new name
+    - the members list shows each member's name and email and every member can see it
+    - the app knows the signed-in person's role from the API and no longer infers it from a 404
+    - an invitation email carries a link; opening it signed in or after signing in joins the workspace and lands on its Home
+    - an invited person signing in for the first time does not also get a personal workspace
+    - the touched suites pass
+  gates: []

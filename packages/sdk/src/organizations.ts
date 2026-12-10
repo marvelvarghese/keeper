@@ -3,6 +3,8 @@ import type {
   CreateOrganizationResponse,
   GetOrganizationResponse,
   ListOrganizationsResponse,
+  UpdateOrganizationRequest,
+  UpdateOrganizationResponse,
 } from "@saas/contracts/membership";
 
 import type { Transport, RequestOptions } from "./transport.js";
@@ -29,6 +31,21 @@ export class OrganizationsClient {
   get(orgId: string, opts: RequestOptions = {}): Promise<GetOrganizationResponse> {
     return this.transport.request<GetOrganizationResponse>(
       { method: "GET", path: `/v1/organizations/${encodeURIComponent(orgId)}` },
+      opts,
+    );
+  }
+
+  /**
+   * PATCH /v1/organizations/:orgId — rename. The name is all that can change;
+   * the slug stays. Owners and admins only; anybody else gets `NotFoundError`.
+   */
+  update(
+    orgId: string,
+    body: UpdateOrganizationRequest,
+    opts: RequestOptions = {},
+  ): Promise<UpdateOrganizationResponse> {
+    return this.transport.request<UpdateOrganizationResponse>(
+      { method: "PATCH", path: `/v1/organizations/${encodeURIComponent(orgId)}`, body },
       opts,
     );
   }

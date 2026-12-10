@@ -149,6 +149,8 @@ export interface MembershipRepository {
   listChildOrganizations(parentOrgId: string): Promise<MembershipResult<Organization[]>>;
   /** Set an org's lifecycle status (e.g. freeze a child to 'suspended', MO3). */
   setOrganizationStatus(orgId: string, status: string, updatedAt: Date): Promise<MembershipResult<Organization>>;
+  /** Rename an organization (KP-6). The slug is not touched. */
+  updateOrganizationName(orgId: Uuid, name: string, updatedAt: Date): Promise<MembershipResult<Organization>>;
   listOrganizationsForSubject(subjectId: string): Promise<MembershipResult<Organization[]>>;
   listOrganizationsForSubjectPaged(subjectId: string, params: PageQueryParams): Promise<MembershipResult<PagedResult<Organization>>>;
 
@@ -159,10 +161,19 @@ export interface MembershipRepository {
   listMembers(orgId: Uuid): Promise<MembershipResult<OrganizationMember[]>>;
   listMembersPaged(orgId: Uuid, params: PageQueryParams): Promise<MembershipResult<PagedResult<OrganizationMember>>>;
   removeMember(orgId: Uuid, memberId: string, updatedAt: Date): Promise<MembershipResult<OrganizationMember>>;
+  /** The subject's active member row in an organization (KP-6); `not_found` when there is none. */
+  getActiveMemberBySubject(orgId: Uuid, subjectId: string): Promise<MembershipResult<OrganizationMember>>;
 
   createInvitation(input: CreateInvitationInput): Promise<MembershipResult<OrganizationInvitation>>;
   getInvitationById(orgId: Uuid, invitationId: string): Promise<MembershipResult<OrganizationInvitation>>;
   getInvitationByTokenHash(tokenHash: string): Promise<MembershipResult<OrganizationInvitation>>;
+  /**
+   * The invitation a token hash names, whatever its state (KP-6): unlike
+   * `getInvitationByTokenHash`, a revoked, accepted or expired invitation is
+   * returned as a row, so a caller can tell them apart. `not_found` only when
+   * no invitation has that hash.
+   */
+  findInvitationByTokenHash(tokenHash: string): Promise<MembershipResult<OrganizationInvitation>>;
   listInvitations(orgId: Uuid): Promise<MembershipResult<OrganizationInvitation[]>>;
   listInvitationsPaged(orgId: Uuid, params: PageQueryParams): Promise<MembershipResult<PagedResult<OrganizationInvitation>>>;
   revokeInvitation(orgId: Uuid, invitationId: string, revokedAt: Date): Promise<MembershipResult<OrganizationInvitation>>;
@@ -178,6 +189,13 @@ export interface MembershipRepository {
    * per-subject `listRoleAssignments`; the live repository always implements it.
    */
   listRoleAssignmentsForSubjects?(orgId: Uuid, subjectIds: string[]): Promise<MembershipResult<Map<string, RoleAssignment[]>>>;
+  /**
+   * One subject's active organization-wide role assignments across a set of
+   * organizations, in one query (KP-6): `orgId -> RoleAssignment[]`, every
+   * queried organization present, possibly empty. What the organization list
+   * needs to say the caller's role in each.
+   */
+  listOrganizationRolesForSubject(subjectId: string, orgIds: string[]): Promise<MembershipResult<Map<string, RoleAssignment[]>>>;
   revokeRoleAssignment(orgId: Uuid, assignmentId: string, revokedAt: Date): Promise<MembershipResult<RoleAssignment>>;
   revokeAllRoleAssignments(orgId: Uuid, subjectId: string, revokedAt: Date): Promise<MembershipResult<RoleAssignment[]>>;
   countActiveOwners(orgId: Uuid): Promise<MembershipResult<number>>;

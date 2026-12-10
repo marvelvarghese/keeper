@@ -1,4 +1,5 @@
 import type { SqlExecutor } from "../d1/executor.js";
+import { selectWhereIn } from "../d1/in-list.js";
 import type {
   ApiKey,
   ApiKeyPagedResult,
@@ -163,6 +164,22 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
         return { ok: true, value: mapUser(result.rows[0]!) };
       } catch {
         return safeError("Failed to get user");
+      }
+    },
+
+    async getUsersByIds(ids: string[]): Promise<IdentityResult<User[]>> {
+      if (ids.length === 0) return { ok: true, value: [] };
+      try {
+        // A scalar IN list (array parameters do not bind), chunked so no
+        // statement binds over D1's 100-parameter limit.
+        const rows = await selectWhereIn<Record<string, unknown>>(
+          executor,
+          ids,
+          (placeholders) => `SELECT * FROM identity_users WHERE id IN (${placeholders})`,
+        );
+        return { ok: true, value: rows.map(mapUser) };
+      } catch {
+        return safeError("Failed to get users");
       }
     },
 

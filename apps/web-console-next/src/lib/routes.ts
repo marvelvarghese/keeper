@@ -17,3 +17,27 @@ export function workspacePath(slug: string): string {
 export function workspaceHomePath(slug: string): string {
   return `${workspacePath(slug)}/home`;
 }
+
+/** Where an invitation's link opens: `/invite/<token>`, outside any workspace. */
+export const INVITE_PATH_PREFIX = "/invite/";
+
+/** An invitation token: 32 random bytes as hex, as membership issues them. */
+const INVITE_TOKEN_RE = /^[0-9a-f]{64}$/;
+
+export function isInviteToken(value: string | null | undefined): value is string {
+  return typeof value === "string" && INVITE_TOKEN_RE.test(value);
+}
+
+export function invitePath(token: string): string {
+  return `${INVITE_PATH_PREFIX}${encodeURIComponent(token)}`;
+}
+
+/**
+ * Is this path (it may carry a query or fragment) an invitation's address?
+ * Only the exact shape counts: `/invite/<token>` and nothing under it.
+ */
+export function isInvitePath(path: string | null | undefined): boolean {
+  if (typeof path !== "string" || !path.startsWith(INVITE_PATH_PREFIX)) return false;
+  const pathname = path.split(/[?#]/, 1)[0]!.replace(/\/+$/, "");
+  return isInviteToken(pathname.slice(INVITE_PATH_PREFIX.length));
+}

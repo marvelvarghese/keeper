@@ -17,6 +17,8 @@ import { notificationPublicId, parseNotificationPublicId, parseOrgIdInput } from
 import { emitEvent } from "../events-client.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const TRANSIENT_MAX_KEYS = 8;
+const TRANSIENT_MAX_LENGTH = 2048;
 const ALLOWED_CATEGORIES = new Set(["invitation", "billing", "security", "support", "product"]);
 
 /**
@@ -70,6 +72,25 @@ export function validateEnqueueRequest(body: unknown): ValidatedEnqueue {
       for (const [k, v] of Object.entries(b.templateData as Record<string, unknown>)) {
         if (v !== null && typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") {
           errors[`templateData.${k}`] = ["Must be string, number, boolean, or null"];
+        }
+      }
+    }
+  }
+  // Send-only substitutions (KP-6): rendered into the message, stored
+  // nowhere. Strings only, few and bounded; see the contract.
+  if (b.transientTemplateData !== undefined) {
+    const t = b.transientTemplateData;
+    if (t === null || typeof t !== "object" || Array.isArray(t)) {
+      errors.transientTemplateData = ["Must be an object of string values"];
+    } else {
+      const entries = Object.entries(t as Record<string, unknown>);
+      if (entries.length > TRANSIENT_MAX_KEYS) {
+        errors.transientTemplateData = [`At most ${TRANSIENT_MAX_KEYS} values`];
+      }
+      for (const [k, v] of entries) {
+        if (typeof v !== "string" || v.length > TRANSIENT_MAX_LENGTH) {
+          // The key is named; the value is never echoed.
+          errors[`transientTemplateData.${k}`] = [`Must be a string of at most ${TRANSIENT_MAX_LENGTH} characters`];
         }
       }
     }
@@ -291,13 +312,19 @@ export async function enqueueNotification(
     occurredAt: now,
   });
 
-  // Synchronous send via provider.
+  // Synchronous send via provider. The request's send-only substitutions
+  // (an invitation link, which is a credential) are merged in here and only
+  // here: the row above was written without them, the events around this
+  // carry no template data at all, and nothing below reads them again.
   const sendResult = await provider.send({
     notificationId: notification.id,
     orgId: notification.orgId,
     category: notification.category as EnqueueNotificationRequest["category"],
     templateKey: notification.templateKey,
-    templateData: (notification.templateData as Record<string, string | number | boolean | null>) ?? {},
+    templateData: {
+      ...((notification.templateData as Record<string, string | number | boolean | null>) ?? {}),
+      ...(request.transientTemplateData ?? {}),
+    },
     recipient: {
       channel: notification.channel as "email",
       address: notification.recipientAddress,

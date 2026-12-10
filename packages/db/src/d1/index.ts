@@ -13,6 +13,8 @@ export type {
 } from "./executor.js";
 export { createSqlExecutor, executeBatch } from "./executor.js";
 
+export { selectWhereIn, D1_MAX_BOUND_PARAMETERS } from "./in-list.js";
+
 export type { TranslatedSql } from "./sql.js";
 export { translatePlaceholders, toBindValue } from "./sql.js";
 

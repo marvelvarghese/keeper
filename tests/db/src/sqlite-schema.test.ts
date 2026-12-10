@@ -488,4 +488,243 @@ describe("the writes onboarding makes, against a real SQLite engine", () => {
     expect(count("membership_organization_members")).toBe(2);
     expect(count("membership_role_assignments")).toBe(2);
   });
+
+  // KP-6: the reads and the one write the workspace basics added.
+
+  it("renames an organization and leaves its slug alone", async () => {
+    const repo = createMembershipRepository(executor);
+    expect((await repo.bootstrapOrganization(
+      bootstrapInput(orgId, "acme", "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"),
+    )).ok).toBe(true);
+
+    const later = new Date("2026-01-03T00:00:00.000Z");
+    const renamed = await repo.updateOrganizationName(orgId, "Acme & Sons", later);
+    expect(renamed.ok).toBe(true);
+    if (!renamed.ok) return;
+    expect(renamed.value.name).toBe("Acme & Sons");
+    expect(renamed.value.slug).toBe("acme");
+    expect(renamed.value.updatedAt.toISOString()).toBe(later.toISOString());
+    expect(renamed.value.createdAt.toISOString()).toBe(at.toISOString());
+
+    const missing = await repo.updateOrganizationName(asUuid("88888888-8888-4888-8888-888888888888"), "x", later);
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.error.kind).toBe("not_found");
+  });
+
+  it("reads one subject's organization-wide roles across organizations", async () => {
+    const repo = createMembershipRepository(executor);
+    const other = asUuid("88888888-8888-4888-8888-888888888888");
+    const third = asUuid("abababab-abab-4bab-8bab-abababababab");
+    expect((await repo.bootstrapOrganization(
+      bootstrapInput(orgId, "acme", "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"),
+    )).ok).toBe(true);
+    expect((await repo.bootstrapOrganization(
+      bootstrapInput(other, "beta", "99999999-9999-4999-8999-999999999999", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+    )).ok).toBe(true);
+    // A project-scoped role and a revoked one are not "the role in the organization".
+    expect((await repo.createRoleAssignment({
+      id: "15151515-1515-4515-8515-151515151515", orgId: other, subjectId: "usr_owner", subjectType: "user",
+      role: "project_admin", scopeKind: "project", scopeRef: "prj_1", createdAt: at,
+    })).ok).toBe(true);
+    expect((await repo.revokeRoleAssignment(other, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", at)).ok).toBe(true);
+
+    const roles = await repo.listOrganizationRolesForSubject("usr_owner", [orgId, other, third]);
+    expect(roles.ok).toBe(true);
+    if (!roles.ok) return;
+    expect(roles.value.get(orgId)?.map((r) => r.role)).toEqual(["owner"]);
+    expect(roles.value.get(other)).toEqual([]);
+    expect(roles.value.get(third)).toEqual([]);
+
+    const nobody = await repo.listOrganizationRolesForSubject("usr_stranger", [orgId]);
+    expect(nobody.ok).toBe(true);
+    if (nobody.ok) expect(nobody.value.get(orgId)).toEqual([]);
+  });
+
+  it("finds a subject's active member row, and not a removed one", async () => {
+    const repo = createMembershipRepository(executor);
+    expect((await repo.bootstrapOrganization(
+      bootstrapInput(orgId, "acme", "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"),
+    )).ok).toBe(true);
+
+    const found = await repo.getActiveMemberBySubject(orgId, "usr_owner");
+    expect(found.ok).toBe(true);
+    if (found.ok) expect(found.value.id).toBe("66666666-6666-4666-8666-666666666666");
+
+    expect((await repo.removeMember(orgId, "66666666-6666-4666-8666-666666666666", at)).ok).toBe(true);
+    const gone = await repo.getActiveMemberBySubject(orgId, "usr_owner");
+    expect(gone.ok).toBe(false);
+    if (!gone.ok) expect(gone.error.kind).toBe("not_found");
+  });
+
+  it("finds an invitation by its token hash in any state", async () => {
+    const repo = createMembershipRepository(executor);
+    expect((await repo.bootstrapOrganization(
+      bootstrapInput(orgId, "acme", "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"),
+    )).ok).toBe(true);
+    expect((await repo.createInvitation({
+      id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", orgId, email: "Bo@Example.com", emailLower: "bo@example.com",
+      role: "builder", tokenHash: "hash-1", invitedBy: "usr_owner",
+      expiresAt: new Date("2026-02-01T00:00:00.000Z"), createdAt: at,
+    })).ok).toBe(true);
+
+    const pending = await repo.findInvitationByTokenHash("hash-1");
+    expect(pending.ok).toBe(true);
+    if (pending.ok) expect(pending.value.status).toBe("pending");
+
+    expect((await repo.revokeInvitation(orgId, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", at)).ok).toBe(true);
+    // getInvitationByTokenHash folds the state into an error; this one returns the row.
+    const revoked = await repo.findInvitationByTokenHash("hash-1");
+    expect(revoked.ok).toBe(true);
+    if (revoked.ok) {
+      expect(revoked.value.status).toBe("revoked");
+      expect(revoked.value.revokedAt).not.toBeNull();
+    }
+    // The row never carries the hash it was found by.
+    if (revoked.ok) expect(JSON.stringify(revoked.value)).not.toContain("hash-1");
+
+    const unknown = await repo.findInvitationByTokenHash("hash-2");
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) expect(unknown.error.kind).toBe("not_found");
+  });
+
+  it("reads several users by id in one query", async () => {
+    const repo = createIdentityRepository(executor);
+    const ada = "11111111-1111-4111-8111-111111111111";
+    const bo = "22222222-2222-4222-8222-222222222222";
+    expect((await repo.createUser({ id: ada, email: "Ada@Example.com", emailLower: "ada@example.com", displayName: "Ada", createdAt: at })).ok).toBe(true);
+    expect((await repo.createUser({ id: bo, email: "bo@example.com", emailLower: "bo@example.com", displayName: null, createdAt: at })).ok).toBe(true);
+
+    const users = await repo.getUsersByIds([bo, "33333333-3333-4333-8333-333333333333", ada]);
+    expect(users.ok).toBe(true);
+    if (!users.ok) return;
+    expect(users.value.map((u) => u.id).sort()).toEqual([ada, bo]);
+    expect(users.value.find((u) => u.id === ada)?.displayName).toBe("Ada");
+    expect(users.value.find((u) => u.id === bo)?.displayName).toBeNull();
+
+    const none = await repo.getUsersByIds([]);
+    expect(none.ok).toBe(true);
+    if (none.ok) expect(none.value).toEqual([]);
+  });
+});
+
+// D1 refuses a statement binding more than 100 parameters; node:sqlite allows
+// far more, so the binding below enforces D1's limit and records the count of
+// every statement. A page of 100 workspaces plus the subject is 101.
+describe("IN-list reads stay under D1's 100-parameter limit", () => {
+  const D1_LIMIT = 100;
+  let db: DatabaseSync;
+  let executor: ReturnType<typeof createSqlExecutor>;
+  let bindCounts: number[];
+  const at = new Date("2026-01-01T00:00:00.000Z");
+
+  function d1WithLimit(inner: D1Binding): D1Binding {
+    return {
+      prepare(query: string) {
+        const statement = inner.prepare(query);
+        const wrapped = {
+          bind(...values: unknown[]) {
+            bindCounts.push(values.length);
+            if (values.length > D1_LIMIT) throw new Error("D1_ERROR: too many SQL variables");
+            statement.bind(...values);
+            return wrapped;
+          },
+          all<T>() {
+            return statement.all<T>();
+          },
+        };
+        return wrapped;
+      },
+      batch: (statements: Parameters<NonNullable<D1Binding["batch"]>>[0]) => inner.batch!(statements),
+    } as unknown as D1Binding;
+  }
+
+  const id = (n: number, tag: string) =>
+    `${n.toString(16).padStart(8, "0")}-${tag}-4000-8000-000000000000`;
+  const ids = (tag: string) => Array.from({ length: 250 }, (_, n) => id(n + 1, tag));
+
+  beforeEach(() => {
+    db = migratedDatabase();
+    bindCounts = [];
+    executor = createSqlExecutor(d1WithLimit(d1Over(db)));
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it("reads one subject's roles across 250 organizations", async () => {
+    const repo = createMembershipRepository(executor);
+    const orgIds = ids("0001");
+    for (const [n, org] of orgIds.entries()) {
+      const result = await repo.bootstrapOrganization({
+        org: { id: asUuid(org), name: `w${String(n)}`, slug: `w${String(n)}`, slugLower: `w${String(n)}`, createdAt: at },
+        member: { id: id(n + 1, "0002"), orgId: asUuid(org), subjectId: "usr_owner", subjectType: "user", createdAt: at },
+        roleAssignment: {
+          id: id(n + 1, "0003"), orgId: asUuid(org), subjectId: "usr_owner", subjectType: "user",
+          role: "owner", scopeKind: "organization", scopeRef: null, createdAt: at,
+        },
+      });
+      expect(result.ok).toBe(true);
+    }
+    bindCounts = [];
+
+    const roles = await repo.listOrganizationRolesForSubject("usr_owner", orgIds.map((o) => asUuid(o)));
+    expect(roles.ok).toBe(true);
+    if (!roles.ok) return;
+    expect(roles.value.size).toBe(250);
+    for (const org of orgIds) expect(roles.value.get(asUuid(org))?.map((r) => r.role)).toEqual(["owner"]);
+    expect(bindCounts.length).toBeGreaterThan(1);
+    expect(Math.max(...bindCounts)).toBeLessThanOrEqual(D1_LIMIT);
+  });
+
+  it("reads 250 subjects' role assignments in one organization", async () => {
+    const repo = createMembershipRepository(executor);
+    const orgId = asUuid(id(1, "0001"));
+    expect((await repo.bootstrapOrganization({
+      org: { id: orgId, name: "acme", slug: "acme", slugLower: "acme", createdAt: at },
+      member: { id: id(1, "0002"), orgId, subjectId: "usr_owner", subjectType: "user", createdAt: at },
+      roleAssignment: {
+        id: id(1, "0003"), orgId, subjectId: "usr_owner", subjectType: "user",
+        role: "owner", scopeKind: "organization", scopeRef: null, createdAt: at,
+      },
+    })).ok).toBe(true);
+    const subjects = Array.from({ length: 250 }, (_, n) => `usr_${String(n)}`);
+    for (const [n, subjectId] of subjects.entries()) {
+      expect((await repo.createRoleAssignment({
+        id: id(n + 1, "0004"), orgId, subjectId, subjectType: "user",
+        role: "builder", scopeKind: "organization", scopeRef: null, createdAt: at,
+      })).ok).toBe(true);
+    }
+    bindCounts = [];
+
+    const result = await repo.listRoleAssignmentsForSubjects!(orgId, subjects);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.size).toBe(250);
+    for (const subjectId of subjects) {
+      expect(result.value.get(subjectId)?.map((r) => r.role)).toEqual(["builder"]);
+    }
+    expect(bindCounts.length).toBeGreaterThan(1);
+    expect(Math.max(...bindCounts)).toBeLessThanOrEqual(D1_LIMIT);
+  });
+
+  it("reads 250 users by id", async () => {
+    const repo = createIdentityRepository(executor);
+    const userIds = ids("0005");
+    for (const [n, userId] of userIds.entries()) {
+      expect((await repo.createUser({
+        id: userId, email: `u${String(n)}@example.com`, emailLower: `u${String(n)}@example.com`,
+        displayName: null, createdAt: at,
+      })).ok).toBe(true);
+    }
+    bindCounts = [];
+
+    // A duplicate id does not return its row twice.
+    const users = await repo.getUsersByIds([...userIds, userIds[0]!]);
+    expect(users.ok).toBe(true);
+    if (!users.ok) return;
+    expect(users.value.map((u) => u.id).sort()).toEqual([...userIds].sort());
+    expect(bindCounts.length).toBeGreaterThan(1);
+    expect(Math.max(...bindCounts)).toBeLessThanOrEqual(D1_LIMIT);
+  });
 });

@@ -5,6 +5,10 @@ import type {
   CreateInvitationResponse,
   ListInvitationsResponse,
   ListMembersResponse,
+  PreviewInvitationRequest,
+  PreviewInvitationResponse,
+  PublicInvitation,
+  PublicMember,
   RemoveMemberResponse,
   RevokeInvitationResponse,
   UpdateMemberRoleRequest,
@@ -12,6 +16,27 @@ import type {
 } from "@saas/contracts/membership";
 
 import type { RequestOptions, Transport } from "./transport.js";
+
+/** One page of a list: `limit` is 1–100 (the API's default is 50). */
+export interface PageQuery {
+  limit?: number;
+  /** The `cursor` a previous page returned. */
+  cursor?: string;
+}
+
+/** The API's largest page. */
+export const MAX_PAGE_SIZE = 100;
+
+/**
+ * Hard ceiling on pages one `listAll…` call fetches (10,000 rows at the
+ * largest page size). A server that never ends its cursor chain cannot keep a
+ * caller in a loop; reaching the ceiling throws.
+ */
+const MAX_PAGES = 100;
+
+function pageQuery(query: PageQuery): Record<string, string | number | undefined> {
+  return { limit: query.limit, cursor: query.cursor };
+}
 
 /**
  * Memberships resource client.
@@ -28,7 +53,11 @@ export class MembershipsClient {
   // Members
   // -------------------------------------------------------------------------
 
-  /** GET /v1/organizations/:orgId/members */
+  /**
+   * GET /v1/organizations/:orgId/members — the first page (50 by default).
+   * Every member of the organization may call it. For a whole organization use
+   * {@link listAllMembers}.
+   */
   listMembers(orgId: string, opts: RequestOptions = {}): Promise<ListMembersResponse> {
     return this.transport.request<ListMembersResponse>(
       {
@@ -36,6 +65,32 @@ export class MembershipsClient {
         path: `/v1/organizations/${encodeURIComponent(orgId)}/members`,
       },
       opts,
+    );
+  }
+
+  /** One page of members and the cursor of the next (`null` on the last). */
+  async listMembersPage(
+    orgId: string,
+    query: PageQuery = {},
+    opts: RequestOptions = {},
+  ): Promise<{ members: PublicMember[]; cursor: string | null }> {
+    const { data, meta } = await this.transport.requestWithEnvelope<ListMembersResponse>(
+      {
+        method: "GET",
+        path: `/v1/organizations/${encodeURIComponent(orgId)}/members`,
+        query: pageQuery(query),
+      },
+      opts,
+    );
+    return { members: data.members, cursor: meta.cursor ?? null };
+  }
+
+  /** Every member, following the cursor from page to page at the largest page size. */
+  async listAllMembers(orgId: string, opts: RequestOptions = {}): Promise<PublicMember[]> {
+    return collectPages((cursor) =>
+      this.listMembersPage(orgId, { limit: MAX_PAGE_SIZE, ...(cursor ? { cursor } : {}) }, opts).then(
+        (page) => ({ items: page.members, cursor: page.cursor }),
+      ),
     );
   }
 
@@ -85,6 +140,50 @@ export class MembershipsClient {
         method: "GET",
         path: `/v1/organizations/${encodeURIComponent(orgId)}/invitations`,
       },
+      opts,
+    );
+  }
+
+  /** One page of invitations and the cursor of the next (`null` on the last). */
+  async listInvitationsPage(
+    orgId: string,
+    query: PageQuery = {},
+    opts: RequestOptions = {},
+  ): Promise<{ invitations: PublicInvitation[]; cursor: string | null }> {
+    const { data, meta } = await this.transport.requestWithEnvelope<ListInvitationsResponse>(
+      {
+        method: "GET",
+        path: `/v1/organizations/${encodeURIComponent(orgId)}/invitations`,
+        query: pageQuery(query),
+      },
+      opts,
+    );
+    return { invitations: data.invitations, cursor: meta.cursor ?? null };
+  }
+
+  /** Every invitation, in any state, following the cursor from page to page. */
+  async listAllInvitations(orgId: string, opts: RequestOptions = {}): Promise<PublicInvitation[]> {
+    return collectPages((cursor) =>
+      this.listInvitationsPage(orgId, { limit: MAX_PAGE_SIZE, ...(cursor ? { cursor } : {}) }, opts).then(
+        (page) => ({ items: page.invitations, cursor: page.cursor }),
+      ),
+    );
+  }
+
+  /**
+   * POST /v1/invitations/preview
+   *
+   * What an invitation link is for: the workspace (its id addresses
+   * {@link acceptInvitation}), the invited address masked, and whether it is
+   * the signed-in caller's. The token goes in the body, never the address.
+   * `NotFoundError` for a token that names no joinable invitation.
+   */
+  previewInvitation(
+    body: PreviewInvitationRequest,
+    opts: RequestOptions = {},
+  ): Promise<PreviewInvitationResponse> {
+    return this.transport.request<PreviewInvitationResponse>(
+      { method: "POST", path: "/v1/invitations/preview", body },
       opts,
     );
   }
@@ -143,4 +242,22 @@ export class MembershipsClient {
       opts,
     );
   }
+}
+
+/** Follow a cursor chain to its end. Stops on a repeated cursor or at MAX_PAGES. */
+async function collectPages<T>(
+  fetchPage: (cursor: string | null) => Promise<{ items: T[]; cursor: string | null }>,
+): Promise<T[]> {
+  const all: T[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const result = await fetchPage(cursor);
+    all.push(...result.items);
+    if (!result.cursor) return all;
+    if (seen.has(result.cursor)) throw new Error("Pagination cursor repeated");
+    seen.add(result.cursor);
+    cursor = result.cursor;
+  }
+  throw new Error("Pagination did not end");
 }

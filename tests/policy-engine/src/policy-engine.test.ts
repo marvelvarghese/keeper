@@ -264,9 +264,10 @@ describe("authorize", () => {
       expect(authorize(authReq("organization.settings.update", "org_1", facts)).allow).toBe(false);
     });
 
-    it("denies member management", () => {
-      expect(authorize(authReq("organization.member.list", "org_1", facts)).allow).toBe(false);
+    it("lists members but does not manage them", () => {
+      expect(authorize(authReq("organization.member.list", "org_1", facts)).allow).toBe(true);
       expect(authorize(authReq("organization.member.remove", "org_1", facts)).allow).toBe(false);
+      expect(authorize(authReq("organization.member.update_role", "org_1", facts)).allow).toBe(false);
     });
 
     it("denies invitation management", () => {
@@ -285,6 +286,20 @@ describe("authorize", () => {
 
   describe("viewer role", () => {
     const facts = [orgFact("viewer", "org_1")];
+
+    it("lists members but does not manage them, invite, or rename", () => {
+      expect(authorize(authReq("organization.member.list", "org_1", facts)).allow).toBe(true);
+      expect(authorize(authReq("organization.member.remove", "org_1", facts)).allow).toBe(false);
+      expect(authorize(authReq("organization.member.update_role", "org_1", facts)).allow).toBe(false);
+      expect(authorize(authReq("organization.invitation.create", "org_1", facts)).allow).toBe(false);
+      expect(authorize(authReq("organization.invitation.list", "org_1", facts)).allow).toBe(false);
+      expect(authorize(authReq("organization.invitation.revoke", "org_1", facts)).allow).toBe(false);
+      expect(authorize(authReq("organization.settings.update", "org_1", facts)).allow).toBe(false);
+    });
+
+    it("does not list the members of another organization", () => {
+      expect(authorize(authReq("organization.member.list", "org_2", facts)).allow).toBe(false);
+    });
 
     it("allows organization.read", () => {
       expect(authorize(authReq("organization.read", "org_1", facts)).allow).toBe(true);
@@ -325,8 +340,12 @@ describe("authorize", () => {
       expect(authorize(authReq("billing.manage", "org_1", facts)).allow).toBe(true);
     });
 
-    it("denies member management", () => {
-      expect(authorize(authReq("organization.member.list", "org_1", facts)).allow).toBe(false);
+    it("lists members but does not manage them", () => {
+      expect(authorize(authReq("organization.member.list", "org_1", facts)).allow).toBe(true);
+      expect(authorize(authReq("organization.member.remove", "org_1", facts)).allow).toBe(false);
+      expect(authorize(authReq("organization.member.update_role", "org_1", facts)).allow).toBe(false);
+      expect(authorize(authReq("organization.invitation.create", "org_1", facts)).allow).toBe(false);
+      expect(authorize(authReq("organization.invitation.list", "org_1", facts)).allow).toBe(false);
     });
 
     it("denies project management", () => {
@@ -700,6 +719,7 @@ describe("listEffectivePermissions", () => {
     expect(allowed.map((p) => p.action).sort()).toEqual([
       "organization.config.read",
       "organization.integration.read",
+      "organization.member.list",
       "organization.metering.read",
       "organization.read",
       "organization.webhook.read",
@@ -720,6 +740,7 @@ describe("listEffectivePermissions", () => {
     expect(allowed.map((p) => p.action).sort()).toEqual([
       "billing.manage",
       "billing.read",
+      "organization.member.list",
       "organization.read",
       "page.read",
     ]);

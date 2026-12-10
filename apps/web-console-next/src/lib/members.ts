@@ -1,10 +1,11 @@
 /**
  * The Members list as data: who is shown, in what order, under what name.
  *
- * The members API returns a subject id per member and no name or email
- * (`PublicMember`). The signed-in person's own row is filled in from their
- * profile; everyone else is shown by the id the API gave, never a made-up
- * name. Dependency-free.
+ * The members API returns each member's display name and email
+ * (`PublicMember`). A member is shown by their name, with the email beside
+ * it; by the email alone when they have set no name; and by the id the API
+ * gave only when it could name neither (a service principal, or a moment the
+ * API could not look names up). Dependency-free.
  */
 
 import { workspaceRoleOf, type RoleAssignmentLike } from "./roles";
@@ -16,6 +17,8 @@ export interface MemberLike {
   status: string;
   joinedAt: string;
   roles: ReadonlyArray<RoleAssignmentLike>;
+  displayName?: string | null;
+  email?: string | null;
 }
 
 export interface MeLike {
@@ -30,10 +33,18 @@ export interface MemberRow {
   name: string;
   /** A second, quieter value on the same line (the person's email), if known. */
   detail: string | null;
-  /** True when `name` is an id rather than a person's name. */
+  /** True when `name` is an id rather than a person's name or email. */
   nameIsId: boolean;
+  /** What the person's circle is drawn from; null when nobody is named. */
+  displayName: string | null;
+  email: string | null;
   isSelf: boolean;
   role: string | null;
+}
+
+function clean(value: string | null | undefined): string | null {
+  const trimmed = (value ?? "").trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 /** Rows for the list: the signed-in person first, then by when they joined. */
@@ -42,14 +53,19 @@ export function memberRows(members: ReadonlyArray<MemberLike>, me: MeLike | null
     .filter((m) => m.status === "active")
     .map((m) => {
       const isSelf = me !== null && m.subjectType === "user" && m.subjectId === me.id;
-      const display = isSelf ? me!.displayName?.trim() || null : null;
+      // The person's own profile is the freshest word on their own row (they
+      // may have just renamed themselves in My account).
+      const displayName = isSelf ? clean(me!.displayName) : clean(m.displayName);
+      const email = isSelf ? clean(me!.email) : clean(m.email);
       return {
         joinedAt: m.joinedAt,
         row: {
           id: m.id,
-          name: isSelf ? (display ?? me!.email) : m.subjectId,
-          detail: isSelf && display ? me!.email : null,
-          nameIsId: !isSelf,
+          name: displayName ?? email ?? m.subjectId,
+          detail: displayName ? email : null,
+          nameIsId: displayName === null && email === null,
+          displayName,
+          email,
           isSelf,
           role: workspaceRoleOf(m.roles),
         } satisfies MemberRow,

@@ -3,10 +3,14 @@
  *
  * The values on the wire are the baseline's organization roles, unchanged
  * (`packages/contracts/src/membership.ts`); only the labels are Keeper's. The
- * permission rules mirror `packages/policy-engine`: inviting, listing members,
- * changing a role and removing a member are granted to `owner` and `admin`
- * only. The API is what enforces them; this file is why the app does not show
- * a control that would be refused.
+ * permission rules mirror `packages/policy-engine`: every member may see the
+ * members; inviting, changing a role, removing a member and renaming the
+ * workspace are granted to `owner` and `admin` only. The API is what enforces
+ * them; this file is why the app does not show a control that would be
+ * refused.
+ *
+ * The signed-in person's role is a fact the API states: every workspace it
+ * returns carries `role`. Nothing here is worked out from which requests fail.
  *
  * Dependency-free.
  */
@@ -49,6 +53,11 @@ export function workspaceRoleOf(roles: ReadonlyArray<RoleAssignmentLike>): strin
 
 /** Owners and admins invite, change roles and remove members. */
 export function canManageMembers(role: string | null | undefined): boolean {
+  return role === "owner" || role === "admin";
+}
+
+/** Owners and admins rename the workspace. */
+export function canRenameWorkspace(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";
 }
 

@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { ChevronsLeft, Home, Search, Settings, UserPlus, type LucideIcon } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
-import { useMembers } from "@/lib/use-members";
+import { canManageMembers } from "@/lib/roles";
 import { useShortcutHint } from "@/lib/use-shortcut-hint";
 import { buildSidebarNav, isNavActive, type NavIcon, type NavItem } from "@/lib/nav";
 import { useFrame } from "./frame-context";
@@ -85,10 +85,11 @@ export function Sidebar({
   onNavigate?: () => void;
 }) {
   const { workspace, openSearch, openSettings } = useFrame();
-  const { canManage } = useMembers(workspace.id);
+  // The person's role comes with the workspace; nothing is asked to learn it.
+  const canInvite = canManageMembers(workspace.role);
   const nav = React.useMemo(
-    () => buildSidebarNav(workspace.slug, { canInvite: canManage }),
-    [workspace.slug, canManage],
+    () => buildSidebarNav(workspace.slug, { canInvite }),
+    [workspace.slug, canInvite],
   );
   const sidebarHint = useShortcutHint("\\");
 

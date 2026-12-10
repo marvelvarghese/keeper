@@ -3,9 +3,15 @@ import { errorResponse, withEdgeTimings } from "./http.js";
 import { replayOrExecute } from "./idempotency.js";
 import { resolveActor } from "./resolve-actor.js";
 import { createTimings } from "@saas/contracts/timing";
+import { APP_ORIGIN_HEADER, resolveAppOrigin } from "./app-origin.js";
+import { withMemberNames } from "./member-names.js";
+
+/** What an invitation link may show its holder (KP-6); a signed-in caller, no org in the path. */
+export const INVITATION_PREVIEW_PATH = "/v1/invitations/preview";
 
 const ORG_ROUTES: Record<string, string> = {
   "/v1/organizations": "POST|GET",
+  [INVITATION_PREVIEW_PATH]: "POST",
 };
 
 const ORG_ID_RE = /^\/v1\/organizations\/[^/]+$/;
@@ -67,11 +73,15 @@ export async function handleOrgRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
-  if (ORG_ID_RE.test(pathname) && !ORG_API_KEYS_RE.test(pathname) && !ORG_API_KEY_ID_RE.test(pathname) && request.method !== "GET") {
+  // GET reads an organization; PATCH renames it (KP-6).
+  if (ORG_ID_RE.test(pathname) && !ORG_API_KEYS_RE.test(pathname) && !ORG_API_KEY_ID_RE.test(pathname) && request.method !== "GET" && request.method !== "PATCH") {
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
-  return replayOrExecute(request, requestId, env, "org", async () => {
+  // The preview takes guesses at a secret, so it has its own, tighter budget
+  // and does not spend the caller's `org` one.
+  const family = pathname === INVITATION_PREVIEW_PATH ? "invitation" : "org";
+  return replayOrExecute(request, requestId, env, family, async () => {
 
     if (!env.IDENTITY_WORKER) {
       return errorResponse(
@@ -103,7 +113,12 @@ export async function handleOrgRoute(
     headers.set("x-actor-subject-id", sessionResult.subjectId);
     headers.set("x-actor-subject-type", sessionResult.subjectType);
     headers.set("x-actor-email", sessionResult.email);
-    if (sessionResult.orgId) {
+    // An invitation's email links back to the app: tell membership-worker
+    // where that is (./app-origin.ts). Set here and only here; a client's own
+    // `x-app-origin` is not among the forwarded headers.
+    if (ORG_INVITATIONS_RE.test(pathname) && request.method === "POST") {
+      const appOrigin = resolveAppOrigin(request, env);
+      if (appOrigin) headers.set(APP_ORIGIN_HEADER, appOrigin);
     }
     for (const name of FORWARDED_HEADERS) {
       if (name === "x-request-id") continue;
@@ -127,7 +142,13 @@ export async function handleOrgRoute(
     }
 
     try {
-      const downstream = await timings.measure("edge_downstream", () => targetWorker.fetch(target.toString(), init));
+      let downstream = await timings.measure("edge_downstream", () => targetWorker.fetch(target.toString(), init));
+      // Members by name: membership has authorized and answered; identity
+      // says who the users on the page are (./member-names.ts).
+      if (ORG_MEMBERS_RE.test(pathname) && request.method === "GET") {
+        const answered = downstream;
+        downstream = await timings.measure("edge_names", () => withMemberNames(answered, env.IDENTITY_WORKER!, requestId));
+      }
       const res = new Response(downstream.body, {
         status: downstream.status,
         headers: downstream.headers,

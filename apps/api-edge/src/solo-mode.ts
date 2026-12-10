@@ -82,6 +82,8 @@ export function isSoloSuppressed(pathname: string, _method: string): boolean {
   // Org collaboration + credential sub-resources.
   if (ORG_MEMBERS_RE.test(pathname)) return true;
   if (ORG_INVITATIONS_RE.test(pathname)) return true;
+  // The invitation-link preview is part of the same surface.
+  if (pathname === "/v1/invitations/preview") return true;
   if (ORG_API_KEYS_RE.test(pathname)) return true;
 
   return false;

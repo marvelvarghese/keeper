@@ -17,6 +17,7 @@ import type {
   RoleAssignment,
 } from "./types.js";
 import { isUniqueViolation } from "../d1/errors.js";
+import { selectWhereIn } from "../d1/in-list.js";
 
 function mapOrganization(row: Record<string, unknown>): Organization {
   return {
@@ -167,6 +168,21 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         return { ok: true, value: mapOrganization(result.rows[0]!) };
       } catch (err) {
         return safeError("Failed to set organization status", err);
+      }
+    },
+
+    async updateOrganizationName(orgId: string, name: string, updatedAt: Date): Promise<MembershipResult<Organization>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `UPDATE membership_organizations SET name = $2, updated_at = $3 WHERE id = $1 RETURNING *`,
+          [orgId, name, updatedAt.toISOString()],
+        );
+        if (result.rowCount === 0) {
+          return { ok: false, error: { kind: "not_found" } };
+        }
+        return { ok: true, value: mapOrganization(result.rows[0]!) };
+      } catch (err) {
+        return safeError("Failed to rename organization", err);
       }
     },
 
@@ -378,6 +394,24 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       }
     },
 
+    async getActiveMemberBySubject(orgId: string, subjectId: string): Promise<MembershipResult<OrganizationMember>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT * FROM membership_organization_members
+           WHERE org_id = $1 AND subject_id = $2 AND status = 'active'
+           ORDER BY created_at ASC
+           LIMIT 1`,
+          [orgId, subjectId],
+        );
+        if (result.rowCount === 0) {
+          return { ok: false, error: { kind: "not_found" } };
+        }
+        return { ok: true, value: mapMember(result.rows[0]!) };
+      } catch (err) {
+        return safeError("Failed to get member by subject", err);
+      }
+    },
+
     async createInvitation(input: CreateInvitationInput): Promise<MembershipResult<OrganizationInvitation>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
@@ -448,6 +482,22 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         return { ok: true, value: inv };
       } catch (err) {
         return safeError("Failed to get invitation by token", err);
+      }
+    },
+
+    async findInvitationByTokenHash(tokenHash: string): Promise<MembershipResult<OrganizationInvitation>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT id, org_id, email, email_lower, role, status, invited_by, expires_at, accepted_at, revoked_at, created_at
+           FROM membership_organization_invitations WHERE token_hash = $1`,
+          [tokenHash],
+        );
+        if (result.rowCount === 0) {
+          return { ok: false, error: { kind: "not_found" } };
+        }
+        return { ok: true, value: mapInvitation(result.rows[0]!) };
+      } catch (err) {
+        return safeError("Failed to find invitation by token", err);
       }
     },
 
@@ -645,14 +695,16 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         // without a resolvable element-type OID and makes `ANY($array)` throw
         // at bind time — that surfaced as a hard 500 on the members list. A
         // scalar IN list avoids array serialization entirely.
-        const placeholders = subjectIds.map((_, i) => `$${i + 2}`).join(", ");
-        const result = await executor.execute<Record<string, unknown>>(
-          `SELECT * FROM membership_role_assignments
+        // selectWhereIn chunks the list so no statement binds over D1's 100.
+        const rows = await selectWhereIn<Record<string, unknown>>(
+          executor,
+          subjectIds,
+          (placeholders) => `SELECT * FROM membership_role_assignments
            WHERE org_id = $1 AND subject_id IN (${placeholders}) AND revoked_at IS NULL`,
-          [orgId, ...subjectIds],
+          [orgId],
         );
         for (const id of subjectIds) map.set(id, []);
-        for (const row of result.rows) {
+        for (const row of rows) {
           const ra = mapRoleAssignment(row);
           const bucket = map.get(ra.subjectId);
           if (bucket) bucket.push(ra);
@@ -661,6 +713,36 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         return { ok: true, value: map };
       } catch (err) {
         return safeError("Failed to list role assignments for subjects", err);
+      }
+    },
+
+    async listOrganizationRolesForSubject(
+      subjectId: string,
+      orgIds: string[],
+    ): Promise<MembershipResult<Map<string, RoleAssignment[]>>> {
+      const map = new Map<string, RoleAssignment[]>();
+      if (orgIds.length === 0) return { ok: true, value: map };
+      try {
+        // A scalar IN list, chunked under D1's 100-parameter limit: a page of
+        // 100 workspaces plus the subject would otherwise be 101.
+        const rows = await selectWhereIn<Record<string, unknown>>(
+          executor,
+          orgIds,
+          (placeholders) => `SELECT * FROM membership_role_assignments
+           WHERE subject_id = $1 AND org_id IN (${placeholders})
+             AND scope_kind = 'organization' AND revoked_at IS NULL`,
+          [subjectId],
+        );
+        for (const id of orgIds) map.set(id, []);
+        for (const row of rows) {
+          const ra = mapRoleAssignment(row);
+          const bucket = map.get(ra.orgId);
+          if (bucket) bucket.push(ra);
+          else map.set(ra.orgId, [ra]);
+        }
+        return { ok: true, value: map };
+      } catch (err) {
+        return safeError("Failed to list organization roles for subject", err);
       }
     },
 

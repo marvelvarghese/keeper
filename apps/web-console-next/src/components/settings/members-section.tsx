@@ -28,6 +28,7 @@ import {
   roleLabel,
   roleOptionsFor,
 } from "@/lib/roles";
+import { invitePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { useMembers } from "@/lib/use-members";
 import type { InvitationRole, PublicInvitation } from "@saas/contracts/membership";
@@ -36,10 +37,11 @@ import type { InvitationRole, PublicInvitation } from "@saas/contracts/membershi
  * Members: who is in the workspace, what they may do, and who has been asked
  * to join.
  *
- * The members API answers owners and admins only (src/lib/use-members.ts);
- * for everyone else it says the workspace is not found, which here reads as
- * one quiet line. A list that loads means the person may manage it, and their
- * exact role is on their own row.
+ * Everybody in the workspace sees the list, by name. What the signed-in
+ * person may do to it follows from their role, which the API states on the
+ * workspace (`workspace.role`): an owner or admin invites, changes roles,
+ * removes members and sees pending invitations; nobody else is offered those
+ * controls, and nothing is requested that would be refused.
  */
 export function MembersSection({ focusInvite }: { focusInvite: boolean }) {
   const { workspace, user } = useFrame();
@@ -49,14 +51,14 @@ export function MembersSection({ focusInvite }: { focusInvite: boolean }) {
 
   const members = useMembers(orgId);
   const rows = React.useMemo(() => memberRows(members.data ?? [], user), [members.data, user]);
-  // A list that loaded without the person's own row in it (it is paged) still
-  // proves they are at least an admin.
-  const myRole = members.data ? (rows.find((r) => r.isSelf)?.role ?? "admin") : null;
+  const myRole = workspace.role;
   const manage = canManageMembers(myRole);
 
+  // Pending invitations are an owner's and admin's to see; the list is read
+  // whole (it holds answered invitations too, so "pending" may be past a page).
   const invitations = useApiQuery(
     qk.invitations(orgId),
-    () => wrap(async () => (await client.memberships.listInvitations(orgId)).invitations),
+    () => wrap(() => client.memberships.listAllInvitations(orgId)),
     { enabled: manage },
   );
   const pending = React.useMemo(() => pendingInvitations(invitations.data ?? []), [invitations.data]);
@@ -112,11 +114,7 @@ export function MembersSection({ focusInvite }: { focusInvite: boolean }) {
   }
 
   if (!members.data) {
-    // `not_found` for a workspace the frame has already found is the API's
-    // way of saying this role may not list members.
-    return members.error?.code === "not_found" ? (
-      <p className="text-muted-foreground">Only owners and admins can see members.</p>
-    ) : (
+    return (
       <div>
         <p className="text-muted-foreground">Couldn&apos;t load members.</p>
         <Button variant="secondary" className="mt-3" onClick={members.reload}>
@@ -148,8 +146,8 @@ export function MembersSection({ focusInvite }: { focusInvite: boolean }) {
                 aria-hidden
                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-selected text-[10px] font-semibold"
               >
-                {row.isSelf && user ? (
-                  initials(user.displayName, user.email)
+                {row.displayName || row.email ? (
+                  initials(row.displayName, row.email)
                 ) : (
                   <User className="h-3.5 w-3.5 text-muted-foreground" />
                 )}
@@ -305,7 +303,16 @@ function InviteForm({
       return;
     }
     setEmail("");
-    toast(`Invited ${address}`);
+    // An API running with debug delivery sends no email and returns the token
+    // instead: put the link the email would have carried on the clipboard, so
+    // the invitation can still be handed over.
+    const token = r.data.delivery?.token;
+    const copied = token
+      ? await navigator.clipboard
+          ?.writeText(`${window.location.origin}${invitePath(token)}`)
+          .then(() => true, () => false)
+      : false;
+    toast(copied ? "Invite link copied" : `Invited ${address}`);
     onInvited();
   };
 

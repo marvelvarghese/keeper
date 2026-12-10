@@ -478,3 +478,129 @@ describe("toDeliveryStatus", () => {
     expect(status.failedAt).toBeNull();
   });
 });
+
+// ── KP-6: send-only template data ───────────────────────────────────────────
+// An invitation link is a credential. It reaches the provider's render and
+// nothing else: not the stored row, not an event, not a response, not a log.
+describe("transientTemplateData (send-only substitutions)", () => {
+  const SECRET_LINK = "https://app.example.com/invite/" + "c0ffee".repeat(10) + "abcd";
+  const request = {
+    ...baseRequest,
+    templateData: { role: "builder", orgName: "Acme" },
+    transientTemplateData: { inviteUrl: SECRET_LINK },
+    idempotencyKey: "invitation.created:inv_1",
+  };
+
+  function recordingProvider(ok = true) {
+    const sends: ProviderSendContext[] = [];
+    const provider: NotificationProvider = {
+      name: "recording",
+      async send(ctx: ProviderSendContext): Promise<ProviderSendResult> {
+        sends.push(ctx);
+        return ok
+          ? { ok: true, providerMessageId: "msg_1" }
+          : { ok: false, providerMessageId: null, errorReason: "smtp_unreachable" };
+      },
+    };
+    return { provider, sends };
+  }
+
+  async function run(ok = true, repo = createFakeRepo()) {
+    const { provider, sends } = recordingProvider(ok);
+    const emitted: unknown[] = [];
+    const logs: unknown[][] = [];
+    // Capture every console level by hand (ESM jest has no `jest` global here).
+    /* eslint-disable no-console -- this test replaces console to prove nothing is logged */
+    const levels = ["log", "info", "warn", "error", "debug"] as const;
+    const originals = levels.map((level) => console[level]);
+    for (const level of levels) {
+      console[level] = (...args: unknown[]) => {
+        logs.push(args);
+      };
+    }
+    try {
+      const result = await enqueueNotification(
+        {
+          repo,
+          provider,
+          env: fakeEnv,
+          actorType: "user",
+          actorId: "usr_owner",
+          requestId: "req_kp6",
+          now: () => fixedNow,
+          emit: async (_env: Env, input: unknown) => {
+            emitted.push(input);
+          },
+        },
+        request,
+      );
+      return { result, sends, emitted, logs, repo };
+    } finally {
+      levels.forEach((level, i) => {
+        console[level] = originals[i]!;
+      });
+      /* eslint-enable no-console */
+    }
+  }
+
+  it("hands the provider the stored data with the send-only data merged over it", async () => {
+    const { sends } = await run();
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.templateData).toEqual({ role: "builder", orgName: "Acme", inviteUrl: SECRET_LINK });
+  });
+
+  it.each([
+    ["a sent", true],
+    ["a failed", false],
+  ])("keeps it out of the row, the attempts, the events, the response and the logs of %s notification", async (_what, ok) => {
+    const { result, emitted, logs, repo } = await run(ok);
+    const rows = [...repo._store.notifications.values()];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.templateData).toEqual({ role: "builder", orgName: "Acme" });
+    for (const kept of [rows, repo._store.attempts, [...repo._store.idempotency.entries()], emitted, result, logs]) {
+      const text = JSON.stringify(kept);
+      expect(text).not.toContain(SECRET_LINK);
+      expect(text).not.toContain("c0ffee");
+      expect(text).not.toContain("inviteUrl");
+    }
+    expect(emitted.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("sends nothing, and so renders nothing, on an idempotent replay", async () => {
+    const repo = createFakeRepo();
+    await run(true, repo);
+    const again = await run(true, repo);
+    expect(again.sends).toHaveLength(0);
+    expect("outcome" in again.result && again.result.outcome.status).toBe("idempotent_hit");
+    expect(JSON.stringify(again.result)).not.toContain("c0ffee");
+  });
+
+  it("keeps it out of the row of a suppressed recipient", async () => {
+    const repo = createFakeRepo();
+    const original = repo.isSuppressed.bind(repo);
+    repo.isSuppressed = async () => ({ ok: true, value: true });
+    const { sends, emitted } = await run(true, repo);
+    repo.isSuppressed = original;
+    expect(sends).toHaveLength(0);
+    expect(JSON.stringify([...repo._store.notifications.values()])).not.toContain("c0ffee");
+    expect(JSON.stringify(emitted)).not.toContain("c0ffee");
+  });
+
+  it("validates it: an object of bounded strings, and the value is never in the error", () => {
+    expect(validateEnqueueRequest(request).ok).toBe(true);
+    expect(validateEnqueueRequest({ ...request, transientTemplateData: "x" }).errors.transientTemplateData).toBeDefined();
+    expect(validateEnqueueRequest({ ...request, transientTemplateData: null }).errors.transientTemplateData).toBeDefined();
+    expect(validateEnqueueRequest({ ...request, transientTemplateData: ["x"] }).errors.transientTemplateData).toBeDefined();
+
+    const nonString = validateEnqueueRequest({ ...request, transientTemplateData: { inviteUrl: 5 } });
+    expect(nonString.errors["transientTemplateData.inviteUrl"]).toBeDefined();
+
+    const long = "https://app.example.com/invite/" + "z".repeat(2100);
+    const tooLong = validateEnqueueRequest({ ...request, transientTemplateData: { inviteUrl: long } });
+    expect(tooLong.ok).toBe(false);
+    expect(JSON.stringify(tooLong.errors)).not.toContain("zzzz");
+
+    const many = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`k${i}`, "v"]));
+    expect(validateEnqueueRequest({ ...request, transientTemplateData: many }).errors.transientTemplateData).toBeDefined();
+  });
+});

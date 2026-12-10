@@ -14,13 +14,16 @@ import {
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { parseOrgPublicId, orgPublicId, invitationPublicId, generateInvitationToken } from "../ids.js";
 import { enqueueNotification, buildIdempotencyKey, type EnqueueNotificationResult } from "@saas/notifications-client";
+import type { EnqueueNotificationRequest } from "@saas/contracts/notifications";
+import { APP_ORIGIN_HEADER, buildInviteUrl, parseAppOrigin } from "../invite-link.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const INVITATION_EXPIRY_DAYS = 7;
 const MEMBERS_LIMIT_ENTITLEMENT_KEY = "limit.members";
 
 export interface CreateInvitationDeps {
-  repo: Pick<MembershipRepository, "listRoleAssignments" | "createInvitation" | "countBillableMembers">;
+  repo: Pick<MembershipRepository, "listRoleAssignments" | "createInvitation" | "countBillableMembers"> &
+    Partial<Pick<MembershipRepository, "getOrganizationById">>;
   eventsRepo?: Pick<EventsRepository, "appendEventWithAudit">;
   generateToken?: () => Promise<{ raw: string; hash: string }>;
   now?: () => Date;
@@ -56,6 +59,56 @@ function randomHex(bytes: number): string {
     hex += buf[i]!.toString(16).padStart(2, "0");
   }
   return hex;
+}
+
+/**
+ * The `invitation.created` notification for an invitation that has been
+ * written. One builder for both paths below, so they cannot drift.
+ *
+ * `templateData` is stored with the notification row, so it holds only what
+ * may be read back: ids, the role, the expiry, the workspace's name. The
+ * link, which contains the raw token, goes in `transientTemplateData`:
+ * notifications-worker renders it into the message and keeps none of it. The
+ * token itself is never a field of its own, and is not in the idempotency
+ * key.
+ */
+function invitationCreatedNotification(input: {
+  orgUuid: string;
+  orgName: string | null;
+  invitationUuid: string;
+  role: string;
+  expiresAt: Date;
+  invitedBy: string;
+  recipient: string;
+  inviteUrl: string | null;
+  requestId: string;
+}): EnqueueNotificationRequest {
+  return {
+    orgId: input.orgUuid,
+    category: "invitation",
+    templateKey: "invitation.created",
+    templateData: {
+      role: input.role,
+      invitationId: invitationPublicId(input.invitationUuid),
+      expiresAt: input.expiresAt.toISOString(),
+      invitedBy: input.invitedBy,
+      orgId: orgPublicId(input.orgUuid),
+      orgName: input.orgName,
+    },
+    ...(input.inviteUrl ? { transientTemplateData: { inviteUrl: input.inviteUrl } } : {}),
+    recipient: {
+      channel: "email",
+      address: input.recipient,
+    },
+    // Stripe-quality idempotency: a retry of this same post-commit enqueue
+    // (same invitation id, same logical invitation create) must collapse to
+    // one notification row + one provider attempt. The invitation id is the
+    // durable UUID materialised by the prior `createInvitation` commit —
+    // stable across retries, scoped per-org, never secret. Template-scoped
+    // to prevent collision with `invitation.accepted` on the same invitation.
+    idempotencyKey: buildIdempotencyKey("invitation.created", invitationPublicId(input.invitationUuid)),
+    correlationId: input.requestId,
+  };
 }
 
 export async function handleCreateInvitation(
@@ -97,6 +150,8 @@ export async function handleCreateInvitation(
 
   const validEmail = (email as string).trim();
   const validRole = role as string;
+  // Where the app is, as api-edge reports it; null means no link can be built.
+  const appOrigin = parseAppOrigin(request.headers.get(APP_ORIGIN_HEADER));
 
   if (!deps && !env.PLATFORM_DB) {
     return errorResponse("internal_error", "Database not configured", 503, requestId);
@@ -211,7 +266,7 @@ export async function handleCreateInvitation(
         });
 
         if (!createResult.ok) {
-          return { createResult };
+          return { createResult, orgName: null };
         }
 
         const eventResult = await txEventsRepo.appendEventWithAudit({
@@ -240,7 +295,10 @@ export async function handleCreateInvitation(
           throw new Error("event_append_failed");
         }
 
-        return { createResult };
+        // The workspace's name, for the email. Best-effort: an invitation
+        // that was written is still sent when the name cannot be read.
+        const orgResult = await txRepo.getOrganizationById(orgUuid);
+        return { createResult, orgName: orgResult.ok ? orgResult.value.name : null };
       });
 
       if (!result.createResult.ok) {
@@ -272,10 +330,11 @@ export async function handleCreateInvitation(
       // `local_debug` provider rows during developer flows (mirrors the
       // identity-worker choice).
       //
-      // No raw token leaves the worker boundary in `templateData`. Only
-      // redaction-safe, code-controlled fields are forwarded; the raw token
-      // remains in the existing `delivery: { mode: "local_debug", token }`
-      // response-body path only.
+      // The raw token leaves this worker in exactly two places: inside the
+      // link, as send-only data the notifications worker renders and does
+      // not store (see invitationCreatedNotification), and, under debug
+      // delivery only, in the existing `delivery: { mode: "local_debug",
+      // token }` response body. Never in `templateData`, an event or a log.
       if (!isDebug) {
         const enqueueFn = deps?.enqueueNotification ?? enqueueNotification;
         await enqueueFn(
@@ -286,35 +345,17 @@ export async function handleCreateInvitation(
             actorSubjectId: actor.subjectId,
             requestId,
           },
-          {
-            orgId: orgUuid,
-            category: "invitation",
-            templateKey: "invitation.created",
-            templateData: {
-              role: validRole,
-              invitationId: invitationPublicId(inv.id),
-              expiresAt: inv.expiresAt.toISOString(),
-              invitedBy: inv.invitedBy,
-              orgId: orgPublicId(orgUuid),
-            },
-            recipient: {
-              channel: "email",
-              address: validEmail.toLowerCase(),
-            },
-            // Stripe-quality idempotency: a retry of this same
-            // post-commit enqueue (same `inv.id`, same logical
-            // invitation create) must collapse to one notification
-            // row + one provider attempt. `inv.id` is the durable
-            // UUID materialised inside the prior `txRepo.createInvitation`
-            // commit — stable across retries, scoped per-org, never
-            // secret. Template-scoped to prevent collision with
-            // `invitation.accepted` on the same invitation.
-            idempotencyKey: buildIdempotencyKey(
-              "invitation.created",
-              invitationPublicId(inv.id),
-            ),
-            correlationId: requestId,
-          },
+          invitationCreatedNotification({
+            orgUuid,
+            orgName: result.orgName,
+            invitationUuid: inv.id,
+            role: validRole,
+            expiresAt: inv.expiresAt,
+            invitedBy: inv.invitedBy,
+            recipient: validEmail.toLowerCase(),
+            inviteUrl: appOrigin ? buildInviteUrl(appOrigin, rawToken) : null,
+            requestId,
+          }),
         );
       }
 
@@ -391,6 +432,7 @@ export async function handleCreateInvitation(
     // (older unit tests that predate notifications) MUST NOT attempt an
     // enqueue. DEBUG_DELIVERY short-circuit matches the real path.
     if (!isDebug && deps?.enqueueNotification) {
+      const orgResult = repo.getOrganizationById ? await repo.getOrganizationById(orgUuid) : null;
       await deps.enqueueNotification(
         env,
         {
@@ -399,29 +441,18 @@ export async function handleCreateInvitation(
           actorSubjectId: actor.subjectId,
           requestId,
         },
-        {
-          orgId: orgUuid,
-          category: "invitation",
-          templateKey: "invitation.created",
-          templateData: {
-            role: validRole,
-            invitationId: invitationPublicId(inv.id),
-            expiresAt: inv.expiresAt.toISOString(),
-            invitedBy: inv.invitedBy,
-            orgId: orgPublicId(orgUuid),
-          },
-          recipient: {
-            channel: "email",
-            address: validEmail.toLowerCase(),
-          },
-          // Same idempotency contract as the transactional path; see
-          // the comment block above for the full rationale.
-          idempotencyKey: buildIdempotencyKey(
-            "invitation.created",
-            invitationPublicId(inv.id),
-          ),
-          correlationId: requestId,
-        },
+        // Same request as the transactional path; see the builder above.
+        invitationCreatedNotification({
+          orgUuid,
+          orgName: orgResult?.ok ? orgResult.value.name : null,
+          invitationUuid: inv.id,
+          role: validRole,
+          expiresAt: inv.expiresAt,
+          invitedBy: inv.invitedBy,
+          recipient: validEmail.toLowerCase(),
+          inviteUrl: appOrigin ? buildInviteUrl(appOrigin, rawToken) : null,
+          requestId,
+        }),
       );
     }
 

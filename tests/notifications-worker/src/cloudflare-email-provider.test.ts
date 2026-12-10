@@ -172,10 +172,90 @@ describe("email templates", () => {
     );
 
     expect(rendered).not.toBeNull();
-    expect(rendered!.subject).toBe("You have been invited to an organization on Acme");
+    expect(rendered!.subject).toBe("You have been invited to a workspace on Acme");
     expect(rendered!.text).toContain("as admin");
     expect(rendered!.text).toContain("expires at");
     expect(rendered!.html).toContain("as admin");
+    // No link was given: the sentence that needs none, and no anchor.
+    expect(rendered!.text).toContain("Sign in with this email address to view and accept the invitation.");
+    expect(rendered!.html).not.toContain("<a ");
+  });
+
+  // KP-6: the invitation email carries the link that accepts it.
+  describe("invitation.created with an invite link", () => {
+    const LINK = "https://app.example.com/invite/" + "ab".repeat(32);
+    const data = {
+      role: "builder",
+      invitationId: "inv_abc",
+      expiresAt: "2026-06-19T00:00:00.000Z",
+      invitedBy: "user_123",
+      orgId: "org_456",
+      orgName: "Acme Design",
+      inviteUrl: LINK,
+    };
+
+    test("names the workspace and links to <app origin>/invite/<token>", () => {
+      const rendered = renderEmailTemplate("invitation.created", data, { brandName: "Keeper" })!;
+      expect(rendered.subject).toBe("You have been invited to Acme Design on Keeper");
+      expect(rendered.text).toContain("You have been invited to join Acme Design as builder.");
+      expect(rendered.text.split("\n")).toContain(LINK);
+      expect(rendered.html).toContain(`href="${LINK}"`);
+      expect(rendered.html).toContain(">Join Acme Design</a>");
+    });
+
+    test("keeps the token out of the subject", () => {
+      const rendered = renderEmailTemplate("invitation.created", data)!;
+      expect(rendered.subject).not.toContain("ab".repeat(32));
+      expect(rendered.subject).toBe("You have been invited to Acme Design");
+    });
+
+    test("cannot be given a second header line by a workspace name", () => {
+      const rendered = renderEmailTemplate("invitation.created", {
+        ...data,
+        orgName: "Acme\r\nBcc: victim@example.com\u0085\u2028X-Evil: 1",
+      }, { brandName: "Keeper" })!;
+      expect(rendered.subject).not.toMatch(/[\r\n\u0085\u2028\u2029]/u);
+      expect(rendered.subject.split(/\r?\n/)).toHaveLength(1);
+      expect(rendered.subject).toBe("You have been invited to Acme Bcc: victim@example.com X-Evil: 1 on Keeper");
+    });
+
+    test("strips control and bidi characters and collapses whitespace in the name", () => {
+      const rendered = renderEmailTemplate("invitation.created", {
+        ...data,
+        orgName: "  Ac\u0000me\u202E   \t Design\u2066 ",
+      })!;
+      expect(rendered.subject).toBe("You have been invited to Acme Design");
+      expect(rendered.text).toContain("You have been invited to join Acme Design as builder.");
+    });
+
+    test("falls back to a workspace when the name is only control characters", () => {
+      const rendered = renderEmailTemplate("invitation.created", { ...data, orgName: "\r\n\u0000\u202E" })!;
+      expect(rendered.subject).toBe("You have been invited to a workspace");
+    });
+
+    test("escapes a workspace name and a link that carry markup", () => {
+      const rendered = renderEmailTemplate("invitation.created", {
+        ...data,
+        orgName: '<img src=x onerror=1> & "Co"',
+        inviteUrl: 'https://app.example.com/invite/x"><script>alert(1)</script>',
+      })!;
+      expect(rendered.html).not.toContain("<img");
+      expect(rendered.html).not.toContain("<script>");
+      expect(rendered.html).toContain("&lt;img src=x onerror=1&gt; &amp; &quot;Co&quot;");
+    });
+
+    test.each([
+      ["a javascript: address", "javascript:alert(1)"],
+      ["a data: address", "data:text/html,hi"],
+      ["a bare path", "/invite/abc"],
+      ["not an address", "click here"],
+    ])("renders no link for %s", (_what, inviteUrl) => {
+      const rendered = renderEmailTemplate("invitation.created", { ...data, inviteUrl })!;
+      expect(rendered.html).not.toContain("<a ");
+      expect(rendered.html).not.toContain("javascript:");
+      expect(rendered.text).not.toContain(inviteUrl);
+      expect(rendered.text).toContain("Sign in with this email address to view and accept the invitation.");
+    });
   });
 
   test("renders invitation.accepted with the granted role", () => {

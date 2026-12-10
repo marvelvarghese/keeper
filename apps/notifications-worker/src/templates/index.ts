@@ -107,22 +107,59 @@ const renderMagicLink: TemplateRenderer = (data, opts) => {
   return { subject, html, text };
 };
 
+/**
+ * A link a template may render: an absolute http(s) URL, or "" when the value
+ * is anything else. The link arrives as send-only data from a trusted worker,
+ * but a template still never writes a `javascript:` (or malformed) href.
+ */
+function httpUrl(raw: string): string {
+  if (!raw) return "";
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
+const CONTROL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu;
+
+/**
+ * A value that goes into the Subject: whitespace runs (CR and LF among them)
+ * become one space, control and bidi characters go, and the ends are trimmed.
+ * The membership worker already refuses such names; this is defence in depth,
+ * so no stored or forwarded name can start a second header line.
+ */
+function headerSafe(value: string): string {
+  return value.replace(/\s+/gu, " ").replace(CONTROL_OR_BIDI, "").replace(/\s+/gu, " ").trim();
+}
+
 const renderInvitationCreated: TemplateRenderer = (data, opts) => {
   const role = str(data, "role");
+  const orgName = headerSafe(str(data, "orgName"));
   const expires = formatTimestamp(str(data, "expiresAt"));
+  // `<app origin>/invite/<token>` (KP-6). Present only at send time: it is
+  // never part of the stored template data, so a render from a stored row has
+  // no link and falls back to the sign-in sentence.
+  const inviteUrl = httpUrl(str(data, "inviteUrl"));
   const brand = opts.brandName ?? "";
+  const place = orgName || "a workspace";
   const subject = brand
-    ? `You have been invited to an organization on ${brand}`
-    : "You have been invited to an organization";
+    ? `You have been invited to ${place} on ${brand}`
+    : `You have been invited to ${place}`;
   const roleLineText = role
-    ? `You have been invited to join an organization as ${role}.`
-    : "You have been invited to join an organization.";
+    ? `You have been invited to join ${place} as ${role}.`
+    : `You have been invited to join ${place}.`;
   const expiryLineText = expires ? `The invitation expires at ${expires}.` : "";
+  const actionLineText = inviteUrl
+    ? "Open this link and sign in with this email address to join:"
+    : "Sign in with this email address to view and accept the invitation.";
 
   const text = [
     roleLineText,
+    actionLineText,
+    inviteUrl,
     expiryLineText,
-    "Sign in with this email address to view and accept the invitation.",
     "If you were not expecting this invitation, you can safely ignore this email.",
   ]
     .filter((line) => line.length > 0)
@@ -132,10 +169,16 @@ const renderInvitationCreated: TemplateRenderer = (data, opts) => {
     "You have been invited",
     [
       `<p style="margin:0 0 16px;font-size:14px;">${escapeHtml(roleLineText)}</p>`,
+      inviteUrl
+        ? [
+            `<p style="margin:0 0 16px;"><a href="${escapeHtml(inviteUrl)}" style="display:inline-block;padding:10px 16px;border-radius:6px;background:#2f6feb;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;">Join ${escapeHtml(place)}</a></p>`,
+            '<p style="margin:0 0 8px;font-size:13px;color:#6b6b80;">Sign in with this email address. If the button does not work, open this link:</p>',
+            `<p style="margin:0 0 16px;font-size:13px;word-break:break-all;"><a href="${escapeHtml(inviteUrl)}" style="color:#2f6feb;">${escapeHtml(inviteUrl)}</a></p>`,
+          ].join("")
+        : `<p style="margin:0 0 8px;font-size:14px;">${escapeHtml(actionLineText)}</p>`,
       expiryLineText
         ? `<p style="margin:0 0 16px;font-size:13px;color:#6b6b80;">${escapeHtml(expiryLineText)}</p>`
         : "",
-      '<p style="margin:0 0 8px;font-size:14px;">Sign in with this email address to view and accept the invitation.</p>',
       '<p style="margin:0;font-size:13px;color:#6b6b80;">If you were not expecting this invitation, you can safely ignore this email.</p>',
     ].join(""),
     escapeHtml(brand ? `Sent by ${brand}` : "This is an automated email."),

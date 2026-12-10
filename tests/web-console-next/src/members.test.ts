@@ -32,10 +32,59 @@ describe("memberRows", () => {
     expect(self).toMatchObject({ name: "ada@example.com", detail: null, isSelf: true });
   });
 
-  it("shows everyone else by the id the API returned, and invents nothing", () => {
+  it("shows a member the API could not name by their id, and invents nothing", () => {
     const others = memberRows(members, me).slice(1);
     expect(others.map((r) => r.name)).toEqual(["usr_a", "usr_b"]);
-    for (const row of others) expect(row).toMatchObject({ detail: null, nameIsId: true, isSelf: false });
+    for (const row of others) {
+      expect(row).toMatchObject({ detail: null, nameIsId: true, isSelf: false, displayName: null, email: null });
+    }
+  });
+
+  // KP-6: the API names each member.
+  it("shows everyone by name, with their email beside it", () => {
+    const named = [
+      { ...member("mem_2", "usr_b", "builder", "2026-03-01T00:00:00Z"), displayName: "Bo Diaz", email: "bo@example.com" },
+      member("mem_1", "usr_me", "owner", "2026-01-01T00:00:00Z"),
+    ];
+    expect(memberRows(named, me)[1]).toMatchObject({
+      name: "Bo Diaz",
+      detail: "bo@example.com",
+      nameIsId: false,
+      displayName: "Bo Diaz",
+      email: "bo@example.com",
+      isSelf: false,
+    });
+  });
+
+  it("shows a member with no display name by their email alone", () => {
+    const rows = memberRows(
+      [{ ...member("mem_2", "usr_b", "viewer", "2026-03-01T00:00:00Z"), displayName: "  ", email: "bo@example.com" }],
+      me,
+    );
+    expect(rows[0]).toMatchObject({ name: "bo@example.com", detail: null, nameIsId: false });
+  });
+
+  it("falls back to the id only when the API sent neither a name nor an email", () => {
+    const rows = memberRows(
+      [{ ...member("mem_2", "sp_robot", "admin", "2026-03-01T00:00:00Z"), subjectType: "service_principal", displayName: null, email: null }],
+      me,
+    );
+    expect(rows[0]).toMatchObject({ name: "sp_robot", nameIsId: true });
+  });
+
+  it("names the signed-in person from their profile even when the list is a moment behind", () => {
+    const rows = memberRows(
+      [{ ...member("mem_1", "usr_me", "owner", "2026-01-01T00:00:00Z"), displayName: "Old Name", email: "ada@example.com" }],
+      me,
+    );
+    expect(rows[0]).toMatchObject({ name: "Ada Lovelace", detail: "ada@example.com" });
+  });
+
+  it("lists a workspace of more than fifty in full", () => {
+    const many = Array.from({ length: 130 }, (_, i) =>
+      member(`mem_${i}`, `usr_${i}`, "viewer", `2026-01-01T00:00:${String(i % 60).padStart(2, "0")}Z`),
+    );
+    expect(memberRows(many, me)).toHaveLength(130);
   });
 
   it("does not take a service principal with the same id for the person", () => {
