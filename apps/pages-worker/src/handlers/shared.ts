@@ -2,11 +2,12 @@ import { PAGE_ERROR_CODES, PAGE_JSON_BODY_MAX_BYTES } from "@saas/contracts/page
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
-import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
+import { createPagesRepository, type Page, type PageFile, type PagesRepository } from "@saas/db/pages";
 import type { ActorContext } from "../authz.js";
 import type { Env } from "../env.js";
+import { createR2FileStore, type FileStore } from "../files/store.js";
 import { errorResponse, validationError } from "../http.js";
-import { orgPublicId, pagePublicId } from "../ids.js";
+import { filePublicId, orgPublicId, pagePublicId } from "../ids.js";
 
 /** What the router hands every organization-scoped handler. */
 export interface RouteContext {
@@ -184,4 +185,53 @@ export async function appendPageEvent(
 
 export function pageLabel(page: Page): string {
   return page.title ? `"${page.title}"` : "an untitled page";
+}
+
+export function resolveFileStore(env: Env): FileStore | null {
+  if (env.FILE_STORE) return env.FILE_STORE;
+  if (env.FILES) return createR2FileStore(env.FILES);
+  return null;
+}
+
+export type FileEventType = "file.uploaded" | "file.deleted";
+
+export async function appendFileEvent(
+  executor: SqlExecutor,
+  ctx: RouteContext,
+  type: FileEventType,
+  file: PageFile,
+  description: string,
+): Promise<boolean> {
+  const result = await createEventsRepository(executor).appendEventWithAudit({
+    event: {
+      id: crypto.randomUUID(),
+      type,
+      version: 1,
+      source: "pages-worker",
+      occurredAt: new Date(),
+      actorType: ctx.actor.subjectType,
+      actorId: ctx.actor.subjectId,
+      orgId: ctx.orgId,
+      subjectKind: "file",
+      subjectId: file.id,
+      subjectName: file.name,
+      requestId: ctx.requestId,
+      // Public ids and display metadata only — never r2Key.
+      payload: {
+        fileId: filePublicId(file.id),
+        pageId: pagePublicId(file.pageId),
+        orgId: orgPublicId(ctx.orgId),
+        name: file.name,
+        mime: file.mime,
+        size: file.size,
+        kind: file.kind,
+      },
+    },
+    audit: {
+      id: crypto.randomUUID(),
+      category: "pages",
+      description,
+    },
+  });
+  return result.ok;
 }

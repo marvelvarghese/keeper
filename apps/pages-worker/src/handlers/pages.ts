@@ -1,14 +1,15 @@
-import { PAGE_ERROR_CODES } from "@saas/contracts/pages";
+import { COVER_PRESETS, PAGE_ERROR_CODES } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
 import type { Page, PagesResult, UpdatePageInput } from "@saas/db/pages";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { pagePublicId, parsePagePublicId } from "../ids.js";
+import { pagePublicId, parseFilePublicId, parsePagePublicId } from "../ids.js";
 import { decodePositionCursor, encodePositionCursor, parsePageParams } from "../pagination.js";
 import { keyAfter, keyBetween } from "../positions.js";
 import { toPublicCrumb, toPublicPage } from "../present.js";
 import {
+  appendFileEvent,
   appendPageEvent,
   pageInTrash,
   pageLabel,
@@ -16,6 +17,7 @@ import {
   POSITION_ATTEMPTS,
   positionConflict,
   readSmallJsonObject,
+  resolveFileStore,
   unavailable,
   withDatabase,
   type RouteContext,
@@ -24,6 +26,7 @@ import {
 const TITLE_MAX = 500;
 const ICON_MAX = 200;
 const COVER_MAX = 500;
+const VALID_COVER_PRESETS: ReadonlySet<string> = new Set(COVER_PRESETS);
 
 type Fields = Record<string, string[]>;
 
@@ -246,6 +249,22 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
   const title = readText(body, "title", TITLE_MAX, false, fields);
   const icon = readText(body, "icon", ICON_MAX, true, fields);
   const cover = readText(body, "cover", COVER_MAX, true, fields);
+  let coverFileId: Uuid | null = null;
+  if (typeof cover === "string") {
+    if (cover.startsWith("preset:")) {
+      const preset = cover.slice("preset:".length);
+      if (!VALID_COVER_PRESETS.has(preset)) {
+        fields.cover = [`Cover preset must be one of: ${COVER_PRESETS.join(", ")}`];
+      }
+    } else {
+      const parsed = parseFilePublicId(cover);
+      if (!parsed) {
+        fields.cover = ["Cover must be null, a preset:<name>, or a file_<32hex> id"];
+      } else {
+        coverFileId = parsed;
+      }
+    }
+  }
   const parentId = readPageId(body.parentId, true);
   if (parentId === false) fields.parentId = ["Must be a page id, or null for the top level"];
   const afterId = readPageId(body.afterId, false);
@@ -273,6 +292,15 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
     const current = await repo.getPage(orgId, pageId);
     if (!current.ok) return current.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (current.value.trashedAt) return pageInTrash(requestId);
+
+    if (coverFileId) {
+      const file = await repo.getFile(orgId, coverFileId);
+      if (!file.ok) {
+        return file.error.kind === "not_found"
+          ? validationError(requestId, { cover: ["Cover file must exist in this workspace"] })
+          : unavailable(requestId);
+      }
+    }
 
     const targetParent: Uuid | null =
       parentId !== undefined ? parentId : (current.value.parentId as Uuid | null);
@@ -427,8 +455,29 @@ async function purgePage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
       errorResponse("conflict", "Only a page in the trash can be deleted permanently", 409, requestId);
     if (!current.value.trashedAt) return notInTrash();
 
+    const filesToDelete = await repo.listActiveFilesForTrashedSubtree(orgId, pageId);
+    if (!filesToDelete.ok) return unavailable(requestId);
+
     const purged = await repo.purgePage(orgId, pageId);
     if (!purged.ok) return purged.error.kind === "conflict" ? notInTrash() : unavailable(requestId);
+
+    if (filesToDelete.value.length > 0) {
+      const store = resolveFileStore(ctx.env);
+      if (store) {
+        await store
+          .delete(filesToDelete.value.map((file) => file.r2Key))
+          .catch(() => undefined);
+      }
+      for (const file of filesToDelete.value) {
+        await appendFileEvent(
+          executor,
+          ctx,
+          "file.deleted",
+          file,
+          `Deleted file "${file.name}" with purged page`,
+        ).catch(() => false);
+      }
+    }
 
     const audited = await appendPageEvent(
       executor,

@@ -1,13 +1,15 @@
-import type {
-  PageKind,
-  PublicBlock,
-  PublicFavorite,
-  PublicPage,
-  PublicPageCrumb,
-  PublicRecent,
+import {
+  FILE_URL_PREFIX,
+  type PageKind,
+  type PublicBlock,
+  type PublicFavorite,
+  type PublicFile,
+  type PublicPage,
+  type PublicPageCrumb,
+  type PublicRecent,
 } from "@saas/contracts/pages";
-import type { BlockRow, Favorite, Page, PageCrumb, Recent } from "@saas/db/pages";
-import { orgPublicId, pagePublicId } from "./ids.js";
+import type { BlockRow, Favorite, Page, PageCrumb, PageFile, Recent } from "@saas/db/pages";
+import { filePublicId, orgPublicId, pagePublicId } from "./ids.js";
 
 // Rows hold UUIDs; the wire carries `pg_<hex>` / `org_<hex>`.
 
@@ -58,4 +60,20 @@ export function toPublicFavorite(favorite: Favorite): PublicFavorite {
 
 export function toPublicRecent(recent: Recent): PublicRecent {
   return { page: toPublicPage(recent.page), visitedAt: recent.visitedAt.toISOString() };
+}
+
+export function toPublicFile(file: PageFile): PublicFile {
+  const id = filePublicId(file.id);
+  return {
+    id,
+    orgId: orgPublicId(file.orgId),
+    pageId: pagePublicId(file.pageId),
+    name: file.name,
+    mime: file.mime,
+    size: file.size,
+    kind: file.kind,
+    url: `${FILE_URL_PREFIX}${id}`,
+    createdBy: file.createdBy,
+    createdAt: file.createdAt.toISOString(),
+  };
 }

@@ -2,7 +2,7 @@ import { PAGE_DOC_MAX_BYTES, PAGE_ERROR_CODES } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { base64ToBytes, bytesToBase64 } from "../base64.js";
-import { loadDoc, mergeUpdate, readBlocks, type MergeErrorCode } from "../doc/merge.js";
+import { ensureSeeded, loadDoc, mergeUpdate, readBlocks, type MergeErrorCode } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { toPublicBlock } from "../present.js";
 import {
@@ -133,5 +133,21 @@ export async function handleListBlocks(ctx: RouteContext, pageId: Uuid): Promise
       { blocks: blocks.value.blocks.map(toPublicBlock), seq: blocks.value.seq },
       requestId,
     );
+  });
+}
+
+// ── POST /pages/{id}/seed ────────────────────────────────────
+
+export async function handleSeedDoc(ctx: RouteContext, pageId: Uuid): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  if (!(await isAllowed(bindings, actor, orgId, "page.update", requestId, pageId))) return denied(requestId);
+
+  return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    const seeded = await ensureSeeded(executor, { orgId, pageId, actor }, { repo });
+    if (!seeded.ok) return mergeErrorResponse(seeded.error, requestId);
+    return successResponse({ seq: seeded.value.seq }, requestId);
   });
 }

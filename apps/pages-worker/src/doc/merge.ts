@@ -264,6 +264,68 @@ export async function seedDoc(
   return mergeUpdate(db, { ...input, update }, { ...options, skipVersion: true });
 }
 
+/**
+ * Seed a page ONLY if its stored document is still at seq 0.
+ *
+ * Unlike `seedDoc` (which goes through `mergeUpdate` and would re-apply a
+ * blank-doc seed on top of a concurrent winner's document, leaving two roots),
+ * `ensureSeeded` checks `seq` inside its retry loop and returns at once when
+ * `seq > 0`. If two callers race at `seq = 0`, one wins `expectedSeq = 0` and
+ * the loser retries, sees `seq >= 1`, and returns that seq without writing.
+ */
+export async function ensureSeeded(
+  db: SqlExecutor,
+  input: { orgId: Uuid; pageId: Uuid; actor: MergeActor },
+  options: Pick<MergeOptions, "repo" | "now"> = {},
+): Promise<MergeResult<{ seq: number }>> {
+  const repo = options.repo ?? createPagesRepository(db);
+  const clock = options.now ?? (() => new Date());
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const stored = await repo.getPageDoc(input.orgId, input.pageId);
+    if (!stored.ok) {
+      return { ok: false, error: stored.error.kind === "not_found" ? "not_found" : "internal" };
+    }
+    if (stored.value.page.trashedAt) return { ok: false, error: "page_in_trash" };
+    if (stored.value.seq > 0) {
+      return { ok: true, value: { seq: stored.value.seq } };
+    }
+
+    let editor: DocEditor;
+    try {
+      editor = await getEditor();
+    } catch {
+      return { ok: false, error: "internal" };
+    }
+
+    let state: Uint8Array;
+    let blocks: BlockRow[];
+    try {
+      state = appendUpdate(editor, null, [{ type: "paragraph" }]);
+      blocks = projectState(editor, state);
+    } catch {
+      return { ok: false, error: "internal" };
+    }
+
+    const saved = await repo.saveDoc({
+      orgId: input.orgId,
+      pageId: input.pageId,
+      expectedSeq: 0,
+      stateB64: bytesToBase64(state),
+      blocks,
+      actor: input.actor.subjectId,
+      actorType: input.actor.subjectType,
+      now: clock(),
+      version: null,
+    });
+    if (saved.ok) return { ok: true, value: { seq: saved.value.seq } };
+    if (saved.error.kind !== "conflict") return { ok: false, error: "internal" };
+    // Lost the race at seq 0: re-read and observe the winner's seq.
+  }
+
+  return { ok: false, error: "conflict" };
+}
+
 /** The stored document, whole. `seq` is 0 and `state` an empty document for a page that has none. */
 export async function loadDoc(
   db: SqlExecutor,

@@ -262,14 +262,14 @@ describe("PATCH /pages/{id}", () => {
   it("renames and re-decorates, and clears with null", async () => {
     const id = await createPage({ title: "Draft", icon: "📝" });
     const res = await world.call("PATCH", `/pages/${id}`, {
-      body: { title: "Final", icon: null, cover: "file_abc" },
+      body: { title: "Final", icon: null, cover: "preset:sand" },
       actor: BUILDER,
     });
     expect(res.status).toBe(200);
     expect(res.body.data.page).toMatchObject({
       title: "Final",
       icon: null,
-      cover: "file_abc",
+      cover: "preset:sand",
       updatedBy: BUILDER_ID,
       createdBy: OWNER_ID,
     });

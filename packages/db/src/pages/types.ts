@@ -97,6 +97,38 @@ export interface Recent {
   visitedAt: Date;
 }
 
+// ── Uploaded files ───────────────────────────────────────────
+
+export type PageFileKind = "image" | "video" | "audio" | "file";
+
+export interface PageFile {
+  id: string;
+  orgId: string;
+  pageId: string;
+  r2Key: string;
+  name: string;
+  mime: string;
+  size: number;
+  kind: PageFileKind;
+  createdBy: string;
+  createdAt: Date;
+  deletedAt: Date | null;
+}
+
+export interface CreateFileInput {
+  id: Uuid;
+  orgId: Uuid;
+  pageId: Uuid;
+  r2Key: string;
+  name: string;
+  mime: string;
+  size: number;
+  kind: PageFileKind;
+  /** Public subject id of the uploading actor. */
+  actor: string;
+  createdAt: Date;
+}
+
 // ── The document ─────────────────────────────────────────────
 
 export interface StoredPageDoc {
@@ -235,4 +267,16 @@ export interface PagesRepository {
   saveDoc(input: SaveDocInput): Promise<PagesResult<{ seq: number }>>;
   /** The block projection in document order, with the `seq` it was built from. */
   listBlocks(orgId: Uuid, pageId: Uuid): Promise<PagesResult<{ blocks: BlockRow[]; seq: number }>>;
+
+  /**
+   * Insert a file row guarded on the owning page existing and not being in the
+   * trash. Answers `conflict` on `page` if the page was trashed or removed.
+   */
+  createFile(input: CreateFileInput): Promise<PagesResult<PageFile>>;
+  /** Live (`deleted_at IS NULL`) file row scoped to org; `not_found` otherwise. */
+  getFile(orgId: Uuid, fileId: Uuid): Promise<PagesResult<PageFile>>;
+  /** Live (`deleted_at IS NULL`) file row by id (for signed content route); `not_found` otherwise. */
+  getFileById(fileId: Uuid): Promise<PagesResult<PageFile>>;
+  /** Non-deleted files belonging to any page in a trashed subtree. */
+  listActiveFilesForTrashedSubtree(orgId: Uuid, pageId: Uuid): Promise<PagesResult<PageFile[]>>;
 }
