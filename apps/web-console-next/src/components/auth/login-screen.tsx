@@ -82,7 +82,11 @@ export function LoginScreen() {
 
   return (
     <CenteredScreen heading={`Log in to ${appName()}`}>
-      {leaving || providers.isPending ? (
+      {/* Once a code is on its way the code step stays mounted: signing in
+          swaps the session, which clears the query cache and sends the
+          providers query back to pending, and a skeleton here would remount
+          the step with an empty field before the app navigates. */}
+      {leaving || (providers.isPending && !challenge) ? (
         <div aria-busy>
           <Skeleton className="h-4 w-10" />
           <Skeleton className="mt-1.5 h-9 w-full" />
@@ -235,8 +239,15 @@ function CodeStep({
       setError(signInErrorMessage(r.error, "code"));
       return;
     }
-    // Stay busy: the next thing the person sees is the app.
-    await onSignedIn(r.data.token);
+    // Stay busy, with the code in place: the next thing the person sees is
+    // the app. The field is never cleared on success.
+    try {
+      await onSignedIn(r.data.token);
+    } catch {
+      sending.current = null;
+      setBusy(false);
+      setError("Something went wrong. Try again.");
+    }
   };
 
   return (

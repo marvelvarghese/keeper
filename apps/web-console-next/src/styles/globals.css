@@ -128,6 +128,24 @@
   ::placeholder {
     color: var(--faint);
   }
+  /* A disabled field keeps showing its value (Safari and Chrome otherwise
+     repaint the text in their own grey), and an autofilled one (the sign-in
+     code, an email) keeps the field's surface instead of the browser's light
+     fill, which in dark mode hid the text on a pale block. */
+  input:disabled,
+  textarea:disabled {
+    -webkit-text-fill-color: currentColor;
+  }
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:disabled {
+    -webkit-text-fill-color: var(--foreground);
+    caret-color: var(--foreground);
+    transition:
+      background-color 600000s 0s,
+      color 600000s 0s;
+  }
   /* One focus look everywhere: the accent ring. Inputs draw their own. */
   :focus-visible {
     outline: 2px solid rgb(var(--ring) / 0.6);
