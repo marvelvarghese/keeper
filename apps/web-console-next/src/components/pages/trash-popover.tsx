@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
 import { pageTitle } from "@/lib/page-tree";
 import { pagePath } from "@/lib/routes";
-import { useMembers } from "@/lib/use-members";
+import { canPurgePages } from "@/lib/roles";
 import { usePageActions, useTrash } from "./use-pages";
 
 const ROW =
@@ -73,7 +73,7 @@ function TrashList({ onOpenPage, onDelete }: { onOpenPage: () => void; onDelete:
   const { workspace } = useFrame();
   const { pages, loading, hasMore, loadMore } = useTrash(workspace.id, true);
   const actions = usePageActions(workspace.id, workspace.slug);
-  const { canManage } = useMembers(workspace.id);
+  const canManage = canPurgePages(workspace.role);
   const [query, setQuery] = React.useState("");
 
   const q = query.trim().toLowerCase();

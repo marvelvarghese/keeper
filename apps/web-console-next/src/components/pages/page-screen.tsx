@@ -28,7 +28,7 @@ import type { DocSyncStatus } from "@/lib/doc-sync";
 import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
 import { pagePath, workspaceHomePath } from "@/lib/routes";
-import { useMembers } from "@/lib/use-members";
+import { canPurgePages } from "@/lib/roles";
 import { IconPicker } from "./icon-picker";
 import { useExpanded, useFavorites, usePage, usePageActions } from "./use-pages";
 
@@ -401,7 +401,7 @@ function TrashedBanner({ page }: { page: PublicPage }) {
   const { workspace } = useFrame();
   const router = useRouter();
   const actions = usePageActions(workspace.id, workspace.slug);
-  const { canManage } = useMembers(workspace.id);
+  const canManage = canPurgePages(workspace.role);
   const [confirm, setConfirm] = React.useState(false);
   // A page that went with an enclosing one is restored through that one.
   const root = page.trashedRoot && page.trashedRoot !== page.id ? page.trashedRoot : page.id;
