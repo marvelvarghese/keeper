@@ -65,6 +65,8 @@ interface PerformInput {
   path: string;
   query?: Record<string, string | number | undefined> | undefined;
   body?: unknown;
+  /** Raw binary or stream body (sent without JSON serialization). */
+  rawBody?: BodyInit | undefined;
 }
 
 /**
@@ -130,7 +132,9 @@ export class Transport {
     if (this.auth) applyAuth(headers, this.auth);
 
     let body: BodyInit | undefined;
-    if (input.body !== undefined) {
+    if (input.rawBody !== undefined) {
+      body = input.rawBody;
+    } else if (input.body !== undefined) {
       headers.set("content-type", "application/json");
       body = JSON.stringify(input.body);
     }

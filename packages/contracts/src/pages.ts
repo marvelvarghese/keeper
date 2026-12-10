@@ -318,3 +318,18 @@ export interface GetFileResponse {
 export interface SeedPageDocResponse {
   seq: number;
 }
+
+export interface LinkPreviewRequest {
+  url: string;
+}
+
+export interface LinkPreview {
+  url: string;
+  title: string | null;
+  description: string | null;
+  siteName: string | null;
+}
+
+export interface LinkPreviewResponse {
+  preview: LinkPreview;
+}

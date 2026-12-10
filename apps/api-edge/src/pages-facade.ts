@@ -18,6 +18,10 @@ const ORG_PAGE_ID_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+$`);
 const ORG_PAGE_RESTORE_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/restore$`);
 const ORG_PAGE_DOC_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/doc$`);
 const ORG_PAGE_BLOCKS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/blocks$`);
+const ORG_PAGE_SEED_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/seed$`);
+const ORG_PAGE_FILES_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/files$`);
+const ORG_FILE_ID_RE = new RegExp(`^${ORG}\\/files\\/[^/]+$`);
+const ORG_LINK_PREVIEWS_RE = new RegExp(`^${ORG}\\/link-previews$`);
 const ORG_TRASH_RE = new RegExp(`^${ORG}\\/trash$`);
 const ORG_FAVORITES_RE = new RegExp(`^${ORG}\\/favorites$`);
 const ORG_FAVORITE_ID_RE = new RegExp(`^${ORG}\\/favorites\\/[^/]+$`);
@@ -30,13 +34,23 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_PAGE_RESTORE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_PAGE_DOC_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_PAGE_BLOCKS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_SEED_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_PAGE_FILES_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_FILE_ID_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_LINK_PREVIEWS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_TRASH_RE, methods: new Set(["GET"]) },
   { pattern: ORG_FAVORITES_RE, methods: new Set(["GET"]) },
   { pattern: ORG_FAVORITE_ID_RE, methods: new Set(["PUT", "DELETE"]) },
   { pattern: ORG_RECENTS_RE, methods: new Set(["GET"]) },
 ];
 
-const FORWARDED_HEADERS = ["content-type", "traceparent", "idempotency-key"];
+const FORWARDED_HEADERS = [
+  "content-type",
+  "content-length",
+  "x-file-name",
+  "traceparent",
+  "idempotency-key",
+];
 
 // The methods whose body pages-worker reads. PUT /favorites/{id} carries none.
 const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH"]);
@@ -54,9 +68,20 @@ export function isPageDocSave(pathname: string, method: string): boolean {
   return method === "POST" && ORG_PAGE_DOC_RE.test(pathname);
 }
 
+/**
+ * A binary file upload: `POST …/pages/{id}/files`. Streams unread through the
+ * edge, counts in the `files` rate-limit family, and skips the idempotency
+ * store (a streamed binary body is not replayable).
+ */
+export function isPageFileUpload(pathname: string, method: string): boolean {
+  return method === "POST" && ORG_PAGE_FILES_RE.test(pathname);
+}
+
 /** The rate-limit family a pages request is counted under. */
 export function pagesRouteFamily(pathname: string, method: string): RouteFamily {
-  return isPageDocSave(pathname, method) ? "pages_doc" : "pages";
+  if (isPageDocSave(pathname, method)) return "pages_doc";
+  if (isPageFileUpload(pathname, method)) return "files";
+  return "pages";
 }
 
 export async function handlePagesRoute(
@@ -71,6 +96,8 @@ export async function handlePagesRoute(
   }
 
   const docSave = isPageDocSave(pathname, request.method);
+  const fileUpload = isPageFileUpload(pathname, request.method);
+  const skipIdempotency = docSave || fileUpload;
 
   return replayOrExecute(
     request,
@@ -99,8 +126,8 @@ export async function handlePagesRoute(
       headers.set("x-actor-subject-type", sessionResult.subjectType);
       headers.set("x-actor-email", sessionResult.email);
       for (const name of FORWARDED_HEADERS) {
-        // A document save has no idempotency semantics to hand on.
-        if (docSave && name === "idempotency-key") continue;
+        // Document saves and streamed file uploads have no idempotency store semantics.
+        if (skipIdempotency && name === "idempotency-key") continue;
         const value = request.headers.get(name);
         if (value) headers.set(name, value);
       }
@@ -114,8 +141,8 @@ export async function handlePagesRoute(
       };
 
       // The body is handed on as the stream it arrived as — never read here,
-      // so a document save of well over a megabyte costs the edge no memory
-      // and meets no size limit before pages-worker's own.
+      // so a document save or file upload costs the edge no memory and meets
+      // no size limit before pages-worker's own.
       if (BODY_METHODS.has(request.method)) {
         init.body = request.body;
       }
@@ -129,14 +156,12 @@ export async function handlePagesRoute(
           headers: downstream.headers,
         });
         endTotal();
-        return withEdgeTimings(res, requestId, docSave ? "edge.pages_doc" : "edge.pages", timings);
+        const routeTag = docSave ? "edge.pages_doc" : fileUpload ? "edge.files" : "edge.pages";
+        return withEdgeTimings(res, requestId, routeTag, timings);
       } catch {
         return errorResponse("internal_error", "Pages service unavailable", 503, requestId);
       }
     },
-    // Merging a Yjs update is idempotent by nature: sending it twice changes
-    // nothing. A replay store would add a KV write per save and could hand a
-    // retry an answer (`seq`, the missing diff) that is already out of date.
-    docSave ? { idempotency: "off" } : undefined,
+    skipIdempotency ? { idempotency: "off" } : undefined,
   );
 }

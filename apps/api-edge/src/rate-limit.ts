@@ -60,6 +60,8 @@ export type RouteFamily =
   | "integrations"
   | "pages"
   | "pages_doc"
+  | "files"
+  | "files_read"
   | "invitation";
 
 interface BucketLimits {
@@ -137,6 +139,16 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   pages_doc: {
     identity: { limit: 240, windowSec: 60 },
     org: { limit: 3000, windowSec: 60 },
+  },
+  // `POST …/pages/{id}/files`: binary file uploads (up to 50 MiB).
+  files: {
+    identity: { limit: 30, windowSec: 60 },
+    org: { limit: 300, windowSec: 60 },
+  },
+  // `GET /v1/files/{id}/content`: public signed downloads, keyed per client IP.
+  files_read: {
+    identity: { limit: 600, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
   },
   // `POST /v1/invitations/preview` (KP-6): a signed-in caller presents an
   // invitation token. As tight as `auth`, for the same reason: it is where
@@ -582,12 +594,16 @@ async function deriveIdentityKey(
   request: Request,
   routeFamily: RouteFamily,
 ): Promise<string> {
-  const auth = request.headers.get("authorization");
-  if (auth && auth.startsWith("Bearer ")) {
-    const token = auth.slice("Bearer ".length).trim();
-    if (token.length > 0) {
-      const hash = await sha256Hex(token);
-      return `bearer:${hash.slice(0, 32)}`;
+  // Public signed file downloads are always keyed on client IP so a caller
+  // cannot rotate arbitrary Authorization headers to bypass the IP limit.
+  if (routeFamily !== "files_read") {
+    const auth = request.headers.get("authorization");
+    if (auth && auth.startsWith("Bearer ")) {
+      const token = auth.slice("Bearer ".length).trim();
+      if (token.length > 0) {
+        const hash = await sha256Hex(token);
+        return `bearer:${hash.slice(0, 32)}`;
+      }
     }
   }
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";

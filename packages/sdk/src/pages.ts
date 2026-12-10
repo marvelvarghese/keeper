@@ -2,8 +2,10 @@ import type {
   CreatePageRequest,
   CreatePageResponse,
   DeleteFavoriteResponse,
+  GetFileResponse,
   GetPageDocResponse,
   GetPageResponse,
+  LinkPreviewResponse,
   ListFavoritesResponse,
   ListPageBlocksResponse,
   ListPagesResponse,
@@ -15,9 +17,11 @@ import type {
   PurgePageResponse,
   PutFavoriteResponse,
   RestorePageResponse,
+  SeedPageDocResponse,
   TrashPageResponse,
   UpdatePageRequest,
   UpdatePageResponse,
+  UploadFileResponse,
 } from "@saas/contracts/pages";
 
 import { base64ToBytes, bytesToBase64 } from "./base64.js";
@@ -91,6 +95,14 @@ export interface SavedDoc {
  * the edge ignores the header on this route.
  */
 export type SaveDocOptions = Omit<RequestOptions, "idempotencyKey">;
+
+/** Options for {@link PagesClient.uploadFile}. */
+export interface UploadFileOptions extends Omit<RequestOptions, "idempotencyKey"> {
+  /** Overrides `file.name` (default `"untitled"` for Blobs/Uint8Arrays). */
+  name?: string;
+  /** Overrides `file.type` (default `"application/octet-stream"`). */
+  mime?: string;
+}
 
 /**
  * Pages resource client: the page tree, each page's document and block
@@ -387,6 +399,95 @@ export class PagesClient {
     if (query.limit !== undefined) params.limit = query.limit;
     return this.transport.request<ListRecentsResponse>(
       { method: "GET", path: `${orgPath(orgId)}/recents`, query: params },
+      opts,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Files, seed guard and link previews
+  // -------------------------------------------------------------------------
+
+  /**
+   * POST /v1/organizations/:orgId/pages/:pageId/files
+   *
+   * Uploads a file to a page. The body is sent raw with `Content-Type`,
+   * `Content-Length` and `x-file-name` (URI-encoded).
+   */
+  uploadFile(
+    orgId: string,
+    pageId: string,
+    file: File | Blob | Uint8Array,
+    opts: UploadFileOptions = {},
+  ): Promise<UploadFileResponse> {
+    const isBytes = file instanceof Uint8Array;
+    const size = isBytes ? file.byteLength : file.size;
+    const rawName = opts.name ?? (!isBytes && "name" in file && typeof file.name === "string" ? file.name : "");
+    const name = rawName.trim().length > 0 ? rawName : "untitled";
+    const rawMime = opts.mime ?? (!isBytes && file.type ? file.type : "");
+    const mime = rawMime.trim().length > 0 ? rawMime : "application/octet-stream";
+
+    const headers: Record<string, string> = {
+      ...(opts.headers ?? {}),
+      "content-type": mime,
+      "content-length": String(size),
+      "x-file-name": encodeURIComponent(name),
+    };
+
+    const reqOpts: RequestOptions = withoutIdempotencyKey({ ...opts, headers });
+    // Copy Uint8Array into a fresh ArrayBuffer-backed view so TS DOM BodyInit accepts it.
+    const rawBody: BodyInit = isBytes ? new Uint8Array(file) : file;
+    return this.transport.request<UploadFileResponse>(
+      { method: "POST", path: `${pagePath(orgId, pageId)}/files`, rawBody },
+      reqOpts,
+    );
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/files/:fileId
+   *
+   * Returns file metadata and a short-lived signed `downloadUrl` that can be
+   * fetched without an `Authorization` header.
+   */
+  getFile(
+    orgId: string,
+    fileId: string,
+    opts: RequestOptions = {},
+  ): Promise<GetFileResponse> {
+    return this.transport.request<GetFileResponse>(
+      { method: "GET", path: `${orgPath(orgId)}/files/${encodeURIComponent(fileId)}` },
+      opts,
+    );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/pages/:pageId/seed
+   *
+   * Seeds a page's document only if it is still at `seq = 0`. Safe under
+   * concurrent callers: only one root is ever created.
+   */
+  seed(
+    orgId: string,
+    pageId: string,
+    opts: RequestOptions = {},
+  ): Promise<SeedPageDocResponse> {
+    return this.transport.request<SeedPageDocResponse>(
+      { method: "POST", path: `${pagePath(orgId, pageId)}/seed` },
+      opts,
+    );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/link-previews
+   *
+   * Fetches bookmark metadata (`title`, `description`, `siteName`) for a URL.
+   */
+  linkPreview(
+    orgId: string,
+    url: string,
+    opts: RequestOptions = {},
+  ): Promise<LinkPreviewResponse> {
+    return this.transport.request<LinkPreviewResponse>(
+      { method: "POST", path: `${orgPath(orgId)}/link-previews`, body: { url } },
       opts,
     );
   }
