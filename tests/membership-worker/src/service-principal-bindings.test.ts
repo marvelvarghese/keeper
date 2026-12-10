@@ -95,6 +95,10 @@ function createFakeRepo(opts: {
     async countBillableMembers() { return { ok: true as const, value: 0 }; },
     async listChildOrganizations() { return { ok: true as const, value: [] }; },
     async setOrganizationStatus() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async updateOrganizationName() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async getActiveMemberBySubject() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async findInvitationByTokenHash() { return { ok: false as const, error: { kind: "not_found" as const } }; },
+    async listOrganizationRolesForSubject() { return { ok: true as const, value: new Map() }; },
   };
 }
 

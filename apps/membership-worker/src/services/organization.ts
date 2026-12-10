@@ -1,6 +1,8 @@
+import type { GetOrganizationResponse } from "@saas/contracts/membership";
 import type { MembershipRepository, RoleAssignment } from "@saas/db/membership";
 import type { Uuid } from "@saas/db/ids";
 import { orgPublicId } from "../ids.js";
+import { organizationRoleOf } from "../organization-role.js";
 
 export type PolicyAuthorizer = (
   actor: ActorContext,
@@ -15,12 +17,12 @@ export interface ActorContext {
 }
 
 export interface OrganizationServiceDeps {
-  repo: Pick<MembershipRepository, "listRoleAssignments" | "getOrganizationById">;
+  repo: Pick<MembershipRepository, "listRoleAssignments" | "getOrganizationById" | "getActiveMemberBySubject">;
   now: () => Date;
 }
 
 export type GetOrgResult =
-  | { ok: true; value: { organization: { id: string; name: string; slug: string; createdAt: string } } }
+  | { ok: true; value: GetOrganizationResponse }
   | { ok: false; code: string; message: string; status: number };
 
 export function createOrganizationService(deps: OrganizationServiceDeps) {
@@ -50,6 +52,14 @@ export function createOrganizationService(deps: OrganizationServiceDeps) {
         return { ok: false, code: "not_found", message: "Organization not found", status: 404 };
       }
 
+      // The caller's own role and membership (KP-6), so a client is told what
+      // it may do instead of working it out from which requests are refused.
+      // The member row is only the source of `joinedAt`: a caller authorized
+      // without one (or a read that fails) gets `membership: null`, never an
+      // error on an organization they may read.
+      const role = organizationRoleOf(roleAssignments);
+      const memberResult = role ? await repo.getActiveMemberBySubject(orgUuid, actor.subjectId) : null;
+
       const org = orgResult.value;
       return {
         ok: true,
@@ -59,7 +69,12 @@ export function createOrganizationService(deps: OrganizationServiceDeps) {
             name: org.name,
             slug: org.slug,
             createdAt: org.createdAt.toISOString(),
+            role,
           },
+          membership:
+            role && memberResult?.ok
+              ? { role, joinedAt: memberResult.value.createdAt.toISOString() }
+              : null,
         },
       };
     },

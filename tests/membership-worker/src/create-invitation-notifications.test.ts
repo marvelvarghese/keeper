@@ -75,10 +75,14 @@ function baseRepo() {
   };
 }
 
-function makeRequest(body: unknown): Request {
+function makeRequest(body: unknown, appOrigin?: string): Request {
   return new Request("https://test.local/v1/organizations/" + orgPublicIdStr + "/invitations", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      // What api-edge sets: where the app that sent the invitation is served.
+      ...(appOrigin ? { "x-app-origin": appOrigin } : {}),
+    },
     body: JSON.stringify(body),
   });
 }
@@ -135,6 +139,96 @@ describe("create-invitation → notifications-worker wire (Task 0088)", () => {
     expect(ctx.actorSubjectType).toBe("user");
     expect(ctx.actorSubjectId).toBe("usr_admin");
     expect(ctx.requestId).toBe("req_test");
+  });
+
+  // KP-6: the email carries a link. The link holds the raw token, so it
+  // travels as send-only data and the token is nowhere else in the request.
+  describe("the invite link (KP-6)", () => {
+    function makeEnv(): Env {
+      return {
+        POLICY_WORKER: policyFetcher(true),
+        PLATFORM_DB: {} as D1Database,
+        ENVIRONMENT: "test",
+        DEBUG_DELIVERY: "false",
+        NOTIFICATIONS_WORKER: {} as Fetcher,
+      };
+    }
+
+    async function enqueued(appOrigin: string | undefined, repo: ReturnType<typeof baseRepo> = baseRepo()) {
+      const recorder = makeRecorder();
+      const response = await handleCreateInvitation(
+        makeRequest({ email: "user@test.com", role: "viewer" }, appOrigin),
+        makeEnv(),
+        "req_test",
+        actor,
+        orgPublicIdStr,
+        { repo, generateToken: async () => fakeToken, now: () => fixedNow, enqueueNotification: recorder.fn },
+      );
+      expect(response.status).toBe(201);
+      expect(recorder.calls).toHaveLength(1);
+      return { request: recorder.calls[0]!.request, response };
+    }
+
+    it("sends <app origin>/invite/<token> as send-only data", async () => {
+      const { request } = await enqueued("https://app.example.com");
+      expect(request.transientTemplateData).toEqual({
+        inviteUrl: `https://app.example.com/invite/${RAW_TOKEN}`,
+      });
+    });
+
+    it("keeps the raw token out of everything that is stored or echoed", async () => {
+      const { request, response } = await enqueued("https://app.example.com");
+      const stored: Record<string, unknown> = { ...request };
+      delete stored.transientTemplateData;
+      const serialized = JSON.stringify(stored);
+      expect(serialized).not.toContain(RAW_TOKEN);
+      expect(serialized).not.toContain(fakeToken.hash);
+      expect(request.templateData).not.toHaveProperty("inviteUrl");
+      expect(request.idempotencyKey).not.toContain(RAW_TOKEN);
+      // Not debug delivery: the API response has no token either.
+      expect(await response.text()).not.toContain(RAW_TOKEN);
+    });
+
+    it("builds no link when the edge named no app origin", async () => {
+      const { request } = await enqueued(undefined);
+      expect(request).not.toHaveProperty("transientTemplateData");
+      expect(JSON.stringify(request)).not.toContain(RAW_TOKEN);
+    });
+
+    it.each([
+      ["a path", "https://app.example.com/somewhere"],
+      ["a trailing slash", "https://app.example.com/"],
+      ["plain http", "http://app.example.com"],
+      ["another scheme", "javascript://app.example.com"],
+      ["credentials", "https://user:pass@app.example.com"],
+      ["not a URL", "app.example.com"],
+    ])("builds no link on an origin with %s", async (_what, origin) => {
+      const { request } = await enqueued(origin);
+      expect(request).not.toHaveProperty("transientTemplateData");
+      expect(JSON.stringify(request)).not.toContain(RAW_TOKEN);
+    });
+
+    it("accepts a local development origin over http", async () => {
+      const { request } = await enqueued("http://localhost:3001");
+      expect(request.transientTemplateData).toEqual({
+        inviteUrl: `http://localhost:3001/invite/${RAW_TOKEN}`,
+      });
+    });
+
+    it("names the workspace in the stored template data", async () => {
+      const repo = {
+        ...baseRepo(),
+        getOrganizationById: async () => ({
+          ok: true as const,
+          value: {
+            id: orgUuid, name: "Acme", slug: "acme", slugLower: "acme", status: "active",
+            parentOrgId: null, createdAt: fixedNow, updatedAt: fixedNow,
+          },
+        }),
+      };
+      const { request } = await enqueued("https://app.example.com", repo);
+      expect(request.templateData?.orgName).toBe("Acme");
+    });
   });
 
   it("never includes the raw invitation token in the enqueue payload", async () => {
@@ -407,8 +501,10 @@ describe("create-invitation → notifications-worker wire (Task 0088)", () => {
     expect(recorder.calls).toHaveLength(1);
     const td = recorder.calls[0]!.request.templateData as Record<string, unknown>;
     expect(Object.keys(td).sort()).toEqual(
-      ["expiresAt", "invitationId", "invitedBy", "orgId", "role"].sort(),
+      ["expiresAt", "invitationId", "invitedBy", "orgId", "orgName", "role"].sort(),
     );
+    // This fake repository cannot read the organization: the name is null.
+    expect(td.orgName).toBeNull();
     expect(td.role).toBe("builder");
     expect(typeof td.invitationId).toBe("string");
     expect((td.invitationId as string).startsWith("inv_")).toBe(true);

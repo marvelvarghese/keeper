@@ -16,6 +16,14 @@ export interface ListMembersDeps {
   >;
 }
 
+// GET /v1/organizations/{org}/members.
+//
+// Every organization role may list the members (`organization.member.list`,
+// KP-6); changing a role, removing a member and inviting stay with owner and
+// admin. Each member is returned by subject id: who that is (a name, an email)
+// belongs to identity-worker, and api-edge adds it to this response after the
+// policy decision made here. membership-worker does not bind identity-worker,
+// which already binds this worker.
 export async function handleListMembers(
   env: Env,
   requestId: string,
