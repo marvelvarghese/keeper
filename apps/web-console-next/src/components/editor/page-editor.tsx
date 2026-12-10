@@ -19,7 +19,9 @@ import {
 } from "@blocknote/react";
 import { PAGE_DOC_FRAGMENT } from "@saas/contracts/pages";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/components/ui/toast";
 import { REMOTE_ORIGIN, type DocSyncStatus } from "@/lib/doc-sync";
+import { createFileUrlCache, validateUploadSize } from "@/lib/files";
 import { useSession } from "@/lib/session";
 import { keeperAppSchema } from "./schema";
 import { useDocSync } from "./use-doc-sync";
@@ -62,9 +64,16 @@ export interface PageEditorProps {
 }
 
 /** Slash menu entries this release does not offer. */
-const HIDDEN_SLASH_ITEMS = new Set(["image", "video", "audio", "file", "heading_4", "heading_5", "heading_6"]);
+const HIDDEN_SLASH_ITEMS = new Set(["audio", "heading_4", "heading_5", "heading_6"]);
 
 const schema = keeperAppSchema;
+
+interface FailedUpload {
+  key: string;
+  blockId?: string | undefined;
+  file: File;
+  retrying: boolean;
+}
 
 export default function PageEditor(props: PageEditorProps) {
   const { client } = useSession();
@@ -116,22 +125,91 @@ function LoadedEditor({
   handleRef,
 }: PageEditorProps & { doc: Y.Doc }) {
   const { resolvedTheme } = useTheme();
+  const { client } = useSession();
+  const { toast } = useToast();
+  const [failedUploads, setFailedUploads] = React.useState<FailedUpload[]>([]);
+
+  const fileUrlCache = React.useMemo(
+    () =>
+      createFileUrlCache(async (oId, fileId) => {
+        const res = await client.pages.getFile(oId, fileId);
+        return { downloadUrl: res.downloadUrl, expiresAt: res.expiresAt };
+      }),
+    [client],
+  );
+
+  const uploadFile = React.useCallback(
+    async (file: File, blockId?: string): Promise<string> => {
+      const check = validateUploadSize(file);
+      if (!check.ok) {
+        toast(check.message);
+        throw new Error(check.message);
+      }
+      try {
+        const res = await client.pages.uploadFile(orgId, pageId, file);
+        if (blockId) {
+          setFailedUploads((prev) => prev.filter((item) => item.blockId !== blockId));
+        }
+        return res.file.url;
+      } catch (err) {
+        const key = blockId ?? `${file.name}-${Date.now()}`;
+        setFailedUploads((prev) => {
+          const rest = prev.filter((item) => item.key !== key);
+          return [...rest, { key, blockId, file, retrying: false }];
+        });
+        throw err;
+      }
+    },
+    [client, orgId, pageId, toast],
+  );
+
+  const resolveFileUrl = React.useCallback(
+    (url: string) => fileUrlCache.resolve(orgId, url),
+    [fileUrlCache, orgId],
+  );
 
   const created = useCreateBlockNote(
     withCollaboration({
       schema,
       extensions: [syntaxHighlighter],
+      uploadFile,
+      resolveFileUrl,
       collaboration: {
         fragment: doc.getXmlFragment(PAGE_DOC_FRAGMENT),
         user: { name: userName || "Someone", color: "#2F6FEB" },
       },
     }),
-    [doc],
+    [doc, uploadFile, resolveFileUrl],
   );
   // BlockNote's generics do not survive this repo's exactOptionalPropertyTypes
   // (its PartialBlock unions); the editor is used through its untyped face.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const editor = created as unknown as BlockNoteEditor<any, any, any>;
+
+  const retryFailedUpload = React.useCallback(
+    async (item: FailedUpload) => {
+      setFailedUploads((prev) =>
+        prev.map((entry) => (entry.key === item.key ? { ...entry, retrying: true } : entry)),
+      );
+      try {
+        const res = await client.pages.uploadFile(orgId, pageId, item.file);
+        if (item.blockId) {
+          const existing = editor.getBlock(item.blockId);
+          if (existing) {
+            editor.updateBlock(existing, {
+              props: { url: res.file.url, name: item.file.name },
+            });
+          }
+        }
+        setFailedUploads((prev) => prev.filter((entry) => entry.key !== item.key));
+      } catch {
+        setFailedUploads((prev) =>
+          prev.map((entry) => (entry.key === item.key ? { ...entry, retrying: false } : entry)),
+        );
+      }
+    },
+    [client, editor, orgId, pageId],
+  );
 
   useDocSync({ orgId, pageId, doc, enabled: editable, onStatus, onReadOnly });
 
@@ -194,6 +272,39 @@ function LoadedEditor({
 
   return (
     <div className="keeper-editor -mx-[2px]">
+      {failedUploads.length > 0 ? (
+        <div className="mb-3 space-y-1.5" role="status" aria-live="polite">
+          {failedUploads.map((item) => (
+            <div
+              key={item.key}
+              className="flex items-center justify-between gap-3 rounded-[6px] border border-border bg-sidebar px-3 py-2 text-sm"
+            >
+              <span className="truncate text-muted-foreground">
+                Upload failed: <span className="text-foreground">{item.file.name}</span>
+              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  disabled={item.retrying}
+                  onClick={() => void retryFailedUpload(item)}
+                  className="h-7 rounded-[4px] border border-border px-2.5 text-xs font-medium text-foreground hover:bg-hover disabled:opacity-50"
+                >
+                  {item.retrying ? "Retrying…" : "Retry"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFailedUploads((prev) => prev.filter((entry) => entry.key !== item.key))
+                  }
+                  className="h-7 rounded-[4px] px-2 text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
       <BlockNoteView
         editor={editor}
         editable={editable}

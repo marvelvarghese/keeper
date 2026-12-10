@@ -132,3 +132,15 @@
 .dark .keeper-editor .keeper-callout[data-callout-bg="red"] {
   background-color: rgba(255, 99, 105, 0.14);
 }
+
+/* Media blocks: fit cleanly on narrow screens (375px) and in light/dark. */
+.keeper-editor .bn-visual-media-wrapper,
+.keeper-editor .bn-visual-media,
+.keeper-editor img.bn-visual-media,
+.keeper-editor video.bn-visual-media {
+  max-width: 100%;
+  border-radius: 4px;
+}
+.keeper-editor .bn-file-block-content-wrapper {
+  max-width: 100%;
+}
