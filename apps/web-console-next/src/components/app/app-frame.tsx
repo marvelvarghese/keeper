@@ -21,6 +21,7 @@ import { useRequireAuth } from "@/lib/use-require-auth";
 import { FrameProvider, type Frame } from "./frame-context";
 import { SearchDialog } from "./search-dialog";
 import { Sidebar, SidebarSkeleton } from "./sidebar";
+import { SidebarPages } from "@/components/pages/sidebar-pages";
 import { Topbar } from "./topbar";
 
 const PHONE = "(max-width: 767px)";
@@ -145,6 +146,10 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     setScrolled((cur) => (cur === next ? cur : next));
   };
 
+  // --- The top bar's slots, for a screen's breadcrumb and actions ----------
+  const [titleSlot, setTitleSlot] = React.useState<HTMLDivElement | null>(null);
+  const [actionsSlot, setActionsSlot] = React.useState<HTMLDivElement | null>(null);
+
   const frame = React.useMemo<Frame | null>(
     () =>
       workspace
@@ -154,9 +159,10 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             user: profile.data,
             openSearch,
             openSettings,
+            topbar: { title: titleSlot, actions: actionsSlot },
           }
         : null,
-    [workspace, workspaces.data, profile.data, openSearch, openSettings],
+    [workspace, workspaces.data, profile.data, openSearch, openSettings, titleSlot, actionsSlot],
   );
 
   const failed = !frame && workspaces.error && workspaces.error.code !== "unauthenticated";
@@ -165,10 +171,16 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     <FrameProvider value={frame}>
     <div className="flex h-dvh overflow-hidden bg-background">
       <aside className="app-sidebar w-60 shrink-0 bg-sidebar">
-        {frame ? <Sidebar onCollapse={() => setDocked("collapsed")} /> : <SidebarSkeleton />}
+        {frame ? <Sidebar pages={<SidebarPages />} onCollapse={() => setDocked("collapsed")} /> : <SidebarSkeleton />}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar title={frame ? screenTitle(pathname) : ""} scrolled={scrolled} onOpenSidebar={openSidebar} />
+        <Topbar
+          title={frame ? screenTitle(pathname) : ""}
+          scrolled={scrolled}
+          onOpenSidebar={openSidebar}
+          titleSlotRef={setTitleSlot}
+          actionsSlotRef={setActionsSlot}
+        />
         <main className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
           {frame ? (
             children
@@ -187,7 +199,10 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
             <SheetContent aria-describedby={undefined}>
               <SheetTitle className="sr-only">Sidebar</SheetTitle>
-              <Sidebar onNavigate={() => setDrawerOpen(false)} />
+              <Sidebar
+                pages={<SidebarPages onNavigate={() => setDrawerOpen(false)} />}
+                onNavigate={() => setDrawerOpen(false)}
+              />
             </SheetContent>
           </Sheet>
           <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />

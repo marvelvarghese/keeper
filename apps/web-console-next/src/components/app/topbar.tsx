@@ -19,11 +19,17 @@ export function Topbar({
   actions,
   scrolled,
   onOpenSidebar,
+  titleSlotRef,
+  actionsSlotRef,
 }: {
   title: string;
   actions?: React.ReactNode;
   scrolled: boolean;
   onOpenSidebar: () => void;
+  /** Where a screen portals its breadcrumb (see Frame.topbar). */
+  titleSlotRef?: React.Ref<HTMLDivElement>;
+  /** Where a screen portals its actions. */
+  actionsSlotRef?: React.Ref<HTMLDivElement>;
 }) {
   const sidebarHint = useShortcutHint("\\");
   return (
@@ -45,8 +51,12 @@ export function Topbar({
           <Menu className="h-[18px] w-[18px]" aria-hidden />
         </button>
       </Tooltip>
-      <div className="min-w-0 flex-1 truncate px-1 text-sm">{title}</div>
-      {actions ? <div className="flex shrink-0 items-center gap-0.5">{actions}</div> : null}
+      <div ref={titleSlotRef} className="flex min-w-0 flex-1 items-center truncate px-1 text-sm">
+        {title}
+      </div>
+      <div ref={actionsSlotRef} className="flex shrink-0 items-center gap-0.5 empty:hidden">
+        {actions}
+      </div>
     </header>
   );
 }

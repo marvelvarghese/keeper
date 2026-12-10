@@ -16,6 +16,12 @@ export interface Frame {
   user: AuthUser | null;
   openSearch: () => void;
   openSettings: (section?: SettingsSection, opts?: { focusInvite?: boolean }) => void;
+  /**
+   * The top bar's two slots, for a screen to portal into: `title` (the
+   * breadcrumb) and `actions` (quiet icon buttons on the right). Null until
+   * the top bar has mounted.
+   */
+  topbar: { title: HTMLElement | null; actions: HTMLElement | null };
 }
 
 const Ctx = React.createContext<Frame | null>(null);
