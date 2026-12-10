@@ -116,6 +116,9 @@ export function classifySaveError(err: unknown): SaveFailure {
   }
 }
 
+/** Under the browsers' 64 KB keepalive cap, leaving room for base64 and JSON. */
+const KEEPALIVE_MAX_BYTES = 40_000;
+
 /** Consecutive conflicts answered at once before falling back to back-off. */
 const MAX_IMMEDIATE_RESENDS = 3;
 
@@ -256,7 +259,10 @@ export class DocSync {
     this.setStatus(this.failures > 0 ? "retrying" : "saving");
     const run = (async () => {
       try {
-        const answer = await this.client.save({ update, stateVector }, opts.keepalive ? { keepalive: true } : undefined);
+        // Browsers refuse a keepalive body over 64 KB; a bigger one goes as
+        // an ordinary request and may not outlive the page.
+        const keepalive = opts.keepalive === true && update.byteLength < KEEPALIVE_MAX_BYTES;
+        const answer = await this.client.save({ update, stateVector }, keepalive ? { keepalive: true } : undefined);
         this.queue.splice(0, count);
         this.failures = 0;
         this.conflicts = 0;
