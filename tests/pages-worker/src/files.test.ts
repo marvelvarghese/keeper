@@ -305,6 +305,43 @@ describe("Purging a page deletes its files", () => {
     expect(dl.status).toBe(404);
     expect(upParent.status).toBe(201);
   });
+
+  it("does not delete R2 objects of a child page restored concurrently before purge batch", async () => {
+    const parentId = await createPage({ title: "Parent" });
+    const childId = await createPage({ title: "Child", parentId });
+
+    await uploadBytes(parentId, new TextEncoder().encode("parent-bytes"), { mime: "image/png" });
+    const upChild = await uploadBytes(childId, new TextEncoder().encode("child-bytes"), { mime: "image/png" });
+    const childFileId = upChild.body.data.file.id as string;
+
+    // Trash child first (so it has trashed_root = child), then trash parent
+    expect((await world.call("DELETE", `/pages/${childId}`)).status).toBe(200);
+    expect((await world.call("DELETE", `/pages/${parentId}`)).status).toBe(200);
+
+    // Simulate child being restored right before the purge batch runs
+    let restored = false;
+    world.database.intercept = (query) => {
+      if (!restored && query.includes("UPDATE kp_files SET deleted_at")) {
+        restored = true;
+        world.database.db
+          .prepare(
+            `UPDATE kp_pages SET trashed_at = NULL, trashed_root = NULL, parent_id = NULL, position = 'z9' WHERE id = ?`,
+          )
+          .run(pageUuid(childId));
+      }
+    };
+
+    expect((await world.call("DELETE", `/pages/${parentId}?permanent=1`)).status).toBe(200);
+    world.database.intercept = null;
+
+    // Parent's file was deleted, but restored child's file AND R2 object survive intact!
+    expect(world.files.objects.size).toBe(1);
+    const meta = await world.call("GET", `/files/${childFileId}`);
+    expect(meta.status).toBe(200);
+    const dl = await route(new Request(meta.body.data.downloadUrl as string), world.env);
+    expect(dl.status).toBe(200);
+    expect(await dl.text()).toBe("child-bytes");
+  });
 });
 
 describe("Cover validation on PATCH /pages/{id}", () => {

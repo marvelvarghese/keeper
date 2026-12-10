@@ -231,6 +231,15 @@ export interface PagesRepository {
   ): Promise<PagesResult<number>>;
   /** Delete a trashed page, its subtree and everything hanging off them. Value = pages deleted. */
   purgePage(orgId: Uuid, pageId: Uuid): Promise<PagesResult<number>>;
+  /**
+   * Same atomic batch as `purgePage`, also returning the `kp_files` rows that
+   * were actually soft-deleted by the batch (`RETURNING *`) so the caller only
+   * deletes objects for rows this batch deleted (no TOCTOU race with restore).
+   */
+  purgePageWithFiles(
+    orgId: Uuid,
+    pageId: Uuid,
+  ): Promise<PagesResult<{ purgedCount: number; deletedFiles: PageFile[] }>>;
   /** Trashed roots, most recently trashed first. */
   listTrash(
     orgId: Uuid,

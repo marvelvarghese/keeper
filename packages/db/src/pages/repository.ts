@@ -454,6 +454,15 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
     },
 
     async purgePage(orgId, pageId): Promise<PagesResult<number>> {
+      const result = await repo.purgePageWithFiles(orgId, pageId);
+      if (!result.ok) return result;
+      return { ok: true, value: result.value.purgedCount };
+    },
+
+    async purgePageWithFiles(
+      orgId,
+      pageId,
+    ): Promise<PagesResult<{ purgedCount: number; deletedFiles: PageFile[] }>> {
       try {
         const params = [orgId, pageId];
         const deletedAt = new Date().toISOString();
@@ -464,9 +473,11 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           text: `${TRASHED_SUBTREE} DELETE FROM ${table} WHERE page_id IN (SELECT id FROM sub)`,
           params,
         }));
+        const filesIndex = statements.length;
         statements.push({
           text: `${TRASHED_SUBTREE} UPDATE kp_files SET deleted_at = $3
-                 WHERE org_id = $1 AND page_id IN (SELECT id FROM sub) AND deleted_at IS NULL`,
+                 WHERE org_id = $1 AND page_id IN (SELECT id FROM sub) AND deleted_at IS NULL
+                 RETURNING *`,
           params: [orgId, pageId, deletedAt],
         });
         statements.push({
@@ -474,9 +485,10 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           params,
         });
         const results = await executeBatch(executor, statements);
-        const purged = results[results.length - 1]?.rowCount ?? 0;
-        if (purged === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
-        return { ok: true, value: purged };
+        const purgedCount = results[results.length - 1]?.rowCount ?? 0;
+        if (purgedCount === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
+        const deletedFiles = (results[filesIndex]?.rows ?? []).map(mapFile);
+        return { ok: true, value: { purgedCount, deletedFiles } };
       } catch {
         return internal("Failed to purge page");
       }

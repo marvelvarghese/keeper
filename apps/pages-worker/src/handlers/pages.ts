@@ -455,20 +455,17 @@ async function purgePage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
       errorResponse("conflict", "Only a page in the trash can be deleted permanently", 409, requestId);
     if (!current.value.trashedAt) return notInTrash();
 
-    const filesToDelete = await repo.listActiveFilesForTrashedSubtree(orgId, pageId);
-    if (!filesToDelete.ok) return unavailable(requestId);
-
-    const purged = await repo.purgePage(orgId, pageId);
+    const purged = await repo.purgePageWithFiles(orgId, pageId);
     if (!purged.ok) return purged.error.kind === "conflict" ? notInTrash() : unavailable(requestId);
 
-    if (filesToDelete.value.length > 0) {
+    if (purged.value.deletedFiles.length > 0) {
       const store = resolveFileStore(ctx.env);
       if (store) {
         await store
-          .delete(filesToDelete.value.map((file) => file.r2Key))
+          .delete(purged.value.deletedFiles.map((file) => file.r2Key))
           .catch(() => undefined);
       }
-      for (const file of filesToDelete.value) {
+      for (const file of purged.value.deletedFiles) {
         await appendFileEvent(
           executor,
           ctx,
@@ -485,11 +482,14 @@ async function purgePage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
       "page.purged",
       current.value,
       `Permanently deleted ${pageLabel(current.value)}`,
-      { purgedCount: purged.value },
+      { purgedCount: purged.value.purgedCount },
     );
     if (!audited) return unavailable(requestId);
 
-    return successResponse({ id: pagePublicId(pageId), purgedCount: purged.value }, requestId);
+    return successResponse(
+      { id: pagePublicId(pageId), purgedCount: purged.value.purgedCount },
+      requestId,
+    );
   });
 }
 
