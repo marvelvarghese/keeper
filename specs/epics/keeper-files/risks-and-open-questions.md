@@ -5,30 +5,19 @@ mitigation), **RESOLVED** (decided; say what and why), **ACCEPTED** (a cost we
 carry knowingly), **SETTLED** (decided for now; revisit on a stated cadence),
 **OPEN** (the owner's call; says who decides).
 
-## KF-A — R2 on the Cloudflare connection (OPEN, the owner decides)
+## KF-A — R2 on the Cloudflare connection (RESOLVED, 2026-12-10)
 
-The workspace's Cloudflare connection (`Marvelvarghese18`) is known to mint
-`workers-deploy` (Workers, KV), `d1-edit` (D1) and `account-id`. Nothing in
-the repository uses R2, and the composition notes that the brokered deploy
-token has no R2 permission. Whether the connection offers an `r2-data`
-template, and whether a token from it can create a bucket (not only read and
-write objects), is unverified.
+Checked on 2026-12-10 via `orun integrations cloudflare templates list --json`
+against `Marvelvarghese18@gmail.com's Account` (`int_f78dd4cd874640ab8c8a5741ffb3ff83`):
 
-KF-1 checks first (`orun integrations …`, or a `plan-only` run of the new root
-on its PR, which refreshes against the live API). Three outcomes:
-1. `r2-data` exists and can create buckets: KF-1 lands as designed.
-2. It exists but is object-only: the owner creates the two buckets once in the
-   dashboard, and the root adopts them (`adopt.tf`) and only publishes wiring.
-3. It does not exist: **the owner** either widens the connection (preferred)
-   or accepts the fallback: a KV namespace `keeper-files-<env>` added to
-   `infra/terraform/cloudflare-kv` (whose `workers-deploy` token already
-   applies KV), a KV `FileStore`, and a 25 MiB file cap (KV's value limit). KV
-   reads are eventually consistent across locations for up to a minute, which
-   a just-uploaded image viewed from another continent could hit. Moving to
-   R2 later is a binding change and a copy job.
-
-keeper-core's KP-J said "no fallback". This epic changes that so KP1 can close
-without waiting on the connection.
+- `r2-data` **exists** (`"Read/write R2 objects in the connected account's buckets"`,
+  requiring `params: ["buckets"]`). It is object-only (outcome 2) and cannot
+  create new R2 buckets.
+- **Owner decision (2026-12-10):** create `keeper-files-stage` and
+  `keeper-files-prod` once in the Cloudflare dashboard; bind `CLOUDFLARE_R2_TOKEN`
+  per environment (`stage` and `prod`, via `r2-data` scoped to each bucket) and
+  let `infra/terraform/cloudflare-r2` adopt them (`adopt.tf`) and publish
+  `WIRING_CLOUDFLARE_R2`. (No KV fallback needed.)
 
 ## KF-B — downloads through the edge (RESOLVED)
 
