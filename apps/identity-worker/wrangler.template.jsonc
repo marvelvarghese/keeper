@@ -49,6 +49,10 @@
       }
     },
     "stage": {
+      // Internal like every other fleet worker: reached only over the
+      // edge's service binding. Its API-key admin routes take the actor
+      // from x-actor-* headers, which only the edge may set.
+      "workers_dev": false,
       "vars": {
         "ENVIRONMENT": "stage",
         "DEBUG_DELIVERY": "true",
@@ -82,6 +86,10 @@
       ]
     },
     "prod": {
+      // Internal like every other fleet worker: reached only over the
+      // edge's service binding. Its API-key admin routes take the actor
+      // from x-actor-* headers, which only the edge may set.
+      "workers_dev": false,
       "vars": {
         "ENVIRONMENT": "prod",
         "DEBUG_DELIVERY": "false",
