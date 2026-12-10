@@ -56,7 +56,13 @@ export function SearchDialog({
                   router.push(r.href);
                 }}
               >
-                <FileText aria-hidden />
+                {r.icon ? (
+                  <span className="w-4 shrink-0 text-center leading-none" aria-hidden>
+                    {r.icon}
+                  </span>
+                ) : (
+                  <FileText aria-hidden />
+                )}
                 <span className="truncate">{r.title}</span>
               </CommandItem>
             ))}
