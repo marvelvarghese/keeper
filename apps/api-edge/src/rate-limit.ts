@@ -59,7 +59,8 @@ export type RouteFamily =
   | "notifications"
   | "integrations"
   | "pages"
-  | "pages_doc";
+  | "pages_doc"
+  | "invitation";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -136,6 +137,14 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   pages_doc: {
     identity: { limit: 240, windowSec: 60 },
     org: { limit: 3000, windowSec: 60 },
+  },
+  // `POST /v1/invitations/preview` (KP-6): a signed-in caller presents an
+  // invitation token. As tight as `auth`, for the same reason: it is where
+  // somebody would try tokens. The path has no org segment, so only the
+  // identity bucket applies; `org` is declared to keep the table uniform.
+  invitation: {
+    identity: { limit: 10, windowSec: 60 },
+    org: { limit: 60, windowSec: 60 },
   },
 };
 
