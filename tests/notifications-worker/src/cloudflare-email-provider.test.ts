@@ -209,6 +209,30 @@ describe("email templates", () => {
       expect(rendered.subject).toBe("You have been invited to Acme Design");
     });
 
+    test("cannot be given a second header line by a workspace name", () => {
+      const rendered = renderEmailTemplate("invitation.created", {
+        ...data,
+        orgName: "Acme\r\nBcc: victim@example.com\u0085\u2028X-Evil: 1",
+      }, { brandName: "Keeper" })!;
+      expect(rendered.subject).not.toMatch(/[\r\n\u0085\u2028\u2029]/u);
+      expect(rendered.subject.split(/\r?\n/)).toHaveLength(1);
+      expect(rendered.subject).toBe("You have been invited to Acme Bcc: victim@example.com X-Evil: 1 on Keeper");
+    });
+
+    test("strips control and bidi characters and collapses whitespace in the name", () => {
+      const rendered = renderEmailTemplate("invitation.created", {
+        ...data,
+        orgName: "  Ac\u0000me\u202E   \t Design\u2066 ",
+      })!;
+      expect(rendered.subject).toBe("You have been invited to Acme Design");
+      expect(rendered.text).toContain("You have been invited to join Acme Design as builder.");
+    });
+
+    test("falls back to a workspace when the name is only control characters", () => {
+      const rendered = renderEmailTemplate("invitation.created", { ...data, orgName: "\r\n\u0000\u202E" })!;
+      expect(rendered.subject).toBe("You have been invited to a workspace");
+    });
+
     test("escapes a workspace name and a link that carry markup", () => {
       const rendered = renderEmailTemplate("invitation.created", {
         ...data,

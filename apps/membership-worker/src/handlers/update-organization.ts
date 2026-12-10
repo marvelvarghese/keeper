@@ -3,7 +3,7 @@ import type { ActorContext } from "../router.js";
 import type { MembershipRepository } from "@saas/db/membership";
 import type { EventsRepository } from "@saas/db/events";
 import type { UpdateOrganizationResponse } from "@saas/contracts/membership";
-import { ORGANIZATION_NAME_MAX, ORGANIZATION_NAME_MIN } from "@saas/contracts/membership";
+import { validateOrganizationName } from "../organization-name.js";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createMembershipRepository } from "@saas/db/membership";
 import { createEventsRepository } from "@saas/db/events";
@@ -74,11 +74,12 @@ export async function handleUpdateOrganization(
 
   const fields: Record<string, string[]> = {};
   const raw = (body as { name?: unknown }).name;
-  // Surrounding whitespace is not part of a name; what is left must fit the
-  // same bounds a new organization's name does.
-  const name = typeof raw === "string" ? raw.trim() : "";
-  if (typeof raw !== "string" || name.length < ORGANIZATION_NAME_MIN || name.length > ORGANIZATION_NAME_MAX) {
-    fields.name = [`Must be between ${ORGANIZATION_NAME_MIN} and ${ORGANIZATION_NAME_MAX} characters`];
+  // The same rule a new organization's name meets: no control or bidi
+  // characters, whitespace runs collapsed and the ends trimmed, then bounded.
+  const nameCheck = validateOrganizationName(raw);
+  const name = nameCheck.ok ? nameCheck.name : "";
+  if (!nameCheck.ok) {
+    fields.name = [nameCheck.message];
   }
   for (const key of Object.keys(body)) {
     if (key !== "name") fields[key] = ["Cannot be changed"];

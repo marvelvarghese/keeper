@@ -963,3 +963,107 @@ describe("POST /v1/invitations/preview", () => {
     expect(routed.status).toBe(503);
   });
 });
+
+// ── One rule for a workspace name, on create and on rename ─────────────────
+
+describe("a workspace name refuses control and bidi characters and collapses whitespace", () => {
+  const forbidden: Array<[string, string]> = [
+    ["a CR LF header break", "Acme\r\nBcc: victim@example.com"],
+    ["a NUL", "Ac\u0000me"],
+    ["a tab", "Ac\tme"],
+    ["DEL", "Ac\u007fme"],
+    ["a C1 NEL", "Ac\u0085me"],
+    ["a right-to-left override", "Acme\u202egnp.exe"],
+    ["a left-to-right embedding", "\u202aAcme"],
+    ["a first-strong isolate", "Ac\u2068me\u2069"],
+  ];
+
+  async function create(name: unknown) {
+    const created: string[] = [];
+    const res = await handleCreateOrganization(
+      new Request("https://membership.internal/v1/organizations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      }),
+      env(),
+      "req_test",
+      owner,
+      {
+        repo: {
+          async bootstrapOrganization(input) {
+            created.push(input.org.name);
+            return {
+              ok: true as const,
+              value: {
+                org: { ...input.org, status: "active", parentOrgId: null, updatedAt: input.org.createdAt },
+                member: { ...input.member, status: "active", updatedAt: input.member.createdAt },
+                roleAssignment: { ...input.roleAssignment, scopeRef: null, revokedAt: null },
+              },
+            };
+          },
+        },
+      },
+    );
+    return { res, created };
+  }
+
+  it.each(forbidden)("create refuses a name with %s with 422 on `name`", async (_what, name) => {
+    const { res, created } = await create(name);
+    expect(res.status).toBe(422);
+    const json = (await res.json()) as Json;
+    expect(json.error.code).toBe("validation_failed");
+    expect(json.error.message).toBe("Validation failed");
+    expect(json.error.details.fields.name).toEqual(["Must not contain control or text-direction characters"]);
+    expect(created).toHaveLength(0);
+  });
+
+  it.each(forbidden)("rename refuses a name with %s with 422 on `name`, before any read", async (_what, name) => {
+    const s = team();
+    const seen: AuthorizationRequest[] = [];
+    const res = await handleUpdateOrganization(patch({ name }), env(realPolicy(seen)), "req_test", owner, ORG_PUBLIC, {
+      repo: s.repo,
+      eventsRepo: s.eventsRepo,
+    });
+    expect(res.status).toBe(422);
+    const json = (await res.json()) as Json;
+    expect(json.error.code).toBe("validation_failed");
+    expect(json.error.details.fields.name).toEqual(["Must not contain control or text-direction characters"]);
+    expect(seen).toHaveLength(0);
+    expect(s.renames).toHaveLength(0);
+    expect(s.orgs.get(ORG)?.name).toBe("Acme");
+  });
+
+  it("create collapses whitespace runs and trims, and refuses a name of only spaces", async () => {
+    const { res, created } = await create("  Acme \u00a0  and\u2003Sons  ");
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as Json).data.organization.name).toBe("Acme and Sons");
+    expect(created).toEqual(["Acme and Sons"]);
+
+    const blank = await create("   ");
+    expect(blank.res.status).toBe(422);
+    expect(((await blank.res.json()) as Json).error.details.fields.name).toEqual(["Must be between 1 and 100 characters"]);
+  });
+
+  it("rename collapses whitespace runs to one space", async () => {
+    const s = team();
+    const res = await handleUpdateOrganization(patch({ name: "Acme \u00a0  and   Sons" }), env(), "req_test", owner, ORG_PUBLIC, {
+      repo: s.repo,
+      eventsRepo: s.eventsRepo,
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Json).data.organization.name).toBe("Acme and Sons");
+    expect(s.orgs.get(ORG)?.name).toBe("Acme and Sons");
+  });
+
+  it("keeps the length bound on the collapsed name", async () => {
+    const s = team();
+    // 100 characters once the runs collapse, 198 before.
+    const name = Array.from({ length: 50 }, () => "n").join("   ") + "n";
+    const res = await handleUpdateOrganization(patch({ name }), env(), "req_test", owner, ORG_PUBLIC, {
+      repo: s.repo,
+      eventsRepo: s.eventsRepo,
+    });
+    expect(res.status).toBe(200);
+  });
+});

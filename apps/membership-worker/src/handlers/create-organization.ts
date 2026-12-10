@@ -13,7 +13,7 @@ import { createEventsRepository } from "@saas/db/events";
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { orgPublicId, memberPublicId } from "../ids.js";
 import { asUuid } from "@saas/db/ids";
-import { ORGANIZATION_NAME_MAX, ORGANIZATION_NAME_MIN } from "@saas/contracts/membership";
+import { validateOrganizationName } from "../organization-name.js";
 import {
   assignPlan,
   checkBillingEntitlement,
@@ -32,8 +32,6 @@ const BOOTSTRAP_PLAN_CODE = "free";
 const MULTI_ORG_FEATURE_KEY = "feature.multi_org";
 const ORGANIZATIONS_LIMIT_KEY = "limit.organizations";
 
-const NAME_MIN = ORGANIZATION_NAME_MIN;
-const NAME_MAX = ORGANIZATION_NAME_MAX;
 const SLUG_MIN = 2;
 const SLUG_MAX = 63;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
@@ -278,8 +276,11 @@ export async function handleCreateOrganization(
 
   const fields: Record<string, string[]> = {};
 
-  if (typeof body.name !== "string" || body.name.length < NAME_MIN || body.name.length > NAME_MAX) {
-    fields.name = [`Must be between ${NAME_MIN} and ${NAME_MAX} characters`];
+  // The same rule a rename applies: no control or bidi characters, whitespace
+  // runs collapsed; the normalized name is the one stored and slugged.
+  const nameCheck = validateOrganizationName(body.name);
+  if (!nameCheck.ok) {
+    fields.name = [nameCheck.message];
   }
 
   let slug: string;
@@ -290,8 +291,8 @@ export async function handleCreateOrganization(
       fields.slug = ["Must contain only lowercase letters, numbers, and hyphens, and start/end with alphanumeric"];
     }
     slug = body.slug as string;
-  } else if (typeof body.name === "string") {
-    slug = generateSlugFromName(body.name);
+  } else if (nameCheck.ok) {
+    slug = generateSlugFromName(nameCheck.name);
     if (slug.length < SLUG_MIN) {
       slug = `org-${slug || crypto.randomUUID().slice(0, 8)}`;
     }
@@ -312,7 +313,7 @@ export async function handleCreateOrganization(
   const orgId = asUuid(crypto.randomUUID());
   const memberId = crypto.randomUUID();
   const roleAssignmentId = crypto.randomUUID();
-  const orgName = body.name as string;
+  const orgName = nameCheck.ok ? nameCheck.name : "";
   const slugLower = slug.toLowerCase();
 
   const bootstrapInput = {

@@ -122,9 +122,21 @@ function httpUrl(raw: string): string {
   }
 }
 
+const CONTROL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu;
+
+/**
+ * A value that goes into the Subject: whitespace runs (CR and LF among them)
+ * become one space, control and bidi characters go, and the ends are trimmed.
+ * The membership worker already refuses such names; this is defence in depth,
+ * so no stored or forwarded name can start a second header line.
+ */
+function headerSafe(value: string): string {
+  return value.replace(/\s+/gu, " ").replace(CONTROL_OR_BIDI, "").replace(/\s+/gu, " ").trim();
+}
+
 const renderInvitationCreated: TemplateRenderer = (data, opts) => {
   const role = str(data, "role");
-  const orgName = str(data, "orgName").trim();
+  const orgName = headerSafe(str(data, "orgName"));
   const expires = formatTimestamp(str(data, "expiresAt"));
   // `<app origin>/invite/<token>` (KP-6). Present only at send time: it is
   // never part of the stored template data, so a render from a stored row has
