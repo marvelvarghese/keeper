@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { PAGE_DOC_FRAGMENT } from "@saas/contracts/pages";
 import { getEditor } from "@pages-worker/doc/editor";
-import { createWorld, toBase64, type World } from "./harness.js";
+import { createWorld, fromBase64, toBase64, type World } from "./harness.js";
 
 let world: World;
 
@@ -19,8 +19,13 @@ describe("custom Keeper blocks in pages-worker (KF-4)", () => {
     expect(created.status).toBe(201);
     const pageId = created.body.data.page.id as string;
 
-    const editor = await getEditor();
+    // Start from the server-seeded document (never create a second root).
+    const initial = await world.call("GET", `/pages/${pageId}/doc`);
+    expect(initial.status).toBe(200);
     const ydoc = new Y.Doc();
+    Y.applyUpdate(ydoc, fromBase64(initial.body.data.state as string));
+
+    const editor = await getEditor();
     editor.blocksToYXmlFragment(
       [
         {
