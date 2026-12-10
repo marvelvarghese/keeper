@@ -39,5 +39,5 @@ data "external" "adopt_files_bucket" {
 import {
   for_each = toset(compact([data.external.adopt_files_bucket.result.id]))
   to       = cloudflare_r2_bucket.files
-  id       = "${var.cloudflare_account_id}/${each.value}/default"
+  id       = "${var.cloudflare_account_id}/${each.value}"
 }
