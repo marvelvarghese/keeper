@@ -973,9 +973,9 @@ describe("appendBlocksUpdate", () => {
 // editor's conversions DELETE such a node from the Yjs document they are given,
 // so neither a merge nor an append may ever hand them the stored document.
 describe("content the server's schema does not know", () => {
-  const CALLOUT = '<callout tone="warning">careful</callout>';
+  const CALLOUT = '<futurewidget tone="warning">careful</futurewidget>';
 
-  /** A page holding [paragraph "before", callout "careful", paragraph "after"], saved by a person's tab. */
+  /** A page holding [paragraph "before", futurewidget "careful", paragraph "after"], saved by a person's tab. */
   async function pageWithCallout(): Promise<{ page: string; tab: Tab }> {
     const page = await createPage();
     const tab = await open(page);
@@ -984,7 +984,7 @@ describe("content the server's schema does not know", () => {
       { type: "paragraph", content: "placeholder" },
       { type: "paragraph", content: "after" },
     );
-    tab.makeUnknown(1, "callout", "careful");
+    tab.makeUnknown(1, "futurewidget", "careful");
     expect(tab.markup()).toContain(CALLOUT);
     await save(tab, page);
     return { page, tab };
@@ -1044,7 +1044,7 @@ describe("content the server's schema does not know", () => {
   it("buildAppendBlocksUpdate deletes nothing from the document it is given", async () => {
     const tab = new Tab();
     await tab.replace({ type: "paragraph", content: "one" }, { type: "paragraph", content: "x" }, { type: "paragraph", content: "three" });
-    tab.makeUnknown(1, "callout", "careful");
+    tab.makeUnknown(1, "futurewidget", "careful");
     tab.takeUpdate();
     const state = Y.encodeStateAsUpdate(tab.doc);
 
@@ -1058,7 +1058,7 @@ describe("content the server's schema does not know", () => {
     tab.receive(update);
     expect(tab.markup()).toContain(CALLOUT);
     expect(deleted).toBe(0);
-    expect(tab.markup()).toMatch(/one<\/paragraph>.*careful<\/callout>.*three<\/paragraph>.*added<\/heading>/);
+    expect(tab.markup()).toMatch(/one<\/paragraph>.*careful<\/futurewidget>.*three<\/paragraph>.*added<\/heading>/);
   });
 });
 

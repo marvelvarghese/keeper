@@ -38,13 +38,20 @@ let editorPromise: Promise<DocEditor> | null = null;
 
 export function getEditor(): Promise<DocEditor> {
   if (!editorPromise) {
-    const loading: Promise<DocEditor> = import("@blocknote/server-util")
-      .then((module) => module.ServerBlockNoteEditor.create() as unknown as DocEditor)
-      .catch((err: unknown) => {
-        // Do not cache a failed load for the life of the isolate.
-        editorPromise = null;
-        throw err;
-      });
+    // Load sequentially so Node/Jest's ESM linker does not race on the shared
+    // `@blocknote/core` module graph when both imports start together.
+    const loading: Promise<DocEditor> = (async () => {
+      const blocks = await import("@saas/blocks/server");
+      const serverUtil = await import("@blocknote/server-util");
+      return serverUtil.ServerBlockNoteEditor.create({
+        // BlockNote's generic schema signature does not survive exactOptionalPropertyTypes.
+        schema: blocks.keeperServerSchema as never,
+      }) as unknown as DocEditor;
+    })().catch((err: unknown) => {
+      // Do not cache a failed load for the life of the isolate.
+      editorPromise = null;
+      throw err;
+    });
     editorPromise = loading;
   }
   return editorPromise;

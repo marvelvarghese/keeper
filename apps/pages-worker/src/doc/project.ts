@@ -38,6 +38,45 @@ export function inlineText(content: unknown): string {
   return "";
 }
 
+/** Collect `pageLink` inline node pageIds referenced inside a block's content. */
+export function extractPageLinks(content: unknown): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    if (!isRecord(node)) return;
+
+    if (node.type === "pageLink" && isRecord(node.props)) {
+      const pageId = node.props.pageId;
+      if (typeof pageId === "string" && pageId.length > 0 && !seen.has(pageId)) {
+        seen.add(pageId);
+        out.push(pageId);
+      }
+      return;
+    }
+
+    if (node.type === "tableContent" && Array.isArray(node.rows)) {
+      for (const row of node.rows) {
+        if (isRecord(row) && Array.isArray(row.cells)) {
+          for (const cell of row.cells) {
+            walk(isRecord(cell) && "content" in cell ? cell.content : cell);
+          }
+        }
+      }
+      return;
+    }
+
+    if ("content" in node) walk(node.content);
+  };
+
+  walk(content);
+  return out;
+}
+
 /**
  * Flatten a BlockNote document into projection rows.
  *
@@ -63,13 +102,19 @@ export function projectBlocks(document: unknown): BlockRow[] {
       for (let n = 0; seen.has(id); n++) id = n === 0 ? `${given}~${position}` : `${given}~${position}~${n}`;
       seen.add(id);
 
+      const baseProps = isRecord(block.props) ? { ...block.props } : {};
+      const pageLinks = extractPageLinks(block.content);
+      if (pageLinks.length > 0) {
+        baseProps.pageLinks = pageLinks;
+      }
+
       rows.push({
         id,
         parentId,
         position,
         depth,
         type: typeof block.type === "string" && block.type.length > 0 ? block.type : "unknown",
-        props: isRecord(block.props) ? block.props : {},
+        props: baseProps,
         text: inlineText(block.content),
       });
       visit(block.children, id, depth + 1);
