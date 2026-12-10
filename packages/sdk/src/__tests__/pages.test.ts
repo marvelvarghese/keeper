@@ -8,12 +8,14 @@ import { Keeper, base64ToBytes, bytesToBase64, type RequestOptions } from "../in
 import {
   ConflictError,
   DocTooLargeError,
+  FileTooLargeError,
   KeeperError,
   NotFoundError,
   PageCycleError,
   PageInTrashError,
   RateLimitError,
   UnauthenticatedError,
+  UnsupportedMediaError,
   ValidationError,
 } from "../errors.js";
 
@@ -596,5 +598,107 @@ describe("bytesToBase64 / base64ToBytes", () => {
 
   it("throws a TypeError on input that is not base64", () => {
     expect(() => base64ToBytes("not base64 !!!")).toThrow(TypeError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Files, seed guard and link previews (KF-3)
+// ---------------------------------------------------------------------------
+
+describe("PagesClient — files, seed and link previews", () => {
+  const FILE_ID = "file_0123456789abcdef0123456789abcdef";
+
+  it("uploadFile sends raw bytes with content-type, content-length and URI-encoded x-file-name", async () => {
+    const publicFile = {
+      id: FILE_ID,
+      orgId: ORG,
+      pageId: PAGE,
+      name: "hello world.png",
+      mime: "image/png",
+      size: 4,
+      kind: "image",
+      url: `keeper://file/${FILE_ID}`,
+      createdBy: "usr_1",
+      createdAt: "2026-12-10T10:00:00.000Z",
+    };
+    const { fetch, calls } = captureFetch(ok({ file: publicFile }, null, 201));
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    const res = await client(fetch).pages.uploadFile(ORG, PAGE, bytes, {
+      name: "hello world.png",
+      mime: "image/png",
+    });
+
+    expect(res.file).toEqual(publicFile);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(`${BASE}/pages/${PAGE}/files`);
+    expect(calls[0]!.init.method).toBe("POST");
+    const h = headersOf(calls[0]!);
+    expect(h.get("content-type")).toBe("image/png");
+    expect(h.get("content-length")).toBe("4");
+    expect(h.get("x-file-name")).toBe("hello%20world.png");
+    expect(h.get("idempotency-key")).toBeNull();
+  });
+
+  it("uploadFile maps 413 file_too_large and 415 unsupported_media to typed errors", async () => {
+    const { fetch: fetchTooLarge } = captureFetch(
+      failure("file_too_large", 413, { maxBytes: 52_428_800 }),
+    );
+    const err1 = await client(fetchTooLarge)
+      .pages.uploadFile(ORG, PAGE, new Uint8Array([1]), { mime: "image/png" })
+      .catch((e: unknown) => e);
+    expect(err1).toBeInstanceOf(FileTooLargeError);
+    expect((err1 as FileTooLargeError).maxBytes).toBe(52_428_800);
+
+    const { fetch: fetchBadMime } = captureFetch(failure("unsupported_media", 415));
+    await expect(
+      client(fetchBadMime).pages.uploadFile(ORG, PAGE, new Uint8Array([1])),
+    ).rejects.toBeInstanceOf(UnsupportedMediaError);
+  });
+
+  it("getFile GETs /files/:fileId and returns downloadUrl and expiresAt", async () => {
+    const payload = {
+      file: {
+        id: FILE_ID,
+        orgId: ORG,
+        pageId: PAGE,
+        name: "pic.png",
+        mime: "image/png",
+        size: 10,
+        kind: "image",
+        url: `keeper://file/${FILE_ID}`,
+        createdBy: "usr_1",
+        createdAt: "2026-12-10T10:00:00.000Z",
+      },
+      downloadUrl: `https://api.test/v1/files/${FILE_ID}/content?exp=9999999999&sig=abc`,
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    };
+    const { fetch, calls } = captureFetch(ok(payload));
+    const res = await client(fetch).pages.getFile(ORG, FILE_ID);
+    expect(res).toEqual(payload);
+    expect(calls[0]!.url).toBe(`${BASE}/files/${FILE_ID}`);
+    expect(calls[0]!.init.method).toBe("GET");
+  });
+
+  it("seed POSTs /pages/:pageId/seed and returns seq", async () => {
+    const { fetch, calls } = captureFetch(ok({ seq: 1 }));
+    const res = await client(fetch).pages.seed(ORG, PAGE);
+    expect(res).toEqual({ seq: 1 });
+    expect(calls[0]!.url).toBe(`${BASE}/pages/${PAGE}/seed`);
+    expect(calls[0]!.init.method).toBe("POST");
+  });
+
+  it("linkPreview POSTs /link-previews with url", async () => {
+    const preview = {
+      url: "https://example.com",
+      title: "Example",
+      description: "Desc",
+      siteName: "Example",
+    };
+    const { fetch, calls } = captureFetch(ok({ preview }));
+    const res = await client(fetch).pages.linkPreview(ORG, "https://example.com");
+    expect(res).toEqual({ preview });
+    expect(calls[0]!.url).toBe(`${BASE}/link-previews`);
+    expect(calls[0]!.init.method).toBe("POST");
+    expect(bodyOf(calls[0]!)).toEqual({ url: "https://example.com" });
   });
 });

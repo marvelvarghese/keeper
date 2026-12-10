@@ -171,6 +171,26 @@ export class DocTooLargeError extends KeeperError {
   }
 }
 
+/** 413 `file_too_large`: an uploaded file exceeded the server limit (50 MiB). */
+export class FileTooLargeError extends KeeperError {
+  readonly maxBytes: number | null;
+
+  constructor(init: KeeperErrorInit) {
+    super(init);
+    this.name = "FileTooLargeError";
+    const raw = init.envelope.details["maxBytes"];
+    this.maxBytes = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+  }
+}
+
+/** 415 `unsupported_media`: an uploaded file had a missing or invalid Content-Type. */
+export class UnsupportedMediaError extends KeeperError {
+  constructor(init: KeeperErrorInit) {
+    super(init);
+    this.name = "UnsupportedMediaError";
+  }
+}
+
 /** Per-scope rate-limit window (org or identity). */
 export interface RateLimitWindow {
   scope: "org" | "identity";
@@ -242,6 +262,10 @@ export async function decodeError(
       return new PageCycleError(init);
     case PAGE_ERROR_CODES.DOC_TOO_LARGE:
       return new DocTooLargeError(init);
+    case PAGE_ERROR_CODES.FILE_TOO_LARGE:
+      return new FileTooLargeError(init);
+    case PAGE_ERROR_CODES.UNSUPPORTED_MEDIA:
+      return new UnsupportedMediaError(init);
     default:
       break;
   }

@@ -112,6 +112,7 @@ export {
   type SaveDocInput,
   type SavedDoc,
   type SaveDocOptions,
+  type UploadFileOptions,
 } from "./pages.js";
 export { bytesToBase64, base64ToBytes } from "./base64.js";
 
@@ -141,6 +142,8 @@ export {
   PageInTrashError,
   PageCycleError,
   DocTooLargeError,
+  FileTooLargeError,
+  UnsupportedMediaError,
   decodeError,
   type ErrorEnvelope,
   type RateLimitWindow,
@@ -345,12 +348,26 @@ export type {
   ListFavoritesResponse,
   PublicRecent,
   ListRecentsResponse,
+  FileKind,
+  CoverPreset,
+  PublicFile,
+  UploadFileResponse,
+  GetFileResponse,
+  SeedPageDocResponse,
+  LinkPreviewRequest,
+  LinkPreview,
+  LinkPreviewResponse,
 } from "@saas/contracts/pages";
 
 export {
   PAGE_DOC_FRAGMENT,
   PAGE_DOC_MAX_BYTES,
   PAGE_ERROR_CODES,
+  FILE_MAX_BYTES,
+  FILE_URL_TTL_SECONDS,
+  FILE_URL_PREFIX,
+  FILE_KINDS,
+  COVER_PRESETS,
 } from "@saas/contracts/pages";
 
 export { ERROR_CODES, type ErrorCode } from "@saas/contracts/errors";

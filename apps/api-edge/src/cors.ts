@@ -25,6 +25,7 @@ const ALLOWED_HEADERS = [
   "x-request-id",
   "traceparent",
   "idempotency-key",
+  "x-file-name",
 ].join(", ");
 
 const EXPOSED_HEADERS = [
