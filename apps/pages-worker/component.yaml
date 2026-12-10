@@ -42,12 +42,23 @@ spec:
         - mode: advisory
           when:
             triggerRef: github-pull-request
+    - component: cloudflare-r2
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
   # BF6 wiring documents from orun secrets (SEC-JOB): lease-published by
   # the infra components; wire-live renders the wrangler template from
   # these instead of Secrets Manager documents.
   secretEnv:
     WIRING_CLOUDFLARE_D1_STAGE: "secret://ws_P02N2KWX/keeper/stage/WIRING_CLOUDFLARE_D1"
     WIRING_CLOUDFLARE_D1_PROD: "secret://ws_P02N2KWX/keeper/prod/WIRING_CLOUDFLARE_D1"
+    WIRING_CLOUDFLARE_R2_STAGE: "secret://ws_P02N2KWX/keeper/stage/WIRING_CLOUDFLARE_R2"
+    WIRING_CLOUDFLARE_R2_PROD: "secret://ws_P02N2KWX/keeper/prod/WIRING_CLOUDFLARE_R2"
+
+  optionalSecretEnv:
+    FILE_URL_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/FILE_URL_SECRET"
 
   subscribe:
     environments:
@@ -87,18 +98,28 @@ spec:
     owner: sourceplane
     repo: keeper
 
+    runtimeSecrets: "FILE_URL_SECRET"
     turboFilter: "@saas/pages-worker"
     wranglerConfig: wrangler.jsonc
     wranglerTemplate: wrangler.template.jsonc
-    wiringComponents: "cloudflare-d1"
+    wiringComponents: "cloudflare-d1,cloudflare-r2"
     wiringEnvs: "stage,prod"
     wiringFixture: wiring.fixture.json
+    skipResourceProvisioning: true
     installCommand: pnpm install --frozen-lockfile
     buildCommand: pnpm exec turbo run build --filter=@saas/pages-worker
     typecheckCommand: pnpm exec turbo run typecheck --filter=@saas/pages-worker
     dryRunCommand: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --env prod
     deployCommand: pnpm exec wrangler deploy --config wrangler.jsonc --env prod
-    preDeployCommand: "echo 'No pre-deploy step configured.'"
+    preDeployCommand: |
+      for e in stage prod; do
+        if ! pnpm exec wrangler secret list --config wrangler.jsonc --env "$e" 2>/dev/null | grep -q '"FILE_URL_SECRET"'; then
+          echo "Provisioning FILE_URL_SECRET for env $e"
+          openssl rand -hex 32 | pnpm exec wrangler secret put FILE_URL_SECRET --config wrangler.jsonc --env "$e"
+        else
+          echo "FILE_URL_SECRET already present for env $e"
+        fi
+      done
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:

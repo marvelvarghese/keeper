@@ -192,5 +192,14 @@ export const manifest: MigrationManifest = {
       description:
         "Pages persistence foundation — pages in a tree with fractional positions (unique among siblings) and a subtree-aware trash, each page's Yjs document as base64 text with a seq, the block projection rebuilt on every merge, versions, and per-member favorites and recents",
     },
+    {
+      id: "210_pages_files",
+      context: "pages",
+      path: "210_pages_files/up.sql",
+      checksum:
+        "036fdf100028e9357f8df002250d5e92d346419afd820b0521605235d415930a",
+      description:
+        "Uploaded files owned by pages-worker — kp_files table storing object keys, metadata, and soft-delete timestamps scoped to org and page",
+    },
   ],
 };

@@ -3,10 +3,13 @@ import { executeBatch } from "../d1/executor.js";
 import { parseJsonColumn } from "../json.js";
 import type {
   BlockRow,
+  CreateFileInput,
   CreatePageInput,
   Favorite,
   Page,
   PageCrumb,
+  PageFile,
+  PageFileKind,
   PagedResult,
   PagesRepository,
   PagesResult,
@@ -86,6 +89,22 @@ function mapBlock(row: Row): BlockRow {
     type: row.type as string,
     props: parseJsonColumn<Record<string, unknown>>(row.props, {}),
     text: (row.text as string | null) ?? "",
+  };
+}
+
+function mapFile(row: Row): PageFile {
+  return {
+    id: row.id as string,
+    orgId: row.org_id as string,
+    pageId: row.page_id as string,
+    r2Key: row.r2_key as string,
+    name: row.name as string,
+    mime: row.mime as string,
+    size: Number(row.size),
+    kind: row.kind as PageFileKind,
+    createdBy: row.created_by as string,
+    createdAt: new Date(row.created_at as string),
+    deletedAt: row.deleted_at ? new Date(row.deleted_at as string) : null,
   };
 }
 
@@ -435,8 +454,18 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
     },
 
     async purgePage(orgId, pageId): Promise<PagesResult<number>> {
+      const result = await repo.purgePageWithFiles(orgId, pageId);
+      if (!result.ok) return result;
+      return { ok: true, value: result.value.purgedCount };
+    },
+
+    async purgePageWithFiles(
+      orgId,
+      pageId,
+    ): Promise<PagesResult<{ purgedCount: number; deletedFiles: PageFile[] }>> {
       try {
         const params = [orgId, pageId];
+        const deletedAt = new Date().toISOString();
         // One atomic batch. The pages go last: every earlier statement finds
         // the subtree by walking kp_pages.
         const dependents = ["kp_blocks", "kp_page_docs", "kp_page_versions", "kp_favorites", "kp_recents"];
@@ -444,14 +473,22 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           text: `${TRASHED_SUBTREE} DELETE FROM ${table} WHERE page_id IN (SELECT id FROM sub)`,
           params,
         }));
+        const filesIndex = statements.length;
+        statements.push({
+          text: `${TRASHED_SUBTREE} UPDATE kp_files SET deleted_at = $3
+                 WHERE org_id = $1 AND page_id IN (SELECT id FROM sub) AND deleted_at IS NULL
+                 RETURNING *`,
+          params: [orgId, pageId, deletedAt],
+        });
         statements.push({
           text: `${TRASHED_SUBTREE} DELETE FROM kp_pages WHERE org_id = $1 AND id IN (SELECT id FROM sub) RETURNING id`,
           params,
         });
         const results = await executeBatch(executor, statements);
-        const purged = results[results.length - 1]?.rowCount ?? 0;
-        if (purged === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
-        return { ok: true, value: purged };
+        const purgedCount = results[results.length - 1]?.rowCount ?? 0;
+        if (purgedCount === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
+        const deletedFiles = (results[filesIndex]?.rows ?? []).map(mapFile);
+        return { ok: true, value: { purgedCount, deletedFiles } };
       } catch {
         return internal("Failed to purge page");
       }
@@ -742,6 +779,77 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         };
       } catch {
         return internal("Failed to list blocks");
+      }
+    },
+
+    async createFile(input: CreateFileInput): Promise<PagesResult<PageFile>> {
+      try {
+        const result = await executor.execute<Row>(
+          `INSERT INTO kp_files (id, org_id, page_id, r2_key, name, mime, size, kind, created_by, created_at)
+           SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+           WHERE EXISTS (
+             SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3 AND trashed_at IS NULL
+           )
+           RETURNING *`,
+          [
+            input.id,
+            input.orgId,
+            input.pageId,
+            input.r2Key,
+            input.name,
+            input.mime,
+            input.size,
+            input.kind,
+            input.actor,
+            input.createdAt.toISOString(),
+          ],
+        );
+        if (result.rowCount === 0) {
+          return { ok: false, error: { kind: "conflict", entity: "page" } };
+        }
+        return { ok: true, value: mapFile(result.rows[0]!) };
+      } catch {
+        return internal("Failed to create file");
+      }
+    },
+
+    async getFile(orgId, fileId): Promise<PagesResult<PageFile>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kp_files WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL`,
+          [orgId, fileId],
+        );
+        if (result.rowCount === 0) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapFile(result.rows[0]!) };
+      } catch {
+        return internal("Failed to get file");
+      }
+    },
+
+    async getFileById(fileId): Promise<PagesResult<PageFile>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kp_files WHERE id = $1 AND deleted_at IS NULL`,
+          [fileId],
+        );
+        if (result.rowCount === 0) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapFile(result.rows[0]!) };
+      } catch {
+        return internal("Failed to get file");
+      }
+    },
+
+    async listActiveFilesForTrashedSubtree(orgId, pageId): Promise<PagesResult<PageFile[]>> {
+      try {
+        const result = await executor.execute<Row>(
+          `${TRASHED_SUBTREE}
+           SELECT f.* FROM kp_files f
+           WHERE f.org_id = $1 AND f.page_id IN (SELECT id FROM sub) AND f.deleted_at IS NULL`,
+          [orgId, pageId],
+        );
+        return { ok: true, value: result.rows.map(mapFile) };
+      } catch {
+        return internal("Failed to list files for trashed subtree");
       }
     },
   };

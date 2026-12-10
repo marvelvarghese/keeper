@@ -8,7 +8,8 @@ import {
   handleListTrash,
   handlePutFavorite,
 } from "./handlers/collections.js";
-import { handleGetDoc, handleListBlocks, handleMergeDoc } from "./handlers/doc.js";
+import { handleGetDoc, handleListBlocks, handleMergeDoc, handleSeedDoc } from "./handlers/doc.js";
+import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
 import { handleHealth } from "./handlers/health.js";
 import {
   handleCreatePage,
@@ -20,7 +21,7 @@ import {
 } from "./handlers/pages.js";
 import { pageNotFound, type RouteContext } from "./handlers/shared.js";
 import { errorResponse, methodNotAllowed, notFound } from "./http.js";
-import { generateRequestId, parseOrgPublicId, parsePagePublicId } from "./ids.js";
+import { generateRequestId, parseFilePublicId, parseOrgPublicId, parsePagePublicId } from "./ids.js";
 
 // The internal paths ARE the public ones: api-edge authenticates the caller,
 // sets the actor headers and forwards `/v1/organizations/{org}/…` unchanged,
@@ -42,12 +43,16 @@ function resolveActor(request: Request): ActorContext | null {
   return { subjectId, subjectType };
 }
 
+// Public signed file content route (no actor headers; HMAC signature is the auth).
+const FILE_CONTENT_RE = /^\/v1\/files\/([^/]+)\/content$/;
+
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|trash|favorites|recents)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|trash|favorites|recents)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
+type FileHandler = (ctx: RouteContext, fileId: Uuid) => Promise<Response>;
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 
 const PAGES: Partial<Record<Method, CollectionHandler>> = {
@@ -62,6 +67,9 @@ const PAGE: Partial<Record<Method, PageHandler>> = {
 const PAGE_RESTORE: Partial<Record<Method, PageHandler>> = { POST: handleRestorePage };
 const PAGE_DOC: Partial<Record<Method, PageHandler>> = { GET: handleGetDoc, POST: handleMergeDoc };
 const PAGE_BLOCKS: Partial<Record<Method, PageHandler>> = { GET: handleListBlocks };
+const PAGE_SEED: Partial<Record<Method, PageHandler>> = { POST: handleSeedDoc };
+const PAGE_FILES: Partial<Record<Method, PageHandler>> = { POST: handleUploadFile };
+const FILE: Partial<Record<Method, FileHandler>> = { GET: handleGetFile };
 const TRASH: Partial<Record<Method, CollectionHandler>> = { GET: handleListTrash };
 const FAVORITES: Partial<Record<Method, CollectionHandler>> = { GET: handleListFavorites };
 const FAVORITE: Partial<Record<Method, PageHandler>> = {
@@ -73,6 +81,7 @@ const RECENTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListRec
 interface Matched {
   collection?: Partial<Record<Method, CollectionHandler>>;
   page?: { handlers: Partial<Record<Method, PageHandler>>; publicId: string };
+  file?: { handlers: Partial<Record<Method, FileHandler>>; publicId: string };
 }
 
 function match(resource: string, rest: string | undefined): Matched | null {
@@ -87,7 +96,13 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "restore") return { page: { handlers: PAGE_RESTORE, publicId: first } };
     if (second === "doc") return { page: { handlers: PAGE_DOC, publicId: first } };
     if (second === "blocks") return { page: { handlers: PAGE_BLOCKS, publicId: first } };
+    if (second === "seed") return { page: { handlers: PAGE_SEED, publicId: first } };
+    if (second === "files") return { page: { handlers: PAGE_FILES, publicId: first } };
     return null;
+  }
+  if (resource === "files") {
+    if (first === undefined || second !== undefined) return null;
+    return { file: { handlers: FILE, publicId: first } };
   }
   if (resource === "favorites") {
     if (first === undefined) return { collection: FAVORITES };
@@ -109,6 +124,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
       return handleHealth(env, requestId);
     }
 
+    const contentMatch = url.pathname.match(FILE_CONTENT_RE);
+    if (contentMatch) {
+      if (request.method !== "GET") return methodNotAllowed(requestId);
+      return await handleGetFileContent(request, env, requestId, contentMatch[1]!);
+    }
+
     const scoped = url.pathname.match(ORG_SCOPED_RE);
     if (!scoped) return notFound(requestId, url.pathname);
     const matched = match(scoped[2]!, scoped[3]);
@@ -126,6 +147,17 @@ export async function route(request: Request, env: Env): Promise<Response> {
       const actor = resolveActor(request);
       if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
       return await handler({ request, env, requestId, actor, orgId });
+    }
+
+    if (matched.file) {
+      const { handlers, publicId } = matched.file;
+      const handler = handlers[method];
+      if (!handler) return methodNotAllowed(requestId);
+      const actor = resolveActor(request);
+      if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const fileId = parseFilePublicId(publicId);
+      if (!fileId) return pageNotFound(requestId);
+      return await handler({ request, env, requestId, actor, orgId }, fileId);
     }
 
     const { handlers, publicId } = matched.page!;

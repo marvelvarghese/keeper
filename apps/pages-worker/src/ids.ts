@@ -35,3 +35,12 @@ export function versionPublicId(uuid: string): string {
 export function parseVersionPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "ver");
 }
+
+/** An uploaded file's public id: `file_<32 hex>`. */
+export function filePublicId(uuid: string): string {
+  return `file_${uuidToHex(uuid)}`;
+}
+
+export function parseFilePublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "file");
+}

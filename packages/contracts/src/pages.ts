@@ -32,6 +32,22 @@ export const PAGE_VERSION_RETENTION = 100;
  */
 export const PAGE_JSON_BODY_MAX_BYTES = 16_384;
 
+/** Maximum uploaded file size: 50 MiB. */
+export const FILE_MAX_BYTES = 50 * 1024 * 1024;
+
+/** Lifetime of a signed file download URL, in seconds (1 hour). */
+export const FILE_URL_TTL_SECONDS = 3600;
+
+/** Stable in-document URI prefix for uploaded files: `keeper://file/file_<32hex>`. */
+export const FILE_URL_PREFIX = "keeper://file/";
+
+export const FILE_KINDS = ["image", "video", "audio", "file"] as const;
+export type FileKind = (typeof FILE_KINDS)[number];
+
+/** Preset gradient cover names accepted by `PATCH …/pages/{id}` as `preset:<name>`. */
+export const COVER_PRESETS = ["sand", "sky", "sage", "rose", "slate", "dusk"] as const;
+export type CoverPreset = (typeof COVER_PRESETS)[number];
+
 export const PAGE_KINDS = ["page", "database", "row"] as const;
 export type PageKind = (typeof PAGE_KINDS)[number];
 
@@ -56,6 +72,10 @@ export const PAGE_ERROR_CODES = {
    * projection would not fit the one atomic batch that writes it.
    */
   DOC_TOO_LARGE: "doc_too_large",
+  /** 413 — an uploaded file exceeds `FILE_MAX_BYTES` or its declared Content-Length. */
+  FILE_TOO_LARGE: "file_too_large",
+  /** 415 — an upload is missing a usable Content-Type. */
+  UNSUPPORTED_MEDIA: "unsupported_media",
 } as const;
 
 export type PageErrorCode = (typeof PAGE_ERROR_CODES)[keyof typeof PAGE_ERROR_CODES];
@@ -264,4 +284,37 @@ export interface PublicRecent {
 
 export interface ListRecentsResponse {
   recents: PublicRecent[];
+}
+
+// ── Uploaded files & seed guard ──────────────────────────────
+
+export interface PublicFile {
+  /** `file_<32 hex>` */
+  id: string;
+  /** `org_<32 hex>` */
+  orgId: string;
+  /** `pg_<32 hex>` */
+  pageId: string;
+  name: string;
+  mime: string;
+  size: number;
+  kind: FileKind;
+  /** Stable in-document URI: `keeper://file/file_<32 hex>`. */
+  url: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface UploadFileResponse {
+  file: PublicFile;
+}
+
+export interface GetFileResponse {
+  file: PublicFile;
+  downloadUrl: string;
+  expiresAt: string;
+}
+
+export interface SeedPageDocResponse {
+  seq: number;
 }

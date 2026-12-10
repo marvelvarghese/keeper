@@ -25,6 +25,7 @@ import { D1ApiAdapter } from "@saas/db/runner";
 import { authorize } from "@saas/policy-engine";
 import { getEditor } from "@pages-worker/doc/editor";
 import type { Env } from "@pages-worker/env";
+import type { FileStore, FileStoreObject, FileStoreRange } from "@pages-worker/files/store";
 import { route } from "@pages-worker/router";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -224,10 +225,76 @@ export function policyWorker(): Fetcher & { calls: unknown[] } {
   );
 }
 
+export interface MemoryFileStore extends FileStore {
+  objects: Map<string, { bytes: Uint8Array; mime: string }>;
+  failNextPut: Error | null;
+}
+
+export function createMemoryFileStore(): MemoryFileStore {
+  const objects = new Map<string, { bytes: Uint8Array; mime: string }>();
+  const store: MemoryFileStore = {
+    objects,
+    failNextPut: null,
+    async put(key, stream, _size, mime) {
+      if (store.failNextPut) {
+        const err = store.failNextPut;
+        store.failNextPut = null;
+        throw err;
+      }
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      const reader = stream.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            total += value.byteLength;
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      const merged = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      objects.set(key, { bytes: merged, mime });
+    },
+    async get(key, range?: FileStoreRange): Promise<FileStoreObject | null> {
+      const entry = objects.get(key);
+      if (!entry) return null;
+      const slice = range
+        ? entry.bytes.slice(range.offset, range.offset + range.length)
+        : entry.bytes;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          if (slice.byteLength > 0) controller.enqueue(slice);
+          controller.close();
+        },
+      });
+      return {
+        body,
+        size: entry.bytes.byteLength,
+        etag: `"etag-${key}"`,
+        contentType: entry.mime,
+      };
+    },
+    async delete(keys) {
+      for (const key of keys) objects.delete(key);
+    },
+  };
+  return store;
+}
+
 export interface World {
   database: TestDatabase;
   env: Env;
   policy: Fetcher & { calls: unknown[] };
+  files: MemoryFileStore;
   /** Call the worker the way api-edge does: the public path, plus actor headers. */
   call(
     method: string,
@@ -257,10 +324,14 @@ export interface Envelope {
 export function createWorld(): World {
   const database = createTestDatabase();
   const policy = policyWorker();
+  const files = createMemoryFileStore();
   const env = {
     PLATFORM_DB: database.binding,
     MEMBERSHIP_WORKER: membershipWorker(),
     POLICY_WORKER: policy,
+    FILE_STORE: files,
+    FILE_URL_SECRET: "test-file-url-secret-0123456789abcdef",
+    PUBLIC_API_ORIGIN: "https://edge.test",
     ENVIRONMENT: "test",
   } as unknown as Env;
 
@@ -268,6 +339,7 @@ export function createWorld(): World {
     database,
     env,
     policy,
+    files,
     async call(method, path, options = {}) {
       const actor = options.actor === undefined ? OWNER : options.actor;
       const headers: Record<string, string> = { "x-request-id": "req_test" };

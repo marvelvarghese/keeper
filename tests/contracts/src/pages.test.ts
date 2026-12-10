@@ -70,11 +70,13 @@ describe("contracts: pages constants", () => {
     expect(PAGE_JSON_BODY_MAX_BYTES).toBe(16 * 1024);
   });
 
-  it("adds three error codes without touching the baseline's", () => {
+  it("adds page and file error codes without touching the baseline's", () => {
     expect(PAGE_ERROR_CODES).toEqual({
       PAGE_IN_TRASH: "page_in_trash",
       PAGE_CYCLE: "page_cycle",
       DOC_TOO_LARGE: "doc_too_large",
+      FILE_TOO_LARGE: "file_too_large",
+      UNSUPPORTED_MEDIA: "unsupported_media",
     });
     const baseline = Object.values(ERROR_CODES) as string[];
     for (const code of Object.values(PAGE_ERROR_CODES)) expect(baseline).not.toContain(code);
