@@ -6,10 +6,10 @@ import "./editor.css";
 import * as React from "react";
 import * as Y from "yjs";
 import { useTheme } from "next-themes";
-import { FileText } from "lucide-react";
-import { BlockNoteSchema, createCodeBlockSpec, filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
+import { FileText, MessageSquareQuote } from "lucide-react";
+import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { withCollaboration } from "@blocknote/core/yjs";
-import { codeBlockOptions, syntaxHighlighter } from "@blocknote/code-block";
+import { syntaxHighlighter } from "@blocknote/code-block";
 import { BlockNoteView } from "@blocknote/mantine";
 import {
   getDefaultReactSlashMenuItems,
@@ -21,6 +21,7 @@ import { PAGE_DOC_FRAGMENT } from "@saas/contracts/pages";
 import { Skeleton } from "@/components/ui/skeleton";
 import { REMOTE_ORIGIN, type DocSyncStatus } from "@/lib/doc-sync";
 import { useSession } from "@/lib/session";
+import { keeperAppSchema } from "./schema";
 import { useDocSync } from "./use-doc-sync";
 
 /**
@@ -63,9 +64,7 @@ export interface PageEditorProps {
 /** Slash menu entries this release does not offer. */
 const HIDDEN_SLASH_ITEMS = new Set(["image", "video", "audio", "file", "heading_4", "heading_5", "heading_6"]);
 
-const schema = BlockNoteSchema.create().extend({
-  blockSpecs: { codeBlock: createCodeBlockSpec(codeBlockOptions) },
-});
+const schema = keeperAppSchema;
 
 export default function PageEditor(props: PageEditorProps) {
   const { client } = useSession();
@@ -167,9 +166,27 @@ function LoadedEditor({
           });
         },
       };
-      // "Page" leads the basic blocks.
+      const callout: DefaultReactSuggestionItem = {
+        title: "Callout",
+        subtext: "Make writing stand out",
+        aliases: ["callout", "note", "info", "tip"],
+        group: "Basic blocks",
+        icon: <MessageSquareQuote size={18} />,
+        onItemClick: () => {
+          const current = editor.getTextCursorPosition().block;
+          editor.insertBlocks(
+            [{ type: "callout", props: { emoji: "💡", backgroundColor: "gray" } }],
+            current,
+            "after",
+          );
+          const next = editor.getTextCursorPosition().nextBlock;
+          if (next) editor.setTextCursorPosition(next, "start");
+        },
+      };
+      // "Page" and "Callout" join Basic blocks.
       const at = items.findIndex((i) => i.group !== items[0]?.group);
-      const all = at < 0 ? [...items, page] : [...items.slice(0, at), page, ...items.slice(at)];
+      const all =
+        at < 0 ? [...items, page, callout] : [...items.slice(0, at), page, callout, ...items.slice(at)];
       return filterSuggestionItems(all, query);
     },
     [editor, onCreateSubpage, onSubpageLinked],

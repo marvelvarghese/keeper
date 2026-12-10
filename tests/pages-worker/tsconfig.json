@@ -9,6 +9,8 @@
     "declarationMap": false,
     "baseUrl": ".",
     "paths": {
+      "@saas/blocks": ["../../packages/blocks/src/index.ts"],
+      "@saas/blocks/*": ["../../packages/blocks/src/*.ts"],
       "@saas/contracts": ["../../packages/contracts/src/index.ts"],
       "@saas/contracts/*": ["../../packages/contracts/src/*.ts"],
       "@saas/db/*": ["../../packages/db/src/*/index.ts"],
