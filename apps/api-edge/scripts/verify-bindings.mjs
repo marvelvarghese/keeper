@@ -45,6 +45,7 @@ const EXPECTED_SERVICE_BINDINGS = [
   { binding: "IDENTITY_WORKER", worker: "identity-worker" },
   { binding: "MEMBERSHIP_WORKER", worker: "membership-worker" },
   { binding: "PROJECTS_WORKER", worker: "projects-worker" },
+  { binding: "PAGES_WORKER", worker: "pages-worker" },
 ];
 
 const configPath = resolve(__dirname, "../wrangler.jsonc");

@@ -21,6 +21,7 @@ import { MembershipsClient } from "./memberships.js";
 import { MeteringClient } from "./metering.js";
 import { NotificationsClient } from "./notifications.js";
 import { OrganizationsClient } from "./organizations.js";
+import { PagesClient } from "./pages.js";
 import { ProjectsClient } from "./projects.js";
 import { SecurityEventsClient } from "./securityEvents.js";
 import { WebhooksClient } from "./webhooks.js";
@@ -41,6 +42,7 @@ export class Keeper {
   readonly notifications: NotificationsClient;
   readonly auth: AuthClient;
   readonly integrations: IntegrationsClient;
+  readonly pages: PagesClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
 
@@ -60,6 +62,7 @@ export class Keeper {
     this.notifications = new NotificationsClient(this.transport);
     this.auth = new AuthClient(this.transport);
     this.integrations = new IntegrationsClient(this.transport);
+    this.pages = new PagesClient(this.transport);
   }
 }
 
@@ -98,6 +101,18 @@ export { ConfigClient, type ConfigScope } from "./config.js";
 export { NotificationsClient } from "./notifications.js";
 export { AuthClient } from "./auth.js";
 export { IntegrationsClient } from "./integrations.js";
+export {
+  PagesClient,
+  type ListPagesQuery,
+  type ListTrashQuery,
+  type ListRecentsQuery,
+  type PagesPage,
+  type PageDoc,
+  type SaveDocInput,
+  type SavedDoc,
+  type SaveDocOptions,
+} from "./pages.js";
+export { bytesToBase64, base64ToBytes } from "./base64.js";
 
 // Transport surface.
 export {
@@ -122,6 +137,9 @@ export {
   UnsupportedError,
   InternalError,
   RateLimitError,
+  PageInTrashError,
+  PageCycleError,
+  DocTooLargeError,
   decodeError,
   type ErrorEnvelope,
   type RateLimitWindow,
@@ -299,6 +317,40 @@ export type {
   SuppressRecipientRequest,
   SuppressRecipientResponse,
 } from "@saas/contracts/notifications";
+
+export type {
+  PageKind,
+  PageErrorCode,
+  PublicPage,
+  PublicPageCrumb,
+  CreatePageRequest,
+  CreatePageResponse,
+  ListPagesResponse,
+  GetPageResponse,
+  UpdatePageRequest,
+  UpdatePageResponse,
+  TrashPageResponse,
+  RestorePageResponse,
+  PurgePageResponse,
+  ListTrashResponse,
+  GetPageDocResponse,
+  MergePageDocRequest,
+  MergePageDocResponse,
+  PublicBlock,
+  ListPageBlocksResponse,
+  PublicFavorite,
+  PutFavoriteResponse,
+  DeleteFavoriteResponse,
+  ListFavoritesResponse,
+  PublicRecent,
+  ListRecentsResponse,
+} from "@saas/contracts/pages";
+
+export {
+  PAGE_DOC_FRAGMENT,
+  PAGE_DOC_MAX_BYTES,
+  PAGE_ERROR_CODES,
+} from "@saas/contracts/pages";
 
 export { ERROR_CODES, type ErrorCode } from "@saas/contracts/errors";
 

@@ -145,5 +145,5 @@ answers for a project. There is no page-specific code to tell them apart.
 ## Boundaries
 
 This Worker owns its bounded context: its data, its invariants, its
-API surface (to be exposed to the fleet through the edge). Cross-context calls
+API surface (exposed through the edge's pages facade). Cross-context calls
 go over service bindings; nothing else may reach into its storage.

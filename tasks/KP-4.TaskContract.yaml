@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-4
+spec:
+  goal: Pages, documents, favourites, recents and trash are reachable through the edge and through the SDK.
+  affects:
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/config-worker-tests
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - tasks/KP-4.TaskContract.yaml
+    - pnpm-lock.yaml
+    - AGENTS.md
+  doneWhen:
+    - every pages-worker route answers through the edge under /v1/organizations/{org}, with query strings and bodies forwarded
+    - document saves have their own rate-limit family and are not blocked by the 60 per minute write cap
+    - the SDK has a pages client covering every route, with typed results and tests
+    - on stage a signed-in user creates a page, saves a document update and reads the blocks back through the edge
+    - the api-edge and sdk suites pass
+  gates: []
