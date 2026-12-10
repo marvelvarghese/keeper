@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KS-8
+spec:
+  goal: The Share dialog, the Shared section and the guest frame let people share pages and let guests work in exactly what was shared.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
+    - tasks/KS-8.TaskContract.yaml
+  doneWhen:
+    - Share invites a member or an email at each role, lists every entry with where it is inherited from, and restricts via No access
+    - on stage a guest signing in with the shared email sees only that page and its children; a restricted page vanishes for others
+    - the sidebar shows Shared when non-empty; Settings Members lists guests and Remove ends their access
+    - share_page works for a write connection of a full-access member and is refused otherwise
+    - an independent review of this pull request passed before merge
+  gates: []

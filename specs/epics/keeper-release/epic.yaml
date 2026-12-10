@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-release
+  key: KR
+spec:
+  title: "Keeper release: prod sign-in, import and export, templates, and the open-source release"
+  summary: "keeper-core KP6 plus production readiness. People can sign in on prod, the first build's leftovers are gone, a Notion export or a folder of Markdown imports with its tree, images and databases, any page exports to Markdown or HTML, pages start from templates, and the repository is public under a licence with a self-host guide a stranger can follow."
+  state: backlog
+  milestones:
+    - name: "KR1 — prod sign-in and the leftovers"
+      exitCriteria:
+        - "a new person signs in on prod with an email code delivered to a real inbox, or with Google"
+        - "the console answers on the owner's custom domain, and every URL of the leftover notepool build answers 404"
+      tasks: [KR-1, KR-2, KR-3]
+    - name: "KR2 — import, export and templates"
+      exitCriteria:
+        - "a Notion export zip of 50 pages with nested pages, images and one database imports on prod with its tree and content intact"
+        - "a page exported to Markdown and re-imported is the same page, and New from template copies a template with its sub-pages"
+      tasks: [KR-4, KR-5, KR-6, KR-7]
+    - name: "KR3 — the open-source release"
+      exitCriteria:
+        - "LICENSE, CONTRIBUTING.md and docs/self-host.md are on main, and a clean account following the guide reaches a working stage"
+        - "a secrets scan of the full history is clean, the public name is decided, and the repository is public"
+      tasks: [KR-8, KR-9]

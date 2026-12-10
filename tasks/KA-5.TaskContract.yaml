@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KA-5
+spec:
+  goal: A database can be viewed as a timeline of date bars that can be dragged, and as a gallery of cards with a preview.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - tasks/KA-5.TaskContract.yaml
+  doneWhen:
+    - kp_db_views accepts timeline and gallery with the config in design 1.4, validated in code
+    - on stage a timeline by a date range shows bars; dragging a bar or an edge changes the dates and survives reload
+    - rows without a date sit in a No date tray and can be dragged onto the axis
+    - a gallery shows the row cover or the first image block of the row body as the preview, in three card sizes
+    - both views keep their own filters and sorts, work at 375px, and render in light and dark
+  gates: []

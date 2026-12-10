@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-7
+spec:
+  goal: The same rows show as a board grouped by a select or status property with drag between columns, and as a list.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KD-7.TaskContract.yaml
+  doneWhen:
+    - a board view groups by a select or status property, a column per option in order, with counts and a No value column
+    - dragging a card to another column changes its value, optimistically, and the change holds after reload
+    - dragging within a column reorders rows when the view has no sort
+    - New at the foot of a column makes a row with that column's value
+    - a list view shows one line per row with its visible properties
+  gates: []

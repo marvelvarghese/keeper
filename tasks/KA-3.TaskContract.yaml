@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KA-3
+spec:
+  goal: Rollup and formula properties are computed by the server when their inputs change and stored so views sort and filter on them without evaluating anything.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/sdk
+    - tasks/KA-3.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - a value write recomputes the row's rollups and formulas in dependency order in the same batch as the write
+    - a change to a related row recomputes up to 200 dependent rollups in-request and marks the rest stale; the next query clears them
+    - a formula whose dependencies form a cycle across up to three databases is refused with 422 naming the cycle
+    - a view sorted and filtered by a formula returns correct rows and the worker test proves the query path never calls evaluate
+    - volatile formulas are never stored, and the query route refuses them in sort and filter
+  gates: []

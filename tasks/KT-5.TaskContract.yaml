@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KT-5
+spec:
+  goal: Owners and admins read and export the audit log, and set workspace-wide security settings that the routes enforce.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KT-5.TaskContract.yaml
+  doneWhen:
+    - Settings → Audit log lists entries with actor names, filters by person, type and dates, and exports the filtered CSV
+    - kp_workspace_settings is migrated; guests, publish, export and teamspace creation are enforced by their routes
+    - turning publishing off refuses new links and leaves existing ones until Unpublish all is confirmed
+    - non-admins do not see the Audit log or Security sections, and their routes answer 404 for them
+    - an independent review passed, recorded in the PR
+  gates: []

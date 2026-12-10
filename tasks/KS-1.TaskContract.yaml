@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KS-1
+spec:
+  goal: Every page has a full-text search row and its outgoing links, written by the merge and by renames in their own batches.
+  affects:
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - tasks/KS-1.TaskContract.yaml
+  doneWhen:
+    - a migration creates kp_search_docs, the kp_search_fts FTS5 table and kp_links, and backfills existing titles and bodies idempotently
+    - saveDoc writes the page's search row and links in the same executeBatch as the projection; a test reads both after a merge
+    - a rename rewrites the search row in its batch, and a purge deletes the search row and links
+    - projectBlocks reports sub-page links and page mentions, and GET doc rebuilds links when links_seq is behind
+    - the runbook records that d1 export may refuse the virtual table and how to rebuild the index
+  gates: []

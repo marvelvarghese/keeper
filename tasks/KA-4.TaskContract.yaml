@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KA-4
+spec:
+  goal: A member creates and uses relation, rollup and formula properties in the app, and an agent can do the same over MCP.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/sdk
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
+    - tasks/KA-4.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - on stage a member makes a two-way relation, links rows with the picker, and sees the links on both databases' row pages
+    - the formula editor shows the first row's result as you type and underlines the error column on a bad formula
+    - rollup and formula cells are read-only, formatted by result type, and stale values show faint until refreshed
+    - add_property accepts relation, rollup and formula, aggregate_database exists, and the tool manifest test is updated
+    - parity row 38 is verified on prod and ticked in parity-check.md
+  gates: []

@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KT-4
+spec:
+  goal: Workspace groups exist, can be granted pages and teamspaces, and a person's access follows their group membership on the next request.
+  affects:
+    - default/keeper/membership-worker
+    - default/keeper/membership-worker-tests
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KT-4.TaskContract.yaml
+  doneWhen:
+    - membership_groups, membership_group_members and membership_group_project_roles are migrated with the routes in design 2
+    - authorization-context returns groups and group teamspace roles; existing callers' tests still pass unchanged
+    - a page shared with a group is readable by its members, and removing one ends their access on the next request
+    - Settings → Groups creates and edits groups, and the share dialog offers groups by name
+    - an independent review passed, recorded in the PR
+  gates: []

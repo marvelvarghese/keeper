@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-6
+spec:
+  goal: A database keeps several views, each with its own saved filters, sorts and visible properties.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KD-6.TaskContract.yaml
+  doneWhen:
+    - the view bar shows a tab per view; views can be added, renamed, reordered and deleted, but not the last one
+    - Filter builds and/or conditions per property type; Sort takes up to three keys; Properties hides and reorders columns
+    - active filters and sorts show as pills under the bar and edit on click
+    - two views of one database keep different filters and columns after reload, on stage
+    - the filter-building logic lives in a plain module with jest tests
+  gates: []

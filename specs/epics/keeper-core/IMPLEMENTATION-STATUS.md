@@ -5,14 +5,74 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KP0 — the spec | | |
-| KP1 — the app, pages and the block editor | | |
-| KP2 — the MCP server | | |
-| KP3 — live collaboration, history and comments | | |
-| KP4 — databases | | |
-| KP5 — sharing and search | | |
-| KP6 — import, export and the open-source release | | |
+| KP0 — the spec | ✅ shipped 2026-12-10 | #3 |
+| KP1 — the app, pages and the block editor | in progress: rows 1–4, 7, 13, 14 verified on stage; the rest closes in keeper-files (KF) | #4 solo off · #5 pages-worker · #6 app frame · #7 edge + SDK · #8 identity internal · #9 workspace basics · #10 tree + editor |
+| KP2 — the MCP server | moved to epic keeper-mcp (KM) | |
+| KP3 — live collaboration, history and comments | moved to epic keeper-collab (KC) | |
+| KP4 — databases | moved to epic keeper-databases (KD) | |
+| KP5 — sharing and search | moved to epic keeper-sharing (KS) | |
+| KP6 — import, export and the open-source release | moved to epic keeper-release (KR) | |
+
+On 2026-12-10 the owner asked for an epic per milestone. KP2–KP6 keep their
+Orunbase milestones here as pointers (milestones are never deleted); their
+tasks live in the epics named above, indexed in `specs/epics/README.md`.
+
+## What KP1 shipped
+
+| Task | PR | What landed |
+|---|---|---|
+| KP-1 | #3 | this doc set |
+| KP-2 | #4 | solo mode off; a workspace at first sign-in; members and invitations; free plan 50 members, 3 workspaces |
+| KP-3 | #5 | `apps/pages-worker`, migration `200_pages_core`, the merge function, versions, favourites, recents, trash; reviewed independently, 13 findings fixed |
+| KP-4 | #7 | pages at the edge (`pages`, `pages_doc` rate families), `client.pages` in the SDK; stage end-to-end 11/11 |
+| KP-5 | #6 | the baseline console deleted; the Keeper app frame: sign-in, welcome, Home, sidebar, Settings |
+| KP-6 | #9 | rename, members by name, the caller's role, invitation links and `/invite/[token]`; reviewed independently, 2 findings fixed |
+| KP-7 | #10 | page tree, page screen, BlockNote editor with autosave, Home recents and favourites, trash, cmd-K by title |
+| KP-8 | #8 | identity-worker internal (it answered on workers.dev and trusts edge headers); a test pins every internal worker |
+| KP-9 | | this roadmap: one epic per milestone, the handoff in `docs/keeper/` |
 
 ## Departures from the design
 
-None yet.
+### Ids and timestamps follow the baseline
+The design used integer timestamps and `pg_…` ids. As built: UUID text
+primary keys shown as `pg_<32 hex>`, and ISO-8601 text timestamps, because the
+baseline's pagination cursors, ids and every other table use them.
+
+### The document is base64 text in D1, capped at 1 MB
+The design stored the Yjs state as a blob with an R2 overflow. The baseline's
+SQL executor cannot bind a blob, so the state is base64 text; documents over
+1 MB are refused (`doc_too_large`) instead of moving to R2, and versions are
+stored in D1 with a retention of 100 per page.
+
+### One not-found body
+The design had `page_not_found`. As built, a missing page and a page the
+caller may not see answer the same `not_found`, as the baseline does.
+
+### Concurrency: a conflict after five lost races
+The design said a merge cannot conflict. It cannot lose data, but after
+repeated lost optimistic races the route answers 409 `conflict` and the client
+resends; sibling positions are unique and retried the same way.
+
+### Markdown conversion is Keeper's own
+BlockNote's Markdown and HTML helpers need a DOM and do not run in a Worker
+(spiked before the build). The server uses BlockNote only for blocks ↔ Yjs;
+Markdown conversion lands as `packages/blocks` in keeper-mcp.
+
+### The editor runs BlockNote 0.57 with Mantine 8.3
+Mantine 9 needs React 19.2 and the app is pinned to a React 19 RC. BlockNote
+0.57 has no callout block; it arrives as a custom block in keeper-files, and
+must be registered in the server editor schema too.
+
+### Sign-in has no passwords
+The design spoke of sign-up and password reset. The baseline's identity worker
+signs in by email code or OAuth only, so Keeper does the same.
+
+### The MCP endpoint is a path on the edge
+Only `api-edge` is public, so `/mcp` is an edge route forwarding to
+`mcp-worker`, not a separate host.
+
+### Security fix outside the design
+The baseline shipped `identity-worker` with a public workers.dev address while
+its API-key routes trust edge-set headers. KP-8 made it internal and added a
+test that pins every internal worker; the same fix went to KickKo, Paytrol and
+the cirrus baseline itself (sourceplane/cirrus-baseline#38, open).

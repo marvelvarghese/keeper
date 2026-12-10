@@ -1,0 +1,31 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-sharing
+  key: KS
+spec:
+  title: "Keeper sharing and search: page access, guests, publish to web, full text and backlinks"
+  summary: "keeper-core KP5. Search finds any word in any page the caller can read, and a page lists the pages that link to it. Then one access function decides who may do what on every page, for the app, the live room, search and every MCP tool; members share pages, restrict them, invite guests by email, and publish a page to the web."
+  state: backlog
+  milestones:
+    - name: "KS1 — full-text search and backlinks"
+      exitCriteria:
+        - "on stage, cmd-K finds a word typed a moment ago in the body of any page, and opens the page at that block"
+        - "a page lists the pages that link to it, and MCP search matches body text"
+      tasks: [KS-1, KS-2, KS-3]
+    - name: "KS2 — one access function"
+      exitCriteria:
+        - "every pages route, the tree, search, backlinks, the database query, the live room and every MCP tool decide access through one function"
+        - "an independent security review passed, and the three leak tests (tree, search, MCP) are green in CI"
+      tasks: [KS-4, KS-5, KS-6]
+    - name: "KS3 — share, restrict and guests"
+      exitCriteria:
+        - "the Share dialog invites a member or an outside email at view, comment, edit or full access, and shows who has access and why"
+        - "a page shared with one guest is the only page that guest can open, in the app and through an MCP connection they create"
+        - "a page restricted to two members is absent from another member's tree, search and MCP list_pages"
+      tasks: [KS-7, KS-8]
+    - name: "KS4 — publish to web"
+      exitCriteria:
+        - "a published page opens signed out at /s/<slug> with its sub-pages, carries noindex unless the owner allowed search engines, and returns 404 once unpublished"
+        - "parity rows 28-33 are verified"
+      tasks: [KS-9, KS-10]

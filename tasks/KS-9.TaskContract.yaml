@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KS-9
+spec:
+  goal: A page can be published to a public link that anyone can read without a session, safely, with nothing beyond its subtree.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - default/keeper/contracts
+    - default/keeper/blocks
+    - tasks/KS-9.TaskContract.yaml
+  doneWhen:
+    - PUT and DELETE public-link work at full access; the slug is 22 base62 characters from 128 random bits
+    - GET public pages answers without a session in its own public_page family; the 61st request a minute from one address gets 429
+    - a response-shape test proves no org id, actor id, member name, comment or out-of-subtree page is returned
+    - blocksToHtml escapes text, keeps only http, https and mailto links, and rewrites in-subtree page links
+    - every public response carries X-Robots-Tag noindex; an independent review of this pull request passed
+  gates: []

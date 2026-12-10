@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KS-4
+spec:
+  goal: One access function in pages-worker decides every caller's access to every page, and every pages-worker route goes through it.
+  affects:
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/contracts
+    - tasks/KS-4.TaskContract.yaml
+  doneWhen:
+    - a migration creates kp_page_grants, kp_page_restrictions and kp_public_links
+    - resolveAccess walks every chain in one statement and passes a table test of inherit, restrict, nested restrict, workspace, guest and removed member
+    - the tree, breadcrumbs, recents, favourites, trash, search, backlinks and database routes go through it; a route-table test enforces it
+    - with no grants every existing pages-worker test passes unchanged, and no route can write a grant yet
+    - an independent review of this pull request passed before merge
+  gates: []

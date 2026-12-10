@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-blocks
+  key: KB
+spec:
+  title: "Keeper blocks: columns, equations, synced blocks, embeds, buttons, reminders"
+  summary: "The Notion blocks the core editor lacks, each registered in one schema shared by the browser and the server so the projection, search and agents see them: columns, table of contents, equations, synced blocks, safe embeds, buttons, and date mentions with reminders."
+  state: backlog
+  milestones:
+    - name: "KB1 — one schema, columns and equations"
+      exitCriteria:
+        - "on stage a page laid out in two columns with a table of contents and an equation reloads intact, and get_page over MCP shows all three"
+        - "a tab running an older app build opens a page with a newer block read-only instead of deleting the block"
+      tasks: [KB-1, KB-2, KB-3]
+    - name: "KB2 — synced blocks and embeds"
+      exitCriteria:
+        - "editing a synced block on one page changes it on the two other pages that hold it"
+        - "a YouTube and a Figma link embed in sandboxed frames, and a link to a host off the allow-list stays a bookmark"
+      tasks: [KB-4, KB-5]
+    - name: "KB3 — buttons and reminders"
+      exitCriteria:
+        - "a button inserts a checklist under itself and another adds a row to a database"
+        - "a date mention with a reminder puts an inbox entry and an email in front of its author at the time set"
+      tasks: [KB-6, KB-7]

@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-10
+spec:
+  goal: A database sits inline in a page as a custom block that the browser and pages-worker's server editor both know.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/contracts
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KD-10.TaskContract.yaml
+  doneWhen:
+    - the database block config is one module imported by page-editor.tsx and by the server schema in apps/pages-worker/src/doc/editor.ts
+    - a document holding a database block projects a kp_blocks row of type database, and an append next to it leaves it intact
+    - the block ships to both schemas one deploy before the Database - inline slash item appears
+    - on stage an inline database shows its view in the page, survives reload, and deleting the block keeps the database
+  gates: []

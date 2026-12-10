@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-offline
+  key: KN
+spec:
+  title: "Keeper offline: an offline-first web app, an installable PWA, a desktop app"
+  summary: "Pages keep working without a network: documents live in a local Yjs store and merge on reconnect, tree changes wait in an outbox, and the same web app installs as a PWA on phones and ships as a Tauri desktop app, with the server still deciding who may see what."
+  state: backlog
+  milestones:
+    - name: "KN1 — offline on the web"
+      exitCriteria:
+        - "on stage, with the network off, a member opens a favourite page, edits it, creates a sub-page, and both reach the server on reconnect"
+        - "two people who edited the same page offline both see both edits after reconnect"
+        - "signing out removes every local copy, and a page whose access was revoked while offline is not written back"
+      tasks: [KN-1, KN-2, KN-3, KN-4]
+    - name: "KN2 — install it"
+      exitCriteria:
+        - "Keeper installs from Chrome on desktop and Android and from Safari's Add to Home Screen on iOS, and opens offline"
+        - "a new deploy shows a quiet Reload prompt instead of silently mixing versions"
+      tasks: [KN-5]
+    - name: "KN3 — the desktop app"
+      exitCriteria:
+        - "a Tauri build for macOS, Windows and Linux opens the workspace, works offline, and opens keeper:// links"
+        - "a global shortcut opens a quick note that lands in the workspace"
+      tasks: [KN-6, KN-7]

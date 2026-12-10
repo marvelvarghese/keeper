@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KM-6
+spec:
+  goal: A new internal mcp-worker serves the ten KP2 tools over stateless Streamable HTTP to agents holding a Keeper token, writing only through pages-worker.
+  affects:
+    - apps/mcp-worker/**
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
+    - default/keeper/config-worker-tests
+    - infra/terraform/cloudflare-kv/**
+    - default/keeper/cloudflare-kv
+    - .gitignore
+    - tasks/KM-6.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - mcp-worker deploys with workers_dev false on stage and prod and binds PAGES_WORKER, MEMBERSHIP_WORKER and MCP_KV
+    - a kpa_ bearer resolves through pages-worker; every call carries the member's actor headers and the connection id
+    - a manifest test pins the ten tool names and input schemas; a read token lists only the five read tools
+    - page text comes back in the keeper-page envelope with any closing tag inside escaped, tested with a hostile page
+    - a write replayed with the same idempotencyKey returns the first result and writes nothing
+    - the mcp-worker suite runs in CI under profile verify and an independent review passed
+  gates: []

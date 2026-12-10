@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-8
+spec:
+  goal: The repository carries the AGPL-3.0 licence, a contributor guide and a self-host guide a stranger can follow, once the owner allows publishing.
+  affects:
+    - LICENSE
+    - CONTRIBUTING.md
+    - docs/self-host.md
+    - README.md
+    - tasks/KR-8.TaskContract.yaml
+  doneWhen:
+    - the owner recorded sourceplane's yes to publishing baseline-derived code under AGPL-3.0, linked from the PR
+    - LICENSE holds the AGPL-3.0 text and the README names it outside the generated docs block
+    - CONTRIBUTING.md says how work lands, how to run the suites, and where to report security issues privately
+    - docs/self-host.md takes a clean Orunbase workspace and Cloudflare account to a working stage with orun baseline new
+    - someone with a clean account followed the guide to a signed-in stage, and its fixes are in the guide
+  gates: []

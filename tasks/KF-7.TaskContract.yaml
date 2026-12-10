@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KF-7
+spec:
+  goal: A page can have a cover, picked from six presets or uploaded, and changed or removed from the page.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/contracts
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KF-7.TaskContract.yaml
+  doneWhen:
+    - PATCH pages/{id} accepts a cover only as null, preset:<one of six>, or a file of the same workspace; else 422
+    - hovering above the title shows Add icon and Add cover; a cover shows Change cover and Remove on hover
+    - the cover picker has a gallery of six presets with light and dark variants, and an upload tab
+    - on stage a preset cover and an uploaded cover each survive reload, and Remove clears it; works at 375px
+  gates: []

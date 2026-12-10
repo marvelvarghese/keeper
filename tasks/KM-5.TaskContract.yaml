@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KM-5
+spec:
+  goal: packages/blocks converts BlockNote blocks to Markdown with block ids and Markdown back to blocks, on mdast with no DOM and no BlockNote.
+  affects:
+    - packages/blocks/**
+    - default/keeper/blocks
+    - default/keeper/blocks-tests
+    - tasks/KM-5.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - "@saas/blocks/markdown imports no BlockNote and no DOM; a test bundles it for workerd with no DOM globals"
+    - every row of design section 5 round-trips blocks to Markdown to blocks in a test
+    - output precedes each block with its id comment; input ignores id comments and gives new blocks new ids
+    - keeper://page links become pageLink nodes and unknown types become a placeholder comment
+    - a 200-block page round-trips with its structure, and the blocks suite runs in CI under profile verify
+  gates: []

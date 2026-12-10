@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-5
+spec:
+  goal: A member opens a page's history, previews an earlier version read-only, and restores it from the page.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KC-5.TaskContract.yaml
+  doneWhen:
+    - a top-bar button opens a right panel of versions grouped by day, with time and who, an agent under its connection name
+    - choosing one shows it read-only in place of the editor under a one-line banner with Restore and Close
+    - Restore asks once, restores, closes the panel, and the page shows the restored content
+    - on stage a member restores yesterday's version and then restores back; works by keyboard and at 375px
+  gates: []

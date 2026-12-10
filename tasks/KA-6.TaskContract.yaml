@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KA-6
+spec:
+  goal: A database can be viewed as a bar, line, donut or number chart aggregated on the server.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KA-6.TaskContract.yaml
+  doneWhen:
+    - POST databases/{id}/aggregate groups and aggregates in one SQL query over the typed columns, capped at 50 groups
+    - on stage a bar chart of 5,000 rows by status renders in under a second, timed in the PR
+    - line, donut and number charts render as inline SVG in the accent colour in light and dark, with no chart library added
+    - clicking a bar opens the rows behind it; the chart geometry has unit tests in the app's jest suite
+    - parity row 39 is ticked for timeline, gallery and charts once verified on prod
+  gates: []

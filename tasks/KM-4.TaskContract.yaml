@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KM-4
+spec:
+  goal: Settings has an Agents section where a member makes a token (read or edit, whole workspace or one page), copies it once, and revokes connections.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KM-4.TaskContract.yaml
+  doneWhen:
+    - Settings has Agents at ?settings=agents, listing name, access, scope, last used and Revoke, one line each
+    - New token asks name, Read or Can edit, whole workspace or one page, then shows the token once with Copy and the /mcp URL
+    - owners and admins see every member's connections with the member's name; others see their own
+    - on stage a token is created, appears in the list, is revoked after a confirm, and works by keyboard and at 375px
+  gates: []

@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-9
+spec:
+  goal: The full history is scanned clean, the public name is decided, and the owner makes the repository public.
+  affects:
+    - README.md
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-core/epic.yaml
+    - specs/epics/keeper-core/README.md
+    - specs/epics/keeper-core/parity-check.md
+    - specs/epics/keeper-core/IMPLEMENTATION-STATUS.md
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/README.md
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-9.TaskContract.yaml
+  doneWhen:
+    - gitleaks over every commit of every branch reports nothing live; the command, version and commit count are in the PR
+    - deployment.md, values.json, intent.yaml and STATE.md were read for identity data and the owner approved what stays
+    - the owner decided the public name and it is applied to the product name, the app copy and the README
+    - keeper-sharing KS-6 has passed, and the owner made the repository public
+    - keeper-core and keeper-release read state completed, and parity rows 1 and 34-37 carry prod dates
+  gates: []

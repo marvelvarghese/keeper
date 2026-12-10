@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KT-3
+spec:
+  goal: Members see their teamspaces as sidebar sections, can browse and join open ones, and teamspace owners manage settings and members in Keeper's look.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/sdk
+    - tasks/KT-3.TaskContract.yaml
+  doneWhen:
+    - the sidebar shows one section per teamspace with its tree, then Workspace, with + and a menu on hover
+    - the Teamspaces directory lists open and closed ones; Join on an open one adds it to the sidebar at the default role
+    - the teamspace settings dialog edits name, icon, access, default role and members, and archives
+    - Move to offers teamspaces; the screens work at 375px and by keyboard, verified on stage
+  gates: []

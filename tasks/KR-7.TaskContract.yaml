@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-7
+spec:
+  goal: Any page can be marked a template, and New from template copies it with its sub-pages and databases, from the app and over MCP.
+  affects:
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - default/keeper/contracts
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
+    - tasks/KR-7.TaskContract.yaml
+  doneWhen:
+    - a migration creates kp_page_templates; pages are marked and unmarked from the page menu
+    - using a template copies up to 200 pages with documents as first updates, never on a seed, plus database properties, views and rows
+    - links inside the copy point at the copies
+    - Home's New page and the sidebar + offer the workspace's templates; MCP create_from_template works and is pinned
+  gates: []

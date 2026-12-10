@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KS-6
+spec:
+  goal: An independent security review of the access function and its callers passes, and three leak tests guard the tree, search and MCP in CI.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
+    - default/keeper/identity-worker
+    - default/keeper/identity-worker-tests
+    - specs/epics/keeper-sharing/IMPLEMENTATION-STATUS.md
+    - tasks/KS-6.TaskContract.yaml
+  doneWhen:
+    - "a reviewer who wrote none of KS-4 or KS-5 reviewed every call site, the FTS query builder, email matching and connection scopes"
+    - "the tree leak test: a restricted page is absent from another member's tree, breadcrumbs, recents, favourites, trash and backlinks"
+    - "the search leak test: a word only in a restricted page is not found by another member by title, body or FTS syntax"
+    - "the MCP leak test: list_pages, search, get_page and query_database return nothing outside access or the connection root"
+    - "each finding is fixed with a test that failed before; the report is linked from the status file"
+  gates: []

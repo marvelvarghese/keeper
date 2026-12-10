@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KM-10
+spec:
+  goal: keeper-core KP2 is closed - parity rows 15 to 17 verified on prod with a real MCP client, and the epics and state file say so.
+  affects:
+    - specs/epics/keeper-core/**
+    - specs/epics/keeper-mcp/**
+    - docs/keeper/STATE.md
+    - tasks/KM-10.TaskContract.yaml
+  doneWhen:
+    - Claude connected to prod by URL with OAuth, made and edited a page the member saw, and that is dated in parity-check.md
+    - a read connection and a one-page connection were each refused outside their scope on prod, and a revoked one stopped
+    - a row that cannot be done on prod yet (no prod sign-in) is marked with the reason, not ticked
+    - keeper-core status reads KP2 shipped; STATE.md lists MCP, the agent door and its traps
+  gates: []

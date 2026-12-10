@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-3
+spec:
+  goal: The leftover notepool build, with its public identity worker, no longer exists, deleted by the owner.
+  affects:
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-3.TaskContract.yaml
+  doneWhen:
+    - an agent listed, read-only, the notepool repository, workspace ws_E6DGPGYZ, notepool-* Workers and D1 notepool-stage and notepool-prod
+    - the owner deleted every item on that list, and nothing of Keeper's
+    - github.com/marvelvarghese/notepool and every listed notepool Worker URL answer 404
+    - the notepool workspace and both notepool D1 databases are gone from Orunbase and the Cloudflare account
+  gates: []

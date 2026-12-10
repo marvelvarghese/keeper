@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-files
+  key: KF
+spec:
+  title: "Keeper files: uploads, the missing blocks, and closing KP1"
+  summary: "Files stored per environment and served through the edge, image, file, video and bookmark blocks, callouts, covers, live sub-page links, and keeper-core KP1 verified and closed."
+  state: backlog
+  milestones:
+    - name: "KF1 — files are stored"
+      exitCriteria:
+        - "on stage, a file uploaded through the edge with a member's token lands in the environment's bucket and a kp_files row"
+        - "the file downloads from a signed edge URL with no Authorization header, and the same URL fails after it expires"
+        - "a viewer cannot upload, and a member of another workspace gets 404 for the file"
+      tasks: [KF-1, KF-2, KF-3]
+    - name: "KF2 — the missing blocks"
+      exitCriteria:
+        - "on stage a member drops an image, attaches a file, adds a video and pastes a link as a bookmark, and all four show again after reload"
+        - "a callout made from the slash menu survives reload and has a callout row in the page's block projection"
+        - "a page shows an uploaded cover or a preset one, and the cover is kept after reload"
+      tasks: [KF-4, KF-5, KF-6, KF-7]
+    - name: "KF3 — KP1 closed"
+      exitCriteria:
+        - "renaming a child page changes the link text in its parent page without anyone editing the parent"
+        - "code blocks are readable in light and dark, and a page whose seed failed opens and can be written in"
+        - "parity rows 1 to 14 are verified on prod and keeper-core reads KP1 shipped"
+      tasks: [KF-8, KF-9, KF-10]

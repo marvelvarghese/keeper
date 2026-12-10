@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KS-10
+spec:
+  goal: A published page opens signed out at /s/<slug>, rendered on the server with the owner's indexing choice, and members publish from the Share dialog.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - apps/web-console-next/wrangler.jsonc
+    - specs/epics/keeper-core/parity-check.md
+    - specs/epics/keeper-sharing/IMPLEMENTATION-STATUS.md
+    - specs/epics/keeper-sharing/README.md
+    - specs/epics/keeper-sharing/epic.yaml
+    - tasks/KS-10.TaskContract.yaml
+  doneWhen:
+    - /s/<slug> and its sub-pages render on the server with no sidebar; the first HTML has robots noindex unless Allow search engines is on
+    - the Publish tab publishes, copies the URL, toggles Allow search engines and unpublishes
+    - on stage a published page opens in a signed-out browser and answers 404 within 60 seconds of unpublishing
+    - the console reaches the public route with the visitor's address, so the rate limit counts visitors
+    - parity rows 28-33 carry the date they were done on a deployed environment
+  gates: []

@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-9
+spec:
+  goal: A row opens as a page, from the right as a side peek or full page, with its properties above its body.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KD-9.TaskContract.yaml
+  doneWhen:
+    - clicking a row in any view opens the side peek with title, properties and the row's body in the page editor
+    - expand opens the row full page with the properties between the title and the body
+    - the peek's ?peek= URL survives reload and can be shared
+    - editing a property in the peek updates the open view without a reload
+  gates: []

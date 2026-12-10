@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-4
+spec:
+  goal: Import runs as a resumable job driven by a Durable Object alarm, reading a zip from R2 by range, and a folder of Markdown imports with its tree and images.
+  affects:
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/contracts
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - tasks/KR-4.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - a migration creates kp_import_jobs and kp_import_items; POST and GET imports work through the edge and the SDK
+    - the ImportJob Durable Object steps 25 entries or 20 seconds per alarm and resumes from kp_import_items after a restart (test)
+    - the zip is read by R2 range reads and never loaded whole
+    - imported pages get their content through mergeUpdate unseeded, with links rewritten to the new pages
+    - on stage 20 Markdown files in three folders with images import with their tree and images
+  gates: []

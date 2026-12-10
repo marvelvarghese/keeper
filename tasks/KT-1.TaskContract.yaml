@@ -1,0 +1,30 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KT-1
+spec:
+  goal: Teamspace membership can be read and changed through project-scoped role routes, the policy engine knows the teamspace and group actions, and the free plan no longer caps teamspaces at three.
+  affects:
+    - default/keeper/membership-worker
+    - default/keeper/membership-worker-tests
+    - default/keeper/policy-engine
+    - default/keeper/policy-engine-tests
+    - default/keeper/policy-worker
+    - default/keeper/billing-worker
+    - default/keeper/billing-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/sdk
+    - tasks/KT-1.TaskContract.yaml
+  doneWhen:
+    - GET, PUT and DELETE projects/{prj}/members work through the edge's org facade; removing the last project_admin answers 409
+    - ALL_KNOWN_ACTIONS has the teamspace, group, sso, scim and security actions with the role lists in design 1.2
+    - free's limit.projects is unlimited in the catalog, and a migration updates materialized rows of orgs on free
+    - the policy-engine exact-list tests are updated, policy-worker redeploys, and the touched suites pass
+    - an independent review passed, recorded in the PR
+  gates: []

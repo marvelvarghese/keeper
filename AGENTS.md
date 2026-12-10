@@ -19,6 +19,9 @@ only verifies.
 
 ## Read first, in this order
 
+0. [docs/keeper/STATE.md](docs/keeper/STATE.md) — Keeper's as-built state, how
+   a change lands, and the traps; then [specs/epics/README.md](specs/epics/README.md)
+   for the roadmap.
 1. [ai/context/operations.md](ai/context/operations.md) — the operating
    contract: tenancy, how a merge deploys, the secrets model, how to verify.
 2. [ai/context/deployment.md](ai/context/deployment.md) — the live URLs, the

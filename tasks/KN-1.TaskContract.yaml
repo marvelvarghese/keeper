@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KN-1
+spec:
+  goal: A page can be created with an id the client chose, and every new page's seed document is the same bytes on the server and in the browser.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/blocks
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/sdk
+    - tasks/KN-1.TaskContract.yaml
+  doneWhen:
+    - POST pages with a v4 pg_ id creates that page; the same create again answers 200 with it; a clash answers 409
+    - an id that is not a v4 UUID answers 422, and access to the new page is still decided by its parent
+    - seedUpdateForPage in packages/blocks is used by seedDoc, and a test shows server and browser seeds are byte-identical
+    - two seeds of one page applied to one Y.Doc leave exactly one root paragraph, asserted by a test
+  gates: []

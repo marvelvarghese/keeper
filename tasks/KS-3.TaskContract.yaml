@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KS-3
+spec:
+  goal: cmd-K finds pages by their text, a page shows its backlinks, and MCP search matches text with a get_backlinks tool.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
+    - tasks/KS-3.TaskContract.yaml
+  doneWhen:
+    - search-source.ts asks the search route for a typed query; results show the snippet with the match highlighted from markers, never HTML
+    - Enter opens the page scrolled to the matching block; an empty query still shows recent pages
+    - a page with backlinks shows a faint count under its title that expands to the list
+    - MCP search matches body text and get_backlinks lists linking pages; the tool manifest test is updated
+    - on stage a word typed a moment ago is found by cmd-K
+  gates: []

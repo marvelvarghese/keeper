@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-4
+spec:
+  goal: A page's versions can be listed, read and restored through the edge and the SDK, and a restore is itself a reversible version.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - tasks/KC-4.TaskContract.yaml
+  doneWhen:
+    - GET versions lists newest first, 50 a page by cursor, with actor, actor type and reason; GET versions/{ver} returns its state
+    - restore builds the update on copies, merges it with reason restore, and keeps the state before it as a version
+    - a test restores a version holding every custom block type and gets each back; a second restore undoes the first
+    - a viewer can list and read but not restore; an agent's restore is checked against its scope
+    - the routes answer through the edge and client.pages has listVersions, getVersion and restoreVersion
+  gates: []

@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-5
+spec:
+  goal: A Notion Markdown and CSV export imports with its tree, images and databases as tables, started and followed from Settings Import.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/sdk
+    - tasks/KR-5.TaskContract.yaml
+  doneWhen:
+    - Notion file and folder names map to pages by their 32-hex ids; nested Part zips one level deep are read
+    - CSV columns become number, date, checkbox, select, multi_select or text properties by inference, tested on a committed fixture
+    - Settings Import uploads a Notion zip or a Markdown folder and shows progress, errors and Open
+    - on prod a 50-page Notion export with nested pages, images and one database imports with tree and content intact
+  gates: []

@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KM-2
+spec:
+  goal: pages-worker acts for an agent connection on every route - read or write access, one-tree confinement, and versions named for the connection.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - tasks/KM-2.TaskContract.yaml
+  doneWhen:
+    - a request with x-agent-connection-id is refused 404 if the connection is revoked, foreign, or not the actor's own
+    - tests cover every route - a read connection gets 404 on every non-GET, a confined one on any page outside its tree
+    - a confined list at the top returns only the root; moving out of the tree, or moving or trashing the root, is refused
+    - an agent merge writes updated_by agc_ and an agent version, plus a before-state version unless the newest holds it
+    - last_used_at is touched at most once a minute; the pages-worker suite passes and an independent review passed
+  gates: []

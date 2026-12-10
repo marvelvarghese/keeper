@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-teams
+  key: KT
+spec:
+  title: "Keeper teams: teamspaces, groups, audit log, admin settings, SSO and SCIM"
+  summary: "What a company needs before it puts a hundred people in one workspace: teamspaces built on the baseline's projects, groups, an audit log screen, workspace security settings, SAML or OIDC single sign-on on verified domains, and SCIM provisioning."
+  state: backlog
+  milestones:
+    - name: "KT1 — teamspaces"
+      exitCriteria:
+        - "on stage a member creates a closed teamspace, adds two people, and a third member cannot see its pages in the tree, search or MCP"
+        - "an open teamspace's pages are readable by every member, who can join it from the teamspace directory"
+      tasks: [KT-1, KT-2, KT-3]
+    - name: "KT2 — groups, audit log and admin settings"
+      exitCriteria:
+        - "a page shared with a group is readable by each group member and stops being so when one leaves the group"
+        - "an owner filters the audit log by person and exports it, and turning off public pages unpublishes nothing but blocks new links"
+      tasks: [KT-4, KT-5]
+    - name: "KT3 — single sign-on and provisioning"
+      exitCriteria:
+        - "an owner verifies a domain, connects an IdP, and a person at that domain signs in through it and lands in the workspace"
+        - "deactivating that person in the IdP over SCIM removes them from the workspace and ends their sessions"
+      tasks: [KT-6, KT-7]

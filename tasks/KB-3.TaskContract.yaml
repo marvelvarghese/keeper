@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KB-3
+spec:
+  goal: A page can hold block and inline LaTeX equations rendered with KaTeX, searchable by their source.
+  affects:
+    - default/keeper/blocks
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/blocks
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KB-3.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - equation and inlineEquation are registered in pages-worker's server editor schema via packages/blocks
+    - the schema parity test passes and the projection's text holds the LaTeX for both block and inline equations
+    - on stage $$ makes a block equation, $x$ an inline one, both render with KaTeX and survive reload
+    - KaTeX runs with trust false and size and expand limits; a test feeds it a hostile string and gets a safe render
+    - get_page and append_blocks carry equations as $$…$$ and $…$
+  gates: []

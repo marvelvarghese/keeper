@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-5
+spec:
+  goal: A member makes a database and works in its table view, adding properties of every type and editing cells in place.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KD-5.TaskContract.yaml
+  doneWhen:
+    - Database in the slash menu and in the sidebar + menu make a database page that opens on its table
+    - each property type can be added, renamed, given options and deleted from the column menu; each cell edits in place and survives reload
+    - the table is virtualised and loads the next 100 rows near the end
+    - a 5,000-row database opens its table view in under a second on stage, measured in the browser
+    - the table works at 375px and in light and dark
+  gates: []

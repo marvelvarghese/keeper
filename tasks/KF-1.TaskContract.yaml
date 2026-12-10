@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KF-1
+spec:
+  goal: Each environment has a files bucket made by a Terraform root on the r2-data brokered token, or the KV fallback chosen and recorded under KF-A.
+  affects:
+    - infra/terraform/cloudflare-r2/**
+    - default/keeper/cloudflare-r2
+    - default/keeper/config-worker-tests
+    - specs/epics/keeper-files/risks-and-open-questions.md
+    - tasks/KF-1.TaskContract.yaml
+  doneWhen:
+    - KF-A records whether the Cloudflare connection offers r2-data and whether its token can create buckets, with the owner's answer
+    - infra/terraform/cloudflare-r2 mirrors cloudflare-d1 (component, adopt, wiring output) and plans clean on its PR
+    - after merge, keeper-files-stage and keeper-files-prod exist and WIRING_CLOUDFLARE_R2 is published for both envs
+    - if R2 is refused, the fallback KV namespace exists in cloudflare-kv instead and KF-A says so
+  gates: []

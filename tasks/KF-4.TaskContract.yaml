@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KF-4
+spec:
+  goal: Keeper's custom editor types (callout, bookmark, page link) are declared once in packages/blocks and registered in both the app and the server editor.
+  affects:
+    - packages/blocks/**
+    - default/keeper/blocks
+    - default/keeper/blocks-tests
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KF-4.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - packages/blocks exports the callout, bookmark and pageLink configs and KEEPER_BLOCK_TYPES and KEEPER_INLINE_TYPES
+    - pages-worker's getEditor builds the server editor from Keeper's schema, not BlockNote's default
+    - a pages-worker test merges a callout, a bookmark and a page link; each has its projection row, the link in props.pageLinks
+    - a blocks test fails if the server schema's types differ from KEEPER_BLOCK_TYPES; the app schema is typed to the same list
+    - the slash menu offers Callout; on stage a callout with an emoji survives reload in light and dark
+  gates: []

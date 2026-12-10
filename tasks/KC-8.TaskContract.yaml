@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-8
+spec:
+  goal: People and pages can be mentioned with @ in pages and comments, and the merge keeps a table of who and what each block mentions.
+  affects:
+    - packages/blocks/**
+    - default/keeper/blocks
+    - default/keeper/blocks-tests
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KC-8.TaskContract.yaml
+  doneWhen:
+    - a mention inline type is in packages/blocks and both schemas; a projection test keeps it and the schema test passes
+    - a new migration creates kp_mentions, rebuilt in the merge batch for user mentions and page links
+    - typing @ in a page or a comment offers members then pages; a person shows as @Name and a page as a live link
+    - on stage a person mention and a page mention survive reload, and kp_mentions holds both
+  gates: []

@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KS-7
+spec:
+  goal: Members share, restrict and unshare pages and invite guests by email through the API, and guests can list what was shared with them.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/membership-worker
+    - default/keeper/membership-worker-tests
+    - default/keeper/notifications-worker
+    - default/keeper/notifications-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/sdk
+    - default/keeper/contracts
+    - default/keeper/contracts-tests
+    - tasks/KS-7.TaskContract.yaml
+  doneWhen:
+    - grant, restriction, access, shared, guests, restricted-pages and reclaim routes work as design.md section 3 says, full access required to change
+    - restricting writes the restriction and a full grant to the caller in one batch
+    - an email grant sends page.shared, or returns the link with DEBUG_DELIVERY on; shared-with-me names the workspace via the summary route
+    - the summary route answers only pages-worker over the binding; every route answers through the edge and the SDK
+    - an independent review of this pull request passed before merge
+  gates: []

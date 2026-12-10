@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KU-7
+spec:
+  goal: A pull-request URL in a database row shows the PR's title, state and checks and stays current through the integrations worker's GitHub events.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/integrations-worker
+    - default/keeper/integrations-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/config-worker-tests
+    - tasks/KU-7.TaskContract.yaml
+  doneWhen:
+    - kp_github_links is migrated; writing a PR URL of an installed repo stores its title, state and checks
+    - integrations-worker calls pages-worker's internal route after appending scm.pull_request and scm.check events
+    - on stage a test PR's chip turns merged after the merge, and an automation on github.state sets Status to Done
+    - a PR in a repository the installation cannot see stays a plain link, by test
+  gates: []

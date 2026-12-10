@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KN-3
+spec:
+  goal: Page tree changes, favourites and database cell edits made offline wait in an ordered outbox and replay safely when the network returns.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/sdk
+    - tasks/KN-3.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - src/lib/outbox.ts sends ops one at a time in order with an Idempotency-Key made at enqueue, under one Web Lock across tabs
+    - offline on stage, a new page, a sub-page, a rename and a move all reach the server in order on reconnect
+    - 429 waits Retry-After, network errors back off, and 404, 409 and 422 roll back the change with one toast
+    - jest tests drive the outbox with fake-indexeddb and a fake client through each answer above
+  gates: []

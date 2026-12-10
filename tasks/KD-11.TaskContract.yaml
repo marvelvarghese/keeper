@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KD-11
+spec:
+  goal: Home shows My tasks, the open rows that name the member in a person property, from every database.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - tasks/KD-11.TaskContract.yaml
+  doneWhen:
+    - GET my-tasks returns rows naming the caller, not in a Complete status, ordered by the first date property, in one statement
+    - Home lists them under Recently visited with database name and due date; overdue dates show in the danger colour
+    - on stage a row moved to Complete leaves My tasks; with no tasks the section is absent
+  gates: []

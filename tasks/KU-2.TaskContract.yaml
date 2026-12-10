@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KU-2
+spec:
+  goal: Owners and admins create and revoke API keys in Settings, and a key can be granted a restricted page like a person.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - docs/api/**
+    - tasks/KU-2.TaskContract.yaml
+  doneWhen:
+    - Settings → API keys lists keys and creates Read or Read and write keys, showing the secret once with Copy
+    - the docs' curl example creates a page on stage with a new key; revoking it fails the next call within 30 s
+    - the share dialog offers keys as Connections, and a restricted page is readable only by a key it was shared with
+    - the section is hidden from builders and viewers; an independent review passed, recorded in the PR
+  gates: []

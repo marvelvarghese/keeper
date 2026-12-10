@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KF-10
+spec:
+  goal: keeper-core KP1 is closed - parity rows 1 to 14 verified on prod and the epics, ledger and state file say so.
+  affects:
+    - specs/epics/keeper-core/**
+    - specs/epics/keeper-files/**
+    - docs/keeper/STATE.md
+    - tasks/KF-10.TaskContract.yaml
+  doneWhen:
+    - each of parity rows 1 to 14 was done on prod in a browser and carries that date in parity-check.md
+    - any row that cannot be verified on prod (prod sign-in needs the owner) is marked with the reason, not ticked
+    - keeper-core IMPLEMENTATION-STATUS.md reads KP1 shipped with its PRs; keeper-files reads all three milestones done
+    - STATE.md section 3 lists files, covers and the new blocks as done, and section 7 gains any new trap
+  gates: []

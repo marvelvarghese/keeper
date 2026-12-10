@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KU-5
+spec:
+  goal: A member builds, switches and debugs a database's automations from its view bar, with a run log.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/sdk
+    - tasks/KU-5.TaskContract.yaml
+  doneWhen:
+    - the view bar's automations popover lists automations with an on/off switch and last run status
+    - the editor builds When, If and Then as sentences, including tokens in messages, and saves them
+    - on stage Status becomes Done sets Completed on to today and notifies the assignee in the inbox
+    - the run log shows each run with its error and Retry; the screens work by keyboard and at 375px
+  gates: []
