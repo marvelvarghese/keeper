@@ -418,5 +418,6 @@ function withoutIdempotencyKey(opts: RequestOptions): RequestOptions {
   if (opts.signal !== undefined) rest.signal = opts.signal;
   if (opts.requestId !== undefined) rest.requestId = opts.requestId;
   if (opts.headers !== undefined) rest.headers = opts.headers;
+  if (opts.keepalive !== undefined) rest.keepalive = opts.keepalive;
   return rest;
 }
