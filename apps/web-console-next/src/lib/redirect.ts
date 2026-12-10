@@ -11,7 +11,7 @@
  * Dependency-free, so the open-redirect check is unit-tested.
  */
 
-import { LOGIN_PATH, OAUTH_CALLBACK_PATH } from "./routes";
+import { LOGIN_PATH, OAUTH_CALLBACK_PATH, isInvitePath } from "./routes";
 
 const MAX_LENGTH = 2048;
 /** A base no real link can name: resolving against it shows whether a target stays put. */
@@ -65,4 +65,14 @@ export function safeRedirectTarget(raw: string | null | undefined): string | nul
 export function loginPathFor(current: string | null | undefined): string {
   const next = safeRedirectTarget(current);
   return next ? `${LOGIN_PATH}?next=${encodeURIComponent(next)}` : LOGIN_PATH;
+}
+
+/**
+ * Why a sign-in is happening, when the place it returns to says: somebody
+ * headed for an invitation is there to join that workspace, and the API is
+ * told so (`intent: "invite"`), which keeps their first sign-in from also
+ * making them a workspace of their own. Anything else has no intent.
+ */
+export function signInIntentFor(rawNext: string | null | undefined): "invite" | undefined {
+  return isInvitePath(safeRedirectTarget(rawNext)) ? "invite" : undefined;
 }

@@ -13,6 +13,7 @@ import { appName } from "@/lib/app-config";
 import { CODE_LENGTH, normalizeCode, signInErrorMessage } from "@/lib/auth-errors";
 import { stashReturnTo } from "@/lib/local-state";
 import { isEmail } from "@/lib/members";
+import { signInIntentFor } from "@/lib/redirect";
 import { resolveLanding } from "@/lib/resolve-landing";
 import { OAUTH_CALLBACK_PATH } from "@/lib/routes";
 import { CenteredScreen, FieldError } from "./centered";
@@ -34,6 +35,9 @@ export function LoginScreen() {
   const router = useRouter();
   const next = useSearchParams().get("next");
   const { client, target, setToken } = useSession();
+  // Somebody headed for an invitation is signing in to join that workspace:
+  // the API is told, so a first sign-in does not also make them their own.
+  const intent = signInIntentFor(next);
 
   // Somebody already signed in has no business here: send them into the app.
   // Checked once, on mount; a sign-in on this screen navigates by itself.
@@ -72,6 +76,7 @@ export function LoginScreen() {
     window.location.href = client.auth.oauthStartUrl(
       providerId,
       `${window.location.origin}${OAUTH_CALLBACK_PATH}`,
+      intent,
     );
   };
 
@@ -86,6 +91,7 @@ export function LoginScreen() {
       ) : challenge ? (
         <CodeStep
           challenge={challenge}
+          intent={intent}
           onSignedIn={signedIn}
           onBack={() => setChallenge(null)}
         />
@@ -186,10 +192,12 @@ function EmailStep({
 
 function CodeStep({
   challenge,
+  intent,
   onSignedIn,
   onBack,
 }: {
   challenge: Challenge;
+  intent: "invite" | undefined;
   onSignedIn: (token: string) => Promise<void>;
   onBack: () => void;
 }) {
@@ -218,7 +226,9 @@ function CodeStep({
     sending.current = value;
     setBusy(true);
     setError(null);
-    const r = await wrap(() => client.auth.loginComplete({ challengeId: challenge.id, code: value }));
+    const r = await wrap(() =>
+      client.auth.loginComplete({ challengeId: challenge.id, code: value, ...(intent ? { intent } : {}) }),
+    );
     if (!r.ok) {
       sending.current = null;
       setBusy(false);

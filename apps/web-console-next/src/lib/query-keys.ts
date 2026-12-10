@@ -12,4 +12,6 @@ export const qk = {
   profile: () => ["profile"] as const,
   members: (orgId: string) => ["members", orgId] as const,
   invitations: (orgId: string) => ["invitations", orgId] as const,
+  /** What an invitation link is for. Keyed by a short prefix, never the whole token. */
+  invitationPreview: (token: string) => ["invitationPreview", token.slice(0, 12)] as const,
 };

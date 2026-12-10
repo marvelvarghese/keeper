@@ -1,6 +1,7 @@
 /**
  * Where a signed-in person lands: after sign-in, and at the app's root.
  *
+ *   they followed an invitation    → the invitation (it is how they get a workspace)
  *   no workspace at all            → create one
  *   a first sign-in                → the welcome screen, once
  *   they were going somewhere      → there (`next`, already checked by redirect.ts)
@@ -11,19 +12,22 @@
  *
  * A first sign-in is recognised without asking the person anything: the
  * profile has never recorded a workspace (the frame writes `lastOrgSlug` the
- * first time one is opened), they belong to exactly one (the one sign-in made
- * for them), and this browser has not shown the welcome screen. An account
+ * first time one is opened), they belong to exactly one and own it (the one
+ * sign-in made for them, not one they were invited to), and this browser has
+ * not shown the welcome screen. An account
  * from before Keeper has a `lastOrgSlug` and is never welcomed; somebody with
  * a link to follow goes to the link and is not interrupted.
  *
  * Pure: the caller reads the profile, the list and localStorage.
  */
 
-import { CREATE_WORKSPACE_PATH, WELCOME_PATH, workspaceHomePath } from "./routes";
+import { CREATE_WORKSPACE_PATH, WELCOME_PATH, isInvitePath, workspaceHomePath } from "./routes";
 
 export interface LandingWorkspace {
   slug: string;
   createdAt: string;
+  /** The person's role there, as the API states it; absent when unknown. */
+  role?: string | null;
 }
 
 export interface LandingInput {
@@ -51,7 +55,10 @@ export function oldestWorkspace<T extends LandingWorkspace>(workspaces: Readonly
 export function isFirstRun(
   input: Pick<LandingInput, "workspaces" | "profileLastSlug" | "welcomed">,
 ): boolean {
-  return !input.welcomed && !input.profileLastSlug && input.workspaces?.length === 1;
+  if (input.welcomed || input.profileLastSlug || input.workspaces?.length !== 1) return false;
+  // The welcome screen names the workspace: it is for the person who owns it.
+  const role = input.workspaces[0]!.role;
+  return role === undefined || role === "owner";
 }
 
 /** The workspace to open when the person did not name one. */
@@ -77,6 +84,9 @@ export function landingPath(input: LandingInput): string {
     return remembered ? workspaceHomePath(remembered) : CREATE_WORKSPACE_PATH;
   }
 
+  // An invitation is followed whatever the person has: with no workspace it is
+  // how they are about to get one.
+  if (next && isInvitePath(next)) return next;
   if (workspaces.length === 0) return CREATE_WORKSPACE_PATH;
   if (next) return next;
   if (isFirstRun(input)) return WELCOME_PATH;

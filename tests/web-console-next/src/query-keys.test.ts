@@ -21,6 +21,20 @@ describe("query cache keys (qk)", () => {
   });
 
   it("holds only what the app reads", () => {
-    expect(Object.keys(qk).sort()).toEqual(["invitations", "members", "profile", "workspaces"]);
+    expect(Object.keys(qk).sort()).toEqual([
+      "invitationPreview",
+      "invitations",
+      "members",
+      "profile",
+      "workspaces",
+    ]);
+  });
+
+  it("keys an invitation preview without keeping the whole token in the cache key", () => {
+    const token = "ab".repeat(32);
+    const key = JSON.stringify(qk.invitationPreview(token));
+    expect(key).not.toContain(token);
+    expect(qk.invitationPreview(token)).toEqual(qk.invitationPreview(token));
+    expect(qk.invitationPreview(token)).not.toEqual(qk.invitationPreview("cd".repeat(32)));
   });
 });

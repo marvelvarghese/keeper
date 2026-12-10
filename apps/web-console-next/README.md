@@ -16,7 +16,8 @@ token, through `@saas/sdk`. Nothing authenticates on the server.
 | `/` | Redirects: signed out to `/login`; signed in to the last workspace's Home |
 | `/login` | Sign in: an email, then the six-digit code sent to it; a button per configured OAuth provider |
 | `/auth/callback` | Where an OAuth sign-in returns (the token arrives in the URL fragment) |
-| `/welcome` | First run, shown once after a person's first sign-in |
+| `/welcome` | First run, shown once after a person's first sign-in: name the workspace, or skip |
+| `/invite/[token]` | Where an invitation's link opens: sign in if needed, then "Join <workspace>" |
 | `/create-workspace` | A name and Continue: for an account with no workspace, and from the switcher |
 | `/w/[workspace]/home` | Home, inside the frame |
 | `/w/[workspace]/…?settings=account\|workspace\|members` | Settings, a dialog over any screen |
@@ -35,7 +36,8 @@ switcher, Search, Home, Settings, Invite members; collapsible, a drawer under
   through the tokens in `src/styles/globals.css`.
 - `src/lib` — the wire (`session.tsx`, `api.ts`, `query.ts`, `app-config.ts`)
   and the app's rules as plain, dependency-free `.ts` files (`landing.ts`,
-  `redirect.ts`, `roles.ts`, `members.ts`, `nav.ts`, `settings-link.ts`, …),
+  `redirect.ts`, `roles.ts`, `members.ts`, `invite.ts`, `nav.ts`,
+  `settings-link.ts`, …),
   unit-tested in `tests/web-console-next`.
 
 ## Where pages will mount

@@ -17,6 +17,17 @@ export function workspaceNameValue(raw: string): string | null {
   return name.length >= 1 && name.length <= WORKSPACE_NAME_MAX ? name : null;
 }
 
+/**
+ * What a rename should send: the new name when the field holds a valid one
+ * that differs from the saved name, `"unchanged"` when there is nothing to
+ * save, `"invalid"` when the field cannot be a name.
+ */
+export function workspaceRename(saved: string, raw: string): { name: string } | "unchanged" | "invalid" {
+  const name = workspaceNameValue(raw);
+  if (!name) return "invalid";
+  return name === saved ? "unchanged" : { name };
+}
+
 /** The workspace's address without the scheme: "keeper.example.com/w/acme". */
 export function workspaceAddress(host: string, slug: string): string {
   return `${host}/w/${slug}`;

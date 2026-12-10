@@ -15,7 +15,7 @@ import { safeRedirectTarget } from "./redirect";
 export interface LandingClient {
   auth: { getProfile: () => Promise<{ user: { id: string; lastOrgSlug?: string | null } }> };
   organizations: {
-    list: () => Promise<{ organizations: { slug: string; createdAt: string }[] }>;
+    list: () => Promise<{ organizations: { slug: string; createdAt: string; role?: string | null }[] }>;
   };
 }
 
