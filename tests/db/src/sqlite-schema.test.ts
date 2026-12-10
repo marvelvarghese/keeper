@@ -606,3 +606,125 @@ describe("the writes onboarding makes, against a real SQLite engine", () => {
     if (none.ok) expect(none.value).toEqual([]);
   });
 });
+
+// D1 refuses a statement binding more than 100 parameters; node:sqlite allows
+// far more, so the binding below enforces D1's limit and records the count of
+// every statement. A page of 100 workspaces plus the subject is 101.
+describe("IN-list reads stay under D1's 100-parameter limit", () => {
+  const D1_LIMIT = 100;
+  let db: DatabaseSync;
+  let executor: ReturnType<typeof createSqlExecutor>;
+  let bindCounts: number[];
+  const at = new Date("2026-01-01T00:00:00.000Z");
+
+  function d1WithLimit(inner: D1Binding): D1Binding {
+    return {
+      prepare(query: string) {
+        const statement = inner.prepare(query);
+        const wrapped = {
+          bind(...values: unknown[]) {
+            bindCounts.push(values.length);
+            if (values.length > D1_LIMIT) throw new Error("D1_ERROR: too many SQL variables");
+            statement.bind(...values);
+            return wrapped;
+          },
+          all<T>() {
+            return statement.all<T>();
+          },
+        };
+        return wrapped;
+      },
+      batch: (statements: Parameters<NonNullable<D1Binding["batch"]>>[0]) => inner.batch!(statements),
+    } as unknown as D1Binding;
+  }
+
+  const id = (n: number, tag: string) =>
+    `${n.toString(16).padStart(8, "0")}-${tag}-4000-8000-000000000000`;
+  const ids = (tag: string) => Array.from({ length: 250 }, (_, n) => id(n + 1, tag));
+
+  beforeEach(() => {
+    db = migratedDatabase();
+    bindCounts = [];
+    executor = createSqlExecutor(d1WithLimit(d1Over(db)));
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it("reads one subject's roles across 250 organizations", async () => {
+    const repo = createMembershipRepository(executor);
+    const orgIds = ids("0001");
+    for (const [n, org] of orgIds.entries()) {
+      const result = await repo.bootstrapOrganization({
+        org: { id: asUuid(org), name: `w${String(n)}`, slug: `w${String(n)}`, slugLower: `w${String(n)}`, createdAt: at },
+        member: { id: id(n + 1, "0002"), orgId: asUuid(org), subjectId: "usr_owner", subjectType: "user", createdAt: at },
+        roleAssignment: {
+          id: id(n + 1, "0003"), orgId: asUuid(org), subjectId: "usr_owner", subjectType: "user",
+          role: "owner", scopeKind: "organization", scopeRef: null, createdAt: at,
+        },
+      });
+      expect(result.ok).toBe(true);
+    }
+    bindCounts = [];
+
+    const roles = await repo.listOrganizationRolesForSubject("usr_owner", orgIds.map((o) => asUuid(o)));
+    expect(roles.ok).toBe(true);
+    if (!roles.ok) return;
+    expect(roles.value.size).toBe(250);
+    for (const org of orgIds) expect(roles.value.get(asUuid(org))?.map((r) => r.role)).toEqual(["owner"]);
+    expect(bindCounts.length).toBeGreaterThan(1);
+    expect(Math.max(...bindCounts)).toBeLessThanOrEqual(D1_LIMIT);
+  });
+
+  it("reads 250 subjects' role assignments in one organization", async () => {
+    const repo = createMembershipRepository(executor);
+    const orgId = asUuid(id(1, "0001"));
+    expect((await repo.bootstrapOrganization({
+      org: { id: orgId, name: "acme", slug: "acme", slugLower: "acme", createdAt: at },
+      member: { id: id(1, "0002"), orgId, subjectId: "usr_owner", subjectType: "user", createdAt: at },
+      roleAssignment: {
+        id: id(1, "0003"), orgId, subjectId: "usr_owner", subjectType: "user",
+        role: "owner", scopeKind: "organization", scopeRef: null, createdAt: at,
+      },
+    })).ok).toBe(true);
+    const subjects = Array.from({ length: 250 }, (_, n) => `usr_${String(n)}`);
+    for (const [n, subjectId] of subjects.entries()) {
+      expect((await repo.createRoleAssignment({
+        id: id(n + 1, "0004"), orgId, subjectId, subjectType: "user",
+        role: "builder", scopeKind: "organization", scopeRef: null, createdAt: at,
+      })).ok).toBe(true);
+    }
+    bindCounts = [];
+
+    const result = await repo.listRoleAssignmentsForSubjects!(orgId, subjects);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.size).toBe(250);
+    for (const subjectId of subjects) {
+      expect(result.value.get(subjectId)?.map((r) => r.role)).toEqual(["builder"]);
+    }
+    expect(bindCounts.length).toBeGreaterThan(1);
+    expect(Math.max(...bindCounts)).toBeLessThanOrEqual(D1_LIMIT);
+  });
+
+  it("reads 250 users by id", async () => {
+    const repo = createIdentityRepository(executor);
+    const userIds = ids("0005");
+    for (const [n, userId] of userIds.entries()) {
+      expect((await repo.createUser({
+        id: userId, email: `u${String(n)}@example.com`, emailLower: `u${String(n)}@example.com`,
+        displayName: null, createdAt: at,
+      })).ok).toBe(true);
+    }
+    bindCounts = [];
+
+    // A duplicate id does not return its row twice.
+    const users = await repo.getUsersByIds([...userIds, userIds[0]!]);
+    expect(users.ok).toBe(true);
+    if (!users.ok) return;
+    expect(users.value.map((u) => u.id).sort()).toEqual([...userIds].sort());
+    expect(bindCounts.length).toBeGreaterThan(1);
+    expect(Math.max(...bindCounts)).toBeLessThanOrEqual(D1_LIMIT);
+  });
+});

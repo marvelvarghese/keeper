@@ -17,6 +17,7 @@ import type {
   RoleAssignment,
 } from "./types.js";
 import { isUniqueViolation } from "../d1/errors.js";
+import { selectWhereIn } from "../d1/in-list.js";
 
 function mapOrganization(row: Record<string, unknown>): Organization {
   return {
@@ -694,14 +695,16 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         // without a resolvable element-type OID and makes `ANY($array)` throw
         // at bind time — that surfaced as a hard 500 on the members list. A
         // scalar IN list avoids array serialization entirely.
-        const placeholders = subjectIds.map((_, i) => `$${i + 2}`).join(", ");
-        const result = await executor.execute<Record<string, unknown>>(
-          `SELECT * FROM membership_role_assignments
+        // selectWhereIn chunks the list so no statement binds over D1's 100.
+        const rows = await selectWhereIn<Record<string, unknown>>(
+          executor,
+          subjectIds,
+          (placeholders) => `SELECT * FROM membership_role_assignments
            WHERE org_id = $1 AND subject_id IN (${placeholders}) AND revoked_at IS NULL`,
-          [orgId, ...subjectIds],
+          [orgId],
         );
         for (const id of subjectIds) map.set(id, []);
-        for (const row of result.rows) {
+        for (const row of rows) {
           const ra = mapRoleAssignment(row);
           const bucket = map.get(ra.subjectId);
           if (bucket) bucket.push(ra);
@@ -720,16 +723,18 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       const map = new Map<string, RoleAssignment[]>();
       if (orgIds.length === 0) return { ok: true, value: map };
       try {
-        // A scalar IN list, for the reason listRoleAssignmentsForSubjects gives.
-        const placeholders = orgIds.map((_, i) => "$" + String(i + 2)).join(", ");
-        const result = await executor.execute<Record<string, unknown>>(
-          `SELECT * FROM membership_role_assignments
+        // A scalar IN list, chunked under D1's 100-parameter limit: a page of
+        // 100 workspaces plus the subject would otherwise be 101.
+        const rows = await selectWhereIn<Record<string, unknown>>(
+          executor,
+          orgIds,
+          (placeholders) => `SELECT * FROM membership_role_assignments
            WHERE subject_id = $1 AND org_id IN (${placeholders})
              AND scope_kind = 'organization' AND revoked_at IS NULL`,
-          [subjectId, ...orgIds],
+          [subjectId],
         );
         for (const id of orgIds) map.set(id, []);
-        for (const row of result.rows) {
+        for (const row of rows) {
           const ra = mapRoleAssignment(row);
           const bucket = map.get(ra.orgId);
           if (bucket) bucket.push(ra);
