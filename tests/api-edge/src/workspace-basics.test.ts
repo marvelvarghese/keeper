@@ -369,6 +369,7 @@ describe("POST /v1/invitations/preview through the edge", () => {
 describe("resolveAppOrigin", () => {
   const STAGE_APP = "https://keeper-web-console-next-stage.cookpool.workers.dev";
   const PROD_APP = "https://keeper-web-console-next-prod.cookpool.workers.dev";
+  const DEV_APP = "https://keeper-web-console-next-dev.cookpool.workers.dev";
 
   function from(origin: string | null): Request {
     return new Request("https://api.example.com/x", { headers: origin ? { origin } : {} });
@@ -388,7 +389,21 @@ describe("resolveAppOrigin", () => {
 
   it("falls back to the environment's console origin with no Origin (an API key, a script)", () => {
     expect(resolveAppOrigin(from(null), env("stage"))).toBe(STAGE_APP);
-    expect(resolveAppOrigin(from(null), env("prod", "keeper.example.org"))).toBe(PROD_APP);
+    expect(resolveAppOrigin(from(null), env("prod"))).toBe(PROD_APP);
+  });
+
+  it("prefers the console's custom domain, when one is set, with no Origin", () => {
+    expect(resolveAppOrigin(from(null), env("prod", "keeper.app"))).toBe("https://keeper.app");
+    expect(resolveAppOrigin(from(null), env("stage", "stage.keeper.app"))).toBe("https://stage.keeper.app");
+    // An origin CORS refuses is treated like none.
+    expect(resolveAppOrigin(from("https://evil.example.com"), env("prod", "keeper.app"))).toBe("https://keeper.app");
+  });
+
+  it("treats the template's reserved placeholder domain as no custom domain", () => {
+    expect(resolveAppOrigin(from(null), env("prod", "prod.keeper.example.com"))).toBe(PROD_APP);
+    expect(resolveAppOrigin(from(null), env("stage", "stage.keeper.example.com"))).toBe(STAGE_APP);
+    expect(resolveAppOrigin(from(null), env("prod", "keeper.test"))).toBe(PROD_APP);
+    expect(resolveAppOrigin(from(null), env("prod", "  "))).toBe(PROD_APP);
   });
 
   it("ignores an origin the CORS allow-list does not accept", () => {
@@ -399,10 +414,12 @@ describe("resolveAppOrigin", () => {
   });
 
   it.each(["http://localhost:3001", "https://localhost:3001", "http://127.0.0.1:3001"])(
-    "never mails a link to %s from stage or prod",
+    "never mails a link to %s from a deployed dev, stage or prod",
     (origin) => {
+      expect(resolveAppOrigin(from(origin), env("dev"))).toBe(DEV_APP);
       expect(resolveAppOrigin(from(origin), env("stage"))).toBe(STAGE_APP);
       expect(resolveAppOrigin(from(origin), env("prod"))).toBe(PROD_APP);
+      expect(resolveAppOrigin(from(origin), env("prod", "keeper.app"))).toBe("https://keeper.app");
     },
   );
 
