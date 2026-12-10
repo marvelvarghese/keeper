@@ -216,6 +216,11 @@ export interface UpdateUserProfileInput {
 export interface IdentityRepository {
   createUser(input: CreateUserInput): Promise<IdentityResult<User>>;
   getUserById(id: string): Promise<IdentityResult<User>>;
+  /**
+   * The users with these ids, in one query (KP-6). Ids nobody has are simply
+   * absent from the result; the order is not the input's.
+   */
+  getUsersByIds(ids: string[]): Promise<IdentityResult<User[]>>;
   getUserByEmail(emailLower: string): Promise<IdentityResult<User>>;
   updateUserProfile(userId: string, input: UpdateUserProfileInput): Promise<IdentityResult<User>>;
 

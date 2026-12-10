@@ -15,7 +15,9 @@
  * NotificationProvider adapter and MUST NOT leak through these types.
  * No secret material (tokens, magic-link codes, raw provider responses)
  * may travel on these shapes — call sites should pass a `templateKey`
- * and a bounded, redaction-safe `templateData` map only.
+ * and a bounded, redaction-safe `templateData` map only. The one exception
+ * is `transientTemplateData` on the enqueue request, which is rendered into
+ * the message and stored nowhere.
  */
 
 // ---------------------------------------------------------------------------
@@ -93,6 +95,15 @@ export interface EnqueueNotificationRequest {
   category: NotificationCategory;
   templateKey: string;
   templateData?: Record<string, string | number | boolean | null>;
+  /**
+   * Substitutions that exist only for the send: merged over `templateData`
+   * when the provider renders the message, and never written to the
+   * notification row, an event, a log line or a response. This is the one
+   * place a value that IS a credential may travel (an invitation link, whose
+   * token is stored only as a hash by its owner). A replayed request
+   * (idempotent hit) sends nothing, so it renders nothing either.
+   */
+  transientTemplateData?: Record<string, string>;
   recipient: NotificationRecipient;
   /** Optional caller-provided idempotency key (must be unique per orgId). */
   idempotencyKey?: string;
@@ -233,9 +244,12 @@ export interface SuppressRecipientResponse {
 /**
  * Bounded send context handed to a NotificationProvider implementation.
  *
- * Implementations MUST NOT receive raw secret material here. Provider-side
- * credentials are pulled from the provider's own configuration (Secrets
- * Store binding for stage/prod, no-op for local-debug).
+ * `templateData` here is the stored substitutions with the request's
+ * `transientTemplateData` merged over them: it may hold a link that is a
+ * credential, so an implementation renders it and keeps none of it (no log,
+ * no error reason, no provider metadata). Provider-side credentials are
+ * pulled from the provider's own configuration (Secrets Store binding for
+ * stage/prod, no-op for local-debug).
  */
 export interface ProviderSendContext {
   notificationId: string;

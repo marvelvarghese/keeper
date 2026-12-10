@@ -488,4 +488,121 @@ describe("the writes onboarding makes, against a real SQLite engine", () => {
     expect(count("membership_organization_members")).toBe(2);
     expect(count("membership_role_assignments")).toBe(2);
   });
+
+  // KP-6: the reads and the one write the workspace basics added.
+
+  it("renames an organization and leaves its slug alone", async () => {
+    const repo = createMembershipRepository(executor);
+    expect((await repo.bootstrapOrganization(
+      bootstrapInput(orgId, "acme", "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"),
+    )).ok).toBe(true);
+
+    const later = new Date("2026-01-03T00:00:00.000Z");
+    const renamed = await repo.updateOrganizationName(orgId, "Acme & Sons", later);
+    expect(renamed.ok).toBe(true);
+    if (!renamed.ok) return;
+    expect(renamed.value.name).toBe("Acme & Sons");
+    expect(renamed.value.slug).toBe("acme");
+    expect(renamed.value.updatedAt.toISOString()).toBe(later.toISOString());
+    expect(renamed.value.createdAt.toISOString()).toBe(at.toISOString());
+
+    const missing = await repo.updateOrganizationName(asUuid("88888888-8888-4888-8888-888888888888"), "x", later);
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.error.kind).toBe("not_found");
+  });
+
+  it("reads one subject's organization-wide roles across organizations", async () => {
+    const repo = createMembershipRepository(executor);
+    const other = asUuid("88888888-8888-4888-8888-888888888888");
+    const third = asUuid("abababab-abab-4bab-8bab-abababababab");
+    expect((await repo.bootstrapOrganization(
+      bootstrapInput(orgId, "acme", "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"),
+    )).ok).toBe(true);
+    expect((await repo.bootstrapOrganization(
+      bootstrapInput(other, "beta", "99999999-9999-4999-8999-999999999999", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+    )).ok).toBe(true);
+    // A project-scoped role and a revoked one are not "the role in the organization".
+    expect((await repo.createRoleAssignment({
+      id: "15151515-1515-4515-8515-151515151515", orgId: other, subjectId: "usr_owner", subjectType: "user",
+      role: "project_admin", scopeKind: "project", scopeRef: "prj_1", createdAt: at,
+    })).ok).toBe(true);
+    expect((await repo.revokeRoleAssignment(other, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", at)).ok).toBe(true);
+
+    const roles = await repo.listOrganizationRolesForSubject("usr_owner", [orgId, other, third]);
+    expect(roles.ok).toBe(true);
+    if (!roles.ok) return;
+    expect(roles.value.get(orgId)?.map((r) => r.role)).toEqual(["owner"]);
+    expect(roles.value.get(other)).toEqual([]);
+    expect(roles.value.get(third)).toEqual([]);
+
+    const nobody = await repo.listOrganizationRolesForSubject("usr_stranger", [orgId]);
+    expect(nobody.ok).toBe(true);
+    if (nobody.ok) expect(nobody.value.get(orgId)).toEqual([]);
+  });
+
+  it("finds a subject's active member row, and not a removed one", async () => {
+    const repo = createMembershipRepository(executor);
+    expect((await repo.bootstrapOrganization(
+      bootstrapInput(orgId, "acme", "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"),
+    )).ok).toBe(true);
+
+    const found = await repo.getActiveMemberBySubject(orgId, "usr_owner");
+    expect(found.ok).toBe(true);
+    if (found.ok) expect(found.value.id).toBe("66666666-6666-4666-8666-666666666666");
+
+    expect((await repo.removeMember(orgId, "66666666-6666-4666-8666-666666666666", at)).ok).toBe(true);
+    const gone = await repo.getActiveMemberBySubject(orgId, "usr_owner");
+    expect(gone.ok).toBe(false);
+    if (!gone.ok) expect(gone.error.kind).toBe("not_found");
+  });
+
+  it("finds an invitation by its token hash in any state", async () => {
+    const repo = createMembershipRepository(executor);
+    expect((await repo.bootstrapOrganization(
+      bootstrapInput(orgId, "acme", "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"),
+    )).ok).toBe(true);
+    expect((await repo.createInvitation({
+      id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", orgId, email: "Bo@Example.com", emailLower: "bo@example.com",
+      role: "builder", tokenHash: "hash-1", invitedBy: "usr_owner",
+      expiresAt: new Date("2026-02-01T00:00:00.000Z"), createdAt: at,
+    })).ok).toBe(true);
+
+    const pending = await repo.findInvitationByTokenHash("hash-1");
+    expect(pending.ok).toBe(true);
+    if (pending.ok) expect(pending.value.status).toBe("pending");
+
+    expect((await repo.revokeInvitation(orgId, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", at)).ok).toBe(true);
+    // getInvitationByTokenHash folds the state into an error; this one returns the row.
+    const revoked = await repo.findInvitationByTokenHash("hash-1");
+    expect(revoked.ok).toBe(true);
+    if (revoked.ok) {
+      expect(revoked.value.status).toBe("revoked");
+      expect(revoked.value.revokedAt).not.toBeNull();
+    }
+    // The row never carries the hash it was found by.
+    if (revoked.ok) expect(JSON.stringify(revoked.value)).not.toContain("hash-1");
+
+    const unknown = await repo.findInvitationByTokenHash("hash-2");
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) expect(unknown.error.kind).toBe("not_found");
+  });
+
+  it("reads several users by id in one query", async () => {
+    const repo = createIdentityRepository(executor);
+    const ada = "11111111-1111-4111-8111-111111111111";
+    const bo = "22222222-2222-4222-8222-222222222222";
+    expect((await repo.createUser({ id: ada, email: "Ada@Example.com", emailLower: "ada@example.com", displayName: "Ada", createdAt: at })).ok).toBe(true);
+    expect((await repo.createUser({ id: bo, email: "bo@example.com", emailLower: "bo@example.com", displayName: null, createdAt: at })).ok).toBe(true);
+
+    const users = await repo.getUsersByIds([bo, "33333333-3333-4333-8333-333333333333", ada]);
+    expect(users.ok).toBe(true);
+    if (!users.ok) return;
+    expect(users.value.map((u) => u.id).sort()).toEqual([ada, bo]);
+    expect(users.value.find((u) => u.id === ada)?.displayName).toBe("Ada");
+    expect(users.value.find((u) => u.id === bo)?.displayName).toBeNull();
+
+    const none = await repo.getUsersByIds([]);
+    expect(none.ok).toBe(true);
+    if (none.ok) expect(none.value).toEqual([]);
+  });
 });

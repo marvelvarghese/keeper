@@ -4,9 +4,18 @@ export interface LoginStartRequest {
   email: string;
 }
 
+/**
+ * Why somebody is signing in, when the app knows. `invite`: they followed an
+ * invitation link, so a first sign-in must not also make them a workspace of
+ * their own. It changes nothing else about the sign-in.
+ */
+export const SIGN_IN_INTENTS = ["invite"] as const;
+export type SignInIntent = (typeof SIGN_IN_INTENTS)[number];
+
 export interface LoginCompleteRequest {
   challengeId: string;
   code: string;
+  intent?: SignInIntent;
 }
 
 export interface AuthUser {
@@ -104,6 +113,30 @@ export interface UpdateProfileRequest {
   displayName?: string | null;
   /** Omit to leave unchanged (partial update). */
   lastOrgSlug?: string | null;
+}
+
+// Internal: who a set of user ids are (KP-6). identity-worker answers this
+// over the service binding only, to api-edge, which uses it to name the
+// members membership-worker has already authorized the caller to list. It is
+// not routed by the edge.
+
+/** The most ids one lookup takes: one page of a members list. */
+export const INTERNAL_USERS_LOOKUP_MAX = 100;
+
+export interface InternalUsersLookupRequest {
+  /** Public user ids (`usr_<hex>`). Anything else names no user. */
+  userIds: string[];
+}
+
+export interface InternalUserSummary {
+  id: string;
+  email: string;
+  displayName: string | null;
+}
+
+export interface InternalUsersLookupResponse {
+  /** The users that exist, in no particular order. */
+  users: InternalUserSummary[];
 }
 
 export interface ApiSuccessEnvelope<T> {

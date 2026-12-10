@@ -170,6 +170,21 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       }
     },
 
+    async updateOrganizationName(orgId: string, name: string, updatedAt: Date): Promise<MembershipResult<Organization>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `UPDATE membership_organizations SET name = $2, updated_at = $3 WHERE id = $1 RETURNING *`,
+          [orgId, name, updatedAt.toISOString()],
+        );
+        if (result.rowCount === 0) {
+          return { ok: false, error: { kind: "not_found" } };
+        }
+        return { ok: true, value: mapOrganization(result.rows[0]!) };
+      } catch (err) {
+        return safeError("Failed to rename organization", err);
+      }
+    },
+
     async listOrganizationsForSubject(subjectId: string): Promise<MembershipResult<Organization[]>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
@@ -378,6 +393,24 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
       }
     },
 
+    async getActiveMemberBySubject(orgId: string, subjectId: string): Promise<MembershipResult<OrganizationMember>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT * FROM membership_organization_members
+           WHERE org_id = $1 AND subject_id = $2 AND status = 'active'
+           ORDER BY created_at ASC
+           LIMIT 1`,
+          [orgId, subjectId],
+        );
+        if (result.rowCount === 0) {
+          return { ok: false, error: { kind: "not_found" } };
+        }
+        return { ok: true, value: mapMember(result.rows[0]!) };
+      } catch (err) {
+        return safeError("Failed to get member by subject", err);
+      }
+    },
+
     async createInvitation(input: CreateInvitationInput): Promise<MembershipResult<OrganizationInvitation>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
@@ -448,6 +481,22 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         return { ok: true, value: inv };
       } catch (err) {
         return safeError("Failed to get invitation by token", err);
+      }
+    },
+
+    async findInvitationByTokenHash(tokenHash: string): Promise<MembershipResult<OrganizationInvitation>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT id, org_id, email, email_lower, role, status, invited_by, expires_at, accepted_at, revoked_at, created_at
+           FROM membership_organization_invitations WHERE token_hash = $1`,
+          [tokenHash],
+        );
+        if (result.rowCount === 0) {
+          return { ok: false, error: { kind: "not_found" } };
+        }
+        return { ok: true, value: mapInvitation(result.rows[0]!) };
+      } catch (err) {
+        return safeError("Failed to find invitation by token", err);
       }
     },
 
@@ -661,6 +710,34 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         return { ok: true, value: map };
       } catch (err) {
         return safeError("Failed to list role assignments for subjects", err);
+      }
+    },
+
+    async listOrganizationRolesForSubject(
+      subjectId: string,
+      orgIds: string[],
+    ): Promise<MembershipResult<Map<string, RoleAssignment[]>>> {
+      const map = new Map<string, RoleAssignment[]>();
+      if (orgIds.length === 0) return { ok: true, value: map };
+      try {
+        // A scalar IN list, for the reason listRoleAssignmentsForSubjects gives.
+        const placeholders = orgIds.map((_, i) => "$" + String(i + 2)).join(", ");
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT * FROM membership_role_assignments
+           WHERE subject_id = $1 AND org_id IN (${placeholders})
+             AND scope_kind = 'organization' AND revoked_at IS NULL`,
+          [subjectId, ...orgIds],
+        );
+        for (const id of orgIds) map.set(id, []);
+        for (const row of result.rows) {
+          const ra = mapRoleAssignment(row);
+          const bucket = map.get(ra.orgId);
+          if (bucket) bucket.push(ra);
+          else map.set(ra.orgId, [ra]);
+        }
+        return { ok: true, value: map };
+      } catch (err) {
+        return safeError("Failed to list organization roles for subject", err);
       }
     },
 

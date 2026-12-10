@@ -166,6 +166,22 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
       }
     },
 
+    async getUsersByIds(ids: string[]): Promise<IdentityResult<User[]>> {
+      if (ids.length === 0) return { ok: true, value: [] };
+      try {
+        // A scalar IN list: array parameters do not bind (see the membership
+        // repository's listRoleAssignmentsForSubjects).
+        const placeholders = ids.map((_, i) => "$" + String(i + 1)).join(", ");
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT * FROM identity_users WHERE id IN (${placeholders})`,
+          ids,
+        );
+        return { ok: true, value: result.rows.map(mapUser) };
+      } catch {
+        return safeError("Failed to get users");
+      }
+    },
+
     async getUserByEmail(emailLower: string): Promise<IdentityResult<User>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(

@@ -109,8 +109,12 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "page.delete",
     "page.purge",
   ],
+  // Every organization role may list the members (KP-6): a workspace shows
+  // its people to everyone in it. Changing a role, removing a member and
+  // inviting stay with owner and admin.
   builder: [
     "organization.read",
+    "organization.member.list",
     "project.create",
     "project.list",
     "project.read",
@@ -133,6 +137,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
   ],
   viewer: [
     "organization.read",
+    "organization.member.list",
     "project.list",
     "project.read",
     "environment.read",
@@ -146,6 +151,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
   ],
   billing_admin: [
     "organization.read",
+    "organization.member.list",
     "billing.read",
     "billing.manage",
     "page.read",
