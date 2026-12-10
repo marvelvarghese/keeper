@@ -136,8 +136,10 @@ export async function handleOAuthCallback(
 
     // A user who belongs to no organization gets their workspace before the
     // token goes back to the console (FIRST_WORKSPACE; the Solo personal org
-    // under SOLO_MODE). Best-effort, and no requests when both are off.
-    await ensureFirstWorkspace(env, requestId, result.user);
+    // under SOLO_MODE). Best-effort, and no requests when both are off. A
+    // sign-in that began from an invitation link (the signed state says so)
+    // skips the FIRST_WORKSPACE step only.
+    await ensureFirstWorkspace(env, requestId, result.user, state.i ?? null);
 
     const fragment =
       `token=${encodeURIComponent(result.token)}` +

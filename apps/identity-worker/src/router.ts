@@ -11,12 +11,14 @@ import { handleOAuthProviders } from "./handlers/oauth-providers.js";
 import { handleOAuthStart } from "./handlers/oauth-start.js";
 import { handleOAuthCallback } from "./handlers/oauth-callback.js";
 import { handleCreateApiKey, handleListApiKeys, handleRevokeApiKey } from "./handlers/api-key-admin.js";
+import { handleUsersLookup, isInternalRequest } from "./handlers/users-lookup.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys$/;
 const ORG_API_KEY_ID_RE = /^\/v1\/organizations\/[^/]+\/api-keys\/[^/]+$/;
 const OAUTH_START_RE = /^\/v1\/auth\/oauth\/[^/]+\/start$/;
 const OAUTH_CALLBACK_RE = /^\/v1\/auth\/oauth\/[^/]+\/callback$/;
+const INTERNAL_USERS_LOOKUP_PATH = "/v1/internal/identity/users/lookup";
 import { generateRequestId } from "./ids.js";
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
@@ -34,6 +36,15 @@ export async function route(request: Request, env: Env): Promise<Response> {
   try {
     if (url.pathname === "/health" && request.method === "GET") {
       return handleHealth(env, requestId);
+    }
+
+    // Internal seam (KP-6): service binding only. Anything else that asks is
+    // told there is no such route, before the method is even looked at, so
+    // the path does not show from this worker's public hostname.
+    if (url.pathname === INTERNAL_USERS_LOOKUP_PATH) {
+      if (!isInternalRequest(request, url)) return notFound(requestId, url.pathname);
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return handleUsersLookup(request, env, requestId);
     }
 
     if (url.pathname === "/v1/auth/login/start") {

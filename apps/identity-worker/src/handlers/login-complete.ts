@@ -4,7 +4,7 @@ import { createIdentityRepository } from "@saas/db/identity";
 import { createAuthService } from "../services/auth.js";
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { extractRequestContext } from "../request-context.js";
-import { ensureFirstWorkspace } from "../first-workspace.js";
+import { ensureFirstWorkspace, parseSignInIntent } from "../first-workspace.js";
 
 const CODE_RE = /^\d{6}$/;
 
@@ -20,8 +20,15 @@ export async function handleLoginComplete(request: Request, env: Env, requestId:
     return validationError(requestId, { body: ["Request body must be a JSON object"] });
   }
 
-  const { challengeId, code } = body as { challengeId?: unknown; code?: unknown };
+  const { challengeId, code, intent: rawIntent } = body as { challengeId?: unknown; code?: unknown; intent?: unknown };
   const errors: Record<string, string[]> = {};
+
+  // Why the person is signing in, when the app says (KP-6). A plain enum,
+  // checked before the code is: an unknown value is refused, never guessed.
+  const intent = parseSignInIntent(rawIntent);
+  if (!intent.ok) {
+    errors["intent"] = ["Unknown intent"];
+  }
 
   if (typeof challengeId !== "string" || !challengeId.trim()) {
     errors["challengeId"] = ["challengeId is required"];
@@ -56,8 +63,9 @@ export async function handleLoginComplete(request: Request, env: Env, requestId:
 
     // A user who belongs to no organization gets their workspace before the
     // console loads (FIRST_WORKSPACE; the Solo personal org under SOLO_MODE).
-    // Best-effort, and no requests at all when both switches are off.
-    await ensureFirstWorkspace(env, requestId, result.user);
+    // Best-effort, and no requests at all when both switches are off. A
+    // sign-in to accept an invitation skips the FIRST_WORKSPACE step only.
+    await ensureFirstWorkspace(env, requestId, result.user, intent.ok ? intent.intent : null);
 
     return successResponse(
       {

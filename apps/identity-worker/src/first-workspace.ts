@@ -18,7 +18,42 @@
 // /v1/organizations to create, with the actor headers api-edge would set.
 
 import type { Env } from "./env.js";
+import { SIGN_IN_INTENTS, type SignInIntent } from "@saas/contracts/auth";
 import { ensurePersonalOrg, isSoloMode, type PersonalOrgUser } from "./solo-mode.js";
+
+// Signing in to accept an invitation (KP-6).
+//
+// Somebody who follows an invitation link and signs in for the first time
+// belongs to nothing yet, for the few seconds before they accept. Under the
+// rule above they would get a workspace of their own on the way to joining
+// somebody else's. The app says why the sign-in is happening (`intent:
+// "invite"`, on login/complete and on the OAuth start address), and for that
+// sign-in alone the FIRST_WORKSPACE step is skipped.
+//
+// It is a plain enum and it switches off exactly this step: the session, the
+// security event and every check of the sign-in are the same with or without
+// it, and the Solo profile's personal organization (a different product
+// shape, with no invitations) is still provisioned. Sending it when no
+// invitation exists gains a person nothing but an account with no workspace
+// yet; the next ordinary sign-in gives them one, and the app's "create a
+// workspace" screen is there meanwhile.
+
+export type SignInIntentInput =
+  | { ok: true; intent: SignInIntent | null }
+  | { ok: false };
+
+/**
+ * Read an `intent` value off a request. Absent (undefined, null) is no
+ * intent; one of SIGN_IN_INTENTS is that intent; anything else is invalid and
+ * the caller answers 422 rather than guessing.
+ */
+export function parseSignInIntent(raw: unknown): SignInIntentInput {
+  if (raw === undefined || raw === null) return { ok: true, intent: null };
+  if (typeof raw === "string" && (SIGN_IN_INTENTS as readonly string[]).includes(raw)) {
+    return { ok: true, intent: raw as SignInIntent };
+  }
+  return { ok: false };
+}
 
 /** Should a user with no organization get a workspace at sign-in? (deploy-time wrangler var) */
 export function isFirstWorkspaceEnabled(env: Env): boolean {
@@ -125,19 +160,23 @@ async function countOrganizations(
  * one call both sign-in paths make (email code + OAuth callback). Never throws.
  *
  *   SOLO_MODE on         → the Solo profile's personal organization (unchanged).
- *   FIRST_WORKSPACE on   → a workspace, if the user belongs to none.
+ *   FIRST_WORKSPACE on   → a workspace, if the user belongs to none, unless
+ *                          this sign-in is to accept an invitation (`intent`).
  *   neither              → nothing; the console's onboarding creates the first.
  */
 export async function ensureFirstWorkspace(
   env: Env,
   requestId: string,
   user: FirstWorkspaceUser,
+  intent: SignInIntent | null = null,
 ): Promise<void> {
   if (isSoloMode(env)) {
     await ensurePersonalOrg(env, requestId, user);
     return;
   }
   if (!isFirstWorkspaceEnabled(env)) return;
+  // Here to accept an invitation: the workspace they are joining is theirs.
+  if (intent === "invite") return;
   const membership = env.MEMBERSHIP_WORKER;
   if (!membership) return;
 
