@@ -2,6 +2,7 @@ import {
   ASSIGNABLE_ROLES,
   canChangeRole,
   canManageMembers,
+  canPurgePages,
   canRemoveMember,
   grantableRoles,
   roleLabel,
@@ -119,5 +120,12 @@ describe("roleOptionsFor", () => {
       "viewer",
       "billing_admin",
     ]);
+  });
+  it("lets only owners and admins delete a page for good", () => {
+    expect(canPurgePages("owner")).toBe(true);
+    expect(canPurgePages("admin")).toBe(true);
+    for (const role of ["builder", "viewer", "billing_admin", null, undefined]) {
+      expect(canPurgePages(role)).toBe(false);
+    }
   });
 });

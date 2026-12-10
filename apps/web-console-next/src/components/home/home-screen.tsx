@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useFrame } from "@/components/app/frame-context";
 import { formatToday, greetingLine } from "@/lib/greeting";
+import { HomePages, NewPageButton, useHomePages } from "./home-pages";
 import { HomeView } from "./home-view";
 
 /** The time now, refreshed when the tab comes back and once a minute. */
@@ -21,17 +22,21 @@ function useNow(): Date {
 }
 
 /**
- * Home: a greeting by the reader's own clock, and today's date. Pages will
- * add "Recently visited", "Favorites" and "New page" through HomeView's
- * `children` and `actions`.
+ * Home: a greeting by the reader's own clock and today's date, "New page",
+ * "Recently visited" and "Favorites"; in a workspace with no pages yet, the
+ * greeting and "Create your first page".
  */
 export function HomeScreen() {
   const { user } = useFrame();
   const now = useNow();
+  const pages = useHomePages();
   return (
     <HomeView
       greeting={user ? greetingLine(now.getHours(), user) : null}
       date={formatToday(now)}
-    />
+      actions={pages.empty ? undefined : <NewPageButton onClick={pages.create} />}
+    >
+      <HomePages state={pages} />
+    </HomeView>
   );
 }

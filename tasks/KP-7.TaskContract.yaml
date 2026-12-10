@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-7
+spec:
+  goal: A member writes in Keeper - the page tree in the sidebar, pages with a block editor that autosaves, Home with recent pages and favourites, and the trash.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/sdk
+    - tasks/KP-7.TaskContract.yaml
+    - pnpm-lock.yaml
+  doneWhen:
+    - the sidebar shows the page tree; pages are added, renamed, nested, reordered and moved by drag, and the order survives reload
+    - a page has icon, title and a BlockNote editor with slash menu, drag handles and Markdown shortcuts for every KP1 block type
+    - edits autosave through the document route; two tabs editing one page both keep their edits after reload
+    - Home lists recently visited pages and favourites and has New page; a page can be favourited from its top bar
+    - trash lists trashed pages with restore and delete for good; a trashed page opens read-only
+    - cmd-K finds pages by title; the app works at 375px in light and dark
+  gates: []

@@ -22,10 +22,16 @@ describe("query cache keys (qk)", () => {
 
   it("holds only what the app reads", () => {
     expect(Object.keys(qk).sort()).toEqual([
+      "favorites",
       "invitationPreview",
       "invitations",
       "members",
+      "page",
+      "pageChildren",
+      "pages",
       "profile",
+      "recents",
+      "trash",
       "workspaces",
     ]);
   });
@@ -36,5 +42,21 @@ describe("query cache keys (qk)", () => {
     expect(key).not.toContain(token);
     expect(qk.invitationPreview(token)).toEqual(qk.invitationPreview(token));
     expect(qk.invitationPreview(token)).not.toEqual(qk.invitationPreview("cd".repeat(32)));
+  });
+
+  it("puts every page key under the workspace's pages prefix", () => {
+    const prefix = qk.pages("org_1");
+    for (const key of [
+      qk.pageChildren("org_1", null),
+      qk.pageChildren("org_1", "pg_1"),
+      qk.page("org_1", "pg_1"),
+      qk.favorites("org_1"),
+      qk.recents("org_1"),
+      qk.trash("org_1"),
+    ]) {
+      expect(key.slice(0, prefix.length)).toEqual([...prefix]);
+    }
+    expect(qk.pageChildren("org_1", null)).toEqual(["pages", "org_1", "children", "root"]);
+    expect(qk.pages("org_2")).not.toEqual(prefix);
   });
 });

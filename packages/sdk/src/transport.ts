@@ -48,6 +48,11 @@ export interface RequestOptions {
   requestId?: string;
   /** Per-request header overrides (merged after defaults). */
   headers?: Record<string, string>;
+  /**
+   * Forwarded to fetch: let the request outlive the page that sent it (a
+   * last save on `pagehide`). Browsers cap a keepalive body at 64 KB.
+   */
+  keepalive?: boolean;
 }
 
 export interface SuccessEnvelope<T> {
@@ -145,6 +150,7 @@ export class Transport {
     };
     if (body !== undefined) init.body = body;
     if (opts.signal !== undefined) init.signal = opts.signal;
+    if (opts.keepalive !== undefined) init.keepalive = opts.keepalive;
 
     const response = await this.fetchImpl(url, init);
 

@@ -41,3 +41,14 @@ export function isInvitePath(path: string | null | undefined): boolean {
   const pathname = path.split(/[?#]/, 1)[0]!.replace(/\/+$/, "");
   return isInviteToken(pathname.slice(INVITE_PATH_PREFIX.length));
 }
+
+/** One page: `/w/<slug>/p/<pageId>`. */
+export function pagePath(slug: string, pageId: string): string {
+  return `${workspacePath(slug)}/p/${encodeURIComponent(pageId)}`;
+}
+
+/** The page id in a page's address, or null when `pathname` is not a page. */
+export function pageIdFromPath(pathname: string): string | null {
+  const m = /^\/w\/[^/]+\/p\/([^/?#]+)/.exec(pathname);
+  return m ? decodeURIComponent(m[1]!) : null;
+}

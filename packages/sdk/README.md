@@ -110,6 +110,7 @@ Every method accepts a final `RequestOptions` argument:
 | `signal`         | `AbortSignal`              | Forwarded to the underlying `fetch`.                    |
 | `requestId`      | `string`                   | Sent as `x-request-id`. Auto-generated when omitted.    |
 | `headers`        | `Record<string, string>`   | Per-request header overrides (last-write-wins).         |
+| `keepalive`      | `boolean`                  | Forwarded to `fetch`: a last save on `pagehide` (≤64 KB). |
 
 ## Environment compatibility
 

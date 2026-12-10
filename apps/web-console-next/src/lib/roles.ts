@@ -56,6 +56,11 @@ export function canManageMembers(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";
 }
 
+/** Owners and admins delete a page for good (`page.purge`); everyone else only trashes. */
+export function canPurgePages(role: string | null | undefined): boolean {
+  return role === "owner" || role === "admin";
+}
+
 /** Owners and admins rename the workspace. */
 export function canRenameWorkspace(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";

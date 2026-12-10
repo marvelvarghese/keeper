@@ -318,6 +318,23 @@ describe("PagesClient — the document", () => {
     expect(calls[0]!.init.signal).toBe(controller.signal);
   });
 
+  it("saveDoc passes keepalive through, also beside a forced Idempotency-Key", async () => {
+    const { fetch, calls } = captureFetch(ok({ seq: 2, update: "AAA=" }));
+    await client(fetch).pages.saveDoc(ORG, PAGE, { update: UPDATE }, { keepalive: true });
+    expect(calls[0]!.init.keepalive).toBe(true);
+
+    const forced: RequestOptions = { idempotencyKey: "save-1", keepalive: true };
+    await client(fetch).pages.saveDoc(ORG, PAGE, { update: UPDATE }, forced);
+    expect(calls[1]!.init.keepalive).toBe(true);
+    expect(headersOf(calls[1]!).get("idempotency-key")).toBeNull();
+  });
+
+  it("a request without keepalive does not set it", async () => {
+    const { fetch, calls } = captureFetch(ok({ seq: 2, update: "AAA=" }));
+    await client(fetch).pages.saveDoc(ORG, PAGE, { update: UPDATE });
+    expect(calls[0]!.init.keepalive).toBeUndefined();
+  });
+
   it("saveDocRaw sends and returns base64 untouched", async () => {
     const { fetch, calls } = captureFetch(ok({ seq: 3, update: "BQUFBQ==" }));
     const result = await client(fetch).pages.saveDocRaw(ORG, PAGE, { update: "CQgH", stateVector: "ASoH" });

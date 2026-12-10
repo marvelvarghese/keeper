@@ -71,7 +71,7 @@ function Row({
  *   Settings, Invite members     ← inviting only for owners and admins
  *
  * `pages` is the seam for the page tree: whatever is passed renders between
- * the two groups, in the sidebar's scrolling area. Nothing is passed yet.
+ * the two groups, in the sidebar's scrolling area (components/pages/sidebar-pages.tsx).
  */
 export function Sidebar({
   pages,
