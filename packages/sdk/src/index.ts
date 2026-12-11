@@ -10,7 +10,7 @@
 // callers (custom retry middleware, alt resource fan-out) but the typical
 // integration path is the `Keeper` class.
 
-import { AgentsClient } from "./agents.js";
+import { AgentConnectClient, AgentsClient } from "./agents.js";
 import { ApiKeysClient } from "./apiKeys.js";
 import { AuthClient } from "./auth.js";
 import { IntegrationsClient } from "./integrations.js";
@@ -45,6 +45,7 @@ export class Keeper {
   readonly integrations: IntegrationsClient;
   readonly pages: PagesClient;
   readonly agents: AgentsClient;
+  readonly agentConnect: AgentConnectClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
 
@@ -66,6 +67,7 @@ export class Keeper {
     this.integrations = new IntegrationsClient(this.transport);
     this.pages = new PagesClient(this.transport);
     this.agents = new AgentsClient(this.transport);
+    this.agentConnect = new AgentConnectClient(this.transport);
   }
 }
 
@@ -117,7 +119,7 @@ export {
   type SaveDocOptions,
   type UploadFileOptions,
 } from "./pages.js";
-export { AgentsClient } from "./agents.js";
+export { AgentConnectClient, AgentsClient } from "./agents.js";
 export { bytesToBase64, base64ToBytes } from "./base64.js";
 
 // Transport surface.

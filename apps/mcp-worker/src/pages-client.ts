@@ -158,6 +158,110 @@ export async function resolveAgentToken(
   return conn;
 }
 
+/**
+ * Verify an OAuth grant's `agc_…` connection id is still active (not revoked)
+ * via `pages-worker`'s internal resolve endpoint.
+ */
+export async function resolveAgentConnectionById(
+  env: Env,
+  connectionId: string,
+  requestId: string,
+): Promise<PublicAgentConnection | null> {
+  if (!env.PAGES_WORKER) {
+    throw new PagesClientError("Pages service is not configured.", 503, "unavailable");
+  }
+
+  const res = await env.PAGES_WORKER.fetch(
+    `${PAGES_INTERNAL_ORIGIN}/v1/internal/pages/agent-connections/resolve`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-internal-caller": INTERNAL_CALLER,
+        "x-request-id": requestId,
+      },
+      body: JSON.stringify({ connectionId }),
+    },
+  );
+
+  if (res.status === 404 || res.status === 401) {
+    return null;
+  }
+  if (!res.ok) {
+    throw new PagesClientError("Unable to verify agent connection.", res.status);
+  }
+
+  const json = (await res.json()) as ApiSuccessEnvelope<ResolveAgentTokenResponse>;
+  const conn = json.data?.connection ?? null;
+  if (!conn || conn.revokedAt !== null || conn.via !== "oauth") {
+    return null;
+  }
+  return conn;
+}
+
+/**
+ * Create an OAuth-backed agent connection in `pages-worker` on behalf of the
+ * approving member. `pages-worker` enforces org membership, `page.update` for
+ * write access, and `rootPageId` readability.
+ */
+export async function createOAuthAgentConnection(
+  env: Env,
+  actor: { subjectId: string; subjectType: string },
+  input: {
+    orgId: string;
+    name: string;
+    access: "read" | "write";
+    rootPageId?: string | null;
+    oauthClientId: string;
+  },
+  requestId: string,
+): Promise<PublicAgentConnection> {
+  if (!env.PAGES_WORKER) {
+    throw new PagesClientError("Pages service is not configured.", 503, "unavailable");
+  }
+  assertSafeId(input.orgId, "orgId");
+  if (input.rootPageId !== undefined && input.rootPageId !== null) {
+    assertSafeId(input.rootPageId, "rootPageId");
+  }
+
+  const res = await env.PAGES_WORKER.fetch(
+    `${PAGES_INTERNAL_ORIGIN}/v1/organizations/${encodeURIComponent(input.orgId)}/agent-connections`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-actor-subject-id": actor.subjectId,
+        "x-actor-subject-type": actor.subjectType,
+        "x-internal-caller": INTERNAL_CALLER,
+        "x-request-id": requestId,
+      },
+      body: JSON.stringify({
+        name: input.name,
+        access: input.access,
+        rootPageId: input.rootPageId ?? null,
+        via: "oauth",
+        oauthClientId: input.oauthClientId,
+      }),
+    },
+  );
+
+  if (!res.ok) {
+    let errBody: ApiErrorEnvelope | null = null;
+    try {
+      errBody = (await res.json()) as ApiErrorEnvelope;
+    } catch {
+      errBody = null;
+    }
+    throw mapHttpError(res.status, errBody, res.headers.get("retry-after"));
+  }
+
+  const json = (await res.json()) as ApiSuccessEnvelope<{ connection: PublicAgentConnection }>;
+  if (!json.data?.connection) {
+    throw new PagesClientError("Unexpected empty response from pages service.", 502);
+  }
+  return json.data.connection;
+}
+
 export class PagesClient {
   private orgSlugPromise: Promise<string | null> | null = null;
 

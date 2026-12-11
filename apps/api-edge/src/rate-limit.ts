@@ -64,7 +64,8 @@ export type RouteFamily =
   | "files_read"
   | "invitation"
   | "mcp"
-  | "mcp_ip";
+  | "mcp_ip"
+  | "oauth";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -170,6 +171,11 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   mcp_ip: {
     identity: { limit: 300, windowSec: 60 },
     org: { limit: 600, windowSec: 60 },
+  },
+  // OAuth 2.1 public endpoints (`/oauth/*`, `/.well-known/oauth-*`), IP-keyed.
+  oauth: {
+    identity: { limit: 30, windowSec: 60 },
+    org: { limit: 300, windowSec: 60 },
   },
 };
 
@@ -301,7 +307,7 @@ export async function enforceRateLimit(
   let decisions: BucketDecision[];
   let failureOpen = false;
 
-  if (DURABLE_LIMIT_METHODS.has(request.method)) {
+  if (DURABLE_LIMIT_METHODS.has(request.method) || routeFamily === "oauth") {
     // Unsafe (mutating) methods → durable, cross-isolate limiter.
     const ns = env.RATE_LIMITER_DO;
     if (ns) {
@@ -610,7 +616,7 @@ async function deriveIdentityKey(
   // IP-only families (public signed file downloads and the companion `/mcp`
   // per-IP guard) ignore Authorization so a caller cannot rotate arbitrary
   // Bearer headers to bypass the IP limit.
-  if (routeFamily !== "files_read" && routeFamily !== "mcp_ip") {
+  if (routeFamily !== "files_read" && routeFamily !== "mcp_ip" && routeFamily !== "oauth") {
     const auth = request.headers.get("authorization");
     if (auth) {
       const m = /^Bearer\s+(\S+)$/i.exec(auth.trim());

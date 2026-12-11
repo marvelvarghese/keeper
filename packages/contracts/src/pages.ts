@@ -399,11 +399,32 @@ export interface RevokeAgentConnectionResponse {
 }
 
 export interface ResolveAgentTokenRequest {
-  token: string;
+  token?: string;
+  /** Used by `mcp-worker` to verify an OAuth grant's connection is still active. */
+  connectionId?: string;
 }
 
 export interface ResolveAgentTokenResponse {
   connection: PublicAgentConnection;
+}
+
+// ── OAuth consent (KM-8) ─────────────────────────────────────
+
+export interface AgentConnectRequestPreview {
+  requestId: string;
+  clientName: string;
+  redirectHost: string;
+  scope: string[];
+}
+
+export interface ApproveAgentConnectRequest {
+  orgId: string;
+  access: AgentConnectionAccess;
+  rootPageId?: string | null;
+}
+
+export interface AgentConnectDecisionResponse {
+  redirectTo: string;
 }
 
 // ── Block-level reads and writes (KM-3) ──────────────────────

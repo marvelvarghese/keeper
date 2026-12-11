@@ -61,7 +61,8 @@ function makeEnv(overrides?: Partial<Env>) {
       }
       mcpCalls.push({ url, method: init?.method ?? "GET", headers, body });
 
-      if (init?.method === "GET" || init?.method === "DELETE") {
+      const pathname = new URL(url).pathname;
+      if (pathname === "/mcp" && (init?.method === "GET" || init?.method === "DELETE")) {
         return new Response(
           JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Method Not Allowed" }, id: null }),
           { status: 405, headers: { "content-type": "application/json", allow: "POST" } },
@@ -276,5 +277,76 @@ describe("api-edge /mcp facade (KM-7)", () => {
       binding: "MCP_WORKER",
       service: "keeper-mcp-worker-prod",
     });
+  });
+
+  it("forwards OAuth discovery and /oauth/* with original URL, IP-keyed oauth rate limit, and 404 when disabled", async () => {
+    expect(__rateLimitConfigForTest.oauth.identity).toEqual({ limit: 30, windowSec: 60 });
+
+    const { env, mcpCalls, identityCalls } = makeEnv();
+    for (const path of [
+      "/.well-known/oauth-authorization-server",
+      "/.well-known/oauth-protected-resource",
+      "/.well-known/oauth-protected-resource/mcp",
+      "/oauth/register",
+      "/oauth/token",
+      "/oauth/authorize?client_id=c1",
+    ]) {
+      const publicUrl = `https://keeper-api-edge-stage.cookpool.workers.dev${path}`;
+      const res = await worker.fetch(new Request(publicUrl, { method: "GET" }), env);
+      expect(res.status).toBe(200);
+      expect(mcpCalls[mcpCalls.length - 1]?.url).toBe(publicUrl);
+    }
+    expect(identityCalls).toHaveLength(0);
+
+    // Disabled on prod -> 404
+    const { env: prodEnv, mcpCalls: prodCalls } = makeEnv({
+      ENVIRONMENT: "prod",
+      MCP_ENABLED: "false",
+    });
+    const prodRes = await worker.fetch(
+      new Request("https://keeper-api-edge-prod.cookpool.workers.dev/.well-known/oauth-authorization-server"),
+      prodEnv,
+    );
+    expect(prodRes.status).toBe(404);
+    expect(prodCalls).toHaveLength(0);
+  });
+
+  it("authenticates /v1/agent-connect/* via resolveActor and forwards x-actor-* headers to MCP_WORKER", async () => {
+    const { env, mcpCalls } = makeEnv({
+      IDENTITY_WORKER: {
+        async fetch(): Promise<Response> {
+          return new Response(
+            JSON.stringify({
+              data: {
+                actor: {
+                  actorId: "usr_00000000000000000000000000000001",
+                  actorType: "user",
+                  email: "alice@example.com",
+                },
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        },
+      } as unknown as Fetcher,
+    });
+
+    const url = "https://keeper-api-edge-stage.cookpool.workers.dev/v1/agent-connect/req_abc123/approve";
+    const res = await worker.fetch(
+      new Request(url, {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sps_ses_valid.secret",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ orgId: "org_1", access: "write" }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(mcpCalls).toHaveLength(1);
+    expect(mcpCalls[0]?.url).toBe(url);
+    expect(mcpCalls[0]?.headers["x-actor-subject-id"]).toBe("usr_00000000000000000000000000000001");
+    expect(mcpCalls[0]?.headers["x-actor-subject-type"]).toBe("user");
   });
 });

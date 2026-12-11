@@ -25,6 +25,7 @@ import {
   agentConnectionPublicId,
   orgPublicId,
   pagePublicId,
+  parseAgentConnectionPublicId,
   parsePagePublicId,
 } from "../ids.js";
 import { toPublicAgentConnection } from "../present.js";
@@ -324,6 +325,35 @@ export async function handleResolveAgentToken(
   if (body instanceof Response) return body;
 
   const rawToken = typeof body.token === "string" ? body.token : "";
+  const rawConnectionId = typeof body.connectionId === "string" ? body.connectionId : "";
+
+  if (rawConnectionId.length > 0 && rawToken.length === 0) {
+    const connUuid = parseAgentConnectionPublicId(rawConnectionId);
+    if (!connUuid) return errorResponse("not_found", "Not found", 404, requestId);
+
+    return withDatabase(env.PLATFORM_DB, requestId, async (repo) => {
+      const found = await repo.getAgentConnectionById(connUuid);
+      if (!found.ok) {
+        if (found.error.kind === "not_found") {
+          return errorResponse("not_found", "Not found", 404, requestId);
+        }
+        return unavailable(requestId);
+      }
+
+      const conn = found.value;
+      // Only OAuth connections may be resolved by connectionId (bearer token
+      // connections must always pass their secret token for hash verification).
+      if (conn.revokedAt !== null || conn.via !== "oauth") {
+        return errorResponse("not_found", "Not found", 404, requestId);
+      }
+
+      const response: ResolveAgentTokenResponse = {
+        connection: toPublicAgentConnection(conn),
+      };
+      return successResponse(response, requestId, 200);
+    });
+  }
+
   const parsed = parseAgentToken(rawToken);
   if (!parsed) return errorResponse("not_found", "Not found", 404, requestId);
 

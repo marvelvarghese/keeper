@@ -322,7 +322,8 @@ async function mcpRpc(
     }),
   });
   const res = await route(req, env);
-  const json = (await res.json()) as Record<string, unknown>;
+  const raw = await res.text();
+  const json = raw.length > 0 ? (JSON.parse(raw) as Record<string, unknown>) : {};
   return { status: res.status, json };
 }
 

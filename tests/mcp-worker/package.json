@@ -20,6 +20,7 @@
     "typescript": "^5.8.3"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.2",
     "@modelcontextprotocol/sdk": "^1.27.1",
     "@saas/blocks": "workspace:*",
     "@saas/contracts": "workspace:*",
@@ -31,6 +32,7 @@
       ".ts"
     ],
     "moduleNameMapper": {
+      "^cloudflare:workers$": "<rootDir>/src/cloudflare-workers-mock.ts",
       "^(\\.{1,2}/.*)\\.js$": "$1",
       "^@saas/blocks$": "<rootDir>/../../packages/blocks/src/index.ts",
       "^@saas/blocks/(.*)$": "<rootDir>/../../packages/blocks/src/$1.ts",
