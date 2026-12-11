@@ -1,4 +1,7 @@
 import type {
+  AgentConnectDecisionResponse,
+  AgentConnectRequestPreview,
+  ApproveAgentConnectRequest,
   CreateAgentConnectionRequest,
   CreateAgentConnectionResponse,
   ListAgentConnectionsResponse,
@@ -55,4 +58,47 @@ export class AgentsClient {
 
 function orgPath(orgId: string): string {
   return `/v1/organizations/${encodeURIComponent(orgId)}`;
+}
+
+/**
+ * OAuth 2.1 agent consent client (`client.agentConnect`): read a pending
+ * consent request and approve or deny it on behalf of the signed-in member.
+ */
+export class AgentConnectClient {
+  constructor(private readonly transport: Transport) {}
+
+  /** GET /v1/agent-connect/:requestId */
+  get(requestId: string, opts: RequestOptions = {}): Promise<AgentConnectRequestPreview> {
+    return this.transport.request<AgentConnectRequestPreview>(
+      { method: "GET", path: `/v1/agent-connect/${encodeURIComponent(requestId)}` },
+      opts,
+    );
+  }
+
+  /** POST /v1/agent-connect/:requestId/approve */
+  approve(
+    requestId: string,
+    body: ApproveAgentConnectRequest,
+    opts: RequestOptions = {},
+  ): Promise<AgentConnectDecisionResponse> {
+    return this.transport.request<AgentConnectDecisionResponse>(
+      {
+        method: "POST",
+        path: `/v1/agent-connect/${encodeURIComponent(requestId)}/approve`,
+        body,
+      },
+      opts,
+    );
+  }
+
+  /** POST /v1/agent-connect/:requestId/deny */
+  deny(requestId: string, opts: RequestOptions = {}): Promise<AgentConnectDecisionResponse> {
+    return this.transport.request<AgentConnectDecisionResponse>(
+      {
+        method: "POST",
+        path: `/v1/agent-connect/${encodeURIComponent(requestId)}/deny`,
+      },
+      opts,
+    );
+  }
 }
