@@ -143,29 +143,32 @@ describe("api-edge /mcp facade (KM-7)", () => {
     expect(mcpCalls[0]?.body).toBe(payload);
   });
 
-  it("returns 404 when MCP_ENABLED is false (prod) without calling MCP_WORKER", async () => {
+  it("returns 404 when MCP_ENABLED is false (prod) for all methods without calling MCP_WORKER or setting CORS", async () => {
     const { env, mcpCalls, identityCalls } = makeEnv({
       ENVIRONMENT: "prod",
       MCP_ENABLED: "false",
     });
 
-    const res = await worker.fetch(
-      new Request("https://keeper-api-edge-prod.cookpool.workers.dev/mcp", {
-        method: "POST",
-        headers: {
-          authorization: "Bearer kpa_0123456789abcdef.secret",
-          "content-type": "application/json",
-        },
-        body: "{}",
-      }),
-      env,
-    );
-    expect(res.status).toBe(404);
+    for (const method of ["POST", "OPTIONS", "GET", "DELETE"] as const) {
+      const res = await worker.fetch(
+        new Request("https://keeper-api-edge-prod.cookpool.workers.dev/mcp", {
+          method,
+          headers: {
+            authorization: "Bearer kpa_0123456789abcdef.secret",
+            "content-type": "application/json",
+          },
+          body: method === "POST" ? "{}" : null,
+        }),
+        env,
+      );
+      expect(res.status).toBe(404);
+      expect(res.headers.get("access-control-allow-origin")).toBeNull();
+    }
     expect(mcpCalls).toHaveLength(0);
     expect(identityCalls).toHaveLength(0);
   });
 
-  it("bypasses app CORS allow-list on OPTIONS /mcp and forwards GET/DELETE for 405s", async () => {
+  it("bypasses app CORS allow-list on OPTIONS /mcp (never setting credentials) and forwards GET/DELETE for 405s", async () => {
     const { env } = makeEnv();
 
     const opt = await worker.fetch(
@@ -177,24 +180,41 @@ describe("api-edge /mcp facade (KM-7)", () => {
     );
     expect(opt.status).toBe(204);
     expect(opt.headers.get("access-control-allow-origin")).toBe("*");
+    expect(opt.headers.get("access-control-allow-credentials")).toBeNull();
 
     const getRes = await worker.fetch(
       new Request("https://keeper-api-edge-stage.cookpool.workers.dev/mcp", { method: "GET" }),
       env,
     );
     expect(getRes.status).toBe(405);
+    expect(getRes.headers.get("access-control-allow-credentials")).toBeNull();
   });
 
-  it("keys the mcp rate family on token hash (120/min)", async () => {
+  it("keys the mcp rate family on token hash case-insensitively (120/min) and falls back to IP when unauthenticated", async () => {
     expect(__rateLimitConfigForTest.mcp.identity).toEqual({ limit: 120, windowSec: 60 });
+    expect(__rateLimitConfigForTest.mcp_ip.identity).toEqual({ limit: 300, windowSec: 60 });
 
     const { env } = makeEnv();
-    const resA = await worker.fetch(
+    const resA1 = await worker.fetch(
       new Request("https://keeper-api-edge-stage.cookpool.workers.dev/mcp", {
         method: "POST",
         headers: {
           authorization: "Bearer kpa_token_a",
           "content-type": "application/json",
+          "cf-connecting-ip": "203.0.113.10",
+        },
+        body: "{}",
+      }),
+      env,
+    );
+    // Lowercase `bearer` maps to the SAME bucket as `Bearer`
+    const resA2 = await worker.fetch(
+      new Request("https://keeper-api-edge-stage.cookpool.workers.dev/mcp", {
+        method: "POST",
+        headers: {
+          authorization: "bearer kpa_token_a",
+          "content-type": "application/json",
+          "cf-connecting-ip": "203.0.113.10",
         },
         body: "{}",
       }),
@@ -206,17 +226,32 @@ describe("api-edge /mcp facade (KM-7)", () => {
         headers: {
           authorization: "Bearer kpa_token_b",
           "content-type": "application/json",
+          "cf-connecting-ip": "203.0.113.11",
+        },
+        body: "{}",
+      }),
+      env,
+    );
+    const resAnon = await worker.fetch(
+      new Request("https://keeper-api-edge-stage.cookpool.workers.dev/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "203.0.113.99",
         },
         body: "{}",
       }),
       env,
     );
 
-    expect(resA.status).toBe(200);
+    expect(resA1.status).toBe(200);
+    expect(resA2.status).toBe(200);
     expect(resB.status).toBe(200);
-    // Different tokens each start at 119 remaining (independent buckets)
-    expect(resA.headers.get("x-ratelimit-remaining-identity")).toBe("119");
+    expect(resAnon.status).toBe(200);
+    expect(resA1.headers.get("x-ratelimit-remaining-identity")).toBe("119");
+    expect(resA2.headers.get("x-ratelimit-remaining-identity")).toBe("118");
     expect(resB.headers.get("x-ratelimit-remaining-identity")).toBe("119");
+    expect(resAnon.headers.get("x-ratelimit-remaining-identity")).toBe("119");
   });
 
   it("pins MCP_ENABLED (stage true, prod false) and MCP_WORKER bindings in wrangler.template.jsonc", () => {

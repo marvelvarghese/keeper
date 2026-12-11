@@ -37,6 +37,7 @@ export function isMcpRoute(pathname: string): boolean {
 
 function withMcpCors(response: Response): Response {
   const headers = new Headers(response.headers);
+  headers.delete("access-control-allow-credentials");
   headers.set("access-control-allow-origin", "*");
   return new Response(response.body, {
     status: response.status,
@@ -62,9 +63,18 @@ export async function handleMcpRoute(
     });
   }
 
-  const rl = await enforceRateLimit(request, requestId, env, "mcp");
+  // Enforce both the token-keyed `mcp` bucket (120/min) and the IP-keyed
+  // `mcp_ip` bucket (300/min) concurrently so rotating random Bearer strings
+  // from a single IP cannot bypass rate limiting.
+  const [rl, rlIp] = await Promise.all([
+    enforceRateLimit(request, requestId, env, "mcp"),
+    enforceRateLimit(request, requestId, env, "mcp_ip"),
+  ]);
   if (rl.kind === "denied") {
     return withMcpCors(rl.response);
+  }
+  if (rlIp.kind === "denied") {
+    return withMcpCors(rlIp.response);
   }
 
   if (!env.MCP_WORKER) {
