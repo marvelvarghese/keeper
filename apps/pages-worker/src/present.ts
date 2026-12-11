@@ -22,11 +22,12 @@ import { agentConnectionPublicId, filePublicId, orgPublicId, pagePublicId } from
 
 // Rows hold UUIDs; the wire carries `pg_<hex>` / `org_<hex>`.
 
-export function toPublicPage(page: Page): PublicPage {
+export function toPublicPage(page: Page, confinedRootId?: string | null): PublicPage {
+  const hideParent = Boolean(confinedRootId && page.id === confinedRootId);
   return {
     id: pagePublicId(page.id),
     orgId: orgPublicId(page.orgId),
-    parentId: page.parentId ? pagePublicId(page.parentId) : null,
+    parentId: hideParent ? null : page.parentId ? pagePublicId(page.parentId) : null,
     kind: page.kind as PageKind,
     databaseId: page.databaseId ? pagePublicId(page.databaseId) : null,
     title: page.title,

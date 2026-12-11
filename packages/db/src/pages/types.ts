@@ -133,7 +133,7 @@ export interface CreateFileInput {
 
 export interface StoredPageDoc {
   /** The page the document belongs to — read in the same query as the doc. */
-  page: { id: string; trashedAt: Date | null };
+  page: { id: string; trashedAt: Date | null; updatedBy: string };
   /** Null until the first merge. */
   stateB64: string | null;
   /** 0 until the first merge. */
@@ -151,6 +151,14 @@ export interface BlockRow {
   text: string;
 }
 
+export interface SaveDocBeforeVersionInput {
+  id: Uuid;
+  actor: string;
+  actorType: string;
+  stateB64: string;
+  createdAt: Date;
+}
+
 export interface SaveDocVersionInput {
   id: Uuid;
   reason: "autosave" | "agent" | "restore" | "manual";
@@ -159,6 +167,12 @@ export interface SaveDocVersionInput {
    * after this instant (the autosave rule); when absent it is always written.
    */
   unlessNewerThan?: Date;
+  /**
+   * Optional before-state snapshot written in the same atomic batch (reason
+   * `autosave`) unless the newest version of this page already holds
+   * `beforeVersion.stateB64`.
+   */
+  beforeVersion?: SaveDocBeforeVersionInput;
   /**
    * Retention: after this write the page keeps only its newest `keep`
    * versions (at least 1); older ones are deleted in the same batch.
@@ -243,7 +257,7 @@ export interface PagesRepository {
   /** Trashed roots, most recently trashed first. */
   listTrash(
     orgId: Uuid,
-    params: { limit: number; cursor: TimeCursor | null },
+    params: { limit: number; cursor: TimeCursor | null; rootPageId?: Uuid },
   ): Promise<PagesResult<PagedResult<Page, TimeCursor>>>;
 
   /** A repeat keeps the first position. `conflict` on `position` when the slot was taken. */
@@ -257,11 +271,14 @@ export interface PagesRepository {
   deleteFavorite(orgId: Uuid, userId: string, pageId: Uuid): Promise<PagesResult<boolean>>;
   lastFavoritePosition(orgId: Uuid, userId: string): Promise<PagesResult<string | null>>;
   /** The member's favorites whose page is not in the trash, in favorite order. */
-  listFavorites(orgId: Uuid, userId: string): Promise<PagesResult<Favorite[]>>;
+  listFavorites(orgId: Uuid, userId: string, rootPageId?: Uuid): Promise<PagesResult<Favorite[]>>;
 
   touchRecent(orgId: Uuid, userId: string, pageId: Uuid, at: Date): Promise<PagesResult<true>>;
   /** The member's recently visited live pages, newest first. */
-  listRecents(orgId: Uuid, userId: string, limit: number): Promise<PagesResult<Recent[]>>;
+  listRecents(orgId: Uuid, userId: string, limit: number, rootPageId?: Uuid): Promise<PagesResult<Recent[]>>;
+
+  /** True if `targetPageId` is `rootPageId` or a descendant of it within `orgId`. */
+  isPageInSubtree(orgId: Uuid, rootPageId: Uuid, targetPageId: Uuid): Promise<PagesResult<boolean>>;
 
   /** The page and its stored document in one read; `not_found` when the page is not in the org. */
   getPageDoc(orgId: Uuid, pageId: Uuid): Promise<PagesResult<StoredPageDoc>>;

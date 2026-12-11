@@ -5,6 +5,7 @@ import {
   type FileKind,
 } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
+import { effectiveActorId, isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { signFileUrl, verifyFileUrlSignature } from "../files/signing.js";
 import type { FileStoreRange } from "../files/store.js";
@@ -172,6 +173,7 @@ export async function handleUploadFile(ctx: RouteContext, pageId: Uuid): Promise
   }
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
     const page = await repo.getPage(orgId, pageId);
     if (!page.ok) {
       return page.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
@@ -244,6 +246,13 @@ export async function handleUploadFile(ctx: RouteContext, pageId: Uuid): Promise
       });
     }
 
+    // Re-check confinement after streaming to R2 so a concurrent move out of
+    // the confined tree cannot leave an attached file outside the subtree.
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) {
+      await store.delete([r2Key]).catch(() => undefined);
+      return denied(requestId);
+    }
+
     const created = await repo.createFile({
       id: fileId,
       orgId,
@@ -253,7 +262,7 @@ export async function handleUploadFile(ctx: RouteContext, pageId: Uuid): Promise
       mime,
       size: totalBytes,
       kind,
-      actor: actor.subjectId,
+      actor: effectiveActorId(actor),
       createdAt: new Date(),
     });
     if (!created.ok) {
@@ -299,6 +308,9 @@ export async function handleGetFile(ctx: RouteContext, fileId: Uuid): Promise<Re
       file.value.pageId as Uuid,
     );
     if (!allowed) return denied(requestId);
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, file.value.pageId as Uuid))) {
+      return denied(requestId);
+    }
 
     const nowSec = Math.floor(Date.now() / 1000);
     const exp = nowSec + FILE_URL_TTL_SECONDS;

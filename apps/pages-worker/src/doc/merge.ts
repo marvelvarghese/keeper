@@ -43,6 +43,8 @@ export interface MergeActor {
   subjectId: string;
   /** `user` is a person; anything else is treated as an agent. */
   subjectType: string;
+  /** When set (`agc_…`), writes `updated_by = agc_…`, an agent version, and a before-state version. */
+  agentConnectionId?: string | undefined;
 }
 
 export interface MergeUpdateInput {
@@ -202,17 +204,36 @@ export async function mergeUpdate(
 
     const now = clock();
     const keep = options.versionRetention ?? PAGE_VERSION_RETENTION;
+    const isAgentConnection = Boolean(input.actor.agentConnectionId);
+    const effectiveActor = input.actor.agentConnectionId ?? input.actor.subjectId;
+    const effectiveType = isAgentConnection ? "agent" : input.actor.subjectType;
     let version: SaveDocVersionInput | null = null;
     if (!options.skipVersion) {
-      version =
-        input.actor.subjectType === "user"
-          ? {
-              id: crypto.randomUUID() as Uuid,
-              reason: "autosave",
-              unlessNewerThan: new Date(now.getTime() - PAGE_VERSION_AUTOSAVE_INTERVAL_MS),
-              keep,
-            }
+      if (isAgentConnection) {
+        const beforeVersion =
+          stored.value.stateB64 !== null
+            ? {
+                id: crypto.randomUUID() as Uuid,
+                actor: stored.value.page.updatedBy,
+                actorType: stored.value.page.updatedBy.startsWith("agc_") ? "agent" : "user",
+                stateB64: stored.value.stateB64,
+                createdAt: new Date(now.getTime() - 1),
+              }
+            : undefined;
+        version = beforeVersion
+          ? { id: crypto.randomUUID() as Uuid, reason: "agent", beforeVersion, keep }
           : { id: crypto.randomUUID() as Uuid, reason: "agent", keep };
+      } else {
+        version =
+          input.actor.subjectType === "user"
+            ? {
+                id: crypto.randomUUID() as Uuid,
+                reason: "autosave",
+                unlessNewerThan: new Date(now.getTime() - PAGE_VERSION_AUTOSAVE_INTERVAL_MS),
+                keep,
+              }
+            : { id: crypto.randomUUID() as Uuid, reason: "agent", keep };
+      }
     }
 
     const saved = await repo.saveDoc({
@@ -221,8 +242,8 @@ export async function mergeUpdate(
       expectedSeq: stored.value.seq,
       stateB64: bytesToBase64(after),
       blocks,
-      actor: input.actor.subjectId,
-      actorType: input.actor.subjectType,
+      actor: effectiveActor,
+      actorType: effectiveType,
       now,
       version,
     });
@@ -313,8 +334,8 @@ export async function ensureSeeded(
       expectedSeq: 0,
       stateB64: bytesToBase64(state),
       blocks,
-      actor: input.actor.subjectId,
-      actorType: input.actor.subjectType,
+      actor: input.actor.agentConnectionId ?? input.actor.subjectId,
+      actorType: input.actor.agentConnectionId ? "agent" : input.actor.subjectType,
       now: clock(),
       version: null,
     });

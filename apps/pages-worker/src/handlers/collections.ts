@@ -1,4 +1,5 @@
 import type { Uuid } from "@saas/db/ids";
+import { isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
@@ -31,9 +32,13 @@ export async function handleListTrash(ctx: RouteContext): Promise<Response> {
   if (!paging.ok) return validationError(requestId, { [paging.field]: [paging.reason] });
 
   return withDatabase(bindings.db, requestId, async (repo) => {
+    const rootPageId = actor.agent?.rootPageId ?? undefined;
     const [allowed, trash] = await Promise.all([
       isAllowed(bindings, actor, orgId, "page.read", requestId),
-      repo.listTrash(orgId, paging.value),
+      repo.listTrash(
+        orgId,
+        rootPageId ? { ...paging.value, rootPageId } : paging.value,
+      ),
     ]);
     if (!allowed) return denied(requestId);
     if (!trash.ok) return unavailable(requestId);
@@ -42,7 +47,7 @@ export async function handleListTrash(ctx: RouteContext): Promise<Response> {
       ? encodeTimeCursor(trash.value.nextCursor.at, trash.value.nextCursor.id)
       : null;
     return Response.json(
-      { data: { pages: trash.value.items.map(toPublicPage) }, meta: { requestId, cursor } },
+      { data: { pages: trash.value.items.map((p) => toPublicPage(p, rootPageId)) }, meta: { requestId, cursor } },
       { status: 200, headers: { "content-type": "application/json" } },
     );
   });
@@ -56,9 +61,10 @@ export async function handleListFavorites(ctx: RouteContext): Promise<Response> 
   if (bindings instanceof Response) return bindings;
 
   return withDatabase(bindings.db, requestId, async (repo) => {
+    const rootPageId = actor.agent?.rootPageId ?? undefined;
     const [allowed, favorites] = await Promise.all([
       isAllowed(bindings, actor, orgId, "page.read", requestId),
-      repo.listFavorites(orgId, actor.subjectId),
+      repo.listFavorites(orgId, actor.subjectId, rootPageId),
     ]);
     if (!allowed) return denied(requestId);
     if (!favorites.ok) return unavailable(requestId);
@@ -76,6 +82,7 @@ export async function handlePutFavorite(ctx: RouteContext, pageId: Uuid): Promis
   if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId, pageId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo) => {
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
     const page = await repo.getPage(orgId, pageId);
     if (!page.ok) return page.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (page.value.trashedAt) return pageInTrash(requestId);
@@ -121,6 +128,7 @@ export async function handleDeleteFavorite(ctx: RouteContext, pageId: Uuid): Pro
   if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId, pageId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo) => {
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
     // Idempotent: removing a page that is not a favorite is not an error.
     const removed = await repo.deleteFavorite(orgId, actor.subjectId, pageId);
     if (!removed.ok) return unavailable(requestId);
@@ -139,9 +147,10 @@ export async function handleListRecents(ctx: RouteContext): Promise<Response> {
   if (!limit.ok) return validationError(requestId, { [limit.field]: [limit.reason] });
 
   return withDatabase(bindings.db, requestId, async (repo) => {
+    const rootPageId = actor.agent?.rootPageId ?? undefined;
     const [allowed, recents] = await Promise.all([
       isAllowed(bindings, actor, orgId, "page.read", requestId),
-      repo.listRecents(orgId, actor.subjectId, limit.value),
+      repo.listRecents(orgId, actor.subjectId, limit.value, rootPageId),
     ]);
     if (!allowed) return denied(requestId);
     if (!recents.ok) return unavailable(requestId);

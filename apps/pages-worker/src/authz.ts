@@ -5,11 +5,24 @@ import { errorResponse } from "./http.js";
 import { fetchAuthorizationContext } from "./membership-client.js";
 import { authorizeViaPolicy } from "./policy-client.js";
 
+export interface AgentContext {
+  /** Public id `agc_<32hex>` */
+  connectionId: string;
+  /** Raw UUID of the connection */
+  connectionUuid: Uuid;
+  access: "read" | "write";
+  /** Raw UUID of the root page when confined, else null */
+  rootPageId: Uuid | null;
+  name: string;
+}
+
 export interface ActorContext {
   /** A public subject id: `usr_<hex>`, or a service principal's. */
   subjectId: string;
   /** `user | service_principal | workflow | system`. */
   subjectType: string;
+  /** Present when the request is acting on behalf of an agent connection. */
+  agent?: AgentContext;
 }
 
 /** The bindings a page route needs, proven present. */

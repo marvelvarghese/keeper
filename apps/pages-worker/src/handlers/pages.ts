@@ -1,6 +1,12 @@
 import { COVER_PRESETS, PAGE_ERROR_CODES } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
 import type { Page, PagesResult, UpdatePageInput } from "@saas/db/pages";
+import {
+  effectiveActorId,
+  isPageAllowedForAgent,
+  isRootPageOfAgent,
+  trimBreadcrumbForAgent,
+} from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -88,6 +94,11 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
   if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    if (actor.agent?.rootPageId) {
+      if (!parent || !(await isPageAllowedForAgent(repo, orgId, actor, parent))) {
+        return denied(requestId);
+      }
+    }
     if (parent) {
       const parentPage = await repo.getPage(orgId, parent);
       if (!parentPage.ok) {
@@ -127,7 +138,7 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
         title,
         icon,
         position,
-        actor: actor.subjectId,
+        actor: effectiveActorId(actor),
         createdAt: new Date(),
       });
       if (created.ok || !isPositionTaken(created)) break;
@@ -145,7 +156,19 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
     // (see seedDoc). Best effort: without it the page is still valid, empty.
     // Before the audit event, not after: if the audit write fails this answers
     // 503, and the page it leaves behind is then at least a complete one.
-    await seedDoc(executor, { orgId, pageId: created.value.id as Uuid, actor }, { repo }).catch(() => null);
+    await seedDoc(
+      executor,
+      {
+        orgId,
+        pageId: created.value.id as Uuid,
+        actor: {
+          subjectId: actor.subjectId,
+          subjectType: actor.subjectType,
+          agentConnectionId: actor.agent?.connectionId,
+        },
+      },
+      { repo },
+    ).catch(() => null);
 
     const audited = await appendPageEvent(
       executor,
@@ -180,14 +203,31 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
   }
 
   return withDatabase(bindings.db, requestId, async (repo) => {
+    const confinedRoot = actor.agent?.rootPageId ?? null;
+    if (confinedRoot && parent === null) {
+      const [allowed, rootPage] = await Promise.all([
+        isAllowed(bindings, actor, orgId, "page.read", requestId),
+        repo.getPage(orgId, confinedRoot),
+      ]);
+      if (!allowed) return denied(requestId);
+      if (!rootPage.ok && rootPage.error.kind !== "not_found") return unavailable(requestId);
+      const items =
+        rootPage.ok && !rootPage.value.trashedAt ? [toPublicPage(rootPage.value, confinedRoot)] : [];
+      return Response.json(
+        { data: { pages: items }, meta: { requestId, cursor: null } },
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
     // The authorization round trip and the reads do not depend on each other;
     // the rows are simply discarded on a deny.
-    const [allowed, parentPage, children] = await Promise.all([
+    const [allowed, inScope, parentPage, children] = await Promise.all([
       isAllowed(bindings, actor, orgId, "page.read", requestId),
+      parent ? isPageAllowedForAgent(repo, orgId, actor, parent) : true,
       parent ? repo.getPage(orgId, parent) : null,
       repo.listChildren(orgId, parent, paging.value),
     ]);
-    if (!allowed) return denied(requestId);
+    if (!allowed || !inScope) return denied(requestId);
     if (parentPage && !parentPage.ok) {
       return parentPage.error.kind === "not_found"
         ? pageNotFound(requestId)
@@ -199,7 +239,10 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
       ? encodePositionCursor(children.value.nextCursor.position, children.value.nextCursor.id)
       : null;
     return Response.json(
-      { data: { pages: children.value.items.map(toPublicPage) }, meta: { requestId, cursor } },
+      {
+        data: { pages: children.value.items.map((p) => toPublicPage(p, actor.agent?.rootPageId)) },
+        meta: { requestId, cursor },
+      },
       { status: 200, headers: { "content-type": "application/json" } },
     );
   });
@@ -213,23 +256,28 @@ export async function handleGetPage(ctx: RouteContext, pageId: Uuid): Promise<Re
   if (bindings instanceof Response) return bindings;
 
   return withDatabase(bindings.db, requestId, async (repo) => {
-    const [allowed, page, ancestors] = await Promise.all([
+    const [allowed, inScope, page, ancestors] = await Promise.all([
       isAllowed(bindings, actor, orgId, "page.read", requestId, pageId),
+      isPageAllowedForAgent(repo, orgId, actor, pageId),
       repo.getPage(orgId, pageId),
       repo.getAncestors(orgId, pageId),
     ]);
-    if (!allowed) return denied(requestId);
+    if (!allowed || !inScope) return denied(requestId);
     if (!page.ok) return page.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (!ancestors.ok) return unavailable(requestId);
 
     // Opening a page is what fills a person's "recents". Best effort: a
     // failed bookkeeping write must not fail the read.
-    if (actor.subjectType === "user" && !page.value.trashedAt) {
+    if (actor.subjectType === "user" && !actor.agent && !page.value.trashedAt) {
       await repo.touchRecent(orgId, actor.subjectId, pageId, new Date());
     }
 
+    const visibleCrumbs = trimBreadcrumbForAgent(actor, ancestors.value);
     return successResponse(
-      { page: toPublicPage(page.value), breadcrumb: ancestors.value.map(toPublicCrumb) },
+      {
+        page: toPublicPage(page.value, actor.agent?.rootPageId),
+        breadcrumb: visibleCrumbs.map(toPublicCrumb),
+      },
       requestId,
     );
   });
@@ -289,6 +337,7 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
   if (!(await isAllowed(bindings, actor, orgId, "page.update", requestId, pageId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
     const current = await repo.getPage(orgId, pageId);
     if (!current.ok) return current.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (current.value.trashedAt) return pageInTrash(requestId);
@@ -300,11 +349,24 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
           ? validationError(requestId, { cover: ["Cover file must exist in this workspace"] })
           : unavailable(requestId);
       }
+      if (!(await isPageAllowedForAgent(repo, orgId, actor, file.value.pageId as Uuid))) {
+        return validationError(requestId, { cover: ["Cover file must exist in this workspace"] });
+      }
     }
 
     const targetParent: Uuid | null =
       parentId !== undefined ? parentId : (current.value.parentId as Uuid | null);
     const moving = targetParent !== current.value.parentId;
+    const repositioning = moving || afterId !== undefined || beforeId !== undefined;
+
+    if (repositioning && isRootPageOfAgent(actor, pageId)) {
+      return denied(requestId);
+    }
+    if (actor.agent?.rootPageId && moving) {
+      if (!targetParent || !(await isPageAllowedForAgent(repo, orgId, actor, targetParent))) {
+        return denied(requestId);
+      }
+    }
 
     if (moving && targetParent) {
       if (targetParent === pageId) {
@@ -358,7 +420,7 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
         position = keyAfter(last.value);
       }
 
-      const input: UpdatePageInput = { actor: actor.subjectId, updatedAt: new Date() };
+      const input: UpdatePageInput = { actor: effectiveActorId(actor), updatedAt: new Date() };
       if (title !== undefined && title !== null) input.title = title;
       if (icon !== undefined) input.icon = icon;
       if (cover !== undefined) input.cover = cover;
@@ -394,7 +456,7 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
       if (!audited) return unavailable(requestId);
     }
 
-    return successResponse({ page: toPublicPage(updated.value) }, requestId);
+    return successResponse({ page: toPublicPage(updated.value, actor.agent?.rootPageId) }, requestId);
   });
 }
 
@@ -414,6 +476,8 @@ async function trashPage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
   if (!(await isAllowed(bindings, actor, orgId, "page.delete", requestId, pageId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    if (isRootPageOfAgent(actor, pageId)) return denied(requestId);
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
     const current = await repo.getPage(orgId, pageId);
     if (!current.ok) return current.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (current.value.trashedAt) return pageInTrash(requestId, "The page is already in the trash");
@@ -449,11 +513,16 @@ async function purgePage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
   if (!(await isAllowed(bindings, actor, orgId, "page.purge", requestId, pageId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    if (isRootPageOfAgent(actor, pageId)) return denied(requestId);
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
     const current = await repo.getPage(orgId, pageId);
     if (!current.ok) return current.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     const notInTrash = () =>
       errorResponse("conflict", "Only a page in the trash can be deleted permanently", 409, requestId);
     if (!current.value.trashedAt) return notInTrash();
+    if (actor.agent?.rootPageId && current.value.trashedRoot !== pageId) {
+      return denied(requestId);
+    }
 
     const purged = await repo.purgePageWithFiles(orgId, pageId);
     if (!purged.ok) return purged.error.kind === "conflict" ? notInTrash() : unavailable(requestId);
@@ -503,6 +572,8 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
   if (!(await isAllowed(bindings, actor, orgId, "page.delete", requestId, pageId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    if (isRootPageOfAgent(actor, pageId)) return denied(requestId);
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
     const notInTrash = () => errorResponse("conflict", "The page is not in the trash", 409, requestId);
 
     // Read, decide where the page comes back, write — and the write checks the
@@ -528,6 +599,8 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
         const parentPage = await repo.getPage(orgId, current.value.parentId as Uuid);
         if (!parentPage.ok && parentPage.error.kind !== "not_found") return unavailable(requestId);
         if (!parentPage.ok || parentPage.value.trashedAt) {
+          // A confined agent cannot restore a page out to the workspace top level.
+          if (actor.agent?.rootPageId) return denied(requestId);
           const last = await repo.lastChildPosition(orgId, null);
           if (!last.ok) return unavailable(requestId);
           moveToTop = { position: keyAfter(last.value) };
