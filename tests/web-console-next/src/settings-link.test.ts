@@ -6,8 +6,13 @@ import {
 } from "@web-console-next/lib/settings-link";
 
 describe("the sections of Settings", () => {
-  it("are My account, Workspace and Members", () => {
-    expect(SETTINGS_SECTIONS.map((s) => SETTINGS_LABELS[s])).toEqual(["My account", "Workspace", "Members"]);
+  it("are My account, Workspace, Members and Agents", () => {
+    expect(SETTINGS_SECTIONS.map((s) => SETTINGS_LABELS[s])).toEqual([
+      "My account",
+      "Workspace",
+      "Members",
+      "Agents",
+    ]);
   });
 });
 

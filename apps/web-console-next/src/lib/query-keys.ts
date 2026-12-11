@@ -24,4 +24,5 @@ export const qk = {
   favorites: (orgId: string) => ["pages", orgId, "favorites"] as const,
   recents: (orgId: string) => ["pages", orgId, "recents"] as const,
   trash: (orgId: string) => ["pages", orgId, "trash"] as const,
+  agents: (orgId: string) => ["agents", orgId] as const,
 };
