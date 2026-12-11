@@ -333,3 +333,73 @@ export interface LinkPreview {
 export interface LinkPreviewResponse {
   preview: LinkPreview;
 }
+
+// ── Agent connections (KM-1) ─────────────────────────────────
+
+export const AGENT_CONNECTION_ACTIONS = [
+  "agent_connection.read",
+  "agent_connection.create",
+  "agent_connection.revoke",
+  "agent_connection.manage",
+] as const;
+export type AgentConnectionAction = (typeof AGENT_CONNECTION_ACTIONS)[number];
+
+export const AGENT_CONNECTION_ACCESS = ["read", "write"] as const;
+export type AgentConnectionAccess = (typeof AGENT_CONNECTION_ACCESS)[number];
+
+export const AGENT_CONNECTION_VIA = ["token", "oauth"] as const;
+export type AgentConnectionVia = (typeof AGENT_CONNECTION_VIA)[number];
+
+export const AGENT_CONNECTION_NAME_MAX_LENGTH = 80;
+
+export interface PublicAgentConnection {
+  /** `agc_<32 hex>` */
+  id: string;
+  /** `org_<32 hex>` */
+  orgId: string;
+  /** `usr_…` — the member whose permissions cap this connection. */
+  userId: string;
+  name: string;
+  access: AgentConnectionAccess;
+  /** `pg_<32 hex>` or null for the whole workspace. */
+  rootPageId: string | null;
+  via: AgentConnectionVia;
+  /** `kpa_<first 6 hex>` for token connections; null for OAuth. */
+  tokenPrefix: string | null;
+  oauthClientId: string | null;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface CreateAgentConnectionRequest {
+  name: string;
+  access: AgentConnectionAccess;
+  rootPageId?: string | null;
+  /** Only accepted on internal OAuth approval calls from `mcp-worker`. */
+  via?: AgentConnectionVia;
+  oauthClientId?: string;
+}
+
+export interface CreateAgentConnectionResponse {
+  connection: PublicAgentConnection;
+  /** Shown once on creation for `via: "token"` connections; absent for OAuth. */
+  token?: string;
+}
+
+export interface ListAgentConnectionsResponse {
+  connections: PublicAgentConnection[];
+}
+
+export interface RevokeAgentConnectionResponse {
+  id: string;
+  revoked: boolean;
+}
+
+export interface ResolveAgentTokenRequest {
+  token: string;
+}
+
+export interface ResolveAgentTokenResponse {
+  connection: PublicAgentConnection;
+}

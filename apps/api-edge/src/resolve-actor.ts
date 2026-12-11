@@ -40,6 +40,14 @@ export async function resolveActor(
     };
   }
 
+  // Agent tokens (`kpa_…`) are authenticated only by mcp-worker on `/mcp`
+  // and must never resolve as user sessions or API keys on any other route.
+  if (token.startsWith("kpa_")) {
+    return {
+      error: errorResponse("unauthenticated", "Authentication failed", 401, requestId),
+    };
+  }
+
   if (!env.IDENTITY_WORKER) {
     return {
       error: errorResponse("internal_error", "Authentication service unavailable", 503, requestId),

@@ -2,7 +2,11 @@ import type { SqlExecutor, SqlStatement } from "../d1/executor.js";
 import { executeBatch } from "../d1/executor.js";
 import { parseJsonColumn } from "../json.js";
 import type {
+  AgentConnection,
+  AgentConnectionAccess,
+  AgentConnectionVia,
   BlockRow,
+  CreateAgentConnectionInput,
   CreateFileInput,
   CreatePageInput,
   Favorite,
@@ -166,6 +170,25 @@ const TRASHED_SUBTREE = `WITH RECURSIVE sub(id) AS (
   SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id
   WHERE p.org_id = $1 AND p.trashed_at IS NOT NULL
 )`;
+
+function mapAgentConnection(row: Row): AgentConnection {
+  return {
+    id: String(row.id),
+    orgId: String(row.org_id),
+    userId: String(row.user_id),
+    name: String(row.name),
+    access: String(row.access) as AgentConnectionAccess,
+    rootPageId: row.root_page_id != null ? String(row.root_page_id) : null,
+    via: String(row.via) as AgentConnectionVia,
+    tokenHash: row.token_hash != null ? String(row.token_hash) : null,
+    tokenPrefix: row.token_prefix != null ? String(row.token_prefix) : null,
+    oauthClientId: row.oauth_client_id != null ? String(row.oauth_client_id) : null,
+    lastUsedAt: row.last_used_at != null ? new Date(String(row.last_used_at)) : null,
+    revokedAt: row.revoked_at != null ? new Date(String(row.revoked_at)) : null,
+    revokedBy: row.revoked_by != null ? String(row.revoked_by) : null,
+    createdAt: new Date(String(row.created_at)),
+  };
+}
 
 export function createPagesRepository(executor: SqlExecutor): PagesRepository {
   async function siblingPosition(
@@ -850,6 +873,127 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         return { ok: true, value: result.rows.map(mapFile) };
       } catch {
         return internal("Failed to list files for trashed subtree");
+      }
+    },
+
+    async createAgentConnection(input: CreateAgentConnectionInput): Promise<PagesResult<AgentConnection>> {
+      try {
+        const params = [
+          input.id,
+          input.orgId,
+          input.userId,
+          input.name,
+          input.access,
+          input.rootPageId,
+          input.via,
+          input.tokenHash,
+          input.tokenPrefix,
+          input.oauthClientId,
+          input.createdAt.toISOString(),
+        ];
+        const sql =
+          input.rootPageId !== null
+            ? `INSERT INTO kp_agent_connections (
+                 id, org_id, user_id, name, access, root_page_id, via,
+                 token_hash, token_prefix, oauth_client_id, created_at
+               )
+               SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+               WHERE EXISTS (
+                 SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $6 AND trashed_at IS NULL
+               )
+               RETURNING *`
+            : `INSERT INTO kp_agent_connections (
+                 id, org_id, user_id, name, access, root_page_id, via,
+                 token_hash, token_prefix, oauth_client_id, created_at
+               )
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+               RETURNING *`;
+        const result = await executor.execute<Row>(sql, params);
+        if (result.rowCount === 0) {
+          return { ok: false, error: { kind: "conflict", entity: "page" } };
+        }
+        return { ok: true, value: mapAgentConnection(result.rows[0]!) };
+      } catch {
+        return internal("Failed to create agent connection");
+      }
+    },
+
+    async getAgentConnection(orgId, connectionId): Promise<PagesResult<AgentConnection>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kp_agent_connections
+           WHERE org_id = $1 AND id = $2 AND revoked_at IS NULL`,
+          [orgId, connectionId],
+        );
+        if (result.rowCount === 0) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapAgentConnection(result.rows[0]!) };
+      } catch {
+        return internal("Failed to get agent connection");
+      }
+    },
+
+    async getAgentConnectionById(connectionId): Promise<PagesResult<AgentConnection>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kp_agent_connections WHERE id = $1`,
+          [connectionId],
+        );
+        if (result.rowCount === 0) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapAgentConnection(result.rows[0]!) };
+      } catch {
+        return internal("Failed to get agent connection");
+      }
+    },
+
+    async listAgentConnections(orgId, opts): Promise<PagesResult<AgentConnection[]>> {
+      try {
+        const result = opts?.userId
+          ? await executor.execute<Row>(
+              `SELECT * FROM kp_agent_connections
+               WHERE org_id = $1 AND user_id = $2 AND revoked_at IS NULL
+               ORDER BY created_at DESC, id DESC`,
+              [orgId, opts.userId],
+            )
+          : await executor.execute<Row>(
+              `SELECT * FROM kp_agent_connections
+               WHERE org_id = $1 AND revoked_at IS NULL
+               ORDER BY created_at DESC, id DESC`,
+              [orgId],
+            );
+        return { ok: true, value: result.rows.map(mapAgentConnection) };
+      } catch {
+        return internal("Failed to list agent connections");
+      }
+    },
+
+    async revokeAgentConnection(orgId, connectionId, revokedBy, at): Promise<PagesResult<AgentConnection>> {
+      try {
+        const result = await executor.execute<Row>(
+          `UPDATE kp_agent_connections
+           SET revoked_at = $4, revoked_by = $3
+           WHERE org_id = $1 AND id = $2 AND revoked_at IS NULL
+           RETURNING *`,
+          [orgId, connectionId, revokedBy, at.toISOString()],
+        );
+        if (result.rowCount === 0) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapAgentConnection(result.rows[0]!) };
+      } catch {
+        return internal("Failed to revoke agent connection");
+      }
+    },
+
+    async touchAgentConnectionLastUsed(connectionId, at): Promise<PagesResult<true>> {
+      try {
+        const cutoff = new Date(at.getTime() - 60_000).toISOString();
+        await executor.execute(
+          `UPDATE kp_agent_connections
+           SET last_used_at = $2
+           WHERE id = $1 AND revoked_at IS NULL AND (last_used_at IS NULL OR last_used_at < $3)`,
+          [connectionId, at.toISOString(), cutoff],
+        );
+        return { ok: true, value: true };
+      } catch {
+        return internal("Failed to touch agent connection");
       }
     },
   };

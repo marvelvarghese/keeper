@@ -2,6 +2,13 @@ import type { Uuid } from "@saas/db/ids";
 import type { ActorContext } from "./authz.js";
 import type { Env } from "./env.js";
 import {
+  handleCreateAgentConnection,
+  handleListAgentConnections,
+  handleResolveAgentToken,
+  handleRevokeAgentConnection,
+  isInternalMcpRequest,
+} from "./handlers/agent-connections.js";
+import {
   handleDeleteFavorite,
   handleListFavorites,
   handleListRecents,
@@ -22,7 +29,13 @@ import {
 } from "./handlers/pages.js";
 import { pageNotFound, type RouteContext } from "./handlers/shared.js";
 import { errorResponse, methodNotAllowed, notFound } from "./http.js";
-import { generateRequestId, parseFilePublicId, parseOrgPublicId, parsePagePublicId } from "./ids.js";
+import {
+  generateRequestId,
+  parseAgentConnectionPublicId,
+  parseFilePublicId,
+  parseOrgPublicId,
+  parsePagePublicId,
+} from "./ids.js";
 
 // The internal paths ARE the public ones: api-edge authenticates the caller,
 // sets the actor headers and forwards `/v1/organizations/{org}/…` unchanged,
@@ -47,13 +60,17 @@ function resolveActor(request: Request): ActorContext | null {
 // Public signed file content route (no actor headers; HMAC signature is the auth).
 const FILE_CONTENT_RE = /^\/v1\/files\/([^/]+)\/content$/;
 
+// Internal route for mcp-worker token resolution over a service binding.
+const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolve";
+
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
 type FileHandler = (ctx: RouteContext, fileId: Uuid) => Promise<Response>;
+type AgentConnectionHandler = (ctx: RouteContext, connectionId: Uuid) => Promise<Response>;
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 
 const PAGES: Partial<Record<Method, CollectionHandler>> = {
@@ -79,11 +96,19 @@ const FAVORITE: Partial<Record<Method, PageHandler>> = {
   DELETE: handleDeleteFavorite,
 };
 const RECENTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListRecents };
+const AGENT_CONNECTIONS: Partial<Record<Method, CollectionHandler>> = {
+  GET: handleListAgentConnections,
+  POST: handleCreateAgentConnection,
+};
+const AGENT_CONNECTION: Partial<Record<Method, AgentConnectionHandler>> = {
+  DELETE: handleRevokeAgentConnection,
+};
 
 interface Matched {
   collection?: Partial<Record<Method, CollectionHandler>>;
   page?: { handlers: Partial<Record<Method, PageHandler>>; publicId: string };
   file?: { handlers: Partial<Record<Method, FileHandler>>; publicId: string };
+  agentConnection?: { handlers: Partial<Record<Method, AgentConnectionHandler>>; publicId: string };
 }
 
 function match(resource: string, rest: string | undefined): Matched | null {
@@ -111,6 +136,11 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === undefined) return { page: { handlers: FAVORITE, publicId: first } };
     return null;
   }
+  if (resource === "agent-connections") {
+    if (first === undefined) return { collection: AGENT_CONNECTIONS };
+    if (second === undefined) return { agentConnection: { handlers: AGENT_CONNECTION, publicId: first } };
+    return null;
+  }
   if (first !== undefined) return null;
   if (resource === "link-previews") return { collection: LINK_PREVIEWS };
   if (resource === "trash") return { collection: TRASH };
@@ -131,6 +161,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (contentMatch) {
       if (request.method !== "GET") return methodNotAllowed(requestId);
       return await handleGetFileContent(request, env, requestId, contentMatch[1]!);
+    }
+
+    if (url.pathname === INTERNAL_AGENT_RESOLVE_PATH) {
+      if (!isInternalMcpRequest(request, url)) return notFound(requestId, url.pathname);
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return await handleResolveAgentToken(request, env, requestId);
     }
 
     const scoped = url.pathname.match(ORG_SCOPED_RE);
@@ -161,6 +197,17 @@ export async function route(request: Request, env: Env): Promise<Response> {
       const fileId = parseFilePublicId(publicId);
       if (!fileId) return pageNotFound(requestId);
       return await handler({ request, env, requestId, actor, orgId }, fileId);
+    }
+
+    if (matched.agentConnection) {
+      const { handlers, publicId } = matched.agentConnection;
+      const handler = handlers[method];
+      if (!handler) return methodNotAllowed(requestId);
+      const actor = resolveActor(request);
+      if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const connectionId = parseAgentConnectionPublicId(publicId);
+      if (!connectionId) return pageNotFound(requestId);
+      return await handler({ request, env, requestId, actor, orgId }, connectionId);
     }
 
     const { handlers, publicId } = matched.page!;

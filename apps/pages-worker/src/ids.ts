@@ -44,3 +44,12 @@ export function filePublicId(uuid: string): string {
 export function parseFilePublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "file");
 }
+
+/** An agent connection's public id: `agc_<32 hex>`. */
+export function agentConnectionPublicId(uuid: string): string {
+  return `agc_${uuidToHex(uuid)}`;
+}
+
+export function parseAgentConnectionPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "agc");
+}

@@ -26,6 +26,8 @@ const ORG_TRASH_RE = new RegExp(`^${ORG}\\/trash$`);
 const ORG_FAVORITES_RE = new RegExp(`^${ORG}\\/favorites$`);
 const ORG_FAVORITE_ID_RE = new RegExp(`^${ORG}\\/favorites\\/[^/]+$`);
 const ORG_RECENTS_RE = new RegExp(`^${ORG}\\/recents$`);
+const ORG_AGENT_CONNECTIONS_RE = new RegExp(`^${ORG}\\/agent-connections$`);
+const ORG_AGENT_CONNECTION_ID_RE = new RegExp(`^${ORG}\\/agent-connections\\/[^/]+$`);
 
 /** Each route with the methods pages-worker answers on it. */
 const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> = [
@@ -42,6 +44,8 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_FAVORITES_RE, methods: new Set(["GET"]) },
   { pattern: ORG_FAVORITE_ID_RE, methods: new Set(["PUT", "DELETE"]) },
   { pattern: ORG_RECENTS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_AGENT_CONNECTIONS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_AGENT_CONNECTION_ID_RE, methods: new Set(["DELETE"]) },
 ];
 
 const FORWARDED_HEADERS = [
@@ -77,6 +81,14 @@ export function isPageFileUpload(pathname: string, method: string): boolean {
   return method === "POST" && ORG_PAGE_FILES_RE.test(pathname);
 }
 
+/**
+ * Creating an agent connection returns a one-time plaintext bearer token in its
+ * 201 body: it must NEVER be cached in `IDEMPOTENCY_KV` or replayed.
+ */
+export function isAgentConnectionCreate(pathname: string, method: string): boolean {
+  return method === "POST" && ORG_AGENT_CONNECTIONS_RE.test(pathname);
+}
+
 /** The rate-limit family a pages request is counted under. */
 export function pagesRouteFamily(pathname: string, method: string): RouteFamily {
   if (isPageDocSave(pathname, method)) return "pages_doc";
@@ -97,7 +109,8 @@ export async function handlePagesRoute(
 
   const docSave = isPageDocSave(pathname, request.method);
   const fileUpload = isPageFileUpload(pathname, request.method);
-  const skipIdempotency = docSave || fileUpload;
+  const agentConnectionCreate = isAgentConnectionCreate(pathname, request.method);
+  const skipIdempotency = docSave || fileUpload || agentConnectionCreate;
 
   return replayOrExecute(
     request,

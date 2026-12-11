@@ -260,6 +260,9 @@ const ROUTE_CASES: RouteCase[] = [
   { name: "add a favorite", method: "PUT", path: `${BASE}/favorites/${PAGE}` },
   { name: "remove a favorite", method: "DELETE", path: `${BASE}/favorites/${PAGE}` },
   { name: "list recents", method: "GET", path: `${BASE}/recents?limit=5` },
+  { name: "list agent connections", method: "GET", path: `${BASE}/agent-connections` },
+  { name: "create agent connection", method: "POST", path: `${BASE}/agent-connections`, body: JSON.stringify({ name: "Claude", access: "read" }) },
+  { name: "revoke agent connection", method: "DELETE", path: `${BASE}/agent-connections/agc_0123456789abcdef0123456789abcdef` },
 ];
 
 describe("handlePagesRoute forwarding", () => {
@@ -829,6 +832,66 @@ describe("the edge entry dispatches pages routes", () => {
     expect(calls).toHaveLength(0);
     expect(membershipCalls).toHaveLength(2);
     expect(projectsCalls).toHaveLength(1);
+  });
+
+  it("rejects kpa_ agent tokens with 401 on /v1/organizations routes without calling identity-worker", async () => {
+    const { fetcher: identity, calls: identityCalls } = createIdentityFetcher();
+    const { fetcher: pages, calls: pageCalls } = createFakeFetcher();
+    const token = "kpa_0123456789abcdef0123456789abcdef.abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
+
+    for (const path of [`${BASE}/pages`, `${BASE}/agent-connections`]) {
+      const res = await worker.fetch(
+        makeRequest("GET", path, { bearer: `Bearer ${token}` }),
+        env(pages, identity),
+      );
+      expect(res.status).toBe(401);
+    }
+
+    expect(identityCalls).toHaveLength(0);
+    expect(pageCalls).toHaveLength(0);
+  });
+
+  it("does not expose /v1/internal/pages/agent-connections/resolve at api-edge", async () => {
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: pages, calls } = createFakeFetcher();
+    const res = await worker.fetch(
+      makeRequest("POST", "/v1/internal/pages/agent-connections/resolve", {
+        body: JSON.stringify({ token: "kpa_test" }),
+      }),
+      env(pages, identity),
+    );
+    expect(res.status).toBe(404);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("never caches or replays POST /agent-connections in IDEMPOTENCY_KV (plaintext token protection)", async () => {
+    const kv = createFakeKv();
+    const { fetcher: identity } = createIdentityFetcher();
+    let seq = 0;
+    const { fetcher: pages, calls } = createFakeFetcher(() => {
+      seq += 1;
+      return okEnvelope({ connection: { id: `agc_${seq}` }, token: `kpa_secret_${seq}` }, 201);
+    });
+    const testEnv = env(pages, identity, { IDEMPOTENCY_KV: kv.binding });
+
+    const req1 = makeRequest("POST", `${BASE}/agent-connections`, {
+      body: JSON.stringify({ name: "Claude", access: "write" }),
+      headers: { "idempotency-key": "idem-agent-1" },
+    });
+    const res1 = await worker.fetch(req1, testEnv);
+    expect(res1.status).toBe(201);
+    expect(kvKeys(kv, "idem:")).toHaveLength(0);
+
+    // A second call with the same Idempotency-Key (even unauthenticated) must NOT replay the cached token.
+    const unauthReq = makeRequest("POST", `${BASE}/agent-connections`, {
+      body: JSON.stringify({ name: "Claude", access: "write" }),
+      headers: { "idempotency-key": "idem-agent-1" },
+      bearer: null,
+    });
+    const res2 = await worker.fetch(unauthReq, testEnv);
+    expect(res2.status).toBe(401);
+    expect(calls).toHaveLength(1);
+    expect(kvKeys(kv, "idem:")).toHaveLength(0);
   });
 });
 

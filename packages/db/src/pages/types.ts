@@ -288,4 +288,63 @@ export interface PagesRepository {
   getFileById(fileId: Uuid): Promise<PagesResult<PageFile>>;
   /** Non-deleted files belonging to any page in a trashed subtree. */
   listActiveFilesForTrashedSubtree(orgId: Uuid, pageId: Uuid): Promise<PagesResult<PageFile[]>>;
+
+  /**
+   * Insert a new agent connection. When `rootPageId` is provided, guards on
+   * that page existing in `orgId` and not being trashed (answers `conflict` on
+   * `page` otherwise).
+   */
+  createAgentConnection(input: CreateAgentConnectionInput): Promise<PagesResult<AgentConnection>>;
+  /** Load an active (`revoked_at IS NULL`) connection scoped to org; `not_found` otherwise. */
+  getAgentConnection(orgId: Uuid, connectionId: Uuid): Promise<PagesResult<AgentConnection>>;
+  /** Load a connection by id (for token resolution / actor lookup); `not_found` if absent. */
+  getAgentConnectionById(connectionId: Uuid): Promise<PagesResult<AgentConnection>>;
+  /** List active (`revoked_at IS NULL`) connections in an org, optionally filtered to one member. */
+  listAgentConnections(
+    orgId: Uuid,
+    opts?: { userId?: string },
+  ): Promise<PagesResult<AgentConnection[]>>;
+  /** Mark a live connection revoked; `not_found` if missing or already revoked. */
+  revokeAgentConnection(
+    orgId: Uuid,
+    connectionId: Uuid,
+    revokedBy: string,
+    at: Date,
+  ): Promise<PagesResult<AgentConnection>>;
+  /** Update `last_used_at` if null or older than 60s before `at`. */
+  touchAgentConnectionLastUsed(connectionId: Uuid, at: Date): Promise<PagesResult<true>>;
+}
+
+export type AgentConnectionAccess = "read" | "write";
+export type AgentConnectionVia = "token" | "oauth";
+
+export interface AgentConnection {
+  id: string;
+  orgId: string;
+  userId: string;
+  name: string;
+  access: AgentConnectionAccess;
+  rootPageId: string | null;
+  via: AgentConnectionVia;
+  tokenHash: string | null;
+  tokenPrefix: string | null;
+  oauthClientId: string | null;
+  lastUsedAt: Date | null;
+  revokedAt: Date | null;
+  revokedBy: string | null;
+  createdAt: Date;
+}
+
+export interface CreateAgentConnectionInput {
+  id: Uuid;
+  orgId: Uuid;
+  userId: string;
+  name: string;
+  access: AgentConnectionAccess;
+  rootPageId: Uuid | null;
+  via: AgentConnectionVia;
+  tokenHash: string | null;
+  tokenPrefix: string | null;
+  oauthClientId: string | null;
+  createdAt: Date;
 }

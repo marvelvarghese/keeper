@@ -1,6 +1,7 @@
 import {
   FILE_URL_PREFIX,
   type PageKind,
+  type PublicAgentConnection,
   type PublicBlock,
   type PublicFavorite,
   type PublicFile,
@@ -8,8 +9,16 @@ import {
   type PublicPageCrumb,
   type PublicRecent,
 } from "@saas/contracts/pages";
-import type { BlockRow, Favorite, Page, PageCrumb, PageFile, Recent } from "@saas/db/pages";
-import { filePublicId, orgPublicId, pagePublicId } from "./ids.js";
+import type {
+  AgentConnection,
+  BlockRow,
+  Favorite,
+  Page,
+  PageCrumb,
+  PageFile,
+  Recent,
+} from "@saas/db/pages";
+import { agentConnectionPublicId, filePublicId, orgPublicId, pagePublicId } from "./ids.js";
 
 // Rows hold UUIDs; the wire carries `pg_<hex>` / `org_<hex>`.
 
@@ -75,5 +84,22 @@ export function toPublicFile(file: PageFile): PublicFile {
     url: `${FILE_URL_PREFIX}${id}`,
     createdBy: file.createdBy,
     createdAt: file.createdAt.toISOString(),
+  };
+}
+
+export function toPublicAgentConnection(conn: AgentConnection): PublicAgentConnection {
+  return {
+    id: agentConnectionPublicId(conn.id),
+    orgId: orgPublicId(conn.orgId),
+    userId: conn.userId,
+    name: conn.name,
+    access: conn.access,
+    rootPageId: conn.rootPageId ? pagePublicId(conn.rootPageId) : null,
+    via: conn.via,
+    tokenPrefix: conn.tokenPrefix,
+    oauthClientId: conn.oauthClientId,
+    lastUsedAt: conn.lastUsedAt ? conn.lastUsedAt.toISOString() : null,
+    revokedAt: conn.revokedAt ? conn.revokedAt.toISOString() : null,
+    createdAt: conn.createdAt.toISOString(),
   };
 }
