@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KB-8
+spec:
+  goal: A code block whose language is mermaid shows its diagram under the code in the page editor, and the slash menu offers Diagram, with no new block type.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-blocks/epic.yaml
+    - specs/epics/keeper-blocks/IMPLEMENTATION-STATUS.md
+    - tasks/KB-8.TaskContract.yaml
+  doneWhen:
+    - a codeBlock with language mermaid renders an SVG diagram below its code, updating as the code is edited
+    - mermaid runs with securityLevel strict and loads lazily, only when a page holds a mermaid block
+    - invalid diagram text shows a quiet error line, never breaks the editor, and dark mode uses mermaid's dark theme
+    - the slash menu has Diagram, which inserts a mermaid code block with a starter flowchart
+    - unit tests cover the pure helpers; typecheck, lint and the web-console-next suite pass
+  gates: []

@@ -109,6 +109,48 @@
   color: var(--bn-suggestion-token-color, var(--shiki-dark));
 }
 
+/* Mermaid: a code block in `mermaid` draws its diagram under the code. The
+   block's content is a flex row (language select, code); wrapping it lets the
+   preview take a full row of its own. */
+.keeper-editor .bn-block-content[data-content-type="codeBlock"]:has(> .keeper-mermaid) {
+  flex-wrap: wrap;
+}
+.keeper-editor .keeper-mermaid {
+  flex: 0 0 100%;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 16px;
+  overflow-x: auto;
+  border-top: 1px solid rgba(55, 53, 47, 0.09);
+  background-color: #ffffff;
+  border-radius: 0 0 6px 6px;
+  font-family: var(--font-sans, inherit);
+  cursor: default;
+  user-select: none;
+}
+.keeper-editor .keeper-mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+.keeper-editor .keeper-mermaid[data-state="drawing"] {
+  opacity: 0.6;
+}
+.keeper-editor .keeper-mermaid-message {
+  align-self: center;
+  font-size: 12px;
+  color: rgba(55, 53, 47, 0.55);
+  white-space: normal;
+}
+.dark .keeper-editor .keeper-mermaid {
+  border-top-color: rgba(255, 255, 255, 0.08);
+  background-color: #191919;
+}
+.dark .keeper-editor .keeper-mermaid-message {
+  color: rgba(230, 230, 228, 0.55);
+}
+
 /* Quotes: a plain bar in the text colour, as Notion draws them. */
 .keeper-editor [data-content-type="quote"] blockquote {
   border-left-color: currentColor;

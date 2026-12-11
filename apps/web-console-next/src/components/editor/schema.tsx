@@ -28,6 +28,7 @@ import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
+import { withMermaidPreview } from "./mermaid-preview";
 
 function safeHost(rawUrl: string): string {
   try {
@@ -210,7 +211,8 @@ const PageLinkInline = createReactInlineContentSpec(PAGE_LINK_INLINE_CONFIG, {
 // type to `KEEPER_BLOCK_TYPES` / `KEEPER_INLINE_TYPES` without registering it
 // here fails `typecheck`.
 const customBlockSpecs = {
-  codeBlock: createCodeBlockSpec(codeBlockOptions),
+  // A code block in `mermaid` also draws its diagram (lib/mermaid.ts).
+  codeBlock: withMermaidPreview(createCodeBlockSpec(codeBlockOptions)),
   callout: CalloutBlock(),
   bookmark: BookmarkBlock(),
 };
