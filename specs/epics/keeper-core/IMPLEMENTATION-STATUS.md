@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KP0 — the spec | ✅ shipped 2026-12-10 | #3 |
-| KP1 — the app, pages and the block editor | in progress: rows 1–4, 7, 13, 14 verified on stage; the rest closes in keeper-files (KF) | #4 solo off · #5 pages-worker · #6 app frame · #7 edge + SDK · #8 identity internal · #9 workspace basics · #10 tree + editor |
+| KP1 — the app, pages and the block editor | ✅ shipped 2026-12-11 (rows 1–14 verified on stage; prod re-check awaits owner sign-in in KR1) | #4 solo off · #5 pages-worker · #6 app frame · #7 edge + SDK · #8 identity internal · #9 workspace basics · #10 tree + editor · #12–#20 keeper-files (KF) |
 | KP2 — the MCP server | moved to epic keeper-mcp (KM) | |
 | KP3 — live collaboration, history and comments | moved to epic keeper-collab (KC) | |
 | KP4 — databases | moved to epic keeper-databases (KD) | |

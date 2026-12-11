@@ -6,7 +6,7 @@ Milestones land in order. Each task is one pull request on an
 on stage and recorded in `IMPLEMENTATION-STATUS.md`; parity rows are ticked
 only after they were done on prod.
 
-## KF1 — files are stored
+## KF1 — files are stored ✅
 
 The bucket, the table and the routes, with nothing yet on screen. KF-1 starts
 by answering KF-A (does the Cloudflare connection grant `r2-data`?); its
@@ -26,7 +26,7 @@ KF-3 opens it at the edge and in the SDK.
 - KF-2: `kp_files`, the file store seam, upload and signed download, the seed guard route, in `pages-worker`
 - KF-3: the file routes at the edge (upload family, public signed content route) and `client.pages` file methods
 
-## KF2 — the missing blocks
+## KF2 — the missing blocks ✅
 
 First the shared schema, because every block after it must exist in both
 editors at once. Then the file blocks in the editor, the bookmark with its
@@ -45,7 +45,7 @@ link previews, and covers.
 - KF-6: bookmarks: the link preview route and the bookmark block
 - KF-7: page covers: preset and uploaded, set, change and remove
 
-## KF3 — KP1 closed
+## KF3 — KP1 closed ✅
 
 The three rough edges KP-7 left, a real-pointer check of every drag, and the
 close-out that verifies the KP1 parity rows on prod and marks keeper-core KP1

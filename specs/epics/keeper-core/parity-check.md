@@ -10,20 +10,20 @@ request that closes the milestone updates this file.
 
 | # | A Notion user can… | Owner | Verified (stage, then prod) |
 |---|---|---|---|
-| 1 | sign up and sign in with an email code, and sign out | KP1 | stage 2026-12-10 |
-| 2 | land on a Home with recent pages and favourites | KP1 | stage 2026-12-10 |
-| 3 | switch workspace, create another, invite a member | KP1 | stage 2026-12-10 |
-| 4 | create a page inside a page, any depth | KP1 | stage 2026-12-10 |
-| 5 | reorder and re-parent pages by drag in the sidebar | KP1 → KF | built; real pointer drag unchecked |
-| 6 | give a page an icon and a cover | KP1 → KF | partly: icon on stage 2026-12-10; covers in KF |
-| 7 | write text, headings, bulleted, numbered and to-do lists | KP1 | stage 2026-12-10 |
-| 8 | use toggles, quotes, callouts and dividers | KP1 → KF | partly: toggle, quote, divider; callout in KF |
-| 9 | write code with highlighting, and a simple table | KP1 → KF | built; not yet checked on stage |
-| 10 | drop in an image or a file, paste a link as a bookmark | KP1 → KF | not built (KF) |
-| 11 | make any block from the slash menu and by Markdown shortcut | KP1 → KF | partly: slash menu on stage 2026-12-10; Markdown shortcuts unchecked on stage |
-| 12 | drag blocks, turn one block type into another, colour text | KP1 → KF | not yet checked |
-| 13 | favourite a page, see recent pages | KP1 | stage 2026-12-10 |
-| 14 | trash a page and restore it | KP1 | stage 2026-12-10 |
+| 1 | sign up and sign in with an email code, and sign out | KP1 | stage 2026-12-10 · prod blocked (owner sign-in, KR1) |
+| 2 | land on a Home with recent pages and favourites | KP1 | stage 2026-12-10 · prod blocked (owner sign-in, KR1) |
+| 3 | switch workspace, create another, invite a member | KP1 | stage 2026-12-10 · prod blocked (owner sign-in, KR1) |
+| 4 | create a page inside a page, any depth | KP1 | stage 2026-12-10 · prod blocked (owner sign-in, KR1) |
+| 5 | reorder and re-parent pages by drag in the sidebar | KP1 → KF | stage 2026-12-11 (KF-9) · prod blocked (owner sign-in, KR1) |
+| 6 | give a page an icon and a cover | KP1 → KF | stage 2026-12-11 (icon 2026-12-10; covers KF-7) · prod blocked (owner sign-in, KR1) |
+| 7 | write text, headings, bulleted, numbered and to-do lists | KP1 | stage 2026-12-10 · prod blocked (owner sign-in, KR1) |
+| 8 | use toggles, quotes, callouts and dividers | KP1 → KF | stage 2026-12-10 (callout KF-4) · prod blocked (owner sign-in, KR1) |
+| 9 | write code with highlighting, and a simple table | KP1 → KF | stage 2026-12-11 (code KF-8; table KF-10) · prod blocked (owner sign-in, KR1) |
+| 10 | drop in an image or a file, paste a link as a bookmark | KP1 → KF | stage 2026-12-11 (files KF-5; bookmark KF-6) · prod blocked (owner sign-in, KR1) |
+| 11 | make any block from the slash menu and by Markdown shortcut | KP1 → KF | stage 2026-12-11 (slash 2026-12-10; shortcuts KF-10) · prod blocked (owner sign-in, KR1) |
+| 12 | drag blocks, turn one block type into another, colour text | KP1 → KF | stage 2026-12-11 (drag KF-9; turn-into & colour KF-10) · prod blocked (owner sign-in, KR1) |
+| 13 | favourite a page, see recent pages | KP1 | stage 2026-12-10 · prod blocked (owner sign-in, KR1) |
+| 14 | trash a page and restore it | KP1 | stage 2026-12-10 · prod blocked (owner sign-in, KR1) |
 | 15 | connect an AI client to the workspace over MCP with OAuth | KM |  |
 | 16 | have an agent search, read, create and edit pages | KM |  |
 | 17 | limit an agent to read-only or to one page tree, and revoke it | KM |  |

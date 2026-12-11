@@ -5,9 +5,9 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KF1 — files are stored | Shipped (stage + prod) | #12 (KF-1), #13 (KF-2), #14 (KF-3) |
-| KF2 — the missing blocks | Shipped (stage + prod) | #15 (KF-4), #16 (KF-5), #17 (KF-6), #18 (KF-7), #19 (KF-8) |
-| KF3 — KP1 closed | In progress | KF-9 (this PR), KF-10 |
+| KF1 — files are stored | ✅ shipped 2026-12-11 (stage + prod) | #12 (KF-1), #13 (KF-2), #14 (KF-3) |
+| KF2 — the missing blocks | ✅ shipped 2026-12-11 (stage + prod) | #15 (KF-4), #16 (KF-5), #17 (KF-6), #18 (KF-7) |
+| KF3 — KP1 closed | ✅ shipped 2026-12-11 (stage verified; prod re-check awaits KR1 sign-in) | #19 (KF-8), #20 (KF-9), KF-10 (this PR) |
 
 ## Drag-and-drop verification (KF-9)
 
