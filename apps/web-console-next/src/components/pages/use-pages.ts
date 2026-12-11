@@ -312,16 +312,17 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
     /** Show a change at once (as the title is typed); nothing is sent. */
     const preview = (id: string, patch: Partial<PublicPage>) => patchEverywhere(qc, orgId, id, patch);
 
-    /** Rename or re-icon: shown at once, put back if the server refuses. */
-    const update = async (id: string, patch: Pick<UpdatePageRequest, "title" | "icon">) => {
+    /** Rename, re-icon, or change cover: shown at once, put back if the server refuses. */
+    const update = async (id: string, patch: Pick<UpdatePageRequest, "title" | "icon" | "cover">) => {
       const rollback = snapshot(qc, orgId);
       const local: Partial<PublicPage> = {};
       if (patch.title !== undefined) local.title = patch.title;
       if (patch.icon !== undefined) local.icon = patch.icon;
+      if (patch.cover !== undefined) local.cover = patch.cover;
       patchEverywhere(qc, orgId, id, local);
       try {
         const { page } = await client.pages.update(orgId, id, patch);
-        patchEverywhere(qc, orgId, id, { title: page.title, icon: page.icon, updatedAt: page.updatedAt });
+        patchEverywhere(qc, orgId, id, { title: page.title, icon: page.icon, cover: page.cover, updatedAt: page.updatedAt });
         return true;
       } catch (err) {
         rollback();

@@ -5,8 +5,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileText, Link2, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
+import { FileText, ImagePlus, Link2, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import type { PageEditorHandle, PageEditorProps } from "@/components/editor/page-editor";
@@ -24,11 +25,14 @@ import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { appName } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
+import { parseCover } from "@/lib/covers";
 import type { DocSyncStatus } from "@/lib/doc-sync";
 import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
 import { pagePath, workspaceHomePath } from "@/lib/routes";
 import { canPurgePages } from "@/lib/roles";
+import { useSession } from "@/lib/session";
+import { CoverPicker } from "./cover-picker";
 import { IconPicker } from "./icon-picker";
 import { useExpanded, useFavorites, usePage, usePageActions } from "./use-pages";
 
@@ -108,8 +112,17 @@ export function PageScreen({ pageId }: { pageId: string }) {
   return <LoadedPage key={pageId} data={q.data} topbar={topbar} />;
 }
 
-function Column({ children }: { children: React.ReactNode }) {
-  return <div className="mx-auto w-full max-w-[900px] px-6 pb-40 pt-20 md:px-24">{children}</div>;
+function Column({ children, hasCover = false }: { children: React.ReactNode; hasCover?: boolean }) {
+  return (
+    <div
+      className={cn(
+        "mx-auto w-full max-w-[900px] px-6 pb-40 md:px-24",
+        hasCover ? "pt-8" : "pt-20",
+      )}
+    >
+      {children}
+    </div>
+  );
 }
 
 function LoadedPage({
@@ -128,6 +141,7 @@ function LoadedPage({
   const [status, setStatus] = React.useState<DocSyncStatus | null>(null);
   const editorRef = React.useRef<PageEditorHandle>(null);
   const editable = !trashed && !forbidden;
+  const hasCover = parseCover(page.cover).kind !== "none";
 
   const onStatus = React.useCallback((s: DocSyncStatus) => setStatus(s), []);
   const qc = useQueryClient();
@@ -150,7 +164,8 @@ function LoadedPage({
       {topbar.actions
         ? createPortal(<PageActions page={page} status={trashed ? null : status} />, topbar.actions)
         : null}
-      <Column>
+      {hasCover ? <PageCover page={page} editable={editable} /> : null}
+      <Column hasCover={hasCover}>
         {trashed ? <TrashedBanner page={page} /> : null}
         <PageHeader page={page} editable={editable} onEnter={() => editorRef.current?.focusStart()} />
         {status === "too-large" ? (
@@ -172,12 +187,101 @@ function LoadedPage({
   );
 }
 
+// --- Cover banner --------------------------------------------------------------
+
+function PageCover({ page, editable }: { page: PublicPage; editable: boolean }) {
+  const { workspace } = useFrame();
+  const { client } = useSession();
+  const { resolvedTheme } = useTheme();
+  const actions = usePageActions(workspace.id, workspace.slug);
+  const [pickerOpen, setPickerOpen] = React.useState(false);
+  const [imageUrl, setImageUrl] = React.useState<string | null>(null);
+  const parsed = parseCover(page.cover);
+  const isDark = resolvedTheme === "dark";
+
+  React.useEffect(() => {
+    if (parsed.kind !== "file") {
+      setImageUrl(null);
+      return;
+    }
+    let cancelled = false;
+    setImageUrl(null);
+    void client.pages
+      .getFile(workspace.id, parsed.fileId)
+      .then((res) => {
+        if (!cancelled) setImageUrl(res.file.url);
+      })
+      .catch(() => {
+        if (!cancelled) setImageUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, workspace.id, parsed.kind, parsed.kind === "file" ? parsed.fileId : null]);
+
+  if (parsed.kind === "none") return null;
+
+  const pickCover = (cover: string | null) => void actions.update(page.id, { cover });
+
+  return (
+    <div
+      data-testid="page-cover"
+      className="group/cover relative h-[30vh] max-h-[280px] min-h-[140px] w-full overflow-hidden bg-hover"
+    >
+      {parsed.kind === "preset" ? (
+        <div
+          className="h-full w-full"
+          style={{ background: isDark ? parsed.spec.dark : parsed.spec.light }}
+        />
+      ) : imageUrl ? (
+        <img src={imageUrl} alt="" className="h-full w-full object-cover" />
+      ) : null}
+
+      {editable ? (
+        <div
+          className={cn(
+            "absolute bottom-3 right-3 z-10 flex items-center gap-1.5 transition-opacity",
+            pickerOpen
+              ? "opacity-100"
+              : "opacity-0 focus-within:opacity-100 group-hover/cover:opacity-100 [@media(pointer:coarse)]:opacity-100",
+          )}
+        >
+          <CoverPicker
+            orgId={workspace.id}
+            pageId={page.id}
+            cover={page.cover}
+            onPick={pickCover}
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
+            align="end"
+          >
+            <button
+              type="button"
+              className="inline-flex h-7 items-center rounded-[4px] border border-border bg-background/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-background"
+            >
+              Change cover
+            </button>
+          </CoverPicker>
+          <button
+            type="button"
+            onClick={() => pickCover(null)}
+            className="inline-flex h-7 items-center rounded-[4px] border border-border bg-background/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-background"
+          >
+            Remove
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 // --- Header: icon and title ----------------------------------------------------
 
 function PageHeader({ page, editable, onEnter }: { page: PublicPage; editable: boolean; onEnter: () => void }) {
   const { workspace } = useFrame();
   const actions = usePageActions(workspace.id, workspace.slug);
   const [pickerOpen, setPickerOpen] = React.useState(false);
+  const [coverPickerOpen, setCoverPickerOpen] = React.useState(false);
   const [title, setTitle] = React.useState(page.title);
   const saved = React.useRef(page.title);
   // What is typed, read by `save` (not the DOM: under StrictMode a ref is
@@ -216,6 +320,9 @@ function PageHeader({ page, editable, onEnter }: { page: PublicPage; editable: b
   }, [title]);
 
   const pickIcon = (icon: string | null) => void actions.update(page.id, { icon });
+  const pickCover = (cover: string | null) => void actions.update(page.id, { cover });
+  const hasCover = parseCover(page.cover).kind !== "none";
+  const showAddBar = editable && (!page.icon || !hasCover);
 
   return (
     <div className="group/header">
@@ -230,24 +337,48 @@ function PageHeader({ page, editable, onEnter }: { page: PublicPage; editable: b
             {page.icon}
           </button>
         </IconPicker>
-      ) : editable ? (
-        <div className="mb-1 flex h-7 items-center">
-          <IconPicker icon={null} onPick={pickIcon} open={pickerOpen} onOpenChange={setPickerOpen}>
-            <button
-              type="button"
-              className={cn(
-                "inline-flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-sm text-faint transition-[opacity,background-color] hover:bg-hover hover:text-muted-foreground",
-                "opacity-0 focus-visible:opacity-100 group-hover/header:opacity-100 data-[state=open]:opacity-100 [@media(pointer:coarse)]:opacity-100",
-              )}
+      ) : null}
+      {showAddBar ? (
+        <div className="mb-1 flex h-7 items-center gap-1">
+          {!page.icon ? (
+            <IconPicker icon={null} onPick={pickIcon} open={pickerOpen} onOpenChange={setPickerOpen}>
+              <button
+                type="button"
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-sm text-faint transition-[opacity,background-color] hover:bg-hover hover:text-muted-foreground",
+                  "opacity-0 focus-visible:opacity-100 group-hover/header:opacity-100 data-[state=open]:opacity-100 [@media(pointer:coarse)]:opacity-100",
+                )}
+              >
+                <SmilePlus className="h-4 w-4" aria-hidden />
+                Add icon
+              </button>
+            </IconPicker>
+          ) : null}
+          {!hasCover ? (
+            <CoverPicker
+              orgId={workspace.id}
+              pageId={page.id}
+              cover={page.cover}
+              onPick={pickCover}
+              open={coverPickerOpen}
+              onOpenChange={setCoverPickerOpen}
             >
-              <SmilePlus className="h-4 w-4" aria-hidden />
-              Add icon
-            </button>
-          </IconPicker>
+              <button
+                type="button"
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-sm text-faint transition-[opacity,background-color] hover:bg-hover hover:text-muted-foreground",
+                  "opacity-0 focus-visible:opacity-100 group-hover/header:opacity-100 data-[state=open]:opacity-100 [@media(pointer:coarse)]:opacity-100",
+                )}
+              >
+                <ImagePlus className="h-4 w-4" aria-hidden />
+                Add cover
+              </button>
+            </CoverPicker>
+          ) : null}
         </div>
-      ) : (
+      ) : !page.icon ? (
         <div className="mb-1 h-7" />
-      )}
+      ) : null}
       <textarea
         ref={field}
         rows={1}
