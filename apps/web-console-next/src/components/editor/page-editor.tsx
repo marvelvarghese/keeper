@@ -6,7 +6,7 @@ import "./editor.css";
 import * as React from "react";
 import * as Y from "yjs";
 import { useTheme } from "next-themes";
-import { Bookmark, FileText, MessageSquareQuote, Workflow } from "lucide-react";
+import { Bookmark, FileText, GitFork, MessageSquareQuote, Workflow } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { withCollaboration } from "@blocknote/core/yjs";
 import { syntaxHighlighter } from "@blocknote/code-block";
@@ -24,10 +24,18 @@ import { REMOTE_ORIGIN, type DocSyncStatus } from "@/lib/doc-sync";
 import { loadSeededDoc } from "@/lib/doc-seed";
 import { isEmptyParagraphBlock, parseBareHttpUrl } from "@/lib/bookmark";
 import { createFileUrlCache, validateUploadSize } from "@/lib/files";
-import { MERMAID_LANGUAGE, MERMAID_STARTER } from "@/lib/mermaid";
+import { MERMAID_LANGUAGE, MERMAID_STARTER, mermaidFromPaste } from "@/lib/mermaid";
+import {
+  flowchartBlockText,
+  flowchartFromBlockText,
+  starterFlowchart,
+  type FlowchartModel,
+} from "@/lib/flowchart";
 import { useSession } from "@/lib/session";
 import { keeperAppSchema } from "./schema";
 import { useDocSync } from "./use-doc-sync";
+import { FlowchartBuilder } from "./flowchart-builder";
+import { EDIT_FLOWCHART_EVENT, type EditFlowchartDetail } from "./mermaid-preview";
 
 /**
  * The page's block editor: BlockNote bound to the page's Yjs document.
@@ -70,6 +78,35 @@ export interface PageEditorProps {
 const HIDDEN_SLASH_ITEMS = new Set(["audio", "heading_4", "heading_5", "heading_6"]);
 
 const schema = keeperAppSchema;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type LooseEditor = BlockNoteEditor<any, any, any>;
+
+/**
+ * Puts a mermaid code block holding `text` at the caret: in place of an empty
+ * paragraph (updateBlock keeps its id and children), otherwise after the
+ * caret's block. Never inside a code block's text.
+ */
+function insertMermaidBlock(editor: LooseEditor, text: string, afterBlockId?: string): void {
+  const block = { type: "codeBlock", props: { language: MERMAID_LANGUAGE }, content: text };
+  const current = afterBlockId
+    ? (editor.getBlock(afterBlockId) ?? editor.getTextCursorPosition().block)
+    : editor.getTextCursorPosition().block;
+  const target = isEmptyParagraphBlock(current)
+    ? editor.updateBlock(current, block)
+    : editor.insertBlocks([block], current, "after")[0];
+  if (target) editor.setTextCursorPosition(target, "end");
+}
+
+type BuilderState =
+  | { mode: "insert"; afterBlockId: string; model: FlowchartModel }
+  | { mode: "save"; blockId: string; model: FlowchartModel; openedText: string };
+
+/** A code block's text, or null for any other block. */
+function codeBlockText(block: { type?: string; content?: unknown } | undefined): string | null {
+  if (!block || block.type !== "codeBlock" || !Array.isArray(block.content)) return null;
+  return block.content.map((c: { text?: string }) => c.text ?? "").join("");
+}
 
 interface FailedUpload {
   key: string;
@@ -144,6 +181,7 @@ function LoadedEditor({
   const { client } = useSession();
   const { toast } = useToast();
   const [failedUploads, setFailedUploads] = React.useState<FailedUpload[]>([]);
+  const [builder, setBuilder] = React.useState<BuilderState | null>(null);
   const [bookmarkPrompt, setBookmarkPrompt] = React.useState<{
     afterBlockId: string;
     url: string;
@@ -200,6 +238,24 @@ function LoadedEditor({
       extensions: [syntaxHighlighter],
       uploadFile,
       resolveFileUrl,
+      // Pasted Mermaid becomes a diagram block instead of paragraphs of code.
+      pasteHandler: ({ event, editor: target, defaultPasteHandler }) => {
+        const loose = target as unknown as LooseEditor;
+        const source = mermaidFromPaste(event.clipboardData?.getData("text/plain"));
+        // Only at a plain caret outside code and tables: a paste over a
+        // selection must replace it, and a table cell can't hold a diagram.
+        const caretType = source ? loose.getTextCursorPosition().block.type : "";
+        if (
+          !source ||
+          !loose.prosemirrorState.selection.empty ||
+          caretType === "codeBlock" ||
+          caretType === "table"
+        ) {
+          return defaultPasteHandler();
+        }
+        insertMermaidBlock(loose, source);
+        return true;
+      },
       collaboration: {
         fragment: doc.getXmlFragment(PAGE_DOC_FRAGMENT),
         user: { name: userName || "Someone", color: "#2F6FEB" },
@@ -302,26 +358,24 @@ function LoadedEditor({
       const diagram: DefaultReactSuggestionItem = {
         title: "Diagram",
         subtext: "Draw a flowchart, sequence or other diagram with Mermaid",
-        aliases: ["diagram", "mermaid", "flowchart", "chart", "graph", "sequence"],
+        aliases: ["diagram", "mermaid", "chart", "graph", "sequence"],
         group: "Basic blocks",
         icon: <Workflow size={18} />,
+        onItemClick: () => insertMermaidBlock(editor, MERMAID_STARTER),
+      };
+      const flowchart: DefaultReactSuggestionItem = {
+        title: "Flowchart",
+        subtext: "Build a flowchart step by step, no code needed",
+        aliases: ["flowchart", "flow", "process", "chart", "diagram", "steps"],
+        group: "Basic blocks",
+        icon: <GitFork size={18} />,
         onItemClick: () => {
           const current = editor.getTextCursorPosition().block;
-          const block = {
-            type: "codeBlock",
-            props: { language: MERMAID_LANGUAGE },
-            content: MERMAID_STARTER,
-          };
-          // Turn an empty paragraph into the diagram in place, as BlockNote's
-          // own items do: updateBlock keeps the block's id and its children.
-          const target = isEmptyParagraphBlock(current)
-            ? editor.updateBlock(current, block)
-            : editor.insertBlocks([block], current, "after")[0];
-          if (target) editor.setTextCursorPosition(target, "end");
+          setBuilder({ mode: "insert", afterBlockId: current.id, model: starterFlowchart() });
         },
       };
-      // "Page", "Callout", "Bookmark" and "Diagram" join Basic blocks.
-      const ours = [page, callout, bookmark, diagram];
+      // "Page", "Callout", "Bookmark", "Diagram" and "Flowchart" join Basic blocks.
+      const ours = [page, callout, bookmark, diagram, flowchart];
       const at = items.findIndex((i) => i.group !== items[0]?.group);
       const all = at < 0 ? [...items, ...ours] : [...items.slice(0, at), ...ours, ...items.slice(at)];
       return filterSuggestionItems(all, query);
@@ -375,9 +429,50 @@ function LoadedEditor({
     [bookmarkPrompt, insertBookmarkBlock, toast],
   );
 
+  // "Edit flowchart" under a builder-made diagram in this editor reopens it.
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onEdit = (event: Event) => {
+      const { blockId } = (event as CustomEvent<EditFlowchartDetail>).detail ?? {};
+      if (!editable || !blockId) return;
+      const text = codeBlockText(editor.getBlock(blockId));
+      const model = text === null ? null : flowchartFromBlockText(text);
+      if (model && text !== null) setBuilder({ mode: "save", blockId, model, openedText: text });
+    };
+    root.addEventListener(EDIT_FLOWCHART_EVENT, onEdit);
+    return () => root.removeEventListener(EDIT_FLOWCHART_EVENT, onEdit);
+  }, [editable, editor]);
+
+  const saveFlowchart = React.useCallback(
+    (model: FlowchartModel) => {
+      if (!builder) return;
+      const text = flowchartBlockText(model);
+      if (builder.mode === "save") {
+        const block = editor.getBlock(builder.blockId);
+        // Overwrite only what was opened: if someone changed or replaced the
+        // block meanwhile, their work stays and the flowchart goes after it.
+        if (block && codeBlockText(block) === builder.openedText) {
+          editor.updateBlock(block, { content: text });
+        } else {
+          insertMermaidBlock(editor, text, block ? block.id : undefined);
+          toast("The diagram changed while you edited it, so this was added as a new flowchart.");
+        }
+      } else {
+        insertMermaidBlock(editor, text, builder.afterBlockId);
+      }
+      setBuilder(null);
+    },
+    [builder, editor, toast],
+  );
+
   const handlePaste = React.useCallback(
     (e: React.ClipboardEvent<HTMLDivElement>) => {
       if (!editable) return;
+      // Pastes into dialogs portalled from here (the flowchart builder)
+      // bubble through React too; only the page itself makes bookmarks.
+      if (!(e.target instanceof Node) || !editor.domElement?.contains(e.target)) return;
       const text = e.clipboardData.getData("text/plain");
       const url = parseBareHttpUrl(text);
       if (!url) return;
@@ -402,7 +497,7 @@ function LoadedEditor({
   }, [insertBookmarkBlock, pastedLink]);
 
   return (
-    <div className="keeper-editor -mx-[2px]" onPaste={handlePaste}>
+    <div ref={rootRef} className="keeper-editor -mx-[2px]" onPaste={handlePaste}>
       {bookmarkPrompt ? (
         <form
           onSubmit={(e) => void handleBookmarkSubmit(e)}
@@ -495,6 +590,15 @@ function LoadedEditor({
             </div>
           ))}
         </div>
+      ) : null}
+      {builder ? (
+        <FlowchartBuilder
+          open
+          mode={builder.mode}
+          initial={builder.model}
+          onCancel={() => setBuilder(null)}
+          onSave={saveFlowchart}
+        />
       ) : null}
       <BlockNoteView
         editor={editor}

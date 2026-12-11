@@ -78,7 +78,16 @@ export type DiagramSource =
 export function diagramSource(text: string | null | undefined): DiagramSource {
   const trimmed = stripDiagramConfig(text ?? "").trim();
   if (trimmed.length === 0) return { kind: "empty" };
-  if (trimmed.length > MAX_DIAGRAM_SOURCE) return { kind: "too-large", length: trimmed.length };
+  // `%%` comment lines (such as a builder flowchart's model) never reach
+  // Mermaid's layout, so only the drawing lines count toward the limit; the
+  // whole text still has a hard ceiling.
+  const drawn = trimmed
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("%%"))
+    .join("\n");
+  if (drawn.length > MAX_DIAGRAM_SOURCE || trimmed.length > MAX_DIAGRAM_SOURCE * 4) {
+    return { kind: "too-large", length: trimmed.length };
+  }
   return { kind: "ok", text: trimmed };
 }
 
@@ -138,3 +147,74 @@ export const MERMAID_STARTER = [
   "  B -- Yes --> C[Ship it]",
   "  B -- Not yet --> A",
 ].join("\n");
+
+/**
+ * The first line of every Mermaid diagram type, as a pattern for that line
+ * alone. Words that are also ordinary English ("graph", "pie", "journey",
+ * "timeline") must stand on their own or carry Mermaid's own syntax, so a
+ * pasted sentence is never mistaken for a diagram.
+ */
+const DIAGRAM_HEADERS: readonly RegExp[] = [
+  /^flowchart(?:-elk)?(?:\s+(?:TB|TD|BT|RL|LR))?$/,
+  /^graph\s+(?:TB|TD|BT|RL|LR)$/,
+  /^graph$/,
+  /^sequenceDiagram$/,
+  /^classDiagram(?:-v2)?$/,
+  /^stateDiagram(?:-v2)?$/,
+  /^erDiagram$/,
+  /^journey$/,
+  /^gantt$/,
+  /^pie(?:\s+showData)?(?:\s+title\s+.+)?$/,
+  /^gitGraph(?:\s*:?\s*(?:LR|TB|BT)\s*:?)?$/,
+  /^mindmap$/,
+  /^timeline$/,
+  /^quadrantChart$/,
+  /^requirementDiagram$/,
+  /^C4(?:Context|Container|Component|Dynamic|Deployment)$/,
+  /^sankey(?:-beta)?$/,
+  /^xychart(?:-beta)?(?:\s+horizontal)?$/,
+  /^block(?:-beta)?$/,
+  /^packet(?:-beta)?$/,
+  /^kanban$/,
+  /^architecture(?:-beta)?$/,
+  /^radar(?:-beta)?$/,
+  /^treemap(?:-beta)?$/,
+];
+
+/** Arrows, links and the brackets, colons and pipes Mermaid bodies use. */
+const DIAGRAM_SYNTAX = /-->|---|->>|-->>|-\)|==>|-\.-|<<|[:[\](){}|]/;
+
+/** True when a line is the header line of a Mermaid diagram (case matters, as in Mermaid). */
+export function isDiagramHeader(line: string): boolean {
+  const trimmed = line.trim();
+  return DIAGRAM_HEADERS.some((re) => re.test(trimmed));
+}
+
+/**
+ * The Mermaid source in pasted text, or null when the paste is not a diagram.
+ * A diagram is either one ```mermaid fence (with nothing else around it but
+ * blank lines) or text whose first line that is not blank, a `%%` comment or
+ * front matter is a diagram header, followed by at least one more line.
+ */
+export function mermaidFromPaste(text: string | null | undefined): string | null {
+  const raw = (text ?? "").replace(/\r\n?/g, "\n");
+  if (raw.trim().length === 0 || raw.length > MAX_DIAGRAM_SOURCE) return null;
+
+  const fence = /^\s*(`{3,}|~{3,})[ \t]*(?:mermaid|mmd)[ \t]*\n([\s\S]*?)\n[ \t]*\1[ \t]*\s*$/i.exec(raw);
+  if (fence) {
+    const body = fence[2] ?? "";
+    return body.trim().length > 0 ? body.replace(/\s+$/, "") : null;
+  }
+
+  const lines = stripDiagramConfig(raw).split("\n");
+  const meaningful = lines.filter((line) => {
+    const t = line.trim();
+    return t.length > 0 && !t.startsWith("%%");
+  });
+  if (meaningful.length < 2) return null;
+  if (!isDiagramHeader(meaningful[0]!)) return null;
+  // A heading such as "graph" followed by prose is not a diagram: some line
+  // after the header must use Mermaid's own syntax.
+  if (!meaningful.slice(1).some((line) => DIAGRAM_SYNTAX.test(line))) return null;
+  return raw.trim();
+}
