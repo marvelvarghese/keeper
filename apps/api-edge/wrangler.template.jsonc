@@ -11,6 +11,7 @@
   "vars": {
     "ENVIRONMENT": "local",
     "CONSOLE_CUSTOM_DOMAIN": "",
+    "CONSOLE_EXTRA_ORIGINS": "",
     // Solo profile switch. Keeper is a multi-member workspace product (KP-2),
     // so it ships "false": members, invitations, API keys, projects, usage,
     // webhooks and integrations all route. "true" would 404 them at the edge
@@ -31,6 +32,7 @@
       "vars": {
         "ENVIRONMENT": "dev",
         "CONSOLE_CUSTOM_DOMAIN": "",
+        "CONSOLE_EXTRA_ORIGINS": "",
         "SOLO_MODE": "false",
         "MCP_ENABLED": "true"
       },
@@ -47,6 +49,7 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "CONSOLE_CUSTOM_DOMAIN": "stage.keeper.example.com",
+        "CONSOLE_EXTRA_ORIGINS": "https://stage.memorize.work",
         "SOLO_MODE": "false",
         "MCP_ENABLED": "true"
       },
@@ -126,6 +129,7 @@
       "vars": {
         "ENVIRONMENT": "prod",
         "CONSOLE_CUSTOM_DOMAIN": "prod.keeper.example.com",
+        "CONSOLE_EXTRA_ORIGINS": "https://memorize.work,https://www.memorize.work,https://app.memorize.work",
         "SOLO_MODE": "false",
         "MCP_ENABLED": "true"
       },

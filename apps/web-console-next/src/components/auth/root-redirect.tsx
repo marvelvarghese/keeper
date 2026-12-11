@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { useSession, readStoredToken } from "@/lib/session";
 import { readLastWorkspaceSlug } from "@/lib/local-state";
 import { resolveLanding } from "@/lib/resolve-landing";
-import { LOGIN_PATH, workspaceHomePath } from "@/lib/routes";
+import { workspaceHomePath } from "@/lib/routes";
 
 /**
- * `/`. Signed out goes to sign in. Signed in goes to the workspace this
+ * `/`. Signed out stays on the landing page beside it. Signed in goes to the workspace this
  * browser last had open, at once and without a request (the frame checks the
  * workspace still exists); a browser that remembers none asks the API, which
  * is also where a first sign-in and an account with no workspace are told
@@ -20,7 +20,8 @@ export function RootRedirect() {
 
   React.useEffect(() => {
     if (!readStoredToken()) {
-      router.replace(LOGIN_PATH);
+      // The landing's boot script hid the page for a token that is gone.
+      document.documentElement.removeAttribute("data-mz-session");
       return;
     }
     const remembered = readLastWorkspaceSlug();
@@ -37,6 +38,6 @@ export function RootRedirect() {
     };
   }, [router, client]);
 
-  // Nothing to show: the next thing on screen is the app, or sign in.
-  return <main className="min-h-dvh" aria-busy />;
+  // Nothing of its own to show: the landing page renders beside it.
+  return null;
 }

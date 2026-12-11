@@ -59,7 +59,7 @@
         "GITHUB_OAUTH_CLIENT_ID": "Ov23liKBsjAqJJsmBavV",
         "GOOGLE_OAUTH_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
         "OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-stage.cookpool.workers.dev",
-        "OAUTH_ALLOWED_CONSOLE_ORIGINS": "https://stage.keeper.example.com,https://keeper-web-console-next-stage.cookpool.workers.dev",
+        "OAUTH_ALLOWED_CONSOLE_ORIGINS": "https://stage.keeper.example.com,https://keeper-web-console-next-stage.cookpool.workers.dev,https://stage.memorize.work",
         "SOLO_MODE": "false",
         "FIRST_WORKSPACE": "true"
       },
@@ -96,7 +96,7 @@
         "GITHUB_OAUTH_CLIENT_ID": "Ov23lilp2aoyeBDVU8Vc",
         "GOOGLE_OAUTH_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
         "OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-prod.cookpool.workers.dev",
-        "OAUTH_ALLOWED_CONSOLE_ORIGINS": "https://prod.keeper.example.com,https://keeper-web-console-next-prod.cookpool.workers.dev",
+        "OAUTH_ALLOWED_CONSOLE_ORIGINS": "https://prod.keeper.example.com,https://keeper-web-console-next-prod.cookpool.workers.dev,https://memorize.work,https://www.memorize.work,https://app.memorize.work",
         "SOLO_MODE": "false",
         "FIRST_WORKSPACE": "true"
       },

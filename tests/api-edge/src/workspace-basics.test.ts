@@ -387,6 +387,12 @@ describe("resolveAppOrigin", () => {
     expect(resolveAppOrigin(from("https://keeper.example.org"), env("prod", "keeper.example.org"))).toBe("https://keeper.example.org");
   });
 
+  it("links back to an extra origin (memorize.work) when the invitation was sent from it", () => {
+    const prod = { ...env("prod"), CONSOLE_EXTRA_ORIGINS: "https://memorize.work" } as Env;
+    expect(resolveAppOrigin(from("https://memorize.work"), prod)).toBe("https://memorize.work");
+    expect(resolveAppOrigin(from("https://evil.example"), prod)).toBe(PROD_APP);
+  });
+
   it("falls back to the environment's console origin with no Origin (an API key, a script)", () => {
     expect(resolveAppOrigin(from(null), env("stage"))).toBe(STAGE_APP);
     expect(resolveAppOrigin(from(null), env("prod"))).toBe(PROD_APP);

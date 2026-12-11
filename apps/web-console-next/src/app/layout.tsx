@@ -16,9 +16,9 @@ async function requestConfig(): Promise<AppConfig> {
   return resolveAppConfig(process.env, undefined, host);
 }
 
-// Every screen's title is "<Screen> · Keeper"; the root, which only redirects,
-// is "Keeper". `applicationName` renders
-// <meta name="application-name" content="Keeper">, which is what the deploy
+// Every screen's title is "<Screen> · Memorize"; the root, which only redirects,
+// is "Memorize". `applicationName` renders
+// <meta name="application-name" content="Memorize">, which is what the deploy
 // smoke test looks for in the server-rendered `/` (component.yaml).
 export async function generateMetadata(): Promise<Metadata> {
   const config = await requestConfig();

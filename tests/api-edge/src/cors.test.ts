@@ -83,6 +83,37 @@ describe("api-edge cors", () => {
     });
   });
 
+  describe("isAllowedOrigin — CONSOLE_EXTRA_ORIGINS (memorize.work)", () => {
+    const prodMemorize: Env = {
+      ...prodEnv,
+      CONSOLE_EXTRA_ORIGINS: "https://memorize.work, https://WWW.memorize.work ,https://app.memorize.work",
+    };
+    const stageMemorize: Env = { ...stageEnv, CONSOLE_EXTRA_ORIGINS: "https://stage.memorize.work" };
+
+    it("allows each listed origin exactly", () => {
+      expect(isAllowedOrigin("https://memorize.work", prodMemorize)).toBe(true);
+      expect(isAllowedOrigin("https://www.memorize.work", prodMemorize)).toBe(true);
+      expect(isAllowedOrigin("https://app.memorize.work", prodMemorize)).toBe(true);
+      expect(isAllowedOrigin("https://stage.memorize.work", stageMemorize)).toBe(true);
+    });
+
+    it("keeps environments apart and does not match look-alikes", () => {
+      expect(isAllowedOrigin("https://stage.memorize.work", prodMemorize)).toBe(false);
+      expect(isAllowedOrigin("https://memorize.work", stageMemorize)).toBe(false);
+      expect(isAllowedOrigin("http://memorize.work", prodMemorize)).toBe(false);
+      expect(isAllowedOrigin("https://evil.memorize.work", prodMemorize)).toBe(false);
+      expect(isAllowedOrigin("https://memorize.work.evil.com", prodMemorize)).toBe(false);
+      expect(isAllowedOrigin("https://memorize.work", prodEnv)).toBe(false);
+    });
+
+    it("ignores entries that are not bare https origins", () => {
+      const sloppy: Env = { ...prodEnv, CONSOLE_EXTRA_ORIGINS: "*,http://memorize.work,https://memorize.work/app,,https://*.memorize.work" };
+      expect(isAllowedOrigin("https://memorize.work", sloppy)).toBe(false);
+      expect(isAllowedOrigin("https://x.memorize.work", sloppy)).toBe(false);
+      expect(isAllowedOrigin("http://memorize.work", sloppy)).toBe(false);
+    });
+  });
+
   describe("isAllowedOrigin — fallback (test/unknown environment)", () => {
     it("rejects custom domain origins when CONSOLE_CUSTOM_DOMAIN is not set", () => {
       expect(isAllowedOrigin("https://stage.keeper.example.com", testEnv)).toBe(false);
