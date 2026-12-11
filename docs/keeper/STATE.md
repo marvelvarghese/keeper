@@ -5,7 +5,7 @@ how a change gets from a branch to production, and the traps already hit.
 Keep it current: every pull request that changes one of these facts edits
 this file in the same commit.
 
-Last updated: 2026-12-10, after `keeper-core` PR #10 and the roadmap (KP-9).
+Last updated: 2026-12-11, after `keeper-files` (KF-1 through KF-10, PRs #12–#21) closed `keeper-core` KP1 on stage.
 
 ## 1. The product
 
@@ -42,7 +42,7 @@ sign in on prod**. Fixing that is the first task of the release epic and needs
 the owner (a sending domain, or Google OAuth credentials). Test on stage
 with throwaway `…@example.com` addresses.
 
-## 3. What is built (as of keeper-core KP1)
+## 3. What is built (as of keeper-core KP1 + keeper-files KF1–KF3)
 
 | Area | Where | State |
 |---|---|---|
@@ -53,13 +53,15 @@ with throwaway `…@example.com` addresses.
 | The Keeper app replacing the baseline console: sign-in, welcome, Home, sidebar, Settings dialog | `apps/web-console-next` | done (PR #6) |
 | Page tree, page screen, BlockNote editor, autosave, Home recents and favourites, trash, cmd-K by title | `apps/web-console-next` | done (PR #10) |
 | Identity worker internal (was public on workers.dev) | identity-worker template, `tests/config-worker/src/internal-workers.test.ts` | done (PR #8) |
+| R2 buckets (`keeper-files-stage`/`prod`), `kp_files` table, upload/signed download/Range, `POST /seed`, cover grammar | `infra/terraform/cloudflare-r2`, migration `210_pages_files`, `apps/pages-worker`, `apps/api-edge`, `packages/sdk` | done (PR #12, #13, #14) |
+| Shared block schema (`callout`, `bookmark`, `pageLink`), file/image/video uploads, SSRF-safe link previews & bookmark block | `packages/blocks`, `apps/pages-worker`, `apps/web-console-next` | done (PR #15, #16, #17) |
+| Page covers (6 light/dark presets + uploaded covers), live `pageLink` sub-page links, light/dark code blocks, `seq === 0` seed guard, real-pointer drag-and-drop verified | `apps/web-console-next` | done (PR #18, #19, #20) |
 
-Not built yet, by epic: file uploads, callout, covers (`keeper-files`); MCP
-(`keeper-mcp`); live cursors, history UI, comments, inbox
-(`keeper-collab`); databases (`keeper-databases`); sharing, guests, publish,
-full-text search, backlinks (`keeper-sharing`); import, export, templates,
-prod sign-in, open-source release (`keeper-release`); then the later parity
-epics.
+Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
+comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
+guests, publish, full-text search, backlinks (`keeper-sharing`); import,
+export, templates, prod sign-in, open-source release (`keeper-release`);
+then the later parity epics.
 
 ## 4. The architecture in one screen
 
@@ -176,6 +178,20 @@ One task, one branch, one pull request. Everything below is done with `git`,
   have their own family. A new chatty route needs its own family.
 - **Do not run `pkill`/`killall` by pattern** on a shared machine; stop only
   the processes you started, by id.
+- **Cloudflare R2 Terraform adoption:** the `r2-data` brokered token template
+  is object-scoped (cannot create buckets), and Cloudflare Terraform provider
+  v4 import IDs for `cloudflare_r2_bucket` are `account_id/bucket_name` (no
+  `/default` suffix).
+- **BlockNote 0.57 + `exactOptionalPropertyTypes` + Jest ESM:** extend the
+  schema via `BlockNoteSchema.create().extend({ ... })` rather than spreading
+  `defaultBlockSpecs` into `create()`, await dynamic imports of
+  `@saas/blocks/server` and `@blocknote/server-util` sequentially in
+  `pages-worker/src/doc/editor.ts` to avoid Jest ESM linking races, and
+  always load the server-seeded Yjs doc (`GET /pages/:id/doc`) before editing
+  in tests so you never create a second root.
+- **Atomic file cleanup on purge:** mark `kp_files.deleted_at` via
+  `UPDATE ... RETURNING *` inside the same D1 batch as page deletion
+  (`purgePageWithFiles`) rather than pre-reading files before the batch.
 
 ## 8. Credentials and rules
 
@@ -198,3 +214,13 @@ One task, one branch, one pull request. Everything below is done with `git`,
   KF-1. Open owner questions: prod sign-in (sending domain or Google OAuth),
   whether viewers may see member emails (they can today, as in Notion), the
   product name, the licence, and deleting the leftover `notepool` build.
+- 2026-12-11, Antigravity (Gemini 4 Neon). Completed `keeper-files` (KF-1
+  through KF-10, PRs #12–#21): adopted `keeper-files-stage`/`prod` R2 buckets
+  with per-env `CLOUDFLARE_R2_TOKEN`, landed `kp_files` + signed downloads +
+  seed guard + edge/SDK file routes (independently security-reviewed, TOCTOU
+  purge race fixed), `packages/blocks` (`callout`, `bookmark`, `pageLink`),
+  image/video/file uploads, SSRF-safe link previews & bookmarks, page covers
+  (6 presets + upload), live `pageLink` sub-page links, light/dark Shiki code
+  blocks, `seq === 0` seed guard, and real-pointer drag-and-drop verification.
+  All parity rows 1–14 verified on stage (prod re-check awaits owner sign-in
+  in KR1). Next: `keeper-mcp` (KM-1).
