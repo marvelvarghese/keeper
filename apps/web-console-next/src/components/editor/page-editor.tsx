@@ -312,10 +312,12 @@ function LoadedEditor({
             props: { language: MERMAID_LANGUAGE },
             content: MERMAID_STARTER,
           };
-          const [inserted] = isEmptyParagraphBlock(current)
-            ? editor.replaceBlocks([current], [block]).insertedBlocks
-            : editor.insertBlocks([block], current, "after");
-          if (inserted) editor.setTextCursorPosition(inserted, "end");
+          // Turn an empty paragraph into the diagram in place, as BlockNote's
+          // own items do: updateBlock keeps the block's id and its children.
+          const target = isEmptyParagraphBlock(current)
+            ? editor.updateBlock(current, block)
+            : editor.insertBlocks([block], current, "after")[0];
+          if (target) editor.setTextCursorPosition(target, "end");
         },
       };
       // "Page", "Callout", "Bookmark" and "Diagram" join Basic blocks.

@@ -2,6 +2,8 @@ import {
   describeDiagramError,
   diagramSource,
   isMermaidLanguage,
+  isUnsafeDiagramCss,
+  sanitizeDiagramCss,
   mermaidConfig,
   nextDiagramId,
 } from "@/lib/mermaid";
@@ -78,6 +80,7 @@ function attachPreview(view: RenderedView): RenderedView {
   let destroyed = false;
 
   const showMessage = (text: string) => {
+    preview.dataset.state = "message";
     preview.replaceChildren();
     const line = document.createElement("div");
     line.className = "keeper-mermaid-message";
@@ -107,8 +110,14 @@ function attachPreview(view: RenderedView): RenderedView {
       (svg) => {
         if (destroyed || mine !== seq) return;
         preview.dataset.state = "ok";
-        // Mermaid's strict mode sanitizes the SVG it returns.
+        // Mermaid's strict mode sanitizes the SVG it returns (DOMPurify);
+        // directives are stripped before render, and as a second line any
+        // CSS that could reach the network is neutralised.
         preview.innerHTML = svg;
+        preview.querySelectorAll("style").forEach((style) => {
+          const css = style.textContent ?? "";
+          if (isUnsafeDiagramCss(css)) style.textContent = sanitizeDiagramCss(css);
+        });
       },
       (err: unknown) => {
         if (destroyed || mine !== seq) return;
@@ -173,6 +182,10 @@ export function withMermaidPreview<S>(spec: S): S {
       // forward both untouched.
       render: function (this: unknown, ...args: unknown[]) {
         const view = render.apply(this, args);
+        // Only the live editor gets a preview: other renders (e.g. HTML
+        // export, renderType "dom") never call destroy.
+        const renderType = (this as { renderType?: unknown } | undefined)?.renderType;
+        if (renderType !== "nodeView") return view;
         const block = args[0] as { props?: { language?: unknown } } | undefined;
         return isMermaidLanguage(block?.props?.language) ? attachPreview(view) : view;
       },
