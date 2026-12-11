@@ -6,7 +6,7 @@ import "./editor.css";
 import * as React from "react";
 import * as Y from "yjs";
 import { useTheme } from "next-themes";
-import { FileText, MessageSquareQuote } from "lucide-react";
+import { Bookmark, FileText, MessageSquareQuote } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { withCollaboration } from "@blocknote/core/yjs";
 import { syntaxHighlighter } from "@blocknote/code-block";
@@ -21,6 +21,7 @@ import { PAGE_DOC_FRAGMENT } from "@saas/contracts/pages";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { REMOTE_ORIGIN, type DocSyncStatus } from "@/lib/doc-sync";
+import { isEmptyParagraphBlock, parseBareHttpUrl } from "@/lib/bookmark";
 import { createFileUrlCache, validateUploadSize } from "@/lib/files";
 import { useSession } from "@/lib/session";
 import { keeperAppSchema } from "./schema";
@@ -128,6 +129,16 @@ function LoadedEditor({
   const { client } = useSession();
   const { toast } = useToast();
   const [failedUploads, setFailedUploads] = React.useState<FailedUpload[]>([]);
+  const [bookmarkPrompt, setBookmarkPrompt] = React.useState<{
+    afterBlockId: string;
+    url: string;
+    submitting: boolean;
+  } | null>(null);
+  const [pastedLink, setPastedLink] = React.useState<{
+    blockId: string;
+    url: string;
+    converting: boolean;
+  } | null>(null);
 
   const fileUrlCache = React.useMemo(
     () =>
@@ -261,17 +272,163 @@ function LoadedEditor({
           if (next) editor.setTextCursorPosition(next, "start");
         },
       };
-      // "Page" and "Callout" join Basic blocks.
+      const bookmark: DefaultReactSuggestionItem = {
+        title: "Bookmark",
+        subtext: "Save a link as a visual card",
+        aliases: ["bookmark", "web", "link", "url"],
+        group: "Basic blocks",
+        icon: <Bookmark size={18} />,
+        onItemClick: () => {
+          const current = editor.getTextCursorPosition().block;
+          setPastedLink(null);
+          setBookmarkPrompt({ afterBlockId: current.id, url: "", submitting: false });
+        },
+      };
+      // "Page", "Callout", and "Bookmark" join Basic blocks.
       const at = items.findIndex((i) => i.group !== items[0]?.group);
       const all =
-        at < 0 ? [...items, page, callout] : [...items.slice(0, at), page, callout, ...items.slice(at)];
+        at < 0
+          ? [...items, page, callout, bookmark]
+          : [...items.slice(0, at), page, callout, bookmark, ...items.slice(at)];
       return filterSuggestionItems(all, query);
     },
     [editor, onCreateSubpage, onSubpageLinked],
   );
 
+  const insertBookmarkBlock = React.useCallback(
+    async (url: string, target: { mode: "after" | "replace"; blockId: string }) => {
+      let title = "";
+      let description = "";
+      let siteName = "";
+      try {
+        const res = await client.pages.linkPreview(orgId, url);
+        title = res.preview.title ?? "";
+        description = res.preview.description ?? "";
+        siteName = res.preview.siteName ?? "";
+      } catch {
+        // Fallback: bookmark block displays the hostname.
+      }
+      const existing = editor.getBlock(target.blockId);
+      const newBlock = {
+        type: "bookmark",
+        props: { url, title, description, siteName },
+      };
+      if (existing && target.mode === "replace") {
+        editor.replaceBlocks([existing], [newBlock]);
+      } else if (existing) {
+        editor.insertBlocks([newBlock], existing, "after");
+      } else {
+        const last = editor.document[editor.document.length - 1];
+        if (last) editor.insertBlocks([newBlock], last, "after");
+      }
+    },
+    [client, editor, orgId],
+  );
+
+  const handleBookmarkSubmit = React.useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!bookmarkPrompt) return;
+      const valid = parseBareHttpUrl(bookmarkPrompt.url);
+      if (!valid) {
+        toast("Enter a valid http or https link");
+        return;
+      }
+      setBookmarkPrompt((prev) => (prev ? { ...prev, submitting: true } : null));
+      await insertBookmarkBlock(valid, { mode: "after", blockId: bookmarkPrompt.afterBlockId });
+      setBookmarkPrompt(null);
+    },
+    [bookmarkPrompt, insertBookmarkBlock, toast],
+  );
+
+  const handlePaste = React.useCallback(
+    (e: React.ClipboardEvent<HTMLDivElement>) => {
+      if (!editable) return;
+      const text = e.clipboardData.getData("text/plain");
+      const url = parseBareHttpUrl(text);
+      if (!url) return;
+      try {
+        const current = editor.getTextCursorPosition().block;
+        if (isEmptyParagraphBlock(current)) {
+          setBookmarkPrompt(null);
+          setPastedLink({ blockId: current.id, url, converting: false });
+        }
+      } catch {
+        // Ignore if cursor is not in a block.
+      }
+    },
+    [editable, editor],
+  );
+
+  const handleConvertPastedLink = React.useCallback(async () => {
+    if (!pastedLink) return;
+    setPastedLink((prev) => (prev ? { ...prev, converting: true } : null));
+    await insertBookmarkBlock(pastedLink.url, { mode: "replace", blockId: pastedLink.blockId });
+    setPastedLink(null);
+  }, [insertBookmarkBlock, pastedLink]);
+
   return (
-    <div className="keeper-editor -mx-[2px]">
+    <div className="keeper-editor -mx-[2px]" onPaste={handlePaste}>
+      {bookmarkPrompt ? (
+        <form
+          onSubmit={(e) => void handleBookmarkSubmit(e)}
+          className="mb-3 flex flex-wrap items-center gap-2 rounded-[6px] border border-border bg-popover p-2 shadow-sm"
+        >
+          <input
+            type="url"
+            autoFocus
+            value={bookmarkPrompt.url}
+            onChange={(e) =>
+              setBookmarkPrompt((prev) => (prev ? { ...prev, url: e.target.value } : null))
+            }
+            placeholder="https://example.com"
+            aria-label="Bookmark URL"
+            className="h-8 min-w-[200px] flex-1 rounded-[4px] border border-border bg-background px-2.5 text-sm text-foreground placeholder:text-faint focus:border-primary focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={bookmarkPrompt.submitting}
+            className="h-8 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          >
+            {bookmarkPrompt.submitting ? "Adding…" : "Create bookmark"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setBookmarkPrompt(null)}
+            className="h-8 rounded-[6px] px-2.5 text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
+          >
+            Cancel
+          </button>
+        </form>
+      ) : null}
+      {pastedLink ? (
+        <div
+          role="dialog"
+          aria-label="Paste options"
+          className="mb-3 flex items-center justify-between gap-3 rounded-[6px] border border-border bg-popover px-3 py-2 text-sm shadow-sm"
+        >
+          <span className="truncate text-muted-foreground">
+            Create bookmark for <span className="text-foreground">{pastedLink.url}</span>
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={pastedLink.converting}
+              onClick={() => void handleConvertPastedLink()}
+              className="h-7 rounded-[6px] bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+            >
+              {pastedLink.converting ? "Creating…" : "Bookmark"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPastedLink(null)}
+              className="h-7 rounded-[4px] px-2 text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      ) : null}
       {failedUploads.length > 0 ? (
         <div className="mb-3 space-y-1.5" role="status" aria-live="polite">
           {failedUploads.map((item) => (
