@@ -169,8 +169,8 @@ export class PagesClient {
 
   private actorHeaders(includeAgentConnection = true): Record<string, string> {
     const headers: Record<string, string> = {
-      "x-actor-id": this.connection.userId,
-      "x-actor-type": "user",
+      "x-actor-subject-id": this.connection.userId,
+      "x-actor-subject-type": "user",
       "x-request-id": this.requestId,
       "x-internal-caller": INTERNAL_CALLER,
     };
