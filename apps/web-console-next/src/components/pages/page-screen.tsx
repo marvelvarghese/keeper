@@ -209,7 +209,7 @@ function PageCover({ page, editable }: { page: PublicPage; editable: boolean }) 
     void client.pages
       .getFile(workspace.id, parsed.fileId)
       .then((res) => {
-        if (!cancelled) setImageUrl(res.file.url);
+        if (!cancelled) setImageUrl(res.downloadUrl);
       })
       .catch(() => {
         if (!cancelled) setImageUrl(null);
