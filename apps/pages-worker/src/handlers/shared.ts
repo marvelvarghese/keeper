@@ -4,6 +4,7 @@ import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PageFile, type PagesRepository } from "@saas/db/pages";
 import type { ActorContext } from "../authz.js";
+import { effectiveActorId, effectiveActorType } from "../agent-scope.js";
 import type { Env } from "../env.js";
 import { createR2FileStore, type FileStore } from "../files/store.js";
 import { errorResponse, validationError } from "../http.js";
@@ -159,8 +160,8 @@ export async function appendPageEvent(
       version: 1,
       source: "pages-worker",
       occurredAt: new Date(),
-      actorType: ctx.actor.subjectType,
-      actorId: ctx.actor.subjectId,
+      actorType: effectiveActorType(ctx.actor),
+      actorId: effectiveActorId(ctx.actor),
       orgId: ctx.orgId,
       subjectKind: "page",
       subjectId: page.id,
@@ -209,8 +210,8 @@ export async function appendFileEvent(
       version: 1,
       source: "pages-worker",
       occurredAt: new Date(),
-      actorType: ctx.actor.subjectType,
-      actorId: ctx.actor.subjectId,
+      actorType: effectiveActorType(ctx.actor),
+      actorId: effectiveActorId(ctx.actor),
       orgId: ctx.orgId,
       subjectKind: "file",
       subjectId: file.id,

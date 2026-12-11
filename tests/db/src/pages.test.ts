@@ -396,7 +396,7 @@ describe("pages repository: saveDoc", () => {
     const id = await page(h, "Doc");
     expect(await h.repo.getPageDoc(ORG, id)).toEqual({
       ok: true,
-      value: { page: { id, trashedAt: null }, stateB64: null, seq: 0 },
+      value: { page: { id, trashedAt: null, updatedBy: "usr_creator" }, stateB64: null, seq: 0 },
     });
 
     expect(await h.repo.saveDoc(input(id, 0, [block(0), block(1)]))).toEqual({ ok: true, value: { seq: 1 } });

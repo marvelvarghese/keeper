@@ -1,4 +1,7 @@
 import type { Uuid } from "@saas/db/ids";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createPagesRepository } from "@saas/db/pages";
+import { isMethodAllowedForAgent } from "./agent-scope.js";
 import type { ActorContext } from "./authz.js";
 import type { Env } from "./env.js";
 import {
@@ -30,6 +33,7 @@ import {
 import { pageNotFound, type RouteContext } from "./handlers/shared.js";
 import { errorResponse, methodNotAllowed, notFound } from "./http.js";
 import {
+  agentConnectionPublicId,
   generateRequestId,
   parseAgentConnectionPublicId,
   parseFilePublicId,
@@ -55,6 +59,74 @@ function resolveActor(request: Request): ActorContext | null {
   const subjectType = request.headers.get("x-actor-subject-type");
   if (!subjectId || !subjectType) return null;
   return { subjectId, subjectType };
+}
+
+/**
+ * When `x-agent-connection-id` is set, loads the connection from D1, enforces
+ * that it is active, belongs to `orgId`, and belongs to `actor.subjectId`,
+ * refuses agent-connection management and read-only non-GET calls with 404,
+ * and touches `last_used_at` (throttled to at most once a minute in SQL).
+ */
+async function attachAgentContext(
+  request: Request,
+  env: Env,
+  orgId: Uuid,
+  actor: ActorContext,
+  resource: string,
+  requestId: string,
+): Promise<ActorContext | Response> {
+  const rawConnId = request.headers.get("x-agent-connection-id");
+  if (rawConnId === null) return actor;
+
+  // Agents may never manage agent connections.
+  if (resource === "agent-connections") {
+    return errorResponse("not_found", "Not found", 404, requestId);
+  }
+
+  const connUuid = parseAgentConnectionPublicId(rawConnId);
+  if (!connUuid) return errorResponse("not_found", "Not found", 404, requestId);
+
+  if (!env.PLATFORM_DB) {
+    return errorResponse("internal_error", "Service unavailable", 503, requestId);
+  }
+
+  const executor = createSqlExecutor(env.PLATFORM_DB);
+  try {
+    const repo = createPagesRepository(executor);
+    const found = await repo.getAgentConnectionById(connUuid);
+    if (!found.ok) {
+      return found.error.kind === "not_found"
+        ? errorResponse("not_found", "Not found", 404, requestId)
+        : errorResponse("internal_error", "Service unavailable", 503, requestId);
+    }
+
+    const conn = found.value;
+    if (conn.revokedAt !== null || conn.orgId !== orgId || conn.userId !== actor.subjectId) {
+      return errorResponse("not_found", "Not found", 404, requestId);
+    }
+
+    const withAgent: ActorContext = {
+      ...actor,
+      agent: {
+        connectionId: agentConnectionPublicId(conn.id),
+        connectionUuid: conn.id as Uuid,
+        access: conn.access,
+        rootPageId: conn.rootPageId as Uuid | null,
+        name: conn.name,
+      },
+    };
+
+    if (!isMethodAllowedForAgent(withAgent, request.method)) {
+      return errorResponse("not_found", "Not found", 404, requestId);
+    }
+
+    await repo.touchAgentConnectionLastUsed(conn.id as Uuid, new Date());
+    return withAgent;
+  } catch {
+    return errorResponse("internal_error", "Service unavailable", 503, requestId);
+  } finally {
+    await executor.dispose();
+  }
 }
 
 // Public signed file content route (no actor headers; HMAC signature is the auth).
@@ -179,12 +251,15 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const orgId = parseOrgPublicId(scoped[1]!);
     if (!orgId) return errorResponse("not_found", "Not found", 404, requestId);
 
+    const resource = scoped[2]!;
     const method = request.method as Method;
     if (matched.collection) {
       const handler = matched.collection[method];
       if (!handler) return methodNotAllowed(requestId);
-      const actor = resolveActor(request);
-      if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const baseActor = resolveActor(request);
+      if (!baseActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const actor = await attachAgentContext(request, env, orgId, baseActor, resource, requestId);
+      if (actor instanceof Response) return actor;
       return await handler({ request, env, requestId, actor, orgId });
     }
 
@@ -192,8 +267,10 @@ export async function route(request: Request, env: Env): Promise<Response> {
       const { handlers, publicId } = matched.file;
       const handler = handlers[method];
       if (!handler) return methodNotAllowed(requestId);
-      const actor = resolveActor(request);
-      if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const baseActor = resolveActor(request);
+      if (!baseActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const actor = await attachAgentContext(request, env, orgId, baseActor, resource, requestId);
+      if (actor instanceof Response) return actor;
       const fileId = parseFilePublicId(publicId);
       if (!fileId) return pageNotFound(requestId);
       return await handler({ request, env, requestId, actor, orgId }, fileId);
@@ -203,8 +280,10 @@ export async function route(request: Request, env: Env): Promise<Response> {
       const { handlers, publicId } = matched.agentConnection;
       const handler = handlers[method];
       if (!handler) return methodNotAllowed(requestId);
-      const actor = resolveActor(request);
-      if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const baseActor = resolveActor(request);
+      if (!baseActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const actor = await attachAgentContext(request, env, orgId, baseActor, resource, requestId);
+      if (actor instanceof Response) return actor;
       const connectionId = parseAgentConnectionPublicId(publicId);
       if (!connectionId) return pageNotFound(requestId);
       return await handler({ request, env, requestId, actor, orgId }, connectionId);
@@ -213,8 +292,10 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const { handlers, publicId } = matched.page!;
     const handler = handlers[method];
     if (!handler) return methodNotAllowed(requestId);
-    const actor = resolveActor(request);
-    if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+    const baseActor = resolveActor(request);
+    if (!baseActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+    const actor = await attachAgentContext(request, env, orgId, baseActor, resource, requestId);
+    if (actor instanceof Response) return actor;
     const pageId = parsePagePublicId(publicId);
     if (!pageId) return pageNotFound(requestId);
     return await handler({ request, env, requestId, actor, orgId }, pageId);

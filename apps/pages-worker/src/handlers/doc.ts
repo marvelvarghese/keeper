@@ -1,5 +1,6 @@
 import { PAGE_DOC_MAX_BYTES, PAGE_ERROR_CODES } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
+import { isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { base64ToBytes, bytesToBase64 } from "../base64.js";
 import { ensureSeeded, loadDoc, mergeUpdate, readBlocks, type MergeErrorCode } from "../doc/merge.js";
@@ -58,11 +59,12 @@ export async function handleGetDoc(ctx: RouteContext, pageId: Uuid): Promise<Res
   if (bindings instanceof Response) return bindings;
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
-    const [allowed, doc] = await Promise.all([
+    const [allowed, inScope, doc] = await Promise.all([
       isAllowed(bindings, actor, orgId, "page.read", requestId, pageId),
+      isPageAllowedForAgent(repo, orgId, actor, pageId),
       loadDoc(executor, { orgId, pageId }, { repo }),
     ]);
-    if (!allowed) return denied(requestId);
+    if (!allowed || !inScope) return denied(requestId);
     if (!doc.ok) return mergeErrorResponse(doc.error, requestId);
     // A page in the trash stays readable, so it can be looked at before it is
     // restored or deleted for good.
@@ -104,7 +106,13 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
   if (!(await isAllowed(bindings, actor, orgId, "page.update", requestId, pageId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
-    const merged = await mergeUpdate(executor, { orgId, pageId, update, stateVector, actor }, { repo });
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
+    const mergeActor = {
+      subjectId: actor.subjectId,
+      subjectType: actor.subjectType,
+      agentConnectionId: actor.agent?.connectionId,
+    };
+    const merged = await mergeUpdate(executor, { orgId, pageId, update, stateVector, actor: mergeActor }, { repo });
     if (!merged.ok) return mergeErrorResponse(merged.error, requestId);
     return successResponse(
       { seq: merged.value.seq, update: bytesToBase64(merged.value.update) },
@@ -121,12 +129,13 @@ export async function handleListBlocks(ctx: RouteContext, pageId: Uuid): Promise
   if (bindings instanceof Response) return bindings;
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
-    const [allowed, page, blocks] = await Promise.all([
+    const [allowed, inScope, page, blocks] = await Promise.all([
       isAllowed(bindings, actor, orgId, "page.read", requestId, pageId),
+      isPageAllowedForAgent(repo, orgId, actor, pageId),
       repo.getPage(orgId, pageId),
       readBlocks(executor, { orgId, pageId }, { repo }),
     ]);
-    if (!allowed) return denied(requestId);
+    if (!allowed || !inScope) return denied(requestId);
     if (!page.ok) return page.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (!blocks.ok) return unavailable(requestId);
     return successResponse(
@@ -146,7 +155,13 @@ export async function handleSeedDoc(ctx: RouteContext, pageId: Uuid): Promise<Re
   if (!(await isAllowed(bindings, actor, orgId, "page.update", requestId, pageId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
-    const seeded = await ensureSeeded(executor, { orgId, pageId, actor }, { repo });
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
+    const mergeActor = {
+      subjectId: actor.subjectId,
+      subjectType: actor.subjectType,
+      agentConnectionId: actor.agent?.connectionId,
+    };
+    const seeded = await ensureSeeded(executor, { orgId, pageId, actor: mergeActor }, { repo });
     if (!seeded.ok) return mergeErrorResponse(seeded.error, requestId);
     return successResponse({ seq: seeded.value.seq }, requestId);
   });

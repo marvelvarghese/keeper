@@ -11,6 +11,7 @@ export type {
   StoredPageDoc,
   BlockRow,
   SaveDocInput,
+  SaveDocBeforeVersionInput,
   SaveDocVersionInput,
   PageFile,
   PageFileKind,

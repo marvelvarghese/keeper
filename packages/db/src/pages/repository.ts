@@ -520,14 +520,28 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
     async listTrash(orgId, params): Promise<PagesResult<PagedResult<Page, TimeCursor>>> {
       try {
         const fetchLimit = params.limit + 1;
-        let sql = `${PAGE_SELECT} FROM kp_pages p
-          WHERE p.org_id = $1 AND p.trashed_at IS NOT NULL AND p.trashed_root = p.id`;
         const values: unknown[] = [orgId, fetchLimit];
+        let cte = "";
+        let extra = "";
+        if (params.rootPageId) {
+          values.push(params.rootPageId);
+          const rootIdx = values.length;
+          cte = `WITH RECURSIVE sub(id) AS (
+            SELECT id FROM kp_pages WHERE org_id = $1 AND id = $${rootIdx} AND trashed_at IS NULL
+            UNION
+            SELECT c.id FROM kp_pages c JOIN sub ON c.parent_id = sub.id WHERE c.org_id = $1
+          ) `;
+          extra += ` AND p.id IN (SELECT id FROM sub)`;
+        }
         if (params.cursor) {
-          sql += ` AND (p.trashed_at, p.id) < ($3, $4)`;
+          const atIdx = values.length + 1;
+          const idIdx = values.length + 2;
+          extra += ` AND (p.trashed_at, p.id) < ($${atIdx}, $${idIdx})`;
           values.push(params.cursor.at, params.cursor.id);
         }
-        sql += ` ORDER BY p.trashed_at DESC, p.id DESC LIMIT $2`;
+        const sql = `${cte}${PAGE_SELECT} FROM kp_pages p
+          WHERE p.org_id = $1 AND p.trashed_at IS NOT NULL AND p.trashed_root = p.id${extra}
+          ORDER BY p.trashed_at DESC, p.id DESC LIMIT $2`;
         const result = await executor.execute<Row>(sql, values);
         const items = result.rows.map(mapPage);
         let nextCursor: TimeCursor | null = null;
@@ -589,15 +603,27 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       }
     },
 
-    async listFavorites(orgId, userId): Promise<PagesResult<Favorite[]>> {
+    async listFavorites(orgId, userId, rootPageId): Promise<PagesResult<Favorite[]>> {
       try {
+        const values: unknown[] = [orgId, userId];
+        let cte = "";
+        let extra = "";
+        if (rootPageId) {
+          values.push(rootPageId);
+          cte = `WITH RECURSIVE sub(id) AS (
+            SELECT id FROM kp_pages WHERE org_id = $1 AND id = $3 AND trashed_at IS NULL
+            UNION
+            SELECT c.id FROM kp_pages c JOIN sub ON c.parent_id = sub.id WHERE c.org_id = $1
+          ) `;
+          extra = ` AND p.id IN (SELECT id FROM sub)`;
+        }
         const result = await executor.execute<Row>(
-          `${PAGE_SELECT}, f.position AS favorite_position, f.created_at AS favorite_created_at
+          `${cte}${PAGE_SELECT}, f.position AS favorite_position, f.created_at AS favorite_created_at
            FROM kp_favorites f JOIN kp_pages p ON p.id = f.page_id AND p.org_id = f.org_id
-           WHERE f.org_id = $1 AND f.user_id = $2 AND p.trashed_at IS NULL
+           WHERE f.org_id = $1 AND f.user_id = $2 AND p.trashed_at IS NULL${extra}
            ORDER BY f.position ASC, f.page_id ASC
            LIMIT 500`,
-          [orgId, userId],
+          values,
         );
         return {
           ok: true,
@@ -626,15 +652,27 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       }
     },
 
-    async listRecents(orgId, userId, limit): Promise<PagesResult<Recent[]>> {
+    async listRecents(orgId, userId, limit, rootPageId): Promise<PagesResult<Recent[]>> {
       try {
+        const values: unknown[] = [orgId, userId, limit];
+        let cte = "";
+        let extra = "";
+        if (rootPageId) {
+          values.push(rootPageId);
+          cte = `WITH RECURSIVE sub(id) AS (
+            SELECT id FROM kp_pages WHERE org_id = $1 AND id = $4 AND trashed_at IS NULL
+            UNION
+            SELECT c.id FROM kp_pages c JOIN sub ON c.parent_id = sub.id WHERE c.org_id = $1
+          ) `;
+          extra = ` AND p.id IN (SELECT id FROM sub)`;
+        }
         const result = await executor.execute<Row>(
-          `${PAGE_SELECT}, r.visited_at AS recent_visited_at
+          `${cte}${PAGE_SELECT}, r.visited_at AS recent_visited_at
            FROM kp_recents r JOIN kp_pages p ON p.id = r.page_id AND p.org_id = r.org_id
-           WHERE r.org_id = $1 AND r.user_id = $2 AND p.trashed_at IS NULL
+           WHERE r.org_id = $1 AND r.user_id = $2 AND p.trashed_at IS NULL${extra}
            ORDER BY r.visited_at DESC, r.page_id DESC
            LIMIT $3`,
-          [orgId, userId, limit],
+          values,
         );
         return {
           ok: true,
@@ -648,10 +686,28 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       }
     },
 
+    async isPageInSubtree(orgId, rootPageId, targetPageId): Promise<PagesResult<boolean>> {
+      try {
+        const result = await executor.execute<Row>(
+          `WITH RECURSIVE anc(id, parent_id, trashed_at) AS (
+             SELECT id, parent_id, trashed_at FROM kp_pages WHERE org_id = $1 AND id = $3
+             UNION
+             SELECT p.id, p.parent_id, p.trashed_at FROM kp_pages p JOIN anc ON p.id = anc.parent_id
+             WHERE p.org_id = $1
+           )
+           SELECT 1 AS hit FROM anc WHERE id = $2 AND trashed_at IS NULL LIMIT 1`,
+          [orgId, rootPageId, targetPageId],
+        );
+        return { ok: true, value: result.rowCount > 0 };
+      } catch {
+        return internal("Failed to check page ancestry");
+      }
+    },
+
     async getPageDoc(orgId, pageId): Promise<PagesResult<StoredPageDoc>> {
       try {
         const result = await executor.execute<Row>(
-          `SELECT p.id, p.trashed_at, d.state_b64, d.seq
+          `SELECT p.id, p.trashed_at, p.updated_by, d.state_b64, d.seq
            FROM kp_pages p LEFT JOIN kp_page_docs d ON d.page_id = p.id AND d.org_id = p.org_id
            WHERE p.org_id = $1 AND p.id = $2`,
           [orgId, pageId],
@@ -664,6 +720,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             page: {
               id: row.id as string,
               trashedAt: row.trashed_at ? new Date(row.trashed_at as string) : null,
+              updatedBy: row.updated_by as string,
             },
             stateB64: (row.state_b64 as string | null) ?? null,
             seq: row.seq === null || row.seq === undefined ? 0 : Number(row.seq),
@@ -716,6 +773,31 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       ];
 
       if (input.version) {
+        if (input.version.beforeVersion) {
+          const bv = input.version.beforeVersion;
+          statements.push({
+            text: `INSERT INTO kp_page_versions (id, page_id, org_id, actor, actor_type, reason, state_b64, created_at)
+                   SELECT $1, $2, $3, $4, $5, 'autosave', $6, $7
+                   WHERE NOT EXISTS (
+                     SELECT 1 FROM kp_page_versions
+                     WHERE id = (
+                       SELECT id FROM kp_page_versions
+                       WHERE page_id = $2
+                       ORDER BY created_at DESC, id DESC
+                       LIMIT 1
+                     ) AND state_b64 = $6
+                   )`,
+            params: [
+              bv.id,
+              input.pageId,
+              input.orgId,
+              bv.actor,
+              bv.actorType,
+              bv.stateB64,
+              bv.createdAt.toISOString(),
+            ],
+          });
+        }
         const versionParams: unknown[] = [
           input.version.id,
           input.pageId,
