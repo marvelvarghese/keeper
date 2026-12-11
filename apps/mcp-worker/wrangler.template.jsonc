@@ -1,0 +1,69 @@
+// Rendered to wrangler.jsonc by tooling/wire/render.mjs (BF6 deploy-time wiring).
+// Resource IDs are NEVER committed: @@wiring(<component>/<env>:<key>)@@ tokens are
+// resolved from the workspace's orun secrets at deploy time (wire-live) or from the
+// committed wiring.fixture.json for offline dry-runs (wire-fixture).
+{
+  "name": "keeper-mcp-worker",
+  "compatibility_date": "2025-05-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "src/index.ts",
+  "minify": false,
+  "vars": {
+    "ENVIRONMENT": "local",
+    "APP_ORIGIN": "http://localhost:3000"
+  },
+  "env": {
+    "dev": {
+      "vars": {
+        "ENVIRONMENT": "dev",
+        "APP_ORIGIN": "http://localhost:3000"
+      }
+    },
+    "stage": {
+      "workers_dev": false,
+      "vars": {
+        "ENVIRONMENT": "stage",
+        "APP_ORIGIN": "https://keeper-web-console-next-stage.cookpool.workers.dev"
+      },
+      "kv_namespaces": [
+        {
+          "binding": "MCP_KV",
+          "id": "@@wiring(cloudflare-kv/stage:mcp_kv_id)@@"
+        }
+      ],
+      "services": [
+        {
+          "binding": "PAGES_WORKER",
+          "service": "keeper-pages-worker-stage"
+        },
+        {
+          "binding": "MEMBERSHIP_WORKER",
+          "service": "keeper-membership-worker-stage"
+        }
+      ]
+    },
+    "prod": {
+      "workers_dev": false,
+      "vars": {
+        "ENVIRONMENT": "prod",
+        "APP_ORIGIN": "https://keeper-web-console-next-prod.cookpool.workers.dev"
+      },
+      "kv_namespaces": [
+        {
+          "binding": "MCP_KV",
+          "id": "@@wiring(cloudflare-kv/prod:mcp_kv_id)@@"
+        }
+      ],
+      "services": [
+        {
+          "binding": "PAGES_WORKER",
+          "service": "keeper-pages-worker-prod"
+        },
+        {
+          "binding": "MEMBERSHIP_WORKER",
+          "service": "keeper-membership-worker-prod"
+        }
+      ]
+    }
+  }
+}

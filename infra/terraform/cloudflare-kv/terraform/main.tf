@@ -103,11 +103,18 @@ locals {
   # (10014). Workers resolve this KV by ID via the wiring secret, so the title is
   # free to change.
   idempotency_namespace_title = "${var.namespacePrefix}${var.repo}-api-edge-idempotency-${var.environment}"
+  mcp_namespace_title         = "${var.namespacePrefix}${var.repo}-mcp-${var.environment}"
 }
 
 resource "cloudflare_workers_kv_namespace" "api_edge_idempotency" {
   account_id = var.cloudflare_account_id
   title      = local.idempotency_namespace_title
+}
+
+# --- KV namespace for mcp-worker (idempotency, OAuth clients/grants/tokens, consent) ---
+resource "cloudflare_workers_kv_namespace" "mcp" {
+  account_id = var.cloudflare_account_id
+  title      = local.mcp_namespace_title
 }
 
 # --- Wiring manifest (BF5, via orun secrets) ---
@@ -121,6 +128,8 @@ output "wiring" {
   value = jsonencode({
     api_edge_idempotency_kv_id    = cloudflare_workers_kv_namespace.api_edge_idempotency.id
     api_edge_idempotency_kv_title = cloudflare_workers_kv_namespace.api_edge_idempotency.title
+    mcp_kv_id                     = cloudflare_workers_kv_namespace.mcp.id
+    mcp_kv_title                  = cloudflare_workers_kv_namespace.mcp.title
   })
 }
 
@@ -134,4 +143,14 @@ output "api_edge_idempotency_kv_id" {
 output "api_edge_idempotency_kv_title" {
   description = "Cloudflare Workers KV namespace title (human-readable identifier)"
   value       = cloudflare_workers_kv_namespace.api_edge_idempotency.title
+}
+
+output "mcp_kv_id" {
+  description = "Cloudflare Workers KV namespace ID for mcp-worker (idempotency and OAuth)"
+  value       = cloudflare_workers_kv_namespace.mcp.id
+}
+
+output "mcp_kv_title" {
+  description = "Cloudflare Workers KV namespace title for mcp-worker"
+  value       = cloudflare_workers_kv_namespace.mcp.title
 }
