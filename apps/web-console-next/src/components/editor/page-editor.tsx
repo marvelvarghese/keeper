@@ -21,6 +21,7 @@ import { PAGE_DOC_FRAGMENT } from "@saas/contracts/pages";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { REMOTE_ORIGIN, type DocSyncStatus } from "@/lib/doc-sync";
+import { loadSeededDoc } from "@/lib/doc-seed";
 import { isEmptyParagraphBlock, parseBareHttpUrl } from "@/lib/bookmark";
 import { createFileUrlCache, validateUploadSize } from "@/lib/files";
 import { useSession } from "@/lib/session";
@@ -80,12 +81,12 @@ export default function PageEditor(props: PageEditorProps) {
   const { client } = useSession();
   const { orgId, pageId } = props;
   const [loaded, setLoaded] = React.useState<{ doc: Y.Doc } | { error: true } | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     let alive = true;
     setLoaded(null);
-    client.pages
-      .getDoc(orgId, pageId)
+    loadSeededDoc(client.pages, orgId, pageId)
       .then(({ state }) => {
         if (!alive) return;
         const doc = new Y.Doc();
@@ -96,10 +97,23 @@ export default function PageEditor(props: PageEditorProps) {
     return () => {
       alive = false;
     };
-  }, [client, orgId, pageId]);
+  }, [client, orgId, pageId, attempt]);
 
   if (loaded === null) return <EditorSkeleton />;
-  if ("error" in loaded) return <p className="text-faint">Couldn&apos;t load this page.</p>;
+  if ("error" in loaded) {
+    return (
+      <div className="flex items-center gap-3 text-sm text-faint" role="alert">
+        <span>Couldn&apos;t load this page.</span>
+        <button
+          type="button"
+          onClick={() => setAttempt((n) => n + 1)}
+          className="h-7 rounded-[4px] border border-border px-2.5 text-xs font-medium text-foreground hover:bg-hover"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
   return <LoadedEditor key={pageId} doc={loaded.doc} {...props} />;
 }
 
@@ -250,7 +264,7 @@ function LoadedEditor({
         onItemClick: () => {
           void onCreateSubpage().then((created) => {
             if (!created) return;
-            editor.insertInlineContent([{ type: "link", href: created.href, content: "Untitled" }, " "]);
+            editor.insertInlineContent([{ type: "pageLink", props: { pageId: created.id } }, " "]);
             onSubpageLinked(created.href);
           });
         },

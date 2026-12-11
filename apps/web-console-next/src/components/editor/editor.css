@@ -63,18 +63,50 @@
   background: rgb(var(--primary) / 0.28);
 }
 
-/* Links in the accent. */
+/* Links in the accent; live page links keep text color (and strike through when trashed). */
 .keeper-editor .bn-editor a {
   color: rgb(var(--primary));
   text-decoration: underline;
   text-decoration-color: rgb(var(--primary) / 0.4);
   text-underline-offset: 2px;
 }
+.keeper-editor .bn-editor a[data-page-link-id] {
+  color: var(--foreground);
+  text-decoration-color: var(--border);
+}
+.keeper-editor .bn-editor a[data-page-link-id][data-trashed="true"] {
+  color: var(--faint);
+  text-decoration: line-through;
+}
 
-/* Code blocks: Keeper's mono, a quiet surface. */
-.keeper-editor [data-content-type="codeBlock"] {
+/* Code blocks: light theme in light mode, dark theme in dark mode (AA contrast). */
+.keeper-editor .bn-block-content[data-content-type="codeBlock"] {
   font-family: var(--font-mono);
   border-radius: 6px;
+  background-color: #f7f6f3;
+  color: #37352f;
+}
+.keeper-editor .bn-block-content[data-content-type="codeBlock"] > pre {
+  --bn-suggestion-surface: #f7f6f3;
+}
+.keeper-editor .bn-block-content[data-content-type="codeBlock"] > div > select {
+  color: #37352f;
+}
+.keeper-editor .bn-block-content[data-content-type="codeBlock"] .shiki {
+  color: var(--bn-suggestion-token-color, var(--shiki-light));
+}
+.dark .keeper-editor .bn-block-content[data-content-type="codeBlock"] {
+  background-color: #1f1f1f;
+  color: #e6e6e4;
+}
+.dark .keeper-editor .bn-block-content[data-content-type="codeBlock"] > pre {
+  --bn-suggestion-surface: #1f1f1f;
+}
+.dark .keeper-editor .bn-block-content[data-content-type="codeBlock"] > div > select {
+  color: #e6e6e4;
+}
+.dark .keeper-editor .bn-block-content[data-content-type="codeBlock"] .shiki {
+  color: var(--bn-suggestion-token-color, var(--shiki-dark));
 }
 
 /* Quotes: a plain bar in the text colour, as Notion draws them. */
