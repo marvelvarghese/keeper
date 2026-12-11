@@ -255,7 +255,7 @@ describe("api-edge /mcp facade (KM-7)", () => {
     expect(resAnon.headers.get("x-ratelimit-remaining-identity")).toBe("119");
   });
 
-  it("pins MCP_ENABLED (stage true, prod false) and MCP_WORKER bindings in wrangler.template.jsonc", () => {
+  it("pins MCP_ENABLED (stage true, prod true after KM-9) and MCP_WORKER bindings in wrangler.template.jsonc", () => {
     const raw = readFileSync(
       resolve(__dirname, "../../../apps/api-edge/wrangler.template.jsonc"),
       "utf-8",
@@ -268,7 +268,7 @@ describe("api-edge /mcp facade (KM-7)", () => {
     };
 
     expect(cfg.env.stage.vars.MCP_ENABLED).toBe("true");
-    expect(cfg.env.prod.vars.MCP_ENABLED).toBe("false");
+    expect(cfg.env.prod.vars.MCP_ENABLED).toBe("true");
     expect(cfg.env.stage.services).toContainEqual({
       binding: "MCP_WORKER",
       service: "keeper-mcp-worker-stage",

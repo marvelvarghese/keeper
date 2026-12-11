@@ -239,7 +239,10 @@ function createTestEnv(options?: {
         );
       }
 
-      if (parsed.pathname.endsWith("/move") && method === "POST") {
+      if (
+        parsed.pathname === `/v1/organizations/${WRITE_CONNECTION.orgId}/pages/${CHILD_PAGE.id}` &&
+        method === "PATCH"
+      ) {
         return new Response(
           JSON.stringify({ data: { page: CHILD_PAGE } }),
           { status: 200, headers: { "content-type": "application/json" } },
@@ -895,6 +898,62 @@ describe("@saas/mcp-worker", () => {
           c.url.endsWith("/pages/pg_00000000000000000000000000000099"),
       );
       expect(trashCalls).toHaveLength(1);
+    });
+
+    it("rejects deeply nested <details> and >200-block Markdown inputs before hitting pages-worker (KM-9 M-1)", async () => {
+      const { env, pagesCalls } = createTestEnv();
+
+      const deepDetails =
+        "<details><summary>x</summary>".repeat(25) +
+        "leaf" +
+        "</details>".repeat(25);
+      const resDeep = await mcpRpc(env, "kpa_write_valid_token", "tools/call", {
+        name: "append_blocks",
+        arguments: {
+          pageId: SAMPLE_PAGE.id,
+          markdown: deepDetails,
+          idempotencyKey: "k-m1-deep",
+        },
+      });
+      expect((resDeep.json.result as { isError?: boolean }).isError).toBe(true);
+      expect(
+        (resDeep.json.result as { content: { text: string }[] }).content[0]?.text,
+      ).toContain("maximum depth");
+
+      const tooManyBlocks = Array.from({ length: 205 }, (_, i) => `Para ${i}`).join("\n\n");
+      const resMany = await mcpRpc(env, "kpa_write_valid_token", "tools/call", {
+        name: "append_blocks",
+        arguments: {
+          pageId: SAMPLE_PAGE.id,
+          markdown: tooManyBlocks,
+          idempotencyKey: "k-m1-many",
+        },
+      });
+      expect((resMany.json.result as { isError?: boolean }).isError).toBe(true);
+      expect(
+        (resMany.json.result as { content: { text: string }[] }).content[0]?.text,
+      ).toContain("200 blocks");
+
+      // Neither call should have reached pages-worker's /blocks endpoint
+      expect(pagesCalls.filter((c) => c.url.includes("/blocks"))).toHaveLength(0);
+    });
+
+    it("authenticates Bearer kpa_ before reading/parsing an oversized or invalid body (KM-9 L-1)", async () => {
+      const { env } = createTestEnv();
+      const res = await route(
+        new Request("https://mcp.internal/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "content-length": String(MAX_MCP_BODY_BYTES + 100),
+            authorization: "Bearer kpa_unknown_invalid_token",
+          },
+          body: "not valid json",
+        }),
+        env,
+      );
+      // Auth fails with 401 BEFORE body size / JSON parsing (which would be 413/400)
+      expect(res.status).toBe(401);
     });
   });
 });

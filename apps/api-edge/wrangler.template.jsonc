@@ -127,7 +127,7 @@
         "ENVIRONMENT": "prod",
         "CONSOLE_CUSTOM_DOMAIN": "prod.keeper.example.com",
         "SOLO_MODE": "false",
-        "MCP_ENABLED": "false"
+        "MCP_ENABLED": "true"
       },
       "d1_databases": [
         {

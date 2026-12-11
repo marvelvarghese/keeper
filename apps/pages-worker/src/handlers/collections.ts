@@ -68,7 +68,10 @@ export async function handleListFavorites(ctx: RouteContext): Promise<Response> 
     ]);
     if (!allowed) return denied(requestId);
     if (!favorites.ok) return unavailable(requestId);
-    return successResponse({ favorites: favorites.value.map(toPublicFavorite) }, requestId);
+    return successResponse(
+      { favorites: favorites.value.map((f) => toPublicFavorite(f, rootPageId)) },
+      requestId,
+    );
   });
 }
 
@@ -104,7 +107,7 @@ export async function handlePutFavorite(ctx: RouteContext, pageId: Uuid): Promis
         return successResponse(
           {
             favorite: {
-              page: toPublicPage(page.value),
+              page: toPublicPage(page.value, actor.agent?.rootPageId),
               position: saved.value.position,
               createdAt: saved.value.createdAt.toISOString(),
             },
@@ -154,6 +157,9 @@ export async function handleListRecents(ctx: RouteContext): Promise<Response> {
     ]);
     if (!allowed) return denied(requestId);
     if (!recents.ok) return unavailable(requestId);
-    return successResponse({ recents: recents.value.map(toPublicRecent) }, requestId);
+    return successResponse(
+      { recents: recents.value.map((r) => toPublicRecent(r, rootPageId)) },
+      requestId,
+    );
   });
 }
