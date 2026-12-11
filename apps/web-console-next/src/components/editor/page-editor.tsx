@@ -100,7 +100,13 @@ function insertMermaidBlock(editor: LooseEditor, text: string, afterBlockId?: st
 
 type BuilderState =
   | { mode: "insert"; afterBlockId: string; model: FlowchartModel }
-  | { mode: "save"; blockId: string; model: FlowchartModel };
+  | { mode: "save"; blockId: string; model: FlowchartModel; openedText: string };
+
+/** A code block's text, or null for any other block. */
+function codeBlockText(block: { type?: string; content?: unknown } | undefined): string | null {
+  if (!block || block.type !== "codeBlock" || !Array.isArray(block.content)) return null;
+  return block.content.map((c: { text?: string }) => c.text ?? "").join("");
+}
 
 interface FailedUpload {
   key: string;
@@ -236,7 +242,15 @@ function LoadedEditor({
       pasteHandler: ({ event, editor: target, defaultPasteHandler }) => {
         const loose = target as unknown as LooseEditor;
         const source = mermaidFromPaste(event.clipboardData?.getData("text/plain"));
-        if (!source || loose.getTextCursorPosition().block.type === "codeBlock") {
+        // Only at a plain caret outside code and tables: a paste over a
+        // selection must replace it, and a table cell can't hold a diagram.
+        const caretType = source ? loose.getTextCursorPosition().block.type : "";
+        if (
+          !source ||
+          !loose.prosemirrorState.selection.empty ||
+          caretType === "codeBlock" ||
+          caretType === "table"
+        ) {
           return defaultPasteHandler();
         }
         insertMermaidBlock(loose, source);
@@ -415,21 +429,20 @@ function LoadedEditor({
     [bookmarkPrompt, insertBookmarkBlock, toast],
   );
 
-  // "Edit flowchart" under a builder-made diagram reopens it in the builder.
+  // "Edit flowchart" under a builder-made diagram in this editor reopens it.
+  const rootRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
     const onEdit = (event: Event) => {
       const { blockId } = (event as CustomEvent<EditFlowchartDetail>).detail ?? {};
       if (!editable || !blockId) return;
-      const block = editor.getBlock(blockId);
-      if (!block || block.type !== "codeBlock") return;
-      const text = Array.isArray(block.content)
-        ? block.content.map((c: { text?: string }) => c.text ?? "").join("")
-        : "";
-      const model = flowchartFromBlockText(text);
-      if (model) setBuilder({ mode: "save", blockId, model });
+      const text = codeBlockText(editor.getBlock(blockId));
+      const model = text === null ? null : flowchartFromBlockText(text);
+      if (model && text !== null) setBuilder({ mode: "save", blockId, model, openedText: text });
     };
-    window.addEventListener(EDIT_FLOWCHART_EVENT, onEdit);
-    return () => window.removeEventListener(EDIT_FLOWCHART_EVENT, onEdit);
+    root.addEventListener(EDIT_FLOWCHART_EVENT, onEdit);
+    return () => root.removeEventListener(EDIT_FLOWCHART_EVENT, onEdit);
   }, [editable, editor]);
 
   const saveFlowchart = React.useCallback(
@@ -438,19 +451,28 @@ function LoadedEditor({
       const text = flowchartBlockText(model);
       if (builder.mode === "save") {
         const block = editor.getBlock(builder.blockId);
-        if (block) editor.updateBlock(block, { content: text });
-        else insertMermaidBlock(editor, text);
+        // Overwrite only what was opened: if someone changed or replaced the
+        // block meanwhile, their work stays and the flowchart goes after it.
+        if (block && codeBlockText(block) === builder.openedText) {
+          editor.updateBlock(block, { content: text });
+        } else {
+          insertMermaidBlock(editor, text, block ? block.id : undefined);
+          toast("The diagram changed while you edited it, so this was added as a new flowchart.");
+        }
       } else {
         insertMermaidBlock(editor, text, builder.afterBlockId);
       }
       setBuilder(null);
     },
-    [builder, editor],
+    [builder, editor, toast],
   );
 
   const handlePaste = React.useCallback(
     (e: React.ClipboardEvent<HTMLDivElement>) => {
       if (!editable) return;
+      // Pastes into dialogs portalled from here (the flowchart builder)
+      // bubble through React too; only the page itself makes bookmarks.
+      if (!(e.target instanceof Node) || !editor.domElement?.contains(e.target)) return;
       const text = e.clipboardData.getData("text/plain");
       const url = parseBareHttpUrl(text);
       if (!url) return;
@@ -475,7 +497,7 @@ function LoadedEditor({
   }, [insertBookmarkBlock, pastedLink]);
 
   return (
-    <div className="keeper-editor -mx-[2px]" onPaste={handlePaste}>
+    <div ref={rootRef} className="keeper-editor -mx-[2px]" onPaste={handlePaste}>
       {bookmarkPrompt ? (
         <form
           onSubmit={(e) => void handleBookmarkSubmit(e)}

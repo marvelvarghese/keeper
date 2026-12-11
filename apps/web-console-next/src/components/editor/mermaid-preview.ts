@@ -99,6 +99,24 @@ function attachPreview(view: RenderedView, blockId: string | undefined): Rendere
   let lastKey = "";
   let destroyed = false;
 
+  // A builder-made flowchart reopens in the builder, whether or not it draws.
+  const addEditButton = () => {
+    if (!blockId || !flowchartFromBlockText(code.textContent)) return;
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "keeper-mermaid-edit";
+    edit.textContent = "Edit flowchart";
+    edit.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      // Bubbles to the editor that owns this block, and only that editor.
+      preview.dispatchEvent(
+        new CustomEvent<EditFlowchartDetail>(EDIT_FLOWCHART_EVENT, { bubbles: true, detail: { blockId } }),
+      );
+    });
+    preview.appendChild(edit);
+  };
+
   const showMessage = (text: string) => {
     preview.dataset.state = "message";
     preview.replaceChildren();
@@ -106,6 +124,7 @@ function attachPreview(view: RenderedView, blockId: string | undefined): Rendere
     line.className = "keeper-mermaid-message";
     line.textContent = text;
     preview.appendChild(line);
+    addEditButton();
   };
 
   const draw = () => {
@@ -113,7 +132,7 @@ function attachPreview(view: RenderedView, blockId: string | undefined): Rendere
     if (destroyed) return;
     const dark = isDarkMode();
     const source = diagramSource(code.textContent);
-    const key = `${dark ? "d" : "l"}:${source.kind === "ok" ? source.text : source.kind}`;
+    const key = `${dark ? "d" : "l"}:${source.kind === "ok" ? source.text : `${source.kind}:${code.textContent}`}`;
     if (key === lastKey) return;
     lastKey = key;
     const mine = ++seq;
@@ -131,21 +150,7 @@ function attachPreview(view: RenderedView, blockId: string | undefined): Rendere
         if (destroyed || mine !== seq) return;
         preview.dataset.state = "ok";
         setDiagramSvg(preview, svg);
-        // A builder-made flowchart reopens in the builder.
-        if (blockId && flowchartFromBlockText(code.textContent)) {
-          const edit = document.createElement("button");
-          edit.type = "button";
-          edit.className = "keeper-mermaid-edit";
-          edit.textContent = "Edit flowchart";
-          edit.addEventListener("click", (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            window.dispatchEvent(
-              new CustomEvent<EditFlowchartDetail>(EDIT_FLOWCHART_EVENT, { detail: { blockId } }),
-            );
-          });
-          preview.appendChild(edit);
-        }
+        addEditButton();
       },
       (err: unknown) => {
         if (destroyed || mine !== seq) return;

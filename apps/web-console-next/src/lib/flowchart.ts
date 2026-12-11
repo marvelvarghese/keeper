@@ -7,6 +7,8 @@
  * block whose comment is missing or broken simply has no "Edit flowchart".
  */
 
+import { MAX_DIAGRAM_SOURCE } from "./mermaid";
+
 export type FlowShape = "process" | "decision" | "terminal" | "io";
 export type FlowDirection = "TD" | "LR";
 
@@ -93,9 +95,9 @@ export function removeStep(model: FlowchartModel, stepId: string): FlowchartMode
   };
 }
 
-/** Adds a connection between the last two steps, or the first step to itself's next. */
+/** Adds a connection between the last two steps (none with fewer than two). */
 export function addLink(model: FlowchartModel): FlowchartModel {
-  if (model.links.length >= MAX_FLOW_LINKS || model.steps.length === 0) return model;
+  if (model.links.length >= MAX_FLOW_LINKS || model.steps.length < 2) return model;
   const from = model.steps[Math.max(0, model.steps.length - 2)]!;
   const to = model.steps[model.steps.length - 1]!;
   return { ...model, links: [...model.links, { id: newFlowId("l"), from: from.id, to: to.id, label: "" }] };
@@ -172,24 +174,43 @@ export function normalizeFlowchart(input: unknown): FlowchartModel {
     steps.push({ id, label: str(s.label, MAX_FLOW_LABEL), shape });
   }
   const links: FlowLink[] = [];
+  const linkIds = new Set<string>();
   for (const raw of Array.isArray(obj.links) ? obj.links.slice(0, MAX_FLOW_LINKS) : []) {
     const l = (raw ?? {}) as Record<string, unknown>;
     const from = str(l.from, 64);
     const to = str(l.to, 64);
     if (!seen.has(from) || !seen.has(to)) continue;
-    links.push({ id: str(l.id, 64) || newFlowId("l"), from, to, label: str(l.label, MAX_FLOW_LABEL) });
+    let id = str(l.id, 64);
+    if (!id || linkIds.has(id)) id = newFlowId("l");
+    linkIds.add(id);
+    links.push({ id, from, to, label: str(l.label, MAX_FLOW_LABEL) });
   }
   return { direction, steps, links };
 }
 
-/** The model of a builder-made flowchart block, or null for any other text. */
+/**
+ * The model of a builder-made flowchart block, or null for any other text.
+ * The Mermaid under the marker must still be exactly what the model writes:
+ * once someone edits it by hand, reopening the builder would throw their
+ * edits away, so the block is no longer treated as builder-made.
+ */
 export function flowchartFromBlockText(text: string | null | undefined): FlowchartModel | null {
-  const firstLine = (text ?? "").split("\n", 1)[0] ?? "";
+  const raw = (text ?? "").replace(/\r\n?/g, "\n");
+  const newline = raw.indexOf("\n");
+  const firstLine = newline < 0 ? raw : raw.slice(0, newline);
   if (!firstLine.startsWith(FLOWCHART_MARKER)) return null;
+  let model: FlowchartModel;
   try {
-    const model = normalizeFlowchart(JSON.parse(firstLine.slice(FLOWCHART_MARKER.length)));
-    return model.steps.length > 0 ? model : null;
+    model = normalizeFlowchart(JSON.parse(firstLine.slice(FLOWCHART_MARKER.length)));
   } catch {
     return null;
   }
+  if (model.steps.length === 0) return null;
+  const body = newline < 0 ? "" : raw.slice(newline + 1);
+  return body.trim() === flowchartToMermaid(model) ? model : null;
+}
+
+/** True when the builder can save this model as a diagram that still draws. */
+export function flowchartFits(model: FlowchartModel): boolean {
+  return flowchartToMermaid(model).length <= MAX_DIAGRAM_SOURCE;
 }

@@ -11,6 +11,7 @@ import {
   MAX_FLOW_STEPS,
   addLink,
   addStepAfter,
+  flowchartFits,
   flowchartToMermaid,
   removeStep,
   type FlowchartModel,
@@ -72,6 +73,8 @@ export function FlowchartBuilder({ open, mode, initial, onCancel, onSave }: Flow
     const step = model.steps[i];
     return step ? `${i + 1}. ${step.label.trim() || "Untitled"}` : "—";
   };
+
+  const fits = flowchartFits(model);
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? null : onCancel())}>
@@ -241,7 +244,7 @@ export function FlowchartBuilder({ open, mode, initial, onCancel, onSave }: Flow
               <button
                 type="button"
                 onClick={() => update(addLink)}
-                disabled={model.steps.length === 0 || model.links.length >= MAX_FLOW_LINKS}
+                disabled={model.steps.length < 2 || model.links.length >= MAX_FLOW_LINKS}
                 className="inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2 text-xs font-medium text-muted-foreground hover:bg-hover hover:text-foreground disabled:opacity-40"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden />
@@ -253,7 +256,12 @@ export function FlowchartBuilder({ open, mode, initial, onCancel, onSave }: Flow
           <FlowchartPreview model={model} />
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="items-center">
+          {fits ? null : (
+            <p className="mr-auto text-xs text-faint">
+              This flowchart is too large to draw. Remove some steps or shorten labels.
+            </p>
+          )}
           <button
             type="button"
             onClick={onCancel}
@@ -263,7 +271,7 @@ export function FlowchartBuilder({ open, mode, initial, onCancel, onSave }: Flow
           </button>
           <button
             type="button"
-            disabled={model.steps.length === 0}
+            disabled={model.steps.length === 0 || !fits}
             onClick={() => onSave(model)}
             className="h-8 rounded-[6px] bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
@@ -280,9 +288,10 @@ function FlowchartPreview({ model }: { model: FlowchartModel }) {
   const [error, setError] = React.useState<string | null>(null);
   const source = React.useMemo(() => flowchartToMermaid(model), [model]);
   const empty = model.steps.length === 0;
+  const tooLarge = !flowchartFits(model);
 
   React.useEffect(() => {
-    if (empty) return;
+    if (empty || tooLarge) return;
     let alive = true;
     const timer = setTimeout(() => {
       renderSvg(source, isDarkMode()).then(
@@ -298,7 +307,7 @@ function FlowchartPreview({ model }: { model: FlowchartModel }) {
       alive = false;
       clearTimeout(timer);
     };
-  }, [source, empty]);
+  }, [source, empty, tooLarge]);
 
   return (
     <div

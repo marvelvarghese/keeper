@@ -78,7 +78,16 @@ export type DiagramSource =
 export function diagramSource(text: string | null | undefined): DiagramSource {
   const trimmed = stripDiagramConfig(text ?? "").trim();
   if (trimmed.length === 0) return { kind: "empty" };
-  if (trimmed.length > MAX_DIAGRAM_SOURCE) return { kind: "too-large", length: trimmed.length };
+  // `%%` comment lines (such as a builder flowchart's model) never reach
+  // Mermaid's layout, so only the drawing lines count toward the limit; the
+  // whole text still has a hard ceiling.
+  const drawn = trimmed
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("%%"))
+    .join("\n");
+  if (drawn.length > MAX_DIAGRAM_SOURCE || trimmed.length > MAX_DIAGRAM_SOURCE * 4) {
+    return { kind: "too-large", length: trimmed.length };
+  }
   return { kind: "ok", text: trimmed };
 }
 
@@ -146,9 +155,9 @@ export const MERMAID_STARTER = [
  * pasted sentence is never mistaken for a diagram.
  */
 const DIAGRAM_HEADERS: readonly RegExp[] = [
-  /^flowchart(?:-elk)?(?:\s+(?:TB|TD|BT|RL|LR))?$/i,
-  /^graph\s+(?:TB|TD|BT|RL|LR)$/i,
-  /^graph$/i,
+  /^flowchart(?:-elk)?(?:\s+(?:TB|TD|BT|RL|LR))?$/,
+  /^graph\s+(?:TB|TD|BT|RL|LR)$/,
+  /^graph$/,
   /^sequenceDiagram$/,
   /^classDiagram(?:-v2)?$/,
   /^stateDiagram(?:-v2)?$/,
@@ -172,7 +181,10 @@ const DIAGRAM_HEADERS: readonly RegExp[] = [
   /^treemap(?:-beta)?$/,
 ];
 
-/** True when a line is the header line of a Mermaid diagram. */
+/** Arrows, links and the brackets, colons and pipes Mermaid bodies use. */
+const DIAGRAM_SYNTAX = /-->|---|->>|-->>|-\)|==>|-\.-|<<|[:[\](){}|]/;
+
+/** True when a line is the header line of a Mermaid diagram (case matters, as in Mermaid). */
 export function isDiagramHeader(line: string): boolean {
   const trimmed = line.trim();
   return DIAGRAM_HEADERS.some((re) => re.test(trimmed));
@@ -201,5 +213,8 @@ export function mermaidFromPaste(text: string | null | undefined): string | null
   });
   if (meaningful.length < 2) return null;
   if (!isDiagramHeader(meaningful[0]!)) return null;
+  // A heading such as "graph" followed by prose is not a diagram: some line
+  // after the header must use Mermaid's own syntax.
+  if (!meaningful.slice(1).some((line) => DIAGRAM_SYNTAX.test(line))) return null;
   return raw.trim();
 }

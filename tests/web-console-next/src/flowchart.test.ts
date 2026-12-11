@@ -4,6 +4,7 @@ import {
   addLink,
   addStepAfter,
   escapeFlowLabel,
+  flowchartFits,
   flowchartBlockText,
   flowchartFromBlockText,
   flowchartToMermaid,
@@ -47,7 +48,7 @@ describe("lib/mermaid paste detection", () => {
     expect(mermaidFromPaste("%% a note\nerDiagram\n  A ||--o{ B : has")).toBe("%% a note\nerDiagram\n  A ||--o{ B : has");
     expect(mermaidFromPaste("---\ntitle: Flow\n---\nflowchart TD\n  A-->B")).not.toBeNull();
     expect(mermaidFromPaste("pie title Pets\n  \"Dogs\" : 3")).not.toBeNull();
-    expect(mermaidFromPaste("gantt\n  title Plan")).not.toBeNull();
+    expect(mermaidFromPaste("gantt\n  title Plan\n  section A\n  Task :a1, 2024-01-01, 3d")).not.toBeNull();
   });
 
   it("leaves prose, code, links and lone headers alone", () => {
@@ -55,6 +56,11 @@ describe("lib/mermaid paste detection", () => {
     expect(mermaidFromPaste("pie is my favourite dessert\nreally")).toBeNull();
     expect(mermaidFromPaste("graph of sales\n  up and to the right")).toBeNull();
     expect(mermaidFromPaste("flowchart LR")).toBeNull();
+    // A heading above prose is not a diagram, whatever its case.
+    expect(mermaidFromPaste("Graph\nThe graph below shows revenue.")).toBeNull();
+    expect(mermaidFromPaste("Flowchart\nFirst, gather inputs.")).toBeNull();
+    expect(mermaidFromPaste("Flowchart LR\nfoo --> bar")).toBeNull();
+    expect(mermaidFromPaste("timeline\nthings I did this week")).toBeNull();
     expect(mermaidFromPaste("https://example.com")).toBeNull();
     expect(mermaidFromPaste("```js\nconst a = 1;\n```")).toBeNull();
     expect(mermaidFromPaste("```mermaid\ngraph TD\nA-->B\n```\nand some more text")).toBeNull();
@@ -135,6 +141,12 @@ describe("lib/flowchart", () => {
     expect(flowchartFromBlockText(`${FLOWCHART_MARKER}{not json\nflowchart TD`)).toBeNull();
     expect(flowchartFromBlockText(`${FLOWCHART_MARKER}{"steps":[]}\nflowchart TD`)).toBeNull();
     expect(flowchartFromBlockText(null)).toBeNull();
+    // Mermaid edited by hand under the marker: the builder would lose it.
+    const text = flowchartBlockText(model());
+    expect(flowchartFromBlockText(text)).not.toBeNull();
+    expect(flowchartFromBlockText(`${text}\n  n4 --> n1`)).toBeNull();
+    expect(flowchartFromBlockText(text.replace("Ship it", "Ship"))).toBeNull();
+    expect(flowchartFromBlockText(`${text}\n\n`)).not.toBeNull();
   });
 
   it("normalizes untrusted models: shapes, duplicates, dangling links, limits", () => {
@@ -149,6 +161,7 @@ describe("lib/flowchart", () => {
       links: [
         { id: "l", from: "a", to: "b", label: "x" },
         { id: "m", from: "a", to: "zzz", label: "" },
+        { id: "l", from: "b", to: "a", label: "dup id" },
       ],
     });
     expect(m.direction).toBe("TD");
@@ -156,7 +169,10 @@ describe("lib/flowchart", () => {
       { id: "a", label: "", shape: "process" },
       { id: "b", label: "ok", shape: "io" },
     ]);
-    expect(m.links).toEqual([{ id: "l", from: "a", to: "b", label: "x" }]);
+    expect(m.links).toHaveLength(2);
+    expect(m.links[0]).toEqual({ id: "l", from: "a", to: "b", label: "x" });
+    expect(m.links[1]).toMatchObject({ from: "b", to: "a", label: "dup id" });
+    expect(m.links[1]!.id).not.toBe("l");
     const many = normalizeFlowchart({ steps: Array.from({ length: 200 }, (_, i) => ({ id: `s${i}` })) });
     expect(many.steps).toHaveLength(MAX_FLOW_STEPS);
   });
@@ -176,6 +192,24 @@ describe("lib/flowchart", () => {
     expect(removed.steps.map((s) => s.id)).toEqual(["a", "c", "d"]);
     expect(removed.links).toEqual([]);
     expect(addLink(m).links).toHaveLength(4);
+    const one: FlowchartModel = { direction: "TD", steps: [{ id: "a", label: "", shape: "process" }], links: [] };
+    expect(addLink(one).links).toHaveLength(0);
+  });
+
+  it("counts only drawn lines toward the size limit, and knows when a model won't fit", () => {
+    const big = normalizeFlowchart({
+      steps: Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, label: "a label of ten", shape: "process" })),
+      links: Array.from({ length: 59 }, (_, i) => ({ id: `l${i}`, from: `s${i}`, to: `s${i + 1}`, label: "" })),
+    });
+    expect(flowchartFits(big)).toBe(true);
+    expect(diagramSource(flowchartBlockText(big)).kind).toBe("ok");
+    const huge = normalizeFlowchart({
+      steps: Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, label: "x".repeat(120), shape: "process" })),
+      links: Array.from({ length: 120 }, (_, i) => ({ id: `l${i}`, from: `s${i % 60}`, to: `s${(i + 1) % 60}`, label: "y".repeat(120) })),
+    });
+    expect(flowchartFits(huge)).toBe(false);
+    expect(diagramSource("%% " + "c".repeat(20_000) + "\nflowchart TD\n  A-->B").kind).toBe("ok");
+    expect(diagramSource("%% " + "c".repeat(50_000) + "\nflowchart TD").kind).toBe("too-large");
   });
 
   it("starts with a joined-up start, step and end", () => {
