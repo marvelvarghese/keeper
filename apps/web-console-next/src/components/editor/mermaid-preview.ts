@@ -7,6 +7,7 @@ import {
   mermaidConfig,
   nextDiagramId,
 } from "@/lib/mermaid";
+import { flowchartFromBlockText } from "@/lib/flowchart";
 
 /**
  * Draws a Mermaid diagram under every code block whose language is `mermaid`.
@@ -35,14 +36,14 @@ function loadMermaid(): Promise<MermaidApi> {
   return mermaidPromise;
 }
 
-function isDarkMode(): boolean {
+export function isDarkMode(): boolean {
   return document.documentElement.classList.contains("dark");
 }
 
 /** Mermaid's config is global: render one diagram at a time. */
 let queue: Promise<unknown> = Promise.resolve();
 
-function renderSvg(source: string, dark: boolean): Promise<string> {
+export function renderSvg(source: string, dark: boolean): Promise<string> {
   const job = queue.then(async () => {
     const mermaid = await loadMermaid();
     mermaid.initialize(mermaidConfig(dark));
@@ -55,6 +56,25 @@ function renderSvg(source: string, dark: boolean): Promise<string> {
   return job;
 }
 
+/**
+ * Puts a rendered SVG into `el`. Mermaid's strict mode sanitizes the SVG it
+ * returns (DOMPurify); directives are stripped before render, and as a second
+ * line any CSS that could reach the network is neutralised here.
+ */
+export function setDiagramSvg(el: HTMLElement, svg: string): void {
+  el.innerHTML = svg;
+  el.querySelectorAll("style").forEach((style) => {
+    const css = style.textContent ?? "";
+    if (isUnsafeDiagramCss(css)) style.textContent = sanitizeDiagramCss(css);
+  });
+}
+
+/** Fired on window when "Edit flowchart" is clicked under a block. */
+export const EDIT_FLOWCHART_EVENT = "keeper:edit-flowchart";
+export interface EditFlowchartDetail {
+  blockId: string;
+}
+
 const REDRAW_DELAY_MS = 300;
 
 interface RenderedView {
@@ -64,7 +84,7 @@ interface RenderedView {
   destroy?: () => void;
 }
 
-function attachPreview(view: RenderedView): RenderedView {
+function attachPreview(view: RenderedView, blockId: string | undefined): RenderedView {
   const code = view.contentDOM;
   if (!code) return view;
 
@@ -110,14 +130,22 @@ function attachPreview(view: RenderedView): RenderedView {
       (svg) => {
         if (destroyed || mine !== seq) return;
         preview.dataset.state = "ok";
-        // Mermaid's strict mode sanitizes the SVG it returns (DOMPurify);
-        // directives are stripped before render, and as a second line any
-        // CSS that could reach the network is neutralised.
-        preview.innerHTML = svg;
-        preview.querySelectorAll("style").forEach((style) => {
-          const css = style.textContent ?? "";
-          if (isUnsafeDiagramCss(css)) style.textContent = sanitizeDiagramCss(css);
-        });
+        setDiagramSvg(preview, svg);
+        // A builder-made flowchart reopens in the builder.
+        if (blockId && flowchartFromBlockText(code.textContent)) {
+          const edit = document.createElement("button");
+          edit.type = "button";
+          edit.className = "keeper-mermaid-edit";
+          edit.textContent = "Edit flowchart";
+          edit.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            window.dispatchEvent(
+              new CustomEvent<EditFlowchartDetail>(EDIT_FLOWCHART_EVENT, { detail: { blockId } }),
+            );
+          });
+          preview.appendChild(edit);
+        }
       },
       (err: unknown) => {
         if (destroyed || mine !== seq) return;
@@ -186,8 +214,9 @@ export function withMermaidPreview<S>(spec: S): S {
         // export, renderType "dom") never call destroy.
         const renderType = (this as { renderType?: unknown } | undefined)?.renderType;
         if (renderType !== "nodeView") return view;
-        const block = args[0] as { props?: { language?: unknown } } | undefined;
-        return isMermaidLanguage(block?.props?.language) ? attachPreview(view) : view;
+        const block = args[0] as { id?: unknown; props?: { language?: unknown } } | undefined;
+        const blockId = typeof block?.id === "string" ? block.id : undefined;
+        return isMermaidLanguage(block?.props?.language) ? attachPreview(view, blockId) : view;
       },
     },
   } as unknown as S;

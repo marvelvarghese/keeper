@@ -130,6 +130,48 @@
   cursor: default;
   user-select: none;
 }
+.keeper-editor .keeper-mermaid {
+  position: relative;
+}
+.keeper-editor .keeper-mermaid-edit {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(55, 53, 47, 0.16);
+  background: #ffffff;
+  color: #37352f;
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  cursor: pointer;
+}
+.keeper-editor .keeper-mermaid:hover .keeper-mermaid-edit,
+.keeper-editor .keeper-mermaid-edit:focus-visible {
+  opacity: 1;
+}
+.keeper-editor .keeper-mermaid-edit:hover {
+  background: #f1f1ef;
+}
+.dark .keeper-editor .keeper-mermaid-edit {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: #252525;
+  color: #e6e6e4;
+}
+.dark .keeper-editor .keeper-mermaid-edit:hover {
+  background: #2f2f2f;
+}
+.keeper-editor .bn-editor[contenteditable="false"] .keeper-mermaid-edit {
+  display: none;
+}
+@media (hover: none) {
+  .keeper-editor .keeper-mermaid-edit {
+    opacity: 1;
+  }
+}
 .keeper-editor .keeper-mermaid svg {
   max-width: 100%;
   height: auto;
