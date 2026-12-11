@@ -1,4 +1,4 @@
-import type { PageAction } from "@saas/contracts/pages";
+import type { AgentConnectionAction, PageAction } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
 import type { Env } from "./env.js";
 import { errorResponse } from "./http.js";
@@ -37,7 +37,7 @@ export async function isAllowed(
   bindings: PageRouteEnv,
   actor: ActorContext,
   orgId: Uuid,
-  action: PageAction,
+  action: PageAction | AgentConnectionAction,
   requestId: string,
   pageId?: Uuid,
 ): Promise<boolean> {
@@ -50,12 +50,18 @@ export async function isAllowed(
   );
   if (!context.ok) return false;
 
+  const resource = action.startsWith("agent_connection.")
+    ? { kind: "organization", orgId }
+    : pageId
+      ? { kind: "page", id: pageId, orgId }
+      : { kind: "page", orgId };
+
   const decision = await authorizeViaPolicy(
     bindings.policy,
     actor.subjectId,
     actor.subjectType,
     action,
-    pageId ? { kind: "page", id: pageId, orgId } : { kind: "page", orgId },
+    resource,
     context.memberships,
     requestId,
   );

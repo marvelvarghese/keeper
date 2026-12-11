@@ -201,5 +201,14 @@ export const manifest: MigrationManifest = {
       description:
         "Uploaded files owned by pages-worker — kp_files table storing object keys, metadata, and soft-delete timestamps scoped to org and page",
     },
+    {
+      id: "220_pages_agent_connections",
+      context: "pages",
+      path: "220_pages_agent_connections/up.sql",
+      checksum:
+        "2aefb5fcd12791b3b472a96f3af5864cd323a582a7eea13ff4e8e3455b173bb9",
+      description:
+        "Agent connections owned by pages-worker — kp_agent_connections table storing scoped read/write grants, optional root page confinement, hashed bearer tokens, and revocation metadata",
+    },
   ],
 };

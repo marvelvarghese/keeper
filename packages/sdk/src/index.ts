@@ -10,6 +10,7 @@
 // callers (custom retry middleware, alt resource fan-out) but the typical
 // integration path is the `Keeper` class.
 
+import { AgentsClient } from "./agents.js";
 import { ApiKeysClient } from "./apiKeys.js";
 import { AuthClient } from "./auth.js";
 import { IntegrationsClient } from "./integrations.js";
@@ -43,6 +44,7 @@ export class Keeper {
   readonly auth: AuthClient;
   readonly integrations: IntegrationsClient;
   readonly pages: PagesClient;
+  readonly agents: AgentsClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
 
@@ -63,6 +65,7 @@ export class Keeper {
     this.auth = new AuthClient(this.transport);
     this.integrations = new IntegrationsClient(this.transport);
     this.pages = new PagesClient(this.transport);
+    this.agents = new AgentsClient(this.transport);
   }
 }
 
@@ -114,6 +117,7 @@ export {
   type SaveDocOptions,
   type UploadFileOptions,
 } from "./pages.js";
+export { AgentsClient } from "./agents.js";
 export { bytesToBase64, base64ToBytes } from "./base64.js";
 
 // Transport surface.
@@ -357,6 +361,14 @@ export type {
   LinkPreviewRequest,
   LinkPreview,
   LinkPreviewResponse,
+  AgentConnectionAction,
+  AgentConnectionAccess,
+  AgentConnectionVia,
+  PublicAgentConnection,
+  CreateAgentConnectionRequest,
+  CreateAgentConnectionResponse,
+  ListAgentConnectionsResponse,
+  RevokeAgentConnectionResponse,
 } from "@saas/contracts/pages";
 
 export {
@@ -368,6 +380,10 @@ export {
   FILE_URL_PREFIX,
   FILE_KINDS,
   COVER_PRESETS,
+  AGENT_CONNECTION_ACTIONS,
+  AGENT_CONNECTION_ACCESS,
+  AGENT_CONNECTION_VIA,
+  AGENT_CONNECTION_NAME_MAX_LENGTH,
 } from "@saas/contracts/pages";
 
 export { ERROR_CODES, type ErrorCode } from "@saas/contracts/errors";

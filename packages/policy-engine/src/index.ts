@@ -62,6 +62,10 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "page.update",
     "page.delete",
     "page.purge",
+    "agent_connection.read",
+    "agent_connection.create",
+    "agent_connection.revoke",
+    "agent_connection.manage",
   ],
   admin: [
     "organization.read",
@@ -108,6 +112,10 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "page.update",
     "page.delete",
     "page.purge",
+    "agent_connection.read",
+    "agent_connection.create",
+    "agent_connection.revoke",
+    "agent_connection.manage",
   ],
   // Every organization role may list the members (KP-6): a workspace shows
   // its people to everyone in it. Changing a role, removing a member and
@@ -134,6 +142,9 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "page.create",
     "page.update",
     "page.delete",
+    "agent_connection.read",
+    "agent_connection.create",
+    "agent_connection.revoke",
   ],
   viewer: [
     "organization.read",
@@ -148,6 +159,9 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "organization.metering.read",
     "organization.integration.read",
     "page.read",
+    "agent_connection.read",
+    "agent_connection.create",
+    "agent_connection.revoke",
   ],
   billing_admin: [
     "organization.read",
@@ -155,6 +169,9 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "billing.read",
     "billing.manage",
     "page.read",
+    "agent_connection.read",
+    "agent_connection.create",
+    "agent_connection.revoke",
   ],
 };
 
@@ -278,6 +295,12 @@ const ALL_KNOWN_ACTIONS: ReadonlySet<string> = new Set([
   "page.update",
   "page.delete",
   "page.purge",
+  // Agent connections (KM-1): every role with page.read may create/read/revoke
+  // its own connections; owner and admin may manage everyone's.
+  "agent_connection.read",
+  "agent_connection.create",
+  "agent_connection.revoke",
+  "agent_connection.manage",
 ]);
 
 function isOrgRole(role: string): role is OrganizationRole {
