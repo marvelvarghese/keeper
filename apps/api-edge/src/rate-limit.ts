@@ -62,7 +62,9 @@ export type RouteFamily =
   | "pages_doc"
   | "files"
   | "files_read"
-  | "invitation";
+  | "invitation"
+  | "mcp"
+  | "mcp_ip";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -157,6 +159,17 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   invitation: {
     identity: { limit: 10, windowSec: 60 },
     org: { limit: 60, windowSec: 60 },
+  },
+  // `POST /mcp` (keeper-mcp design §9): keyed on bearer token hash (no org in path).
+  mcp: {
+    identity: { limit: 120, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
+  },
+  // Companion per-IP cap on `/mcp` so rotating arbitrary Bearer tokens from a
+  // single IP cannot bypass rate limiting or flood downstream auth lookups.
+  mcp_ip: {
+    identity: { limit: 300, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
   },
 };
 
@@ -594,14 +607,15 @@ async function deriveIdentityKey(
   request: Request,
   routeFamily: RouteFamily,
 ): Promise<string> {
-  // Public signed file downloads are always keyed on client IP so a caller
-  // cannot rotate arbitrary Authorization headers to bypass the IP limit.
-  if (routeFamily !== "files_read") {
+  // IP-only families (public signed file downloads and the companion `/mcp`
+  // per-IP guard) ignore Authorization so a caller cannot rotate arbitrary
+  // Bearer headers to bypass the IP limit.
+  if (routeFamily !== "files_read" && routeFamily !== "mcp_ip") {
     const auth = request.headers.get("authorization");
-    if (auth && auth.startsWith("Bearer ")) {
-      const token = auth.slice("Bearer ".length).trim();
-      if (token.length > 0) {
-        const hash = await sha256Hex(token);
+    if (auth) {
+      const m = /^Bearer\s+(\S+)$/i.exec(auth.trim());
+      if (m && m[1]) {
+        const hash = await sha256Hex(m[1]);
         return `bearer:${hash.slice(0, 32)}`;
       }
     }

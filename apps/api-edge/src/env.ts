@@ -11,6 +11,7 @@ export interface Env {
   NOTIFICATIONS_WORKER?: Fetcher;
   INTEGRATIONS_WORKER?: Fetcher;
   PAGES_WORKER?: Fetcher;
+  MCP_WORKER?: Fetcher;
   // Optional KV binding backing the Stripe-style idempotency replay store
   // (Task 0095). Absent on `dev` (no live worker) and absent on the older
   // verify-only stages. When unbound, `replayOrExecute` degrades to a
@@ -27,4 +28,7 @@ export interface Env {
   // ./solo-mode.ts); absent or any other value keeps the full multi-tenant
   // baseline. Deploy-time wrangler var, not a secret.
   SOLO_MODE?: string;
+  // MCP server gate (keeper-mcp design §9). "true" in dev and stage, "false"
+  // in prod until KM-9's review passes; when false, /mcp answers 404.
+  MCP_ENABLED?: string;
 }
