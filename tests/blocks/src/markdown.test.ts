@@ -1,0 +1,560 @@
+import path from "node:path";
+import vm from "node:vm";
+import { webcrypto } from "node:crypto";
+import * as esbuild from "esbuild";
+import {
+  blocksToMarkdown,
+  markdownToBlocks,
+  type MarkdownBlock,
+  type MarkdownInlineContent,
+  type MarkdownTableContent,
+} from "@saas/blocks/markdown";
+
+/** Strip ids recursively so we can compare block structure across round-trips. */
+function stripIds(blocks: readonly MarkdownBlock[]): unknown[] {
+  return blocks.map((b) => ({
+    type: b.type,
+    props: b.props ?? {},
+    ...(b.content !== undefined ? { content: b.content } : {}),
+    children: stripIds(b.children ?? []),
+  }));
+}
+
+function text(value: string, styles: Record<string, unknown> = {}): MarkdownInlineContent {
+  return { type: "text", text: value, styles };
+}
+
+describe("@saas/blocks/markdown", () => {
+  describe("design §5 row-by-row round-trips", () => {
+    it("round-trips paragraph and headings 1–3, clamping ####+ to level 3", () => {
+      const blocks: MarkdownBlock[] = [
+        { id: "h1", type: "heading", props: { level: 1 }, content: [text("Title")], children: [] },
+        { id: "h2", type: "heading", props: { level: 2 }, content: [text("Section")], children: [] },
+        { id: "h3", type: "heading", props: { level: 3 }, content: [text("Sub")], children: [] },
+        { id: "p1", type: "paragraph", props: {}, content: [text("Body text.")], children: [] },
+      ];
+
+      const md = blocksToMarkdown(blocks);
+      expect(md).toContain("<!-- id:h1 -->\n# Title");
+      expect(md).toContain("<!-- id:h2 -->\n## Section");
+      expect(md).toContain("<!-- id:h3 -->\n### Sub");
+      expect(md).toContain("<!-- id:p1 -->\nBody text.");
+
+      const roundTripped = markdownToBlocks(md);
+      expect(stripIds(roundTripped)).toEqual(stripIds(blocks));
+
+      // #### and ##### read as heading level 3
+      const deep = markdownToBlocks("#### Level 4\n\n##### Level 5");
+      expect(deep.map((b) => [b.type, b.props?.level])).toEqual([
+        ["heading", 3],
+        ["heading", 3],
+      ]);
+    });
+
+    it("round-trips bullet, numbered, and check lists including nested indentation", () => {
+      const blocks: MarkdownBlock[] = [
+        {
+          id: "b1",
+          type: "bulletListItem",
+          props: {},
+          content: [text("Parent bullet")],
+          children: [
+            {
+              id: "b1a",
+              type: "bulletListItem",
+              props: {},
+              content: [text("Nested bullet")],
+              children: [],
+            },
+          ],
+        },
+        {
+          id: "n1",
+          type: "numberedListItem",
+          props: {},
+          content: [text("First")],
+          children: [],
+        },
+        {
+          id: "n2",
+          type: "numberedListItem",
+          props: {},
+          content: [text("Second")],
+          children: [],
+        },
+        {
+          id: "c1",
+          type: "checkListItem",
+          props: { checked: false },
+          content: [text("Todo item")],
+          children: [],
+        },
+        {
+          id: "c2",
+          type: "checkListItem",
+          props: { checked: true },
+          content: [text("Done item")],
+          children: [],
+        },
+      ];
+
+      const md = blocksToMarkdown(blocks);
+      expect(md).toContain("<!-- id:b1 -->\n- Parent bullet");
+      expect(md).toContain("  <!-- id:b1a -->\n  - Nested bullet");
+      expect(md).toContain("<!-- id:n1 -->\n1. First");
+      expect(md).toContain("<!-- id:n2 -->\n2. Second");
+      expect(md).toContain("<!-- id:c1 -->\n- [ ] Todo item");
+      expect(md).toContain("<!-- id:c2 -->\n- [x] Done item");
+
+      const roundTripped = markdownToBlocks(md);
+      expect(stripIds(roundTripped)).toEqual(stripIds(blocks));
+    });
+
+    it("round-trips toggleListItem as <details><summary>...</summary>...</details>", () => {
+      const blocks: MarkdownBlock[] = [
+        {
+          id: "t1",
+          type: "toggleListItem",
+          props: {},
+          content: [text("Click to expand")],
+          children: [
+            {
+              id: "tp1",
+              type: "paragraph",
+              props: {},
+              content: [text("Hidden details inside.")],
+              children: [],
+            },
+          ],
+        },
+        {
+          id: "t2",
+          type: "toggleListItem",
+          props: {},
+          content: [text("Empty toggle")],
+          children: [],
+        },
+      ];
+
+      const md = blocksToMarkdown(blocks);
+      expect(md).toContain("<!-- id:t1 -->\n<details>\n<summary>Click to expand</summary>");
+      expect(md).toContain("<!-- id:tp1 -->\nHidden details inside.");
+      expect(md).toContain("</details>");
+
+      const roundTripped = markdownToBlocks(md);
+      expect(stripIds(roundTripped)).toEqual(stripIds(blocks));
+    });
+
+    it("round-trips quote and callout blocks", () => {
+      const blocks: MarkdownBlock[] = [
+        {
+          id: "q1",
+          type: "quote",
+          props: {},
+          content: [text("Simplicity is prerequisite for reliability.")],
+          children: [],
+        },
+        {
+          id: "co1",
+          type: "callout",
+          props: { emoji: "💡" },
+          content: [text("Remember to "), text("check", { bold: true }), text(" staging.")],
+          children: [],
+        },
+        {
+          id: "co2",
+          type: "callout",
+          props: { emoji: "⚠️" },
+          content: [text("Destructive action.")],
+          children: [],
+        },
+      ];
+
+      const md = blocksToMarkdown(blocks);
+      expect(md).toContain("<!-- id:q1 -->\n> Simplicity is prerequisite for reliability.");
+      expect(md).toContain("<!-- id:co1 -->\n> [!CALLOUT] 💡 Remember to **check** staging.");
+      expect(md).toContain("<!-- id:co2 -->\n> [!CALLOUT] ⚠️ Destructive action.");
+
+      const roundTripped = markdownToBlocks(md);
+      expect(stripIds(roundTripped)).toEqual(stripIds(blocks));
+    });
+
+    it("round-trips fenced codeBlock with language and divider", () => {
+      const blocks: MarkdownBlock[] = [
+        {
+          id: "code1",
+          type: "codeBlock",
+          props: { language: "typescript" },
+          content: [text("const x = 42;\nconsole.log(x);")],
+          children: [],
+        },
+        {
+          id: "div1",
+          type: "divider",
+          props: {},
+          children: [],
+        },
+      ];
+
+      const md = blocksToMarkdown(blocks);
+      expect(md).toContain("<!-- id:code1 -->\n```typescript\nconst x = 42;\nconsole.log(x);\n```");
+      expect(md).toContain("<!-- id:div1 -->\n---");
+
+      const roundTripped = markdownToBlocks(md);
+      expect(stripIds(roundTripped)).toEqual(stripIds(blocks));
+    });
+
+    it("round-trips GFM table (accepting both TableCell and InlineContent[] forms)", () => {
+      const tableContent: MarkdownTableContent = {
+        type: "tableContent",
+        columnWidths: [undefined, undefined],
+        headerRows: 1,
+        rows: [
+          { cells: [[text("Name")], [text("Status")]] },
+          { cells: [[text("Keeper")], [text("Live", { bold: true })]] },
+        ],
+      };
+
+      const blocks: MarkdownBlock[] = [
+        { id: "tbl1", type: "table", props: {}, content: tableContent, children: [] },
+      ];
+
+      const md = blocksToMarkdown(blocks);
+      expect(md).toContain("<!-- id:tbl1 -->\n| Name");
+      expect(md).toContain("**Live**");
+
+      const roundTripped = markdownToBlocks(md);
+      expect(stripIds(roundTripped)).toEqual(stripIds(blocks));
+
+      // Also verify TableCell object input renders identically
+      const cellFormBlock: MarkdownBlock = {
+        id: "tbl1",
+        type: "table",
+        props: {},
+        content: {
+          type: "tableContent",
+          rows: [
+            {
+              cells: [
+                { type: "tableCell", props: {}, content: [text("Name")] },
+                { type: "tableCell", props: {}, content: [text("Status")] },
+              ],
+            },
+            {
+              cells: [
+                { type: "tableCell", props: {}, content: [text("Keeper")] },
+                { type: "tableCell", props: {}, content: [text("Live", { bold: true })] },
+              ],
+            },
+          ],
+        },
+        children: [],
+      };
+      expect(blocksToMarkdown([cellFormBlock])).toBe(md);
+    });
+
+    it("round-trips image, video, file, and bookmark blocks", () => {
+      const blocks: MarkdownBlock[] = [
+        {
+          id: "img1",
+          type: "image",
+          props: { url: "keeper://file/file_aaa", name: "diagram.png", caption: "" },
+          children: [],
+        },
+        {
+          id: "vid1",
+          type: "video",
+          props: { url: "keeper://file/file_bbb", name: "demo.mp4", caption: "" },
+          children: [],
+        },
+        {
+          id: "fil1",
+          type: "file",
+          props: { url: "keeper://file/file_ccc", name: "spec.pdf", caption: "" },
+          children: [],
+        },
+        {
+          id: "bm1",
+          type: "bookmark",
+          props: { url: "https://example.com/docs", title: "", description: "", siteName: "" },
+          children: [],
+        },
+      ];
+
+      const md = blocksToMarkdown(blocks);
+      expect(md).toContain("<!-- id:img1 -->\n![diagram.png](keeper://file/file_aaa)");
+      expect(md).toContain("<!-- id:vid1 -->\n[demo.mp4](keeper://file/file_bbb)");
+      expect(md).toContain("<!-- id:fil1 -->\n[spec.pdf](keeper://file/file_ccc)");
+      expect(md).toContain("<!-- id:bm1 -->\n<https://example.com/docs>");
+
+      const roundTripped = markdownToBlocks(md);
+      expect(stripIds(roundTripped)).toEqual(stripIds(blocks));
+    });
+
+    it("round-trips inline styles, links, and pageLink, dropping colours and underline", () => {
+      const blocks: MarkdownBlock[] = [
+        {
+          id: "p-inline",
+          type: "paragraph",
+          props: {},
+          content: [
+            text("bold", { bold: true }),
+            text(" "),
+            text("italic", { italic: true }),
+            text(" "),
+            text("strike", { strike: true }),
+            text(" "),
+            text("code", { code: true }),
+            text(" "),
+            {
+              type: "link",
+              href: "https://keeper.example",
+              content: [{ type: "text", text: "site", styles: {} }],
+            },
+            text(" "),
+            { type: "pageLink", props: { pageId: "pg_0123456789abcdef" } },
+          ],
+          children: [],
+        },
+      ];
+
+      const md = blocksToMarkdown(blocks, {
+        pageTitles: { pg_0123456789abcdef: "Roadmap" },
+      });
+      expect(md).toContain(
+        "**bold** _italic_ ~~strike~~ `code` [site](https://keeper.example) [Roadmap](keeper://page/pg_0123456789abcdef)",
+      );
+
+      const roundTripped = markdownToBlocks(md);
+      expect(stripIds(roundTripped)).toEqual(stripIds(blocks));
+
+      // Colours and underline are dropped on output and absent on input
+      const coloured: MarkdownBlock[] = [
+        {
+          id: "p-col",
+          type: "paragraph",
+          props: {},
+          content: [
+            text("styled", {
+              bold: true,
+              underline: true,
+              textColor: "red",
+              backgroundColor: "yellow",
+            }),
+          ],
+          children: [],
+        },
+      ];
+      const colMd = blocksToMarkdown(coloured);
+      expect(colMd).toBe("<!-- id:p-col -->\n**styled**");
+      const parsedCol = markdownToBlocks(colMd);
+      expect(parsedCol[0]?.content).toEqual([text("styled", { bold: true })]);
+    });
+
+    it("emits placeholder comments for unknown block types", () => {
+      const blocks: MarkdownBlock[] = [
+        { id: "unk1", type: "customEmbed", props: { foo: 1 }, children: [] },
+      ];
+      const md = blocksToMarkdown(blocks);
+      expect(md).toBe("<!-- id:unk1 -->\n<!-- keeper:block type=customEmbed -->");
+      // Placeholder comment is ignored on input
+      expect(markdownToBlocks(md)).toEqual([]);
+    });
+  });
+
+  describe("block id comments", () => {
+    it("precedes every block with its id comment on output and assigns fresh ids on input", () => {
+      const original: MarkdownBlock[] = [
+        { id: "old-1", type: "paragraph", props: {}, content: [text("Alpha")], children: [] },
+        { id: "old-2", type: "paragraph", props: {}, content: [text("Beta")], children: [] },
+      ];
+
+      const md = blocksToMarkdown(original);
+      expect(md).toContain("<!-- id:old-1 -->");
+      expect(md).toContain("<!-- id:old-2 -->");
+
+      let seq = 0;
+      const parsed = markdownToBlocks(md, { idGenerator: () => `new-${++seq}` });
+      expect(parsed.map((b) => b.id)).toEqual(["new-1", "new-2"]);
+      expect(parsed.some((b) => b.id === "old-1" || b.id === "old-2")).toBe(false);
+    });
+  });
+
+  describe("200-block page round-trip", () => {
+    it("preserves structure across 200 mixed blocks", () => {
+      const blocks: MarkdownBlock[] = [];
+      for (let i = 0; i < 200; i += 1) {
+        const mod = i % 10;
+        const id = `blk-${i}`;
+        if (mod === 0) {
+          blocks.push({
+            id,
+            type: "heading",
+            props: { level: (i % 3) + 1 },
+            content: [text(`Heading ${i}`)],
+            children: [],
+          });
+        } else if (mod === 1) {
+          blocks.push({
+            id,
+            type: "paragraph",
+            props: {},
+            content: [
+              text(`Paragraph ${i} with `),
+              text("bold", { bold: true }),
+              text(" and "),
+              { type: "pageLink", props: { pageId: `pg_${i}` } },
+            ],
+            children: [],
+          });
+        } else if (mod === 2) {
+          blocks.push({
+            id,
+            type: "bulletListItem",
+            props: {},
+            content: [text(`Bullet ${i}`)],
+            children: [],
+          });
+        } else if (mod === 3) {
+          blocks.push({
+            id,
+            type: "numberedListItem",
+            props: {},
+            content: [text(`Numbered ${i}`)],
+            children: [],
+          });
+        } else if (mod === 4) {
+          blocks.push({
+            id,
+            type: "checkListItem",
+            props: { checked: i % 2 === 0 },
+            content: [text(`Check ${i}`)],
+            children: [],
+          });
+        } else if (mod === 5) {
+          blocks.push({
+            id,
+            type: "quote",
+            props: {},
+            content: [text(`Quote ${i}`)],
+            children: [],
+          });
+        } else if (mod === 6) {
+          blocks.push({
+            id,
+            type: "callout",
+            props: { emoji: "💡" },
+            content: [text(`Callout ${i}`)],
+            children: [],
+          });
+        } else if (mod === 7) {
+          blocks.push({
+            id,
+            type: "codeBlock",
+            props: { language: "ts" },
+            content: [text(`const n${i} = ${i};`)],
+            children: [],
+          });
+        } else if (mod === 8) {
+          blocks.push({
+            id,
+            type: "divider",
+            props: {},
+            children: [],
+          });
+        } else {
+          blocks.push({
+            id,
+            type: "bookmark",
+            props: {
+              url: `https://example.com/item/${i}`,
+              title: "",
+              description: "",
+              siteName: "",
+            },
+            children: [],
+          });
+        }
+      }
+
+      const md = blocksToMarkdown(blocks);
+      const roundTripped = markdownToBlocks(md);
+      expect(roundTripped).toHaveLength(200);
+      expect(stripIds(roundTripped)).toEqual(stripIds(blocks));
+    });
+  });
+
+  describe("workerd bundle & zero-DOM / zero-BlockNote guarantee", () => {
+    it("bundles for workerd without BlockNote or DOM and executes with no DOM globals", async () => {
+      const entry = path.resolve(
+        process.cwd(),
+        "../../packages/blocks/src/markdown.ts",
+      );
+
+      const built = await esbuild.build({
+        entryPoints: [entry],
+        bundle: true,
+        write: false,
+        format: "cjs",
+        platform: "neutral",
+        conditions: ["workerd", "worker", "browser", "module", "import"],
+        mainFields: ["module", "main"],
+        target: "es2022",
+      });
+
+      expect(built.errors).toEqual([]);
+      const code = built.outputFiles[0]?.text ?? "";
+      expect(code.length).toBeGreaterThan(0);
+
+      // Must not pull in BlockNote or ProseMirror
+      expect(code).not.toContain("@blocknote");
+      expect(code).not.toContain("prosemirror");
+
+      // Execute inside a minimal workerd-like sandbox with NO DOM globals
+      const moduleObj = { exports: {} as Record<string, unknown> };
+      const sandbox = vm.createContext({
+        module: moduleObj,
+        exports: moduleObj.exports,
+        crypto: webcrypto,
+        URL,
+        TextEncoder,
+        TextDecoder,
+      });
+
+      vm.runInContext(code, sandbox);
+
+      const mod = moduleObj.exports as {
+        blocksToMarkdown: typeof blocksToMarkdown;
+        markdownToBlocks: typeof markdownToBlocks;
+      };
+      expect(typeof mod.blocksToMarkdown).toBe("function");
+      expect(typeof mod.markdownToBlocks).toBe("function");
+
+      const sample: MarkdownBlock[] = [
+        {
+          id: "w1",
+          type: "heading",
+          props: { level: 2 },
+          content: [text("Workerd check")],
+          children: [],
+        },
+        {
+          id: "w2",
+          type: "paragraph",
+          props: {},
+          content: [text("Runs with "), text("zero DOM", { bold: true })],
+          children: [],
+        },
+      ];
+
+      const md = mod.blocksToMarkdown(sample);
+      expect(md).toBe(
+        "<!-- id:w1 -->\n## Workerd check\n\n<!-- id:w2 -->\nRuns with **zero DOM**",
+      );
+      const parsed = mod.markdownToBlocks(md);
+      expect(stripIds(parsed)).toEqual(stripIds(sample));
+      expect(parsed[0]?.id).toBeTruthy();
+      expect(parsed[0]?.id).not.toBe("w1");
+    });
+  });
+});
