@@ -9,5 +9,8 @@ export interface Env {
   FILE_STORE?: FileStore;
   FILE_URL_SECRET?: string;
   PUBLIC_API_ORIGIN?: string;
+  /** Injectable fetch & timeout for link-preview tests. */
+  PREVIEW_FETCH?: typeof fetch;
+  PREVIEW_TIMEOUT_MS?: number;
   ENVIRONMENT: string;
 }

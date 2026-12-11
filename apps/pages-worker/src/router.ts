@@ -11,6 +11,7 @@ import {
 import { handleGetDoc, handleListBlocks, handleMergeDoc, handleSeedDoc } from "./handlers/doc.js";
 import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
 import { handleHealth } from "./handlers/health.js";
+import { handleLinkPreview } from "./handlers/link-previews.js";
 import {
   handleCreatePage,
   handleDeletePage,
@@ -48,7 +49,7 @@ const FILE_CONTENT_RE = /^\/v1\/files\/([^/]+)\/content$/;
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|trash|favorites|recents)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -70,6 +71,7 @@ const PAGE_BLOCKS: Partial<Record<Method, PageHandler>> = { GET: handleListBlock
 const PAGE_SEED: Partial<Record<Method, PageHandler>> = { POST: handleSeedDoc };
 const PAGE_FILES: Partial<Record<Method, PageHandler>> = { POST: handleUploadFile };
 const FILE: Partial<Record<Method, FileHandler>> = { GET: handleGetFile };
+const LINK_PREVIEWS: Partial<Record<Method, CollectionHandler>> = { POST: handleLinkPreview };
 const TRASH: Partial<Record<Method, CollectionHandler>> = { GET: handleListTrash };
 const FAVORITES: Partial<Record<Method, CollectionHandler>> = { GET: handleListFavorites };
 const FAVORITE: Partial<Record<Method, PageHandler>> = {
@@ -110,6 +112,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
     return null;
   }
   if (first !== undefined) return null;
+  if (resource === "link-previews") return { collection: LINK_PREVIEWS };
   if (resource === "trash") return { collection: TRASH };
   if (resource === "recents") return { collection: RECENTS };
   return null;
