@@ -59,6 +59,7 @@ export interface MergeUpdateInput {
 
 export type MergeErrorCode =
   | "not_found"
+  | "block_not_found"
   | "page_in_trash"
   /** Over `PAGE_DOC_MAX_BYTES`, or a projection that would not fit the one atomic batch. */
   | "doc_too_large"
@@ -91,6 +92,11 @@ export interface MergeOptions {
   repo?: PagesRepository;
   /** How many versions the page keeps; `PAGE_VERSION_RETENTION` unless a test says otherwise. */
   versionRetention?: number;
+  /**
+   * When set, refuse to merge on top of a newer `seq` (returns `"conflict"` so
+   * the caller can rebuild a position/node-sensitive update from fresh state).
+   */
+  expectedSeq?: number;
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -159,6 +165,9 @@ export async function mergeUpdate(
     const stored = await repo.getPageDoc(input.orgId, input.pageId);
     if (!stored.ok) {
       return { ok: false, error: stored.error.kind === "not_found" ? "not_found" : "internal" };
+    }
+    if (options.expectedSeq !== undefined && stored.value.seq !== options.expectedSeq) {
+      return { ok: false, error: "conflict" };
     }
     if (stored.value.page.trashedAt) return { ok: false, error: "page_in_trash" };
 
@@ -496,4 +505,312 @@ export async function appendBlocksUpdate(
     // with no place to append to is not.
     return { ok: false, error: err instanceof UnreadableDocumentError ? "internal" : "invalid_update" };
   }
+}
+
+/**
+ * Finds a `<blockContainer id="blockId">` anywhere in the document's nested
+ * `<blockGroup>` tree, returning its parent group, index, and container node.
+ */
+function findBlockContainer(
+  group: Y.XmlElement,
+  blockId: string,
+): { parentGroup: Y.XmlElement; index: number; container: Y.XmlElement } | null {
+  const children = group.toArray();
+  for (let i = 0; i < children.length; i++) {
+    const node = children[i];
+    if (!(node instanceof Y.XmlElement) || node.nodeName !== "blockContainer") continue;
+    if (node.getAttribute("id") === blockId) {
+      return { parentGroup: group, index: i, container: node };
+    }
+    for (const sub of node.toArray()) {
+      if (sub instanceof Y.XmlElement && sub.nodeName === "blockGroup") {
+        const found = findBlockContainer(sub, blockId);
+        if (found) return found;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Reads a page's document as BlockNote JSON blocks from a throwaway copy of the
+ * stored Yjs state. Never writes or mutates the stored document.
+ */
+export async function readPageContent(
+  db: SqlExecutor,
+  input: { orgId: Uuid; pageId: Uuid },
+  options: Pick<MergeOptions, "repo"> = {},
+): Promise<MergeResult<{ blocks: unknown[]; seq: number }>> {
+  const loaded = await loadDoc(db, input, options);
+  if (!loaded.ok) return loaded;
+  if (loaded.value.seq === 0) {
+    return { ok: true, value: { blocks: [], seq: 0 } };
+  }
+  let editor: DocEditor;
+  try {
+    editor = await getEditor();
+  } catch {
+    return { ok: false, error: "internal" };
+  }
+  try {
+    const copy = new Y.Doc();
+    Y.applyUpdate(copy, loaded.value.state);
+    const blocks = editor.yXmlFragmentToBlocks(copy.getXmlFragment(PAGE_DOC_FRAGMENT));
+    return { ok: true, value: { blocks, seq: loaded.value.seq } };
+  } catch {
+    return { ok: false, error: "internal" };
+  }
+}
+
+/**
+ * Appends `blocks` at the end of the page or immediately after `afterBlockId`,
+ * touching only the inserted nodes and merging through `mergeUpdate`.
+ */
+export async function appendBlocks(
+  db: SqlExecutor,
+  input: {
+    orgId: Uuid;
+    pageId: Uuid;
+    blocks: PageBlockInput[];
+    afterBlockId?: string | undefined;
+    actor: MergeActor;
+  },
+  options: MergeOptions = {},
+): Promise<MergeResult<{ seq: number; blockIds: string[] }>> {
+  let loaded = await loadDoc(db, input, options);
+  if (!loaded.ok) return loaded;
+  if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
+  if (input.blocks.length === 0) {
+    return { ok: true, value: { seq: loaded.value.seq, blockIds: [] } };
+  }
+
+  // Never create a root `<blockGroup>` inside appendBlocks: if the page is
+  // unseeded (seq === 0), seed it atomically first so concurrent writers share
+  // a single root.
+  if (loaded.value.seq === 0) {
+    if (input.afterBlockId !== undefined) return { ok: false, error: "block_not_found" };
+    const seeded = await ensureSeeded(
+      db,
+      { orgId: input.orgId, pageId: input.pageId, actor: input.actor },
+      options,
+    );
+    if (!seeded.ok) return seeded;
+    loaded = await loadDoc(db, input, options);
+    if (!loaded.ok) return loaded;
+    if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
+  }
+
+  let editor: DocEditor;
+  try {
+    editor = await getEditor();
+  } catch {
+    return { ok: false, error: "internal" };
+  }
+
+  const doc = new Y.Doc();
+  if (loaded.value.seq > 0) Y.applyUpdate(doc, loaded.value.state);
+  const baseline = Y.encodeStateVector(doc);
+
+  let built: Y.XmlElement | null;
+  let scratch: Y.XmlFragment;
+  try {
+    scratch = editor.blocksToYXmlFragment(input.blocks, new Y.Doc().getXmlFragment(PAGE_DOC_FRAGMENT));
+    built = rootBlockGroup(scratch);
+    if (!built) return { ok: false, error: "invalid_update" };
+  } catch {
+    return { ok: false, error: "invalid_update" };
+  }
+
+  const blockIds: string[] = [];
+  for (const node of built.toArray()) {
+    if (node instanceof Y.XmlElement && node.nodeName === "blockContainer") {
+      const id = node.getAttribute("id");
+      if (typeof id === "string") blockIds.push(id);
+    }
+  }
+
+  const fragment = doc.getXmlFragment(PAGE_DOC_FRAGMENT);
+  if (input.afterBlockId !== undefined) {
+    const root = rootBlockGroup(fragment);
+    if (!root) return { ok: false, error: "block_not_found" };
+    const found = findBlockContainer(root, input.afterBlockId);
+    if (!found) return { ok: false, error: "block_not_found" };
+    doc.transact(() => {
+      found.parentGroup.insert(found.index + 1, built!.toArray().map(cloneXmlNode));
+    });
+  } else {
+    try {
+      doc.transact(() => {
+        if (fragment.length === 0) {
+          fragment.insert(0, scratch.toArray().map(cloneXmlNode));
+          return;
+        }
+        const root = rootBlockGroup(fragment);
+        if (!root) throw new UnreadableDocumentError("The page document has no block group");
+        root.insert(root.length, built!.toArray().map(cloneXmlNode));
+      });
+    } catch {
+      return { ok: false, error: "internal" };
+    }
+  }
+
+  const update = Y.encodeStateAsUpdate(doc, baseline);
+  const merged = await mergeUpdate(
+    db,
+    { orgId: input.orgId, pageId: input.pageId, update, actor: input.actor },
+    options,
+  );
+  if (!merged.ok) return merged;
+  return { ok: true, value: { seq: merged.value.seq, blockIds } };
+}
+
+/**
+ * Replaces a single block's content node and type (keeping its existing
+ * children unless `input.block.children` is provided), leaving every other
+ * block — including unknown block types — byte-identical, and merges through
+ * `mergeUpdate`.
+ */
+export async function replaceBlock(
+  db: SqlExecutor,
+  input: {
+    orgId: Uuid;
+    pageId: Uuid;
+    blockId: string;
+    block: PageBlockInput;
+    actor: MergeActor;
+  },
+  options: MergeOptions = {},
+): Promise<MergeResult<{ seq: number }>> {
+  let editor: DocEditor;
+  try {
+    editor = await getEditor();
+  } catch {
+    return { ok: false, error: "internal" };
+  }
+
+  let replacementContainer: Y.XmlElement;
+  try {
+    const scratch = editor.blocksToYXmlFragment(
+      [{ ...input.block, id: input.blockId }],
+      new Y.Doc().getXmlFragment(PAGE_DOC_FRAGMENT),
+    );
+    const built = rootBlockGroup(scratch);
+    const first = built?.get(0);
+    if (!(first instanceof Y.XmlElement) || first.nodeName !== "blockContainer") {
+      return { ok: false, error: "invalid_update" };
+    }
+    replacementContainer = first;
+  } catch {
+    return { ok: false, error: "invalid_update" };
+  }
+
+  const newChildren = replacementContainer.toArray();
+  const newContent = newChildren[0];
+  if (!newContent) return { ok: false, error: "invalid_update" };
+  const newNestedGroup =
+    newChildren[1] instanceof Y.XmlElement && newChildren[1].nodeName === "blockGroup"
+      ? newChildren[1]
+      : null;
+
+  // Retry on seq conflict so two concurrent replacements on the same block
+  // never stack two content nodes into one <blockContainer>, and a concurrent
+  // delete cleanly answers `block_not_found`.
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const loaded = await loadDoc(db, input, options);
+    if (!loaded.ok) return loaded;
+    if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
+    if (loaded.value.seq === 0) return { ok: false, error: "block_not_found" };
+
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, loaded.value.state);
+    const baseline = Y.encodeStateVector(doc);
+
+    const root = rootBlockGroup(doc.getXmlFragment(PAGE_DOC_FRAGMENT));
+    if (!root) return { ok: false, error: "block_not_found" };
+    const found = findBlockContainer(root, input.blockId);
+    if (!found) return { ok: false, error: "block_not_found" };
+
+    doc.transact(() => {
+      const container = found.container;
+      const existingAttrs = container.getAttributes() as Record<string, unknown>;
+      const nextAttrs = replacementContainer.getAttributes() as Record<string, unknown>;
+      for (const key of Object.keys(existingAttrs)) {
+        if (key !== "id" && !Object.hasOwn(nextAttrs, key)) {
+          container.removeAttribute(key);
+        }
+      }
+      for (const [key, val] of Object.entries(nextAttrs)) {
+        if (key !== "id" && val !== undefined) {
+          container.setAttribute(key, val as string);
+        }
+      }
+
+      if (container.length > 0) {
+        container.delete(0, 1);
+      }
+      container.insert(0, [cloneXmlNode(newContent)]);
+
+      if (input.block.children !== undefined) {
+        while (container.length > 1) {
+          container.delete(1, 1);
+        }
+        if (newNestedGroup) {
+          container.insert(1, [cloneXmlNode(newNestedGroup)]);
+        }
+      }
+    });
+
+    const update = Y.encodeStateAsUpdate(doc, baseline);
+    const merged = await mergeUpdate(
+      db,
+      { orgId: input.orgId, pageId: input.pageId, update, actor: input.actor },
+      { ...options, expectedSeq: loaded.value.seq },
+    );
+    if (merged.ok) return { ok: true, value: { seq: merged.value.seq } };
+    if (merged.error !== "conflict") return merged;
+  }
+
+  return { ok: false, error: "conflict" };
+}
+
+/**
+ * Deletes a single block container (and its nested children), leaving every
+ * other block untouched, and merges through `mergeUpdate`.
+ */
+export async function deleteBlock(
+  db: SqlExecutor,
+  input: {
+    orgId: Uuid;
+    pageId: Uuid;
+    blockId: string;
+    actor: MergeActor;
+  },
+  options: MergeOptions = {},
+): Promise<MergeResult<{ seq: number }>> {
+  const loaded = await loadDoc(db, input, options);
+  if (!loaded.ok) return loaded;
+  if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
+  if (loaded.value.seq === 0) return { ok: false, error: "block_not_found" };
+
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, loaded.value.state);
+  const baseline = Y.encodeStateVector(doc);
+
+  const root = rootBlockGroup(doc.getXmlFragment(PAGE_DOC_FRAGMENT));
+  if (!root) return { ok: false, error: "block_not_found" };
+  const found = findBlockContainer(root, input.blockId);
+  if (!found) return { ok: false, error: "block_not_found" };
+
+  doc.transact(() => {
+    found.parentGroup.delete(found.index, 1);
+  });
+
+  const update = Y.encodeStateAsUpdate(doc, baseline);
+  const merged = await mergeUpdate(
+    db,
+    { orgId: input.orgId, pageId: input.pageId, update, actor: input.actor },
+    options,
+  );
+  if (!merged.ok) return merged;
+  return { ok: true, value: { seq: merged.value.seq } };
 }

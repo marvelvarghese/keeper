@@ -704,6 +704,35 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       }
     },
 
+    async searchPagesByTitle(orgId, query, opts): Promise<PagesResult<Page[]>> {
+      try {
+        const escaped = query.toLowerCase().replace(/[\\%_]/g, "\\$&");
+        const pattern = `%${escaped}%`;
+        const values: unknown[] = [orgId, pattern, opts.limit];
+        let cte = "";
+        let extra = "";
+        if (opts.rootPageId) {
+          values.push(opts.rootPageId);
+          cte = `WITH RECURSIVE sub(id) AS (
+            SELECT id FROM kp_pages WHERE org_id = $1 AND id = $4 AND trashed_at IS NULL
+            UNION
+            SELECT c.id FROM kp_pages c JOIN sub ON c.parent_id = sub.id WHERE c.org_id = $1
+          ) `;
+          extra = ` AND p.id IN (SELECT id FROM sub)`;
+        }
+        const result = await executor.execute<Row>(
+          `${cte}${PAGE_SELECT} FROM kp_pages p
+           WHERE p.org_id = $1 AND p.trashed_at IS NULL AND LOWER(p.title) LIKE $2 ESCAPE '\\'${extra}
+           ORDER BY p.updated_at DESC, p.id DESC
+           LIMIT $3`,
+          values,
+        );
+        return { ok: true, value: result.rows.map(mapPage) };
+      } catch {
+        return internal("Failed to search pages");
+      }
+    },
+
     async getPageDoc(orgId, pageId): Promise<PagesResult<StoredPageDoc>> {
       try {
         const result = await executor.execute<Row>(

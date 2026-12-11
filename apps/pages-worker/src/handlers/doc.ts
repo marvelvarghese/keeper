@@ -1,9 +1,23 @@
-import { PAGE_DOC_MAX_BYTES, PAGE_ERROR_CODES } from "@saas/contracts/pages";
+import {
+  PAGE_DOC_MAX_BYTES,
+  PAGE_ERROR_CODES,
+  type PageBlockInput,
+} from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
 import { isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { base64ToBytes, bytesToBase64 } from "../base64.js";
-import { ensureSeeded, loadDoc, mergeUpdate, readBlocks, type MergeErrorCode } from "../doc/merge.js";
+import {
+  appendBlocks,
+  deleteBlock,
+  ensureSeeded,
+  loadDoc,
+  mergeUpdate,
+  readBlocks,
+  readPageContent,
+  replaceBlock,
+  type MergeErrorCode,
+} from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { toPublicBlock } from "../present.js";
 import {
@@ -35,6 +49,8 @@ function mergeErrorResponse(error: MergeErrorCode, requestId: string): Response 
   switch (error) {
     case "not_found":
       return pageNotFound(requestId);
+    case "block_not_found":
+      return errorResponse(PAGE_ERROR_CODES.BLOCK_NOT_FOUND, "Block not found", 404, requestId);
     case "page_in_trash":
       return pageInTrash(requestId);
     case "doc_too_large":
@@ -164,5 +180,177 @@ export async function handleSeedDoc(ctx: RouteContext, pageId: Uuid): Promise<Re
     const seeded = await ensureSeeded(executor, { orgId, pageId, actor: mergeActor }, { repo });
     if (!seeded.ok) return mergeErrorResponse(seeded.error, requestId);
     return successResponse({ seq: seeded.value.seq }, requestId);
+  });
+}
+
+// ── GET /pages/{id}/content ──────────────────────────────────
+
+export async function handleGetContent(ctx: RouteContext, pageId: Uuid): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    const [allowed, inScope] = await Promise.all([
+      isAllowed(bindings, actor, orgId, "page.read", requestId, pageId),
+      isPageAllowedForAgent(repo, orgId, actor, pageId),
+    ]);
+    if (!allowed || !inScope) return denied(requestId);
+    const content = await readPageContent(executor, { orgId, pageId }, { repo });
+    if (!content.ok) return mergeErrorResponse(content.error, requestId);
+    return successResponse({ blocks: content.value.blocks, seq: content.value.seq }, requestId);
+  });
+}
+
+const BLOCK_WRITE_MAX_BYTES = 262_144;
+const BLOCK_WRITE_MAX_COUNT = 200;
+const BLOCK_WRITE_MAX_DEPTH = 20;
+
+function validateBlockTree(
+  nodes: unknown[],
+  depth: number,
+  counter: { count: number },
+): string | null {
+  if (depth > BLOCK_WRITE_MAX_DEPTH) {
+    return `Blocks may be nested at most ${BLOCK_WRITE_MAX_DEPTH} levels deep`;
+  }
+  for (const node of nodes) {
+    if (
+      node === null ||
+      typeof node !== "object" ||
+      Array.isArray(node) ||
+      typeof (node as { type?: unknown }).type !== "string" ||
+      (node as { type: string }).type.length === 0
+    ) {
+      return "Every block must be an object with a non-empty type";
+    }
+    counter.count += 1;
+    if (counter.count > BLOCK_WRITE_MAX_COUNT) {
+      return `At most ${BLOCK_WRITE_MAX_COUNT} blocks may be written in one request`;
+    }
+    const children = (node as { children?: unknown }).children;
+    if (children !== undefined) {
+      if (!Array.isArray(children)) {
+        return "Block children must be an array";
+      }
+      const err = validateBlockTree(children, depth + 1, counter);
+      if (err) return err;
+    }
+  }
+  return null;
+}
+
+// ── POST /pages/{id}/blocks ──────────────────────────────────
+
+export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  const read = await readJsonBody(ctx.request, BLOCK_WRITE_MAX_BYTES);
+  if (!read.ok) {
+    return read.reason === "too_large"
+      ? docTooLarge(requestId)
+      : validationError(requestId, { body: ["Request body must be a JSON object"] });
+  }
+  const body = read.value;
+  if (!Array.isArray(body.blocks) || body.blocks.length === 0) {
+    return validationError(requestId, { blocks: ["Must be a non-empty array of block objects"] });
+  }
+  const treeErr = validateBlockTree(body.blocks, 1, { count: 0 });
+  if (treeErr) {
+    return validationError(requestId, { blocks: [treeErr] });
+  }
+  let afterBlockId: string | undefined;
+  if (body.afterBlockId !== undefined && body.afterBlockId !== null) {
+    if (typeof body.afterBlockId !== "string" || body.afterBlockId.length === 0) {
+      return validationError(requestId, { afterBlockId: ["Must be a non-empty block id"] });
+    }
+    afterBlockId = body.afterBlockId;
+  }
+
+  if (!(await isAllowed(bindings, actor, orgId, "page.update", requestId, pageId))) return denied(requestId);
+
+  return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
+    const mergeActor = {
+      subjectId: actor.subjectId,
+      subjectType: actor.subjectType,
+      agentConnectionId: actor.agent?.connectionId,
+    };
+    const res = await appendBlocks(
+      executor,
+      { orgId, pageId, blocks: body.blocks as PageBlockInput[], afterBlockId, actor: mergeActor },
+      { repo },
+    );
+    if (!res.ok) return mergeErrorResponse(res.error, requestId);
+    return successResponse({ seq: res.value.seq, blockIds: res.value.blockIds }, requestId, 201);
+  });
+}
+
+// ── PATCH /pages/{id}/blocks/{blockId} ───────────────────────
+
+export async function handleUpdateBlock(
+  ctx: RouteContext,
+  pageId: Uuid,
+  blockId: string,
+): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  const read = await readJsonBody(ctx.request, BLOCK_WRITE_MAX_BYTES);
+  if (!read.ok) {
+    return read.reason === "too_large"
+      ? docTooLarge(requestId)
+      : validationError(requestId, { body: ["Request body must be a JSON object"] });
+  }
+  const blockErr = validateBlockTree([read.value.block], 1, { count: 0 });
+  if (blockErr) {
+    return validationError(requestId, { block: [blockErr] });
+  }
+
+  if (!(await isAllowed(bindings, actor, orgId, "page.update", requestId, pageId))) return denied(requestId);
+
+  return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
+    const mergeActor = {
+      subjectId: actor.subjectId,
+      subjectType: actor.subjectType,
+      agentConnectionId: actor.agent?.connectionId,
+    };
+    const res = await replaceBlock(
+      executor,
+      { orgId, pageId, blockId, block: read.value.block as PageBlockInput, actor: mergeActor },
+      { repo },
+    );
+    if (!res.ok) return mergeErrorResponse(res.error, requestId);
+    return successResponse({ seq: res.value.seq }, requestId);
+  });
+}
+
+// ── DELETE /pages/{id}/blocks/{blockId} ──────────────────────
+
+export async function handleDeleteBlock(
+  ctx: RouteContext,
+  pageId: Uuid,
+  blockId: string,
+): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  if (!(await isAllowed(bindings, actor, orgId, "page.update", requestId, pageId))) return denied(requestId);
+
+  return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
+    const mergeActor = {
+      subjectId: actor.subjectId,
+      subjectType: actor.subjectType,
+      agentConnectionId: actor.agent?.connectionId,
+    };
+    const res = await deleteBlock(executor, { orgId, pageId, blockId, actor: mergeActor }, { repo });
+    if (!res.ok) return mergeErrorResponse(res.error, requestId);
+    return successResponse({ seq: res.value.seq }, requestId);
   });
 }
