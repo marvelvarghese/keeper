@@ -1,0 +1,12 @@
+{
+  "extends": "../../tooling/tsconfig/base.json",
+  "compilerOptions": {
+    "composite": false,
+    "types": ["jest", "node", "@cloudflare/workers-types"],
+    "paths": {
+      "@mcp-worker/*": ["../../apps/mcp-worker/src/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "../../apps/mcp-worker/src/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}
