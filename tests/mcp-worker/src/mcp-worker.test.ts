@@ -481,8 +481,8 @@ describe("@saas/mcp-worker", () => {
       const dataCalls = pagesCalls.filter((c) => !c.url.includes("/agent-connections/resolve"));
       expect(dataCalls.length).toBeGreaterThanOrEqual(2);
       for (const call of dataCalls) {
-        expect(call.headers["x-actor-id"]).toBe(READ_CONNECTION.userId);
-        expect(call.headers["x-actor-type"]).toBe("user");
+        expect(call.headers["x-actor-subject-id"]).toBe(READ_CONNECTION.userId);
+        expect(call.headers["x-actor-subject-type"]).toBe("user");
         expect(call.headers["x-agent-connection-id"]).toBe(READ_CONNECTION.id);
       }
     });
