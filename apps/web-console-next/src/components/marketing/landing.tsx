@@ -17,7 +17,7 @@ import { PasteDemo } from "./paste-demo";
  * and <RootRedirect> sends them into the app.
  */
 export function Landing({ name, storagePrefix }: { name: string; storagePrefix: string }) {
-  const tokenKey = JSON.stringify(`${storagePrefix}.token`);
+  const tokenKey = JSON.stringify(`${storagePrefix}.token`).replace(/</g, "\\u003c");
   const sections = [
     { id: "write", label: "Write anything", icon: PenLine },
     { id: "diagrams", label: "Paste a diagram", icon: GitFork },

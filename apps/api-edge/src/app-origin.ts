@@ -12,8 +12,8 @@
 //     address links there.
 //   - No allowed `Origin` (an API key, a script): the console's custom
 //     domain when a real one is configured (not the reserved placeholder the
-//     template ships), else the environment's console workers.dev origin,
-//     which is always live.
+//     template ships), else the first of CONSOLE_EXTRA_ORIGINS, else the
+//     environment's console workers.dev origin, which is always live.
 //   - Local development origins (`http://localhost:*`) are answered by CORS
 //     in every environment so a local app can use stage. They are accepted as
 //     a link target only outside dev, stage and prod: a deployed API never
@@ -25,7 +25,7 @@
 
 import type { Env } from "./env";
 import { consoleWorkersDevOrigin } from "./app-config";
-import { isAllowedOrigin } from "./cors";
+import { extraConsoleOrigins, isAllowedOrigin } from "./cors";
 
 export const APP_ORIGIN_HEADER = "x-app-origin";
 
@@ -44,7 +44,9 @@ export function resolveAppOrigin(request: Request, env: Env): string | null {
   }
   if (!isDeployed(env)) return null;
   const customDomain = configuredCustomDomain(env);
-  return customDomain ? `https://${customDomain}` : consoleWorkersDevOrigin(env.ENVIRONMENT);
+  if (customDomain) return `https://${customDomain}`;
+  // Then the first extra origin (memorize.work on prod): the address people use.
+  return extraConsoleOrigins(env)[0] ?? consoleWorkersDevOrigin(env.ENVIRONMENT);
 }
 
 // The template ships CONSOLE_CUSTOM_DOMAIN as `stage.`/`prod.` + the reserved

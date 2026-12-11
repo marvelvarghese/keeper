@@ -22,6 +22,7 @@ export function parseSidebarState(value: string | null | undefined): SidebarStat
 
 /** The script the root layout inlines in <body>, ahead of the app. */
 export function sidebarBootScript(storagePrefix: string): string {
-  const key = JSON.stringify(sidebarStorageKey(storagePrefix));
+  // `<` escaped so no value can close the inline <script>.
+  const key = JSON.stringify(sidebarStorageKey(storagePrefix)).replace(/</g, "\\u003c");
   return `try{if(localStorage.getItem(${key})==="collapsed")document.documentElement.setAttribute("${SIDEBAR_ATTRIBUTE}","collapsed")}catch(e){}`;
 }

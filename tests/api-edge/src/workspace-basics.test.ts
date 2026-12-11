@@ -390,7 +390,9 @@ describe("resolveAppOrigin", () => {
   it("links back to an extra origin (memorize.work) when the invitation was sent from it", () => {
     const prod = { ...env("prod"), CONSOLE_EXTRA_ORIGINS: "https://memorize.work" } as Env;
     expect(resolveAppOrigin(from("https://memorize.work"), prod)).toBe("https://memorize.work");
-    expect(resolveAppOrigin(from("https://evil.example"), prod)).toBe(PROD_APP);
+    // With no (or a foreign) Origin, an API key or agent invite links to the first extra origin.
+    expect(resolveAppOrigin(from("https://evil.example"), prod)).toBe("https://memorize.work");
+    expect(resolveAppOrigin(from(null), prod)).toBe("https://memorize.work");
   });
 
   it("falls back to the environment's console origin with no Origin (an API key, a script)", () => {

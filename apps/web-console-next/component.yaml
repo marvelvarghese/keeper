@@ -124,7 +124,7 @@ spec:
     # <meta name="application-name" content="Memorize"> its root layout renders
     # (src/app/layout.tsx `applicationName`, from `appName()` in
     # src/lib/app-config.ts; tests/web-console-next pins the name). The root
-    # page redirects in the browser, so the document curl reads is `/` itself.
+    # page renders the landing (and redirects a signed-in browser), so the document curl reads is `/` itself.
     # The api-edge worker is the same hostname pattern as before.
     # Buffer curl into a variable before grepping so `grep -q` matching early
     # cannot SIGPIPE curl and produce a flaky exit-23 race (observed on prod

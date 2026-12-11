@@ -96,11 +96,9 @@ export function PasteDemo() {
           <path className="arrow" d="M60 116 L65 108 L70 116 Z" style={{ "--i": 3 } as React.CSSProperties} />
         </svg>
       </div>
-      {state === "drawn" ? null : (
-        <span className="sr-only" aria-live="polite">
-          {state === "pasting" ? "Diagram drawn from the pasted block" : ""}
-        </span>
-      )}
+      <span className="sr-only" aria-live="polite">
+        {state === "pasting" ? "Diagram drawn from the pasted block" : ""}
+      </span>
       <div className="mz-demo-foot">
         <button type="button" className="mz-demo-replay" onClick={replay}>
           <RotateCcw size={14} aria-hidden />

@@ -18,6 +18,13 @@ export function RootRedirect() {
   const router = useRouter();
   const { client } = useSession();
 
+  // A client-side navigation to `/` (a stale workspace link, the error and
+  // not-found pages) does not run the landing's inline script: hide the
+  // landing here, before paint, for anybody with a session.
+  React.useLayoutEffect(() => {
+    if (readStoredToken()) document.documentElement.setAttribute("data-mz-session", "");
+  }, []);
+
   React.useEffect(() => {
     if (!readStoredToken()) {
       // The landing's boot script hid the page for a token that is gone.
