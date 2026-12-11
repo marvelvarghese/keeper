@@ -138,6 +138,9 @@ export async function handleMcpRoute(
   const init: RequestInit = {
     method: request.method,
     headers,
+    // Never follow 302 redirects (e.g. /oauth/authorize -> /connect) inside
+    // the service binding; return the redirect intact to the browser.
+    redirect: "manual",
   };
   if (request.method !== "GET" && request.method !== "HEAD" && request.body !== null) {
     init.body = request.body;
@@ -206,6 +209,9 @@ export async function handleAgentConnectRoute(
   const init: RequestInit = {
     method: request.method,
     headers,
+    // Never follow 302 redirects (e.g. /oauth/authorize -> /connect) inside
+    // the service binding; return the redirect intact to the browser.
+    redirect: "manual",
   };
   if (request.method !== "GET" && request.method !== "HEAD" && request.body !== null) {
     init.body = request.body;

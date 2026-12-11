@@ -22,6 +22,7 @@ function stripJsoncComments(text: string): string {
 interface FetchCall {
   url: string;
   method: string;
+  redirect?: string;
   headers: Record<string, string>;
   body: string | null;
 }
@@ -59,7 +60,13 @@ function makeEnv(overrides?: Partial<Env>) {
       if (init?.body) {
         body = await new Response(init.body).text();
       }
-      mcpCalls.push({ url, method: init?.method ?? "GET", headers, body });
+      mcpCalls.push({
+        url,
+        method: init?.method ?? "GET",
+        ...(init?.redirect ? { redirect: init.redirect } : {}),
+        headers,
+        body,
+      });
 
       const pathname = new URL(url).pathname;
       if (pathname === "/mcp" && (init?.method === "GET" || init?.method === "DELETE")) {
@@ -295,6 +302,7 @@ describe("api-edge /mcp facade (KM-7)", () => {
       const res = await worker.fetch(new Request(publicUrl, { method: "GET" }), env);
       expect(res.status).toBe(200);
       expect(mcpCalls[mcpCalls.length - 1]?.url).toBe(publicUrl);
+      expect(mcpCalls[mcpCalls.length - 1]?.redirect).toBe("manual");
     }
     expect(identityCalls).toHaveLength(0);
 
