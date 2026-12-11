@@ -138,3 +138,68 @@ export const MERMAID_STARTER = [
   "  B -- Yes --> C[Ship it]",
   "  B -- Not yet --> A",
 ].join("\n");
+
+/**
+ * The first line of every Mermaid diagram type, as a pattern for that line
+ * alone. Words that are also ordinary English ("graph", "pie", "journey",
+ * "timeline") must stand on their own or carry Mermaid's own syntax, so a
+ * pasted sentence is never mistaken for a diagram.
+ */
+const DIAGRAM_HEADERS: readonly RegExp[] = [
+  /^flowchart(?:-elk)?(?:\s+(?:TB|TD|BT|RL|LR))?$/i,
+  /^graph\s+(?:TB|TD|BT|RL|LR)$/i,
+  /^graph$/i,
+  /^sequenceDiagram$/,
+  /^classDiagram(?:-v2)?$/,
+  /^stateDiagram(?:-v2)?$/,
+  /^erDiagram$/,
+  /^journey$/,
+  /^gantt$/,
+  /^pie(?:\s+showData)?(?:\s+title\s+.+)?$/,
+  /^gitGraph(?:\s*:?\s*(?:LR|TB|BT)\s*:?)?$/,
+  /^mindmap$/,
+  /^timeline$/,
+  /^quadrantChart$/,
+  /^requirementDiagram$/,
+  /^C4(?:Context|Container|Component|Dynamic|Deployment)$/,
+  /^sankey(?:-beta)?$/,
+  /^xychart(?:-beta)?(?:\s+horizontal)?$/,
+  /^block(?:-beta)?$/,
+  /^packet(?:-beta)?$/,
+  /^kanban$/,
+  /^architecture(?:-beta)?$/,
+  /^radar(?:-beta)?$/,
+  /^treemap(?:-beta)?$/,
+];
+
+/** True when a line is the header line of a Mermaid diagram. */
+export function isDiagramHeader(line: string): boolean {
+  const trimmed = line.trim();
+  return DIAGRAM_HEADERS.some((re) => re.test(trimmed));
+}
+
+/**
+ * The Mermaid source in pasted text, or null when the paste is not a diagram.
+ * A diagram is either one ```mermaid fence (with nothing else around it but
+ * blank lines) or text whose first line that is not blank, a `%%` comment or
+ * front matter is a diagram header, followed by at least one more line.
+ */
+export function mermaidFromPaste(text: string | null | undefined): string | null {
+  const raw = (text ?? "").replace(/\r\n?/g, "\n");
+  if (raw.trim().length === 0 || raw.length > MAX_DIAGRAM_SOURCE) return null;
+
+  const fence = /^\s*(`{3,}|~{3,})[ \t]*(?:mermaid|mmd)[ \t]*\n([\s\S]*?)\n[ \t]*\1[ \t]*\s*$/i.exec(raw);
+  if (fence) {
+    const body = fence[2] ?? "";
+    return body.trim().length > 0 ? body.replace(/\s+$/, "") : null;
+  }
+
+  const lines = stripDiagramConfig(raw).split("\n");
+  const meaningful = lines.filter((line) => {
+    const t = line.trim();
+    return t.length > 0 && !t.startsWith("%%");
+  });
+  if (meaningful.length < 2) return null;
+  if (!isDiagramHeader(meaningful[0]!)) return null;
+  return raw.trim();
+}

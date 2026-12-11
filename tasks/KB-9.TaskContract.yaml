@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KB-9
+spec:
+  goal: Pasting Mermaid text into a page makes a rendered diagram, and a visual builder makes and edits flowcharts without writing Mermaid.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-blocks/epic.yaml
+    - tasks/KB-9.TaskContract.yaml
+  doneWhen:
+    - pasting a mermaid fence or text that starts with a Mermaid diagram keyword inserts a mermaid code block that renders
+    - pasting into a code block, or pasting ordinary prose, behaves as before
+    - the slash menu has Flowchart, a dialog to add steps with shapes, connections with labels and a direction, with a live preview
+    - Insert puts a mermaid block on the page; builder-made flowcharts show Edit flowchart, which reopens them in the builder
+    - labels are escaped so no label text can break or reconfigure the diagram; unit tests cover detection and generation
+  gates: []
