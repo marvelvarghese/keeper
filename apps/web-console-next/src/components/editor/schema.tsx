@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BlockNoteSchema,
   createCodeBlockSpec,
@@ -16,8 +18,16 @@ import {
   type KeeperBlockType,
   type KeeperInlineType,
 } from "@saas/blocks/schema";
+import type { GetPageResponse } from "@saas/contracts/pages";
 import { FileText, Globe } from "lucide-react";
+import { useFrame } from "@/components/app/frame-context";
 import { IconPicker } from "@/components/pages/icon-picker";
+import { cachedTreePages } from "@/components/pages/use-pages";
+import { cn } from "@/lib/cn";
+import { pageTitle } from "@/lib/page-tree";
+import { qk } from "@/lib/query-keys";
+import { pagePath } from "@/lib/routes";
+import { useSession } from "@/lib/session";
 
 function safeHost(rawUrl: string): string {
   try {
@@ -130,15 +140,68 @@ const BookmarkBlock = createReactBlockSpec(BOOKMARK_BLOCK_CONFIG, {
 const PageLinkInline = createReactInlineContentSpec(PAGE_LINK_INLINE_CONFIG, {
   render: function PageLinkRender({ inlineContent }) {
     const pageId = inlineContent.props.pageId;
+    const { workspace } = useFrame();
+    const { client } = useSession();
+    const qc = useQueryClient();
+
+    const q = useQuery<GetPageResponse>({
+      queryKey: qk.page(workspace.id, pageId),
+      queryFn: () => client.pages.get(workspace.id, pageId),
+      enabled: Boolean(pageId),
+      retry: false,
+      staleTime: 60_000,
+      initialData: () => {
+        if (!pageId) return undefined;
+        const cached = cachedTreePages(qc, workspace.id).find((p) => p.id === pageId);
+        return cached ? { page: cached, breadcrumb: [] } : undefined;
+      },
+    });
+
+    const target = q.data?.page;
+    const trashed = target ? target.trashedAt !== null : false;
+    const label = target ? pageTitle(target) : "Untitled";
+    const icon = target?.icon ?? null;
+
+    const inner = (
+      <>
+        {icon ? (
+          <span className="shrink-0 text-sm leading-none" aria-hidden>
+            {icon}
+          </span>
+        ) : (
+          <FileText className="inline h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
+        )}
+        <span className={cn(trashed && "line-through")}>{label}</span>
+      </>
+    );
+
+    if (!pageId) {
+      return (
+        <span
+          contentEditable={false}
+          data-page-link-id=""
+          className="inline-flex items-center gap-1 rounded-[4px] px-1 py-0.5 align-baseline text-foreground"
+        >
+          {inner}
+        </span>
+      );
+    }
+
     return (
-      <span
+      <Link
+        href={pagePath(workspace.slug, pageId)}
         contentEditable={false}
         data-page-link-id={pageId}
-        className="inline-flex items-center gap-1 rounded-[4px] px-1 py-0.5 align-baseline text-foreground underline decoration-border underline-offset-2 hover:bg-hover"
+        data-trashed={trashed ? "true" : undefined}
+        className={cn(
+          "inline-flex items-center gap-1 rounded-[4px] px-1 py-0.5 align-baseline no-underline transition-colors hover:bg-hover",
+          trashed
+            ? "text-faint line-through"
+            : "text-foreground underline decoration-border underline-offset-2",
+        )}
       >
-        <FileText className="inline h-3.5 w-3.5 shrink-0 text-faint" />
-        <span>Untitled</span>
-      </span>
+        {inner}
+      </Link>
     );
   },
 });
