@@ -35,11 +35,24 @@ const EXPOSED_HEADERS = [
 const ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
 const MAX_AGE = "86400";
 
+/**
+ * CONSOLE_EXTRA_ORIGINS as a list: each entry must be a bare https origin
+ * (scheme and host, optional port, nothing after), lower-cased. Anything else
+ * is ignored, so a typo can never widen the list to a pattern.
+ */
+export function extraConsoleOrigins(env: Env): string[] {
+  return (env.CONSOLE_EXTRA_ORIGINS ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(s));
+}
+
 export function isAllowedOrigin(origin: string | null, env: Env): boolean {
   if (!origin) return false;
 
   if (LOCALHOST_RE.test(origin)) return true;
   if (VITE_DEV_RE.test(origin)) return true;
+  if (extraConsoleOrigins(env).includes(origin)) return true;
 
   const environment = env.ENVIRONMENT;
   const customDomain = env.CONSOLE_CUSTOM_DOMAIN;

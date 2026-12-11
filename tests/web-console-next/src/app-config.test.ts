@@ -74,9 +74,9 @@ describe("derivations follow the runtime config", () => {
 // The name the app shows, and the one the deploy smoke test greps the
 // server-rendered `/` for (apps/web-console-next/component.yaml).
 describe("appName", () => {
-  it("is Keeper for this tree, as deployed (`keeper` in wrangler.jsonc)", () => {
-    expect(appName(DEFAULT_APP_CONFIG)).toBe("Keeper");
-    expect(appName(resolveAppConfig({ CONSOLE_PRODUCT_NAME: "keeper" }))).toBe("Keeper");
+  it("is Memorize for this tree, as deployed (`memorize` in wrangler.jsonc)", () => {
+    expect(appName(DEFAULT_APP_CONFIG)).toBe("Memorize");
+    expect(appName(resolveAppConfig({ CONSOLE_PRODUCT_NAME: "memorize" }))).toBe("Memorize");
   });
 
   it("leaves a name that already has capitals alone", () => {

@@ -15,8 +15,9 @@ import { stashReturnTo } from "@/lib/local-state";
 import { isEmail } from "@/lib/members";
 import { signInIntentFor } from "@/lib/redirect";
 import { resolveLanding } from "@/lib/resolve-landing";
-import { OAUTH_CALLBACK_PATH } from "@/lib/routes";
-import { CenteredScreen, FieldError } from "./centered";
+import { LOGIN_PATH, OAUTH_CALLBACK_PATH, SIGNUP_PATH } from "@/lib/routes";
+import { FieldError } from "./centered";
+import { AuthShell } from "./auth-shell";
 import { PROVIDER_ICONS } from "./provider-icons";
 
 interface Challenge {
@@ -28,10 +29,11 @@ interface Challenge {
 
 /**
  * Sign in: an email, then the six-digit code sent to it. There are no
- * passwords, so there is no sign-up form either: a new email is a new account.
- * Providers the API reports as configured get a button above the email field.
+ * passwords, so signing up is the same flow: a new email is a new account.
+ * `/signup` shows this screen with words for somebody new. Providers the API
+ * reports as configured get a button above the email field.
  */
-export function LoginScreen() {
+export function LoginScreen({ mode = "login" }: { mode?: "login" | "signup" }) {
   const router = useRouter();
   const next = useSearchParams().get("next");
   const { client, target, setToken } = useSession();
@@ -80,8 +82,27 @@ export function LoginScreen() {
     );
   };
 
+  const name = appName();
+  const keepNext = next ? `?next=${encodeURIComponent(next)}` : "";
+  const words =
+    mode === "signup"
+      ? {
+          heading: "Create your account",
+          sub: `Start a ${name} workspace with your email. There's no password: we send you a six-digit code.`,
+          switchPrompt: "Already have an account?",
+          switchLabel: "Log in",
+          switchHref: `${LOGIN_PATH}${keepNext}`,
+        }
+      : {
+          heading: "Welcome back",
+          sub: `Log in to ${name} with your email. We'll send you a six-digit code.`,
+          switchPrompt: `New to ${name}?`,
+          switchLabel: "Create an account",
+          switchHref: `${SIGNUP_PATH}${keepNext}`,
+        };
+
   return (
-    <CenteredScreen heading={`Log in to ${appName()}`}>
+    <AuthShell name={name} {...words}>
       {/* Once a code is on its way the code step stays mounted: signing in
           swaps the session, which clears the query cache and sends the
           providers query back to pending, and a skeleton here would remount
@@ -126,7 +147,7 @@ export function LoginScreen() {
           <EmailStep email={email} onEmailChange={setEmail} onChallenge={setChallenge} />
         </>
       )}
-    </CenteredScreen>
+    </AuthShell>
   );
 }
 

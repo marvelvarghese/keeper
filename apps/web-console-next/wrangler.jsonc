@@ -12,7 +12,7 @@
   // (saas-console-artifact CA1): a console built from any tree serves the
   // product this file belongs to. The rebrand rewrites these with the rest.
   "vars": {
-    "CONSOLE_PRODUCT_NAME": "keeper",
+    "CONSOLE_PRODUCT_NAME": "memorize",
     "CONSOLE_WORKERS_DEV_SUBDOMAIN": "cookpool",
     "CONSOLE_API_WORKER_PREFIX": "keeper-api-edge",
     "CONSOLE_STORAGE_PREFIX": "keeper.next",

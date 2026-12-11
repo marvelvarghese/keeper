@@ -1,0 +1,859 @@
+/*
+ * Memorize's public face: the landing page and the log-in / sign-up screens.
+ * Everything is scoped under `.mz` so the app inside keeps its own tokens.
+ *
+ * The idea: the landing page is itself a Memorize page (cover, icon, title,
+ * blocks, a page tree beside it). Lilac paper, indigo ink, one electric
+ * indigo for actions and a marker yellow for the things worth remembering.
+ */
+
+.mz {
+  --mz-paper: #f3f2fa;
+  --mz-sheet: #fcfcff;
+  --mz-ink: #1a1640;
+  --mz-graphite: #5d5a7e;
+  --mz-rule: #dad8ea;
+  --mz-recall: #4b3bf5;
+  --mz-recall-ink: #ffffff;
+  --mz-recall-hover: #3b2be0;
+  --mz-marker: #f7e15a;
+  --mz-cover: #2a1f8f;
+  --mz-cover-2: #4b3bf5;
+  --mz-code: #ecebf6;
+  --mz-font: "Familjen Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+
+  font-family: var(--mz-font);
+  color: var(--mz-ink);
+  background: var(--mz-paper);
+  font-size: 17px;
+  line-height: 1.6;
+  font-feature-settings: "ss01" 1;
+}
+
+.dark .mz {
+  --mz-paper: #14122b;
+  --mz-sheet: #1b1838;
+  --mz-ink: #ecebfa;
+  --mz-graphite: #a7a4c8;
+  --mz-rule: #322e5a;
+  --mz-recall: #7b6dff;
+  --mz-recall-ink: #0f0c2a;
+  --mz-recall-hover: #9488ff;
+  --mz-marker: #e8cf3c;
+  --mz-cover: #231a78;
+  --mz-cover-2: #5a4bff;
+  --mz-code: #221f45;
+}
+
+.mz ::selection {
+  background: var(--mz-marker);
+  color: #1a1640;
+}
+
+/* Zero specificity, so every link class below wins over it. */
+:where(.mz) :where(a) {
+  color: inherit;
+}
+
+.mz :focus-visible {
+  outline: 2px solid var(--mz-recall);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* ---------- Buttons and the marker ---------- */
+
+.mz-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 10px;
+  font: 600 16px/1 var(--mz-font);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+.mz-btn:active {
+  transform: translateY(1px);
+}
+.mz-btn-primary {
+  background: var(--mz-recall);
+  color: var(--mz-recall-ink);
+}
+.mz-btn-primary:hover {
+  background: var(--mz-recall-hover);
+}
+.mz-btn-ghost {
+  color: var(--mz-ink);
+  border-color: var(--mz-rule);
+  background: transparent;
+}
+.mz-btn-ghost:hover {
+  border-color: var(--mz-graphite);
+}
+.mz-btn-small {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 15px;
+  border-radius: 8px;
+}
+
+/* A marker stroke behind text: slightly uneven, like a real highlighter. */
+.mz-mark {
+  background: linear-gradient(100deg, transparent 0.2em, var(--mz-marker) 0.2em, var(--mz-marker) calc(100% - 0.15em), transparent calc(100% - 0.15em));
+  background-size: 100% 0.5em;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  color: inherit;
+  padding: 0 0.08em;
+}
+.dark .mz-mark {
+  color: #ffffff;
+  background-image: linear-gradient(100deg, transparent 0.2em, rgba(232, 207, 60, 0.42) 0.2em, rgba(232, 207, 60, 0.42) calc(100% - 0.15em), transparent calc(100% - 0.15em));
+}
+
+/* ---------- Brand lock-up ---------- */
+
+.mz-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.mz-brand svg {
+  color: var(--mz-recall);
+}
+
+/* ---------- Landing: top bar ---------- */
+
+html[data-mz-session] .mz-landing {
+  visibility: hidden;
+}
+
+.mz-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 64px;
+  padding: 0 clamp(16px, 3vw, 32px);
+  background: color-mix(in srgb, var(--mz-paper) 86%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid transparent;
+}
+.mz-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mz-top-link {
+  font-weight: 500;
+  font-size: 15px;
+  text-decoration: none;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--mz-graphite);
+}
+.mz-top-link:hover {
+  color: var(--mz-ink);
+  background: var(--mz-code);
+}
+
+/* ---------- Landing: the page and its tree ---------- */
+
+.mz-shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 clamp(16px, 3vw, 32px) 96px;
+  gap: clamp(24px, 4vw, 56px);
+}
+
+.mz-tree {
+  position: sticky;
+  top: 88px;
+  align-self: start;
+  padding-top: 24px;
+  font-size: 15px;
+}
+.mz-tree-root {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--mz-code);
+  font-weight: 600;
+}
+.mz-tree-root svg {
+  color: var(--mz-recall);
+  flex: none;
+}
+.mz-tree ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0 0 0 18px;
+  border-left: 1px solid var(--mz-rule);
+  margin-left: 18px;
+}
+.mz-tree li a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  color: var(--mz-graphite);
+  text-decoration: none;
+}
+.mz-tree li a:hover {
+  color: var(--mz-ink);
+  background: var(--mz-code);
+}
+.mz-tree li a svg {
+  flex: none;
+  opacity: 0.7;
+}
+.mz-tree-note {
+  margin: 20px 10px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--mz-graphite);
+}
+
+.mz-page {
+  min-width: 0;
+  max-width: 820px;
+}
+
+.mz-cover {
+  position: relative;
+  height: clamp(150px, 22vw, 230px);
+  border-radius: 18px;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--mz-cover) 0%, var(--mz-cover-2) 100%);
+  margin-top: 16px;
+}
+.mz-cover svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.mz-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin: -42px 0 0 clamp(20px, 4vw, 40px);
+  border-radius: 22px;
+  background: var(--mz-sheet);
+  box-shadow: 0 0 0 1px var(--mz-rule), 0 10px 30px -12px rgba(26, 22, 64, 0.35);
+  color: var(--mz-recall);
+}
+
+.mz-title {
+  margin: 28px 0 0;
+  font-size: clamp(44px, 7.2vw, 92px);
+  line-height: 0.98;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  max-width: 13ch;
+  text-wrap: balance;
+}
+
+.mz-lede {
+  margin: 28px 0 0;
+  max-width: 34em;
+  font-size: clamp(18px, 1.6vw, 21px);
+  line-height: 1.55;
+  color: var(--mz-graphite);
+}
+.mz-lede strong {
+  color: var(--mz-ink);
+  font-weight: 600;
+}
+
+.mz-callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+  margin-top: 32px;
+  padding: 20px 22px;
+  border-radius: 14px;
+  background: var(--mz-sheet);
+  box-shadow: inset 0 0 0 1px var(--mz-rule);
+}
+.mz-callout p {
+  margin: 0;
+  flex: 1 1 260px;
+  font-size: 16px;
+  color: var(--mz-graphite);
+}
+.mz-callout-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mz-section {
+  margin-top: clamp(72px, 10vw, 120px);
+  scroll-margin-top: 88px;
+}
+.mz-section h2 {
+  margin: 0;
+  font-size: clamp(30px, 3.6vw, 44px);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  max-width: 18ch;
+  text-wrap: balance;
+}
+.mz-section > p {
+  margin: 16px 0 0;
+  max-width: 36em;
+  color: var(--mz-graphite);
+}
+
+/* To-do block: what is built, ticked; what is coming, not. */
+.mz-todos {
+  list-style: none;
+  margin: 28px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.mz-todos li {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--mz-rule);
+}
+.mz-todos li:last-child {
+  border-bottom: 0;
+}
+.mz-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  border-radius: 6px;
+  background: var(--mz-recall);
+  color: var(--mz-recall-ink);
+}
+.mz-todos li[data-done="false"] .mz-check {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--mz-graphite);
+}
+.mz-todos li[data-done="false"] span:last-child {
+  color: var(--mz-graphite);
+}
+.mz-todos b {
+  font-weight: 600;
+}
+
+/* ---------- The paste demo: the one moment of motion ---------- */
+
+.mz-demo {
+  margin-top: 32px;
+  border-radius: 16px;
+  background: var(--mz-sheet);
+  box-shadow: inset 0 0 0 1px var(--mz-rule);
+  overflow: hidden;
+}
+.mz-demo-code {
+  margin: 0;
+  padding: 18px 22px;
+  background: var(--mz-code);
+  font: 500 14px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--mz-ink);
+  white-space: pre;
+  overflow-x: auto;
+}
+.mz-demo-code .k {
+  color: var(--mz-recall);
+  font-weight: 700;
+}
+.mz-demo-code .f {
+  color: var(--mz-graphite);
+}
+.mz-demo-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 260px;
+  padding: 24px;
+}
+.mz-demo-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  color: var(--mz-graphite);
+  transition: opacity 300ms ease;
+}
+.mz-demo-stage > svg {
+  width: min(100%, 560px);
+  height: auto;
+  overflow: visible;
+}
+.mz-demo .node rect,
+.mz-demo .node path {
+  fill: var(--mz-sheet);
+  stroke: var(--mz-ink);
+  stroke-width: 1.5;
+}
+.mz-demo .node.decision path {
+  fill: var(--mz-marker);
+  stroke: var(--mz-ink);
+}
+.dark .mz-demo .node.decision path {
+  fill: #3a3410;
+}
+.mz-demo .node text,
+.mz-demo .edge-label {
+  font: 600 15px var(--mz-font);
+  fill: var(--mz-ink);
+}
+.mz-demo .edge-label {
+  font-size: 13px;
+  font-weight: 500;
+  fill: var(--mz-graphite);
+}
+.mz-demo .edge {
+  fill: none;
+  stroke: var(--mz-graphite);
+  stroke-width: 1.5;
+}
+.mz-demo .arrow {
+  fill: var(--mz-graphite);
+}
+
+/* Before the paste: the diagram is waiting. */
+.mz-demo[data-state="idle"] .node,
+.mz-demo[data-state="idle"] .edge,
+.mz-demo[data-state="idle"] .arrow,
+.mz-demo[data-state="idle"] .edge-label {
+  opacity: 0;
+}
+.mz-demo[data-state="idle"] .mz-demo-code {
+  clip-path: inset(0 0 100% 0);
+}
+.mz-demo[data-state="drawn"] .mz-demo-hint,
+.mz-demo[data-state="pasting"] .mz-demo-hint {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mz-demo[data-state="pasting"] .mz-demo-code {
+  animation: mz-paste 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.mz-demo[data-state="pasting"] .node {
+  animation: mz-pop 420ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+  animation-delay: calc(500ms + var(--i, 0) * 160ms);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.mz-demo[data-state="pasting"] .edge {
+  stroke-dasharray: var(--len, 200);
+  stroke-dashoffset: var(--len, 200);
+  animation: mz-draw 420ms ease-out forwards;
+  animation-delay: calc(700ms + var(--i, 0) * 160ms);
+}
+.mz-demo[data-state="pasting"] .arrow,
+.mz-demo[data-state="pasting"] .edge-label {
+  animation: mz-fade 240ms ease-out both;
+  animation-delay: calc(1000ms + var(--i, 0) * 160ms);
+}
+
+@keyframes mz-paste {
+  from {
+    clip-path: inset(0 0 100% 0);
+    background: var(--mz-marker);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes mz-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes mz-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes mz-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mz-demo *,
+  .mz-demo {
+    animation: none !important;
+    transition: none !important;
+  }
+  .mz-demo .node,
+  .mz-demo .edge,
+  .mz-demo .arrow,
+  .mz-demo .edge-label {
+    opacity: 1 !important;
+    stroke-dashoffset: 0 !important;
+  }
+  .mz-demo .mz-demo-code {
+    clip-path: none !important;
+  }
+  .mz-demo .mz-demo-hint {
+    opacity: 0 !important;
+  }
+}
+
+/* ---------- The AI conversation block ---------- */
+
+.mz-chat {
+  margin-top: 32px;
+  display: grid;
+  gap: 14px;
+}
+.mz-say {
+  max-width: 34em;
+  padding: 14px 18px;
+  border-radius: 16px;
+  font-size: 16px;
+}
+.mz-say-you {
+  justify-self: end;
+  background: var(--mz-recall);
+  color: var(--mz-recall-ink);
+  border-bottom-right-radius: 4px;
+}
+.mz-say-ai {
+  justify-self: start;
+  background: var(--mz-sheet);
+  box-shadow: inset 0 0 0 1px var(--mz-rule);
+  border-bottom-left-radius: 4px;
+}
+.mz-steps {
+  justify-self: start;
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 4px 18px;
+  border-left: 2px solid var(--mz-rule);
+  display: grid;
+  gap: 6px;
+  font-size: 15px;
+  color: var(--mz-graphite);
+}
+.mz-steps li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.mz-steps svg {
+  color: var(--mz-recall);
+  flex: none;
+}
+.mz-steps b {
+  color: var(--mz-ink);
+  font-weight: 600;
+}
+.mz-aside {
+  margin-top: 20px;
+  font-size: 15px;
+  color: var(--mz-graphite);
+}
+
+/* ---------- The roles table ---------- */
+
+.mz-table {
+  margin-top: 28px;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 16px;
+}
+.mz-table th,
+.mz-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 12px 16px 12px 0;
+  border-bottom: 1px solid var(--mz-rule);
+}
+.mz-table th {
+  font-weight: 600;
+  width: 9em;
+}
+.mz-table td {
+  color: var(--mz-graphite);
+}
+
+/* ---------- The ending ---------- */
+
+.mz-end {
+  padding: clamp(32px, 6vw, 64px);
+  border-radius: 24px;
+  background: linear-gradient(135deg, var(--mz-cover) 0%, var(--mz-cover-2) 100%);
+  color: #ffffff;
+}
+.mz-end h2 {
+  font-size: clamp(44px, 7vw, 88px);
+  max-width: none;
+  letter-spacing: -0.04em;
+}
+.mz-end > p {
+  color: rgba(255, 255, 255, 0.8);
+}
+.mz-end .mz-btn-primary {
+  margin-top: 28px;
+  background: #ffffff;
+  color: #2a1f8f;
+}
+.mz-end .mz-btn-primary:hover {
+  background: var(--mz-marker);
+}
+
+.mz-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  justify-content: space-between;
+  margin-top: 48px;
+  padding-top: 24px;
+  border-top: 1px solid var(--mz-rule);
+  font-size: 14px;
+  color: var(--mz-graphite);
+}
+.mz-foot nav {
+  display: flex;
+  gap: 20px;
+}
+.mz-foot a {
+  text-decoration: none;
+}
+.mz-foot a:hover {
+  color: var(--mz-ink);
+}
+
+@media (max-width: 900px) {
+  .mz-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mz-tree {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  .mz {
+    font-size: 16px;
+  }
+  .mz-top-link {
+    padding: 8px;
+  }
+  .mz-callout-actions,
+  .mz-callout-actions .mz-btn {
+    width: 100%;
+  }
+}
+
+/* ---------- Log in and sign up ---------- */
+
+.mz-auth {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  min-height: 100dvh;
+}
+.mz-auth-side {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(20px, 3vw, 32px) clamp(20px, 5vw, 64px);
+}
+.mz-auth-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 400px;
+  margin: 0 auto;
+  padding: 48px 0;
+}
+.mz-auth h1 {
+  margin: 0;
+  font-size: clamp(36px, 4.4vw, 52px);
+  line-height: 1;
+  letter-spacing: -0.035em;
+  font-weight: 700;
+}
+.mz-auth-sub {
+  margin: 14px 0 32px;
+  color: var(--mz-graphite);
+  font-size: 17px;
+}
+.mz-auth-switch {
+  margin-top: 28px;
+  font-size: 15px;
+  color: var(--mz-graphite);
+}
+.mz-auth-switch a {
+  color: var(--mz-recall);
+  font-weight: 600;
+  text-decoration: none;
+}
+.mz-auth-switch a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The app's form controls, re-dressed in the brand, inside the auth column. */
+.mz-auth-form label {
+  color: var(--mz-ink);
+  font-size: 15px;
+  font-weight: 500;
+}
+.mz-auth-form input {
+  height: 48px;
+  font-size: 17px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--mz-sheet);
+  border-color: var(--mz-rule);
+  color: var(--mz-ink);
+}
+.mz-auth-form input:focus {
+  border-color: var(--mz-recall);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mz-recall) 22%, transparent);
+}
+.mz-auth-form button {
+  height: 48px;
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 10px;
+}
+.mz-auth-form button[type="submit"] {
+  background: var(--mz-recall);
+  color: var(--mz-recall-ink);
+}
+.mz-auth-form button[type="submit"]:hover {
+  background: var(--mz-recall-hover);
+}
+
+.mz-auth-art {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(32px, 5vw, 72px);
+  background: linear-gradient(150deg, var(--mz-cover) 0%, var(--mz-cover-2) 100%);
+  color: #ffffff;
+  overflow: hidden;
+}
+.mz-auth-art > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.mz-recall-card {
+  position: relative;
+  max-width: 440px;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 28px 28px 24px;
+  border-radius: 18px;
+  background: #fcfcff;
+  color: #1a1640;
+  box-shadow: 0 30px 60px -24px rgba(10, 6, 50, 0.6);
+  transform: rotate(-1.5deg);
+}
+.mz-recall-card h2 {
+  margin: 0 0 12px;
+  font-size: 26px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.mz-recall-card p {
+  margin: 0 0 10px;
+  font-size: 16px;
+  color: #3b3862;
+}
+.mz-recall-card .mz-mark {
+  color: #1a1640;
+  background-image: linear-gradient(100deg, transparent 0.2em, #f7e15a 0.2em, #f7e15a calc(100% - 0.15em), transparent calc(100% - 0.15em));
+}
+.mz-recall-path {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: #5d5a7e;
+}
+.mz-recall-caption {
+  position: relative;
+  max-width: 440px;
+  margin: 36px auto 0;
+  font-size: 19px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+@media (max-width: 900px) {
+  .mz-auth {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mz-auth-art {
+    display: none;
+  }
+}
+
+.mz-demo-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 14px 12px;
+}
+.mz-demo-replay {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mz-graphite);
+  font: 500 14px var(--mz-font);
+  cursor: pointer;
+}
+.mz-demo-replay:hover {
+  background: var(--mz-code);
+  color: var(--mz-ink);
+}

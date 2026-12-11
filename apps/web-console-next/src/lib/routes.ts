@@ -4,6 +4,7 @@
  */
 
 export const LOGIN_PATH = "/login";
+export const SIGNUP_PATH = "/signup";
 export const WELCOME_PATH = "/welcome";
 export const CREATE_WORKSPACE_PATH = "/create-workspace";
 export const OAUTH_CALLBACK_PATH = "/auth/callback";

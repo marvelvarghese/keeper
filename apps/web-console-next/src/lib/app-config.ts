@@ -13,7 +13,7 @@
 // what the rebrand rewrites, so they stay this tree's own identity.
 
 export interface AppConfig {
-  /** Product name as deployed (`keeper`); `appName()` is how it is shown. */
+  /** Product name as deployed (`memorize`); `appName()` is how it is shown. */
   productName: string;
   /** Marketing-facing product description (document metadata). */
   productDescription: string;
@@ -37,8 +37,8 @@ const BUILD_DEPLOY_ENV: string | undefined =
 
 /** This tree's own identity: what a deploy with no runtime `vars` serves. */
 export const DEFAULT_APP_CONFIG: AppConfig = {
-  productName: "keeper",
-  productDescription: "A workspace for notes and databases.",
+  productName: "memorize",
+  productDescription: "Pages for what your team needs to remember, shared with your AI.",
   workersDevSubdomain: "cookpool",
   apiWorkerPrefix: "keeper-api-edge",
   storagePrefix: "keeper.next",
@@ -128,7 +128,7 @@ export function setAppConfig(config: AppConfig): void {
 
 /**
  * The name the app shows: the product name with a capital first letter, so the
- * deployed `keeper` reads "Keeper" in the title, on the sign-in screen and in
+ * deployed `memorize` reads "Memorize" in the title, on the sign-in screen and in
  * the web manifest. A name that already has capitals is left as it is.
  */
 export function appName(config: AppConfig = appConfig()): string {

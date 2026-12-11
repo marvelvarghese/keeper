@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-10
+spec:
+  goal: The app is called Memorize, accepts the memorize.work domain, and greets signed-out people with a landing page and new log-in and sign-up pages.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/identity-worker
+    - specs/epics/keeper-release/epic.yaml
+    - tasks/KR-10.TaskContract.yaml
+  doneWhen:
+    - the app shows the name Memorize in titles, the manifest, the mark and the sign-in screens, and the deploy smoke test checks for it
+    - api-edge answers CORS for https://memorize.work, www. and app. on prod and stage.memorize.work on stage; identity accepts them as OAuth return origins
+    - a signed-out visit to / shows a landing page that only describes shipped features; a signed-in visit still goes straight into the app
+    - /login and /signup are redesigned and link to each other; both keep email-code and provider sign-in working
+    - typecheck, lint and the web-console-next and api-edge test suites pass, and next build succeeds
+  gates: []

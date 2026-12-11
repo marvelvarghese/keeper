@@ -12,7 +12,7 @@ spec:
       exitCriteria:
         - "a new person signs in on prod with an email code delivered to a real inbox, or with Google"
         - "the console answers on the owner's custom domain, and every URL of the leftover notepool build answers 404"
-      tasks: [KR-1, KR-2, KR-3]
+      tasks: [KR-1, KR-2, KR-3, KR-10]
     - name: "KR2 — import, export and templates"
       exitCriteria:
         - "a Notion export zip of 50 pages with nested pages, images and one database imports on prod with its tree and content intact"

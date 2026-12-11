@@ -1,8 +1,23 @@
+import type { Metadata } from "next";
 import { RootRedirect } from "@/components/auth/root-redirect";
+import { Landing } from "@/components/marketing/landing";
+import { appConfig, appName } from "@/lib/app-config";
 
-// The app's root only redirects, so its title is the layout's default,
-// "Keeper". Its server-rendered document still carries the app's name in
+export async function generateMetadata(): Promise<Metadata> {
+  const name = appName(appConfig());
+  return { title: { absolute: `${name}: pages for what your team needs to remember` } };
+}
+
+// Signed out: the landing page. Signed in: straight into the app (the landing
+// is hidden before first paint and <RootRedirect> navigates). The server
+// renders the landing either way, so the document carries the app's name in
 // <head>, which is what the deploy smoke test reads.
 export default function RootPage() {
-  return <RootRedirect />;
+  const config = appConfig();
+  return (
+    <>
+      <Landing name={appName(config)} storagePrefix={config.storagePrefix} />
+      <RootRedirect />
+    </>
+  );
 }
