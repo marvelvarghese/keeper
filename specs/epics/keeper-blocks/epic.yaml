@@ -12,7 +12,7 @@ spec:
       exitCriteria:
         - "on stage a page laid out in two columns with a table of contents and an equation reloads intact, and get_page over MCP shows all three"
         - "a tab running an older app build opens a page with a newer block read-only instead of deleting the block"
-      tasks: [KB-1, KB-2, KB-3]
+      tasks: [KB-1, KB-2, KB-3, KB-8]
     - name: "KB2 — synced blocks and embeds"
       exitCriteria:
         - "editing a synced block on one page changes it on the two other pages that hold it"

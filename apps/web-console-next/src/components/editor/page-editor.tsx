@@ -6,7 +6,7 @@ import "./editor.css";
 import * as React from "react";
 import * as Y from "yjs";
 import { useTheme } from "next-themes";
-import { Bookmark, FileText, MessageSquareQuote } from "lucide-react";
+import { Bookmark, FileText, MessageSquareQuote, Workflow } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { withCollaboration } from "@blocknote/core/yjs";
 import { syntaxHighlighter } from "@blocknote/code-block";
@@ -24,6 +24,7 @@ import { REMOTE_ORIGIN, type DocSyncStatus } from "@/lib/doc-sync";
 import { loadSeededDoc } from "@/lib/doc-seed";
 import { isEmptyParagraphBlock, parseBareHttpUrl } from "@/lib/bookmark";
 import { createFileUrlCache, validateUploadSize } from "@/lib/files";
+import { MERMAID_LANGUAGE, MERMAID_STARTER } from "@/lib/mermaid";
 import { useSession } from "@/lib/session";
 import { keeperAppSchema } from "./schema";
 import { useDocSync } from "./use-doc-sync";
@@ -298,12 +299,31 @@ function LoadedEditor({
           setBookmarkPrompt({ afterBlockId: current.id, url: "", submitting: false });
         },
       };
-      // "Page", "Callout", and "Bookmark" join Basic blocks.
+      const diagram: DefaultReactSuggestionItem = {
+        title: "Diagram",
+        subtext: "Draw a flowchart, sequence or other diagram with Mermaid",
+        aliases: ["diagram", "mermaid", "flowchart", "chart", "graph", "sequence"],
+        group: "Basic blocks",
+        icon: <Workflow size={18} />,
+        onItemClick: () => {
+          const current = editor.getTextCursorPosition().block;
+          const block = {
+            type: "codeBlock",
+            props: { language: MERMAID_LANGUAGE },
+            content: MERMAID_STARTER,
+          };
+          // Turn an empty paragraph into the diagram in place, as BlockNote's
+          // own items do: updateBlock keeps the block's id and its children.
+          const target = isEmptyParagraphBlock(current)
+            ? editor.updateBlock(current, block)
+            : editor.insertBlocks([block], current, "after")[0];
+          if (target) editor.setTextCursorPosition(target, "end");
+        },
+      };
+      // "Page", "Callout", "Bookmark" and "Diagram" join Basic blocks.
+      const ours = [page, callout, bookmark, diagram];
       const at = items.findIndex((i) => i.group !== items[0]?.group);
-      const all =
-        at < 0
-          ? [...items, page, callout, bookmark]
-          : [...items.slice(0, at), page, callout, bookmark, ...items.slice(at)];
+      const all = at < 0 ? [...items, ...ours] : [...items.slice(0, at), ...ours, ...items.slice(at)];
       return filterSuggestionItems(all, query);
     },
     [editor, onCreateSubpage, onSubpageLinked],
