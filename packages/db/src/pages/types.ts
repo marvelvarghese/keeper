@@ -280,6 +280,13 @@ export interface PagesRepository {
   /** True if `targetPageId` is `rootPageId` or a descendant of it within `orgId`. */
   isPageInSubtree(orgId: Uuid, rootPageId: Uuid, targetPageId: Uuid): Promise<PagesResult<boolean>>;
 
+  /** Case-insensitive title substring search on live pages, newest first. */
+  searchPagesByTitle(
+    orgId: Uuid,
+    query: string,
+    opts: { limit: number; rootPageId?: Uuid },
+  ): Promise<PagesResult<Page[]>>;
+
   /** The page and its stored document in one read; `not_found` when the page is not in the org. */
   getPageDoc(orgId: Uuid, pageId: Uuid): Promise<PagesResult<StoredPageDoc>>;
   /**

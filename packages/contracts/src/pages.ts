@@ -76,6 +76,8 @@ export const PAGE_ERROR_CODES = {
   FILE_TOO_LARGE: "file_too_large",
   /** 415 — an upload is missing a usable Content-Type. */
   UNSUPPORTED_MEDIA: "unsupported_media",
+  /** 404 — a block id that does not exist in the page's document. */
+  BLOCK_NOT_FOUND: "block_not_found",
 } as const;
 
 export type PageErrorCode = (typeof PAGE_ERROR_CODES)[keyof typeof PAGE_ERROR_CODES];
@@ -402,4 +404,33 @@ export interface ResolveAgentTokenRequest {
 
 export interface ResolveAgentTokenResponse {
   connection: PublicAgentConnection;
+}
+
+// ── Block-level reads and writes (KM-3) ──────────────────────
+
+export interface GetPageContentResponse {
+  blocks: unknown[];
+  seq: number;
+}
+
+export interface AppendBlocksRequest {
+  blocks: PageBlockInput[];
+  afterBlockId?: string;
+}
+
+export interface AppendBlocksResponse {
+  seq: number;
+  blockIds: string[];
+}
+
+export interface UpdateBlockRequest {
+  block: PageBlockInput;
+}
+
+export interface UpdateBlockResponse {
+  seq: number;
+}
+
+export interface DeleteBlockResponse {
+  seq: number;
 }

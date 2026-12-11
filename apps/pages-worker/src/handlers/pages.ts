@@ -192,6 +192,52 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
   if (bindings instanceof Response) return bindings;
 
   const url = new URL(ctx.request.url);
+  const rawQuery = url.searchParams.get("q");
+  if (rawQuery !== null) {
+    const query = rawQuery.trim();
+    if (query.length > 200) {
+      return validationError(requestId, { q: ["Must be at most 200 characters"] });
+    }
+    const rawLimit = url.searchParams.get("limit");
+    let searchLimit = 20;
+    if (rawLimit !== null) {
+      const parsed = Number(rawLimit);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 20) {
+        return validationError(requestId, { limit: ["Must be an integer between 1 and 20"] });
+      }
+      searchLimit = parsed;
+    }
+    if (query.length === 0) {
+      return withDatabase(bindings.db, requestId, async () => {
+        if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId))) return denied(requestId);
+        return Response.json(
+          { data: { pages: [] }, meta: { requestId, cursor: null } },
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      });
+    }
+    return withDatabase(bindings.db, requestId, async (repo) => {
+      const confinedRoot = actor.agent?.rootPageId ?? undefined;
+      const [allowed, results] = await Promise.all([
+        isAllowed(bindings, actor, orgId, "page.read", requestId),
+        repo.searchPagesByTitle(
+          orgId,
+          query,
+          confinedRoot ? { limit: searchLimit, rootPageId: confinedRoot } : { limit: searchLimit },
+        ),
+      ]);
+      if (!allowed) return denied(requestId);
+      if (!results.ok) return unavailable(requestId);
+      return Response.json(
+        {
+          data: { pages: results.value.map((p) => toPublicPage(p, actor.agent?.rootPageId)) },
+          meta: { requestId, cursor: null },
+        },
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+  }
+
   const paging = parsePageParams(url, decodePositionCursor);
   if (!paging.ok) return validationError(requestId, { [paging.field]: [paging.reason] });
 

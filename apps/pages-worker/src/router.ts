@@ -18,7 +18,16 @@ import {
   handleListTrash,
   handlePutFavorite,
 } from "./handlers/collections.js";
-import { handleGetDoc, handleListBlocks, handleMergeDoc, handleSeedDoc } from "./handlers/doc.js";
+import {
+  handleAppendBlocks,
+  handleDeleteBlock,
+  handleGetContent,
+  handleGetDoc,
+  handleListBlocks,
+  handleMergeDoc,
+  handleSeedDoc,
+  handleUpdateBlock,
+} from "./handlers/doc.js";
 import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
@@ -141,6 +150,7 @@ const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
+type PageBlockHandler = (ctx: RouteContext, pageId: Uuid, blockId: string) => Promise<Response>;
 type FileHandler = (ctx: RouteContext, fileId: Uuid) => Promise<Response>;
 type AgentConnectionHandler = (ctx: RouteContext, connectionId: Uuid) => Promise<Response>;
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
@@ -156,7 +166,15 @@ const PAGE: Partial<Record<Method, PageHandler>> = {
 };
 const PAGE_RESTORE: Partial<Record<Method, PageHandler>> = { POST: handleRestorePage };
 const PAGE_DOC: Partial<Record<Method, PageHandler>> = { GET: handleGetDoc, POST: handleMergeDoc };
-const PAGE_BLOCKS: Partial<Record<Method, PageHandler>> = { GET: handleListBlocks };
+const PAGE_CONTENT: Partial<Record<Method, PageHandler>> = { GET: handleGetContent };
+const PAGE_BLOCKS: Partial<Record<Method, PageHandler>> = {
+  GET: handleListBlocks,
+  POST: handleAppendBlocks,
+};
+const PAGE_BLOCK: Partial<Record<Method, PageBlockHandler>> = {
+  PATCH: handleUpdateBlock,
+  DELETE: handleDeleteBlock,
+};
 const PAGE_SEED: Partial<Record<Method, PageHandler>> = { POST: handleSeedDoc };
 const PAGE_FILES: Partial<Record<Method, PageHandler>> = { POST: handleUploadFile };
 const FILE: Partial<Record<Method, FileHandler>> = { GET: handleGetFile };
@@ -179,6 +197,7 @@ const AGENT_CONNECTION: Partial<Record<Method, AgentConnectionHandler>> = {
 interface Matched {
   collection?: Partial<Record<Method, CollectionHandler>>;
   page?: { handlers: Partial<Record<Method, PageHandler>>; publicId: string };
+  pageBlock?: { handlers: Partial<Record<Method, PageBlockHandler>>; publicId: string; blockId: string };
   file?: { handlers: Partial<Record<Method, FileHandler>>; publicId: string };
   agentConnection?: { handlers: Partial<Record<Method, AgentConnectionHandler>>; publicId: string };
 }
@@ -186,14 +205,27 @@ interface Matched {
 function match(resource: string, rest: string | undefined): Matched | null {
   const segments = rest ? rest.split("/") : [];
   if (segments.some((segment) => segment.length === 0)) return null;
-  const [first, second, ...more] = segments;
+  const [first, second, third, ...more] = segments;
 
   if (resource === "pages") {
     if (first === undefined) return { collection: PAGES };
     if (second === undefined) return { page: { handlers: PAGE, publicId: first } };
-    if (more.length > 0) return null;
+    if (third !== undefined) {
+      if (more.length > 0) return null;
+      if (second === "blocks") {
+        let blockId: string;
+        try {
+          blockId = decodeURIComponent(third);
+        } catch {
+          return null;
+        }
+        return { pageBlock: { handlers: PAGE_BLOCK, publicId: first, blockId } };
+      }
+      return null;
+    }
     if (second === "restore") return { page: { handlers: PAGE_RESTORE, publicId: first } };
     if (second === "doc") return { page: { handlers: PAGE_DOC, publicId: first } };
+    if (second === "content") return { page: { handlers: PAGE_CONTENT, publicId: first } };
     if (second === "blocks") return { page: { handlers: PAGE_BLOCKS, publicId: first } };
     if (second === "seed") return { page: { handlers: PAGE_SEED, publicId: first } };
     if (second === "files") return { page: { handlers: PAGE_FILES, publicId: first } };
@@ -287,6 +319,19 @@ export async function route(request: Request, env: Env): Promise<Response> {
       const connectionId = parseAgentConnectionPublicId(publicId);
       if (!connectionId) return pageNotFound(requestId);
       return await handler({ request, env, requestId, actor, orgId }, connectionId);
+    }
+
+    if (matched.pageBlock) {
+      const { handlers, publicId, blockId } = matched.pageBlock;
+      const handler = handlers[method];
+      if (!handler) return methodNotAllowed(requestId);
+      const baseActor = resolveActor(request);
+      if (!baseActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const actor = await attachAgentContext(request, env, orgId, baseActor, resource, requestId);
+      if (actor instanceof Response) return actor;
+      const pageId = parsePagePublicId(publicId);
+      if (!pageId) return pageNotFound(requestId);
+      return await handler({ request, env, requestId, actor, orgId }, pageId, blockId);
     }
 
     const { handlers, publicId } = matched.page!;

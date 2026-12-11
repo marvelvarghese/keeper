@@ -77,6 +77,7 @@ describe("contracts: pages constants", () => {
       DOC_TOO_LARGE: "doc_too_large",
       FILE_TOO_LARGE: "file_too_large",
       UNSUPPORTED_MEDIA: "unsupported_media",
+      BLOCK_NOT_FOUND: "block_not_found",
     });
     const baseline = Object.values(ERROR_CODES) as string[];
     for (const code of Object.values(PAGE_ERROR_CODES)) expect(baseline).not.toContain(code);
