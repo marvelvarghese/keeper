@@ -49,6 +49,7 @@ spec:
     - component: metering-worker
     - component: notifications-worker
     - component: pages-worker
+    - component: mcp-worker
     - component: policy-worker
       mode: enforced
       modeRules:

@@ -15,7 +15,8 @@
     // so it ships "false": members, invitations, API keys, projects, usage,
     // webhooks and integrations all route. "true" would 404 them at the edge
     // (src/solo-mode.ts). Must match identity-worker and membership-worker.
-    "SOLO_MODE": "false"
+    "SOLO_MODE": "false",
+    "MCP_ENABLED": "true"
   },
   "durable_objects": {
     "bindings": [
@@ -30,7 +31,8 @@
       "vars": {
         "ENVIRONMENT": "dev",
         "CONSOLE_CUSTOM_DOMAIN": "",
-        "SOLO_MODE": "false"
+        "SOLO_MODE": "false",
+        "MCP_ENABLED": "true"
       },
       "durable_objects": {
         "bindings": [
@@ -45,7 +47,8 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "CONSOLE_CUSTOM_DOMAIN": "stage.keeper.example.com",
-        "SOLO_MODE": "false"
+        "SOLO_MODE": "false",
+        "MCP_ENABLED": "true"
       },
       "d1_databases": [
         {
@@ -104,6 +107,10 @@
         {
           "binding": "PAGES_WORKER",
           "service": "keeper-pages-worker-stage"
+        },
+        {
+          "binding": "MCP_WORKER",
+          "service": "keeper-mcp-worker-stage"
         }
       ],
       "durable_objects": {
@@ -119,7 +126,8 @@
       "vars": {
         "ENVIRONMENT": "prod",
         "CONSOLE_CUSTOM_DOMAIN": "prod.keeper.example.com",
-        "SOLO_MODE": "false"
+        "SOLO_MODE": "false",
+        "MCP_ENABLED": "false"
       },
       "d1_databases": [
         {
@@ -178,6 +186,10 @@
         {
           "binding": "PAGES_WORKER",
           "service": "keeper-pages-worker-prod"
+        },
+        {
+          "binding": "MCP_WORKER",
+          "service": "keeper-mcp-worker-prod"
         }
       ],
       "durable_objects": {

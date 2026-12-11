@@ -62,7 +62,8 @@ export type RouteFamily =
   | "pages_doc"
   | "files"
   | "files_read"
-  | "invitation";
+  | "invitation"
+  | "mcp";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -157,6 +158,11 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   invitation: {
     identity: { limit: 10, windowSec: 60 },
     org: { limit: 60, windowSec: 60 },
+  },
+  // `POST /mcp` (keeper-mcp design §9): keyed on bearer token hash (no org in path).
+  mcp: {
+    identity: { limit: 120, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
   },
 };
 

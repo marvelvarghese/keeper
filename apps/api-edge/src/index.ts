@@ -7,6 +7,7 @@ import { isAuthRoute, handleAuthRoute } from "./auth-facade";
 import { isOrgRoute, handleOrgRoute } from "./org-facade";
 import { isProjectRoute, handleProjectRoute } from "./project-facade";
 import { isPagesRoute, handlePagesRoute } from "./pages-facade";
+import { isMcpRoute, handleMcpRoute } from "./mcp-facade";
 import { isPublicFileContentRoute, handlePublicFileContentRoute } from "./files-facade";
 import { isAuditRoute, handleAuditRoute } from "./audit-facade";
 import { isConfigRoute, handleConfigRoute } from "./config-facade";
@@ -30,17 +31,26 @@ export { RateLimiterDO } from "./rate-limit-do";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const preflight = handlePreflight(request, env);
-    if (preflight) return preflight;
-
     const url = new URL(request.url);
     const requestId = resolveRequestId(request);
 
+    if (url.pathname === "/health") {
+      return applyCorsHeaders(await handleHealth(env), request, env);
+    }
+
+    // MCP Streamable HTTP endpoint (keeper-mcp design §7 & §9): dispatched
+    // first after /health, bypassing app-origin CORS preflight/headers and
+    // session resolveActor.
+    if (isMcpRoute(url.pathname)) {
+      return handleMcpRoute(request, env, requestId, url.pathname);
+    }
+
+    const preflight = handlePreflight(request, env);
+    if (preflight) return preflight;
+
     let response: Response;
 
-    if (url.pathname === "/health") {
-      response = await handleHealth(env);
-    } else if (isSoloMode(env) && isSoloSuppressed(url.pathname, request.method)) {
+    if (isSoloMode(env) && isSoloSuppressed(url.pathname, request.method)) {
       // M0 / Solo profile: org/team/project and platform-plumbing surfaces are
       // hidden. Suppress at the edge before any facade dispatch — the route
       // reads as "not found" to the single-user surface. Flip SOLO_MODE off and
