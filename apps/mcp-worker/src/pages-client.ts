@@ -376,7 +376,7 @@ export class PagesClient {
     const params = new URLSearchParams();
     if (parentId !== undefined) {
       assertSafeId(parentId, "parentId");
-      params.set("parentId", parentId);
+      params.set("parent", parentId);
     }
     const qs = params.toString();
     return this.requestPages<ListPagesResponse>(
@@ -473,8 +473,8 @@ export class PagesClient {
       payload.afterId = afterId;
     }
     return this.requestPages<{ page: PublicPage }>(
-      "POST",
-      `${this.orgBase()}/pages/${encodeURIComponent(pageId)}/move`,
+      "PATCH",
+      `${this.orgBase()}/pages/${encodeURIComponent(pageId)}`,
       payload,
     );
   }

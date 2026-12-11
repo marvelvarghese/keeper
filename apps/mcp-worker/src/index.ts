@@ -23,8 +23,6 @@ import {
 } from "./pages-client.js";
 import { handleMcpPost } from "./server.js";
 
-const KPA_PREFIX = "kpa_";
-const MAX_TOKEN_LENGTH = 256;
 export const MAX_MCP_BODY_BYTES = 524_288; // 512 KiB
 
 function jsonResponse(
@@ -42,17 +40,15 @@ function jsonResponse(
   });
 }
 
+const KPA_TOKEN_RE = /^kpa_[A-Za-z0-9_.-]{1,252}$/;
+
 function extractBearerKpaToken(request: Request): string | null {
   const auth = request.headers.get("authorization");
   if (!auth) return null;
   const match = /^Bearer\s+(\S+)$/i.exec(auth.trim());
   if (!match || !match[1]) return null;
   const token = match[1];
-  if (
-    !token.startsWith(KPA_PREFIX) ||
-    token.length <= KPA_PREFIX.length ||
-    token.length > MAX_TOKEN_LENGTH
-  ) {
+  if (!KPA_TOKEN_RE.test(token)) {
     return null;
   }
   return token;
@@ -393,17 +389,8 @@ export async function route(
         );
       }
 
-      if (request.method !== "POST") {
-        return jsonResponse(
-          { error: { code: "method_not_allowed", message: "Method not allowed" } },
-          405,
-          { allow: "POST" },
-        );
-      }
-
-      const parsed = await parseMcpJsonBody(request);
-      if (!parsed.ok) return parsed.response;
-
+      // Authenticate BEFORE reading/parsing the request body (KM-9 L-1) so
+      // unauthenticated callers cannot force 512 KiB buffering/JSON parsing.
       let connection: PublicAgentConnection | null;
       try {
         connection = await resolveAgentToken(env, token, requestId);
@@ -423,18 +410,7 @@ export async function route(
         );
       }
 
-      try {
-        return await handleMcpPost(request, parsed.body, connection, env, requestId);
-      } catch {
-        return jsonResponse(
-          {
-            jsonrpc: "2.0",
-            error: { code: -32603, message: "Internal MCP server error" },
-            id: null,
-          },
-          500,
-        );
-      }
+      return dispatchMcpWithConnection(request, connection, env, requestId);
     }
   }
 

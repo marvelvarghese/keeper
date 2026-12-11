@@ -289,10 +289,17 @@ export async function handleAgentConnectRoute(
     return jsonNoStore({ data: decision, meta: { requestId } }, 200);
   }
 
-  // Approve: validate request body
+  // Approve: validate request body with an explicit 8 KiB cap (KM-9 I-1)
   let body: Record<string, unknown>;
   try {
-    const parsed = (await request.json()) as unknown;
+    const rawText = await request.text();
+    if (new TextEncoder().encode(rawText).byteLength > 8_192) {
+      return jsonNoStore(
+        { error: { code: "payload_too_large", message: "Approval payload too large" } },
+        413,
+      );
+    }
+    const parsed = JSON.parse(rawText) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return jsonNoStore(
         { error: { code: "validation_error", message: "JSON object required" } },

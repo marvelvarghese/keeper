@@ -60,16 +60,19 @@ export function toPublicBlock(block: BlockRow): PublicBlock {
   };
 }
 
-export function toPublicFavorite(favorite: Favorite): PublicFavorite {
+export function toPublicFavorite(favorite: Favorite, confinedRootId?: string | null): PublicFavorite {
   return {
-    page: toPublicPage(favorite.page),
+    page: toPublicPage(favorite.page, confinedRootId),
     position: favorite.position,
     createdAt: favorite.createdAt.toISOString(),
   };
 }
 
-export function toPublicRecent(recent: Recent): PublicRecent {
-  return { page: toPublicPage(recent.page), visitedAt: recent.visitedAt.toISOString() };
+export function toPublicRecent(recent: Recent, confinedRootId?: string | null): PublicRecent {
+  return {
+    page: toPublicPage(recent.page, confinedRootId),
+    visitedAt: recent.visitedAt.toISOString(),
+  };
 }
 
 export function toPublicFile(file: PageFile): PublicFile {

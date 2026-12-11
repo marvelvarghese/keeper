@@ -7,11 +7,7 @@ import {
   McpServer,
   ResourceTemplate,
 } from "@modelcontextprotocol/sdk/server/mcp.js";
-import {
-  blocksToMarkdown,
-  markdownToBlocks,
-  type MarkdownBlock,
-} from "@saas/blocks/markdown";
+import type { MarkdownBlock } from "@saas/blocks/markdown";
 import type { PublicPage } from "@saas/contracts/pages";
 import { z } from "zod";
 import type { Env } from "./env.js";
@@ -21,6 +17,11 @@ import {
   UNTRUSTED_CONTENT_NOTICE,
 } from "./envelope.js";
 import { IdempotencyError, runIdempotentWrite } from "./idempotency.js";
+import {
+  MarkdownLimitError,
+  parseSafeMarkdown,
+  renderSafeMarkdown,
+} from "./markdown-guard.js";
 import { PagesClient, PagesClientError } from "./pages-client.js";
 
 export const READ_TOOL_NAMES = [
@@ -156,7 +157,11 @@ function errText(message: string): ToolResult {
 }
 
 function formatError(err: unknown): ToolResult {
-  if (err instanceof PagesClientError || err instanceof IdempotencyError) {
+  if (
+    err instanceof PagesClientError ||
+    err instanceof IdempotencyError ||
+    err instanceof MarkdownLimitError
+  ) {
     return errText(err.message);
   }
   return errText("An unexpected error occurred while running this tool.");
@@ -312,7 +317,7 @@ export function registerKeeperTools(
           client.getPageContent(pageId),
         ]);
         const url = await client.pageUrl(detail.page.id);
-        const markdown = blocksToMarkdown(
+        const markdown = renderSafeMarkdown(
           content.blocks as readonly MarkdownBlock[],
           { includeBlockIds: true },
         );
@@ -361,10 +366,10 @@ export function registerKeeperTools(
           idempotencyKey,
           { title, parentId, markdown },
           async () => {
-            // Parse Markdown before creating the page so malformed input never
-            // leaves an orphaned empty page.
+            // Parse Markdown before creating the page so malformed or oversized
+            // input never leaves an orphaned empty page.
             const parsedBlocks =
-              markdown && markdown.trim().length > 0 ? markdownToBlocks(markdown) : [];
+              markdown && markdown.trim().length > 0 ? parseSafeMarkdown(markdown) : [];
 
             const created = await client.createPage(
               parentId !== undefined ? { title, parentId } : { title },
@@ -418,7 +423,7 @@ export function registerKeeperTools(
           idempotencyKey,
           { pageId, markdown, afterBlockId },
           async () => {
-            const blocks = markdownToBlocks(markdown);
+            const blocks = parseSafeMarkdown(markdown);
             if (blocks.length === 0) {
               throw new PagesClientError(
                 "Markdown produced no blocks to append.",
@@ -455,7 +460,7 @@ export function registerKeeperTools(
           idempotencyKey,
           { pageId, blockId, markdown },
           async () => {
-            const blocks = markdownToBlocks(markdown);
+            const blocks = parseSafeMarkdown(markdown);
             if (blocks.length !== 1) {
               throw new PagesClientError(
                 `update_block requires Markdown for exactly one block (got ${blocks.length}). Use append_blocks to add multiple blocks.`,
@@ -583,7 +588,7 @@ export function registerKeeperResources(
         client.getPage(pageId),
         client.getPageContent(pageId),
       ]);
-      const markdown = blocksToMarkdown(
+      const markdown = renderSafeMarkdown(
         content.blocks as readonly MarkdownBlock[],
         { includeBlockIds: true },
       );
