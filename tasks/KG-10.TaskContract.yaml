@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-10
+spec:
+  goal: "A meeting can be created, recorded and enhanced offline: chunks wait in a local audio store and replay through the outbox on reconnect."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-10.TaskContract.yaml"
+  doneWhen:
+    - "meeting.create, audio.upload, meeting.stop and meeting.enhance are outbox ops replayed in order with Idempotency-Key"
+    - "chunks live in keeper:<usr>:<org>:audio and are deleted locally after a 2xx"
+    - "on stage offline: create, record five minutes, type notes; on reconnect transcript and Enhance arrive"
+    - "sign-out removes the audio store; a refused chunk is dropped with one toast and never retried as another user"
+  gates: []

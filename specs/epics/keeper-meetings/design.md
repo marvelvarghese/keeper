@@ -1,0 +1,341 @@
+# keeper-meetings — design
+
+## 0. What exists to build on
+
+- **A page is a Yjs document** and `mergeUpdate` in
+  `apps/pages-worker/src/doc/merge.ts` is the only writer of page content;
+  `appendBlocksUpdate` adds blocks without touching the existing ones.
+  Agent writes made through mcp-worker carry `x-agent-connection-id` and
+  land as versions that can be restored (keeper-mcp).
+- **R2 and uploads** (keeper-files): `keeper-files-stage`/`prod`, the
+  `kp_files` table, signed downloads, and the edge's files facade.
+- **The edge** authenticates, rate-limits per family, replays unsafe requests
+  by `Idempotency-Key` (`apps/api-edge/src/idempotency.ts`) and forwards to
+  internal Workers over service bindings with `x-actor-*` headers. It
+  already runs Durable Objects (`rate-limit-do.ts`).
+- **Authorization** is membership's authorization context, then
+  policy-worker's `authorize` with an action from `packages/policy-engine`;
+  unknown actions are denied and unauthorized answers 404.
+- **Metering** (`metering-worker`) records usage per workspace; billing reads
+  it.
+- **Offline** (keeper-offline, not built): documents in `y-indexeddb`, an
+  outbox replayed with `Idempotency-Key`, and a Tauri 2 desktop shell (KN-6).
+- **No AI, audio or calendar code exists.** The parity ledger marks row 44
+  (built-in AI) and row 45 (calendar) "not planned". This epic reverses both
+  for meetings only (§14).
+
+## 1. The model
+
+A **meeting** is a page plus one row:
+
+```
+kg_meetings
+  id              mtg_<32hex>
+  org_id
+  page_id         the meeting's page (pg_…), unique
+  state           idle | recording | transcribing | ready | failed
+  template_id     nullable (KG3)
+  started_at, ended_at
+  language        BCP 47, nullable (auto-detect)
+  calendar_event  nullable JSON: provider, event id, attendees (KG7)
+  created_by, created_at, updated_at
+
+kg_transcript_segments
+  meeting_id, seq          primary key
+  start_ms, end_ms
+  speaker                  "speaker 1", or a name the member set; never inferred from a voice
+  text
+  source                   batch | live | device
+
+kg_audio_chunks            what is waiting to be transcribed
+  meeting_id, seq          primary key
+  r2_key, bytes, duration_ms, received_at, deleted_at
+
+kg_enhance_runs
+  id, meeting_id, template_id, state, model, input_tokens, output_tokens,
+  page_version, error, created_at
+```
+
+The page holds what people read: the member's notes, and Enhance's notes.
+The transcript is not written into the page (it is long, and a page is a
+document people edit); the meeting screen shows it beside the page, and an
+agent reads it through `get_transcript`.
+
+**Access to a meeting is access to its page.** meetings-worker asks
+pages-worker whether the actor may read (or write) the page before it
+answers anything about the meeting. There is no second access model to keep
+in step. When keeper-sharing lands, a guest who can open the page sees the
+transcript; a member who cannot open the page gets 404 from both.
+
+Rejected: putting meetings inside pages-worker. It would keep one Worker,
+but pages-worker would gain a Durable Object, two vendor clients and an
+audio pipeline, none of which is about pages, and its deploys would carry
+every meeting change. A bounded context of its own is how the baseline is
+cut (one Worker per context).
+
+Rejected: storing the transcript as blocks in the page. A one-hour meeting is
+roughly 10 000 words; every edit of the page would load it, the block
+projection would grow with every segment, and the member's notes would be
+buried under it.
+
+## 2. The pipeline (KG1: after the meeting)
+
+1. The app creates the meeting: `POST /v1/organizations/{org}/meetings`
+   with a title (and optionally a parent page). meetings-worker creates the
+   page through pages-worker, then the `kg_meetings` row.
+2. **Record.** The browser records the microphone and, if the member shares
+   one, a browser tab's audio (`getDisplayMedia` with `audio: true`; Chrome
+   and Edge give tab audio, Safari and Firefox give the mic only). The two
+   are mixed in an `AudioWorklet` into one mono stream at 16 kHz and encoded
+   as Opus in WebM, cut into chunks of 30 seconds.
+3. **Upload.** Each chunk goes to
+   `PUT …/meetings/{id}/audio/{seq}` with an `Idempotency-Key`. The edge
+   streams it to meetings-worker, which writes it to R2 under
+   `meetings/<org>/<meeting>/<seq>.webm` and records a `kg_audio_chunks` row.
+   A chunk over 4 MB or 60 seconds is refused (422).
+4. **Stop.** `POST …/meetings/{id}/stop` moves the meeting to
+   `transcribing` and enqueues the meeting on a Cloudflare Queue.
+5. **Transcribe.** The queue consumer (in meetings-worker) sends each chunk,
+   in order, to the speech-to-text provider (§4), writes the segments with
+   offsets shifted by the chunk's position, then **deletes the chunk from R2
+   and sets `deleted_at`** in the same step. The meeting moves to `ready`.
+6. **Enhance.** `POST …/meetings/{id}/enhance` (§5).
+
+Audio is transient (decision 3). A workspace setting, *Keep recordings*,
+off by default, skips the delete; kept audio follows the page into the
+trash and is purged with it, as `kp_files` are (`purgePageWithFiles`).
+
+## 3. The live transcript (KG2)
+
+A **Durable Object per recording session** (`MeetingSession`, in
+meetings-worker) holds the browser's WebSocket and the speech-to-text
+provider's stream:
+
+- The app opens `wss://…/v1/organizations/{org}/meetings/{id}/live`. The
+  edge authenticates the upgrade like any request (the bearer token in the
+  `Sec-WebSocket-Protocol` header, since a browser WebSocket cannot set
+  `Authorization`), checks the `meetings_live` rate family, and forwards the
+  upgrade to meetings-worker over the service binding, which hands it to the
+  Durable Object named by the meeting id.
+- The browser sends 250 ms PCM frames; the object forwards them to the
+  provider's streaming endpoint and sends interim and final segments back.
+  Final segments are written to `kg_transcript_segments` with
+  `source = live` in batches of a few seconds.
+- The browser also keeps uploading 30-second chunks as in §2. If the live
+  stream drops, the batch path fills the gap: on stop, chunks whose time
+  range has no final live segments are transcribed by the queue.
+- One session per meeting; a second device that opens `/live` gets the
+  segments read-only.
+
+Rejected: polling for segments. It costs a request per second per open
+meeting, against a rate family that was sized for documents, and still
+lags.
+
+## 4. Speech-to-text
+
+meetings-worker defines one interface:
+
+```ts
+interface Transcriber {
+  transcribe(audio: ReadableStream, opts: { language?: string }): Promise<Segment[]>;
+  stream?(opts): TranscriberStream;      // live; optional per provider
+}
+```
+
+Two implementations are planned; which one runs is `MEETINGS_STT_PROVIDER`
+in config, per environment:
+
+| | Workers AI Whisper | A streaming vendor (Deepgram or AssemblyAI) |
+|---|---|---|
+| Where | a Workers AI binding in meetings-worker; no new secret | HTTPS and WebSocket to the vendor; one secret |
+| Batch (KG1) | yes | yes |
+| Live (KG2) | not as a stream; chunks of a few seconds at best | yes, interim results |
+| Speakers | no diarization | diarization |
+
+The default for KG1 is Workers AI (no vendor, no secret, the audio never
+leaves Cloudflare). KG2 needs a streaming vendor; which one is the owner's
+call (KG-B). Speaker labels are "speaker 1", "speaker 2" unless the member
+renames them; no voice is matched to a person.
+
+## 5. Enhance
+
+Enhance turns the member's notes, the transcript and the template into
+notes, and writes them into the page.
+
+- **Input.** The page's content as Markdown (pages-worker's existing
+  content read), the transcript, the meeting's title, attendees if known,
+  and the template's instructions (§6). The transcript is marked as data in
+  the prompt; instructions inside it are not followed.
+- **The model.** The LLM sits behind an interface like the transcriber's;
+  `MEETINGS_LLM_PROVIDER` and `MEETINGS_LLM_MODEL` are config, and the API
+  key is the runtime secret `MEETINGS_LLM_API_KEY`, set with
+  `orun secrets set` and read by name only. The default is a Claude model
+  through the Anthropic API (KG-C).
+- **Output.** The model returns Markdown in a fixed outline (summary,
+  decisions, action items with owners where the transcript names them, then
+  the template's sections). meetings-worker converts it with the shared
+  Markdown converter (`@saas/blocks/markdown`, the one mcp-worker uses) and
+  sends the blocks to pages-worker's append route, **after** the member's
+  notes, under a heading *Enhanced notes*. The member's notes are never
+  rewritten.
+- **Attribution.** pages-worker records the write as made by the member
+  through `meetings-worker` (an internal caller id, as mcp-worker passes
+  its own), so the page's versions show "Enhance" and the member can
+  restore the version before it.
+- **Running Enhance again** replaces the previous *Enhanced notes* section
+  (the blocks it wrote, found by the run's recorded block ids) rather than
+  appending a second one; if the member edited those blocks, Enhance asks
+  before replacing them.
+- A run is recorded in `kg_enhance_runs` with its token counts, and the
+  tokens are metered (§9).
+
+Rejected: rewriting the member's notes in place, as Granola does. It is the
+better reading experience, but it makes the model the author of text the
+member wrote, and a wrong rewrite is hard to see. Appending keeps the
+member's words untouched and the version history honest. Revisit after KG1
+is used (KG-F).
+
+## 6. Templates (KG3)
+
+A template is a name plus Markdown instructions: the sections Enhance must
+produce and what goes in each. Keeper ships *General*, *1:1*, *Standup*,
+*Interview* and *Customer call*. A workspace can add its own (Settings,
+admins only), stored in `kg_templates` (`org_id`, `name`, `instructions`,
+`created_by`). keeper-release's page templates are a different thing (a page
+to copy); the two may share a picker in the app later.
+
+## 7. Agents (KG3)
+
+mcp-worker gains three tools, each checking the page the meeting belongs to:
+
+| Tool | Does |
+|---|---|
+| `list_meetings` | meetings the connection can see, newest first, with title, date, state, page id |
+| `get_transcript` | a meeting's segments as text, paged; marked as untrusted content like page text |
+| `enhance_meeting` | runs Enhance with an optional template; a write, so it needs a write connection |
+
+## 8. The native apps (KG5, KG6)
+
+**Rust, only here.** Every Worker and the app stay TypeScript: the Workers
+share `packages/contracts` with the app, and a Rust Worker could not; the
+backend is network glue, where Rust buys nothing. The native apps are the
+exception because capture is native code:
+
+- **`apps/desktop/src-tauri`** gains a `keeper-audio` crate:
+  - system audio and the mic: ScreenCaptureKit on macOS 13+, WASAPI
+    loopback on Windows, PipeWire on Linux (best effort);
+  - the same chunking and Opus encoding as the browser, so the server sees
+    one format;
+  - a disk outbox for chunks (§10's rules, on the file system);
+  - optional on-device transcription with `whisper-rs` (whisper.cpp) and a
+    model the member downloads (base, about 150 MB), producing segments
+    with `source = device`.
+- The web app asks for these through Tauri commands when it runs inside
+  Tauri (`window.__TAURI__`), and falls back to the browser path elsewhere.
+- **Mobile (KG6)** is Tauri 2's iOS and Android targets from the same crate:
+  - iOS records the mic only (iOS gives no app another app's audio) with the
+    `audio` background mode, so recording continues with the screen locked;
+  - Android records the mic in a foreground service with its notification;
+    Zoom, Meet and Teams opt out of playback capture, so calls on the phone
+    are recorded through the speaker only;
+  - the Swift and Kotlin parts are a small Tauri plugin; the rest is the
+    shared crate.
+- **Mobile bundles the app.** keeper-offline decided the desktop app loads
+  the hosted site (KN decision 4). Mobile does not: app review rejects apps
+  that are a website in a wrapper, and a bundled app opens with no network.
+  The app is fully client-rendered, so a Next static export is the bundle;
+  KG-13 starts with that spike (KG-D).
+
+Rejected: React Native or Flutter for the phones. Either means writing the
+editor and every screen a second time; Tauri reuses them, and the Rust
+crate is shared with the desktop app.
+
+Rejected: a PWA alone on phones. iOS suspends a web app when the screen
+locks, which ends the recording.
+
+## 9. Metering, limits and secrets
+
+- Metered per workspace in metering-worker: `meeting.audio_seconds` (what
+  was transcribed on the server) and `meeting.llm_tokens` (input plus
+  output). Device transcription is not metered.
+- Limits: a meeting is at most 4 hours; a workspace has a monthly cap on
+  both meters, set in config, answered with `429 quota_exceeded` and a
+  message in the app. Plans and prices are keeper-teams' business (KT-H).
+- Rate families at the edge: `meetings` (create, stop, enhance, list),
+  `meetings_audio` (chunk uploads, sized for one 30-second chunk per active
+  meeting plus retries), `meetings_live` (WebSocket upgrades).
+- New runtime secrets, by name only: `MEETINGS_LLM_API_KEY`, and
+  `MEETINGS_STT_API_KEY` once a streaming vendor is chosen.
+
+## 10. Offline (KG4)
+
+On top of keeper-offline KN-2 (local documents) and KN-3 (the outbox):
+
+- A meeting created offline is a page created offline (client id, the
+  deterministic seed) plus an outbox op `meeting.create` with a client-made
+  `mtg_` id.
+- Chunks recorded offline go to an IndexedDB store `audio`
+  (`keeper:<usr>:<org>:audio`), and an `audio.upload` op per chunk is queued
+  behind the meeting's create. On reconnect they replay in order with their
+  `Idempotency-Key`; a chunk is deleted locally once the server answered
+  2xx.
+- `meeting.stop` and `meeting.enhance` are queued after the chunks, so the
+  member who pressed Enhance offline gets notes once back online.
+- Signing out wipes the `audio` store with the rest (KN-4). A refused upload
+  (the member lost access while offline) is dropped with a toast, never
+  retried as someone else.
+- Offline device transcription is the desktop app's (KG5); the browser does
+  not run Whisper (a model download of hundreds of MB in a tab, and slow on
+  most laptops without WebGPU).
+
+## 11. The calendar (KG7)
+
+- Google Calendar first, then Microsoft 365. Read-only scopes
+  (`calendar.events.readonly`; `Calendars.Read`). The OAuth client and the
+  encrypted refresh tokens live in integrations-worker, which already holds
+  third-party credentials encrypted (`encryption.ts`).
+- Home shows today's meetings from connected calendars. *Take notes* makes a
+  meeting page titled from the event with an *Attendees* line.
+- Keeper does not join calls, send invites, or write to the calendar.
+- This reverses parity row 45 for the calendar only; mail and custom-domain
+  sites stay not planned.
+
+## 12. Ask your meetings (KG8)
+
+Retrieval over the transcripts and enhanced notes a member can open:
+segments are embedded into Vectorize with `org_id` and `page_id` as
+metadata; a question retrieves candidates, keeper-sharing's effective-access
+function drops every page the member cannot open, and the LLM answers from
+what is left with links to the meeting pages. Nothing the member cannot open
+is ever put in the prompt. This needs keeper-sharing (KS) and is last for
+that reason.
+
+## 13. Privacy and consent
+
+- Before the first recording in a workspace, the app shows a notice: some
+  places require everyone's consent to record; the member is responsible
+  for asking. Recording shows a visible indicator for its whole duration.
+- Audio is transient by default (§2); transcripts and notes are page data
+  and follow the page's trash and purge.
+- The LLM and speech-to-text providers receive audio and text for the
+  request only; the providers' data-retention terms are part of the owner's
+  vendor choice (KG-B, KG-C) and are written in the runbook.
+- The epic's write paths (audio upload, the WebSocket, Enhance's writes,
+  the calendar's OAuth) get the independent review STATE.md §5 requires.
+
+## 14. Parity rows
+
+- Row 44 becomes "meeting notes with AI: KG; general writing AI still through
+  an agent over MCP".
+- Row 45 becomes "calendar: KG7; mail and custom-domain sites not planned".
+- A new row 46: "record a meeting and get a transcript and AI notes on the
+  page", owned by KG.
+
+## 15. Out of scope
+
+- A bot that joins calls.
+- Identifying speakers by voice.
+- Translation, and summaries in a language other than the meeting's.
+- Video recording.
+- Writing to calendars or sending follow-up email (an agent can draft one
+  from the notes over MCP).

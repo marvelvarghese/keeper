@@ -1,0 +1,52 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-meetings
+  key: KG
+spec:
+  title: "Keeper meetings: record a meeting, get a transcript and AI notes on the page, on the web, the desktop and the phone"
+  summary: "A meeting is a page with a recording attached. The member types rough notes while Keeper records without a bot joining the call and transcribes it; Enhance turns the notes and the transcript into structured notes written to the same page as a version that can be restored. It ships on the web first, then works offline, then captures system audio in the Tauri desktop app and records in-person meetings on iOS and Android, then reads the calendar and answers questions across meetings."
+  state: backlog
+  milestones:
+    - name: "KG0 — the spec"
+      exitCriteria:
+        - "the keeper-meetings doc set, epic.yaml and every task contract are on main"
+      tasks: [KG-1]
+    - name: "KG1 — record, transcribe, enhance on the web"
+      exitCriteria:
+        - "on stage, a member starts a meeting page, records the mic and a shared tab, stops, and sees the transcript within two minutes"
+        - "Enhance writes structured notes into the page; the member's own notes are kept and the change is a restorable version"
+        - "no audio is left in R2 once the transcript is stored, and the meeting minutes and tokens appear in usage"
+      tasks: [KG-2, KG-3, KG-4, KG-5]
+    - name: "KG2 — the live transcript"
+      exitCriteria:
+        - "on stage, the transcript appears while the meeting runs, a few seconds behind speech, and survives a page reload"
+      tasks: [KG-6, KG-7]
+    - name: "KG3 — templates and agents"
+      exitCriteria:
+        - "a member picks a 1:1, standup or custom workspace template, and Enhance follows its sections"
+        - "from an MCP client, an agent lists meetings, reads a transcript and runs Enhance with the member's access"
+      tasks: [KG-8, KG-9]
+    - name: "KG4 — record offline"
+      exitCriteria:
+        - "on stage with the network off, a member records a meeting and types notes; on reconnect the audio uploads, is transcribed, and Enhance runs"
+      tasks: [KG-10]
+    - name: "KG5 — the desktop app records calls"
+      exitCriteria:
+        - "the Tauri desktop app records system audio and the mic during a native Zoom or Teams call on macOS and Windows, with no bot in the call"
+        - "with on-device transcription switched on, a meeting is transcribed with the network off"
+      tasks: [KG-11, KG-12]
+    - name: "KG6 — the phone app"
+      exitCriteria:
+        - "a Tauri build on iOS and Android records an in-person meeting with the screen locked, opens offline, and syncs the notes"
+        - "once the owner has store accounts, the apps are in TestFlight and Play internal testing"
+      tasks: [KG-13, KG-14]
+    - name: "KG7 — the calendar"
+      exitCriteria:
+        - "a member connects Google Calendar, sees today's meetings on Home, and one click makes a meeting page titled and filled with attendees"
+        - "the same works with a Microsoft 365 calendar"
+      tasks: [KG-15, KG-16]
+    - name: "KG8 — ask your meetings"
+      exitCriteria:
+        - "a member asks a question across the meetings they can open and gets an answer that cites the meeting pages it used, and none they cannot open"
+      tasks: [KG-17]

@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-12
+spec:
+  goal: "The desktop app can transcribe on the device with whisper-rs, offline, and sync the segments on reconnect."
+  affects:
+    - "apps/desktop/**"
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "default/keeper/contracts"
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-12.TaskContract.yaml"
+  doneWhen:
+    - "the member opts in and downloads a model from Settings; nothing is downloaded otherwise"
+    - "with the network off a meeting gets a transcript on the device"
+    - "segments sync with source device on reconnect and are not metered as server audio"
+  gates: []

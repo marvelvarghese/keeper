@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-5
+spec:
+  goal: "The app has a meeting screen: Record (mic plus a shared tab), the transcript beside the page, Enhance, and a consent notice and recording indicator."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/parity-check.md"
+    - "tasks/KG-5.TaskContract.yaml"
+  doneWhen:
+    - "New meeting in the sidebar makes a meeting page; Record captures the mic and, in Chrome, a shared tab's audio"
+    - "audio is mixed to 16 kHz mono, encoded as Opus WebM and uploaded in 30-second chunks with retries"
+    - "after Stop the transcript panel fills; Enhance shows the new section in the editor without a reload"
+    - "the first recording shows the consent notice; an indicator shows for the whole recording"
+    - "on stage a five-minute meeting is transcribed within two minutes of Stop, recorded in the PR; parity row 46 noted"
+  gates: []

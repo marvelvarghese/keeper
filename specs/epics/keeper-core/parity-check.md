@@ -53,8 +53,9 @@ request that closes the milestone updates this file.
 | 41 | work offline; desktop and phone apps | KN |  |
 | 42 | teamspaces, groups, SAML, SCIM | KT |  |
 | 43 | automations, a public REST API, integrations, web clipper | KU |  |
-| 44 | ask a built-in AI to write or answer | not planned: an agent over MCP does this |  |
-| 45 | calendar, mail and custom-domain sites | not planned |  |
+| 44 | ask a built-in AI to write or answer | meeting notes and questions across meetings: KG; general writing: not planned, an agent over MCP does this |  |
+| 45 | calendar, mail and custom-domain sites | calendar (read-only, for meetings): KG7; mail and custom-domain sites: not planned |  |
+| 46 | record a meeting and get a transcript and AI notes on the page | KG |  |
 
 ## Against the references
 

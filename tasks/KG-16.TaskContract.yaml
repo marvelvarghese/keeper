@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-16
+spec:
+  goal: "The same calendar flow works with Microsoft 365."
+  affects:
+    - "default/keeper/integrations-worker"
+    - "default/keeper/integrations-worker-tests"
+    - "apps/meetings-worker/**"
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-16.TaskContract.yaml"
+  doneWhen:
+    - "OAuth asks only Calendars.Read; the token is stored encrypted and deleted on disconnect"
+    - "Home lists Microsoft events alongside Google ones, and Take notes works for both"
+    - "verified on stage with a test tenant; recorded in the PR"
+  gates: []

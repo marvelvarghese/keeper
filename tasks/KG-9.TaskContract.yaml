@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-9
+spec:
+  goal: "mcp-worker serves list_meetings, get_transcript and enhance_meeting with the connection's access."
+  affects:
+    - "default/keeper/mcp-worker"
+    - "default/keeper/mcp-worker-tests"
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-9.TaskContract.yaml"
+  doneWhen:
+    - "list_meetings and get_transcript answer only meetings whose page the connection can read, within its root scope"
+    - "get_transcript wraps text as untrusted content like get_page; it pages long transcripts"
+    - "enhance_meeting needs a write connection; a read-only one is refused"
+    - "from Claude Code on stage an agent lists, reads and enhances a meeting; recorded in the PR"
+  gates: []

@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-17
+spec:
+  goal: "A member asks a question across the meetings they can open and gets an answer citing those meeting pages, and never one they cannot open."
+  affects:
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "default/keeper/api-edge"
+    - "default/keeper/contracts"
+    - "default/keeper/sdk"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/mcp-worker"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/parity-check.md"
+    - "tasks/KG-17.TaskContract.yaml"
+  doneWhen:
+    - "transcripts and enhanced notes are embedded in Vectorize with org_id and page_id; trashed pages are removed"
+    - "retrieved candidates pass keeper-sharing's effective-access check before reaching the prompt"
+    - "a two-member test with a restricted meeting page proves it is never retrieved or cited for the other member"
+    - "answers link the meeting pages used; parity rows 44 and 46 are ticked on stage"
+  gates: []

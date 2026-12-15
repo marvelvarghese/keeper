@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-13
+spec:
+  goal: "Keeper runs as a Tauri 2 app on iOS and Android, bundling the static app, and records in-person meetings with the screen locked."
+  affects:
+    - "apps/desktop/**"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - ".github/workflows/mobile.yml"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-13.TaskContract.yaml"
+  doneWhen:
+    - "a static export of the app runs inside the Tauri mobile shell and opens offline, or the KG-D fallback is recorded"
+    - "iOS records the mic with the audio background mode; Android with a foreground service"
+    - "a ten-minute in-person meeting is recorded with the screen locked on both, and uploads on reconnect"
+    - "unsigned iOS simulator and Android debug builds come from CI"
+  gates: []
