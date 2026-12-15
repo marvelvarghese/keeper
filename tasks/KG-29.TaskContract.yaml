@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-29
+spec:
+  goal: "The day strip: today's events and a suggested time for each open to-do, placed in the free time, drawn on Home."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-meetings/epic.yaml"
+    - "tasks/KG-29.TaskContract.yaml"
+  doneWhen:
+    - "a pure scheduler places open to-dos in the gaps between today's events, earliest first, and is unit-tested"
+    - "Home draws 08:00 to 18:00 with events, suggested slots and the current time; selecting a slot highlights its to-do"
+    - "nothing is written to the calendar"
+  gates: []

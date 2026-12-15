@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-30
+spec:
+  goal: "Polish: trash is purged after 30 days with the days left shown, search filters by pages and meetings, and setup offers to connect a calendar."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/integrations-worker"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-meetings/epic.yaml"
+    - "tasks/KG-30.TaskContract.yaml"
+  doneWhen:
+    - "a scheduled handler in pages-worker purges pages trashed more than 30 days ago, tested"
+    - "the trash popover shows the days left for each page"
+    - "search filters results by pages and meetings"
+    - "first-run setup has a Connect your calendar step after naming the workspace"
+  gates: []

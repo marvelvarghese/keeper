@@ -111,6 +111,24 @@ screen exists.
 **Tasks**
 - KG-17: retrieval and answers across meetings
 
+## KG9 — your day, the meetings calendar and the library
+
+**Done when**
+- Home opens with a brief of the member's day, today's to-dos with a suggested time for each, and the next meeting; the brief changes as soon as a to-do is done or an event moves
+- the Meetings page shows the week from the connected calendar beside the workspace's meetings, and the meetings waiting for notes
+- All pages lists, filters, sorts, favourites and trashes pages; Enhance's lines are grey with timestamps that open the transcript
+
+**Tasks**, landed in this order (design.md §16)
+- KG-22: the spec
+- KG-23: All pages
+- KG-24: the meetings calendar
+- KG-25: meeting settings and recording automatically
+- KG-26: provenance in enhanced notes
+- KG-27: to-dos
+- KG-28: your day
+- KG-29: the day strip
+- KG-30: trash retention, search filters, the calendar in setup
+
 ## Sequencing note
 
 KG1 needs only what is built (pages, R2, the edge, MCP's attribution), so it
@@ -121,4 +139,4 @@ it. KG4 waits on keeper-offline KN-2 and KN-3. KG5 waits on KN-6 (the Tauri
 shell); KG-12 needs KG-11. KG6 needs KG-11 (the shared crate) and KG4 (the
 outbox); KG-14 waits on the owner's Apple and Google accounts (KG-E). KG7
 needs KG1 only, but its OAuth clients need the owner (KG-G). KG8 waits on
-keeper-sharing (KS) for effective access.
+keeper-sharing (KS) for effective access. KG9 needs KG7 (the calendar) and KG1 (Enhance); its brief uses the same LLM key as Enhance and falls back to a template without it.

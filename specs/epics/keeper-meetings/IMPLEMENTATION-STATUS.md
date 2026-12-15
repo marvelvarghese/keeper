@@ -14,6 +14,7 @@ the code departed from `design.md`.
 | KG6 — the phone app | in progress: KG-13 (iOS and Android from the desktop crate; native mic recording with the screen locked; CI simulator and debug builds) in review, on KG-12's branch — Rust, Swift and Kotlin compiled by CI only; the static-export spike builds but the KG-D fallback (load the hosted app) is taken; a ten-minute screen-locked meeting on real phones not yet recorded | |
 | KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) in review — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-16 (Microsoft 365) not started | |
 | KG8 — ask your meetings | | |
+| KG9 — your day, the meetings calendar and the library | in progress: KG-22 (the spec) | |
 
 ## Verified on stage
 
