@@ -257,6 +257,14 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     });
     stub.calls.push({ method: request.method, path: url.pathname, headers, body: text ? JSON.parse(text) : null });
 
+    // KG-9: a call carrying an agent connection is refused as pages-worker
+    // refuses it — read-only and not a GET, or a page outside its root's tree.
+    const agentId = headers["x-agent-connection-id"];
+    const pageInPath = url.pathname.match(PAGE_SUB_RE)?.[2] ?? url.pathname.match(PAGE_PATH_RE)?.[2];
+    if (agentId !== undefined && agentRefuses(agentId, request.method, pageInPath)) {
+      return jsonResponse({ error: { code: "not_found" } }, 404);
+    }
+
     const sub = url.pathname.match(PAGE_SUB_RE);
     if (sub) return blocksRoute(request.method, sub[2]!, sub[3]!, text);
 
@@ -308,6 +316,26 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     }
     return jsonResponse({ error: { code: "unsupported" } }, 405);
   });
+  function agentRefuses(agentId: string, method: string, pagePublicId: string | undefined): boolean {
+    const conn = database.db
+      .prepare(`SELECT access, root_page_id, revoked_at FROM kp_agent_connections WHERE id = ?`)
+      .get(uuidOf(agentId)) as { access: string; root_page_id: string | null; revoked_at: string | null } | undefined;
+    if (!conn || conn.revoked_at !== null) return true;
+    if (conn.access !== "write" && method !== "GET") return true;
+    if (!conn.root_page_id || pagePublicId === undefined) return false;
+    const hit = database.db
+      .prepare(
+        `WITH RECURSIVE anc(id, parent_id, trashed_at) AS (
+           SELECT id, parent_id, trashed_at FROM kp_pages WHERE id = ?
+           UNION
+           SELECT p.id, p.parent_id, p.trashed_at FROM kp_pages p JOIN anc ON p.id = anc.parent_id
+         )
+         SELECT 1 AS hit FROM anc WHERE id = ? AND trashed_at IS NULL LIMIT 1`,
+      )
+      .get(uuidOf(pagePublicId), conn.root_page_id);
+    return !hit;
+  }
+
   // KG-4: the page's blocks. A read answers them with their ids; an append
   // inserts at the end (or where `replaceBlockIds` were, removing them) and
   // answers the new ids and a version id.

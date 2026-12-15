@@ -1,4 +1,5 @@
 import type { Uuid } from "@saas/db/ids";
+import { attachAgent } from "./agent.js";
 import { notFoundResponse, type ActorContext } from "./authz.js";
 import type { Env } from "./env.js";
 import { handleGetTranscript, handleStopMeeting, handleUploadAudio } from "./handlers/audio.js";
@@ -105,18 +106,19 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
     }
     if (!handler) return methodNotAllowed(requestId);
 
-    const actor = resolveActor(request);
-    if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
-
-    // Agent connections (MCP) reach meetings in KG-9. Until then a request
-    // carrying one is answered as a meeting that is not there.
-    if (request.headers.get("x-agent-connection-id") !== null) return notFoundResponse(requestId);
+    const member = resolveActor(request);
+    if (!member) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
 
     // An unknown organization is a 404, never a 400: the baseline does not
     // say which part of a path it did not like.
     const orgPublicId = scoped[1]!;
     const orgId = parseOrgPublicId(orgPublicId);
     if (!orgId) return notFoundResponse(requestId);
+
+    // KG-9: an MCP agent connection (from mcp-worker only) is checked here as
+    // pages-worker checks it; anything wrong with it is a 404.
+    const actor = await attachAgent(request, env, orgId, member, segments, requestId);
+    if (actor instanceof Response) return actor;
 
     const waitUntil = (promise: Promise<unknown>): void => {
       if (ctx) ctx.waitUntil(promise);

@@ -8,6 +8,7 @@ import type { CreatePageRequest } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createMeetingsRepository, type MeetingsRepository } from "@saas/db/meetings";
+import { agentListLimit, filterToAgentScope } from "../agent.js";
 import { isAllowed, notFoundResponse, requireBindings, type ActorContext } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -191,9 +192,14 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
   }
 
   return withRepository(bindings.db, requestId, async (repo) => {
-    const listed = await repo.listMeetings(orgId, params.value);
+    const limit = agentListLimit(actor, params.value.limit);
+    const listed = await repo.listMeetings(orgId, { ...params.value, limit });
     if (!listed.ok) return unavailable(requestId);
-    const { items, nextCursor } = listed.value;
+    const { nextCursor } = listed.value;
+    // KG-9: a confined agent sees only meetings under its root page. The
+    // cursor still walks every meeting, so a page may hold fewer than `limit`.
+    const items = await filterToAgentScope(bindings.db, orgId, actor, listed.value.items);
+    if (!items) return unavailable(requestId);
     const data: ListMeetingsResponse = {
       meetings: items.map(toPublicMeeting),
       nextCursor: nextCursor ? encodeTimeCursor(nextCursor.at, nextCursor.id) : null,
