@@ -142,6 +142,28 @@ and Settings (cmd-,).
   touches another origin (the edge API), a request with `Authorization`, a
   non-GET or an RSC fetch. A new worker waits for the next load
   (`SKIP_WAITING` message for KN-5).
+- **The outbox (KN-3).** `src/lib/outbox.ts`: every change to the page tree
+  (create, rename/icon/cover, move, favourite and unfavourite, trash,
+  restore) is an op stored in `keeper:<usr_id>:<org_id>` (store `outbox`,
+  auto-increment `seq`) with an `Idempotency-Key` made at enqueue, and sent
+  one at a time in order under the Web Lock `keeper:outbox:<usr>:<org>`, so
+  two tabs never replay the same op at once. 2xx removes it; a network error
+  or 5xx backs off 1, 2, 5, 15, 30 s; 429 waits `Retry-After`; 401 stops
+  sending until signed in again; any other 4xx (404, 403, 409, 422) drops it
+  and the later ops that depend on it (a sub-page of a page whose create was
+  refused), rolls the change back and says so in one toast. Every tree
+  action goes through it, online or not (`usePageActions` in
+  `components/pages/use-pages.ts`), so an online rename can never overtake
+  an offline create; only "Delete for good" is sent directly. The cache side
+  is `src/lib/page-cache.ts` (`applyOptimistic`, re-laid over every refetch
+  while the op waits; `settleApplied`; `undoRefused`), and the frame runs it
+  (`components/app/use-outbox.ts`). A page is created with a client-made v4
+  `pg_` id (KN-1) and its device copy is seeded with `seedUpdateForPage`, so
+  it opens and takes text offline; its record, document load and saves wait
+  for its create to land (`awaitPageCreated` in `src/lib/outbox-runtime.ts`),
+  then the device copy merges with the server's identical seed as one root.
+  The indicator counts the pages the outbox's ops touch. Database cell edits
+  (`row.values`) wait for keeper-databases.
 - **Why ids come from the address.** A cached App Router document served for
   another URL hydrates cleanly, keeps the URL, and `usePathname()` is the real
   address, but `useParams()` and the server-passed `pageId` prop are the

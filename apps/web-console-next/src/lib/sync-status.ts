@@ -7,10 +7,12 @@
  *   idle      everything is on the server: the indicator shows nothing
  *
  * Its inputs: the browser's online state, each open document's state
- * (doc-sync's `onSyncState`), and the pages left with unsent changes on this
- * device (local-doc's `UnsentRegistry`). KN-3's outbox adds itself as one more
- * source. Plain TypeScript: a store with `subscribe`/`getSnapshot` for
- * React's `useSyncExternalStore`, tested without a DOM.
+ * (doc-sync's `onSyncState`), the pages left with unsent changes on this
+ * device (local-doc's `UnsentRegistry`), and (KN-3) the outbox's waiting
+ * tree changes: the pages they touch count as waiting, and a network failure
+ * of the outbox shows offline like a document's. Plain TypeScript: a store
+ * with `subscribe`/`getSnapshot` for React's `useSyncExternalStore`, tested
+ * without a DOM.
  */
 
 export interface DocSourceState {
@@ -30,12 +32,20 @@ export interface SyncInputs {
   docs: ReadonlyMap<string, DocSourceState>;
   /** Page ids with changes kept on this device and not yet sent. */
   unsent: ReadonlySet<string>;
+  /** The outbox (KN-3): the pages its waiting ops touch, and whether its last try found no network. */
+  outbox?: OutboxSourceState;
+}
+
+export interface OutboxSourceState {
+  pageIds: readonly string[];
+  networkError: boolean;
 }
 
 /** The indicator for a set of inputs. `pages` counts pages with changes waiting. */
-export function deriveIndicator({ online, docs, unsent }: SyncInputs): SyncIndicator {
+export function deriveIndicator({ online, docs, unsent, outbox }: SyncInputs): SyncIndicator {
   const waiting = new Set(unsent);
-  let networkError = false;
+  let networkError = outbox?.networkError ?? false;
+  for (const pageId of outbox?.pageIds ?? []) waiting.add(pageId);
   for (const [pageId, s] of docs) {
     if (s.pending > 0) waiting.add(pageId);
     if (s.networkError) networkError = true;
@@ -63,6 +73,7 @@ export class SyncStatusStore {
   private online: boolean;
   private readonly docs = new Map<string, DocSourceState>();
   private unsent = new Set<string>();
+  private outbox: OutboxSourceState = { pageIds: [], networkError: false };
   private snapshot: SyncIndicator;
   private readonly listeners = new Set<() => void>();
 
@@ -99,6 +110,12 @@ export class SyncStatusStore {
     this.update();
   }
 
+  /** The outbox's waiting ops (KN-3). */
+  setOutbox(state: OutboxSourceState): void {
+    this.outbox = { pageIds: [...state.pageIds], networkError: state.networkError };
+    this.update();
+  }
+
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => {
@@ -109,7 +126,7 @@ export class SyncStatusStore {
   getSnapshot = (): SyncIndicator => this.snapshot;
 
   private inputs(): SyncInputs {
-    return { online: this.online, docs: this.docs, unsent: this.unsent };
+    return { online: this.online, docs: this.docs, unsent: this.unsent, outbox: this.outbox };
   }
 
   private update(): void {

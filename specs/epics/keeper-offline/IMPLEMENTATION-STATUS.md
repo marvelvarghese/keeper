@@ -5,9 +5,25 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KN1 — offline on the web | KN-1 (client page ids, deterministic seed) in review; KN-2 (service worker, local documents, indicator) in review; KN-3, KN-4 not started | KN-1: #53; KN-2: pending |
+| KN1 — offline on the web | KN-1 (client page ids, deterministic seed) merged; KN-2 (service worker, local documents, indicator) in review; KN-3 (the outbox) in review; KN-4 not started | KN-1: #53; KN-2: #54; KN-3: pending |
 | KN2 — install it | | |
 | KN3 — the desktop app | | |
+
+## Verified on stage
+
+- **KN-1 (2026-12-15).** A create with a client v4 `pg_` id answered 201;
+  the same create again 200 with the same page; another title 409; the same
+  id from another workspace 409 with empty details; a non-v4 id 422; the
+  page listed once. New pages' first block id is `seed-<12 hex>`.
+- **KN-2 (2026-12-15).** Headless Chrome over CDP, a fresh profile, signed
+  up through the stage UI: the service worker controlled the page; with the
+  network cut (`Network.emulateNetworkConditions offline`), a reload showed
+  the page and the offline icon; text typed offline survived a reload; on
+  reconnect it reached the server. Meanwhile a second writer (an MCP agent
+  connection, `append_blocks`) added a paragraph to the same page: after
+  reconnect the server and the browser both held the online text, the
+  offline text and the other writer's paragraph, with one seed root (no
+  duplicated root block).
 
 ## Departures from the design
 
@@ -86,3 +102,82 @@ shell at its own address, the frame hydrated, no exceptions.
   (offline icon, a spinner after 1.2 s of waiting changes, nothing) replaces it.
 - **doc-sync** gained `queueUpdate` (an earlier session's edits), `retryNow`
   (on `online`), `onSyncState` and `onAcknowledged`, and `isNetworkError`.
+
+## Departures from the design (KN-3)
+
+- **No `row.values` op.** Database cell edits need keeper-databases' values
+  route, which does not exist yet; the outbox ships the page ops only
+  (`page.create`, `page.update`, `page.move`, `favorite.put`/`delete`,
+  `page.trash`/`restore`). The contract's goal names cell edits; adding the
+  op is one more `kind` in `outbox.ts` and `page-cache.ts` when the route
+  lands.
+- **Every tree action goes through the outbox, online too.** The design
+  says "every mutation that is not a document save"; the app does exactly
+  that rather than only offline, so ordering holds across a reconnect (an
+  online rename never overtakes an offline create of the same page). Online,
+  an op is sent as soon as it is stored, so it costs one IndexedDB write.
+  "Delete for good" (purge) stays a direct call: it is only offered for a
+  page in the trash and needs the server's yes first.
+- **`page.move` is its own kind**, not a `page.update` with `parentId`, so
+  dependents can be found (a move into a page whose create was refused fails
+  with it) and a refused move snaps back to the parent it left.
+- **Rollback is by op, then the server's word.** Rather than snapshotting the
+  whole cache per op (later ops would be lost when an earlier one is
+  rolled back), each refused op is undone by kind (a created page leaves the
+  tree; a rename gets the values it replaced, kept in the op's `context`;
+  a move goes back to its old parent), then the workspace's page queries
+  are refetched and the ops still waiting are laid over the answer again.
+  The same re-laying happens on every refetch and on a restore of the
+  persisted cache, so a waiting change never flickers away.
+- **Which refusals take later ops with them.** A refused `page.create` (any
+  4xx) or any op answered 404 marks its page dead: later ops on that page,
+  pages created under it (transitively) and moves into it are dropped with
+  it, and the one toast says how many ("Couldn't create 'Trip plan' or 2
+  changes after it"). 403, 409 and 422 on other ops drop that op alone.
+  401 drops nothing: sending stops until the session's client changes.
+- **Retry timing.** Back-off is 1, 2, 5, 15, then 30 s (the task brief),
+  not "1 s doubling to 30 s". Nothing is attempted while `navigator.onLine`
+  is false; the `online` event sends at once.
+- **A page made on this device waits for its create.** Its record query,
+  its document load and doc-sync's saves call `awaitPageCreated` first (the
+  server would answer 404 until the create lands and doc-sync would stop);
+  offline, the document load and saves fail at once like a network error, so
+  the device's seeded copy opens. Pages closed with unsent edits wait the
+  same way before `flushLocalDoc`.
+- **The device copy is seeded at create, online too**, with
+  `seedUpdateForPage` (imported on demand; the chunk is added to the service
+  worker's precache). `acked` is left empty, so the first save sends the
+  whole document; the seed half merges with the server's identical seed as a
+  no-op, which also covers a server whose create-time seed failed.
+- **Without the Web Locks API** the outbox locks within the tab only; two
+  tabs may then both send an op, and its Idempotency-Key makes the second a
+  replay. With IndexedDB refused (some private windows) ops are kept in
+  memory: sent in order, not kept past the tab.
+- **The sign-out wipe** already deletes `keeper:<usr>:<org>` with every
+  other `keeper:<usr>:*` database (KN-2's `wipeLocalData`), where
+  `indexedDB.databases()` exists. Where it does not (Firefox before 126) the
+  outbox database is left behind; it is per person, so nobody else reads it.
+- **Another tab's refusal** is toasted and rolled back in the tab that sent
+  it; other tabs show the server's word at their next refetch.
+- **A refused rename names the page as typed.** The page title is previewed
+  in the cache as it is typed, so the toast says "Couldn't rename 'Day
+  one'" (the new title) and the rollback's own patch restores the typed
+  title; the refetch that follows every rollback brings the server's title
+  back. The sidebar's inline rename has no preview and restores directly.
+
+## KN-3 — checked before merge
+
+`next dev` (port 3019) against the stage edge, a throwaway `…@example.com`
+account, offline simulated in the page (`navigator.onLine` false and an
+`offline` event; the in-app browser has no network throttling, so requests
+were not actually cut). Offline: a new page (opened at once from its seeded
+device copy, text typed into it), a sub-page under it, both renamed, the
+first moved under an existing page: five ops in the outbox in that order,
+nothing sent. Back online: all five reached stage in order (tree: Online
+page › Trip plan › Day 1, titles right), and the offline text was in the
+page's one root block (`seed-<12 hex>`). A rename made offline of a page
+trashed meanwhile on the server answered 409 `page_in_trash`: one toast
+("Couldn't rename …"), the title back to the server's, the page shown in
+the trash. Restore and favourite went through the outbox online. A real
+network cut, a reload while offline and two tabs remain for the stage
+check after deploy.

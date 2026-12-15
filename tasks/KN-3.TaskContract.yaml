@@ -7,8 +7,9 @@ spec:
   affects:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
-    - default/keeper/sdk
     - tasks/KN-3.TaskContract.yaml
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-offline/IMPLEMENTATION-STATUS.md
     - pnpm-lock.yaml
   doneWhen:
     - src/lib/outbox.ts sends ops one at a time in order with an Idempotency-Key made at enqueue, under one Web Lock across tabs

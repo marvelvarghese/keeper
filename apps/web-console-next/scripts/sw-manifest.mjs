@@ -9,8 +9,10 @@
 // The precache list is what any app screen needs to boot offline, read from
 // Next's own manifests: the root chunks and polyfills, the chunks and CSS of
 // the routes the worker answers offline (the root layout, /, /login,
-// /welcome and every /w/** route), and the page editor, which the page
-// screen loads with next/dynamic. Everything else under /_next/static (Shiki
+// /welcome and every /w/** route), the page editor, which the page screen
+// loads with next/dynamic, and (KN-3) the deterministic seed, which creating
+// a page imports on demand so a page made offline has its first paragraph.
+// Everything else under /_next/static (Shiki
 // languages, Mermaid, BlockNote's locales) is cached by the worker the first
 // time it is fetched: the files are content-hashed, so cache-first is safe.
 // The whole of /_next/static is about 13 MB; the precache is a few.
@@ -54,7 +56,7 @@ export function precacheList({ buildManifest, appBuildManifest, loadableManifest
     if (isOfflineRoute(route)) for (const f of list) files.add(f);
   }
   for (const [key, entry] of Object.entries(loadableManifest ?? {})) {
-    if (/components\/editor\/page-editor$/.test(key)) for (const f of entry.files ?? []) files.add(f);
+    if (/components\/editor\/page-editor$|@saas\/blocks\/seed$/.test(key)) for (const f of entry.files ?? []) files.add(f);
   }
   return [...files]
     .filter((f) => f.startsWith("static/") && (f.endsWith(".js") || f.endsWith(".css")))

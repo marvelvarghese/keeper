@@ -1,0 +1,411 @@
+/**
+ * The pages part of the TanStack Query cache, edited by hand: the optimistic
+ * side of every tree change (keeper-offline KN-3). The outbox (outbox.ts)
+ * stores and sends an op; this module shows it at once, keeps showing it
+ * after a refetch while it is still waiting, settles it with the server's
+ * answer, and takes it back when the server refuses it.
+ *
+ * No React: it takes a `QueryClient`, so tests drive it with
+ * `@tanstack/query-core`.
+ */
+
+import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query";
+import type { PagesPage } from "@saas/sdk";
+import type { GetPageResponse, PublicFavorite, PublicPage, PublicRecent } from "@saas/contracts/pages";
+import { insertSibling, patchInList, removeFromList, settleInList, sortSiblings } from "./page-tree";
+import { qk } from "./query-keys";
+import type { OutboxContext, OutboxEntry, OutboxOp, OutboxResult } from "./outbox";
+
+export type ChildrenData = InfiniteData<PagesPage, string | undefined>;
+
+export function flatten(data: ChildrenData | undefined): PublicPage[] | undefined {
+  return data ? data.pages.flatMap((p) => p.pages) : undefined;
+}
+
+/** A parent's loaded children, when they are in the cache. */
+export function cachedChildren(qc: QueryClient, orgId: string, parentId: string | null): PublicPage[] | undefined {
+  return flatten(qc.getQueryData<ChildrenData>(qk.pageChildren(orgId, parentId)));
+}
+
+/** Every page loaded anywhere in the tree (for quick find and ancestry). */
+export function cachedTreePages(qc: QueryClient, orgId: string): PublicPage[] {
+  const out: PublicPage[] = [];
+  for (const [, data] of qc.getQueriesData<ChildrenData>({ queryKey: [...qk.pages(orgId), "children"] })) {
+    const list = flatten(data);
+    if (list) out.push(...list);
+  }
+  return out;
+}
+
+/** Edit one parent's loaded children; a list not loaded is left to load fresh. */
+export function editChildren(
+  qc: QueryClient,
+  orgId: string,
+  parentId: string | null,
+  edit: (list: PublicPage[]) => PublicPage[],
+): void {
+  editChildrenAt(qc, qk.pageChildren(orgId, parentId), edit);
+}
+
+function editChildrenAt(qc: QueryClient, key: QueryKey, edit: (list: PublicPage[]) => PublicPage[]): void {
+  qc.setQueryData<ChildrenData>(key, (data) => {
+    if (!data) return data;
+    const list = edit(flatten(data) ?? []);
+    const last = data.pages[data.pages.length - 1];
+    // Collapsed into one page that keeps the last cursor, so "load more"
+    // continues from where the server left off.
+    return { pages: [{ pages: list, nextCursor: last?.nextCursor ?? null }], pageParams: [data.pageParams[0]] };
+  });
+}
+
+/** Change a page wherever it is shown: tree, page, breadcrumbs, favorites, recents. */
+export function patchEverywhere(qc: QueryClient, orgId: string, id: string, patch: Partial<PublicPage>): void {
+  for (const [key, data] of qc.getQueriesData<ChildrenData>({ queryKey: [...qk.pages(orgId), "children"] })) {
+    if (data && flatten(data)?.some((p) => p.id === id)) {
+      qc.setQueryData<ChildrenData>(key, {
+        ...data,
+        pages: data.pages.map((pg) => ({ ...pg, pages: patchInList(pg.pages, id, patch) })),
+      });
+    }
+  }
+  for (const [key, data] of qc.getQueriesData<GetPageResponse>({ queryKey: [...qk.pages(orgId), "page"] })) {
+    if (!data) continue;
+    const crumbPatch: { title?: string; icon?: string | null } = {};
+    if (patch.title !== undefined) crumbPatch.title = patch.title;
+    if (patch.icon !== undefined) crumbPatch.icon = patch.icon;
+    const touchesCrumb = data.breadcrumb.some((c) => c.id === id);
+    if (data.page.id !== id && !touchesCrumb) continue;
+    qc.setQueryData<GetPageResponse>(key, {
+      page: data.page.id === id ? { ...data.page, ...patch } : data.page,
+      breadcrumb: touchesCrumb ? data.breadcrumb.map((c) => (c.id === id ? { ...c, ...crumbPatch } : c)) : data.breadcrumb,
+    });
+  }
+  qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) =>
+    list?.map((f) => (f.page.id === id ? { ...f, page: { ...f.page, ...patch } } : f)),
+  );
+  qc.setQueryData<PublicRecent[]>(qk.recents(orgId), (list) =>
+    list?.map((r) => (r.page.id === id ? { ...r, page: { ...r.page, ...patch } } : r)),
+  );
+}
+
+/** Everything cached about this workspace's pages, to put back on failure. */
+export function snapshot(qc: QueryClient, orgId: string): () => void {
+  const saved = qc.getQueriesData({ queryKey: qk.pages(orgId) });
+  return () => {
+    for (const [key, data] of saved) qc.setQueryData(key, data);
+  };
+}
+
+/** Is `id` inside `ancestorId`'s subtree, as far as the cache knows? */
+export function isCachedDescendant(qc: QueryClient, orgId: string, ancestorId: string, id: string): boolean {
+  const parentOf = new Map(cachedTreePages(qc, orgId).map((p) => [p.id, p.parentId]));
+  let cur = parentOf.get(id) ?? null;
+  for (let i = 0; cur && i < 1000; i++) {
+    if (cur === ancestorId) return true;
+    cur = parentOf.get(cur) ?? null;
+  }
+  return false;
+}
+
+export function findCached(qc: QueryClient, orgId: string, id: string): PublicPage | undefined {
+  return (
+    cachedTreePages(qc, orgId).find((p) => p.id === id) ??
+    qc.getQueryData<GetPageResponse>(qk.page(orgId, id))?.page ??
+    qc.getQueryData<PublicFavorite[]>(qk.favorites(orgId))?.find((f) => f.page.id === id)?.page ??
+    qc.getQueryData<PublicRecent[]>(qk.recents(orgId))?.find((r) => r.page.id === id)?.page
+  );
+}
+
+/** The breadcrumb of a page under `parentId`, from what the cache knows. */
+function crumbsUnder(qc: QueryClient, orgId: string, parentId: string | null): GetPageResponse["breadcrumb"] {
+  if (!parentId) return [];
+  const parent = qc.getQueryData<GetPageResponse>(qk.page(orgId, parentId));
+  if (parent) return [...parent.breadcrumb, { id: parent.page.id, title: parent.page.title, icon: parent.page.icon }];
+  const cached = findCached(qc, orgId, parentId);
+  return cached ? [{ id: cached.id, title: cached.title, icon: cached.icon }] : [];
+}
+
+/**
+ * The record of a page made on this device, until the server's arrives.
+ * `position` sorts after any real one ("￿"); the server's answer replaces it.
+ */
+export function localPageRecord(args: {
+  id: string;
+  orgId: string;
+  parentId: string | null;
+  title: string;
+  userId: string | null;
+  now: string;
+}): PublicPage {
+  return {
+    id: args.id,
+    orgId: args.orgId,
+    parentId: args.parentId,
+    kind: "page",
+    databaseId: null,
+    title: args.title,
+    icon: null,
+    cover: null,
+    position: "￿",
+    createdBy: args.userId ?? "",
+    updatedBy: args.userId ?? "",
+    createdAt: args.now,
+    updatedAt: args.now,
+    trashedAt: null,
+    trashedRoot: null,
+    hasChildren: false,
+  };
+}
+
+/**
+ * Remove a page from every children list it is in (but `keep`'s, when
+ * given); the parents it left.
+ */
+function removeFromTree(qc: QueryClient, orgId: string, id: string, keep?: string | null): (string | null)[] {
+  const left: (string | null)[] = [];
+  for (const [key, data] of qc.getQueriesData<ChildrenData>({ queryKey: [...qk.pages(orgId), "children"] })) {
+    const parent = key[3] === "root" ? null : (key[3] as string);
+    if (keep !== undefined && parent === keep) continue;
+    if (!data || !flatten(data)?.some((p) => p.id === id)) continue;
+    editChildrenAt(qc, key, (list) => removeFromList(list, id));
+    left.push(parent);
+  }
+  return left;
+}
+
+/**
+ * A parent the cache knows has no children gets an empty list, so a page
+ * put under it offline shows there; a parent whose children were never
+ * loaded is left to load them.
+ */
+function knownEmptyList(qc: QueryClient, orgId: string, parentId: string | null): void {
+  if (!parentId || qc.getQueryData(qk.pageChildren(orgId, parentId))) return;
+  if (findCached(qc, orgId, parentId)?.hasChildren !== false) return;
+  qc.setQueryData<ChildrenData>(qk.pageChildren(orgId, parentId), { pages: [{ pages: [], nextCursor: null }], pageParams: [undefined] });
+}
+
+function noteEmptied(qc: QueryClient, orgId: string, parents: readonly (string | null)[]): void {
+  for (const parentId of parents) {
+    if (!parentId) continue;
+    const rest = cachedChildren(qc, orgId, parentId);
+    if (rest && rest.length === 0) patchEverywhere(qc, orgId, parentId, { hasChildren: false });
+  }
+}
+
+/**
+ * Show an op in the cache. Idempotent: applied again after a refetch (the
+ * server's list does not hold it yet), it leaves the same picture. `page` is
+ * the record of a page created by the op (`page.create`), and for a
+ * favourite the page being starred.
+ */
+export function applyOptimistic(
+  qc: QueryClient,
+  orgId: string,
+  op: OutboxOp,
+  extra: { page?: PublicPage } = {},
+): void {
+  switch (op.kind) {
+    case "page.create": {
+      const page =
+        findCached(qc, orgId, op.id) ??
+        extra.page ??
+        localPageRecord({ id: op.id, orgId, parentId: op.parentId, title: op.title, userId: null, now: new Date().toISOString() });
+      knownEmptyList(qc, orgId, op.parentId);
+      editChildren(qc, orgId, op.parentId, (list) =>
+        list.some((p) => p.id === op.id) ? list : insertSibling(list, page, op.afterId !== undefined ? { afterId: op.afterId } : {}),
+      );
+      // A new page has no children: its (empty) list is known without asking,
+      // so a sub-page made offline shows under it at once.
+      if (!qc.getQueryData(qk.pageChildren(orgId, op.id))) {
+        qc.setQueryData<ChildrenData>(qk.pageChildren(orgId, op.id), {
+          pages: [{ pages: [], nextCursor: null }],
+          pageParams: [undefined],
+        });
+      }
+      if (!qc.getQueryData(qk.page(orgId, op.id))) {
+        qc.setQueryData<GetPageResponse>(qk.page(orgId, op.id), { page, breadcrumb: crumbsUnder(qc, orgId, op.parentId) });
+      }
+      if (op.parentId) patchEverywhere(qc, orgId, op.parentId, { hasChildren: true });
+      return;
+    }
+    case "page.update": {
+      const patch: Partial<PublicPage> = {};
+      if (op.title !== undefined) patch.title = op.title;
+      if (op.icon !== undefined) patch.icon = op.icon;
+      if (op.cover !== undefined) patch.cover = op.cover;
+      patchEverywhere(qc, orgId, op.id, patch);
+      return;
+    }
+    case "page.move": {
+      const current = findCached(qc, orgId, op.id);
+      if (!current) return;
+      const moved: PublicPage = { ...current, parentId: op.parentId };
+      // Out of every other list (a re-laid create may have put it back in
+      // its first parent's), into the new parent's unless already there.
+      const left = removeFromTree(qc, orgId, op.id, op.parentId);
+      const placement = op.afterId !== undefined ? { afterId: op.afterId } : op.beforeId !== undefined ? { beforeId: op.beforeId } : {};
+      knownEmptyList(qc, orgId, op.parentId);
+      editChildren(qc, orgId, op.parentId, (list) =>
+        list.some((p) => p.id === op.id) ? list : insertSibling(list, moved, placement),
+      );
+      patchEverywhere(qc, orgId, op.id, { parentId: op.parentId });
+      noteEmptied(
+        qc,
+        orgId,
+        left.filter((p) => p !== op.parentId),
+      );
+      if (op.parentId) patchEverywhere(qc, orgId, op.parentId, { hasChildren: true });
+      return;
+    }
+    case "page.trash": {
+      const left = removeFromTree(qc, orgId, op.id);
+      noteEmptied(qc, orgId, left);
+      qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) => list?.filter((f) => f.page.id !== op.id));
+      return;
+    }
+    case "page.restore": {
+      qc.setQueryData<ChildrenData>(qk.trash(orgId), (data) =>
+        data ? { ...data, pages: data.pages.map((p) => ({ ...p, pages: removeFromList(p.pages, op.id) })) } : data,
+      );
+      return;
+    }
+    case "favorite.put": {
+      const page = extra.page ?? findCached(qc, orgId, op.id);
+      if (!page) return;
+      qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) =>
+        (list ?? []).some((f) => f.page.id === op.id)
+          ? list
+          : [...(list ?? []), { page, position: "￿", createdAt: new Date(0).toISOString() }],
+      );
+      return;
+    }
+    case "favorite.delete": {
+      qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) => list?.filter((f) => f.page.id !== op.id));
+      return;
+    }
+  }
+}
+
+/** Re-show every op still waiting, in order (after a refetch or a restore from disk). */
+export function reapplyPending(qc: QueryClient, orgId: string, entries: readonly OutboxEntry[]): void {
+  for (const e of entries) applyOptimistic(qc, orgId, e.op);
+}
+
+/** Bring the cache in line with the server's answer to an op. */
+export function settleApplied(qc: QueryClient, orgId: string, op: OutboxOp, result: OutboxResult): void {
+  const page = "page" in result ? result.page : null;
+  switch (op.kind) {
+    case "page.create":
+    case "page.move": {
+      if (!page) return;
+      // Where the server put it, and nowhere else.
+      noteEmptied(qc, orgId, removeFromTree(qc, orgId, page.id, page.parentId));
+      editChildren(qc, orgId, page.parentId, (list) =>
+        list.some((p) => p.id === page.id) ? settleInList(list, page) : sortSiblings([...list, page]),
+      );
+      qc.setQueryData<GetPageResponse>(qk.page(orgId, page.id), (data) => (data ? { ...data, page: { ...data.page, ...page } } : data));
+      // A move changes the breadcrumbs of the page and its descendants.
+      if (op.kind === "page.move") void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "page"] });
+      return;
+    }
+    case "page.update": {
+      if (!page) return;
+      patchEverywhere(qc, orgId, page.id, { title: page.title, icon: page.icon, cover: page.cover, updatedAt: page.updatedAt });
+      return;
+    }
+    case "page.trash":
+    case "page.restore": {
+      if (op.kind === "page.restore" && page?.parentId) patchEverywhere(qc, orgId, page.parentId, { hasChildren: true });
+      if (op.kind === "page.restore" && page) void qc.invalidateQueries({ queryKey: qk.pageChildren(orgId, page.parentId) });
+      void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "page"] });
+      void qc.invalidateQueries({ queryKey: qk.trash(orgId) });
+      void qc.invalidateQueries({ queryKey: qk.favorites(orgId) });
+      void qc.invalidateQueries({ queryKey: qk.recents(orgId) });
+      return;
+    }
+    case "favorite.put": {
+      if (!("favorite" in result)) return;
+      const favorite = result.favorite;
+      qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) => list?.map((f) => (f.page.id === op.id ? favorite : f)));
+      return;
+    }
+    case "favorite.delete":
+      return;
+  }
+}
+
+/**
+ * Take back what refused ops showed: a page made on this device leaves the
+ * tree and its record goes; a rename gets its old values back; a move, a
+ * trash, a restore and a favourite go back to the server's word (refetched).
+ * Ops still waiting are shown again over whatever is refetched.
+ */
+export function undoRefused(qc: QueryClient, orgId: string, refused: readonly OutboxEntry[]): void {
+  for (const { op, context } of [...refused].reverse()) {
+    switch (op.kind) {
+      case "page.create": {
+        const left = removeFromTree(qc, orgId, op.id);
+        noteEmptied(qc, orgId, left);
+        qc.removeQueries({ queryKey: qk.page(orgId, op.id), exact: true });
+        qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) => list?.filter((f) => f.page.id !== op.id));
+        qc.setQueryData<PublicRecent[]>(qk.recents(orgId), (list) => list?.filter((r) => r.page.id !== op.id));
+        break;
+      }
+      case "page.update": {
+        const before = beforeOf(context);
+        if (before) patchEverywhere(qc, orgId, op.id, before);
+        break;
+      }
+      case "page.move": {
+        const from = context.before?.parentId;
+        if (from !== undefined) {
+          const current = findCached(qc, orgId, op.id);
+          if (current) {
+            removeFromTree(qc, orgId, op.id);
+            editChildren(qc, orgId, from, (list) => insertSibling(list, { ...current, parentId: from }));
+            patchEverywhere(qc, orgId, op.id, { parentId: from });
+          }
+        }
+        break;
+      }
+      case "favorite.put":
+        qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) => list?.filter((f) => f.page.id !== op.id));
+        break;
+      default:
+        break;
+    }
+  }
+  // The server's word on everything else; what still waits is laid over it.
+  void qc.invalidateQueries({ queryKey: qk.pages(orgId) });
+}
+
+function beforeOf(context: OutboxContext): Partial<PublicPage> | null {
+  const b = context.before;
+  if (!b) return null;
+  const patch: Partial<PublicPage> = {};
+  if (b.title !== undefined) patch.title = b.title;
+  if (b.icon !== undefined) patch.icon = b.icon;
+  if (b.cover !== undefined) patch.cover = b.cover;
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+/** The one line a refusal says: "Couldn't move 'Trip plan'". */
+export function refusalMessage(failed: OutboxEntry, dropped: readonly OutboxEntry[]): string {
+  const name = failed.context.label?.trim() ? `'${failed.context.label.trim()}'` : "a page";
+  const what: Record<OutboxOp["kind"], string> = {
+    "page.create": `Couldn't create ${name}`,
+    "page.update": `Couldn't change ${name}`,
+    "page.move": `Couldn't move ${name}`,
+    "page.trash": `Couldn't move ${name} to the trash`,
+    "page.restore": `Couldn't restore ${name}`,
+    "favorite.put": `Couldn't add ${name} to favorites`,
+    "favorite.delete": `Couldn't remove ${name} from favorites`,
+  };
+  let line = what[failed.op.kind];
+  if (failed.op.kind === "page.update" && failed.op.title !== undefined && failed.op.icon === undefined && failed.op.cover === undefined) {
+    line = `Couldn't rename ${name}`;
+  }
+  if (dropped.length === 1) line += " or 1 change after it";
+  else if (dropped.length > 1) line += ` or ${dropped.length} changes after it`;
+  return line;
+}
