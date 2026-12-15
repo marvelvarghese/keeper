@@ -210,5 +210,14 @@ export const manifest: MigrationManifest = {
       description:
         "Agent connections owned by pages-worker — kp_agent_connections table storing scoped read/write grants, optional root page confinement, hashed bearer tokens, and revocation metadata",
     },
+    {
+      id: "230_meetings_core",
+      context: "meetings",
+      path: "230_meetings_core/up.sql",
+      checksum:
+        "c30f1fee7c03aec41a790169ad998a38e324ac798828147151eb6d7abb01be68",
+      description:
+        "Meetings foundation owned by meetings-worker — kg_meetings (one row per meeting page, unique on page_id), kg_transcript_segments, kg_audio_chunks awaiting transcription, and kg_enhance_runs",
+    },
   ],
 };

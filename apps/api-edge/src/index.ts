@@ -7,6 +7,7 @@ import { isAuthRoute, handleAuthRoute } from "./auth-facade";
 import { isOrgRoute, handleOrgRoute } from "./org-facade";
 import { isProjectRoute, handleProjectRoute } from "./project-facade";
 import { isPagesRoute, handlePagesRoute } from "./pages-facade";
+import { isMeetingsRoute, handleMeetingsRoute } from "./meetings-facade";
 import {
   isMcpRoute,
   handleMcpRoute,
@@ -95,6 +96,10 @@ export default {
       // Pages, documents, trash, favorites and recents (pages-worker). Never
       // Solo-suppressed: the notes are the product in either profile.
       response = await handlePagesRoute(request, env, requestId, url.pathname);
+    } else if (isMeetingsRoute(url.pathname)) {
+      // Meetings (meetings-worker, KG-2): a meeting is a page plus a
+      // recording. Never Solo-suppressed, like pages.
+      response = await handleMeetingsRoute(request, env, requestId, url.pathname);
     } else if (isAgentConnectRoute(url.pathname)) {
       // OAuth 2.1 agent consent endpoints called by the app with member session.
       response = await handleAgentConnectRoute(request, env, requestId, url.pathname);

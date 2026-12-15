@@ -14,6 +14,7 @@ import { AgentConnectClient, AgentsClient } from "./agents.js";
 import { ApiKeysClient } from "./apiKeys.js";
 import { AuthClient } from "./auth.js";
 import { IntegrationsClient } from "./integrations.js";
+import { MeetingsClient } from "./meetings.js";
 import { BillingClient } from "./billing.js";
 import { ConfigClient } from "./config.js";
 import { EnvironmentsClient } from "./environments.js";
@@ -46,6 +47,7 @@ export class Keeper {
   readonly pages: PagesClient;
   readonly agents: AgentsClient;
   readonly agentConnect: AgentConnectClient;
+  readonly meetings: MeetingsClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
 
@@ -68,6 +70,7 @@ export class Keeper {
     this.pages = new PagesClient(this.transport);
     this.agents = new AgentsClient(this.transport);
     this.agentConnect = new AgentConnectClient(this.transport);
+    this.meetings = new MeetingsClient(this.transport);
   }
 }
 
@@ -120,6 +123,7 @@ export {
   type UploadFileOptions,
 } from "./pages.js";
 export { AgentConnectClient, AgentsClient } from "./agents.js";
+export { MeetingsClient, type ListMeetingsQuery } from "./meetings.js";
 export { bytesToBase64, base64ToBytes } from "./base64.js";
 
 // Transport surface.
@@ -387,6 +391,18 @@ export {
   AGENT_CONNECTION_VIA,
   AGENT_CONNECTION_NAME_MAX_LENGTH,
 } from "@saas/contracts/pages";
+
+export type {
+  MeetingState,
+  MeetingAction,
+  PublicMeeting,
+  CreateMeetingRequest,
+  CreateMeetingResponse,
+  GetMeetingResponse,
+  ListMeetingsResponse,
+} from "@saas/contracts/meetings";
+
+export { MEETING_STATES, MEETING_ACTIONS, MEETING_TITLE_MAX_LENGTH } from "@saas/contracts/meetings";
 
 export { ERROR_CODES, type ErrorCode } from "@saas/contracts/errors";
 

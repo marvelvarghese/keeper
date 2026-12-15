@@ -5,7 +5,7 @@ from `apps/api-edge`, deployed per environment by its CI lane.
 
 ## Bindings and wiring
 
-- **Service bindings** → `projects-worker`, `events-worker`, `config-worker`, `webhooks-worker`, `billing-worker`, `integrations-worker`, `identity-worker`, `membership-worker`, `metering-worker`, `notifications-worker`, `pages-worker` —
+- **Service bindings** → `projects-worker`, `events-worker`, `config-worker`, `webhooks-worker`, `billing-worker`, `integrations-worker`, `identity-worker`, `membership-worker`, `metering-worker`, `notifications-worker`, `pages-worker`, `mcp-worker`, `meetings-worker` —
   in-process RPC to sibling Workers; no public hops between contexts.
 - **Wired configuration** (resolved at deploy time from job-output
   secrets published by the infrastructure terraform; names only):
@@ -34,6 +34,17 @@ two ways:
   and the response is never stored. Merging a Yjs update twice is a no-op, so
   a retry needs no replay store — and a stored answer would be a stale `seq`
   and diff of up to a megabyte, at one KV write per save.
+
+## Meetings routes
+
+`src/meetings-facade.ts` forwards `/v1/organizations/{org}/meetings` (`GET`,
+`POST`) and `/v1/organizations/{org}/meetings/{id}` (`GET`) to
+`meetings-worker` (binding `MEETINGS_WORKER`), the same way: path and query
+unchanged, the actor headers, the body as a stream on `POST`. They count in
+their own family, `meetings`: 120 a minute per bearer token and 1200 per
+organization. A create keeps the baseline's `Idempotency-Key` replay, so a
+retried create makes one meeting and one page. Any other path under
+`/meetings` answers 404 at the edge.
 
 ## Boundaries
 

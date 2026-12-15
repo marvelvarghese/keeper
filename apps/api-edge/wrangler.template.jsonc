@@ -114,6 +114,10 @@
         {
           "binding": "MCP_WORKER",
           "service": "keeper-mcp-worker-stage"
+        },
+        {
+          "binding": "MEETINGS_WORKER",
+          "service": "keeper-meetings-worker-stage"
         }
       ],
       "durable_objects": {
@@ -194,6 +198,10 @@
         {
           "binding": "MCP_WORKER",
           "service": "keeper-mcp-worker-prod"
+        },
+        {
+          "binding": "MEETINGS_WORKER",
+          "service": "keeper-meetings-worker-prod"
         }
       ],
       "durable_objects": {

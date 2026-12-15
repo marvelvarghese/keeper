@@ -705,7 +705,7 @@ describe("listEffectivePermissions", () => {
     expect(result.derivedScope.orgId).toBe("org_1");
 
     const allowed = result.permissions.filter((p) => p.allow);
-    expect(allowed.length).toBe(40);
+    expect(allowed.length).toBe(43);
   });
 
   it("returns limited permissions for viewer", () => {
@@ -720,6 +720,7 @@ describe("listEffectivePermissions", () => {
       "agent_connection.create",
       "agent_connection.read",
       "agent_connection.revoke",
+      "meeting.read",
       "organization.config.read",
       "organization.integration.read",
       "organization.member.list",
@@ -746,6 +747,7 @@ describe("listEffectivePermissions", () => {
       "agent_connection.revoke",
       "billing.manage",
       "billing.read",
+      "meeting.read",
       "organization.member.list",
       "organization.read",
       "page.read",
@@ -1085,6 +1087,47 @@ describe("page actions", () => {
   it("is not granted by any project role", () => {
     for (const role of ["project_admin", "project_builder", "project_viewer"]) {
       for (const action of PAGE_ACTIONS) {
+        const result = authorize(authReq(action, "org_1", [projectFact(role, "org_1", "prj_1")], "prj_1"));
+        expect(result.allow).toBe(false);
+      }
+    }
+  });
+});
+
+// ── Meetings (apps/meetings-worker, KG-2) ────────────────────
+//
+// A meeting is a page plus a recording, so its actions follow the page's:
+// every role that reads pages reads meetings; the roles that create and
+// update pages write meetings and run Enhance.
+describe("meeting actions", () => {
+  const MEETING_ACTIONS = ["meeting.read", "meeting.write", "meeting.enhance"];
+  const expected: Record<string, string[]> = {
+    owner: MEETING_ACTIONS,
+    admin: MEETING_ACTIONS,
+    builder: MEETING_ACTIONS,
+    viewer: ["meeting.read"],
+    billing_admin: ["meeting.read"],
+  };
+
+  for (const [role, allowedActions] of Object.entries(expected)) {
+    for (const action of MEETING_ACTIONS) {
+      const shouldAllow = allowedActions.includes(action);
+      it(`${role} ${shouldAllow ? "can" : "cannot"} ${action}`, () => {
+        const result = authorize(authReq(action, "org_1", [orgFact(role, "org_1")]));
+        expect(result.allow).toBe(shouldAllow);
+        expect(result.reason).toBe(shouldAllow ? `org_${role}` : "no_matching_role");
+      });
+    }
+  }
+
+  it("is not granted by a membership of another organization", () => {
+    const result = authorize(authReq("meeting.read", "org_1", [orgFact("owner", "org_2")]));
+    expect(result.allow).toBe(false);
+  });
+
+  it("is not granted by any project role", () => {
+    for (const role of ["project_admin", "project_builder", "project_viewer"]) {
+      for (const action of MEETING_ACTIONS) {
         const result = authorize(authReq(action, "org_1", [projectFact(role, "org_1", "prj_1")], "prj_1"));
         expect(result.allow).toBe(false);
       }

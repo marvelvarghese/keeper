@@ -7,6 +7,8 @@ spec:
   affects:
     - "apps/meetings-worker/**"
     - "tests/meetings-worker/**"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
     - "default/keeper/contracts"
     - "default/keeper/policy-engine"
     - "default/keeper/db"
@@ -15,6 +17,13 @@ spec:
     - "default/keeper/api-edge-tests"
     - "default/keeper/sdk"
     - "default/keeper/config-worker-tests"
+    - "default/keeper/policy-engine-tests"
+    - "default/keeper/policy-worker"
+    - "default/keeper/pages-worker"
+    - ".gitignore"
+    - "AGENTS.md"
+    - "docs/keeper/STATE.md"
+    - "pnpm-lock.yaml"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
     - "tasks/KG-2.TaskContract.yaml"
   doneWhen:

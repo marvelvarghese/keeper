@@ -1,0 +1,38 @@
+import { uuidFromPublicId, uuidToHex, type Uuid } from "@saas/db/ids";
+
+export function generateRequestId(): string {
+  const buf = new Uint8Array(12);
+  crypto.getRandomValues(buf);
+  let hex = "";
+  for (let i = 0; i < buf.length; i++) {
+    hex += buf[i]!.toString(16).padStart(2, "0");
+  }
+  return `req_${hex}`;
+}
+
+export function parseOrgPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "org");
+}
+
+/** A meeting's public id: `mtg_<32 hex>`. */
+export function meetingPublicId(uuid: string): string {
+  return `mtg_${uuidToHex(uuid)}`;
+}
+
+// Strict: lower-case hex only, exactly 32 of it. Ids are minted lower-case,
+// so anything else names no meeting and answers 404 without a query.
+const MEETING_PUBLIC_ID_RE = /^mtg_[0-9a-f]{32}$/;
+
+export function parseMeetingPublicId(publicId: string): Uuid | null {
+  if (!MEETING_PUBLIC_ID_RE.test(publicId)) return null;
+  return uuidFromPublicId(publicId, "mtg");
+}
+
+/** A page's public id: `pg_<32 hex>`. */
+export function pagePublicId(uuid: string): string {
+  return `pg_${uuidToHex(uuid)}`;
+}
+
+export function parsePagePublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "pg");
+}

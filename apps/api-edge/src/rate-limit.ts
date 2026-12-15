@@ -60,6 +60,7 @@ export type RouteFamily =
   | "integrations"
   | "pages"
   | "pages_doc"
+  | "meetings"
   | "files"
   | "files_read"
   | "invitation"
@@ -142,6 +143,16 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   pages_doc: {
     identity: { limit: 240, windowSec: 60 },
     org: { limit: 3000, windowSec: 60 },
+  },
+  // `…/meetings` and `…/meetings/{id}` (KG-2): create, read and list. A
+  // member creates a few meetings a day and the app lists and opens them a
+  // handful of times a minute at most; 120 a minute per token is twice the
+  // ordinary write cap and still blunts a runaway client, since every create
+  // also makes a page. The org bucket is 1200: ten people at that rate. Chunk
+  // uploads and the live socket get their own families (design §9).
+  meetings: {
+    identity: { limit: 120, windowSec: 60 },
+    org: { limit: 1200, windowSec: 60 },
   },
   // `POST …/pages/{id}/files`: binary file uploads (up to 50 MiB).
   files: {

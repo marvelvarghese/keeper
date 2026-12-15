@@ -56,6 +56,7 @@ with throwaway `…@example.com` addresses.
 | R2 buckets (`keeper-files-stage`/`prod`), `kp_files` table, upload/signed download/Range, `POST /seed`, cover grammar | `infra/terraform/cloudflare-r2`, migration `210_pages_files`, `apps/pages-worker`, `apps/api-edge`, `packages/sdk` | done (PR #12, #13, #14) |
 | Shared block schema (`callout`, `bookmark`, `pageLink`), file/image/video uploads, SSRF-safe link previews & bookmark block | `packages/blocks`, `apps/pages-worker`, `apps/web-console-next` | done (PR #15, #16, #17) |
 | Page covers (6 light/dark presets + uploaded covers), live `pageLink` sub-page links, light/dark code blocks, `seq === 0` seed guard, real-pointer drag-and-drop verified | `apps/web-console-next` | done (PR #18, #19, #20) |
+| Meetings vocabulary: a meeting is a page plus a `kg_meetings` row; create, get, list; `meeting.read/write/enhance` policy actions; edge rate family `meetings` (120/1200); `client.meetings` | `apps/meetings-worker`, migration `230_meetings_core`, api-edge `src/meetings-facade.ts`, `packages/sdk/src/meetings.ts` | KG-2 (in review) |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -72,7 +73,11 @@ then the later parity epics.
   `workers_dev: false` in stage and prod.** A test enforces it.
 - Bounded-context Workers: identity, membership, projects, policy, config,
   events, webhooks, metering, billing, notifications, integrations, admin,
-  and Keeper's own `pages-worker`. Authorization is: membership's
+  and Keeper's own `pages-worker`, `mcp-worker` and `meetings-worker`.
+  A meeting is a page plus one `kg_meetings` row: meetings-worker creates the
+  page through pages-worker as the actor and asks pages-worker whether the
+  actor can open it before answering about the meeting, so page access is
+  meeting access. Authorization is: membership's
   authorization-context, then policy-worker's `authorize` with an action
   from `packages/policy-engine` (unknown actions are denied). Unauthorized
   answers 404, the same as "not found".

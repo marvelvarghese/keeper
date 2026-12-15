@@ -1,0 +1,356 @@
+// Test harness for meetings-worker.
+//
+// Runs the worker's real router and repository against a real SQLite engine
+// (`node:sqlite`, the engine family D1 runs) with every migration applied
+// through the migration runner's own statement splitter — the way
+// tests/pages-worker does. membership-worker and policy-worker are fetchers;
+// the policy one evaluates the REAL policy engine. pages-worker is a stub that
+// records every call and keeps `kp_pages` the way the real one would for the
+// three calls meetings-worker makes (create, read, trash).
+
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { resolve, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { AuthorizationRequest } from "@saas/contracts/policy";
+import type { D1Binding } from "@saas/db/d1";
+import { asUuid, type Uuid } from "@saas/db/ids";
+import { D1ApiAdapter } from "@saas/db/runner";
+import { authorize } from "@saas/policy-engine";
+import type { Env } from "@meetings-worker/env";
+import { route } from "@meetings-worker/router";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const MIGRATIONS_ROOT = resolve(__dirname, "../../..", "packages/db/src/migrations");
+
+export const ORG_A = asUuid("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+export const ORG_A_PUBLIC = "org_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa";
+export const ORG_B = asUuid("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+export const ORG_B_PUBLIC = "org_bbbbbbbbbbbb4bbb8bbbbbbbbbbbbbbb";
+
+export interface Actor {
+  subjectId: string;
+  subjectType: string;
+}
+
+export const OWNER: Actor = { subjectId: "usr_00000000000000000000000000000001", subjectType: "user" };
+export const BUILDER: Actor = { subjectId: "usr_00000000000000000000000000000002", subjectType: "user" };
+export const VIEWER: Actor = { subjectId: "usr_00000000000000000000000000000003", subjectType: "user" };
+/** A member of organization B only. */
+export const OUTSIDER: Actor = { subjectId: "usr_00000000000000000000000000000005", subjectType: "user" };
+
+/** subject id → organization UUID → role. */
+const MEMBERSHIPS: Record<string, Record<string, string>> = {
+  [OWNER.subjectId]: { [ORG_A]: "owner" },
+  [BUILDER.subjectId]: { [ORG_A]: "builder" },
+  [VIEWER.subjectId]: { [ORG_A]: "viewer" },
+  [OUTSIDER.subjectId]: { [ORG_B]: "owner" },
+};
+
+// ── D1 over node:sqlite ──────────────────────────────────────
+
+export interface TestDatabase {
+  db: DatabaseSync;
+  binding: D1Binding;
+  /** Runs before every statement reaches the engine; throw to make it fail. */
+  intercept: ((query: string) => void) | null;
+  count(table: string, where?: string): number;
+  close(): void;
+}
+
+function migrationDirs(): string[] {
+  return readdirSync(MIGRATIONS_ROOT)
+    .filter((d) => existsSync(join(MIGRATIONS_ROOT, d, "up.sql")))
+    .sort();
+}
+
+export function createTestDatabase(): TestDatabase {
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys = ON");
+  for (const dir of migrationDirs()) {
+    const sql = readFileSync(join(MIGRATIONS_ROOT, dir, "up.sql"), "utf8");
+    for (const statement of D1ApiAdapter.splitStatements(sql)) db.exec(statement);
+  }
+
+  const hooks: Pick<TestDatabase, "intercept"> = { intercept: null };
+
+  interface Statement {
+    query: string;
+    bind(...values: unknown[]): Statement;
+    all<T>(): Promise<{ results: T[]; success: boolean }>;
+    runSync(): { results: unknown[]; success: boolean };
+  }
+
+  const binding = {
+    prepare(query: string): Statement {
+      let bound: unknown[] = [];
+      const statement: Statement = {
+        query,
+        bind(...values: unknown[]) {
+          bound = values;
+          return statement;
+        },
+        runSync() {
+          hooks.intercept?.(query);
+          const rows = db.prepare(query).all(...(bound as never[]));
+          return { results: rows, success: true };
+        },
+        all<T>() {
+          try {
+            return Promise.resolve(statement.runSync() as { results: T[]; success: boolean });
+          } catch (err) {
+            return Promise.reject(err);
+          }
+        },
+      };
+      return statement;
+    },
+    batch(statements: Statement[]) {
+      db.exec("BEGIN");
+      try {
+        const results = statements.map((s) => s.runSync());
+        db.exec("COMMIT");
+        return Promise.resolve(results);
+      } catch (err) {
+        db.exec("ROLLBACK");
+        return Promise.reject(err);
+      }
+    },
+  } as unknown as D1Binding;
+
+  return {
+    db,
+    binding,
+    get intercept() {
+      return hooks.intercept;
+    },
+    set intercept(hook) {
+      hooks.intercept = hook;
+    },
+    count(table: string, where?: string): number {
+      const sql = `SELECT COUNT(*) AS n FROM ${table}${where ? ` WHERE ${where}` : ""}`;
+      return (db.prepare(sql).get() as { n: number }).n;
+    },
+    close() {
+      db.close();
+    },
+  };
+}
+
+// ── Ids ──────────────────────────────────────────────────────
+
+export function uuidOf(publicId: string): Uuid {
+  const hex = publicId.slice(publicId.indexOf("_") + 1);
+  return asUuid(`${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`);
+}
+
+function publicOf(prefix: string, uuid: string): string {
+  return `${prefix}_${uuid.replace(/-/g, "")}`;
+}
+
+// ── The sibling workers ──────────────────────────────────────
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+function fetcherOf(handle: (request: Request) => Promise<Response> | Response): Fetcher {
+  return {
+    async fetch(input: unknown, init?: RequestInit): Promise<Response> {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      return handle(request);
+    },
+    connect() {
+      throw new Error("not implemented");
+    },
+  } as unknown as Fetcher;
+}
+
+/** membership-worker's authorization-context seam: the caller's role facts. */
+export function membershipWorker(): Fetcher {
+  return fetcherOf(async (request) => {
+    const { subject, orgId } = (await request.json()) as { subject: { id: string }; orgId: string };
+    const role = MEMBERSHIPS[subject.id]?.[orgId];
+    const memberships = role ? [{ kind: "role_assignment", role, scope: { kind: "organization", orgId } }] : [];
+    return jsonResponse({ data: { memberships }, meta: { requestId: "req_test", cursor: null } });
+  });
+}
+
+/** policy-worker's authorize seam, answered by the real policy engine. */
+export function policyWorker(): Fetcher & { actions: string[] } {
+  const actions: string[] = [];
+  const fetcher = fetcherOf(async (request) => {
+    const body = (await request.json()) as AuthorizationRequest;
+    actions.push(body.action);
+    return jsonResponse({ data: authorize(body), meta: { requestId: "req_test", cursor: null } });
+  });
+  return Object.assign(fetcher, { actions });
+}
+
+export interface PagesCall {
+  method: string;
+  path: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+export interface PagesStub extends Fetcher {
+  calls: PagesCall[];
+  /** Page public ids whose GET answers 404, as for an actor who cannot open them. */
+  unreadable: Set<string>;
+  /** When set, the next create answers with this instead of making a page. */
+  refuseCreate: Response | null;
+  /** When true, a create answers 500. */
+  failCreate: boolean;
+}
+
+const PAGE_PATH_RE = /^\/v1\/organizations\/([^/]+)\/pages(?:\/([^/]+))?$/;
+
+/**
+ * pages-worker as meetings-worker sees it. A create writes a live `kp_pages`
+ * row (what the real one does, without the document) and answers 201 with the
+ * page; a read answers 200 unless the page is marked unreadable or is gone; a
+ * delete trashes the page.
+ */
+export function pagesWorker(database: TestDatabase): PagesStub {
+  // The closure reads the returned object, so a test's settings take effect.
+  let stub!: PagesStub;
+  const fetcher = fetcherOf(async (request) => {
+    const url = new URL(request.url);
+    const text = request.method === "POST" ? await request.text() : "";
+    const headers: Record<string, string> = {};
+    request.headers.forEach((value, key) => {
+      headers[key] = value;
+    });
+    stub.calls.push({ method: request.method, path: url.pathname, headers, body: text ? JSON.parse(text) : null });
+
+    const match = url.pathname.match(PAGE_PATH_RE);
+    if (!match) return jsonResponse({ error: { code: "not_found" } }, 404);
+    const orgId = uuidOf(match[1]!);
+    const actor = headers["x-actor-subject-id"] ?? "";
+
+    if (request.method === "POST" && !match[2]) {
+      if (stub.refuseCreate) {
+        const refusal = stub.refuseCreate;
+        stub.refuseCreate = null;
+        return refusal;
+      }
+      if (stub.failCreate) return jsonResponse({ error: { code: "internal_error" } }, 500);
+      const body = JSON.parse(text) as { title?: string; parentId?: string };
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      database.db
+        .prepare(
+          `INSERT INTO kp_pages (id, org_id, parent_id, kind, title, position, created_by, updated_by, created_at, updated_at)
+           VALUES (?, ?, ?, 'page', ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(id, orgId, body.parentId ? uuidOf(body.parentId) : null, body.title ?? "", `a${id}`, actor, actor, now, now);
+      return jsonResponse(
+        {
+          data: { page: { id: publicOf("pg", id), orgId: match[1], title: body.title ?? "", parentId: body.parentId ?? null } },
+          meta: { requestId: headers["x-request-id"], cursor: null },
+        },
+        201,
+      );
+    }
+
+    if (match[2]) {
+      const pageId = uuidOf(match[2]);
+      const row = database.db.prepare(`SELECT id FROM kp_pages WHERE org_id = ? AND id = ?`).get(orgId, pageId);
+      if (!row) return jsonResponse({ error: { code: "not_found" } }, 404);
+      if (request.method === "GET") {
+        if (stub.unreadable.has(match[2])) return jsonResponse({ error: { code: "not_found" } }, 404);
+        return jsonResponse({ data: { page: { id: match[2] }, breadcrumb: [] } });
+      }
+      if (request.method === "DELETE") {
+        const now = new Date().toISOString();
+        database.db
+          .prepare(`UPDATE kp_pages SET trashed_at = ?, trashed_root = id WHERE org_id = ? AND id = ?`)
+          .run(now, orgId, pageId);
+        return jsonResponse({ data: { page: { id: match[2] } } });
+      }
+    }
+    return jsonResponse({ error: { code: "unsupported" } }, 405);
+  });
+  stub = Object.assign(fetcher, {
+    calls: [] as PagesCall[],
+    unreadable: new Set<string>(),
+    refuseCreate: null as Response | null,
+    failCreate: false,
+  });
+  return stub;
+}
+
+// ── The world ────────────────────────────────────────────────
+
+export interface Envelope {
+  // Loose on purpose: each test narrows to the route it is asserting on.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data?: any;
+  meta?: { requestId: string; cursor: string | null };
+  error?: { code: string; message: string; details: Record<string, unknown>; requestId: string };
+}
+
+export interface World {
+  database: TestDatabase;
+  env: Env;
+  pages: PagesStub;
+  policy: Fetcher & { actions: string[] };
+  /** Call the worker the way api-edge does: the public path, plus actor headers. */
+  call(
+    method: string,
+    path: string,
+    options?: {
+      actor?: Actor | null;
+      body?: unknown;
+      rawBody?: string;
+      org?: string;
+      headers?: Record<string, string>;
+    },
+  ): Promise<{ status: number; body: Envelope }>;
+  close(): void;
+}
+
+export function createWorld(): World {
+  const database = createTestDatabase();
+  const pages = pagesWorker(database);
+  const policy = policyWorker();
+  const env = {
+    PLATFORM_DB: database.binding,
+    PAGES_WORKER: pages,
+    MEMBERSHIP_WORKER: membershipWorker(),
+    POLICY_WORKER: policy,
+    ENVIRONMENT: "test",
+  } as unknown as Env;
+
+  return {
+    database,
+    env,
+    pages,
+    policy,
+    async call(method, path, options = {}) {
+      const actor = options.actor === undefined ? OWNER : options.actor;
+      const headers: Record<string, string> = { "x-request-id": "req_test" };
+      if (actor) {
+        headers["x-actor-subject-id"] = actor.subjectId;
+        headers["x-actor-subject-type"] = actor.subjectType;
+        headers["x-actor-email"] = "member@example.com";
+      }
+      const init: RequestInit = { method, headers };
+      if (options.rawBody !== undefined) {
+        headers["content-type"] = "application/json";
+        init.body = options.rawBody;
+      } else if (options.body !== undefined) {
+        headers["content-type"] = "application/json";
+        init.body = JSON.stringify(options.body);
+      }
+      Object.assign(headers, options.headers ?? {});
+      const org = options.org ?? ORG_A_PUBLIC;
+      const response = await route(new Request(`https://meetings.internal/v1/organizations/${org}${path}`, init), env);
+      return { status: response.status, body: (await response.json()) as Envelope };
+    },
+    close() {
+      database.close();
+    },
+  };
+}

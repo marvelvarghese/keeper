@@ -1,0 +1,504 @@
+// The meetings facade (KG-2): every meetings-worker route answers through the
+// edge with its method, path, query string, actor headers and body intact; the
+// routes count in their own `meetings` rate-limit family; a create keeps the
+// baseline's Idempotency-Key replay; nothing else under /v1/organizations moves.
+
+import { readFileSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import worker from "@api-edge/index";
+import type { Env } from "@api-edge/env";
+import { handleMeetingsRoute, isMeetingsRoute } from "@api-edge/meetings-facade";
+import { isPagesRoute } from "@api-edge/pages-facade";
+import { isAuditRoute } from "@api-edge/audit-facade";
+import { isBillingRoute } from "@api-edge/billing-facade";
+import { isConfigRoute } from "@api-edge/config-facade";
+import { isIntegrationsRoute } from "@api-edge/integrations-facade";
+import { isMeteringRoute } from "@api-edge/metering-facade";
+import { isNotificationsRoute } from "@api-edge/notifications-facade";
+import { isOrgRoute } from "@api-edge/org-facade";
+import { isProjectRoute } from "@api-edge/project-facade";
+import { isWebhooksRoute } from "@api-edge/webhooks-facade";
+import { isSoloSuppressed } from "@api-edge/solo-mode";
+import { __rateLimitConfigForTest, __resetRateLimitMemoryForTest } from "@api-edge/rate-limit";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+const ORG = "org_0123456789abcdef0123456789abcdef";
+const MEETING = "mtg_abcdef0123456789abcdef0123456789";
+const BASE = `/v1/organizations/${ORG}`;
+const BEARER = "Bearer sps_ses_abc.secret";
+
+// String-aware: a `//` inside a value (an origin such as https://…) is not a
+// comment. The other facade suites' line-regex version trips on exactly that.
+function stripJsoncComments(text: string): string {
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (inString) {
+      out += c;
+      if (c === "\\") out += text[++i] ?? "";
+      else if (c === '"') inString = false;
+    } else if (c === '"') {
+      inString = true;
+      out += c;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === "/" && text[i + 1] === "*") {
+      i = text.indexOf("*/", i + 2) + 1;
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+interface FetchCall {
+  url: string;
+  init: RequestInit;
+}
+
+function okEnvelope(data: unknown = {}, status = 200): Response {
+  return Response.json({ data, meta: { requestId: "req_inner", cursor: null } }, { status });
+}
+
+function createFakeFetcher(responseFactory: () => Response = () => okEnvelope()): { fetcher: Fetcher; calls: FetchCall[] } {
+  const calls: FetchCall[] = [];
+  const fetcher = {
+    fetch(input: string | Request | URL, init?: RequestInit): Promise<Response> {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push({ url, init: init ?? {} });
+      return Promise.resolve(responseFactory());
+    },
+    connect() {
+      throw new Error("not implemented");
+    },
+  } as unknown as Fetcher;
+  return { fetcher, calls };
+}
+
+function createThrowingFetcher(): Fetcher {
+  return {
+    fetch(): Promise<Response> {
+      return Promise.reject(new Error("network error"));
+    },
+    connect() {
+      throw new Error("not implemented");
+    },
+  } as unknown as Fetcher;
+}
+
+function createIdentityFetcher(userId: string | null = "usr_abc123"): { fetcher: Fetcher; calls: FetchCall[] } {
+  return createFakeFetcher(() =>
+    userId
+      ? Response.json({
+          data: {
+            actor: { actorType: "user", actorId: userId, email: "user@test.com" },
+            user: { id: userId, email: "user@test.com", displayName: "Test" },
+          },
+          meta: { requestId: "req_inner", cursor: null },
+        })
+      : Response.json({ error: { code: "unauthenticated", message: "no", details: {} } }, { status: 401 }),
+  );
+}
+
+interface FakeKv {
+  binding: KVNamespace;
+  store: Map<string, string>;
+}
+
+function createFakeKv(): FakeKv {
+  const store = new Map<string, string>();
+  const binding = {
+    get(key: string): Promise<string | null> {
+      return Promise.resolve(store.get(key) ?? null);
+    },
+    put(key: string, value: string): Promise<void> {
+      store.set(key, value);
+      return Promise.resolve();
+    },
+    delete(key: string): Promise<void> {
+      store.delete(key);
+      return Promise.resolve();
+    },
+  } as unknown as KVNamespace;
+  return { binding, store };
+}
+
+function makeRequest(
+  method: string,
+  pathAndQuery: string,
+  opts: { body?: string; headers?: Record<string, string>; bearer?: string | null } = {},
+): Request {
+  const headers: Record<string, string> = { ...(opts.headers ?? {}) };
+  if (opts.bearer !== null) headers.authorization = opts.bearer ?? BEARER;
+  const init: RequestInit = { method, headers };
+  if (opts.body !== undefined) {
+    headers["content-type"] = "application/json";
+    init.body = opts.body;
+  }
+  return new Request(`https://api.example.com${pathAndQuery}`, init);
+}
+
+function pathnameOf(pathAndQuery: string): string {
+  return pathAndQuery.split("?")[0]!;
+}
+
+function kvKeys(kv: FakeKv, prefix: string): string[] {
+  return Array.from(kv.store.keys()).filter((key) => key.startsWith(prefix));
+}
+
+beforeEach(() => {
+  __resetRateLimitMemoryForTest();
+});
+
+// ── Which paths are meetings paths ───────────────────────────
+
+describe("isMeetingsRoute", () => {
+  it.each([`${BASE}/meetings`, `${BASE}/meetings/${MEETING}`])("matches %s", (path) => {
+    expect(isMeetingsRoute(path)).toBe(true);
+  });
+
+  it.each([
+    `${BASE}/meetings/`,
+    `${BASE}/meetings/${MEETING}/`,
+    `${BASE}/meetings/${MEETING}/audio/1`,
+    `${BASE}/meetings/${MEETING}/stop`,
+    `${BASE}/meetingsx`,
+    `/v1/meetings`,
+    `/v1/organizations/meetings`,
+    `/v2/organizations/${ORG}/meetings`,
+  ])("does not match the unknown path %s", (path) => {
+    expect(isMeetingsRoute(path)).toBe(false);
+  });
+
+  it("is claimed by no other facade, and is never Solo-suppressed", () => {
+    const others = [
+      isOrgRoute,
+      isProjectRoute,
+      isPagesRoute,
+      isAuditRoute,
+      isConfigRoute,
+      isWebhooksRoute,
+      isMeteringRoute,
+      isBillingRoute,
+      isIntegrationsRoute,
+      isNotificationsRoute,
+    ];
+    for (const path of [`${BASE}/meetings`, `${BASE}/meetings/${MEETING}`]) {
+      for (const other of others) expect(other(path)).toBe(false);
+      for (const method of ["GET", "POST"]) expect(isSoloSuppressed(path, method)).toBe(false);
+    }
+  });
+});
+
+// ── Forwarding ───────────────────────────────────────────────
+
+const ROUTE_CASES = [
+  { name: "create a meeting", method: "POST", path: `${BASE}/meetings`, body: JSON.stringify({ title: "Standup" }) },
+  { name: "list meetings", method: "GET", path: `${BASE}/meetings?limit=10&cursor=eyJ2IjoxfQ%3D%3D` },
+  { name: "get a meeting", method: "GET", path: `${BASE}/meetings/${MEETING}` },
+] as const;
+
+describe("handleMeetingsRoute forwarding", () => {
+  it.each(ROUTE_CASES)("$name: $method $path", async (route) => {
+    const { method, path } = route;
+    const body = "body" in route ? route.body : undefined;
+    const { fetcher: identity, calls: identityCalls } = createIdentityFetcher("usr_abc123");
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({ forwarded: true }));
+
+    const response = await handleMeetingsRoute(
+      makeRequest(method, path, {
+        ...(body !== undefined ? { body } : {}),
+        headers: { traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01" },
+      }),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
+      "req_edge_1",
+      pathnameOf(path),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { forwarded: true }, meta: { requestId: "req_inner", cursor: null } });
+    expect(identityCalls).toHaveLength(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(`https://meetings.internal${path}`);
+    expect(calls[0]!.init.method).toBe(method);
+
+    const forwarded = new Headers(calls[0]!.init.headers as HeadersInit);
+    expect(forwarded.get("x-request-id")).toBe("req_edge_1");
+    expect(forwarded.get("x-actor-subject-id")).toBe("usr_abc123");
+    expect(forwarded.get("x-actor-subject-type")).toBe("user");
+    expect(forwarded.get("x-actor-email")).toBe("user@test.com");
+    expect(forwarded.get("traceparent")).toBe("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
+    expect(forwarded.get("authorization")).toBeNull();
+    expect(forwarded.get("x-agent-connection-id")).toBeNull();
+    expect(JSON.stringify(calls[0])).not.toContain("sps_ses_abc");
+
+    if (body !== undefined) {
+      expect(await new Response(calls[0]!.init.body as BodyInit).text()).toBe(body);
+    } else {
+      expect(calls[0]!.init.body ?? null).toBeNull();
+    }
+  });
+
+  it("does not hand on a caller's x-agent-connection-id or actor headers", async () => {
+    const { fetcher: identity } = createIdentityFetcher("usr_abc123");
+    const { fetcher: meetings, calls } = createFakeFetcher();
+    await handleMeetingsRoute(
+      makeRequest("GET", `${BASE}/meetings`, {
+        headers: {
+          "x-agent-connection-id": "agc_0123456789abcdef0123456789abcdef",
+          "x-actor-subject-id": "usr_forged",
+        },
+      }),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
+      "req_edge_1",
+      `${BASE}/meetings`,
+    );
+    const forwarded = new Headers(calls[0]!.init.headers as HeadersInit);
+    expect(forwarded.get("x-agent-connection-id")).toBeNull();
+    expect(forwarded.get("x-actor-subject-id")).toBe("usr_abc123");
+  });
+
+  it("passes meetings-worker's status and error envelope straight through", async () => {
+    for (const [status, code] of [
+      [201, null],
+      [404, "not_found"],
+      [409, "page_in_trash"],
+      [422, "validation_failed"],
+    ] as const) {
+      const { fetcher: identity } = createIdentityFetcher();
+      const { fetcher: meetings } = createFakeFetcher(() =>
+        code
+          ? Response.json({ error: { code, message: "m", details: {}, requestId: "req_inner" } }, { status })
+          : okEnvelope({ meeting: { id: MEETING } }, status),
+      );
+      const response = await handleMeetingsRoute(
+        makeRequest("POST", `${BASE}/meetings`, { body: "{}" }),
+        { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
+        "req_edge_1",
+        `${BASE}/meetings`,
+      );
+      expect(response.status).toBe(status);
+      const json = (await response.json()) as { error?: { code: string } };
+      expect(json.error?.code ?? null).toBe(code);
+    }
+  });
+});
+
+describe("handleMeetingsRoute authentication and failures", () => {
+  it.each(ROUTE_CASES)("401 without a bearer token, before anything is forwarded: $method $path", async (route) => {
+    const body = "body" in route ? route.body : undefined;
+    const { fetcher: identity, calls: identityCalls } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher();
+    const response = await handleMeetingsRoute(
+      makeRequest(route.method, route.path, { ...(body !== undefined ? { body } : {}), bearer: null }),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
+      "req_edge_1",
+      pathnameOf(route.path),
+    );
+    expect(response.status).toBe(401);
+    expect(identityCalls).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("401 when identity-worker rejects the token", async () => {
+    const { fetcher: identity } = createIdentityFetcher(null);
+    const { fetcher: meetings, calls } = createFakeFetcher();
+    const response = await handleMeetingsRoute(
+      makeRequest("GET", `${BASE}/meetings`),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
+      "req_edge_1",
+      `${BASE}/meetings`,
+    );
+    expect(response.status).toBe(401);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("503 when a binding is missing or meetings-worker cannot be reached", async () => {
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings } = createFakeFetcher();
+    const request = () => makeRequest("GET", `${BASE}/meetings`);
+
+    const noIdentity = await handleMeetingsRoute(request(), { MEETINGS_WORKER: meetings, ENVIRONMENT: "test" }, "r", `${BASE}/meetings`);
+    expect(noIdentity.status).toBe(503);
+
+    const noMeetings = await handleMeetingsRoute(request(), { IDENTITY_WORKER: identity, ENVIRONMENT: "test" }, "r", `${BASE}/meetings`);
+    expect(noMeetings.status).toBe(503);
+    expect(((await noMeetings.json()) as { error: { message: string } }).error.message).toBe("Meetings service unavailable");
+
+    const unreachable = await handleMeetingsRoute(
+      request(),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: createThrowingFetcher(), ENVIRONMENT: "test" },
+      "r",
+      `${BASE}/meetings`,
+    );
+    expect(unreachable.status).toBe(503);
+  });
+
+  it.each([
+    ["PUT", `${BASE}/meetings`],
+    ["DELETE", `${BASE}/meetings`],
+    ["POST", `${BASE}/meetings/${MEETING}`],
+    ["PATCH", `${BASE}/meetings/${MEETING}`],
+    ["DELETE", `${BASE}/meetings/${MEETING}`],
+  ])("405 for %s %s, without touching identity or meetings", async (method, path) => {
+    const { fetcher: identity, calls: identityCalls } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher();
+    const response = await handleMeetingsRoute(
+      makeRequest(method, path),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
+      "req_edge_1",
+      path,
+    );
+    expect(response.status).toBe(405);
+    expect(identityCalls).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+// ── Rate limiting ────────────────────────────────────────────
+
+describe("the meetings rate-limit family", () => {
+  it("is 120 a minute per token and 1200 per organization", () => {
+    expect(__rateLimitConfigForTest.meetings).toEqual({
+      identity: { limit: 120, windowSec: 60 },
+      org: { limit: 1200, windowSec: 60 },
+    });
+  });
+
+  it("counts a create in the meetings buckets, not the pages ones", async () => {
+    const kv = createFakeKv();
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings } = createFakeFetcher(() => okEnvelope({ meeting: { id: MEETING } }, 201));
+    const response = await handleMeetingsRoute(
+      makeRequest("POST", `${BASE}/meetings`, { body: "{}" }),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" },
+      "req_edge_1",
+      `${BASE}/meetings`,
+    );
+    expect(response.status).toBe(201);
+    expect(response.headers.get("X-RateLimit-Limit-identity")).toBe("120");
+    expect(response.headers.get("X-RateLimit-Limit-org")).toBe("1200");
+    expect(kv.store.has(`rl:v1:org:meetings:${ORG}`)).toBe(true);
+    expect(kvKeys(kv, "rl:v1:identity:meetings:bearer:")).toHaveLength(1);
+    expect(kvKeys(kv, "rl:v1:org:pages:")).toHaveLength(0);
+  });
+
+  it("stops creates at 120 a minute per token", async () => {
+    const kv = createFakeKv();
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({}, 201));
+    const env: Env = { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" };
+    const realNow = Date.now;
+    const frozen = realNow();
+    Date.now = () => frozen;
+    try {
+      let last: Response | null = null;
+      for (let i = 0; i < 121; i++) {
+        last = await handleMeetingsRoute(makeRequest("POST", `${BASE}/meetings`, { body: "{}" }), env, "r", `${BASE}/meetings`);
+      }
+      expect(calls).toHaveLength(120);
+      expect(last!.status).toBe(429);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+});
+
+// ── Idempotency ──────────────────────────────────────────────
+
+describe("meetings idempotency", () => {
+  it("a create with an Idempotency-Key runs once and is replayed", async () => {
+    const kv = createFakeKv();
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({ meeting: { id: MEETING } }, 201));
+    const env: Env = { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" };
+    const create = () =>
+      handleMeetingsRoute(
+        makeRequest("POST", `${BASE}/meetings`, {
+          body: JSON.stringify({ title: "Once" }),
+          headers: { "idempotency-key": "meeting-0001-abcdefgh" },
+        }),
+        env,
+        "req_edge_1",
+        `${BASE}/meetings`,
+      );
+    const first = await create();
+    const second = await create();
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(second.headers.get("x-saas-replay-source")).toBe("edge-idempotency");
+    expect(calls).toHaveLength(1);
+    expect(new Headers(calls[0]!.init.headers as HeadersInit).get("idempotency-key")).toBe("meeting-0001-abcdefgh");
+    expect(kvKeys(kv, "idem:")).toHaveLength(1);
+  });
+});
+
+// ── Through the Worker entry ─────────────────────────────────
+
+describe("the edge entry dispatches meetings routes", () => {
+  const ORIGIN = "http://localhost:3000";
+
+  it("forwards a meetings request and decorates the answer with CORS headers", async () => {
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({ meetings: [], nextCursor: null }));
+    const { fetcher: pages, calls: pageCalls } = createFakeFetcher();
+    const response = await worker.fetch(
+      makeRequest("GET", `${BASE}/meetings?limit=5`, { headers: { origin: ORIGIN } }),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, PAGES_WORKER: pages, ENVIRONMENT: "test" },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(`https://meetings.internal${BASE}/meetings?limit=5`);
+    expect(pageCalls).toHaveLength(0);
+  });
+
+  it.each([`${BASE}/meetings/${MEETING}/audio/1`, `${BASE}/meetings/${MEETING}/enhance`])(
+    "404s the unknown path %s at the edge",
+    async (path) => {
+      const { fetcher: identity, calls: identityCalls } = createIdentityFetcher();
+      const { fetcher: meetings, calls } = createFakeFetcher();
+      const response = await worker.fetch(makeRequest("GET", path), {
+        IDENTITY_WORKER: identity,
+        MEETINGS_WORKER: meetings,
+        ENVIRONMENT: "test",
+      });
+      expect(response.status).toBe(404);
+      expect(identityCalls).toHaveLength(0);
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it("rejects kpa_ agent tokens with 401 without calling identity-worker", async () => {
+    const { fetcher: identity, calls: identityCalls } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher();
+    const token = "kpa_0123456789abcdef0123456789abcdef.abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
+    const res = await worker.fetch(makeRequest("GET", `${BASE}/meetings`, { bearer: `Bearer ${token}` }), {
+      IDENTITY_WORKER: identity,
+      MEETINGS_WORKER: meetings,
+      ENVIRONMENT: "test",
+    });
+    expect(res.status).toBe(401);
+    expect(identityCalls).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+// ── The binding ──────────────────────────────────────────────
+
+describe("MEETINGS_WORKER binding", () => {
+  // The rendered config (gitignored): run `pnpm --filter @saas/api-edge
+  // wire:fixture` first, as the other facade suites require.
+  const config = JSON.parse(
+    stripJsoncComments(readFileSync(resolve(__dirname, "../../../apps/api-edge/wrangler.jsonc"), "utf-8")),
+  ) as { env: Record<string, { services?: Array<{ binding: string; service: string }> }> };
+
+  it.each(["stage", "prod"])("%s binds MEETINGS_WORKER to that environment's meetings-worker", (name) => {
+    const bindings = (config.env[name]?.services ?? []).filter((s) => s.binding === "MEETINGS_WORKER");
+    expect(bindings).toEqual([{ binding: "MEETINGS_WORKER", service: `keeper-meetings-worker-${name}` }]);
+  });
+});

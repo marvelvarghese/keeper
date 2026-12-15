@@ -39,4 +39,6 @@ Errors are the baseline's codes plus `page_in_trash` (409), `page_cycle` (409) a
 
 ## Depended on by
 
-- (none yet — `api-edge` and the MCP worker come next)
+- **api-edge** — the pages facade
+- **mcp-worker** — agent reads and writes
+- **meetings-worker** — creates, reads and trashes a meeting's page as the actor

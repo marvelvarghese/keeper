@@ -25,9 +25,28 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, "..", "..", "..");
 
 function parseJsonc(raw: string): Record<string, unknown> {
-  // Strip single-line // comments (good enough for our wrangler files)
-  const stripped = raw.replace(/\/\/.*$/gm, "");
-  return JSON.parse(stripped);
+  // Strip // comments, never inside a string: a value such as an origin
+  // (https://…) holds a `//` that is not a comment (KR-10's
+  // CONSOLE_EXTRA_ORIGINS broke the line-regex version this replaced).
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (inString) {
+      out += ch;
+      if (ch === "\\") out += raw[++i] ?? "";
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else if (ch === "/" && raw[i + 1] === "/") {
+      while (i < raw.length && raw[i] !== "\n") i++;
+      out += "\n";
+    } else {
+      out += ch;
+    }
+  }
+  return JSON.parse(out);
 }
 
 function readJsonc(relPath: string): Record<string, unknown> {
@@ -82,6 +101,7 @@ const D1_WORKER_TEMPLATES = [
   "apps/events-worker/wrangler.template.jsonc",
   "apps/identity-worker/wrangler.template.jsonc",
   "apps/integrations-worker/wrangler.template.jsonc",
+  "apps/meetings-worker/wrangler.template.jsonc",
   "apps/membership-worker/wrangler.template.jsonc",
   "apps/metering-worker/wrangler.template.jsonc",
   "apps/notifications-worker/wrangler.template.jsonc",
