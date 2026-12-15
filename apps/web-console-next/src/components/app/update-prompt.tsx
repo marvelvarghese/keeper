@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useToast } from "@/components/ui/toast";
 import { appName } from "@/lib/app-config";
+import { CALL_PROMPT_PATH } from "@/lib/desktop";
 import { installStore } from "@/lib/install";
 import { registerServiceWorker } from "@/lib/sw-register";
 import { createUpdater, watchForUpdate } from "@/lib/sw-update";
@@ -35,6 +36,9 @@ export function UpdatePrompt() {
       const container = navigator.serviceWorker;
       const updater = createUpdater(container, () => window.location.reload());
       stop = watchForUpdate(registration, container, () => {
+        // KG-20: the desktop app's call prompt is a 380 × 176 window; a
+        // toast would cover its buttons. The main window says it.
+        if (window.location.pathname.startsWith(CALL_PROMPT_PATH)) return;
         toast(`A new version of ${appName()} is ready`, {
           persistent: true,
           action: { label: "Reload", onSelect: () => updater.apply(registration) },
