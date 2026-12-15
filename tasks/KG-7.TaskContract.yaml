@@ -5,6 +5,7 @@ metadata:
 spec:
   goal: "The meeting screen shows the live transcript while recording, reconnects after drops, and the batch path fills any gap on Stop."
   affects:
+    - "default/keeper/contracts"
     - "default/keeper/db"
     - "default/keeper/meetings-worker-tests"
     - "default/keeper/meetings-worker"
