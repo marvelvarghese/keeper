@@ -59,3 +59,76 @@ export interface ListMeetingsResponse {
   /** Pass back as `cursor` for the next page; null on the last one. */
   nextCursor: string | null;
 }
+
+// ── Audio and the transcript (KG-3) ──────────────────────────
+//
+// The app records in chunks of about 30 seconds and uploads each one with
+// `PUT …/meetings/{id}/audio/{seq}` while the meeting is `idle` or
+// `recording`. Each chunk is transcribed on the server, its segments are
+// stored, and its audio is deleted. `POST …/meetings/{id}/stop` ends the
+// recording; the meeting is `ready` once every chunk is transcribed.
+
+/** The largest chunk body accepted, in bytes (4 MiB). Larger answers 422. */
+export const MEETING_AUDIO_MAX_BYTES = 4 * 1024 * 1024;
+
+/** The longest chunk accepted, in milliseconds. Longer answers 422. */
+export const MEETING_AUDIO_MAX_DURATION_MS = 60_000;
+
+/** Chunk sequence numbers run from 0 to this, inclusive. */
+export const MEETING_AUDIO_MAX_SEQ = 99_999;
+
+/** The media types a chunk may be sent as (parameters such as `codecs` are allowed). */
+export const MEETING_AUDIO_CONTENT_TYPES = ["audio/webm", "audio/ogg"] as const;
+
+export type MeetingAudioContentType = (typeof MEETING_AUDIO_CONTENT_TYPES)[number];
+
+/** The request header that carries a chunk's duration in milliseconds (1..60000). */
+export const MEETING_AUDIO_DURATION_HEADER = "x-audio-duration-ms";
+
+/** The usage metric recorded per transcribed chunk, in whole seconds, per workspace. */
+export const MEETING_AUDIO_SECONDS_METRIC = "meeting.audio_seconds";
+
+/** `GET …/transcript` page size: default and maximum. */
+export const TRANSCRIPT_DEFAULT_LIMIT = 500;
+export const TRANSCRIPT_MAX_LIMIT = 2000;
+
+/** Where a segment came from: the server's batch pass, the live stream (KG2) or the device (KG4). */
+export type TranscriptSource = "batch" | "live" | "device";
+
+export interface TranscriptSegment {
+  /** Orders the transcript; not contiguous (chunk seq × 1000 + index in the chunk). */
+  seq: number;
+  /** Milliseconds from the start of the recording. */
+  startMs: number;
+  endMs: number;
+  /** A label such as `speaker 1`, or null when the provider gives none. */
+  speaker: string | null;
+  text: string;
+  source: TranscriptSource;
+}
+
+export interface PublicAudioChunk {
+  seq: number;
+  bytes: number;
+  durationMs: number;
+  receivedAt: string;
+  /** True once the chunk's segments are stored (and its audio deleted). */
+  transcribed: boolean;
+}
+
+export interface UploadAudioChunkResponse {
+  chunk: PublicAudioChunk;
+  meeting: PublicMeeting;
+}
+
+export interface StopMeetingResponse {
+  /** `transcribing` while chunks remain, `ready` when the transcript is complete. */
+  meeting: PublicMeeting;
+}
+
+export interface GetTranscriptResponse {
+  /** In order. */
+  segments: TranscriptSegment[];
+  /** Pass back as `cursor` for the next page; null on the last one. */
+  nextCursor: string | null;
+}

@@ -57,6 +57,7 @@ with throwaway `…@example.com` addresses.
 | Shared block schema (`callout`, `bookmark`, `pageLink`), file/image/video uploads, SSRF-safe link previews & bookmark block | `packages/blocks`, `apps/pages-worker`, `apps/web-console-next` | done (PR #15, #16, #17) |
 | Page covers (6 light/dark presets + uploaded covers), live `pageLink` sub-page links, light/dark code blocks, `seq === 0` seed guard, real-pointer drag-and-drop verified | `apps/web-console-next` | done (PR #18, #19, #20) |
 | Meetings vocabulary: a meeting is a page plus a `kg_meetings` row; create, get, list; `meeting.read/write/enhance` policy actions; edge rate family `meetings` (120/1200); `client.meetings` | `apps/meetings-worker`, migration `230_meetings_core`, api-edge `src/meetings-facade.ts`, `packages/sdk/src/meetings.ts` | KG-2 (in review) |
+| Meeting audio: chunk upload to R2 (files bucket, `meetings/` prefix), Workers AI Whisper transcription in the background, on Stop and by a `*/2` cron sweeper (no Queue), audio deleted once transcribed, transcript paging, `meeting.audio_seconds` metered; edge rate family `meetings_audio` (10/600) | `apps/meetings-worker` (`src/handlers/audio.ts`, `src/transcription.ts`, `src/sweeper.ts`, `src/stt/`), api-edge `src/meetings-facade.ts`, `packages/sdk/src/meetings.ts` | KG-3 (in review) |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -194,6 +195,12 @@ One task, one branch, one pull request. Everything below is done with `git`,
   `pages-worker/src/doc/editor.ts` to avoid Jest ESM linking races, and
   always load the server-seeded Yjs doc (`GET /pages/:id/doc`) before editing
   in tests so you never create a second root.
+- **Cron triggers and Workers AI:** crons exist on integrations-worker,
+  metering-worker, webhooks-worker and (KG-3) meetings-worker. The account
+  was once at the free plan's 5-cron limit; it is on Workers Paid now. An
+  `ai` binding (meetings-worker) is the first in the fleet; whether the
+  brokered `workers-deploy` token may deploy it was not verified before
+  KG-3 merged — check the first stage deploy.
 - **Atomic file cleanup on purge:** mark `kp_files.deleted_at` via
   `UPDATE ... RETURNING *` inside the same D1 batch as page deletion
   (`purgePageWithFiles`) rather than pre-reading files before the batch.

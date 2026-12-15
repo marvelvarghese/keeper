@@ -1,0 +1,346 @@
+// Audio, Stop and the transcript (KG-3, design §2 steps 3–5).
+//
+//   PUT  …/meetings/{id}/audio/{seq}   store a chunk; transcribe it in the background
+//   POST …/meetings/{id}/stop          end the recording; transcribe what is left
+//   GET  …/meetings/{id}/transcript    the segments, in order, paged
+//
+// Every route answers a meeting the actor may not see exactly as one that does
+// not exist: 404 `not_found`, after the policy check and the page check.
+
+import {
+  MEETING_AUDIO_CONTENT_TYPES,
+  MEETING_AUDIO_DURATION_HEADER,
+  MEETING_AUDIO_MAX_BYTES,
+  MEETING_AUDIO_MAX_DURATION_MS,
+  MEETING_AUDIO_MAX_SEQ,
+  TRANSCRIPT_DEFAULT_LIMIT,
+  TRANSCRIPT_MAX_LIMIT,
+  type GetTranscriptResponse,
+  type PublicAudioChunk,
+  type StopMeetingResponse,
+  type TranscriptSegment,
+  type TranscriptSource,
+  type UploadAudioChunkResponse,
+} from "@saas/contracts/meetings";
+import { PAGE_ERROR_CODES } from "@saas/contracts/pages";
+import { createSqlExecutor } from "@saas/db/d1";
+import type { Uuid } from "@saas/db/ids";
+import { createMeetingsRepository, type AudioChunk, type Meeting, type MeetingsRepository } from "@saas/db/meetings";
+import { audioKey, resolveAudioStore, type AudioStore } from "../audio/store.js";
+import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } from "../authz.js";
+import { errorResponse, successResponse, validationError } from "../http.js";
+import { pagePublicId } from "../ids.js";
+import { canReadPage } from "../pages-client.js";
+import { toPublicMeeting } from "../present.js";
+import { resolveTranscriber } from "../stt/transcriber.js";
+import { transcribeIfInOrder, transcribePending, type TranscriptionDeps } from "../transcription.js";
+import { unavailable, withRepository, type RouteContext } from "./meetings.js";
+
+/** How long Stop transcribes before it answers; the sweeper does the rest. */
+export const STOP_TRANSCRIBE_BUDGET_MS = 20_000;
+
+const SEQ_RE = /^(0|[1-9][0-9]{0,4})$/;
+const DURATION_RE = /^[1-9][0-9]{0,5}$/;
+const TAKES_AUDIO: ReadonlySet<string> = new Set(["idle", "recording"]);
+
+function toPublicChunk(chunk: AudioChunk): PublicAudioChunk {
+  return {
+    seq: chunk.seq,
+    bytes: chunk.bytes,
+    durationMs: chunk.durationMs,
+    receivedAt: chunk.receivedAt.toISOString(),
+    transcribed: chunk.deletedAt !== null,
+  };
+}
+
+function meetingClosed(requestId: string, meeting: Meeting): Response {
+  return errorResponse("conflict", "The meeting is not recording", 409, requestId, { state: meeting.state });
+}
+
+function tooLarge(requestId: string): Response {
+  return errorResponse("validation_failed", "Audio chunk too large", 422, requestId, {
+    fields: { body: [`Must be at most ${MEETING_AUDIO_MAX_BYTES} bytes`] },
+    maxBytes: MEETING_AUDIO_MAX_BYTES,
+  });
+}
+
+/** `audio/webm;codecs=opus` → `audio/webm`, if it is one this route takes. */
+function parseAudioType(header: string | null): string | null {
+  const type = header?.split(";")[0]?.trim().toLowerCase() ?? "";
+  return (MEETING_AUDIO_CONTENT_TYPES as readonly string[]).includes(type) ? type : null;
+}
+
+/**
+ * The meeting, if it is the organization's and the actor may open its page.
+ * The policy check comes before this. Anything else — no such meeting,
+ * another organization's, a page the actor cannot open — answers 404.
+ */
+async function accessibleMeeting(
+  ctx: RouteContext,
+  bindings: MeetingRouteEnv,
+  repo: MeetingsRepository,
+  meetingId: Uuid,
+): Promise<Meeting | "not_found" | "unavailable"> {
+  const found = await repo.getMeetingById(ctx.orgId, meetingId);
+  if (!found.ok) return found.error.kind === "not_found" ? "not_found" : "unavailable";
+  const readable = await canReadPage(
+    bindings.pages,
+    ctx.orgPublicId,
+    pagePublicId(found.value.pageId),
+    ctx.actor,
+    ctx.requestId,
+  );
+  return readable ? found.value : "not_found";
+}
+
+/** The body, counted as it arrives: the bytes, or a refusal past the cap. */
+async function readCapped(request: Request, maxBytes: number): Promise<Uint8Array | "too_large" | "unreadable"> {
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return "too_large";
+      }
+      parts.push(value);
+    }
+  } catch {
+    return "unreadable";
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    bytes.set(part, offset);
+    offset += part.byteLength;
+  }
+  return bytes;
+}
+
+function transcriptionDeps(db: D1Database, store: AudioStore, ctx: RouteContext): TranscriptionDeps | null {
+  const transcriber = resolveTranscriber(ctx.env);
+  if (!transcriber) return null;
+  return {
+    repo: createMeetingsRepository(createSqlExecutor(db)),
+    store,
+    transcriber,
+    now: () => new Date(),
+  };
+}
+
+// ── PUT /meetings/{id}/audio/{seq} ───────────────────────────
+
+export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawSeq: string): Promise<Response> {
+  const { requestId, orgId, actor, request } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+  const store = resolveAudioStore(ctx.env);
+  if (!store) return unavailable(requestId);
+
+  // The request's shape first: none of it says anything about the meeting.
+  if (!SEQ_RE.test(rawSeq) || Number(rawSeq) > MEETING_AUDIO_MAX_SEQ) {
+    return validationError(requestId, { seq: [`Must be an integer from 0 to ${MEETING_AUDIO_MAX_SEQ}`] });
+  }
+  const seq = Number(rawSeq);
+  const contentType = parseAudioType(request.headers.get("content-type"));
+  if (!contentType) {
+    return errorResponse(PAGE_ERROR_CODES.UNSUPPORTED_MEDIA, "Content-Type must be audio/webm or audio/ogg", 415, requestId, {
+      accepted: [...MEETING_AUDIO_CONTENT_TYPES],
+    });
+  }
+  const rawDuration = request.headers.get(MEETING_AUDIO_DURATION_HEADER) ?? "";
+  const durationMs = DURATION_RE.test(rawDuration) ? Number(rawDuration) : 0;
+  if (durationMs < 1 || durationMs > MEETING_AUDIO_MAX_DURATION_MS) {
+    return validationError(requestId, {
+      [MEETING_AUDIO_DURATION_HEADER]: [`Must be an integer from 1 to ${MEETING_AUDIO_MAX_DURATION_MS}`],
+    });
+  }
+  const declared = request.headers.get("content-length");
+  if (declared !== null && Number(declared) > MEETING_AUDIO_MAX_BYTES) return tooLarge(requestId);
+
+  // Then who is asking, before a byte of the body is read.
+  if (!(await isAllowed(bindings, actor, orgId, ["meeting.write"], requestId, meetingId))) {
+    return notFoundResponse(requestId);
+  }
+
+  return withRepository(bindings.db, requestId, async (repo) => {
+    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId);
+    if (meeting === "not_found") return notFoundResponse(requestId);
+    if (meeting === "unavailable") return unavailable(requestId);
+    if (!TAKES_AUDIO.has(meeting.state)) return meetingClosed(requestId, meeting);
+
+    const existing = await repo.getAudioChunk(orgId, meetingId, seq);
+    if (!existing.ok) return unavailable(requestId);
+    if (existing.value?.deletedAt) {
+      // Already transcribed (a retried upload whose answer was lost): the
+      // same seq again is the same chunk. Its body is not kept.
+      await request.body?.cancel().catch(() => undefined);
+      const data: UploadAudioChunkResponse = { chunk: toPublicChunk(existing.value), meeting: toPublicMeeting(meeting) };
+      return successResponse(data, requestId, 200);
+    }
+
+    const body = await readCapped(request, MEETING_AUDIO_MAX_BYTES);
+    if (body === "too_large") return tooLarge(requestId);
+    if (body === "unreadable" || body.byteLength === 0) {
+      return validationError(requestId, { body: ["Must be a non-empty audio chunk"] });
+    }
+
+    const key = audioKey(orgId, meetingId, seq, contentType);
+    try {
+      await store.put(key, body, contentType);
+    } catch {
+      return unavailable(requestId);
+    }
+
+    const put = await repo.putAudioChunk({
+      orgId,
+      meetingId,
+      seq,
+      r2Key: key,
+      bytes: body.byteLength,
+      durationMs,
+      receivedAt: new Date(),
+    });
+    if (!put.ok || put.value.kind !== "stored") {
+      // Nothing points at the object just written: take it back.
+      await store.delete([key]).catch(() => undefined);
+      if (!put.ok) return unavailable(requestId);
+      if (put.value.kind === "not_found") return notFoundResponse(requestId);
+      if (put.value.kind === "closed") return meetingClosed(requestId, put.value.meeting);
+      const data: UploadAudioChunkResponse = {
+        chunk: toPublicChunk(put.value.chunk),
+        meeting: toPublicMeeting(put.value.meeting),
+      };
+      return successResponse(data, requestId, 200);
+    }
+
+    const { chunk } = put.value;
+    // A replacement sent as the other media type lives under another key.
+    if (existing.value && existing.value.r2Key !== key) {
+      await store.delete([existing.value.r2Key]).catch(() => undefined);
+    }
+
+    const deps = transcriptionDeps(bindings.db, store, ctx);
+    if (deps) {
+      ctx.waitUntil(transcribeIfInOrder(deps, chunk, put.value.meeting.language).catch(() => undefined));
+    }
+
+    const data: UploadAudioChunkResponse = { chunk: toPublicChunk(chunk), meeting: toPublicMeeting(put.value.meeting) };
+    return successResponse(data, requestId, existing.value ? 200 : 201);
+  });
+}
+
+// ── POST /meetings/{id}/stop ─────────────────────────────────
+
+export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  if (!(await isAllowed(bindings, actor, orgId, ["meeting.write"], requestId, meetingId))) {
+    return notFoundResponse(requestId);
+  }
+
+  return withRepository(bindings.db, requestId, async (repo) => {
+    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId);
+    if (meeting === "not_found") return notFoundResponse(requestId);
+    if (meeting === "unavailable") return unavailable(requestId);
+
+    const stopped = await repo.stopMeeting(orgId, meetingId, new Date());
+    if (!stopped.ok) return unavailable(requestId);
+    const state = stopped.value.meeting.state;
+    // Stop again on a meeting already transcribing retries what is left; on a
+    // ready one it is a no-op. A failed meeting is not restarted.
+    if (state === "failed") return meetingClosed(requestId, stopped.value.meeting);
+
+    if (state === "transcribing") {
+      const store = resolveAudioStore(ctx.env);
+      const deps = store ? transcriptionDeps(bindings.db, store, ctx) : null;
+      if (deps) {
+        await transcribePending(deps, orgId, meetingId, stopped.value.meeting.language, STOP_TRANSCRIBE_BUDGET_MS);
+      } else {
+        // No transcriber here: a meeting with no audio is still ready.
+        await repo.finishIfTranscribed(orgId, meetingId, new Date());
+      }
+    }
+
+    const after = await repo.getMeetingById(orgId, meetingId);
+    if (!after.ok) return unavailable(requestId);
+    const data: StopMeetingResponse = { meeting: toPublicMeeting(after.value) };
+    return successResponse(data, requestId, 202);
+  });
+}
+
+// ── GET /meetings/{id}/transcript ────────────────────────────
+
+const CURSOR_VERSION = 1;
+
+export function encodeSegmentCursor(afterSeq: number): string {
+  return btoa(JSON.stringify({ v: CURSOR_VERSION, s: afterSeq }));
+}
+
+export function decodeSegmentCursor(raw: string): number | null {
+  try {
+    const parsed = JSON.parse(atob(raw)) as unknown;
+    if (!parsed || typeof parsed !== "object") return null;
+    const record = parsed as Record<string, unknown>;
+    if (record.v !== CURSOR_VERSION || typeof record.s !== "number") return null;
+    return Number.isSafeInteger(record.s) && record.s >= 0 ? record.s : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function handleGetTranscript(ctx: RouteContext, meetingId: Uuid): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  const url = new URL(ctx.request.url);
+  let limit = TRANSCRIPT_DEFAULT_LIMIT;
+  const limitParam = url.searchParams.get("limit");
+  if (limitParam !== null) {
+    const parsed = Number(limitParam);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > TRANSCRIPT_MAX_LIMIT) {
+      return validationError(requestId, { limit: [`Must be an integer between 1 and ${TRANSCRIPT_MAX_LIMIT}`] });
+    }
+    limit = parsed;
+  }
+  let afterSeq: number | null = null;
+  const cursorParam = url.searchParams.get("cursor");
+  if (cursorParam !== null) {
+    afterSeq = decodeSegmentCursor(cursorParam);
+    if (afterSeq === null) return validationError(requestId, { cursor: ["Invalid cursor"] });
+  }
+
+  if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId, meetingId))) {
+    return notFoundResponse(requestId);
+  }
+
+  return withRepository(bindings.db, requestId, async (repo) => {
+    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId);
+    if (meeting === "not_found") return notFoundResponse(requestId);
+    if (meeting === "unavailable") return unavailable(requestId);
+
+    const page = await repo.listTranscript(orgId, meetingId, { limit, afterSeq });
+    if (!page.ok) return unavailable(requestId);
+    const segments: TranscriptSegment[] = page.value.items.map((row) => ({
+      seq: row.seq,
+      startMs: row.startMs,
+      endMs: row.endMs,
+      speaker: row.speaker,
+      text: row.text,
+      source: row.source as TranscriptSource,
+    }));
+    const data: GetTranscriptResponse = {
+      segments,
+      nextCursor: page.value.nextAfterSeq !== null ? encodeSegmentCursor(page.value.nextAfterSeq) : null,
+    };
+    return successResponse(data, requestId);
+  });
+}

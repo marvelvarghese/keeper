@@ -62,6 +62,93 @@ export interface MeetingsPage {
   nextCursor: MeetingTimeCursor | null;
 }
 
+// ── Audio chunks and the transcript (KG-3) ──────────────────
+
+/** A `kg_audio_chunks` row. */
+export interface AudioChunk {
+  meetingId: string;
+  orgId: string;
+  seq: number;
+  r2Key: string;
+  bytes: number;
+  durationMs: number;
+  receivedAt: Date;
+  /**
+   * Set when the chunk's segments were stored and its audio deleted. While
+   * "Keep recordings" does not exist (design §2), this is also the marker
+   * that the chunk is transcribed.
+   */
+  deletedAt: Date | null;
+}
+
+/** A pending chunk with what transcribing it needs from its meeting. */
+export interface PendingAudioChunk extends AudioChunk {
+  meetingState: MeetingStateValue;
+  meetingLanguage: string | null;
+}
+
+export interface PutAudioChunkInput {
+  orgId: Uuid;
+  meetingId: Uuid;
+  seq: number;
+  r2Key: string;
+  bytes: number;
+  durationMs: number;
+  receivedAt: Date;
+}
+
+export type PutAudioChunkOutcome =
+  /** Written (or replaced); the meeting is `recording`. */
+  | { kind: "stored"; chunk: AudioChunk; meeting: Meeting }
+  /** The chunk is already transcribed; nothing was written. */
+  | { kind: "transcribed"; chunk: AudioChunk; meeting: Meeting }
+  /** The meeting is not `idle` or `recording`. */
+  | { kind: "closed"; meeting: Meeting }
+  | { kind: "not_found" };
+
+export interface TranscriptSegmentRow {
+  seq: number;
+  startMs: number;
+  endMs: number;
+  speaker: string | null;
+  text: string;
+  source: string;
+}
+
+export interface ChunkUsage {
+  /** `metering_usage_records.id`. */
+  id: string;
+  metric: string;
+  quantity: number;
+  /** Unique per organization: a second record with it is a no-op. */
+  idempotencyKey: string;
+  resourceId: string;
+  metadata: Record<string, string | number>;
+}
+
+export interface StoreChunkTranscriptInput {
+  orgId: Uuid;
+  meetingId: Uuid;
+  chunkSeq: number;
+  segments: TranscriptSegmentRow[];
+  /** When the chunk's audio is deleted; also the transcribed marker. */
+  deletedAt: Date;
+  /** Recorded in the same batch, keyed so it is recorded once. */
+  usage: ChunkUsage | null;
+}
+
+export interface TranscriptPageParams {
+  limit: number;
+  /** Segments after this seq; null for the first page. */
+  afterSeq: number | null;
+}
+
+export interface TranscriptPage {
+  items: TranscriptSegmentRow[];
+  /** The last seq of this page when there is another; null otherwise. */
+  nextAfterSeq: number | null;
+}
+
 export interface MeetingsRepository {
   /**
    * Insert a meeting in state `idle` for a live page of the organization.
@@ -74,4 +161,54 @@ export interface MeetingsRepository {
   getMeetingByPageId(orgId: Uuid, pageId: Uuid): Promise<MeetingsResult<Meeting>>;
   /** Newest first; meetings whose page is trashed or gone are left out. */
   listMeetings(orgId: Uuid, params: ListMeetingsParams): Promise<MeetingsResult<MeetingsPage>>;
+
+  // ── Audio (KG-3) ──
+  getAudioChunk(orgId: Uuid, meetingId: Uuid, seq: number): Promise<MeetingsResult<AudioChunk | null>>;
+  /**
+   * Insert or replace a chunk while the meeting is `idle` or `recording`, and
+   * move an `idle` meeting to `recording` (setting `started_at`), atomically.
+   * A chunk already transcribed is left as it is.
+   */
+  putAudioChunk(input: PutAudioChunkInput): Promise<MeetingsResult<PutAudioChunkOutcome>>;
+  /** The meeting's chunks still holding audio, by seq. */
+  listPendingChunks(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<AudioChunk[]>>;
+  /**
+   * Where a chunk starts in the recording: the sum of the durations of the
+   * meeting's chunks before it, and how many there are (so a caller can tell
+   * whether one is still missing).
+   */
+  chunkOffset(orgId: Uuid, meetingId: Uuid, seq: number): Promise<MeetingsResult<{ offsetMs: number; before: number }>>;
+  /**
+   * In one D1 batch: the segments, the chunk's `deleted_at`, and the usage
+   * record — only if the chunk is still pending. `false` when it was already
+   * transcribed (nothing written).
+   */
+  storeChunkTranscript(input: StoreChunkTranscriptInput): Promise<MeetingsResult<boolean>>;
+  /** Mark a chunk deleted with no segments (its audio is gone, or its meeting failed). */
+  markChunkDeleted(orgId: Uuid, meetingId: Uuid, seq: number, at: Date): Promise<MeetingsResult<boolean>>;
+  /**
+   * `idle | recording` → `transcribing`, setting `ended_at`. `closed` when the
+   * meeting is in another state (it is returned as it is).
+   */
+  stopMeeting(
+    orgId: Uuid,
+    meetingId: Uuid,
+    at: Date,
+  ): Promise<MeetingsResult<{ kind: "stopped" | "closed"; meeting: Meeting }>>;
+  /** `transcribing` → `ready` when no chunk is pending. True when it moved. */
+  finishIfTranscribed(orgId: Uuid, meetingId: Uuid, at: Date): Promise<MeetingsResult<boolean>>;
+  listTranscript(orgId: Uuid, meetingId: Uuid, params: TranscriptPageParams): Promise<MeetingsResult<TranscriptPage>>;
+
+  // ── The sweeper (all organizations; no actor) ──
+  /**
+   * Pending chunks received before `receivedBefore`, of meetings that are
+   * `recording` or `transcribing`, oldest meeting first and in seq order.
+   */
+  listStalePendingChunks(receivedBefore: Date, limit: number): Promise<MeetingsResult<PendingAudioChunk[]>>;
+  /** Meetings in `transcribing` with no pending chunk: `ready`. Returns how many moved. */
+  finishTranscribedMeetings(at: Date, limit: number): Promise<MeetingsResult<number>>;
+  /** Meetings in `transcribing` that ended before `endedBefore`: `failed`. Returns how many moved. */
+  failStuckMeetings(endedBefore: Date, at: Date, limit: number): Promise<MeetingsResult<number>>;
+  /** Pending chunks of `failed` meetings: their audio is deleted, not transcribed. */
+  listPendingChunksOfFailedMeetings(limit: number): Promise<MeetingsResult<AudioChunk[]>>;
 }

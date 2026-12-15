@@ -20,8 +20,25 @@
     "stage": {
       "workers_dev": false,
       "vars": {
-        "ENVIRONMENT": "stage"
+        "ENVIRONMENT": "stage",
+        "MEETINGS_STT_PROVIDER": "workers-ai"
       },
+      // KG-3: the transcription sweeper (src/sweeper.ts). Stands in for the
+      // Cloudflare Queue of design §2; see the epic's IMPLEMENTATION-STATUS.
+      "triggers": {
+        "crons": ["*/2 * * * *"]
+      },
+      // KG-3: Workers AI Whisper (src/stt/workers-ai.ts).
+      "ai": {
+        "binding": "AI"
+      },
+      // KG-3: audio chunks, in pages-worker's files bucket under meetings/.
+      "r2_buckets": [
+        {
+          "binding": "AUDIO",
+          "bucket_name": "@@wiring(cloudflare-r2/stage:files_bucket_name)@@"
+        }
+      ],
       "d1_databases": [
         {
           "binding": "PLATFORM_DB",
@@ -47,8 +64,25 @@
     "prod": {
       "workers_dev": false,
       "vars": {
-        "ENVIRONMENT": "prod"
+        "ENVIRONMENT": "prod",
+        "MEETINGS_STT_PROVIDER": "workers-ai"
       },
+      // KG-3: the transcription sweeper (src/sweeper.ts). Stands in for the
+      // Cloudflare Queue of design §2; see the epic's IMPLEMENTATION-STATUS.
+      "triggers": {
+        "crons": ["*/2 * * * *"]
+      },
+      // KG-3: Workers AI Whisper (src/stt/workers-ai.ts).
+      "ai": {
+        "binding": "AI"
+      },
+      // KG-3: audio chunks, in pages-worker's files bucket under meetings/.
+      "r2_buckets": [
+        {
+          "binding": "AUDIO",
+          "bucket_name": "@@wiring(cloudflare-r2/prod:files_bucket_name)@@"
+        }
+      ],
       "d1_databases": [
         {
           "binding": "PLATFORM_DB",

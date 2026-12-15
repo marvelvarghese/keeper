@@ -1,6 +1,7 @@
 import type { Uuid } from "@saas/db/ids";
 import { notFoundResponse, type ActorContext } from "./authz.js";
 import type { Env } from "./env.js";
+import { handleGetTranscript, handleStopMeeting, handleUploadAudio } from "./handlers/audio.js";
 import { handleHealth } from "./handlers/health.js";
 import {
   handleCreateMeeting,
@@ -19,17 +20,36 @@ import { generateRequestId, parseMeetingPublicId, parseOrgPublicId } from "./ids
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
 const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/meetings(?:\/(.*))?$/;
 
-type Method = "GET" | "POST";
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
-type MeetingHandler = (ctx: RouteContext, meetingId: Uuid) => Promise<Response>;
+type MeetingHandler = (ctx: RouteContext, meetingId: Uuid, rest: string[]) => Promise<Response>;
+
+/** A route under one meeting: the path after its id, and the methods it answers. */
+interface MeetingRoute {
+  matches(rest: string[]): boolean;
+  methods: Partial<Record<string, MeetingHandler>>;
+}
 
 const MEETINGS: Partial<Record<string, CollectionHandler>> = {
   GET: handleListMeetings,
   POST: handleCreateMeeting,
 };
-const MEETING: Partial<Record<string, MeetingHandler>> = {
-  GET: handleGetMeeting,
-};
+
+const MEETING_ROUTES: readonly MeetingRoute[] = [
+  { matches: (rest) => rest.length === 0, methods: { GET: (ctx, id) => handleGetMeeting(ctx, id) } },
+  {
+    matches: (rest) => rest.length === 1 && rest[0] === "stop",
+    methods: { POST: (ctx, id) => handleStopMeeting(ctx, id) },
+  },
+  {
+    matches: (rest) => rest.length === 1 && rest[0] === "transcript",
+    methods: { GET: (ctx, id) => handleGetTranscript(ctx, id) },
+  },
+  {
+    // KG-3: `audio/{seq}`; the seq is validated by the handler (422).
+    matches: (rest) => rest.length === 2 && rest[0] === "audio",
+    methods: { PUT: (ctx, id, rest) => handleUploadAudio(ctx, id, rest[1]!) },
+  },
+];
 
 function resolveRequestId(request: Request): string {
   const header = request.headers.get("x-request-id");
@@ -44,7 +64,12 @@ function resolveActor(request: Request): ActorContext | null {
   return { subjectId, subjectType, email: request.headers.get("x-actor-email") };
 }
 
-export async function route(request: Request, env: Env): Promise<Response> {
+/** The slice of the Worker's `ctx` a handler uses; optional so tests may call `route` bare. */
+export interface WaitUntil {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+export async function route(request: Request, env: Env, ctx?: WaitUntil): Promise<Response> {
   const url = new URL(request.url);
   const requestId = resolveRequestId(request);
 
@@ -57,13 +82,18 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (!scoped) return notFound(requestId, url.pathname);
     const rest = scoped[2];
     const segments = rest === undefined ? [] : rest.split("/");
-    if (segments.length > 1 || segments.some((segment) => segment.length === 0)) {
+    if (segments.some((segment) => segment.length === 0)) {
       return notFound(requestId, url.pathname);
     }
 
-    const handlers: Partial<Record<string, CollectionHandler | MeetingHandler>> =
-      segments.length === 0 ? MEETINGS : MEETING;
-    const handler = handlers[request.method as Method];
+    let handler: CollectionHandler | MeetingHandler | undefined;
+    if (segments.length === 0) {
+      handler = MEETINGS[request.method];
+    } else {
+      const meetingRoute = MEETING_ROUTES.find((candidate) => candidate.matches(segments.slice(1)));
+      if (!meetingRoute) return notFound(requestId, url.pathname);
+      handler = meetingRoute.methods[request.method];
+    }
     if (!handler) return methodNotAllowed(requestId);
 
     const actor = resolveActor(request);
@@ -79,12 +109,16 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const orgId = parseOrgPublicId(orgPublicId);
     if (!orgId) return notFoundResponse(requestId);
 
-    const ctx: RouteContext = { request, env, requestId, actor, orgId, orgPublicId };
-    if (segments.length === 0) return await (handler as CollectionHandler)(ctx);
+    const waitUntil = (promise: Promise<unknown>): void => {
+      if (ctx) ctx.waitUntil(promise);
+      else void promise;
+    };
+    const routeCtx: RouteContext = { request, env, requestId, actor, orgId, orgPublicId, waitUntil };
+    if (segments.length === 0) return await (handler as CollectionHandler)(routeCtx);
 
     const meetingId = parseMeetingPublicId(segments[0]!);
     if (!meetingId) return notFoundResponse(requestId);
-    return await (handler as MeetingHandler)(ctx, meetingId);
+    return await (handler as MeetingHandler)(routeCtx, meetingId, segments.slice(1));
   } catch {
     return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
   }

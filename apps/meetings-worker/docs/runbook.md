@@ -31,7 +31,10 @@ pnpm --filter @saas/meetings-worker-tests test
 
 On stage, through the edge: `POST /v1/organizations/{org}/meetings` with a
 session token answers 201 with `meeting.pageId`, and the page shows in the
-sidebar.
+sidebar. Then `PUT …/meetings/{id}/audio/0` with a short WebM recording
+(`content-type: audio/webm`, `x-audio-duration-ms`), `POST …/stop`, and
+`GET …/transcript` should hold its words; `wrangler deploy --dry-run --env
+stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
 
 ## Common failures
 
@@ -46,3 +49,40 @@ sidebar.
   and the row insert; the page was sent to the trash again. Send again.
 - **Service-binding target missing (Cloudflare 10143)**: the target Worker
   does not exist yet on this account — converge the fleet first.
+
+## Audio and transcription (KG-3)
+
+- **What runs where**: uploads transcribe in the background; Stop transcribes
+  for up to 20 s; the cron `*/2 * * * *` sweeper does the rest. Its log line
+  is `{"msg":"meetings.sweep", transcribed, deferred, failed, ready,
+  failedMeetings, purged}`, written only when it did something. Per-chunk
+  problems log `meetings.stt.failed`, `meetings.audio.missing`,
+  `meetings.audio.read_failed`, `meetings.audio.delete_failed` with the
+  meeting id and seq — never audio or text.
+- **A meeting stuck in `transcribing`**: the transcriber is failing (look for
+  `meetings.stt.failed`), the `AI` binding is missing, or
+  `MEETINGS_STT_PROVIDER` names a provider this build does not know (then
+  nothing transcribes and nothing is logged per chunk). After 30 minutes the
+  sweeper marks it `failed` and deletes its audio. Stop on a `transcribing`
+  meeting retries at once.
+- **Whisper and WebM/Opus**: the browser records Opus in WebM. Cloudflare's
+  model page for `@cf/openai/whisper-large-v3-turbo` documents the input as
+  base64 audio but not which containers or codecs it decodes; that WebM/Opus
+  is accepted is **unverified** until the first stage recording. If Whisper
+  rejects it, every chunk logs `meetings.stt.failed` and meetings fail after
+  30 minutes. The fix is on the recording side (encode a format the model
+  documents) or another provider behind `MEETINGS_STT_PROVIDER` — this
+  worker has no decoder.
+- **Cron limit**: the account was once at the free plan's 5-cron-trigger
+  limit (baseline-map §8). It is on Workers Paid now; if a deploy is refused
+  over triggers, that is the cause.
+- **Audio left in R2**: a failed R2 delete after a chunk's segments are
+  stored logs `meetings.audio.delete_failed` and leaves an object under
+  `meetings/` that no pending row points at. Delete it by key; nothing reads
+  it.
+- **Stale-chunk scans**: the sweeper's query reads `kg_audio_chunks` joined
+  to `kg_meetings` by state; if it gets slow, index pending chunks by
+  `received_at` (a new migration).
+- **A meeting left `recording`** (the app closed without Stop) stays so;
+  its chunks are still transcribed by the sweeper once in order. Nothing
+  stops it automatically yet.

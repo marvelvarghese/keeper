@@ -4,11 +4,11 @@ Cloudflare Worker for meetings — a meeting is a page plus a kg_meetings row; a
 
 Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage`, `prod`; `dev` is verify-only). Not publicly routable (`workers_dev: false`): `api-edge` reaches it over the `MEETINGS_WORKER` service binding and forwards the public paths (`/v1/organizations/{org}/meetings…`) unchanged, with the `x-actor-*` headers. `client.meetings` in `@saas/sdk` is the typed client.
 
-KG-2 is the vocabulary only: meetings are created, read and listed. Audio, transcription and Enhance come in KG-3 and KG-4 (`specs/epics/keeper-meetings/design.md`).
+KG-2 made the vocabulary: meetings are created, read and listed. KG-3 adds the recording: audio chunks are uploaded to R2, transcribed with Workers AI Whisper, and deleted as soon as their segments are stored. Enhance comes later (`specs/epics/keeper-meetings/design.md`).
 
 ## What it owns
 
-The bounded context `meetings`: the tables `kg_meetings`, `kg_transcript_segments`, `kg_audio_chunks` and `kg_enhance_runs` (migration `230_meetings_core`), reached through `@saas/db/meetings`. Wire types are in `@saas/contracts/meetings`. Only `kg_meetings` is written today.
+The bounded context `meetings`: the tables `kg_meetings`, `kg_transcript_segments`, `kg_audio_chunks` and `kg_enhance_runs` (migration `230_meetings_core`), reached through `@saas/db/meetings`. Wire types are in `@saas/contracts/meetings`. `kg_enhance_runs` is not written yet. It also writes one row per transcribed chunk to metering's `metering_usage_records` (`meeting.audio_seconds`), and audio objects under `meetings/` in the files bucket.
 
 ## Routes
 
@@ -19,7 +19,11 @@ All under `/v1/organizations/{org}`, in the `{ data, meta }` envelope.
 | `POST /meetings` | Create the meeting's page through pages-worker (`title?`, default `Meeting <date>`; `parentId?`), then its row in state `idle`; 201 `{ meeting }` | `meeting.write` (and pages-worker's `page.create`) |
 | `GET /meetings?cursor&limit` | Meetings newest first, leaving out those whose page is in the trash; `{ meetings, nextCursor }` | `meeting.read` and `page.read` |
 | `GET /meetings/{mtg_id}` | One meeting, after pages-worker confirms the actor can open its page | `meeting.read` (and pages-worker's `page.read`) |
+| `PUT /meetings/{mtg_id}/audio/{seq}` | Store one chunk (`audio/webm` or `audio/ogg`, at most 4 MiB, `x-audio-duration-ms` 1..60000, seq 0..99999) while the meeting is `idle` or `recording`; the first moves it to `recording`. Transcribed in the background once every chunk before it has arrived. 201 new, 200 replaced or already transcribed; 415, 422, 409 | `meeting.write` (and pages-worker's `page.read`) |
+| `POST /meetings/{mtg_id}/stop` | `transcribing` with `ended_at`; transcribes pending chunks for up to 20 s, then `ready` if none is left; 202 `{ meeting }` | `meeting.write` (and `page.read`) |
+| `GET /meetings/{mtg_id}/transcript?cursor&limit` | Segments in order (500 by default, at most 2000); `{ segments, nextCursor }` | `meeting.read` (and `page.read`) |
 | `GET /health` | Whether the four bindings are configured | none |
+| cron `*/2 * * * *` (stage, prod) | The sweeper: transcribes what is left, finishes and fails meetings, deletes a failed meeting's audio | none |
 
 A meeting that does not exist, one the actor may not see, a malformed id and an unknown organization all answer 404 `not_found`, as pages-worker answers for a page. A request made through an agent connection (`x-agent-connection-id`) answers 404 until KG-9. A missing binding answers 503.
 
@@ -30,6 +34,8 @@ A meeting that does not exist, one the actor may not see, a malformed id and an 
 - **policy-worker** — decisions on `meeting.*` and `page.read`
 - **db-migrate** — applies `230_meetings_core`
 - **cloudflare-d1** — the platform database
+- **cloudflare-r2** — the files bucket (binding `AUDIO`); audio lives under `meetings/`
+- **Workers AI** — binding `AI`, model `@cf/openai/whisper-large-v3-turbo`
 
 ## Depended on by
 
