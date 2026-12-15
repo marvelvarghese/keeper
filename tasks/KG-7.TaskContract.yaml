@@ -5,11 +5,15 @@ metadata:
 spec:
   goal: "The meeting screen shows the live transcript while recording, reconnects after drops, and the batch path fills any gap on Stop."
   affects:
+    - "default/keeper/db"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/meetings-worker"
     - "default/keeper/web-console-next"
     - "default/keeper/web-console-next-tests"
     - "apps/meetings-worker/**"
     - "tests/meetings-worker/**"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "docs/keeper/STATE.md"
     - "tasks/KG-7.TaskContract.yaml"
   doneWhen:
     - "interim words appear within about two seconds of speech on stage, measured and recorded in the PR"

@@ -1,0 +1,131 @@
+/**
+ * What the transcript panel shows while a meeting records (KG-7): the live
+ * segments as they arrive, beside the stored transcript, and a status line.
+ *
+ * `LiveTranscriptStore` is one meeting's live state on this page: the
+ * recording hook (the writer) and the panel (a viewer, when another tab or
+ * device records) both put segments into it, and the panel reads it with
+ * `useSyncExternalStore`. `mergeTranscript` joins it to what `getTranscript`
+ * answered: one entry per seq (the stored one wins), empty-text coverage
+ * markers left out, in time order.
+ *
+ * Pure TypeScript, no DOM: tested in tests/web-console-next.
+ */
+
+import type { TranscriptSegment } from "@saas/contracts/meetings";
+import type { MeetingLiveRole, MeetingLiveSegmentMessage } from "@saas/contracts/meetings-live";
+import type { LiveOfflineReason, LiveSocketState } from "./live-socket";
+
+export interface LiveSnapshot {
+  /** The socket's state; null when there is none. */
+  status: LiveSocketState | null;
+  offlineReason: LiveOfflineReason | null;
+  /** Which kind of socket feeds it. */
+  role: MeetingLiveRole | null;
+  /** True while this tab records (the panel then opens no viewer). */
+  recordingHere: boolean;
+  /** Final live segments, by seq, in arrival order. */
+  segments: readonly TranscriptSegment[];
+}
+
+const EMPTY: LiveSnapshot = { status: null, offlineReason: null, role: null, recordingHere: false, segments: [] };
+
+/** A live `segment` message as a transcript segment. */
+export function liveToSegment(m: MeetingLiveSegmentMessage): TranscriptSegment {
+  return { seq: m.seq, startMs: m.startMs, endMs: m.endMs, speaker: null, text: m.text, source: "live" };
+}
+
+export class LiveTranscriptStore {
+  private snapshot: LiveSnapshot = EMPTY;
+  private readonly listeners = new Set<() => void>();
+  private readonly seqs = new Set<number>();
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+
+  getSnapshot = (): LiveSnapshot => this.snapshot;
+
+  setRecordingHere(on: boolean): void {
+    if (this.snapshot.recordingHere === on) return;
+    this.update({ recordingHere: on });
+  }
+
+  /** A socket's state; `role` null when the socket is gone. */
+  setConnection(role: MeetingLiveRole | null, status: LiveSocketState | null, reason: LiveOfflineReason | null): void {
+    const s = this.snapshot;
+    if (s.role === role && s.status === status && s.offlineReason === reason) return;
+    this.update({ role, status, offlineReason: reason });
+  }
+
+  /** A final segment; one already held (same seq) is ignored. Returns true when added. */
+  addSegment(segment: TranscriptSegment): boolean {
+    if (this.seqs.has(segment.seq)) return false;
+    this.seqs.add(segment.seq);
+    this.update({ segments: [...this.snapshot.segments, segment] });
+    return true;
+  }
+
+  /** Forget the live segments (the stored transcript has them now). */
+  clearSegments(): void {
+    if (this.snapshot.segments.length === 0) return;
+    this.seqs.clear();
+    this.update({ segments: [] });
+  }
+
+  private update(patch: Partial<LiveSnapshot>): void {
+    this.snapshot = { ...this.snapshot, ...patch };
+    for (const fn of [...this.listeners]) fn();
+  }
+}
+
+/**
+ * The stored segments and the live ones as one list: one per seq (stored
+ * first, so a live segment the server has since listed is not shown twice),
+ * no empty text (a live window Whisper heard nothing in is stored as a
+ * coverage marker; the server never lists it, the socket still sends it), in
+ * order of `startMs`, then seq. A live seq and a batch seq never collide
+ * (`… + 500 + n` against `… + index`), so overlapping speech from a chunk
+ * that was transcribed whole stays as the server stored it.
+ */
+export function mergeTranscript(
+  stored: readonly TranscriptSegment[],
+  live: readonly TranscriptSegment[],
+): TranscriptSegment[] {
+  const bySeq = new Map<number, TranscriptSegment>();
+  for (const s of stored) if (!bySeq.has(s.seq)) bySeq.set(s.seq, s);
+  for (const s of live) if (!bySeq.has(s.seq)) bySeq.set(s.seq, s);
+  return [...bySeq.values()]
+    .filter((s) => s.text.trim().length > 0)
+    .sort((a, b) => a.startMs - b.startMs || a.seq - b.seq);
+}
+
+/** The panel's status line while a meeting records; null when there is nothing to say. */
+export function liveStatusLine(snapshot: Pick<LiveSnapshot, "status" | "offlineReason" | "role">): {
+  text: string;
+  tone: "live" | "wait" | "off";
+} | null {
+  const { status, offlineReason, role } = snapshot;
+  if (status === null || status === "ended") return null;
+  if (status === "live") return { text: "Live", tone: "live" };
+  if (status === "connecting") return { text: "Connecting…", tone: "wait" };
+  if (status === "reconnecting") return { text: "Reconnecting…", tone: "wait" };
+  // offline
+  if (role === "viewer") return { text: "Not live — refreshing every few seconds", tone: "off" };
+  if (offlineReason === "unavailable") {
+    return { text: "Live transcript unavailable — the transcript will be written from the recording", tone: "off" };
+  }
+  return { text: "Offline — the transcript will be filled from the recording", tone: "off" };
+}
+
+/** Within this many pixels of the bottom counts as "at the bottom". */
+export const STICK_TO_BOTTOM_PX = 48;
+
+/** Should the panel follow new segments? Only when the reader has not scrolled up. */
+export function isNearBottom(
+  el: { scrollTop: number; scrollHeight: number; clientHeight: number },
+  slack = STICK_TO_BOTTOM_PX,
+): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= slack;
+}

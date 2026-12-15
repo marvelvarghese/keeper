@@ -306,7 +306,20 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async storeChunkTranscript(input: StoreChunkTranscriptInput): Promise<MeetingsResult<boolean>> {
       const at = input.deletedAt.toISOString();
       const key = [input.orgId, input.meetingId, input.chunkSeq] as const;
-      const statements: SqlStatement[] = input.segments.map((segment) => ({
+      const statements: SqlStatement[] = [];
+      if (input.replaceLiveRange && input.segments.length > 0) {
+        // The batch text replaces the live text of this stretch (KG-7): one
+        // reading of each minute. Only when the batch has text, so a chunk
+        // Whisper heard nothing in never erases what the live session heard.
+        statements.push({
+          text: `DELETE FROM kg_transcript_segments
+                 WHERE org_id = $1 AND meeting_id = $2 AND source = 'live'
+                   AND (start_ms + end_ms) / 2 >= $4 AND (start_ms + end_ms) / 2 < $5
+                   AND ${CHUNK_PENDING}`,
+          params: [...key, input.replaceLiveRange.fromMs, input.replaceLiveRange.toMs],
+        });
+      }
+      statements.push(...input.segments.map((segment) => ({
         text: `INSERT INTO kg_transcript_segments
                  (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source, created_at)
                SELECT $2, $4, $1, $5, $6, $7, $8, $9, $10
@@ -322,7 +335,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           segment.source,
           at,
         ],
-      }));
+      })));
       if (input.usage) {
         // metering-worker's table, written the way the baseline writes audit
         // events from every worker: in the same database, in the same batch,

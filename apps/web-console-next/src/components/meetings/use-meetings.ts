@@ -51,8 +51,11 @@ export function useMeetingTemplates(orgId: string) {
 
 const TRANSCRIPT_PAGE = 500;
 
-/** The transcript, in order, paged by 500. */
-export function useTranscript(orgId: string, meetingId: string, enabled: boolean) {
+/**
+ * The transcript, in order, paged by 500. `pollMs` asks again on that
+ * interval (KG-7: while a meeting records elsewhere and no live socket is up).
+ */
+export function useTranscript(orgId: string, meetingId: string, enabled: boolean, pollMs: number | false = false) {
   const { client } = useSession();
   const q = useInfiniteQuery<
     GetTranscriptResponse,
@@ -70,6 +73,7 @@ export function useTranscript(orgId: string, meetingId: string, enabled: boolean
     initialPageParam: undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled,
+    refetchInterval: pollMs,
   });
   const segments = React.useMemo(() => (q.data?.pages ?? []).flatMap((p) => p.segments), [q.data]);
   return {

@@ -803,6 +803,12 @@ describe("the batch path fills only the gaps", () => {
       .all(uuidOf(meeting.id)) as Array<{ seq: number; text: string }>;
   }
 
+  function liveRows(meeting: PublicMeeting): Array<{ start: number; text: string }> {
+    return world.database.db
+      .prepare(`SELECT start_ms AS start, text FROM kg_transcript_segments WHERE meeting_id = ? AND source = 'live' ORDER BY start_ms`)
+      .all(uuidOf(meeting.id)) as Array<{ start: number; text: string }>;
+  }
+
   function chunks(meeting: PublicMeeting): Array<{ seq: number; deleted: boolean }> {
     return (
       world.database.db
@@ -853,8 +859,21 @@ describe("the batch path fills only the gaps", () => {
     await upload(meeting, 0, "batch a|batch b");
     await world.call("POST", `/meetings/${meeting.id}/stop`);
     expect(batchRows(meeting).map((r) => r.text)).toEqual(["batch a", "batch b"]);
+    // KG-7: the batch text replaces the live text of that stretch, so it is listed once.
+    expect(liveRows(meeting)).toEqual([]);
     expect(chunks(meeting)).toEqual([{ seq: 0, deleted: true }]);
     expect(usage()).toBe(1);
+  });
+
+  it("a whole chunk replaces only the live segments in its own range", async () => {
+    const meeting = await createMeeting();
+    // Chunk 0 (0–30 s) is half covered; chunk 1 (30–60 s) is fully covered.
+    await live(meeting, [[0, 6_000], [6_000, 12_000], [30_000, 45_000], [45_000, 60_000]]);
+    await upload(meeting, 0, "first");
+    await upload(meeting, 1, "second");
+    await world.call("POST", `/meetings/${meeting.id}/stop`);
+    expect(batchRows(meeting)).toEqual([{ seq: 0, text: "first" }]);
+    expect(liveRows(meeting).map((r) => r.start)).toEqual([30_000, 45_000]);
   });
 
   it("uncovered: a chunk the live session missed is transcribed, the covered one beside it is not", async () => {
