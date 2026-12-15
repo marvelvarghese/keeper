@@ -301,12 +301,12 @@ function RecordControls({
         </>
       ) : null}
       {rec.support.tabAudio ? (
-        <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground">
+        <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground touch:min-h-10 touch:gap-2">
           <input
             type="checkbox"
             checked={shareTab}
             onChange={(e) => onShareTab(e.target.checked)}
-            className="h-3.5 w-3.5 accent-[rgb(var(--primary))]"
+            className="h-3.5 w-3.5 accent-[rgb(var(--primary))] touch:h-5 touch:w-5"
           />
           {rec.support.native ? "Include the call's audio" : "Share a tab's audio"}
         </label>
@@ -702,7 +702,7 @@ export function TranscriptPanel({
     );
   } else {
     body = (
-      <ol className="space-y-3 p-4 text-sm leading-relaxed">
+      <ol className="space-y-3 p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] text-sm leading-relaxed touch:text-[15px]">
         {segments.map((s) => (
           <li key={s.seq}>
             <div className="flex items-baseline gap-2 text-xs text-faint">
@@ -726,7 +726,7 @@ export function TranscriptPanel({
   return (
     <aside
       aria-label="Transcript"
-      className="fixed inset-y-0 right-0 z-30 flex w-full max-w-[360px] flex-col border-l bg-background shadow-float lg:sticky lg:top-0 lg:z-auto lg:h-[calc(100dvh-44px)] lg:shadow-none"
+      className="fixed inset-y-0 right-0 z-30 flex w-full max-w-[360px] flex-col border-l bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] shadow-float max-sm:max-w-none max-sm:border-l-0 lg:sticky lg:pt-0 lg:pr-0 lg:top-0 lg:z-auto lg:h-[calc(100dvh-44px)] lg:shadow-none"
     >
       <div className="flex h-11 shrink-0 items-center gap-2 px-4">
         <h2 className="shrink-0 text-sm font-medium">Transcript</h2>
@@ -735,7 +735,7 @@ export function TranscriptPanel({
           <X aria-hidden />
         </Button>
       </div>
-      <div ref={scroller} onScroll={onScroll} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto" aria-live="polite">
+      <div ref={scroller} onScroll={onScroll} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-live="polite">
         {body}
       </div>
     </aside>

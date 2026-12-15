@@ -107,7 +107,7 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
                 type="button"
                 aria-label="Add a page"
                 onClick={() => void addTopLevel()}
-                className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 group-hover/label:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground opacity-0 touch:h-8 touch:w-8 transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 group-hover/label:opacity-100 [@media(pointer:coarse)]:opacity-100"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden />
               </button>
@@ -135,7 +135,7 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
 
 function SectionLabel({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="group/label flex h-[30px] items-center justify-between px-2 text-xs font-medium text-muted-foreground">
+    <div className="group/label flex h-[30px] items-center justify-between px-2 text-xs font-medium text-muted-foreground touch:h-9">
       <span>{children}</span>
       {action}
     </div>
@@ -348,7 +348,7 @@ function PageRow({
       <div
         {...dnd}
         className={cn(
-          "group/row relative flex h-[30px] items-center rounded-sm pr-1 text-sm font-medium text-muted-foreground transition-colors hover:bg-hover",
+          "group/row relative flex h-[30px] items-center rounded-sm pr-1 text-sm touch:h-10 touch:text-[15px] font-medium text-muted-foreground transition-colors hover:bg-hover",
           current && "bg-selected text-foreground hover:bg-selected",
           (menuOpen || renaming) && "bg-hover",
           over === "inside" && "bg-primary/15 hover:bg-primary/15",
@@ -358,7 +358,7 @@ function PageRow({
       >
         {/* The icon slot: the page's icon, or the chevron when it has
             children (on hover, and always while expanded). */}
-        <span className="relative mr-1.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center">
+        <span className="relative mr-1.5 flex h-[22px] w-[22px] shrink-0 touch:mr-2 touch:h-8 touch:w-8 items-center justify-center">
           <span
             className={cn(
               "flex",
@@ -419,7 +419,7 @@ function PageRow({
                 type="button"
                 aria-label="Add a page inside"
                 onClick={() => void addChild()}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-selected hover:text-foreground"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-selected hover:text-foreground touch:h-9 touch:w-9"
               >
                 <Plus className="h-4 w-4" aria-hidden />
               </button>
@@ -498,7 +498,7 @@ function RowMenu({
           <button
             type="button"
             aria-label={`More for ${pageTitle(page)}`}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-selected hover:text-foreground data-[state=open]:bg-selected"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-selected hover:text-foreground data-[state=open]:bg-selected touch:h-9 touch:w-9"
           >
             <MoreHorizontal className="h-4 w-4" aria-hidden />
           </button>

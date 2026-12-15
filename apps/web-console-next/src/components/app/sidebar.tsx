@@ -23,9 +23,10 @@ const ICONS: Record<NavIcon, LucideIcon> = {
 
 // A sidebar row: 30px tall, 4px radius, an 18px icon in the faint colour, the
 // label in the secondary colour at medium weight. Hover fills; the current
-// row is filled and in the full text colour.
+// row is filled and in the full text colour. On a touch screen (KG-18) the
+// row is 40px, a finger's size, and the label 15px.
 const ROW =
-  "group/row flex h-[30px] w-full items-center gap-2 rounded-sm px-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-hover active:bg-selected";
+  "group/row flex h-[30px] w-full touch:h-10 touch:gap-3 touch:text-[15px] items-center gap-2 rounded-sm px-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-hover active:bg-selected";
 
 function Row({
   item,
@@ -105,8 +106,8 @@ export function Sidebar({
   };
 
   return (
-    <div className="group/sidebar flex h-full min-h-0 w-full flex-col pt-safe">
-      <div className="flex h-11 shrink-0 items-center gap-0.5 px-2">
+    <div className="group/sidebar flex h-full min-h-0 w-full flex-col">
+      <div className="flex h-11 shrink-0 items-center gap-0.5 px-2 touch:h-14">
         <WorkspaceSwitcher onNavigate={onNavigate} />
         {onCollapse ? (
           <Tooltip label="Close sidebar" shortcut={sidebarHint}>
@@ -121,7 +122,10 @@ export function Sidebar({
           </Tooltip>
         ) : null}
       </div>
-      <nav aria-label="Workspace" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <nav
+        aria-label="Workspace"
+        className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[calc(env(safe-area-inset-bottom)+8px)]"
+      >
         <ul className="space-y-px">
           {nav.top.map((item) => (
             <li key={item.id}>

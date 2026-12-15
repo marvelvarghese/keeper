@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { AudioLines, FileText, Search } from "lucide-react";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
 import { matchCommands } from "@/lib/commands";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/cn";
 import { CommandEmpty, CommandInput, CommandItem, CommandList, CommandRoot } from "@/components/ui/command";
 import { useFrame } from "./frame-context";
 import { useSearchResults } from "./search-source";
@@ -35,12 +36,17 @@ export function SearchDialog({
       <DialogContent
         hideClose
         aria-describedby={undefined}
-        className="top-[12dvh] block max-w-[620px] translate-y-0 gap-0 overflow-hidden p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in"
+        className={cn(
+          "top-[12dvh] block max-w-[620px] translate-y-0 gap-0 overflow-hidden p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
+          // A phone (KG-18): the whole screen, the field at the top under the
+          // status bar, the results down to the home indicator.
+          "max-md:top-0 max-md:flex max-md:h-dvh max-md:w-screen max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]",
+        )}
       >
         <DialogTitle className="sr-only">Search</DialogTitle>
         {/* The results come from the source already matched; cmdk only moves
             the selection. */}
-        <CommandRoot shouldFilter={false} label="Search">
+        <CommandRoot shouldFilter={false} label="Search" className="max-md:min-h-0 max-md:flex-1">
           <div className="flex items-center gap-2 border-b px-3">
             <Search className="h-[18px] w-[18px] shrink-0 text-faint" aria-hidden />
             <CommandInput
@@ -48,8 +54,9 @@ export function SearchDialog({
               onValueChange={setQuery}
               placeholder={`Search ${workspace.name}`}
             />
+            <DialogClose className="-mr-1 h-10 shrink-0 rounded-sm px-2 text-[15px] text-primary md:hidden">Cancel</DialogClose>
           </div>
-          <CommandList>
+          <CommandList className="max-md:max-h-none max-md:flex-1 max-md:overscroll-contain max-md:pb-[calc(env(safe-area-inset-bottom)+8px)]">
             {searching || commands.length > 0 ? null : <CommandEmpty>No results</CommandEmpty>}
             {commands.map((c) => (
               <CommandItem

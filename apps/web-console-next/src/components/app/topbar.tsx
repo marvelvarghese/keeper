@@ -52,7 +52,7 @@ export function Topbar({
           type="button"
           onClick={onOpenSidebar}
           aria-label="Open sidebar"
-          className="app-sidebar-open h-8 w-8 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected md:h-7 md:w-7"
+          className="app-sidebar-open -ml-1 h-10 w-10 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected md:ml-0 md:h-7 md:w-7 md:touch:h-9 md:touch:w-9"
         >
           <Menu className="h-[18px] w-[18px]" aria-hidden />
         </button>

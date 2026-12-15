@@ -66,9 +66,9 @@ export function HomePages({ state }: { state: ReturnType<typeof useHomePages> })
         ) : recentList.length === 0 ? (
           <p className="text-sm text-faint">Pages you open show up here</p>
         ) : (
-          <ul className="scrollbar-thin -mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
+          <ul className="scrollbar-thin -mx-6 flex snap-x gap-3 overflow-x-auto px-6 pb-2 md:-mx-1 md:px-1">
             {recentList.map(({ page, visitedAt }) => (
-              <li key={page.id} className="shrink-0">
+              <li key={page.id} className="shrink-0 snap-start scroll-ml-6 md:scroll-ml-1">
                 <Link
                   href={pagePath(workspace.slug, page.id)}
                   className="flex h-[144px] w-[144px] flex-col rounded-lg border p-3 transition-colors hover:bg-hover"
@@ -102,7 +102,7 @@ export function HomePages({ state }: { state: ReturnType<typeof useHomePages> })
               <li key={page.id}>
                 <Link
                   href={pagePath(workspace.slug, page.id)}
-                  className="-mx-2 flex h-8 items-center gap-2 rounded-sm px-2 text-sm hover:bg-hover"
+                  className="-mx-2 flex h-8 items-center gap-2 rounded-sm px-2 text-sm hover:bg-hover touch:h-11 touch:text-[15px]"
                 >
                   {page.icon ? (
                     <span className="w-[18px] text-center leading-none" aria-hidden>

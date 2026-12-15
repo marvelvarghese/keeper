@@ -415,6 +415,21 @@ One task, one branch, one pull request. Everything below is done with `git`,
   `isDesktopApp` stays true there, because native recording keys off it.
   libopus for iOS needs `src-tauri/mobile/cmake/*.cmake` (via
   `.cargo/config.toml`); for Android, `ANDROID_NDK_HOME`.
+- **App-bound domains and the phone layout (KG-18).** With
+  `WKAppBoundDomains` in `Info.ios.plist`, WKWebView injects no user script
+  at all — not Tauri's IPC, not `__KEEPER_DESKTOP__` — unless the webview
+  sets `limitsNavigationsToAppBoundDomains`; `lib.rs` does on iOS, so the
+  webview now navigates only to the hosts listed there (the app and the API
+  edge, prod and stage): a build for another host must add it. Until KG-18
+  the page never knew it was the phone app (no IPC either). The safe area
+  no longer waits for that: `globals.css` pads `body` by
+  `env(safe-area-inset-*)` everywhere (0 in a desktop browser) and shortens
+  `.h-dvh`/`.min-h-dvh` to match; fixed layers (dialogs, the drawer, the
+  transcript panel, toasts) pad themselves. Touch sizes use the `touch:`
+  Tailwind variant (`@media (pointer: coarse)`), so the desktop is
+  untouched. To inspect the iOS app's page from this Mac, talk to the
+  simulator's `com.apple.webinspectord_sim.socket` (find it with
+  `lsof -aUc launchd_sim`); a debug or CI simulator build is inspectable.
 - **Meetings offline (KG-10).** Online, chunks still go straight up (the
   KG-5 queue) and Stop is direct; only a chunk recorded offline, or whose
   upload threw a network error, goes to the audio store

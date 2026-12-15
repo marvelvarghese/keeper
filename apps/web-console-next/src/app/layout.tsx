@@ -50,6 +50,9 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // Android: the on-screen keyboard shrinks the layout, so a field near the
+  // bottom stays in view (iOS scrolls it into view itself).
+  interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: THEME_COLOR_LIGHT },
     { media: "(prefers-color-scheme: dark)", color: THEME_COLOR_DARK },

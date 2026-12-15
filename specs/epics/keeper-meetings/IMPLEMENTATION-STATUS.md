@@ -542,6 +542,19 @@ the code departed from `design.md`.
   reconnect, a call interrupting it, and the app opening offline (the
   service worker in WKWebView with app-bound domains) are for a person with
   the built apps.
+- **KG-18 — the phone layout.** In the iOS simulator the header sat under
+  the status bar: inspected over the simulator's Web Inspector socket, the
+  page had `env(safe-area-inset-top)` = 62px but neither
+  `__TAURI_INTERNALS__` nor `__KEEPER_DESKTOP__`, because
+  `WKAppBoundDomains` turns off script injection unless the webview limits
+  itself to those domains. The iOS window now opts in (so native recording
+  on iOS could not have worked before KG-18 either), and the safe area is
+  padded from CSS alone. Every screen has touch sizes (`touch:` variant):
+  40px sidebar and tree rows, 40px icon buttons, 44px inputs, menu rows and
+  search results; Home stacks its greeting; Search is full-screen on a phone;
+  dialogs fit between the status bar and the home indicator. Not verifiable
+  here: Android's `env()` values (the debug APK was not run), the keyboard
+  on a real phone, and the BlockNote toolbar under iOS's selection menu.
 - **KG-6 — limits.** A session closes after 4 h and after 2 min without
   audio; more than six windows waiting drops the oldest (`behind`). The DO is
   SQLite-backed (`new_sqlite_classes`), as api-edge's rate limiter.

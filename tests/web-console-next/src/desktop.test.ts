@@ -102,6 +102,26 @@ describe("isMobileShell / shellPlatform", () => {
     expect(isMobileShell({}, iphone)).toBe(false);
     expect(isMobileShell(null, iphone)).toBe(false);
   });
+
+  // KG-18: with WKAppBoundDomains in the iOS Info.plist, WKWebView injects no
+  // script (Tauri's IPC, the shell marker) unless the webview limits its
+  // navigations to those domains. Seen in the simulator: the page had neither
+  // __TAURI_INTERNALS__ nor __KEEPER_DESKTOP__, so it never knew it was the
+  // phone app.
+  it("opts the iOS webview into app-bound domains, which list the app's hosts", () => {
+    const read = (path: string) => readFileSync(new URL(`../../../apps/desktop/src-tauri/${path}`, import.meta.url), "utf8");
+    const plist = read("Info.ios.plist");
+    expect(plist).toContain("<key>WKAppBoundDomains</key>");
+    for (const host of [
+      "keeper-web-console-next-prod.cookpool.workers.dev",
+      "keeper-web-console-next-stage.cookpool.workers.dev",
+    ]) {
+      expect(plist).toContain(`<string>${host}</string>`);
+    }
+    expect(read("src/lib.rs")).toMatch(
+      /#\[cfg\(target_os = "ios"\)\]\s*let builder = builder\.limit_navigations_to_app_bound_domains\(true\);/,
+    );
+  });
 });
 
 // --- links --------------------------------------------------------------------------
