@@ -33,6 +33,7 @@ import { useLiveSnapshot, useLiveViewer } from "./use-live-transcript";
 import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
 import { takeRecordOnOpen } from "@/lib/calendar";
+import { segmentAt } from "@/lib/meetings/stamps";
 import { useCallEnded } from "./desktop-calls";
 
 /**
@@ -648,12 +649,15 @@ export function TranscriptPanel({
   orgId,
   meeting,
   live,
+  jump,
   onClose,
 }: {
   orgId: string;
   meeting: PublicMeeting;
   /** The page's live transcript (KG-7). */
   live: LiveTranscriptStore;
+  /** KG-26: a moment a link in the notes asked for; `at` makes each click new. */
+  jump?: { ms: number; at: number } | null;
   onClose: () => void;
 }) {
   const snap = useLiveSnapshot(live);
@@ -689,6 +693,20 @@ export function TranscriptPanel({
   const segments = React.useMemo(() => mergeTranscript(t.segments, snap.segments), [t.segments, snap.segments]);
   const capturing = snap.recordingHere || meeting.state === "recording";
   const status = capturing ? liveStatusLine(snap) : null;
+
+  // KG-26: show and mark the line a time in the notes points at.
+  const [marked, setMarked] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    if (!jump || segments.length === 0) return;
+    const seq = segmentAt(segments, jump.ms);
+    if (seq === null) return;
+    setMarked(seq);
+    stick.current = false;
+    scroller.current?.querySelector(`[data-seq="${seq}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const timer = window.setTimeout(() => setMarked(null), 2600);
+    return () => window.clearTimeout(timer);
+    // Once per click (and again when the segments first arrive for it).
+  }, [jump, segments.length > 0]);
 
   // Follow new segments, unless the reader scrolled up.
   const scroller = React.useRef<HTMLDivElement>(null);
@@ -737,7 +755,11 @@ export function TranscriptPanel({
     body = (
       <ol className="space-y-3 p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] text-sm leading-relaxed touch:text-[15px]">
         {segments.map((s) => (
-          <li key={s.seq}>
+          <li
+            key={s.seq}
+            data-seq={s.seq}
+            className={cn("-mx-2 rounded-sm px-2 transition-colors duration-700", marked === s.seq && "bg-[rgba(234,179,8,0.2)]")}
+          >
             <div className="flex items-baseline gap-2 text-xs text-faint">
               <span className="font-mono tabular-nums">{formatStamp(s.startMs)}</span>
               {s.speaker ? <span className="font-medium text-muted-foreground">{s.speaker}</span> : null}
