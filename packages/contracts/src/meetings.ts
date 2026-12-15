@@ -426,3 +426,47 @@ export interface DeleteMeetingTemplateResponse {
   id: string;
   deleted: true;
 }
+
+// ── Meeting settings (KG-25) ─────────────────────────────────
+
+/** Record automatically: never, or every calendar event at least one other person accepted. */
+export const AUTO_RECORD_RULES = ["off", "accepted"] as const;
+export type AutoRecordRule = (typeof AUTO_RECORD_RULES)[number];
+
+/** A member's meeting settings in one workspace. */
+export interface PublicMeetingPrefs {
+  autoRecord: AutoRecordRule;
+  /** `builtin:<slug>` or `tpl_<hex>`; null means General. */
+  defaultTemplateId: string | null;
+  /** Home writes the member's day (KG-28). */
+  dayBrief: boolean;
+}
+
+/** What a member chose for one calendar event. */
+export interface PublicEventPrefs {
+  /** `<provider>:<eventId>` */
+  eventKey: string;
+  /** true record it, false do not, null follow the member's rule. */
+  autoRecord: boolean | null;
+  templateId: string | null;
+}
+
+/** `GET …/meeting-prefs[?events=<key>,<key>]` */
+export interface GetMeetingPrefsResponse {
+  prefs: PublicMeetingPrefs;
+  /** Only events that were asked for and have a choice. */
+  events: PublicEventPrefs[];
+}
+
+/** `PATCH …/meeting-prefs` */
+export type UpdateMeetingPrefsRequest = Partial<PublicMeetingPrefs>;
+
+/** `PUT …/meeting-prefs/events/{eventKey}` (the key URL-encoded); both null clears it. */
+export interface PutEventPrefsRequest {
+  autoRecord: boolean | null;
+  templateId: string | null;
+}
+
+export interface PutEventPrefsResponse {
+  event: PublicEventPrefs | null;
+}

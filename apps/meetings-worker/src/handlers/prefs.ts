@@ -1,0 +1,169 @@
+import type {
+  GetMeetingPrefsResponse,
+  PublicEventPrefs,
+  PublicMeetingPrefs,
+  PutEventPrefsResponse,
+} from "@saas/contracts/meetings";
+import type { EventPrefs, MeetingsRepository, MemberPrefs } from "@saas/db/meetings";
+import type { Uuid } from "@saas/db/ids";
+import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
+import { successResponse, validationError } from "../http.js";
+import { unavailable, withRepository, type RouteContext } from "./meetings.js";
+import { readTemplateId, resolveTemplate, unknownTemplate } from "./templates.js";
+
+// KG-25: a member's own meeting settings and their choices per calendar
+// event. Each member reads and writes only their own; reading needs only
+// `meeting.read`, like the templates the settings name.
+
+const EVENT_KEY_RE = /^(google|microsoft):.{1,1024}$/;
+const EVENTS_MAX = 100;
+
+function toPublicPrefs(prefs: MemberPrefs): PublicMeetingPrefs {
+  return { autoRecord: prefs.autoRecord, defaultTemplateId: prefs.defaultTemplateId, dayBrief: prefs.dayBrief };
+}
+
+function toPublicEvent(prefs: EventPrefs): PublicEventPrefs {
+  return { eventKey: prefs.eventKey, autoRecord: prefs.autoRecord, templateId: prefs.templateId };
+}
+
+async function readBody(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body: unknown = await request.json();
+    return typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A template id the workspace knows, or null; an error response otherwise. */
+async function checkTemplate(
+  repo: MeetingsRepository,
+  orgId: Uuid,
+  value: unknown,
+  requestId: string,
+): Promise<{ ok: true; id: string | null } | { ok: false; response: Response }> {
+  if (value === null) return { ok: true, id: null };
+  const read = readTemplateId(value);
+  if (typeof read !== "string") return { ok: false, response: validationError(requestId, { templateId: [read.error] }) };
+  const found = await resolveTemplate(repo, orgId, read);
+  if (found === "unavailable") return { ok: false, response: unavailable(requestId) };
+  if (found === "unknown") return { ok: false, response: unknownTemplate(requestId, read) };
+  return { ok: true, id: read };
+}
+
+export async function handleGetPrefs(ctx: RouteContext): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+  const raw = new URL(ctx.request.url).searchParams.get("events");
+  const keys = raw === null ? [] : raw.split(",").filter((k) => k.length > 0);
+  if (keys.length > EVENTS_MAX || keys.some((k) => !EVENT_KEY_RE.test(k))) {
+    return validationError(requestId, { events: [`At most ${EVENTS_MAX} provider:eventId keys, comma separated`] });
+  }
+  if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId))) return notFoundResponse(requestId);
+  return withRepository(bindings.db, requestId, async (repo) => {
+    const [prefs, events] = await Promise.all([
+      repo.getMemberPrefs(orgId, actor.subjectId),
+      repo.listEventPrefs(orgId, actor.subjectId, keys),
+    ]);
+    if (!prefs.ok || !events.ok) return unavailable(requestId);
+    const data: GetMeetingPrefsResponse = { prefs: toPublicPrefs(prefs.value), events: events.value.map(toPublicEvent) };
+    return successResponse(data, requestId);
+  });
+}
+
+export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+  const body = await readBody(ctx.request);
+  if (!body) return validationError(requestId, { body: ["Must be a JSON object"] });
+  const fields: Record<string, string[]> = {};
+  if (body.autoRecord !== undefined && body.autoRecord !== "off" && body.autoRecord !== "accepted") {
+    fields.autoRecord = ["Must be off or accepted"];
+  }
+  if (body.dayBrief !== undefined && typeof body.dayBrief !== "boolean") fields.dayBrief = ["Must be true or false"];
+  if (Object.keys(fields).length > 0) return validationError(requestId, fields);
+  if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId))) return notFoundResponse(requestId);
+  return withRepository(bindings.db, requestId, async (repo) => {
+    let defaultTemplateId: string | null | undefined;
+    if (body.defaultTemplateId !== undefined) {
+      const checked = await checkTemplate(repo, orgId, body.defaultTemplateId, requestId);
+      if (!checked.ok) return checked.response;
+      defaultTemplateId = checked.id;
+    }
+    const saved = await repo.putMemberPrefs(
+      orgId,
+      actor.subjectId,
+      {
+        ...(body.autoRecord !== undefined ? { autoRecord: body.autoRecord as "off" | "accepted" } : {}),
+        ...(defaultTemplateId !== undefined ? { defaultTemplateId } : {}),
+        ...(body.dayBrief !== undefined ? { dayBrief: body.dayBrief as boolean } : {}),
+      },
+      new Date(),
+    );
+    if (!saved.ok) return unavailable(requestId);
+    const data: GetMeetingPrefsResponse = { prefs: toPublicPrefs(saved.value), events: [] };
+    return successResponse(data, requestId);
+  });
+}
+
+export async function handlePutEventPrefs(ctx: RouteContext, rawKey: string): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+  let eventKey: string;
+  try {
+    eventKey = decodeURIComponent(rawKey);
+  } catch {
+    return validationError(requestId, { eventKey: ["Must be provider:eventId"] });
+  }
+  if (!EVENT_KEY_RE.test(eventKey)) return validationError(requestId, { eventKey: ["Must be provider:eventId"] });
+  const body = await readBody(ctx.request);
+  if (!body) return validationError(requestId, { body: ["Must be a JSON object"] });
+  if (body.autoRecord !== null && typeof body.autoRecord !== "boolean") {
+    return validationError(requestId, { autoRecord: ["Must be true, false or null"] });
+  }
+  if (body.templateId === undefined) return validationError(requestId, { templateId: ["Give a template id or null"] });
+  if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId))) return notFoundResponse(requestId);
+  return withRepository(bindings.db, requestId, async (repo) => {
+    const checked = await checkTemplate(repo, orgId, body.templateId, requestId);
+    if (!checked.ok) return checked.response;
+    const saved = await repo.putEventPrefs(
+      orgId,
+      actor.subjectId,
+      { eventKey, autoRecord: body.autoRecord as boolean | null, templateId: checked.id },
+      new Date(),
+    );
+    if (!saved.ok) return unavailable(requestId);
+    const data: PutEventPrefsResponse = { event: saved.value ? toPublicEvent(saved.value) : null };
+    return successResponse(data, requestId);
+  });
+}
+
+/**
+ * The template a meeting's Enhance falls back to when neither the request
+ * nor the meeting names one (KG-25): the maker's choice for the meeting's
+ * calendar event, else the enhancing member's default. A template since
+ * deleted is passed over.
+ */
+export async function preferredTemplate(
+  repo: MeetingsRepository,
+  orgId: Uuid,
+  meeting: { createdBy: string; calendarEventKey: string | null },
+  actorSubjectId: string,
+): Promise<string | null> {
+  const candidates: string[] = [];
+  if (meeting.calendarEventKey) {
+    const events = await repo.listEventPrefs(orgId, meeting.createdBy, [meeting.calendarEventKey]);
+    const chosen = events.ok ? events.value[0]?.templateId : null;
+    if (chosen) candidates.push(chosen);
+  }
+  const prefs = await repo.getMemberPrefs(orgId, actorSubjectId);
+  if (prefs.ok && prefs.value.defaultTemplateId) candidates.push(prefs.value.defaultTemplateId);
+  for (const id of candidates) {
+    const found = await resolveTemplate(repo, orgId, id);
+    if (found !== "unknown" && found !== "unavailable") return id;
+  }
+  return null;
+}

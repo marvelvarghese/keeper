@@ -273,5 +273,14 @@ export const manifest: MigrationManifest = {
       description:
         "Meetings remember the calendar event they were made from (kg_meetings.calendar_event_key, provider:eventId, one live meeting per member) so Take notes on the same event opens the same page (keeper-meetings KG-15)",
     },
+    {
+      id: "300_meetings_prefs",
+      context: "meetings",
+      path: "300_meetings_prefs/up.sql",
+      checksum:
+        "d789d7fd920cb872fa7e907fd8df038f754174ccdab9f424beb1bd2a6573eeb5",
+      description:
+        "A member's meeting settings (kg_member_prefs: record automatically, the default template, the day brief) and their choices per calendar event (kg_event_prefs) (keeper-meetings KG-25)",
+    },
   ],
 };

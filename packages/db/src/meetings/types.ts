@@ -64,6 +64,25 @@ export interface MeetingTimeCursor {
   id: string;
 }
 
+/** KG-25: a member's meeting settings in one workspace. */
+export interface MemberPrefs {
+  /** `off`, or `accepted`: record every calendar event at least one other person accepted. */
+  autoRecord: "off" | "accepted";
+  /** `builtin:<slug>` or `tpl_<hex>`; null means General. */
+  defaultTemplateId: string | null;
+  /** Home writes the member's day (KG-28). */
+  dayBrief: boolean;
+  updatedAt: Date | null;
+}
+
+/** KG-25: what a member chose for one calendar event. */
+export interface EventPrefs {
+  eventKey: string;
+  /** true record it, false do not, null follow the member's rule. */
+  autoRecord: boolean | null;
+  templateId: string | null;
+}
+
 export interface ListMeetingsParams {
   limit: number;
   cursor: MeetingTimeCursor | null;
@@ -328,6 +347,21 @@ export interface MeetingsRepository {
   getMeetingByCalendarEvent(orgId: Uuid, actor: string, key: string): Promise<MeetingsResult<Meeting>>;
   /** Newest first; meetings whose page is trashed or gone are left out. */
   listMeetings(orgId: Uuid, params: ListMeetingsParams): Promise<MeetingsResult<MeetingsPage>>;
+
+  // ── Settings (KG-25) ──
+  /** The member's settings; the defaults when they have changed none. */
+  getMemberPrefs(orgId: Uuid, userId: string): Promise<MeetingsResult<MemberPrefs>>;
+  /** Change some of the member's settings; `undefined` leaves one alone. */
+  putMemberPrefs(
+    orgId: Uuid,
+    userId: string,
+    patch: Partial<Pick<MemberPrefs, "autoRecord" | "defaultTemplateId" | "dayBrief">>,
+    at: Date,
+  ): Promise<MeetingsResult<MemberPrefs>>;
+  /** The member's choices for these events (at most 100 keys); events with none are left out. */
+  listEventPrefs(orgId: Uuid, userId: string, eventKeys: readonly string[]): Promise<MeetingsResult<EventPrefs[]>>;
+  /** Set the member's choice for one event; both null removes it. */
+  putEventPrefs(orgId: Uuid, userId: string, prefs: EventPrefs, at: Date): Promise<MeetingsResult<EventPrefs | null>>;
 
   // ── Audio (KG-3) ──
   getAudioChunk(orgId: Uuid, meetingId: Uuid, seq: number): Promise<MeetingsResult<AudioChunk | null>>;

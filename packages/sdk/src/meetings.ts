@@ -20,6 +20,10 @@ import {
   type PutDeviceTranscriptResponse,
   type StopMeetingResponse,
   type UploadAudioChunkResponse,
+  type GetMeetingPrefsResponse,
+  type PutEventPrefsRequest,
+  type PutEventPrefsResponse,
+  type UpdateMeetingPrefsRequest,
 } from "@saas/contracts/meetings";
 import type { RequestOptions, Transport } from "./transport.js";
 
@@ -53,9 +57,12 @@ export interface ListMeetingsQuery {
 export class MeetingsClient {
   /** The workspace's Enhance templates (KG-8): `client.meetings.templates`. */
   readonly templates: MeetingTemplatesClient;
+  /** The member's own meeting settings (KG-25): `client.meetings.prefs`. */
+  readonly prefs: MeetingPrefsClient;
 
   constructor(private readonly transport: Transport) {
     this.templates = new MeetingTemplatesClient(transport);
+    this.prefs = new MeetingPrefsClient(transport);
   }
 
   /**
@@ -356,4 +363,39 @@ function meetingPath(orgId: string, meetingId: string): string {
 
 function orgPath(orgId: string): string {
   return `/v1/organizations/${encodeURIComponent(orgId)}`;
+}
+
+/**
+ * The member's own meeting settings (`client.meetings.prefs`, KG-25): record
+ * automatically, the default template, the day brief, and a choice per
+ * calendar event. Each member reads and writes only their own.
+ */
+export class MeetingPrefsClient {
+  constructor(private readonly transport: Transport) {}
+
+  /** GET …/meeting-prefs — the settings, and the choices for these events (`provider:eventId`, at most 100). */
+  get(orgId: string, eventKeys: readonly string[] = [], opts: RequestOptions = {}): Promise<GetMeetingPrefsResponse> {
+    const query: Record<string, string> = {};
+    if (eventKeys.length > 0) query.events = eventKeys.join(",");
+    return this.transport.request<GetMeetingPrefsResponse>(
+      { method: "GET", path: `${orgPath(orgId)}/meeting-prefs`, query },
+      opts,
+    );
+  }
+
+  /** PATCH …/meeting-prefs — change some settings; the others stay. */
+  update(orgId: string, body: UpdateMeetingPrefsRequest, opts: RequestOptions = {}): Promise<GetMeetingPrefsResponse> {
+    return this.transport.request<GetMeetingPrefsResponse>(
+      { method: "PATCH", path: `${orgPath(orgId)}/meeting-prefs`, body },
+      opts,
+    );
+  }
+
+  /** PUT …/meeting-prefs/events/{key} — one event's choice; both null clears it. */
+  setEvent(orgId: string, eventKey: string, body: PutEventPrefsRequest, opts: RequestOptions = {}): Promise<PutEventPrefsResponse> {
+    return this.transport.request<PutEventPrefsResponse>(
+      { method: "PUT", path: `${orgPath(orgId)}/meeting-prefs/events/${encodeURIComponent(eventKey)}`, body },
+      opts,
+    );
+  }
 }

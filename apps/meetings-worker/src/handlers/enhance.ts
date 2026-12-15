@@ -39,6 +39,7 @@ import { appendPageBlocks, getPageContent } from "../pages-client.js";
 import { toPublicEnhanceRun, toPublicMeeting } from "../present.js";
 import { accessibleMeeting } from "./audio.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
+import { preferredTemplate } from "./prefs.js";
 import { readTemplateId, resolveTemplate, unknownTemplate } from "./templates.js";
 
 /** A run `running` for longer than this is taken as abandoned (its worker died). */
@@ -163,10 +164,16 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
       return errorResponse("conflict", "The meeting is not ready to enhance", 409, requestId, { state: meeting.state });
     }
 
-    // The template: the one asked for, else the meeting's, else General. One
-    // that is unknown here — another workspace's, deleted, made up — is a 422,
-    // whether it was asked for or remembered on the meeting.
-    const templateId = requestedTemplate ?? meeting.templateId ?? DEFAULT_MEETING_TEMPLATE_ID;
+    // The template: the one asked for, else the meeting's, else the member's
+    // choice for its calendar event or their default (KG-25), else General.
+    // One that is unknown here — another workspace's, deleted, made up — is a
+    // 422, whether it was asked for or remembered on the meeting; a preference
+    // naming a deleted template is passed over.
+    const templateId =
+      requestedTemplate ??
+      meeting.templateId ??
+      (await preferredTemplate(repo, orgId, meeting, actor.subjectId)) ??
+      DEFAULT_MEETING_TEMPLATE_ID;
     const template = await resolveTemplate(repo, orgId, templateId);
     if (template === "unavailable") return unavailable(requestId);
     if (template === "unknown") return unknownTemplate(requestId, templateId);
