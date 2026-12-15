@@ -247,6 +247,8 @@ pub(crate) mod read {
 mod tests {
     use super::read::*;
     use super::*;
+    // Both modules have a `uint`; the tests read with the reader's.
+    use super::read::uint;
 
     #[test]
     fn sizes_use_the_fewest_bytes() {
