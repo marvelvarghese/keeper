@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { PublicAgentConnection } from "@saas/contracts/pages";
 import type { Env } from "./env.js";
+import { MeetingsClient } from "./meetings-client.js";
 import { PagesClient } from "./pages-client.js";
 import { registerKeeperResources, registerKeeperTools } from "./tools.js";
 
@@ -18,7 +19,8 @@ export function createKeeperMcpServer(
   });
 
   const client = new PagesClient(env, connection, requestId);
-  registerKeeperTools(server, client, env);
+  const meetings = new MeetingsClient(env, connection, requestId);
+  registerKeeperTools(server, client, env, meetings);
   registerKeeperResources(server, client);
 
   return server;

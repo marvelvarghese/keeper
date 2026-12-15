@@ -92,3 +92,23 @@ the code departed from `design.md`.
 - **KG-4 — the Markdown guard is copied** from mcp-worker
   (`src/enhance/markdown-guard.ts`): a Worker cannot import another
   Worker's source. Both should move to `@saas/blocks` together.
+- **KG-9 — an agent's Enhance is the agent's.** Through MCP the page write
+  carries both `x-internal-caller: meetings-worker` and the agent's
+  `x-agent-connection-id`; pages-worker records the agent (actor `agc_…`,
+  type `agent`, no `via`), the more specific attribution, as KG-4's rule
+  already said. The run's `created_by` is the same `agc_…`.
+- **KG-9 — confinement is pages-worker's.** meetings-worker checks the
+  connection itself (live, same member and workspace, read-only → GET only,
+  only from mcp-worker on `meetings.internal`), then forwards it on every page
+  call, so a meeting whose page is outside the root tree answers 404. The
+  list filters a confined connection's page of meetings with the pages
+  repository's `isPageInSubtree` — at most 50 per page (an agent's list is
+  capped at 50), so a page may hold fewer than `limit`; the cursor advances
+  over every meeting.
+- **KG-9 — agents reach five routes only.** List, get, transcript,
+  enhance-runs and `POST …/enhance`; create, stop and audio answer 404 to any
+  agent, whatever its access. `enhance_meeting` takes no template yet
+  (design §7 says "an optional template"): templates arrive with KG-8.
+- **KG-9 — the transcript envelope** is `<keeper-meeting-transcript id="mtg_…"
+  title="…" untrusted-content="true">`, the list's `<keeper-meetings …>`;
+  mcp-worker escapes all three envelope tags inside any of them.

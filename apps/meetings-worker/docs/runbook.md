@@ -43,8 +43,11 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
 - **503 `Service unavailable` on create**: pages-worker failed or could not be
   reached; nothing was written.
 - **404 on a meeting that exists**: the actor cannot open its page (it was
-  trashed and purged, or access changed), or the request came through an
-  agent connection (not supported before KG-9).
+  trashed and purged, or access changed). Through an agent connection (KG-9)
+  also: the request did not come from mcp-worker on `meetings.internal`, the
+  connection is revoked, another member's or another workspace's, read-only
+  and the call is not a GET, the route is not one the MCP tools use (create,
+  stop, audio), or the meeting's page is outside the connection's root tree.
 - **409 `conflict` on create**: the new page was trashed between its creation
   and the row insert; the page was sent to the trash again. Send again.
 - **Service-binding target missing (Cloudflare 10143)**: the target Worker

@@ -231,6 +231,36 @@ const HAS_API_EDGE = fs.existsSync(path.join(ROOT, "apps", "api-edge", "componen
   });
 });
 
+// ── mcp-worker MEETINGS_WORKER (KG-9) ──────────────────────────
+//
+// The meeting tools reach meetings-worker over a service binding in stage
+// and prod; the binding is a declared dependsOn edge, and meetings-worker
+// does not bind mcp-worker back (no cycle to acknowledge).
+
+const HAS_MCP_MEETINGS =
+  fs.existsSync(path.join(ROOT, "apps", "mcp-worker", "component.yaml")) &&
+  fs.existsSync(path.join(ROOT, "apps", "meetings-worker", "component.yaml"));
+
+(HAS_MCP_MEETINGS ? describe : describe.skip)("mcp-worker MEETINGS_WORKER binding (KG-9)", () => {
+  const template = (
+    HAS_MCP_MEETINGS ? parseJsonc(fs.readFileSync(path.join(ROOT, "apps/mcp-worker/wrangler.template.jsonc"), "utf-8")) : { env: {} }
+  ) as unknown as { env: Record<string, { services?: Array<{ binding: string; service: string }> }> };
+
+  for (const envName of ["stage", "prod"] as const) {
+    test(`${envName} binds MEETINGS_WORKER to keeper-meetings-worker-${envName}`, () => {
+      const svc = (template.env[envName]?.services ?? []).find((s) => s.binding === "MEETINGS_WORKER");
+      expect(svc?.service).toBe(`keeper-meetings-worker-${envName}`);
+    });
+  }
+
+  test("mcp-worker declares meetings-worker; meetings-worker does not bind mcp-worker", () => {
+    expect(readYaml("apps/mcp-worker/component.yaml")).toContain("component: meetings-worker");
+    expect(fs.readFileSync(path.join(ROOT, "apps/meetings-worker/wrangler.template.jsonc"), "utf-8")).not.toContain(
+      "mcp-worker",
+    );
+  });
+});
+
 // ── service bindings must be declared dependsOn edges ──────────
 //
 // A wrangler service binding is a deploy-time prerequisite (Cloudflare

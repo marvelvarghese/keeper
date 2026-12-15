@@ -115,3 +115,37 @@ exactly 32); anything else is 404 without a query.
 This Worker owns its bounded context: its data, its invariants, its API
 surface (exposed through the edge's meetings facade). Cross-context calls go
 over service bindings; nothing else may reach into its storage.
+
+## Agent connections (KG-9)
+
+mcp-worker's meeting tools call this worker over the `MEETINGS_WORKER`
+binding with the member's actor headers, `x-agent-connection-id` and
+`x-internal-caller: mcp-worker`, at `https://meetings.internal`. `src/agent.ts`
+checks the connection the way pages-worker's `attachAgentContext` does:
+
+- the header is honoured only on the internal host with
+  `x-internal-caller: mcp-worker` (api-edge never forwards either header);
+- the connection is loaded from D1 with the pages repository
+  (`getAgentConnectionById`): it must be live, in the path's organization and
+  owned by the actor; a read-only connection may only GET;
+- agents reach only the routes the tools use: the list, one meeting, the
+  transcript, the enhance runs, and `POST …/enhance`. Create, stop and audio
+  answer 404 to any agent.
+
+Root-page confinement is not reimplemented. Every page call this worker
+makes (read the page, read its content, append Enhanced notes) carries the
+same `x-agent-connection-id`, so pages-worker refuses a page outside the
+connection's tree with 404, and the meeting answers 404 too. The list reads
+no page per meeting, so for a confined connection it filters each listed page
+of meetings with the pages repository's `isPageInSubtree` (the statement
+pages-worker confines with; a trashed root denies everything). An agent's
+list is capped at 50 meetings, so a page costs at most 50 subtree checks; it
+may hold fewer than `limit` meetings, and the cursor still advances.
+
+**Attribution.** An agent's Enhance write carries both `x-internal-caller:
+meetings-worker` and the agent's `x-agent-connection-id`. pages-worker records
+the agent — version actor `agc_…`, type `agent`, no `via` — because the more
+specific attribution wins, as for every MCP write; the page's history then
+names the connection that asked for the notes. The Enhance run's `created_by`
+is the same `agc_…`. Authority is unchanged: policy is still asked about the
+member, and pages-worker still checks the member's `page.update`.
