@@ -15,6 +15,7 @@ spec:
     - "default/keeper/db-tests"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
     - "specs/epics/keeper-meetings/epic.yaml"
+    - "specs/epics/keeper-meetings/implementation-plan.md"
     - "tasks/KG-30.TaskContract.yaml"
   doneWhen:
     - "a scheduled handler in pages-worker purges pages trashed more than 30 days ago, tested"
