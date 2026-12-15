@@ -20,6 +20,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { dropZoneAt, pageTitle, resolveDrop, type DropZone } from "@/lib/page-tree";
 import { pageIdFromPath, pagePath } from "@/lib/routes";
+import { useHeldOffline } from "@/components/app/use-offline-set";
 import { TrashPopover } from "./trash-popover";
 import {
   cachedChildren,
@@ -50,6 +51,8 @@ interface TreeCtx {
   setRenaming: (id: string | null) => void;
   actions: ReturnType<typeof usePageActions>;
   favoriteIds: Set<string>;
+  /** Offline (KN-4): whether a page is on this device; null while online. */
+  held: ((pageId: string) => boolean) | null;
 }
 
 const Ctx = React.createContext<TreeCtx | null>(null);
@@ -65,15 +68,16 @@ const useTree = () => {
  * the phone's drawer.
  */
 export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
-  const { workspace } = useFrame();
+  const { workspace, user } = useFrame();
   const orgId = workspace.id;
   const actions = usePageActions(orgId, workspace.slug);
+  const held = useHeldOffline(orgId, user?.id);
   const favorites = useFavorites(orgId);
   const [drag, setDrag] = React.useState<DragState>({ dragging: null, over: null });
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const favoriteIds = React.useMemo(() => new Set((favorites.data ?? []).map((f) => f.page.id)), [favorites.data]);
 
-  const ctx: TreeCtx = { orgId, slug: workspace.slug, onNavigate, drag, setDrag, renaming, setRenaming, actions, favoriteIds };
+  const ctx: TreeCtx = { orgId, slug: workspace.slug, onNavigate, drag, setDrag, renaming, setRenaming, actions, favoriteIds, held };
 
   const addTopLevel = async () => {
     const page = await actions.create(null);
@@ -387,7 +391,11 @@ function PageRow({
             aria-current={current ? "page" : undefined}
             onClick={() => tree.onNavigate?.()}
             onKeyDown={onKeyDown}
-            className={cn("min-w-0 flex-1 truncate rounded-sm outline-offset-0", !page.title.trim() && "text-faint")}
+            className={cn(
+              "min-w-0 flex-1 truncate rounded-sm outline-offset-0",
+              // Faint: empty title, or offline and not on this device (KN-4).
+              (!page.title.trim() || (tree.held && !tree.held(page.id))) && "text-faint",
+            )}
             // The whole row opens the page: the link stretches over it.
             draggable={false}
           >

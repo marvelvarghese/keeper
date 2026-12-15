@@ -29,6 +29,7 @@ import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { REMOTE_ORIGIN, classifySaveError, isNetworkError, type DocSyncAnswer } from "./doc-sync";
 import type { SeededDoc } from "./doc-seed";
+import { forgetLocalDb, noteLocalDb } from "./local-registry";
 
 /** Every local database of one person starts with this. */
 export function localDbPrefix(userId: string): string {
@@ -74,9 +75,64 @@ export interface LocalDoc {
 const ACKED_KEY = "acked";
 const SCHEMA_KEY = "schema";
 
+/** Every device copy bound in this tab, so sign-out can close them before it deletes them. */
+const live = new Set<IndexeddbPersistence>();
+/** Set by sign-out (KN-4): from then on nothing more is written to the device. */
+let suspended = false;
+
+/** A copy that keeps nothing: after sign-out has begun. */
+function detachedLocalDoc(): LocalDoc {
+  return {
+    whenSynced: Promise.resolve(),
+    getAcked: async () => null,
+    setAcked: async () => undefined,
+    getSchemaVersion: async () => null,
+    setSchemaVersion: async () => undefined,
+    destroy: async () => undefined,
+  };
+}
+
+/**
+ * Sign-out (KN-4): stop every device copy in this tab and bind no more, so
+ * no open connection blocks the databases' deletion and nothing writes one
+ * back afterwards.
+ */
+export async function closeAllLocalDocs(): Promise<void> {
+  suspended = true;
+  const open = [...live];
+  live.clear();
+  await Promise.all(open.map((p) => p.destroy().catch(() => undefined)));
+}
+
+/** For tests: bind copies again after `closeAllLocalDocs`. */
+export function resumeLocalDocs(): void {
+  suspended = false;
+}
+
+/**
+ * Delete one page's device copy (Discard in Unsynced changes, eviction from
+ * the offline set). Resolves once deleted, or once the browser says it is
+ * blocked or failed: the copy is then deleted when its last tab closes it.
+ */
+export function deleteLocalDoc(name: string, idb: IDBFactory | undefined = globalThis.indexedDB): Promise<void> {
+  if (!idb) return Promise.resolve();
+  return new Promise((resolve) => {
+    const req = idb.deleteDatabase(name);
+    req.onsuccess = () => {
+      forgetLocalDb(name);
+      resolve();
+    };
+    req.onerror = req.onblocked = () => resolve();
+  });
+}
+
 /** Bind `doc` to its IndexedDB database. Updates are written as they happen. */
 export function bindLocalDoc(name: string, doc: Y.Doc): LocalDoc {
+  if (suspended) return detachedLocalDoc();
+  // Noted first, so sign-out finds it where `indexedDB.databases()` is missing (KN-4).
+  noteLocalDb(name);
   const persistence = new IndexeddbPersistence(name, doc);
+  live.add(persistence);
   const get = async (key: string): Promise<unknown> => {
     try {
       return await persistence.get(key);
@@ -103,7 +159,10 @@ export function bindLocalDoc(name: string, doc: Y.Doc): LocalDoc {
       return typeof v === "number" && Number.isFinite(v) ? v : null;
     },
     setSchemaVersion: (version) => set(SCHEMA_KEY, version),
-    destroy: () => persistence.destroy(),
+    destroy: () => {
+      live.delete(persistence);
+      return persistence.destroy();
+    },
   };
 }
 

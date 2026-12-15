@@ -13,6 +13,7 @@
 
 import * as Y from "yjs";
 import { bindLocalDoc, hasContent, localDocName } from "./local-doc";
+import { noteOpened } from "./offline-runtime";
 import type { Outbox } from "./outbox";
 
 const outboxes = new Map<string, Outbox>();
@@ -92,6 +93,8 @@ export async function seedLocalPage(userId: string, orgId: string, pageId: strin
     await local.whenSynced;
     if (hasContent(doc)) return false;
     Y.applyUpdate(doc, seedUpdateForPage(pageId));
+    // Made here: part of the offline set as a page just opened (KN-4).
+    void noteOpened(userId, orgId, pageId);
     return true;
   } finally {
     // Closing waits for y-indexeddb's write of the update to finish.

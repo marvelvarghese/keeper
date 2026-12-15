@@ -2,6 +2,10 @@
 
 import * as React from "react";
 import type * as Y from "yjs";
+import { useQueryClient } from "@tanstack/react-query";
+import { unsyncedListFor } from "@/lib/offline-runtime";
+import { findCached } from "@/lib/page-cache";
+import { refusalReason } from "@/lib/unsynced";
 import { markUnsent, unsentRegistry } from "@/components/app/use-device-sync";
 import { DocSync, createDocSyncClient, type DocSyncClient, type DocSyncStatus, type ReadOnlyReason } from "@/lib/doc-sync";
 import { awaitPageCreated } from "@/lib/outbox-runtime";
@@ -38,6 +42,7 @@ export function useDocSync(args: {
   userId?: string | undefined;
 }): { refresh: () => Promise<void> } {
   const { client } = useSession();
+  const qc = useQueryClient();
   const current = React.useRef<DocSync | null>(null);
   const { orgId, pageId, doc, enabled, local = null, pending = null, userId } = args;
   // The callbacks change every render; the loop reads the latest.
@@ -52,10 +57,21 @@ export function useDocSync(args: {
     // A page made on this device: its saves wait for its create to land
     // (KN-3), and offline they fail at once like any request without a network.
     const base = createDocSyncClient(client.pages, orgId, pageId, APP_SCHEMA_VERSION);
+    const unsynced = userId && local ? unsyncedListFor(userId, orgId) : null;
     const gated: DocSyncClient = {
       save: async (input, opts) => {
         await awaitPageCreated(orgId, pageId, { failOffline: true });
-        return base.save(input, opts);
+        try {
+          return await base.save(input, opts);
+        } catch (err) {
+          // Refused for good (KN-4, design §5): the edits stay on the device,
+          // listed under Unsynced changes; never retried as someone else.
+          const reason = refusalReason(err);
+          if (reason && unsynced) {
+            void unsynced.add(pageId, findCached(qc, orgId, pageId)?.title ?? "", reason);
+          }
+          throw err;
+        }
       },
       pull: async (stateVector) => {
         await awaitPageCreated(orgId, pageId, { failOffline: true });
@@ -76,6 +92,8 @@ export function useDocSync(args: {
           if (!local) return;
           void local.setAcked(stateVector);
           if (registry) markUnsent(registry, pageId, false);
+          // The server holds everything now (access came back): nothing is unsynced.
+          if (unsynced?.has(pageId)) void unsynced.resolved(pageId);
         },
       },
     );
@@ -107,7 +125,7 @@ export function useDocSync(args: {
       if (current.current === sync) current.current = null;
     };
     // `pending` is read once, when the loop starts for this document.
-  }, [client, orgId, pageId, doc, enabled, local, userId]);
+  }, [client, qc, orgId, pageId, doc, enabled, local, userId]);
 
   // Pull what the server has now (after Enhance wrote to the page).
   const refresh = React.useCallback(() => current.current?.refresh() ?? Promise.resolve(), []);

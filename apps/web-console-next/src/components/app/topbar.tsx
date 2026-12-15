@@ -22,7 +22,12 @@ export function Topbar({
   onOpenSidebar,
   titleSlotRef,
   actionsSlotRef,
+  unsynced = 0,
+  onOpenUnsynced,
 }: {
+  /** How many pages have changes the server refused (KN-4), and how to see them. */
+  unsynced?: number;
+  onOpenUnsynced?: () => void;
   title: string;
   actions?: React.ReactNode;
   scrolled: boolean;
@@ -55,7 +60,7 @@ export function Topbar({
       <div ref={titleSlotRef} className="flex min-w-0 flex-1 items-center truncate px-1 text-sm">
         {title}
       </div>
-      <SyncIndicator />
+      <SyncIndicator unsynced={unsynced} {...(onOpenUnsynced ? { onOpenUnsynced } : {})} />
       <div ref={actionsSlotRef} className="flex shrink-0 items-center gap-0.5 empty:hidden">
         {actions}
       </div>

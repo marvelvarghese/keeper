@@ -123,6 +123,13 @@ then the later parity epics.
   workspace), online or offline, shown optimistically and rolled back with
   one toast on a refusal; pages are created with client ids and seeded on
   the device with the deterministic seed.
+  The offline set (KN-4, `src/lib/offline-set.ts`): pages opened in 14 days
+  and favourites, capped at 200 pages or 50 MB, fetched one at a time when
+  idle into their `y-indexeddb` copies (records in
+  `keeper:<usr>:<org>:offline`); saves the server refuses for good are kept
+  and listed under Settings → My account → Unsynced changes (Export as
+  Markdown, Discard); sign-out deletes every `keeper:<usr>:*` database (from a
+  `localStorage` registry, so Firefox < 126 too) and the SW's page caches.
   The app reads its workspace slug and page id from the pathname, not
   `useParams()` (see §7).
   The UI language is [`docs/keeper/ui-brief.md`](ui-brief.md).
@@ -289,6 +296,19 @@ One task, one branch, one pull request. Everything below is done with `git`,
   the service worker's precache; drop it and a page made offline opens as
   "Not available offline" until the network is back. The edge's replay store
   is keyed by workspace, route and key, not by actor: keys must stay random.
+- **Local databases and the wipe (KN-4).** Every new `keeper:<usr>:*`
+  IndexedDB database must be opened through code that calls `noteLocalDb`
+  (`src/lib/local-registry.ts`) first — `bindLocalDoc`, `idbOutboxStore`,
+  the query-cache persister and `idbOfflineStore` do — or sign-out misses it
+  where `indexedDB.databases()` is missing (Firefox < 126). Do not add stores
+  to the outbox's `keeper:<usr>:<org>` (a version bump strands tabs on the
+  old build); open a new database. The offline set must never call
+  `GET …/pages/{id}` in the background: it records a visit (recents), so
+  it seeds page records from the recents/favourites lists instead
+  (`seedPageRecords`, stale so a real open still asks). A 401 decides
+  nothing: unsent pages stay listed, nothing goes to Unsynced changes.
+  `wipeLocalData` deletes `keeper-pages-*` caches only; `keeper-static-*`
+  holds no one's data.
 - **Cron triggers and Workers AI:** crons exist on integrations-worker,
   metering-worker, webhooks-worker and (KG-3) meetings-worker. The account
   was once at the free plan's 5-cron limit; it is on Workers Paid now. An

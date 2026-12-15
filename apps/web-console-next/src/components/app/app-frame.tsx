@@ -25,7 +25,9 @@ import { Sidebar, SidebarSkeleton } from "./sidebar";
 import { SidebarPages } from "@/components/pages/sidebar-pages";
 import { Topbar } from "./topbar";
 import { useRememberOfflineAccount, useSendUnsentDocs } from "./use-device-sync";
+import { useOfflineSet } from "./use-offline-set";
 import { useOutbox } from "./use-outbox";
+import { useUnsynced } from "./use-unsynced";
 
 const PHONE = "(max-width: 767px)";
 
@@ -62,6 +64,10 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   useSendUnsentDocs(workspace?.id, profile.data?.id);
   // KN-3: the workspace's tree changes, sent in order, offline or not.
   useOutbox(workspace?.id, profile.data?.id);
+  // KN-4: recent and favourite pages kept on the device, and the changes the
+  // server refused (the top bar's icon opens them in Settings).
+  useOfflineSet(workspace?.id, profile.data?.id);
+  const unsynced = useUnsynced(workspace?.id, profile.data?.id).entries.length;
 
   // Not one of theirs (removed from it, a stale link, a typo): forget it and
   // let the root choose.
@@ -193,6 +199,8 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           onOpenSidebar={openSidebar}
           titleSlotRef={setTitleSlot}
           actionsSlotRef={setActionsSlot}
+          unsynced={frame ? unsynced : 0}
+          onOpenUnsynced={() => openSettings("account")}
         />
         <main className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
           {frame ? (
