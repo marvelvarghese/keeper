@@ -1,44 +1,55 @@
-//! Native recording for the hosted page (keeper-meetings KG-11): the only
-//! IPC the page has.
+//! Native recording for the hosted page (keeper-meetings KG-11), and
+//! on-device transcription (KG-12): the only IPC the page has.
 //!
-//! Seven commands and two events, granted by one capability (`lib.rs`,
+//! Ten commands and four events, granted by one capability (`lib.rs`,
 //! [`capability`]) to the main window, and only while it shows the app's own
 //! origin:
 //!
 //! | command | does |
 //! |---|---|
-//! | `audio_start {meetingId, firstSeq, mic, system}` | start recording; chunks are numbered from `firstSeq` |
-//! | `audio_stop` | stop; resolves once the last chunk is on disk and announced |
-//! | `audio_status` | recording or not, what was opened, the level, Screen Recording permission |
-//! | `audio_pending_chunks` | every chunk on disk waiting for upload |
+//! | `audio_start {meetingId, firstSeq, mic, system, transcribe?, language?, offsetMs?}` | start recording; chunks are numbered from `firstSeq`; with `transcribe` (KG-12) and the model on disk, each chunk is transcribed on the device |
+//! | `audio_stop` | stop; resolves once the last chunk is on disk (and, when transcribing, queued) |
+//! | `audio_status` | recording or not, what was opened, the level, Screen Recording permission, whether the model is ready |
+//! | `audio_pending_chunks` | every chunk on disk, with its transcript state (and segments when done) |
 //! | `audio_chunk_bytes {meetingId, seq}` | one chunk's bytes (an ArrayBuffer) |
-//! | `audio_chunk_done {meetingId, seq}` | uploaded: delete it |
+//! | `audio_chunk_done {meetingId, seq}` | safe elsewhere (uploaded, or its device transcript sent or queued): delete it |
 //! | `audio_wipe` | sign-out: stop, and delete every chunk |
+//! | `whisper_model_status` | KG-12: the model on this device (`whisper.rs`) |
+//! | `whisper_model_download` | KG-12: download it (the URL is fixed in Rust), verify, keep |
+//! | `whisper_model_remove` | KG-12: delete it |
 //!
-//! | event (to the window that started) | payload |
+//! | event (to the main window) | payload |
 //! |---|---|
-//! | `audio://chunk` | a [`PendingChunk`]: a chunk is on disk |
+//! | `audio://chunk` | a [`PendingChunk`]: a chunk is on disk for the page (`transcript` `off`, `done` with `segments`, or `failed`) |
 //! | `audio://pcm` | `{meetingId, data}`: 250 ms of PCM16LE, base64, for the live transcript |
+//! | `audio://device-segment` | KG-12: a chunk's device segments `{meetingId, seq, offsetMs, durationMs, segments}` |
+//! | `whisper://progress` | KG-12: the model download `{bytesDone, bytesTotal}` |
 //!
 //! What the page cannot do with them: name a path (a meeting id must be
-//! `mtg_<32 hex>`, a seq is a number), read anything but the chunks it
-//! recorded, or reach any other native API; there is no fs, shell, http or
-//! other plugin permission, and `withGlobalTauri` stays off.
+//! `mtg_<32 hex>`, a seq is a number), name a URL (the model's is a constant
+//! in keeper-whisper), read anything but the chunks it recorded, or reach any
+//! other native API; there is no fs, shell, http or other plugin permission,
+//! and `withGlobalTauri` stays off.
 
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use keeper_audio::capture::{screen_permission, CaptureOptions, CaptureReport, ScreenPermission};
 use keeper_audio::outbox::{Outbox, PendingChunk};
-use keeper_audio::recorder::{Recorder, RecorderEvents};
+use keeper_audio::recorder::{Recorder, RecorderEvents, RecordingOptions, TranscribeTap};
+use keeper_audio::transcribe::{ChunkTranscript, TranscribeWorker, TranscriptEvents};
 use keeper_audio::{CHUNK_CONTENT_TYPE, CHUNK_MS, SAMPLE_RATE};
+use keeper_whisper::{ModelStore, WhisperProvider, BASE_MODEL};
 use serde::Serialize;
 use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, EventTarget, Emitter, State, WebviewWindow};
 
 pub const CHUNK_EVENT: &str = "audio://chunk";
 pub const PCM_EVENT: &str = "audio://pcm";
+/// KG-12: a chunk's segments, transcribed on the device.
+pub const DEVICE_SEGMENT_EVENT: &str = "audio://device-segment";
 
 /// The commands, as `build.rs` declares them to the ACL (each gets an
 /// `allow-<command>` permission) and as the capability grants them.
@@ -50,12 +61,16 @@ pub const COMMANDS: &[&str] = &[
     "audio_chunk_bytes",
     "audio_chunk_done",
     "audio_wipe",
+    // KG-12 (whisper.rs).
+    "whisper_model_status",
+    "whisper_model_download",
+    "whisper_model_remove",
 ];
 
 /// The capability's identifier.
 pub const CAPABILITY: &str = "keeper-audio";
 
-/// The capability: the audio commands, and listening to events, for the main
+/// The capability: the commands, and listening to events, for the main
 /// window while it shows `app_origin` (scheme, host and port; no other site
 /// the window might navigate to, and no local page).
 pub fn capability(app_origin: &str, window: &str) -> CapabilityBuilder {
@@ -75,19 +90,51 @@ pub fn remote_pattern(app_origin: &str) -> String {
     format!("{}/*", app_origin.trim_end_matches('/'))
 }
 
-struct Inner {
-    outbox: Arc<Outbox>,
+pub(crate) struct Inner {
+    pub(crate) outbox: Arc<Outbox>,
     active: Mutex<Option<Recorder>>,
+    /// KG-12: the model on this device, and the worker that runs it.
+    pub(crate) models: ModelStore,
+    pub(crate) worker: Arc<TranscribeWorker>,
+    pub(crate) downloading: AtomicBool,
+    pub(crate) cancel_download: AtomicBool,
 }
 
-/// The app's audio state: the outbox and the recording, if one runs.
+/// The app's audio state: the outbox, the recording if one runs, and (KG-12)
+/// the model and the transcription worker.
 #[derive(Clone)]
-pub struct AudioState(Arc<Inner>);
+pub struct AudioState(pub(crate) Arc<Inner>);
 
 impl AudioState {
-    /// `root` is `<app data>/audio`.
-    pub fn new(root: PathBuf) -> Self {
-        AudioState(Arc::new(Inner { outbox: Arc::new(Outbox::new(root)), active: Mutex::new(None) }))
+    /// `audio_root` is `<app data>/audio`, `models_root` `<app data>/models`;
+    /// the worker's events go to `window`.
+    pub fn new(audio_root: PathBuf, models_root: PathBuf, app: AppHandle, window: &str) -> Self {
+        let outbox = Arc::new(Outbox::new(audio_root));
+        let models = ModelStore::new(models_root, BASE_MODEL);
+        let events = Arc::new(Emit { app, window: window.to_string(), meeting_id: String::new() });
+        let worker = Arc::new(TranscribeWorker::start(
+            outbox.clone(),
+            Arc::new(WhisperProvider::new(models.clone())),
+            events,
+        ));
+        AudioState(Arc::new(Inner {
+            outbox,
+            active: Mutex::new(None),
+            models,
+            worker,
+            downloading: AtomicBool::new(false),
+            cancel_download: AtomicBool::new(false),
+        }))
+    }
+
+    /// KG-12: transcribe what an earlier run left pending (the app quit
+    /// mid-way). Without the model those chunks are marked failed and their
+    /// audio is offered for upload instead.
+    pub fn resume_transcriptions(&self) {
+        let n = self.0.worker.resume(&self.0.outbox);
+        if n > 0 {
+            eprintln!("memorize: transcribing {n} chunk(s) left from the last run");
+        }
     }
 
     fn take_active(&self) -> Option<Recorder> {
@@ -95,11 +142,17 @@ impl AudioState {
     }
 }
 
-/// Sends a recording's events to the window that started it.
+/// Sends a recording's (and the worker's) events to one window.
 struct Emit {
     app: AppHandle,
     window: String,
     meeting_id: String,
+}
+
+impl Emit {
+    fn send<S: Serialize + Clone>(&self, event: &str, payload: S) {
+        let _ = self.app.emit_to(EventTarget::webview_window(self.window.as_str()), event, payload);
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -112,7 +165,7 @@ struct PcmPayload<'a> {
 
 impl RecorderEvents for Emit {
     fn chunk(&self, chunk: &PendingChunk) {
-        let _ = self.app.emit_to(EventTarget::webview_window(self.window.as_str()), CHUNK_EVENT, chunk);
+        self.send(CHUNK_EVENT, chunk);
     }
 
     fn pcm(&self, frame: &[u8]) {
@@ -120,11 +173,25 @@ impl RecorderEvents for Emit {
             meeting_id: &self.meeting_id,
             data: base64::engine::general_purpose::STANDARD.encode(frame),
         };
-        let _ = self.app.emit_to(EventTarget::webview_window(self.window.as_str()), PCM_EVENT, payload);
+        self.send(PCM_EVENT, payload);
     }
 
     fn error(&self, message: &str) {
         eprintln!("memorize: recording {}: {message}", self.meeting_id);
+    }
+}
+
+impl TranscriptEvents for Emit {
+    fn segments(&self, transcript: &ChunkTranscript) {
+        self.send(DEVICE_SEGMENT_EVENT, transcript);
+    }
+
+    fn chunk(&self, chunk: &PendingChunk) {
+        self.send(CHUNK_EVENT, chunk);
+    }
+
+    fn error(&self, message: &str) {
+        eprintln!("memorize: device transcription: {message}");
     }
 }
 
@@ -133,6 +200,7 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn audio_start(
     app: AppHandle,
     window: WebviewWindow,
@@ -141,6 +209,9 @@ pub async fn audio_start(
     first_seq: u32,
     mic: bool,
     system: bool,
+    transcribe: Option<bool>,
+    language: Option<String>,
+    offset_ms: Option<u64>,
 ) -> Result<CaptureReport, String> {
     let state = state.inner().clone();
     if state.0.active.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
@@ -148,9 +219,13 @@ pub async fn audio_start(
     }
     let events = Arc::new(Emit { app, window: window.label().to_string(), meeting_id: meeting_id.clone() });
     let outbox = state.0.outbox.clone();
+    // KG-12: only with the model on disk; otherwise the audio goes up as before.
+    let tap = (transcribe == Some(true) && state.0.models.ready_path().is_some())
+        .then(|| TranscribeTap { worker: state.0.worker.clone(), language: language.filter(|l| !l.is_empty()) });
+    let recording = RecordingOptions { offset_ms: offset_ms.unwrap_or(0), transcribe: tap };
     // Opening devices blocks (on macOS, on the permission prompts).
     let recorder = tauri::async_runtime::spawn_blocking(move || {
-        Recorder::start(&meeting_id, first_seq, CaptureOptions { mic, system }, outbox, events)
+        Recorder::start(&meeting_id, first_seq, CaptureOptions { mic, system }, recording, outbox, events)
     })
     .await
     .map_err(err)?
@@ -197,6 +272,10 @@ pub struct Status {
     content_type: &'static str,
     sample_rate: u32,
     chunk_ms: u32,
+    /// KG-12: the model is on disk, so a recording can be transcribed here.
+    device_transcription: bool,
+    /// KG-12: the running recording is being transcribed here.
+    transcribing: bool,
 }
 
 #[tauri::command]
@@ -212,6 +291,8 @@ pub fn audio_status(state: State<'_, AudioState>) -> Status {
         content_type: CHUNK_CONTENT_TYPE,
         sample_rate: SAMPLE_RATE,
         chunk_ms: CHUNK_MS,
+        device_transcription: state.0.models.ready_path().is_some(),
+        transcribing: active.as_ref().is_some_and(|r| r.transcribing()),
     }
 }
 
@@ -236,7 +317,8 @@ pub async fn audio_chunk_done(state: State<'_, AudioState>, meeting_id: String, 
 }
 
 /// Sign-out: stop any recording (its last chunk is written, then deleted
-/// with the rest) and delete every chunk.
+/// with the rest) and delete every chunk. The model is not the member's
+/// data and stays (Settings removes it).
 #[tauri::command]
 pub async fn audio_wipe(state: State<'_, AudioState>) -> Result<(), String> {
     if let Some(recorder) = state.take_active() {
@@ -264,6 +346,15 @@ mod tests {
         let build_rs = include_str!("../build.rs");
         for command in COMMANDS {
             assert!(build_rs.contains(&format!("\"{command}\"")), "{command} missing from build.rs");
+        }
+    }
+
+    #[test]
+    fn every_command_is_registered_with_the_handler() {
+        let lib_rs = include_str!("lib.rs");
+        for command in COMMANDS {
+            let module = if command.starts_with("whisper_") { "whisper" } else { "audio" };
+            assert!(lib_rs.contains(&format!("{module}::{command},")), "{command} missing from the invoke handler");
         }
     }
 }

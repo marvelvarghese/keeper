@@ -30,9 +30,25 @@
  * The shell's ACL decides what the page may call: only these commands, only
  * from the main window, only on the app's own origin.
  *
+ * On-device transcription (KG-12). With the model downloaded and the
+ * member's switch on, `audio_start {transcribe: true}` has the shell
+ * transcribe each chunk (whisper.cpp) before announcing it:
+ *
+ *                             ◀── audio://device-segment {meetingId, seq, offsetMs, durationMs, segments}
+ *                                   (shown in the transcript panel, offline too)
+ *                             ◀── audio://chunk {…, transcript: "done", segments}
+ *   onChunk(chunk with `device`) → the segments go up instead of the audio
+ *   (`PUT …/transcript/device/{seq}`, or a `transcript.device` op when
+ *   offline); then ack(seq) deletes the audio from disk: it never leaves the
+ *   device. A chunk the shell could not transcribe comes as `failed` and
+ *   takes the audio path. Stop waits (up to `transcribeWaitMs`) for the
+ *   chunks still being transcribed.
+ *
  * Dependency-free and DOM-free apart from `Blob` and `atob`, so it is tested
  * with a fake bridge.
  */
+
+import type { DeviceTranscriptSegment } from "@saas/contracts/meetings";
 
 /** The commands the shell grants the page. */
 export const NATIVE_COMMANDS = [
@@ -43,12 +59,20 @@ export const NATIVE_COMMANDS = [
   "audio_chunk_bytes",
   "audio_chunk_done",
   "audio_wipe",
+  // KG-12: the on-device transcription model (lib/meetings/device-transcription.ts).
+  "whisper_model_status",
+  "whisper_model_download",
+  "whisper_model_remove",
 ] as const;
 export type NativeCommand = (typeof NATIVE_COMMANDS)[number];
 
 export const CHUNK_EVENT = "audio://chunk";
 export const PCM_EVENT = "audio://pcm";
-export type NativeEvent = typeof CHUNK_EVENT | typeof PCM_EVENT;
+/** KG-12: a chunk's segments, transcribed on the device. */
+export const DEVICE_SEGMENT_EVENT = "audio://device-segment";
+/** KG-12: the model download's progress. */
+export const MODEL_PROGRESS_EVENT = "whisper://progress";
+export type NativeEvent = typeof CHUNK_EVENT | typeof PCM_EVENT | typeof DEVICE_SEGMENT_EVENT | typeof MODEL_PROGRESS_EVENT;
 
 /** How the page reaches the shell. */
 export interface NativeBridge {
@@ -116,7 +140,14 @@ export interface NativeStatus {
   contentType: string;
   sampleRate: number;
   chunkMs: number;
+  /** KG-12: the model is on this computer (absent from an older desktop build). */
+  deviceTranscription?: boolean;
+  /** KG-12: the running recording is transcribed on the device. */
+  transcribing?: boolean;
 }
+
+/** KG-12: where a chunk is with the device's transcription. */
+export type DeviceTranscriptState = "off" | "pending" | "done" | "failed";
 
 export interface PendingNativeChunk {
   meetingId: string;
@@ -125,6 +156,21 @@ export interface PendingNativeChunk {
   contentType: string;
   bytes: number;
   createdAtMs: number;
+  /** KG-12: where the chunk starts on this device's clock of the meeting. */
+  offsetMs?: number;
+  /** KG-12 (absent from an older desktop build: `off`). */
+  transcript?: DeviceTranscriptState;
+  /** KG-12: the device's segments, relative to the chunk, when `done`. */
+  segments?: DeviceTranscriptSegment[] | null;
+}
+
+/** KG-12: `audio://device-segment`. */
+export interface DeviceChunkTranscript {
+  meetingId: string;
+  seq: number;
+  offsetMs: number;
+  durationMs: number;
+  segments: DeviceTranscriptSegment[];
 }
 
 /**
@@ -225,9 +271,12 @@ function toBytes(value: unknown): Uint8Array {
 /** One chunk, ready for the upload path. */
 export interface NativeChunk {
   seq: number;
+  /** Empty when `device` is set: the audio is not read off the disk. */
   body: Blob;
   durationMs: number;
   contentType: string;
+  /** KG-12: transcribed on the device: send these instead of the audio. */
+  device?: { segments: DeviceTranscriptSegment[]; offsetMs: number };
 }
 
 export interface NativeSessionOptions {
@@ -245,7 +294,23 @@ export interface NativeSessionOptions {
   onChunk: (chunk: NativeChunk) => void;
   /** A chunk announced but not readable (logged; it stays on disk). */
   onError?: (error: unknown) => void;
+  /** KG-12: transcribe each chunk on the device (the shell ignores it without the model). */
+  transcribe?: boolean;
+  /** KG-12: the meeting's language (BCP 47), or null to detect it. */
+  language?: string | null;
+  /** KG-12: where the first chunk starts on the meeting's clock (for showing device segments). */
+  offsetMs?: number;
+  /** KG-12: a chunk's device segments, as soon as they are made. */
+  onDeviceSegments?: (transcript: DeviceChunkTranscript) => void;
+  /** KG-12: how long Stop waits for chunks still being transcribed before sending their audio. */
+  transcribeWaitMs?: number;
+  /** For tests: the pause between looks at the disk while Stop waits. */
+  sleep?: (ms: number) => Promise<void>;
 }
+
+/** KG-12: Stop waits this long, at most, for the last chunks' device transcription. */
+export const TRANSCRIBE_WAIT_MS = 120_000;
+const TRANSCRIBE_POLL_MS = 500;
 
 export interface NativeSession {
   report: NativeCaptureReport;
@@ -276,10 +341,28 @@ class Deliverer {
   ) {}
 
   /** Queue a chunk; resolves when it (and every one queued before it) is handed over. */
-  add(chunk: Pick<PendingNativeChunk, "meetingId" | "seq" | "durationMs" | "contentType">): Promise<void> {
+  add(
+    chunk: Pick<PendingNativeChunk, "meetingId" | "seq" | "durationMs" | "contentType"> &
+      Partial<Pick<PendingNativeChunk, "transcript" | "segments" | "offsetMs">>,
+    opts: { force?: boolean } = {},
+  ): Promise<void> {
     if (chunk.meetingId !== this.meetingId || this.seen.has(chunk.seq)) return this.chain;
+    // KG-12: still being transcribed: the shell announces it when done.
+    if (chunk.transcript === "pending" && !opts.force) return this.chain;
     this.seen.add(chunk.seq);
+    const device = deviceOf(chunk);
     this.chain = this.chain.then(async () => {
+      if (device) {
+        // Its text goes up, not its audio: nothing to read off the disk.
+        this.deliver({
+          seq: chunk.seq,
+          body: new Blob([], { type: chunk.contentType }),
+          durationMs: chunk.durationMs,
+          contentType: chunk.contentType,
+          device,
+        });
+        return;
+      }
       try {
         const raw = await this.bridge.invoke<unknown>("audio_chunk_bytes", { meetingId: this.meetingId, seq: chunk.seq });
         const bytes = toBytes(raw);
@@ -298,8 +381,8 @@ class Deliverer {
     return this.chain;
   }
 
-  /** Every chunk of this meeting still on disk. */
-  async sweep(): Promise<void> {
+  /** Every chunk of this meeting still on disk; resolves with those still being transcribed. */
+  async sweep(): Promise<number> {
     let pending: PendingNativeChunk[] = [];
     try {
       pending = await this.bridge.invoke<PendingNativeChunk[]>("audio_pending_chunks");
@@ -309,7 +392,41 @@ class Deliverer {
     const mine = pending.filter((c) => c.meetingId === this.meetingId).sort((a, b) => a.seq - b.seq);
     for (const c of mine) void this.add(c);
     await this.chain;
+    return mine.filter((c) => c.transcript === "pending" && !this.seen.has(c.seq)).length;
   }
+
+  /**
+   * KG-12: after Stop, wait for the chunks still being transcribed (each is
+   * handed over as the shell finishes it); past `waitMs`, hand the rest over
+   * as audio.
+   */
+  async drainTranscriptions(waitMs: number, sleep: (ms: number) => Promise<void>, now: () => number): Promise<void> {
+    const until = now() + waitMs;
+    let left = await this.sweep();
+    while (left > 0 && now() < until) {
+      await sleep(TRANSCRIBE_POLL_MS);
+      left = await this.sweep();
+    }
+    if (left === 0) return;
+    let pending: PendingNativeChunk[] = [];
+    try {
+      pending = await this.bridge.invoke<PendingNativeChunk[]>("audio_pending_chunks");
+    } catch (err) {
+      this.onError(err);
+    }
+    for (const c of pending.filter((p) => p.meetingId === this.meetingId).sort((a, b) => a.seq - b.seq)) {
+      void this.add(c, { force: true });
+    }
+    await this.chain;
+  }
+}
+
+/** KG-12: a chunk's device transcript, when the shell made one. */
+export function deviceOf(
+  chunk: Partial<Pick<PendingNativeChunk, "transcript" | "segments" | "offsetMs">>,
+): NativeChunk["device"] | undefined {
+  if (chunk.transcript !== "done" || !Array.isArray(chunk.segments)) return undefined;
+  return { segments: chunk.segments, offsetMs: chunk.offsetMs ?? 0 };
 }
 
 /**
@@ -341,6 +458,12 @@ export async function startNativeSession(opts: NativeSessionOptions): Promise<Na
       }),
     );
     unlisten.push(
+      await bridge.listen<DeviceChunkTranscript>(DEVICE_SEGMENT_EVENT, (t) => {
+        if (t.meetingId !== meetingId || released) return;
+        opts.onDeviceSegments?.(t);
+      }),
+    );
+    unlisten.push(
       await bridge.listen<{ meetingId: string; data: string }>(PCM_EVENT, (frame) => {
         if (frame.meetingId !== meetingId || released) return;
         let bytes: ArrayBuffer;
@@ -359,6 +482,10 @@ export async function startNativeSession(opts: NativeSessionOptions): Promise<Na
       firstSeq: opts.firstSeq,
       mic: opts.mic,
       system: opts.system,
+      // KG-12; an older shell ignores them.
+      transcribe: opts.transcribe === true,
+      language: opts.language ?? null,
+      offsetMs: Math.max(0, Math.round(opts.offsetMs ?? 0)),
     });
 
     let stopping: Promise<void> | null = null;
@@ -379,8 +506,13 @@ export async function startNativeSession(opts: NativeSessionOptions): Promise<Na
             await bridge.invoke("audio_stop");
           } finally {
             // The last chunk's event may arrive after the answer, or not at all
-            // (a page that missed it): what is on disk is the truth.
-            await deliverer.sweep();
+            // (a page that missed it): what is on disk is the truth. KG-12:
+            // chunks still being transcribed are waited for.
+            await deliverer.drainTranscriptions(
+              opts.transcribeWaitMs ?? TRANSCRIBE_WAIT_MS,
+              opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+              Date.now,
+            );
             lastLevel = 0;
           }
         })();

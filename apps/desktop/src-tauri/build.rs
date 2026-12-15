@@ -29,6 +29,10 @@ fn main() {
             "audio_chunk_bytes",
             "audio_chunk_done",
             "audio_wipe",
+            // KG-12: the on-device transcription model (src/whisper.rs).
+            "whisper_model_status",
+            "whisper_model_download",
+            "whisper_model_remove",
         ]),
     ))
     .expect("tauri-build failed")

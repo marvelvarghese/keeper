@@ -13,7 +13,7 @@
  */
 
 import type { PublicMeeting } from "@saas/contracts/meetings";
-import { isMeetingOp, type MeetingOutboxOp, type OutboxEntry } from "../outbox";
+import { isChunkOp, isMeetingOp, type MeetingOutboxOp, type OutboxEntry } from "../outbox";
 
 /** `Meeting 2026-12-16`: the day, in UTC — what meetings-worker names a meeting made without a title. */
 export function defaultMeetingTitle(now: Date): string {
@@ -74,7 +74,8 @@ export function overlayMeeting(
   const mine = ops.filter((e) => e.op.id === meeting!.id);
   if (mine.length === 0) return meeting;
   const stopped = mine.some((e) => e.op.kind === "meeting.stop");
-  const audio = mine.some((e) => e.op.kind === "audio.upload");
+  // A chunk waiting (its audio, or KG-12 its device transcript) means it is recording.
+  const audio = mine.some((e) => isChunkOp(e.op));
   if (stopped && (meeting.state === "idle" || meeting.state === "recording")) return { ...meeting, state: "transcribing" };
   if (audio && meeting.state === "idle") return { ...meeting, state: "recording" };
   return meeting;
@@ -83,7 +84,7 @@ export function overlayMeeting(
 /** The highest chunk seq waiting for a meeting, or -1. */
 export function maxPendingSeq(entries: readonly OutboxEntry[], meetingId: string): number {
   let max = -1;
-  for (const e of entries) if (e.op.kind === "audio.upload" && e.op.id === meetingId && e.op.seq > max) max = e.op.seq;
+  for (const e of entries) if (isChunkOp(e.op) && e.op.id === meetingId && e.op.seq > max) max = e.op.seq;
   return max;
 }
 
@@ -125,6 +126,9 @@ export function meetingRefusalMessage(failed: OutboxEntry, dropped: readonly Out
           ? `Part of the recording of ${name} was lost on this device`
           : `Part of the recording of ${name} couldn't be uploaded`;
       break;
+    case "transcript.device":
+      line = `Part of the transcript of ${name} couldn't be saved`;
+      break;
     case "meeting.stop":
       line = `Couldn't finish the recording of ${name}`;
       break;
@@ -138,7 +142,7 @@ export function meetingRefusalMessage(failed: OutboxEntry, dropped: readonly Out
     default:
       line = `Couldn't save a change to ${name}`;
   }
-  const parts = dropped.filter((d) => d.op.kind === "audio.upload").length;
+  const parts = dropped.filter((d) => isChunkOp(d.op)).length;
   const others = dropped.length - parts;
   if (parts === 1) line += " or 1 part after it";
   else if (parts > 1) line += ` or ${parts} parts after it`;

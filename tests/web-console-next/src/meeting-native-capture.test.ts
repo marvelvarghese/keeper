@@ -1,6 +1,10 @@
 import {
   CHUNK_EVENT,
+  DEVICE_SEGMENT_EVENT,
+  MODEL_PROGRESS_EVENT,
   NATIVE_COMMANDS,
+  deviceOf,
+  type DeviceChunkTranscript,
   PCM_EVENT,
   SCREEN_RECORDING_EXPLAINER,
   ackNativeChunk,
@@ -155,6 +159,9 @@ describe("tauriBridge", () => {
     expect(rustCommands).toEqual([...NATIVE_COMMANDS]);
     expect(rust).toContain(`pub const CHUNK_EVENT: &str = "${CHUNK_EVENT}"`);
     expect(rust).toContain(`pub const PCM_EVENT: &str = "${PCM_EVENT}"`);
+    expect(rust).toContain(`pub const DEVICE_SEGMENT_EVENT: &str = "${DEVICE_SEGMENT_EVENT}"`);
+    const whisper = readFileSync(new URL("../../../apps/desktop/src-tauri/src/whisper.rs", import.meta.url), "utf8");
+    expect(whisper).toContain(`pub const PROGRESS_EVENT: &str = "${MODEL_PROGRESS_EVENT}"`);
   });
 });
 
@@ -256,7 +263,16 @@ describe("startNativeSession", () => {
     const session = await start(shell, [], 4, false);
     const cmds = shell.calls.map((c) => c.cmd);
     expect(cmds).toEqual(["audio_pending_chunks", "audio_start"]);
-    expect(shell.calls[1]!.args).toEqual({ meetingId: MTG, firstSeq: 4, mic: true, system: false });
+    expect(shell.calls[1]!.args).toEqual({
+      meetingId: MTG,
+      firstSeq: 4,
+      mic: true,
+      system: false,
+      // KG-12: off unless asked.
+      transcribe: false,
+      language: null,
+      offsetMs: 0,
+    });
     expect(shell.listeners.get(CHUNK_EVENT)?.size).toBe(1);
     expect(shell.listeners.get(PCM_EVENT)?.size).toBe(1);
     expect(session.hasSystemAudio).toBe(true);
@@ -408,5 +424,157 @@ describe("wipeNativeAudio (sign-out)", () => {
       listen: async () => async () => undefined,
     };
     await expect(wipeNativeAudio(refusing)).resolves.toBeUndefined();
+  });
+});
+
+// --- KG-12: transcribed on the device ----------------------------------------------
+
+describe("on-device transcription (KG-12)", () => {
+  const segments = [
+    { startMs: 0, endMs: 1_200, text: "Hello" },
+    { startMs: 1_200, endMs: 2_000, text: "there" },
+  ];
+
+  /** The shell keeps a chunk in the given transcript state. */
+  function keepAs(shell: FakeShell, seq: number, transcript: NonNullable<PendingNativeChunk["transcript"]>, announce = false) {
+    const chunk = shell.keep(MTG, seq, 30_000, false);
+    chunk.transcript = transcript;
+    chunk.offsetMs = seq * 30_000;
+    if (transcript === "done") chunk.segments = segments;
+    if (announce) shell.emit(CHUNK_EVENT, chunk);
+    return chunk;
+  }
+
+  test("deviceOf: only a done chunk with its segments", () => {
+    expect(deviceOf({ transcript: "done", segments, offsetMs: 60_000 })).toEqual({ segments, offsetMs: 60_000 });
+    expect(deviceOf({ transcript: "done", segments: null })).toBeUndefined();
+    expect(deviceOf({ transcript: "failed" })).toBeUndefined();
+    expect(deviceOf({ transcript: "pending" })).toBeUndefined();
+    expect(deviceOf({})).toBeUndefined();
+  });
+
+  test("asks the shell to transcribe, with the language and the offset; segments reach the page", async () => {
+    const shell = new FakeShell();
+    const heard: DeviceChunkTranscript[] = [];
+    const session = await startNativeSession({
+      bridge: shell,
+      meetingId: MTG,
+      firstSeq: 2,
+      mic: true,
+      system: true,
+      onChunk: () => undefined,
+      transcribe: true,
+      language: "de-DE",
+      offsetMs: 60_000,
+      onDeviceSegments: (t) => heard.push(t),
+    });
+    expect(shell.calls.find((c) => c.cmd === "audio_start")!.args).toMatchObject({
+      transcribe: true,
+      language: "de-DE",
+      offsetMs: 60_000,
+    });
+    const t: DeviceChunkTranscript = { meetingId: MTG, seq: 2, offsetMs: 60_000, durationMs: 30_000, segments };
+    shell.emit(DEVICE_SEGMENT_EVENT, t);
+    shell.emit(DEVICE_SEGMENT_EVENT, { ...t, meetingId: OTHER });
+    expect(heard).toEqual([t]);
+    session.release();
+    shell.emit(DEVICE_SEGMENT_EVENT, t);
+    expect(heard).toHaveLength(1);
+  });
+
+  test("a transcribed chunk is handed over with its segments and without reading its audio", async () => {
+    const shell = new FakeShell();
+    const received: NativeChunk[] = [];
+    const session = await startNativeSession({
+      bridge: shell,
+      meetingId: MTG,
+      firstSeq: 0,
+      mic: true,
+      system: true,
+      onChunk: (c) => received.push(c),
+      transcribe: true,
+    });
+    keepAs(shell, 0, "done", true);
+    await flush();
+    expect(received).toHaveLength(1);
+    expect(received[0]!.device).toEqual({ segments, offsetMs: 0 });
+    expect(received[0]!.body.size).toBe(0);
+    expect(shell.calls.some((c) => c.cmd === "audio_chunk_bytes")).toBe(false);
+
+    // One the shell could not transcribe goes as audio.
+    keepAs(shell, 1, "failed", true);
+    await flush();
+    await flush();
+    expect(received[1]!.device).toBeUndefined();
+    expect(await bytesOf(received[1]!)).toEqual([0x1a, 0x45, 0xdf, 1]);
+    session.release();
+  });
+
+  test("a chunk still being transcribed is not handed over by a sweep", async () => {
+    const shell = new FakeShell();
+    keepAs(shell, 0, "pending");
+    const received: NativeChunk[] = [];
+    const session = await startNativeSession({
+      bridge: shell,
+      meetingId: MTG,
+      firstSeq: 1,
+      mic: true,
+      system: true,
+      onChunk: (c) => received.push(c),
+      transcribe: true,
+    });
+    expect(received).toEqual([]);
+    // Then the shell finishes it and says so.
+    const done = keepAs(shell, 0, "done");
+    shell.emit(CHUNK_EVENT, done);
+    await flush();
+    expect(received.map((c) => [c.seq, c.device?.segments.length])).toEqual([[0, 2]]);
+    session.release();
+  });
+
+  test("stop waits for the last chunk's transcription", async () => {
+    const shell = new FakeShell();
+    const received: NativeChunk[] = [];
+    let polls = 0;
+    const session = await startNativeSession({
+      bridge: shell,
+      meetingId: MTG,
+      firstSeq: 0,
+      mic: true,
+      system: true,
+      onChunk: (c) => received.push(c),
+      transcribe: true,
+      sleep: async () => {
+        polls += 1;
+        // The worker finishes during the second pause.
+        if (polls === 2) keepAs(shell, 0, "done");
+      },
+    });
+    shell.onStop = () => keepAs(shell, 0, "pending");
+    await session.stop();
+    expect(polls).toBe(2);
+    expect(received.map((c) => c.seq)).toEqual([0]);
+    expect(received[0]!.device?.segments).toEqual(segments);
+  });
+
+  test("past the wait, a chunk still pending goes as audio", async () => {
+    const shell = new FakeShell();
+    const received: NativeChunk[] = [];
+    const session = await startNativeSession({
+      bridge: shell,
+      meetingId: MTG,
+      firstSeq: 0,
+      mic: true,
+      system: true,
+      onChunk: (c) => received.push(c),
+      transcribe: true,
+      transcribeWaitMs: 0,
+      sleep: async () => undefined,
+    });
+    shell.onStop = () => keepAs(shell, 0, "pending");
+    await session.stop();
+    expect(received).toHaveLength(1);
+    expect(received[0]!.device).toBeUndefined();
+    expect(await bytesOf(received[0]!)).toEqual([0x1a, 0x45, 0xdf, 0]);
   });
 });

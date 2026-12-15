@@ -94,6 +94,14 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
 - **A meeting left `recording`** (the app closed without Stop) stays so;
   its chunks are still transcribed by the sweeper once in order. Nothing
   stops it automatically yet.
+- **Device transcripts (KG-12)**: a chunk sent with
+  `PUT …/transcript/device/{seq}` has a `kg_audio_chunks` row with an empty
+  `r2_key`, 0 bytes and `deleted_at` set, and segments with
+  `source = 'device'`; there is nothing in R2 and nothing metered for it.
+  `SELECT seq, bytes, r2_key = '' AS device FROM kg_audio_chunks WHERE
+  meeting_id = ?` shows which chunks of a meeting came from the device. A
+  409 means the meeting had already stopped taking chunks (the app sent it
+  after Stop): the app's outbox drops the later chunks of that meeting.
 
 ## The live transcript (KG-6)
 

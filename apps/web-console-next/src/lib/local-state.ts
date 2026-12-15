@@ -103,3 +103,16 @@ export function readScreenRecordingExplained(): boolean {
 export function writeScreenRecordingExplained(): void {
   write("localStorage", key("screen-recording-explained"), "1");
 }
+
+// --- Transcribe on this device (KG-12) -----------------------------------------
+// The desktop app's switch: once the model is downloaded, this computer
+// transcribes its recordings itself. On by default once the model is there
+// (downloading it is the opt-in); the member can turn it off.
+
+export function readDeviceTranscription(): boolean {
+  return read("localStorage", key("device-transcription")) !== "0";
+}
+
+export function writeDeviceTranscription(on: boolean): void {
+  write("localStorage", key("device-transcription"), on ? "1" : "0");
+}

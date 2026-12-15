@@ -90,7 +90,9 @@ export type LiveOfflineReason =
   /** 4001 for a viewer: nobody has sent audio for two minutes. */
   | "idle"
   /** KG-10: the device is offline; `wake()` tries again once it is back. */
-  | "no_network";
+  | "no_network"
+  /** KG-12: not opened: this computer transcribes the recording itself. */
+  | "on_device";
 
 /** Waits before each reconnect; their count is the tries allowed in a row. */
 export const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 5_000, 5_000] as const;

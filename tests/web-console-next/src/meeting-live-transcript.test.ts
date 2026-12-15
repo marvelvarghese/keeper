@@ -91,6 +91,11 @@ describe("liveStatusLine", () => {
       /^Live transcript unavailable/,
     );
     expect(liveStatusLine({ status: "offline", offlineReason: "idle", role: "viewer" })?.text).toMatch(/refreshing/);
+    // KG-12: no socket, because this computer transcribes the recording itself.
+    expect(liveStatusLine({ status: "offline", offlineReason: "on_device", role: "writer" })).toEqual({
+      text: "Transcribing on this computer — the text appears every 30 seconds",
+      tone: "live",
+    });
     expect(liveStatusLine({ status: null, offlineReason: null, role: null })).toBeNull();
     expect(liveStatusLine({ status: "ended", offlineReason: null, role: "writer" })).toBeNull();
   });

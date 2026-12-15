@@ -145,6 +145,21 @@ describe("client.meetings audio and transcript (KG-3)", () => {
     expect(init?.body).toBeInstanceOf(Blob);
   });
 
+  it("sends a chunk's device transcript as JSON (KG-12)", async () => {
+    const chunk = { seq: 2, bytes: 0, durationMs: 30000, receivedAt: "2026-12-15T00:00:00.000Z", transcribed: true };
+    const fetchImpl = mockFetch(201, { chunk, meeting: { ...meeting, state: "recording" } });
+    const body = { durationMs: 30000, segments: [{ startMs: 0, endMs: 1200, text: "hello" }] };
+    const res = await client(fetchImpl).meetings.putDeviceTranscript("org_1", meeting.id, 2, body, {
+      idempotencyKey: "device-2",
+    });
+    expect(res.chunk).toEqual(chunk);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`https://api.example.com/v1/organizations/org_1/meetings/${meeting.id}/transcript/device/2`);
+    expect(init?.method).toBe("PUT");
+    expect(new Headers(init?.headers).get("idempotency-key")).toBe("device-2");
+    expect(JSON.parse(String(init?.body))).toEqual(body);
+  });
+
   it("stops a meeting", async () => {
     const fetchImpl = mockFetch(202, { meeting: { ...meeting, state: "ready" } });
     const res = await client(fetchImpl).meetings.stop("org_1", meeting.id);

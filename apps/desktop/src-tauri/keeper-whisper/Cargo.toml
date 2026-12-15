@@ -1,0 +1,33 @@
+# keeper-whisper (keeper-meetings KG-12, design §8): on-device transcription
+# for the Memorize desktop app. whisper.cpp through whisper-rs, CPU only, and
+# the opt-in download of its model (ggml-base, multilingual) from the
+# official Hugging Face repository, pinned to one revision and checked
+# against its SHA-256 before use. See ../../README.md ("Transcribe on this
+# device").
+
+[package]
+name = "keeper-whisper"
+version = "0.1.0"
+description = "On-device transcription for the Memorize desktop app"
+edition = "2021"
+# whisper-rs-sys 0.15 declares 1.88.
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+keeper-audio = { path = "../keeper-audio" }
+# whisper.cpp, built from the source bundled in whisper-rs-sys with cmake,
+# statically linked. No GPU feature: CPU everywhere (Metal is turned OFF by
+# whisper-rs-sys without its `metal` feature; macOS still uses Accelerate).
+# Pinned exactly: the bindings' API changes between minor versions. Its
+# build needs cmake and libclang (bindgen); GGML_NATIVE=OFF is set in
+# ../.cargo/config.toml so the binary runs on any CPU of its architecture.
+whisper-rs = "=0.16.0"
+# The model download: blocking HTTPS with rustls (no OpenSSL to find on any
+# runner), no gzip (a byte range must be the file's bytes).
+ureq = { version = "3.1", default-features = false, features = ["rustls"] }
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"

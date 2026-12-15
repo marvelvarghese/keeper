@@ -16,6 +16,8 @@ import {
   type GetTranscriptResponse,
   type ListMeetingsResponse,
   type PublicMeeting,
+  type PutDeviceTranscriptRequest,
+  type PutDeviceTranscriptResponse,
   type StopMeetingResponse,
   type UploadAudioChunkResponse,
 } from "@saas/contracts/meetings";
@@ -151,6 +153,33 @@ export class MeetingsClient {
     return this.transport.request<UploadAudioChunkResponse>(
       { method: "PUT", path: `${meetingPath(orgId, meetingId)}/audio/${encodeURIComponent(String(seq))}`, rawBody },
       { ...opts, headers },
+    );
+  }
+
+  /**
+   * PUT /v1/organizations/:orgId/meetings/:meetingId/transcript/device/:chunkSeq
+   *
+   * Sends one chunk's transcript made on the device (the desktop app's
+   * whisper.cpp, KG-12) instead of its audio: the segments (times relative to
+   * the chunk) and the chunk's duration. The server stores them with
+   * `source: "device"` and counts the chunk as received and transcribed; it
+   * is not metered. The same chunk again, or one already transcribed from
+   * its audio, answers 200 and changes nothing, so a retry is safe.
+   */
+  putDeviceTranscript(
+    orgId: string,
+    meetingId: string,
+    chunkSeq: number,
+    body: PutDeviceTranscriptRequest,
+    opts: RequestOptions = {},
+  ): Promise<PutDeviceTranscriptResponse> {
+    return this.transport.request<PutDeviceTranscriptResponse>(
+      {
+        method: "PUT",
+        path: `${meetingPath(orgId, meetingId)}/transcript/device/${encodeURIComponent(String(chunkSeq))}`,
+        body,
+      },
+      opts,
     );
   }
 

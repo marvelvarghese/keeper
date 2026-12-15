@@ -26,6 +26,9 @@ pub struct EncodedChunk {
     pub index: u32,
     /// The audio's length, from the sample count.
     pub duration_ms: u32,
+    /// The 16 kHz samples it holds (KG-12: the recorder keeps the same
+    /// samples for on-device transcription and cuts them at this count).
+    pub samples: usize,
     pub bytes: Vec<u8>,
 }
 
@@ -93,7 +96,7 @@ impl ChunkEncoder {
         }
         let duration_ms = (self.samples as u64 * 1000 / u64::from(SAMPLE_RATE)) as u32;
         let bytes = write_webm(&self.packets, self.pre_skip_48k, SAMPLE_RATE, u64::from(duration_ms));
-        Ok(EncodedChunk { index, duration_ms, bytes })
+        Ok(EncodedChunk { index, duration_ms, samples: self.samples, bytes })
     }
 }
 

@@ -152,6 +152,41 @@ events tables, because the sweeper has no actor to call metering-worker's
 rollup picks it up like any other record. No quota is enforced yet (design §9
 caps are config, later).
 
+## Chunks transcribed on the device (KG-12)
+
+The desktop app can transcribe a chunk itself (whisper.cpp, design §8) and
+then sends `PUT …/transcript/device/{chunkSeq}` **instead of** the chunk's
+audio (`src/handlers/device-transcript.ts`). The decision: the app does not
+upload audio for a chunk the device transcribed — the audio never leaves the
+device — so the server needs a way to count a chunk it never received:
+
+- The chunk gets a `kg_audio_chunks` row like any other — its `duration_ms`
+  from the body, `r2_key` empty, 0 bytes — written **already transcribed**
+  (`deleted_at` set) in one D1 batch with its segments, so it is never
+  pending: the batch pass, Stop and the sweeper never see it, the next
+  chunks' offsets (sum of the earlier rows' durations) include it, and
+  `finishIfTranscribed` moves the meeting to `ready` on Stop as usual. No
+  migration: the row's shape is unchanged.
+- Segments: `source = 'device'`, seq `chunkSeq × 1000 + index` (KG-3's
+  numbering), times shifted by the chunk's offset exactly as the batch pass
+  shifts its own — the device sends times relative to the chunk, so the
+  server's clock is the only one stored. Live text in the chunk's range gives
+  way, as for a batch chunk (KG-7).
+- Idempotent per chunk: a chunk already transcribed (sent before, or
+  transcribed from an uploaded copy) answers 200 and writes nothing. A device
+  transcript of a chunk whose audio was uploaded and is still pending wins:
+  the same batch, guarded on the chunk being pending, writes the device
+  segments and marks it done; the waiting object is deleted after.
+- **Not metered**: no `meeting.audio_seconds` row (design §9); the device did
+  the work.
+- Order: the offset is read when the chunk arrives, so the app sends a
+  recording's chunks one at a time in seq order (its outbox already does).
+  A chunk that arrives before an earlier one would be shifted short by that
+  one's duration; the batch pass avoids this by deferring, the device route
+  relies on the sender.
+
+Enhance reads the transcript whatever its source.
+
 ## The model
 
 A meeting is a page plus one `kg_meetings` row (`page_id` unique). The page

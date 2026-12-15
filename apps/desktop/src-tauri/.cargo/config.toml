@@ -1,0 +1,19 @@
+# Build environment for the desktop workspace (keeper-meetings KG-12).
+#
+# whisper-rs-sys builds whisper.cpp with cmake and forwards every GGML_* and
+# WHISPER_* variable to it as a CMake define.
+#
+# GGML_NATIVE=OFF: ggml would otherwise compile for the build machine's own
+# CPU (-march=native), and a binary built on a CI runner could crash with an
+# illegal instruction on an older one; it would also break cross-compiling the
+# x86_64 half of the universal macOS build on an arm64 runner.
+#
+# whisper-rs-sys runs bindgen, which needs libclang (the CI runners have it;
+# .github/workflows/desktop.yml installs libclang-dev on Linux). On a machine
+# without it, `WHISPER_DONT_GENERATE_BINDINGS=1 cargo build` uses the bindings
+# the crate ships instead.
+#
+# `force = false`: a variable set in the environment wins.
+
+[env]
+GGML_NATIVE = { value = "OFF", force = false }

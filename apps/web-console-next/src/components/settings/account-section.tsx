@@ -15,6 +15,7 @@ import { qk } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { useSignOut } from "@/lib/use-account";
 import { Field } from "./field";
+import { DeviceTranscription } from "./device-transcription";
 import { UnsyncedChanges } from "./unsynced-changes";
 
 const THEMES = [
@@ -115,6 +116,7 @@ export function AccountSection() {
       </Field>
 
       <UnsyncedChanges />
+      <DeviceTranscription />
 
       <div className="border-t pt-5">
         <Button

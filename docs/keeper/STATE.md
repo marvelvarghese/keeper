@@ -66,6 +66,7 @@ with throwaway `…@example.com` addresses.
 | The live transcript in the app: an AudioWorklet (Blob URL) taps the recording's mix into 16 kHz PCM16LE 250 ms frames beside the 30 s chunks; the writer socket (`bearer.<token>` subprotocol) reconnects 1/2/5/5/5 s then goes offline, keeps 10 s of frames, sends `resume {offsetMs}` when audio was lost and `stop` on Stop; the transcript panel opens on Record and shows live segments with Live / Reconnecting… / Offline, merged with the stored transcript by seq; a page whose meeting records elsewhere (or was reloaded mid-recording) opens the panel with the stored segments and a viewer socket, polling every 5 s while it is not live | `apps/web-console-next` (`src/lib/meetings/pcm.ts`, `live-socket.ts`, `live-transcript.ts`, `capture.ts`, `src/components/meetings/`) | KG-7 (in review) |
 | The desktop app (Memorize for macOS, Windows, Linux): a Tauri 2 shell whose window loads the hosted app (prod; `KEEPER_APP_URL` at build time for stage), remembers its size, native title bar; `keeper://w/<ws>/p/<pg>` and `keeper://w/<ws>/home` open in it (single instance); Cmd/Ctrl+Shift+K opens a quick note (`/quick-note`, a page through the outbox, offline too); "Copy desktop link" in the page menus inside the app; unsigned builds from `.github/workflows/desktop.yml` on a `desktop-v*` tag | `apps/desktop` (not an Orun component), `apps/web-console-next` (`src/lib/desktop.ts`, `src/lib/quick-note.ts`, `src/app/quick-note/`) | KN-6 (in review) |
 | Native recording in the desktop app: a `keeper-audio` crate captures the mic (cpal) and the call's audio (ScreenCaptureKit on macOS 13+, WASAPI loopback on Windows, a PulseAudio/PipeWire monitor through ALSA on Linux, best effort), mixes to 16 kHz mono and writes the browser's chunk format (30 s, Opus in a hand-written WebM, each a whole file) to `<app data>/audio/<meetingId>/<seq>.webm` with an `index.json`; the page drives it through seven `audio_*` commands and `audio://chunk`/`audio://pcm` events (the only IPC it has: one runtime capability, main window, app origin only), hands each chunk to the same path as a browser chunk (straight up online; KG-10's audio store and `audio.upload` op otherwise) and acknowledges it only once it is safe; sign-out calls `audio_wipe`; macOS explains Screen Recording before the system prompt; outside the desktop app the browser path is unchanged | `apps/desktop/src-tauri/keeper-audio`, `apps/desktop/src-tauri/src/audio.rs`, `apps/web-console-next` (`src/lib/meetings/native-capture.ts`, `src/components/meetings/`) | KG-11 (in review; Rust compiled by CI only) |
+| Transcription on the device in the desktop app, opt-in: Settings → My account → Transcribe on this device downloads whisper.cpp's `ggml-base` model (148 MB, official Hugging Face repository at a pinned revision, SHA-256 checked before it is kept and again at load; URL a Rust constant) into `<app data>/models/`; with it on, each native chunk is transcribed by whisper-rs on one background thread (CPU only, `GGML_NATIVE=OFF`), its segments shown live (`audio://device-segment`, offline too) and sent **instead of its audio** (`PUT …/meetings/{id}/transcript/device/{chunkSeq}`, or a `transcript.device` outbox op offline), then the audio is deleted on the device; the server records the chunk as received and transcribed with no object (`r2_key` empty) so offsets and `ready` work, stores the segments with `source = device`, and meters nothing; no live socket for such a recording | `apps/desktop/src-tauri/keeper-whisper`, `keeper-audio/src/transcribe.rs`, `src-tauri/src/whisper.rs`, `apps/meetings-worker/src/handlers/device-transcript.ts`, `packages/db` (`storeDeviceTranscript`), `apps/api-edge/src/meetings-facade.ts`, `apps/web-console-next` (`src/lib/meetings/device-transcription.ts`, Settings) | KG-12 (in review; Rust compiled by CI only) |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -148,7 +149,9 @@ then the later parity epics.
   app, so the same offline machinery runs in the system WebView; it adds
   `keeper://` links and a quick-note window. Its only IPC (KG-11) is native
   recording: seven `audio_*` commands and two events, granted to the main
-  window on the app's origin only.
+  window on the app's origin only; KG-12 adds three `whisper_model_*`
+  commands (the on-device transcription model) and two events to the same
+  capability.
   The app reads its workspace slug and page id from the pathname, not
   `useParams()` (see §7).
   The UI language is [`docs/keeper/ui-brief.md`](ui-brief.md).
@@ -369,6 +372,26 @@ One task, one branch, one pull request. Everything below is done with `git`,
   left. macOS grants Screen Recording only after the app restarts; until then
   the recording is mic-only with a note. `bundle.macOS.minimumSystemVersion`
   is 13.0.
+- **On-device transcription (KG-12).** `whisper-rs` is pinned `=0.16.0`
+  (its sys crate needs Rust 1.88; the app's `rust-version` is 1.88); it
+  builds whisper.cpp with cmake and runs bindgen (libclang: `libclang-dev` on
+  Linux in desktop.yml; Xcode's on macOS; the image's LLVM on Windows).
+  `src-tauri/.cargo/config.toml` sets `GGML_NATIVE=OFF` — without it a CI
+  build is tuned to the runner's CPU and the universal macOS build's x86_64
+  half is compiled for the arm64 host. CPU only: no Metal/CUDA feature. The
+  model's URL, size and SHA-256 are constants in
+  `keeper-whisper/src/model.rs` (the page names none); a test in
+  `tests/web-console-next` reads them. A chunk transcribed on the device is
+  `pending` on disk (with its `<seq>.pcm`) and NOT announced to the page
+  until the worker finishes it; Stop waits up to two minutes for those, then
+  sends the rest as audio. Such a chunk's audio is never uploaded: its
+  segments go instead, and the server writes a `kg_audio_chunks` row with an
+  empty `r2_key` and `deleted_at` set (nothing for the sweeper, nothing
+  metered). The device route takes the chunk's offset when it arrives, so
+  the page sends a device-transcribed recording's chunks one at a time in
+  seq order. A recording transcribed on the device opens no live socket
+  (it would stream the audio). Three command lists to keep in step now carry
+  ten entries (`build.rs`, `audio::COMMANDS`, `NATIVE_COMMANDS`).
 - **Meetings offline (KG-10).** Online, chunks still go straight up (the
   KG-5 queue) and Stop is direct; only a chunk recorded offline, or whose
   upload threw a network error, goes to the audio store
