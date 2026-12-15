@@ -9,6 +9,17 @@ import { ChunkRecorder } from "@/lib/meetings/chunk-recorder";
 import { LiveSocket, liveSocketUrl } from "@/lib/meetings/live-socket";
 import { liveToSegment, type LiveTranscriptStore } from "@/lib/meetings/live-transcript";
 import {
+  ackNativeChunk,
+  nativeAudioStatus,
+  nativeStartErrorText,
+  startNativeSession,
+  systemAudioNote,
+  tauriBridge,
+  type NativeSession,
+  type NativeStatus,
+} from "@/lib/meetings/native-capture";
+import { isDesktopApp } from "@/lib/desktop";
+import {
   CHUNK_MS,
   isCapturing,
   nextPhase,
@@ -39,15 +50,23 @@ import { useSetMeeting } from "./use-meetings";
  *           go into the page's LiveTranscriptStore, which the panel shows.
  *           Without a token, an AudioWorklet or a connection, recording goes
  *           on with the chunks alone.
+ *   native  (KG-11) inside the desktop app, the shell captures the mic and
+ *           the call's audio and makes the chunks (lib/meetings/native-capture.ts);
+ *           they go through the same upload queue, and each is acknowledged
+ *           to the shell (deleted from its disk) once uploaded. `shareTab`
+ *           means "the call's audio" there. Elsewhere, the browser path.
  *
  * Leaving the page while recording asks first (beforeunload); unmounting the
  * screen (in-app navigation) finishes the recording in the background and
  * releases the microphone.
  */
 
+/** What a session uses of its capture: the browser's (capture.ts) or the shell's (native-capture.ts). */
+type SessionCapture = Pick<Capture, "level" | "tapPcm" | "release">;
+
 interface Session {
-  capture: Capture;
-  recorder: ChunkRecorder;
+  capture: SessionCapture;
+  recorder: Pick<ChunkRecorder, "stop">;
   queue: UploadQueue;
   startedAt: number;
   liveSocket: LiveSocket | null;
@@ -66,8 +85,12 @@ async function endLive(s: Session): Promise<void> {
 
 export interface MeetingRecording {
   phase: MeetingPhase;
-  /** What this browser can do. */
-  support: { contentType: string | null; tabAudio: boolean };
+  /**
+   * What this browser can do. Inside the desktop app with native recording
+   * (KG-11), `native` is the shell's status and `tabAudio` means the call's
+   * audio.
+   */
+  support: { contentType: string | null; tabAudio: boolean; native: NativeStatus | null };
   elapsedMs: number;
   /** Input level, 0..1, while recording. */
   level: number;
@@ -107,7 +130,26 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     dispatch({ type: "server", state: meeting.state });
   }, [meeting.state, dispatch]);
 
-  const [support] = React.useState(() => recordingSupport());
+  const [browserSupport] = React.useState(() => recordingSupport());
+  // Inside the desktop app: the shell's native recording, when it grants it.
+  const [nativeStatus, setNativeStatus] = React.useState<NativeStatus | null>(null);
+  React.useEffect(() => {
+    if (!isDesktopApp()) return;
+    let alive = true;
+    void nativeAudioStatus().then((status) => {
+      if (alive) setNativeStatus(status);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const support = React.useMemo(
+    () =>
+      nativeStatus
+        ? { contentType: nativeStatus.contentType, tabAudio: true, native: nativeStatus }
+        : { ...browserSupport, native: null },
+    [browserSupport, nativeStatus],
+  );
   const [elapsedMs, setElapsed] = React.useState(0);
   const [level, setLevel] = React.useState(0);
   const [chunks, setChunks] = React.useState<ChunkView[]>([]);
@@ -124,15 +166,86 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       if (session.current || starting) return;
       if (phaseRef.current !== "idle" && phaseRef.current !== "interrupted") return;
       setStarting(true);
-      let capture: Capture;
-      try {
-        capture = await startCapture({ shareTab });
-      } catch (err) {
-        setStarting(false);
-        toast(captureErrorText(err instanceof CaptureError ? err.code : "failed"));
-        return;
+
+      // A meeting that already has chunks (it was interrupted) goes on past them.
+      const firstSeq = meeting.state === "recording" ? resumeSeq(meeting.startedAt, Date.now(), CHUNK_MS) : 0;
+      const nonce = Date.now().toString(36);
+      // Inside the desktop app with native recording: the shell's status and bridge.
+      const status = isDesktopApp() ? (nativeStatus ?? (await nativeAudioStatus())) : null;
+      const bridge = status ? tauriBridge() : null;
+      const queue = new UploadQueue(
+        async (seq, chunk) => {
+          const res = await client.meetings.uploadAudio(
+            orgId,
+            meetingId,
+            seq,
+            chunk.body,
+            { durationMs: chunk.durationMs, contentType: chunk.contentType },
+            { idempotencyKey: `audio-${meetingId}-${nonce}-${seq}` },
+          );
+          setMeeting(res.meeting);
+          // Uploaded: the shell may delete its copy. A failed ack leaves it on
+          // disk, offered again by the next recording of this meeting.
+          if (bridge) await ackNativeChunk(bridge, meetingId, seq);
+        },
+        { onChange: setChunks },
+      );
+      setChunks([]);
+
+      let capture: SessionCapture;
+      let recorder: Pick<ChunkRecorder, "start" | "stop">;
+      let tabAudio = false;
+      if (status && bridge) {
+        // Native (KG-11): the shell captures and chunks; its chunks join the queue.
+        let started: NativeSession;
+        try {
+          started = await startNativeSession({
+            bridge,
+            meetingId,
+            firstSeq,
+            mic: true,
+            system: shareTab,
+            onChunk: (c) => queue.add(c.seq, { body: c.body, durationMs: c.durationMs, contentType: c.contentType }),
+            onError: () => toast("A part of the recording couldn't be read. It stays on this computer."),
+          });
+        } catch (err) {
+          queue.dispose();
+          setStarting(false);
+          toast(nativeStartErrorText(err));
+          return;
+        }
+        const note = systemAudioNote(started.report, status.platform, shareTab);
+        if (note) toast(note);
+        capture = started;
+        recorder = { start: () => undefined, stop: () => started.stop() };
+        tabAudio = started.hasSystemAudio;
+        // Screen Recording may have been granted (or refused) just now.
+        void nativeAudioStatus(bridge).then((fresh) => {
+          if (fresh) setNativeStatus(fresh);
+        });
+      } else {
+        let browserCapture: Capture;
+        try {
+          browserCapture = await startCapture({ shareTab });
+        } catch (err) {
+          queue.dispose();
+          setStarting(false);
+          toast(captureErrorText(err instanceof CaptureError ? err.code : "failed"));
+          return;
+        }
+        if (shareTab && !browserCapture.hasTabAudio) toast("No tab audio shared. Recording the microphone.");
+        capture = browserCapture;
+        recorder = new ChunkRecorder({
+          createRecorder: () => createMediaRecorder(browserCapture.stream, browserCapture.contentType),
+          contentType: browserCapture.contentType,
+          chunkMs: CHUNK_MS,
+          onChunk: (c) =>
+            queue.add(firstSeq + c.index, { body: c.body, durationMs: c.durationMs, contentType: c.contentType }),
+          onError: () => toast("A part of the recording failed. Recording goes on."),
+        });
+        browserCapture.onTabEnded(() => toast("Tab audio stopped. Recording the microphone."));
+        tabAudio = browserCapture.hasTabAudio;
       }
-      if (shareTab && !capture.hasTabAudio) toast("No tab audio shared. Recording the microphone.");
 
       // The live transcript (KG-7): this tab is the writer. Its segments go
       // to the store; the panel shows them.
@@ -159,41 +272,28 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       if (!liveSocket) live.setConnection("writer", "offline", "unavailable");
       setStarting(false);
 
-      // A meeting that already has chunks (it was interrupted) goes on past them.
-      const firstSeq = meeting.state === "recording" ? resumeSeq(meeting.startedAt, Date.now(), CHUNK_MS) : 0;
-      const nonce = Date.now().toString(36);
-      const queue = new UploadQueue(
-        async (seq, chunk) => {
-          const res = await client.meetings.uploadAudio(
-            orgId,
-            meetingId,
-            seq,
-            chunk.body,
-            { durationMs: chunk.durationMs, contentType: chunk.contentType },
-            { idempotencyKey: `audio-${meetingId}-${nonce}-${seq}` },
-          );
-          setMeeting(res.meeting);
-        },
-        { onChange: setChunks },
-      );
-      const recorder = new ChunkRecorder({
-        createRecorder: () => createMediaRecorder(capture.stream, capture.contentType),
-        contentType: capture.contentType,
-        chunkMs: CHUNK_MS,
-        onChunk: (c) =>
-          queue.add(firstSeq + c.index, { body: c.body, durationMs: c.durationMs, contentType: c.contentType }),
-        onError: () => toast("A part of the recording failed. Recording goes on."),
-      });
-      capture.onTabEnded(() => toast("Tab audio stopped. Recording the microphone."));
       session.current = { capture, recorder, queue, startedAt: Date.now(), liveSocket, stopTap };
-      setChunks([]);
       setElapsed(0);
-      setHasTabAudio(capture.hasTabAudio);
+      setHasTabAudio(tabAudio);
       setStopBlocked(false);
       recorder.start();
       dispatch({ type: "start" });
     },
-    [client, dispatch, live, meeting.startedAt, meeting.state, meetingId, orgId, setMeeting, starting, target.url, toast, token],
+    [
+      client,
+      dispatch,
+      live,
+      meeting.startedAt,
+      meeting.state,
+      meetingId,
+      nativeStatus,
+      orgId,
+      setMeeting,
+      starting,
+      target.url,
+      toast,
+      token,
+    ],
   );
 
   // The clock and the meter, while recording.

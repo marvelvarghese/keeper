@@ -1,0 +1,32 @@
+# keeper-audio (keeper-meetings KG-11, design §8): the desktop app's native
+# audio capture. System audio and the microphone, mixed to 16 kHz mono, cut
+# into 30-second chunks, each a whole Opus-in-WebM file like the one the
+# browser's MediaRecorder writes, kept on disk until the page has uploaded it.
+# See ../../README.md ("Recording a call").
+
+[package]
+name = "keeper-audio"
+version = "0.1.0"
+description = "Native audio capture for the Memorize desktop app"
+edition = "2021"
+# screencapturekit 12 needs 1.82.
+rust-version = "1.82"
+publish = false
+
+[dependencies]
+# libopus, built from its bundled source with cmake (opusic-sys's default
+# `bundled` feature), so no system library is needed on any runner.
+opus = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The microphone everywhere; WASAPI loopback (Windows) and a PulseAudio or
+# PipeWire monitor source (Linux) for system audio.
+cpal = "0.15"
+
+# System audio on macOS 13+. Pinned exactly: the crate's API changes with
+# every major version.
+[target.'cfg(target_os = "macos")'.dependencies]
+screencapturekit = { version = "=12.0.2", features = ["macos_13_0"] }
+
+[dev-dependencies]
+tempfile = "3"

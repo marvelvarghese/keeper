@@ -65,6 +65,7 @@ with throwaway `…@example.com` addresses.
 | The live transcript, server side: `GET …/meetings/{id}/live` (WebSocket; token as the `bearer.<token>` subprotocol beside `keeper.v1`, resolved and stripped at the edge, never echoed; idempotency skipped; edge rate family `meetings_live` (10/200, durable); the edge relays the socket and closes it 4401 when identity refuses the token on a 60 s check); one `MeetingSession` Durable Object per meeting (SQLite-backed, hibernation API, one writer, viewers read-only, 2 min idle / 4 h cap); live provider `whisper-window` (4–6 s PCM windows cut at a quiet point, WAV to Workers AI Whisper, one in flight; no vendor, no secret), `workers-ai-stream` (Workers AI Deepgram Flux over the binding's WebSocket) typed but off; finals in `kg_transcript_segments` with `source = live`, empty-text coverage markers for silence (never listed); Stop closes the session first; the batch path skips chunks ≥ 90 % covered by live segments (audio deleted, seconds metered) | `apps/meetings-worker` (`src/live/`, `src/handlers/live.ts`, `src/stt/stream.ts`, `src/stt/workers-ai-stream.ts`, `src/transcription.ts`), `packages/db/src/meetings/live.ts`, `packages/contracts/src/meetings-live.ts`, api-edge `src/meetings-live.ts` | KG-6 (in review) |
 | The live transcript in the app: an AudioWorklet (Blob URL) taps the recording's mix into 16 kHz PCM16LE 250 ms frames beside the 30 s chunks; the writer socket (`bearer.<token>` subprotocol) reconnects 1/2/5/5/5 s then goes offline, keeps 10 s of frames, sends `resume {offsetMs}` when audio was lost and `stop` on Stop; the transcript panel opens on Record and shows live segments with Live / Reconnecting… / Offline, merged with the stored transcript by seq; a page whose meeting records elsewhere (or was reloaded mid-recording) opens the panel with the stored segments and a viewer socket, polling every 5 s while it is not live | `apps/web-console-next` (`src/lib/meetings/pcm.ts`, `live-socket.ts`, `live-transcript.ts`, `capture.ts`, `src/components/meetings/`) | KG-7 (in review) |
 | The desktop app (Memorize for macOS, Windows, Linux): a Tauri 2 shell whose window loads the hosted app (prod; `KEEPER_APP_URL` at build time for stage), remembers its size, native title bar; `keeper://w/<ws>/p/<pg>` and `keeper://w/<ws>/home` open in it (single instance); Cmd/Ctrl+Shift+K opens a quick note (`/quick-note`, a page through the outbox, offline too); "Copy desktop link" in the page menus inside the app; unsigned builds from `.github/workflows/desktop.yml` on a `desktop-v*` tag | `apps/desktop` (not an Orun component), `apps/web-console-next` (`src/lib/desktop.ts`, `src/lib/quick-note.ts`, `src/app/quick-note/`) | KN-6 (in review) |
+| Native recording in the desktop app: a `keeper-audio` crate captures the mic (cpal) and the call's audio (ScreenCaptureKit on macOS 13+, WASAPI loopback on Windows, a PulseAudio/PipeWire monitor through ALSA on Linux, best effort), mixes to 16 kHz mono and writes the browser's chunk format (30 s, Opus in a hand-written WebM, each a whole file) to `<app data>/audio/<meetingId>/<seq>.webm` with an `index.json`; the page drives it through seven `audio_*` commands and `audio://chunk`/`audio://pcm` events (the only IPC it has: one runtime capability, main window, app origin only), uploads each chunk through the KG-5 queue and acknowledges it; sign-out calls `audio_wipe`; macOS explains Screen Recording before the system prompt; outside the desktop app the browser path is unchanged | `apps/desktop/src-tauri/keeper-audio`, `apps/desktop/src-tauri/src/audio.rs`, `apps/web-console-next` (`src/lib/meetings/native-capture.ts`, `src/components/meetings/`) | KG-11 (in review; Rust compiled by CI only) |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -133,7 +134,9 @@ then the later parity epics.
   `localStorage` registry, so Firefox < 126 too) and the SW's page caches.
   The desktop app (KN-6, `apps/desktop`) is a Tauri 2 window on the hosted
   app, so the same offline machinery runs in the system WebView; it adds
-  `keeper://` links and a quick-note window, and gives the page no IPC.
+  `keeper://` links and a quick-note window. Its only IPC (KG-11) is native
+  recording: seven `audio_*` commands and two events, granted to the main
+  window on the app's origin only.
   The app reads its workspace slug and page id from the pathname, not
   `useParams()` (see §7).
   The UI language is [`docs/keeper/ui-brief.md`](ui-brief.md).
@@ -325,6 +328,22 @@ One task, one branch, one pull request. Everything below is done with `git`,
   and both are tested on `apps/desktop/link-cases.json`: change the table, not
   one side. The quick note closes by navigating to `/quick-note/done`, which
   the shell intercepts; keep that address. Signing (KN-7) is the owner's.
+- **Native recording (KG-11).** The page reaches Rust only through the
+  `keeper-audio` capability `src-tauri/src/lib.rs` adds at start
+  (`remote.urls` = `<KEEPER_APP_URL origin>/*`, `local: false`, window
+  `main`): `allow-audio-*` and `core:event:allow-listen`/`allow-unlisten`,
+  nothing else. The commands are declared in `build.rs` (`AppManifest`), so
+  none is callable without that capability; the list lives three times —
+  `build.rs`, `audio::COMMANDS`, `native-capture.ts` `NATIVE_COMMANDS` — and
+  tests compare them: add a command to all three. No machine here has Rust:
+  the PR `check` job compiles and tests the workspace on Ubuntu, macOS and
+  Windows, and only it sees the per-OS capture code. Linux needs
+  `libasound2-dev` (cpal); libopus is built from source with cmake. A chunk
+  stays on disk until the page's upload succeeds and it calls
+  `audio_chunk_done`; a new recording of the same meeting re-offers what is
+  left. macOS grants Screen Recording only after the app restarts; until then
+  the recording is mic-only with a note. `bundle.macOS.minimumSystemVersion`
+  is 13.0.
 - **Cron triggers and Workers AI:** crons exist on integrations-worker,
   metering-worker, webhooks-worker and (KG-3) meetings-worker. The account
   was once at the free plan's 5-cron limit; it is on Workers Paid now. An

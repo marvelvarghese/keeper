@@ -91,3 +91,15 @@ export function readRecordingConsent(orgId: string): boolean {
 export function writeRecordingConsent(orgId: string): void {
   write("localStorage", key(`recording-consent.${orgId}`), "1");
 }
+
+// --- Screen Recording, explained (KG-11) ---------------------------------------
+// The desktop app on macOS explains why it needs the Screen Recording
+// permission before macOS asks; once on this device (risk KG-K).
+
+export function readScreenRecordingExplained(): boolean {
+  return read("localStorage", key("screen-recording-explained")) === "1";
+}
+
+export function writeScreenRecordingExplained(): void {
+  write("localStorage", key("screen-recording-explained"), "1");
+}

@@ -11,7 +11,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
-import { readRecordingConsent, writeRecordingConsent } from "@/lib/local-state";
+import {
+  readRecordingConsent,
+  readScreenRecordingExplained,
+  writeRecordingConsent,
+  writeScreenRecordingExplained,
+} from "@/lib/local-state";
 import {
   isNearBottom,
   liveStatusLine,
@@ -19,6 +24,7 @@ import {
   type LiveTranscriptStore,
 } from "@/lib/meetings/live-transcript";
 import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } from "@/lib/meetings/meeting-flow";
+import { needsScreenRecordingExplainer, SCREEN_RECORDING_EXPLAINER } from "@/lib/meetings/native-capture";
 import { pickerValue } from "@/lib/meetings/templates";
 import { useSession } from "@/lib/session";
 import { useLiveSnapshot, useLiveViewer } from "./use-live-transcript";
@@ -36,7 +42,9 @@ import { useMeetingRecording, type MeetingRecording } from "./use-meeting-record
  *                       while recording (KG-7) the live segments as they
  *                       arrive, with a Live / Reconnecting… / Offline line
  *
- * The consent notice shows before the first recording in a workspace.
+ * The consent notice shows before the first recording in a workspace. Inside
+ * the desktop app on macOS (KG-11), the first recording with the call's audio
+ * first explains the Screen Recording permission macOS is about to ask for.
  */
 
 export function MeetingBar({
@@ -71,13 +79,25 @@ export function MeetingBar({
   const templateId = templates.data ? pickerValue(meeting.templateId, templates.data) : undefined;
   const [shareTab, setShareTab] = React.useState(false);
   const [consentOpen, setConsentOpen] = React.useState(false);
+  const [screenExplainerOpen, setScreenExplainerOpen] = React.useState(false);
+
+  // After consent: on macOS in the desktop app, explain Screen Recording
+  // before macOS asks (risk KG-K); then record.
+  const startRecording = () => {
+    const wantsCallAudio = shareTab && rec.support.tabAudio;
+    if (needsScreenRecordingExplainer(rec.support.native, wantsCallAudio, readScreenRecordingExplained())) {
+      setScreenExplainerOpen(true);
+      return;
+    }
+    void rec.start({ shareTab: wantsCallAudio });
+  };
 
   const record = () => {
     if (!readRecordingConsent(orgId)) {
       setConsentOpen(true);
       return;
     }
-    void rec.start({ shareTab: shareTab && rec.support.tabAudio });
+    startRecording();
   };
 
   return (
@@ -129,6 +149,15 @@ export function MeetingBar({
         onContinue={() => {
           writeRecordingConsent(orgId);
           setConsentOpen(false);
+          startRecording();
+        }}
+      />
+      <ScreenRecordingDialog
+        open={screenExplainerOpen}
+        onOpenChange={setScreenExplainerOpen}
+        onContinue={() => {
+          writeScreenRecordingExplained();
+          setScreenExplainerOpen(false);
           void rec.start({ shareTab: shareTab && rec.support.tabAudio });
         }}
       />
@@ -167,7 +196,7 @@ function RecordControls({
         </span>
         <LevelMeter level={rec.level} />
         <span className="text-muted-foreground" aria-live="polite">
-          {uploadLine(summary, rec.hasTabAudio)}
+          {uploadLine(summary, rec.hasTabAudio, rec.support.native !== null)}
         </span>
         {failedSeqs.length > 0 ? (
           <Button size="sm" variant="quiet" onClick={() => failedSeqs.forEach((s) => rec.retryChunk(s))}>
@@ -253,7 +282,7 @@ function RecordControls({
             onChange={(e) => onShareTab(e.target.checked)}
             className="h-3.5 w-3.5 accent-[rgb(var(--primary))]"
           />
-          Share a tab&apos;s audio
+          {rec.support.native ? "Include the call's audio" : "Share a tab's audio"}
         </label>
       ) : (
         <span className="inline-flex items-center gap-1 text-faint">
@@ -265,9 +294,9 @@ function RecordControls({
   );
 }
 
-function uploadLine(s: { pending: number; uploaded: number; failed: number }, tab: boolean): string {
+function uploadLine(s: { pending: number; uploaded: number; failed: number }, tab: boolean, native: boolean): string {
   const parts: string[] = [];
-  if (tab) parts.push("Mic and tab");
+  if (tab) parts.push(native ? "Mic and call" : "Mic and tab");
   if (s.uploaded > 0) parts.push(s.uploaded === 1 ? "1 part saved" : `${s.uploaded} parts saved`);
   if (s.pending > 0) parts.push("Uploading…");
   if (s.failed > 0) parts.push(s.failed === 1 ? "1 part failed" : `${s.failed} parts failed`);
@@ -317,6 +346,38 @@ function ConsentDialog({
         <div className="space-y-1">
           <DialogTitle className="text-sm">Before you record</DialogTitle>
           <DialogDescription>Some places require everyone&apos;s consent to record. Ask before you start.</DialogDescription>
+        </div>
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button onClick={onContinue}>Continue</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// --- Screen Recording (the desktop app on macOS, KG-11) --------------------------------
+
+function ScreenRecordingDialog({
+  open,
+  onOpenChange,
+  onContinue,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onContinue: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent hideClose className="max-w-[380px]">
+        <div className="space-y-1">
+          <DialogTitle className="text-sm">Hear the call</DialogTitle>
+          <DialogDescription>{SCREEN_RECORDING_EXPLAINER}</DialogDescription>
+          <p className="text-xs text-muted-foreground">
+            Memorize records only audio, and only while you record. If you say no, it records your microphone.
+          </p>
         </div>
         <DialogFooter>
           <Button variant="secondary" onClick={() => onOpenChange(false)}>

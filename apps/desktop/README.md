@@ -1,8 +1,8 @@
 # apps/desktop — Memorize for macOS, Windows and Linux
 
 keeper-offline KN-6 (design §8). A [Tauri 2](https://v2.tauri.app) shell:
-one window that loads the hosted app, plus deep links and a quick-note
-shortcut. The app itself is `apps/web-console-next`, unchanged: its service
+one window that loads the hosted app, plus deep links, a quick-note
+shortcut and (keeper-meetings KG-11) native recording of calls. The app itself is `apps/web-console-next`, unchanged: its service
 worker and IndexedDB work in the system WebView, so the desktop app works
 offline exactly as the web app does. There is no bundled copy of the app.
 
@@ -12,11 +12,14 @@ apps/desktop/
   frontend/index.html    a placeholder Tauri embeds (never shown)
   scripts/make-icons.py  draws src-tauri/icons/ from the app's mark (stdlib only)
   src-tauri/
-    Cargo.toml           the app, and the root of a Cargo workspace (KG-11 adds crates/keeper-audio)
-    build.rs             checks KEEPER_APP_URL
-    tauri.conf.json      name, identifier, bundle, the keeper scheme
-    src/lib.rs           windows, deep links, the shortcut, the plugins
+    Cargo.toml           the app, and the root of a Cargo workspace (members: keeper-audio)
+    build.rs             checks KEEPER_APP_URL; declares the audio_* commands to the ACL
+    tauri.conf.json      name, identifier, bundle (macOS 13+), the keeper scheme
+    Info.plist           merged into the macOS bundle: the microphone's usage sentence
+    src/lib.rs           windows, deep links, the shortcut, the plugins, the audio capability
     src/links.rs         the keeper:// parser
+    src/audio.rs         the audio_* commands and audio://chunk, audio://pcm events (KG-11)
+    keeper-audio/        native capture: sources, mixer, Opus/WebM chunks, the disk outbox
     icons/
 ```
 
@@ -52,18 +55,100 @@ untouched). It is built only by `.github/workflows/desktop.yml`.
   app holds the shortcut, the app still runs without it. `/quick-note` also
   works in a browser, where Save opens the new page.
 
-**Security.** The pages are remote, so they get nothing native: no
-capability is granted to any window (`app.security.capabilities` is empty),
-no command is registered and `withGlobalTauri` is off. A script on the page
-cannot reach the file system, a shell or a plugin. The app detects the shell
-by `window.__TAURI_INTERNALS__` (Tauri's own) or `window.__KEEPER_DESKTOP__`
-(an initialization script of ours); see `src/lib/desktop.ts` in the app.
+- **Recording a call** (keeper-meetings KG-11): below.
+
+**Security.** The pages are remote. KN-6 gave them nothing native; KG-11
+supersedes that with one narrow grant, the `keeper-audio` capability, added
+at start (`src/lib.rs`, `audio::capability`) because its origin is the
+build's `KEEPER_APP_URL`:
+
+| | |
+|---|---|
+| windows | `main` only (not the quick note) |
+| `remote.urls` | `<app origin>/*` only; `local: false` (not the bundled placeholder) |
+| permissions | `allow-audio-start`, `-stop`, `-status`, `-pending-chunks`, `-chunk-bytes`, `-chunk-done`, `-wipe`; `core:event:allow-listen`, `core:event:allow-unlisten` |
+
+`app.security.capabilities` in `tauri.conf.json` stays empty and
+`withGlobalTauri` stays off. Tauri 2 injects `window.__TAURI_INTERNALS__`
+into every page regardless, so the injection is not the gate — the ACL is:
+`build.rs` declares the seven commands (`AppManifest::commands`), which makes
+Tauri check every app command against a capability, and plugin commands are
+always checked. So the app's own pages can call exactly those commands and
+listen to events; another site the window navigates to, the quick-note
+window and the placeholder can call nothing. There is no fs, shell, http,
+opener or other plugin permission, and the page cannot emit events to Rust.
+The commands take a meeting id (`mtg_<32 hex>`, checked before it becomes a
+path), a seq (a number) and two booleans; they can read and delete only the
+chunks under `<app data>/audio/`. Starting a capture opens the mic (the OS
+asks, and shows its indicator) and system audio (macOS asks for Screen
+Recording) — what a page can already do in a browser with `getUserMedia` and
+`getDisplayMedia`.
+
+The app detects the shell by `window.__TAURI_INTERNALS__` (Tauri's own) or
+`window.__KEEPER_DESKTOP__` (an initialization script of ours); see
+`src/lib/desktop.ts` in the app, and `src/lib/meetings/native-capture.ts`
+for the recording bridge.
+
+## Recording a call (KG-11)
+
+Inside the desktop app, Record on a meeting page captures natively instead
+of with `getUserMedia`/`getDisplayMedia` + MediaRecorder; in a browser
+nothing changes. "Include the call's audio" (the browser's "Share a tab's
+audio") adds the system's audio to the microphone.
+
+```
+mic (cpal) ─────────────┐ each: to mono, to 16 kHz, into its own buffer
+system audio ───────────┘
+  macOS 13+  ScreenCaptureKit, audio only (this app's own audio excluded)
+  Windows    WASAPI loopback on the default output device (cpal)
+  Linux      a PulseAudio/PipeWire "monitor" input if ALSA lists one; else mic only
+mixer (100 ms behind the clock, every 20 ms): sum → 16 kHz mono
+  ├─ 30 s chunks: libopus 32 kb/s VoIP, 20 ms frames, written as a whole WebM
+  │  file each → <app data>/audio/<mtg_…>/<seq>.webm + index.json → audio://chunk
+  └─ 250 ms PCM16LE frames (base64) → audio://pcm → the live transcript, the meter
+```
+
+The page then reads a chunk (`audio_chunk_bytes`), uploads it through the
+same queue as a browser chunk (`PUT …/meetings/{id}/audio/{seq}`, unchanged
+server), and on success calls `audio_chunk_done`, which deletes it. Chunks
+wait on disk across a crash or a quit; the next recording of the same
+meeting sends them first. Sign-out calls `audio_wipe` (stops any recording,
+deletes `<app data>/audio/`). `<app data>` is
+`~/Library/Application Support/ai.sourceplane.memorize` on macOS,
+`%APPDATA%\ai.sourceplane.memorize` on Windows,
+`~/.local/share/ai.sourceplane.memorize` on Linux.
+
+Permissions per OS:
+
+- **macOS.** The microphone (the system asks the first time; the sentence is
+  in `Info.plist`). The call's audio needs **Screen Recording**: before the
+  first recording with it, the app explains "Memorize needs Screen Recording
+  permission to hear the call's audio. macOS will ask next.", then macOS
+  asks. macOS applies a grant only after the app restarts; until then, or if
+  refused, the recording is the microphone alone and the app says where to
+  allow it (System Settings › Privacy & Security › Screen Recording).
+- **Windows.** The microphone (Settings › Privacy › Microphone, "Let desktop
+  apps access your microphone"). Loopback needs no permission. A call app
+  set to play to a device other than the default is not heard.
+- **Linux.** The microphone through ALSA. System audio only when the sound
+  server's monitor source is visible to ALSA (PipeWire's or PulseAudio's
+  ALSA plugin); otherwise the app records the mic and says so.
+
+Signed builds (KN-7) will need the hardened runtime's
+`com.apple.security.device.audio-input` entitlement on macOS.
+
+Only CI compiles this: `cargo check --workspace --all-targets` and
+`cargo test --workspace` on Ubuntu, macOS and Windows (the PR `check` job),
+because each OS compiles only its own capture code. The unit tests cover the
+mixer, the resampler, chunk rotation, an Opus tone round-tripped through the
+WebM writer, the outbox and the recorder; a real call needs a person.
 
 ## Build and run
 
-Needs Rust (stable, `rustup`), Node and the Tauri CLI, and on Linux
-WebKitGTK: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-libxdo-dev`. See <https://v2.tauri.app/start/prerequisites/>.
+Needs Rust (stable, `rustup`), Node, the Tauri CLI and cmake (libopus is
+built from source), and on Linux WebKitGTK and ALSA:
+`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+libasound2-dev`. See <https://v2.tauri.app/start/prerequisites/>.
 
 ```sh
 cd apps/desktop
@@ -71,7 +156,7 @@ npm install --global @tauri-apps/cli@2.13.1   # or: cargo install tauri-cli --ve
 tauri dev                                      # opens prod
 KEEPER_APP_URL=https://keeper-web-console-next-stage.cookpool.workers.dev tauri dev   # stage
 tauri build --debug                            # a bundle for this machine
-(cd src-tauri && cargo test)                   # the link parser against link-cases.json, and the shell's checks
+(cd src-tauri && cargo test --workspace)       # the link parser, the shell's checks, keeper-audio's tests
 ```
 
 `KEEPER_APP_URL` is read at build time (an `https://` origin, or
@@ -119,5 +204,6 @@ moves the app's local data (signed-in session, offline pages).
 - Links to other sites open inside the window (Tauri has no per-link
   "open in the browser" without IPC to the page); the app's own pages are
   the only thing the window is meant for.
-- Native audio capture (`crates/keeper-audio`, keeper-meetings KG-11) and the
-  mobile targets (KG-13) will live in this Cargo workspace.
+- The mobile targets (KG-13) will live in this Cargo workspace;
+  `keeper-audio` and the audio commands are desktop-only for now.
+- On-device transcription (`whisper-rs`, design §8) is not built.

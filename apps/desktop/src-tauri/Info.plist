@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the bundle's Info.plist by Tauri (keeper-meetings KG-11).
+     macOS ends an app that opens the microphone without this sentence.
+     Screen Recording (the call's audio, ScreenCaptureKit) has no usage
+     string: the app explains it before macOS asks (risk KG-K). -->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Memorize records your microphone while you record a meeting, to write its transcript.</string>
+</dict>
+</plist>
