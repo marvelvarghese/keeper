@@ -396,7 +396,7 @@ describe("pages repository: saveDoc", () => {
     const id = await page(h, "Doc");
     expect(await h.repo.getPageDoc(ORG, id)).toEqual({
       ok: true,
-      value: { page: { id, trashedAt: null, updatedBy: "usr_creator" }, stateB64: null, seq: 0 },
+      value: { page: { id, trashedAt: null, updatedBy: "usr_creator" }, stateB64: null, seq: 0, schemaVersion: 1 },
     });
 
     expect(await h.repo.saveDoc(input(id, 0, [block(0), block(1)]))).toEqual({ ok: true, value: { seq: 1 } });
@@ -595,6 +595,33 @@ describe("pages repository: saveDoc", () => {
     expect(listed.ok && listed.value.blocks[11_999]).toEqual(block(11_999, "t11999"));
     // The rows and the seq are read in one batch: one snapshot.
     expect(h.batches).toEqual([2]);
+    h.db.close();
+  });
+
+  it("keeps the highest schema version that wrote the document (KB-1, migration 270)", async () => {
+    const h = harness();
+    const id = await page(h, "Versioned");
+    const version = async () => {
+      const stored = await h.repo.getPageDoc(ORG, id);
+      return stored.ok ? stored.value.schemaVersion : null;
+    };
+    // A writer that names none: a new document starts at 1.
+    expect((await h.repo.saveDoc(input(id, 0, []))).ok).toBe(true);
+    expect(await version()).toBe(1);
+    expect((await h.repo.saveDoc({ ...input(id, 1, []), schemaVersion: 3 })).ok).toBe(true);
+    expect(await version()).toBe(3);
+    // Lower, or none: it does not go down.
+    expect((await h.repo.saveDoc({ ...input(id, 2, []), schemaVersion: 2 })).ok).toBe(true);
+    expect((await h.repo.saveDoc(input(id, 3, []))).ok).toBe(true);
+    expect(await version()).toBe(3);
+    // A lost race writes no version either.
+    expect((await h.repo.saveDoc({ ...input(id, 1, []), schemaVersion: 9 })).ok).toBe(false);
+    expect(await version()).toBe(3);
+    // A first save may start above 1.
+    const other = await page(h, "Born new", null, "a1");
+    expect((await h.repo.saveDoc({ ...input(other, 0, []), schemaVersion: 2 })).ok).toBe(true);
+    const stored = await h.repo.getPageDoc(ORG, other);
+    expect(stored.ok && stored.value.schemaVersion).toBe(2);
     h.db.close();
   });
 

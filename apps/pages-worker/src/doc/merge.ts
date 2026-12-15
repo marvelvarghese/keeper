@@ -16,6 +16,7 @@
 // and copies only those nodes across.
 
 import * as Y from "yjs";
+import { BLOCKS_SCHEMA_VERSION } from "@saas/blocks/schema";
 import {
   PAGE_DOC_FRAGMENT,
   PAGE_DOC_MAX_BYTES,
@@ -62,6 +63,15 @@ export interface MergeUpdateInput {
   /** The caller's state vector; the result's `update` is the diff against it. */
   stateVector?: Uint8Array | undefined;
   actor: MergeActor;
+  /**
+   * The editor schema version of the app that built `update` (KB-1). When
+   * set, the merge is refused with `schema_too_new` if the stored document
+   * was written by a newer version (that app would delete what it cannot
+   * read), and otherwise the document's version rises to it. Absent, the
+   * write was built here, by this worker's own editor: it is not checked
+   * (the server's conversions read copies) and stamps `BLOCKS_SCHEMA_VERSION`.
+   */
+  clientSchemaVersion?: number | undefined;
 }
 
 export type MergeErrorCode =
@@ -75,10 +85,15 @@ export type MergeErrorCode =
   | "invalid_state_vector"
   /** Lost the optimistic race `MAX_ATTEMPTS` times; the caller may simply retry. */
   | "conflict"
+  /** The document was written by a newer editor schema than the caller's (KB-1). */
+  | "schema_too_new"
   /** Storage failed, or the editor could not be loaded. Nothing about the request is wrong. */
   | "internal";
 
-export type MergeResult<T> = { ok: true; value: T } | { ok: false; error: MergeErrorCode };
+export type MergeResult<T> =
+  | { ok: true; value: T }
+  /** `schemaVersion` is the stored document's, with `schema_too_new`. */
+  | { ok: false; error: MergeErrorCode; schemaVersion?: number };
 
 export interface MergedDoc {
   /** The document's sequence number after this merge. */
@@ -182,6 +197,11 @@ export async function mergeUpdate(
       return { ok: false, error: "conflict" };
     }
     if (stored.value.page.trashedAt) return { ok: false, error: "page_in_trash" };
+    // Before anything is applied: an app older than the document must not
+    // write to it, nor even pull through the save route (it is told to stop).
+    if (input.clientSchemaVersion !== undefined && input.clientSchemaVersion < stored.value.schemaVersion) {
+      return { ok: false, error: "schema_too_new", schemaVersion: stored.value.schemaVersion };
+    }
 
     const doc = docFromState(stored.value.stateB64);
     if (!doc) return { ok: false, error: "internal" };
@@ -272,6 +292,7 @@ export async function mergeUpdate(
       actorType: effectiveType,
       now,
       version,
+      schemaVersion: input.clientSchemaVersion ?? BLOCKS_SCHEMA_VERSION,
     });
     if (saved.ok) {
       // A version with no `unlessNewerThan` is always inserted with the batch.
@@ -368,6 +389,7 @@ export async function ensureSeeded(
       actorType: input.actor.agentConnectionId ? "agent" : input.actor.subjectType,
       now: clock(),
       version: null,
+      schemaVersion: BLOCKS_SCHEMA_VERSION,
     });
     if (saved.ok) return { ok: true, value: { seq: saved.value.seq } };
     if (saved.error.kind !== "conflict") return { ok: false, error: "internal" };
@@ -382,7 +404,7 @@ export async function loadDoc(
   db: SqlExecutor,
   input: { orgId: Uuid; pageId: Uuid },
   options: Pick<MergeOptions, "repo"> = {},
-): Promise<MergeResult<{ state: Uint8Array; seq: number; trashed: boolean }>> {
+): Promise<MergeResult<{ state: Uint8Array; seq: number; trashed: boolean; schemaVersion: number }>> {
   const repo = options.repo ?? createPagesRepository(db);
   const stored = await repo.getPageDoc(input.orgId, input.pageId);
   if (!stored.ok) {
@@ -395,7 +417,12 @@ export async function loadDoc(
   if (!state) return { ok: false, error: "internal" };
   return {
     ok: true,
-    value: { state, seq: stored.value.seq, trashed: stored.value.page.trashedAt !== null },
+    value: {
+      state,
+      seq: stored.value.seq,
+      trashed: stored.value.page.trashedAt !== null,
+      schemaVersion: stored.value.schemaVersion,
+    },
   };
 }
 

@@ -68,6 +68,11 @@ export interface PageDoc {
   state: Uint8Array;
   /** Bumps by one on every merge that changes the document; 0 = none stored. */
   seq: number;
+  /**
+   * The highest editor schema version that wrote the document (KB-1). An app
+   * whose own version is lower must open the page read-only.
+   */
+  schemaVersion: number;
 }
 
 /** What {@link PagesClient.saveDoc} sends. */
@@ -80,6 +85,12 @@ export interface SaveDocInput {
    * caller lacks; without it, the whole document.
    */
   stateVector?: Uint8Array;
+  /**
+   * The sending app's editor schema version (`BLOCKS_SCHEMA_VERSION` of
+   * `@saas/blocks`, KB-1). Without it the server takes version 1. A save
+   * from a version lower than the document's fails with `SchemaTooNewError`.
+   */
+  schemaVersion?: number;
 }
 
 /** What {@link PagesClient.saveDoc} returns. */
@@ -259,7 +270,8 @@ export class PagesClient {
    */
   async getDoc(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PageDoc> {
     const raw = await this.getDocRaw(orgId, pageId, opts);
-    return { state: base64ToBytes(raw.state), seq: raw.seq };
+    // A server from before KB-1 sends no version: its documents are all version 1.
+    return { state: base64ToBytes(raw.state), seq: raw.seq, schemaVersion: raw.schemaVersion ?? 1 };
   }
 
   /** {@link getDoc} with the wire shape: `state` stays base64. */
@@ -285,6 +297,9 @@ export class PagesClient {
    *   exceed `maxBytes`. Retrying cannot help; stop saving and tell the user.
    * - `PageInTrashError` (409 `page_in_trash`): the page is read-only until
    *   it is restored.
+   * - `SchemaTooNewError` (409 `schema_too_new`): the page was written by an
+   *   app with a newer editor schema than `input.schemaVersion`. Nothing was
+   *   merged; stop editing and reload the app.
    * - `RateLimitError` (429): wait `retryAfterSeconds`, then send again.
    */
   async saveDoc(
@@ -295,6 +310,7 @@ export class PagesClient {
   ): Promise<SavedDoc> {
     const body: MergePageDocRequest = { update: bytesToBase64(input.update) };
     if (input.stateVector !== undefined) body.stateVector = bytesToBase64(input.stateVector);
+    if (input.schemaVersion !== undefined) body.schemaVersion = input.schemaVersion;
     const raw = await this.saveDocRaw(orgId, pageId, body, opts);
     return { seq: raw.seq, update: base64ToBytes(raw.update) };
   }
@@ -313,9 +329,11 @@ export class PagesClient {
     pageId: string,
     stateVector?: Uint8Array,
     opts: SaveDocOptions = {},
+    schemaVersion?: number,
   ): Promise<SavedDoc> {
     const input: SaveDocInput = { update: EMPTY_YJS_UPDATE };
     if (stateVector !== undefined) input.stateVector = stateVector;
+    if (schemaVersion !== undefined) input.schemaVersion = schemaVersion;
     return this.saveDoc(orgId, pageId, input, opts);
   }
 

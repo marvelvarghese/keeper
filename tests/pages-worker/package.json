@@ -29,9 +29,20 @@
   "jest": {
     "preset": "ts-jest/presets/default-esm",
     "extensionsToTreatAsEsm": [
-      ".ts"
+      ".ts",
+      ".tsx"
+    ],
+    "moduleFileExtensions": [
+      "tsx",
+      "ts",
+      "js",
+      "jsx",
+      "json",
+      "node"
     ],
     "moduleNameMapper": {
+      "^@web-console-next/(.*)$": "<rootDir>/../../apps/web-console-next/src/$1",
+      "^@/(.*)$": "<rootDir>/../../apps/web-console-next/src/$1",
       "^(\\.{1,2}/.*)\\.js$": "$1",
       "^@saas/blocks$": "<rootDir>/../../packages/blocks/src/index.ts",
       "^@saas/blocks/(.*)$": "<rootDir>/../../packages/blocks/src/$1.ts",
@@ -45,10 +56,19 @@
       "^@saas/db/(.*)$": "<rootDir>/../../packages/db/src/$1/index.ts"
     },
     "transform": {
-      "^.+\\.ts$": [
+      "^.+\\.tsx?$": [
         "ts-jest",
         {
-          "useESM": true
+          "useESM": true,
+          "tsconfig": {
+            "jsx": "react-jsx"
+          },
+          "diagnostics": {
+            "exclude": [
+              "**/apps/web-console-next/**",
+              "**/packages/sdk/**"
+            ]
+          }
         }
       ]
     },

@@ -27,8 +27,18 @@ fragment named `PAGE_DOC_FRAGMENT` (`"document"`, exported from
 - `kp_blocks` is a projection of it — one row per block, flattened depth-first
   with `parent_id`, `position` and `depth`, and the block's plain text. It is
   replaced in the same atomic batch that writes the document.
-- The server reads a document with BlockNote's server editor, which knows a
-  fixed set of block types. A node of a type it does not know (written by a
+- `kp_page_docs.schema_version` (KB-1, migration 270) is the highest editor
+  schema version (`BLOCKS_SCHEMA_VERSION` of `@saas/blocks`) that wrote the
+  document; it only rises. `GET …/doc` returns it as `schemaVersion`.
+  `POST …/doc` takes the app's `schemaVersion` in the body (absent = 1) and
+  answers 409 `schema_too_new` (details `schemaVersion`,
+  `clientSchemaVersion`), merging nothing, when it is lower than the
+  document's — even for an empty pull. Writes built here (block append,
+  replace, delete, seed) are not checked: the server's conversions read
+  copies; they stamp pages-worker's own version.
+- The server reads a document with BlockNote's server editor, built from
+  `@saas/blocks/server` (the same declarations as the app's editor, KB-1),
+  which knows a fixed set of block types. A node of a type it does not know (written by a
   newer editor in a browser) has no row in the projection, but it stays in the
   stored document: see "Reading never writes" below.
 

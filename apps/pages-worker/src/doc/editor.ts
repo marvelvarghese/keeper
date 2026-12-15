@@ -34,6 +34,19 @@ export interface DocEditor {
   blocksToYXmlFragment(blocks: unknown[], fragment?: Y.XmlFragment): Y.XmlFragment;
 }
 
+/**
+ * A server editor for `schema`. pages-worker builds its one editor from
+ * `@saas/blocks/server` (`getEditor`); the schema parity test also builds one
+ * from the app's schema, to compare the ProseMirror types the two produce.
+ */
+export async function createDocEditor(schema: unknown): Promise<DocEditor> {
+  const serverUtil = await import("@blocknote/server-util");
+  return serverUtil.ServerBlockNoteEditor.create({
+    // BlockNote's generic schema signature does not survive exactOptionalPropertyTypes.
+    schema: schema as never,
+  }) as unknown as DocEditor;
+}
+
 let editorPromise: Promise<DocEditor> | null = null;
 
 export function getEditor(): Promise<DocEditor> {
@@ -41,12 +54,10 @@ export function getEditor(): Promise<DocEditor> {
     // Load sequentially so Node/Jest's ESM linker does not race on the shared
     // `@blocknote/core` module graph when both imports start together.
     const loading: Promise<DocEditor> = (async () => {
+      // The one Keeper schema (KB-1): the same declarations the app's editor
+      // is built from, checked against them when the module is evaluated.
       const blocks = await import("@saas/blocks/server");
-      const serverUtil = await import("@blocknote/server-util");
-      return serverUtil.ServerBlockNoteEditor.create({
-        // BlockNote's generic schema signature does not survive exactOptionalPropertyTypes.
-        schema: blocks.keeperServerSchema as never,
-      }) as unknown as DocEditor;
+      return createDocEditor(blocks.keeperServerSchema);
     })().catch((err: unknown) => {
       // Do not cache a failed load for the life of the isolate.
       editorPromise = null;

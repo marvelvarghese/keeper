@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import type * as Y from "yjs";
-import { DocSync, type DocSyncStatus } from "@/lib/doc-sync";
+import { DocSync, createDocSyncClient, type DocSyncStatus, type ReadOnlyReason } from "@/lib/doc-sync";
+import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
 
 /**
@@ -17,7 +18,7 @@ export function useDocSync(args: {
   doc: Y.Doc;
   enabled: boolean;
   onStatus: (status: DocSyncStatus) => void;
-  onReadOnly: (reason: "trashed" | "forbidden") => void;
+  onReadOnly: (reason: ReadOnlyReason) => void;
 }): { refresh: () => Promise<void> } {
   const { client } = useSession();
   const current = React.useRef<DocSync | null>(null);
@@ -32,10 +33,7 @@ export function useDocSync(args: {
     if (!enabled) return;
     const sync = new DocSync(
       doc,
-      {
-        save: (input, opts) => client.pages.saveDoc(orgId, pageId, input, opts?.keepalive ? { keepalive: true } : {}),
-        pull: (stateVector) => client.pages.pullDoc(orgId, pageId, stateVector),
-      },
+      createDocSyncClient(client.pages, orgId, pageId, APP_SCHEMA_VERSION),
       {
         onStatus: (s) => onStatus.current(s),
         onReadOnly: (r) => onReadOnly.current(r),

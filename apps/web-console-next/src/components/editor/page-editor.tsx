@@ -20,7 +20,7 @@ import {
 import { PAGE_DOC_FRAGMENT } from "@saas/contracts/pages";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { REMOTE_ORIGIN, type DocSyncStatus } from "@/lib/doc-sync";
+import { REMOTE_ORIGIN, type DocSyncStatus, type ReadOnlyReason } from "@/lib/doc-sync";
 import { loadSeededDoc } from "@/lib/doc-seed";
 import { isEmptyParagraphBlock, parseBareHttpUrl } from "@/lib/bookmark";
 import { createFileUrlCache, validateUploadSize } from "@/lib/files";
@@ -32,6 +32,7 @@ import {
   starterFlowchart,
   type FlowchartModel,
 } from "@/lib/flowchart";
+import { isDocTooNewForApp } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
 import { keeperAppSchema } from "./schema";
 import { useDocSync } from "./use-doc-sync";
@@ -44,12 +45,12 @@ import { EDIT_FLOWCHART_EVENT, type EditFlowchartDetail } from "./mermaid-previe
  * The document is loaded from the server first and the editor is created on
  * it; nothing is ever created locally (every page is seeded server-side with
  * its one root, and two writers each creating a root would leave two). The
- * schema is BlockNote's default, the same one pages-worker reads with:
- * a block type the browser knows and the server does not would vanish from
- * the projection, and one the server knows and the browser does not would be
- * deleted by y-prosemirror on load. So file blocks (image, video, audio, file)
- * stay in the schema and are only hidden from the slash menu until uploads
- * exist (the next task).
+ * schema (./schema.tsx) is built from `@saas/blocks`, the same declarations
+ * pages-worker's server editor is built from (KB-1): a block type the browser
+ * knows and the server does not would vanish from the projection, and one the
+ * server knows and the browser does not would be deleted by y-prosemirror on
+ * load. A page written by a newer app than this one (its schema version is
+ * higher) opens read-only and is never saved from here.
  *
  * Loaded with next/dynamic from the page screen only, so sign-in and Home do
  * not download it.
@@ -72,7 +73,7 @@ export interface PageEditorProps {
   /** Shown to collaborators (KP3); required by BlockNote's collaboration. */
   userName: string;
   onStatus: (status: DocSyncStatus) => void;
-  onReadOnly: (reason: "trashed" | "forbidden") => void;
+  onReadOnly: (reason: ReadOnlyReason) => void;
   /** The slash menu's "Page": make a child page; the editor links to it. */
   onCreateSubpage: () => Promise<{ id: string; href: string } | null>;
   /** Called after the link to a new child page is in the document. */
@@ -126,24 +127,31 @@ interface FailedUpload {
 export default function PageEditor(props: PageEditorProps) {
   const { client } = useSession();
   const { orgId, pageId } = props;
-  const [loaded, setLoaded] = React.useState<{ doc: Y.Doc } | { error: true } | null>(null);
+  const [loaded, setLoaded] = React.useState<{ doc: Y.Doc; tooNew: boolean } | { error: true } | null>(null);
   const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     let alive = true;
     setLoaded(null);
     loadSeededDoc(client.pages, orgId, pageId)
-      .then(({ state }) => {
+      .then(({ state, schemaVersion }) => {
         if (!alive) return;
         const doc = new Y.Doc();
         Y.applyUpdate(doc, state, REMOTE_ORIGIN);
-        setLoaded({ doc });
+        setLoaded({ doc, tooNew: isDocTooNewForApp(schemaVersion) });
       })
       .catch(() => alive && setLoaded({ error: true }));
     return () => {
       alive = false;
     };
   }, [client, orgId, pageId, attempt]);
+
+  // KB-1: a page written by a newer app opens read-only, before any save.
+  const tooNew = loaded !== null && "doc" in loaded && loaded.tooNew;
+  const { onReadOnly } = props;
+  React.useEffect(() => {
+    if (tooNew) onReadOnly("schema");
+  }, [tooNew, onReadOnly]);
 
   if (loaded === null) return <EditorSkeleton />;
   if ("error" in loaded) {
@@ -160,7 +168,7 @@ export default function PageEditor(props: PageEditorProps) {
       </div>
     );
   }
-  return <LoadedEditor key={pageId} doc={loaded.doc} {...props} />;
+  return <LoadedEditor key={pageId} doc={loaded.doc} {...props} editable={props.editable && !loaded.tooNew} />;
 }
 
 function EditorSkeleton() {

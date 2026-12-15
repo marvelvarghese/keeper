@@ -78,6 +78,12 @@ export const PAGE_ERROR_CODES = {
   UNSUPPORTED_MEDIA: "unsupported_media",
   /** 404 — a block id that does not exist in the page's document. */
   BLOCK_NOT_FOUND: "block_not_found",
+  /**
+   * 409 — a document save from an app whose editor schema version is lower
+   * than the one that last wrote the page (KB-1). Nothing was merged; the
+   * app must reload before it edits. `details.schemaVersion` is the page's.
+   */
+  SCHEMA_TOO_NEW: "schema_too_new",
 } as const;
 
 export type PageErrorCode = (typeof PAGE_ERROR_CODES)[keyof typeof PAGE_ERROR_CODES];
@@ -202,6 +208,13 @@ export interface GetPageDocResponse {
    * no stored document (and `state` is then an empty Yjs document).
    */
   seq: number;
+  /**
+   * The highest editor schema version (`BLOCKS_SCHEMA_VERSION` of
+   * `@saas/blocks`) that wrote the document (KB-1). An app whose version is
+   * lower opens the page read-only: its saves are refused with
+   * `schema_too_new`.
+   */
+  schemaVersion: number;
 }
 
 export interface MergePageDocRequest {
@@ -213,6 +226,13 @@ export interface MergePageDocRequest {
    * when absent it holds the whole document.
    */
   stateVector?: string;
+  /**
+   * The sending app's editor schema version (`BLOCKS_SCHEMA_VERSION`, KB-1).
+   * A save whose version is lower than the document's is refused with 409
+   * `schema_too_new`; one without it is taken as version 1 (an app from
+   * before the field). The document's version rises to it.
+   */
+  schemaVersion?: number;
 }
 
 export interface MergePageDocResponse {

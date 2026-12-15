@@ -1,6 +1,8 @@
 export interface SeededDoc {
   state: Uint8Array;
   seq: number;
+  /** The highest editor schema version that wrote the document (KB-1); absent from an older server. */
+  schemaVersion?: number;
 }
 
 export interface DocSeedClient {
