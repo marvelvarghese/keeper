@@ -18,7 +18,7 @@ import { useTodoActions, useTodos } from "./use-todos";
  * and those finished today. Each one from a meeting opens it at the moment it
  * was said; one can be ticked off, moved to tomorrow (with Undo), or added.
  */
-export function HomeTodos({ now }: { now: Date }) {
+export function HomeTodos({ now, highlight = null }: { now: Date; highlight?: string | null }) {
   const { workspace } = useFrame();
   const orgId = workspace.id;
   const today = localDay(now);
@@ -28,6 +28,11 @@ export function HomeTodos({ now }: { now: Date }) {
   const [draft, setDraft] = React.useState("");
 
   const list = orderTodos(todos.data?.todos ?? []);
+  // KG-29: bring the to-do picked on the day strip into view.
+  React.useEffect(() => {
+    if (!highlight) return;
+    document.getElementById(`todo-${highlight}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [highlight]);
   if (todos.isError) return null;
 
   const moveToTomorrow = (todo: PublicTodo) => {
@@ -62,7 +67,14 @@ export function HomeTodos({ now }: { now: Date }) {
       ) : (
         <ul className="-mx-2">
           {list.map((todo) => (
-            <li key={todo.id} className="group/todo flex items-start gap-2.5 rounded-sm px-2 py-1.5 hover:bg-hover">
+            <li
+              key={todo.id}
+              id={`todo-${todo.id}`}
+              className={cn(
+                "group/todo flex items-start gap-2.5 rounded-sm px-2 py-1.5 hover:bg-hover",
+                highlight === todo.id && "bg-selected ring-1 ring-primary/40",
+              )}
+            >
               <input
                 type="checkbox"
                 aria-label={`Done: ${todo.text}`}

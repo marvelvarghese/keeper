@@ -747,3 +747,18 @@ the code departed from `design.md`.
   opens" turns the brief off (KG-25's `dayBrief`); Up next and Yesterday stay.
 - Departure from design.md: the route is `POST`, not `GET`, because the
   calendar is read by the app (KG-15) and its events are the request body.
+
+## KG-29 as built
+
+- `lib/day-strip.ts`: a pure scheduler. The free time is the working day
+  (08:00 to 18:00) from now on, rounded up to the quarter hour, between
+  today's timed events (declined and all-day ones left out; any event counts
+  as busy, with or without others). Each open to-do gets 30 minutes, late
+  ones first and then in list order, in the earliest gap long enough;
+  what does not fit today gets no slot.
+- Home → Today draws the hours, the events on top (one with other people
+  opens its notepad; past ones are dimmed), the suggested times underneath
+  and a red line at the time now. Choosing a suggested time picks out its
+  to-do in To do today and brings it into view; choosing it again lets go.
+- Nothing is written to the calendar. The strip is left out when there is
+  neither an event nor an open to-do.
