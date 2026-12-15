@@ -1,4 +1,12 @@
-import type { CreatePageRequest, CreatePageResponse, PublicPage } from "@saas/contracts/pages";
+import type { MarkdownBlock } from "@saas/blocks/markdown";
+import type {
+  AppendBlocksRequest,
+  AppendBlocksResponse,
+  CreatePageRequest,
+  CreatePageResponse,
+  GetPageContentResponse,
+  PublicPage,
+} from "@saas/contracts/pages";
 import type { ActorContext } from "./authz.js";
 
 // pages-worker over the PAGES_WORKER service binding. Its internal paths are
@@ -88,6 +96,90 @@ export async function canReadPage(
     return response.status === 200;
   } catch {
     return false;
+  }
+}
+
+// ── Enhance (KG-4) ───────────────────────────────────────────
+
+/**
+ * Sent on Enhance's writes. pages-worker records it on the version the write
+ * makes (`kp_page_versions.via`), so the page's history shows Enhance and the
+ * version before it can be restored. Attribution, not authority: the write is
+ * still checked as the actor's.
+ */
+export const INTERNAL_CALLER = "meetings-worker";
+
+export type PagesCallResult<T> =
+  | { ok: true; value: T }
+  /** pages-worker answered this status (4xx or 5xx), or null when it could not be reached. */
+  | { ok: false; status: number | null; code: string | null };
+
+async function readEnvelope<T>(response: Response): Promise<PagesCallResult<T>> {
+  if (!response.ok) {
+    let code: string | null = null;
+    try {
+      const body = (await response.json()) as { error?: { code?: unknown } };
+      code = typeof body.error?.code === "string" ? body.error.code : null;
+    } catch {
+      code = null;
+    }
+    return { ok: false, status: response.status, code };
+  }
+  try {
+    const parsed = (await response.json()) as { data?: T };
+    if (parsed.data === undefined) return { ok: false, status: response.status, code: null };
+    return { ok: true, value: parsed.data };
+  } catch {
+    return { ok: false, status: response.status, code: null };
+  }
+}
+
+/** The page's document as blocks (`GET …/pages/{id}/content`), read as the actor. */
+export async function getPageContent(
+  pages: Fetcher,
+  orgPublicId: string,
+  pagePublicId: string,
+  actor: ActorContext,
+  requestId: string,
+): Promise<PagesCallResult<{ blocks: MarkdownBlock[]; seq: number }>> {
+  try {
+    const response = await pages.fetch(pagesUrl(orgPublicId, `/${encodeURIComponent(pagePublicId)}/content`), {
+      method: "GET",
+      headers: actorHeaders(actor, requestId, false),
+    });
+    const result = await readEnvelope<GetPageContentResponse>(response);
+    if (!result.ok) return result;
+    const blocks = Array.isArray(result.value.blocks) ? (result.value.blocks as MarkdownBlock[]) : [];
+    return { ok: true, value: { blocks, seq: result.value.seq } };
+  } catch {
+    return { ok: false, status: null, code: null };
+  }
+}
+
+/**
+ * Append blocks to the page (`POST …/pages/{id}/blocks`) as the actor,
+ * through meetings-worker: with `replaceBlockIds`, they take the place of the
+ * last run's blocks in the same write.
+ */
+export async function appendPageBlocks(
+  pages: Fetcher,
+  orgPublicId: string,
+  pagePublicId: string,
+  actor: ActorContext,
+  requestId: string,
+  body: AppendBlocksRequest,
+): Promise<PagesCallResult<AppendBlocksResponse>> {
+  try {
+    const headers = actorHeaders(actor, requestId, true);
+    headers.set("x-internal-caller", INTERNAL_CALLER);
+    const response = await pages.fetch(pagesUrl(orgPublicId, `/${encodeURIComponent(pagePublicId)}/blocks`), {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+    return await readEnvelope<AppendBlocksResponse>(response);
+  } catch {
+    return { ok: false, status: null, code: null };
   }
 }
 

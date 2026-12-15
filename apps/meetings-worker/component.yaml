@@ -60,6 +60,13 @@ spec:
     WIRING_CLOUDFLARE_R2_STAGE: "secret://ws_P02N2KWX/keeper/stage/WIRING_CLOUDFLARE_R2"
     WIRING_CLOUDFLARE_R2_PROD: "secret://ws_P02N2KWX/keeper/prod/WIRING_CLOUDFLARE_R2"
 
+  # KG-4: the LLM key Enhance uses. Owner-provided — set with
+  # `orun secrets set MEETINGS_LLM_API_KEY --org <workspace> --env <env>`;
+  # nothing here generates it. While it is absent the worker deploys and
+  # Enhance answers 503 llm_not_configured.
+  optionalSecretEnv:
+    MEETINGS_LLM_API_KEY: "secret://ws_P02N2KWX/keeper/{{ .environment }}/MEETINGS_LLM_API_KEY"
+
   subscribe:
     environments:
       - name: dev
@@ -98,6 +105,7 @@ spec:
     owner: sourceplane
     repo: keeper
 
+    runtimeSecrets: "MEETINGS_LLM_API_KEY"
     turboFilter: "@saas/meetings-worker"
     wranglerConfig: wrangler.jsonc
     wranglerTemplate: wrangler.template.jsonc
@@ -118,4 +126,4 @@ spec:
     layer: runtime
     surface: meetings
     runtime: cloudflare
-# orun: redeploy KG-3 20261215T120000Z
+# orun: redeploy KG-4 20261215T150000Z

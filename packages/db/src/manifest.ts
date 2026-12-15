@@ -219,5 +219,23 @@ export const manifest: MigrationManifest = {
       description:
         "Meetings foundation owned by meetings-worker — kg_meetings (one row per meeting page, unique on page_id), kg_transcript_segments, kg_audio_chunks awaiting transcription, and kg_enhance_runs",
     },
+    {
+      id: "240_pages_version_via",
+      context: "pages",
+      path: "240_pages_version_via/up.sql",
+      checksum:
+        "d469b7309044050744e0510ae409f3e5decfbb84b3c69d418b1ca96685124bf1",
+      description:
+        "Page versions name the internal caller a write came through (kp_page_versions.via) — meetings-worker for Enhance, NULL otherwise — so the history shows Enhance and the version before it can be restored",
+    },
+    {
+      id: "250_meetings_enhance_blocks",
+      context: "meetings",
+      path: "250_meetings_enhance_blocks/up.sql",
+      checksum:
+        "051b14d12e1cbd5c29c2d7a8eb668f55fa9f8d702ab894291894fdfb9e8e4f78",
+      description:
+        "Enhance runs record the blocks they wrote (kg_enhance_runs.block_ids and block_hashes) so a re-run replaces its own blocks and notices ones the member edited, plus an index for the one-running-run guard",
+    },
   ],
 };

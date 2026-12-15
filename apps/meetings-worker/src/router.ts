@@ -2,6 +2,7 @@ import type { Uuid } from "@saas/db/ids";
 import { notFoundResponse, type ActorContext } from "./authz.js";
 import type { Env } from "./env.js";
 import { handleGetTranscript, handleStopMeeting, handleUploadAudio } from "./handlers/audio.js";
+import { handleEnhanceMeeting, handleListEnhanceRuns } from "./handlers/enhance.js";
 import { handleHealth } from "./handlers/health.js";
 import {
   handleCreateMeeting,
@@ -43,6 +44,14 @@ const MEETING_ROUTES: readonly MeetingRoute[] = [
   {
     matches: (rest) => rest.length === 1 && rest[0] === "transcript",
     methods: { GET: (ctx, id) => handleGetTranscript(ctx, id) },
+  },
+  {
+    matches: (rest) => rest.length === 1 && rest[0] === "enhance",
+    methods: { POST: (ctx, id) => handleEnhanceMeeting(ctx, id) },
+  },
+  {
+    matches: (rest) => rest.length === 1 && rest[0] === "enhance-runs",
+    methods: { GET: (ctx, id) => handleListEnhanceRuns(ctx, id) },
   },
   {
     // KG-3: `audio/{seq}`; the seq is validated by the handler (422).

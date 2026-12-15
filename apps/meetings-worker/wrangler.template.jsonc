@@ -21,7 +21,9 @@
       "workers_dev": false,
       "vars": {
         "ENVIRONMENT": "stage",
-        "MEETINGS_STT_PROVIDER": "workers-ai"
+        "MEETINGS_STT_PROVIDER": "workers-ai",
+        "MEETINGS_LLM_PROVIDER": "anthropic",
+        "MEETINGS_LLM_MODEL": "claude-opus-5-5"
       },
       // KG-3: the transcription sweeper (src/sweeper.ts). Stands in for the
       // Cloudflare Queue of design §2; see the epic's IMPLEMENTATION-STATUS.
@@ -65,7 +67,9 @@
       "workers_dev": false,
       "vars": {
         "ENVIRONMENT": "prod",
-        "MEETINGS_STT_PROVIDER": "workers-ai"
+        "MEETINGS_STT_PROVIDER": "workers-ai",
+        "MEETINGS_LLM_PROVIDER": "anthropic",
+        "MEETINGS_LLM_MODEL": "claude-opus-5-5"
       },
       // KG-3: the transcription sweeper (src/sweeper.ts). Stands in for the
       // Cloudflare Queue of design §2; see the epic's IMPLEMENTATION-STATUS.

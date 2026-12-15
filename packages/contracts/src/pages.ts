@@ -437,12 +437,28 @@ export interface GetPageContentResponse {
 export interface AppendBlocksRequest {
   blocks: PageBlockInput[];
   afterBlockId?: string;
+  /**
+   * KG-4: blocks this write replaces. The new blocks go where the first of
+   * them still on the page is, and those still there are removed, in one
+   * merge (one version). Ids no longer on the page are skipped; when none is
+   * left this is a plain append. At most 200.
+   */
+  replaceBlockIds?: string[];
 }
 
 export interface AppendBlocksResponse {
   seq: number;
   blockIds: string[];
+  /**
+   * The version this write made (`ver_…`), when it always makes one: a write
+   * through an agent connection or an internal caller such as meetings-worker.
+   * Null (or absent, from older workers) otherwise.
+   */
+  versionId?: string | null;
 }
+
+/** Internal callers pages-worker attributes on page versions (`x-internal-caller`; KG-4). */
+export const PAGE_ATTRIBUTED_INTERNAL_CALLERS = ["meetings-worker"] as const;
 
 export interface UpdateBlockRequest {
   block: PageBlockInput;

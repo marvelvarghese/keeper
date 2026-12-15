@@ -53,7 +53,7 @@ export async function withRepository(
 }
 
 /** A JSON object body of at most `maxBytes`, counted as it arrives; or the refusal. */
-async function readJsonObject(
+export async function readJsonObject(
   request: Request,
   requestId: string,
   maxBytes: number,

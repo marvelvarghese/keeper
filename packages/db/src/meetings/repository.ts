@@ -2,6 +2,11 @@ import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executo
 import { isUniqueViolation } from "../d1/errors.js";
 import type { Uuid } from "../ids/index.js";
 import type {
+  EnhanceRun,
+  FailEnhanceRunInput,
+  StartEnhanceRunInput,
+  StartEnhanceRunOutcome,
+  SucceedEnhanceRunInput,
   AudioChunk,
   PendingAudioChunk,
   PutAudioChunkInput,
@@ -75,6 +80,37 @@ function mapSegment(row: Row): TranscriptSegmentRow {
     speaker: text(row.speaker),
     text: String(row.text ?? ""),
     source: String(row.source),
+  };
+}
+
+/** A JSON array of strings from a TEXT column; anything else is empty. */
+function stringArray(value: unknown): string[] {
+  if (typeof value !== "string" || value.length === 0) return [];
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapEnhanceRun(row: Row): EnhanceRun {
+  return {
+    id: String(row.id),
+    meetingId: String(row.meeting_id),
+    orgId: String(row.org_id),
+    templateId: text(row.template_id),
+    state: String(row.state),
+    model: text(row.model),
+    inputTokens: Number(row.input_tokens ?? 0),
+    outputTokens: Number(row.output_tokens ?? 0),
+    pageVersion: text(row.page_version),
+    error: text(row.error),
+    blockIds: stringArray(row.block_ids),
+    blockHashes: stringArray(row.block_hashes),
+    createdBy: String(row.created_by),
+    createdAt: new Date(String(row.created_at)),
+    updatedAt: new Date(String(row.updated_at)),
   };
 }
 
@@ -455,6 +491,161 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         return { ok: true, value: result.rows.map(mapChunk) };
       } catch {
         return internal("Failed to list chunks of failed meetings");
+      }
+    },
+
+    // ── Enhance runs (KG-4) ──
+
+    async startEnhanceRun(input: StartEnhanceRunInput): Promise<MeetingsResult<StartEnhanceRunOutcome>> {
+      const now = input.now.toISOString();
+      const statements: SqlStatement[] = [
+        {
+          // A worker that died mid-run left it `running`; past the stale
+          // cutoff it no longer holds the meeting.
+          text: `UPDATE kg_enhance_runs SET state = 'failed', error = 'abandoned', updated_at = $3
+                 WHERE org_id = $1 AND meeting_id = $2 AND state = 'running' AND created_at < $4`,
+          params: [input.orgId, input.meetingId, now, input.staleBefore.toISOString()],
+        },
+        {
+          // One running run per meeting. D1 runs a batch alone, so two
+          // concurrent starts cannot both see "none running".
+          text: `INSERT INTO kg_enhance_runs
+                   (id, meeting_id, org_id, template_id, state, model, created_by, created_at, updated_at)
+                 SELECT $1, $2, $3, $4, 'running', $5, $6, $7, $7
+                 WHERE NOT EXISTS (
+                   SELECT 1 FROM kg_enhance_runs
+                   WHERE org_id = $3 AND meeting_id = $2 AND state = 'running'
+                 )
+                 RETURNING *`,
+          params: [input.id, input.meetingId, input.orgId, input.templateId, input.model, input.actor, now],
+        },
+      ];
+      try {
+        const results = await executeBatch(executor, statements);
+        const row = results[1]?.rows[0];
+        return { ok: true, value: row ? { kind: "started", run: mapEnhanceRun(row as Row) } : { kind: "in_progress" } };
+      } catch {
+        return internal("Failed to start enhance run");
+      }
+    },
+
+    async succeedEnhanceRun(input: SucceedEnhanceRunInput): Promise<MeetingsResult<boolean>> {
+      const now = input.now.toISOString();
+      const statements: SqlStatement[] = [
+        {
+          text: `UPDATE kg_enhance_runs
+                 SET state = 'succeeded', model = $3, input_tokens = $4, output_tokens = $5,
+                     page_version = $6, block_ids = $7, block_hashes = $8, error = NULL, updated_at = $9
+                 WHERE org_id = $1 AND id = $2 AND state = 'running'
+                 RETURNING id`,
+          params: [
+            input.orgId,
+            input.runId,
+            input.model,
+            input.inputTokens,
+            input.outputTokens,
+            input.pageVersion,
+            JSON.stringify(input.blockIds),
+            JSON.stringify(input.blockHashes),
+            now,
+          ],
+        },
+        {
+          // metering-worker's table, written as KG-3 writes audio seconds: in
+          // the same batch, idempotent on (org_id, idempotency_key), and only
+          // for a run this batch moved to `succeeded`.
+          text: `INSERT INTO metering_usage_records
+                   (id, org_id, project_id, environment_id, resource_id, metric, quantity, idempotency_key, recorded_at, metadata, created_at)
+                 SELECT $3, $1, NULL, NULL, $4, $5, $6, $7, $8, $9, $8
+                 WHERE EXISTS (
+                   SELECT 1 FROM kg_enhance_runs WHERE org_id = $1 AND id = $2 AND state = 'succeeded' AND updated_at = $8
+                 )
+                 ON CONFLICT (org_id, idempotency_key) DO NOTHING`,
+          params: [
+            input.orgId,
+            input.runId,
+            input.usage.id,
+            input.usage.resourceId,
+            input.usage.metric,
+            input.usage.quantity,
+            input.usage.idempotencyKey,
+            now,
+            JSON.stringify(input.usage.metadata),
+          ],
+        },
+      ];
+      try {
+        const results = await executeBatch(executor, statements);
+        return { ok: true, value: (results[0]?.rowCount ?? 0) > 0 };
+      } catch {
+        return internal("Failed to finish enhance run");
+      }
+    },
+
+    async failEnhanceRun(input: FailEnhanceRunInput): Promise<MeetingsResult<boolean>> {
+      try {
+        const result = await executor.execute<Row>(
+          `UPDATE kg_enhance_runs
+           SET state = 'failed', error = $3, model = COALESCE($4, model),
+               input_tokens = $5, output_tokens = $6, updated_at = $7
+           WHERE org_id = $1 AND id = $2 AND state = 'running'
+           RETURNING id`,
+          [
+            input.orgId,
+            input.runId,
+            input.error,
+            input.model ?? null,
+            input.inputTokens ?? 0,
+            input.outputTokens ?? 0,
+            input.now.toISOString(),
+          ],
+        );
+        return { ok: true, value: result.rowCount > 0 };
+      } catch {
+        return internal("Failed to fail enhance run");
+      }
+    },
+
+    async getEnhanceRun(orgId, runId) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kg_enhance_runs WHERE org_id = $1 AND id = $2`,
+          [orgId, runId],
+        );
+        const row = result.rows[0];
+        return row ? { ok: true, value: mapEnhanceRun(row) } : { ok: false, error: { kind: "not_found" } };
+      } catch {
+        return internal("Failed to read enhance run");
+      }
+    },
+
+    async getLatestSucceededEnhanceRun(orgId, meetingId) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kg_enhance_runs
+           WHERE org_id = $1 AND meeting_id = $2 AND state = 'succeeded'
+           ORDER BY updated_at DESC, id DESC
+           LIMIT 1`,
+          [orgId, meetingId],
+        );
+        return { ok: true, value: result.rows[0] ? mapEnhanceRun(result.rows[0]) : null };
+      } catch {
+        return internal("Failed to read the latest enhance run");
+      }
+    },
+
+    async listEnhanceRuns(orgId, meetingId, limit) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kg_enhance_runs
+           WHERE org_id = $1 AND meeting_id = $2
+           ORDER BY created_at DESC, id DESC
+           LIMIT $3`,
+          [orgId, meetingId, Math.max(1, Math.floor(limit))],
+        );
+        return { ok: true, value: result.rows.map(mapEnhanceRun) };
+      } catch {
+        return internal("Failed to list enhance runs");
       }
     },
   };

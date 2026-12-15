@@ -45,6 +45,13 @@ export interface MergeActor {
   subjectType: string;
   /** When set (`agc_…`), writes `updated_by = agc_…`, an agent version, and a before-state version. */
   agentConnectionId?: string | undefined;
+  /**
+   * The internal worker the write came through (`meetings-worker`; KG-4).
+   * Like an agent write it stores the state before it and a version of its
+   * own (reason `agent`), but the version keeps the person as its actor and
+   * names the worker in `via`. Ignored when `agentConnectionId` is set.
+   */
+  via?: string | undefined;
 }
 
 export interface MergeUpdateInput {
@@ -78,6 +85,11 @@ export interface MergedDoc {
   seq: number;
   /** What the caller lacks: the Yjs diff against its state vector (the whole document if it sent none). */
   update: Uint8Array;
+  /**
+   * The version row this merge wrote, when it always writes one (an agent
+   * connection or an internal caller); null otherwise or when nothing changed.
+   */
+  versionId: string | null;
 }
 
 export interface MergeOptions {
@@ -190,7 +202,7 @@ export async function mergeUpdate(
     }
 
     if (sameBytes(before, after)) {
-      return { ok: true, value: { seq: stored.value.seq, update: diff } };
+      return { ok: true, value: { seq: stored.value.seq, update: diff, versionId: null } };
     }
     if (after.length > PAGE_DOC_MAX_BYTES) return { ok: false, error: "doc_too_large" };
 
@@ -214,11 +226,12 @@ export async function mergeUpdate(
     const now = clock();
     const keep = options.versionRetention ?? PAGE_VERSION_RETENTION;
     const isAgentConnection = Boolean(input.actor.agentConnectionId);
+    const via = isAgentConnection ? undefined : input.actor.via;
     const effectiveActor = input.actor.agentConnectionId ?? input.actor.subjectId;
     const effectiveType = isAgentConnection ? "agent" : input.actor.subjectType;
     let version: SaveDocVersionInput | null = null;
     if (!options.skipVersion) {
-      if (isAgentConnection) {
+      if (isAgentConnection || via !== undefined) {
         const beforeVersion =
           stored.value.stateB64 !== null
             ? {
@@ -229,9 +242,13 @@ export async function mergeUpdate(
                 createdAt: new Date(now.getTime() - 1),
               }
             : undefined;
-        version = beforeVersion
-          ? { id: crypto.randomUUID() as Uuid, reason: "agent", beforeVersion, keep }
-          : { id: crypto.randomUUID() as Uuid, reason: "agent", keep };
+        version = {
+          id: crypto.randomUUID() as Uuid,
+          reason: "agent",
+          keep,
+          ...(beforeVersion ? { beforeVersion } : {}),
+          ...(via !== undefined ? { via } : {}),
+        };
       } else {
         version =
           input.actor.subjectType === "user"
@@ -256,7 +273,11 @@ export async function mergeUpdate(
       now,
       version,
     });
-    if (saved.ok) return { ok: true, value: { seq: saved.value.seq, update: diff } };
+    if (saved.ok) {
+      // A version with no `unlessNewerThan` is always inserted with the batch.
+      const versionId = version && !version.unlessNewerThan ? version.id : null;
+      return { ok: true, value: { seq: saved.value.seq, update: diff, versionId } };
+    }
     if (saved.error.kind === "too_large") return { ok: false, error: "doc_too_large" };
     if (saved.error.kind !== "conflict") return { ok: false, error: "internal" };
     // Lost the race (or the page was trashed meanwhile): read again and redo.
@@ -565,6 +586,11 @@ export async function readPageContent(
 /**
  * Appends `blocks` at the end of the page or immediately after `afterBlockId`,
  * touching only the inserted nodes and merging through `mergeUpdate`.
+ *
+ * With `replaceBlockIds` (KG-4, Enhance run again), the blocks go where the
+ * first of those blocks still on the page is, and those blocks are removed in
+ * the same merge; when none of them is on the page any more, this is a plain
+ * append (`afterBlockId`, or the end).
  */
 export async function appendBlocks(
   db: SqlExecutor,
@@ -573,15 +599,16 @@ export async function appendBlocks(
     pageId: Uuid;
     blocks: PageBlockInput[];
     afterBlockId?: string | undefined;
+    replaceBlockIds?: string[] | undefined;
     actor: MergeActor;
   },
   options: MergeOptions = {},
-): Promise<MergeResult<{ seq: number; blockIds: string[] }>> {
+): Promise<MergeResult<{ seq: number; blockIds: string[]; versionId: string | null }>> {
   let loaded = await loadDoc(db, input, options);
   if (!loaded.ok) return loaded;
   if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
   if (input.blocks.length === 0) {
-    return { ok: true, value: { seq: loaded.value.seq, blockIds: [] } };
+    return { ok: true, value: { seq: loaded.value.seq, blockIds: [], versionId: null } };
   }
 
   // Never create a root `<blockGroup>` inside appendBlocks: if the page is
@@ -630,7 +657,24 @@ export async function appendBlocks(
   }
 
   const fragment = doc.getXmlFragment(PAGE_DOC_FRAGMENT);
-  if (input.afterBlockId !== undefined) {
+  const replaceIds = input.replaceBlockIds ?? [];
+  const replaceRoot = replaceIds.length > 0 ? rootBlockGroup(fragment) : null;
+  const firstReplaced = replaceRoot
+    ? replaceIds.map((id) => findBlockContainer(replaceRoot, id)).find((found) => found !== null) ?? null
+    : null;
+  if (replaceRoot && firstReplaced) {
+    // KG-4: the new blocks take the place of the first replaced block still on
+    // the page, and every replaced block still there is removed, in the one
+    // transaction, so the page gets one version for the whole replacement.
+    // Ids no longer on the page are skipped.
+    doc.transact(() => {
+      firstReplaced.parentGroup.insert(firstReplaced.index, built!.toArray().map(cloneXmlNode));
+      for (const id of replaceIds) {
+        const found = findBlockContainer(replaceRoot, id);
+        if (found) found.parentGroup.delete(found.index, 1);
+      }
+    });
+  } else if (input.afterBlockId !== undefined) {
     const root = rootBlockGroup(fragment);
     if (!root) return { ok: false, error: "block_not_found" };
     const found = findBlockContainer(root, input.afterBlockId);
@@ -661,7 +705,7 @@ export async function appendBlocks(
     options,
   );
   if (!merged.ok) return merged;
-  return { ok: true, value: { seq: merged.value.seq, blockIds } };
+  return { ok: true, value: { seq: merged.value.seq, blockIds, versionId: merged.value.versionId } };
 }
 
 /**

@@ -1,3 +1,4 @@
+import { PAGE_ATTRIBUTED_INTERNAL_CALLERS } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createPagesRepository } from "@saas/db/pages";
@@ -9,6 +10,8 @@ import {
   handleListAgentConnections,
   handleResolveAgentToken,
   handleRevokeAgentConnection,
+  INTERNAL_CALLER_HEADER,
+  INTERNAL_HOST,
   isInternalMcpRequest,
 } from "./handlers/agent-connections.js";
 import {
@@ -63,11 +66,30 @@ function resolveRequestId(request: Request): string {
   return generateRequestId();
 }
 
+/**
+ * Internal workers whose writes are attributed on the page's versions (KG-4).
+ * mcp-worker also sends `x-internal-caller`, but its writes are attributed to
+ * the agent connection they carry, so it is not listed here.
+ */
+export const ATTRIBUTED_INTERNAL_CALLERS: ReadonlySet<string> = new Set(PAGE_ATTRIBUTED_INTERNAL_CALLERS);
+
 function resolveActor(request: Request): ActorContext | null {
   const subjectId = request.headers.get("x-actor-subject-id");
   const subjectType = request.headers.get("x-actor-subject-type");
   if (!subjectId || !subjectType) return null;
-  return { subjectId, subjectType };
+  const actor: ActorContext = { subjectId, subjectType };
+  // Attribution, never authority: the actor's access is checked exactly as
+  // for any other request. An agent connection's attribution wins over it.
+  const caller = request.headers.get(INTERNAL_CALLER_HEADER);
+  if (
+    caller !== null &&
+    ATTRIBUTED_INTERNAL_CALLERS.has(caller) &&
+    request.headers.get("x-agent-connection-id") === null &&
+    new URL(request.url).hostname === INTERNAL_HOST
+  ) {
+    actor.via = caller;
+  }
+  return actor;
 }
 
 /**

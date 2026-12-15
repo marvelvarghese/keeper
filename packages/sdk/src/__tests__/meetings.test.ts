@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { Keeper, type PublicMeeting } from "../index.js";
+import { Keeper, type PublicEnhanceRun, type PublicMeeting } from "../index.js";
 
 function mockFetch(status: number, data: unknown) {
   return vi.fn(async (_url: string, _init?: RequestInit) =>
@@ -136,5 +136,46 @@ describe("client.meetings audio and transcript (KG-3)", () => {
     expect(parsed.pathname).toBe(`/v1/organizations/org_1/meetings/${meeting.id}/transcript`);
     expect(parsed.searchParams.get("limit")).toBe("2");
     expect(parsed.searchParams.get("cursor")).toBe("c=");
+  });
+
+  const run: PublicEnhanceRun = {
+    id: "enh_0123456789abcdef0123456789abcdef",
+    meetingId: meeting.id,
+    state: "succeeded",
+    model: "claude-opus-5-5",
+    inputTokens: 1200,
+    outputTokens: 300,
+    pageVersion: "ver_0123456789abcdef0123456789abcdef",
+    blockIds: ["b1", "b2"],
+    error: null,
+    createdBy: "usr_1",
+    createdAt: "2026-12-15T00:00:00.000Z",
+    updatedAt: "2026-12-15T00:00:01.000Z",
+  };
+
+  it("enhances a meeting, with confirm when asked", async () => {
+    const fetchImpl = mockFetch(200, { run, meeting });
+    const res = await client(fetchImpl).meetings.enhance("org_1", meeting.id, { confirm: true });
+    expect(res.run).toEqual(run);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`https://api.example.com/v1/organizations/org_1/meetings/${meeting.id}/enhance`);
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ confirm: true });
+  });
+
+  it("enhances with an empty body by default", async () => {
+    const fetchImpl = mockFetch(200, { run, meeting });
+    await client(fetchImpl).meetings.enhance("org_1", meeting.id);
+    const [, init] = fetchImpl.mock.calls[0]!;
+    expect(JSON.parse(String(init?.body))).toEqual({});
+  });
+
+  it("lists enhance runs", async () => {
+    const fetchImpl = mockFetch(200, { runs: [run] });
+    const res = await client(fetchImpl).meetings.listEnhanceRuns("org_1", meeting.id);
+    expect(res.runs).toEqual([run]);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`https://api.example.com/v1/organizations/org_1/meetings/${meeting.id}/enhance-runs`);
+    expect(init?.method).toBe("GET");
   });
 });

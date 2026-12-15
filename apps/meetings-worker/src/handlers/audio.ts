@@ -75,7 +75,7 @@ function parseAudioType(header: string | null): string | null {
  * The policy check comes before this. Anything else — no such meeting,
  * another organization's, a page the actor cannot open — answers 404.
  */
-async function accessibleMeeting(
+export async function accessibleMeeting(
   ctx: RouteContext,
   bindings: MeetingRouteEnv,
   repo: MeetingsRepository,

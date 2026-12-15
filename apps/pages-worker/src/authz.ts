@@ -23,6 +23,14 @@ export interface ActorContext {
   subjectType: string;
   /** Present when the request is acting on behalf of an agent connection. */
   agent?: AgentContext;
+  /**
+   * The allow-listed internal worker the request came through
+   * (`meetings-worker` for Enhance; KG-4). Content writes record it on the
+   * version they make (`kp_page_versions.via`). Only ever set from
+   * `x-internal-caller` on a request to the internal host: api-edge never
+   * forwards that header (it builds the forwarded headers from an allow-list).
+   */
+  via?: string;
 }
 
 /** The bindings a page route needs, proven present. */

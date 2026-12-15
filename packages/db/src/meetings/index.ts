@@ -17,6 +17,11 @@ export type {
   StoreChunkTranscriptInput,
   TranscriptPageParams,
   TranscriptPage,
+  EnhanceRun,
+  StartEnhanceRunInput,
+  StartEnhanceRunOutcome,
+  SucceedEnhanceRunInput,
+  FailEnhanceRunInput,
 } from "./types.js";
 
 export { createMeetingsRepository } from "./repository.js";
