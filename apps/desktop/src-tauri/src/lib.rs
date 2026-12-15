@@ -297,12 +297,17 @@ pub fn run() {
                 .and_then(|urls| urls.iter().rev().find_map(|u| deep_link_target(&base, u)))
                 .unwrap_or_else(|| base.clone());
 
-            WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::External(start))
+            let builder = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::External(start))
+                .initialization_script(shell_marker());
+            // Desktop only: on a phone a size makes the webview lay the page
+            // out at that width (1200 pt on iOS showed the desktop layout's
+            // left edge); there the window is the screen.
+            #[cfg(desktop)]
+            let builder = builder
                 .title("Memorize")
                 .inner_size(1200.0, 800.0)
-                .min_inner_size(480.0, 360.0)
-                .initialization_script(shell_marker())
-                .build()?;
+                .min_inner_size(480.0, 360.0);
+            builder.build()?;
 
             let handle = app.handle().clone();
             let link_base = base.clone();

@@ -65,6 +65,9 @@ export function isDesktopApp(globals: DesktopGlobals | null | undefined = curren
   return Boolean(globals.__TAURI_INTERNALS__ || globals.__TAURI__ || globals.__KEEPER_DESKTOP__);
 }
 
+/** The class `<html>` carries inside the phone app (KG-13): globals.css pads the safe area under it. */
+export const PHONE_SHELL_CLASS = "keeper-phone";
+
 /** The platforms the shell runs on as a phone app (KG-13). */
 export const PHONE_PLATFORMS: readonly string[] = ["ios", "android"];
 
