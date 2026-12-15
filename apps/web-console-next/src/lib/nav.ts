@@ -54,5 +54,7 @@ export function isNavActive(pathname: string, href: string): boolean {
 export function screenTitle(pathname: string): string {
   const segments = pathname.split("/").filter(Boolean);
   if (segments[0] !== "w" || segments.length < 3) return "";
-  return segments[2] === "home" ? "Home" : "";
+  if (segments[2] === "home") return "Home";
+  if (segments[2] === "pages") return "All pages";
+  return "";
 }

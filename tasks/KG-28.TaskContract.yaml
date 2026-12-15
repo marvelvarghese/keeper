@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-28
+spec:
+  goal: "Your day: a brief of the member's day on Home that is rewritten only when its inputs change, with the next meeting and yesterday in short."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/contracts"
+    - "default/keeper/contracts-tests"
+    - "default/keeper/sdk"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-meetings/epic.yaml"
+    - "tasks/KG-28.TaskContract.yaml"
+  doneWhen:
+    - "GET /day answers the brief with links, the next meeting with last time's decisions, and yesterday in short"
+    - "the inputs are hashed; the brief is rewritten only when the hash changes, and each rewrite records what changed"
+    - "with no LLM configured the brief comes from a fixed template; tokens are metered as meeting.llm_tokens"
+    - "the member can turn the brief off in Settings; tests cover the hash, the template and the route"
+  gates: []

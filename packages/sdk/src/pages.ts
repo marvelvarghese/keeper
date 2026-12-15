@@ -8,11 +8,14 @@ import type {
   LinkPreviewResponse,
   ListFavoritesResponse,
   ListPageBlocksResponse,
+  LibrarySort,
+  ListLibraryResponse,
   ListPagesResponse,
   ListRecentsResponse,
   ListTrashResponse,
   MergePageDocRequest,
   MergePageDocResponse,
+  PublicLibraryPage,
   PublicPage,
   PurgePageResponse,
   PutFavoriteResponse,
@@ -57,6 +60,24 @@ export interface ListRecentsQuery {
  * `nextCursor` is `null` when there is nothing more; otherwise pass it back
  * as `query.cursor`.
  */
+/** Query for {@link PagesClient.library} (KG-23). */
+export interface LibraryQuery {
+  /** `edited` (newest first, the default) or `title` (A to Z). */
+  sort?: LibrarySort;
+  /** Only pages the caller created. */
+  mine?: boolean;
+  /** Only pages under (or being) this top-level page. */
+  root?: string;
+  /** Page size (server default 50, at most 100). */
+  limit?: number;
+  cursor?: string;
+}
+
+export interface LibraryPageResult {
+  pages: PublicLibraryPage[];
+  nextCursor: string | null;
+}
+
 export interface PagesPage {
   pages: PublicPage[];
   nextCursor: string | null;
@@ -163,6 +184,21 @@ export class PagesClient {
    * One page's children in sidebar order (each with `hasChildren`), or the
    * top level. Cursor-paged: see {@link PagesPage}.
    */
+  /** Every page the caller can open, flat and sorted: the library (KG-23). */
+  async library(orgId: string, query: LibraryQuery = {}, opts: RequestOptions = {}): Promise<LibraryPageResult> {
+    const params: Record<string, string | number | undefined> = { all: "1" };
+    if (query.sort !== undefined) params.sort = query.sort;
+    if (query.mine) params.mine = "1";
+    if (query.root !== undefined) params.root = query.root;
+    if (query.limit !== undefined) params.limit = query.limit;
+    if (query.cursor !== undefined) params.cursor = query.cursor;
+    const { data, meta } = await this.transport.requestWithEnvelope<ListLibraryResponse>(
+      { method: "GET", path: `${orgPath(orgId)}/pages`, query: params },
+      opts,
+    );
+    return { pages: data.pages, nextCursor: meta.cursor ?? null };
+  }
+
   async list(
     orgId: string,
     query: ListPagesQuery = {},

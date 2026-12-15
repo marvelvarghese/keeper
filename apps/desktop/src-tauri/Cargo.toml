@@ -33,7 +33,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# KG-20: the menu bar (macOS) or tray (Windows, Linux) icon that keeps the
+# app watching for calls with its window closed.
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-deep-link = "2"
 # tauri::generate_context! expands to code that names these crates.
 serde = { version = "1", features = ["derive"] }
@@ -56,6 +58,8 @@ tauri-plugin-global-shortcut = "2"
 # handed to the running one's deep-link handler instead.
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-window-state = "2"
+# KG-20: "Open at login", so the app is there to notice a call.
+tauri-plugin-autostart = "2"
 # On-device transcription (keeper-meetings KG-12): whisper.cpp and the
 # opt-in model download. Desktop only: the phones upload their audio as the
 # browser does (KG-13; whisper.cpp on Android and iOS is a later step).

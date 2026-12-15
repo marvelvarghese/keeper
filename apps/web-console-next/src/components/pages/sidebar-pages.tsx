@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, FileText, Link2, MoreHorizontal, Pencil, Plus, Star, StarOff, Trash2 } from "lucide-react";
+import { ChevronRight, FileText, Library, Link2, MoreHorizontal, Pencil, Plus, Star, StarOff, Trash2 } from "lucide-react";
 import type { PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import {
@@ -19,7 +19,7 @@ import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { dropZoneAt, pageTitle, resolveDrop, type DropZone } from "@/lib/page-tree";
-import { pageIdFromPath, pagePath } from "@/lib/routes";
+import { pageIdFromPath, pagePath, workspacePagesPath } from "@/lib/routes";
 import { useHeldOffline } from "@/components/app/use-offline-set";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
 import { TrashPopover } from "./trash-popover";
@@ -125,6 +125,7 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
         >
           <Level parentId={null} depth={0} onAddFirst={() => void addTopLevel()} />
         </div>
+        <AllPagesRow slug={workspace.slug} onNavigate={onNavigate} />
       </section>
       <div className="mt-2 space-y-px">
         <TrashPopover onNavigate={onNavigate} />
@@ -544,5 +545,26 @@ function RowMenu({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** KG-23: under the tree, the way to every page at once. */
+function AllPagesRow({ slug, onNavigate }: { slug: string; onNavigate?: (() => void) | undefined }) {
+  const pathname = usePathname() ?? "";
+  const href = workspacePagesPath(slug);
+  const current = pathname.replace(/\/+$/, "") === href;
+  return (
+    <Link
+      href={href}
+      onClick={() => onNavigate?.()}
+      aria-current={current ? "page" : undefined}
+      className={cn(
+        "flex h-[30px] w-full items-center gap-2 rounded-sm px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-hover active:bg-selected touch:h-10 touch:gap-3 touch:text-[15px]",
+        current && "bg-selected text-foreground hover:bg-selected",
+      )}
+    >
+      <Library className="h-[18px] w-[18px] shrink-0 text-faint" aria-hidden />
+      <span className="truncate">All pages</span>
+    </Link>
   );
 }

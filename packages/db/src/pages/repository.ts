@@ -10,6 +10,7 @@ import type {
   CreateFileInput,
   CreatePageInput,
   Favorite,
+  LibraryPage,
   Page,
   PageCrumb,
   PageFile,
@@ -707,6 +708,66 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         return { ok: true, value: result.rowCount > 0 };
       } catch {
         return internal("Failed to check page ancestry");
+      }
+    },
+
+    async listLibrary(orgId, opts): Promise<PagesResult<LibraryPage[]>> {
+      try {
+        const values: unknown[] = [orgId];
+        const param = (value: unknown) => {
+          values.push(value);
+          return "$" + values.length;
+        };
+        let ctes = `WITH RECURSIVE tops(id, root_id) AS (
+            SELECT id, id FROM kp_pages WHERE org_id = $1 AND parent_id IS NULL AND trashed_at IS NULL
+            UNION ALL
+            SELECT c.id, tops.root_id FROM kp_pages c JOIN tops ON c.parent_id = tops.id
+            WHERE c.org_id = $1 AND c.trashed_at IS NULL
+          )`;
+        const where: string[] = ["p.org_id = $1", "p.kind IN ('page', 'database')"];
+        if (opts.confinedTo) {
+          const root = param(opts.confinedTo);
+          ctes += `, sub(id) AS (
+            SELECT id FROM kp_pages WHERE org_id = $1 AND id = ${root} AND trashed_at IS NULL
+            UNION
+            SELECT c.id FROM kp_pages c JOIN sub ON c.parent_id = sub.id WHERE c.org_id = $1
+          )`;
+          where.push("p.id IN (SELECT id FROM sub)");
+        }
+        if (opts.createdBy) where.push(`p.created_by = ${param(opts.createdBy)}`);
+        if (opts.rootId) where.push(`t.root_id = ${param(opts.rootId)}`);
+        const byTitle = opts.sort === "title";
+        const key = byTitle ? "LOWER(p.title)" : "p.updated_at";
+        if (opts.after) {
+          const k = param(opts.after.key);
+          const id = param(opts.after.id);
+          where.push(
+            byTitle
+              ? `(${key} > ${k} OR (${key} = ${k} AND p.id > ${id}))`
+              : `(${key} < ${k} OR (${key} = ${k} AND p.id < ${id}))`,
+          );
+        }
+        const order = byTitle ? `${key} ASC, p.id ASC` : `${key} DESC, p.id DESC`;
+        const limit = param(opts.limit);
+        const result = await executor.execute<Row>(
+          `${ctes} ${PAGE_SELECT}, t.root_id AS root_id, r.title AS root_title, ${key} AS sort_key
+           FROM kp_pages p JOIN tops t ON t.id = p.id JOIN kp_pages r ON r.id = t.root_id AND r.org_id = p.org_id
+           WHERE ${where.join(" AND ")}
+           ORDER BY ${order}
+           LIMIT ${limit}`,
+          values,
+        );
+        return {
+          ok: true,
+          value: result.rows.map((row) => ({
+            ...mapPage(row),
+            rootId: row.root_id as string,
+            rootTitle: row.root_title as string,
+            sortKey: String(row.sort_key ?? ""),
+          })),
+        };
+      } catch {
+        return internal("Failed to list the library");
       }
     },
 

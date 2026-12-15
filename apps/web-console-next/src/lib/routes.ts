@@ -43,6 +43,11 @@ export function isInvitePath(path: string | null | undefined): boolean {
   return isInviteToken(pathname.slice(INVITE_PATH_PREFIX.length));
 }
 
+/** KG-23: every page the member can open, in one table. */
+export function workspacePagesPath(slug: string): string {
+  return `${workspacePath(slug)}/pages`;
+}
+
 /** One page: `/w/<slug>/p/<pageId>`. */
 export function pagePath(slug: string, pageId: string): string {
   return `${workspacePath(slug)}/p/${encodeURIComponent(pageId)}`;

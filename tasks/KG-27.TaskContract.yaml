@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-27
+spec:
+  goal: "To do today: to-dos per member, taken from Enhance's action items that name the member, added by hand, ticked off or moved to tomorrow."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/contracts"
+    - "default/keeper/contracts-tests"
+    - "default/keeper/sdk"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-meetings/epic.yaml"
+    - "tasks/KG-27.TaskContract.yaml"
+  doneWhen:
+    - "kg_todos stores to-dos per member with their source page and timestamp"
+    - "Enhance turns action items naming the member into to-dos once per run"
+    - "Home lists today's open to-dos with done, move to tomorrow (with Undo), add, and a button that opens the source"
+    - "routes, repository and app tests pass"
+  gates: []

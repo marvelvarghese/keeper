@@ -12,8 +12,10 @@ the code departed from `design.md`.
 | KG4 — record offline | KG-10 in review: create, record, stop and enhance offline through the outbox; stage check after merge | |
 | KG5 — the desktop app records calls | in progress: KG-11 (native capture, `keeper-audio`) in review — compiled and unit-tested by CI only; a real Zoom/Teams call on macOS and Windows not yet recorded. KG-12 (on-device transcription, whisper-rs; the device-transcript route) in review, on KG-11's branch — Rust compiled by CI only; a meeting transcribed offline on a real machine not yet run | |
 | KG6 — the phone app | in progress: KG-13 (iOS and Android from the desktop crate; native mic recording with the screen locked; CI simulator and debug builds) in review, on KG-12's branch — Rust, Swift and Kotlin compiled by CI only; the static-export spike builds but the KG-D fallback (load the hosted app) is taken; a ten-minute screen-locked meeting on real phones not yet recorded | |
-| KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) in review — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365) not started | |
+| KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365) not started | |
+| KG9 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | | |
+| KG9 — your day, the meetings calendar and the library | in progress: KG-22 (the spec) merged; KG-23 (All pages) in review | #73 |
 
 ## Verified on stage
 
@@ -621,4 +623,20 @@ the code departed from `design.md`.
   meetings-worker 9 new, app 16 new, SDK 4 new, edge allowlist cases.
 - **Known not done:** removing a member's calendar rows when they leave the
   workspace; a separate Google OAuth client per environment.
+
+## KG-23 as built
+
+- `GET /pages?all=1` (pages-worker `listLibrary`): every live page and
+  database (not database rows, not pages under a trashed page), each with its
+  top-level page, sorted by last edit or title, filtered by `mine=1` and
+  `root=`, paged by an opaque (sort key, id) cursor; an agent sees only its
+  subtree. One recursive query over the workspace's tree per call; fine at
+  today's sizes, to revisit with a materialized root column if a workspace's
+  tree grows past a few thousand pages.
+- The app's `/w/<slug>/pages` and an *All pages* row under the sidebar tree.
+  The Meetings chip tells meeting pages apart from the workspace's first 100
+  meetings (design §16 said a join on `kg_meetings`; pages-worker keeps to its
+  own tables instead). Bulk *Add to favorites* and *Move to trash* go through
+  the outbox like every other page action; Undo restores.
+- Not offline: the library needs the network, like the other server lists.
 

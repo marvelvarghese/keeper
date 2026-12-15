@@ -339,3 +339,71 @@ that reason.
 - Video recording.
 - Writing to calendars or sending follow-up email (an agent can draft one
   from the notes over MCP).
+
+## 16. Your day, the meetings calendar and the library (KG9)
+
+The redesign keeps the app as it is (the 240px sidebar, the 44px top bar,
+the 900px page column, the meeting bar and the transcript panel, the
+settings dialog and the ⌘K search) and adds what the design canvas
+(*Keeper app redesign*, the "live app polished" pass) shows on top of it.
+Every new surface uses the app's existing tokens and primitives
+(`globals.css`, `components/ui`); nothing restyles what exists.
+
+- **The library (KG-23).** `/w/<slug>/pages` lists every page the member
+  can open in one table: title, section (the top-level ancestor), owner,
+  last edited. It filters by kind (pages, meetings), by "owned by me" and by
+  section, sorts by title or last edited, and selects rows to favourite or
+  move to the trash with Undo. pages-worker answers a flat list
+  (`GET /pages?all=1&sort=&kind=&mine=&root=`), paged by cursor; meeting
+  pages are told apart by a join on `kg_meetings.page_id`.
+- **The meetings calendar (KG-24).** `/w/<slug>/meetings` is a week
+  (Monday–Friday, 08:00–18:00) built from the connected calendar's events
+  (KG-15's events route, at most 8 days) and the workspace's meetings in the
+  same window (`GET /meetings?from=&to=`). An event that has a meeting page
+  links to it; one that does not offers *Take notes*. A side panel shows the
+  selected event and, under the week, *Waiting for notes* lists this week's
+  meetings that are `ready` with no Enhance run. The sidebar gets a
+  *Meetings* row whose count is that list's length.
+- **Meeting settings (KG-25).** Per member: record automatically (for one
+  event, or every event two or more people accept), a default notes template,
+  and a template per event. Stored in `kg_member_prefs` and
+  `kg_event_prefs`. The app's one-shot `requestRecordOnOpen` becomes the
+  path these preferences use. Settings gains *Meetings and calendars*
+  (calendar accounts, the rules, the default template, device
+  transcription), and the Meetings page opens the same controls in its side
+  panel. Recording still always needs the page open; nothing records without
+  the app.
+- **Provenance in enhanced notes (KG-26).** The prompt asks the model to end
+  each line drawn from the transcript with its timestamp (`[mm:ss]`); the
+  markdown guard keeps only timestamps inside the meeting's length. Lines
+  Enhance writes carry BlockNote's `gray` text colour; the member's own lines
+  keep theirs. A timestamp is a link (`#t=mm:ss`) that opens the transcript
+  panel at that segment and highlights it.
+- **To-dos (KG-27).** `kg_todos` (org, member, text, source page, source
+  timestamp, due day, done, created). Enhance's *Action items* that name the
+  member become to-dos for that member; the member adds their own, ticks them
+  off, or moves one to tomorrow. Home lists today's open to-dos with a button
+  that opens where each came from.
+- **Your day (KG-28).** `GET /day` answers a short brief (three to five
+  sentences, each with links to the pages and meetings it rests on), the next
+  meeting with what was decided last time, and *Yesterday, in short*. The
+  brief is computed from today's events, the member's open to-dos, yesterday's
+  meetings and pages edited since yesterday; the inputs are hashed and the
+  brief is rewritten only when the hash changes, so it is current the moment
+  something changes and costs nothing when nothing did. Each rewrite records
+  what changed (`kg_day_changes`). With no LLM configured (stage today) the
+  brief is written from a fixed template over the same inputs. The member can
+  turn the brief off in Settings. Tokens are metered as
+  `meeting.llm_tokens`.
+- **The day strip (KG-29).** Home draws today from 08:00 to 18:00: the
+  calendar's events, and a suggested slot for each open to-do placed in the
+  free time between them (an estimate per to-do, earliest gap first). It is
+  computed in the app; nothing is written to the calendar (§15).
+- **Polish (KG-30).** Trashed pages are purged after 30 days by a scheduled
+  handler in pages-worker, and the trash popover shows the days left. Search
+  gains filters for pages and meetings. First-run setup adds a *Connect your
+  calendar* step after naming the workspace.
+
+Not in KG9: blocking suggested time in the calendar (it would need write
+scope, §15), a full-text search over page content (keeper-core KP5), and
+cross-meeting answers (KG8).

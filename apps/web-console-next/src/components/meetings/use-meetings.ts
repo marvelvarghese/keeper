@@ -137,7 +137,10 @@ export function useTranscript(orgId: string, meetingId: string, enabled: boolean
  * still shows the first time).
  */
 export interface CreateMeetingFrom {
-  event: CalendarEvent;
+  /** KG-15: the calendar event the meeting is for. */
+  event?: CalendarEvent;
+  /** KG-20: a title when there is no event ("Zoom call"). */
+  title?: string;
   record?: boolean;
 }
 
@@ -154,9 +157,13 @@ export function useCreateMeeting(orgId: string, workspaceSlug: string) {
     const pageId = newClientPageId();
     const meetingId = newClientMeetingId();
     const now = new Date();
-    const title = from ? meetingTitleFor(from.event) : defaultMeetingTitle(now);
-    const calendarEvent = from ? meetingCalendarEvent(from.event) : undefined;
-    const firstLines = from ? [attendeesLine(from.event)].filter((l): l is string => l !== null) : [];
+    const title = from?.event
+      ? meetingTitleFor(from.event)
+      : from?.title?.trim()
+        ? `${from.title.trim().slice(0, 200)} ${now.toISOString().slice(0, 10)}`
+        : defaultMeetingTitle(now);
+    const calendarEvent = from?.event ? meetingCalendarEvent(from.event) : undefined;
+    const firstLines = from?.event ? [attendeesLine(from.event)].filter((l): l is string => l !== null) : [];
     const userId = qc.getQueryData<AuthUser>(qk.profile())?.id ?? null;
     const pageOp: OutboxOp = { kind: "page.create", id: pageId, parentId: null, title };
     try {
@@ -183,7 +190,7 @@ export function useCreateMeeting(orgId: string, workspaceSlug: string) {
         calendarEvent ? { kind: "meeting.create", id: meetingId, pageId, calendarEvent } : { kind: "meeting.create", id: meetingId, pageId },
         { label: title },
       );
-      if (from) qc.setQueryData(qk.meetingByCalendarEvent(orgId, from.event.key), meeting);
+      if (from?.event) qc.setQueryData(qk.meetingByCalendarEvent(orgId, from.event.key), meeting);
       if (from?.record) requestRecordOnOpen(pageId);
       void qc.invalidateQueries({ queryKey: qk.meetings(orgId), refetchType: "none" });
       router.push(pagePath(workspaceSlug, pageId));

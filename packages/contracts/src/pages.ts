@@ -140,6 +140,20 @@ export interface PublicPage {
 }
 
 /** One step of a breadcrumb: an ancestor, outermost first. */
+/** How the library (KG-23) orders pages. */
+export const LIBRARY_SORTS = ["edited", "title"] as const;
+export type LibrarySort = (typeof LIBRARY_SORTS)[number];
+
+/** A page in the library: the page and the top-level page it sits under. */
+export interface PublicLibraryPage extends PublicPage {
+  root: { id: string; title: string };
+}
+
+/** `GET /v1/organizations/{org}/pages?all=1` */
+export interface ListLibraryResponse {
+  pages: PublicLibraryPage[];
+}
+
 export interface PublicPageCrumb {
   id: string;
   title: string;

@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-23
+spec:
+  goal: "All pages: a library of every page the member can open, filtered, sorted, favourited and trashed in bulk."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/contracts"
+    - "default/keeper/contracts-tests"
+    - "default/keeper/sdk"
+    - "default/keeper/pages-worker"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/pages-worker-tests"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-meetings/epic.yaml"
+    - "tasks/KG-23.TaskContract.yaml"
+  doneWhen:
+    - "pages-worker answers GET /pages?all=1 with sort (title, edited), kind (page, meeting), mine and root filters, cursor paged, and only pages the member can open"
+    - "/w/<slug>/pages shows the table; the sidebar has an All pages row"
+    - "selected rows are favourited or moved to the trash, and Undo restores them"
+    - "tests cover the list query, its filters and the app's selection logic"
+  gates: []

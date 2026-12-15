@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-26
+spec:
+  goal: "Enhanced notes show which lines Enhance wrote and where in the meeting each came from."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-meetings/epic.yaml"
+    - "tasks/KG-26.TaskContract.yaml"
+  doneWhen:
+    - "the prompt asks for a [mm:ss] timestamp after each line drawn from the transcript; the guard drops timestamps outside the meeting"
+    - "blocks Enhance writes are grey; the member's own blocks are untouched"
+    - "a timestamp opens the transcript panel at that segment and highlights it"
+    - "prompt, guard and app link tests pass"
+  gates: []

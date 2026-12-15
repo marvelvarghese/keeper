@@ -11,9 +11,16 @@ import { denied, isAllowed, requireBindings } from "../authz.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId, parseFilePublicId, parsePagePublicId } from "../ids.js";
-import { decodePositionCursor, encodePositionCursor, parsePageParams } from "../pagination.js";
+import {
+  decodeKeyCursor,
+  decodePositionCursor,
+  encodeKeyCursor,
+  encodePositionCursor,
+  parseLimit,
+  parsePageParams,
+} from "../pagination.js";
 import { keyAfter, keyBetween } from "../positions.js";
-import { toPublicCrumb, toPublicPage } from "../present.js";
+import { toPublicCrumb, toPublicLibraryPage, toPublicPage } from "../present.js";
 import {
   appendFileEvent,
   appendPageEvent,
@@ -229,12 +236,65 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
 
 // ── GET /pages?parent=<id|root> ──────────────────────────────
 
+/**
+ * `GET /pages?all=1` (KG-23): every page the member can open, flat, sorted by
+ * last edit or title, filtered to the member's own pages or one top-level
+ * page, paged by an opaque (sort key, id) cursor.
+ */
+async function listLibrary(
+  ctx: RouteContext,
+  url: URL,
+  bindings: Exclude<ReturnType<typeof requireBindings>, Response>,
+): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const fields: Fields = {};
+  const sortParam = url.searchParams.get("sort") ?? "edited";
+  if (sortParam !== "edited" && sortParam !== "title") fields.sort = ["Must be edited or title"];
+  const limit = parseLimit(url);
+  if (!limit.ok) fields[limit.field] = [limit.reason];
+  const mine = url.searchParams.get("mine");
+  if (mine !== null && mine !== "1") fields.mine = ["Must be 1 when given"];
+  const rootParam = url.searchParams.get("root");
+  const rootId = rootParam === null ? undefined : parsePagePublicId(rootParam);
+  if (rootId === null) fields.root = ["Must be a page id"];
+  const cursorParam = url.searchParams.get("cursor");
+  const after = cursorParam === null ? undefined : decodeKeyCursor(cursorParam);
+  if (after === null) fields.cursor = ["Is not a cursor this list issued"];
+  if (Object.keys(fields).length > 0 || !limit.ok) return validationError(requestId, fields);
+  const sort = sortParam as "edited" | "title";
+
+  return withDatabase(bindings.db, requestId, async (repo) => {
+    const confinedTo = actor.agent?.rootPageId ?? undefined;
+    const [allowed, listed] = await Promise.all([
+      isAllowed(bindings, actor, orgId, "page.read", requestId),
+      repo.listLibrary(orgId, {
+        sort,
+        limit: limit.value + 1,
+        ...(after ? { after } : {}),
+        ...(mine === "1" ? { createdBy: effectiveActorId(actor) } : {}),
+        ...(rootId ? { rootId } : {}),
+        ...(confinedTo ? { confinedTo } : {}),
+      }),
+    ]);
+    if (!allowed) return denied(requestId);
+    if (!listed.ok) return unavailable(requestId);
+    const rows = listed.value.slice(0, limit.value);
+    const last = rows[rows.length - 1];
+    const cursor = listed.value.length > limit.value && last ? encodeKeyCursor(last.sortKey, last.id) : null;
+    return Response.json(
+      { data: { pages: rows.map((p) => toPublicLibraryPage(p, confinedTo)) }, meta: { requestId, cursor } },
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  });
+}
+
 export async function handleListPages(ctx: RouteContext): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
 
   const url = new URL(ctx.request.url);
+  if (url.searchParams.get("all") === "1") return listLibrary(ctx, url, bindings);
   const rawQuery = url.searchParams.get("q");
   if (rawQuery !== null) {
     const query = rawQuery.trim();

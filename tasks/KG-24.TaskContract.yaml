@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-24
+spec:
+  goal: "Meetings: a week calendar of the connected calendar's events beside the workspace's meetings, and the meetings waiting for notes."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/contracts"
+    - "default/keeper/contracts-tests"
+    - "default/keeper/sdk"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-meetings/epic.yaml"
+    - "tasks/KG-24.TaskContract.yaml"
+  doneWhen:
+    - "meetings-worker's list takes from and to and says whether a meeting has notes (an Enhance run)"
+    - "/w/<slug>/meetings shows Monday to Friday with events and meetings placed by time; an event opens its meeting page or offers Take notes"
+    - "Waiting for notes lists this week's ready meetings without notes; the sidebar Meetings row shows its count"
+    - "works with no calendar connected (meetings only) and tests cover the week layout"
+  gates: []
