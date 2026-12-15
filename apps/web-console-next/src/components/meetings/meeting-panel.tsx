@@ -1,0 +1,496 @@
+"use client";
+
+import * as React from "react";
+import { createPortal } from "react-dom";
+import { Mic, PanelRight, RotateCw, Sparkles, Square, X } from "lucide-react";
+import type { PublicMeeting } from "@saas/contracts/meetings";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/components/ui/toast";
+import { cn } from "@/lib/cn";
+import { readRecordingConsent, writeRecordingConsent } from "@/lib/local-state";
+import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } from "@/lib/meetings/meeting-flow";
+import { useSession } from "@/lib/session";
+import { useSetMeeting, useTranscript } from "./use-meetings";
+import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
+
+/**
+ * The meeting screen's parts (KG-5), on a page that holds a meeting:
+ *
+ *   MeetingBar          under the title: Record / Stop, the time, the upload
+ *                       status, "Share a tab's audio", Transcript, Enhance
+ *   RecordingIndicator  in the top bar for the whole recording
+ *   TranscriptPanel     beside the page: the segments, `[mm:ss]` and speaker
+ *
+ * The consent notice shows before the first recording in a workspace.
+ */
+
+export function MeetingBar({
+  orgId,
+  meeting,
+  editable,
+  hasNotes,
+  transcriptOpen,
+  onToggleTranscript,
+  onEnhanced,
+  indicatorSlot,
+}: {
+  orgId: string;
+  meeting: PublicMeeting;
+  editable: boolean;
+  hasNotes: boolean;
+  transcriptOpen: boolean;
+  onToggleTranscript: () => void;
+  /** Enhance wrote to the page: pull the document so the editor shows it. */
+  onEnhanced: () => Promise<void>;
+  /** Where the recording indicator goes (the top bar's title slot). */
+  indicatorSlot: HTMLElement | null;
+}) {
+  const rec = useMeetingRecording(orgId, meeting);
+  const [shareTab, setShareTab] = React.useState(false);
+  const [consentOpen, setConsentOpen] = React.useState(false);
+
+  const record = () => {
+    if (!readRecordingConsent(orgId)) {
+      setConsentOpen(true);
+      return;
+    }
+    void rec.start({ shareTab: shareTab && rec.support.tabAudio });
+  };
+
+  return (
+    <>
+      {indicatorSlot && rec.phase === "recording"
+        ? createPortal(<RecordingIndicator elapsedMs={rec.elapsedMs} />, indicatorSlot)
+        : null}
+      <div
+        role="region"
+        aria-label="Meeting"
+        className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-hover px-3 py-2 text-sm"
+      >
+        <RecordControls
+          rec={rec}
+          editable={editable}
+          shareTab={shareTab}
+          onShareTab={setShareTab}
+          onRecord={record}
+        />
+        <div className="ml-auto flex items-center gap-1">
+          <Button
+            size="sm"
+            variant="quiet"
+            aria-pressed={transcriptOpen}
+            onClick={onToggleTranscript}
+            className={cn(transcriptOpen && "bg-selected text-foreground")}
+          >
+            <PanelRight aria-hidden />
+            Transcript
+          </Button>
+          {editable ? (
+            <EnhanceButton
+              orgId={orgId}
+              meeting={meeting}
+              hasNotes={hasNotes}
+              busyElsewhere={rec.phase === "recording" || rec.phase === "stopping"}
+              onEnhanced={onEnhanced}
+            />
+          ) : null}
+        </div>
+      </div>
+      <ConsentDialog
+        open={consentOpen}
+        onOpenChange={setConsentOpen}
+        onContinue={() => {
+          writeRecordingConsent(orgId);
+          setConsentOpen(false);
+          void rec.start({ shareTab: shareTab && rec.support.tabAudio });
+        }}
+      />
+    </>
+  );
+}
+
+// --- Record, Stop and the status line ------------------------------------------
+
+function RecordControls({
+  rec,
+  editable,
+  shareTab,
+  onShareTab,
+  onRecord,
+}: {
+  rec: MeetingRecording;
+  editable: boolean;
+  shareTab: boolean;
+  onShareTab: (v: boolean) => void;
+  onRecord: () => void;
+}) {
+  const summary = chunkSummary(rec.chunks);
+  const failedSeqs = rec.chunks.filter((c) => c.status === "failed").map((c) => c.seq);
+
+  if (rec.phase === "recording") {
+    return (
+      <>
+        <Button size="sm" variant="secondary" onClick={() => void rec.stop()}>
+          <Square className="fill-current" aria-hidden />
+          Stop
+        </Button>
+        <span className="inline-flex items-center gap-1.5 font-medium text-destructive">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-destructive" aria-hidden />
+          <span className="tabular-nums">{formatElapsed(rec.elapsedMs)}</span>
+        </span>
+        <LevelMeter level={rec.level} />
+        <span className="text-muted-foreground" aria-live="polite">
+          {uploadLine(summary, rec.hasTabAudio)}
+        </span>
+        {failedSeqs.length > 0 ? (
+          <Button size="sm" variant="quiet" onClick={() => failedSeqs.forEach((s) => rec.retryChunk(s))}>
+            <RotateCw aria-hidden />
+            Retry
+          </Button>
+        ) : null}
+      </>
+    );
+  }
+
+  if (rec.phase === "stopping") {
+    if (rec.stopBlocked) {
+      return (
+        <>
+          <span className="text-muted-foreground" role="status">
+            {summary.failed === 1 ? "1 part didn't upload" : `${summary.failed} parts didn't upload`}
+          </span>
+          <Button size="sm" variant="secondary" onClick={() => void rec.retryFailed()}>
+            <RotateCw aria-hidden />
+            Retry
+          </Button>
+          <Button size="sm" variant="quiet" onClick={() => void rec.finishAnyway()}>
+            Finish without them
+          </Button>
+        </>
+      );
+    }
+    return (
+      <span className="text-muted-foreground" role="status" aria-live="polite">
+        Saving the recording…
+      </span>
+    );
+  }
+
+  if (rec.phase === "transcribing") {
+    return (
+      <span className="text-muted-foreground" role="status" aria-live="polite">
+        Transcribing…
+      </span>
+    );
+  }
+  if (rec.phase === "ready") {
+    return (
+      <span className="text-muted-foreground" role="status" aria-live="polite">
+        Transcript ready
+      </span>
+    );
+  }
+  if (rec.phase === "failed") {
+    return (
+      <span className="text-muted-foreground" role="status" aria-live="polite">
+        Transcription failed
+      </span>
+    );
+  }
+
+  // idle or interrupted
+  if (!editable) return null;
+  if (!rec.support.contentType) {
+    return <span className="text-muted-foreground">This browser can&apos;t record audio.</span>;
+  }
+  return (
+    <>
+      <Button size="sm" variant="secondary" onClick={onRecord} loading={rec.starting}>
+        <span className="h-2 w-2 rounded-full bg-destructive" aria-hidden />
+        {rec.phase === "interrupted" ? "Resume" : "Record"}
+      </Button>
+      {rec.phase === "interrupted" ? (
+        <>
+          <Button size="sm" variant="quiet" onClick={() => void rec.stop()}>
+            <Square aria-hidden />
+            Stop
+          </Button>
+          <span className="text-muted-foreground">Recording was interrupted</span>
+        </>
+      ) : null}
+      {rec.support.tabAudio ? (
+        <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={shareTab}
+            onChange={(e) => onShareTab(e.target.checked)}
+            className="h-3.5 w-3.5 accent-[rgb(var(--primary))]"
+          />
+          Share a tab&apos;s audio
+        </label>
+      ) : (
+        <span className="inline-flex items-center gap-1 text-faint">
+          <Mic className="h-3.5 w-3.5" aria-hidden />
+          Microphone
+        </span>
+      )}
+    </>
+  );
+}
+
+function uploadLine(s: { pending: number; uploaded: number; failed: number }, tab: boolean): string {
+  const parts: string[] = [];
+  if (tab) parts.push("Mic and tab");
+  if (s.uploaded > 0) parts.push(s.uploaded === 1 ? "1 part saved" : `${s.uploaded} parts saved`);
+  if (s.pending > 0) parts.push("Uploading…");
+  if (s.failed > 0) parts.push(s.failed === 1 ? "1 part failed" : `${s.failed} parts failed`);
+  return parts.join(" · ");
+}
+
+function LevelMeter({ level }: { level: number }) {
+  return (
+    <span className="inline-flex h-1.5 w-14 overflow-hidden rounded-full bg-selected" aria-hidden>
+      <span
+        className="h-full rounded-full bg-[var(--foreground)] opacity-60 transition-[width] duration-150"
+        style={{ width: `${Math.round(Math.min(1, level) * 100)}%` }}
+      />
+    </span>
+  );
+}
+
+/** In the top bar, beside the breadcrumb, for the whole recording. */
+function RecordingIndicator({ elapsedMs }: { elapsedMs: number }) {
+  return (
+    <span
+      className="ml-2 inline-flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 text-xs font-medium text-destructive"
+      role="status"
+      aria-label={`Recording, ${formatElapsed(elapsedMs)}`}
+    >
+      <span className="h-2 w-2 animate-pulse rounded-full bg-destructive" aria-hidden />
+      Recording
+      <span className="tabular-nums">{formatElapsed(elapsedMs)}</span>
+    </span>
+  );
+}
+
+// --- Consent ---------------------------------------------------------------------
+
+function ConsentDialog({
+  open,
+  onOpenChange,
+  onContinue,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onContinue: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent hideClose className="max-w-[380px]">
+        <div className="space-y-1">
+          <DialogTitle className="text-sm">Before you record</DialogTitle>
+          <DialogDescription>Some places require everyone&apos;s consent to record. Ask before you start.</DialogDescription>
+        </div>
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button onClick={onContinue}>Continue</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// --- Enhance ---------------------------------------------------------------------
+
+function EnhanceButton({
+  orgId,
+  meeting,
+  hasNotes,
+  busyElsewhere,
+  onEnhanced,
+}: {
+  orgId: string;
+  meeting: PublicMeeting;
+  hasNotes: boolean;
+  busyElsewhere: boolean;
+  onEnhanced: () => Promise<void>;
+}) {
+  const { client } = useSession();
+  const { toast } = useToast();
+  const setMeeting = useSetMeeting(orgId);
+  const [running, setRunning] = React.useState(false);
+  const [confirm, setConfirm] = React.useState(false);
+  const [problem, setProblem] = React.useState<{ text: string; retry: boolean } | null>(null);
+
+  const run = React.useCallback(
+    async (confirmReplace: boolean) => {
+      setRunning(true);
+      setProblem(null);
+      try {
+        const res = await client.meetings.enhance(orgId, meeting.id, confirmReplace ? { confirm: true } : {});
+        setMeeting(res.meeting);
+        await onEnhanced();
+        toast("Enhanced notes added");
+      } catch (err) {
+        const outcome = enhanceOutcome(err);
+        if (outcome.kind === "confirm") setConfirm(true);
+        // What a retry cannot fix is said once; what it may fix stays, with Retry.
+        else if (!outcome.retry) toast(outcome.text);
+        else setProblem({ text: outcome.text, retry: true });
+      } finally {
+        setRunning(false);
+      }
+    },
+    [client, meeting.id, onEnhanced, orgId, setMeeting, toast],
+  );
+
+  const enabled = canEnhance(meeting.state, hasNotes) && !busyElsewhere;
+
+  return (
+    <>
+      {problem ? (
+        <span className="inline-flex min-w-0 items-center gap-1 text-muted-foreground" role="alert">
+          <span className="truncate">{problem.text}</span>
+          <Button size="sm" variant="quiet" onClick={() => void run(false)}>
+            <RotateCw aria-hidden />
+            Retry
+          </Button>
+        </span>
+      ) : null}
+      {running ? (
+        <span className="sr-only" role="status" aria-live="polite">
+          Enhancing the notes
+        </span>
+      ) : null}
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={!enabled}
+        loading={running}
+        onClick={() => void run(false)}
+        title={enabled ? undefined : enhanceHint(meeting, hasNotes, busyElsewhere)}
+      >
+        <Sparkles aria-hidden />
+        {running ? "Enhancing…" : "Enhance"}
+      </Button>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title="You edited the enhanced notes. Replace them?"
+        description="Your own notes above them are kept."
+        confirmLabel="Replace"
+        onConfirm={() => run(true)}
+      />
+    </>
+  );
+}
+
+function enhanceHint(meeting: PublicMeeting, hasNotes: boolean, busy: boolean): string {
+  if (busy || meeting.state === "recording") return "Stop the recording first";
+  if (meeting.state === "transcribing") return "Waiting for the transcript";
+  if (!hasNotes) return "Write some notes or record the meeting first";
+  return "";
+}
+
+// --- The transcript ---------------------------------------------------------------
+
+export function TranscriptPanel({
+  orgId,
+  meeting,
+  onClose,
+}: {
+  orgId: string;
+  meeting: PublicMeeting;
+  onClose: () => void;
+}) {
+  const t = useTranscript(orgId, meeting.id, true);
+  // The meeting moved on (another tab stopped it, the transcript finished): ask again.
+  const reload = React.useRef(t.reload);
+  reload.current = t.reload;
+  const seenState = React.useRef(meeting.state);
+  React.useEffect(() => {
+    if (seenState.current === meeting.state) return;
+    seenState.current = meeting.state;
+    reload.current();
+  }, [meeting.state]);
+
+  let body: React.ReactNode;
+  if (t.loading) {
+    body = (
+      <div aria-busy className="space-y-3 p-4">
+        <Skeleton className="h-3 w-[80%]" />
+        <Skeleton className="h-3 w-[65%]" />
+        <Skeleton className="h-3 w-[72%]" />
+      </div>
+    );
+  } else if (t.error) {
+    body = (
+      <div className="flex items-center gap-2 p-4 text-sm text-faint">
+        Couldn&apos;t load the transcript.
+        <Button size="sm" variant="secondary" onClick={t.reload}>
+          Retry
+        </Button>
+      </div>
+    );
+  } else if (t.segments.length === 0) {
+    body = <p className="p-4 text-sm text-faint">{emptyLine(meeting.state)}</p>;
+  } else {
+    body = (
+      <ol className="space-y-3 p-4 text-sm leading-relaxed">
+        {t.segments.map((s) => (
+          <li key={s.seq}>
+            <div className="flex items-baseline gap-2 text-xs text-faint">
+              <span className="font-mono tabular-nums">{formatStamp(s.startMs)}</span>
+              {s.speaker ? <span className="font-medium text-muted-foreground">{s.speaker}</span> : null}
+            </div>
+            <p className="text-foreground">{s.text}</p>
+          </li>
+        ))}
+        {t.hasMore ? (
+          <li>
+            <Button size="sm" variant="quiet" onClick={t.loadMore} loading={t.loadingMore}>
+              Load more
+            </Button>
+          </li>
+        ) : null}
+      </ol>
+    );
+  }
+
+  return (
+    <aside
+      aria-label="Transcript"
+      className="fixed inset-y-0 right-0 z-30 flex w-full max-w-[360px] flex-col border-l bg-background shadow-float lg:sticky lg:top-0 lg:z-auto lg:h-[calc(100dvh-44px)] lg:shadow-none"
+    >
+      <div className="flex h-11 shrink-0 items-center justify-between px-4">
+        <h2 className="text-sm font-medium">Transcript</h2>
+        <Button size="icon" variant="quiet" aria-label="Close transcript" onClick={onClose}>
+          <X aria-hidden />
+        </Button>
+      </div>
+      <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto" aria-live="polite">
+        {body}
+      </div>
+    </aside>
+  );
+}
+
+function emptyLine(state: PublicMeeting["state"]): string {
+  switch (state) {
+    case "idle":
+      return "Record the meeting to get a transcript";
+    case "recording":
+      return "The transcript appears after Stop";
+    case "transcribing":
+      return "Transcribing…";
+    case "failed":
+      return "Transcription failed";
+    case "ready":
+      return "Nothing was said";
+  }
+}

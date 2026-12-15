@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { FileText, Search } from "lucide-react";
+import { AudioLines, FileText, Search } from "lucide-react";
+import { useCreateMeeting } from "@/components/meetings/use-meetings";
+import { matchCommands } from "@/lib/commands";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { CommandEmpty, CommandInput, CommandItem, CommandList, CommandRoot } from "@/components/ui/command";
 import { useFrame } from "./frame-context";
@@ -20,6 +22,8 @@ export function SearchDialog({
   const { workspace } = useFrame();
   const [query, setQuery] = React.useState("");
   const { results, searching } = useSearchResults(query, workspace.id);
+  const commands = React.useMemo(() => matchCommands(query), [query]);
+  const createMeeting = useCreateMeeting(workspace.id, workspace.slug);
 
   // A fresh field each time it opens.
   React.useEffect(() => {
@@ -46,7 +50,20 @@ export function SearchDialog({
             />
           </div>
           <CommandList>
-            {searching ? null : <CommandEmpty>No results</CommandEmpty>}
+            {searching || commands.length > 0 ? null : <CommandEmpty>No results</CommandEmpty>}
+            {commands.map((c) => (
+              <CommandItem
+                key={c.id}
+                value={`command:${c.id}`}
+                onSelect={() => {
+                  onOpenChange(false);
+                  if (c.id === "new-meeting") void createMeeting();
+                }}
+              >
+                <AudioLines aria-hidden />
+                <span className="truncate">{c.label}</span>
+              </CommandItem>
+            ))}
             {results.map((r) => (
               <CommandItem
                 key={r.id}

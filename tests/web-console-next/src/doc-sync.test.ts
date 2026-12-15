@@ -358,3 +358,45 @@ describe("two tabs on one page, through a server that merges with Yjs", () => {
     syncB.dispose();
   });
 });
+
+describe("refresh (KG-5: Enhance wrote to the page on the server)", () => {
+  /** Another writer (Enhance, through pages-worker) adds to the server's document. */
+  function serverWrites(server: FakeServer, text: string) {
+    const other = server.open();
+    other.getText("t").insert(other.getText("t").length, text);
+    server.merge(Y.encodeStateAsUpdate(other), Y.encodeStateVector(server.doc));
+  }
+
+  it("pulls at once, without waiting for the interval, and sends nothing back", async () => {
+    const { server, doc, sync, pulls, sent } = setup({ pullIntervalMs: 10_000 });
+    serverWrites(server, " + enhanced");
+    await sync.refresh();
+    expect(pulls()).toBe(1);
+    expect(doc.getText("t").toString()).toBe("seed + enhanced");
+    expect(sent).toHaveLength(0);
+    expect(sync.pending).toBe(0);
+    sync.dispose();
+  });
+
+  it("pulls while hidden and while edits are waiting, and keeps both", async () => {
+    const { server, doc, sync, clock, type, pulls } = setup();
+    sync.setVisible(false);
+    type(" mine");
+    serverWrites(server, " theirs");
+    await sync.refresh();
+    expect(pulls()).toBe(1);
+    expect(doc.getText("t").toString()).toContain("theirs");
+    expect(doc.getText("t").toString()).toContain("mine");
+    // The local edit still goes out as usual.
+    await clock.advance(1000);
+    expect(server.doc.getText("t").toString()).toContain("mine");
+    sync.dispose();
+  });
+
+  it("does nothing once disposed", async () => {
+    const { sync, pulls } = setup();
+    sync.dispose();
+    await sync.refresh();
+    expect(pulls()).toBe(0);
+  });
+});

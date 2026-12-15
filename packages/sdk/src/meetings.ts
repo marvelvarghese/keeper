@@ -8,6 +8,7 @@ import {
   type ListEnhanceRunsResponse,
   type GetTranscriptResponse,
   type ListMeetingsResponse,
+  type PublicMeeting,
   type StopMeetingResponse,
   type UploadAudioChunkResponse,
 } from "@saas/contracts/meetings";
@@ -19,6 +20,12 @@ export interface ListMeetingsQuery {
   limit?: number;
   /** `nextCursor` from the previous page. */
   cursor?: string;
+  /**
+   * The meeting this page (`pg_…`) holds, if any: the answer is a list of
+   * zero or one, and `limit` and `cursor` are ignored (KG-5). See also
+   * {@link MeetingsClient.getByPage}.
+   */
+  pageId?: string;
 }
 
 /**
@@ -60,10 +67,23 @@ export class MeetingsClient {
     const params: Record<string, string | number | undefined> = {};
     if (query.limit !== undefined) params.limit = query.limit;
     if (query.cursor !== undefined) params.cursor = query.cursor;
+    if (query.pageId !== undefined) params.pageId = query.pageId;
     return this.transport.request<ListMeetingsResponse>(
       { method: "GET", path: `${orgPath(orgId)}/meetings`, query: params },
       opts,
     );
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/meetings?pageId=…
+   *
+   * The meeting the page holds, or null when it holds none (or the caller
+   * may not open it). An ordinary page is not an error.
+   */
+  async getByPage(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PublicMeeting | null> {
+    const res = await this.list(orgId, { pageId }, opts);
+    // A server without the filter answers the whole list: only this page's meeting counts.
+    return res.meetings.find((m) => m.pageId === pageId) ?? null;
   }
 
   /**

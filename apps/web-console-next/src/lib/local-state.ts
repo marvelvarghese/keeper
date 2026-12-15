@@ -79,3 +79,15 @@ export function readSidebarState(): SidebarState {
 export function writeSidebarState(state: SidebarState): void {
   write("localStorage", sidebarStorageKey(appConfig().storagePrefix), state);
 }
+
+// --- Recording consent (KG-5) -----------------------------------------------
+// The first recording in a workspace shows a consent notice; once the person
+// continues past it, it is not shown again in that workspace on this browser.
+
+export function readRecordingConsent(orgId: string): boolean {
+  return read("localStorage", key(`recording-consent.${orgId}`)) === "1";
+}
+
+export function writeRecordingConsent(orgId: string): void {
+  write("localStorage", key(`recording-consent.${orgId}`), "1");
+}

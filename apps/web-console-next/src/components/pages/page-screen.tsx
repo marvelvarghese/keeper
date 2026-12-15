@@ -32,6 +32,8 @@ import { qk } from "@/lib/query-keys";
 import { pagePath, workspaceHomePath } from "@/lib/routes";
 import { canPurgePages } from "@/lib/roles";
 import { useSession } from "@/lib/session";
+import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel";
+import { useMeetingByPage } from "@/components/meetings/use-meetings";
 import { CoverPicker } from "./cover-picker";
 import { IconPicker } from "./icon-picker";
 import { useExpanded, useFavorites, usePage, usePageActions } from "./use-pages";
@@ -158,31 +160,67 @@ function LoadedPage({
   }, [actions, page.id, workspace.slug]);
   const onSubpageLinked = React.useCallback((href: string) => router.push(href), [router]);
 
+  // KG-5: a page that holds a meeting shows the meeting bar and the transcript.
+  const meetingQ = useMeetingByPage(workspace.id, page.id);
+  const meeting = meetingQ.data ?? null;
+  const [hasNotes, setHasNotes] = React.useState(false);
+  const [transcriptOpen, setTranscriptOpen] = React.useState(false);
+  const refreshDoc = React.useCallback(async () => {
+    await editorRef.current?.refresh();
+  }, []);
+  // The transcript opens by itself when it becomes ready while the page is open.
+  const meetingState = meeting?.state;
+  const lastState = React.useRef(meetingState);
+  React.useEffect(() => {
+    if (lastState.current && lastState.current !== "ready" && meetingState === "ready") setTranscriptOpen(true);
+    lastState.current = meetingState;
+  }, [meetingState]);
+
   return (
     <>
       {topbar.title ? createPortal(<Breadcrumb page={page} crumbs={breadcrumb} />, topbar.title) : null}
       {topbar.actions
         ? createPortal(<PageActions page={page} status={trashed ? null : status} />, topbar.actions)
         : null}
-      {hasCover ? <PageCover page={page} editable={editable} /> : null}
-      <Column hasCover={hasCover}>
-        {trashed ? <TrashedBanner page={page} /> : null}
-        <PageHeader page={page} editable={editable} onEnter={() => editorRef.current?.focusStart()} />
-        {status === "too-large" ? (
-          <p className="mb-4 text-sm text-faint">This page is too large to save more changes.</p>
+      <div className="flex min-h-full">
+        <div className="min-w-0 flex-1">
+          {hasCover ? <PageCover page={page} editable={editable} /> : null}
+          <Column hasCover={hasCover}>
+            {trashed ? <TrashedBanner page={page} /> : null}
+            <PageHeader page={page} editable={editable} onEnter={() => editorRef.current?.focusStart()} />
+            {meeting ? (
+              <MeetingBar
+                orgId={workspace.id}
+                meeting={meeting}
+                editable={editable}
+                hasNotes={hasNotes}
+                transcriptOpen={transcriptOpen}
+                onToggleTranscript={() => setTranscriptOpen((o) => !o)}
+                onEnhanced={refreshDoc}
+                indicatorSlot={topbar.title}
+              />
+            ) : null}
+            {status === "too-large" ? (
+              <p className="mb-4 text-sm text-faint">This page is too large to save more changes.</p>
+            ) : null}
+            <PageEditor
+              orgId={workspace.id}
+              pageId={page.id}
+              editable={editable}
+              userName={user?.displayName ?? user?.email ?? ""}
+              onStatus={onStatus}
+              onReadOnly={onReadOnly}
+              onCreateSubpage={onCreateSubpage}
+              onSubpageLinked={onSubpageLinked}
+              handleRef={editorRef}
+              onHasText={setHasNotes}
+            />
+          </Column>
+        </div>
+        {meeting && transcriptOpen ? (
+          <TranscriptPanel orgId={workspace.id} meeting={meeting} onClose={() => setTranscriptOpen(false)} />
         ) : null}
-        <PageEditor
-          orgId={workspace.id}
-          pageId={page.id}
-          editable={editable}
-          userName={user?.displayName ?? user?.email ?? ""}
-          onStatus={onStatus}
-          onReadOnly={onReadOnly}
-          onCreateSubpage={onCreateSubpage}
-          onSubpageLinked={onSubpageLinked}
-          handleRef={editorRef}
-        />
-      </Column>
+      </div>
     </>
   );
 }

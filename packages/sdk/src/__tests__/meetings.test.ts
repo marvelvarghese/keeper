@@ -75,6 +75,21 @@ describe("client.meetings", () => {
     expect(init?.method).toBe("GET");
   });
 
+  it("finds the meeting a page holds, or null (KG-5)", async () => {
+    const found = mockFetch(200, { meetings: [meeting], nextCursor: null });
+    expect(await client(found).meetings.getByPage("org_1", meeting.pageId)).toEqual(meeting);
+    const parsed = new URL(found.mock.calls[0]![0]);
+    expect(parsed.pathname).toBe("/v1/organizations/org_1/meetings");
+    expect(parsed.searchParams.get("pageId")).toBe(meeting.pageId);
+
+    const none = mockFetch(200, { meetings: [], nextCursor: null });
+    expect(await client(none).meetings.getByPage("org_1", "pg_plain")).toBeNull();
+
+    // An older server ignores the filter and lists everything: another page's meeting is not this one's.
+    const unfiltered = mockFetch(200, { meetings: [meeting], nextCursor: null });
+    expect(await client(unfiltered).meetings.getByPage("org_1", "pg_plain")).toBeNull();
+  });
+
   it("surfaces a 404 as an error", async () => {
     const fetchImpl = vi.fn(async () =>
       Response.json(

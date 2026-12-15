@@ -292,6 +292,61 @@ describe("GET /meetings", () => {
   });
 });
 
+describe("GET /meetings?pageId= (KG-5)", () => {
+  it("answers the page's meeting as a list of one, asking pages-worker as the actor", async () => {
+    await createMeeting({ title: "Other" });
+    const created = await createMeeting({ title: "Mine" });
+    world.pages.calls.length = 0;
+    world.policy.actions.length = 0;
+    const res = await world.call("GET", `/meetings?pageId=${created.pageId}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.meetings.map((m: PublicMeeting) => m.id)).toEqual([created.id]);
+    expect(res.body.data.nextCursor).toBeNull();
+    expect(world.policy.actions).toEqual(["meeting.read", "page.read"]);
+    expect(world.pages.calls).toHaveLength(1);
+    expect(world.pages.calls[0]!.method).toBe("GET");
+    expect(world.pages.calls[0]!.path).toBe(`/v1/organizations/${ORG_A_PUBLIC}/pages/${created.pageId}`);
+  });
+
+  it("answers an empty list for a page that holds no meeting, or one the actor cannot open", async () => {
+    const created = await createMeeting();
+    const plain = `pg_${"ab".repeat(16)}`;
+    const none = await world.call("GET", `/meetings?pageId=${plain}`);
+    expect(none.status).toBe(200);
+    expect(none.body.data).toEqual({ meetings: [], nextCursor: null });
+
+    world.pages.unreadable.add(created.pageId);
+    const hidden = await world.call("GET", `/meetings?pageId=${created.pageId}`);
+    expect(hidden.status).toBe(200);
+    expect(hidden.body.data.meetings).toEqual([]);
+  });
+
+  it("includes a meeting whose page is in the trash, as GET /meetings/{id} does", async () => {
+    const created = await createMeeting();
+    world.database.db
+      .prepare("UPDATE kp_pages SET trashed_at = ?, trashed_root = id WHERE id = ?")
+      .run(new Date().toISOString(), uuidOf(created.pageId));
+    const res = await world.call("GET", `/meetings?pageId=${created.pageId}`);
+    expect(res.body.data.meetings.map((m: PublicMeeting) => m.id)).toEqual([created.id]);
+  });
+
+  it("never answers about another organization's page", async () => {
+    const created = await createMeeting();
+    const res = await world.call("GET", `/meetings?pageId=${created.pageId}`, { actor: OUTSIDER, org: ORG_B_PUBLIC });
+    expect(res.status).toBe(200);
+    expect(res.body.data.meetings).toEqual([]);
+    const outsider = await world.call("GET", `/meetings?pageId=${created.pageId}`, { actor: OUTSIDER });
+    expect(outsider.status).toBe(404);
+  });
+
+  it("refuses something that is not a page id with 422", async () => {
+    for (const value of ["nope", "mtg_" + "ab".repeat(16), ""]) {
+      const res = await world.call("GET", `/meetings?pageId=${encodeURIComponent(value)}`);
+      expect(res.status).toBe(422);
+    }
+  });
+});
+
 describe("the router", () => {
   it("answers 401 without actor headers", async () => {
     const res = await world.call("GET", "/meetings", { actor: null });

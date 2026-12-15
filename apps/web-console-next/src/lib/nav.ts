@@ -1,7 +1,7 @@
 /**
  * The sidebar as data. Two groups, with the page tree's slot between them:
  *
- *   Search, Home            ← `top`
+ *   Search, Home, New meeting ← `top`
  *   (Favorites, Pages)      ← mounted by components/app/sidebar-pages.tsx
  *   Settings, Invite members ← `bottom` (inviting, for those who may)
  *
@@ -11,11 +11,11 @@
 
 import { workspaceHomePath } from "./routes";
 
-export type NavIcon = "search" | "home" | "settings" | "invite";
+export type NavIcon = "search" | "home" | "meeting" | "settings" | "invite";
 
 export type NavItem =
   | { id: "home"; kind: "link"; label: string; icon: NavIcon; href: string }
-  | { id: "search" | "settings" | "invite"; kind: "action"; label: string; icon: NavIcon };
+  | { id: "search" | "meeting" | "settings" | "invite"; kind: "action"; label: string; icon: NavIcon };
 
 export interface SidebarNav {
   top: NavItem[];
@@ -34,6 +34,8 @@ export function buildSidebarNav(workspaceSlug: string, { canInvite }: SidebarNav
     top: [
       { id: "search", kind: "action", label: "Search", icon: "search" },
       { id: "home", kind: "link", label: "Home", icon: "home", href: workspaceHomePath(workspaceSlug) },
+      // KG-5: makes a meeting page and opens it.
+      { id: "meeting", kind: "action", label: "New meeting", icon: "meeting" },
     ],
     bottom,
   };

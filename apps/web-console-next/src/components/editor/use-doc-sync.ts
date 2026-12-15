@@ -18,8 +18,9 @@ export function useDocSync(args: {
   enabled: boolean;
   onStatus: (status: DocSyncStatus) => void;
   onReadOnly: (reason: "trashed" | "forbidden") => void;
-}): void {
+}): { refresh: () => Promise<void> } {
   const { client } = useSession();
+  const current = React.useRef<DocSync | null>(null);
   const { orgId, pageId, doc, enabled } = args;
   // The callbacks change every render; the loop reads the latest.
   const onStatus = React.useRef(args.onStatus);
@@ -41,6 +42,7 @@ export function useDocSync(args: {
       },
     );
     onStatus.current(sync.currentStatus);
+    current.current = sync;
 
     const onVisibility = () => {
       const visible = document.visibilityState === "visible";
@@ -57,6 +59,11 @@ export function useDocSync(args: {
       // Leaving the page: what is queued goes now; the request outlives us.
       void sync.flush({ keepalive: true });
       sync.dispose();
+      if (current.current === sync) current.current = null;
     };
   }, [client, orgId, pageId, doc, enabled]);
+
+  // Pull what the server has now (after Enhance wrote to the page).
+  const refresh = React.useCallback(() => current.current?.refresh() ?? Promise.resolve(), []);
+  return React.useMemo(() => ({ refresh }), [refresh]);
 }
