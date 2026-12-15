@@ -72,7 +72,25 @@ export const PCM_EVENT = "audio://pcm";
 export const DEVICE_SEGMENT_EVENT = "audio://device-segment";
 /** KG-12: the model download's progress. */
 export const MODEL_PROGRESS_EVENT = "whisper://progress";
-export type NativeEvent = typeof CHUNK_EVENT | typeof PCM_EVENT | typeof DEVICE_SEGMENT_EVENT | typeof MODEL_PROGRESS_EVENT;
+/** KG-20: the corner prompt's Record, sent to the main window `{app, event}`. */
+export const CALL_RECORD_EVENT = "call://record";
+/** KG-20: the call ended while Keeper records `{app}`. */
+export const CALL_ENDED_EVENT = "call://ended";
+export type NativeEvent =
+  | typeof CHUNK_EVENT
+  | typeof PCM_EVENT
+  | typeof DEVICE_SEGMENT_EVENT
+  | typeof MODEL_PROGRESS_EVENT
+  | typeof CALL_RECORD_EVENT
+  | typeof CALL_ENDED_EVENT;
+
+/** KG-20: what `call://record` and `call://ended` carry. */
+export interface CallPayload {
+  /** How the prompt named the call: "Zoom", "a call in Chrome"… */
+  app: string;
+  /** The calendar event the prompt matched (`provider:id`), if any. */
+  event: string | null;
+}
 
 /** How the page reaches the shell. */
 export interface NativeBridge {

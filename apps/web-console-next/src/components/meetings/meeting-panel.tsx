@@ -33,6 +33,7 @@ import { useLiveSnapshot, useLiveViewer } from "./use-live-transcript";
 import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
 import { takeRecordOnOpen } from "@/lib/calendar";
+import { useCallEnded } from "./desktop-calls";
 
 /**
  * The meeting screen's parts (KG-5), on a page that holds a meeting:
@@ -79,6 +80,8 @@ export function MeetingBar({
   indicatorSlot: HTMLElement | null;
 }) {
   const rec = useMeetingRecording(orgId, meeting, live);
+  // KG-20: the desktop app saw the call end while this records.
+  const callEnded = useCallEnded(rec.phase === "recording");
   const waiting = useMeetingWaiting(orgId, meeting.id);
   const templates = useMeetingTemplates(orgId);
   // KG-10: an Enhance the outbox ran: pull the document so the editor shows it.
@@ -174,6 +177,24 @@ export function MeetingBar({
           ) : null}
         </div>
       </div>
+      {callEnded.ended ? (
+        <div role="status" className="-mt-4 mb-6 flex flex-wrap items-center gap-2 px-3 text-sm">
+          <span>The call ended. Stop recording?</span>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              callEnded.dismiss();
+              void rec.stop();
+            }}
+          >
+            Stop recording
+          </Button>
+          <Button size="sm" variant="quiet" onClick={callEnded.dismiss}>
+            Keep recording
+          </Button>
+        </div>
+      ) : null}
       <ConsentDialog
         open={consentOpen}
         onOpenChange={setConsentOpen}

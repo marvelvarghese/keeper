@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-20
+  title: "The desktop app notices calls and asks to record them"
+spec:
+  goal: "The desktop app runs in the menu bar or tray, notices a call on macOS, Windows and Linux from the microphone, and asks to take notes and record, naming the calendar meeting."
+  affects:
+    - "apps/desktop/**"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-meetings/**"
+    - "tasks/KG-20.TaskContract.yaml"
+  doneWhen:
+    - "a call app or a browser holding the microphone for six seconds opens the corner prompt; Keeper's own recording never does"
+    - "the prompt names the calendar meeting on now; Record opens it in the main window and records through Record"
+    - "a call that ends while Keeper records offers to stop; closing the window hides it while watching is on"
+    - "Watch for calls, Record calls automatically and Open at login are in the icon's menu; the Rust compiles and tests on all three in CI"
+  gates: []

@@ -154,6 +154,39 @@ because each OS compiles only its own capture code. The unit tests cover the
 mixer, the resampler, chunk rotation, an Opus tone round-tripped through the
 WebM writer, the outbox and the recorder; a real call needs a person.
 
+## Noticing a call (KG-20)
+
+The app stays in the menu bar (macOS) or the tray (Windows, Linux) and
+watches for calls. `src/calls.rs` asks the system every two seconds which
+other apps are using the microphone, with no permission and no prompt:
+
+| system | how |
+|---|---|
+| macOS | CoreAudio's `kAudioDevicePropertyDeviceIsRunningSomewhere` on the default input; the running apps (`ps -axco comm`) say which call app it likely is |
+| Windows | the privacy registry `HKCU\…\CapabilityAccessManager\ConsentStore\microphone` (`LastUsedTimeStop` 0 = in use now), read with `reg query`, no window |
+| Linux | `pactl list source-outputs` (PulseAudio or PipeWire), with each client's process |
+
+A known call app (Zoom, Teams, Webex, Slack, FaceTime, Discord…) or a
+browser holding the microphone for six seconds is a call; thirty quiet
+seconds end it. Keeper's own recording is never one.
+
+When a call starts, `src/call_watch.rs` opens a small window in the top-right
+corner, above other windows, without taking focus, on the hosted app's
+`/desktop/call`. The page names the calendar meeting on now (KG-15) and
+answers by navigating to `/desktop/call/done?action=record&event=…`, which
+the shell intercepts: the prompt closes, the main window comes forward and
+is sent `call://record`, and the page there makes the meeting and presses
+Record (the consent notice still shows the first time). The prompt window
+has no IPC. If the call ends while Keeper records, the main window is sent
+`call://ended` and the meeting bar offers to stop; on macOS, where the busy
+microphone is then Keeper's own, it cannot tell and waits for Stop.
+
+The icon's menu: Open Memorize, **Watch for calls** (on), **Record calls
+automatically** (off: the prompt then records after five seconds unless
+told not to), **Open at login** (off; started at login, the window stays
+hidden), Quit. Closing the window hides it while watching is on. The
+settings are kept in `<app data>/calls.json`.
+
 ## Transcribe on this device (KG-12)
 
 The app can write a meeting's transcript itself, on the member's computer,

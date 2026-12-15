@@ -35,6 +35,29 @@ export const QUICK_NOTE_PATH = "/quick-note";
 /** Where the quick note goes when it is done; the desktop shell closes the window on it. */
 export const QUICK_NOTE_DONE_PATH = "/quick-note/done";
 
+/**
+ * KG-20: the corner prompt the desktop app opens when it notices a call
+ * (`?app=Zoom&auto=0`), and where it goes with the answer, which the shell
+ * intercepts (src-tauri/src/call_watch.rs): `?action=record&event=google:…`
+ * or `?action=dismiss`.
+ */
+export const CALL_PROMPT_PATH = "/desktop/call";
+export const CALL_PROMPT_DONE_PATH = "/desktop/call/done";
+
+/** What the shell put in the prompt's address. */
+export function readCallPrompt(search: string): { app: string; auto: boolean } {
+  const params = new URLSearchParams(search);
+  const app = (params.get("app") ?? "").trim().slice(0, 80);
+  return { app: app || "A call", auto: params.get("auto") === "1" };
+}
+
+/** The prompt's answer, as the address the shell intercepts. */
+export function callPromptDone(answer: { action: "record"; event: string | null } | { action: "dismiss" }): string {
+  const params = new URLSearchParams({ action: answer.action });
+  if (answer.action === "record" && answer.event) params.set("event", answer.event);
+  return `${CALL_PROMPT_DONE_PATH}?${params.toString()}`;
+}
+
 /** A workspace slug, as the membership worker accepts one. */
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /** Any page id, server-made or client-chosen. */

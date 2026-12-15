@@ -277,3 +277,18 @@ export function readConnectedFragment(hash: string): { provider: string; state: 
   if (!state || !provider) return null;
   return { provider, state, code: params.get("code"), error: params.get("error") };
 }
+
+// ── KG-20: a call the desktop app noticed ─────────────────────
+
+/**
+ * The calendar event this call most likely is: a meeting-like event on now
+ * (from five minutes before its start to its end), the latest started first.
+ */
+export function eventForCall(events: readonly CalendarEvent[], now: Date): CalendarEvent | null {
+  const t = now.getTime();
+  const on = events.filter(
+    (e) => isMeetingLike(e) && t >= Date.parse(e.startsAt) - 5 * 60_000 && t < Date.parse(e.endsAt),
+  );
+  on.sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+  return on[0] ?? null;
+}
