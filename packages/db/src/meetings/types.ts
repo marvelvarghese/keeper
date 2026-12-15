@@ -434,6 +434,8 @@ export interface MeetingsRepository {
     changes: readonly string[],
     at: Date,
   ): Promise<MeetingsResult<DayBrief>>;
+  /** How many times the day's brief has been written (each write records its changes at one time). */
+  countDayBriefWrites(orgId: Uuid, userId: string, day: string): Promise<MeetingsResult<number>>;
   /** The day's changes, newest first (at most 50). */
   listDayChanges(orgId: Uuid, userId: string, day: string): Promise<MeetingsResult<DayChange[]>>;
   /** Record usage in metering's table, once per idempotency key. */

@@ -44,10 +44,14 @@ export function HomeDay({ now }: { now: Date }) {
     if (sentences.length === 0) return;
     const fresh = newSentences(previous.current, sentences);
     previous.current = sentences;
-    if (fresh.size === 0) return;
+    // A newer answer replaces the marks; the timer below always clears them.
     setMarked(fresh);
+    if (fresh.size === 0) return;
     const timer = window.setTimeout(() => setMarked(new Set()), 2600);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      setMarked(new Set());
+    };
   }, [sentences]);
 
   if (day.isError) return null;

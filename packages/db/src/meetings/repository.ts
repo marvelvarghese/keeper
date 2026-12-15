@@ -432,6 +432,8 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       try {
         await executeBatch(executor, [
           {
+            // A write that lost a race to one with the same inputs changes
+            // nothing, and its changes are not recorded twice (below).
             text: `INSERT INTO kg_day_briefs (org_id, user_id, day, inputs_hash, inputs, brief, source, written_at)
                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                    ON CONFLICT (org_id, user_id, day) DO UPDATE SET
@@ -439,17 +441,36 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
                      inputs = excluded.inputs,
                      brief = excluded.brief,
                      source = excluded.source,
-                     written_at = excluded.written_at`,
+                     written_at = excluded.written_at
+                   WHERE kg_day_briefs.inputs_hash <> excluded.inputs_hash
+                      OR kg_day_briefs.brief <> excluded.brief`,
             params: [orgId, userId, brief.day, brief.inputsHash, brief.inputs, brief.brief, brief.source, now],
           },
           ...changes.slice(0, 20).map((text) => ({
-            text: `INSERT INTO kg_day_changes (id, org_id, user_id, day, text, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
-            params: [crypto.randomUUID(), orgId, userId, brief.day, text.slice(0, 300), now],
+            text: `INSERT INTO kg_day_changes (id, org_id, user_id, day, text, created_at)
+                   SELECT $1, $2, $3, $4, $5, $6
+                   WHERE EXISTS (
+                     SELECT 1 FROM kg_day_briefs
+                     WHERE org_id = $2 AND user_id = $3 AND day = $4 AND inputs_hash = $7 AND written_at = $6
+                   )`,
+            params: [crypto.randomUUID(), orgId, userId, brief.day, text.slice(0, 300), now, brief.inputsHash],
           })),
         ]);
         return { ok: true, value: { ...brief, writtenAt: at } };
       } catch {
         return internal("Failed to save the day");
+      }
+    },
+
+    async countDayBriefWrites(orgId, userId, day): Promise<MeetingsResult<number>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT COUNT(DISTINCT created_at) AS n FROM kg_day_changes WHERE org_id = $1 AND user_id = $2 AND day = $3`,
+          [orgId, userId, day],
+        );
+        return { ok: true, value: Number(result.rows[0]?.n ?? 0) };
+      } catch {
+        return internal("Failed to read the day's changes");
       }
     },
 

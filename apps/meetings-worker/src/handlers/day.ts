@@ -36,6 +36,19 @@ const BODY_MAX_BYTES = 32 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LOOKBACK_MS = 31 * DAY_MS;
 const PAGE_READS_MAX = 4;
+/** Model-written briefs a member gets a day; the template writes the rest. */
+export const MODEL_WRITES_PER_DAY = 30;
+
+/** The sentences of a stored brief, or null when it cannot be read (it is then written again). */
+function readStoredSentences(brief: string): string[] | null {
+  try {
+    const parsed = JSON.parse(brief) as { sentences?: unknown };
+    if (!Array.isArray(parsed.sentences) || !parsed.sentences.every((s) => typeof s === "string")) return null;
+    return parsed.sentences as string[];
+  } catch {
+    return null;
+  }
+}
 
 function readEvents(value: unknown): DayEvent[] | null {
   if (value === undefined) return [];
@@ -72,7 +85,7 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
   if (body instanceof Response) return body;
   const request = body as Partial<DayRequest>;
   const fields: Record<string, string[]> = {};
-  if (typeof request.day !== "string" || !DAY_RE.test(request.day)) fields.day = ["Must be YYYY-MM-DD, the member's own day"];
+  if (typeof request.day !== "string" || !DAY_RE.test(request.day) || Number.isNaN(new Date(`${request.day}T00:00:00Z`).getTime())) fields.day = ["Must be YYYY-MM-DD, the member's own day"];
   const tz = request.tz ?? 0;
   if (typeof tz !== "number" || !Number.isInteger(tz) || Math.abs(tz) > 14 * 60) fields.tz = ["Must be minutes east of UTC"];
   const events = readEvents(request.events);
@@ -96,7 +109,9 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
     let reads = 0;
     // Yesterday's meetings, the ones with notes read for their summary.
     const yesterday: DayMeeting[] = [];
-    for (const meeting of yesterdayList.value.items.filter((m) => m.state === "ready").slice(0, 5)) {
+    // The member's own meetings: "your day", not the workspace's.
+    const mine = (m: Meeting) => m.createdBy === actor.subjectId;
+    for (const meeting of yesterdayList.value.items.filter((m) => m.state === "ready" && mine(m)).slice(0, 5)) {
       const hasNotes = meeting.notesAt !== null;
       let summary: string | null = null;
       if (hasNotes && reads < PAGE_READS_MAX - 1) {
@@ -113,12 +128,17 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
     let next: DayNext | null = null;
     if (upcoming[0]) {
       const event = upcoming[0];
-      const previous = recentList.value.items.find((m) => m.notesAt !== null && sameTitle(m.title, event.title));
+      // The latest earlier meeting with the same title whose notes the member can read.
+      const previous = recentList.value.items.filter((m) => m.notesAt !== null && sameTitle(m.title, event.title));
       let lastTime: DayNext["lastTime"] = null;
-      if (previous && reads < PAGE_READS_MAX) {
+      for (const meeting of previous) {
+        if (reads >= PAGE_READS_MAX) break;
         reads += 1;
-        const notes = await notesOf(ctx, bindings.pages, previous);
-        if (notes) lastTime = { pageId: pagePublicId(previous.pageId), title: previous.title, decisions: notes.decisions };
+        const notes = await notesOf(ctx, bindings.pages, meeting);
+        if (notes) {
+          lastTime = { pageId: pagePublicId(meeting.pageId), title: meeting.title, decisions: notes.decisions };
+          break;
+        }
       }
       next = { key: event.key, title: event.title, startsAt: event.startsAt, lastTime };
     }
@@ -170,18 +190,22 @@ async function currentBrief(
   now: Date,
   tz: number,
 ): Promise<{ sentences: string[]; source: "llm" | "template"; writtenAt: string } | null> {
-  const { orgId, actor, requestId } = ctx;
+  const { orgId, actor } = ctx;
   const hash = await hashInputs(inputs);
   const stored = await repo.getDayBrief(orgId, actor.subjectId, inputs.day);
   if (!stored.ok) return null;
   if (stored.value && stored.value.inputsHash === hash) {
-    const brief = JSON.parse(stored.value.brief) as { sentences: string[] };
-    return { sentences: brief.sentences, source: stored.value.source, writtenAt: stored.value.writtenAt.toISOString() };
+    const sentences = readStoredSentences(stored.value.brief);
+    if (sentences) return { sentences, source: stored.value.source, writtenAt: stored.value.writtenAt.toISOString() };
   }
 
   let sentences = templateBrief(inputs, now, tz);
   let source: "llm" | "template" = "template";
-  const model = resolveNotesModel(ctx.env);
+  // At most MODEL_WRITES_PER_DAY model briefs a member a day; after that the
+  // template writes it, so a member (or a script) changing the events in a
+  // loop cannot run the model without end.
+  const written = await repo.countDayBriefWrites(orgId, actor.subjectId, inputs.day);
+  const model = written.ok && written.value < MODEL_WRITES_PER_DAY ? resolveNotesModel(ctx.env) : null;
   if (model) {
     try {
       const output = await model.write({ system: briefSystemPrompt(), template: "", user: briefUserMessage(inputs, now, tz) });
@@ -195,7 +219,8 @@ async function currentBrief(
         resourceId: `day:${inputs.day}`,
         metric: MEETING_LLM_TOKENS_METRIC,
         quantity: output.inputTokens + output.outputTokens,
-        idempotencyKey: `${MEETING_LLM_TOKENS_METRIC}:day:${actor.subjectId}:${inputs.day}:${hash}`,
+        // One record per model call: a day can return to inputs it had before.
+        idempotencyKey: `${MEETING_LLM_TOKENS_METRIC}:day:${actor.subjectId}:${inputs.day}:${crypto.randomUUID()}`,
         metadata: { kind: "day_brief", day: inputs.day, model: output.model, inputTokens: output.inputTokens, outputTokens: output.outputTokens },
         at: now,
       });
@@ -218,6 +243,5 @@ async function currentBrief(
     now,
   );
   if (!saved.ok) return null;
-  void requestId;
   return { sentences, source, writtenAt: now.toISOString() };
 }

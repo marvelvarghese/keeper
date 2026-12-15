@@ -8,7 +8,8 @@ import {
   templateBrief,
   type DayInputs,
 } from "@meetings-worker/day/compose";
-import { createWorld, OUTSIDER, uuidOf, type World } from "./harness.js";
+import { MODEL_WRITES_PER_DAY } from "@meetings-worker/handlers/day";
+import { BUILDER, createWorld, OUTSIDER, uuidOf, type World } from "./harness.js";
 
 // KG-28: the member's day on Home.
 
@@ -161,8 +162,55 @@ describe("POST /day", () => {
     expect((res.body.data as DayResponse).next?.title).toBe("Weekly product sync");
   });
 
+  const yesterdayMeeting = async (title: string, actor = undefined as typeof BUILDER | undefined) => {
+    const created = await world.call("POST", "/meetings", { body: { title }, ...(actor ? { actor } : {}) });
+    const m = created.body.data.meeting as PublicMeeting;
+    const at = new Date(Date.now() - 24 * 3_600_000).toISOString();
+    world.database.db.prepare("UPDATE kg_meetings SET state = 'ready', started_at = ? WHERE id = ?").run(at, uuidOf(m.id));
+    return m;
+  };
+
+  it("tells the member about their own meetings yesterday, not the workspace's", async () => {
+    await yesterdayMeeting("Mine");
+    await yesterdayMeeting("A colleague's", BUILDER);
+    const day = (await world.call("POST", "/day", { body: body() })).body.data as DayResponse;
+    expect(day.yesterday.map((m) => m.title)).toEqual(["Mine"]);
+  });
+
+  it("records the model's tokens for every write, even when the day returns to inputs it had", async () => {
+    world.notes.behaviour = { kind: "markdown", markdown: "A plain brief." };
+    const created = await world.call("POST", "/todos", { body: { text: "Reply to Sam", dueDay: today } });
+    await world.call("POST", "/day", { body: body() });
+    const id = created.body.data.todo.id as string;
+    await world.call("PATCH", `/todos/${id}`, { body: { done: true } });
+    await world.call("POST", "/day", { body: body() });
+    await world.call("PATCH", `/todos/${id}`, { body: { done: false } });
+    await world.call("POST", "/day", { body: body() });
+    expect(world.database.count("metering_usage_records", "metric = 'meeting.llm_tokens'")).toBe(3);
+  });
+
+  it("writes with the template once the member's model briefs for the day are used up", async () => {
+    world.notes.behaviour = { kind: "markdown", markdown: "A plain brief." };
+    const insert = world.database.db.prepare("INSERT INTO kg_day_changes (id, org_id, user_id, day, text, created_at) SELECT ?, org_id, ?, ?, 'x', ? FROM kg_meetings LIMIT 1");
+    await yesterdayMeeting("Seed");
+    const org = world.database.db.prepare("SELECT org_id FROM kg_meetings LIMIT 1").get() as { org_id: string };
+    expect(org.org_id).toBeTruthy();
+    for (let i = 0; i < MODEL_WRITES_PER_DAY; i += 1) insert.run(`c${i}`, "usr_00000000000000000000000000000001", today, new Date(Date.now() - (i + 1) * 60_000).toISOString());
+    const day = (await world.call("POST", "/day", { body: body() })).body.data as DayResponse;
+    expect(day.brief?.source).toBe("template");
+  });
+
+  it("writes the brief again when the stored one cannot be read", async () => {
+    await world.call("POST", "/day", { body: body() });
+    world.database.db.prepare("UPDATE kg_day_briefs SET brief = 'not json'").run();
+    const res = await world.call("POST", "/day", { body: body() });
+    expect(res.status).toBe(200);
+    expect((res.body.data as DayResponse).brief?.sentences.length).toBeGreaterThan(0);
+  });
+
   it("refuses bad input, other methods, outsiders and agents", async () => {
     expect((await world.call("POST", "/day", { body: { day: "16/12", tz: 0, events: [] } })).status).toBe(422);
+    expect((await world.call("POST", "/day", { body: { day: "2026-13-01", tz: 0, events: [] } })).status).toBe(422);
     expect((await world.call("POST", "/day", { body: { day: today, tz: 9999, events: [] } })).status).toBe(422);
     expect((await world.call("POST", "/day", { body: { day: today, tz: 0, events: [{ key: "x" }] } })).status).toBe(422);
     expect((await world.call("GET", "/day")).status).toBe(405);

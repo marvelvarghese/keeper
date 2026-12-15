@@ -720,8 +720,13 @@ the code departed from `design.md`.
   with its day and offset from UTC; the server reads the calendar no
   further). The worker adds the member's open to-dos, yesterday's ready
   meetings (the first sentence of each page's Summary when it has notes) and,
-  for the next meeting with others in it, the Decisions of the last meeting
-  with the same title in the past 31 days. At most four pages are read.
+  for the next meeting with others in it, the Decisions of the latest
+  meeting with the same title in the past 31 days whose notes the member can
+  read. Yesterday lists the member's own meetings (the ones they made), not
+  the workspace's. At most four pages are read.
+- At most 30 model-written briefs a member a day; after that the template
+  writes it. Two requests racing with the same inputs record their changes
+  once. A stored brief that cannot be read is written again.
 - What the brief is written from is hashed (sorted, so order changes
   nothing). `kg_day_briefs` (migration `320_meetings_day`) keeps the brief,
   the hash and the inputs; the brief is written again only when the hash
@@ -730,8 +735,8 @@ the code departed from `design.md`.
 - The model writes three to five plain sentences from the data alone; an
   answer with headings, bullets or more than six lines is not used. Without a
   model, or when it fails, a fixed template writes the brief from the same
-  facts. The model's tokens are recorded as `meeting.llm_tokens`, once per
-  member, day and hash.
+  facts. The model's tokens are recorded as `meeting.llm_tokens` for every
+  model call.
 - Titles of meetings and pages the brief names become links (longest first,
   once each).
 - Home shows Your day (the brief, its status, what changed), Up next (with
