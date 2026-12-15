@@ -1,16 +1,10 @@
 "use client";
 
 import * as React from "react";
-import {
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-  type InfiniteData,
-  type QueryClient,
-  type QueryKey,
-} from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import type { PagesPage } from "@saas/sdk";
+import type { AuthUser } from "@saas/contracts/auth";
 import type {
   GetPageResponse,
   PublicFavorite,
@@ -20,14 +14,22 @@ import type {
 } from "@saas/contracts/pages";
 import { useToast } from "@/components/ui/toast";
 import { appConfig } from "@/lib/app-config";
+import { newClientPageId, type OutboxContext, type OutboxOp } from "@/lib/outbox";
+import { awaitPageCreated, outboxFor, seedLocalPage } from "@/lib/outbox-runtime";
+import {
+  applyOptimistic,
+  findCached,
+  flatten,
+  localPageRecord,
+  patchEverywhere,
+  undoRefused,
+} from "@/lib/page-cache";
 import { qk } from "@/lib/query-keys";
 import {
-  insertSibling,
+  pageTitle,
   parseExpanded,
-  patchInList,
   removeFromList,
   serializeExpanded,
-  settleInList,
   treeStateKey,
   type MoveIntent,
 } from "@/lib/page-tree";
@@ -38,9 +40,10 @@ import { useSession } from "@/lib/session";
  * Pages on the client: the queries every screen shares (a parent's children,
  * a page, favorites, recents, the trash) and the actions that change them.
  *
- * Actions edit the cache first and roll it back if the server says no; on
- * success they settle the one list or page the answer concerns. Nothing
- * refetches the whole tree.
+ * Actions edit the cache first and go through the workspace's outbox
+ * (KN-3); the frame's outbox settles the one list or page an answer concerns,
+ * or rolls the change back if the server says no. Nothing refetches the
+ * whole tree.
  */
 
 const PAGE_SIZE = 100;
@@ -84,7 +87,11 @@ export function usePage(orgId: string, pageId: string) {
   const { client } = useSession();
   return useQuery<GetPageResponse, ErrorLike>({
     queryKey: qk.page(orgId, pageId),
-    queryFn: () => client.pages.get(orgId, pageId),
+    // A page made on this device is asked for once the server has it (KN-3).
+    queryFn: async () => {
+      await awaitPageCreated(orgId, pageId);
+      return client.pages.get(orgId, pageId);
+    },
   });
 }
 
@@ -118,99 +125,9 @@ export function useTrash(orgId: string, enabled: boolean) {
   return { pages, loading: q.isLoading, hasMore: q.hasNextPage, loadMore: () => void q.fetchNextPage() };
 }
 
-// --- The cache ---------------------------------------------------------------
+// --- The cache (lib/page-cache.ts) -------------------------------------------
 
-function flatten(data: ChildrenData | undefined): PublicPage[] | undefined {
-  return data ? data.pages.flatMap((p) => p.pages) : undefined;
-}
-
-/** A parent's loaded children, when they are in the cache. */
-export function cachedChildren(qc: QueryClient, orgId: string, parentId: string | null): PublicPage[] | undefined {
-  return flatten(qc.getQueryData<ChildrenData>(qk.pageChildren(orgId, parentId)));
-}
-
-/** Every page loaded anywhere in the tree (for quick find and ancestry). */
-export function cachedTreePages(qc: QueryClient, orgId: string): PublicPage[] {
-  const out: PublicPage[] = [];
-  for (const [, data] of qc.getQueriesData<ChildrenData>({ queryKey: [...qk.pages(orgId), "children"] })) {
-    const list = flatten(data);
-    if (list) out.push(...list);
-  }
-  return out;
-}
-
-/** Edit one parent's loaded children; a list not loaded is left to load fresh. */
-function editChildren(
-  qc: QueryClient,
-  orgId: string,
-  parentId: string | null,
-  edit: (list: PublicPage[]) => PublicPage[],
-): void {
-  qc.setQueryData<ChildrenData>(qk.pageChildren(orgId, parentId), (data) => {
-    if (!data) return data;
-    const list = edit(flatten(data) ?? []);
-    const last = data.pages[data.pages.length - 1];
-    // Collapsed into one page that keeps the last cursor, so "load more"
-    // continues from where the server left off.
-    return { pages: [{ pages: list, nextCursor: last?.nextCursor ?? null }], pageParams: [data.pageParams[0]] };
-  });
-}
-
-/** Change a page wherever it is shown: tree, page, breadcrumbs, favorites, recents. */
-function patchEverywhere(qc: QueryClient, orgId: string, id: string, patch: Partial<PublicPage>): void {
-  for (const [key, data] of qc.getQueriesData<ChildrenData>({ queryKey: [...qk.pages(orgId), "children"] })) {
-    if (data && flatten(data)?.some((p) => p.id === id)) {
-      qc.setQueryData<ChildrenData>(key, {
-        ...data,
-        pages: data.pages.map((pg) => ({ ...pg, pages: patchInList(pg.pages, id, patch) })),
-      });
-    }
-  }
-  for (const [key, data] of qc.getQueriesData<GetPageResponse>({ queryKey: [...qk.pages(orgId), "page"] })) {
-    if (!data) continue;
-    const crumbPatch: { title?: string; icon?: string | null } = {};
-    if (patch.title !== undefined) crumbPatch.title = patch.title;
-    if (patch.icon !== undefined) crumbPatch.icon = patch.icon;
-    const touchesCrumb = data.breadcrumb.some((c) => c.id === id);
-    if (data.page.id !== id && !touchesCrumb) continue;
-    qc.setQueryData<GetPageResponse>(key, {
-      page: data.page.id === id ? { ...data.page, ...patch } : data.page,
-      breadcrumb: touchesCrumb ? data.breadcrumb.map((c) => (c.id === id ? { ...c, ...crumbPatch } : c)) : data.breadcrumb,
-    });
-  }
-  qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) =>
-    list?.map((f) => (f.page.id === id ? { ...f, page: { ...f.page, ...patch } } : f)),
-  );
-  qc.setQueryData<PublicRecent[]>(qk.recents(orgId), (list) =>
-    list?.map((r) => (r.page.id === id ? { ...r, page: { ...r.page, ...patch } } : r)),
-  );
-}
-
-/** Everything cached about this workspace's pages, to put back on failure. */
-function snapshot(qc: QueryClient, orgId: string): () => void {
-  const saved = qc.getQueriesData({ queryKey: qk.pages(orgId) });
-  return () => {
-    for (const [key, data] of saved) qc.setQueryData(key, data);
-  };
-}
-
-/** Is `id` inside `ancestorId`'s subtree, as far as the cache knows? */
-export function isCachedDescendant(qc: QueryClient, orgId: string, ancestorId: string, id: string): boolean {
-  const parentOf = new Map(cachedTreePages(qc, orgId).map((p) => [p.id, p.parentId]));
-  let cur = parentOf.get(id) ?? null;
-  for (let i = 0; cur && i < 1000; i++) {
-    if (cur === ancestorId) return true;
-    cur = parentOf.get(cur) ?? null;
-  }
-  return false;
-}
-
-function findCached(qc: QueryClient, orgId: string, id: string): PublicPage | undefined {
-  return (
-    cachedTreePages(qc, orgId).find((p) => p.id === id) ??
-    qc.getQueryData<GetPageResponse>(qk.page(orgId, id))?.page
-  );
-}
+export { cachedChildren, cachedTreePages, isCachedDescendant } from "@/lib/page-cache";
 
 // --- Expanded pages: one store per workspace, remembered in this browser -----
 
@@ -282,6 +199,15 @@ function errorLine(err: unknown, fallback: string): string {
   return fallback;
 }
 
+/**
+ * The tree's changes. Each goes through the workspace's outbox (KN-3,
+ * lib/outbox.ts), online or not: it shows in the cache at once, is stored on
+ * the device, and is sent in order with the others; the frame's outbox
+ * settles the answer or, on a refusal, takes the change back with one toast.
+ * One path means a rename made online can never overtake the create of the
+ * same page made a minute earlier offline. Only "Delete for good" is sent
+ * directly: it needs the server's yes before anything is shown.
+ */
 export function usePageActions(orgId: string, workspaceSlug: string) {
   const { client } = useSession();
   const qc = useQueryClient();
@@ -290,23 +216,41 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
   const { toggle } = useExpanded(orgId);
 
   return React.useMemo(() => {
-    /** Create a page (inside `parentId`, or at the top level) and open it. */
-    const create = async (parentId: string | null = null, opts: { open?: boolean; title?: string } = {}) => {
+    /** Store an op; false (and the change taken back) if the device refused to keep it. */
+    const enqueue = async (op: OutboxOp, context: OutboxContext, fail: string): Promise<boolean> => {
+      const outbox = outboxFor(orgId);
       try {
-        const body: { parentId: string | null; title?: string } = { parentId };
-        if (opts.title !== undefined) body.title = opts.title;
-        const { page } = await client.pages.create(orgId, body);
-        editChildren(qc, orgId, parentId, (list) => insertSibling(list, page));
-        if (parentId) {
-          patchEverywhere(qc, orgId, parentId, { hasChildren: true });
-          toggle(parentId, true);
-        }
-        if (opts.open !== false) router.push(pagePath(workspaceSlug, page.id));
-        return page;
-      } catch (err) {
-        toast(errorLine(err, "Couldn't create a page"));
-        return null;
+        if (!outbox) throw new Error("no outbox");
+        await outbox.enqueue(op, context);
+        return true;
+      } catch {
+        undoRefused(qc, orgId, [{ seq: 0, op, idempotencyKey: "", createdAt: 0, attempts: 0, lastError: null, context }]);
+        toast(fail);
+        return false;
       }
+    };
+
+    /**
+     * Create a page (inside `parentId`, or at the top level) and open it. Its
+     * id is made here (KN-1), so it opens at once, online or not, with the
+     * same first paragraph the server will give it.
+     */
+    const create = async (parentId: string | null = null, opts: { open?: boolean; title?: string } = {}) => {
+      const id = newClientPageId();
+      const title = opts.title ?? "";
+      const userId = qc.getQueryData<AuthUser>(qk.profile())?.id ?? null;
+      const page = localPageRecord({ id, orgId, parentId, title, userId, now: new Date().toISOString() });
+      const op: OutboxOp = { kind: "page.create", id, parentId, title };
+      applyOptimistic(qc, orgId, op, { page });
+      if (parentId) toggle(parentId, true);
+      // The device copy is seeded before the page opens, so it opens offline.
+      const [stored] = await Promise.all([
+        enqueue(op, { label: pageTitle(page) }, "Couldn't create a page"),
+        userId ? seedLocalPage(userId, orgId, id).catch(() => false) : Promise.resolve(false),
+      ]);
+      if (!stored) return null;
+      if (opts.open !== false) router.push(pagePath(workspaceSlug, id));
+      return page;
     };
 
     /** Show a change at once (as the title is typed); nothing is sent. */
@@ -314,100 +258,52 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
 
     /** Rename, re-icon, or change cover: shown at once, put back if the server refuses. */
     const update = async (id: string, patch: Pick<UpdatePageRequest, "title" | "icon" | "cover">) => {
-      const rollback = snapshot(qc, orgId);
-      const local: Partial<PublicPage> = {};
-      if (patch.title !== undefined) local.title = patch.title;
-      if (patch.icon !== undefined) local.icon = patch.icon;
-      if (patch.cover !== undefined) local.cover = patch.cover;
-      patchEverywhere(qc, orgId, id, local);
-      try {
-        const { page } = await client.pages.update(orgId, id, patch);
-        patchEverywhere(qc, orgId, id, { title: page.title, icon: page.icon, cover: page.cover, updatedAt: page.updatedAt });
-        return true;
-      } catch (err) {
-        rollback();
-        toast(errorLine(err, "Couldn't save that change"));
-        return false;
+      const current = findCached(qc, orgId, id);
+      const op: Extract<OutboxOp, { kind: "page.update" }> = { kind: "page.update", id };
+      const before: NonNullable<OutboxContext["before"]> = {};
+      if (patch.title !== undefined) {
+        op.title = patch.title;
+        if (current) before.title = current.title;
       }
+      if (patch.icon !== undefined) {
+        op.icon = patch.icon;
+        if (current) before.icon = current.icon;
+      }
+      if (patch.cover !== undefined) {
+        op.cover = patch.cover;
+        if (current) before.cover = current.cover;
+      }
+      const label = current ? pageTitle(current) : "";
+      applyOptimistic(qc, orgId, op);
+      return enqueue(op, { label, before }, "Couldn't save that change");
     };
 
     /** Move under `parentId`, after or before a sibling. Snaps back on refusal. */
     const move = async (intent: MoveIntent) => {
       const current = findCached(qc, orgId, intent.id);
       if (!current) return;
-      const rollback = snapshot(qc, orgId);
-      const from = current.parentId;
-      const moved: PublicPage = { ...current, parentId: intent.parentId };
-      editChildren(qc, orgId, from, (list) => removeFromList(list, intent.id));
-      const placement = intent.afterId !== undefined ? { afterId: intent.afterId } : intent.beforeId !== undefined ? { beforeId: intent.beforeId } : {};
-      editChildren(qc, orgId, intent.parentId, (list) => insertSibling(list, moved, placement));
-      if (from && from !== intent.parentId) {
-        const left = cachedChildren(qc, orgId, from);
-        if (left && left.length === 0) patchEverywhere(qc, orgId, from, { hasChildren: false });
-      }
-      if (intent.parentId) {
-        patchEverywhere(qc, orgId, intent.parentId, { hasChildren: true });
-        toggle(intent.parentId, true);
-      }
-      try {
-        const body: UpdatePageRequest = { parentId: intent.parentId };
-        if (intent.afterId !== undefined) body.afterId = intent.afterId;
-        if (intent.beforeId !== undefined) body.beforeId = intent.beforeId;
-        const { page } = await client.pages.update(orgId, intent.id, body);
-        editChildren(qc, orgId, page.parentId, (list) => settleInList(list, page));
-        // The page's breadcrumb, and its descendants', changed with it.
-        if (from !== page.parentId) void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "page"] });
-      } catch (err) {
-        rollback();
-        toast(errorLine(err, "Couldn't move that page"));
-      }
+      const op: Extract<OutboxOp, { kind: "page.move" }> = { kind: "page.move", id: intent.id, parentId: intent.parentId };
+      if (intent.afterId !== undefined) op.afterId = intent.afterId;
+      else if (intent.beforeId !== undefined) op.beforeId = intent.beforeId;
+      applyOptimistic(qc, orgId, op);
+      if (intent.parentId) toggle(intent.parentId, true);
+      await enqueue(op, { label: pageTitle(current), before: { parentId: current.parentId } }, "Couldn't move that page");
     };
 
     /** To the trash, with its subtree. */
-    const trash = async (page: Pick<PublicPage, "id" | "parentId">) => {
-      const rollback = snapshot(qc, orgId);
-      editChildren(qc, orgId, page.parentId, (list) => removeFromList(list, page.id));
-      if (page.parentId) {
-        const left = cachedChildren(qc, orgId, page.parentId);
-        if (left && left.length === 0) patchEverywhere(qc, orgId, page.parentId, { hasChildren: false });
-      }
-      qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) => list?.filter((f) => f.page.id !== page.id));
-      try {
-        await client.pages.trash(orgId, page.id);
-        toast("Moved to trash");
-        // Pages shown read-only now, the trash, and favorites under the page.
-        void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "page"] });
-        void qc.invalidateQueries({ queryKey: qk.trash(orgId) });
-        void qc.invalidateQueries({ queryKey: qk.favorites(orgId) });
-        void qc.invalidateQueries({ queryKey: qk.recents(orgId) });
-        return true;
-      } catch (err) {
-        rollback();
-        toast(errorLine(err, "Couldn't move that page to the trash"));
-        return false;
-      }
+    const trash = async (page: Pick<PublicPage, "id" | "parentId"> & { title?: string }) => {
+      const op: OutboxOp = { kind: "page.trash", id: page.id };
+      const label = pageTitle(findCached(qc, orgId, page.id) ?? { title: page.title ?? "" });
+      applyOptimistic(qc, orgId, op);
+      const ok = await enqueue(op, { label }, "Couldn't move that page to the trash");
+      if (ok) toast("Moved to trash");
+      return ok;
     };
 
     const restore = async (page: Pick<PublicPage, "id" | "parentId" | "title">) => {
-      qc.setQueryData<ChildrenData>(qk.trash(orgId), (data) =>
-        data ? { ...data, pages: data.pages.map((p) => ({ ...p, pages: removeFromList(p.pages, page.id) })) } : data,
-      );
-      try {
-        const { page: back } = await client.pages.restore(orgId, page.id);
-        // Back in place, or at the top level when its parent is still trashed.
-        void qc.invalidateQueries({ queryKey: qk.pageChildren(orgId, back.parentId) });
-        if (back.parentId) patchEverywhere(qc, orgId, back.parentId, { hasChildren: true });
-        void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "page"] });
-        void qc.invalidateQueries({ queryKey: qk.favorites(orgId) });
-        void qc.invalidateQueries({ queryKey: qk.recents(orgId) });
-        return true;
-      } catch (err) {
-        void qc.invalidateQueries({ queryKey: qk.trash(orgId) });
-        toast(errorLine(err, "Couldn't restore that page"));
-        return false;
-      } finally {
-        void qc.invalidateQueries({ queryKey: qk.trash(orgId) });
-      }
+      const op: OutboxOp = { kind: "page.restore", id: page.id };
+      applyOptimistic(qc, orgId, op);
+      return enqueue(op, { label: pageTitle(page) }, "Couldn't restore that page");
     };
 
     const purge = async (page: Pick<PublicPage, "id">) => {
@@ -426,24 +322,9 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
     };
 
     const setFavorite = async (page: PublicPage, on: boolean) => {
-      const rollback = snapshot(qc, orgId);
-      qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) => {
-        const rest = (list ?? []).filter((f) => f.page.id !== page.id);
-        return on ? [...rest, { page, position: "￿", createdAt: new Date().toISOString() }] : rest;
-      });
-      try {
-        if (on) {
-          const { favorite } = await client.pages.addFavorite(orgId, page.id);
-          qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) =>
-            list?.map((f) => (f.page.id === page.id ? favorite : f)),
-          );
-        } else {
-          await client.pages.removeFavorite(orgId, page.id);
-        }
-      } catch (err) {
-        rollback();
-        toast(errorLine(err, "Couldn't change favorites"));
-      }
+      const op: OutboxOp = { kind: on ? "favorite.put" : "favorite.delete", id: page.id };
+      applyOptimistic(qc, orgId, op, { page });
+      await enqueue(op, { label: pageTitle(page) }, "Couldn't change favorites");
     };
 
     return { create, preview, update, move, trash, restore, purge, setFavorite };

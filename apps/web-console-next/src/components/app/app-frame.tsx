@@ -25,6 +25,7 @@ import { Sidebar, SidebarSkeleton } from "./sidebar";
 import { SidebarPages } from "@/components/pages/sidebar-pages";
 import { Topbar } from "./topbar";
 import { useRememberOfflineAccount, useSendUnsentDocs } from "./use-device-sync";
+import { useOutbox } from "./use-outbox";
 
 const PHONE = "(max-width: 767px)";
 
@@ -59,6 +60,8 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   // changes the server has not seen yet.
   useRememberOfflineAccount(profile.data?.id);
   useSendUnsentDocs(workspace?.id, profile.data?.id);
+  // KN-3: the workspace's tree changes, sent in order, offline or not.
+  useOutbox(workspace?.id, profile.data?.id);
 
   // Not one of theirs (removed from it, a stale link, a typo): forget it and
   // let the root choose.

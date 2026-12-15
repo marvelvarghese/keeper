@@ -5,6 +5,7 @@ import * as Y from "yjs";
 import { appConfig } from "@/lib/app-config";
 import { bindLocalDoc, flushLocalDoc, isUnreachable, localDocName, UnsentRegistry } from "@/lib/local-doc";
 import { writeOfflineAccount } from "@/lib/offline-cache";
+import { awaitPageCreated } from "@/lib/outbox-runtime";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
 import { syncStatus } from "@/lib/sync-status";
@@ -68,8 +69,11 @@ export function useSendUnsentDocs(orgId: string | undefined, userId: string | un
             await flushLocalDoc({
               doc,
               local,
-              save: (update, stateVector) =>
-                client.pages.saveDoc(orgId, pageId, { update, stateVector, schemaVersion: APP_SCHEMA_VERSION }),
+              // A page made on this device is sent once its create has landed (KN-3).
+              save: async (update, stateVector) => {
+                await awaitPageCreated(orgId, pageId);
+                return client.pages.saveDoc(orgId, pageId, { update, stateVector, schemaVersion: APP_SCHEMA_VERSION });
+              },
             });
             markUnsent(registry, pageId, false);
           } catch (err) {

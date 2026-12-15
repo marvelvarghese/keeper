@@ -13,6 +13,7 @@
     "@saas/contracts": "workspace:*",
     "@saas/eslint-config": "workspace:*",
     "@saas/tsconfig": "workspace:*",
+    "@tanstack/query-core": "5.104.2",
     "@types/jest": "^29.5.14",
     "@types/node": "^22.20.5",
     "@types/react": "npm:types-react@19.0.0-rc.1",
