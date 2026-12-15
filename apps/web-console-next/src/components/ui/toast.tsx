@@ -3,14 +3,27 @@
 import * as React from "react";
 import * as ToastPrimitive from "@radix-ui/react-toast";
 
+/** A toast's one button (KN-5's "Reload"). */
+export interface ToastAction {
+  label: string;
+  onSelect: () => void;
+}
+
+export interface ToastOptions {
+  action?: ToastAction;
+  /** Stay until dismissed or acted on, instead of the usual 3.5 seconds. */
+  persistent?: boolean;
+}
+
 interface ToastItem {
   id: number;
   message: string;
+  options: ToastOptions;
 }
 
 interface ToastCtx {
-  /** Say one short line at the bottom of the screen. */
-  toast: (message: string) => void;
+  /** Say one short line at the bottom of the screen, with at most one button. */
+  toast: (message: string, options?: ToastOptions) => void;
 }
 
 const Ctx = React.createContext<ToastCtx | null>(null);
@@ -25,10 +38,10 @@ export function useToast(): ToastCtx {
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = React.useState<ToastItem[]>([]);
   const nextId = React.useRef(0);
-  const toast = React.useCallback((message: string) => {
+  const toast = React.useCallback((message: string, options: ToastOptions = {}) => {
     nextId.current += 1;
     const id = nextId.current;
-    setItems((cur) => [...cur, { id, message }]);
+    setItems((cur) => [...cur, { id, message, options }]);
   }, []);
   const value = React.useMemo(() => ({ toast }), [toast]);
   return (
@@ -38,12 +51,22 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {items.map((t) => (
           <ToastPrimitive.Root
             key={t.id}
+            duration={t.options.persistent ? Infinity : undefined}
             onOpenChange={(open) => {
               if (!open) setItems((cur) => cur.filter((x) => x.id !== t.id));
             }}
-            className="pointer-events-auto flex h-9 max-w-full items-center rounded-full bg-toast px-4 text-sm text-toast-foreground shadow-float data-[state=closed]:animate-fade-out data-[state=open]:animate-toast-in"
+            className="pointer-events-auto flex h-9 max-w-full items-center gap-3 rounded-full bg-toast px-4 text-sm text-toast-foreground shadow-float data-[state=closed]:animate-fade-out data-[state=open]:animate-toast-in"
           >
             <ToastPrimitive.Title className="truncate">{t.message}</ToastPrimitive.Title>
+            {t.options.action ? (
+              <ToastPrimitive.Action
+                altText={t.options.action.label}
+                onClick={t.options.action.onSelect}
+                className="-mr-1 shrink-0 rounded-full px-2 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+              >
+                {t.options.action.label}
+              </ToastPrimitive.Action>
+            ) : null}
           </ToastPrimitive.Root>
         ))}
         <ToastPrimitive.Viewport className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)] outline-none" />

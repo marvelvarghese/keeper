@@ -4,7 +4,8 @@
  * it (scripts/sw-manifest.mjs, after the OpenNext build): this build's id and
  * the static chunks to precache. A new deploy changes that file, so the
  * browser installs a new worker; the new worker waits and takes over on the
- * next load (KN-5 adds the Reload prompt, which posts SKIP_WAITING).
+ * next load, or at once when the app's "A new version … is ready" toast posts
+ * SKIP_WAITING (KN-5, src/lib/sw-update.ts).
  *
  * What it does with a request (`classifyRequest`, tested in
  * tests/web-console-next/src/service-worker.test.ts):
@@ -16,7 +17,8 @@
  *               for the address, the cached document of another address of
  *               the same shape (a page for a page, a Home for a Home: the app
  *               reads its ids from the address, risk KN-B), then /offline.html
- *   asset       /icon.svg, /manifest.webmanifest: stale while revalidate
+ *   asset       /icon.svg, /manifest.webmanifest, /icons/*.png (KN-5):
+ *               stale while revalidate
  *   network     everything else, untouched: any other origin (the edge API
  *               above all), any request with an Authorization header, any
  *               method but GET, React Server Component fetches
@@ -49,8 +51,16 @@ var STATIC_CACHE = CACHE_PREFIX + "static-" + MANIFEST.buildId;
 var PAGES_CACHE = CACHE_PREFIX + "pages-" + MANIFEST.buildId;
 var OFFLINE_URL = "/offline.html";
 /** Documents fetched at install so every shape has one before any is visited. */
-var SHELL_URLS = ["/w/_/home", "/w/_/p/_"];
-var ASSET_URLS = ["/icon.svg", "/manifest.webmanifest", OFFLINE_URL];
+/** `/` is the installed app's start_url (KN-5): it must open offline too. */
+var SHELL_URLS = ["/", "/w/_/home", "/w/_/p/_"];
+/** The installed app's icons (KN-5, src/lib/web-manifest.ts) are precached with the manifest. */
+var ICON_URLS = [
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/maskable-512.png",
+  "/icons/apple-touch-icon.png",
+];
+var ASSET_URLS = ["/icon.svg", "/manifest.webmanifest", OFFLINE_URL].concat(ICON_URLS);
 /** How long a navigation with nothing cached waits for the network. */
 var NAVIGATION_TIMEOUT_MS = 8000;
 
@@ -279,4 +289,6 @@ self.KEEPER_SW = {
   isThisBuild: isThisBuild,
   isCacheableResponse: isCacheableResponse,
   cacheNames: { static: STATIC_CACHE, pages: PAGES_CACHE },
+  assetUrls: ASSET_URLS,
+  shellUrls: SHELL_URLS,
 };
