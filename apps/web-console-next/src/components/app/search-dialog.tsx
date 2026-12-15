@@ -24,7 +24,7 @@ export function SearchDialog({
   const { workspace } = useFrame();
   const [query, setQuery] = React.useState("");
   const [kind, setKind] = React.useState<SearchKind>("all");
-  const found = useSearchResults(query, workspace.id);
+  const found = useSearchResults(query, workspace.id, kind);
   const searching = found.searching;
   const results = React.useMemo(() => filterByKind(found.results, kind), [found.results, kind]);
   const commands = React.useMemo(() => (kind === "all" ? matchCommands(query) : []), [query, kind]);

@@ -14,11 +14,15 @@ import { filePublicId, orgPublicId, pagePublicId } from "../ids.js";
 // the batch deletes only pages still in the trash.
 
 const BATCH = 50;
-const ROUNDS = 10;
+// 200 trees a run keeps a run well inside a Worker's subrequest limit; a
+// backlog drains over a few days.
+const ROUNDS = 4;
 
 export interface PurgeSummary {
   purged: number;
   failed: number;
+  /** The list of expired pages could not be read. */
+  listFailed?: boolean;
 }
 
 export async function purgeExpiredTrash(env: Env, now: Date = new Date()): Promise<PurgeSummary> {
@@ -30,15 +34,20 @@ export async function purgeExpiredTrash(env: Env, now: Date = new Date()): Promi
   try {
     const repo = createPagesRepository(executor);
     const events = createEventsRepository(executor);
-    const seen = new Set<string>();
+    // Paged by (trashed_at, id), so pages that fail stay behind the cursor
+    // and never hold back the ones after them.
+    let after: { trashedAt: Date; id: string } | null = null;
     for (let round = 0; round < ROUNDS; round += 1) {
-      const expired = await repo.listExpiredTrash(cutoff, BATCH);
-      if (!expired.ok) break;
-      const fresh = expired.value.filter((p) => !seen.has(p.id));
-      if (fresh.length === 0) break;
-      for (const page of fresh) {
-        seen.add(page.id);
-        const purged = await repo.purgePageWithFiles(page.orgId as Uuid, page.id as Uuid);
+      const expired = await repo.listExpiredTrash(cutoff, BATCH, after);
+      if (!expired.ok) {
+        summary.listFailed = true;
+        break;
+      }
+      const last = expired.value[expired.value.length - 1];
+      if (!last || !last.trashedAt) break;
+      after = { trashedAt: new Date(last.trashedAt), id: last.id };
+      for (const page of expired.value) {
+        const purged = await repo.purgePageWithFiles(page.orgId as Uuid, page.id as Uuid, cutoff);
         if (!purged.ok) {
           summary.failed += 1;
           continue;

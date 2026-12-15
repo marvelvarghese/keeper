@@ -22,6 +22,7 @@ import { qk } from "@/lib/query-keys";
 import { cachedTreePages, useChildren, useRecents } from "@/components/pages/use-pages";
 import { pageTitle } from "@/lib/page-tree";
 import { pagePath } from "@/lib/routes";
+import type { SearchKind } from "@/lib/search-kinds";
 import { useSession } from "@/lib/session";
 import { useFrame } from "./frame-context";
 
@@ -44,7 +45,7 @@ export interface SearchState {
 
 const MAX_RESULTS = 20;
 
-export function useSearchResults(query: string, workspaceId: string): SearchState {
+export function useSearchResults(query: string, workspaceId: string, kind: SearchKind = "all"): SearchState {
   const { workspace } = useFrame();
   const qc = useQueryClient();
   const recents = useRecents(workspaceId);
@@ -54,7 +55,7 @@ export function useSearchResults(query: string, workspaceId: string): SearchStat
   const { client } = useSession();
   const meetings = useQuery({
     queryKey: [...qk.meetings(workspaceId), "search"],
-    queryFn: () => client.meetings.list(workspaceId, { limit: 50 }),
+    queryFn: () => client.meetings.list(workspaceId, { limit: 100 }),
     staleTime: 60_000,
   });
 
@@ -67,13 +68,18 @@ export function useSearchResults(query: string, workspaceId: string): SearchStat
       if (seen.has(page.id) || page.trashedAt || results.length >= MAX_RESULTS) return;
       const title = pageTitle(page);
       if (q && !title.toLowerCase().includes(q)) return;
+      const pageKind = meetingPages.has(page.id) ? "meeting" : "page";
+      // KG-30: narrowed before the cap, so a filter never comes up empty
+      // because the other kind filled the list.
+      if (kind === "pages" && pageKind !== "page") return;
+      if (kind === "meetings" && pageKind !== "meeting") return;
       seen.add(page.id);
       results.push({
         id: page.id,
         title,
         icon: page.icon,
         href: pagePath(workspace.slug, page.id),
-        kind: meetingPages.has(page.id) ? "meeting" : "page",
+        kind: pageKind,
       });
     };
     (recents.data ?? []).forEach((r) => add(r.page));
@@ -89,7 +95,7 @@ export function useSearchResults(query: string, workspaceId: string): SearchStat
       }
     }
     // Meetings matched by title, after the pages already found.
-    for (const m of q ? (meetings.data?.meetings ?? []) : []) {
+    for (const m of q && kind !== "pages" ? (meetings.data?.meetings ?? []) : []) {
       if (results.length >= MAX_RESULTS) break;
       if (seen.has(m.pageId)) continue;
       const title = m.title.trim() || "Untitled meeting";
@@ -98,5 +104,5 @@ export function useSearchResults(query: string, workspaceId: string): SearchStat
       results.push({ id: m.pageId, title, icon: null, href: pagePath(workspace.slug, m.pageId), kind: "meeting" });
     }
     return { results, searching: recents.isLoading || (q !== "" && top.loading) };
-  }, [query, recents.data, recents.isLoading, top.pages, top.loading, meetings.data, qc, workspaceId, workspace.slug]);
+  }, [query, recents.data, recents.isLoading, top.pages, top.loading, meetings.data, kind, qc, workspaceId, workspace.slug]);
 }

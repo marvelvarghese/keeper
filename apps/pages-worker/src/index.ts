@@ -10,7 +10,7 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
       purgeExpiredTrash(env, new Date(controller.scheduledTime)).then((summary) => {
-        if (summary.failed > 0) console.warn(JSON.stringify({ msg: "trash purge: some pages could not be deleted", ...summary }));
+        if (summary.failed > 0 || summary.listFailed) console.warn(JSON.stringify({ msg: "trash purge: some pages could not be deleted", ...summary }));
       }),
     );
   },

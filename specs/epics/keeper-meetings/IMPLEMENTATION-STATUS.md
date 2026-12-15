@@ -771,11 +771,17 @@ the code departed from `design.md`.
   subtree in one batch (a page restored meanwhile is not touched), its
   files' objects afterwards, and a `page.purged` event by the system
   (`actorType: system`, `reason: trash_expired`) with its audit entry. At most
-  500 trees a run, oldest first. `listExpiredTrash` is new in `@saas/db`.
+  200 trees a run, oldest first, paged by trash time so a page that fails
+  never holds back the ones after it; a backlog drains over a few days. The
+  purge passes its cutoff to `purgePageWithFiles`, so a page restored and
+  trashed again after it was listed is left alone. Unlike "Delete for good",
+  it writes no `file.deleted` event per file: the file ids are in the
+  `page.purged` payload. `listExpiredTrash` is new in `@saas/db`.
 - The trash popover shows the days each page has left ("29 days left").
-- Quick find has All, Pages and Meetings. A result is a meeting when its page
-  belongs to one of the 50 most recent meetings; a typed query also finds
-  those meetings by title. Commands show under All only.
+- Quick find has All, Pages and Meetings, applied before the 20-result cap.
+  A result is a meeting when its page belongs to one of the 100 most recent
+  meetings (an older meeting's page counts as a page); a typed query also
+  finds those meetings by title. Commands show under All only.
 - Creating a workspace is followed by Connect your calendar (each provider
   set up, or Skip for now); where no provider is set up it goes straight to
   Home.
