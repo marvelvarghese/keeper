@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KN1 — offline on the web | KN-1 (client page ids, deterministic seed) merged; KN-2 (service worker, local documents, indicator) merged; KN-3 (the outbox) in review; KN-4 (offline set, unsynced changes, full wipe on sign-out) in review | KN-1: #53; KN-2: #54; KN-3: #55; KN-4: pending |
 | KN2 — install it | | |
-| KN3 — the desktop app | | |
+| KN3 — the desktop app | KN-6 (Tauri 2 shell, deep links, quick note, unsigned CI builds) in review; KN-7 (signing) waits on the owner (KN-G) | KN-6: pending |
 
 ## Verified on stage
 
@@ -261,3 +261,49 @@ trashed meanwhile on the server answered 409 `page_in_trash`: one toast
 the trash. Restore and favourite went through the outbox online. A real
 network cut, a reload while offline and two tabs remain for the stage
 check after deploy.
+
+## Departures from the design (KN-6)
+
+- **No native notifications.** Design §8 polls keeper-collab's inbox; that
+  inbox does not exist yet, so KN-6 ships none. They belong to whichever task
+  lands after the inbox.
+- **The remote page gets no IPC at all**, not a capability limited to the
+  app's origin: no window is named by any capability
+  (`app.security.capabilities: []`), no command is registered,
+  `withGlobalTauri` is off. Nothing the page needs is native: deep links and
+  the shortcut are handled in Rust, and the quick note closes by navigating
+  to `/quick-note/done`, which the shell intercepts (`on_navigation`) and
+  answers by closing its window. Strictly less than the brief's
+  "`remote.urls` limited to the app origin".
+- **Detection** reads `window.__TAURI_INTERNALS__` (Tauri 2 injects it into
+  every page) or `window.__KEEPER_DESKTOP__` (the shell's own initialization
+  script); `window.__TAURI__` also counts, but is absent with
+  `withGlobalTauri` off.
+- **The quick note's text goes into the seed paragraph.** Its device copy is
+  seeded (KN-1) and the first line written into the seed's paragraph, each
+  further line a paragraph after it (raw Yjs in BlockNote's shape, attributes
+  copied from the seed's paragraph); a merge with the server's seed is one
+  root. The page is listed as unsent (KN-2's registry); the quick-note window
+  sends the create and the text itself when online (up to 6 s), else the
+  next app window that is online sends them (its outbox re-reads the store,
+  `useSendUnsentDocs` on load and `online`).
+- **The quick note's workspace** is this device's last-opened one, then the
+  profile's `lastOrgSlug`, then the oldest (the reverse of the landing's
+  order: a quick note follows the window the person was just in).
+- **An open main window does not refresh its tree** when a quick note lands;
+  the new page shows at the next refetch of the tree (navigation, reload).
+- **`/quick-note` in the service worker**: an "app" shape, fetched at install
+  with the shells, and its chunks in the precache, so the shortcut works
+  offline the first time.
+- **apps/desktop is neither an Orun component nor a pnpm package**: no
+  `component.yaml`, no `package.json`, so the lockfile, turbo and every orun
+  lane are untouched. The Tauri CLI is pinned in the workflow
+  (`@tauri-apps/cli` 2.13.1), `tauri-action` by commit (action-v1.0.0).
+- **`Cargo.lock` is not committed**: KN-6 was written without a Rust
+  toolchain; `cargo check` has not run locally. The tagged CI run is the
+  first compile.
+- **Identifier `ai.sourceplane.memorize`**: the brand config has no product
+  domain (`.rebrand/values.json` `productdomain` is empty). Settle it before
+  KN-7: signing and the WebView's data directory hang on it.
+- **Window links to other sites** open in the window; no "open in browser"
+  without giving the page IPC.

@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn";
 import { dropZoneAt, pageTitle, resolveDrop, type DropZone } from "@/lib/page-tree";
 import { pageIdFromPath, pagePath } from "@/lib/routes";
 import { useHeldOffline } from "@/components/app/use-offline-set";
+import { CopyDesktopLinkItem } from "./copy-desktop-link";
 import { TrashPopover } from "./trash-popover";
 import {
   cachedChildren,
@@ -535,6 +536,7 @@ function RowMenu({
           <Link2 aria-hidden />
           Copy link
         </DropdownMenuItem>
+        <CopyDesktopLinkItem path={pagePath(tree.slug, page.id)} />
         <DropdownMenuSeparator />
         <DropdownMenuItem destructive onSelect={() => void tree.actions.trash(page)}>
           <Trash2 aria-hidden />

@@ -1,0 +1,52 @@
+# The Memorize desktop app (keeper-offline KN-6): a Tauri 2 shell whose window
+# loads the hosted app. See ../README.md.
+#
+# This manifest is also the root of a Cargo workspace, so the crates the
+# roadmap adds sit beside the app and share one lockfile and one target
+# directory: keeper-meetings KG-11 adds `crates/keeper-audio` (native audio
+# capture) as a member and a dependency of this package.
+
+[workspace]
+resolver = "2"
+members = []
+# members = ["crates/keeper-audio"]   # KG-11
+
+[package]
+name = "memorize"
+version = "0.1.0"
+description = "Memorize for the desktop"
+edition = "2021"
+rust-version = "1.77.2"
+publish = false
+
+[lib]
+# The library name differs from the binary's, or `cargo` on Windows trips over
+# two outputs of the same name. staticlib and cdylib are what the mobile
+# targets (keeper-meetings KG-13) link.
+name = "memorize_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-deep-link = "2"
+# tauri::generate_context! expands to code that names these crates.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Desktop-only plugins: kept out of a mobile build (KG-13).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-global-shortcut = "2"
+# With `deep-link`, a keeper:// link that starts a second copy of the app is
+# handed to the running one's deep-link handler instead.
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+tauri-plugin-window-state = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

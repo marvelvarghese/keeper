@@ -9,7 +9,7 @@
 // The precache list is what any app screen needs to boot offline, read from
 // Next's own manifests: the root chunks and polyfills, the chunks and CSS of
 // the routes the worker answers offline (the root layout, /, /login,
-// /welcome and every /w/** route), the page editor, which the page screen
+// /welcome, /quick-note and every /w/** route), the page editor, which the page screen
 // loads with next/dynamic, and (KN-3) the deterministic seed, which creating
 // a page imports on demand so a page made offline has its first paragraph.
 // Everything else under /_next/static (Shiki
@@ -45,6 +45,8 @@ export function isOfflineRoute(route) {
     route === "/global-error" ||
     route === "/login/page" ||
     route === "/welcome/page" ||
+    // The desktop app's quick note (KN-6) must open offline.
+    route === "/quick-note/page" ||
     route.startsWith("/(app)/w/")
   );
 }

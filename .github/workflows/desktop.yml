@@ -1,0 +1,167 @@
+# The Memorize desktop app (keeper-offline KN-6): unsigned builds for macOS,
+# Windows and Linux. apps/desktop is not an Orun component (the orun
+# pipeline builds Workers and the console, not Rust); this workflow is the only
+# thing that builds it. See apps/desktop/README.md.
+#
+#   push a tag desktop-v*   build every platform, upload the bundles as
+#                           workflow artefacts, and attach them to a DRAFT
+#                           release named after the tag (nothing is published
+#                           until somebody publishes the draft)
+#   Run workflow (manual)   build every platform, workflow artefacts only;
+#                           `app_url` builds an app that opens another
+#                           environment (stage: https://keeper-web-console-next-stage.cookpool.workers.dev)
+#
+# The builds are UNSIGNED: macOS Gatekeeper refuses them until opened with
+# right-click > Open, Windows SmartScreen warns. Signing and notarising are
+# KN-7, which waits on the owner's certificates (risk KN-G); its secrets are
+# named below and used by nothing yet.
+
+name: desktop
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+  # A pull request that touches the desktop app compiles and tests the Rust
+  # (Linux only, no bundles): the orun pipeline does not build Rust.
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Hosted app the build opens (empty: prod)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write # the draft release on a tag; nothing else
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAURI_CLI_VERSION: "2.13.1"
+
+jobs:
+  check:
+    name: check (cargo check + test, Linux)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - name: Linux build dependencies (WebKitGTK)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cargo check
+        working-directory: apps/desktop/src-tauri
+        run: cargo check --all-targets
+      - name: cargo test
+        working-directory: apps/desktop/src-tauri
+        run: cargo test
+
+  build:
+    name: build (${{ matrix.name }})
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            runner: macos-latest
+            rust_targets: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - name: macos-x64
+            runner: macos-latest
+            rust_targets: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - name: linux-x64
+            # 22.04: the oldest glibc still supported, so the AppImage and
+            # .deb run on more distributions. WebKitGTK 4.1 is from apt below.
+            runner: ubuntu-22.04
+            rust_targets: ""
+            args: ""
+          - name: windows-x64
+            runner: windows-latest
+            rust_targets: ""
+            args: ""
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Linux build dependencies (WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          key: ${{ matrix.name }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      # The Tauri CLI, pinned. apps/desktop has no package.json (it is not a
+      # pnpm workspace package), so the CLI is installed here rather than
+      # from the lockfile.
+      - name: Tauri CLI
+        run: npm install --global "@tauri-apps/cli@${{ env.TAURI_CLI_VERSION }}"
+
+      # The deep-link parser against the table the web app's tests share
+      # (apps/desktop/link-cases.json), and the shell's own checks.
+      - name: cargo test
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop/src-tauri
+        env:
+          KEEPER_APP_URL: ${{ inputs.app_url }}
+        run: cargo test
+
+      - name: Build
+        id: tauri
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Empty on a tag: the build opens prod (src-tauri/build.rs).
+          KEEPER_APP_URL: ${{ inputs.app_url }}
+          # --- KN-7 (owner-gated, risk KN-G): signing, unused until then. ---
+          # macOS signing and notarisation:
+          # APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          # APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          # APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          # APPLE_ID: ${{ secrets.APPLE_ID }}
+          # APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          # APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # The updater's signature (design §8):
+          # TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          # TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Windows code signing (a certificate in the runner's store, or a
+          # signCommand in tauri.conf.json): WINDOWS_CERTIFICATE,
+          # WINDOWS_CERTIFICATE_PASSWORD.
+        with:
+          projectPath: apps/desktop
+          tauriScript: tauri
+          args: ${{ matrix.args }}
+          uploadWorkflowArtifacts: true
+          workflowArtifactNamePattern: "memorize-[platform]-[arch]-[bundle]"
+          # On a tag only: a draft, pre-release GitHub Release. Empty on a
+          # manual run, which then makes no release.
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: ${{ github.ref_type == 'tag' && format('Memorize desktop {0} (unsigned)', github.ref_name) || '' }}
+          releaseBody: "Unsigned test builds (keeper-offline KN-6). macOS: right-click the app and choose Open the first time. Windows: SmartScreen warns; choose More info > Run anyway."
+          releaseDraft: true
+          prerelease: true

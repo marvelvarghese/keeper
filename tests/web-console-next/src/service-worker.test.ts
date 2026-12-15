@@ -95,6 +95,8 @@ describe("the service worker's classifier", () => {
     expect(nav("/")).toEqual({ kind: "navigation", shape: "app" });
     expect(nav("/login")).toEqual({ kind: "navigation", shape: "app" });
     expect(nav("/welcome")).toEqual({ kind: "navigation", shape: "app" });
+    // The desktop app's quick note (KN-6) opens offline too.
+    expect(nav("/quick-note")).toEqual({ kind: "navigation", shape: "app" });
   });
 
   it("leaves sign-in callbacks, invitations and other addresses to the network", () => {
