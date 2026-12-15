@@ -17,9 +17,11 @@ import { useRequireAuth } from "@/lib/use-require-auth";
 import { suffixedWorkspaceSlug, workspaceNameValue, WORKSPACE_NAME_MAX } from "@/lib/workspace";
 import type { PublicOrganization } from "@saas/contracts/membership";
 import { CenteredScreen, CenteredSkeleton, FieldError } from "./centered";
+import { ConnectCalendarStep } from "./connect-calendar-step";
 
 /**
- * Create a workspace: a name, and Continue. It is where an account with no
+ * Create a workspace: a name, and Continue; then connecting a calendar
+ * (KG-30), which can be skipped. It is where an account with no
  * workspace lands (sign-in normally makes one, best-effort), and what "Create
  * workspace" in the switcher opens; somebody who already has one can cancel
  * back to it.
@@ -36,6 +38,10 @@ export function CreateWorkspaceScreen() {
   const [name, setName] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // KG-30: the workspace just made; the next step offers to connect a calendar.
+  const [created, setCreated] = React.useState<PublicOrganization | null>(null);
+
+  if (created) return <ConnectCalendarStep orgId={created.id} slug={created.slug} />;
 
   const list = workspaces.data;
   if (!list) {
@@ -83,7 +89,7 @@ export function CreateWorkspaceScreen() {
     const created = r.data.organization;
     qc.setQueryData<PublicOrganization[]>(qk.workspaces(), (cur) => [...(cur ?? []), created]);
     writeLastWorkspaceSlug(created.slug);
-    router.replace(workspaceHomePath(created.slug));
+    setCreated(created);
   };
 
   const cancelTo = landingWorkspace(list, null, readLastWorkspaceSlug());

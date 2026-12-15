@@ -1,5 +1,7 @@
 "use client";
 
+import { TRASH_RETENTION_DAYS } from "@saas/contracts/pages";
+import { daysLeft, daysLeftLabel } from "@/lib/search-kinds";
 import * as React from "react";
 import Link from "next/link";
 import { FileText, Search, Trash2, Undo2 } from "lucide-react";
@@ -121,6 +123,14 @@ function TrashList({ onOpenPage, onDelete }: { onOpenPage: () => void; onDelete:
                     <FileText className="h-[18px] w-[18px] shrink-0 text-faint" aria-hidden />
                   )}
                   <span className={page.title.trim() ? "truncate" : "truncate text-faint"}>{pageTitle(page)}</span>
+                  {page.trashedAt ? (
+                    <span
+                      className="ml-auto shrink-0 pl-2 text-xs tabular-nums text-faint"
+                      title={`Deleted for good ${TRASH_RETENTION_DAYS} days after it was put in the trash`}
+                    >
+                      {daysLeftLabel(daysLeft(page.trashedAt, new Date(), TRASH_RETENTION_DAYS))}
+                    </span>
+                  ) : null}
                 </Link>
                 <Tooltip label="Restore">
                   <button

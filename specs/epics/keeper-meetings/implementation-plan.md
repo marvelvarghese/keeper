@@ -111,7 +111,7 @@ screen exists.
 **Tasks**
 - KG-17: retrieval and answers across meetings
 
-## KG10 — your day, the meetings calendar and the library
+## KG11 — your day, the meetings calendar and the library
 
 **Done when**
 - Home opens with a brief of the member's day, today's to-dos with a suggested time for each, and the next meeting; the brief changes as soon as a to-do is done or an event moves

@@ -169,7 +169,7 @@ function blockInsertStatements(orgId: string, pageId: string, blocks: BlockRow[]
 // The TRASHED subtree of a trashed page. The seed refuses a live page, so a
 // purge that raced a restore deletes nothing; the walk refuses one too, so
 // whatever else has gone wrong a purge can never take a page that is live.
-const TRASHED_SUBTREE = `WITH RECURSIVE sub(id) AS (
+const TRASHED_SUBTREE_ANY = `WITH RECURSIVE sub(id) AS (
   SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2 AND trashed_at IS NOT NULL
   UNION
   SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id
@@ -492,8 +492,18 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
     async purgePageWithFiles(
       orgId,
       pageId,
+      trashedBefore,
     ): Promise<PagesResult<{ purgedCount: number; deletedFiles: PageFile[] }>> {
       try {
+        // The daily purge (KG-30) passes its cutoff, so a root restored and
+        // trashed again after it was listed is left alone. The value is an
+        // ISO string made here from a Date, never input.
+        const TRASHED_SUBTREE = trashedBefore
+          ? TRASHED_SUBTREE_ANY.replace(
+              "AND trashed_at IS NOT NULL\n  UNION",
+              `AND trashed_at IS NOT NULL AND trashed_at < '${trashedBefore.toISOString()}'\n  UNION`,
+            )
+          : TRASHED_SUBTREE_ANY;
         const params = [orgId, pageId];
         const deletedAt = new Date().toISOString();
         // One atomic batch. The pages go last: every earlier statement finds
@@ -521,6 +531,30 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         return { ok: true, value: { purgedCount, deletedFiles } };
       } catch {
         return internal("Failed to purge page");
+      }
+    },
+
+    async listExpiredTrash(cutoff, limit, after): Promise<PagesResult<Page[]>> {
+      try {
+        const result = after
+          ? await executor.execute<Row>(
+              `SELECT * FROM kp_pages
+               WHERE trashed_at IS NOT NULL AND trashed_root = id AND trashed_at < $1
+                 AND (trashed_at > $3 OR (trashed_at = $3 AND id > $4))
+               ORDER BY trashed_at ASC, id ASC
+               LIMIT $2`,
+              [cutoff.toISOString(), limit, after.trashedAt.toISOString(), after.id],
+            )
+          : await executor.execute<Row>(
+              `SELECT * FROM kp_pages
+               WHERE trashed_at IS NOT NULL AND trashed_root = id AND trashed_at < $1
+               ORDER BY trashed_at ASC, id ASC
+               LIMIT $2`,
+              [cutoff.toISOString(), limit],
+            );
+        return { ok: true, value: result.rows.map(mapPage) };
+      } catch {
+        return internal("Failed to list expired trash");
       }
     },
 
@@ -1092,7 +1126,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
     async listActiveFilesForTrashedSubtree(orgId, pageId): Promise<PagesResult<PageFile[]>> {
       try {
         const result = await executor.execute<Row>(
-          `${TRASHED_SUBTREE}
+          `${TRASHED_SUBTREE_ANY}
            SELECT f.* FROM kp_files f
            WHERE f.org_id = $1 AND f.page_id IN (SELECT id FROM sub) AND f.deleted_at IS NULL`,
           [orgId, pageId],

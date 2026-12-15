@@ -15,7 +15,7 @@ the code departed from `design.md`.
 | KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365) not started | |
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | | |
-| KG10 — your day, the meetings calendar and the library | in progress: KG-22 to KG-28 merged; KG-29 (the day strip) in review | #73, #74, #75, #77, #78, #79, #80 |
+| KG11 — your day, the meetings calendar and the library | built: KG-22 to KG-30 merged. On stage the day brief is written by the fixed template until the owner sets the model key (`MEETINGS_LLM_API_KEY`), and the calendar parts wait on the calendar OAuth secrets (KG-15) | #73, #74, #75, #77, #78, #79, #80, #81, #82 |
 
 ## Verified on stage
 
@@ -762,3 +762,29 @@ the code departed from `design.md`.
   to-do in To do today and brings it into view; choosing it again lets go.
 - Nothing is written to the calendar. The strip is left out when there is
   neither an event nor an open to-do.
+
+## KG-30 as built
+
+- pages-worker runs once a day (03:17 UTC, stage and prod): pages in the
+  trash for more than `TRASH_RETENTION_DAYS` (30, in `@saas/contracts/pages`)
+  are deleted for good the way "Delete for good" does it — the trashed
+  subtree in one batch (a page restored meanwhile is not touched), its
+  files' objects afterwards, and a `page.purged` event by the system
+  (`actorType: system`, `reason: trash_expired`) with its audit entry. At most
+  200 trees a run, oldest first, paged by trash time so a page that fails
+  never holds back the ones after it; a backlog drains over a few days. The
+  purge passes its cutoff to `purgePageWithFiles`, so a page restored and
+  trashed again after it was listed is left alone. Unlike "Delete for good",
+  it writes no `file.deleted` event per file: the file ids are in the
+  `page.purged` payload. `listExpiredTrash` is new in `@saas/db`.
+- The trash popover shows the days each page has left ("29 days left").
+- Quick find has All, Pages and Meetings, applied before the 20-result cap.
+  A result is a meeting when its page belongs to one of the 100 most recent
+  meetings (an older meeting's page counts as a page); a typed query also
+  finds those meetings by title. Commands show under All only.
+- Creating a workspace is followed by Connect your calendar (each provider
+  set up, or Skip for now); where no provider is set up it goes straight to
+  Home.
+- Departure from the contract: `@saas/contracts` and `@saas/db` were added to
+  KG-30's paths (the retention constant and the cross-organization query);
+  integrations-worker was not changed.
