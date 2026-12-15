@@ -422,7 +422,8 @@ One task, one branch, one pull request. Everything below is done with `git`,
   webview now navigates only to the hosts listed there (the app and the API
   edge, prod and stage): a build for another host must add it. Until KG-18
   the page never knew it was the phone app (no IPC either). The safe area
-  no longer waits for that: `globals.css` pads `body` by
+  no longer waits for that: `globals.css` pads `html` (not `body`: a Radix
+  modal's scroll lock rewrites body's padding, KG-19) by
   `env(safe-area-inset-*)` everywhere (0 in a desktop browser) and shortens
   `.h-dvh`/`.min-h-dvh` to match; fixed layers (dialogs, the drawer, the
   transcript panel, toasts) pad themselves. Touch sizes use the `touch:`

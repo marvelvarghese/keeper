@@ -225,10 +225,13 @@
  * are shortened by the same amount. Everywhere there is nothing to avoid
  * (a desktop browser, Safari with its toolbars) env() is 0 and this changes
  * nothing; it does not wait for the page to learn it is in the phone app.
- * Fixed layers (dialogs, the drawer, toasts) are outside the body's padding
- * and pad themselves.
+ * Fixed layers (dialogs, the drawer, toasts) are outside this padding and pad
+ * themselves. It is on <html>, not <body> (KG-19): a Radix modal's scroll
+ * lock (react-remove-scroll-bar) rewrites body's padding-top/left/right while
+ * it is open, which put the page under the status bar behind every dialog.
+ * <html> has the page background, so the padded strip matches the page.
  */
-body {
+html {
   padding-top: env(safe-area-inset-top);
   padding-right: env(safe-area-inset-right);
   padding-bottom: env(safe-area-inset-bottom);
