@@ -25,6 +25,8 @@ import {
   type PutEventPrefsResponse,
   type UpdateMeetingPrefsRequest,
   type CreateTodoRequest,
+  type DayRequest,
+  type DayResponse,
   type ListTodosResponse,
   type TodoResponse,
   type UpdateTodoRequest,
@@ -125,6 +127,15 @@ export class MeetingsClient {
    * Newest first. `nextCursor` is null on the last page; otherwise pass it
    * back as `query.cursor`.
    */
+  /**
+   * POST /v1/organizations/:orgId/meetings' sibling `…/day` (KG-28): the
+   * member's day on Home — the brief, what changed, the next meeting and
+   * yesterday in short. Send today's calendar events; the server adds the rest.
+   */
+  day(orgId: string, body: DayRequest, opts: RequestOptions = {}): Promise<DayResponse> {
+    return this.transport.request<DayResponse>({ method: "POST", path: `${orgPath(orgId)}/day`, body }, opts);
+  }
+
   list(orgId: string, query: ListMeetingsQuery = {}, opts: RequestOptions = {}): Promise<ListMeetingsResponse> {
     const params: Record<string, string | number | undefined> = {};
     if (query.limit !== undefined) params.limit = query.limit;

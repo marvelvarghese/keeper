@@ -50,12 +50,19 @@ export function useTodoActions(orgId: string, day: string) {
       if (ctx?.before) qc.setQueryData(key, ctx.before);
       toast("Couldn't save that change");
     },
-    onSettled: () => void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "todos"] }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "todos"] });
+      // KG-28: the brief is written from the to-dos.
+      void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "day"] });
+    },
   });
 
   const create = useMutation({
     mutationFn: (text: string) => client.meetings.todos.create(orgId, { text, dueDay: day }),
-    onSuccess: (res) => setList((todos) => [...todos, res.todo]),
+    onSuccess: (res) => {
+      setList((todos) => [...todos, res.todo]);
+      void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "day"] });
+    },
     onError: () => toast("Couldn't add that"),
   });
 

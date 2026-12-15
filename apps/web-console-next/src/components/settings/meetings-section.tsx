@@ -59,6 +59,21 @@ export function MeetingsSection() {
             </p>
           </Field>
 
+          <Field label="Your day on Home">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={current.dayBrief}
+                onChange={(e) => update.mutate({ dayBrief: e.target.checked })}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              Write my day when Keeper opens
+            </label>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              A few sentences about your meetings, to-dos and yesterday, rewritten as soon as one of them changes.
+            </p>
+          </Field>
+
           <Field label="Default notes template">
             <Select
               value={current.defaultTemplateId ?? GENERAL}

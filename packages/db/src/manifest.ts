@@ -291,5 +291,14 @@ export const manifest: MigrationManifest = {
       description:
         "A member's to-dos (kg_todos): their own, and the action items Enhance finds naming them, each due on a day, once per meeting and text (keeper-meetings KG-27)",
     },
+    {
+      id: "320_meetings_day",
+      context: "meetings",
+      path: "320_meetings_day/up.sql",
+      checksum:
+        "bf69a4a940711dad3312874ed0f43896e7d76e20157257fb01deca7724cdd637",
+      description:
+        "A member's day on Home (kg_day_briefs: the brief last written and a hash of what it was written from; kg_day_changes: what changed since) (keeper-meetings KG-28)",
+    },
   ],
 };

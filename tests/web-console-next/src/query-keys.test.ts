@@ -26,6 +26,7 @@ describe("query cache keys (qk)", () => {
       "calendarAccounts",
       "calendarEvents",
       "calendarWeek",
+      "day",
       "favorites",
       "invitationPreview",
       "invitations",

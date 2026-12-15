@@ -513,3 +513,35 @@ export interface UpdateTodoRequest {
 export interface TodoResponse {
   todo: PublicTodo;
 }
+
+// ── Your day (KG-28) ─────────────────────────────────────────
+
+/** `POST …/day`: the member's day, their offset, and today's calendar events (the app reads the calendar). */
+export interface DayRequest {
+  /** YYYY-MM-DD, the member's own day. */
+  day: string;
+  /** Minutes east of UTC where the member is. */
+  tz: number;
+  events: Array<{ key: string; title: string; startsAt: string; endsAt: string; others: number }>;
+}
+
+/** A piece of a brief's sentence: text, or text that links to a page. */
+export type DayBriefPart = { text: string } | { text: string; pageId: string };
+
+export interface DayResponse {
+  /** The member left "Write my day" on (KG-25's setting). */
+  enabled: boolean;
+  /** The brief, current as of what it was written from; null when switched off. */
+  brief: { sentences: DayBriefPart[][]; source: "llm" | "template"; writtenAt: string } | null;
+  /** What changed today, newest first. */
+  changes: Array<{ text: string; at: string }>;
+  /** The next meeting with other people, and what it decided the last time it met. */
+  next: {
+    key: string;
+    title: string;
+    startsAt: string;
+    lastTime: { pageId: string; title: string; decisions: string[] } | null;
+  } | null;
+  /** Yesterday's recorded meetings: their summary when they have notes. */
+  yesterday: Array<{ meetingId: string; pageId: string; title: string; summary: string | null; hasNotes: boolean }>;
+}
