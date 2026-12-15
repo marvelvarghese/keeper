@@ -63,6 +63,7 @@ with throwaway `…@example.com` addresses.
 | The meeting screen: "New meeting" (sidebar, cmd-K); a page that holds a meeting (`GET …/meetings?pageId=`, `client.meetings.getByPage`) shows a meeting bar (Record/Stop, "Share a tab's audio" in Chromium, elapsed time, level, upload status, Transcript, Enhance), a recording indicator in the top bar, a transcript panel, and a per-workspace consent notice; mic + tab mixed in an `AudioContext` at 16 kHz mono, Opus WebM, one MediaRecorder per 30 s chunk (rotated, so each chunk is a whole file), uploads 2 at a time with 3 tries; Enhance pulls the page's document (`DocSync.refresh`) so its section shows without a reload | `apps/web-console-next` (`src/lib/meetings/`, `src/components/meetings/`), meetings-worker list handler, `packages/sdk/src/meetings.ts` | KG-5 (in review) |
 | Meeting templates: five built-ins in code (General, 1:1, Standup, Interview, Customer call; `builtin:<slug>`), workspace templates in `kg_templates` (`tpl_…`, ≤ 50, name ≤ 80, instructions ≤ 8000, soft-deleted); `GET/POST …/meeting-templates`, `PATCH/DELETE …/meeting-templates/{id}`; `meeting.template.manage` (owner, admin); `PATCH …/meetings/{id}` `{ templateId }`; Enhance takes `templateId` (else the meeting's, else General; unknown/deleted → 422 `unknown_template`), remembers it on the meeting and the run; the system prompt is two blocks — fixed rules (cached) then the template, which may shape sections but not override the rules; the meeting bar's template picker; Settings → Workspace → Meeting templates (admins add/edit/delete, members read); `client.meetings.templates`, `client.meetings.update`; MCP `list_meeting_templates` and `enhance_meeting { templateId }` | `apps/meetings-worker` (`src/templates/`, `src/handlers/templates.ts`, `src/llm/prompt.ts`), migration `260_meetings_templates`, `packages/policy-engine`, api-edge `src/meetings-facade.ts`, `packages/sdk/src/meetings.ts`, `apps/mcp-worker`, `apps/web-console-next` (`src/lib/meetings/templates.ts`, `src/components/settings/meeting-templates-section.tsx`) | KG-8 (in review) |
 | The live transcript, server side: `GET …/meetings/{id}/live` (WebSocket; token as the `bearer.<token>` subprotocol beside `keeper.v1`, resolved and stripped at the edge, never echoed; idempotency skipped; edge rate family `meetings_live` (10/200, durable); the edge relays the socket and closes it 4401 when identity refuses the token on a 60 s check); one `MeetingSession` Durable Object per meeting (SQLite-backed, hibernation API, one writer, viewers read-only, 2 min idle / 4 h cap); live provider `whisper-window` (4–6 s PCM windows cut at a quiet point, WAV to Workers AI Whisper, one in flight; no vendor, no secret), `workers-ai-stream` (Workers AI Deepgram Flux over the binding's WebSocket) typed but off; finals in `kg_transcript_segments` with `source = live`, empty-text coverage markers for silence (never listed); Stop closes the session first; the batch path skips chunks ≥ 90 % covered by live segments (audio deleted, seconds metered) | `apps/meetings-worker` (`src/live/`, `src/handlers/live.ts`, `src/stt/stream.ts`, `src/stt/workers-ai-stream.ts`, `src/transcription.ts`), `packages/db/src/meetings/live.ts`, `packages/contracts/src/meetings-live.ts`, api-edge `src/meetings-live.ts` | KG-6 (in review) |
+| The live transcript in the app: an AudioWorklet (Blob URL) taps the recording's mix into 16 kHz PCM16LE 250 ms frames beside the 30 s chunks; the writer socket (`bearer.<token>` subprotocol) reconnects 1/2/5/5/5 s then goes offline, keeps 10 s of frames, sends `resume {offsetMs}` when audio was lost and `stop` on Stop; the transcript panel opens on Record and shows live segments with Live / Reconnecting… / Offline, merged with the stored transcript by seq; a page whose meeting records elsewhere (or was reloaded mid-recording) opens the panel with the stored segments and a viewer socket, polling every 5 s while it is not live | `apps/web-console-next` (`src/lib/meetings/pcm.ts`, `live-socket.ts`, `live-transcript.ts`, `capture.ts`, `src/components/meetings/`) | KG-7 (in review) |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -105,6 +106,9 @@ then the later parity epics.
   `/w/[workspace]/p/[pageId]`; Settings is `?settings=account|workspace|members`.
   A meeting page is an ordinary page route: the app asks
   `GET …/meetings?pageId=` (KG-5) and shows the meeting bar when one answers.
+  While recording (KG-7) it also holds a WebSocket to the edge's
+  `…/meetings/{id}/live` (the bearer token as a subprotocol) and sends PCM
+  from an AudioWorklet.
   The UI language is [`docs/keeper/ui-brief.md`](ui-brief.md).
 
 The full map of the baseline (worker anatomy, edge facades, wiring,
@@ -222,6 +226,13 @@ One task, one branch, one pull request. Everything below is done with `git`,
   bearer token rides in `Sec-WebSocket-Protocol` and must never be echoed in
   the accepted protocol. Durable Objects here are SQLite-backed
   (`new_sqlite_classes`); a migration tag, once deployed, is never edited.
+- **A browser WebSocket cannot tell a refused upgrade from a drop (KG-7):**
+  a 404 or 409 on the upgrade closes with 1006 like a lost network, so the
+  app retries five times (1, 2, 5, 5, 5 s) before it says offline; only the
+  server's own close codes (4000, 4001, 4002, 4401, 4403/4404) end it early.
+  A writer that reconnects at once may be told `viewer` while the session
+  still holds its dead socket; it closes and tries again. In `next dev`,
+  React's strict mode opens and closes each socket once more.
 - **Atomic file cleanup on purge:** mark `kp_files.deleted_at` via
   `UPDATE ... RETURNING *` inside the same D1 batch as page deletion
   (`purgePageWithFiles`) rather than pre-reading files before the batch.

@@ -30,6 +30,7 @@ import type { DocSyncStatus } from "@/lib/doc-sync";
 import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
 import { pagePath, workspaceHomePath } from "@/lib/routes";
+import { LiveTranscriptStore } from "@/lib/meetings/live-transcript";
 import { canPurgePages } from "@/lib/roles";
 import { useSession } from "@/lib/session";
 import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel";
@@ -165,6 +166,19 @@ function LoadedPage({
   const meeting = meetingQ.data ?? null;
   const [hasNotes, setHasNotes] = React.useState(false);
   const [transcriptOpen, setTranscriptOpen] = React.useState(false);
+  // KG-7: the live transcript, one store per meeting; the bar's recording
+  // writes it, the panel reads it. The panel opens when this tab starts
+  // recording.
+  const meetingId = meeting?.id;
+  const liveStore = React.useMemo(() => new LiveTranscriptStore(), [meetingId]);
+  React.useEffect(() => {
+    let was = liveStore.getSnapshot().recordingHere;
+    return liveStore.subscribe(() => {
+      const now = liveStore.getSnapshot().recordingHere;
+      if (now && !was) setTranscriptOpen(true);
+      was = now;
+    });
+  }, [liveStore]);
   const refreshDoc = React.useCallback(async () => {
     await editorRef.current?.refresh();
   }, []);
@@ -174,6 +188,14 @@ function LoadedPage({
   React.useEffect(() => {
     if (lastState.current && lastState.current !== "ready" && meetingState === "ready") setTranscriptOpen(true);
     lastState.current = meetingState;
+  }, [meetingState]);
+  // KG-7: …and once when the page finds its meeting recording (a reload, or
+  // another tab or device records it): the stored segments, then live.
+  const openedWhileRecording = React.useRef(false);
+  React.useEffect(() => {
+    if (meetingState !== "recording" || openedWhileRecording.current) return;
+    openedWhileRecording.current = true;
+    setTranscriptOpen(true);
   }, [meetingState]);
 
   return (
@@ -198,6 +220,7 @@ function LoadedPage({
                 onToggleTranscript={() => setTranscriptOpen((o) => !o)}
                 onEnhanced={refreshDoc}
                 indicatorSlot={topbar.title}
+                live={liveStore}
               />
             ) : null}
             {status === "too-large" ? (
@@ -218,7 +241,12 @@ function LoadedPage({
           </Column>
         </div>
         {meeting && transcriptOpen ? (
-          <TranscriptPanel orgId={workspace.id} meeting={meeting} onClose={() => setTranscriptOpen(false)} />
+          <TranscriptPanel
+            orgId={workspace.id}
+            meeting={meeting}
+            live={liveStore}
+            onClose={() => setTranscriptOpen(false)}
+          />
         ) : null}
       </div>
     </>

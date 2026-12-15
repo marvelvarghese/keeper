@@ -127,7 +127,12 @@ export async function transcribeChunk(
     source: "batch",
   }));
 
-  return finishChunk(deps, chunk, segments);
+  // A chunk transcribed whole beside live segments replaces their text in
+  // its range (KG-7), so a reconnect gap does not list that stretch twice.
+  return finishChunk(deps, chunk, segments, {
+    fromMs: offset.value.offsetMs,
+    toMs: offset.value.offsetMs + chunk.durationMs,
+  });
 }
 
 /**
@@ -158,6 +163,7 @@ async function finishChunk(
   deps: TranscriptionDeps,
   chunk: AudioChunk,
   segments: TranscriptSegmentRow[],
+  replaceLiveRange?: { fromMs: number; toMs: number },
 ): Promise<"transcribed" | "already" | "failed"> {
   const orgId = chunk.orgId as Uuid;
   const meetingId = chunk.meetingId as Uuid;
@@ -167,6 +173,7 @@ async function finishChunk(
     meetingId,
     chunkSeq: chunk.seq,
     segments,
+    ...(replaceLiveRange ? { replaceLiveRange } : {}),
     deletedAt: deps.now(),
     usage: {
       id: crypto.randomUUID(),

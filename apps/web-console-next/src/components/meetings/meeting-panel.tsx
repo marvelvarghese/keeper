@@ -12,9 +12,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 import { readRecordingConsent, writeRecordingConsent } from "@/lib/local-state";
+import {
+  isNearBottom,
+  liveStatusLine,
+  mergeTranscript,
+  type LiveTranscriptStore,
+} from "@/lib/meetings/live-transcript";
 import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } from "@/lib/meetings/meeting-flow";
 import { pickerValue } from "@/lib/meetings/templates";
 import { useSession } from "@/lib/session";
+import { useLiveSnapshot, useLiveViewer } from "./use-live-transcript";
 import { useMeetingTemplates, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
 
@@ -25,7 +32,9 @@ import { useMeetingRecording, type MeetingRecording } from "./use-meeting-record
  *                       status, "Share a tab's audio", Transcript, the
  *                       template picker (KG-8) and Enhance
  *   RecordingIndicator  in the top bar for the whole recording
- *   TranscriptPanel     beside the page: the segments, `[mm:ss]` and speaker
+ *   TranscriptPanel     beside the page: the segments, `[mm:ss]` and speaker;
+ *                       while recording (KG-7) the live segments as they
+ *                       arrive, with a Live / Reconnecting… / Offline line
  *
  * The consent notice shows before the first recording in a workspace.
  */
@@ -39,9 +48,12 @@ export function MeetingBar({
   onToggleTranscript,
   onEnhanced,
   indicatorSlot,
+  live,
 }: {
   orgId: string;
   meeting: PublicMeeting;
+  /** The page's live transcript (KG-7): this bar's recording writes to it. */
+  live: LiveTranscriptStore;
   editable: boolean;
   hasNotes: boolean;
   transcriptOpen: boolean;
@@ -51,7 +63,7 @@ export function MeetingBar({
   /** Where the recording indicator goes (the top bar's title slot). */
   indicatorSlot: HTMLElement | null;
 }) {
-  const rec = useMeetingRecording(orgId, meeting);
+  const rec = useMeetingRecording(orgId, meeting, live);
   const templates = useMeetingTemplates(orgId);
   // The template Enhance follows: the meeting's, while the workspace has it,
   // else General. Unknown until the list loads: Enhance then names none and
@@ -474,13 +486,22 @@ function enhanceHint(meeting: PublicMeeting, hasNotes: boolean, busy: boolean): 
 export function TranscriptPanel({
   orgId,
   meeting,
+  live,
   onClose,
 }: {
   orgId: string;
   meeting: PublicMeeting;
+  /** The page's live transcript (KG-7). */
+  live: LiveTranscriptStore;
   onClose: () => void;
 }) {
-  const t = useTranscript(orgId, meeting.id, true);
+  const snap = useLiveSnapshot(live);
+  // KG-7: a meeting recording elsewhere (another tab or device, or this tab
+  // before Resume) is watched live; while no socket is live, the stored
+  // transcript is asked for every 5 s instead.
+  useLiveViewer(orgId, meeting.id, meeting.state, live, snap.recordingHere);
+  const watching = meeting.state === "recording" && !snap.recordingHere;
+  const t = useTranscript(orgId, meeting.id, true, watching && snap.status !== "live" ? 5_000 : false);
   // The meeting moved on (another tab stopped it, the transcript finished): ask again.
   const reload = React.useRef(t.reload);
   reload.current = t.reload;
@@ -491,8 +512,24 @@ export function TranscriptPanel({
     reload.current();
   }, [meeting.state]);
 
+  // The stored transcript and the live segments, one per seq, in time order.
+  const segments = React.useMemo(() => mergeTranscript(t.segments, snap.segments), [t.segments, snap.segments]);
+  const capturing = snap.recordingHere || meeting.state === "recording";
+  const status = capturing ? liveStatusLine(snap) : null;
+
+  // Follow new segments, unless the reader scrolled up.
+  const scroller = React.useRef<HTMLDivElement>(null);
+  const stick = React.useRef(true);
+  const onScroll = React.useCallback(() => {
+    if (scroller.current) stick.current = isNearBottom(scroller.current);
+  }, []);
+  React.useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && stick.current && capturing) el.scrollTop = el.scrollHeight;
+  }, [segments.length, capturing]);
+
   let body: React.ReactNode;
-  if (t.loading) {
+  if (t.loading && segments.length === 0) {
     body = (
       <div aria-busy className="space-y-3 p-4">
         <Skeleton className="h-3 w-[80%]" />
@@ -500,7 +537,7 @@ export function TranscriptPanel({
         <Skeleton className="h-3 w-[72%]" />
       </div>
     );
-  } else if (t.error) {
+  } else if (t.error && segments.length === 0) {
     body = (
       <div className="flex items-center gap-2 p-4 text-sm text-faint">
         Couldn&apos;t load the transcript.
@@ -509,12 +546,12 @@ export function TranscriptPanel({
         </Button>
       </div>
     );
-  } else if (t.segments.length === 0) {
-    body = <p className="p-4 text-sm text-faint">{emptyLine(meeting.state)}</p>;
+  } else if (segments.length === 0) {
+    body = <p className="p-4 text-sm text-faint">{emptyLine(meeting.state, capturing, snap.status === "live")}</p>;
   } else {
     body = (
       <ol className="space-y-3 p-4 text-sm leading-relaxed">
-        {t.segments.map((s) => (
+        {segments.map((s) => (
           <li key={s.seq}>
             <div className="flex items-baseline gap-2 text-xs text-faint">
               <span className="font-mono tabular-nums">{formatStamp(s.startMs)}</span>
@@ -539,20 +576,47 @@ export function TranscriptPanel({
       aria-label="Transcript"
       className="fixed inset-y-0 right-0 z-30 flex w-full max-w-[360px] flex-col border-l bg-background shadow-float lg:sticky lg:top-0 lg:z-auto lg:h-[calc(100dvh-44px)] lg:shadow-none"
     >
-      <div className="flex h-11 shrink-0 items-center justify-between px-4">
-        <h2 className="text-sm font-medium">Transcript</h2>
-        <Button size="icon" variant="quiet" aria-label="Close transcript" onClick={onClose}>
+      <div className="flex h-11 shrink-0 items-center gap-2 px-4">
+        <h2 className="shrink-0 text-sm font-medium">Transcript</h2>
+        {status ? <LiveStatus text={status.text} tone={status.tone} /> : null}
+        <Button size="icon" variant="quiet" aria-label="Close transcript" onClick={onClose} className="ml-auto shrink-0">
           <X aria-hidden />
         </Button>
       </div>
-      <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto" aria-live="polite">
+      <div ref={scroller} onScroll={onScroll} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto" aria-live="polite">
         {body}
       </div>
     </aside>
   );
 }
 
-function emptyLine(state: PublicMeeting["state"]): string {
+/** Live, Connecting…, Reconnecting…, Offline — beside the panel's title. */
+function LiveStatus({ text, tone }: { text: string; tone: "live" | "wait" | "off" }) {
+  return (
+    <span
+      role="status"
+      title={text}
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1.5 text-xs",
+        tone === "live" ? "font-medium text-destructive" : "text-faint",
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "h-1.5 w-1.5 shrink-0 rounded-full",
+          tone === "live" && "animate-pulse bg-destructive",
+          tone === "wait" && "bg-[var(--muted-foreground)] opacity-60",
+          tone === "off" && "border border-[var(--muted-foreground)] opacity-60",
+        )}
+      />
+      <span className="truncate">{text}</span>
+    </span>
+  );
+}
+
+function emptyLine(state: PublicMeeting["state"], capturing: boolean, live: boolean): string {
+  if (capturing && live) return "Listening… the transcript appears as people speak";
   switch (state) {
     case "idle":
       return "Record the meeting to get a transcript";

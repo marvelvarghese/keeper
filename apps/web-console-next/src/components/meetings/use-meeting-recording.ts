@@ -6,6 +6,8 @@ import type { PublicMeeting } from "@saas/contracts/meetings";
 import { useToast } from "@/components/ui/toast";
 import { captureErrorText, CaptureError, createMediaRecorder, recordingSupport, startCapture, type Capture } from "@/lib/meetings/capture";
 import { ChunkRecorder } from "@/lib/meetings/chunk-recorder";
+import { LiveSocket, liveSocketUrl } from "@/lib/meetings/live-socket";
+import { liveToSegment, type LiveTranscriptStore } from "@/lib/meetings/live-transcript";
 import {
   CHUNK_MS,
   isCapturing,
@@ -19,6 +21,7 @@ import {
 import { UploadQueue, type ChunkView } from "@/lib/meetings/upload-queue";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
+import { browserSocket } from "./use-live-transcript";
 import { useSetMeeting } from "./use-meetings";
 
 /**
@@ -31,6 +34,11 @@ import { useSetMeeting } from "./use-meetings";
  *   stop    end the last chunk, wait for every upload, then POST …/stop;
  *           failed chunks hold Stop until they are retried or let go
  *   after   poll the meeting (3 s, then 15 s after 2 min) until ready/failed
+ *   live    (KG-7) beside the chunks, a PCM tap on the mix feeds the live
+ *           socket (lib/meetings/live-socket.ts) as the writer; its segments
+ *           go into the page's LiveTranscriptStore, which the panel shows.
+ *           Without a token, an AudioWorklet or a connection, recording goes
+ *           on with the chunks alone.
  *
  * Leaving the page while recording asks first (beforeunload); unmounting the
  * screen (in-app navigation) finishes the recording in the background and
@@ -42,6 +50,18 @@ interface Session {
   recorder: ChunkRecorder;
   queue: UploadQueue;
   startedAt: number;
+  liveSocket: LiveSocket | null;
+  stopTap: (() => Promise<void>) | null;
+}
+
+/** Stop the PCM tap (its last frame goes out), then the live socket. */
+async function endLive(s: Session): Promise<void> {
+  try {
+    await s.stopTap?.();
+  } catch {
+    // The context may already be closed.
+  }
+  await s.liveSocket?.stop();
 }
 
 export interface MeetingRecording {
@@ -67,8 +87,8 @@ export interface MeetingRecording {
   finishAnyway(): Promise<void>;
 }
 
-export function useMeetingRecording(orgId: string, meeting: PublicMeeting): MeetingRecording {
-  const { client } = useSession();
+export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live: LiveTranscriptStore): MeetingRecording {
+  const { client, target, token } = useSession();
   const qc = useQueryClient();
   const { toast } = useToast();
   const setMeeting = useSetMeeting(orgId);
@@ -112,8 +132,32 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting): Meet
         toast(captureErrorText(err instanceof CaptureError ? err.code : "failed"));
         return;
       }
-      setStarting(false);
       if (shareTab && !capture.hasTabAudio) toast("No tab audio shared. Recording the microphone.");
+
+      // The live transcript (KG-7): this tab is the writer. Its segments go
+      // to the store; the panel shows them.
+      live.setRecordingHere(true);
+      live.clearSegments();
+      let liveSocket: LiveSocket | null = null;
+      let stopTap: (() => Promise<void>) | null = null;
+      if (token) {
+        const socket = new LiveSocket({
+          url: liveSocketUrl(target.url, orgId, meetingId, "writer"),
+          token,
+          role: "writer",
+          createSocket: browserSocket,
+          onState: (state, reason) => live.setConnection("writer", state, reason),
+          onSegment: (m) => live.addSegment(liveToSegment(m)),
+        });
+        stopTap = await capture.tapPcm((bytes) => socket.send(bytes)).catch(() => null);
+        if (stopTap) {
+          liveSocket = socket;
+          live.setConnection("writer", "connecting", null);
+          socket.open();
+        }
+      }
+      if (!liveSocket) live.setConnection("writer", "offline", "unavailable");
+      setStarting(false);
 
       // A meeting that already has chunks (it was interrupted) goes on past them.
       const firstSeq = meeting.state === "recording" ? resumeSeq(meeting.startedAt, Date.now(), CHUNK_MS) : 0;
@@ -141,7 +185,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting): Meet
         onError: () => toast("A part of the recording failed. Recording goes on."),
       });
       capture.onTabEnded(() => toast("Tab audio stopped. Recording the microphone."));
-      session.current = { capture, recorder, queue, startedAt: Date.now() };
+      session.current = { capture, recorder, queue, startedAt: Date.now(), liveSocket, stopTap };
       setChunks([]);
       setElapsed(0);
       setHasTabAudio(capture.hasTabAudio);
@@ -149,7 +193,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting): Meet
       recorder.start();
       dispatch({ type: "start" });
     },
-    [client, dispatch, meeting.startedAt, meeting.state, meetingId, orgId, setMeeting, starting, toast],
+    [client, dispatch, live, meeting.startedAt, meeting.state, meetingId, orgId, setMeeting, starting, target.url, toast, token],
   );
 
   // The clock and the meter, while recording.
@@ -170,20 +214,25 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting): Meet
 
   const finish = React.useCallback(async () => {
     setStopBlocked(false);
+    // After the answer below: until then the meeting still reads `recording`,
+    // and a panel would open a viewer on it.
+    const handBack = () => live.setRecordingHere(false);
     try {
       const res = await client.meetings.stop(orgId, meetingId);
       setMeeting(res.meeting);
       stoppedAt.current = Date.now();
       session.current?.queue.dispose();
       session.current = null;
+      handBack();
       dispatch({ type: "stopped", state: res.meeting.state });
     } catch {
       toast("Couldn't stop the meeting. Try again.");
       session.current?.queue.dispose();
       session.current = null;
+      handBack();
       dispatch({ type: "stop-failed" });
     }
-  }, [client, dispatch, meetingId, orgId, setMeeting, toast]);
+  }, [client, dispatch, live, meetingId, orgId, setMeeting, toast]);
 
   const drainThenFinish = React.useCallback(async () => {
     const s = session.current;
@@ -204,11 +253,15 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting): Meet
     const s = session.current;
     if (s) {
       await s.recorder.stop();
+      // The live session transcribes its last audio and closes (up to 3 s);
+      // the stored transcript replaces the live view once the meeting is ready.
+      await endLive(s);
       s.capture.release();
       setLevel(0);
     }
+    live.setConnection(null, null, null);
     await drainThenFinish();
-  }, [dispatch, drainThenFinish]);
+  }, [dispatch, drainThenFinish, live]);
 
   const retryFailed = React.useCallback(async () => {
     session.current?.queue.retryFailed();
@@ -245,10 +298,15 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting): Meet
     };
   }, [phase, client, orgId, meetingId, setMeeting, dispatch]);
 
-  // The transcript is complete: show it.
+  // The transcript is complete: show it. The stored one holds the live
+  // segments (and the chunks that filled their gaps); the live copies go once
+  // it has arrived.
   React.useEffect(() => {
-    if (phase === "ready") void qc.invalidateQueries({ queryKey: qk.transcript(orgId, meetingId) });
-  }, [phase, qc, orgId, meetingId]);
+    if (phase !== "ready") return;
+    void qc
+      .invalidateQueries({ queryKey: qk.transcript(orgId, meetingId) })
+      .then(() => live.clearSegments(), () => undefined);
+  }, [phase, qc, orgId, meetingId, live]);
 
   // --- Leaving --------------------------------------------------------------
 
@@ -271,9 +329,12 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting): Meet
       const s = session.current;
       if (!s) return;
       session.current = null;
+      live.setRecordingHere(false);
+      live.setConnection(null, null, null);
       void (async () => {
         try {
           await s.recorder.stop();
+          await endLive(s);
         } finally {
           s.capture.release();
         }

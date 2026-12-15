@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KG0 — the spec | ✅ 2026-12-15 | #37 |
 | KG1 — record, transcribe, enhance on the web | code complete on stage (KG-2…KG-5); a real Enhance waits on the owner's LLM key | #38, #39, #40, #41, #44 |
-| KG2 — the live transcript | in progress: KG-6 (the live session, server side) in review; KG-7 (the app panel) next | |
+| KG2 — the live transcript | in progress: KG-6 (the live session, server side) merged; KG-7 (the app panel) in review | #47 |
 | KG3 — templates and agents | ✅ on stage 2026-12-15 (KG-8 templates, KG-9 MCP tools); a real Enhance with a template waits on the LLM key | #42, #43, #45, #46 |
 | KG4 — record offline | | |
 | KG5 — the desktop app records calls | | |
@@ -43,6 +43,46 @@ the code departed from `design.md`.
   fragment did not (`EncodingError`). Not done here: a real microphone, a
   shared tab's audio, a five-minute spoken meeting, and an Enhance that
   writes (needs `MEETINGS_LLM_API_KEY`) — these remain for stage after merge.
+
+- **KG-7 (2026-12-15, the branch's app run locally against stage, KG-6
+  deployed).** A throwaway account's new meeting; `getUserMedia` replaced in
+  the page by a looping 21.7 s `say` speech clip (48 kHz context, so the
+  worklet resampled 48→16 kHz). Record opened the panel ("Connecting…");
+  `ready` (writer, clockMs 0) came 2.6 s after the first audio and the first
+  live segment ("Good morning everyone. This is the weekly planning meeting
+  for The Keeper Project.", 0–4.8 s) 8.8 s after it. A final arrived 1.7–7.4
+  s after the end of its window (two late ones 17–19 s, while chunks were
+  uploading and Stop ran), so words show 4–6 s (the window) plus that after
+  they are spoken — not "about two seconds": whisper-window has no interims
+  (KG-6). A socket closed from the page at 20.4 s: "Reconnecting…", a new
+  socket 1 s later, `ready` clockMs 20 250 (nothing lost, no `resume`). A
+  second drop with the next three tries forced to fail: the fourth (13 s
+  later) got clockMs 36 500 and the app sent `resume {offsetMs: 41500}` —
+  5 s of audio dropped beyond the 10 s buffer — then the buffer. A reload at
+  1:10 showed "Recording was interrupted"; the panel showed the stored
+  segments and a viewer socket went live (clockMs 68 500); Resume closed the
+  viewer and opened a writer (clockMs 68 500, live again within 4.5 s). Stop
+  sent `stop`; `POST …/stop` answered 202 after 27 s; "Transcript ready".
+  The stored transcript: complete, but chunk 1 (30–60 s), under 90 % covered
+  after the 5 s resume gap, was transcribed whole beside the live segments in
+  its range, so 30–60 s reads twice (KG-6's documented cost; see below). Not
+  done here: a real microphone, a viewer on a second device while the writer
+  speaks, the 5 s polling, a token revoked mid-session.
+
+- **KG-6 (2026-12-15).** About 25 s of real speech (macOS `say`, s16le 16 kHz)
+  streamed over the live WebSocket at real-time pace from Node: the
+  missing-token and bad-token upgrades were refused; the accepted protocol was
+  `keeper.v1`; 5 live segments arrived, each 4–5 s after its window ended,
+  all stored with `source = live`; `stop` closed with 4000. Logging the token
+  out mid-session closed the socket with `4401 token_revoked` 59 s later.
+- **KG-7 — "interim words within about two seconds" is not met** with the
+  default `whisper-window` provider: text arrives 4–8 s after speech. The
+  Flux streaming provider (built in KG-6, off) is the way to meet it; it is
+  tried on stage next.
+- **KG-7 — duplicate stretch after a reconnect gap, fixed.** A chunk under
+  90 % covered by live segments is transcribed whole; its batch text now
+  replaces the live segments whose midpoint falls in the chunk's range, in
+  the same batch (only when the batch has text).
 
 ## Departures from the design
 
@@ -229,6 +269,33 @@ the code departed from `design.md`.
   batch seqs stay `chunk seq × 1000 + index`. A mixed transcript lists in
   time order to within one chunk (less exactly after an interrupted
   recording, whose chunk seqs skip ahead); clients sort by `startMs`.
+- **KG-7 — the PCM tap is an AudioWorklet from a Blob URL** (`pcm.ts`'s
+  `PCM_WORKLET_SOURCE`, mirrored from `PcmFramer` and compared to it in the
+  tests), on the same sources the recorders mix, at the context's rate
+  (16 kHz where allowed, else resampled by linear interpolation without a
+  low-pass filter). A browser without AudioWorklet records the chunks only
+  and says "Live transcript unavailable".
+- **KG-7 — the client's clock.** The writer counts the samples it was given
+  from its first `ready`'s `clockMs`; on a reconnect it sends `resume` with
+  that count at its first buffered frame only when it is ahead of the
+  server's `clockMs`. After a reload mid-recording the live clock goes on
+  from where the live session stopped, while the chunks' clock goes on from
+  the chunks that were uploaded, so the two differ by the audio lost in the
+  reload (at most one 30 s chunk); the live segments still hold that audio's
+  text, and coverage is read on the live clock.
+- **KG-7 — a gap after a drop reads twice.** A chunk under 90 % covered is
+  transcribed whole (KG-6) and its batch segments sit beside the live ones in
+  the same range; seqs differ, so the app cannot dedupe them. The task's "no
+  minute duplicated" needs the server to delete the live segments in a chunk's
+  range in the batch that stores its batch segments (packages/db
+  `storeChunkTranscript`, meetings-worker `transcription.ts`): not done here.
+- **KG-7 — "Watch live" is the viewer socket**, opened by the panel when the
+  meeting is `recording` and this tab is not recording it; while it is not
+  live the panel polls `getTranscript` every 5 s. The panel opens by itself
+  once on a page whose meeting is recording.
+- **KG-7 — states.** The socket's states are connecting, live, reconnecting,
+  offline and ended (stop, or 4000 from the server); offline says why
+  (`unavailable`, `gave_up`, `revoked`, `refused`, `max_duration`, `idle`).
 - **KG-6 — limits.** A session closes after 4 h and after 2 min without
   audio; more than six windows waiting drops the oldest (`behind`). The DO is
   SQLite-backed (`new_sqlite_classes`), as api-edge's rate limiter.

@@ -135,6 +135,12 @@ export interface StoreChunkTranscriptInput {
   deletedAt: Date;
   /** Recorded in the same batch, keyed so it is recorded once. */
   usage: ChunkUsage | null;
+  /**
+   * KG-7: when the chunk is transcribed whole beside live segments, the live
+   * segments whose midpoint falls in this range are deleted in the same batch,
+   * so that stretch is not listed twice. Absent: live segments are kept.
+   */
+  replaceLiveRange?: { fromMs: number; toMs: number };
 }
 
 export interface TranscriptPageParams {
