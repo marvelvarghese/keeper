@@ -758,11 +758,15 @@ describe("the Durable Object's declaration", () => {
     >;
   };
 
-  it.each(["stage", "prod"])("%s binds MEETING_SESSION to the SQLite-backed MeetingSession, live provider whisper-window", (name) => {
+  // KG-7: stage tries Flux streaming for interim words; prod keeps whisper-window.
+  it.each([
+    ["stage", "workers-ai-stream"],
+    ["prod", "whisper-window"],
+  ])("%s binds MEETING_SESSION to the SQLite-backed MeetingSession, live provider %s", (name, provider) => {
     const env = template.env[name]!;
     expect(env.durable_objects?.bindings).toEqual([{ name: "MEETING_SESSION", class_name: "MeetingSession" }]);
     expect(env.migrations).toEqual([{ tag: "v1", new_sqlite_classes: ["MeetingSession"] }]);
-    expect(env.vars?.MEETINGS_LIVE_PROVIDER).toBe("whisper-window");
+    expect(env.vars?.MEETINGS_LIVE_PROVIDER).toBe(provider);
   });
 
   it("asks for no new secret: no streaming vendor key anywhere", () => {

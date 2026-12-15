@@ -22,8 +22,8 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "MEETINGS_STT_PROVIDER": "workers-ai",
-        // KG-6: whisper-window (default) or workers-ai-stream (Flux; off until a deploy test).
-        "MEETINGS_LIVE_PROVIDER": "whisper-window",
+        // KG-7: stage tries workers-ai-stream (Flux) for interim words; prod stays whisper-window.
+        "MEETINGS_LIVE_PROVIDER": "workers-ai-stream",
         "MEETINGS_LLM_PROVIDER": "anthropic",
         "MEETINGS_LLM_MODEL": "claude-opus-5-5"
       },
