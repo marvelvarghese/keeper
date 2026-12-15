@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-2
+spec:
+  goal: "meetings-worker exists with its table, policy actions and an edge facade: a member creates, reads and lists meetings, each a page plus a kg_meetings row, with page access deciding meeting access."
+  affects:
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "default/keeper/contracts"
+    - "default/keeper/policy-engine"
+    - "default/keeper/db"
+    - "default/keeper/db-migrate"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/sdk"
+    - "default/keeper/config-worker-tests"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-2.TaskContract.yaml"
+  doneWhen:
+    - "a migration adds kg_meetings, kg_transcript_segments, kg_audio_chunks and kg_enhance_runs, registered with its checksum"
+    - "POST …/meetings creates a page through pages-worker and a meeting row; GET and list answer only meetings whose page the actor can open"
+    - "meeting.read, meeting.write and meeting.enhance are policy actions; an actor without page access gets 404"
+    - "meetings-worker keeps workers_dev false on stage and prod; the internal-workers test covers it"
+    - "client.meetings in the SDK creates, reads and lists; tests/meetings-worker runs on node:sqlite with every migration"
+  gates: []

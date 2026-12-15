@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-6
+spec:
+  goal: "A MeetingSession Durable Object holds an authenticated WebSocket through the edge and streams audio to a streaming speech-to-text vendor, storing final segments."
+  affects:
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-6.TaskContract.yaml"
+  doneWhen:
+    - "GET …/meetings/{id}/live upgrades to a WebSocket authenticated by the bearer in Sec-WebSocket-Protocol"
+    - "the upgrade skips idempotency, counts once in meetings_live, and closes when the token is revoked"
+    - "one session per meeting; a second socket receives segments read-only"
+    - "the streaming provider is behind the Transcriber interface; its key is MEETINGS_STT_API_KEY, read by name"
+    - "final segments are stored with source live in batches; interim ones are only sent"
+  gates: []

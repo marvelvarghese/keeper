@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-15
+spec:
+  goal: "A member connects Google Calendar read-only; Home shows today's meetings and one click makes a titled meeting page with attendees."
+  affects:
+    - "default/keeper/integrations-worker"
+    - "default/keeper/integrations-worker-tests"
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "default/keeper/api-edge"
+    - "default/keeper/contracts"
+    - "default/keeper/sdk"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-15.TaskContract.yaml"
+  doneWhen:
+    - "OAuth asks only calendar.events.readonly; the refresh token is stored encrypted in integrations-worker"
+    - "Home lists today's events; Take notes makes a meeting page titled from the event with an Attendees line"
+    - "disconnecting deletes the stored token; Keeper never writes to the calendar"
+    - "the client secret is a runtime secret read by name; verified on stage with a test user"
+  gates: []

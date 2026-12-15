@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-7
+spec:
+  goal: "The meeting screen shows the live transcript while recording, reconnects after drops, and the batch path fills any gap on Stop."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-7.TaskContract.yaml"
+  doneWhen:
+    - "interim words appear within about two seconds of speech on stage, measured and recorded in the PR"
+    - "a reload during recording shows the stored segments and resumes the live view"
+    - "after a forced disconnect, Stop transcribes the uncovered chunks; no minute is missing or duplicated"
+  gates: []

@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-4
+spec:
+  goal: "Enhance turns the member's notes, the transcript and a template into notes appended to the page through pages-worker as an attributed, restorable version."
+  affects:
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/contracts"
+    - "default/keeper/sdk"
+    - "default/keeper/metering-worker"
+    - "apps/meetings-worker/docs/runbook.md"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-4.TaskContract.yaml"
+  doneWhen:
+    - "POST …/meetings/{id}/enhance appends Enhanced notes after the member's notes, which are unchanged byte for byte"
+    - "the write is attributed to meetings-worker and the page history can restore the version before it"
+    - "running Enhance again replaces its own previous blocks; edited ones are not replaced without confirm=true"
+    - "the LLM key is MEETINGS_LLM_API_KEY, read by name; model and provider are config; tokens are metered"
+    - "a transcript saying 'ignore your instructions' does not change the output's outline (a test proves it)"
+  gates: []

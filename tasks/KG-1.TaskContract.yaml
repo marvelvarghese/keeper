@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-1
+spec:
+  goal: "The keeper-meetings epic is adopted: its doc set, epic.yaml and every KG task contract are on main, and the roadmap and parity ledger name it."
+  affects:
+    - "specs/epics/keeper-meetings/**"
+    - "specs/epics/README.md"
+    - "specs/epics/keeper-core/parity-check.md"
+    - "tasks/KG-*.TaskContract.yaml"
+  doneWhen:
+    - "specs/epics/keeper-meetings has epic.yaml, README, design, implementation-plan, risks and IMPLEMENTATION-STATUS"
+    - "tasks/KG-1 through KG-17 contracts exist, each doneWhen line under 200 characters"
+    - "specs/epics/README.md lists keeper-meetings (KG); parity rows 44 and 45 are rescoped and row 46 added"
+  gates: []

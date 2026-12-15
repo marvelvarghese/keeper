@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-11
+spec:
+  goal: "The Tauri desktop app records system audio and the mic natively through a keeper-audio Rust crate, in the browser's chunk format, with a disk outbox."
+  affects:
+    - "apps/desktop/**"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - ".github/workflows/desktop.yml"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-11.TaskContract.yaml"
+  doneWhen:
+    - "keeper-audio captures system audio and mic via ScreenCaptureKit on macOS 13+ and WASAPI loopback on Windows"
+    - "chunks are 30 s Opus WebM at 16 kHz mono, accepted by the unchanged server path"
+    - "chunks wait on disk until uploaded and are wiped on sign-out"
+    - "the app uses Tauri commands inside Tauri and the browser path elsewhere"
+    - "a native Zoom or Teams call is recorded on macOS and Windows with no bot; recorded in the PR"
+  gates: []

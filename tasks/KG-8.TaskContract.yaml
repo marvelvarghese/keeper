@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-8
+spec:
+  goal: "Enhance follows a template: built-in General, 1:1, Standup, Interview and Customer call, and templates a workspace admin adds in Settings."
+  affects:
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "default/keeper/db"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "default/keeper/policy-engine"
+    - "default/keeper/sdk"
+    - "default/keeper/api-edge"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-8.TaskContract.yaml"
+  doneWhen:
+    - "a migration adds kg_templates; built-in templates ship in code"
+    - "admins create, edit and delete workspace templates in Settings; members cannot (meeting.template.manage)"
+    - "the meeting screen picks a template and Enhance's output has that template's sections"
+  gates: []

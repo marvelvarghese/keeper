@@ -23,12 +23,15 @@ it. How a task lands is in [`docs/keeper/STATE.md`](../../docs/keeper/STATE.md) 
 | 10 | [keeper-offline](keeper-offline/) | KN | Documents in IndexedDB, an outbox for tree changes, a service worker, a PWA, and a Tauri desktop app; the server still decides access. | Draft | KB (KB-1), KS; KC for live reconnect, KD for cell edits | 41 |
 | 11 | [keeper-teams](keeper-teams/) | KT | Teamspaces on the baseline's projects, groups, the audit log screen, security settings, OIDC and SAML SSO, SCIM. | Draft | KS; KR (prod sign-in) for KT3 | 42 |
 | 12 | [keeper-automation](keeper-automation/) | KU | A documented REST API with API keys, webhooks in Settings, database automations, Slack and GitHub, a web clipper. | Draft | KM, KS, KD, KB (KB-6, KB-7), KC | 43 |
+| 13 | [keeper-meetings](keeper-meetings/) | KG | A meeting is a page with a recording: no bot in the call, a transcript beside the page, Enhance writes AI notes through the one merge; web first, then offline, the desktop (system audio) and phones. | Draft | KP, KF, KM; KN-2/KN-3 for KG4, KN-6 for KG5–KG6; KS for KG8 | 44 (meetings), 45 (calendar), 46 |
 
-Rows 44 (built-in AI) and 45 (calendar, mail, custom-domain sites) are not
+Rows 44 (built-in AI) and 45 (calendar, mail, custom-domain sites) were not
+planned; keeper-meetings takes the meeting half of 44 and the calendar half of
+45, and adds row 46. General writing AI, mail and custom-domain sites stay not
 planned. Rows 38 and 39 are labelled "later: keeper-databases" in the ledger;
 they belong to keeper-databases-plus (KA), the later half of that work.
 
-Keys are reserved per epic (KP, KF, KM, KC, KD, KS, KR, KA, KB, KN, KT, KU);
+Keys are reserved per epic (KP, KF, KM, KC, KD, KS, KR, KA, KB, KN, KT, KU, KG);
 no other epic or console mint may use them. Migrations take the next free
 number in tens when their task lands; no epic reserves a band.
 
@@ -68,6 +71,10 @@ graph LR
   KD --> KU
   KB --> KU
   KC -.-> KU
+  KP --> KG[KG meetings]
+  KM --> KG
+  KN -.-> KG
+  KS -.-> KG
 ```
 
 The same, as text:
@@ -108,6 +115,12 @@ each epic before starting the next unless a note says otherwise:
 11. **KN** keeper-offline: last, as keeper-core decided (KP-M); it is the
     largest change to the app and depends on the schema guard from KB; KN-7
     waits on signing certificates.
+
+**KG** keeper-meetings runs beside this order rather than inside it: KG1–KG3
+need only what is built (KP, KF, KM) and can start once its spec is adopted;
+KG4 waits on KN-2 and KN-3, KG5 and KG6 on KN-6, and KG8 on KS. Pulling KG
+forward is the owner's call; its vendor keys (KG-B, KG-C) are needed before
+KG-4 is verified.
 
 Owner-gated steps that do not block the order: Turnstile for public forms
 (KA-E), Slack app and GitHub App registration (KU-E, KU-F), extension and app

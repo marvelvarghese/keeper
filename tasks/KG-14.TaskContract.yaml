@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-14
+spec:
+  goal: "Signed iOS and Android builds ship to TestFlight and Play internal testing, using accounts and certificates the owner provides."
+  affects:
+    - ".github/workflows/mobile.yml"
+    - "apps/desktop/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-core/parity-check.md"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-14.TaskContract.yaml"
+  doneWhen:
+    - "the release workflow signs both builds, reading every signing secret by name only"
+    - "a build is installable from TestFlight and Play internal testing"
+    - "the store review notes explain background audio; parity row 41's phone half is noted"
+  gates: []
