@@ -115,6 +115,8 @@ export {
   type ListPagesQuery,
   type ListTrashQuery,
   type ListRecentsQuery,
+  type LibraryPageResult,
+  type LibraryQuery,
   type PagesPage,
   type PageDoc,
   type SaveDocInput,

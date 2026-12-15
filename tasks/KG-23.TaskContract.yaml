@@ -13,6 +13,8 @@ spec:
     - "default/keeper/contracts-tests"
     - "default/keeper/sdk"
     - "default/keeper/pages-worker"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
     - "default/keeper/pages-worker-tests"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
     - "specs/epics/keeper-meetings/epic.yaml"

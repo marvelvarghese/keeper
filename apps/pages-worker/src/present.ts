@@ -5,6 +5,7 @@ import {
   type PublicBlock,
   type PublicFavorite,
   type PublicFile,
+  type PublicLibraryPage,
   type PublicPage,
   type PublicPageCrumb,
   type PublicRecent,
@@ -13,6 +14,7 @@ import type {
   AgentConnection,
   BlockRow,
   Favorite,
+  LibraryPage,
   Page,
   PageCrumb,
   PageFile,
@@ -42,6 +44,10 @@ export function toPublicPage(page: Page, confinedRootId?: string | null): Public
     trashedRoot: page.trashedRoot ? pagePublicId(page.trashedRoot) : null,
     hasChildren: page.hasChildren,
   };
+}
+
+export function toPublicLibraryPage(page: LibraryPage, confinedRootId?: string | null): PublicLibraryPage {
+  return { ...toPublicPage(page, confinedRootId), root: { id: pagePublicId(page.rootId), title: page.rootTitle } };
 }
 
 export function toPublicCrumb(crumb: PageCrumb): PublicPageCrumb {
