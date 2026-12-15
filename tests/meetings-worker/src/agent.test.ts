@@ -204,6 +204,11 @@ describe("agent connections (KG-9)", () => {
   it("an unconfined connection lists the workspace's meetings, as its member would", async () => {
     const a = await createMeeting("A");
     const b = await createMeeting("B");
+    // Two creates can land in the same millisecond; the list then orders by a
+    // random id. Make B strictly newer so the order is the one under test.
+    world.database.db
+      .prepare("UPDATE kg_meetings SET created_at = ? WHERE id = ?")
+      .run("2099-01-01T00:00:00.000Z", uuidOf(b.id));
     const res = await agentCall("GET", "/meetings?limit=1", insertConn({ access: "read" }));
     expect(res.status).toBe(200);
     expect((res.body.data.meetings as PublicMeeting[]).map((m) => m.id)).toEqual([b.id]);
