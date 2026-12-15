@@ -138,6 +138,13 @@ export class PagesClient {
    * POST /v1/organizations/:orgId/pages
    *
    * Pass `idempotencyKey` in `opts` for safe retry semantics.
+   *
+   * `body.id` (KN-1) creates the page with an id the caller chose: a v4 UUID
+   * as `pg_<32 hex>` (`isClientPageId` in `@saas/contracts/pages`), else
+   * `ValidationError`. Sending the same create again resolves with the page
+   * that exists (the server answers 200, not 201); the same id with another
+   * parent or title, in the trash, or taken elsewhere rejects with
+   * `ConflictError`.
    */
   create(
     orgId: string,

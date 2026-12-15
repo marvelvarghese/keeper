@@ -90,6 +90,27 @@ whoever first writes to an empty fragment creates it: two writers starting
 from nothing would each create their own root, and the merged document would
 have two. Seeding gives every reader the same root to write into.
 
+The seed is deterministic (KN-1): `seedUpdateForPage(pageId)` from
+`@saas/blocks/seed` writes the paragraph as Yjs client `0` with the block id
+`seed-<first 12 hex of the page id>`, so a page's seed is the same bytes here
+and in a browser that created the page offline, and two seeds of one page
+merge as one root. `seedDoc` (on create) and `ensureSeeded` (a page still at
+`seq` 0) both use it, loaded lazily after the editor. Pages seeded before
+KN-1 keep their random seeds; nothing is migrated.
+
+**Client-chosen ids (KN-1).** `POST /pages` takes an optional `id`, a v4 UUID
+as `pg_<32 hex>` (`isClientPageId` in `@saas/contracts/pages`; anything else
+is 422 on `id`). The id grants nothing: authorization, agent confinement and
+the parent checks run exactly as without one, before the id is looked at. If
+the id already names a page of this organization, the request is a replay
+when that page is a live `page` with the same parent and title (200 with the
+page; no seed, no audit event, no new position, `afterId` ignored) and a clash
+otherwise (409 `conflict`, no details). An unused id is inserted; if the
+insert hits the primary key (the same create racing itself, or an id taken in
+another organization), the page is read again in this organization and the
+same replay-or-clash rule decides, and an id held only by another
+organization answers the same generic 409 — nothing about that page.
+
 `appendBlocksUpdate` builds the update that appends BlockNote blocks to a
 page's current document (for agents); it writes nothing, and its result goes
 to `mergeUpdate`. An append only adds: the new blocks are converted by the

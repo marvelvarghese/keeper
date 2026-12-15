@@ -288,6 +288,25 @@ describe("pages repository: the tree", () => {
     h.db.close();
   });
 
+  it("refuses an id already taken, in this organization or another, as a page conflict (KN-1)", async () => {
+    const h = harness();
+    const taken = { ok: false, error: { kind: "conflict", entity: "page" } };
+    const id = uuid();
+    const make = (orgId: typeof ORG, position: string) =>
+      h.repo.createPage({
+        id, orgId, parentId: null, kind: "page", title: "Mine", icon: null, position, actor: "usr_x", createdAt: AT,
+      });
+    expect((await make(ORG, "a0")).ok).toBe(true);
+    // The same id at a free position: the id, not the position, is what clashes.
+    expect(await make(ORG, "a1")).toEqual(taken);
+    // In another organization too, and it says nothing about where.
+    expect(await make(OTHER_ORG, "a0")).toEqual(taken);
+    expect(h.count("kp_pages")).toBe(1);
+    const kept = await h.repo.getPage(ORG, id);
+    expect(kept.ok && [kept.value.orgId, kept.value.position]).toEqual([ORG, "a0"]);
+    h.db.close();
+  });
+
   it("restores in place only while the parent is live, and to the top only while it is not", async () => {
     const h = harness();
     const lost = { ok: false, error: { kind: "conflict", entity: "page" } };

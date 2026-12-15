@@ -29,6 +29,15 @@ the code departed from `design.md`.
   (`wrangler deploy --dry-run`): 8143.18 KiB / 1737.24 KiB gzip before,
   8149.86 KiB / 1739.20 KiB gzip after.
 
+## Verified on stage
+
+- **KB-1 (2026-12-15).** A new page's `GET …/doc` answered `schemaVersion: 1`.
+  Real Yjs saves: version 1 → 200 (stored 1); version 2 → 200 (stored 2);
+  version 1 again → **409 `schema_too_new`** (stored stays 2); version 2 →
+  200. `schemaVersion: 0` → 422. An empty update (`AAA=`) writes nothing and
+  so does not raise the stored version. In the app, an edit to a meeting
+  page saved and survived a reload.
+
 ## Departures from the design
 
 - **KB-1: the app sends its version in the save body, not a header.**
