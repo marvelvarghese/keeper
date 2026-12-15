@@ -1,0 +1,176 @@
+# The Memorize phone apps (keeper-meetings KG-13): unsigned test builds of
+# apps/desktop/src-tauri for the iOS simulator and Android. The same crate as
+# the desktop app (desktop.yml); see apps/desktop/README.md ("Mobile").
+#
+#   pull request touching src-tauri   the Android debug build (Linux: it
+#                                     compiles the mobile-only Rust, the
+#                                     Kotlin plugin and the Gradle project);
+#                                     no iOS build, to keep the one macOS
+#                                     runner for desktop.yml's check
+#   push a tag mobile-v*              both builds, workflow artefacts only
+#   Run workflow (manual)             both builds; `app_url` builds an app
+#                                     that opens another environment (stage:
+#                                     https://keeper-web-console-next-stage.cookpool.workers.dev)
+#
+# The Xcode and Gradle projects (src-tauri/gen/) are not committed: each job
+# generates them with `tauri ios init` / `tauri android init`. What the app
+# adds to them lives in the repository and is merged by the CLI:
+# src-tauri/Info.ios.plist (background audio, the microphone sentence,
+# app-bound domains) and the keeper-mobile-audio plugin's own
+# AndroidManifest.xml (the microphone foreground service and its
+# permissions).
+#
+# UNSIGNED: the iOS build is a simulator .app (no device can install it) and
+# the Android build a debug APK (installable with `adb install`). Store
+# builds, signing and submission are KG-14, which waits on the owner's Apple
+# and Google accounts (risk KG-E). Not run on desktop-v* tags: this account
+# gets one macOS runner at a time and desktop.yml's macOS build takes it.
+
+name: mobile
+
+on:
+  push:
+    tags:
+      - "mobile-v*"
+  pull_request:
+    paths:
+      - "apps/desktop/src-tauri/**"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Hosted app the build opens (empty: prod)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TAURI_CLI_VERSION: "2.13.1"
+  # Empty (a tag, a pull request): the build opens prod (src-tauri/build.rs).
+  KEEPER_APP_URL: ${{ inputs.app_url }}
+
+jobs:
+  android:
+    name: android (debug APK, arm64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: "27.2.12479018"
+      # opusic-sys builds libopus with the NDK's cmake toolchain when this is set.
+      ANDROID_PLATFORM: android-24
+    steps:
+      - uses: actions/checkout@v6
+
+      # The Android Gradle plugin the generated project uses needs JDK 17.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          # The default list includes "tools", which cmdline-tools 16 no
+          # longer has (sdkmanager exits 1); the runner's SDK has the rest.
+          packages: "platform-tools"
+
+      - name: Android NDK
+        run: |
+          sdkmanager --install "ndk;${NDK_VERSION}"
+          ndk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/${NDK_VERSION}"
+          test -d "$ndk"
+          {
+            echo "NDK_HOME=$ndk"
+            echo "ANDROID_NDK_HOME=$ndk"
+            echo "ANDROID_NDK_ROOT=$ndk"
+          } >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          key: android
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      # Pinned, as in desktop.yml (apps/desktop has no package.json).
+      - name: Tauri CLI
+        run: npm install --global "@tauri-apps/cli@${TAURI_CLI_VERSION}"
+
+      - name: Generate the Android project
+        working-directory: apps/desktop
+        run: tauri android init --ci
+
+      - name: Build (debug APK, arm64-v8a)
+        working-directory: apps/desktop
+        run: tauri android build --ci --debug --apk --target aarch64
+
+      - name: What was built
+        working-directory: apps/desktop/src-tauri/gen/android
+        run: find . -name '*.apk' -path '*outputs*' -exec ls -l {} \;
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: memorize-android-debug-arm64
+          path: apps/desktop/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+  ios:
+    name: ios (simulator .app, arm64)
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          key: ios-sim
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Tauri CLI
+        run: npm install --global "@tauri-apps/cli@${TAURI_CLI_VERSION}"
+
+      # `tauri ios init` generates the Xcode project with XcodeGen.
+      - name: XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: apps/desktop
+        run: tauri ios init --ci
+
+      # --no-sign: a simulator app needs no certificate (KG-14 signs).
+      # libopus for the simulator: src-tauri/.cargo/config.toml points cmake
+      # at mobile/cmake/ios-simulator.cmake.
+      - name: Build (simulator, Apple silicon)
+        working-directory: apps/desktop
+        run: tauri ios build --ci --debug --no-sign --target aarch64-sim
+
+      - name: What was built
+        working-directory: apps/desktop/src-tauri/gen/apple
+        run: find . -name '*.app' -maxdepth 4 -print
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: memorize-ios-simulator-arm64
+          # <export dir>/<arch>/Memorize.app (arm64-sim for this target).
+          path: apps/desktop/src-tauri/gen/apple/build/*/*.app
+          if-no-files-found: error

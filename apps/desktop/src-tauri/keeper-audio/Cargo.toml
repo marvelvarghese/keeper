@@ -19,8 +19,11 @@ publish = false
 opus = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# The microphone everywhere; WASAPI loopback (Windows) and a PulseAudio or
-# PipeWire monitor source (Linux) for system audio.
+
+# The microphone on the desktops; WASAPI loopback (Windows) and a PulseAudio
+# or PipeWire monitor source (Linux) for system audio. Not on the phones
+# (KG-13): there the app's native plugin records and feeds capture/push.rs.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 cpal = "0.15"
 
 # System audio on macOS 13+. Pinned exactly: the crate's API changes with

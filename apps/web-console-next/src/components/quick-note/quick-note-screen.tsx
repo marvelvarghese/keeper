@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CenteredSkeleton, FieldError } from "@/components/auth/centered";
 import { markUnsent, unsentRegistry } from "@/components/app/use-device-sync";
-import { isDesktopApp, QUICK_NOTE_DONE_PATH } from "@/lib/desktop";
+import { isDesktopApp, isMobileShell, QUICK_NOTE_DONE_PATH } from "@/lib/desktop";
 import { bindLocalDoc, flushLocalDoc, localDocName } from "@/lib/local-doc";
 import { readLastWorkspaceSlug } from "@/lib/local-state";
 import {
@@ -55,7 +55,8 @@ export function QuickNoteScreen() {
   useDropExpiredSession(workspaces.error, profile.error);
 
   const [desktop, setDesktop] = React.useState(false);
-  React.useEffect(() => setDesktop(isDesktopApp()), []);
+  // The quick-note window is the desktop's; in the phone app (KG-13) this is a page.
+  React.useEffect(() => setDesktop(isDesktopApp() && !isMobileShell()), []);
 
   const [title, setTitle] = React.useState("");
   const [body, setBody] = React.useState("");

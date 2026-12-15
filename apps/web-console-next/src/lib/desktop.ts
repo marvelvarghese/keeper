@@ -55,10 +55,40 @@ export interface DesktopGlobals {
   __KEEPER_DESKTOP__?: unknown;
 }
 
-/** Whether this page runs inside the desktop app. False on the server. */
+/**
+ * Whether this page runs inside the app's Tauri shell — the desktop app, or
+ * (keeper-meetings KG-13) the iOS and Android apps, which are the same
+ * shell. False on the server. Native recording keys off this.
+ */
 export function isDesktopApp(globals: DesktopGlobals | null | undefined = currentWindow()): boolean {
   if (!globals) return false;
   return Boolean(globals.__TAURI_INTERNALS__ || globals.__TAURI__ || globals.__KEEPER_DESKTOP__);
+}
+
+/** The platforms the shell runs on as a phone app (KG-13). */
+export const PHONE_PLATFORMS: readonly string[] = ["ios", "android"];
+
+/**
+ * The shell's platform, from the marker it sets (`platform`, KG-13:
+ * `macos`, `windows`, `linux`, `ios`, `android`), or null outside the shell
+ * or from a desktop build before KG-13 (which is a computer).
+ */
+export function shellPlatform(globals: DesktopGlobals | null | undefined = currentWindow()): string | null {
+  const marker = globals?.__KEEPER_DESKTOP__;
+  if (!marker || typeof marker !== "object") return null;
+  const platform = (marker as { platform?: unknown }).platform;
+  return typeof platform === "string" && platform !== "" ? platform : null;
+}
+
+/**
+ * Whether this page runs inside the phone app (KG-13). What only the
+ * desktop has is hidden there: `keeper://` links (the phones do not
+ * register the scheme) and the quick-note window.
+ */
+export function isMobileShell(globals: DesktopGlobals | null | undefined = currentWindow()): boolean {
+  if (!isDesktopApp(globals)) return false;
+  const platform = shellPlatform(globals);
+  return platform !== null && PHONE_PLATFORMS.includes(platform);
 }
 
 function currentWindow(): DesktopGlobals | null {

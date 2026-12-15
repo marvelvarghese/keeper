@@ -1,4 +1,4 @@
-# apps/desktop — Memorize for macOS, Windows and Linux
+# apps/desktop — Memorize for macOS, Windows and Linux (and iOS and Android)
 
 keeper-offline KN-6 (design §8). A [Tauri 2](https://v2.tauri.app) shell:
 one window that loads the hosted app, plus deep links, a quick-note
@@ -6,18 +6,24 @@ shortcut, (keeper-meetings KG-11) native recording of calls and (KG-12)
 transcription on the device, opt-in. The app itself is `apps/web-console-next`, unchanged: its service
 worker and IndexedDB work in the system WebView, so the desktop app works
 offline exactly as the web app does. There is no bundled copy of the app.
+The same crate is the phone app (KG-13): see "Mobile" below.
 
 ```
 apps/desktop/
   link-cases.json        keeper:// links → app addresses; both parsers are tested on it
   frontend/index.html    a placeholder Tauri embeds (never shown)
   scripts/make-icons.py  draws src-tauri/icons/ from the app's mark (stdlib only)
+  scripts/static-export-spike.sh  KG-13's static-export spike (risk KG-D), reproducible
   src-tauri/
-    Cargo.toml           the app, and the root of a Cargo workspace (members: keeper-audio, keeper-whisper)
-    .cargo/config.toml   GGML_NATIVE=OFF for whisper.cpp (KG-12)
+    Cargo.toml           the app, and the root of a Cargo workspace (members: keeper-audio, keeper-whisper, keeper-mobile-audio)
+    .cargo/config.toml   GGML_NATIVE=OFF for whisper.cpp (KG-12); libopus's cmake toolchain for iOS (KG-13)
     build.rs             checks KEEPER_APP_URL; declares the audio_* and whisper_model_* commands to the ACL
-    tauri.conf.json      name, identifier, bundle (macOS 13+), the keeper scheme
-    Info.plist           merged into the macOS bundle: the microphone's usage sentence
+    tauri.conf.json      name, identifier, bundle (macOS 13+, iOS 14+, Android 7 / SDK 24), the keeper scheme
+    Info.plist           merged into the macOS (and iOS) bundle: the microphone's usage sentence
+    Info.ios.plist       KG-13: background audio, the phone's microphone sentence, app-bound domains
+    mobile/cmake/        KG-13: libopus's CMake toolchain files for the iOS simulator and device
+    src/mobile_audio.rs  KG-13: the phones' microphone as keeper-audio's push source
+    keeper-mobile-audio/ KG-13: the Tauri plugin (Swift: AVAudioEngine; Kotlin: AudioRecord in a foreground service)
     src/lib.rs           windows, deep links, the shortcut, the plugins, the audio capability
     src/links.rs         the keeper:// parser
     src/audio.rs         the audio_* commands and audio://chunk, audio://pcm, audio://device-segment events (KG-11, KG-12)
@@ -236,6 +242,126 @@ SmartScreen warns ("More info" → "Run anyway").
 `Cargo.lock` is not committed yet: KN-6 was written on a machine without
 Rust. The first `cargo` run makes it; commit it with the next change here.
 
+## Mobile: iOS and Android (keeper-meetings KG-13)
+
+The same crate is the phone app (Tauri 2's iOS and Android targets): one
+window on the hosted app, the same `keeper-audio` capability and `audio_*`
+commands, and the microphone recorded **natively** so an in-person meeting
+goes on with the screen locked. The page (`native-capture.ts`) is unchanged
+apart from knowing it is on a phone (`__KEEPER_DESKTOP__.platform` is `ios`
+or `android`; `isMobileShell` in `src/lib/desktop.ts`): no "Include the
+call's audio" switch, no Copy desktop link, the quick note is a page.
+
+```
+  page ── audio_start ─▶ audio.rs ─▶ MixedCapture(PushOpener)            (same Recorder, chunks, outbox)
+                                       │ open_mic
+                                       ▼
+          keeper-mobile-audio plugin ── start {channel, sampleRate} ─▶ Swift / Kotlin
+          (src/mobile_audio.rs)          ◀─ channel: {kind:"pcm", data(base64 PCM16LE), rate} ─┘
+                                       │
+          keeper-audio capture/push.rs: PCM16LE → f32 → 16 kHz → the mic's SourceBuffer → mixer
+```
+
+- **iOS** (`keeper-mobile-audio/ios`): `AVAudioSession` `.playAndRecord`
+  (`mixWithOthers`, Bluetooth, speaker), an `AVAudioEngine` input tap at the
+  hardware rate, mono PCM16LE to Rust; a phone call or Siri interrupts it
+  (`interrupted`, then `resumed` and the engine restarts; the mixer fills
+  the gap with silence, so the chunks stay on the meeting's clock); a route
+  change restarts it on the new format. `src-tauri/Info.ios.plist` (merged
+  by the CLI) adds `UIBackgroundModes` = `audio` (recording with the screen
+  locked), the microphone sentence, and `WKAppBoundDomains` (prod and stage):
+  WKWebView runs service workers only for app-bound domains, and the service
+  worker is what opens the app offline.
+- **Android** (`keeper-mobile-audio/android`): `AudioRecord` (mic, 16 kHz
+  mono where offered, else 48 or 44.1 kHz), 250 ms blocks, on its own thread,
+  inside `RecordingService`, a foreground service of type `microphone` with
+  an ongoing "Recording a meeting" notification and a partial wake lock. The
+  plugin's manifest (merged into the app's) declares `RECORD_AUDIO`,
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS`
+  (asked for on 13+, with the microphone; refusing it does not stop the
+  recording) and `WAKE_LOCK`. The service starts when recording starts (the
+  app is in front, as Android 14 requires) and stops with it.
+- **No system audio** on either: a phone gives no app another app's audio
+  (`systemUnavailable: unsupported`). **No on-device transcription** (KG-12
+  is desktop only; the `whisper_model_*` commands are not registered on the
+  phones, so Settings hides it): the chunks upload like the browser's, from
+  the same disk outbox, on reconnect (KG-10).
+- Not built for the phones: the quick-note window and shortcut, window
+  state, single instance, `keeper-whisper`, cpal and ScreenCaptureKit (all
+  behind `cfg(desktop)` / `cfg(not(any(android, ios)))`).
+
+### Bundling: the static-export spike (risk KG-D) and why mobile loads the hosted app
+
+Design §8 wants the phones to bundle the app (a Next static export) rather
+than load the site. `scripts/static-export-spike.sh` tries it without
+touching the real app: it copies `apps/web-console-next`, applies the overlay
+a static export needs (`output: "export"`; a root layout without `headers()`
+and `force-dynamic`, its config baked at build time; no manifest route
+handler; one `_` placeholder per dynamic segment — `/w/_/home`, `/w/_/p/_`,
+`/invite/_` — with the screens reading their ids from the address as KN-2
+made them; `/w/[workspace]` as a client redirect) and runs `next build`.
+
+What it found (2026-12-15):
+
+- **The export builds**: 17 routes, 16 HTML documents, 16 MB (`out/`).
+- **It runs**: served with the placeholder rewrite (`/w/<any>/p/<any>/…` →
+  `/w/_/p/_/…`, both the HTML and the RSC `.txt`), `/login` renders and
+  hydrates, and `/w/acme/p/pg_…` loads the page screen, which reads the real
+  id from the address (signed out it sends you to
+  `/login?next=%2Fw%2Facme%2Fp%2Fpg_…`, the real path). From
+  `http://localhost:<port>` it reaches prod's API.
+- **It cannot reach the API from inside the phone shell.** The bundle's
+  origin there is `tauri://localhost` (iOS) or `http(s)://tauri.localhost`
+  (Android), and api-edge's CORS allow-list (`apps/api-edge/src/cors.ts`)
+  accepts the console's own hosts, `localhost` and https
+  `CONSOLE_EXTRA_ORIGINS` only: a preflight from any of the three gets 204
+  with no `Access-Control-Allow-Origin` (checked against prod). Changing
+  the edge is outside KG-13's contract. OAuth sign-in would also need the
+  identity worker to accept a callback to the bundle (prod lists no OAuth
+  providers today, so email codes would do).
+
+So **KG-13 takes the KG-D fallback: the phones load the hosted app**, like
+the desktop, with KN's service worker for offline (on iOS through
+`WKAppBoundDomains`, above). What the bundled path still needs, as its own
+task: api-edge accepting `tauri://localhost` and `https://tauri.localhost`
+(Android with `useHttpsScheme`); the overlay made a real second build of the
+console (a `pageExtensions` or layout split, not a copy); `frontendDist`
+pointing at the export, with the rewrite above in the shell (a custom
+`tauri::Assets` or URI scheme); the deployEnv baked per build; and app-store
+releases for every console change. App review: a phone app that is the
+website in a window is what Apple's 4.2 rejects; native background
+recording is the feature to put in front of reviewers (KG-14, risk KG-E).
+
+### Building
+
+CI: `.github/workflows/mobile.yml`. A pull request touching `src-tauri`
+builds Android (Linux); a `mobile-v*` tag or "Run workflow" builds both. The
+Xcode and Gradle projects (`src-tauri/gen/`) are **generated in CI** with
+`tauri ios init` / `tauri android init` and never committed; everything the
+app adds to them is merged by the CLI (`Info.ios.plist`, the plugin's
+`AndroidManifest.xml`). Artefacts: `memorize-ios-simulator-arm64` (the
+simulator `Memorize.app`, `xcrun simctl install booted Memorize.app`) and
+`memorize-android-debug-arm64` (a debug APK, `adb install`). Unsigned: store
+builds are KG-14.
+
+Locally (needs Xcode with an iOS simulator, or the Android SDK, NDK and JDK
+17; see <https://v2.tauri.app/start/prerequisites/#configure-for-mobile-targets>):
+
+```sh
+cd apps/desktop
+rustup target add aarch64-apple-ios-sim aarch64-linux-android
+tauri ios init && tauri ios dev                  # a simulator; libopus via src-tauri/mobile/cmake/ios-*.cmake
+export NDK_HOME=… ANDROID_NDK_HOME=$NDK_HOME     # opusic-sys builds libopus with the NDK's toolchain
+tauri android init && tauri android dev          # an emulator or a phone over adb
+tauri android build --debug --apk --target aarch64
+```
+
+What only a real phone can verify: a meeting recorded for ten minutes with
+the screen locked on both (iOS's background audio, Android's service and
+wake lock), the upload on reconnect, an interruption by a call, and the app
+opening offline (the service worker in WKWebView with app-bound domains; on
+Android the WebView's).
+
 ## What KN-7 adds (owner-gated, risk KN-G)
 
 Signing and notarising, once the owner has bought the certificates: an Apple
@@ -257,6 +383,5 @@ moves the app's local data (signed-in session, offline pages).
 - Links to other sites open inside the window (Tauri has no per-link
   "open in the browser" without IPC to the page); the app's own pages are
   the only thing the window is meant for.
-- The mobile targets (KG-13) will live in this Cargo workspace;
-  `keeper-audio` and the audio commands are desktop-only for now.
-- On-device transcription (`whisper-rs`, design §8) is not built.
+- A bundled copy of the app on the phones (risk KG-D, above), on-device
+  transcription on the phones, and store builds (KG-14).

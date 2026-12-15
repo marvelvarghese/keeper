@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- keeper-meetings KG-13: merged into the app's manifest. The microphone,
+     and a foreground service of type microphone so the recording goes on
+     with the screen locked; its notification ("Recording a meeting") needs
+     POST_NOTIFICATIONS on Android 13+; the wake lock keeps the CPU awake
+     for the encoder while the screen is off. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application>
+        <service
+            android:name="ai.sourceplane.keeper.audio.RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+    </application>
+</manifest>
