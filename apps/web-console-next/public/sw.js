@@ -48,8 +48,12 @@ var CACHE_PREFIX = "keeper-";
 var STATIC_CACHE = CACHE_PREFIX + "static-" + MANIFEST.buildId;
 var PAGES_CACHE = CACHE_PREFIX + "pages-" + MANIFEST.buildId;
 var OFFLINE_URL = "/offline.html";
-/** Documents fetched at install so every shape has one before any is visited. */
-var SHELL_URLS = ["/w/_/home", "/w/_/p/_"];
+/**
+ * Documents fetched at install so every shape has one before any is visited,
+ * and the desktop app's quick note (KN-6), which must open offline the first
+ * time its shortcut is pressed.
+ */
+var SHELL_URLS = ["/w/_/home", "/w/_/p/_", "/quick-note"];
 var ASSET_URLS = ["/icon.svg", "/manifest.webmanifest", OFFLINE_URL];
 /** How long a navigation with nothing cached waits for the network. */
 var NAVIGATION_TIMEOUT_MS = 8000;
@@ -59,7 +63,7 @@ function navigationShape(pathname) {
   if (/^\/w\/[^/]+\/p\/[^/]+\/?$/.test(pathname)) return "page";
   if (/^\/w\/[^/]+\/home\/?$/.test(pathname)) return "home";
   if (/^\/w\/[^/]+\/?$/.test(pathname)) return "app";
-  if (pathname === "/" || pathname === "/login" || pathname === "/welcome") return "app";
+  if (pathname === "/" || pathname === "/login" || pathname === "/welcome" || pathname === "/quick-note") return "app";
   return null;
 }
 
