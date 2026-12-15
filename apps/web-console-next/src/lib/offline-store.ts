@@ -19,7 +19,7 @@
  * is missing (tests inject fake-indexeddb).
  */
 
-import { noteLocalDb } from "./local-registry";
+import { localDataHalted, noteLocalDb } from "./local-registry";
 
 export interface OfflineSetEntry {
   pageId: string;
@@ -68,6 +68,10 @@ export function offlineDbName(userId: string, orgId: string): string {
 export function idbOfflineStore(dbName: string, idb: IDBFactory = globalThis.indexedDB): OfflineStore {
   const open = () =>
     new Promise<IDBDatabase>((resolve, reject) => {
+      if (localDataHalted()) {
+        reject(new Error("local data halted for sign-out"));
+        return;
+      }
       noteLocalDb(dbName);
       const req = idb.open(dbName, VERSION);
       req.onupgradeneeded = () => {

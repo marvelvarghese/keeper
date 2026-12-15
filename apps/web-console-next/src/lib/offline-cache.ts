@@ -21,7 +21,7 @@
  */
 
 import { localDbPrefix, type KeyValueStorage } from "./local-doc";
-import { clearLocalRegistry, noteLocalDb, registeredLocalDbs } from "./local-registry";
+import { clearLocalRegistry, localDataHalted, noteLocalDb, registeredLocalDbs } from "./local-registry";
 
 /** Persisted for at most this long (TanStack's `maxAge`). */
 export const OFFLINE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -89,6 +89,10 @@ const KEY = "tanstack";
 
 function openKv(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    if (localDataHalted()) {
+      reject(new Error("local data halted for sign-out"));
+      return;
+    }
     noteLocalDb(name);
     const req = indexedDB.open(name, 1);
     req.onupgradeneeded = () => {

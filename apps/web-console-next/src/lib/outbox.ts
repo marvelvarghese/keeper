@@ -41,7 +41,7 @@ import {
   type UpdatePageRequest,
   type UpdatePageResponse,
 } from "@saas/contracts/pages";
-import { noteLocalDb } from "./local-registry";
+import { localDataHalted, noteLocalDb } from "./local-registry";
 
 // --- Operations ------------------------------------------------------------------
 
@@ -108,6 +108,10 @@ const OUTBOX_DB_VERSION = 1;
 export function idbOutboxStore(dbName: string, idb: IDBFactory = globalThis.indexedDB): OutboxStore {
   const open = () =>
     new Promise<IDBDatabase>((resolve, reject) => {
+      if (localDataHalted()) {
+        reject(new Error("local data halted for sign-out"));
+        return;
+      }
       // Noted for sign-out's wipe where `indexedDB.databases()` is missing (KN-4).
       noteLocalDb(dbName);
       const req = idb.open(dbName, OUTBOX_DB_VERSION);
