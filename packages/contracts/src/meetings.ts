@@ -344,6 +344,10 @@ export interface EnhanceMeetingRequest {
    * An unknown or deleted template answers 422 `unknown_template`.
    */
   templateId?: string;
+  /** KG-27: the member's own day (YYYY-MM-DD): the action items naming them become their to-dos for it. */
+  day?: string;
+  /** KG-27: names the member goes by (at most 5), to find the action items that name them. */
+  names?: string[];
 }
 
 export interface EnhanceMeetingResponse {
@@ -469,4 +473,43 @@ export interface PutEventPrefsRequest {
 
 export interface PutEventPrefsResponse {
   event: PublicEventPrefs | null;
+}
+
+// ── To-dos (KG-27) ───────────────────────────────────────────
+
+/** One of a member's to-dos. */
+export interface PublicTodo {
+  /** `todo_<32 hex>` */
+  id: string;
+  text: string;
+  /** `enhance`: an action item from a meeting that named the member; `member`: added by them. */
+  origin: "enhance" | "member";
+  /** Where it came from: the meeting's page, its title, and the moment cited. */
+  source: { meetingId: string; pageId: string; title: string; ms: number | null } | null;
+  /** YYYY-MM-DD, the member's own calendar day. */
+  dueDay: string;
+  doneAt: string | null;
+  createdAt: string;
+}
+
+/** `GET …/todos?day=YYYY-MM-DD&tz=<minutes>`: open and due by the day, and those done that day. */
+export interface ListTodosResponse {
+  todos: PublicTodo[];
+}
+
+/** `POST …/todos` */
+export interface CreateTodoRequest {
+  text: string;
+  dueDay: string;
+}
+
+/** `PATCH …/todos/{id}` */
+export interface UpdateTodoRequest {
+  text?: string;
+  dueDay?: string;
+  done?: boolean;
+}
+
+export interface TodoResponse {
+  todo: PublicTodo;
 }

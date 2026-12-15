@@ -5,6 +5,8 @@ import type {
   CreateMeetingTemplateInput,
   EventPrefs,
   MemberPrefs,
+  NewTodo,
+  Todo,
   CreateMeetingTemplateOutcome,
   MeetingTemplate,
   UpdateMeetingTemplateInput,
@@ -87,6 +89,29 @@ function mapEventPrefs(row: Row): EventPrefs {
     eventKey: String(row.event_key),
     autoRecord: row.auto_record === null || row.auto_record === undefined ? null : Number(row.auto_record) === 1,
     templateId: text(row.template_id),
+  };
+}
+
+/** The text a to-do is matched on: lower case, spaces collapsed. */
+export function todoTextKey(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function mapTodo(row: Row): Todo {
+  return {
+    id: String(row.id),
+    orgId: String(row.org_id),
+    userId: String(row.user_id),
+    text: String(row.text),
+    origin: row.origin === "enhance" ? "enhance" : "member",
+    meetingId: text(row.meeting_id),
+    sourcePageId: text(row.source_page_id),
+    sourceTitle: text(row.source_title),
+    sourceMs: row.source_ms === null || row.source_ms === undefined ? null : Number(row.source_ms),
+    dueDay: String(row.due_day),
+    doneAt: date(row.done_at),
+    createdAt: new Date(String(row.created_at)),
+    updatedAt: new Date(String(row.updated_at)),
   };
 }
 
@@ -372,6 +397,101 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         return { ok: true, value: prefs };
       } catch {
         return internal("Failed to save event settings");
+      }
+    },
+
+    // ── To-dos (KG-27) ──
+
+    async listTodos(orgId, userId, day, doneSince): Promise<MeetingsResult<Todo[]>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kg_todos
+           WHERE org_id = $1 AND user_id = $2
+             AND ((done_at IS NULL AND due_day <= $3) OR (done_at IS NOT NULL AND done_at >= $4))
+           ORDER BY due_day ASC, created_at ASC
+           LIMIT 200`,
+          [orgId, userId, day, doneSince.toISOString()],
+        );
+        return { ok: true, value: result.rows.map(mapTodo) };
+      } catch {
+        return internal("Failed to list to-dos");
+      }
+    },
+
+    async addTodos(orgId, userId, todos, at): Promise<MeetingsResult<Todo[]>> {
+      if (todos.length === 0) return { ok: true, value: [] };
+      try {
+        const now = at.toISOString();
+        const added: Todo[] = [];
+        for (const todo of todos.slice(0, 50)) {
+          const result = await executor.execute<Row>(
+            `INSERT INTO kg_todos (id, org_id, user_id, text, text_key, origin, meeting_id, source_page_id, source_title, source_ms, due_day, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+             ON CONFLICT DO NOTHING
+             RETURNING *`,
+            [
+              todo.id,
+              orgId,
+              userId,
+              todo.text,
+              todoTextKey(todo.text),
+              todo.origin,
+              todo.meetingId ?? null,
+              todo.sourcePageId ?? null,
+              todo.sourceTitle ?? null,
+              todo.sourceMs ?? null,
+              todo.dueDay,
+              now,
+            ],
+          );
+          const row = result.rows[0];
+          if (row) added.push(mapTodo(row));
+        }
+        return { ok: true, value: added };
+      } catch {
+        return internal("Failed to add to-dos");
+      }
+    },
+
+    async updateTodo(orgId, userId, id, patch, at): Promise<MeetingsResult<Todo>> {
+      try {
+        const sets: string[] = ["updated_at = $4"];
+        const values: unknown[] = [orgId, userId, id, at.toISOString()];
+        if (patch.text !== undefined) {
+          values.push(patch.text);
+          sets.push(`text = $${values.length}`);
+          values.push(todoTextKey(patch.text));
+          sets.push(`text_key = $${values.length}`);
+        }
+        if (patch.dueDay !== undefined) {
+          values.push(patch.dueDay);
+          sets.push(`due_day = $${values.length}`);
+        }
+        if (patch.done !== undefined) {
+          values.push(patch.done ? at.toISOString() : null);
+          sets.push(`done_at = $${values.length}`);
+        }
+        const result = await executor.execute<Row>(
+          `UPDATE kg_todos SET ${sets.join(", ")} WHERE org_id = $1 AND user_id = $2 AND id = $3 RETURNING *`,
+          values,
+        );
+        const row = result.rows[0];
+        if (!row) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapTodo(row) };
+      } catch {
+        return internal("Failed to update the to-do");
+      }
+    },
+
+    async deleteTodo(orgId, userId, id): Promise<MeetingsResult<boolean>> {
+      try {
+        const result = await executor.execute<Row>(
+          `DELETE FROM kg_todos WHERE org_id = $1 AND user_id = $2 AND id = $3 RETURNING id`,
+          [orgId, userId, id],
+        );
+        return { ok: true, value: result.rows.length > 0 };
+      } catch {
+        return internal("Failed to delete the to-do");
       }
     },
 

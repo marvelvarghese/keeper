@@ -34,6 +34,8 @@ import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } 
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
 import { takeRecordOnOpen } from "@/lib/calendar";
 import { segmentAt } from "@/lib/meetings/stamps";
+import { localDay } from "@/lib/todos";
+import { useFrame } from "@/components/app/frame-context";
 import { useCallEnded } from "./desktop-calls";
 
 /**
@@ -534,6 +536,7 @@ function EnhanceButton({
   onEnhanced: () => Promise<void>;
 }) {
   const { client } = useSession();
+  const { user } = useFrame();
   const { toast } = useToast();
   const setMeeting = useSetMeeting(orgId);
   const [running, setRunning] = React.useState(false);
@@ -575,8 +578,12 @@ function EnhanceButton({
       setRunning(true);
       setProblem(null);
       try {
-        const body: { confirm?: boolean; templateId?: string } = {};
+        const body: { confirm?: boolean; templateId?: string; day?: string; names?: string[] } = {};
         if (confirmReplace) body.confirm = true;
+        // KG-27: the member's day and name, so the action items naming them
+        // become their to-dos for today.
+        body.day = localDay(new Date());
+        if (user?.displayName) body.names = [user.displayName];
         if (templateId) body.templateId = templateId;
         const res = await client.meetings.enhance(orgId, meeting.id, body);
         setMeeting(res.meeting);
@@ -592,7 +599,7 @@ function EnhanceButton({
         setRunning(false);
       }
     },
-    [client, meeting.id, onEnhanced, orgId, queue, setMeeting, templateId, toast, waiting],
+    [client, meeting.id, onEnhanced, orgId, queue, setMeeting, templateId, toast, user?.displayName, waiting],
   );
 
   const enabled = canEnhance(meeting.state, hasNotes, waiting) && !busyElsewhere && !queued;

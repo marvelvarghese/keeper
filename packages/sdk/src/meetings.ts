@@ -24,6 +24,10 @@ import {
   type PutEventPrefsRequest,
   type PutEventPrefsResponse,
   type UpdateMeetingPrefsRequest,
+  type CreateTodoRequest,
+  type ListTodosResponse,
+  type TodoResponse,
+  type UpdateTodoRequest,
 } from "@saas/contracts/meetings";
 import type { RequestOptions, Transport } from "./transport.js";
 
@@ -59,10 +63,13 @@ export class MeetingsClient {
   readonly templates: MeetingTemplatesClient;
   /** The member's own meeting settings (KG-25): `client.meetings.prefs`. */
   readonly prefs: MeetingPrefsClient;
+  /** The member's own to-dos (KG-27): `client.meetings.todos`. */
+  readonly todos: TodosClient;
 
   constructor(private readonly transport: Transport) {
     this.templates = new MeetingTemplatesClient(transport);
     this.prefs = new MeetingPrefsClient(transport);
+    this.todos = new TodosClient(transport);
   }
 
   /**
@@ -395,6 +402,44 @@ export class MeetingPrefsClient {
   setEvent(orgId: string, eventKey: string, body: PutEventPrefsRequest, opts: RequestOptions = {}): Promise<PutEventPrefsResponse> {
     return this.transport.request<PutEventPrefsResponse>(
       { method: "PUT", path: `${orgPath(orgId)}/meeting-prefs/events/${encodeURIComponent(eventKey)}`, body },
+      opts,
+    );
+  }
+}
+
+/**
+ * The member's own to-dos (`client.meetings.todos`, KG-27): theirs from
+ * meetings' action items and the ones they add. Days are the member's own
+ * (YYYY-MM-DD); `tzOffsetMinutes` (east of UTC) says when their day starts.
+ */
+export class TodosClient {
+  constructor(private readonly transport: Transport) {}
+
+  /** GET …/todos — open and due by `day`, and those done that day. */
+  list(orgId: string, day: string, tzOffsetMinutes = 0, opts: RequestOptions = {}): Promise<ListTodosResponse> {
+    return this.transport.request<ListTodosResponse>(
+      { method: "GET", path: `${orgPath(orgId)}/todos`, query: { day, tz: tzOffsetMinutes } },
+      opts,
+    );
+  }
+
+  /** POST …/todos */
+  create(orgId: string, body: CreateTodoRequest, opts: RequestOptions = {}): Promise<TodoResponse> {
+    return this.transport.request<TodoResponse>({ method: "POST", path: `${orgPath(orgId)}/todos`, body }, opts);
+  }
+
+  /** PATCH …/todos/{id} — its text, its day, or done. */
+  update(orgId: string, id: string, body: UpdateTodoRequest, opts: RequestOptions = {}): Promise<TodoResponse> {
+    return this.transport.request<TodoResponse>(
+      { method: "PATCH", path: `${orgPath(orgId)}/todos/${encodeURIComponent(id)}`, body },
+      opts,
+    );
+  }
+
+  /** DELETE …/todos/{id} */
+  delete(orgId: string, id: string, opts: RequestOptions = {}): Promise<{ deleted: boolean }> {
+    return this.transport.request<{ deleted: boolean }>(
+      { method: "DELETE", path: `${orgPath(orgId)}/todos/${encodeURIComponent(id)}` },
       opts,
     );
   }

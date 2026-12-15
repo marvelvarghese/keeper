@@ -28,6 +28,18 @@ export function parseMeetingPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "mtg");
 }
 
+/** KG-27: a to-do's public id: `todo_<32 hex>`. */
+export function todoPublicId(uuid: string): string {
+  return `todo_${uuidToHex(uuid)}`;
+}
+
+const TODO_PUBLIC_ID_RE = /^todo_[0-9a-f]{32}$/;
+
+export function parseTodoPublicId(publicId: string): Uuid | null {
+  if (!TODO_PUBLIC_ID_RE.test(publicId)) return null;
+  return uuidFromPublicId(publicId, "todo");
+}
+
 /** An Enhance run's public id: `enh_<32 hex>`. */
 export function enhanceRunPublicId(uuid: string): string {
   return `enh_${uuidToHex(uuid)}`;

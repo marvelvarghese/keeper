@@ -282,5 +282,14 @@ export const manifest: MigrationManifest = {
       description:
         "A member's meeting settings (kg_member_prefs: record automatically, the default template, the day brief) and their choices per calendar event (kg_event_prefs) (keeper-meetings KG-25)",
     },
+    {
+      id: "310_meetings_todos",
+      context: "meetings",
+      path: "310_meetings_todos/up.sql",
+      checksum:
+        "f53cd8995d9535f145e63126f7a19f14840583ac88578fc4f4989231d02b27bb",
+      description:
+        "A member's to-dos (kg_todos): their own, and the action items Enhance finds naming them, each due on a day, once per meeting and text (keeper-meetings KG-27)",
+    },
   ],
 };

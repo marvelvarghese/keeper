@@ -42,6 +42,7 @@ describe("query cache keys (qk)", () => {
       "pages",
       "profile",
       "recents",
+      "todos",
       "transcript",
       "trash",
       "workspaces",

@@ -35,6 +35,9 @@ const ORG_MEETING_TEMPLATE_ID_RE = new RegExp(`^${ORG}\\/meeting-templates\\/[^/
 // KG-25: the member's own meeting settings, and one calendar event's.
 const ORG_MEETING_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs$`);
 const ORG_MEETING_EVENT_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs\\/events\\/[^/]+$`);
+// KG-27: the member's own to-dos.
+const ORG_TODOS_RE = new RegExp(`^${ORG}\\/todos$`);
+const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
 // KG-12: a chunk transcribed on the device, sent instead of its audio (small
 // JSON). Counted in the `meetings` family, not `meetings_audio`: no audio
 // crosses, and a reconnect replays a recording's worth of them at once.
@@ -57,6 +60,8 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_TEMPLATE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_LIVE_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_PREFS_RE, methods: new Set(["GET", "PATCH"]) },
+  { pattern: ORG_TODOS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_TODO_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_EVENT_PREFS_RE, methods: new Set(["PUT"]) },
 ];
 

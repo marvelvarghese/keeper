@@ -1,0 +1,63 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ListTodosResponse, PublicTodo, UpdateTodoRequest } from "@saas/contracts/meetings";
+import { useToast } from "@/components/ui/toast";
+import { qk } from "@/lib/query-keys";
+import { useSession } from "@/lib/session";
+import { tzOffsetMinutes } from "@/lib/todos";
+
+/** KG-27: the member's to-dos for `day` (theirs), refreshed when the tab comes back. */
+export function useTodos(orgId: string, day: string) {
+  const { client } = useSession();
+  return useQuery<ListTodosResponse>({
+    queryKey: qk.todos(orgId, day),
+    queryFn: () => client.meetings.todos.list(orgId, day, tzOffsetMinutes(new Date())),
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+/** Change, add and remove to-dos, shown at once and put back if the server refuses. */
+export function useTodoActions(orgId: string, day: string) {
+  const { client } = useSession();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const key = qk.todos(orgId, day);
+  const setList = (fn: (todos: PublicTodo[]) => PublicTodo[]) =>
+    qc.setQueryData<ListTodosResponse>(key, (data) => (data ? { todos: fn(data.todos) } : data));
+
+  const update = useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: UpdateTodoRequest }) => client.meetings.todos.update(orgId, id, patch),
+    onMutate: async ({ id, patch }) => {
+      await qc.cancelQueries({ queryKey: key });
+      const before = qc.getQueryData<ListTodosResponse>(key);
+      setList((todos) =>
+        todos.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                ...(patch.text !== undefined ? { text: patch.text } : {}),
+                ...(patch.dueDay !== undefined ? { dueDay: patch.dueDay } : {}),
+                ...(patch.done !== undefined ? { doneAt: patch.done ? new Date().toISOString() : null } : {}),
+              }
+            : t,
+        ),
+      );
+      return { before };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.before) qc.setQueryData(key, ctx.before);
+      toast("Couldn't save that change");
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "todos"] }),
+  });
+
+  const create = useMutation({
+    mutationFn: (text: string) => client.meetings.todos.create(orgId, { text, dueDay: day }),
+    onSuccess: (res) => setList((todos) => [...todos, res.todo]),
+    onError: () => toast("Couldn't add that"),
+  });
+
+  return { update, create };
+}

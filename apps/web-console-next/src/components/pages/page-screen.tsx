@@ -205,6 +205,17 @@ function LoadedPage({
     root.addEventListener("click", onClick, true);
     return () => root.removeEventListener("click", onClick, true);
   }, [isMeetingPage]);
+  // KG-27: a link to the meeting at a moment (a to-do's "From …") arrives with
+  // `#t=mm:ss` in the address: open the transcript there once.
+  const openedAtHash = React.useRef(false);
+  React.useEffect(() => {
+    if (!isMeetingPage || openedAtHash.current) return;
+    const ms = stampFromHref(window.location.hash);
+    if (ms === null) return;
+    openedAtHash.current = true;
+    setTranscriptOpen(true);
+    setJump({ ms, at: Date.now() });
+  }, [isMeetingPage]);
   // KG-7: the live transcript, one store per meeting; the bar's recording
   // writes it, the panel reads it. The panel opens when this tab starts
   // recording.
