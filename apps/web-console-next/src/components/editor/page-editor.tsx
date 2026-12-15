@@ -23,6 +23,7 @@ import { useToast } from "@/components/ui/toast";
 import { type DocSyncStatus, type ReadOnlyReason } from "@/lib/doc-sync";
 import { loadSeededDoc } from "@/lib/doc-seed";
 import { awaitPageCreated } from "@/lib/outbox-runtime";
+import { noteOpened } from "@/lib/offline-runtime";
 import { bindLocalDoc, localDocName, openPageDoc, type LocalDoc } from "@/lib/local-doc";
 import { isEmptyParagraphBlock, parseBareHttpUrl } from "@/lib/bookmark";
 import { createFileUrlCache, validateUploadSize } from "@/lib/files";
@@ -166,7 +167,11 @@ export default function PageEditor(props: PageEditorProps) {
       .then((opened) => {
         if (!alive) return;
         if (opened.kind === "unavailable") setLoaded({ unavailable: true });
-        else setLoaded({ doc, local, pending: opened.pending, tooNew: isDocTooNewForApp(opened.schemaVersion) });
+        else {
+          // Opened here: part of the offline set for 14 days (KN-4).
+          if (local && userId) void noteOpened(userId, orgId, pageId);
+          setLoaded({ doc, local, pending: opened.pending, tooNew: isDocTooNewForApp(opened.schemaVersion) });
+        }
       })
       .catch(() => alive && setLoaded({ error: true }));
     return () => {

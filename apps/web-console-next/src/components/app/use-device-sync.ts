@@ -4,7 +4,11 @@ import * as React from "react";
 import * as Y from "yjs";
 import { appConfig } from "@/lib/app-config";
 import { bindLocalDoc, flushLocalDoc, isUnreachable, localDocName, UnsentRegistry } from "@/lib/local-doc";
+import { useQueryClient } from "@tanstack/react-query";
 import { writeOfflineAccount } from "@/lib/offline-cache";
+import { unsyncedListFor } from "@/lib/offline-runtime";
+import { findCached } from "@/lib/page-cache";
+import { refusalReason } from "@/lib/unsynced";
 import { awaitPageCreated } from "@/lib/outbox-runtime";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
@@ -46,10 +50,12 @@ export function useRememberOfflineAccount(userId: string | undefined): void {
  * offline and then closed), now and whenever the browser is online again.
  * A page open in an editor is left to its own doc-sync. A refusal (gone, not
  * the person's, written by a newer app) takes the page off the list; its
- * copy stays on the device until sign-out (KN-4 lists such changes).
+ * copy stays on the device, listed under Unsynced changes (KN-4). A 401
+ * decides nothing: the page stays listed until the person is signed in.
  */
 export function useSendUnsentDocs(orgId: string | undefined, userId: string | undefined): void {
   const { client } = useSession();
+  const qc = useQueryClient();
   React.useEffect(() => {
     if (!orgId || !userId || typeof indexedDB === "undefined") return;
     const registry = unsentRegistry(userId, orgId);
@@ -78,7 +84,12 @@ export function useSendUnsentDocs(orgId: string | undefined, userId: string | un
             markUnsent(registry, pageId, false);
           } catch (err) {
             if (isUnreachable(err)) break; // again on the next `online`
+            // Signed out meanwhile: nothing is decided until the person is back.
+            if ((err as { code?: unknown } | null)?.code === "unauthenticated") break;
             markUnsent(registry, pageId, false);
+            // Refused for good: kept on the device, listed under Unsynced changes (KN-4).
+            const reason = refusalReason(err);
+            if (reason) await unsyncedListFor(userId, orgId).add(pageId, findCached(qc, orgId, pageId)?.title ?? "", reason);
           } finally {
             await local.destroy();
             doc.destroy();
@@ -96,5 +107,5 @@ export function useSendUnsentDocs(orgId: string | undefined, userId: string | un
       window.removeEventListener("online", onOnline);
       syncStatus.setUnsent([]);
     };
-  }, [client, orgId, userId]);
+  }, [client, qc, orgId, userId]);
 }

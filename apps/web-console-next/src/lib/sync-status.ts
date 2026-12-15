@@ -104,6 +104,11 @@ export class SyncStatusStore {
     return this.docs.has(pageId);
   }
 
+  /** Every page open in an editor (the offline set leaves them alone, KN-4). */
+  openDocs(): ReadonlySet<string> {
+    return new Set(this.docs.keys());
+  }
+
   /** The pages with unsent changes on this device. */
   setUnsent(pageIds: Iterable<string>): void {
     this.unsent = new Set(pageIds);

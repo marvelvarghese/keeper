@@ -15,6 +15,7 @@ import { qk } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { useSignOut } from "@/lib/use-account";
 import { Field } from "./field";
+import { UnsyncedChanges } from "./unsynced-changes";
 
 const THEMES = [
   { value: "system", label: "System" },
@@ -112,6 +113,8 @@ export function AccountSection() {
           </SelectContent>
         </Select>
       </Field>
+
+      <UnsyncedChanges />
 
       <div className="border-t pt-5">
         <Button

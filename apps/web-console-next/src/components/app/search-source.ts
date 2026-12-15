@@ -6,7 +6,9 @@
  *   empty query   the pages recently visited
  *   typed query   title matches, recent pages first, then pages already
  *                 loaded in the sidebar's tree, then the top level from the
- *                 server
+ *                 server, then favourites and cached page records. All of
+ *                 it is in the persisted query cache, so offline it finds
+ *                 what this device knows (KN-4).
  *
  * This is a title match on the client. Full-text search over page content
  * (FTS over kp_blocks) is a later milestone (KP5); when it lands, the typed
@@ -15,7 +17,8 @@
 
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { PublicPage } from "@saas/contracts/pages";
+import type { GetPageResponse, PublicFavorite, PublicPage } from "@saas/contracts/pages";
+import { qk } from "@/lib/query-keys";
 import { cachedTreePages, useChildren, useRecents } from "@/components/pages/use-pages";
 import { pageTitle } from "@/lib/page-tree";
 import { pagePath } from "@/lib/routes";
@@ -60,6 +63,12 @@ export function useSearchResults(query: string, workspaceId: string): SearchStat
       // The tree's cache is read on each new query.
       cachedTreePages(qc, workspaceId).forEach(add);
       (top.pages ?? []).forEach(add);
+      // Then favourites and every page record kept (the offline set's
+      // included, KN-4): all in the persisted cache, so this works offline.
+      (qc.getQueryData<PublicFavorite[]>(qk.favorites(workspaceId)) ?? []).forEach((f) => add(f.page));
+      for (const [, data] of qc.getQueriesData<GetPageResponse>({ queryKey: [...qk.pages(workspaceId), "page"] })) {
+        if (data) add(data.page);
+      }
     }
     return { results, searching: recents.isLoading || (q !== "" && top.loading) };
   }, [query, recents.data, recents.isLoading, top.pages, top.loading, qc, workspaceId, workspace.slug]);

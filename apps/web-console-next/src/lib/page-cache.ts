@@ -126,6 +126,51 @@ function crumbsUnder(qc: QueryClient, orgId: string, parentId: string | null): G
 }
 
 /**
+ * A page's breadcrumb from records already known (the tree, lists): its
+ * ancestors outermost first, or null when a link in the chain is missing.
+ */
+export function breadcrumbFrom(
+  page: PublicPage,
+  byId: ReadonlyMap<string, PublicPage>,
+): GetPageResponse["breadcrumb"] | null {
+  const crumbs: GetPageResponse["breadcrumb"] = [];
+  let parentId = page.parentId;
+  for (let i = 0; parentId && i < 100; i++) {
+    const parent = byId.get(parentId);
+    if (!parent) return null;
+    crumbs.unshift({ id: parent.id, title: parent.title, icon: parent.icon });
+    parentId = parent.parentId;
+  }
+  return crumbs;
+}
+
+/**
+ * Keep the records of the offline set's pages (KN-4) without asking the
+ * server for them: `GET …/pages/{id}` counts as a visit (recents), so the
+ * record is built from the lists the server already sent, with the
+ * breadcrumb from what the cache knows (empty when the chain is not known).
+ * Written as stale (`updatedAt` 0), so opening the page online asks the
+ * server at once, which also records the visit. A page the cache already
+ * holds is left as it is.
+ */
+export function seedPageRecords(qc: QueryClient, orgId: string, pages: readonly PublicPage[]): number {
+  const byId = new Map<string, PublicPage>();
+  for (const p of cachedTreePages(qc, orgId)) byId.set(p.id, p);
+  for (const p of pages) byId.set(p.id, p);
+  let seeded = 0;
+  for (const page of pages) {
+    if (page.trashedAt || qc.getQueryData(qk.page(orgId, page.id))) continue;
+    const parent = page.parentId ? qc.getQueryData<GetPageResponse>(qk.page(orgId, page.parentId)) : undefined;
+    const breadcrumb = parent
+      ? [...parent.breadcrumb, { id: parent.page.id, title: parent.page.title, icon: parent.page.icon }]
+      : (breadcrumbFrom(page, byId) ?? []);
+    qc.setQueryData<GetPageResponse>(qk.page(orgId, page.id), { page, breadcrumb }, { updatedAt: 0 });
+    seeded++;
+  }
+  return seeded;
+}
+
+/**
  * The record of a page made on this device, until the server's arrives.
  * `position` sorts after any real one ("￿"); the server's answer replaces it.
  */
