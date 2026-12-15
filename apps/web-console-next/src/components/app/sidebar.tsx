@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AudioLines, ChevronsLeft, Home, Search, Settings, UserPlus, type LucideIcon } from "lucide-react";
+import { AudioLines, CalendarDays, ChevronsLeft, Home, Search, Settings, UserPlus, type LucideIcon } from "lucide-react";
+import { useWaitingForNotesCount } from "@/components/meetings/use-meetings-week";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
@@ -17,6 +18,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   search: Search,
   home: Home,
   meeting: AudioLines,
+  meetings: CalendarDays,
   settings: Settings,
   invite: UserPlus,
 };
@@ -42,7 +44,8 @@ function Row({
   const content = (
     <>
       <Icon className="h-[18px] w-[18px] shrink-0 text-faint" aria-hidden />
-      <span className="truncate">{item.label}</span>
+      <span className="flex-1 truncate">{item.label}</span>
+      {item.id === "meetings" ? <WaitingBadge /> : null}
     </>
   );
   if (item.kind === "link") {
@@ -163,5 +166,20 @@ export function SidebarSkeleton() {
         ))}
       </div>
     </div>
+  );
+}
+
+/** KG-24: how many of this week's recorded meetings still have no notes. */
+function WaitingBadge() {
+  const { workspace } = useFrame();
+  const count = useWaitingForNotesCount(workspace.id);
+  if (!count) return null;
+  return (
+    <span
+      className="ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-semibold text-destructive-foreground"
+      aria-label={`${count} waiting for notes`}
+    >
+      {count}
+    </span>
   );
 }

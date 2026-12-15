@@ -340,7 +340,7 @@ that reason.
 - Writing to calendars or sending follow-up email (an agent can draft one
   from the notes over MCP).
 
-## 16. Your day, the meetings calendar and the library (KG9)
+## 16. Your day, the meetings calendar and the library (KG10)
 
 The redesign keeps the app as it is (the 240px sidebar, the 44px top bar,
 the 900px page column, the meeting bar and the transcript panel, the
@@ -404,6 +404,6 @@ Every new surface uses the app's existing tokens and primitives
   gains filters for pages and meetings. First-run setup adds a *Connect your
   calendar* step after naming the workspace.
 
-Not in KG9: blocking suggested time in the calendar (it would need write
+Not in KG10: blocking suggested time in the calendar (it would need write
 scope, §15), a full-text search over page content (keeper-core KP5), and
 cross-meeting answers (KG8).

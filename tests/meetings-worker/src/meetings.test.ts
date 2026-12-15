@@ -395,3 +395,40 @@ describe("the router", () => {
     expect(Object.values(body.data.checks).every((c) => c.configured)).toBe(true);
   });
 });
+
+describe("KG-24: a window, and whether a meeting has notes", () => {
+  it("lists only meetings that happened in [from, to), by start or else creation", async () => {
+    const early = await createMeeting({ title: "Early" });
+    const inside = await createMeeting({ title: "Inside" });
+    const recorded = await createMeeting({ title: "Recorded" });
+    const set = world.database.db.prepare("UPDATE kg_meetings SET created_at = ?, started_at = ? WHERE id = ?");
+    set.run("2026-12-07T10:00:00.000Z", null, uuidOf(early.id));
+    set.run("2026-12-15T10:00:00.000Z", null, uuidOf(inside.id));
+    // Made a week before, recorded this week: it counts by when it recorded.
+    set.run("2026-12-01T10:00:00.000Z", "2026-12-16T09:15:00.000Z", uuidOf(recorded.id));
+
+    const week = await world.call("GET", "/meetings?from=2026-12-14T00:00:00.000Z&to=2026-12-19T00:00:00.000Z");
+    expect(week.status).toBe(200);
+    expect(week.body.data.meetings.map((m: PublicMeeting) => m.title).sort()).toEqual(["Inside", "Recorded"]);
+  });
+
+  it("refuses a half, backwards or too-long window", async () => {
+    expect((await world.call("GET", "/meetings?from=2026-12-14T00:00:00Z")).status).toBe(422);
+    expect((await world.call("GET", "/meetings?from=nope&to=2026-12-19T00:00:00Z")).status).toBe(422);
+    expect((await world.call("GET", "/meetings?from=2026-12-19T00:00:00Z&to=2026-12-14T00:00:00Z")).status).toBe(422);
+    expect((await world.call("GET", "/meetings?from=2026-11-01T00:00:00Z&to=2026-12-14T00:00:00Z")).status).toBe(422);
+  });
+
+  it("says when notes were last written, from the newest Enhance run that succeeded", async () => {
+    const meeting = await createMeeting({ title: "Sync" });
+    const run = world.database.db.prepare(
+      "INSERT INTO kg_enhance_runs (id, meeting_id, org_id, state, created_by, created_at, updated_at) SELECT ?, id, org_id, ?, ?, ?, ? FROM kg_meetings WHERE id = ?",
+    );
+    const before = await world.call("GET", `/meetings/${meeting.id}`);
+    expect(before.body.data.meeting.notesAt).toBeNull();
+    run.run("run-1", "failed", OWNER_ID, "2026-12-16T10:00:00.000Z", "2026-12-16T10:00:01.000Z", uuidOf(meeting.id));
+    run.run("run-2", "succeeded", OWNER_ID, "2026-12-16T11:00:00.000Z", "2026-12-16T11:00:09.000Z", uuidOf(meeting.id));
+    const listed = await world.call("GET", "/meetings");
+    expect(listed.body.data.meetings[0].notesAt).toBe("2026-12-16T11:00:09.000Z");
+  });
+});

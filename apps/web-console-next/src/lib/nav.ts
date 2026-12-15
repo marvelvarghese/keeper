@@ -1,7 +1,7 @@
 /**
  * The sidebar as data. Two groups, with the page tree's slot between them:
  *
- *   Search, Home, New meeting ← `top`
+ *   Search, Home, New meeting, Meetings ← `top`
  *   (Favorites, Pages)      ← mounted by components/app/sidebar-pages.tsx
  *   Settings, Invite members ← `bottom` (inviting, for those who may)
  *
@@ -9,12 +9,12 @@
  * opens something (search, settings) and is wired by the frame. Dependency-free.
  */
 
-import { workspaceHomePath } from "./routes";
+import { workspaceHomePath, workspaceMeetingsPath } from "./routes";
 
-export type NavIcon = "search" | "home" | "meeting" | "settings" | "invite";
+export type NavIcon = "search" | "home" | "meeting" | "meetings" | "settings" | "invite";
 
 export type NavItem =
-  | { id: "home"; kind: "link"; label: string; icon: NavIcon; href: string }
+  | { id: "home" | "meetings"; kind: "link"; label: string; icon: NavIcon; href: string }
   | { id: "search" | "meeting" | "settings" | "invite"; kind: "action"; label: string; icon: NavIcon };
 
 export interface SidebarNav {
@@ -36,6 +36,8 @@ export function buildSidebarNav(workspaceSlug: string, { canInvite }: SidebarNav
       { id: "home", kind: "link", label: "Home", icon: "home", href: workspaceHomePath(workspaceSlug) },
       // KG-5: makes a meeting page and opens it.
       { id: "meeting", kind: "action", label: "New meeting", icon: "meeting" },
+      // KG-24: the week of meetings, and the count still waiting for notes.
+      { id: "meetings", kind: "link", label: "Meetings", icon: "meetings", href: workspaceMeetingsPath(workspaceSlug) },
     ],
     bottom,
   };
@@ -56,5 +58,6 @@ export function screenTitle(pathname: string): string {
   if (segments[0] !== "w" || segments.length < 3) return "";
   if (segments[2] === "home") return "Home";
   if (segments[2] === "pages") return "All pages";
+  if (segments[2] === "meetings") return "Meetings";
   return "";
 }

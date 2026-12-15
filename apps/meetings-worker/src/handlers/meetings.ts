@@ -310,6 +310,27 @@ async function attachMeeting(
 
 // ── GET /meetings ────────────────────────────────────────────
 
+const WINDOW_MAX_MS = 31 * 24 * 60 * 60 * 1000;
+
+/** `from` and `to` (ISO-8601 instants, both or neither), `from` before `to`, at most 31 days apart. */
+function parseWindow(
+  url: URL,
+): { ok: true; value: { from?: Date; to?: Date } } | { ok: false; field: string; reason: string } {
+  const fromParam = url.searchParams.get("from");
+  const toParam = url.searchParams.get("to");
+  if (fromParam === null && toParam === null) return { ok: true, value: {} };
+  if (fromParam === null || toParam === null) {
+    return { ok: false, field: fromParam === null ? "from" : "to", reason: "Give both from and to" };
+  }
+  const from = new Date(fromParam);
+  const to = new Date(toParam);
+  if (Number.isNaN(from.getTime())) return { ok: false, field: "from", reason: "Must be an ISO-8601 instant" };
+  if (Number.isNaN(to.getTime())) return { ok: false, field: "to", reason: "Must be an ISO-8601 instant" };
+  if (to.getTime() <= from.getTime()) return { ok: false, field: "to", reason: "Must be after from" };
+  if (to.getTime() - from.getTime() > WINDOW_MAX_MS) return { ok: false, field: "to", reason: "Must be at most 31 days after from" };
+  return { ok: true, value: { from, to } };
+}
+
 export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
@@ -374,9 +395,13 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     });
   }
 
+  // KG-24: a window by when the meeting happened, at most 31 days.
+  const window = parseWindow(new URL(ctx.request.url));
+  if (!window.ok) return validationError(requestId, { [window.field]: [window.reason] });
+
   return withRepository(bindings.db, requestId, async (repo) => {
     const limit = agentListLimit(actor, params.value.limit);
-    const listed = await repo.listMeetings(orgId, { ...params.value, limit });
+    const listed = await repo.listMeetings(orgId, { ...params.value, ...window.value, limit });
     if (!listed.ok) return unavailable(requestId);
     const { nextCursor } = listed.value;
     // KG-9: a confined agent sees only meetings under its root page. The

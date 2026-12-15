@@ -20,14 +20,17 @@ describe("routes", () => {
 describe("buildSidebarNav", () => {
   const nav = buildSidebarNav("acme", { canInvite: true });
 
-  it("is Search, Home and New meeting above the page tree, Settings and Invite members below it", () => {
-    expect(nav.top.map((i) => i.label)).toEqual(["Search", "Home", "New meeting"]);
+  it("is Search, Home, New meeting and Meetings above the page tree, Settings and Invite members below it", () => {
+    expect(nav.top.map((i) => i.label)).toEqual(["Search", "Home", "New meeting", "Meetings"]);
     expect(nav.bottom.map((i) => i.label)).toEqual(["Settings", "Invite members"]);
   });
 
-  it("has exactly one address: Home, in this workspace", () => {
+  it("has two addresses, Home and Meetings (KG-24), in this workspace", () => {
     const links = [...nav.top, ...nav.bottom].filter((i) => i.kind === "link");
-    expect(links).toEqual([{ id: "home", kind: "link", label: "Home", icon: "home", href: "/w/acme/home" }]);
+    expect(links).toEqual([
+      { id: "home", kind: "link", label: "Home", icon: "home", href: "/w/acme/home" },
+      { id: "meetings", kind: "link", label: "Meetings", icon: "meetings", href: "/w/acme/meetings" },
+    ]);
   });
 
   it("makes search, a new meeting, settings and inviting things the frame does", () => {

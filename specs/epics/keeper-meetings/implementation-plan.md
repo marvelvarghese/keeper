@@ -111,7 +111,7 @@ screen exists.
 **Tasks**
 - KG-17: retrieval and answers across meetings
 
-## KG9 — your day, the meetings calendar and the library
+## KG10 — your day, the meetings calendar and the library
 
 **Done when**
 - Home opens with a brief of the member's day, today's to-dos with a suggested time for each, and the next meeting; the brief changes as soon as a to-do is done or an event moves
@@ -139,4 +139,4 @@ it. KG4 waits on keeper-offline KN-2 and KN-3. KG5 waits on KN-6 (the Tauri
 shell); KG-12 needs KG-11. KG6 needs KG-11 (the shared crate) and KG4 (the
 outbox); KG-14 waits on the owner's Apple and Google accounts (KG-E). KG7
 needs KG1 only, but its OAuth clients need the owner (KG-G). KG8 waits on
-keeper-sharing (KS) for effective access. KG9 needs KG7 (the calendar) and KG1 (Enhance); its brief uses the same LLM key as Enhance and falls back to a template without it.
+keeper-sharing (KS) for effective access. KG10 needs KG7 (the calendar) and KG1 (Enhance); its brief uses the same LLM key as Enhance and falls back to a template without it.

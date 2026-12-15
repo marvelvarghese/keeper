@@ -35,7 +35,9 @@ type Row = Record<string, unknown>;
 // A meeting is read with its page: the title lives on the page, and a meeting
 // whose page was purged is not a meeting any more. The page is another
 // context's table in the same database; it is read here, never written.
-const MEETING_SELECT = `SELECT m.*, p.title AS page_title, p.trashed_at AS page_trashed_at
+const MEETING_SELECT = `SELECT m.*, p.title AS page_title, p.trashed_at AS page_trashed_at,
+  (SELECT MAX(r.updated_at) FROM kg_enhance_runs r
+    WHERE r.org_id = m.org_id AND r.meeting_id = m.id AND r.state = 'succeeded') AS notes_at
   FROM kg_meetings m
   JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id`;
 
@@ -62,6 +64,7 @@ function mapMeeting(row: Row): Meeting {
     createdBy: String(row.created_by),
     calendarEvent: parseCalendarEvent(row.calendar_event),
     calendarEventKey: text(row.calendar_event_key),
+    notesAt: date(row.notes_at),
     createdAt: new Date(String(row.created_at)),
     updatedAt: new Date(String(row.updated_at)),
   };
@@ -235,6 +238,14 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         if (params.cursor) {
           extra = ` AND (m.created_at, m.id) < ($3, $4)`;
           values.push(params.cursor.at, params.cursor.id);
+        }
+        if (params.from) {
+          values.push(params.from.toISOString());
+          extra += ` AND COALESCE(m.started_at, m.created_at) >= $${values.length}`;
+        }
+        if (params.to) {
+          values.push(params.to.toISOString());
+          extra += ` AND COALESCE(m.started_at, m.created_at) < $${values.length}`;
         }
         const result = await executor.execute<Row>(
           `${MEETING_SELECT}
