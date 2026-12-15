@@ -30,6 +30,12 @@ export function registerOutbox(orgId: string, outbox: Outbox): () => void {
   };
 }
 
+/** Sign-out (KN-4 fix): stop every outbox in this page before the wipe. */
+export function disposeAllOutboxes(): void {
+  for (const outbox of outboxes.values()) outbox.dispose();
+  outboxes.clear();
+}
+
 export function outboxFor(orgId: string): Outbox | null {
   return outboxes.get(orgId) ?? null;
 }

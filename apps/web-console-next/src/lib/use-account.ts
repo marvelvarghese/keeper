@@ -8,6 +8,8 @@ import { appConfig } from "@/lib/app-config";
 import { closeAllLocalDocs } from "@/lib/local-doc";
 import { readOfflineAccount, wipeLocalData } from "@/lib/offline-cache";
 import { resetOfflineRuntime } from "@/lib/offline-runtime";
+import { haltLocalData } from "@/lib/local-registry";
+import { disposeAllOutboxes } from "@/lib/outbox-runtime";
 import { LOGIN_PATH } from "@/lib/routes";
 import { beginSignOut } from "@/lib/use-require-auth";
 import type { AuthUser } from "@saas/contracts/auth";
@@ -46,6 +48,10 @@ export function useSignOut(): () => Promise<void> {
     const prefix = appConfig().storagePrefix;
     const storage = typeof window === "undefined" ? null : window.localStorage;
     const userId = readOfflineAccount(storage, prefix, readStoredToken());
+    // Halt first: no runner may reopen (and so recreate) a database between
+    // the wipe and the navigation to sign-in.
+    haltLocalData();
+    disposeAllOutboxes();
     await wipeLocalData(userId, storage, prefix, { closeOpen: closeAllLocalDocs });
     resetOfflineRuntime();
     beginSignOut();

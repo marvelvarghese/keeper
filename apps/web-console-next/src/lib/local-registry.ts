@@ -47,12 +47,34 @@ function read(storage: KeyValueStorage, key: string): string[] {
 }
 
 /**
+ * Sign-out's gate (KN-4 fix): once set, no `keeper:<usr>:*` database is opened
+ * or noted again in this page. Without it a runner (the outbox, the offline
+ * set) could reopen — and so recreate — a database between the wipe and the
+ * navigation to sign-in. The navigation reloads the page, which clears it.
+ */
+let halted = false;
+
+export function haltLocalData(): void {
+  halted = true;
+}
+
+export function localDataHalted(): boolean {
+  return halted;
+}
+
+/** For tests. */
+export function resumeLocalDataForTests(): void {
+  halted = false;
+}
+
+/**
  * Note that the database `name` is about to be created or opened. Call it
  * before `indexedDB.open` (or y-indexeddb's persistence) for every
  * `keeper:<usr>:*` database. Best effort: a refused write leaves the wipe to
  * `indexedDB.databases()`.
  */
 export function noteLocalDb(name: string, storage: KeyValueStorage | null = defaultStorage()): void {
+  if (halted) return;
   const owner = ownerOfLocalDb(name);
   if (!owner || !storage) return;
   const key = localRegistryKey(owner);
