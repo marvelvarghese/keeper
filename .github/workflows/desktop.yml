@@ -150,6 +150,20 @@ jobs:
           KEEPER_APP_URL: ${{ inputs.app_url }}
         run: cargo test --workspace
 
+      - name: App URL for this build
+        shell: bash
+        env:
+          APP_URL: ${{ inputs.app_url }}
+        # build.rs reads it when KEEPER_APP_URL does not reach cargo (an iOS
+        # build runs cargo from Xcode's build phase). Empty input: prod.
+        run: |
+          if [ -n "${APP_URL}" ]; then
+            printf '%s\n' "${APP_URL}" > apps/desktop/src-tauri/app-url.txt
+            echo "Building for ${APP_URL}"
+          else
+            echo "Building for prod (the default)"
+          fi
+
       - name: Build
         id: tauri
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0

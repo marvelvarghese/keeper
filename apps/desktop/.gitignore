@@ -14,3 +14,6 @@
 /src-tauri/keeper-mobile-audio/ios/Package.resolved
 # The static-export spike's scratch copy (scripts/static-export-spike.sh).
 /.static-export/
+
+# Written by the workflows for a non-prod build (src-tauri/build.rs).
+src-tauri/app-url.txt
