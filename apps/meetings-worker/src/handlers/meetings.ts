@@ -17,6 +17,7 @@ import { parseMeetingPublicId, pagePublicId, parsePagePublicId } from "../ids.js
 import { canReadPage, createPage, trashPage } from "../pages-client.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
 import { toPublicMeeting } from "../present.js";
+import { parseMeetingCalendarEvent } from "../calendar-event.js";
 
 /** What the router hands every handler. */
 export interface RouteContext {
@@ -126,6 +127,21 @@ function replayOrClash(existing: Meeting, pageId: Uuid | null, requestId: string
   return successResponse(data, requestId, 200);
 }
 
+/**
+ * KG-15: one meeting per member and calendar event. 204 when the event has
+ * none yet; 409 naming the meeting that has it, so the app can open it.
+ */
+async function calendarEventTaken(repo: MeetingsRepository, ctx: RouteContext, key: string): Promise<Response> {
+  const found = await repo.getMeetingByCalendarEvent(ctx.orgId, ctx.actor.subjectId, key);
+  if (found.ok) {
+    return errorResponse("conflict", "You already have a meeting for this event", 409, ctx.requestId, {
+      meetingId: toPublicMeeting(found.value).id,
+      pageId: pagePublicId(found.value.pageId),
+    });
+  }
+  return found.error.kind === "not_found" ? new Response(null, { status: 204 }) : unavailable(ctx.requestId);
+}
+
 export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
@@ -159,9 +175,16 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
     if (title !== undefined) fields.title = ["Not allowed with pageId: the page has its own title"];
     if (parentId !== undefined) fields.parentId = ["Not allowed with pageId: the page has its own place"];
   }
+  // KG-15: the calendar event the meeting is for, with either kind of create.
+  let calendar: { key: string; event: unknown } | undefined;
+  if (body.calendarEvent !== undefined) {
+    const parsed = parseMeetingCalendarEvent(body.calendarEvent);
+    if (parsed.ok) calendar = { key: parsed.key, event: parsed.event };
+    else fields.calendarEvent = [parsed.reason];
+  }
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
 
-  if (attachPage && clientId) return attachMeeting(ctx, bindings, clientId, attachPage);
+  if (attachPage && clientId) return attachMeeting(ctx, bindings, clientId, attachPage, calendar);
 
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.write"], requestId))) {
     return notFoundResponse(requestId);
@@ -175,6 +198,11 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
       if (existing.ok) return meetingIdTaken(requestId);
       return existing.error.kind === "not_found" ? new Response(null, { status: 204 }) : unavailable(requestId);
     });
+    if (taken.status !== 204) return taken;
+  }
+  if (calendar) {
+    const key = calendar.key;
+    const taken = await withRepository(bindings.db, requestId, (repo) => calendarEventTaken(repo, ctx, key));
     if (taken.status !== 204) return taken;
   }
 
@@ -203,6 +231,7 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
       pageId: pageUuid,
       actor: actor.subjectId,
       createdAt: now,
+      ...(calendar ? { calendarEvent: calendar } : {}),
     });
     if (!inserted.ok) {
       // A client id taken meanwhile (here, or in another organization).
@@ -233,6 +262,7 @@ async function attachMeeting(
   bindings: MeetingRouteEnv,
   meetingId: Uuid,
   pageId: Uuid,
+  calendar: { key: string; event: unknown } | undefined,
 ): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.write", "page.update"], requestId))) {
@@ -246,6 +276,10 @@ async function attachMeeting(
     const existing = await repo.getMeetingById(orgId, meetingId);
     if (existing.ok) return replayOrClash(existing.value, pageId, requestId);
     if (existing.error.kind !== "not_found") return unavailable(requestId);
+    if (calendar) {
+      const taken = await calendarEventTaken(repo, ctx, calendar.key);
+      if (taken.status !== 204) return taken;
+    }
 
     const inserted = await repo.createMeeting({
       id: meetingId,
@@ -253,6 +287,7 @@ async function attachMeeting(
       pageId,
       actor: actor.subjectId,
       createdAt: new Date(),
+      ...(calendar ? { calendarEvent: calendar } : {}),
     });
     if (inserted.ok) {
       const data: CreateMeetingResponse = { meeting: toPublicMeeting(inserted.value) };
@@ -296,6 +331,23 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
   // an ordinary page costs no error. Like GET /meetings/{id}, it includes a
   // meeting whose page is in the trash, and asks pages-worker whether the
   // actor may open the page.
+  const calendarParam = new URL(ctx.request.url).searchParams.get("calendarEvent");
+  if (calendarParam !== null) {
+    // KG-15: the actor's own meeting for a calendar event, zero or one.
+    if (calendarParam.length === 0 || calendarParam.length > 1100 || !/^(google|microsoft):./.test(calendarParam)) {
+      return validationError(requestId, { calendarEvent: ["Must be provider:eventId"] });
+    }
+    return withRepository(bindings.db, requestId, async (repo) => {
+      const found = await repo.getMeetingByCalendarEvent(orgId, actor.subjectId, calendarParam);
+      const none: ListMeetingsResponse = { meetings: [], nextCursor: null };
+      if (!found.ok) {
+        return found.error.kind === "not_found" ? successResponse(none, requestId) : unavailable(requestId);
+      }
+      const data: ListMeetingsResponse = { meetings: [toPublicMeeting(found.value)], nextCursor: null };
+      return successResponse(data, requestId);
+    });
+  }
+
   const pageParam = new URL(ctx.request.url).searchParams.get("pageId");
   if (pageParam !== null) {
     const pageUuid = parsePagePublicId(pageParam);

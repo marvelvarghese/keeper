@@ -60,9 +60,20 @@ function mapMeeting(row: Row): Meeting {
     endedAt: date(row.ended_at),
     language: text(row.language),
     createdBy: String(row.created_by),
+    calendarEvent: parseCalendarEvent(row.calendar_event),
+    calendarEventKey: text(row.calendar_event_key),
     createdAt: new Date(String(row.created_at)),
     updatedAt: new Date(String(row.updated_at)),
   };
+}
+
+function parseCalendarEvent(value: unknown): unknown {
+  if (value == null) return null;
+  try {
+    return JSON.parse(String(value)) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 function mapChunk(row: Row): AudioChunk {
@@ -174,13 +185,22 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         // The page check rides in the insert: a page trashed or purged, or one
         // of another organization, gets no meeting row.
         const inserted = await executor.execute<Row>(
-          `INSERT INTO kg_meetings (id, org_id, page_id, state, created_by, created_at, updated_at)
-           SELECT $1, $2, $3, 'idle', $4, $5, $5
+          `INSERT INTO kg_meetings
+             (id, org_id, page_id, state, created_by, calendar_event, calendar_event_key, created_at, updated_at)
+           SELECT $1, $2, $3, 'idle', $4, $6, $7, $5, $5
            WHERE EXISTS (
              SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3 AND trashed_at IS NULL
            )
            RETURNING id`,
-          [input.id, input.orgId, input.pageId, input.actor, input.createdAt.toISOString()],
+          [
+            input.id,
+            input.orgId,
+            input.pageId,
+            input.actor,
+            input.createdAt.toISOString(),
+            input.calendarEvent ? JSON.stringify(input.calendarEvent.event) : null,
+            input.calendarEvent ? input.calendarEvent.key : null,
+          ],
         );
         if (inserted.rowCount === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
       } catch (err) {
@@ -196,6 +216,16 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
 
     async getMeetingByPageId(orgId: Uuid, pageId: Uuid): Promise<MeetingsResult<Meeting>> {
       return getOne("m.org_id = $1 AND m.page_id = $2", [orgId, pageId], "page");
+    },
+
+    async getMeetingByCalendarEvent(orgId: Uuid, actor: string, key: string): Promise<MeetingsResult<Meeting>> {
+      // A meeting whose page is in the trash does not count: Take notes makes a
+      // new one. Newest first, should two ever have been made at once.
+      return getOne(
+        "m.org_id = $1 AND m.created_by = $2 AND m.calendar_event_key = $3 AND p.trashed_at IS NULL ORDER BY m.created_at DESC LIMIT 1",
+        [orgId, actor, key],
+        "calendar",
+      );
     },
 
     async listMeetings(orgId: Uuid, params: ListMeetingsParams): Promise<MeetingsResult<MeetingsPage>> {

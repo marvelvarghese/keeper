@@ -25,4 +25,16 @@ export interface Env {
   GITHUB_APP_CLIENT_SECRET?: string;
   /** GitHub App slug, used to build the public install URL. */
   GITHUB_APP_SLUG?: string;
+
+  // ── Calendar (keeper-meetings KG-15) ──
+  // Unset, calendar connections answer 503 `calendar_not_configured` and the
+  // app hides them. SECRET_ENCRYPTION_KEY and INTEGRATIONS_STATE_SECRET above
+  // are needed too.
+
+  /** The Google OAuth client for Calendar (a var: client ids are public). */
+  GOOGLE_CALENDAR_CLIENT_ID?: string;
+  /** Its secret (a runtime secret, read by name). */
+  GOOGLE_CALENDAR_CLIENT_SECRET?: string;
+  /** The public API origin Google redirects to: `{this}/ingress/calendar/google/callback`. */
+  CALENDAR_OAUTH_REDIRECT_BASE_URL?: string;
 }

@@ -27,6 +27,7 @@ export function localMeeting(args: {
   title: string;
   userId: string | null;
   createdAt: string;
+  calendarEvent?: PublicMeeting["calendarEvent"];
 }): PublicMeeting {
   return {
     id: args.id,
@@ -38,6 +39,7 @@ export function localMeeting(args: {
     endedAt: null,
     language: null,
     createdBy: args.userId ?? "",
+    calendarEvent: args.calendarEvent ?? null,
     createdAt: args.createdAt,
     updatedAt: args.createdAt,
   };

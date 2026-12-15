@@ -23,6 +23,12 @@ const GITHUB_SETUP_PATH = "/ingress/github/setup";
 // billing webhook). Allowlist-routed; rate-limited per source.
 const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
 
+// Public OAuth redirect for a member's calendar (keeper-meetings KG-15):
+// Google sends the member's BROWSER here with a code and the signed,
+// single-use state integrations-worker made. Same posture as the GitHub
+// setup callback: GET only, rate-limited, no bearer, verified downstream.
+const GOOGLE_CALENDAR_CALLBACK_PATH = "/ingress/calendar/google/callback";
+
 const FORWARDED_WEBHOOK_HEADERS = [
   "content-type",
   "x-github-delivery",
@@ -42,7 +48,11 @@ export function isIntegrationsRoute(pathname: string): boolean {
 }
 
 export function isIntegrationsIngressRoute(pathname: string): boolean {
-  return pathname === GITHUB_SETUP_PATH || pathname === GITHUB_WEBHOOK_PATH;
+  return (
+    pathname === GITHUB_SETUP_PATH ||
+    pathname === GITHUB_WEBHOOK_PATH ||
+    pathname === GOOGLE_CALENDAR_CALLBACK_PATH
+  );
 }
 
 export async function handleIntegrationsIngressRoute(

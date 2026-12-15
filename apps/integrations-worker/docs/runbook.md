@@ -30,3 +30,38 @@ exercised through `api-edge` (this Worker has no public URL).
 - **Smoke fails right after a first deploy**: a brand-new workers.dev
   route can 4xx for a few seconds; the lane already retries — persistent
   failure means a real regression.
+
+## The calendar (keeper-meetings KG-15)
+
+A member connects their own Google Calendar, read-only
+(`calendar.events.readonly`); the app lists the day's meetings and offers
+to take notes and record as one starts. Until it is set up, every calendar
+route answers 503 `calendar_not_configured` (connect) or an empty list, and
+the app shows nothing.
+
+To turn it on for an environment:
+
+1. **Google Cloud console**, the OAuth client named by
+   `GOOGLE_CALENDAR_CLIENT_ID` in `wrangler.template.jsonc` (the sign-in
+   client today):
+   - add the authorized redirect URI
+     `{CALENDAR_OAUTH_REDIRECT_BASE_URL}/ingress/calendar/google/callback`
+     (stage: `https://keeper-api-edge-stage.cookpool.workers.dev/ingress/calendar/google/callback`);
+   - enable the Google Calendar API in the project;
+   - add the scope `https://www.googleapis.com/auth/calendar.events.readonly`
+     to the consent screen. It is a sensitive scope: while the app is in
+     testing, only listed test users can connect; publishing needs Google's
+     verification.
+2. **Runtime secrets**, by name, never echoed:
+   - `GOOGLE_CALENDAR_CLIENT_SECRET` — that client's secret;
+   - `SECRET_ENCRYPTION_KEY` — 64 hex characters (AES-256-GCM for the
+     stored tokens), if not set already;
+   - `INTEGRATIONS_STATE_SECRET` — any long random string (signs the
+     connect state), if not set already.
+
+   `orun secrets set <KEY> --org ws_P02N2KWX --env <env>`, then redeploy the
+   Worker (bump its `# orun: redeploy` line) so the lane pushes them.
+
+Rotating `SECRET_ENCRYPTION_KEY` makes every stored token unreadable: the
+app then asks each member to reconnect (`problems: [{reason: "reconnect"}]`).
+Disconnecting deletes the member's row and revokes the token at Google.

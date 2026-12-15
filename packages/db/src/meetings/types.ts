@@ -33,6 +33,14 @@ export interface Meeting {
   language: string | null;
   /** Public subject id (`usr_…`), not a UUID. */
   createdBy: string;
+  /**
+   * The calendar event the meeting was made from (KG-15), parsed from
+   * `kg_meetings.calendar_event`; null for other meetings. Its shape is the
+   * contract's `MeetingCalendarEvent`, validated by meetings-worker on write.
+   */
+  calendarEvent: unknown;
+  /** `provider:eventId`, or null. */
+  calendarEventKey: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -44,6 +52,8 @@ export interface CreateMeetingInput {
   /** Public subject id of the creating actor. */
   actor: string;
   createdAt: Date;
+  /** KG-15: the event this meeting is for, as validated JSON-able data, with its key. */
+  calendarEvent?: { key: string; event: unknown };
 }
 
 export interface MeetingTimeCursor {
@@ -306,6 +316,8 @@ export interface MeetingsRepository {
   /** A meeting of the organization whose page still exists (trashed or not). */
   getMeetingById(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<Meeting>>;
   getMeetingByPageId(orgId: Uuid, pageId: Uuid): Promise<MeetingsResult<Meeting>>;
+  /** KG-15: the actor's live meeting made from the calendar event `key` (`provider:eventId`). */
+  getMeetingByCalendarEvent(orgId: Uuid, actor: string, key: string): Promise<MeetingsResult<Meeting>>;
   /** Newest first; meetings whose page is trashed or gone are left out. */
   listMeetings(orgId: Uuid, params: ListMeetingsParams): Promise<MeetingsResult<MeetingsPage>>;
 

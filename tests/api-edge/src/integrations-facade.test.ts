@@ -90,6 +90,10 @@ describe("integrations facade — route matching", () => {
   it("matches exactly the two allowlisted ingress paths", () => {
     expect(isIntegrationsIngressRoute("/ingress/github/setup")).toBe(true);
     expect(isIntegrationsIngressRoute("/ingress/github/webhook")).toBe(true);
+    // KG-15: the calendar's OAuth redirect, and nothing beside it.
+    expect(isIntegrationsIngressRoute("/ingress/calendar/google/callback")).toBe(true);
+    expect(isIntegrationsIngressRoute("/ingress/calendar/google/callback/x")).toBe(false);
+    expect(isIntegrationsIngressRoute("/ingress/calendar/microsoft/callback")).toBe(false);
     expect(isIntegrationsIngressRoute("/ingress/github/setup/extra")).toBe(false);
     expect(isIntegrationsIngressRoute("/ingress/github/other")).toBe(false);
   });

@@ -32,6 +32,7 @@ import { useSession } from "@/lib/session";
 import { useLiveSnapshot, useLiveViewer } from "./use-live-transcript";
 import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
+import { takeRecordOnOpen } from "@/lib/calendar";
 
 /**
  * The meeting screen's parts (KG-5), on a page that holds a meeting:
@@ -116,6 +117,17 @@ export function MeetingBar({
     }
     startRecording();
   };
+
+  // KG-15: "Take notes and record" from a calendar event — press Record once
+  // as the page opens, when the recorder is ready. Asked once per page.
+  const autoRecord = React.useRef<boolean | null>(null);
+  if (autoRecord.current === null) autoRecord.current = editable && takeRecordOnOpen(meeting.pageId);
+  React.useEffect(() => {
+    if (!autoRecord.current || rec.phase !== "idle") return;
+    autoRecord.current = false;
+    record();
+    // Once, when the recorder is first idle: `record` is re-made every render.
+  }, [rec.phase]);
 
   return (
     <>

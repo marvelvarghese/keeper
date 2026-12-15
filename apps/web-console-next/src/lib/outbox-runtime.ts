@@ -16,6 +16,7 @@ import { bindLocalDoc, hasContent, localDocName } from "./local-doc";
 import { noteOpened } from "./offline-runtime";
 import type { AudioStore } from "./meetings/audio-store";
 import type { Outbox } from "./outbox";
+import { writeNoteIntoDoc } from "./quick-note";
 
 const outboxes = new Map<string, Outbox>();
 const arrivals = new Map<string, Set<() => void>>();
@@ -126,9 +127,15 @@ export async function awaitPageCreated(orgId: string, pageId: string, opts: { fa
 /**
  * Give a page made on this device its first content: the seed the server
  * will make for it, byte for byte. Nothing is written if the device already
- * holds the page.
+ * holds the page. `lines` (KG-15: a meeting's Attendees line) are written
+ * into the seeded page as paragraphs; the caller lists the page as unsent.
  */
-export async function seedLocalPage(userId: string, orgId: string, pageId: string): Promise<boolean> {
+export async function seedLocalPage(
+  userId: string,
+  orgId: string,
+  pageId: string,
+  lines: readonly string[] = [],
+): Promise<boolean> {
   if (typeof indexedDB === "undefined") return false;
   const { seedUpdateForPage } = await import("@saas/blocks/seed");
   const doc = new Y.Doc();
@@ -137,6 +144,7 @@ export async function seedLocalPage(userId: string, orgId: string, pageId: strin
     await local.whenSynced;
     if (hasContent(doc)) return false;
     Y.applyUpdate(doc, seedUpdateForPage(pageId));
+    if (lines.length > 0) writeNoteIntoDoc(doc, lines, () => globalThis.crypto.randomUUID());
     // Made here: part of the offline set as a page just opened (KN-4).
     void noteOpened(userId, orgId, pageId);
     return true;

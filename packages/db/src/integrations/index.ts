@@ -27,3 +27,14 @@ export type {
 } from "./types.js";
 
 export { createIntegrationsRepository } from "./repository.js";
+
+export type {
+  CalendarProvider,
+  CalendarAccountStatus,
+  CalendarAccount,
+  BeginCalendarConnectInput,
+  ActivateCalendarAccountInput,
+  CalendarAccountsRepository,
+} from "./calendar.js";
+
+export { createCalendarAccountsRepository, mapCalendarAccount } from "./calendar.js";

@@ -14,6 +14,7 @@
 // A meeting the actor may not see answers 404 `not_found`, after the policy
 // check and the page check, like every meetings route.
 
+import { attendeeNames, storedCalendarEvent } from "../calendar-event.js";
 import {
   DEFAULT_MEETING_TEMPLATE_ID,
   ENHANCE_RUNS_LIST_LIMIT,
@@ -253,7 +254,7 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
         {
           title: meeting.title,
           date: meetingDate(meeting),
-          attendees: [],
+          attendees: attendeeNames(storedCalendarEvent(meeting.calendarEvent)),
           notesMarkdown,
           transcript,
         },

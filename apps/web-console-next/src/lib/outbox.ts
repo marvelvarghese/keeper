@@ -45,6 +45,7 @@
  * injected, so tests drive it on fake-indexeddb with a fake client.
  */
 
+import type { MeetingCalendarEvent } from "@saas/contracts/calendar";
 import {
   isClientMeetingId,
   type CreateMeetingRequest,
@@ -84,7 +85,8 @@ export type PageOutboxOp =
  * so the sync indicator and the refusal rules know which page they touch.
  */
 export type MeetingOutboxOp =
-  | { kind: "meeting.create"; id: string; pageId: string }
+  /** KG-15: `calendarEvent` when the meeting was made from a calendar event. */
+  | { kind: "meeting.create"; id: string; pageId: string; calendarEvent?: MeetingCalendarEvent }
   | { kind: "audio.upload"; id: string; pageId: string; seq: number; durationMs: number; contentType: string }
   /**
    * KG-12: a chunk transcribed on the device (the desktop app's whisper.cpp),
@@ -574,7 +576,11 @@ async function sendMeetingOp(
   const opts = { idempotencyKey };
   switch (op.kind) {
     case "meeting.create":
-      return meetings.create(orgId, { id: op.id, pageId: op.pageId }, opts);
+      return meetings.create(
+        orgId,
+        op.calendarEvent ? { id: op.id, pageId: op.pageId, calendarEvent: op.calendarEvent } : { id: op.id, pageId: op.pageId },
+        opts,
+      );
     case "audio.upload": {
       const stored = clients.audio ? await clients.audio.get(op.id, op.seq) : null;
       if (!stored) throw new AudioMissingError(op.id, op.seq);

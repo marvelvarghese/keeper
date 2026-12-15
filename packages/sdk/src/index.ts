@@ -109,7 +109,7 @@ export {
 export { ConfigClient, type ConfigScope } from "./config.js";
 export { NotificationsClient } from "./notifications.js";
 export { AuthClient } from "./auth.js";
-export { IntegrationsClient } from "./integrations.js";
+export { IntegrationsClient, CalendarClient } from "./integrations.js";
 export {
   PagesClient,
   type ListPagesQuery,
@@ -455,6 +455,27 @@ export {
   MEETING_TEMPLATE_INSTRUCTIONS_MAX_LENGTH,
   MEETING_TEMPLATES_MAX_PER_WORKSPACE,
 } from "@saas/contracts/meetings";
+
+export type {
+  CalendarProviderId,
+  PublicCalendarAccount,
+  ListCalendarAccountsResponse,
+  ConnectCalendarResponse,
+  DisconnectCalendarResponse,
+  CalendarAttendee,
+  CalendarEvent,
+  CalendarResponseStatus,
+  ListCalendarEventsResponse,
+  MeetingCalendarEvent,
+} from "@saas/contracts/calendar";
+
+export {
+  CALENDAR_PROVIDERS,
+  CALENDAR_EVENTS_MAX_WINDOW_MS,
+  MEETING_CALENDAR_ATTENDEES_MAX,
+  calendarEventKey,
+  isCalendarProvider,
+} from "@saas/contracts/calendar";
 
 export { ERROR_CODES, type ErrorCode } from "@saas/contracts/errors";
 

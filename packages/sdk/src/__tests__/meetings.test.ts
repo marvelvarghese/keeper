@@ -26,6 +26,7 @@ const meeting: PublicMeeting = {
   endedAt: null,
   language: null,
   createdBy: "usr_1",
+  calendarEvent: null,
   createdAt: "2026-12-15T00:00:00.000Z",
   updatedAt: "2026-12-15T00:00:00.000Z",
 };

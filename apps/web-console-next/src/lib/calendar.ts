@@ -1,0 +1,216 @@
+// The member's calendar in the app (keeper-meetings KG-15): the rules,
+// without React, so the tests can run them.
+//
+// Today lists the day's events; Take notes makes a meeting page titled from
+// the event with an Attendees line; and a meeting that is starting is offered
+// once: "Weekly sync is starting. Take notes and record?"
+
+import type { CalendarEvent, MeetingCalendarEvent } from "@saas/contracts/calendar";
+import { MEETING_CALENDAR_ATTENDEES_MAX } from "@saas/contracts/calendar";
+import { MEETING_TITLE_MAX_LENGTH } from "@saas/contracts/meetings";
+
+/** Local midnight to local midnight of `now`'s day. */
+export function dayWindow(now: Date): { from: Date; to: Date } {
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return { from, to };
+}
+
+export type EventPhase = "past" | "now" | "soon" | "later";
+
+/** `soon`: starts within the next 15 minutes. */
+export const SOON_MS = 15 * 60 * 1000;
+
+export function eventPhase(event: Pick<CalendarEvent, "startsAt" | "endsAt">, now: Date): EventPhase {
+  const start = Date.parse(event.startsAt);
+  const end = Date.parse(event.endsAt);
+  const t = now.getTime();
+  if (t >= end) return "past";
+  if (t >= start) return "now";
+  if (start - t <= SOON_MS) return "soon";
+  return "later";
+}
+
+/** The events Today lists: timed ones, not declined, in start order. */
+export function todaysMeetings(events: readonly CalendarEvent[]): CalendarEvent[] {
+  return events
+    .filter((e) => !e.allDay && !e.declined)
+    .slice()
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+}
+
+function hhmm(iso: string, locale?: string): string {
+  return new Date(iso).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+}
+
+/** `10:30 – 11:00` in the reader's clock. */
+export function eventTimeRange(event: Pick<CalendarEvent, "startsAt" | "endsAt">, locale?: string): string {
+  return `${hhmm(event.startsAt, locale)} – ${hhmm(event.endsAt, locale)}`;
+}
+
+/** The people besides the member, names where the calendar has them. */
+export function otherAttendees(event: Pick<CalendarEvent, "attendees">): string[] {
+  return event.attendees
+    .filter((a) => !a.self)
+    .map((a) => (a.name?.trim() || a.email?.trim() || ""))
+    .filter((s) => s.length > 0);
+}
+
+/** `Ada, Jonah and Priya` / `Ada, Jonah and 4 others`. */
+export function attendeeSummary(event: Pick<CalendarEvent, "attendees">, max = 3): string {
+  const people = otherAttendees(event);
+  if (people.length === 0) return "Just you";
+  if (people.length <= max) {
+    return people.length === 1 ? people[0]! : `${people.slice(0, -1).join(", ")} and ${people[people.length - 1]}`;
+  }
+  const rest = people.length - (max - 1);
+  return `${people.slice(0, max - 1).join(", ")} and ${rest} others`;
+}
+
+/** The first line of a meeting page made from an event. Everyone invited, the member too. */
+export function attendeesLine(event: Pick<CalendarEvent, "attendees">): string | null {
+  const everyone = event.attendees
+    .map((a) => (a.name?.trim() || a.email?.trim() || ""))
+    .filter((s) => s.length > 0);
+  return everyone.length > 0 ? `Attendees: ${everyone.join(", ")}` : null;
+}
+
+/** The meeting page's title: the event's, within the meeting title limit. */
+export function meetingTitleFor(event: Pick<CalendarEvent, "title">): string {
+  const title = event.title.trim() || "Untitled event";
+  return title.length > MEETING_TITLE_MAX_LENGTH ? title.slice(0, MEETING_TITLE_MAX_LENGTH) : title;
+}
+
+/** What `POST …/meetings` is told about the event. */
+export function meetingCalendarEvent(event: CalendarEvent): MeetingCalendarEvent {
+  return {
+    provider: event.provider,
+    eventId: event.id,
+    title: meetingTitleFor(event),
+    startsAt: event.startsAt,
+    endsAt: event.endsAt,
+    attendees: event.attendees
+      .slice(0, MEETING_CALENDAR_ATTENDEES_MAX)
+      .map((a) => ({ name: a.name?.slice(0, 320) ?? null, email: a.email?.slice(0, 320) ?? null })),
+  };
+}
+
+// ── The ask ──────────────────────────────────────────────────
+
+/** Ask from two minutes before the start until ten minutes in. */
+export const ASK_BEFORE_MS = 2 * 60 * 1000;
+export const ASK_UNTIL_MS = 10 * 60 * 1000;
+
+/**
+ * Worth asking about: a timed event the member did not decline, with at least
+ * one other person or a call link (a reminder to self is not a meeting).
+ */
+export function isMeetingLike(event: CalendarEvent): boolean {
+  if (event.allDay || event.declined) return false;
+  return otherAttendees(event).length > 0 || event.conferenceUrl !== null;
+}
+
+/**
+ * The event to ask about now, if any: one that is starting, not yet asked
+ * about (`dismissed` holds event keys), and that has no meeting yet
+ * (`hasMeeting`). The earliest start wins.
+ */
+export function eventToAskAbout(
+  events: readonly CalendarEvent[],
+  now: Date,
+  dismissed: ReadonlySet<string>,
+  hasMeeting: (key: string) => boolean,
+): CalendarEvent | null {
+  const t = now.getTime();
+  const candidates = events.filter((e) => {
+    if (!isMeetingLike(e) || dismissed.has(e.key) || hasMeeting(e.key)) return false;
+    const start = Date.parse(e.startsAt);
+    const end = Date.parse(e.endsAt);
+    return t >= start - ASK_BEFORE_MS && t < Math.min(end, start + ASK_UNTIL_MS);
+  });
+  candidates.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  return candidates[0] ?? null;
+}
+
+/** `Weekly sync is starting` / `Weekly sync started 4 minutes ago`. */
+export function askHeadline(event: Pick<CalendarEvent, "title" | "startsAt">, now: Date): string {
+  const title = event.title.trim() || "Your meeting";
+  const minutes = Math.floor((now.getTime() - Date.parse(event.startsAt)) / 60_000);
+  if (minutes < 1) return `${title} is starting`;
+  return `${title} started ${minutes === 1 ? "a minute" : `${minutes} minutes`} ago`;
+}
+
+// ── Remembering what was dismissed ───────────────────────────
+
+const DISMISSED_KEY = "keeper:calendar-dismissed";
+/** A dismissal is kept for a day, then forgotten. */
+const DISMISS_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+function storage(): StorageLike | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readDismissed(now: Date, store: StorageLike | null = storage()): Set<string> {
+  if (!store) return new Set();
+  try {
+    const raw = JSON.parse(store.getItem(DISMISSED_KEY) ?? "{}") as Record<string, number>;
+    return new Set(Object.entries(raw).filter(([, at]) => now.getTime() - at < DISMISS_TTL_MS).map(([k]) => k));
+  } catch {
+    return new Set();
+  }
+}
+
+export function dismissEvent(key: string, now: Date, store: StorageLike | null = storage()): void {
+  if (!store) return;
+  try {
+    const raw = JSON.parse(store.getItem(DISMISSED_KEY) ?? "{}") as Record<string, number>;
+    const kept: Record<string, number> = {};
+    for (const [k, at] of Object.entries(raw)) if (now.getTime() - at < DISMISS_TTL_MS) kept[k] = at;
+    kept[key] = now.getTime();
+    store.setItem(DISMISSED_KEY, JSON.stringify(kept));
+  } catch {
+    // A full or blocked store: the ask may come back; nothing worse.
+  }
+}
+
+// ── Record as the page opens ─────────────────────────────────
+
+const RECORD_ON_OPEN = "keeper:record-on-open:";
+
+function session(): StorageLike | null {
+  try {
+    return typeof sessionStorage !== "undefined" ? sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "Take notes and record": the meeting bar of `pageId` starts recording when it opens. */
+export function requestRecordOnOpen(pageId: string, store: StorageLike | null = session()): void {
+  try {
+    store?.setItem(RECORD_ON_OPEN + pageId, "1");
+  } catch {
+    // Not kept: the member presses Record themselves.
+  }
+}
+
+/** Whether `pageId` was asked to record on open; asking clears it (once only). */
+export function takeRecordOnOpen(pageId: string, store: StorageLike | null = session()): boolean {
+  try {
+    if (store?.getItem(RECORD_ON_OPEN + pageId) !== "1") return false;
+    store.removeItem(RECORD_ON_OPEN + pageId);
+    return true;
+  } catch {
+    return false;
+  }
+}

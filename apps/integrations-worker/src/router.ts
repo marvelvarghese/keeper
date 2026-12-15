@@ -18,6 +18,14 @@ import {
   handleRevokeIntegration,
 } from "./handlers/connections.js";
 import {
+  GOOGLE_CALENDAR_CALLBACK_PATH,
+  handleConnectCalendar,
+  handleDisconnectCalendar,
+  handleGoogleCalendarCallback,
+  handleListCalendarAccounts,
+  handleListCalendarEvents,
+} from "./handlers/calendar.js";
+import {
   generateRequestId,
   parseConnectionPublicId,
   parseInboundDeliveryPublicId,
@@ -61,6 +69,11 @@ const PROJECT_REPO_LINKS_RE =
   /^\/v1\/organizations\/([^/]+)\/projects\/([^/]+)\/repo-links$/;
 const PROJECT_REPO_LINK_RE =
   /^\/v1\/organizations\/([^/]+)\/projects\/([^/]+)\/repo-links\/([^/]+)$/;
+// KG-15: the member's own calendar. Matched before ORG_INTEGRATION_RE.
+const ORG_CALENDAR_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar$/;
+const ORG_CALENDAR_EVENTS_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar\/events$/;
+const ORG_CALENDAR_CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar\/([a-z]+)\/connect$/;
+const ORG_CALENDAR_PROVIDER_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar\/([a-z]+)$/;
 const GITHUB_SETUP_PATH = "/ingress/github/setup";
 const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
 
@@ -89,6 +102,13 @@ export async function route(request: Request, env: Env): Promise<Response> {
     return handleGithubWebhookIngest(request, env, requestId);
   }
 
+  // The calendar's OAuth redirect (KG-15): authenticated by the signed,
+  // single-use state, like the GitHub setup callback above.
+  if (pathname === GOOGLE_CALENDAR_CALLBACK_PATH) {
+    if (request.method !== "GET") return methodNotAllowed(requestId);
+    return handleGoogleCalendarCallback(request, env, requestId);
+  }
+
   // Everything below is the authenticated org surface.
   if (!env.PLATFORM_DB) {
     return errorResponse("internal_error", "Database not configured", 503, requestId);
@@ -103,6 +123,38 @@ export async function route(request: Request, env: Env): Promise<Response> {
   }
 
   let m: RegExpMatchArray | null;
+
+  m = pathname.match(ORG_CALENDAR_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    if (!orgId) return notFound(requestId, pathname);
+    if (request.method !== "GET") return methodNotAllowed(requestId);
+    return handleListCalendarAccounts(env, requestId, actor, orgId);
+  }
+
+  m = pathname.match(ORG_CALENDAR_EVENTS_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    if (!orgId) return notFound(requestId, pathname);
+    if (request.method !== "GET") return methodNotAllowed(requestId);
+    return handleListCalendarEvents(request, env, requestId, actor, orgId);
+  }
+
+  m = pathname.match(ORG_CALENDAR_CONNECT_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    if (!orgId) return notFound(requestId, pathname);
+    if (request.method !== "POST") return methodNotAllowed(requestId);
+    return handleConnectCalendar(env, requestId, actor, orgId, m[2]!);
+  }
+
+  m = pathname.match(ORG_CALENDAR_PROVIDER_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    if (!orgId) return notFound(requestId, pathname);
+    if (request.method !== "DELETE") return methodNotAllowed(requestId);
+    return handleDisconnectCalendar(env, requestId, actor, orgId, m[2]!);
+  }
 
   m = pathname.match(ORG_INTEGRATIONS_CONNECT_RE);
   if (m) {

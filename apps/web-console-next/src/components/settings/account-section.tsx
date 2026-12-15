@@ -15,6 +15,7 @@ import { qk } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { useSignOut } from "@/lib/use-account";
 import { Field } from "./field";
+import { CalendarSection } from "./calendar-section";
 import { DeviceTranscription } from "./device-transcription";
 import { UnsyncedChanges } from "./unsynced-changes";
 
@@ -115,6 +116,7 @@ export function AccountSection() {
         </Select>
       </Field>
 
+      <CalendarSection />
       <UnsyncedChanges />
       <DeviceTranscription />
 

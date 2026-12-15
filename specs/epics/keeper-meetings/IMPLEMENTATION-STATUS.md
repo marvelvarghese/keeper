@@ -12,7 +12,7 @@ the code departed from `design.md`.
 | KG4 — record offline | KG-10 in review: create, record, stop and enhance offline through the outbox; stage check after merge | |
 | KG5 — the desktop app records calls | in progress: KG-11 (native capture, `keeper-audio`) in review — compiled and unit-tested by CI only; a real Zoom/Teams call on macOS and Windows not yet recorded. KG-12 (on-device transcription, whisper-rs; the device-transcript route) in review, on KG-11's branch — Rust compiled by CI only; a meeting transcribed offline on a real machine not yet run | |
 | KG6 — the phone app | in progress: KG-13 (iOS and Android from the desktop crate; native mic recording with the screen locked; CI simulator and debug builds) in review, on KG-12's branch — Rust, Swift and Kotlin compiled by CI only; the static-export spike builds but the KG-D fallback (load the hosted app) is taken; a ten-minute screen-locked meeting on real phones not yet recorded | |
-| KG7 — the calendar | | |
+| KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) in review — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-16 (Microsoft 365) not started | |
 | KG8 — ask your meetings | | |
 
 ## Verified on stage
@@ -558,3 +558,45 @@ the code departed from `design.md`.
 - **KG-6 — limits.** A session closes after 4 h and after 2 min without
   audio; more than six windows waiting drops the oldest (`behind`). The DO is
   SQLite-backed (`new_sqlite_classes`), as api-edge's rate limiter.
+
+## KG-15 as built (Google Calendar)
+
+- **Routes.** Under the integrations surface, scoped to the caller:
+  `GET …/integrations/calendar`, `POST …/integrations/calendar/{provider}/connect`,
+  `DELETE …/integrations/calendar/{provider}`, `GET …/integrations/calendar/events?from=&to=`
+  (at most eight days), and the OAuth redirect `GET /ingress/calendar/google/callback`,
+  allowlisted at the edge like the GitHub setup callback. Only a person
+  (subject type `user`) who belongs to the workspace may connect; anyone else
+  gets 404.
+- **Storage.** `integrations_calendar_accounts` (migration 280): one row per
+  member, workspace and provider; the refresh token and a cached access token
+  as AES-256-GCM envelopes; the connect state as a single-use nonce hash,
+  consumed in the callback's own `UPDATE … RETURNING`. Disconnecting revokes
+  the token at Google, then deletes the row. A grant without the events scope
+  (Google lets a person untick it) is revoked and refused.
+- **Meetings remember their event** (`kg_meetings.calendar_event`, from 230,
+  now written; and `calendar_event_key`, migration 290). One live meeting per
+  member and event, checked before the insert (the index is not unique, so a
+  meeting in the trash does not block a new one); a second create answers 409
+  with the first meeting's id. `GET …/meetings?calendarEvent=<provider>:<id>`
+  finds it. Enhance now gets the attendee names (it was always given `[]`).
+- **Departure from §11: the Attendees line is written by the app**, into the
+  device copy of the new page (the quick-note mechanism), not by the server:
+  pages-worker has no "create with content", and the app's meeting create runs
+  through the outbox, offline included.
+- **Addition: the ask.** When a calendar meeting with other people (or a call
+  link) is starting — two minutes before until ten minutes in — the app shows
+  "Weekly sync is starting" with *Take notes and record*. Asked once per event
+  (dismissals kept a day). Recording starts through Record, so the consent
+  notice still shows the first time. With the tab hidden and notifications
+  already allowed, a system notification says the same; the app never asks
+  for that permission. Detecting a call from the microphone in the desktop app
+  is a separate, later task.
+- **The OAuth client** is the sign-in client (`GOOGLE_CALENDAR_CLIENT_ID` in
+  integrations-worker's wrangler template); its secret is the runtime secret
+  `GOOGLE_CALENDAR_CLIENT_SECRET`.
+- **Not verified on stage yet**: it needs the owner's Google console changes
+  and the secrets above. Tests: integrations-worker 15 new (real router and
+  repository on node:sqlite, a fake Google), meetings-worker 7 new, app 13 new,
+  SDK 4 new, edge allowlist cases.
+

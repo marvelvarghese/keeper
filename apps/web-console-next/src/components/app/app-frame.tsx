@@ -29,6 +29,7 @@ import { useRememberOfflineAccount, useSendUnsentDocs } from "./use-device-sync"
 import { useOfflineSet } from "./use-offline-set";
 import { useOutbox } from "./use-outbox";
 import { useUnsynced } from "./use-unsynced";
+import { CalendarPrompt } from "@/components/meetings/calendar-prompt";
 
 const PHONE = "(max-width: 767px)";
 
@@ -229,6 +230,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           </Sheet>
           <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
           <LaunchAction />
+          <CalendarPrompt />
           <SettingsDialog
             section={section}
             focusInvite={focusInvite}

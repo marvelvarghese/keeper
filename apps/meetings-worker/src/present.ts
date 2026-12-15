@@ -1,5 +1,6 @@
 import type { EnhanceRunState, MeetingState, PublicEnhanceRun, PublicMeeting } from "@saas/contracts/meetings";
 import type { EnhanceRun, Meeting } from "@saas/db/meetings";
+import { storedCalendarEvent } from "./calendar-event.js";
 import { enhanceRunPublicId, meetingPublicId, pagePublicId } from "./ids.js";
 
 export function toPublicEnhanceRun(run: EnhanceRun): PublicEnhanceRun {
@@ -31,6 +32,7 @@ export function toPublicMeeting(meeting: Meeting): PublicMeeting {
     endedAt: meeting.endedAt?.toISOString() ?? null,
     language: meeting.language,
     createdBy: meeting.createdBy,
+    calendarEvent: storedCalendarEvent(meeting.calendarEvent),
     createdAt: meeting.createdAt.toISOString(),
     updatedAt: meeting.updatedAt.toISOString(),
   };
