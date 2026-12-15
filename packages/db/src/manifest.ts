@@ -260,7 +260,7 @@ export const manifest: MigrationManifest = {
       context: "integrations",
       path: "280_integrations_calendar_accounts/up.sql",
       checksum:
-        "578f05182c5a5227f6e3491a2bcadbe892c6bd9debba5793c5577bc88f3aec3e",
+        "a8a50e0dc7300796cf8791bf3aad80e003f3b1b5bed8cc416d3977af01a743fc",
       description:
         "A member's read-only calendar connection per workspace and provider (integrations_calendar_accounts): pending with a single-use state hash during OAuth, then active with the refresh token encrypted (keeper-meetings KG-15)",
     },

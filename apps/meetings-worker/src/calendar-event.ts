@@ -2,8 +2,9 @@
 //
 // The app sends what integrations-worker answered for the event; this side
 // only checks its shape and bounds before storing it in
-// `kg_meetings.calendar_event`. It is the member's own calendar data, shown
-// back to the member and given to Enhance as the attendee list.
+// `kg_meetings.calendar_event`. It is the member's own calendar data: shown
+// back to its creator only (present.ts) and given to Enhance as the attendee
+// list.
 
 import {
   calendarEventKey,
@@ -80,7 +81,8 @@ export function storedCalendarEvent(value: unknown): MeetingCalendarEvent | null
 /** The attendee list Enhance is given: names where the calendar has them, else addresses. */
 export function attendeeNames(event: MeetingCalendarEvent | null): string[] {
   if (!event) return [];
-  return event.attendees
-    .map((a) => (a.name && a.name.trim()) || (a.email && a.email.trim()) || "")
-    .filter((s) => s.length > 0);
+  // One line each: a display name an outside organizer set may hold line
+  // breaks, which must not add lines of their own to the prompt.
+  const flat = (s: string | null) => (s ?? "").replace(/\s+/g, " ").trim();
+  return event.attendees.map((a) => flat(a.name) || flat(a.email)).filter((s) => s.length > 0);
 }

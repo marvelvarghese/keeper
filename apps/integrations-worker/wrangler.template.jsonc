@@ -34,7 +34,10 @@
         // and the calendar.events.readonly scope. The secret is the runtime
         // secret GOOGLE_CALENDAR_CLIENT_SECRET. Unset, calendars stay hidden.
         "GOOGLE_CALENDAR_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
-        "CALENDAR_OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-stage.cookpool.workers.dev"
+        "CALENDAR_OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-stage.cookpool.workers.dev",
+        // Where the callback may send the browser back to (identity-worker's
+        // OAUTH_ALLOWED_CONSOLE_ORIGINS for the same environment).
+        "CALENDAR_APP_ORIGINS": "https://keeper-web-console-next-stage.cookpool.workers.dev,https://stage.memorize.work"
         // Secrets (set via `wrangler secret put <NAME> --env stage` once the
         // GitHub App for stage is registered — saas-integrations D1):
         //   SECRET_ENCRYPTION_KEY, INTEGRATIONS_STATE_SECRET,
@@ -74,7 +77,8 @@
         "ENVIRONMENT": "prod",
         // KG-15: as stage.
         "GOOGLE_CALENDAR_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
-        "CALENDAR_OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-prod.cookpool.workers.dev"
+        "CALENDAR_OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-prod.cookpool.workers.dev",
+        "CALENDAR_APP_ORIGINS": "https://keeper-web-console-next-prod.cookpool.workers.dev,https://memorize.work,https://www.memorize.work,https://app.memorize.work"
         // Secrets: same set as stage, via `wrangler secret put <NAME> --env prod`
       },
       "d1_databases": [

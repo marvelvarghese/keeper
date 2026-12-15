@@ -29,7 +29,11 @@ export interface GoogleClient {
   redirectUri: string;
 }
 
-export function buildGoogleAuthorizeUrl(client: Pick<GoogleClient, "clientId" | "redirectUri">, state: string): string {
+export function buildGoogleAuthorizeUrl(
+  client: Pick<GoogleClient, "clientId" | "redirectUri">,
+  state: string,
+  codeChallenge: string,
+): string {
   const url = new URL(GOOGLE_AUTHORIZE_URL);
   url.searchParams.set("client_id", client.clientId);
   url.searchParams.set("redirect_uri", client.redirectUri);
@@ -41,6 +45,9 @@ export function buildGoogleAuthorizeUrl(client: Pick<GoogleClient, "clientId" | 
   url.searchParams.set("prompt", "consent");
   url.searchParams.set("include_granted_scopes", "false");
   url.searchParams.set("state", state);
+  // PKCE: the code is useless without the verifier the member's browser kept.
+  url.searchParams.set("code_challenge", codeChallenge);
+  url.searchParams.set("code_challenge_method", "S256");
   return url.toString();
 }
 
@@ -95,6 +102,7 @@ export function exchangeGoogleCode(
   fetchImpl: FetchLike,
   client: GoogleClient,
   code: string,
+  codeVerifier: string,
   now: Date,
 ): Promise<GoogleTokenResult> {
   return tokenRequest(
@@ -103,6 +111,7 @@ export function exchangeGoogleCode(
       client_id: client.clientId,
       client_secret: client.clientSecret,
       code,
+      code_verifier: codeVerifier,
       redirect_uri: client.redirectUri,
       grant_type: "authorization_code",
     },
@@ -173,7 +182,22 @@ interface GoogleEvent {
 }
 
 const NOT_MEETINGS = new Set(["workingLocation", "outOfOffice", "focusTime", "birthday"]);
-const VIDEO_LINK_RE = /https:\/\/[^\s"<>]*(zoom\.us\/[jwmy]|teams\.microsoft\.com\/l\/meetup-join|teams\.live\.com\/meet|meet\.google\.com\/|webex\.com\/|whereby\.com\/|around\.co\/)[^\s"<>]*/i;
+/** Hosts a "Join" link may point at (the host itself or a subdomain of it). */
+const VIDEO_HOSTS = ["zoom.us", "zoom.com", "teams.microsoft.com", "teams.live.com", "meet.google.com", "webex.com", "whereby.com", "around.co", "gotomeeting.com", "bluejeans.com"];
+const URL_RE = /https:\/\/[^\s"<>]+/gi;
+
+/** A call link on a known video host, else null: an invite cannot make "Join" point anywhere else. */
+export function videoHostLink(candidate: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username || url.password) return null;
+  const host = url.hostname.toLowerCase();
+  return VIDEO_HOSTS.some((h) => host === h || host.endsWith(`.${h}`)) ? url.toString() : null;
+}
 
 function response(status: string | undefined): CalendarResponseStatus {
   switch (status) {
@@ -197,12 +221,17 @@ function instant(t: GoogleEventTime | undefined): { iso: string; allDay: boolean
 }
 
 function videoLink(e: GoogleEvent): string | null {
-  const entry = e.conferenceData?.entryPoints?.find((p) => p.entryPointType === "video" && p.uri?.startsWith("https://"));
-  if (entry?.uri) return entry.uri;
-  if (e.hangoutLink?.startsWith("https://")) return e.hangoutLink;
+  for (const entry of e.conferenceData?.entryPoints ?? []) {
+    const link = entry.entryPointType === "video" && entry.uri ? videoHostLink(entry.uri) : null;
+    if (link) return link;
+  }
+  const hangout = e.hangoutLink ? videoHostLink(e.hangoutLink) : null;
+  if (hangout) return hangout;
   for (const text of [e.location, e.description]) {
-    const m = text ? VIDEO_LINK_RE.exec(text) : null;
-    if (m) return m[0];
+    for (const m of text?.match(URL_RE) ?? []) {
+      const link = videoHostLink(m.replace(/[).,;]+$/, ""));
+      if (link) return link;
+    }
   }
   return null;
 }
@@ -265,7 +294,14 @@ export async function listGoogleEvents(
   } catch {
     return { ok: false, reason: "failed" };
   }
-  if (res.status === 401 || res.status === 403) return { ok: false, reason: "unauthorized" };
+  if (res.status === 401) return { ok: false, reason: "unauthorized" };
+  if (res.status === 403) {
+    // 403 is also Google's quota and rate-limit answer: only a permission
+    // reason means the grant is gone.
+    const body = (await res.json().catch(() => null)) as { error?: { errors?: { reason?: string }[] } } | null;
+    const reason = body?.error?.errors?.[0]?.reason ?? "";
+    return { ok: false, reason: reason === "insufficientPermissions" || reason === "forbidden" ? "unauthorized" : "failed" };
+  }
   if (!res.ok) return { ok: false, reason: "failed" };
   let json: { items?: GoogleEvent[]; summary?: string };
   try {

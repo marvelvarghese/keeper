@@ -275,7 +275,7 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
         run: toPublicEnhanceRun(after.value),
       });
     }
-    const data: EnhanceMeetingResponse = { run: toPublicEnhanceRun(after.value), meeting: toPublicMeeting(current) };
+    const data: EnhanceMeetingResponse = { run: toPublicEnhanceRun(after.value), meeting: toPublicMeeting(current, ctx.actor.subjectId) };
     return successResponse(data, requestId);
   });
 }

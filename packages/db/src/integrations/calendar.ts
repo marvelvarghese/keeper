@@ -25,6 +25,8 @@ export interface CalendarAccount {
   accessTokenCiphertext: string | null;
   accessExpiresAt: Date | null;
   stateExpiresAt: Date | null;
+  /** The app origin that started the connect flow (where the provider returns). */
+  returnOrigin: string | null;
   connectedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -37,6 +39,7 @@ export interface BeginCalendarConnectInput {
   provider: CalendarProvider;
   stateNonceHash: string;
   stateExpiresAt: Date;
+  returnOrigin: string;
 }
 
 export interface ActivateCalendarAccountInput {
@@ -53,11 +56,22 @@ export interface CalendarAccountsRepository {
    * callback replaces it; only the state is set.
    */
   beginConnect(input: BeginCalendarConnectInput): Promise<IntegrationsResult<CalendarAccount>>;
+  /** The row an unexpired state names, without using the state up (the redirect step). */
+  peekState(stateNonceHash: string, now: Date): Promise<IntegrationsResult<CalendarAccount>>;
   /**
-   * Single use: returns the row whose unexpired state matches and clears the
-   * state in the same statement, so a replayed callback finds nothing.
+   * Single use, and only by the member who started the flow: returns the row
+   * whose unexpired state matches AND whose org and subject are the caller's,
+   * clearing the state in the same statement. Anyone else (and a replay)
+   * finds nothing, and the state is left for its owner.
    */
-  consumeState(stateNonceHash: string, now: Date): Promise<IntegrationsResult<CalendarAccount>>;
+  consumeState(
+    stateNonceHash: string,
+    now: Date,
+    orgId: Uuid,
+    subjectId: string,
+  ): Promise<IntegrationsResult<CalendarAccount>>;
+  /** How many other active connections use the same provider account (for revocation). */
+  countOtherActiveForAccount(id: string, provider: CalendarProvider, accountEmail: string): Promise<IntegrationsResult<number>>;
   activate(id: string, input: ActivateCalendarAccountInput): Promise<IntegrationsResult<CalendarAccount>>;
   cacheAccessToken(id: string, ciphertext: string, expiresAt: Date): Promise<IntegrationsResult<{ updated: true }>>;
   listForMember(orgId: Uuid, subjectId: string): Promise<IntegrationsResult<CalendarAccount[]>>;
@@ -90,6 +104,7 @@ export function mapCalendarAccount(row: Row): CalendarAccount {
     accessTokenCiphertext: text(row.access_token_ciphertext),
     accessExpiresAt: date(row.access_expires_at),
     stateExpiresAt: date(row.state_expires_at),
+    returnOrigin: text(row.return_origin),
     connectedAt: date(row.connected_at),
     createdAt: new Date(String(row.created_at)),
     updatedAt: new Date(String(row.updated_at)),
@@ -104,13 +119,21 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
   return {
     async beginConnect(input) {
       try {
+        // Pending rows of abandoned connect windows go once their state is a day stale.
+        await executor.execute(
+          `DELETE FROM integrations_calendar_accounts
+            WHERE status = 'pending' AND state_expires_at < $1
+            RETURNING id`,
+          [new Date(input.stateExpiresAt.getTime() - 24 * 60 * 60 * 1000).toISOString()],
+        );
         const result = await executor.execute<Row>(
           `INSERT INTO integrations_calendar_accounts
-             (id, org_id, subject_id, provider, status, state_nonce_hash, state_expires_at, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, 'pending', $5, $6, ${NOW_SQL}, ${NOW_SQL})
+             (id, org_id, subject_id, provider, status, state_nonce_hash, state_expires_at, return_origin, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, ${NOW_SQL}, ${NOW_SQL})
            ON CONFLICT (org_id, subject_id, provider) DO UPDATE SET
              state_nonce_hash = EXCLUDED.state_nonce_hash,
              state_expires_at = EXCLUDED.state_expires_at,
+             return_origin = EXCLUDED.return_origin,
              updated_at = ${NOW_SQL}
            RETURNING *`,
           [
@@ -120,6 +143,7 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
             input.provider,
             input.stateNonceHash,
             input.stateExpiresAt.toISOString(),
+            input.returnOrigin,
           ],
         );
         const row = result.rows[0];
@@ -130,14 +154,29 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
       }
     },
 
-    async consumeState(stateNonceHash, now) {
+    async peekState(stateNonceHash, now) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM integrations_calendar_accounts
+            WHERE state_nonce_hash = $1 AND state_expires_at > $2`,
+          [stateNonceHash, now.toISOString()],
+        );
+        const row = result.rows[0];
+        if (!row) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapCalendarAccount(row) };
+      } catch {
+        return failure("Failed to read the calendar connection");
+      }
+    },
+
+    async consumeState(stateNonceHash, now, orgId, subjectId) {
       try {
         const result = await executor.execute<Row>(
           `UPDATE integrations_calendar_accounts
               SET state_nonce_hash = NULL, state_expires_at = NULL, updated_at = ${NOW_SQL}
-            WHERE state_nonce_hash = $1 AND state_expires_at > $2
+            WHERE state_nonce_hash = $1 AND state_expires_at > $2 AND org_id = $3 AND subject_id = $4
             RETURNING *`,
-          [stateNonceHash, now.toISOString()],
+          [stateNonceHash, now.toISOString(), orgId, subjectId],
         );
         const row = result.rows[0];
         if (!row) return { ok: false, error: { kind: "not_found" } };
@@ -173,6 +212,19 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
         return { ok: true, value: mapCalendarAccount(row) };
       } catch {
         return failure("Failed to store the calendar connection");
+      }
+    },
+
+    async countOtherActiveForAccount(id, provider, accountEmail) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT COUNT(*) AS n FROM integrations_calendar_accounts
+            WHERE id <> $1 AND provider = $2 AND account_email = $3 AND status = 'active'`,
+          [id, provider, accountEmail],
+        );
+        return { ok: true, value: Number(result.rows[0]?.n ?? 0) };
+      } catch {
+        return failure("Failed to count calendar connections");
       }
     },
 

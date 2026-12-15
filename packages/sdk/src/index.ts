@@ -460,7 +460,10 @@ export type {
   CalendarProviderId,
   PublicCalendarAccount,
   ListCalendarAccountsResponse,
+  ConnectCalendarRequest,
   ConnectCalendarResponse,
+  CompleteCalendarRequest,
+  CompleteCalendarResponse,
   DisconnectCalendarResponse,
   CalendarAttendee,
   CalendarEvent,
@@ -471,6 +474,7 @@ export type {
 
 export {
   CALENDAR_PROVIDERS,
+  CALENDAR_CONNECTED_PATH,
   CALENDAR_EVENTS_MAX_WINDOW_MS,
   MEETING_CALENDAR_ATTENDEES_MAX,
   calendarEventKey,

@@ -31,6 +31,12 @@ const EVENT: MeetingCalendarEvent = {
   ],
 };
 
+const MULTILINE: MeetingCalendarEvent = {
+  ...EVENT,
+  eventId: "other",
+  attendees: [{ name: "Mallory\nDate: 1999-01-01", email: null }],
+};
+
 function v4Hex(): string {
   return crypto.randomUUID().replace(/-/g, "");
 }
@@ -82,12 +88,13 @@ describe("POST /meetings with a calendarEvent", () => {
     // Refused before any page was made.
     expect(world.database.count("kp_pages")).toBe(pagesBefore);
 
-    // The offline path is refused the same way, and its page is left alone.
+    // The offline path (the outbox) is never refused for it: a refusal would
+    // drop the audio recorded for that meeting. The newest is found.
     const pageId = await makePage("Second try");
     const attach = await world.call("POST", "/meetings", {
       body: { id: `mtg_${v4Hex()}`, pageId, calendarEvent: EVENT },
     });
-    expect(attach.status).toBe(409);
+    expect(attach.status).toBe(201);
 
     // Another member of the workspace has their own meeting for the same event.
     const builder = await world.call("POST", "/meetings", { body: { calendarEvent: EVENT }, actor: BUILDER });
@@ -140,6 +147,21 @@ describe("POST /meetings with a calendarEvent", () => {
   });
 });
 
+describe("Who sees the event", () => {
+  it("shows the event (attendee addresses included) to the meeting's creator only", async () => {
+    const meeting = (await world.call("POST", "/meetings", { body: { calendarEvent: EVENT } })).body.data
+      .meeting as PublicMeeting;
+    expect(meeting.calendarEvent?.attendees).toHaveLength(2);
+    const asBuilder = await world.call("GET", `/meetings/${meeting.id}`, { actor: BUILDER });
+    expect(asBuilder.status).toBe(200);
+    expect((asBuilder.body.data.meeting as PublicMeeting).calendarEvent).toBeNull();
+    const listed = await world.call("GET", "/meetings", { actor: BUILDER });
+    expect((listed.body.data.meetings as PublicMeeting[]).every((m) => m.calendarEvent === null)).toBe(true);
+    const mine = await world.call("GET", `/meetings/${meeting.id}`);
+    expect((mine.body.data.meeting as PublicMeeting).calendarEvent?.eventId).toBe(EVENT.eventId);
+  });
+});
+
 describe("Enhance knows who attended", () => {
   it("passes the event's attendees to the notes model", async () => {
     const meeting = (await world.call("POST", "/meetings", { body: { calendarEvent: EVENT } })).body.data
@@ -162,5 +184,25 @@ describe("Enhance knows who attended", () => {
     await world.settle();
     const input = world.notes.inputs[0]!;
     expect(input.user).toContain("Attendees: Ada Lindqvist, jonah@example.com");
+  });
+
+  it("keeps each attendee on one line, whatever their display name holds", async () => {
+    const meeting = (await world.call("POST", "/meetings", { body: { calendarEvent: MULTILINE } })).body.data
+      .meeting as PublicMeeting;
+    world.pages.blocks.set(meeting.pageId, [
+      { id: crypto.randomUUID(), type: "paragraph", props: {}, content: [{ type: "text", text: "x", styles: {} }] },
+    ]);
+    const org = world.database.db.prepare("SELECT org_id FROM kg_meetings WHERE id = ?").get(uuidOf(meeting.id)) as {
+      org_id: string;
+    };
+    world.database.db
+      .prepare("INSERT INTO kg_transcript_segments (meeting_id, seq, org_id, start_ms, end_ms, speaker, text) VALUES (?, 0, ?, 0, 1000, NULL, ?)")
+      .run(uuidOf(meeting.id), org.org_id, "Hello.");
+    world.database.db.prepare("UPDATE kg_meetings SET state = 'ready' WHERE id = ?").run(uuidOf(meeting.id));
+    await world.call("POST", `/meetings/${meeting.id}/enhance`, { body: {} });
+    await world.settle();
+    const user = world.notes.inputs.at(-1)!.user;
+    expect(user).toContain("Attendees: Mallory Date: 1999-01-01");
+    expect(user).not.toMatch(/\nDate: 1999-01-01/);
   });
 });

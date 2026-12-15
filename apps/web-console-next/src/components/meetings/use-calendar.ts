@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import type { CalendarEvent, CalendarProviderId, ListCalendarAccountsResponse } from "@saas/contracts/calendar";
 import type { PublicMeeting } from "@saas/contracts/meetings";
 import { useToast } from "@/components/ui/toast";
-import { dayWindow, requestRecordOnOpen } from "@/lib/calendar";
+import { createPkce, dayWindow, rememberConnect, requestRecordOnOpen } from "@/lib/calendar";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
@@ -54,8 +54,10 @@ export function useDayEvents(orgId: string, now: Date, enabled: boolean) {
 
 /**
  * Connect a calendar: the popup opens on the click (so no blocker stops it),
- * then goes to the provider's consent page; the connection is polled until
- * it is active or the popup has been closed a few seconds.
+ * then goes to the provider's consent page. The provider returns it to
+ * `/calendar/connected`, which completes the connection as this member with
+ * the PKCE verifier kept here; this side polls until it is active or the
+ * popup has been closed a few seconds.
  */
 export function useConnectCalendar(orgId: string) {
   const { client } = useSession();
@@ -67,8 +69,14 @@ export function useConnectCalendar(orgId: string) {
     async (provider: CalendarProviderId) => {
       const popup = window.open("about:blank", "keeper-calendar", "popup,width=520,height=680");
       setConnecting(true);
+      const startedAt = Date.now();
       try {
-        const { authorizeUrl } = await client.integrations.calendar.connect(orgId, provider);
+        const pkce = await createPkce();
+        const { authorizeUrl } = await client.integrations.calendar.connect(orgId, provider, {
+          codeChallenge: pkce.challenge,
+          appOrigin: window.location.origin,
+        });
+        rememberConnect({ orgId, provider, verifier: pkce.verifier }, new Date());
         if (popup && !popup.closed) popup.location.href = authorizeUrl;
         else window.location.assign(authorizeUrl);
         const deadline = Date.now() + 10 * 60_000;
@@ -77,7 +85,8 @@ export function useConnectCalendar(orgId: string) {
           await new Promise((r) => setTimeout(r, 1500));
           const fresh = await client.integrations.calendar.accounts(orgId).catch(() => null);
           const account = fresh?.accounts.find((a) => a.provider === provider);
-          if (fresh && account?.status === "active" && account.connectedAt && Date.now() - Date.parse(account.connectedAt) < 15 * 60_000) {
+          // Connected by THIS attempt: a reconnect must not count the old connection.
+          if (fresh && account?.status === "active" && account.connectedAt && Date.parse(account.connectedAt) >= startedAt - 5000) {
             qc.setQueryData(qk.calendarAccounts(orgId), fresh);
             void qc.invalidateQueries({ queryKey: ["calendar", orgId, "events"] });
             toast("Calendar connected");

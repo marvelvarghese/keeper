@@ -29,9 +29,14 @@ describe("client.integrations.calendar (KG-15)", () => {
 
   it("starts a connection and disconnects one", async () => {
     const f = mockFetch({ authorizeUrl: "https://accounts.google.com/x", expiresAt: "2026-12-16T10:10:00Z" });
-    await client(f).integrations.calendar.connect(ORG, "google");
+    await client(f).integrations.calendar.connect(ORG, "google", { codeChallenge: "c".repeat(43), appOrigin: "https://app.test" });
     expect(f.mock.calls[0]![0]).toBe(`https://api.example.com/v1/organizations/${ORG}/integrations/calendar/google/connect`);
     expect(f.mock.calls[0]![1]?.method).toBe("POST");
+    expect(JSON.parse(String(f.mock.calls[0]![1]?.body))).toEqual({ codeChallenge: "c".repeat(43), appOrigin: "https://app.test" });
+
+    const c = mockFetch({ account: { provider: "google", status: "active", accountEmail: null, connectedAt: null } });
+    await client(c).integrations.calendar.complete(ORG, "google", { code: "x", state: "s", codeVerifier: "v".repeat(43) });
+    expect(c.mock.calls[0]![0]).toBe(`https://api.example.com/v1/organizations/${ORG}/integrations/calendar/google/complete`);
 
     const d = mockFetch({ disconnected: true });
     await client(d).integrations.calendar.disconnect(ORG, "google");

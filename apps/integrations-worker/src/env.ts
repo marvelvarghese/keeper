@@ -37,4 +37,6 @@ export interface Env {
   GOOGLE_CALENDAR_CLIENT_SECRET?: string;
   /** The public API origin Google redirects to: `{this}/ingress/calendar/google/callback`. */
   CALENDAR_OAUTH_REDIRECT_BASE_URL?: string;
+  /** Comma-separated app origins the callback may send the browser back to. */
+  CALENDAR_APP_ORIGINS?: string;
 }

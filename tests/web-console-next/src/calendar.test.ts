@@ -4,6 +4,10 @@
 import type { CalendarEvent } from "@saas/contracts/calendar";
 import {
   askHeadline,
+  createPkce,
+  readConnectedFragment,
+  rememberConnect,
+  takeConnect,
   attendeeSummary,
   attendeesLine,
   dayWindow,
@@ -166,5 +170,30 @@ describe("The ask", () => {
     dismissEvent("google:e1", at("2026-12-16T10:31:00Z"), store);
     expect(readDismissed(at("2026-12-16T18:00:00Z"), store).has("google:e1")).toBe(true);
     expect(readDismissed(at("2026-12-17T11:00:00Z"), store).has("google:e1")).toBe(false);
+  });
+});
+
+describe("Connecting", () => {
+  it("makes a PKCE verifier and its S256 challenge", async () => {
+    const { verifier, challenge } = await createPkce();
+    expect(verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    expect(challenge).toBe(btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""));
+  });
+
+  it("keeps the started connect once, for ten minutes", () => {
+    const store = memoryStore();
+    rememberConnect({ orgId: "org_1", provider: "google", verifier: "v" }, at("2026-12-16T10:00:00Z"), store);
+    expect(takeConnect(at("2026-12-16T10:05:00Z"), store)?.verifier).toBe("v");
+    expect(takeConnect(at("2026-12-16T10:05:00Z"), store)).toBeNull();
+    rememberConnect({ orgId: "org_1", provider: "google", verifier: "v" }, at("2026-12-16T10:00:00Z"), store);
+    expect(takeConnect(at("2026-12-16T10:11:00Z"), store)).toBeNull();
+  });
+
+  it("reads what Google's redirect put in the fragment", () => {
+    expect(readConnectedFragment("#provider=google&state=s.t&code=c")).toEqual({ provider: "google", state: "s.t", code: "c", error: null });
+    expect(readConnectedFragment("#provider=google&state=s&error=access_denied")?.error).toBe("access_denied");
+    expect(readConnectedFragment("#code=c")).toBeNull();
   });
 });

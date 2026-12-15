@@ -156,7 +156,7 @@ export async function handlePutDeviceTranscript(ctx: RouteContext, meetingId: Uu
     if (!existing.ok) return unavailable(requestId);
     if (existing.value?.deletedAt) {
       // Sent before, or transcribed from its audio: the same chunk again.
-      const data: PutDeviceTranscriptResponse = { chunk: toPublicChunk(existing.value), meeting: toPublicMeeting(meeting) };
+      const data: PutDeviceTranscriptResponse = { chunk: toPublicChunk(existing.value), meeting: toPublicMeeting(meeting, ctx.actor.subjectId) };
       return successResponse(data, requestId, 200);
     }
 
@@ -183,7 +183,7 @@ export async function handlePutDeviceTranscript(ctx: RouteContext, meetingId: Uu
       return errorResponse("conflict", "The meeting is not recording", 409, requestId, { state: outcome.meeting.state });
     }
     if (outcome.kind === "transcribed") {
-      const data: PutDeviceTranscriptResponse = { chunk: toPublicChunk(outcome.chunk), meeting: toPublicMeeting(outcome.meeting) };
+      const data: PutDeviceTranscriptResponse = { chunk: toPublicChunk(outcome.chunk), meeting: toPublicMeeting(outcome.meeting, ctx.actor.subjectId) };
       return successResponse(data, requestId, 200);
     }
 
@@ -193,7 +193,7 @@ export async function handlePutDeviceTranscript(ctx: RouteContext, meetingId: Uu
       const store = resolveAudioStore(ctx.env);
       await store?.delete([outcome.replacedKey]).catch(() => undefined);
     }
-    const data: PutDeviceTranscriptResponse = { chunk: toPublicChunk(outcome.chunk), meeting: toPublicMeeting(outcome.meeting) };
+    const data: PutDeviceTranscriptResponse = { chunk: toPublicChunk(outcome.chunk), meeting: toPublicMeeting(outcome.meeting, ctx.actor.subjectId) };
     return successResponse(data, requestId, 201);
   });
 }

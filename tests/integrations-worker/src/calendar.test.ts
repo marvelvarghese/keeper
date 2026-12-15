@@ -11,7 +11,7 @@ import type { D1Binding } from "@saas/db/d1";
 import { D1ApiAdapter } from "@saas/db/runner";
 import type { Env } from "@integrations-worker/env";
 import { route } from "@integrations-worker/router";
-import { buildGoogleAuthorizeUrl, mapGoogleEvent } from "@integrations-worker/calendar/google";
+import { buildGoogleAuthorizeUrl, mapGoogleEvent, videoHostLink } from "@integrations-worker/calendar/google";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS = resolve(__dirname, "../../..", "packages/db/src/migrations");
@@ -95,17 +95,47 @@ function env(binding: D1Binding, overrides: Partial<Env> = {}): Env {
     GOOGLE_CALENDAR_CLIENT_ID: "client-id.apps.googleusercontent.com",
     GOOGLE_CALENDAR_CLIENT_SECRET: "client-secret",
     CALENDAR_OAUTH_REDIRECT_BASE_URL: "https://api.example.test",
+    CALENDAR_APP_ORIGINS: "https://app.example.test,https://other.example.test",
     ...overrides,
   };
 }
 
-function call(e: Env, method: string, path: string, actor: string | null = ADA, subjectType = "user"): Promise<Response> {
+function call(
+  e: Env,
+  method: string,
+  path: string,
+  actor: string | null = ADA,
+  subjectType = "user",
+  body?: unknown,
+): Promise<Response> {
   const headers: Record<string, string> = {};
   if (actor) {
     headers["x-actor-subject-id"] = actor;
     headers["x-actor-subject-type"] = subjectType;
   }
-  return route(new Request(`https://integrations.internal${path}`, { method, headers }), e);
+  const init: RequestInit = { method, headers };
+  if (body !== undefined) {
+    headers["content-type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  return route(new Request(`https://integrations.internal${path}`, init), e);
+}
+
+const VERIFIER = "v".repeat(20) + "erifier-for-the-tests-1234567";
+async function challengeOf(verifier: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  return btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+const CONNECT = `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/google/connect`;
+const COMPLETE = `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/google/complete`;
+
+/** Start a connect as `actor`; answers the state in the consent URL. */
+async function start(e: Env, actor = ADA, appOrigin = "https://app.example.test"): Promise<string> {
+  const res = await call(e, "POST", CONNECT, actor, "user", { codeChallenge: await challengeOf(VERIFIER), appOrigin });
+  expect(res.status).toBe(201);
+  const { data } = (await res.json()) as { data: { authorizeUrl: string } };
+  return new URL(data.authorizeUrl).searchParams.get("state")!;
 }
 
 // ── A fake Google ───────────────────────────────────────────
@@ -155,13 +185,12 @@ function fakeGoogle(): GoogleFake {
   return fake;
 }
 
-/** Connect, then follow Google back to the callback with `code`. */
-async function connectAs(e: Env, actor = ADA, query = "code=the-code"): Promise<Response> {
-  const started = await call(e, "POST", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/google/connect`, actor);
-  expect(started.status).toBe(201);
-  const { data } = (await started.json()) as { data: { authorizeUrl: string } };
-  const state = new URL(data.authorizeUrl).searchParams.get("state")!;
-  return call(e, "GET", `/ingress/calendar/google/callback?${query}&state=${encodeURIComponent(state)}`, null);
+/** Connect as `actor` all the way: start, Google's redirect, complete. Answers the complete response. */
+async function connectAs(e: Env, actor = ADA): Promise<Response> {
+  const state = await start(e, actor);
+  const back = await call(e, "GET", `/ingress/calendar/google/callback?code=the-code&state=${encodeURIComponent(state)}`, null);
+  expect(back.status).toBe(302);
+  return call(e, "POST", COMPLETE, actor, "user", { code: "the-code", state, codeVerifier: VERIFIER });
 }
 
 // ── Tests ───────────────────────────────────────────────────
@@ -183,8 +212,10 @@ describe("KG-15 Google Calendar", () => {
     db.close();
   });
 
-  it("asks Google for the read-only events scope and nothing else, with offline access", () => {
-    const url = new URL(buildGoogleAuthorizeUrl({ clientId: "c", redirectUri: "https://x/cb" }, "s"));
+  it("asks Google for the read-only events scope and nothing else, with offline access and PKCE", () => {
+    const url = new URL(buildGoogleAuthorizeUrl({ clientId: "c", redirectUri: "https://x/cb" }, "s", "ch"));
+    expect(url.searchParams.get("code_challenge")).toBe("ch");
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
     expect(url.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/calendar.events.readonly");
     expect(url.searchParams.get("access_type")).toBe("offline");
@@ -195,7 +226,7 @@ describe("KG-15 Google Calendar", () => {
   it("connects: the refresh token is stored encrypted, never in plain text", async () => {
     const res = await connectAs(e);
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("Calendar connected");
+    expect(((await res.json()) as { data: { account: { status: string } } }).data.account.status).toBe("active");
 
     const row = db.prepare("SELECT * FROM integrations_calendar_accounts").get() as Record<string, string | null>;
     expect(row.status).toBe("active");
@@ -210,6 +241,7 @@ describe("KG-15 Google Calendar", () => {
     expect(new URLSearchParams(token.body).get("redirect_uri")).toBe(
       "https://api.example.test/ingress/calendar/google/callback",
     );
+    expect(new URLSearchParams(token.body).get("code_verifier")).toBe(VERIFIER);
 
     const listed = await call(e, "GET", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar`);
     const body = (await listed.json()) as { data: { accounts: unknown[]; available: string[] } };
@@ -220,58 +252,101 @@ describe("KG-15 Google Calendar", () => {
     expect(JSON.stringify(body)).not.toContain("refresh");
   });
 
-  it("uses the state once: a replayed callback connects nothing", async () => {
-    const started = await call(e, "POST", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/google/connect`);
-    const { data } = (await started.json()) as { data: { authorizeUrl: string } };
-    const state = encodeURIComponent(new URL(data.authorizeUrl).searchParams.get("state")!);
-    expect((await call(e, "GET", `/ingress/calendar/google/callback?code=a&state=${state}`, null)).status).toBe(200);
-    const again = await call(e, "GET", `/ingress/calendar/google/callback?code=b&state=${state}`, null);
-    expect(again.status).toBe(400);
+  it("the callback stores nothing and sends the browser back to the app that started, code in the fragment", async () => {
+    const state = await start(e, ADA, "https://other.example.test");
+    const back = await call(e, "GET", `/ingress/calendar/google/callback?code=c1&state=${encodeURIComponent(state)}`, null);
+    expect(back.status).toBe(302);
+    const location = new URL(back.headers.get("location")!);
+    expect(location.origin + location.pathname).toBe("https://other.example.test/calendar/connected");
+    expect(location.search).toBe("");
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    expect(fragment.get("code")).toBe("c1");
+    expect(fragment.get("state")).toBe(state);
+    expect(back.headers.get("referrer-policy")).toBe("no-referrer");
+    // Nothing exchanged, nothing stored, the state still unused.
+    expect(google.calls).toHaveLength(0);
+    const row = db.prepare("SELECT status, state_nonce_hash FROM integrations_calendar_accounts").get() as Record<string, unknown>;
+    expect(row.status).toBe("pending");
+    expect(row.state_nonce_hash).not.toBeNull();
+  });
+
+  it("a consent link someone else started connects nothing: only its owner can complete it", async () => {
+    // Ben starts a connect and sends Ada the Google link; Ada consents.
+    const state = await start(e, BEN);
+    await call(e, "GET", `/ingress/calendar/google/callback?code=adas-code&state=${encodeURIComponent(state)}`, null);
+    // Ada's browser is sent to the app, which completes as Ada: refused.
+    const asAda = await call(e, "POST", COMPLETE, ADA, "user", { code: "adas-code", state, codeVerifier: VERIFIER });
+    expect(asAda.status).toBe(404);
+    expect(google.calls).toHaveLength(0);
+    // Ben cannot use Ada's code either without Ada's browser's verifier: Google
+    // checks it. Keeper passes on whatever verifier Ben sends and stores only
+    // what Google answers, so the row stays Ben's own.
+    const row = db.prepare("SELECT subject_id, status FROM integrations_calendar_accounts").get() as Record<string, unknown>;
+    expect(row).toEqual({ subject_id: BEN, status: "pending" });
+  });
+
+  it("refuses a state from another workspace, and uses a state once", async () => {
+    const state = await start(e);
+    const other = await call(
+      e,
+      "POST",
+      `/v1/organizations/${OTHER_ORG_PUBLIC}/integrations/calendar/google/complete`,
+      ADA,
+      "user",
+      { code: "c", state, codeVerifier: VERIFIER },
+    );
+    expect(other.status).toBe(404);
+    expect((await call(e, "POST", COMPLETE, ADA, "user", { code: "c", state, codeVerifier: VERIFIER })).status).toBe(200);
+    expect((await call(e, "POST", COMPLETE, ADA, "user", { code: "c", state, codeVerifier: VERIFIER })).status).toBe(404);
     expect(google.calls.filter((c) => c.url.endsWith("/token"))).toHaveLength(1);
   });
 
-  it("refuses a tampered or missing state", async () => {
-    const res = await call(e, "GET", "/ingress/calendar/google/callback?code=a&state=forged.sig", null);
-    expect(res.status).toBe(400);
+  it("refuses a tampered or missing state, and an app origin it does not know", async () => {
+    expect((await call(e, "GET", "/ingress/calendar/google/callback?code=a&state=forged.sig", null)).status).toBe(400);
     expect((await call(e, "GET", "/ingress/calendar/google/callback?code=a", null)).status).toBe(400);
+    expect((await call(e, "POST", COMPLETE, ADA, "user", { code: "c", state: "forged.sig", codeVerifier: VERIFIER })).status).toBe(404);
+    const evil = await call(e, "POST", CONNECT, ADA, "user", { codeChallenge: await challengeOf(VERIFIER), appOrigin: "https://evil.example" });
+    expect(evil.status).toBe(422);
+    const noPkce = await call(e, "POST", CONNECT, ADA, "user", { appOrigin: "https://app.example.test" });
+    expect(noPkce.status).toBe(422);
     expect(google.calls).toHaveLength(0);
   });
 
-  it("drops the pending connection when the member says no at Google", async () => {
-    const res = await connectAs(e, ADA, "error=access_denied");
-    expect(res.status).toBe(400);
-    expect(db.prepare("SELECT COUNT(*) AS n FROM integrations_calendar_accounts").get()).toEqual({ n: 0 });
-  });
+  it("passes on Google's refusal to the app, and keeps nothing for a grant without the events scope", async () => {
+    const state = await start(e);
+    const back = await call(e, "GET", `/ingress/calendar/google/callback?error=access_denied&state=${encodeURIComponent(state)}`, null);
+    expect(new URLSearchParams(new URL(back.headers.get("location")!).hash.slice(1)).get("error")).toBe("access_denied");
 
-  it("refuses a grant without the events scope, and revokes it", async () => {
     google.grant.scope = "openid";
-    const res = await connectAs(e);
-    expect(res.status).toBe(400);
-    expect(await res.text()).toContain("needs permission to see your calendar events");
-    expect(google.calls.some((c) => c.url.endsWith("/revoke"))).toBe(true);
+    const res = await call(e, "POST", COMPLETE, ADA, "user", { code: "c", state, codeVerifier: VERIFIER });
+    expect(res.status).toBe(422);
+    // The grant may also be Ada's sign-in: it is not revoked.
+    expect(google.calls.some((c) => c.url.endsWith("/revoke"))).toBe(false);
     expect(db.prepare("SELECT COUNT(*) AS n FROM integrations_calendar_accounts").get()).toEqual({ n: 0 });
   });
 
   it("only lets a member of the workspace connect, and only a person", async () => {
     const outsider = "usr_00000000000000000000000000000009";
-    const path = `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/google/connect`;
-    expect((await call(e, "POST", path, outsider)).status).toBe(404);
-    expect((await call(e, "POST", path, "agt_1", "agent")).status).toBe(404);
-    expect((await call(e, "POST", `/v1/organizations/${OTHER_ORG_PUBLIC}/integrations/calendar/google/connect`)).status).toBe(404);
-    expect((await call(e, "POST", path, null)).status).toBe(401);
+    const body = { codeChallenge: await challengeOf(VERIFIER), appOrigin: "https://app.example.test" };
+    expect((await call(e, "POST", CONNECT, outsider, "user", body)).status).toBe(404);
+    expect((await call(e, "POST", CONNECT, "agt_1", "agent", body)).status).toBe(404);
+    expect((await call(e, "POST", `/v1/organizations/${OTHER_ORG_PUBLIC}/integrations/calendar/google/connect`, ADA, "user", body)).status).toBe(404);
+    expect((await call(e, "POST", CONNECT, null, "user", body)).status).toBe(401);
   });
 
   it("answers 503 and lists nothing available when Google is not set up", async () => {
     const bare = env(database().binding);
     delete bare.GOOGLE_CALENDAR_CLIENT_SECRET;
-    expect((await call(bare, "POST", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/google/connect`)).status).toBe(503);
+    const body = { codeChallenge: await challengeOf(VERIFIER), appOrigin: "https://app.example.test" };
+    expect((await call(bare, "POST", CONNECT, ADA, "user", body)).status).toBe(503);
     const listed = await call(bare, "GET", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar`);
     expect(((await listed.json()) as { data: { available: string[] } }).data.available).toEqual([]);
   });
 
   it("does not connect Microsoft yet (KG-16)", async () => {
-    expect((await call(e, "POST", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/microsoft/connect`)).status).toBe(404);
-    expect((await call(e, "POST", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/outlook/connect`)).status).toBe(404);
+    const body = { codeChallenge: await challengeOf(VERIFIER), appOrigin: "https://app.example.test" };
+    expect((await call(e, "POST", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/microsoft/connect`, ADA, "user", body)).status).toBe(404);
+    expect((await call(e, "POST", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/outlook/connect`, ADA, "user", body)).status).toBe(404);
   });
 
   it("lists events with the cached token, and keeps members apart", async () => {
@@ -341,6 +416,23 @@ describe("KG-15 Google Calendar", () => {
     expect((await call(e, "GET", `${base}?from=2026-12-01T00:00:00Z&to=2026-12-15T00:00:00Z`)).status).toBe(422);
   });
 
+  it("does not revoke a Google grant that another connection still uses", async () => {
+    await connectAs(e, ADA);
+    await connectAs(e, BEN); // the fake answers the same account for both
+    await call(e, "DELETE", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/google`, ADA);
+    expect(google.calls.some((c) => c.url.endsWith("/revoke"))).toBe(false);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM integrations_calendar_accounts").get()).toEqual({ n: 1 });
+  });
+
+  it("treats a Google quota 403 as a passing failure, not a lost grant", async () => {
+    await connectAs(e);
+    google.eventsStatus = 403;
+    const res = await call(e, "GET", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/events?from=2026-12-16T00:00:00Z&to=2026-12-17T00:00:00Z`);
+    expect(((await res.json()) as { data: { problems: unknown[] } }).data.problems).toEqual([
+      { provider: "google", reason: "unavailable" },
+    ]);
+  });
+
   it("disconnects: revokes at Google and deletes the stored token", async () => {
     await connectAs(e);
     const res = await call(e, "DELETE", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/google`);
@@ -371,6 +463,13 @@ describe("mapGoogleEvent", () => {
 
     const zoom = mapGoogleEvent({ ...base, location: "Zoom: https://us02web.zoom.us/j/123456789?pwd=abc" })!;
     expect(zoom.conferenceUrl).toBe("https://us02web.zoom.us/j/123456789?pwd=abc");
+
+    // An invite cannot make "Join" point anywhere but a video host.
+    const lure = mapGoogleEvent({ ...base, description: "Join: https://evil.example/x?zoom.us/j/1 now" })!;
+    expect(lure.conferenceUrl).toBeNull();
+    expect(videoHostLink("https://zoom.us.evil.example/j/1")).toBeNull();
+    expect(videoHostLink("https://user:pw@meet.google.com/x")).toBeNull();
+    expect(videoHostLink("https://meet.google.com/abc-defg-hij")).toBe("https://meet.google.com/abc-defg-hij");
 
     const video = mapGoogleEvent({
       ...base,

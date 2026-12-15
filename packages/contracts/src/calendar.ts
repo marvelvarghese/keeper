@@ -7,12 +7,20 @@
 //
 //   GET    /v1/organizations/{org}/integrations/calendar
 //   POST   /v1/organizations/{org}/integrations/calendar/{provider}/connect
+//   POST   /v1/organizations/{org}/integrations/calendar/{provider}/complete
 //   DELETE /v1/organizations/{org}/integrations/calendar/{provider}
 //   GET    /v1/organizations/{org}/integrations/calendar/events?from=&to=
 //
 // and the OAuth callback, which the provider redirects the browser to:
 //
 //   GET    /ingress/calendar/{provider}/callback
+//
+// The callback stores nothing: it sends the browser on to the app's
+// `CALENDAR_CONNECTED_PATH` with the code and state in the URL fragment, and
+// the signed-in member completes the connection there (`…/complete`). Only
+// the member who started the flow can complete it, and only with the PKCE
+// verifier their browser kept, so a consent link sent to someone else
+// connects nothing.
 
 /** `microsoft` is KG-16; until then connecting it answers 404. */
 export const CALENDAR_PROVIDERS = ["google", "microsoft"] as const;
@@ -45,11 +53,34 @@ export interface ListCalendarAccountsResponse {
   available: CalendarProviderId[];
 }
 
+/** Where the provider's redirect lands in the app (code and state in the fragment). */
+export const CALENDAR_CONNECTED_PATH = "/calendar/connected";
+
+/** `POST …/integrations/calendar/{provider}/connect` */
+export interface ConnectCalendarRequest {
+  /** PKCE S256 challenge: base64url SHA-256 of the verifier the browser keeps, 43 characters. */
+  codeChallenge: string;
+  /** The app origin the member is on (one of the deployment's app origins). */
+  appOrigin: string;
+}
+
 /** `POST …/integrations/calendar/{provider}/connect` — open `authorizeUrl` in a popup. */
 export interface ConnectCalendarResponse {
   authorizeUrl: string;
   /** When the single-use state in the URL stops working. */
   expiresAt: string;
+}
+
+/** `POST …/integrations/calendar/{provider}/complete`, from the page the provider returned to. */
+export interface CompleteCalendarRequest {
+  code: string;
+  state: string;
+  /** The PKCE verifier whose challenge started the flow. */
+  codeVerifier: string;
+}
+
+export interface CompleteCalendarResponse {
+  account: PublicCalendarAccount;
 }
 
 /** `DELETE …/integrations/calendar/{provider}` */

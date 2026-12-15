@@ -19,6 +19,9 @@ import type {
 
 import type {
   CalendarProviderId,
+  CompleteCalendarRequest,
+  CompleteCalendarResponse,
+  ConnectCalendarRequest,
   ConnectCalendarResponse,
   DisconnectCalendarResponse,
   ListCalendarAccountsResponse,
@@ -264,12 +267,31 @@ export class CalendarClient {
   /**
    * POST /v1/organizations/:orgId/integrations/calendar/:provider/connect
    *
-   * Answers the provider's consent URL; open it in a popup and poll
-   * {@link CalendarClient.accounts} until the connection is `active`.
+   * Answers the provider's consent URL; open it in a popup. The provider
+   * returns the browser to the app's `CALENDAR_CONNECTED_PATH`, where
+   * {@link CalendarClient.complete} finishes with the PKCE verifier.
    */
-  connect(orgId: string, provider: CalendarProviderId, opts: RequestOptions = {}): Promise<ConnectCalendarResponse> {
+  connect(
+    orgId: string,
+    provider: CalendarProviderId,
+    body: ConnectCalendarRequest,
+    opts: RequestOptions = {},
+  ): Promise<ConnectCalendarResponse> {
     return this.transport.request<ConnectCalendarResponse>(
-      { method: "POST", path: `${this.base(orgId)}/${encodeURIComponent(provider)}/connect`, body: {} },
+      { method: "POST", path: `${this.base(orgId)}/${encodeURIComponent(provider)}/connect`, body },
+      opts,
+    );
+  }
+
+  /** POST /v1/organizations/:orgId/integrations/calendar/:provider/complete — as the member who started it. */
+  complete(
+    orgId: string,
+    provider: CalendarProviderId,
+    body: CompleteCalendarRequest,
+    opts: RequestOptions = {},
+  ): Promise<CompleteCalendarResponse> {
+    return this.transport.request<CompleteCalendarResponse>(
+      { method: "POST", path: `${this.base(orgId)}/${encodeURIComponent(provider)}/complete`, body },
       opts,
     );
   }

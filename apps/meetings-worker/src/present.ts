@@ -21,7 +21,12 @@ export function toPublicEnhanceRun(run: EnhanceRun): PublicEnhanceRun {
   };
 }
 
-export function toPublicMeeting(meeting: Meeting): PublicMeeting {
+/**
+ * `viewer` is the caller's public subject id. The calendar event (KG-15) is
+ * the creator's own calendar data, attendee addresses included: it is shown
+ * to the creator only, and null to everyone else (and where no caller is named).
+ */
+export function toPublicMeeting(meeting: Meeting, viewer?: string): PublicMeeting {
   return {
     id: meetingPublicId(meeting.id),
     pageId: pagePublicId(meeting.pageId),
@@ -32,7 +37,7 @@ export function toPublicMeeting(meeting: Meeting): PublicMeeting {
     endedAt: meeting.endedAt?.toISOString() ?? null,
     language: meeting.language,
     createdBy: meeting.createdBy,
-    calendarEvent: storedCalendarEvent(meeting.calendarEvent),
+    calendarEvent: viewer !== undefined && viewer === meeting.createdBy ? storedCalendarEvent(meeting.calendarEvent) : null,
     createdAt: meeting.createdAt.toISOString(),
     updatedAt: meeting.updatedAt.toISOString(),
   };

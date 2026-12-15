@@ -214,3 +214,66 @@ export function takeRecordOnOpen(pageId: string, store: StorageLike | null = ses
     return false;
   }
 }
+
+// ── Connecting: PKCE and the return page ─────────────────────
+
+const PKCE_KEY = "keeper:calendar-pkce";
+/** A started connect is good for as long as its state (ten minutes). */
+const PKCE_TTL_MS = 10 * 60 * 1000;
+
+function base64url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** A PKCE verifier (43 base64url characters) and its S256 challenge. */
+export async function createPkce(): Promise<{ verifier: string; challenge: string }> {
+  const raw = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(raw);
+  const verifier = base64url(raw);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return { verifier, challenge: base64url(new Uint8Array(digest)) };
+}
+
+interface PendingConnect {
+  orgId: string;
+  provider: string;
+  verifier: string;
+  at: number;
+}
+
+/**
+ * Kept in localStorage, not sessionStorage: the provider returns in the
+ * popup, a window of its own on the same origin.
+ */
+export function rememberConnect(pending: Omit<PendingConnect, "at">, now: Date, store: StorageLike | null = storage()): void {
+  try {
+    store?.setItem(PKCE_KEY, JSON.stringify({ ...pending, at: now.getTime() }));
+  } catch {
+    // Not kept: completing fails with "start again".
+  }
+}
+
+/** The connect this browser started, once (it is cleared), if still fresh. */
+export function takeConnect(now: Date, store: StorageLike | null = storage()): PendingConnect | null {
+  try {
+    const raw = store?.getItem(PKCE_KEY);
+    if (!raw) return null;
+    store?.removeItem(PKCE_KEY);
+    const p = JSON.parse(raw) as PendingConnect;
+    if (typeof p.verifier !== "string" || typeof p.orgId !== "string" || now.getTime() - p.at > PKCE_TTL_MS) return null;
+    return p;
+  } catch {
+    return null;
+  }
+}
+
+/** What the provider's redirect put in the URL fragment. */
+export function readConnectedFragment(hash: string): { provider: string; state: string; code: string | null; error: string | null } | null {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  const state = params.get("state");
+  const provider = params.get("provider");
+  if (!state || !provider) return null;
+  return { provider, state, code: params.get("code"), error: params.get("error") };
+}

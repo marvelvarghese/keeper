@@ -19,6 +19,7 @@ import {
 } from "./handlers/connections.js";
 import {
   GOOGLE_CALENDAR_CALLBACK_PATH,
+  handleCompleteCalendar,
   handleConnectCalendar,
   handleDisconnectCalendar,
   handleGoogleCalendarCallback,
@@ -72,7 +73,7 @@ const PROJECT_REPO_LINK_RE =
 // KG-15: the member's own calendar. Matched before ORG_INTEGRATION_RE.
 const ORG_CALENDAR_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar$/;
 const ORG_CALENDAR_EVENTS_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar\/events$/;
-const ORG_CALENDAR_CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar\/([a-z]+)\/connect$/;
+const ORG_CALENDAR_CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar\/([a-z]+)\/(connect|complete)$/;
 const ORG_CALENDAR_PROVIDER_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar\/([a-z]+)$/;
 const GITHUB_SETUP_PATH = "/ingress/github/setup";
 const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
@@ -145,7 +146,9 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const orgId = parseOrgPublicId(m[1]!);
     if (!orgId) return notFound(requestId, pathname);
     if (request.method !== "POST") return methodNotAllowed(requestId);
-    return handleConnectCalendar(env, requestId, actor, orgId, m[2]!);
+    return m[3] === "complete"
+      ? handleCompleteCalendar(request, env, requestId, actor, orgId, m[2]!)
+      : handleConnectCalendar(request, env, requestId, actor, orgId, m[2]!);
   }
 
   m = pathname.match(ORG_CALENDAR_PROVIDER_RE);

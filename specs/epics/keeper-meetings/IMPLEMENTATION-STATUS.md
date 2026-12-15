@@ -563,22 +563,34 @@ the code departed from `design.md`.
 
 - **Routes.** Under the integrations surface, scoped to the caller:
   `GET …/integrations/calendar`, `POST …/integrations/calendar/{provider}/connect`,
+  `POST …/integrations/calendar/{provider}/complete`,
   `DELETE …/integrations/calendar/{provider}`, `GET …/integrations/calendar/events?from=&to=`
   (at most eight days), and the OAuth redirect `GET /ingress/calendar/google/callback`,
   allowlisted at the edge like the GitHub setup callback. Only a person
   (subject type `user`) who belongs to the workspace may connect; anyone else
   gets 404.
+- **The consent is bound to the member who started it** (from the
+  independent review: the first version stored the token in the callback,
+  so a consent link started by one member and approved by another would have
+  put the second one's calendar on the first one's row). The callback now
+  stores nothing and redirects to the app's `/calendar/connected` with the
+  code in the fragment; the signed-in member completes there, and the state
+  is consumed only by a row of that member in that workspace. PKCE (S256)
+  ties the code to the browser that started.
 - **Storage.** `integrations_calendar_accounts` (migration 280): one row per
   member, workspace and provider; the refresh token and a cached access token
-  as AES-256-GCM envelopes; the connect state as a single-use nonce hash,
-  consumed in the callback's own `UPDATE … RETURNING`. Disconnecting revokes
-  the token at Google, then deletes the row. A grant without the events scope
-  (Google lets a person untick it) is revoked and refused.
+  as AES-256-GCM envelopes; the connect state as a single-use nonce hash and
+  the app origin to return to. Disconnecting revokes the token at Google
+  (unless another active row uses the same Google account: revocation ends
+  the whole grant), then deletes the row. A grant without the events scope is
+  refused and not kept.
 - **Meetings remember their event** (`kg_meetings.calendar_event`, from 230,
   now written; and `calendar_event_key`, migration 290). One live meeting per
   member and event, checked before the insert (the index is not unique, so a
-  meeting in the trash does not block a new one); a second create answers 409
-  with the first meeting's id. `GET …/meetings?calendarEvent=<provider>:<id>`
+  meeting in the trash does not block a new one); an online create answers 409
+  with the first meeting's id, while a create through the outbox (offline) is
+  never refused for it, so its recorded audio is never dropped. The event and
+  its attendee addresses are shown to the meeting's creator only. `GET …/meetings?calendarEvent=<provider>:<id>`
   finds it. Enhance now gets the attendee names (it was always given `[]`).
 - **Departure from §11: the Attendees line is written by the app**, into the
   device copy of the new page (the quick-note mechanism), not by the server:
@@ -597,6 +609,8 @@ the code departed from `design.md`.
   `GOOGLE_CALENDAR_CLIENT_SECRET`.
 - **Not verified on stage yet**: it needs the owner's Google console changes
   and the secrets above. Tests: integrations-worker 15 new (real router and
-  repository on node:sqlite, a fake Google), meetings-worker 7 new, app 13 new,
-  SDK 4 new, edge allowlist cases.
+  repository on node:sqlite, a fake Google, the forwarded-consent attack),
+  meetings-worker 9 new, app 16 new, SDK 4 new, edge allowlist cases.
+- **Known not done:** removing a member's calendar rows when they leave the
+  workspace; a separate Google OAuth client per environment.
 
