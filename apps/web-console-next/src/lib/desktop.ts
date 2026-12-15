@@ -1,0 +1,105 @@
+/**
+ * The desktop app (keeper-offline KN-6, design §8). A Tauri 2 shell
+ * (`apps/desktop`) whose window loads this very app from its hosted origin;
+ * what differs inside it is small and lives here:
+ *
+ *   detection   Tauri 2 injects `window.__TAURI_INTERNALS__` into every page
+ *               of its webviews (and `window.__TAURI__` only with
+ *               `withGlobalTauri`, which the shell leaves off). The shell
+ *               also sets `window.__KEEPER_DESKTOP__` in an initialization
+ *               script. Any of the three means "inside the desktop app".
+ *   links       `keeper://w/<workspace>/p/<page>` and `keeper://w/<workspace>/home`.
+ *               The shell maps them to app addresses with the same rule as
+ *               `appPathFromDesktopLink` (src-tauri/src/links.rs mirrors it;
+ *               the tests pin both against the same cases). Anything else is
+ *               ignored.
+ *   quick note  Cmd/Ctrl+Shift+K opens a small window on `QUICK_NOTE_PATH`.
+ *               The page needs no IPC to close it: after a save it navigates
+ *               to `QUICK_NOTE_DONE_PATH`, which the shell intercepts (the
+ *               navigation never happens) and answers by closing the window.
+ *
+ * The remote page is given no Tauri command at all, so a script on it can do
+ * nothing native.
+ *
+ * Dependency-free, so it is unit-tested without a DOM.
+ */
+
+/** The URL scheme the desktop app registers. */
+export const DESKTOP_SCHEME = "keeper";
+
+/** The quick-note screen (opened by the shortcut; works in a browser too). */
+export const QUICK_NOTE_PATH = "/quick-note";
+
+/** Where the quick note goes when it is done; the desktop shell closes the window on it. */
+export const QUICK_NOTE_DONE_PATH = "/quick-note/done";
+
+/** A workspace slug, as the membership worker accepts one. */
+const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+/** Any page id, server-made or client-chosen. */
+const PAGE_ID_RE = /^pg_[0-9a-f]{32}$/;
+
+export function isDesktopSlug(value: string): boolean {
+  return SLUG_RE.test(value);
+}
+
+export function isDesktopPageId(value: string): boolean {
+  return PAGE_ID_RE.test(value);
+}
+
+/** The globals the shell leaves on a page, as far as detection reads them. */
+export interface DesktopGlobals {
+  __TAURI_INTERNALS__?: unknown;
+  __TAURI__?: unknown;
+  __KEEPER_DESKTOP__?: unknown;
+}
+
+/** Whether this page runs inside the desktop app. False on the server. */
+export function isDesktopApp(globals: DesktopGlobals | null | undefined = currentWindow()): boolean {
+  if (!globals) return false;
+  return Boolean(globals.__TAURI_INTERNALS__ || globals.__TAURI__ || globals.__KEEPER_DESKTOP__);
+}
+
+function currentWindow(): DesktopGlobals | null {
+  return typeof window === "undefined" ? null : (window as unknown as DesktopGlobals);
+}
+
+/** `keeper://w/<slug>/p/<pageId>`, or null when either part is not one the app links to. */
+export function desktopPageLink(slug: string, pageId: string): string | null {
+  if (!isDesktopSlug(slug) || !isDesktopPageId(pageId)) return null;
+  return `${DESKTOP_SCHEME}://w/${slug}/p/${pageId}`;
+}
+
+/** `keeper://w/<slug>/home`. */
+export function desktopHomeLink(slug: string): string | null {
+  return isDesktopSlug(slug) ? `${DESKTOP_SCHEME}://w/${slug}/home` : null;
+}
+
+/** The desktop link for an app address (`/w/<slug>/p/<id>` or `/w/<slug>/home`), or null. */
+export function desktopLinkForPath(pathname: string): string | null {
+  const page = /^\/w\/([^/?#]+)\/p\/([^/?#]+)\/?$/.exec(pathname);
+  if (page) return desktopPageLink(page[1]!, page[2]!);
+  const home = /^\/w\/([^/?#]+)\/home\/?$/.exec(pathname);
+  if (home) return desktopHomeLink(home[1]!);
+  return null;
+}
+
+/**
+ * The app address a `keeper://` link opens, or null for anything else. Strict:
+ * exactly `keeper://w/<slug>/p/<pg_32hex>` or `keeper://w/<slug>/home`, an
+ * optional trailing slash, nothing percent-encoded, no query, fragment,
+ * user, port or other host. The shell's Rust parser (`links.rs`) is the same
+ * rule; the cases in tests/web-console-next/src/desktop.test.ts are its spec.
+ */
+export function appPathFromDesktopLink(raw: string): string | null {
+  if (typeof raw !== "string" || raw.length > 256) return null;
+  const prefix = `${DESKTOP_SCHEME}://`;
+  if (raw.slice(0, prefix.length).toLowerCase() !== prefix) return null;
+  const rest = raw.slice(prefix.length).replace(/\/$/, "");
+  const parts = rest.split("/");
+  if (parts[0] !== "w" || parts.length < 3) return null;
+  const slug = parts[1]!;
+  if (!isDesktopSlug(slug)) return null;
+  if (parts.length === 3 && parts[2] === "home") return `/w/${slug}/home`;
+  if (parts.length === 4 && parts[2] === "p" && isDesktopPageId(parts[3]!)) return `/w/${slug}/p/${parts[3]!}`;
+  return null;
+}

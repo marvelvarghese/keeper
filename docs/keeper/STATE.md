@@ -64,6 +64,7 @@ with throwaway `…@example.com` addresses.
 | Meeting templates: five built-ins in code (General, 1:1, Standup, Interview, Customer call; `builtin:<slug>`), workspace templates in `kg_templates` (`tpl_…`, ≤ 50, name ≤ 80, instructions ≤ 8000, soft-deleted); `GET/POST …/meeting-templates`, `PATCH/DELETE …/meeting-templates/{id}`; `meeting.template.manage` (owner, admin); `PATCH …/meetings/{id}` `{ templateId }`; Enhance takes `templateId` (else the meeting's, else General; unknown/deleted → 422 `unknown_template`), remembers it on the meeting and the run; the system prompt is two blocks — fixed rules (cached) then the template, which may shape sections but not override the rules; the meeting bar's template picker; Settings → Workspace → Meeting templates (admins add/edit/delete, members read); `client.meetings.templates`, `client.meetings.update`; MCP `list_meeting_templates` and `enhance_meeting { templateId }` | `apps/meetings-worker` (`src/templates/`, `src/handlers/templates.ts`, `src/llm/prompt.ts`), migration `260_meetings_templates`, `packages/policy-engine`, api-edge `src/meetings-facade.ts`, `packages/sdk/src/meetings.ts`, `apps/mcp-worker`, `apps/web-console-next` (`src/lib/meetings/templates.ts`, `src/components/settings/meeting-templates-section.tsx`) | KG-8 (in review) |
 | The live transcript, server side: `GET …/meetings/{id}/live` (WebSocket; token as the `bearer.<token>` subprotocol beside `keeper.v1`, resolved and stripped at the edge, never echoed; idempotency skipped; edge rate family `meetings_live` (10/200, durable); the edge relays the socket and closes it 4401 when identity refuses the token on a 60 s check); one `MeetingSession` Durable Object per meeting (SQLite-backed, hibernation API, one writer, viewers read-only, 2 min idle / 4 h cap); live provider `whisper-window` (4–6 s PCM windows cut at a quiet point, WAV to Workers AI Whisper, one in flight; no vendor, no secret), `workers-ai-stream` (Workers AI Deepgram Flux over the binding's WebSocket) typed but off; finals in `kg_transcript_segments` with `source = live`, empty-text coverage markers for silence (never listed); Stop closes the session first; the batch path skips chunks ≥ 90 % covered by live segments (audio deleted, seconds metered) | `apps/meetings-worker` (`src/live/`, `src/handlers/live.ts`, `src/stt/stream.ts`, `src/stt/workers-ai-stream.ts`, `src/transcription.ts`), `packages/db/src/meetings/live.ts`, `packages/contracts/src/meetings-live.ts`, api-edge `src/meetings-live.ts` | KG-6 (in review) |
 | The live transcript in the app: an AudioWorklet (Blob URL) taps the recording's mix into 16 kHz PCM16LE 250 ms frames beside the 30 s chunks; the writer socket (`bearer.<token>` subprotocol) reconnects 1/2/5/5/5 s then goes offline, keeps 10 s of frames, sends `resume {offsetMs}` when audio was lost and `stop` on Stop; the transcript panel opens on Record and shows live segments with Live / Reconnecting… / Offline, merged with the stored transcript by seq; a page whose meeting records elsewhere (or was reloaded mid-recording) opens the panel with the stored segments and a viewer socket, polling every 5 s while it is not live | `apps/web-console-next` (`src/lib/meetings/pcm.ts`, `live-socket.ts`, `live-transcript.ts`, `capture.ts`, `src/components/meetings/`) | KG-7 (in review) |
+| The desktop app (Memorize for macOS, Windows, Linux): a Tauri 2 shell whose window loads the hosted app (prod; `KEEPER_APP_URL` at build time for stage), remembers its size, native title bar; `keeper://w/<ws>/p/<pg>` and `keeper://w/<ws>/home` open in it (single instance); Cmd/Ctrl+Shift+K opens a quick note (`/quick-note`, a page through the outbox, offline too); "Copy desktop link" in the page menus inside the app; unsigned builds from `.github/workflows/desktop.yml` on a `desktop-v*` tag | `apps/desktop` (not an Orun component), `apps/web-console-next` (`src/lib/desktop.ts`, `src/lib/quick-note.ts`, `src/app/quick-note/`) | KN-6 (in review) |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -138,6 +139,9 @@ then the later parity epics.
   workspace menu shows "Install app" only where the browser can install
   (`src/lib/install.ts`), and a deploy's waiting worker raises "A new version
   of <product> is ready" with Reload (`src/lib/sw-update.ts`).
+  The desktop app (KN-6, `apps/desktop`) is a Tauri 2 window on the hosted
+  app, so the same offline machinery runs in the system WebView; it adds
+  `keeper://` links and a quick-note window, and gives the page no IPC.
   The app reads its workspace slug and page id from the pathname, not
   `useParams()` (see §7).
   The UI language is [`docs/keeper/ui-brief.md`](ui-brief.md).
@@ -329,6 +333,18 @@ One task, one branch, one pull request. Everything below is done with `git`,
   nothing: unsent pages stay listed, nothing goes to Unsynced changes.
   `wipeLocalData` deletes `keeper-pages-*` caches only; `keeper-static-*`
   holds no one's data.
+- **The desktop app (KN-6).** `apps/desktop` has no `component.yaml` and
+  no `package.json` on purpose: orun and turbo never see it, and a merge
+  deploys nothing of it. It is built only by `.github/workflows/desktop.yml`:
+  push a tag `desktop-v<version>` and the unsigned bundles (macOS arm64/x64,
+  Windows, Linux) appear as that run's workflow artefacts and on a **draft**
+  GitHub Release of the tag; "Run workflow" builds without a release
+  (`app_url` input for a stage build). The window loads the hosted app, so
+  the app's changes ship with the console, not with a desktop build. The
+  `keeper://` rule lives twice (`src/lib/desktop.ts`, `src-tauri/src/links.rs`)
+  and both are tested on `apps/desktop/link-cases.json`: change the table, not
+  one side. The quick note closes by navigating to `/quick-note/done`, which
+  the shell intercepts; keep that address. Signing (KN-7) is the owner's.
 - **Cron triggers and Workers AI:** crons exist on integrations-worker,
   metering-worker, webhooks-worker and (KG-3) meetings-worker. The account
   was once at the free plan's 5-cron limit; it is on Workers Paid now. An

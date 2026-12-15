@@ -1,0 +1,3 @@
+# Cargo and tauri-build output (keeper-offline KN-6).
+/src-tauri/target/
+/src-tauri/gen/

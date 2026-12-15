@@ -10,6 +10,7 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - docs/keeper/STATE.md
+    - specs/epics/keeper-offline/IMPLEMENTATION-STATUS.md
     - tasks/KN-6.TaskContract.yaml
     - pnpm-lock.yaml
   doneWhen:

@@ -37,6 +37,7 @@ import { useSession } from "@/lib/session";
 import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel";
 import { useMeetingByPage } from "@/components/meetings/use-meetings";
 import { CoverPicker } from "./cover-picker";
+import { CopyDesktopLinkItem } from "./copy-desktop-link";
 import { IconPicker } from "./icon-picker";
 import { useExpanded, useFavorites, usePage, usePageActions } from "./use-pages";
 
@@ -582,6 +583,7 @@ function PageActions({ page }: { page: PublicPage }) {
             <Link2 aria-hidden />
             Copy link
           </DropdownMenuItem>
+          <CopyDesktopLinkItem />
           {trashed ? null : (
             <>
               <DropdownMenuSeparator />

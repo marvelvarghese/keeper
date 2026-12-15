@@ -50,9 +50,12 @@ var CACHE_PREFIX = "keeper-";
 var STATIC_CACHE = CACHE_PREFIX + "static-" + MANIFEST.buildId;
 var PAGES_CACHE = CACHE_PREFIX + "pages-" + MANIFEST.buildId;
 var OFFLINE_URL = "/offline.html";
-/** Documents fetched at install so every shape has one before any is visited. */
-/** `/` is the installed app's start_url (KN-5): it must open offline too. */
-var SHELL_URLS = ["/", "/w/_/home", "/w/_/p/_"];
+/**
+ * Documents fetched at install so every shape has one before any is visited;
+ * `/` is the installed app's start_url (KN-5) and `/quick-note` the desktop
+ * app's quick note (KN-6): both must open offline the first time.
+ */
+var SHELL_URLS = ["/", "/w/_/home", "/w/_/p/_", "/quick-note"];
 /** The installed app's icons (KN-5, src/lib/web-manifest.ts) are precached with the manifest. */
 var ICON_URLS = [
   "/icons/icon-192.png",
@@ -69,7 +72,7 @@ function navigationShape(pathname) {
   if (/^\/w\/[^/]+\/p\/[^/]+\/?$/.test(pathname)) return "page";
   if (/^\/w\/[^/]+\/home\/?$/.test(pathname)) return "home";
   if (/^\/w\/[^/]+\/?$/.test(pathname)) return "app";
-  if (pathname === "/" || pathname === "/login" || pathname === "/welcome") return "app";
+  if (pathname === "/" || pathname === "/login" || pathname === "/welcome" || pathname === "/quick-note") return "app";
   return null;
 }
 
