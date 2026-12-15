@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-18
+spec:
+  goal: "Memorize looks and works well on phones: every screen at 375-430 px and inside the Tauri iOS and Android shell, with the status bar and home indicator respected."
+  affects:
+    - "apps/desktop/**"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-meetings/epic.yaml"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-18.TaskContract.yaml"
+  doneWhen:
+    - "inside the iOS app the header sits below the status bar and nothing is hidden by the home indicator"
+    - "sign-in, welcome, Home, sidebar drawer, page, editor, meeting bar, Settings, search and trash fit a 375 px screen with 44 pt tap targets"
+    - "the desktop and browser layouts are unchanged at desktop width"
+    - "before and after screenshots from the iOS simulator against stage are in the pull request"
+  gates: []
