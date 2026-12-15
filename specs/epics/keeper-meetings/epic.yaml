@@ -40,7 +40,7 @@ spec:
       exitCriteria:
         - "a Tauri build on iOS and Android records an in-person meeting with the screen locked, opens offline, and syncs the notes"
         - "once the owner has store accounts, the apps are in TestFlight and Play internal testing"
-      tasks: [KG-13, KG-14, KG-18]
+      tasks: [KG-13, KG-14, KG-18, KG-19]
     - name: "KG7 — the calendar"
       exitCriteria:
         - "a member connects Google Calendar, sees today's meetings on Home, and one click makes a meeting page titled and filled with attendees"

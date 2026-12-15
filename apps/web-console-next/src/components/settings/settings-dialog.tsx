@@ -46,7 +46,7 @@ export function SettingsDialog({
       <DialogContent
         hideClose
         aria-describedby={undefined}
-        className="flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 md:h-[80vh] md:w-[min(1150px,calc(100vw-100px))] md:flex-row md:rounded-lg"
+        className="flex h-dvh max-h-none w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 md:h-[80vh] md:w-[min(1150px,calc(100vw-100px))] md:flex-row md:rounded-lg"
       >
         <DialogTitle className="sr-only">Settings</DialogTitle>
         <div className="flex shrink-0 items-center gap-1 bg-sidebar px-2 pb-2 pt-[calc(env(safe-area-inset-top)+8px)] md:w-60 md:items-start md:py-3">

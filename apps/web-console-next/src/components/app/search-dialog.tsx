@@ -40,7 +40,7 @@ export function SearchDialog({
           "top-[12dvh] block max-w-[620px] translate-y-0 gap-0 overflow-hidden p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
           // A phone (KG-18): the whole screen, the field at the top under the
           // status bar, the results down to the home indicator.
-          "max-md:top-0 max-md:flex max-md:h-dvh max-md:w-screen max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]",
+          "max-md:top-0 max-md:flex max-md:h-dvh max-md:max-h-none max-md:w-screen max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]",
         )}
       >
         <DialogTitle className="sr-only">Search</DialogTitle>

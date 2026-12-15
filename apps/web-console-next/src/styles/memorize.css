@@ -689,17 +689,17 @@ html[data-mz-session] .mz-landing {
 .mz-auth {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-  /* The body is padded by the safe area (globals.css). */
+  /* The page is padded by the safe area (globals.css). */
   min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
-/* The status bar and home indicator areas (the body's safe-area padding)
+/* The status bar and home indicator areas (the safe-area padding on <html>)
    show the brand paper, not the app's background (KG-18). */
-body:has(.mz-auth),
-body:has(.mz-landing) {
+html:has(.mz-auth),
+html:has(.mz-landing) {
   background-color: #f3f2fa;
 }
-html.dark body:has(.mz-auth),
-html.dark body:has(.mz-landing) {
+html.dark:has(.mz-auth),
+html.dark:has(.mz-landing) {
   background-color: #14122b;
 }
 .mz-auth-side {

@@ -1,0 +1,15 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-19
+spec:
+  goal: "In the phone app the page keeps clear of the status bar while a dialog, menu or the drawer is open, and Settings fills the screen."
+  affects:
+    - "default/keeper/web-console-next"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-meetings/epic.yaml"
+    - "tasks/KG-19.TaskContract.yaml"
+  doneWhen:
+    - "with Settings, a menu or the drawer open in the iOS app, the page behind stays below the status bar"
+    - "Settings and Search are full-screen on a phone, not capped by the dialog's max height"
+  gates: []
