@@ -67,13 +67,34 @@ export function createFluxReader(): (raw: unknown) => StreamSegment | null {
   };
 }
 
+/**
+ * A message that reports a provider problem instead of a transcript (Deepgram
+ * sends `{"type":"Error", …}`), as a short reason; null for anything else.
+ */
+export function fluxProblem(raw: unknown): string | null {
+  let message: Record<string, unknown>;
+  try {
+    message = (typeof raw === "string" ? JSON.parse(raw) : raw) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (!message || typeof message !== "object") return null;
+  const type = typeof message.type === "string" ? message.type : "";
+  if (type.toLowerCase() !== "error" && message.error === undefined) return null;
+  const said = [message.code, message.description, message.message, message.error]
+    .filter((value) => typeof value === "string" && value.length > 0)
+    .join(":");
+  return `provider_error${said ? `:${said.slice(0, 160)}` : ""}`;
+}
+
 /** The slice of a Workers WebSocket this uses (the provider's, from the binding). */
 interface ProviderSocket {
   accept(): void;
   send(data: ArrayBuffer | string): void;
   close(code?: number, reason?: string): void;
   addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
-  addEventListener(type: "close" | "error", listener: () => void): void;
+  addEventListener(type: "close", listener: (event: { code?: number; reason?: string }) => void): void;
+  addEventListener(type: "error", listener: (event: { message?: string }) => void): void;
 }
 
 /** Whisper for chunks, plus Flux for `stream()`. */
@@ -97,17 +118,29 @@ export function createWorkersAiStreamTranscriber(ai: AiBinding): Transcriber {
       const whenClosed = new Promise<void>((resolve) => {
         closed = resolve;
       });
+      const onEnd = (detail: string): void => {
+        closed();
+        if (!finished) opts.onError(detail);
+        finished = true;
+      };
       socket.addEventListener("message", (event) => {
+        const problem = fluxProblem(event.data);
+        if (problem) {
+          onEnd(problem);
+          try {
+            socket.close(1011, "provider_error");
+          } catch {
+            // already closing
+          }
+          return;
+        }
         const segment = read(event.data);
         if (segment) opts.onSegment(segment);
       });
-      const onEnd = (): void => {
-        closed();
-        if (!finished) opts.onError();
-        finished = true;
-      };
-      socket.addEventListener("close", onEnd);
-      socket.addEventListener("error", onEnd);
+      socket.addEventListener("close", (event) =>
+        onEnd(`closed:${event.code ?? "?"}${event.reason ? `:${String(event.reason).slice(0, 120)}` : ""}`),
+      );
+      socket.addEventListener("error", (event) => onEnd(`error${event.message ? `:${String(event.message).slice(0, 120)}` : ""}`));
 
       return {
         send(pcm) {

@@ -20,7 +20,7 @@ import { coveredShare, nextLiveSeq } from "@meetings-worker/live/coverage";
 import { encodeWav, PcmWindower, WAV_HEADER_BYTES } from "@meetings-worker/live/pcm";
 import { MeetingSession, type LiveRuntime } from "@meetings-worker/live/session";
 import { route } from "@meetings-worker/router";
-import { createFluxReader } from "@meetings-worker/stt/workers-ai-stream";
+import { createFluxReader, fluxProblem } from "@meetings-worker/stt/workers-ai-stream";
 import { resolveLiveProvider } from "@meetings-worker/stt/stream";
 import type { Transcriber, TranscriptionResult } from "@meetings-worker/stt/transcriber";
 import { sweep } from "@meetings-worker/sweeper";
@@ -714,6 +714,53 @@ describe("live providers", () => {
       [1000, 2500, "hello"],
       [2500, 5000, ""],
     ]);
+  });
+
+  it("KG-7: a stream that dies mid-turn hands its unfinalised audio to the windows, with the reason", async () => {
+    const meeting = await createMeeting();
+    let options: Parameters<NonNullable<Transcriber["stream"]>>[0] | null = null;
+    const windowed: number[] = [];
+    world.env.MEETINGS_LIVE_PROVIDER = "workers-ai-stream";
+    world.env.TRANSCRIBER = {
+      transcribe: (audio: ArrayBuffer) => {
+        windowed.push(audio.byteLength);
+        return Promise.resolve({ segments: [{ startMs: 0, endMs: 1, text: "from the window" }] });
+      },
+      stream: (opts) => {
+        options = opts;
+        return Promise.resolve({ send: () => undefined, finish: () => Promise.resolve() });
+      },
+    };
+    const writer = (await openLive(meeting)).socket!;
+    await sendAudio(meeting, writer, tone(2_000));
+    options!.onSegment({ startMs: 0, endMs: 1_000, text: "first turn", final: true });
+    await settle();
+    await sendAudio(meeting, writer, tone(4_000));
+    // Flux closes before finalising 1–6 s.
+    options!.onError("closed:1011:test");
+    await settle();
+    await objectOf(meeting).webSocketMessage(writer as unknown as WebSocket, JSON.stringify({ type: "stop" }));
+    await settle();
+    expect(writer.messages().find((m) => m.type === "error")).toEqual({
+      type: "error",
+      code: "transcription_failed",
+      detail: "closed:1011:test",
+    });
+    const rows = liveRows(meeting).map((r) => [r.start_ms, r.end_ms, r.text]);
+    expect(rows[0]).toEqual([0, 1000, "first turn"]);
+    // Nothing between the last final (1 s) and the end of the audio (6 s) is lost.
+    expect(rows.slice(1).map((r) => r[0])[0]).toBe(1000);
+    expect(rows[rows.length - 1]![1]).toBe(6000);
+    expect(rows.some((r) => r[2] === "from the window")).toBe(true);
+    expect(windowed.length).toBeGreaterThan(0);
+  });
+
+  it("KG-7: a Flux error message ends the stream with its reason", () => {
+    expect(fluxProblem(JSON.stringify({ type: "Error", code: "BAD_AUDIO", description: "unsupported" }))).toBe(
+      "provider_error:BAD_AUDIO:unsupported",
+    );
+    expect(fluxProblem(JSON.stringify({ event: "Update", transcript: "hi" }))).toBeNull();
+    expect(fluxProblem("not json")).toBeNull();
   });
 });
 
