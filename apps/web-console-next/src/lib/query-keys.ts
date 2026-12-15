@@ -31,6 +31,12 @@ export const qk = {
   meetingByPage: (orgId: string, pageId: string) => ["meetings", orgId, "page", pageId] as const,
   /** The workspace's meeting templates, built-ins first (KG-8). */
   meetingTemplates: (orgId: string) => ["meetings", orgId, "templates"] as const,
+  /** KG-15: the member's meeting for a calendar event (`provider:eventId`). */
+  meetingByCalendarEvent: (orgId: string, key: string) => ["meetings", orgId, "calendar-event", key] as const,
+  /** KG-15: the member's own calendar connections. */
+  calendarAccounts: (orgId: string) => ["calendar", orgId, "accounts"] as const,
+  /** KG-15: the member's events of one day (`YYYY-MM-DD`, local). */
+  calendarEvents: (orgId: string, day: string) => ["calendar", orgId, "events", day] as const,
   /** A meeting's transcript, cursor-paged. */
   transcript: (orgId: string, meetingId: string) => ["meetings", orgId, "transcript", meetingId] as const,
 };

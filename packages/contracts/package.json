@@ -26,6 +26,7 @@
     "./billing": "./src/billing.ts",
     "./notifications": "./src/notifications.ts",
     "./integrations": "./src/integrations.ts",
+    "./calendar": "./src/calendar.ts",
     "./idempotency": "./src/idempotency.ts"
   },
   "scripts": {

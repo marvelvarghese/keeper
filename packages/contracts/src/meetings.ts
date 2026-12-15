@@ -5,6 +5,8 @@
 // about the meeting. A meeting the actor may not see, and one that does not
 // exist, answer with the same 404 `not_found`.
 
+import type { MeetingCalendarEvent } from "./calendar.js";
+
 /** Where a meeting is in its life: recorded, then transcribed, then ready. */
 export const MEETING_STATES = ["idle", "recording", "transcribing", "ready", "failed"] as const;
 
@@ -44,6 +46,8 @@ export interface PublicMeeting {
   language: string | null;
   /** Public subject id of the actor (`usr_…`, or a service principal's). */
   createdBy: string;
+  /** The calendar event the meeting was made from (KG-15), else null. */
+  calendarEvent: MeetingCalendarEvent | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -83,6 +87,13 @@ export interface CreateMeetingRequest {
   title?: string;
   /** Create the meeting's page under this page (`pg_…`); default is the top level. */
   parentId?: string;
+  /**
+   * The calendar event this meeting is for (KG-15). One meeting per member
+   * and event: a second create for the same event answers 409 `conflict`
+   * with the existing meeting's id in `details.meetingId`. Find it first
+   * with `GET …/meetings?calendarEvent=<provider>:<eventId>`.
+   */
+  calendarEvent?: MeetingCalendarEvent;
 }
 
 /** `PATCH …/meetings/{id}` (KG-8): the meeting's default template; null clears it (General). */
@@ -105,7 +116,9 @@ export interface GetMeetingResponse {
 /**
  * `GET …/meetings` lists newest first. With `?pageId=pg_…` (KG-5) it answers
  * the meeting that page holds as a list of zero or one (`nextCursor` null):
- * how the app tells a meeting page from an ordinary one.
+ * how the app tells a meeting page from an ordinary one. With
+ * `?calendarEvent=<provider>:<eventId>` (KG-15) it answers the actor's own
+ * meeting for that event, again as zero or one.
  */
 export interface ListMeetingsResponse {
   /** Newest first. */

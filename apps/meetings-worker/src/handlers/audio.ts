@@ -188,7 +188,7 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
       // Already transcribed (a retried upload whose answer was lost): the
       // same seq again is the same chunk. Its body is not kept.
       await request.body?.cancel().catch(() => undefined);
-      const data: UploadAudioChunkResponse = { chunk: toPublicChunk(existing.value), meeting: toPublicMeeting(meeting) };
+      const data: UploadAudioChunkResponse = { chunk: toPublicChunk(existing.value), meeting: toPublicMeeting(meeting, ctx.actor.subjectId) };
       return successResponse(data, requestId, 200);
     }
 
@@ -222,7 +222,7 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
       if (put.value.kind === "closed") return meetingClosed(requestId, put.value.meeting);
       const data: UploadAudioChunkResponse = {
         chunk: toPublicChunk(put.value.chunk),
-        meeting: toPublicMeeting(put.value.meeting),
+        meeting: toPublicMeeting(put.value.meeting, ctx.actor.subjectId),
       };
       return successResponse(data, requestId, 200);
     }
@@ -238,7 +238,7 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
       ctx.waitUntil(transcribeUploadedChunk(deps, chunk, put.value.meeting.language).catch(() => undefined));
     }
 
-    const data: UploadAudioChunkResponse = { chunk: toPublicChunk(chunk), meeting: toPublicMeeting(put.value.meeting) };
+    const data: UploadAudioChunkResponse = { chunk: toPublicChunk(chunk), meeting: toPublicMeeting(put.value.meeting, ctx.actor.subjectId) };
     return successResponse(data, requestId, existing.value ? 200 : 201);
   });
 }
@@ -282,7 +282,7 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
 
     const after = await repo.getMeetingById(orgId, meetingId);
     if (!after.ok) return unavailable(requestId);
-    const data: StopMeetingResponse = { meeting: toPublicMeeting(after.value) };
+    const data: StopMeetingResponse = { meeting: toPublicMeeting(after.value, ctx.actor.subjectId) };
     return successResponse(data, requestId, 202);
   });
 }

@@ -97,6 +97,7 @@ const SAMPLE_MEETING: PublicMeeting = {
   endedAt: "2026-12-14T09:30:00.000Z",
   language: null,
   createdBy: WRITE_CONNECTION.userId,
+  calendarEvent: null,
   createdAt: "2026-12-14T08:59:00.000Z",
   updatedAt: "2026-12-14T09:31:00.000Z",
 };

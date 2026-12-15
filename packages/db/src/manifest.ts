@@ -255,5 +255,23 @@ export const manifest: MigrationManifest = {
       description:
         "Page documents record the highest editor schema version that wrote them (kp_page_docs.schema_version, default 1), so pages-worker can refuse a save from an older app (409 schema_too_new) before it deletes a block type it does not know",
     },
+    {
+      id: "280_integrations_calendar_accounts",
+      context: "integrations",
+      path: "280_integrations_calendar_accounts/up.sql",
+      checksum:
+        "a8a50e0dc7300796cf8791bf3aad80e003f3b1b5bed8cc416d3977af01a743fc",
+      description:
+        "A member's read-only calendar connection per workspace and provider (integrations_calendar_accounts): pending with a single-use state hash during OAuth, then active with the refresh token encrypted (keeper-meetings KG-15)",
+    },
+    {
+      id: "290_meetings_calendar_event",
+      context: "meetings",
+      path: "290_meetings_calendar_event/up.sql",
+      checksum:
+        "8676ece3ccb62325f53bb1838f4a21cb4356850845efc4813257d0def417caca",
+      description:
+        "Meetings remember the calendar event they were made from (kg_meetings.calendar_event_key, provider:eventId, one live meeting per member) so Take notes on the same event opens the same page (keeper-meetings KG-15)",
+    },
   ],
 };

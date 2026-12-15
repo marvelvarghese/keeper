@@ -141,6 +141,7 @@ function meetingOf(id: string, pageId: string, state: PublicMeeting["state"] = "
     endedAt: null,
     language: null,
     createdBy: USR,
+    calendarEvent: null,
     createdAt: "2026-12-16T00:00:00.000Z",
     updatedAt: "2026-12-16T00:00:00.000Z",
   };
@@ -659,6 +660,7 @@ describe("the meeting on this device", () => {
       title: "Meeting 2026-12-16",
       state: "idle",
       createdBy: USR,
+      calendarEvent: null,
       createdAt: "2026-12-16T09:00:00.000Z",
     });
     expect(overlayMeeting(null, [create, chunk(0)], pageId)?.state).toBe("recording");

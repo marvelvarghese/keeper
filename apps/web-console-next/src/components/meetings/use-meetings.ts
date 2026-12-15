@@ -4,7 +4,10 @@ import * as React from "react";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import type { AuthUser } from "@saas/contracts/auth";
+import type { CalendarEvent } from "@saas/contracts/calendar";
 import type { GetTranscriptResponse, PublicMeeting, PublicMeetingTemplate } from "@saas/contracts/meetings";
+import { markUnsent, unsentRegistry } from "@/components/app/use-device-sync";
+import { attendeesLine, meetingCalendarEvent, meetingTitleFor, requestRecordOnOpen } from "@/lib/calendar";
 import { useToast } from "@/components/ui/toast";
 import { defaultMeetingTitle, localMeeting, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import { orderTemplates } from "@/lib/meetings/templates";
@@ -127,35 +130,61 @@ export function useTranscript(orgId: string, meetingId: string, enabled: boolean
  * and the deterministic seed (KN-1, KN-3), then a `meeting.create` with a
  * client `mtg_` id attached to it — online or not, so a meeting made offline
  * is made the same way as one made online. The page opens at once.
+ *
+ * KG-15: `from.event` makes it the meeting of a calendar event: titled from
+ * the event, with an Attendees line, remembering the event; `from.record`
+ * starts recording as the page opens (through Record, so the consent notice
+ * still shows the first time).
  */
+export interface CreateMeetingFrom {
+  event: CalendarEvent;
+  record?: boolean;
+}
+
 export function useCreateMeeting(orgId: string, workspaceSlug: string) {
   const qc = useQueryClient();
   const router = useRouter();
   const { toast } = useToast();
   const busy = React.useRef(false);
 
-  return React.useCallback(async (): Promise<PublicMeeting | null> => {
+  return React.useCallback(async (from?: CreateMeetingFrom): Promise<PublicMeeting | null> => {
     if (busy.current) return null;
     busy.current = true;
     const outbox = outboxFor(orgId);
     const pageId = newClientPageId();
     const meetingId = newClientMeetingId();
     const now = new Date();
-    const title = defaultMeetingTitle(now);
+    const title = from ? meetingTitleFor(from.event) : defaultMeetingTitle(now);
+    const calendarEvent = from ? meetingCalendarEvent(from.event) : undefined;
+    const firstLines = from ? [attendeesLine(from.event)].filter((l): l is string => l !== null) : [];
     const userId = qc.getQueryData<AuthUser>(qk.profile())?.id ?? null;
     const pageOp: OutboxOp = { kind: "page.create", id: pageId, parentId: null, title };
     try {
       if (!outbox) throw new Error("no outbox");
       const page = localPageRecord({ id: pageId, orgId, parentId: null, title, userId, now: now.toISOString() });
       applyOptimistic(qc, orgId, pageOp, { page });
-      const meeting = localMeeting({ id: meetingId, pageId, title, userId, createdAt: now.toISOString() });
+      const meeting = localMeeting({
+        id: meetingId,
+        pageId,
+        title,
+        userId,
+        createdAt: now.toISOString(),
+        calendarEvent: calendarEvent ?? null,
+      });
       qc.setQueryData(qk.meetingByPage(orgId, pageId), meeting);
       // The device copy is seeded before the page opens, so it opens offline.
-      await Promise.all([
+      const [, seeded] = await Promise.all([
         outbox.enqueue(pageOp, { label: title }),
-        userId ? seedLocalPage(userId, orgId, pageId).catch(() => false) : Promise.resolve(false),
+        userId ? seedLocalPage(userId, orgId, pageId, firstLines).catch(() => false) : Promise.resolve(false),
       ]);
-      await outbox.enqueue({ kind: "meeting.create", id: meetingId, pageId }, { label: title });
+      // The Attendees line is the member's to send, like any typing.
+      if (seeded && userId && firstLines.length > 0) markUnsent(unsentRegistry(userId, orgId), pageId, true);
+      await outbox.enqueue(
+        calendarEvent ? { kind: "meeting.create", id: meetingId, pageId, calendarEvent } : { kind: "meeting.create", id: meetingId, pageId },
+        { label: title },
+      );
+      if (from) qc.setQueryData(qk.meetingByCalendarEvent(orgId, from.event.key), meeting);
+      if (from?.record) requestRecordOnOpen(pageId);
       void qc.invalidateQueries({ queryKey: qk.meetings(orgId), refetchType: "none" });
       router.push(pagePath(workspaceSlug, pageId));
       return meeting;

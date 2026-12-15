@@ -279,7 +279,7 @@ export async function handleUpdateMeeting(ctx: RouteContext, meetingId: Uuid): P
     }
     const updated = await repo.setMeetingTemplate(orgId, meetingId, templateId, new Date());
     if (!updated.ok) return updated.error.kind === "not_found" ? notFoundResponse(requestId) : unavailable(requestId);
-    const data: UpdateMeetingResponse = { meeting: toPublicMeeting(updated.value) };
+    const data: UpdateMeetingResponse = { meeting: toPublicMeeting(updated.value, ctx.actor.subjectId) };
     return successResponse(data, requestId);
   });
 }

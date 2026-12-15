@@ -35,6 +35,11 @@ export interface ListMeetingsQuery {
    * {@link MeetingsClient.getByPage}.
    */
   pageId?: string;
+  /**
+   * The caller's own meeting for this calendar event (`<provider>:<eventId>`,
+   * KG-15), as zero or one. See {@link MeetingsClient.getByCalendarEvent}.
+   */
+  calendarEvent?: string;
 }
 
 /**
@@ -107,6 +112,7 @@ export class MeetingsClient {
     if (query.limit !== undefined) params.limit = query.limit;
     if (query.cursor !== undefined) params.cursor = query.cursor;
     if (query.pageId !== undefined) params.pageId = query.pageId;
+    if (query.calendarEvent !== undefined) params.calendarEvent = query.calendarEvent;
     return this.transport.request<ListMeetingsResponse>(
       { method: "GET", path: `${orgPath(orgId)}/meetings`, query: params },
       opts,
@@ -123,6 +129,19 @@ export class MeetingsClient {
     const res = await this.list(orgId, { pageId }, opts);
     // A server without the filter answers the whole list: only this page's meeting counts.
     return res.meetings.find((m) => m.pageId === pageId) ?? null;
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/meetings?calendarEvent=…
+   *
+   * The caller's meeting made from the calendar event `key`
+   * (`<provider>:<eventId>`, KG-15), or null.
+   */
+  async getByCalendarEvent(orgId: string, key: string, opts: RequestOptions = {}): Promise<PublicMeeting | null> {
+    const res = await this.list(orgId, { calendarEvent: key }, opts);
+    const event = (m: PublicMeeting): string | null =>
+      m.calendarEvent ? `${m.calendarEvent.provider}:${m.calendarEvent.eventId}` : null;
+    return res.meetings.find((m) => event(m) === key) ?? null;
   }
 
   /**

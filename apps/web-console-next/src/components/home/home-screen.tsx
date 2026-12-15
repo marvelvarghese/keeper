@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useFrame } from "@/components/app/frame-context";
 import { formatToday, greetingLine } from "@/lib/greeting";
+import { HomeCalendar } from "./home-calendar";
 import { HomePages, NewPageButton, useHomePages } from "./home-pages";
 import { HomeView } from "./home-view";
 
@@ -23,7 +24,8 @@ function useNow(): Date {
 
 /**
  * Home: a greeting by the reader's own clock and today's date, "New page",
- * "Recently visited" and "Favorites"; in a workspace with no pages yet, the
+ * "Today's meetings" from the member's calendar (KG-15), "Recently visited"
+ * and "Favorites"; in a workspace with no pages yet, the
  * greeting and "Create your first page".
  */
 export function HomeScreen() {
@@ -36,6 +38,7 @@ export function HomeScreen() {
       date={formatToday(now)}
       actions={pages.empty ? undefined : <NewPageButton onClick={pages.create} />}
     >
+      <HomeCalendar now={now} />
       <HomePages state={pages} />
     </HomeView>
   );

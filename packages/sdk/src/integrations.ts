@@ -17,6 +17,17 @@ import type {
   RevokeIntegrationResponse,
 } from "@saas/contracts/integrations";
 
+import type {
+  CalendarProviderId,
+  CompleteCalendarRequest,
+  CompleteCalendarResponse,
+  ConnectCalendarRequest,
+  ConnectCalendarResponse,
+  DisconnectCalendarResponse,
+  ListCalendarAccountsResponse,
+  ListCalendarEventsResponse,
+} from "@saas/contracts/calendar";
+
 import type { Transport, RequestOptions } from "./transport.js";
 
 /**
@@ -26,7 +37,12 @@ import type { Transport, RequestOptions } from "./transport.js";
  * Maps to `apps/integrations-worker` via the api-edge `integrations-facade`.
  */
 export class IntegrationsClient {
-  constructor(private readonly transport: Transport) {}
+  /** The caller's own read-only calendar (KG-15): `client.integrations.calendar`. */
+  readonly calendar: CalendarClient;
+
+  constructor(private readonly transport: Transport) {
+    this.calendar = new CalendarClient(transport);
+  }
 
   /** GET /v1/organizations/:orgId/integrations */
   list(orgId: string, opts: RequestOptions = {}): Promise<ListIntegrationsResponse> {
@@ -227,6 +243,72 @@ export class IntegrationsClient {
         method: "DELETE",
         path: `/v1/organizations/${encodeURIComponent(orgId)}/integrations/${encodeURIComponent(connectionId)}`,
       },
+      opts,
+    );
+  }
+}
+
+/**
+ * The caller's own read-only calendar connections (keeper-meetings KG-15).
+ * Each member connects their own; nothing here reads anyone else's.
+ */
+export class CalendarClient {
+  constructor(private readonly transport: Transport) {}
+
+  private base(orgId: string): string {
+    return `/v1/organizations/${encodeURIComponent(orgId)}/integrations/calendar`;
+  }
+
+  /** GET /v1/organizations/:orgId/integrations/calendar */
+  accounts(orgId: string, opts: RequestOptions = {}): Promise<ListCalendarAccountsResponse> {
+    return this.transport.request<ListCalendarAccountsResponse>({ method: "GET", path: this.base(orgId) }, opts);
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/integrations/calendar/:provider/connect
+   *
+   * Answers the provider's consent URL; open it in a popup. The provider
+   * returns the browser to the app's `CALENDAR_CONNECTED_PATH`, where
+   * {@link CalendarClient.complete} finishes with the PKCE verifier.
+   */
+  connect(
+    orgId: string,
+    provider: CalendarProviderId,
+    body: ConnectCalendarRequest,
+    opts: RequestOptions = {},
+  ): Promise<ConnectCalendarResponse> {
+    return this.transport.request<ConnectCalendarResponse>(
+      { method: "POST", path: `${this.base(orgId)}/${encodeURIComponent(provider)}/connect`, body },
+      opts,
+    );
+  }
+
+  /** POST /v1/organizations/:orgId/integrations/calendar/:provider/complete — as the member who started it. */
+  complete(
+    orgId: string,
+    provider: CalendarProviderId,
+    body: CompleteCalendarRequest,
+    opts: RequestOptions = {},
+  ): Promise<CompleteCalendarResponse> {
+    return this.transport.request<CompleteCalendarResponse>(
+      { method: "POST", path: `${this.base(orgId)}/${encodeURIComponent(provider)}/complete`, body },
+      opts,
+    );
+  }
+
+  /** DELETE /v1/organizations/:orgId/integrations/calendar/:provider — deletes the stored token. */
+  disconnect(orgId: string, provider: CalendarProviderId, opts: RequestOptions = {}): Promise<DisconnectCalendarResponse> {
+    return this.transport.request<DisconnectCalendarResponse>(
+      { method: "DELETE", path: `${this.base(orgId)}/${encodeURIComponent(provider)}` },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/integrations/calendar/events?from=&to= (at most eight days). */
+  events(orgId: string, window: { from: Date | string; to: Date | string }, opts: RequestOptions = {}): Promise<ListCalendarEventsResponse> {
+    const iso = (d: Date | string): string => (typeof d === "string" ? d : d.toISOString());
+    return this.transport.request<ListCalendarEventsResponse>(
+      { method: "GET", path: `${this.base(orgId)}/events`, query: { from: iso(window.from), to: iso(window.to) } },
       opts,
     );
   }

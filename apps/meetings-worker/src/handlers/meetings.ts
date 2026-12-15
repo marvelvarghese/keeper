@@ -17,6 +17,7 @@ import { parseMeetingPublicId, pagePublicId, parsePagePublicId } from "../ids.js
 import { canReadPage, createPage, trashPage } from "../pages-client.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
 import { toPublicMeeting } from "../present.js";
+import { parseMeetingCalendarEvent } from "../calendar-event.js";
 
 /** What the router hands every handler. */
 export interface RouteContext {
@@ -120,10 +121,25 @@ function meetingIdTaken(requestId: string): Response {
  * `existing`, a meeting of this organization, is a replay when it attaches
  * the same page (200, the meeting as it is now); anything else is a clash.
  */
-function replayOrClash(existing: Meeting, pageId: Uuid | null, requestId: string): Response {
+function replayOrClash(existing: Meeting, pageId: Uuid | null, requestId: string, viewer: string): Response {
   if (pageId === null || existing.pageId !== pageId) return meetingIdTaken(requestId);
-  const data: CreateMeetingResponse = { meeting: toPublicMeeting(existing) };
+  const data: CreateMeetingResponse = { meeting: toPublicMeeting(existing, viewer) };
   return successResponse(data, requestId, 200);
+}
+
+/**
+ * KG-15: one meeting per member and calendar event. 204 when the event has
+ * none yet; 409 naming the meeting that has it, so the app can open it.
+ */
+async function calendarEventTaken(repo: MeetingsRepository, ctx: RouteContext, key: string): Promise<Response> {
+  const found = await repo.getMeetingByCalendarEvent(ctx.orgId, ctx.actor.subjectId, key);
+  if (found.ok) {
+    return errorResponse("conflict", "You already have a meeting for this event", 409, ctx.requestId, {
+      meetingId: toPublicMeeting(found.value, ctx.actor.subjectId).id,
+      pageId: pagePublicId(found.value.pageId),
+    });
+  }
+  return found.error.kind === "not_found" ? new Response(null, { status: 204 }) : unavailable(ctx.requestId);
 }
 
 export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> {
@@ -159,9 +175,16 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
     if (title !== undefined) fields.title = ["Not allowed with pageId: the page has its own title"];
     if (parentId !== undefined) fields.parentId = ["Not allowed with pageId: the page has its own place"];
   }
+  // KG-15: the calendar event the meeting is for, with either kind of create.
+  let calendar: { key: string; event: unknown } | undefined;
+  if (body.calendarEvent !== undefined) {
+    const parsed = parseMeetingCalendarEvent(body.calendarEvent);
+    if (parsed.ok) calendar = { key: parsed.key, event: parsed.event };
+    else fields.calendarEvent = [parsed.reason];
+  }
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
 
-  if (attachPage && clientId) return attachMeeting(ctx, bindings, clientId, attachPage);
+  if (attachPage && clientId) return attachMeeting(ctx, bindings, clientId, attachPage, calendar);
 
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.write"], requestId))) {
     return notFoundResponse(requestId);
@@ -175,6 +198,11 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
       if (existing.ok) return meetingIdTaken(requestId);
       return existing.error.kind === "not_found" ? new Response(null, { status: 204 }) : unavailable(requestId);
     });
+    if (taken.status !== 204) return taken;
+  }
+  if (calendar) {
+    const key = calendar.key;
+    const taken = await withRepository(bindings.db, requestId, (repo) => calendarEventTaken(repo, ctx, key));
     if (taken.status !== 204) return taken;
   }
 
@@ -203,6 +231,7 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
       pageId: pageUuid,
       actor: actor.subjectId,
       createdAt: now,
+      ...(calendar ? { calendarEvent: calendar } : {}),
     });
     if (!inserted.ok) {
       // A client id taken meanwhile (here, or in another organization).
@@ -211,7 +240,7 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
         ? errorResponse("conflict", "The meeting page changed while it was being created; try again", 409, requestId)
         : unavailable(requestId);
     }
-    const data: CreateMeetingResponse = { meeting: toPublicMeeting(inserted.value) };
+    const data: CreateMeetingResponse = { meeting: toPublicMeeting(inserted.value, actor.subjectId) };
     return successResponse(data, requestId, 201);
   });
 
@@ -233,6 +262,7 @@ async function attachMeeting(
   bindings: MeetingRouteEnv,
   meetingId: Uuid,
   pageId: Uuid,
+  calendar: { key: string; event: unknown } | undefined,
 ): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.write", "page.update"], requestId))) {
@@ -244,8 +274,12 @@ async function attachMeeting(
   return withRepository(bindings.db, requestId, async (repo) => {
     // Already made (by this same create, the first time it was sent)?
     const existing = await repo.getMeetingById(orgId, meetingId);
-    if (existing.ok) return replayOrClash(existing.value, pageId, requestId);
+    if (existing.ok) return replayOrClash(existing.value, pageId, requestId, actor.subjectId);
     if (existing.error.kind !== "not_found") return unavailable(requestId);
+    // No one-per-event refusal here: this create comes through the outbox
+    // (offline included), and a refusal would drop the audio recorded for it.
+    // A second meeting for the same event is kept; the lookup answers the
+    // newest. Only the online create below refuses a duplicate.
 
     const inserted = await repo.createMeeting({
       id: meetingId,
@@ -253,9 +287,10 @@ async function attachMeeting(
       pageId,
       actor: actor.subjectId,
       createdAt: new Date(),
+      ...(calendar ? { calendarEvent: calendar } : {}),
     });
     if (inserted.ok) {
-      const data: CreateMeetingResponse = { meeting: toPublicMeeting(inserted.value) };
+      const data: CreateMeetingResponse = { meeting: toPublicMeeting(inserted.value, actor.subjectId) };
       return successResponse(data, requestId, 201);
     }
     if (inserted.error.kind !== "conflict") return unavailable(requestId);
@@ -268,7 +303,7 @@ async function attachMeeting(
     // page, or by a meeting of another organization, which this one must
     // learn nothing of.
     const again = await repo.getMeetingById(orgId, meetingId);
-    if (again.ok) return replayOrClash(again.value, pageId, requestId);
+    if (again.ok) return replayOrClash(again.value, pageId, requestId, actor.subjectId);
     return again.error.kind === "not_found" ? meetingIdTaken(requestId) : unavailable(requestId);
   });
 }
@@ -296,6 +331,26 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
   // an ordinary page costs no error. Like GET /meetings/{id}, it includes a
   // meeting whose page is in the trash, and asks pages-worker whether the
   // actor may open the page.
+  const calendarParam = new URL(ctx.request.url).searchParams.get("calendarEvent");
+  if (calendarParam !== null) {
+    // KG-15: the actor's own meeting for a calendar event, zero or one.
+    if (calendarParam.length === 0 || calendarParam.length > 1100 || !/^(google|microsoft):./.test(calendarParam)) {
+      return validationError(requestId, { calendarEvent: ["Must be provider:eventId"] });
+    }
+    return withRepository(bindings.db, requestId, async (repo) => {
+      const found = await repo.getMeetingByCalendarEvent(orgId, actor.subjectId, calendarParam);
+      const none: ListMeetingsResponse = { meetings: [], nextCursor: null };
+      if (!found.ok) {
+        return found.error.kind === "not_found" ? successResponse(none, requestId) : unavailable(requestId);
+      }
+      // KG-9: a confined agent sees only meetings under its root page.
+      const items = await filterToAgentScope(bindings.db, orgId, actor, [found.value]);
+      if (!items) return unavailable(requestId);
+      const data: ListMeetingsResponse = { meetings: items.map((m) => toPublicMeeting(m, actor.subjectId)), nextCursor: null };
+      return successResponse(data, requestId);
+    });
+  }
+
   const pageParam = new URL(ctx.request.url).searchParams.get("pageId");
   if (pageParam !== null) {
     const pageUuid = parsePagePublicId(pageParam);
@@ -314,7 +369,7 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
         requestId,
       );
       if (!readable) return successResponse(none, requestId);
-      const data: ListMeetingsResponse = { meetings: [toPublicMeeting(found.value)], nextCursor: null };
+      const data: ListMeetingsResponse = { meetings: [toPublicMeeting(found.value, actor.subjectId)], nextCursor: null };
       return successResponse(data, requestId);
     });
   }
@@ -329,7 +384,7 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     const items = await filterToAgentScope(bindings.db, orgId, actor, listed.value.items);
     if (!items) return unavailable(requestId);
     const data: ListMeetingsResponse = {
-      meetings: items.map(toPublicMeeting),
+      meetings: items.map((m) => toPublicMeeting(m, actor.subjectId)),
       nextCursor: nextCursor ? encodeTimeCursor(nextCursor.at, nextCursor.id) : null,
     };
     return successResponse(data, requestId);
@@ -362,7 +417,7 @@ export async function handleGetMeeting(ctx: RouteContext, meetingId: Uuid): Prom
       requestId,
     );
     if (!readable) return notFoundResponse(requestId);
-    const data: GetMeetingResponse = { meeting: toPublicMeeting(found.value) };
+    const data: GetMeetingResponse = { meeting: toPublicMeeting(found.value, actor.subjectId) };
     return successResponse(data, requestId);
   });
 }
