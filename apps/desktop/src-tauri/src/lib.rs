@@ -88,6 +88,19 @@ fn app_url() -> Url {
     Url::parse(raw).expect("KEEPER_APP_URL is a URL (checked by build.rs)")
 }
 
+/// Where the main window opens when no link launched the app. On a phone the
+/// app opens at sign-in, never on the marketing landing page; `/login`
+/// forwards a signed-in person to their workspace. The desktop opens `/`.
+fn app_start(base: &Url) -> Url {
+    #[cfg(mobile)]
+    {
+        if let Ok(login) = base.join("login") {
+            return login;
+        }
+    }
+    base.clone()
+}
+
 /// The app URL a deep link opens, or `None` if it is not one we open.
 fn deep_link_target(base: &Url, link: &Url) -> Option<Url> {
     let path = links::app_path(link.as_str())?;
@@ -295,7 +308,7 @@ pub fn run() {
                 .ok()
                 .flatten()
                 .and_then(|urls| urls.iter().rev().find_map(|u| deep_link_target(&base, u)))
-                .unwrap_or_else(|| base.clone());
+                .unwrap_or_else(|| app_start(&base));
 
             let builder = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::External(start))
                 .initialization_script(shell_marker());

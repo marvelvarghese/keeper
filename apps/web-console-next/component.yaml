@@ -139,4 +139,4 @@ spec:
     surface: web-console-next
     runtime: cloudflare
 # ci: re-trigger web-console after api-edge is live (20260622T142123Z)
-# orun: redeploy KG-13 20261216T020000Z
+# orun: redeploy KG-13 20261216T030000Z
