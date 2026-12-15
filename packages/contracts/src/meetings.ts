@@ -469,6 +469,8 @@ export interface PutEventPrefsRequest {
 
 export interface PutEventPrefsResponse {
   event: PublicEventPrefs | null;
+}
+
 // ── To-dos (KG-27) ───────────────────────────────────────────
 
 /** One of a member's to-dos. */
