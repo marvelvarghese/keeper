@@ -14,6 +14,7 @@ import type {
   PageCrumb,
   PageFile,
   PageFileKind,
+  PageVersionSummary,
   PagedResult,
   PagesRepository,
   PagesResult,
@@ -847,9 +848,18 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             SELECT 1 FROM kp_page_versions WHERE page_id = $2 AND created_at >= $9
           )`;
         }
+        // `via` (migration 240) is named only when set, so every other write
+        // keeps the statement it had before the column existed.
+        let viaColumn = "";
+        let viaValue = "";
+        if (input.version.via !== undefined) {
+          versionParams.push(input.version.via);
+          viaColumn = ", via";
+          viaValue = `, $${versionParams.length}`;
+        }
         statements.push({
-          text: `INSERT INTO kp_page_versions (id, page_id, org_id, actor, actor_type, reason, state_b64, created_at)
-                 SELECT $1, $2, $3, $4, $5, $6, $7, $8${condition}`,
+          text: `INSERT INTO kp_page_versions (id, page_id, org_id, actor, actor_type, reason, state_b64, created_at${viaColumn})
+                 SELECT $1, $2, $3, $4, $5, $6, $7, $8${viaValue}${condition}`,
           params: versionParams,
         });
         // Retention, in the batch that may have added a row: keep the newest
@@ -886,6 +896,31 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           return { ok: false, error: { kind: "conflict", entity: "page_doc" } };
         }
         return internal("Failed to save page document");
+      }
+    },
+
+    async listPageVersions(orgId, pageId, limit): Promise<PagesResult<PageVersionSummary[]>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT id, actor, actor_type, reason, via, created_at FROM kp_page_versions
+           WHERE org_id = $1 AND page_id = $2
+           ORDER BY created_at DESC, id DESC
+           LIMIT $3`,
+          [orgId, pageId, Math.max(1, Math.floor(limit))],
+        );
+        return {
+          ok: true,
+          value: result.rows.map((row) => ({
+            id: String(row.id),
+            actor: String(row.actor),
+            actorType: String(row.actor_type),
+            reason: String(row.reason),
+            via: row.via != null ? String(row.via) : null,
+            createdAt: new Date(String(row.created_at)),
+          })),
+        };
+      } catch {
+        return internal("Failed to list page versions");
       }
     },
 

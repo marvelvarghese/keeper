@@ -149,6 +149,77 @@ export interface TranscriptPage {
   nextAfterSeq: number | null;
 }
 
+// ── Enhance runs (KG-4) ─────────────────────────────────────
+
+/** A `kg_enhance_runs` row. */
+export interface EnhanceRun {
+  id: string;
+  meetingId: string;
+  orgId: string;
+  templateId: string | null;
+  /** `running | succeeded | failed` — not CHECKed in SQL. */
+  state: string;
+  model: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  /** The page version the write made (`ver_…`), when pages-worker returned one. */
+  pageVersion: string | null;
+  error: string | null;
+  /** The top-level blocks the run wrote; empty unless it succeeded. */
+  blockIds: string[];
+  /** SHA-256 of each block as stored, parallel to `blockIds`. */
+  blockHashes: string[];
+  /** Public subject id (`usr_…`), not a UUID. */
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface StartEnhanceRunInput {
+  id: Uuid;
+  orgId: Uuid;
+  meetingId: Uuid;
+  templateId: string | null;
+  model: string;
+  actor: string;
+  now: Date;
+  /**
+   * A run still `running` that started before this is taken as abandoned (its
+   * worker died): it is failed (`abandoned`) and does not block a new one.
+   */
+  staleBefore: Date;
+}
+
+export type StartEnhanceRunOutcome =
+  | { kind: "started"; run: EnhanceRun }
+  /** Another run of the meeting is running; nothing was written. */
+  | { kind: "in_progress" };
+
+export interface SucceedEnhanceRunInput {
+  orgId: Uuid;
+  meetingId: Uuid;
+  runId: Uuid;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  pageVersion: string | null;
+  blockIds: string[];
+  blockHashes: string[];
+  now: Date;
+  /** Recorded in the same batch, only if the run moved to `succeeded`. */
+  usage: ChunkUsage;
+}
+
+export interface FailEnhanceRunInput {
+  orgId: Uuid;
+  runId: Uuid;
+  error: string;
+  model?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  now: Date;
+}
+
 export interface MeetingsRepository {
   /**
    * Insert a meeting in state `idle` for a live page of the organization.
@@ -211,4 +282,24 @@ export interface MeetingsRepository {
   failStuckMeetings(endedBefore: Date, at: Date, limit: number): Promise<MeetingsResult<number>>;
   /** Pending chunks of `failed` meetings: their audio is deleted, not transcribed. */
   listPendingChunksOfFailedMeetings(limit: number): Promise<MeetingsResult<AudioChunk[]>>;
+
+  // ── Enhance runs (KG-4) ──
+  /**
+   * In one D1 batch: fail the meeting's abandoned runs (running since before
+   * `staleBefore`), then insert a `running` run unless another is running.
+   */
+  startEnhanceRun(input: StartEnhanceRunInput): Promise<MeetingsResult<StartEnhanceRunOutcome>>;
+  /**
+   * In one D1 batch: `running` → `succeeded` with the tokens and the blocks,
+   * and the usage record, keyed so it is recorded once. `false` when the run
+   * was not running (nothing written).
+   */
+  succeedEnhanceRun(input: SucceedEnhanceRunInput): Promise<MeetingsResult<boolean>>;
+  /** `running` → `failed` with an error code. `false` when it was not running. */
+  failEnhanceRun(input: FailEnhanceRunInput): Promise<MeetingsResult<boolean>>;
+  getEnhanceRun(orgId: Uuid, runId: Uuid): Promise<MeetingsResult<EnhanceRun>>;
+  /** The meeting's newest `succeeded` run, or null. */
+  getLatestSucceededEnhanceRun(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<EnhanceRun | null>>;
+  /** The meeting's runs, newest first. */
+  listEnhanceRuns(orgId: Uuid, meetingId: Uuid, limit: number): Promise<MeetingsResult<EnhanceRun[]>>;
 }

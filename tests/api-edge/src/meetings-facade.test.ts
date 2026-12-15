@@ -169,6 +169,8 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/audio/1`,
     `${BASE}/meetings/${MEETING}/stop`,
     `${BASE}/meetings/${MEETING}/transcript`,
+    `${BASE}/meetings/${MEETING}/enhance`,
+    `${BASE}/meetings/${MEETING}/enhance-runs`,
   ])("matches %s", (path) => {
     expect(isMeetingsRoute(path)).toBe(true);
   });
@@ -180,7 +182,9 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/audio/`,
     `${BASE}/meetings/${MEETING}/audio/1/x`,
     `${BASE}/meetings/${MEETING}/stop/`,
-    `${BASE}/meetings/${MEETING}/enhance`,
+    `${BASE}/meetings/${MEETING}/enhance/`,
+    `${BASE}/meetings/${MEETING}/enhance/x`,
+    `${BASE}/meetings/${MEETING}/enhance-runs/x`,
     `${BASE}/meetingsx`,
     `/v1/meetings`,
     `/v1/organizations/meetings`,
@@ -223,6 +227,8 @@ const ROUTE_CASES = [
   { name: "get a meeting", method: "GET", path: `${BASE}/meetings/${MEETING}` },
   { name: "stop a meeting", method: "POST", path: `${BASE}/meetings/${MEETING}/stop` },
   { name: "read a transcript", method: "GET", path: `${BASE}/meetings/${MEETING}/transcript?limit=100` },
+  { name: "enhance a meeting", method: "POST", path: `${BASE}/meetings/${MEETING}/enhance`, body: JSON.stringify({ confirm: true }) },
+  { name: "list enhance runs", method: "GET", path: `${BASE}/meetings/${MEETING}/enhance-runs` },
 ] as const;
 
 describe("handleMeetingsRoute forwarding", () => {
@@ -274,6 +280,7 @@ describe("handleMeetingsRoute forwarding", () => {
         headers: {
           "x-agent-connection-id": "agc_0123456789abcdef0123456789abcdef",
           "x-actor-subject-id": "usr_forged",
+          "x-internal-caller": "meetings-worker",
         },
       }),
       { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
@@ -282,6 +289,7 @@ describe("handleMeetingsRoute forwarding", () => {
     );
     const forwarded = new Headers(calls[0]!.init.headers as HeadersInit);
     expect(forwarded.get("x-agent-connection-id")).toBeNull();
+    expect(forwarded.get("x-internal-caller")).toBeNull();
     expect(forwarded.get("x-actor-subject-id")).toBe("usr_abc123");
   });
 
@@ -484,7 +492,7 @@ describe("the edge entry dispatches meetings routes", () => {
     expect(pageCalls).toHaveLength(0);
   });
 
-  it.each([`${BASE}/meetings/${MEETING}/audio`, `${BASE}/meetings/${MEETING}/enhance`])(
+  it.each([`${BASE}/meetings/${MEETING}/audio`, `${BASE}/meetings/${MEETING}/enhance/x`])(
     "404s the unknown path %s at the edge",
     async (path) => {
       const { fetcher: identity, calls: identityCalls } = createIdentityFetcher();
@@ -663,5 +671,77 @@ describe("meetings audio upload at the edge", () => {
     });
     expect(response.status).toBe(201);
     expect(calls).toHaveLength(1);
+  });
+});
+
+// ── Enhance (KG-4) ───────────────────────────────────────────
+
+const ENHANCE_PATH = `${BASE}/meetings/${MEETING}/enhance`;
+
+describe("meetings Enhance at the edge", () => {
+  it("counts POST …/enhance in meetings_enhance, and the runs list in meetings", () => {
+    expect(meetingsRouteFamily(ENHANCE_PATH, "POST")).toBe("meetings_enhance");
+    expect(meetingsRouteFamily(`${BASE}/meetings/${MEETING}/enhance-runs`, "GET")).toBe("meetings");
+  });
+
+  it("the meetings_enhance family is 10 a minute per token and 100 per organization", () => {
+    expect(__rateLimitConfigForTest.meetings_enhance).toEqual({
+      identity: { limit: 10, windowSec: 60 },
+      org: { limit: 100, windowSec: 60 },
+    });
+  });
+
+  it("answers 405 to GET …/enhance and POST …/enhance-runs", async () => {
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher();
+    const env: Env = { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" };
+    expect((await handleMeetingsRoute(makeRequest("GET", ENHANCE_PATH), env, "r", ENHANCE_PATH)).status).toBe(405);
+    const runs = `${BASE}/meetings/${MEETING}/enhance-runs`;
+    expect((await handleMeetingsRoute(makeRequest("POST", runs), env, "r", runs)).status).toBe(405);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("stops Enhance at 10 a minute per token while other meetings routes still answer", async () => {
+    const kv = createFakeKv();
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({}));
+    const env: Env = { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" };
+    const realNow = Date.now;
+    const frozen = realNow();
+    Date.now = () => frozen;
+    try {
+      let last: Response | null = null;
+      for (let i = 0; i < 11; i++) {
+        last = await handleMeetingsRoute(makeRequest("POST", ENHANCE_PATH, { body: "{}" }), env, "r", ENHANCE_PATH);
+        if (i === 0) {
+          expect(last.headers.get("X-RateLimit-Limit-identity")).toBe("10");
+          expect(kv.store.has(`rl:v1:org:meetings_enhance:${ORG}`)).toBe(true);
+        }
+      }
+      expect(calls).toHaveLength(10);
+      expect(last!.status).toBe(429);
+      const get = await handleMeetingsRoute(
+        makeRequest("GET", `${BASE}/meetings/${MEETING}`),
+        env,
+        "r",
+        `${BASE}/meetings/${MEETING}`,
+      );
+      expect(get.status).toBe(200);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  it("never forwards a client's x-internal-caller, so an outside request is never attributed as meetings-worker", async () => {
+    const { fetcher: identity } = createIdentityFetcher("usr_abc123");
+    const { fetcher: meetings, calls } = createFakeFetcher();
+    await handleMeetingsRoute(
+      makeRequest("POST", ENHANCE_PATH, { body: "{}", headers: { "x-internal-caller": "meetings-worker" } }),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
+      "req_edge_1",
+      ENHANCE_PATH,
+    );
+    const forwarded = new Headers(calls[0]!.init.headers as HeadersInit);
+    expect(forwarded.get("x-internal-caller")).toBeNull();
   });
 });

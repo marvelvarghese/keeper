@@ -1,4 +1,5 @@
 import type { AudioStore } from "./audio/store.js";
+import type { NotesModel } from "./llm/model.js";
 import type { AiBinding, Transcriber } from "./stt/transcriber.js";
 
 export interface Env {
@@ -15,9 +16,21 @@ export interface Env {
   AI?: AiBinding;
   /** `workers-ai` (default) or `fake` (never in stage or prod). */
   MEETINGS_STT_PROVIDER?: string;
+  /** `anthropic` (default) or `fake` (never in stage or prod). KG-4. */
+  MEETINGS_LLM_PROVIDER?: string;
+  /** The model Enhance asks for; default `claude-opus-5-5`. */
+  MEETINGS_LLM_MODEL?: string;
+  /**
+   * The LLM provider's API key: a runtime secret the owner sets with
+   * `orun secrets set MEETINGS_LLM_API_KEY`. Read by name only, never logged.
+   * Absent → Enhance answers 503 `llm_not_configured`.
+   */
+  MEETINGS_LLM_API_KEY?: string;
   ENVIRONMENT: string;
   /** Test seam: replaces the R2-backed store built from `AUDIO`. */
   AUDIO_STORE?: AudioStore;
   /** Test seam: replaces the transcriber `MEETINGS_STT_PROVIDER` selects. */
   TRANSCRIBER?: Transcriber;
+  /** Test seam: replaces the notes model `MEETINGS_LLM_PROVIDER` selects. */
+  NOTES_MODEL?: NotesModel;
 }

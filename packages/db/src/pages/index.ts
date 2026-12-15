@@ -13,6 +13,7 @@ export type {
   SaveDocInput,
   SaveDocBeforeVersionInput,
   SaveDocVersionInput,
+  PageVersionSummary,
   PageFile,
   PageFileKind,
   CreateFileInput,

@@ -412,6 +412,13 @@ export type {
   UploadAudioChunkResponse,
   StopMeetingResponse,
   GetTranscriptResponse,
+  EnhanceRunState,
+  EnhanceRunError,
+  MeetingErrorCode,
+  PublicEnhanceRun,
+  EnhanceMeetingRequest,
+  EnhanceMeetingResponse,
+  ListEnhanceRunsResponse,
 } from "@saas/contracts/meetings";
 
 export {
@@ -426,6 +433,12 @@ export {
   MEETING_AUDIO_SECONDS_METRIC,
   TRANSCRIPT_DEFAULT_LIMIT,
   TRANSCRIPT_MAX_LIMIT,
+  ENHANCED_NOTES_HEADING,
+  MEETING_LLM_TOKENS_METRIC,
+  ENHANCE_RUN_STATES,
+  ENHANCE_RUN_ERRORS,
+  ENHANCE_RUNS_LIST_LIMIT,
+  MEETING_ERROR_CODES,
 } from "@saas/contracts/meetings";
 
 export { ERROR_CODES, type ErrorCode } from "@saas/contracts/errors";

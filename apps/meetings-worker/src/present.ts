@@ -1,6 +1,23 @@
-import type { MeetingState, PublicMeeting } from "@saas/contracts/meetings";
-import type { Meeting } from "@saas/db/meetings";
-import { meetingPublicId, pagePublicId } from "./ids.js";
+import type { EnhanceRunState, MeetingState, PublicEnhanceRun, PublicMeeting } from "@saas/contracts/meetings";
+import type { EnhanceRun, Meeting } from "@saas/db/meetings";
+import { enhanceRunPublicId, meetingPublicId, pagePublicId } from "./ids.js";
+
+export function toPublicEnhanceRun(run: EnhanceRun): PublicEnhanceRun {
+  return {
+    id: enhanceRunPublicId(run.id),
+    meetingId: meetingPublicId(run.meetingId),
+    state: run.state as EnhanceRunState,
+    model: run.model,
+    inputTokens: run.inputTokens,
+    outputTokens: run.outputTokens,
+    pageVersion: run.pageVersion,
+    blockIds: run.blockIds,
+    error: run.error,
+    createdBy: run.createdBy,
+    createdAt: run.createdAt.toISOString(),
+    updatedAt: run.updatedAt.toISOString(),
+  };
+}
 
 export function toPublicMeeting(meeting: Meeting): PublicMeeting {
   return {

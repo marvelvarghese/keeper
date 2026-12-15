@@ -19,6 +19,7 @@ import {
   type MergeErrorCode,
 } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
+import { versionPublicId } from "../ids.js";
 import { toPublicBlock } from "../present.js";
 import {
   pageInTrash,
@@ -127,6 +128,7 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
       subjectId: actor.subjectId,
       subjectType: actor.subjectType,
       agentConnectionId: actor.agent?.connectionId,
+      via: actor.via,
     };
     const merged = await mergeUpdate(executor, { orgId, pageId, update, stateVector, actor: mergeActor }, { repo });
     if (!merged.ok) return mergeErrorResponse(merged.error, requestId);
@@ -176,6 +178,7 @@ export async function handleSeedDoc(ctx: RouteContext, pageId: Uuid): Promise<Re
       subjectId: actor.subjectId,
       subjectType: actor.subjectType,
       agentConnectionId: actor.agent?.connectionId,
+      via: actor.via,
     };
     const seeded = await ensureSeeded(executor, { orgId, pageId, actor: mergeActor }, { repo });
     if (!seeded.ok) return mergeErrorResponse(seeded.error, requestId);
@@ -268,6 +271,20 @@ export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promi
     }
     afterBlockId = body.afterBlockId;
   }
+  let replaceBlockIds: string[] | undefined;
+  if (body.replaceBlockIds !== undefined && body.replaceBlockIds !== null) {
+    const ids = body.replaceBlockIds;
+    if (
+      !Array.isArray(ids) ||
+      ids.length > BLOCK_WRITE_MAX_COUNT ||
+      ids.some((id) => typeof id !== "string" || id.length === 0 || id.length > 128)
+    ) {
+      return validationError(requestId, {
+        replaceBlockIds: [`Must be an array of at most ${BLOCK_WRITE_MAX_COUNT} block ids`],
+      });
+    }
+    replaceBlockIds = ids as string[];
+  }
 
   if (!(await isAllowed(bindings, actor, orgId, "page.update", requestId, pageId))) return denied(requestId);
 
@@ -277,14 +294,16 @@ export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promi
       subjectId: actor.subjectId,
       subjectType: actor.subjectType,
       agentConnectionId: actor.agent?.connectionId,
+      via: actor.via,
     };
     const res = await appendBlocks(
       executor,
-      { orgId, pageId, blocks: body.blocks as PageBlockInput[], afterBlockId, actor: mergeActor },
+      { orgId, pageId, blocks: body.blocks as PageBlockInput[], afterBlockId, replaceBlockIds, actor: mergeActor },
       { repo },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
-    return successResponse({ seq: res.value.seq, blockIds: res.value.blockIds }, requestId, 201);
+    const versionId = res.value.versionId ? versionPublicId(res.value.versionId) : null;
+    return successResponse({ seq: res.value.seq, blockIds: res.value.blockIds, versionId }, requestId, 201);
   });
 }
 
@@ -318,6 +337,7 @@ export async function handleUpdateBlock(
       subjectId: actor.subjectId,
       subjectType: actor.subjectType,
       agentConnectionId: actor.agent?.connectionId,
+      via: actor.via,
     };
     const res = await replaceBlock(
       executor,
@@ -348,6 +368,7 @@ export async function handleDeleteBlock(
       subjectId: actor.subjectId,
       subjectType: actor.subjectType,
       agentConnectionId: actor.agent?.connectionId,
+      via: actor.via,
     };
     const res = await deleteBlock(executor, { orgId, pageId, blockId, actor: mergeActor }, { repo });
     if (!res.ok) return mergeErrorResponse(res.error, requestId);

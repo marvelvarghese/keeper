@@ -62,6 +62,7 @@ export type RouteFamily =
   | "pages_doc"
   | "meetings"
   | "meetings_audio"
+  | "meetings_enhance"
   | "files"
   | "files_read"
   | "invitation"
@@ -166,6 +167,18 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   meetings_audio: {
     identity: { limit: 10, windowSec: 60 },
     org: { limit: 600, windowSec: 60 },
+  },
+  // `POST …/meetings/{id}/enhance` (KG-4): each call is one LLM request of up
+  // to a whole transcript in and 16k tokens out, paid per token and metered.
+  // A member enhances a meeting once, maybe re-runs it after editing or a
+  // confirm prompt: 10 a minute per token is several meetings' worth with
+  // retries, and caps a runaway client at ten model calls a minute rather
+  // than the 120 the `meetings` family would allow. The org bucket is 100:
+  // ten people at that rate. (A running run also refuses a second one for the
+  // same meeting with 409, so this bounds work across meetings.)
+  meetings_enhance: {
+    identity: { limit: 10, windowSec: 60 },
+    org: { limit: 100, windowSec: 60 },
   },
   // `POST …/pages/{id}/files`: binary file uploads (up to 50 MiB).
   files: {

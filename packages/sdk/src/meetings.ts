@@ -2,7 +2,10 @@ import {
   MEETING_AUDIO_DURATION_HEADER,
   type CreateMeetingRequest,
   type CreateMeetingResponse,
+  type EnhanceMeetingRequest,
+  type EnhanceMeetingResponse,
   type GetMeetingResponse,
+  type ListEnhanceRunsResponse,
   type GetTranscriptResponse,
   type ListMeetingsResponse,
   type StopMeetingResponse,
@@ -124,6 +127,36 @@ export class MeetingsClient {
     if (query.cursor !== undefined) params.cursor = query.cursor;
     return this.transport.request<GetTranscriptResponse>(
       { method: "GET", path: `${meetingPath(orgId, meetingId)}/transcript`, query: params },
+      opts,
+    );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/meetings/:meetingId/enhance
+   *
+   * Writes Enhanced notes into the meeting's page after the member's notes,
+   * from those notes and the transcript (KG-4). Running it again replaces the
+   * last run's Enhanced notes; if the member edited them it answers 409
+   * `enhanced_notes_edited` — ask, then send again with `{ confirm: true }`.
+   * Other answers: 409 `enhance_in_progress`, 422 `nothing_to_enhance`,
+   * 502 `enhance_failed` (the run says why), 503 `llm_not_configured`.
+   */
+  enhance(
+    orgId: string,
+    meetingId: string,
+    body: EnhanceMeetingRequest = {},
+    opts: RequestOptions = {},
+  ): Promise<EnhanceMeetingResponse> {
+    return this.transport.request<EnhanceMeetingResponse>(
+      { method: "POST", path: `${meetingPath(orgId, meetingId)}/enhance`, body },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/meetings/:meetingId/enhance-runs — the recent runs, newest first. */
+  listEnhanceRuns(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<ListEnhanceRunsResponse> {
+    return this.transport.request<ListEnhanceRunsResponse>(
+      { method: "GET", path: `${meetingPath(orgId, meetingId)}/enhance-runs` },
       opts,
     );
   }
