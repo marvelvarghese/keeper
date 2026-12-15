@@ -524,6 +524,21 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       }
     },
 
+    async listExpiredTrash(cutoff, limit): Promise<PagesResult<Page[]>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kp_pages
+           WHERE trashed_at IS NOT NULL AND trashed_root = id AND trashed_at < $1
+           ORDER BY trashed_at ASC, id ASC
+           LIMIT $2`,
+          [cutoff.toISOString(), limit],
+        );
+        return { ok: true, value: result.rows.map(mapPage) };
+      } catch {
+        return internal("Failed to list expired trash");
+      }
+    },
+
     async listTrash(orgId, params): Promise<PagesResult<PagedResult<Page, TimeCursor>>> {
       try {
         const fetchLimit = params.limit + 1;

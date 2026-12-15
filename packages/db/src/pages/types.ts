@@ -313,6 +313,11 @@ export interface PagesRepository {
     orgId: Uuid,
     pageId: Uuid,
   ): Promise<PagesResult<{ purgedCount: number; deletedFiles: PageFile[] }>>;
+  /**
+   * KG-30: pages put in the trash before `cutoff` (trashed roots only), in
+   * every organization, oldest first: the ones the daily purge deletes.
+   */
+  listExpiredTrash(cutoff: Date, limit: number): Promise<PagesResult<Page[]>>;
   /** Trashed roots, most recently trashed first. */
   listTrash(
     orgId: Uuid,

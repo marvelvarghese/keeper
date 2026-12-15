@@ -530,3 +530,6 @@ export interface UpdateBlockResponse {
 export interface DeleteBlockResponse {
   seq: number;
 }
+
+/** KG-30: days a page stays in the trash before it is deleted for good. */
+export const TRASH_RETENTION_DAYS = 30;

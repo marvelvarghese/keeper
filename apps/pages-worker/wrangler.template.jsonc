@@ -19,6 +19,10 @@
     },
     "stage": {
       "workers_dev": false,
+      // KG-30: the daily trash purge (03:17 UTC).
+      "triggers": {
+        "crons": ["17 3 * * *"]
+      },
       "vars": {
         "ENVIRONMENT": "stage",
         "PUBLIC_API_ORIGIN": "https://keeper-api-edge-stage.cookpool.workers.dev"
@@ -49,6 +53,10 @@
     },
     "prod": {
       "workers_dev": false,
+      // KG-30: the daily trash purge (03:17 UTC).
+      "triggers": {
+        "crons": ["17 3 * * *"]
+      },
       "vars": {
         "ENVIRONMENT": "prod",
         "PUBLIC_API_ORIGIN": "https://keeper-api-edge-prod.cookpool.workers.dev"

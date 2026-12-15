@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field } from "./field";
 
-const NAMES: Record<CalendarProviderId, string> = { google: "Google Calendar", microsoft: "Microsoft 365" };
+export const CALENDAR_NAMES: Record<CalendarProviderId, string> = { google: "Google Calendar", microsoft: "Microsoft 365" };
 
 /**
  * Settings → My account → Calendar (keeper-meetings KG-15). The member's own
@@ -37,7 +37,7 @@ export function CalendarSection() {
         {connected.map((a) => (
           <li key={a.provider} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <span className="h-2 w-2 rounded-full bg-primary" aria-hidden />
-            <span className="font-medium">{NAMES[a.provider]}</span>
+            <span className="font-medium">{CALENDAR_NAMES[a.provider]}</span>
             {a.accountEmail ? <span className="text-muted-foreground">{a.accountEmail}</span> : null}
             <Button size="sm" variant="quiet" className="ml-auto" onClick={() => setConfirm(a.provider)}>
               Disconnect
@@ -50,7 +50,7 @@ export function CalendarSection() {
           .filter((p) => !connected.some((a) => a.provider === p))
           .map((p) => (
             <Button key={p} size="sm" variant="secondary" loading={connecting} onClick={() => void connect(p)}>
-              Connect {NAMES[p]}
+              Connect {CALENDAR_NAMES[p]}
             </Button>
           ))}
       </div>
@@ -62,7 +62,7 @@ export function CalendarSection() {
       <ConfirmDialog
         open={confirm !== null}
         onOpenChange={(open) => (open ? null : setConfirm(null))}
-        title={`Disconnect ${confirm ? NAMES[confirm] : "the calendar"}?`}
+        title={`Disconnect ${confirm ? CALENDAR_NAMES[confirm] : "the calendar"}?`}
         description="Keeper deletes its access to your calendar. Meetings you already made from events stay as they are."
         confirmLabel="Disconnect"
         onConfirm={async () => {

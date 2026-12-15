@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AudioLines, FileText, Search } from "lucide-react";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
 import { matchCommands } from "@/lib/commands";
+import { filterByKind, SEARCH_KINDS, type SearchKind } from "@/lib/search-kinds";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { CommandEmpty, CommandInput, CommandItem, CommandList, CommandRoot } from "@/components/ui/command";
@@ -22,13 +23,19 @@ export function SearchDialog({
   const router = useRouter();
   const { workspace } = useFrame();
   const [query, setQuery] = React.useState("");
-  const { results, searching } = useSearchResults(query, workspace.id);
-  const commands = React.useMemo(() => matchCommands(query), [query]);
+  const [kind, setKind] = React.useState<SearchKind>("all");
+  const found = useSearchResults(query, workspace.id);
+  const searching = found.searching;
+  const results = React.useMemo(() => filterByKind(found.results, kind), [found.results, kind]);
+  const commands = React.useMemo(() => (kind === "all" ? matchCommands(query) : []), [query, kind]);
   const createMeeting = useCreateMeeting(workspace.id, workspace.slug);
 
   // A fresh field each time it opens.
   React.useEffect(() => {
-    if (!open) setQuery("");
+    if (!open) {
+      setQuery("");
+      setKind("all");
+    }
   }, [open]);
 
   return (
@@ -56,6 +63,23 @@ export function SearchDialog({
             />
             <DialogClose className="-mr-1 h-10 shrink-0 rounded-sm px-2 text-[15px] text-primary md:hidden">Cancel</DialogClose>
           </div>
+          {/* KG-30: narrow the results to pages or meetings. */}
+          <div role="group" aria-label="Show" className="flex gap-1 border-b px-3 py-1.5">
+            {SEARCH_KINDS.map((k) => (
+              <button
+                key={k.id}
+                type="button"
+                aria-pressed={kind === k.id}
+                onClick={() => setKind(k.id)}
+                className={cn(
+                  "h-6 rounded-sm px-2 text-xs",
+                  kind === k.id ? "bg-selected font-medium text-foreground" : "text-muted-foreground hover:bg-hover hover:text-foreground",
+                )}
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
           <CommandList className="max-md:max-h-none max-md:flex-1 max-md:overscroll-contain max-md:pb-[calc(env(safe-area-inset-bottom)+8px)]">
             {searching || commands.length > 0 ? null : <CommandEmpty>No results</CommandEmpty>}
             {commands.map((c) => (
@@ -80,7 +104,9 @@ export function SearchDialog({
                   router.push(r.href);
                 }}
               >
-                {r.icon ? (
+                {r.kind === "meeting" && !r.icon ? (
+                  <AudioLines aria-hidden />
+                ) : r.icon ? (
                   <span className="w-4 shrink-0 text-center leading-none" aria-hidden>
                     {r.icon}
                   </span>
