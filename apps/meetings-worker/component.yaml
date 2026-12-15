@@ -100,6 +100,7 @@ spec:
     typecheckCommand: pnpm exec turbo run typecheck --filter=@saas/meetings-worker
     dryRunCommand: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --env prod
     deployCommand: pnpm exec wrangler deploy --config wrangler.jsonc --env prod
+    preDeployCommand: "echo 'No pre-deploy step configured.'"
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:
@@ -107,4 +108,4 @@ spec:
     layer: runtime
     surface: meetings
     runtime: cloudflare
-# orun: redeploy KG-2 20261215T000000Z
+# orun: redeploy KG-2 20261215T100000Z
