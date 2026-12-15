@@ -88,17 +88,11 @@ fn app_url() -> Url {
     Url::parse(raw).expect("KEEPER_APP_URL is a URL (checked by build.rs)")
 }
 
-/// Where the main window opens when no link launched the app. On a phone the
-/// app opens at sign-in, never on the marketing landing page; `/login`
-/// forwards a signed-in person to their workspace. The desktop opens `/`.
+/// Where the main window opens when no link launched the app: at sign-in,
+/// never on the marketing landing page, on desktop and phone alike. `/login`
+/// forwards a signed-in person to their workspace.
 fn app_start(base: &Url) -> Url {
-    #[cfg(mobile)]
-    {
-        if let Ok(login) = base.join("login") {
-            return login;
-        }
-    }
-    base.clone()
+    base.join("login").unwrap_or_else(|_| base.clone())
 }
 
 /// The app URL a deep link opens, or `None` if it is not one we open.
@@ -346,6 +340,12 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_app_opens_at_sign_in_not_the_landing_page() {
+        let base = Url::parse("https://keeper-web-console-next-stage.cookpool.workers.dev").unwrap();
+        assert_eq!(super::app_start(&base).as_str(), "https://keeper-web-console-next-stage.cookpool.workers.dev/login");
+    }
+
     use super::*;
 
     #[test]

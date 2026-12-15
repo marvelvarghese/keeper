@@ -7,7 +7,7 @@ import { readLastWorkspaceSlug } from "@/lib/local-state";
 import { resolveLanding } from "@/lib/resolve-landing";
 import { LOGIN_PATH, workspaceHomePath } from "@/lib/routes";
 import { parseLaunchAction, withLaunchAction } from "@/lib/launch-action";
-import { isMobileShell } from "@/lib/desktop";
+import { isDesktopApp } from "@/lib/desktop";
 
 /**
  * `/`. Signed out stays on the landing page beside it. Signed in goes to the workspace this
@@ -23,14 +23,15 @@ export function RootRedirect() {
   // A client-side navigation to `/` (a stale workspace link, the error and
   // not-found pages) does not run the landing's inline script: hide the
   // landing here, before paint, for anybody with a session.
-  // The phone app (KG-13) never shows the landing page: hidden for everybody.
+  // The desktop and phone apps (KN-6, KG-13) never show the landing page:
+  // hidden for everybody there.
   React.useLayoutEffect(() => {
-    if (readStoredToken() || isMobileShell()) document.documentElement.setAttribute("data-mz-session", "");
+    if (readStoredToken() || isDesktopApp()) document.documentElement.setAttribute("data-mz-session", "");
   }, []);
 
   React.useEffect(() => {
-    if (!readStoredToken() && isMobileShell()) {
-      // Signed out in the phone app: sign in, not the landing page.
+    if (!readStoredToken() && isDesktopApp()) {
+      // Signed out in the desktop or phone app: sign in, not the landing page.
       router.replace(LOGIN_PATH);
       return;
     }
