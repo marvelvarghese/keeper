@@ -172,7 +172,7 @@ function TemplateDialog({
     setErrors({});
     setDraft(
       editing === "new"
-        ? { name: "", instructions: NEW_TEMPLATE_INSTRUCTIONS }
+        ? { name: "", instructions: "" }
         : { name: editing.name, instructions: editing.instructions },
     );
   }, [editing]);
@@ -249,6 +249,7 @@ function TemplateDialog({
             <textarea
               id="template-instructions"
               value={draft.instructions}
+              placeholder={NEW_TEMPLATE_INSTRUCTIONS}
               maxLength={MEETING_TEMPLATE_INSTRUCTIONS_MAX_LENGTH}
               rows={10}
               aria-invalid={errors.instructions ? true : undefined}
