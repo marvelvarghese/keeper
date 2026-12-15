@@ -8,6 +8,9 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KN-5.TaskContract.yaml
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-offline/IMPLEMENTATION-STATUS.md
+    - pnpm-lock.yaml
   doneWhen:
     - the manifest has PNG icons 192, 512 and maskable 512, an apple-touch-icon, shortcuts, and the deploy smoke still passes
     - Lighthouse installability passes on stage; the app installs from Chrome on macOS and Android and opens offline

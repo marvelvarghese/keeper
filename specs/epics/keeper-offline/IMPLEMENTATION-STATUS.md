@@ -5,9 +5,9 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KN1 — offline on the web | KN-1 (client page ids, deterministic seed) merged; KN-2 (service worker, local documents, indicator) merged; KN-3 (the outbox) in review; KN-4 (offline set, unsynced changes, full wipe on sign-out) in review | KN-1: #53; KN-2: #54; KN-3: #55; KN-4: pending |
-| KN2 — install it | | |
-| KN3 — the desktop app | KN-6 (Tauri 2 shell, deep links, quick note, unsigned CI builds) in review; KN-7 (signing) waits on the owner (KN-G) | KN-6: pending |
+| KN1 — offline on the web | ✅ on stage 2026-12-15: KN-1, KN-2, KN-3 verified with a real network cut; KN-4 verified after the wipe fix (#57) | #53, #54, #55, #56, #57 |
+| KN2 — install it | KN-5 in review | |
+| KN3 — the desktop app | KN-6 merged: Tauri 2 shell, deep links, quick note; Rust compiles and its tests pass in CI; unsigned bundles build on a desktop-v* tag; KN-7 (signing) waits on the owner (KN-G) | #58 |
 
 ## Verified on stage
 
@@ -29,6 +29,15 @@ the code departed from `design.md`.
   offline" into its title; the server had no such page while offline; on
   reconnect the page reached the server with that id and, a few seconds
   later (the rename op follows the create), the title "Made offline".
+- **KN-4 (2026-12-15).** Headless Chrome, signed in, a page opened and
+  edited: four `keeper:<usr>:*` databases and both SW caches present. The
+  first sign-out check (after #56) found the outbox and offline-set
+  databases and the registry key recreated by a runner after the wipe; #57
+  halts local writes before it. After #57: sign-out leaves **no**
+  `keeper:<usr>` database, no offline `localStorage` key, and the pages
+  cache holds only `/login` (re-cached on the way out, no one's data). A
+  second account in the same browser saw nothing of the first, also when
+  opening the first account's page URL.
 
 ## Departures from the design
 
@@ -262,6 +271,57 @@ the trash. Restore and favourite went through the outbox online. A real
 network cut, a reload while offline and two tabs remain for the stage
 check after deploy.
 
+## Departures from the design (KN-5)
+
+- **The icons are committed, not generated at build.** The design says
+  "generated from the mark into `public/icons/` at build"; `scripts/icons.mjs`
+  (sharp, a devDependency of the app, already in the lockfile through Next)
+  writes them once and the PNGs are in git, so the deploy needs no
+  rasterizer. "any" icons are the mark (dark rounded square, white M,
+  transparent corners); the maskable 512 and the 180 apple-touch-icon are
+  full bleed with the M well inside the safe zone.
+- **The manifest is named from the runtime config**: `name` and
+  `short_name` are `appName(config)` ("Memorize" on stage and prod), as the
+  route already did; `<meta name="application-name">` is unchanged and still
+  what the deploy smoke greps.
+- **One `theme_color` in the manifest** (`#ffffff`); the per-scheme pair is
+  the layout's two `<meta name="theme-color" media=…>` tags, which were
+  already there. No iOS splash images: iOS uses the background colour.
+- **The service worker precaches `/` too**, beside the `/w/_/home` and
+  `/w/_/p/_` shells: it is the installed app's `start_url`, and the "app"
+  shape has no same-shape fallback, so without it a first offline launch
+  would show `/offline.html`.
+- **iOS sheet only in Safari.** The row shows for Safari on iPhone and iPad
+  (an iPad asking for the desktop site included) outside the installed app;
+  Chrome, Firefox and Edge on iOS get no row.
+- **Shortcuts are carried by the root.** `/?action=new-page|search` reaches
+  the root redirect, which adds the action to the workspace it opens; the
+  frame does it once (a new page through the outbox, so offline too; quick
+  find) and takes it out of the address. Signed out, the landing shows and
+  the action is dropped.
+- **Update checks.** Besides the browser's own check on navigation, the app
+  calls `registration.update()` when a tab becomes visible and hourly, so a
+  long-open tab hears of a deploy. The toast stays until Reload or a swipe.
+- **Toasts gained an optional action and `persistent`** (`components/ui/toast.tsx`),
+  for Reload.
+
+## KN-5 — checked before merge
+
+Production build (`next build` + OpenNext + `sw-manifest.mjs`) under
+`wrangler dev` on 127.0.0.1:8788, headless Chrome over CDP with a fresh
+profile. `Page.getAppManifest`: no errors, name "Memorize", `start_url`
+`/?source=pwa`, `id` `/`, standalone, 3 icons, 2 shortcuts.
+`Page.getInstallabilityErrors`: none. The worker's caches held the four
+icons, the manifest and the `/` shell; with the network cut
+(`Network.emulateNetworkConditions offline`) `/?source=pwa` opened from
+the cache. With `sw-manifest.js` changed under the running page (a
+simulated deploy) and `registration.update()`, the toast "A new version of
+Memorize is ready · Reload" appeared with a waiting worker; Reload reloaded
+the page once, the new worker in control, no waiting worker and no further
+reload. Lighthouse 12 has no PWA category, so the CDP checks stand in for
+it. Installing on Android and macOS Chrome, the Install app row and its
+prompt (behind sign-in; not exercised headless), and iOS Add to Home Screen
+remain for real devices on stage.
 ## Departures from the design (KN-6)
 
 - **No native notifications.** Design §8 polls keeper-collab's inbox; that

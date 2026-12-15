@@ -141,8 +141,8 @@ and Settings (cmd-,).
   (a page for a page, a Home for a Home, including the `/w/_/home` and
   `/w/_/p/_` shells fetched at install), then `/offline.html`. It never
   touches another origin (the edge API), a request with `Authorization`, a
-  non-GET or an RSC fetch. A new worker waits for the next load
-  (`SKIP_WAITING` message for KN-5).
+  non-GET or an RSC fetch. A new worker waits for the next load or for the
+  update toast's Reload (below).
 - **The outbox (KN-3).** `src/lib/outbox.ts`: every change to the page tree
   (create, rename/icon/cover, move, favourite and unfavourite, trash,
   restore) is an op stored in `keeper:<usr_id>:<org_id>` (store `outbox`,
@@ -209,6 +209,35 @@ and Settings (cmd-,).
   `pnpm exec wrangler dev --port 8788 --ip 127.0.0.1` in this directory and
   open `http://127.0.0.1:8788`. The in-app Browser pane cannot register
   service workers; use Chrome.
+
+## Install (keeper-offline KN-5)
+
+- **The manifest.** `/manifest.webmanifest` (`src/app/manifest.webmanifest/route.ts`,
+  contents in `src/lib/web-manifest.ts`), built per request so `name` and
+  `short_name` are the configured product (`CONSOLE_PRODUCT_NAME`, shown as
+  "Memorize"). `id` and `scope` `/`, `start_url` `/?source=pwa`, standalone,
+  PNG icons 192 and 512 (`any`) and 512 (`maskable`), shortcuts "New page"
+  (`/?action=new-page`) and "Search" (`/?action=search`).
+- **The icons.** `public/icons/` (`icon-192.png`, `icon-512.png`,
+  `maskable-512.png`, `apple-touch-icon.png` 180), drawn from the mark by
+  `pnpm -F @saas/web-console-next icons` (`scripts/icons.mjs`, sharp). They
+  are committed: rerun the script when the mark changes. The service worker
+  precaches them, the manifest and `/`.
+- **iOS.** The layout's metadata: `apple-mobile-web-app-capable`, the status
+  bar style, the title and the apple-touch-icon link; the theme colour per
+  scheme.
+- **Install app.** `src/lib/install.ts` keeps Chromium's
+  `beforeinstallprompt`; the workspace menu shows "Install app" when it has
+  one (the row calls `prompt()`), and in Safari on iPhone or iPad a sheet
+  "Tap Share, then Add to Home Screen". Never inside the installed app.
+- **Shortcuts.** `/?action=…` is carried by the root redirect into the last
+  workspace; the frame (`components/app/launch-action.tsx`) creates a page
+  through the outbox or opens quick find, then drops the parameter.
+- **Updates.** When a deploy's worker is installed and waiting, a toast says
+  "A new version of Memorize is ready" with Reload (`src/lib/sw-update.ts`,
+  `components/app/update-prompt.tsx`): `SKIP_WAITING` to the waiting worker,
+  one reload on `controllerchange`. The app also checks for a new worker
+  when a tab becomes visible and hourly.
 
 ## Scripts
 
