@@ -15,7 +15,7 @@ the code departed from `design.md`.
 | KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365) not started | |
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | | |
-| KG10 — your day, the meetings calendar and the library | in progress: KG-22 (the spec) and KG-23 (All pages) merged; KG-24 (the meetings calendar) in review | #73, #74 |
+| KG10 — your day, the meetings calendar and the library | in progress: KG-22 (the spec), KG-23 (All pages) and KG-24 (the meetings calendar) merged; KG-25 (meeting settings) in review | #73, #74, #75 |
 
 ## Verified on stage
 
@@ -658,4 +658,26 @@ the code departed from `design.md`.
   red count is that list's length for the current week.
 - Without a calendar the week shows the workspace's meetings alone and offers
   Connect Google Calendar.
+
+## KG-25 as built
+
+- Migration 300: `kg_member_prefs` (record automatically `off` or
+  `accepted`, the default template, the day brief switch for KG-28) and
+  `kg_event_prefs` (one event's record choice, true/false/null, and its
+  template), each per member. meetings-worker answers `GET`/`PATCH
+  …/meeting-prefs` and `PUT …/meeting-prefs/events/{key}`, the member's own
+  only; an agent connection gets 404.
+- Enhance's template, when neither the request nor the meeting names one:
+  the meeting maker's choice for its calendar event, then the enhancing
+  member's default, then General. A preference naming a deleted template is
+  passed over instead of failing Enhance.
+- "Record automatically" is applied by Take notes (Home, the Meetings page,
+  the starting-now ask): it asks the page to record on open, through the
+  existing record-on-open path. Nothing records without the page open. An
+  automatic recording starts only on a meeting that never recorded.
+- Settings has *Meetings and calendars* (the calendar connections and device
+  transcription moved there from My account, plus the two new settings); the
+  Meetings page's side panel sets one event's choices. Departure from design
+  §16: "every event two or more people accept" is read as "at least one
+  other person accepted", which is the same meeting from the member's side.
 

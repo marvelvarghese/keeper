@@ -176,6 +176,9 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meeting-templates`,
     `${BASE}/meeting-templates/${TEMPLATE}`,
     `${BASE}/meeting-templates/builtin:general`,
+    // KG-25
+    `${BASE}/meeting-prefs`,
+    `${BASE}/meeting-prefs/events/google%3Aevt_1`,
   ])("matches %s", (path) => {
     expect(isMeetingsRoute(path)).toBe(true);
   });
@@ -197,6 +200,8 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetingsx`,
     `${BASE}/meeting-templates/`,
     `${BASE}/meeting-templates/${TEMPLATE}/x`,
+    `${BASE}/meeting-prefs/events`,
+    `${BASE}/meeting-prefs/other/x`,
     `${BASE}/meeting-templatesx`,
     `/v1/meeting-templates`,
     `/v1/meetings`,

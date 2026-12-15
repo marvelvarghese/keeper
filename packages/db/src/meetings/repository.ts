@@ -3,6 +3,8 @@ import { isUniqueViolation } from "../d1/errors.js";
 import type { Uuid } from "../ids/index.js";
 import type {
   CreateMeetingTemplateInput,
+  EventPrefs,
+  MemberPrefs,
   CreateMeetingTemplateOutcome,
   MeetingTemplate,
   UpdateMeetingTemplateInput,
@@ -67,6 +69,24 @@ function mapMeeting(row: Row): Meeting {
     notesAt: date(row.notes_at),
     createdAt: new Date(String(row.created_at)),
     updatedAt: new Date(String(row.updated_at)),
+  };
+}
+
+function mapMemberPrefs(row: Row | undefined): MemberPrefs {
+  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, updatedAt: null };
+  return {
+    autoRecord: row.auto_record === "accepted" ? "accepted" : "off",
+    defaultTemplateId: text(row.default_template_id),
+    dayBrief: Number(row.day_brief ?? 1) === 1,
+    updatedAt: date(row.updated_at),
+  };
+}
+
+function mapEventPrefs(row: Row): EventPrefs {
+  return {
+    eventKey: String(row.event_key),
+    autoRecord: row.auto_record === null || row.auto_record === undefined ? null : Number(row.auto_record) === 1,
+    templateId: text(row.template_id),
   };
 }
 
@@ -264,6 +284,94 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         return { ok: true, value: { items, nextCursor } };
       } catch {
         return internal("Failed to list meetings");
+      }
+    },
+
+    // ── Settings (KG-25) ──
+
+    async getMemberPrefs(orgId, userId): Promise<MeetingsResult<MemberPrefs>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT auto_record, default_template_id, day_brief, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          [orgId, userId],
+        );
+        return { ok: true, value: mapMemberPrefs(result.rows[0]) };
+      } catch {
+        return internal("Failed to read meeting settings");
+      }
+    },
+
+    async putMemberPrefs(orgId, userId, patch, at): Promise<MeetingsResult<MemberPrefs>> {
+      try {
+        const current = await executor.execute<Row>(
+          `SELECT auto_record, default_template_id, day_brief, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          [orgId, userId],
+        );
+        const before = mapMemberPrefs(current.rows[0]);
+        const next = {
+          autoRecord: patch.autoRecord ?? before.autoRecord,
+          defaultTemplateId: patch.defaultTemplateId !== undefined ? patch.defaultTemplateId : before.defaultTemplateId,
+          dayBrief: patch.dayBrief ?? before.dayBrief,
+        };
+        await executor.execute(
+          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (org_id, user_id) DO UPDATE SET
+             auto_record = excluded.auto_record,
+             default_template_id = excluded.default_template_id,
+             day_brief = excluded.day_brief,
+             updated_at = excluded.updated_at`,
+          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, at.toISOString()],
+        );
+        return { ok: true, value: { ...next, updatedAt: at } };
+      } catch {
+        return internal("Failed to save meeting settings");
+      }
+    },
+
+    async listEventPrefs(orgId, userId, eventKeys): Promise<MeetingsResult<EventPrefs[]>> {
+      if (eventKeys.length === 0) return { ok: true, value: [] };
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT event_key, auto_record, template_id FROM kg_event_prefs
+           WHERE org_id = $1 AND user_id = $2 AND event_key IN (SELECT value FROM json_each($3))`,
+          [orgId, userId, JSON.stringify(eventKeys.slice(0, 100))],
+        );
+        return { ok: true, value: result.rows.map(mapEventPrefs) };
+      } catch {
+        return internal("Failed to read event settings");
+      }
+    },
+
+    async putEventPrefs(orgId, userId, prefs, at): Promise<MeetingsResult<EventPrefs | null>> {
+      try {
+        if (prefs.autoRecord === null && prefs.templateId === null) {
+          await executor.execute(`DELETE FROM kg_event_prefs WHERE org_id = $1 AND user_id = $2 AND event_key = $3`, [
+            orgId,
+            userId,
+            prefs.eventKey,
+          ]);
+          return { ok: true, value: null };
+        }
+        await executor.execute(
+          `INSERT INTO kg_event_prefs (org_id, user_id, event_key, auto_record, template_id, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (org_id, user_id, event_key) DO UPDATE SET
+             auto_record = excluded.auto_record,
+             template_id = excluded.template_id,
+             updated_at = excluded.updated_at`,
+          [
+            orgId,
+            userId,
+            prefs.eventKey,
+            prefs.autoRecord === null ? null : prefs.autoRecord ? 1 : 0,
+            prefs.templateId,
+            at.toISOString(),
+          ],
+        );
+        return { ok: true, value: prefs };
+      } catch {
+        return internal("Failed to save event settings");
       }
     },
 

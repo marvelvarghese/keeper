@@ -28,6 +28,8 @@ export type {
   CreateMeetingTemplateInput,
   CreateMeetingTemplateOutcome,
   UpdateMeetingTemplateInput,
+  EventPrefs,
+  MemberPrefs,
 } from "./types.js";
 
 export { createMeetingsRepository } from "./repository.js";

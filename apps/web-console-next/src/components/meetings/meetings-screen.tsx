@@ -27,6 +27,9 @@ import { pagePath } from "@/lib/routes";
 import { useConnectCalendar, useTakeNotes } from "./use-calendar";
 import { useCreateMeeting } from "./use-meetings";
 import { useWeekEvents, useWeekMeetings } from "./use-meetings-week";
+import { useMeetingPrefs, useSetEventPrefs } from "./use-meeting-prefs";
+import { useMeetingTemplates } from "./use-meetings";
+import { shouldRecord } from "@/lib/meeting-prefs";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const HOURS = Array.from({ length: DAY_END_HOUR - DAY_START_HOUR }, (_, i) => DAY_START_HOUR + i);
@@ -197,9 +200,10 @@ export function MeetingsScreen() {
         <aside className="w-full shrink-0 rounded-lg border p-4 lg:sticky lg:top-4 lg:w-[300px]" aria-label="Selected meeting">
           {selected ? (
             <Selected
+              orgId={orgId}
               item={selected}
               href={selected.meeting ? pagePath(workspace.slug, selected.meeting.pageId) : null}
-              onTakeNotes={(record) => selected.event && void takeNotes(selected.event as CalendarEvent, { record })}
+              onTakeNotes={(record) => selected.event && void takeNotes(selected.event as CalendarEvent, record ? { record } : {})}
             />
           ) : (
             <p className="text-sm text-muted-foreground">Choose a meeting in the week to see it here.</p>
@@ -258,10 +262,12 @@ function Legend() {
 }
 
 function Selected({
+  orgId,
   item,
   href,
   onTakeNotes,
 }: {
+  orgId: string;
   item: WeekItem;
   href: string | null;
   onTakeNotes: (record: boolean) => void;
@@ -294,6 +300,7 @@ function Selected({
             </Button>
           </>
         ) : null}
+        {event && !item.meeting ? <EventSettings orgId={orgId} event={event} /> : null}
         {event?.conferenceUrl ? (
           <Button asChild size="sm" variant="quiet">
             <a href={event.conferenceUrl} target="_blank" rel="noreferrer">
@@ -303,6 +310,58 @@ function Selected({
           </Button>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+const GENERAL = "builtin:general";
+
+/**
+ * KG-25: this event's own choices — record it on its own or not, and its
+ * notes template — over the member's settings.
+ */
+function EventSettings({ orgId, event }: { orgId: string; event: CalendarEvent }) {
+  const prefs = useMeetingPrefs(orgId, [event.key]);
+  const templates = useMeetingTemplates(orgId);
+  const setEvent = useSetEventPrefs(orgId);
+  const own = prefs.data?.events.find((e) => e.eventKey === event.key) ?? null;
+  const records = shouldRecord(event, prefs.data?.prefs, own);
+  const templateId = own?.templateId ?? prefs.data?.prefs.defaultTemplateId ?? GENERAL;
+  const save = (patch: { autoRecord?: boolean | null; templateId?: string | null }) =>
+    setEvent.mutate({
+      eventKey: event.key,
+      prefs: {
+        autoRecord: patch.autoRecord !== undefined ? patch.autoRecord : (own?.autoRecord ?? null),
+        templateId: patch.templateId !== undefined ? patch.templateId : (own?.templateId ?? null),
+      },
+    });
+  if (prefs.isLoading) return null;
+  return (
+    <div className="w-full space-y-2 border-y py-3">
+      <label className="flex items-center justify-between gap-3 text-sm">
+        Record automatically
+        <input
+          type="checkbox"
+          role="switch"
+          checked={records}
+          onChange={(e) => save({ autoRecord: e.target.checked })}
+          className="h-4 w-4 accent-primary"
+        />
+      </label>
+      <label className="flex items-center justify-between gap-3 text-sm">
+        Notes template
+        <select
+          value={templateId}
+          onChange={(e) => save({ templateId: e.target.value === GENERAL ? null : e.target.value })}
+          className="h-7 max-w-[160px] rounded-sm border border-input bg-transparent px-1.5 text-sm"
+        >
+          {(templates.data ?? []).map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      </label>
     </div>
   );
 }

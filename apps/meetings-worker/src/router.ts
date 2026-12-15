@@ -1,3 +1,4 @@
+import { handleGetPrefs, handlePutEventPrefs, handleUpdatePrefs } from "./handlers/prefs.js";
 import type { Uuid } from "@saas/db/ids";
 import { attachAgent } from "./agent.js";
 import { notFoundResponse, type ActorContext } from "./authz.js";
@@ -29,7 +30,7 @@ import { generateRequestId, parseMeetingPublicId, parseOrgPublicId } from "./ids
 // routable (workers_dev is false in stage and prod), so it trusts those headers.
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs)(?:\/(.*))?$/;
 
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type MeetingHandler = (ctx: RouteContext, meetingId: Uuid, rest: string[]) => Promise<Response>;
@@ -119,6 +120,37 @@ export interface WaitUntil {
   waitUntil(promise: Promise<unknown>): void;
 }
 
+/**
+ * KG-25: `…/meeting-prefs` (GET, PATCH) and `…/meeting-prefs/events/{key}`
+ * (PUT): a member's own settings. Never an agent's: a request through an
+ * agent connection is a 404.
+ */
+async function routePrefs(
+  request: Request,
+  env: Env,
+  orgPublicId: string,
+  segments: string[],
+  requestId: string,
+  ctx: WaitUntil | undefined,
+): Promise<Response> {
+  const own = segments.length === 0;
+  const event = segments.length === 2 && segments[0] === "events";
+  if (!own && !event) return notFound(requestId, new URL(request.url).pathname);
+  const allowed = own ? ["GET", "PATCH"] : ["PUT"];
+  if (!allowed.includes(request.method)) return methodNotAllowed(requestId);
+  const actor = resolveActor(request);
+  if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+  const orgId = parseOrgPublicId(orgPublicId);
+  if (!orgId || request.headers.get("x-agent-connection-id")) return notFoundResponse(requestId);
+  const waitUntil = (promise: Promise<unknown>): void => {
+    if (ctx) ctx.waitUntil(promise);
+    else void promise;
+  };
+  const routeCtx: RouteContext = { request, env, requestId, actor, orgId, orgPublicId, waitUntil };
+  if (event) return handlePutEventPrefs(routeCtx, segments[1]!);
+  return request.method === "GET" ? handleGetPrefs(routeCtx) : handleUpdatePrefs(routeCtx);
+}
+
 export async function route(request: Request, env: Env, ctx?: WaitUntil): Promise<Response> {
   const url = new URL(request.url);
   const requestId = resolveRequestId(request);
@@ -130,12 +162,13 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
 
     const scoped = url.pathname.match(ORG_SCOPED_RE);
     if (!scoped) return notFound(requestId, url.pathname);
-    const collection = scoped[2] === "meeting-templates" ? "meeting-templates" : "meetings";
     const rest = scoped[3];
     const segments = rest === undefined ? [] : rest.split("/");
     if (segments.some((segment) => segment.length === 0)) {
       return notFound(requestId, url.pathname);
     }
+    if (scoped[2] === "meeting-prefs") return await routePrefs(request, env, scoped[1]!, segments, requestId, ctx);
+    const collection = scoped[2] === "meeting-templates" ? "meeting-templates" : "meetings";
 
     let handler: CollectionHandler | MeetingHandler | TemplateHandler | undefined;
     if (collection === "meeting-templates") {

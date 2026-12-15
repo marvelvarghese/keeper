@@ -32,6 +32,9 @@ const ORG_MEETING_ENHANCE_RUNS_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enh
 // KG-8: the workspace's templates, counted in the `meetings` family.
 const ORG_MEETING_TEMPLATES_RE = new RegExp(`^${ORG}\\/meeting-templates$`);
 const ORG_MEETING_TEMPLATE_ID_RE = new RegExp(`^${ORG}\\/meeting-templates\\/[^/]+$`);
+// KG-25: the member's own meeting settings, and one calendar event's.
+const ORG_MEETING_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs$`);
+const ORG_MEETING_EVENT_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs\\/events\\/[^/]+$`);
 // KG-12: a chunk transcribed on the device, sent instead of its audio (small
 // JSON). Counted in the `meetings` family, not `meetings_audio`: no audio
 // crosses, and a reconnect replays a recording's worth of them at once.
@@ -53,6 +56,8 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_TEMPLATES_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_TEMPLATE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_LIVE_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_MEETING_PREFS_RE, methods: new Set(["GET", "PATCH"]) },
+  { pattern: ORG_MEETING_EVENT_PREFS_RE, methods: new Set(["PUT"]) },
 ];
 
 const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms"];
