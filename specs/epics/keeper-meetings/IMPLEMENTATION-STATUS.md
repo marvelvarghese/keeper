@@ -15,7 +15,7 @@ the code departed from `design.md`.
 | KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) in review — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-16 (Microsoft 365) not started | |
 | KG9 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) in review — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | | |
-| KG9 — your day, the meetings calendar and the library | in progress: KG-22 (the spec) and KG-23 (All pages) merged; KG-24 (the meetings calendar) in review | #73, #74 |
+| KG10 — your day, the meetings calendar and the library | in progress: KG-22 (the spec) and KG-23 (All pages) merged; KG-24 (the meetings calendar) in review | #73, #74 |
 
 ## Verified on stage
 

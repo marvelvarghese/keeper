@@ -18,6 +18,8 @@ spec:
     - "apps/meetings-worker/**"
     - "tests/meetings-worker/**"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-meetings/design.md"
+    - "specs/epics/keeper-meetings/implementation-plan.md"
     - "specs/epics/keeper-meetings/epic.yaml"
     - "tasks/KG-24.TaskContract.yaml"
   doneWhen:
