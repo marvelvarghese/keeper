@@ -296,7 +296,10 @@ mod tests {
         assert!(!input.is_attached());
         let (n, peak, ended) = *seen.lock().unwrap();
         assert!(ended);
-        assert!((5_000..=11_000).contains(&n), "{n} samples at 16 kHz");
+        // About 8 000 for 500 ms; a busy macOS runner oversleeps and stops
+        // late (11 298 and 11 398 seen in CI), so the bound is loose: the
+        // test is that the mic flows and stops, not the scheduler's accuracy.
+        assert!((5_000..=16_000).contains(&n), "{n} samples at 16 kHz");
         assert!((peak - 0.3).abs() < 0.01, "the mic's level came through: {peak}");
     }
 

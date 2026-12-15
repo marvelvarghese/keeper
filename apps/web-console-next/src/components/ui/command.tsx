@@ -54,7 +54,7 @@ export const CommandItem = React.forwardRef<
   <Command.Item
     ref={ref}
     className={cn(
-      "flex h-8 cursor-default select-none items-center gap-2 rounded-sm px-2 text-sm outline-none",
+      "flex h-8 touch:h-11 touch:text-[15px] cursor-default select-none items-center gap-2 rounded-sm px-2 text-sm outline-none",
       "aria-selected:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40",
       "[&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-faint",
       className,

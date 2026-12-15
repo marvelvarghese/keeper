@@ -689,7 +689,18 @@ html[data-mz-session] .mz-landing {
 .mz-auth {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-  min-height: 100dvh;
+  /* The body is padded by the safe area (globals.css). */
+  min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+/* The status bar and home indicator areas (the body's safe-area padding)
+   show the brand paper, not the app's background (KG-18). */
+body:has(.mz-auth),
+body:has(.mz-landing) {
+  background-color: #f3f2fa;
+}
+html.dark body:has(.mz-auth),
+html.dark body:has(.mz-landing) {
+  background-color: #14122b;
 }
 .mz-auth-side {
   display: flex;
@@ -832,6 +843,22 @@ html[data-mz-session] .mz-landing {
   }
   .mz-auth-art {
     display: none;
+  }
+}
+
+/* A phone (KG-18): the form sits in the upper part of the screen, where the
+   on-screen keyboard does not cover it, instead of the middle. */
+@media (max-width: 640px) {
+  .mz-auth-body {
+    justify-content: flex-start;
+    padding: clamp(32px, 9dvh, 96px) 0 32px;
+  }
+  .mz-auth h1 {
+    font-size: 36px;
+  }
+  .mz-auth-sub {
+    margin: 12px 0 28px;
+    font-size: 16px;
   }
 }
 

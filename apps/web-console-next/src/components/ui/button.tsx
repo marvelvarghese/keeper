@@ -23,11 +23,12 @@ const buttonVariants = cva(
           "bg-destructive-strong text-destructive-foreground hover:bg-destructive-strong/90 active:bg-destructive-strong/80",
         link: "h-auto rounded-sm px-0 text-primary underline-offset-4 hover:underline",
       },
+      // On a touch screen (KG-18) every size grows toward a 44pt target.
       size: {
-        default: "h-8 px-3",
-        sm: "h-7 px-2",
-        lg: "h-9 px-4",
-        icon: "h-7 w-7",
+        default: "h-8 px-3 touch:h-10 touch:px-4",
+        sm: "h-7 px-2 touch:h-9 touch:px-3",
+        lg: "h-9 px-4 touch:h-11",
+        icon: "h-7 w-7 touch:h-10 touch:w-10",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 export const Dialog = DialogPrimitive.Root;
+export const DialogClose = DialogPrimitive.Close;
 
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
@@ -27,7 +28,7 @@ export function DialogCloseButton({ className }: { className?: string }) {
   return (
     <DialogPrimitive.Close
       className={cn(
-        "inline-flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected",
+        "inline-flex h-7 w-7 touch:h-10 touch:w-10 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected",
         className,
       )}
     >
@@ -50,6 +51,8 @@ export const DialogContent = React.forwardRef<
       ref={ref}
       className={cn(
         "fixed left-1/2 top-1/2 z-50 grid w-[calc(100vw-32px)] max-w-[400px] -translate-x-1/2 -translate-y-1/2 gap-4",
+        // Never taller than the screen between the status bar and the home indicator.
+        "max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-32px)] overflow-y-auto overscroll-contain",
         "rounded-lg bg-popover p-5 text-popover-foreground shadow-float focus:outline-none",
         "data-[state=closed]:animate-dialog-out data-[state=open]:animate-dialog-in",
         className,

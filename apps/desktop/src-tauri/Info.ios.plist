@@ -12,7 +12,12 @@
      runs service workers only for app-bound domains, and the service worker
      is what opens the app offline (keeper-offline KN-2) on the KG-D
      fallback. It also limits script injection and the IPC to these hosts,
-     which is the KG-11 capability's rule anyway. -->
+     which is the KG-11 capability's rule anyway. KG-18: with this key
+     WKWebView injects no script at all (Tauri's IPC, the shell marker)
+     unless the webview sets limitsNavigationsToAppBoundDomains, which
+     lib.rs does on iOS; the webview then navigates only to these hosts
+     (the app and the API edge, prod and stage). A build for another app
+     host must add it here. -->
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
@@ -25,6 +30,8 @@
 	<array>
 		<string>keeper-web-console-next-prod.cookpool.workers.dev</string>
 		<string>keeper-web-console-next-stage.cookpool.workers.dev</string>
+		<string>keeper-api-edge-prod.cookpool.workers.dev</string>
+		<string>keeper-api-edge-stage.cookpool.workers.dev</string>
 	</array>
 </dict>
 </plist>

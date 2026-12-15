@@ -10,13 +10,15 @@ export const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 export const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 4, ...props }, ref) => (
+>(({ className, sideOffset = 4, collisionPadding = 8, ...props }, ref) => (
   <DropdownMenuPrimitive.Portal>
     <DropdownMenuPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
+      collisionPadding={collisionPadding}
       className={cn(
-        "z-50 min-w-[200px] overflow-hidden rounded-md bg-popover p-1 text-popover-foreground shadow-float",
+        // Never wider or taller than the screen leaves (a phone, KG-18).
+        "z-50 min-w-[200px] max-w-[calc(100vw-16px)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overflow-x-hidden rounded-md bg-popover p-1 text-popover-foreground shadow-float",
         "data-[state=open]:animate-pop-in",
         className,
       )}
@@ -34,7 +36,7 @@ export const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex h-7 cursor-default select-none items-center gap-2 rounded-sm px-2 text-sm outline-none",
+      "relative flex h-7 touch:h-10 touch:text-[15px] cursor-default select-none items-center gap-2 rounded-sm px-2 text-sm outline-none",
       "data-[disabled]:pointer-events-none data-[highlighted]:bg-hover data-[disabled]:opacity-40",
       "[&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-faint",
       destructive && "data-[highlighted]:text-destructive-strong [&_svg]:data-[highlighted]:text-destructive-strong",

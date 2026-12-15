@@ -55,7 +55,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate: (() => void) | u
     <>
     <DropdownMenu>
       <DropdownMenuTrigger
-        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left transition-colors hover:bg-hover active:bg-selected data-[state=open]:bg-hover"
+        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left transition-colors touch:h-11 hover:bg-hover active:bg-selected data-[state=open]:bg-hover"
         aria-label={`${workspace.name}, switch workspace`}
       >
         <WorkspaceSquare name={workspace.name} />

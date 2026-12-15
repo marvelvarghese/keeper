@@ -306,6 +306,14 @@ pub fn run() {
 
             let builder = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::External(start))
                 .initialization_script(shell_marker());
+            // iOS (KG-18): Info.ios.plist lists WKAppBoundDomains (service
+            // workers need them), and with that key WKWebView runs no user
+            // script — not Tauri's IPC, not the shell marker — unless the
+            // webview limits itself to those domains. Without this the page
+            // never knew it was in the phone app: no safe-area class (the
+            // header sat under the status bar) and no native recording.
+            #[cfg(target_os = "ios")]
+            let builder = builder.limit_navigations_to_app_bound_domains(true);
             // Desktop only: on a phone a size makes the webview lay the page
             // out at that width (1200 pt on iOS showed the desktop layout's
             // left edge); there the window is the screen.

@@ -135,7 +135,7 @@ function Column({ children, hasCover = false }: { children: React.ReactNode; has
     <div
       className={cn(
         "mx-auto w-full max-w-[900px] px-6 pb-40 md:px-24",
-        hasCover ? "pt-8" : "pt-20",
+        hasCover ? "pt-8" : "pt-10 md:pt-20",
       )}
     >
       {children}
@@ -343,7 +343,7 @@ function PageCover({ page, editable }: { page: PublicPage; editable: boolean }) 
           >
             <button
               type="button"
-              className="inline-flex h-7 items-center rounded-[4px] border border-border bg-background/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-background"
+              className="inline-flex h-7 items-center rounded-[4px] border border-border bg-background/90 px-2.5 text-xs touch:h-9 touch:px-3 touch:text-sm font-medium text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-background"
             >
               Change cover
             </button>
@@ -351,7 +351,7 @@ function PageCover({ page, editable }: { page: PublicPage; editable: boolean }) 
           <button
             type="button"
             onClick={() => pickCover(null)}
-            className="inline-flex h-7 items-center rounded-[4px] border border-border bg-background/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-background"
+            className="inline-flex h-7 items-center rounded-[4px] border border-border bg-background/90 px-2.5 text-xs touch:h-9 touch:px-3 touch:text-sm font-medium text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-background"
           >
             Remove
           </button>
@@ -553,7 +553,7 @@ function PageActions({ page }: { page: PublicPage }) {
             aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
             aria-pressed={isFavorite}
             onClick={() => void actions.setFavorite(page, !isFavorite)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected md:h-7 md:w-7"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected md:h-7 md:w-7 touch:h-10 touch:w-10"
           >
             <Star className={cn("h-[18px] w-[18px]", isFavorite && "fill-[#F5B400] text-[#F5B400]")} aria-hidden />
           </button>
@@ -565,7 +565,7 @@ function PageActions({ page }: { page: PublicPage }) {
             <button
               type="button"
               aria-label="More"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected data-[state=open]:bg-hover md:h-7 md:w-7"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected data-[state=open]:bg-hover md:h-7 md:w-7 touch:h-10 touch:w-10"
             >
               <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden />
             </button>

@@ -118,5 +118,11 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // `touch:` styles a phone or tablet (a coarse primary pointer): rows and
+    // icon buttons grow to finger size there (KG-18), the desktop is untouched.
+    ({ addVariant }) => {
+      addVariant("touch", "@media (pointer: coarse)");
+    },
+  ],
 };

@@ -64,7 +64,7 @@ export function SettingsDialog({
                   aria-current={current ? "page" : undefined}
                   onClick={() => onSectionChange(id)}
                   className={cn(
-                    "flex h-[30px] shrink-0 items-center gap-2 rounded-sm px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-hover active:bg-selected",
+                    "flex h-[30px] shrink-0 items-center gap-2 rounded-sm px-2 text-sm font-medium touch:h-9 touch:px-3 touch:text-[15px] text-muted-foreground transition-colors hover:bg-hover active:bg-selected",
                     current && "bg-selected text-foreground hover:bg-selected",
                   )}
                 >
@@ -76,8 +76,8 @@ export function SettingsDialog({
           </nav>
           <DialogCloseButton className="shrink-0 md:hidden" />
         </div>
-        <div className="scrollbar-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <section className="mx-auto w-full max-w-[720px] px-5 pb-16 pt-6 md:px-12 md:pt-9">
+        <div className="scrollbar-thin min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+          <section className="mx-auto w-full max-w-[720px] px-5 pb-[calc(env(safe-area-inset-bottom)+64px)] pt-6 md:px-12 md:pt-9">
             <h2 className="border-b pb-3 text-base font-semibold">{SETTINGS_LABELS[shown]}</h2>
             <div className="pt-5">
               {shown === "account" ? <AccountSection /> : null}

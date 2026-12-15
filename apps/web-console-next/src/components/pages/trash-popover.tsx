@@ -15,7 +15,7 @@ import { canPurgePages } from "@/lib/roles";
 import { usePageActions, useTrash } from "./use-pages";
 
 const ROW =
-  "flex h-[30px] w-full items-center gap-2 rounded-sm px-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-hover active:bg-selected data-[state=open]:bg-hover";
+  "flex h-[30px] w-full touch:h-10 touch:gap-3 touch:text-[15px] items-center gap-2 rounded-sm px-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-hover active:bg-selected data-[state=open]:bg-hover";
 
 /**
  * The sidebar's Trash row and the popover it opens: a search field, the pages
@@ -89,7 +89,7 @@ function TrashList({ onOpenPage, onDelete }: { onOpenPage: () => void; onDelete:
           placeholder="Search pages in the trash"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="h-10 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none"
+          className="h-10 min-w-0 flex-1 bg-transparent text-base md:text-sm text-foreground outline-none"
         />
       </div>
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-1">
@@ -107,7 +107,7 @@ function TrashList({ onOpenPage, onDelete }: { onOpenPage: () => void; onDelete:
         ) : (
           <ul className="space-y-px">
             {shown.map((page) => (
-              <li key={page.id} className="group/trash flex h-8 items-center gap-1 rounded-sm pr-1 hover:bg-hover">
+              <li key={page.id} className="group/trash flex h-8 touch:h-11 items-center gap-1 rounded-sm pr-1 hover:bg-hover">
                 <Link
                   href={pagePath(workspace.slug, page.id)}
                   onClick={onOpenPage}
@@ -127,7 +127,7 @@ function TrashList({ onOpenPage, onDelete }: { onOpenPage: () => void; onDelete:
                     type="button"
                     aria-label={`Restore ${pageTitle(page)}`}
                     onClick={() => void actions.restore(page)}
-                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-selected hover:text-foreground"
+                    className="inline-flex h-6 w-6 touch:h-9 touch:w-9 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-selected hover:text-foreground"
                   >
                     <Undo2 className="h-4 w-4" aria-hidden />
                   </button>
@@ -138,7 +138,7 @@ function TrashList({ onOpenPage, onDelete }: { onOpenPage: () => void; onDelete:
                       type="button"
                       aria-label={`Delete ${pageTitle(page)} for good`}
                       onClick={() => onDelete(page)}
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-selected hover:text-destructive-strong"
+                      className="inline-flex h-6 w-6 touch:h-9 touch:w-9 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-selected hover:text-destructive-strong"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden />
                     </button>
@@ -148,7 +148,7 @@ function TrashList({ onOpenPage, onDelete }: { onOpenPage: () => void; onDelete:
             ))}
             {hasMore ? (
               <li>
-                <button type="button" onClick={loadMore} className="flex h-8 w-full items-center rounded-sm px-2 text-sm text-muted-foreground hover:bg-hover">
+                <button type="button" onClick={loadMore} className="flex h-8 w-full items-center rounded-sm px-2 text-sm text-muted-foreground hover:bg-hover touch:h-11">
                   Load more
                 </button>
               </li>
