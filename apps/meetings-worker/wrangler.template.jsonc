@@ -22,8 +22,9 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "MEETINGS_STT_PROVIDER": "workers-ai",
-        // KG-7: stage tries workers-ai-stream (Flux) for interim words; prod stays whisper-window.
-        "MEETINGS_LIVE_PROVIDER": "workers-ai-stream",
+        // KG-7: whisper-window. Flux through the Workers AI binding fails within ~5 s on stage
+        // (the binding sends a KeepAlive text message Flux rejects); see the runbook.
+        "MEETINGS_LIVE_PROVIDER": "whisper-window",
         "MEETINGS_LLM_PROVIDER": "anthropic",
         "MEETINGS_LLM_MODEL": "claude-opus-5-5"
       },

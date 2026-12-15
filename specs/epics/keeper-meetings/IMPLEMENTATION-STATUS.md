@@ -75,10 +75,17 @@ the code departed from `design.md`.
   `keeper.v1`; 5 live segments arrived, each 4–5 s after its window ended,
   all stored with `source = live`; `stop` closed with 4000. Logging the token
   out mid-session closed the socket with `4401 token_revoked` 59 s later.
-- **KG-7 — "interim words within about two seconds" is not met** with the
-  default `whisper-window` provider: text arrives 4–8 s after speech. The
-  Flux streaming provider (built in KG-6, off) is the way to meet it; it is
-  tried on stage next.
+- **KG-7 — "interim words within about two seconds" is not met.** With
+  `whisper-window` text arrives 4–8 s after speech. Flux on Workers AI was
+  switched on for stage (#49) and measured on 2026-12-15: interim words
+  arrived ~1.8 s after speech and refreshed every 250 ms, but every stream
+  ended within ~5 s with Flux's `UNPARSABLE_CLIENT_MESSAGE: unknown variant
+  KeepAlive, expected one of CloseStream, ForceEndTurn, Configure`. Keeper
+  sends no KeepAlive; the Workers AI WebSocket wrapper appears to. Stage is
+  back on `whisper-window` (#51). Meeting the line needs either a Workers AI
+  fix or a direct Deepgram streaming key (the owner's vendor choice, KG-B).
+  #50 made a dying stream lose no audio (its unfinalised audio is replayed
+  into the windows) and report why it stopped.
 - **KG-7 — duplicate stretch after a reconnect gap, fixed.** A chunk under
   90 % covered by live segments is transcribed whole; its batch text now
   replaces the live segments whose midpoint falls in the chunk's range, in
