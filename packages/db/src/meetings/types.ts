@@ -41,6 +41,8 @@ export interface Meeting {
   calendarEvent: unknown;
   /** `provider:eventId`, or null. */
   calendarEventKey: string | null;
+  /** KG-24: when the latest Enhance run that succeeded finished; null when none has. */
+  notesAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -65,6 +67,12 @@ export interface MeetingTimeCursor {
 export interface ListMeetingsParams {
   limit: number;
   cursor: MeetingTimeCursor | null;
+  /**
+   * KG-24: only meetings that happened in [from, to): by when recording
+   * started, or when the meeting was made if it never recorded.
+   */
+  from?: Date;
+  to?: Date;
 }
 
 export interface MeetingsPage {

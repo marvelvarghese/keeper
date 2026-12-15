@@ -48,6 +48,11 @@ export function workspacePagesPath(slug: string): string {
   return `${workspacePath(slug)}/pages`;
 }
 
+/** KG-24: the week of meetings. */
+export function workspaceMeetingsPath(slug: string): string {
+  return `${workspacePath(slug)}/meetings`;
+}
+
 /** One page: `/w/<slug>/p/<pageId>`. */
 export function pagePath(slug: string, pageId: string): string {
   return `${workspacePath(slug)}/p/${encodeURIComponent(pageId)}`;

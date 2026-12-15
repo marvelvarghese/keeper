@@ -27,6 +27,10 @@ import type { RequestOptions, Transport } from "./transport.js";
 export interface ListMeetingsQuery {
   /** How many to return (server default 50, at most 100). */
   limit?: number;
+  /** KG-24: only meetings that happened from this instant (ISO-8601)… */
+  from?: string;
+  /** …to this one, at most 31 days later. */
+  to?: string;
   /** `nextCursor` from the previous page. */
   cursor?: string;
   /**
@@ -113,6 +117,8 @@ export class MeetingsClient {
     if (query.cursor !== undefined) params.cursor = query.cursor;
     if (query.pageId !== undefined) params.pageId = query.pageId;
     if (query.calendarEvent !== undefined) params.calendarEvent = query.calendarEvent;
+    if (query.from !== undefined) params.from = query.from;
+    if (query.to !== undefined) params.to = query.to;
     return this.transport.request<ListMeetingsResponse>(
       { method: "GET", path: `${orgPath(orgId)}/meetings`, query: params },
       opts,

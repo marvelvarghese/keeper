@@ -27,6 +27,11 @@ export type MeetingAction = (typeof MEETING_ACTIONS)[number];
 export const MEETING_TITLE_MAX_LENGTH = 500;
 
 export interface PublicMeeting {
+  /**
+   * KG-24: when notes were last written by Enhance (its latest successful
+   * run); null while the meeting has none. Absent from older servers.
+   */
+  notesAt?: string | null;
   /** `mtg_<32 hex>` */
   id: string;
   /** `pg_<32 hex>` — the page that holds the meeting's notes. */
