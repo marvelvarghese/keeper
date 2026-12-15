@@ -86,6 +86,22 @@ describe("isMobileShell / shellPlatform", () => {
     // The phone app is still the shell: native recording keys off isDesktopApp.
     expect(isDesktopApp(shell("android"))).toBe(true);
   });
+
+  it("falls back to a phone user agent inside the shell when the marker names no platform", () => {
+    const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+    const android = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0 Mobile Safari/537.36";
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+    // Seen in the iOS simulator: only Tauri's own global, no marker.
+    expect(isMobileShell({ __TAURI_INTERNALS__: {} }, iphone)).toBe(true);
+    expect(isMobileShell({ __TAURI_INTERNALS__: {} }, android)).toBe(true);
+    expect(isMobileShell({ __TAURI_INTERNALS__: {} }, mac)).toBe(false);
+    expect(isMobileShell(shell(), iphone)).toBe(true);
+    // A marker that names a platform wins over the user agent.
+    expect(isMobileShell(shell("macos"), iphone)).toBe(false);
+    // Outside the shell a phone browser is not the phone app.
+    expect(isMobileShell({}, iphone)).toBe(false);
+    expect(isMobileShell(null, iphone)).toBe(false);
+  });
 });
 
 // --- links --------------------------------------------------------------------------
