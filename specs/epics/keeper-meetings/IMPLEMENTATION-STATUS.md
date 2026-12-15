@@ -15,7 +15,7 @@ the code departed from `design.md`.
 | KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) in review — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-16 (Microsoft 365) not started | |
 | KG9 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) in review — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | | |
-| KG9 — your day, the meetings calendar and the library | in progress: KG-22 (the spec) merged; KG-23 (All pages) in review | #73 |
+| KG9 — your day, the meetings calendar and the library | in progress: KG-22 (the spec) and KG-23 (All pages) merged; KG-24 (the meetings calendar) in review | #73, #74 |
 
 ## Verified on stage
 
@@ -631,4 +631,23 @@ the code departed from `design.md`.
   own tables instead). Bulk *Add to favorites* and *Move to trash* go through
   the outbox like every other page action; Undo restores.
 - Not offline: the library needs the network, like the other server lists.
+
+## KG-24 as built
+
+- meetings-worker's list takes `from` and `to` (both or neither, at most 31
+  days) and matches a meeting by when it started recording, or when it was
+  made if it never did. Every meeting now carries `notesAt`: when its latest
+  Enhance run that succeeded finished (a subquery on `kg_enhance_runs`), or
+  null.
+- The app's `/w/<slug>/meetings`: Monday to Friday, 08:00 to 18:00, from the
+  member's calendar events (KG-15's route, one week) and the workspace's
+  meetings of that week (the first 100). An event with a meeting page is
+  drawn once, as the meeting; a meeting made without an event is drawn from
+  its start (30 minutes when it has no end). Selecting a block shows it in a
+  side panel: open its page, or Take notes (and record) for an event that has
+  none, and Join. *Waiting for notes* lists the week's `ready` meetings with
+  no notes. The sidebar's *Meetings* row is the second link in `nav.ts`; its
+  red count is that list's length for the current week.
+- Without a calendar the week shows the workspace's meetings alone and offers
+  Connect Google Calendar.
 

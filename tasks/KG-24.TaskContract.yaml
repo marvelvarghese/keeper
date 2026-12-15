@@ -12,6 +12,7 @@ spec:
     - "default/keeper/contracts"
     - "default/keeper/contracts-tests"
     - "default/keeper/sdk"
+    - "default/keeper/db"
     - "default/keeper/meetings-worker"
     - "default/keeper/meetings-worker-tests"
     - "apps/meetings-worker/**"
