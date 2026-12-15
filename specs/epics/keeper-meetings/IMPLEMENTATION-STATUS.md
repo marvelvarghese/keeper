@@ -17,6 +17,14 @@ the code departed from `design.md`.
 
 ## Verified on stage
 
+- **KG-15 deployed (2026-12-16, #70; stage and prod lanes green, migrations
+  280 and 290 applied by db-migrate).** With the calendar's secrets not yet
+  set, `GET /ingress/calendar/google/callback` answers 400 "Calendar is not
+  available", `GET …/integrations/calendar` without a token answers 401, and
+  the app's `/calendar/connected` serves 200; Home shows no calendar section
+  (nothing is available). Connecting a real Google account waits on the
+  owner's Google console change and the three runtime secrets (runbook).
+
 - **KG-2 (2026-12-15).** A throwaway account created a meeting (201, a page
   titled as asked), read it and listed it; an unknown meeting id answered
   404 and a request without a token 401.
