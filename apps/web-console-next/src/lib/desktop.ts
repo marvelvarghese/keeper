@@ -88,11 +88,22 @@ export function shellPlatform(globals: DesktopGlobals | null | undefined = curre
  * desktop has is hidden there: `keeper://` links (the phones do not
  * register the scheme) and the quick-note window.
  */
-export function isMobileShell(globals: DesktopGlobals | null | undefined = currentWindow()): boolean {
+export function isMobileShell(
+  globals: DesktopGlobals | null | undefined = currentWindow(),
+  userAgent: string | null = typeof navigator === "undefined" ? null : navigator.userAgent,
+): boolean {
   if (!isDesktopApp(globals)) return false;
   const platform = shellPlatform(globals);
-  return platform !== null && PHONE_PLATFORMS.includes(platform);
+  if (platform !== null) return PHONE_PLATFORMS.includes(platform);
+  // No platform in the marker: the shell's initialization script may not
+  // reach a remote page on a phone (seen in the iOS simulator), while Tauri
+  // still injects __TAURI_INTERNALS__. Inside the shell, a phone's user
+  // agent decides.
+  return userAgent !== null && PHONE_USER_AGENT.test(userAgent);
 }
+
+/** A phone or tablet WebView's user agent: iOS (iPhone, iPad, iPod) or Android. */
+export const PHONE_USER_AGENT = /\b(iPhone|iPad|iPod|Android)\b/;
 
 function currentWindow(): DesktopGlobals | null {
   return typeof window === "undefined" ? null : (window as unknown as DesktopGlobals);
