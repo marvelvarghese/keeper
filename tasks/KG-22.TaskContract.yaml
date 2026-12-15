@@ -1,0 +1,14 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-22
+spec:
+  goal: "The KG9 spec: the redesign's milestone, its design section and every task contract are on main."
+  affects:
+    - "specs/epics/keeper-meetings/**"
+    - "tasks/KG-2*.TaskContract.yaml"
+    - "tasks/KG-30.TaskContract.yaml"
+  doneWhen:
+    - "design.md §16 describes the library, the meetings calendar, meeting settings, provenance, to-dos, the day brief, the day strip and the polish"
+    - "epic.yaml lists KG9 with KG-22…KG-30 and each has its contract"
+  gates: []

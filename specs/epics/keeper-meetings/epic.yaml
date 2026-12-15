@@ -50,3 +50,9 @@ spec:
       exitCriteria:
         - "a member asks a question across the meetings they can open and gets an answer that cites the meeting pages it used, and none they cannot open"
       tasks: [KG-17]
+    - name: "KG9 — your day, the meetings calendar and the library"
+      exitCriteria:
+        - "on stage, Home opens with a brief of the member's day, today's to-dos with a suggested time for each, and the next meeting; the brief changes as soon as a to-do is done or an event moves"
+        - "the Meetings page shows the week from the connected calendar beside the workspace's meetings, and the meetings still waiting for notes"
+        - "All pages lists, filters, sorts, favourites and trashes pages; Enhance's lines are grey with timestamps that open the transcript"
+      tasks: [KG-22, KG-23, KG-24, KG-25, KG-26, KG-27, KG-28, KG-29, KG-30]

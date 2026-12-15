@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-25
+spec:
+  goal: "Meeting settings: record automatically per event or by rule, a default template and a template per event, in Settings and on the Meetings page."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/contracts"
+    - "default/keeper/contracts-tests"
+    - "default/keeper/sdk"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-meetings/epic.yaml"
+    - "tasks/KG-25.TaskContract.yaml"
+  doneWhen:
+    - "kg_member_prefs and kg_event_prefs store the rules, the default template and per-event choices, per member"
+    - "opening a meeting page for an event set to record starts recording through the existing record-on-open path; nothing records without the page open"
+    - "Settings has Meetings and calendars; the Meetings side panel edits the same values"
+    - "migration, repository and route tests pass"
+  gates: []
