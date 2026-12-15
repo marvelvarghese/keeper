@@ -1,0 +1,35 @@
+# keeper-mobile-audio (keeper-meetings KG-13, design §8): the phones' native
+# microphone, as a Tauri 2 mobile plugin. Swift (ios/) records with
+# AVAudioEngine under the `audio` background mode; Kotlin (android/) records
+# with AudioRecord in a microphone foreground service. Both hand the PCM to
+# Rust through a channel, and the app feeds it to keeper-audio's
+# capture/push.rs, so the chunks, the outbox and the upload are the
+# desktop's. The page never calls this plugin: the app's `audio_*` commands
+# do (src/mobile_audio.rs). See ../../README.md ("Mobile").
+#
+# A Tauri plugin crate: `links` names it to tauri-plugin's build (which
+# compiles the Swift package on iOS and adds the Android library to the
+# generated Gradle project), and the plugin's name is what follows
+# `tauri-plugin-`.
+
+[package]
+name = "tauri-plugin-keeper-mobile-audio"
+version = "0.1.0"
+description = "The phones' native microphone for the Memorize app"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+links = "tauri-plugin-keeper-mobile-audio"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+# register_ios_plugin needs the wry runtime (the app's tauri has it by default).
+[target.'cfg(target_os = "ios")'.dependencies]
+tauri = { version = "2", features = ["wry"] }

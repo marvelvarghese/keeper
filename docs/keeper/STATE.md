@@ -151,7 +151,10 @@ then the later parity epics.
   recording: seven `audio_*` commands and two events, granted to the main
   window on the app's origin only; KG-12 adds three `whisper_model_*`
   commands (the on-device transcription model) and two events to the same
-  capability.
+  capability. The same crate is the iOS and Android app (KG-13): the hosted
+  app again (not a bundle: risk KG-D, §7), the same seven `audio_*`
+  commands, the microphone recorded natively (`keeper-mobile-audio`) so a
+  meeting goes on with the screen locked.
   The app reads its workspace slug and page id from the pathname, not
   `useParams()` (see §7).
   The UI language is [`docs/keeper/ui-brief.md`](ui-brief.md).
@@ -392,6 +395,26 @@ One task, one branch, one pull request. Everything below is done with `git`,
   seq order. A recording transcribed on the device opens no live socket
   (it would stream the audio). Three command lists to keep in step now carry
   ten entries (`build.rs`, `audio::COMMANDS`, `NATIVE_COMMANDS`).
+- **The phone app (KG-13).** `apps/desktop/src-tauri` builds for iOS and
+  Android too; `.github/workflows/mobile.yml` makes an unsigned simulator
+  `.app` and a debug APK (Android on a pull request touching `src-tauri`;
+  both on a `mobile-v*` tag or by hand — not on `desktop-v*`, the account
+  has one macOS runner). `src-tauri/gen/` is generated in CI by
+  `tauri ios init` / `tauri android init` and never committed: the app's
+  additions are `Info.ios.plist` (background audio, the mic sentence,
+  `WKAppBoundDomains` for prod and stage — service workers in WKWebView need
+  it; a new console host must be added there) and the plugin's own
+  `AndroidManifest.xml` (a `microphone` foreground service). The phones load
+  the hosted app: the static export builds and runs
+  (`apps/desktop/scripts/static-export-spike.sh`) but api-edge's CORS refuses
+  the shell's origins (`tauri://localhost`, `http(s)://tauri.localhost`), so
+  a bundle needs an edge change first. Desktop-only code is behind
+  `cfg(desktop)` (the app crate) or `cfg(not(any(android, ios)))` (cpal in
+  keeper-audio); the phones get no `whisper_model_*` commands. The page
+  tells a phone by `__KEEPER_DESKTOP__.platform` (`isMobileShell`):
+  `isDesktopApp` stays true there, because native recording keys off it.
+  libopus for iOS needs `src-tauri/mobile/cmake/*.cmake` (via
+  `.cargo/config.toml`); for Android, `ANDROID_NDK_HOME`.
 - **Meetings offline (KG-10).** Online, chunks still go straight up (the
   KG-5 queue) and Stop is direct; only a chunk recorded offline, or whose
   upload threw a network error, goes to the audio store

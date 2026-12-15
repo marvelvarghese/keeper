@@ -9,6 +9,8 @@ import {
   SCREEN_RECORDING_EXPLAINER,
   ackNativeChunk,
   base64ToBytes,
+  isPhonePlatform,
+  offersCallAudio,
   nativeAudioStatus,
   nativeStartErrorText,
   needsScreenRecordingExplainer,
@@ -216,6 +218,24 @@ describe("notes and errors", () => {
     expect(systemAudioNote(report("unsupported"), "linux", true)).toMatch(/can't share the call's audio/);
     expect(systemAudioNote(report("no-device"), "windows", true)).toMatch(/No speakers/);
     expect(systemAudioNote(report("failed"), "windows", true)).toMatch(/Couldn't capture/);
+  });
+
+  test("the phone app (KG-13) records the microphone only and says so", () => {
+    expect(isPhonePlatform("ios")).toBe(true);
+    expect(isPhonePlatform("android")).toBe(true);
+    for (const p of ["macos", "windows", "linux", "", null, undefined]) expect(isPhonePlatform(p)).toBe(false);
+    expect(offersCallAudio({ platform: "ios" })).toBe(false);
+    expect(offersCallAudio({ platform: "android" })).toBe(false);
+    expect(offersCallAudio({ platform: "macos" })).toBe(true);
+    expect(offersCallAudio({ platform: "windows" })).toBe(true);
+    expect(systemAudioNote(report("unsupported"), "ios", true)).toBe(
+      "A phone can't share another app's audio. Recording the microphone.",
+    );
+    // The microphone refused on a phone: the shell's start fails with
+    // "capture: microphone: microphone permission denied".
+    expect(nativeStartErrorText(new Error("capture: microphone: microphone permission denied"))).toMatch(
+      /Allow Memorize to use it/,
+    );
   });
 
   test("no note when the call's audio is in, or was not wanted", () => {

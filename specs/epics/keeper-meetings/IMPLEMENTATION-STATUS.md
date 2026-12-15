@@ -11,7 +11,7 @@ the code departed from `design.md`.
 | KG3 — templates and agents | ✅ on stage 2026-12-15 (KG-8 templates, KG-9 MCP tools); a real Enhance with a template waits on the LLM key | #42, #43, #45, #46 |
 | KG4 — record offline | KG-10 in review: create, record, stop and enhance offline through the outbox; stage check after merge | |
 | KG5 — the desktop app records calls | in progress: KG-11 (native capture, `keeper-audio`) in review — compiled and unit-tested by CI only; a real Zoom/Teams call on macOS and Windows not yet recorded. KG-12 (on-device transcription, whisper-rs; the device-transcript route) in review, on KG-11's branch — Rust compiled by CI only; a meeting transcribed offline on a real machine not yet run | |
-| KG6 — the phone app | | |
+| KG6 — the phone app | in progress: KG-13 (iOS and Android from the desktop crate; native mic recording with the screen locked; CI simulator and debug builds) in review, on KG-12's branch — Rust, Swift and Kotlin compiled by CI only; the static-export spike builds but the KG-D fallback (load the hosted app) is taken; a ten-minute screen-locked meeting on real phones not yet recorded | |
 | KG7 — the calendar | | |
 | KG8 — ask your meetings | | |
 
@@ -496,6 +496,52 @@ the code departed from `design.md`.
   the download state machine (with a fake fetcher) are unit tests that CI
   runs on three OSes; whisper itself, the 148 MB download and a meeting
   transcribed with the network off are for a person with the built app.
+- **KG-13 — the phones load the hosted app, not a bundle (risk KG-D's
+  fallback).** Design §8 bundles a Next static export. The spike
+  (`apps/desktop/scripts/static-export-spike.sh`, a copy of the console with
+  the overlay an export needs) builds — 17 routes, 16 MB — and runs: served
+  with a rewrite of `/w/<any>/p/<any>` to the `_` placeholder, the page
+  screen reads the real ids from the address (KN-2) and the login screen
+  reaches prod's API from `localhost`. But inside the shell the origin is
+  `tauri://localhost` (iOS) or `http(s)://tauri.localhost` (Android), and
+  api-edge's CORS allow-list refuses all three (a prod preflight answers
+  without `Access-Control-Allow-Origin`); changing the edge is outside
+  KG-13's contract. So the phones load the hosted app like the desktop, with
+  KN's service worker for offline (iOS: `WKAppBoundDomains` for prod and
+  stage, without which WKWebView runs no service worker). The app-review
+  risk of a "website in a window" rises: KG-14's submission must lead with
+  native background recording (risk KG-E). A bundle needs, as its own task:
+  the edge accepting the shell's origins, a real export build of the console
+  (not the spike's copy), the shell rewriting dynamic paths to the
+  placeholders (a custom `Assets` or URI scheme), and a store release per
+  console change.
+- **KG-13 — the microphone only, natively, and no device transcription.**
+  The Swift and Kotlin plugin (`keeper-mobile-audio`) records mono PCM16 at
+  the device's rate and hands it to Rust through a channel created in Rust
+  (never through the page, which iOS suspends when the screen locks);
+  keeper-audio's new push source resamples it into the desktop's mixer, so
+  chunks, outbox, events and upload are the desktop's. No system audio (a
+  phone gives no app another app's audio; the page offers no call-audio
+  switch there). whisper.cpp is not built for the phones (no
+  `whisper_model_*` commands there; Settings hides the section): the audio
+  uploads as the browser's does.
+- **KG-13 — CI.** `.github/workflows/mobile.yml` (the contract names it)
+  rather than more jobs in `desktop.yml`: Android (debug APK, arm64) on a
+  pull request touching `src-tauri`, Android and the iOS simulator on a
+  `mobile-v*` tag or by hand; not on `desktop-v*`, because the account gets
+  one macOS runner at a time and desktop.yml's build holds it. The Xcode and
+  Gradle projects are generated in the jobs (`tauri ios init`,
+  `tauri android init`), never committed. desktop.yml's PR check compiles
+  and tests the shared Rust (`keeper-audio`'s push source, the plugin's
+  message parser) on the three desktops; the `cfg(mobile)` code is compiled
+  only by mobile.yml.
+- **KG-13 — not verified on a phone.** No Rust, Android SDK or NDK here;
+  the Swift was type-checked against the iOS simulator SDK with a stub of
+  Tauri's Swift API, the rest is compiled by CI only. A ten-minute meeting
+  with the screen locked on an iPhone and an Android phone, the upload on
+  reconnect, a call interrupting it, and the app opening offline (the
+  service worker in WKWebView with app-bound domains) are for a person with
+  the built apps.
 - **KG-6 — limits.** A session closes after 4 h and after 2 min without
   audio; more than six windows waiting drops the oldest (`behind`). The DO is
   SQLite-backed (`new_sqlite_classes`), as api-edge's rate limiter.

@@ -134,7 +134,7 @@ export interface NativeStatus {
   meetingId: string | null;
   report: NativeCaptureReport | null;
   level: number;
-  /** `macos`, `windows`, `linux`. */
+  /** `macos`, `windows`, `linux`; the phone app (KG-13) `ios`, `android`. */
   platform: string;
   screenPermission: ScreenPermission;
   contentType: string;
@@ -210,6 +210,23 @@ export function needsScreenRecordingExplainer(
 export const SCREEN_RECORDING_EXPLAINER =
   "Memorize needs Screen Recording permission to hear the call's audio. macOS will ask next.";
 
+/**
+ * Whether the shell is the phone app (KG-13): it records the microphone only
+ * (a phone gives no app another app's audio), natively, with the screen
+ * locked too.
+ */
+export function isPhonePlatform(platform: string | null | undefined): boolean {
+  return platform === "ios" || platform === "android";
+}
+
+/**
+ * Whether to offer "Include the call's audio" with this shell: on a
+ * computer yes, on a phone no (an in-person meeting is the microphone).
+ */
+export function offersCallAudio(status: Pick<NativeStatus, "platform">): boolean {
+  return !isPhonePlatform(status.platform);
+}
+
 /** The line to show when the call's audio is not in the recording, or null when it is. */
 export function systemAudioNote(report: NativeCaptureReport, platform: string, wanted: boolean): string | null {
   if (!wanted || report.system || !report.systemUnavailable) return null;
@@ -219,7 +236,9 @@ export function systemAudioNote(report: NativeCaptureReport, platform: string, w
         ? "Memorize can't hear the call yet. Allow it in System Settings › Privacy & Security › Screen Recording, then reopen Memorize. Recording the microphone."
         : "Memorize isn't allowed to hear the call. Recording the microphone.";
     case "unsupported":
-      return "This computer can't share the call's audio with Memorize. Recording the microphone.";
+      return isPhonePlatform(platform)
+        ? "A phone can't share another app's audio. Recording the microphone."
+        : "This computer can't share the call's audio with Memorize. Recording the microphone.";
     case "no-device":
       return "No speakers or headset to listen to. Recording the microphone.";
     case "failed":

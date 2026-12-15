@@ -34,9 +34,20 @@
 //! `__TAURI_INTERNALS__`, which Tauri injects into every page; the ACL, not
 //! the injection, is the gate). Everything else native is driven from Rust.
 
-#[cfg(desktop)]
+//!
+//! ON THE PHONES (keeper-meetings KG-13) the same crate is the iOS and
+//! Android app: one window on the hosted app (risk KG-D's fallback: the
+//! static export builds but cannot reach the API from the shell's origin;
+//! see ../README.md, "Mobile"), the same `keeper-audio` capability, and the
+//! microphone recorded natively by the `keeper-mobile-audio` plugin
+//! (`mobile_audio.rs`) so a meeting goes on with the screen locked. No
+//! quick-note window, shortcut, window state or single-instance (desktop
+//! plugins, not built for the phones), and no on-device transcription.
+
 mod audio;
 mod links;
+#[cfg(mobile)]
+mod mobile_audio;
 #[cfg(desktop)]
 mod whisper;
 
@@ -47,19 +58,27 @@ use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBui
 const DEFAULT_APP_URL: &str = "https://keeper-web-console-next-prod.cookpool.workers.dev";
 
 const MAIN_LABEL: &str = "main";
+#[cfg_attr(mobile, allow(dead_code))]
 const QUICK_NOTE_LABEL: &str = "quick-note";
 /// The app's quick-note screen (apps/web-console-next/src/lib/desktop.ts).
+#[cfg_attr(mobile, allow(dead_code))]
 const QUICK_NOTE_PATH: &str = "/quick-note";
 /// Where the quick note goes when it is saved or dismissed.
+#[cfg_attr(mobile, allow(dead_code))]
 const QUICK_NOTE_DONE_PATH: &str = "/quick-note/done";
 
 /// Set on every page before it runs, so the app knows it is inside the
-/// desktop app (it also sees Tauri's own `__TAURI_INTERNALS__`).
-const DESKTOP_MARKER: &str = concat!(
-    "Object.defineProperty(window, '__KEEPER_DESKTOP__', { value: Object.freeze({ scheme: 'keeper', version: '",
-    env!("CARGO_PKG_VERSION"),
-    "' }), configurable: false });"
-);
+/// desktop app (it also sees Tauri's own `__TAURI_INTERNALS__`). KG-13 adds
+/// `platform` (`std::env::consts::OS`: `macos`, `windows`, `linux`, `ios`,
+/// `android`), so the page can tell a phone from a computer
+/// (`isMobileShell` in apps/web-console-next/src/lib/desktop.ts).
+fn shell_marker() -> String {
+    format!(
+        "Object.defineProperty(window, '__KEEPER_DESKTOP__', {{ value: Object.freeze({{ scheme: 'keeper', version: '{}', platform: '{}' }}), configurable: false }});",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+    )
+}
 
 fn app_url() -> Url {
     let raw = match option_env!("KEEPER_APP_URL") {
@@ -76,6 +95,8 @@ fn deep_link_target(base: &Url, link: &Url) -> Option<Url> {
 }
 
 fn reveal(window: &WebviewWindow) {
+    // Minimising is a desktop notion (not in Tauri's mobile window API).
+    #[cfg(desktop)]
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
@@ -92,6 +113,7 @@ fn open_deep_links(app: &AppHandle, base: &Url, urls: &[Url]) {
     }
 }
 
+#[cfg_attr(mobile, allow(dead_code))]
 fn is_quick_note_done(base: &Url, url: &Url) -> bool {
     url.origin() == base.origin() && url.path().trim_end_matches('/') == QUICK_NOTE_DONE_PATH
 }
@@ -113,7 +135,7 @@ fn open_quick_note(app: &AppHandle, base: &Url) {
         .skip_taskbar(true)
         .center()
         .focused(true)
-        .initialization_script(DESKTOP_MARKER)
+        .initialization_script(shell_marker())
         .on_navigation(move |next| {
             if !is_quick_note_done(&origin, next) {
                 return true;
@@ -190,6 +212,23 @@ pub fn run() {
         ]);
     }
 
+    // KG-13, the phones: the same audio commands (no whisper_model_*), and
+    // the native microphone plugin they drive.
+    #[cfg(mobile)]
+    {
+        builder = builder.plugin(tauri_plugin_keeper_mobile_audio::init()).invoke_handler(
+            tauri::generate_handler![
+                audio::audio_start,
+                audio::audio_stop,
+                audio::audio_status,
+                audio::audio_pending_chunks,
+                audio::audio_chunk_bytes,
+                audio::audio_chunk_done,
+                audio::audio_wipe,
+            ],
+        );
+    }
+
     builder
         .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
@@ -222,6 +261,24 @@ pub fn run() {
                 }
             }
 
+            // KG-13, the phones: the outbox the same, the source the native
+            // microphone, the capability the same (the main window, the app's
+            // origin, the audio commands and events).
+            #[cfg(mobile)]
+            {
+                match app.path().app_data_dir() {
+                    Ok(dir) => {
+                        let capture = mobile_audio::capture_factory(app.handle().clone());
+                        app.manage(audio::AudioState::new_mobile(dir.join("audio"), capture));
+                        let origin = base.origin().ascii_serialization();
+                        if let Err(err) = app.add_capability(audio::capability(&origin, MAIN_LABEL)) {
+                            eprintln!("memorize: native recording is off: {err}");
+                        }
+                    }
+                    Err(err) => eprintln!("memorize: no data directory, native recording is off: {err}"),
+                }
+            }
+
             // Linux and Windows learn the scheme from the installer; this also
             // covers an AppImage and a development run.
             #[cfg(any(windows, target_os = "linux"))]
@@ -244,7 +301,7 @@ pub fn run() {
                 .title("Memorize")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(480.0, 360.0)
-                .initialization_script(DESKTOP_MARKER)
+                .initialization_script(shell_marker())
                 .build()?;
 
             let handle = app.handle().clone();
@@ -278,6 +335,15 @@ mod tests {
         if option_env!("KEEPER_APP_URL").unwrap_or("").is_empty() {
             assert_eq!(app_url().as_str(), format!("{DEFAULT_APP_URL}/"));
         }
+    }
+
+    #[test]
+    fn the_marker_names_the_version_and_the_platform() {
+        let marker = shell_marker();
+        assert!(marker.contains("'__KEEPER_DESKTOP__'"));
+        assert!(marker.contains(&format!("version: '{}'", env!("CARGO_PKG_VERSION"))));
+        assert!(marker.contains(&format!("platform: '{}'", std::env::consts::OS)));
+        assert!(marker.contains("configurable: false"));
     }
 
     #[test]

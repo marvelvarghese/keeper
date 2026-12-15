@@ -30,17 +30,30 @@
 //! in keeper-whisper), read anything but the chunks it recorded, or reach any
 //! other native API; there is no fs, shell, http or other plugin permission,
 //! and `withGlobalTauri` stays off.
+//!
+//! ON THE PHONES (keeper-meetings KG-13) the same seven `audio_*` commands
+//! and events, under the same capability, so the page's
+//! `native-capture.ts` is unchanged: what differs is the source. The mic is
+//! the app's native recorder (`mobile_audio.rs`, the `keeper-mobile-audio`
+//! plugin), fed through keeper-audio's push source; there is no system audio
+//! (`systemUnavailable: unsupported`) and no on-device transcription (the
+//! `whisper_model_*` commands are not registered there, so the page hides
+//! the setting, and `deviceTranscription` is false).
 
 use std::path::PathBuf;
+#[cfg(desktop)]
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use base64::Engine;
-use keeper_audio::capture::{screen_permission, CaptureOptions, CaptureReport, ScreenPermission};
+use keeper_audio::capture::{screen_permission, Capture, CaptureOptions, CaptureReport, ScreenPermission};
 use keeper_audio::outbox::{Outbox, PendingChunk};
 use keeper_audio::recorder::{Recorder, RecorderEvents, RecordingOptions, TranscribeTap};
-use keeper_audio::transcribe::{ChunkTranscript, TranscribeWorker, TranscriptEvents};
+use keeper_audio::transcribe::{ChunkTranscript, TranscriptEvents};
+#[cfg(desktop)]
+use keeper_audio::transcribe::TranscribeWorker;
 use keeper_audio::{CHUNK_CONTENT_TYPE, CHUNK_MS, SAMPLE_RATE};
+#[cfg(desktop)]
 use keeper_whisper::{ModelStore, WhisperProvider, BASE_MODEL};
 use serde::Serialize;
 use tauri::ipc::CapabilityBuilder;
@@ -48,7 +61,8 @@ use tauri::{AppHandle, EventTarget, Emitter, State, WebviewWindow};
 
 pub const CHUNK_EVENT: &str = "audio://chunk";
 pub const PCM_EVENT: &str = "audio://pcm";
-/// KG-12: a chunk's segments, transcribed on the device.
+/// KG-12: a chunk's segments, transcribed on the device (desktop only).
+#[cfg_attr(mobile, allow(dead_code))]
 pub const DEVICE_SEGMENT_EVENT: &str = "audio://device-segment";
 
 /// The commands, as `build.rs` declares them to the ACL (each gets an
@@ -90,13 +104,23 @@ pub fn remote_pattern(app_origin: &str) -> String {
     format!("{}/*", app_origin.trim_end_matches('/'))
 }
 
+/// How a recording opens its sources: on the desktops the platform's
+/// (`MixedCapture::new`), on the phones the native recorder (KG-13,
+/// `mobile_audio::capture_factory`).
+pub type CaptureFactory = Arc<dyn Fn() -> Box<dyn Capture> + Send + Sync>;
+
 pub(crate) struct Inner {
     pub(crate) outbox: Arc<Outbox>,
     active: Mutex<Option<Recorder>>,
+    capture: CaptureFactory,
     /// KG-12: the model on this device, and the worker that runs it.
+    #[cfg(desktop)]
     pub(crate) models: ModelStore,
+    #[cfg(desktop)]
     pub(crate) worker: Arc<TranscribeWorker>,
+    #[cfg(desktop)]
     pub(crate) downloading: AtomicBool,
+    #[cfg(desktop)]
     pub(crate) cancel_download: AtomicBool,
 }
 
@@ -108,7 +132,9 @@ pub struct AudioState(pub(crate) Arc<Inner>);
 impl AudioState {
     /// `audio_root` is `<app data>/audio`, `models_root` `<app data>/models`;
     /// the worker's events go to `window`.
+    #[cfg(desktop)]
     pub fn new(audio_root: PathBuf, models_root: PathBuf, app: AppHandle, window: &str) -> Self {
+        use keeper_audio::capture::MixedCapture;
         let outbox = Arc::new(Outbox::new(audio_root));
         let models = ModelStore::new(models_root, BASE_MODEL);
         let events = Arc::new(Emit { app, window: window.to_string(), meeting_id: String::new() });
@@ -120,6 +146,7 @@ impl AudioState {
         AudioState(Arc::new(Inner {
             outbox,
             active: Mutex::new(None),
+            capture: Arc::new(|| Box::new(MixedCapture::new()) as Box<dyn Capture>),
             models,
             worker,
             downloading: AtomicBool::new(false),
@@ -127,9 +154,21 @@ impl AudioState {
         }))
     }
 
+    /// KG-13, the phones: `audio_root` is `<app data>/audio`; recordings
+    /// open their sources with `capture` (the native microphone).
+    #[cfg(mobile)]
+    pub fn new_mobile(audio_root: PathBuf, capture: CaptureFactory) -> Self {
+        AudioState(Arc::new(Inner {
+            outbox: Arc::new(Outbox::new(audio_root)),
+            active: Mutex::new(None),
+            capture,
+        }))
+    }
+
     /// KG-12: transcribe what an earlier run left pending (the app quit
     /// mid-way). Without the model those chunks are marked failed and their
     /// audio is offered for upload instead.
+    #[cfg(desktop)]
     pub fn resume_transcriptions(&self) {
         let n = self.0.worker.resume(&self.0.outbox);
         if n > 0 {
@@ -220,12 +259,20 @@ pub async fn audio_start(
     let events = Arc::new(Emit { app, window: window.label().to_string(), meeting_id: meeting_id.clone() });
     let outbox = state.0.outbox.clone();
     // KG-12: only with the model on disk; otherwise the audio goes up as before.
+    #[cfg(desktop)]
     let tap = (transcribe == Some(true) && state.0.models.ready_path().is_some())
         .then(|| TranscribeTap { worker: state.0.worker.clone(), language: language.filter(|l| !l.is_empty()) });
+    // KG-13: no on-device transcription on the phones; the audio goes up.
+    #[cfg(mobile)]
+    let tap: Option<TranscribeTap> = {
+        let _ = (transcribe, language);
+        None
+    };
     let recording = RecordingOptions { offset_ms: offset_ms.unwrap_or(0), transcribe: tap };
-    // Opening devices blocks (on macOS, on the permission prompts).
+    let capture = (state.0.capture)();
+    // Opening devices blocks (on macOS and the phones, on the permission prompts).
     let recorder = tauri::async_runtime::spawn_blocking(move || {
-        Recorder::start(&meeting_id, first_seq, CaptureOptions { mic, system }, recording, outbox, events)
+        Recorder::start_with(capture, &meeting_id, first_seq, CaptureOptions { mic, system }, recording, outbox, events)
     })
     .await
     .map_err(err)?
@@ -266,7 +313,7 @@ pub struct Status {
     meeting_id: Option<String>,
     report: Option<CaptureReport>,
     level: f32,
-    /// `macos`, `windows`, `linux`.
+    /// `macos`, `windows`, `linux`; on the phones (KG-13) `ios`, `android`.
     platform: &'static str,
     screen_permission: ScreenPermission,
     content_type: &'static str,
@@ -291,8 +338,21 @@ pub fn audio_status(state: State<'_, AudioState>) -> Status {
         content_type: CHUNK_CONTENT_TYPE,
         sample_rate: SAMPLE_RATE,
         chunk_ms: CHUNK_MS,
-        device_transcription: state.0.models.ready_path().is_some(),
+        device_transcription: device_transcription(&state),
         transcribing: active.as_ref().is_some_and(|r| r.transcribing()),
+    }
+}
+
+/// KG-12: the model is on disk. Never on the phones (KG-13).
+fn device_transcription(state: &AudioState) -> bool {
+    #[cfg(desktop)]
+    {
+        state.0.models.ready_path().is_some()
+    }
+    #[cfg(mobile)]
+    {
+        let _ = state;
+        false
     }
 }
 

@@ -33,6 +33,9 @@ mod cpal_input;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+// The phones' microphone, fed by the app's native plugin (KG-13). Plain
+// Rust, so it compiles (and is tested) everywhere.
+pub mod push;
 #[cfg(target_os = "windows")]
 mod windows;
 
@@ -172,8 +175,10 @@ impl SourceOpener for PlatformSources {
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         {
+            // The phones record through their native plugin: the app opens
+            // the mic with `push::PushOpener`, not with these sources.
             let _ = buffer;
-            Err("no microphone capture on this platform yet (KG-13)".into())
+            Err("no microphone here: on a phone the app's native recorder feeds it (capture/push.rs)".into())
         }
     }
 

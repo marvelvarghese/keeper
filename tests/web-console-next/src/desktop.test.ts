@@ -13,6 +13,8 @@ import {
   desktopLinkForPath,
   desktopPageLink,
   isDesktopApp,
+  isMobileShell,
+  shellPlatform,
 } from "@web-console-next/lib/desktop";
 import {
   InProcessLocks,
@@ -52,6 +54,37 @@ describe("isDesktopApp", () => {
     expect(isDesktopApp({ __TAURI__: {} })).toBe(true);
     expect(isDesktopApp({ __KEEPER_DESKTOP__: { scheme: "keeper" } })).toBe(true);
     expect(isDesktopApp({ __TAURI__: undefined, __TAURI_INTERNALS__: null })).toBe(false);
+  });
+});
+
+// keeper-meetings KG-13: the same shell on iOS and Android says which it is.
+describe("isMobileShell / shellPlatform", () => {
+  const shell = (platform?: unknown) => ({
+    __TAURI_INTERNALS__: {},
+    __KEEPER_DESKTOP__: platform === undefined ? { scheme: "keeper", version: "0.1.0" } : { scheme: "keeper", platform },
+  });
+
+  it("reads the platform the shell's marker names", () => {
+    expect(shellPlatform(shell("ios"))).toBe("ios");
+    expect(shellPlatform(shell("macos"))).toBe("macos");
+    // A desktop build before KG-13 names none: a computer.
+    expect(shellPlatform(shell())).toBeNull();
+    expect(shellPlatform(shell(""))).toBeNull();
+    expect(shellPlatform(shell(42))).toBeNull();
+    expect(shellPlatform({ __KEEPER_DESKTOP__: "keeper" })).toBeNull();
+    expect(shellPlatform(null)).toBeNull();
+    expect(shellPlatform()).toBeNull();
+  });
+
+  it("is true only inside the shell on a phone", () => {
+    expect(isMobileShell(shell("ios"))).toBe(true);
+    expect(isMobileShell(shell("android"))).toBe(true);
+    for (const p of ["macos", "windows", "linux"]) expect(isMobileShell(shell(p))).toBe(false);
+    expect(isMobileShell(shell())).toBe(false);
+    expect(isMobileShell({})).toBe(false);
+    expect(isMobileShell()).toBe(false);
+    // The phone app is still the shell: native recording keys off isDesktopApp.
+    expect(isDesktopApp(shell("android"))).toBe(true);
   });
 });
 

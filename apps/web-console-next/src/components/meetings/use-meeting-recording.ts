@@ -14,6 +14,7 @@ import {
   ackNativeChunk,
   nativeAudioStatus,
   nativeStartErrorText,
+  offersCallAudio,
   startNativeSession,
   systemAudioNote,
   tauriBridge,
@@ -206,7 +207,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
   const support = React.useMemo(
     () =>
       nativeStatus
-        ? { contentType: nativeStatus.contentType, tabAudio: true, native: nativeStatus }
+        ? // The phone app (KG-13) records the microphone only: no call-audio switch.
+          { contentType: nativeStatus.contentType, tabAudio: offersCallAudio(nativeStatus), native: nativeStatus }
         : { ...browserSupport, native: null },
     [browserSupport, nativeStatus],
   );

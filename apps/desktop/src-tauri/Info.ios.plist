@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- keeper-meetings KG-13: merged by `tauri ios build` into the iOS app's
+     Info.plist, after Info.plist (so the microphone sentence here wins).
+
+     UIBackgroundModes audio: iOS keeps the app running while it records,
+     so a meeting goes on with the screen locked (the recorder is
+     keeper-mobile-audio's AVAudioEngine tap). App review asks why; the
+     answer is "it records a meeting the member started" (risk KG-E).
+
+     WKAppBoundDomains: the hosted app's hosts (prod and stage). WKWebView
+     runs service workers only for app-bound domains, and the service worker
+     is what opens the app offline (keeper-offline KN-2) on the KG-D
+     fallback. It also limits script injection and the IPC to these hosts,
+     which is the KG-11 capability's rule anyway. -->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Memorize records the microphone while you record a meeting, also with the screen locked, to write its transcript.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>keeper-web-console-next-prod.cookpool.workers.dev</string>
+		<string>keeper-web-console-next-stage.cookpool.workers.dev</string>
+	</array>
+</dict>
+</plist>

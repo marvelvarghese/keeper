@@ -5,12 +5,13 @@
 # roadmap adds sit beside the app and share one lockfile and one target
 # directory: keeper-meetings KG-11's `keeper-audio` (native audio capture) is
 # a member and a dependency of this package. `default-members` makes a bare
-# `cargo test` here run both crates' tests.
+# `cargo test` here run every crate's tests. KG-13's `keeper-mobile-audio`
+# is the phones' native microphone, a Tauri plugin (Swift and Kotlin).
 
 [workspace]
 resolver = "2"
-members = ["keeper-audio", "keeper-whisper"]
-default-members = [".", "keeper-audio", "keeper-whisper"]
+members = ["keeper-audio", "keeper-whisper", "keeper-mobile-audio"]
+default-members = [".", "keeper-audio", "keeper-whisper", "keeper-mobile-audio"]
 
 [package]
 name = "memorize"
@@ -37,6 +38,16 @@ tauri-plugin-deep-link = "2"
 # tauri::generate_context! expands to code that names these crates.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Native recording (keeper-meetings KG-11): the capture crate (on the phones,
+# KG-13, its encoder, outbox and push source only: cpal and ScreenCaptureKit
+# are desktop-only inside it), and base64 for the live transcript's PCM
+# frames sent to the page as events.
+keeper-audio = { path = "keeper-audio" }
+base64 = "0.22"
+
+# The phones (KG-13): the native microphone, recording with the screen locked.
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-keeper-mobile-audio = { path = "keeper-mobile-audio" }
 
 # Desktop-only plugins: kept out of a mobile build (KG-13).
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
@@ -45,12 +56,9 @@ tauri-plugin-global-shortcut = "2"
 # handed to the running one's deep-link handler instead.
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-window-state = "2"
-# Native recording (keeper-meetings KG-11): the capture crate, and base64 for
-# the live transcript's PCM frames sent to the page as events.
-keeper-audio = { path = "keeper-audio" }
-base64 = "0.22"
 # On-device transcription (keeper-meetings KG-12): whisper.cpp and the
-# opt-in model download.
+# opt-in model download. Desktop only: the phones upload their audio as the
+# browser does (KG-13; whisper.cpp on Android and iOS is a later step).
 keeper-whisper = { path = "keeper-whisper" }
 
 [profile.release]

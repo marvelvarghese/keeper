@@ -15,5 +15,14 @@
 #
 # `force = false`: a variable set in the environment wins.
 
+#
+# The phones (keeper-meetings KG-13): libopus (opusic-sys) is built with cmake
+# for them too. Android needs nothing here: opusic-sys uses the NDK's own
+# toolchain file when ANDROID_NDK_HOME is set (the workflow sets it). iOS gets
+# a small toolchain file per target (mobile/cmake/), which the cmake crate
+# reads from CMAKE_TOOLCHAIN_FILE_<target>.
+
 [env]
 GGML_NATIVE = { value = "OFF", force = false }
+CMAKE_TOOLCHAIN_FILE_aarch64_apple_ios_sim = { value = "mobile/cmake/ios-simulator.cmake", relative = true, force = false }
+CMAKE_TOOLCHAIN_FILE_aarch64_apple_ios = { value = "mobile/cmake/ios-device.cmake", relative = true, force = false }
