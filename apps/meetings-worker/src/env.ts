@@ -1,4 +1,5 @@
 import type { AudioStore } from "./audio/store.js";
+import type { LiveRuntime } from "./live/session.js";
 import type { NotesModel } from "./llm/model.js";
 import type { AiBinding, Transcriber } from "./stt/transcriber.js";
 
@@ -27,6 +28,15 @@ export interface Env {
    */
   MEETINGS_LLM_API_KEY?: string;
   ENVIRONMENT: string;
+  /**
+   * KG-6: the live transcript. `MeetingSession` Durable Objects, one per
+   * meeting (`idFromName(meetingId)`), and which live provider they use:
+   * `whisper-window` (default) or `workers-ai-stream` (src/stt/stream.ts).
+   */
+  MEETING_SESSION?: DurableObjectNamespace;
+  MEETINGS_LIVE_PROVIDER?: string;
+  /** Test seam: WebSocketPair, the 101 response, the clock and timers (src/live/session.ts). */
+  LIVE_RUNTIME?: LiveRuntime;
   /** Test seam: replaces the R2-backed store built from `AUDIO`. */
   AUDIO_STORE?: AudioStore;
   /** Test seam: replaces the transcriber `MEETINGS_STT_PROVIDER` selects. */

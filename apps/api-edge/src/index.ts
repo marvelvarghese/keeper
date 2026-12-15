@@ -109,6 +109,9 @@ export default {
       response = notFound(requestId, url.pathname);
     }
 
+    // KG-6: a WebSocket upgrade (the live transcript) is answered as it is —
+    // CORS does not apply to it, and rebuilding a 101 would drop its socket.
+    if (response.status === 101) return response;
     return applyCorsHeaders(response, request, env);
   },
 } satisfies ExportedHandler<Env>;

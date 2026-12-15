@@ -6,9 +6,9 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KG0 — the spec | ✅ 2026-12-15 | #37 |
-| KG1 — record, transcribe, enhance on the web | in progress: KG-2, KG-3 on stage; KG-4 needs the LLM key; KG-5 (the meeting screen) in review | #38, #39, #40 |
-| KG2 — the live transcript | | |
-| KG3 — templates and agents | in progress: KG-9 (MCP tools) merged; KG-8 (templates) in review | #42 |
+| KG1 — record, transcribe, enhance on the web | code complete on stage (KG-2…KG-5); a real Enhance waits on the owner's LLM key | #38, #39, #40, #41, #44 |
+| KG2 — the live transcript | in progress: KG-6 (the live session, server side) in review; KG-7 (the app panel) next | |
+| KG3 — templates and agents | ✅ on stage 2026-12-15 (KG-8 templates, KG-9 MCP tools); a real Enhance with a template waits on the LLM key | #42, #43, #45, #46 |
 | KG4 — record offline | | |
 | KG5 — the desktop app records calls | | |
 | KG6 — the phone app | | |
@@ -183,3 +183,52 @@ the code departed from `design.md`.
 - **KG-5 — Enhance shows no streamed progress.** The POST answers once the
   notes are written; the button says "Enhancing…" until then, and the app
   then pulls the page's document (`DocSync.refresh`).
+- **KG-6 — no streaming vendor (design §4, risk KG-B).** The owner has not
+  chosen a vendor, so there is no `MEETINGS_STT_API_KEY` and no new secret.
+  The live provider is `MEETINGS_LIVE_PROVIDER`: `whisper-window` (default)
+  cuts the PCM into 4–6 s windows (at the first quiet 100 ms frame after 4 s,
+  else at 6 s), wraps each as WAV and sends it to the existing Workers AI
+  Whisper transcriber, one window in flight; a window's text is final once
+  transcribed, so there are no interims and the text trails speech by a
+  window plus Whisper's latency. `workers-ai-stream` — Workers AI Deepgram
+  Flux through the binding's WebSocket, behind the Transcriber's optional
+  `stream()` — is built from the installed `@cloudflare/workers-types`
+  (4.20260702.1: `AiOptions.websocket` "Establish websocket connections,
+  only works for supported models", the `run(…, { websocket: true }):
+  Promise<Response>` overload, Flux's `{ encoding: "linear16", sample_rate }`
+  input and its `Update`/`EndOfTurn` messages) but is off: the public docs
+  do not show a Worker's session, and how the stream ends is a guess, so it
+  waits for a deploy test. Neither labels speakers.
+- **KG-6 — the edge relays the socket (risk KG-J).** To close a socket when
+  its token is revoked, the edge keeps its own `WebSocketPair` and relays
+  frames rather than handing meetings-worker's 101 back; every 60 s it asks
+  identity-worker about the token past the actor cache, and 401/403 closes
+  both ends with 4401 `token_revoked` (an identity outage does not). A
+  `Authorization` header is accepted too, for clients that can set one.
+  `meetings_live` is counted in the durable limiter although the upgrade is
+  a GET.
+- **KG-6 — the audio clock and `resume`.** Live offsets are samples ÷ 16 kHz
+  since the meeting's first audio, kept in the object's storage across
+  sessions, matching the batch path's cumulative chunk durations. A
+  reconnected writer sends `{"type":"resume","offsetMs"}` (not in the design)
+  so the clock skips audio the live session did not hear.
+- **KG-6 — finals are stored one per window, not "in batches of a few
+  seconds".** One D1 batch per window (~5 s) is the batch. A silent window,
+  or one Whisper heard nothing in, is stored as a live segment with empty
+  text — a coverage marker that `listTranscript` never lists — so silence is
+  not transcribed again from its chunk.
+- **KG-6 — gap-fill is on the chunk, not "on stop".** A chunk whose range the
+  live segments (markers included) cover ≥ 90 % gets no batch segments; its
+  audio is still deleted and its seconds metered, so a chunk is metered once
+  whichever path wrote its text (live windows are not metered). A chunk
+  covered less is transcribed whole, so the overlap appears twice — what a
+  dropped stream or a `behind` costs. While a meeting has live segments the
+  upload's background pass defers; Stop and the sweeper decide. Stop first
+  asks the session to transcribe its last audio and close (up to 10 s).
+- **KG-6 — live seqs.** `bucket × 1000 + 500 + n` (bucket = start ÷ 30 s);
+  batch seqs stay `chunk seq × 1000 + index`. A mixed transcript lists in
+  time order to within one chunk (less exactly after an interrupted
+  recording, whose chunk seqs skip ahead); clients sort by `startMs`.
+- **KG-6 — limits.** A session closes after 4 h and after 2 min without
+  audio; more than six windows waiting drops the oldest (`behind`). The DO is
+  SQLite-backed (`new_sqlite_classes`), as api-edge's rate limiter.

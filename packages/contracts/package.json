@@ -15,6 +15,7 @@
     "./projects": "./src/projects.ts",
     "./pages": "./src/pages.ts",
     "./meetings": "./src/meetings.ts",
+    "./meetings-live": "./src/meetings-live.ts",
     "./events": "./src/events.ts",
     "./security-events": "./src/security-events.ts",
     "./api-keys": "./src/api-keys.ts",
