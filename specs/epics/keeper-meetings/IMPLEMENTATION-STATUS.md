@@ -694,3 +694,23 @@ the code departed from `design.md`.
   that holds the moment and marks it for a few seconds; the address does not
   change.
 
+## KG-27 as built
+
+- Migration 310: `kg_todos`, per member, with a unique index on (member,
+  meeting, text) so one meeting gives a member a to-do of the same text once
+  however often it is enhanced. meetings-worker answers `GET /todos?day=&tz=`
+  (open and due by the day, and those finished that day where the member
+  is), `POST /todos`, `PATCH`/`DELETE /todos/{id}`: the member's own only, an
+  agent connection gets 404.
+- After a successful Enhance, the *Action items* bullets ("Owner — task",
+  perhaps with a cited time) whose owner's first name is the member's become
+  their to-dos for the day the app sends, with the meeting's page, title and
+  moment as their source. meetings-worker has no member names, so the app
+  sends the member's display name with Enhance and the email's first part is
+  used as well; a queued offline Enhance sends neither day nor name, and then
+  the email and the server's UTC day are used. A failure to add to-dos never
+  fails the notes.
+- Home's *To do today* lists them (open first, late ones marked), with tick
+  off, move to tomorrow (Undo) and add. A to-do from a meeting links to the
+  meeting page at its moment (`#t=mm:ss`).
+

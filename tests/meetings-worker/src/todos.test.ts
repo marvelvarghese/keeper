@@ -1,6 +1,6 @@
 import type { ListTodosResponse, PublicMeeting, PublicTodo } from "@saas/contracts/meetings";
 import { actionItems, itemsFor, memberFirstNames } from "@meetings-worker/enhance/todos";
-import { createWorld, OUTSIDER, OWNER, uuidOf, VIEWER, type World } from "./harness.js";
+import { createWorld, OUTSIDER, uuidOf, VIEWER, type World } from "./harness.js";
 
 // KG-27: a member's own to-dos, and the action items Enhance turns into them.
 
@@ -98,7 +98,7 @@ describe("Enhance makes the member's to-dos", () => {
       .prepare("INSERT INTO kg_transcript_segments (meeting_id, seq, org_id, start_ms, end_ms, speaker, text) SELECT id, 0, org_id, 0, 1000, 'Ana', 'I will send it.' FROM kg_meetings WHERE id = ?")
       .run(uuidOf(meeting.id));
     world.database.db.prepare("UPDATE kg_meetings SET state = 'ready' WHERE id = ?").run(uuidOf(meeting.id));
-    world.notes.markdown = "## Summary\nShort.\n\n## Decisions\n- None recorded\n\n## Action items\n- Ana — Send the survey [00:00]\n- Ben — Ask legal\n";
+    world.notes.behaviour = { kind: "markdown", markdown: "## Summary\nShort.\n\n## Decisions\n- None recorded\n\n## Action items\n- Ana — Send the survey [00:00]\n- Ben — Ask legal\n" };
 
     const first = await world.call("POST", `/meetings/${meeting.id}/enhance`, { body: { day: "2026-12-16", names: ["Ana Ortiz"] } });
     expect(first.status).toBe(200);
@@ -108,6 +108,5 @@ describe("Enhance makes the member's to-dos", () => {
     const todos = ((await world.call("GET", "/todos?day=2026-12-16")).body.data as ListTodosResponse).todos;
     expect(todos.map((t) => [t.text, t.origin, t.source?.title, t.source?.ms])).toEqual([["Send the survey", "enhance", "Weekly sync", 0]]);
     expect(todos[0]!.source?.pageId).toBe(meeting.pageId);
-    void OWNER;
   });
 });
