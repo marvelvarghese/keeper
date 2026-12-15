@@ -58,9 +58,14 @@ and Settings (cmd-,).
 
 ## Meetings (KG-5)
 
-- "New meeting" in the sidebar and in cmd-K makes a meeting (and its page,
-  `client.meetings.create`) and opens the page. A page is known to hold a
-  meeting by `client.meetings.getByPage` (`GET …/meetings?pageId=`).
+- "New meeting" in the sidebar and in cmd-K makes a meeting and opens its
+  page. Since KG-10 both go through the outbox, online or not: a
+  `page.create` (client page id, the deterministic seed) then a
+  `meeting.create` (client `mtg_` id, `pageId` of that page). A page is known
+  to hold a meeting by `client.meetings.getByPage` (`GET …/meetings?pageId=`),
+  with the meeting ops still waiting on the device laid over it
+  (`overlayMeeting`); a meeting whose create has not landed is shown from its
+  op and the server is not asked.
 - `src/components/meetings` — the meeting bar under the title, the top bar's
   recording indicator, the transcript panel, the consent notice (once per
   workspace, remembered in `localStorage`), Enhance (asks before replacing
@@ -103,6 +108,43 @@ and Settings (cmd-,).
   device's recording live (`components/meetings/use-live-transcript.ts`);
   while that socket is not live the panel asks for the transcript every 5 s.
   Resume, after a reload, makes this tab the writer again.
+
+## Recording offline (KG-10)
+
+- **Online, nothing changes**: chunks go straight up through the KG-5 upload
+  queue (2 in flight) and Stop is a direct `POST …/stop`.
+- **A chunk recorded offline** (`navigator.onLine` false, or its upload threw
+  a network error, or the meeting's create has not landed) is kept in the
+  audio store, `src/lib/meetings/audio-store.ts`: IndexedDB
+  `keeper:<usr_id>:<org_id>:audio` (stores `chunks` — bytes as an
+  ArrayBuffer — and `meta`), opened through `noteLocalDb` and never after the
+  sign-out halt. An `audio.upload {meetingId, seq, durationMs, contentType}`
+  op goes into the outbox with the Idempotency-Key the chunk was (or would
+  have been) sent with. Once one chunk of a recording has gone that way, the
+  rest of the recording does too, and Stop is a `meeting.stop` op after them
+  (the server hears Stop after the last chunk). The bar says "N parts kept on
+  this device"; the queue's status is `saved`.
+- **Replay.** The outbox reads the bytes, uploads them, and deletes them from
+  the device after a 2xx. A refused chunk is dropped with one toast: 404/403
+  (access lost) takes the meeting's later ops and their bytes; 409 (the
+  meeting no longer takes audio) the later chunks; anything else only itself.
+  401 stops the outbox and drops nothing. Bytes no op will send (a delete
+  that failed) are swept at the next start once 10 minutes old.
+- **Bounded**: 500 MB or 6 hours of audio waits on a device. Recording
+  offline will not start past it, and a chunk past it fails with one toast.
+- **Enhance pressed offline** (or while the meeting's ops still wait) is a
+  `meeting.enhance` op after Stop. 503 `llm_not_configured` and 502
+  `enhance_failed` are refusals with one toast; a 409 that says the meeting is
+  still `transcribing` waits 15 s (`notBefore`, up to an hour) without
+  holding back other pages' ops. When it lands the page's document is pulled.
+- **The live socket** is not tried while the device is offline (`no_network`:
+  "No connection — still recording; the transcript will be filled from the
+  recording"); the browser's `online` event tries again with a fresh count,
+  and `resume` tells the server's clock what was missed. Not tried at all for
+  a meeting whose create has not landed. A recording whose live socket gave
+  up gets its transcript from the chunks after Stop (KG-6's gap-fill).
+- **Sign-out** deletes the audio database with the rest (it is in the
+  registry), and a recording running then can no longer write to it.
 
 ## Offline (keeper-offline KN-2 to KN-4)
 

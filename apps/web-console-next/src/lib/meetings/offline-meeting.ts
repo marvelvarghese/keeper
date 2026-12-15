@@ -1,0 +1,163 @@
+/**
+ * A meeting on this device before the server has all of it (keeper-meetings
+ * KG-10, design §10): the rules the app follows while a meeting's ops wait
+ * in the outbox. Pure TypeScript, no DOM; tested in tests/web-console-next.
+ *
+ *   overlayMeeting   what the meeting bar shows: the server's meeting (or,
+ *                    before its create lands, one made from the op) with
+ *                    the ops still waiting laid over it — a queued Stop reads
+ *                    `transcribing`, a queued chunk `recording`
+ *   deferRecording   whether a recording's chunks go to the device (the
+ *                    audio store and the outbox) rather than straight up
+ *   messages         the one toast a refused meeting op says
+ */
+
+import type { PublicMeeting } from "@saas/contracts/meetings";
+import { isMeetingOp, type MeetingOutboxOp, type OutboxEntry } from "../outbox";
+
+/** `Meeting 2026-12-16`: the day, in UTC — what meetings-worker names a meeting made without a title. */
+export function defaultMeetingTitle(now: Date): string {
+  return `Meeting ${now.toISOString().slice(0, 10)}`;
+}
+
+/** A meeting as this device knows it before the server answers for it. */
+export function localMeeting(args: {
+  id: string;
+  pageId: string;
+  title: string;
+  userId: string | null;
+  createdAt: string;
+}): PublicMeeting {
+  return {
+    id: args.id,
+    pageId: args.pageId,
+    title: args.title,
+    state: "idle",
+    templateId: null,
+    startedAt: null,
+    endedAt: null,
+    language: null,
+    createdBy: args.userId ?? "",
+    createdAt: args.createdAt,
+    updatedAt: args.createdAt,
+  };
+}
+
+/** The meeting ops waiting for a page, oldest first. */
+export function meetingOpsFor(entries: readonly OutboxEntry[], pageId: string): Array<OutboxEntry & { op: MeetingOutboxOp }> {
+  return entries.filter((e): e is OutboxEntry & { op: MeetingOutboxOp } => isMeetingOp(e.op) && e.op.pageId === pageId);
+}
+
+/**
+ * The meeting a page shows: `server` (null when the server has none for the
+ * page, or was not asked) with the ops still waiting laid over it.
+ */
+export function overlayMeeting(
+  server: PublicMeeting | null,
+  entries: readonly OutboxEntry[],
+  pageId: string,
+  userId: string | null = null,
+): PublicMeeting | null {
+  const ops = meetingOpsFor(entries, pageId);
+  let meeting = server;
+  if (!meeting) {
+    const create = ops.find((e) => e.op.kind === "meeting.create");
+    if (!create) return null;
+    meeting = localMeeting({
+      id: create.op.id,
+      pageId,
+      title: create.context.label ?? "",
+      userId,
+      createdAt: new Date(create.createdAt).toISOString(),
+    });
+  }
+  const mine = ops.filter((e) => e.op.id === meeting!.id);
+  if (mine.length === 0) return meeting;
+  const stopped = mine.some((e) => e.op.kind === "meeting.stop");
+  const audio = mine.some((e) => e.op.kind === "audio.upload");
+  if (stopped && (meeting.state === "idle" || meeting.state === "recording")) return { ...meeting, state: "transcribing" };
+  if (audio && meeting.state === "idle") return { ...meeting, state: "recording" };
+  return meeting;
+}
+
+/** The highest chunk seq waiting for a meeting, or -1. */
+export function maxPendingSeq(entries: readonly OutboxEntry[], meetingId: string): number {
+  let max = -1;
+  for (const e of entries) if (e.op.kind === "audio.upload" && e.op.id === meetingId && e.op.seq > max) max = e.op.seq;
+  return max;
+}
+
+/** Whether an Enhance for the meeting already waits (a second press adds none). */
+export function hasPendingEnhance(entries: readonly OutboxEntry[], meetingId: string): boolean {
+  return entries.some((e) => e.op.kind === "meeting.enhance" && e.op.id === meetingId);
+}
+
+/**
+ * Whether a recording's next chunk goes to the device instead of straight to
+ * the server: once one chunk has (`latched`), all the rest do, so Stop can
+ * follow them through the outbox; and from the start when the device is
+ * offline or the meeting's create has not landed.
+ */
+export function deferRecording(s: { online: boolean; meetingPending: boolean; latched: boolean }): boolean {
+  return s.latched || s.meetingPending || !s.online;
+}
+
+/** An error that means "no network" (fetch threw), not a server's answer. */
+export function isNetworkError(err: unknown): boolean {
+  const e = (err ?? {}) as { status?: unknown; code?: unknown };
+  if (typeof e.status === "number") return false;
+  return e.code === undefined || e.code === "network_error";
+}
+
+/** The one line a refused meeting op says. */
+export function meetingRefusalMessage(failed: OutboxEntry, dropped: readonly OutboxEntry[], error?: unknown): string {
+  const name = failed.context.label?.trim() ? `'${failed.context.label.trim()}'` : "the meeting";
+  const code = (error as { code?: unknown } | null)?.code;
+  const op = failed.op;
+  let line: string;
+  switch (op.kind) {
+    case "meeting.create":
+      line = `Couldn't make ${name} a meeting. Its notes are kept as a page`;
+      break;
+    case "audio.upload":
+      line =
+        code === "audio_missing"
+          ? `Part of the recording of ${name} was lost on this device`
+          : `Part of the recording of ${name} couldn't be uploaded`;
+      break;
+    case "meeting.stop":
+      line = `Couldn't finish the recording of ${name}`;
+      break;
+    case "meeting.enhance":
+      if (code === "llm_not_configured") return "Enhance isn't set up for this workspace yet.";
+      if (code === "enhanced_notes_edited") line = `You edited the Enhanced notes of ${name}. Press Enhance to replace them`;
+      else if (code === "enhance_failed") line = `Enhance couldn't write the notes for ${name}`;
+      else if (code === "transcript_not_ready") line = `The transcript of ${name} took too long. Press Enhance again later`;
+      else line = `Couldn't enhance ${name}`;
+      break;
+    default:
+      line = `Couldn't save a change to ${name}`;
+  }
+  const parts = dropped.filter((d) => d.op.kind === "audio.upload").length;
+  const others = dropped.length - parts;
+  if (parts === 1) line += " or 1 part after it";
+  else if (parts > 1) line += ` or ${parts} parts after it`;
+  if (others === 1) line += parts > 0 ? " and 1 change" : " or 1 change after it";
+  else if (others > 1) line += parts > 0 ? ` and ${others} changes` : ` or ${others} changes after it`;
+  return line;
+}
+
+// --- The outbox's meeting results, to the app -------------------------------------
+
+type Listener = (event: { kind: MeetingOutboxOp["kind"]; meetingId: string; pageId: string }) => void;
+const listeners = new Set<Listener>();
+
+/** Hear about meeting ops the outbox has applied (the meeting bar refreshes its page after an Enhance). */
+export function onMeetingOpApplied(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function emitMeetingOpApplied(op: MeetingOutboxOp): void {
+  for (const fn of [...listeners]) fn({ kind: op.kind, meetingId: op.id, pageId: op.pageId });
+}

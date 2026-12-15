@@ -26,10 +26,32 @@
  *              change back and says so once. A refused op is never retried
  *              under another identity (design §5).
  *
+ * Meetings (keeper-meetings KG-10, design §10) ride the same queue: a
+ * meeting made on this device is a `page.create` then a `meeting.create`
+ * (client `mtg_` id, attached to that page); a chunk recorded offline is an
+ * `audio.upload` whose bytes wait in the audio store
+ * (`keeper:<usr>:<org>:audio`, lib/meetings/audio-store.ts) and are deleted
+ * there once the server answered 2xx; `meeting.stop` and `meeting.enhance`
+ * follow the chunks. A refused meeting op drops the later ops of that
+ * meeting (a refused chunk only itself, or with the chunks after it when the
+ * meeting stopped taking audio). Enhance's 503 `llm_not_configured` and 502
+ * `enhance_failed` are refusals, not outages; an Enhance that finds the
+ * meeting still transcribing waits (`notBefore`) without holding back the
+ * ops of other pages behind it.
+ *
  * Plain TypeScript: IndexedDB, the lock, the clock and the API are all
  * injected, so tests drive it on fake-indexeddb with a fake client.
  */
 
+import {
+  isClientMeetingId,
+  type CreateMeetingRequest,
+  type CreateMeetingResponse,
+  type EnhanceMeetingRequest,
+  type EnhanceMeetingResponse,
+  type StopMeetingResponse,
+  type UploadAudioChunkResponse,
+} from "@saas/contracts/meetings";
 import {
   isClientPageId,
   type CreatePageRequest,
@@ -45,14 +67,35 @@ import { localDataHalted, noteLocalDb } from "./local-registry";
 
 // --- Operations ------------------------------------------------------------------
 
-export type OutboxOp =
+export type PageOutboxOp =
   | { kind: "page.create"; id: string; parentId: string | null; title: string; afterId?: string }
   | { kind: "page.update"; id: string; title?: string; icon?: string | null; cover?: string | null }
   | { kind: "page.move"; id: string; parentId: string | null; afterId?: string; beforeId?: string }
   | { kind: "favorite.put" | "favorite.delete"; id: string }
   | { kind: "page.trash" | "page.restore"; id: string };
 
+/**
+ * A meeting's ops (KG-10). `id` is the meeting (`mtg_…`), `pageId` its page,
+ * so the sync indicator and the refusal rules know which page they touch.
+ */
+export type MeetingOutboxOp =
+  | { kind: "meeting.create"; id: string; pageId: string }
+  | { kind: "audio.upload"; id: string; pageId: string; seq: number; durationMs: number; contentType: string }
+  | { kind: "meeting.stop"; id: string; pageId: string }
+  | { kind: "meeting.enhance"; id: string; pageId: string; templateId?: string };
+
+export type OutboxOp = PageOutboxOp | MeetingOutboxOp;
+
 export type OutboxOpKind = OutboxOp["kind"];
+
+export function isMeetingOp(op: OutboxOp): op is MeetingOutboxOp {
+  return op.kind === "meeting.create" || op.kind === "audio.upload" || op.kind === "meeting.stop" || op.kind === "meeting.enhance";
+}
+
+/** The page an op touches: its own id, or a meeting op's page. */
+export function opPageId(op: OutboxOp): string {
+  return isMeetingOp(op) ? op.pageId : op.id;
+}
 
 /** What the app remembers about an op to undo it and to name it in a toast. */
 export interface OutboxContext {
@@ -72,6 +115,11 @@ export interface OutboxEntry {
   attempts: number;
   lastError: string | null;
   context: OutboxContext;
+  /**
+   * Not before this time (ms since the epoch): an Enhance waiting for its
+   * meeting's transcript (KG-10). Later ops of other pages go meanwhile.
+   */
+  notBefore?: number;
 }
 
 export type NewOutboxEntry = Omit<OutboxEntry, "seq">;
@@ -301,14 +349,37 @@ export function classifyOutboxError(err: unknown, attempts: number): OutboxFailu
  * page created under such a page (and, in turn, its own sub-pages), and a
  * move into one. Other refusals (a move that would make a cycle, a rename
  * refused with 409) leave later ops alone.
+ *
+ * Meetings (KG-10): a meeting whose create was refused, or that the server
+ * says is gone (404, 403) — or whose page is dead — takes every later op of
+ * that meeting with it. A chunk refused with 409 (the meeting no longer takes
+ * audio) takes the later chunks of that meeting, not its Stop or Enhance; any
+ * other refused chunk (one too large, one lost from the device) only itself.
  */
 export function dependentsOf(failed: OutboxEntry, later: readonly OutboxEntry[], status: number): OutboxEntry[] {
   const dead = new Set<string>();
-  if (failed.op.kind === "page.create" || status === 404) dead.add(failed.op.id);
-  if (dead.size === 0) return [];
+  const deadMeetings = new Set<string>();
+  const closedMeetings = new Set<string>();
+  const f = failed.op;
+  if (isMeetingOp(f)) {
+    if (f.kind === "meeting.create" || status === 404 || status === 403) deadMeetings.add(f.id);
+    else if (f.kind === "audio.upload" && status === 409) closedMeetings.add(f.id);
+  } else if (f.kind === "page.create" || status === 404) {
+    dead.add(f.id);
+  }
+  if (dead.size === 0 && deadMeetings.size === 0 && closedMeetings.size === 0) return [];
   const out: OutboxEntry[] = [];
   for (const entry of later) {
     const op = entry.op;
+    if (isMeetingOp(op)) {
+      if (deadMeetings.has(op.id) || dead.has(op.pageId)) {
+        out.push(entry);
+        deadMeetings.add(op.id);
+      } else if (op.kind === "audio.upload" && closedMeetings.has(op.id)) {
+        out.push(entry);
+      }
+      continue;
+    }
     if (dead.has(op.id)) {
       out.push(entry);
       continue;
@@ -319,6 +390,46 @@ export function dependentsOf(failed: OutboxEntry, later: readonly OutboxEntry[],
     }
   }
   return out;
+}
+
+/** An Enhance found its meeting still recording or transcribing: ask again after this. */
+export const ENHANCE_WAIT_MS = 15_000;
+/** How many times an Enhance waits for the transcript (an hour at 15 s) before it gives up. */
+export const ENHANCE_MAX_WAITS = 240;
+
+/** What to do about an error from sending `entry` (its `attempts` include this one). */
+export function classifyEntryError(entry: OutboxEntry, err: unknown, attempts: number): OutboxFailure | { kind: "later"; ms: number } {
+  const e = (err ?? {}) as ErrorShape;
+  const code = typeof e.code === "string" ? e.code : "";
+  const status = typeof e.status === "number" ? e.status : null;
+  if (entry.op.kind === "meeting.enhance") {
+    // Stage has no LLM key; a model that failed costs a run each try. Neither
+    // is an outage the queue should wait out: say so once, go on.
+    if (code === "llm_not_configured") return { kind: "refused", status: status ?? 503, code };
+    if (code === "enhance_failed") return { kind: "refused", status: status ?? 502, code };
+    const details = (e.details ?? {}) as { state?: unknown };
+    if (status === 409 && code === "conflict" && (details.state === "transcribing" || details.state === "recording")) {
+      if (attempts > ENHANCE_MAX_WAITS) return { kind: "refused", status, code: "transcript_not_ready" };
+      return { kind: "later", ms: ENHANCE_WAIT_MS };
+    }
+  }
+  return classifyOutboxError(err, attempts);
+}
+
+/** The chunk's bytes are no longer on the device (the browser evicted them). */
+export class AudioMissingError extends Error {
+  readonly code = "audio_missing";
+  readonly status = 410;
+  constructor(readonly meetingId: string, readonly seq: number) {
+    super("The recorded audio is no longer on this device");
+    this.name = "AudioMissingError";
+  }
+}
+
+/** A meeting op with no meetings client to send it (never in the app). */
+class NoMeetingsClientError extends Error {
+  readonly code = "unsupported_op";
+  readonly status = 400;
 }
 
 // --- Sending -------------------------------------------------------------------------
@@ -337,17 +448,52 @@ export interface OutboxPagesClient {
   removeFavorite(orgId: string, pageId: string, opts: OutboxRequestOptions): Promise<DeleteFavoriteResponse>;
 }
 
+/** The SDK's `client.meetings`, as far as the outbox uses it (KG-10). */
+export interface OutboxMeetingsClient {
+  create(orgId: string, body: CreateMeetingRequest, opts: OutboxRequestOptions): Promise<CreateMeetingResponse>;
+  uploadAudio(
+    orgId: string,
+    meetingId: string,
+    seq: number,
+    body: Blob | Uint8Array | ArrayBuffer,
+    audio: { durationMs: number; contentType: string },
+    opts: OutboxRequestOptions,
+  ): Promise<UploadAudioChunkResponse>;
+  stop(orgId: string, meetingId: string, opts: OutboxRequestOptions): Promise<StopMeetingResponse>;
+  enhance(orgId: string, meetingId: string, body: EnhanceMeetingRequest, opts: OutboxRequestOptions): Promise<EnhanceMeetingResponse>;
+}
+
+/** Where an `audio.upload` op reads its bytes, and drops them once sent. */
+export interface OutboxAudioSource {
+  get(meetingId: string, seq: number): Promise<{ bytes: ArrayBuffer; contentType: string } | null>;
+  remove(meetingId: string, seq: number): Promise<void>;
+}
+
 export type OutboxResult =
   | CreatePageResponse
   | UpdatePageResponse
   | TrashPageResponse
   | RestorePageResponse
   | PutFavoriteResponse
-  | DeleteFavoriteResponse;
+  | DeleteFavoriteResponse
+  | CreateMeetingResponse
+  | UploadAudioChunkResponse
+  | StopMeetingResponse
+  | EnhanceMeetingResponse;
+
+/** The clients an op may need: pages always; meetings and the audio for KG-10's ops. */
+export interface OutboxClients {
+  pages: OutboxPagesClient;
+  meetings?: OutboxMeetingsClient | undefined;
+  audio?: OutboxAudioSource | undefined;
+}
 
 /** One op as the request it is. */
-export function sendOp(client: OutboxPagesClient, orgId: string, entry: OutboxEntry): Promise<OutboxResult> {
+export function sendOp(clients: OutboxPagesClient | OutboxClients, orgId: string, entry: OutboxEntry): Promise<OutboxResult> {
+  const all: OutboxClients = "pages" in clients ? clients : { pages: clients };
   const op = entry.op;
+  if (isMeetingOp(op)) return sendMeetingOp(all, orgId, op, entry.idempotencyKey);
+  const client = all.pages;
   const opts = { idempotencyKey: entry.idempotencyKey };
   switch (op.kind) {
     case "page.create": {
@@ -379,6 +525,51 @@ export function sendOp(client: OutboxPagesClient, orgId: string, entry: OutboxEn
   }
 }
 
+async function sendMeetingOp(
+  clients: OutboxClients,
+  orgId: string,
+  op: MeetingOutboxOp,
+  idempotencyKey: string,
+): Promise<OutboxResult> {
+  const meetings = clients.meetings;
+  if (!meetings) throw new NoMeetingsClientError("No meetings client");
+  const opts = { idempotencyKey };
+  switch (op.kind) {
+    case "meeting.create":
+      return meetings.create(orgId, { id: op.id, pageId: op.pageId }, opts);
+    case "audio.upload": {
+      const stored = clients.audio ? await clients.audio.get(op.id, op.seq) : null;
+      if (!stored) throw new AudioMissingError(op.id, op.seq);
+      const result = await meetings.uploadAudio(
+        orgId,
+        op.id,
+        op.seq,
+        new Uint8Array(stored.bytes),
+        { durationMs: op.durationMs, contentType: op.contentType || stored.contentType },
+        opts,
+      );
+      // The server has it: the device need not keep it. A failed delete
+      // leaves bytes no op refers to; the next start sweeps them.
+      await clients.audio?.remove(op.id, op.seq).catch(() => undefined);
+      return result;
+    }
+    case "meeting.stop":
+      return meetings.stop(orgId, op.id, opts);
+    case "meeting.enhance": {
+      const body: EnhanceMeetingRequest = {};
+      if (op.templateId !== undefined) body.templateId = op.templateId;
+      return meetings.enhance(orgId, op.id, body, opts);
+    }
+  }
+}
+
+/** A new meeting id the client chooses (KG-10): a v4 UUID as `mtg_<32 hex>`. */
+export function newClientMeetingId(uuid: () => string = () => globalThis.crypto.randomUUID()): string {
+  const id = `mtg_${uuid().replace(/-/g, "").toLowerCase()}`;
+  if (!isClientMeetingId(id)) throw new Error("crypto.randomUUID did not give a v4 UUID");
+  return id;
+}
+
 /** A new page id the client chooses (KN-1): a v4 UUID as `pg_<32 hex>`. */
 export function newClientPageId(uuid: () => string = () => globalThis.crypto.randomUUID()): string {
   const id = `pg_${uuid().replace(/-/g, "").toLowerCase()}`;
@@ -407,6 +598,10 @@ export interface OutboxOptions {
   orgId: string;
   store: OutboxStore;
   client: OutboxPagesClient;
+  /** KG-10: `client.meetings`, for the meeting ops. */
+  meetings?: OutboxMeetingsClient;
+  /** KG-10: where `audio.upload` reads its bytes (and deletes them once sent). */
+  audio?: OutboxAudioSource;
   locks: OutboxLocks;
   lockName: string;
   /** The Idempotency-Key of a new op. */
@@ -421,7 +616,7 @@ export interface OutboxOptions {
   onState?: (state: OutboxState) => void;
 }
 
-/** A page whose create was refused, as callers waiting on it see it. */
+/** A page (or, KG-10, a meeting) whose create was refused, as callers waiting on it see it. */
 export class PageCreateRefusedError extends Error {
   readonly code = "not_found";
   readonly status = 404;
@@ -458,7 +653,7 @@ export class Outbox {
   private disposed = false;
   private blocked = false;
   private networkError = false;
-  private sleeping: { handle: unknown; wake: () => void } | null = null;
+  private sleeping: { handle: unknown; wake: () => void; deferred: boolean } | null = null;
   private readonly creates = new Map<string, Waiter>();
   private inFlightAdds = 0;
   private state: OutboxState = { pending: 0, pageIds: [], networkError: false, blocked: false };
@@ -502,15 +697,18 @@ export class Outbox {
    * Store an op and start sending. Resolves once it is on the device (not
    * when the server has it).
    */
-  async enqueue(op: OutboxOp, context: OutboxContext = {}): Promise<OutboxEntry> {
+  async enqueue(op: OutboxOp, context: OutboxContext = {}, opts: { idempotencyKey?: string } = {}): Promise<OutboxEntry> {
     if (op.kind === "page.create" && !isClientPageId(op.id)) throw new Error(`Not a client page id: ${op.id}`);
-    this.waiter(op.kind === "page.create" ? op.id : null);
+    if (op.kind === "meeting.create" && !isClientMeetingId(op.id)) throw new Error(`Not a client meeting id: ${op.id}`);
+    this.waiter(createdId(op));
     this.inFlightAdds++;
     let entry: OutboxEntry;
     try {
       entry = await this.opts.store.add({
         op,
-        idempotencyKey: (this.opts.newKey ?? defaultKey)(),
+        // A chunk whose direct upload failed keeps the key it was sent with,
+        // so a send that did arrive is replayed, not repeated (KG-10).
+        idempotencyKey: opts.idempotencyKey ?? (this.opts.newKey ?? defaultKey)(),
         createdAt: (this.opts.now ?? Date.now)(),
         attempts: 0,
         lastError: null,
@@ -520,13 +718,19 @@ export class Outbox {
       this.inFlightAdds--;
     }
     this.observe(await this.opts.store.list());
-    void this.flush();
+    if (this.sleeping?.deferred) this.retryNow();
+    else void this.flush();
     return entry;
   }
 
-  /** Whether a page's create is still waiting to be sent (from this tab's last look). */
+  /** Whether a page's (or a meeting's) create is still waiting to be sent (from this tab's last look). */
   isPendingCreate(pageId: string): boolean {
     return this.creates.has(pageId);
+  }
+
+  /** Whether any op of this meeting is still waiting (from this tab's last look). */
+  hasPendingMeetingOps(meetingId: string): boolean {
+    return this.lastEntries.some((e) => isMeetingOp(e.op) && e.op.id === meetingId);
   }
 
   /**
@@ -610,12 +814,12 @@ export class Outbox {
   }
 
   private async drain(): Promise<void> {
-    const { store, client, orgId } = this.opts;
+    const { store, orgId } = this.opts;
+    const clients: OutboxClients = { pages: this.opts.client, meetings: this.opts.meetings, audio: this.opts.audio };
     while (!this.disposed && !this.blocked) {
       const entries = await store.list();
       this.observe(entries);
-      const head = entries[0];
-      if (!head) {
+      if (entries.length === 0) {
         this.setNetworkError(false);
         break;
       }
@@ -623,16 +827,40 @@ export class Outbox {
         this.setNetworkError(true);
         break;
       }
+      const now = (this.opts.now ?? Date.now)();
+      const index = nextReady(entries, now);
+      if (index < 0) {
+        // Only Enhances waiting for their transcript are left: wait for the first.
+        const due = Math.min(...entries.map((e) => e.notBefore ?? now));
+        await this.sleep(Math.max(0, due - now), true);
+        continue;
+      }
+      const head = entries[index]!;
       let result: OutboxResult;
       try {
-        result = await sendOp(client, orgId, head);
+        result = await sendOp(clients, orgId, head);
       } catch (err) {
         const attempts = head.attempts + 1;
-        const failure = classifyOutboxError(err, attempts);
+        const failure = classifyEntryError(head, err, attempts);
+        if (failure.kind === "later") {
+          // A new key: the edge stores a 4xx for 24 h under the old one and
+          // would answer the same 409 to every try. Nothing ran (it was
+          // refused), so the new key cannot make a second Enhance.
+          await store.put({
+            ...head,
+            attempts,
+            lastError: describe(err),
+            notBefore: now + failure.ms,
+            idempotencyKey: (this.opts.newKey ?? defaultKey)(),
+          });
+          this.setNetworkError(false);
+          continue;
+        }
         if (failure.kind === "refused") {
-          const dropped = dependentsOf(head, entries.slice(1), failure.status);
+          const dropped = dependentsOf(head, entries.slice(index + 1), failure.status);
           await store.remove([head.seq, ...dropped.map((d) => d.seq)]);
           for (const e of [head, ...dropped]) this.settleCreate(e, err);
+          await this.releaseAudio([head, ...dropped]);
           this.observe(await store.list());
           this.opts.onRefused?.(head, err, dropped);
           continue;
@@ -656,14 +884,24 @@ export class Outbox {
     }
   }
 
-  private sleep(ms: number): Promise<void> {
+  /** Delete the bytes of chunks whose ops were dropped: nothing will send them. */
+  private async releaseAudio(entries: readonly OutboxEntry[]): Promise<void> {
+    const audio = this.opts.audio;
+    if (!audio) return;
+    for (const { op } of entries) {
+      if (op.kind === "audio.upload") await audio.remove(op.id, op.seq).catch(() => undefined);
+    }
+  }
+
+  /** `deferred`: waiting only on Enhances, so a new op wakes it (a back-off is never cut short by one). */
+  private sleep(ms: number, deferred = false): Promise<void> {
     return new Promise<void>((resolve) => {
       const wake = () => {
         this.sleeping = null;
         resolve();
       };
       const handle = this.clock.setTimeout(wake, ms);
-      this.sleeping = { handle, wake };
+      this.sleeping = { handle, wake, deferred };
     });
   }
 
@@ -681,21 +919,23 @@ export class Outbox {
   }
 
   private settleCreate(entry: OutboxEntry, err: unknown): void {
-    if (entry.op.kind !== "page.create") return;
-    const w = this.creates.get(entry.op.id);
+    const id = createdId(entry.op);
+    if (!id) return;
+    const w = this.creates.get(id);
     if (!w) return;
-    this.creates.delete(entry.op.id);
+    this.creates.delete(id);
     if (err === null) w.resolve();
-    else w.reject(new PageCreateRefusedError(entry.op.id));
+    else w.reject(new PageCreateRefusedError(id));
   }
 
   /** Bring the waiters and the state in line with what the store holds. */
   private observe(entries: readonly OutboxEntry[]): void {
     const pendingCreates = new Set<string>();
     for (const e of entries) {
-      if (e.op.kind === "page.create") {
-        pendingCreates.add(e.op.id);
-        this.waiter(e.op.id);
+      const id = createdId(e.op);
+      if (id) {
+        pendingCreates.add(id);
+        this.waiter(id);
       }
     }
     // Sent by another tab meanwhile. (While this tab is still writing an op,
@@ -708,7 +948,7 @@ export class Outbox {
       }
     }
     this.lastEntries = [...entries];
-    const pageIds = [...new Set(entries.map((e) => e.op.id))];
+    const pageIds = [...new Set(entries.map((e) => opPageId(e.op)))];
     this.state = { pending: entries.length, pageIds, networkError: this.networkError, blocked: this.blocked };
     this.opts.onState?.(this.state);
   }
@@ -723,6 +963,34 @@ export class Outbox {
     this.state = { ...this.state, networkError: this.networkError, blocked: this.blocked };
     this.opts.onState?.(this.state);
   }
+}
+
+/** The id an op creates (a page, or a meeting), whose waiters `whenCreated` answers. */
+function createdId(op: OutboxOp): string | null {
+  return op.kind === "page.create" || op.kind === "meeting.create" ? op.id : null;
+}
+
+/**
+ * The index of the op to send next: the oldest, unless it is an Enhance
+ * waiting (`notBefore`) for its transcript. Then the next op that touches
+ * neither that meeting nor its page goes first; -1 when none may go yet.
+ */
+export function nextReady(entries: readonly OutboxEntry[], now: number): number {
+  const heldMeetings = new Set<string>();
+  const heldPages = new Set<string>();
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!;
+    const meetingId = isMeetingOp(e.op) ? e.op.id : null;
+    const pageId = opPageId(e.op);
+    if ((meetingId && heldMeetings.has(meetingId)) || heldPages.has(pageId)) continue;
+    if (e.notBefore !== undefined && e.notBefore > now) {
+      if (meetingId) heldMeetings.add(meetingId);
+      heldPages.add(pageId);
+      continue;
+    }
+    return i;
+  }
+  return -1;
 }
 
 function defaultKey(): string {
