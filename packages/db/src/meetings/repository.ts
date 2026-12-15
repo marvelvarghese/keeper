@@ -7,7 +7,6 @@ import type {
   MemberPrefs,
   DayBrief,
   DayChange,
-  NewTodo,
   Todo,
   CreateMeetingTemplateOutcome,
   MeetingTemplate,
