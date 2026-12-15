@@ -44,7 +44,7 @@ const internalWorkers = fs
 
 describe("internal workers have no public workers.dev address", () => {
   it("finds the fleet", () => {
-    expect(internalWorkers).toEqual(expect.arrayContaining(["identity-worker", "membership-worker", "pages-worker"]));
+    expect(internalWorkers).toEqual(expect.arrayContaining(["identity-worker", "membership-worker", "pages-worker", "meetings-worker"]));
   });
 
   it.each(internalWorkers)("%s sets workers_dev: false in stage and prod", (worker) => {

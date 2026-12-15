@@ -66,6 +66,9 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "agent_connection.create",
     "agent_connection.revoke",
     "agent_connection.manage",
+    "meeting.read",
+    "meeting.write",
+    "meeting.enhance",
   ],
   admin: [
     "organization.read",
@@ -116,6 +119,9 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "agent_connection.create",
     "agent_connection.revoke",
     "agent_connection.manage",
+    "meeting.read",
+    "meeting.write",
+    "meeting.enhance",
   ],
   // Every organization role may list the members (KP-6): a workspace shows
   // its people to everyone in it. Changing a role, removing a member and
@@ -145,6 +151,9 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "agent_connection.read",
     "agent_connection.create",
     "agent_connection.revoke",
+    "meeting.read",
+    "meeting.write",
+    "meeting.enhance",
   ],
   viewer: [
     "organization.read",
@@ -162,6 +171,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "agent_connection.read",
     "agent_connection.create",
     "agent_connection.revoke",
+    "meeting.read",
   ],
   billing_admin: [
     "organization.read",
@@ -172,6 +182,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "agent_connection.read",
     "agent_connection.create",
     "agent_connection.revoke",
+    "meeting.read",
   ],
 };
 
@@ -301,6 +312,12 @@ const ALL_KNOWN_ACTIONS: ReadonlySet<string> = new Set([
   "agent_connection.create",
   "agent_connection.revoke",
   "agent_connection.manage",
+  // Meetings (KG-2): a meeting is a page plus a recording, so its actions
+  // follow the page's: every role that reads pages reads meetings; the roles
+  // that create and update pages write meetings and run Enhance.
+  "meeting.read",
+  "meeting.write",
+  "meeting.enhance",
 ]);
 
 function isOrgRole(role: string): role is OrganizationRole {
