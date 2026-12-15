@@ -805,9 +805,9 @@ describe("the Durable Object's declaration", () => {
     >;
   };
 
-  // KG-7: stage tries Flux streaming for interim words; prod keeps whisper-window.
+  // KG-7: Flux was tried on stage and rejected (the binding's KeepAlive); both run whisper-window.
   it.each([
-    ["stage", "workers-ai-stream"],
+    ["stage", "whisper-window"],
     ["prod", "whisper-window"],
   ])("%s binds MEETING_SESSION to the SQLite-backed MeetingSession, live provider %s", (name, provider) => {
     const env = template.env[name]!;

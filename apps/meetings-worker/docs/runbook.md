@@ -118,7 +118,13 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   fails, the object logs `meetings.live.stream_failed`, sends
   `transcription_failed` and goes on with whisper-window, so a wrong guess
   degrades rather than breaks. Flux is billed as Workers AI; no key, no
-  vendor account.
+  vendor account. **Tried on stage 2026-12-15 (#49–#51) and switched off:**
+  interims arrived ~1.8 s after speech, but every stream ended within ~5 s
+  with `UNPARSABLE_CLIENT_MESSAGE … unknown variant KeepAlive` (the error's
+  `detail` carries it). Keeper sends no KeepAlive; the Workers AI WebSocket
+  wrapper appears to. Re-test when Cloudflare changes the Flux binding; the
+  session replays a dying stream's unfinalised audio into the windows, so a
+  failed try loses nothing.
 - **Logs** (ids only, never audio or text): `meetings.live.stt_failed` (a
   window Whisper refused; its chunk covers it), `meetings.live.stream_failed`,
   `meetings.live.store_failed` (D1 refused a segment).
