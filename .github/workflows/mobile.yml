@@ -111,6 +111,18 @@ jobs:
         working-directory: apps/desktop
         run: tauri android init --ci
 
+      - name: App URL for this build
+        shell: bash
+        # build.rs reads it when KEEPER_APP_URL does not reach cargo (an iOS
+        # build runs cargo from Xcode's build phase). Empty input: prod.
+        run: |
+          if [ -n "${KEEPER_APP_URL}" ]; then
+            printf '%s\n' "${KEEPER_APP_URL}" > apps/desktop/src-tauri/app-url.txt
+            echo "Building for ${KEEPER_APP_URL}"
+          else
+            echo "Building for prod (the default)"
+          fi
+
       - name: Build (debug APK, arm64-v8a)
         working-directory: apps/desktop
         run: tauri android build --ci --debug --apk --target aarch64
@@ -160,6 +172,18 @@ jobs:
       # --no-sign: a simulator app needs no certificate (KG-14 signs).
       # libopus for the simulator: src-tauri/.cargo/config.toml points cmake
       # at mobile/cmake/ios-simulator.cmake.
+      - name: App URL for this build
+        shell: bash
+        # build.rs reads it when KEEPER_APP_URL does not reach cargo (an iOS
+        # build runs cargo from Xcode's build phase). Empty input: prod.
+        run: |
+          if [ -n "${KEEPER_APP_URL}" ]; then
+            printf '%s\n' "${KEEPER_APP_URL}" > apps/desktop/src-tauri/app-url.txt
+            echo "Building for ${KEEPER_APP_URL}"
+          else
+            echo "Building for prod (the default)"
+          fi
+
       - name: Build (simulator, Apple silicon)
         working-directory: apps/desktop
         run: tauri ios build --ci --debug --no-sign --target aarch64-sim
