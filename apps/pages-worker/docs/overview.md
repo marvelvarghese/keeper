@@ -14,7 +14,7 @@ All under `/v1/organizations/{org}`, in the `{ data, meta }` envelope.
 
 | Method and path | What it does | Policy action |
 |---|---|---|
-| `POST /pages` | Create a page (`parentId?`, `title?`, `icon?`, `afterId?`) | `page.create` |
+| `POST /pages` | Create a page (`id?`, `parentId?`, `title?`, `icon?`, `afterId?`); with a client-chosen v4 `id` (KN-1) the same create again answers 200 with the page | `page.create` |
 | `GET /pages?parent=<id\|root>` | Children in sidebar order, each with `hasChildren`; cursor-paged | `page.read` |
 | `GET /pages/{id}` | The page and its breadcrumb; records a recent visit for a person | `page.read` |
 | `PATCH /pages/{id}` | Rename, re-decorate, move (`parentId`) or reorder (`afterId` / `beforeId`) | `page.update` |

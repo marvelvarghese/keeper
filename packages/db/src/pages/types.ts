@@ -226,7 +226,9 @@ export interface SaveDocInput {
 export interface PagesRepository {
   /**
    * `conflict` on `parent` when the parent is not a live page of the
-   * organization; `conflict` on `position` when a sibling holds the position.
+   * organization; `conflict` on `position` when a sibling holds the position;
+   * `conflict` on `page` when the id is already taken — in this organization
+   * or any other (KN-1: a client may choose the id). Says nothing about which.
    */
   createPage(input: CreatePageInput): Promise<PagesResult<Page>>;
   getPage(orgId: Uuid, pageId: Uuid): Promise<PagesResult<Page>>;

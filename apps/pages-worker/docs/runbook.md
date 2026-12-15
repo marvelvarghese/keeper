@@ -57,6 +57,14 @@ pnpm --filter @saas/pages-worker-tests test
 - **409 `conflict` from create, move, reorder, restore or a favorite**: eight
   attempts in a row lost their sibling position (or, for restore, their
   parent) to another writer. Nothing was written; the caller sends it again.
+- **409 `conflict` "This page id is already in use" from create**: the
+  request carried a client-chosen `id` (KN-1) that names another page — in
+  this workspace with a different parent or title, in the trash, or in
+  another workspace. The same create sent again (same id, parent, title)
+  answers 200 instead. The offline outbox (KN-3) drops the op and rolls back.
+- **A new page with two root paragraphs**: only possible for a page seeded
+  before KN-1 (random seeds) or if `seedUpdateForPage` changed its bytes;
+  `tests/blocks/src/seed.test.ts` pins them and must not be re-pinned.
 - **413 `doc_too_large`**: the page's encoded document would pass 1 MB
   (about 4,500 blocks), or the request body passed its cap while being read.
   The page must be split; nothing was written.

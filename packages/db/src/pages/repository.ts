@@ -50,6 +50,9 @@ const SEQ_GUARD_RE = /NOT NULL constraint failed: kp_page_docs\.seq/i;
 // The two unique position indexes of migration 200. SQLite names an index on
 // an expression by the index, and one on plain columns by its columns.
 const PAGE_POSITION_TAKEN_RE = /UNIQUE constraint failed: index 'kp_pages_org_parent_position_uidx'/i;
+// The primary key: a page id already taken, in this organization or another
+// (a client-chosen id, KN-1; a server-made one never collides).
+const PAGE_ID_TAKEN_RE = /UNIQUE constraint failed: kp_pages\.id\b/i;
 const FAVORITE_POSITION_TAKEN_RE =
   /UNIQUE constraint failed: kp_favorites\.org_id, kp_favorites\.user_id, kp_favorites\.position/i;
 
@@ -246,7 +249,9 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         }
         return { ok: true, value: mapPage(result.rows[0]!) };
       } catch (err: unknown) {
-        if (PAGE_POSITION_TAKEN_RE.test(messageOf(err))) return POSITION_TAKEN;
+        const message = messageOf(err);
+        if (PAGE_POSITION_TAKEN_RE.test(message)) return POSITION_TAKEN;
+        if (PAGE_ID_TAKEN_RE.test(message)) return { ok: false, error: { kind: "conflict", entity: "page" } };
         return internal("Failed to create page");
       }
     },

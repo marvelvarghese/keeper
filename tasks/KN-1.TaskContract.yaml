@@ -11,6 +11,15 @@ spec:
     - default/keeper/contracts
     - default/keeper/contracts-tests
     - default/keeper/sdk
+    - default/keeper/blocks-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/meetings-worker
+    - default/keeper/mcp-worker
+    - default/keeper/web-console-next
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-offline/IMPLEMENTATION-STATUS.md
+    - pnpm-lock.yaml
     - tasks/KN-1.TaskContract.yaml
   doneWhen:
     - POST pages with a v4 pg_ id creates that page; the same create again answers 200 with it; a clash answers 409

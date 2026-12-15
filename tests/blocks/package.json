@@ -20,7 +20,9 @@
     "typescript": "^5.8.3"
   },
   "dependencies": {
-    "@saas/blocks": "workspace:*"
+    "@saas/blocks": "workspace:*",
+    "@saas/contracts": "workspace:*",
+    "yjs": "^13.6.33"
   },
   "jest": {
     "preset": "ts-jest/presets/default-esm",
@@ -30,7 +32,8 @@
     "moduleNameMapper": {
       "^(\\.{1,2}/.*)\\.js$": "$1",
       "^@saas/blocks$": "<rootDir>/../../packages/blocks/src/index.ts",
-      "^@saas/blocks/(.*)$": "<rootDir>/../../packages/blocks/src/$1.ts"
+      "^@saas/blocks/(.*)$": "<rootDir>/../../packages/blocks/src/$1.ts",
+      "^@saas/contracts/(.*)$": "<rootDir>/../../packages/contracts/src/$1.ts"
     },
     "transform": {
       "^.+\\.ts$": [

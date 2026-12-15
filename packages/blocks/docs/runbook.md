@@ -11,9 +11,12 @@ When adding (or changing) a custom block, inline content or style type:
 3. Bump `BLOCKS_SCHEMA_VERSION` by one and add
    `tests/pages-worker/src/fixtures/schema-shape-v<N>.json` (the old files
    stay): write `schemaShape(keeperServerSchema)` as JSON, two-space indent.
-4. Run `cd tests/blocks && pnpm test`, `cd tests/pages-worker && pnpm test`
+4. If `tests/blocks/src/seed.test.ts` now fails its pin, the change alters
+   the seed every new page starts from (KN-1): stop and read
+   architecture.md, "The seed bytes are a contract". Do not re-pin it.
+5. Run `cd tests/blocks && pnpm test`, `cd tests/pages-worker && pnpm test`
    (the parity test) and `cd tests/web-console-next && pnpm test`.
-5. Bump the `# orun: redeploy` line of every Worker that bundles this
+6. Bump the `# orun: redeploy` line of every Worker that bundles this
    package (pages-worker, mcp-worker, meetings-worker) and of
    web-console-next: CI plans only components whose own files changed.
 
