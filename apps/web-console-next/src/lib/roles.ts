@@ -4,8 +4,9 @@
  * The values on the wire are the baseline's organization roles, unchanged
  * (`packages/contracts/src/membership.ts`); only the labels are Keeper's. The
  * permission rules mirror `packages/policy-engine`: every member may see the
- * members; inviting, changing a role, removing a member and renaming the
- * workspace are granted to `owner` and `admin` only. The API is what enforces
+ * members; inviting, changing a role, removing a member, renaming the
+ * workspace and managing meeting templates are granted to `owner` and `admin`
+ * only. The API is what enforces
  * them; this file is why the app does not show a control that would be
  * refused.
  *
@@ -58,6 +59,11 @@ export function canManageMembers(role: string | null | undefined): boolean {
 
 /** Owners and admins delete a page for good (`page.purge`); everyone else only trashes. */
 export function canPurgePages(role: string | null | undefined): boolean {
+  return role === "owner" || role === "admin";
+}
+
+/** Owners and admins add, edit and delete the workspace's meeting templates (`meeting.template.manage`, KG-8). */
+export function canManageMeetingTemplates(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";
 }
 

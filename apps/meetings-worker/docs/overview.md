@@ -2,13 +2,13 @@
 
 Cloudflare Worker for meetings — a meeting is a page plus a kg_meetings row; access to a meeting is access to its page
 
-Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage`, `prod`; `dev` is verify-only). Not publicly routable (`workers_dev: false`): `api-edge` reaches it over the `MEETINGS_WORKER` service binding and forwards the public paths (`/v1/organizations/{org}/meetings…`) unchanged, with the `x-actor-*` headers. `client.meetings` in `@saas/sdk` is the typed client.
+Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage`, `prod`; `dev` is verify-only). Not publicly routable (`workers_dev: false`): `api-edge` reaches it over the `MEETINGS_WORKER` service binding and forwards the public paths (`/v1/organizations/{org}/meetings…` and, from KG-8, `…/meeting-templates…`) unchanged, with the `x-actor-*` headers. `client.meetings` in `@saas/sdk` is the typed client.
 
 KG-2 made the vocabulary: meetings are created, read and listed. KG-3 adds the recording: audio chunks are uploaded to R2, transcribed with Workers AI Whisper, and deleted as soon as their segments are stored. Enhance comes later (`specs/epics/keeper-meetings/design.md`).
 
 ## What it owns
 
-The bounded context `meetings`: the tables `kg_meetings`, `kg_transcript_segments`, `kg_audio_chunks` and `kg_enhance_runs` (migration `230_meetings_core`), reached through `@saas/db/meetings`. Wire types are in `@saas/contracts/meetings`. `kg_enhance_runs` is not written yet. It also writes one row per transcribed chunk to metering's `metering_usage_records` (`meeting.audio_seconds`), and audio objects under `meetings/` in the files bucket.
+The bounded context `meetings`: the tables `kg_meetings`, `kg_transcript_segments`, `kg_audio_chunks` and `kg_enhance_runs` (migration `230_meetings_core`) and `kg_templates` (KG-8, migration `260_meetings_templates`), reached through `@saas/db/meetings`. The five built-in templates (General, 1:1, Standup, Interview, Customer call) live in code, `src/templates/builtin.ts`. Wire types are in `@saas/contracts/meetings`. `kg_enhance_runs` is not written yet. It also writes one row per transcribed chunk to metering's `metering_usage_records` (`meeting.audio_seconds`), and audio objects under `meetings/` in the files bucket.
 
 ## Routes
 
@@ -22,8 +22,13 @@ All under `/v1/organizations/{org}`, in the `{ data, meta }` envelope.
 | `PUT /meetings/{mtg_id}/audio/{seq}` | Store one chunk (`audio/webm` or `audio/ogg`, at most 4 MiB, `x-audio-duration-ms` 1..60000, seq 0..99999) while the meeting is `idle` or `recording`; the first moves it to `recording`. Transcribed in the background once every chunk before it has arrived. 201 new, 200 replaced or already transcribed; 415, 422, 409 | `meeting.write` (and pages-worker's `page.read`) |
 | `POST /meetings/{mtg_id}/stop` | `transcribing` with `ended_at`; transcribes pending chunks for up to 20 s, then `ready` if none is left; 202 `{ meeting }` | `meeting.write` (and `page.read`) |
 | `GET /meetings/{mtg_id}/transcript?cursor&limit` | Segments in order (500 by default, at most 2000); `{ segments, nextCursor }` | `meeting.read` (and `page.read`) |
-| `POST /meetings/{mtg_id}/enhance` | Enhance (KG-4): body `{ confirm? }`; on a `ready` or `idle` meeting, asks the notes model for notes from the page's notes and the transcript, and appends them under a heading "Enhanced notes" through pages-worker (as the member, attributed to meetings-worker). A re-run replaces the last run's blocks; if those were edited, 409 `enhanced_notes_edited` unless `confirm: true`. 200 `{ run, meeting }`; 409 (state, `enhance_in_progress`), 422 `nothing_to_enhance`, 502 `enhance_failed`, 503 `llm_not_configured` | `meeting.enhance` (and pages-worker's `page.read`, `page.write`) |
-| `GET /meetings/{mtg_id}/enhance-runs` | The meeting's last 20 Enhance runs, newest first; `{ runs }` | `meeting.read` (and `page.read`) |
+| `POST /meetings/{mtg_id}/enhance` | Enhance (KG-4): body `{ confirm?, templateId? }` (KG-8: the template, which becomes the meeting's default; else the meeting's, else General; unknown or deleted → 422 `unknown_template`); on a `ready` or `idle` meeting, asks the notes model for notes from the page's notes and the transcript, and appends them under a heading "Enhanced notes" through pages-worker (as the member, attributed to meetings-worker). A re-run replaces the last run's blocks; if those were edited, 409 `enhanced_notes_edited` unless `confirm: true`. 200 `{ run, meeting }`; 409 (state, `enhance_in_progress`), 422 `nothing_to_enhance`, 502 `enhance_failed`, 503 `llm_not_configured` | `meeting.enhance` (and pages-worker's `page.read`, `page.write`) |
+| `GET /meetings/{mtg_id}/enhance-runs` | The meeting's last 20 Enhance runs, newest first; `{ runs }` (each with its `templateId`) | `meeting.read` (and `page.read`) |
+| `PATCH /meetings/{mtg_id}` | KG-8: `{ templateId }` (`builtin:<slug>`, `tpl_…`, or null for General) — the meeting's default template; 200 `{ meeting }`, 422 `unknown_template` | `meeting.write` and `page.update` (and `page.read`) |
+| `GET /meeting-templates` | KG-8: the five built-ins, then the workspace's templates oldest first; `{ templates }` | `meeting.read` |
+| `POST /meeting-templates` | KG-8: `{ name, instructions }` (1–80 and 1–8000 characters, trimmed); 201 `{ template }`; 422 `template_limit_reached` past 50 | `meeting.template.manage` (owner, admin) |
+| `PATCH /meeting-templates/{tpl_id}` | KG-8: `{ name?, instructions? }`; 200 `{ template }` | `meeting.template.manage` |
+| `DELETE /meeting-templates/{tpl_id}` | KG-8: soft delete; 200 `{ id, deleted: true }` | `meeting.template.manage` |
 | `GET /health` | Whether the four bindings are configured | none |
 | cron `*/2 * * * *` (stage, prod) | The sweeper: transcribes what is left, finishes and fails meetings, deletes a failed meeting's audio | none |
 
@@ -34,7 +39,7 @@ A meeting that does not exist, one the actor may not see, a malformed id and an 
 - **pages-worker** — creates, reads and trashes the meeting's page as the actor
 - **membership-worker** — the caller's role facts
 - **policy-worker** — decisions on `meeting.*` and `page.read`
-- **db-migrate** — applies `230_meetings_core`
+- **db-migrate** — applies `230_meetings_core`, `250_meetings_enhance_blocks` and `260_meetings_templates`
 - **cloudflare-d1** — the platform database
 - **cloudflare-r2** — the files bucket (binding `AUDIO`); audio lives under `meetings/`
 - **Workers AI** — binding `AI`, model `@cf/openai/whisper-large-v3-turbo`

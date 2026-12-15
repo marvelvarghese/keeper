@@ -2,6 +2,13 @@ import {
   MEETING_AUDIO_DURATION_HEADER,
   type CreateMeetingRequest,
   type CreateMeetingResponse,
+  type CreateMeetingTemplateRequest,
+  type DeleteMeetingTemplateResponse,
+  type ListMeetingTemplatesResponse,
+  type MeetingTemplateResponse,
+  type UpdateMeetingRequest,
+  type UpdateMeetingResponse,
+  type UpdateMeetingTemplateRequest,
   type EnhanceMeetingRequest,
   type EnhanceMeetingResponse,
   type GetMeetingResponse,
@@ -33,7 +40,12 @@ export interface ListMeetingsQuery {
  * recording (`mtg_…`). Access to a meeting is access to its page.
  */
 export class MeetingsClient {
-  constructor(private readonly transport: Transport) {}
+  /** The workspace's Enhance templates (KG-8): `client.meetings.templates`. */
+  readonly templates: MeetingTemplatesClient;
+
+  constructor(private readonly transport: Transport) {
+    this.templates = new MeetingTemplatesClient(transport);
+  }
 
   /**
    * POST /v1/organizations/:orgId/meetings
@@ -53,6 +65,25 @@ export class MeetingsClient {
   get(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<GetMeetingResponse> {
     return this.transport.request<GetMeetingResponse>(
       { method: "GET", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}` },
+      opts,
+    );
+  }
+
+  /**
+   * PATCH /v1/organizations/:orgId/meetings/:meetingId
+   *
+   * Sets the template Enhance uses by default for this meeting (KG-8):
+   * `builtin:<slug>` or `tpl_…`, or null for General. An unknown template
+   * answers 422 `unknown_template`.
+   */
+  update(
+    orgId: string,
+    meetingId: string,
+    body: UpdateMeetingRequest,
+    opts: RequestOptions = {},
+  ): Promise<UpdateMeetingResponse> {
+    return this.transport.request<UpdateMeetingResponse>(
+      { method: "PATCH", path: meetingPath(orgId, meetingId), body },
       opts,
     );
   }
@@ -160,6 +191,8 @@ export class MeetingsClient {
    * `enhanced_notes_edited` — ask, then send again with `{ confirm: true }`.
    * Other answers: 409 `enhance_in_progress`, 422 `nothing_to_enhance`,
    * 502 `enhance_failed` (the run says why), 503 `llm_not_configured`.
+   * `body.templateId` (KG-8) picks the template and makes it the meeting's
+   * default; an unknown or deleted one answers 422 `unknown_template`.
    */
   enhance(
     orgId: string,
@@ -182,6 +215,63 @@ export class MeetingsClient {
   }
 }
 
+/**
+ * Meeting templates (`client.meetings.templates`, KG-8): Keeper's built-ins
+ * (`builtin:<slug>`) and the workspace's own (`tpl_…`). Anyone who may read
+ * meetings lists them; adding, editing and deleting is for owners and admins
+ * (`meeting.template.manage`) — anyone else gets 404.
+ */
+export class MeetingTemplatesClient {
+  constructor(private readonly transport: Transport) {}
+
+  /** GET /v1/organizations/:orgId/meeting-templates — the built-ins first, then the workspace's, oldest first. */
+  list(orgId: string, opts: RequestOptions = {}): Promise<ListMeetingTemplatesResponse> {
+    return this.transport.request<ListMeetingTemplatesResponse>(
+      { method: "GET", path: `${orgPath(orgId)}/meeting-templates` },
+      opts,
+    );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/meeting-templates
+   *
+   * A name (1–80 characters) and Markdown instructions (1–8000). A workspace
+   * holds at most 50: the 51st answers 422 `template_limit_reached`.
+   */
+  create(orgId: string, body: CreateMeetingTemplateRequest, opts: RequestOptions = {}): Promise<MeetingTemplateResponse> {
+    return this.transport.request<MeetingTemplateResponse>(
+      { method: "POST", path: `${orgPath(orgId)}/meeting-templates`, body },
+      opts,
+    );
+  }
+
+  /** PATCH /v1/organizations/:orgId/meeting-templates/:templateId — a workspace template's name and/or instructions. */
+  update(
+    orgId: string,
+    templateId: string,
+    body: UpdateMeetingTemplateRequest,
+    opts: RequestOptions = {},
+  ): Promise<MeetingTemplateResponse> {
+    return this.transport.request<MeetingTemplateResponse>(
+      { method: "PATCH", path: templatePath(orgId, templateId), body },
+      opts,
+    );
+  }
+
+  /**
+   * DELETE /v1/organizations/:orgId/meeting-templates/:templateId
+   *
+   * Meetings that default to it keep its id; their next Enhance without a
+   * template answers 422 `unknown_template` until another is picked.
+   */
+  delete(orgId: string, templateId: string, opts: RequestOptions = {}): Promise<DeleteMeetingTemplateResponse> {
+    return this.transport.request<DeleteMeetingTemplateResponse>(
+      { method: "DELETE", path: templatePath(orgId, templateId) },
+      opts,
+    );
+  }
+}
+
 /** Options for {@link MeetingsClient.uploadAudio}. */
 export interface UploadAudioOptions {
   /** The chunk's length in milliseconds, 1 to 60000. */
@@ -194,6 +284,10 @@ export interface UploadAudioOptions {
 export interface TranscriptQuery {
   limit?: number;
   cursor?: string;
+}
+
+function templatePath(orgId: string, templateId: string): string {
+  return `${orgPath(orgId)}/meeting-templates/${encodeURIComponent(templateId)}`;
 }
 
 function meetingPath(orgId: string, meetingId: string): string {

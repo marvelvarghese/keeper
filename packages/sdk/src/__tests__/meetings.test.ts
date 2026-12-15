@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { Keeper, type PublicEnhanceRun, type PublicMeeting } from "../index.js";
+import { Keeper, type PublicEnhanceRun, type PublicMeeting, type PublicMeetingTemplate } from "../index.js";
 
 function mockFetch(status: number, data: unknown) {
   return vi.fn(async (_url: string, _init?: RequestInit) =>
@@ -162,6 +162,7 @@ describe("client.meetings audio and transcript (KG-3)", () => {
     outputTokens: 300,
     pageVersion: "ver_0123456789abcdef0123456789abcdef",
     blockIds: ["b1", "b2"],
+    templateId: "builtin:general",
     error: null,
     createdBy: "usr_1",
     createdAt: "2026-12-15T00:00:00.000Z",
@@ -192,5 +193,59 @@ describe("client.meetings audio and transcript (KG-3)", () => {
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe(`https://api.example.com/v1/organizations/org_1/meetings/${meeting.id}/enhance-runs`);
     expect(init?.method).toBe("GET");
+  });
+});
+
+describe("client.meetings templates (KG-8)", () => {
+  const template: PublicMeetingTemplate = {
+    id: "tpl_0123456789abcdef0123456789abcdef",
+    name: "Retro",
+    instructions: "## Went well",
+    builtIn: false,
+    createdBy: "usr_1",
+    createdAt: "2026-12-15T00:00:00.000Z",
+    updatedAt: "2026-12-15T00:00:00.000Z",
+  };
+
+  it("lists the templates", async () => {
+    const fetchImpl = mockFetch(200, { templates: [template] });
+    const res = await client(fetchImpl).meetings.templates.list("org_1");
+    expect(res.templates).toEqual([template]);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe("https://api.example.com/v1/organizations/org_1/meeting-templates");
+    expect(init?.method).toBe("GET");
+  });
+
+  it("creates, updates and deletes a template", async () => {
+    const created = mockFetch(201, { template });
+    await client(created).meetings.templates.create("org_1", { name: "Retro", instructions: "## Went well" });
+    expect(created.mock.calls[0]![0]).toBe("https://api.example.com/v1/organizations/org_1/meeting-templates");
+    expect(created.mock.calls[0]![1]?.method).toBe("POST");
+    expect(JSON.parse(String(created.mock.calls[0]![1]?.body))).toEqual({ name: "Retro", instructions: "## Went well" });
+
+    const updated = mockFetch(200, { template });
+    await client(updated).meetings.templates.update("org_1", template.id, { name: "Retro 2" });
+    expect(updated.mock.calls[0]![0]).toBe(`https://api.example.com/v1/organizations/org_1/meeting-templates/${template.id}`);
+    expect(updated.mock.calls[0]![1]?.method).toBe("PATCH");
+    expect(JSON.parse(String(updated.mock.calls[0]![1]?.body))).toEqual({ name: "Retro 2" });
+
+    const deleted = mockFetch(200, { id: template.id, deleted: true });
+    const res = await client(deleted).meetings.templates.delete("org_1", template.id);
+    expect(res).toEqual({ id: template.id, deleted: true });
+    expect(deleted.mock.calls[0]![0]).toBe(`https://api.example.com/v1/organizations/org_1/meeting-templates/${template.id}`);
+    expect(deleted.mock.calls[0]![1]?.method).toBe("DELETE");
+  });
+
+  it("sets a meeting's template, and enhances with one", async () => {
+    const patched = mockFetch(200, { meeting: { ...meeting, templateId: "builtin:standup" } });
+    const res = await client(patched).meetings.update("org_1", meeting.id, { templateId: "builtin:standup" });
+    expect(res.meeting.templateId).toBe("builtin:standup");
+    expect(patched.mock.calls[0]![0]).toBe(`https://api.example.com/v1/organizations/org_1/meetings/${meeting.id}`);
+    expect(patched.mock.calls[0]![1]?.method).toBe("PATCH");
+    expect(JSON.parse(String(patched.mock.calls[0]![1]?.body))).toEqual({ templateId: "builtin:standup" });
+
+    const enhanced = mockFetch(200, { run: {}, meeting });
+    await client(enhanced).meetings.enhance("org_1", meeting.id, { templateId: template.id });
+    expect(JSON.parse(String(enhanced.mock.calls[0]![1]?.body))).toEqual({ templateId: template.id });
   });
 });

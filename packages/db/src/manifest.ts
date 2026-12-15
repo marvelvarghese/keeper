@@ -237,5 +237,14 @@ export const manifest: MigrationManifest = {
       description:
         "Enhance runs record the blocks they wrote (kg_enhance_runs.block_ids and block_hashes) so a re-run replaces its own blocks and notices ones the member edited, plus an index for the one-running-run guard",
     },
+    {
+      id: "260_meetings_templates",
+      context: "meetings",
+      path: "260_meetings_templates/up.sql",
+      checksum:
+        "2da616d53635923679bf398b3b7da00a9fe7e8e281c5b56b9780c5b42ab80fab",
+      description:
+        "Workspace meeting templates (kg_templates: a name and Markdown instructions, soft-deleted) that Enhance follows; the built-in templates live in meetings-worker's code",
+    },
   ],
 };

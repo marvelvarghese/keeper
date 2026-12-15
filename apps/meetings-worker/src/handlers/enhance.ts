@@ -15,6 +15,7 @@
 // check and the page check, like every meetings route.
 
 import {
+  DEFAULT_MEETING_TEMPLATE_ID,
   ENHANCE_RUNS_LIST_LIMIT,
   ENHANCED_NOTES_HEADING,
   MEETING_ERROR_CODES,
@@ -37,6 +38,7 @@ import { appendPageBlocks, getPageContent } from "../pages-client.js";
 import { toPublicEnhanceRun, toPublicMeeting } from "../present.js";
 import { accessibleMeeting } from "./audio.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
+import { readTemplateId, resolveTemplate, unknownTemplate } from "./templates.js";
 
 /** A run `running` for longer than this is taken as abandoned (its worker died). */
 export const ENHANCE_STALE_MS = 10 * 60_000;
@@ -44,7 +46,7 @@ export const ENHANCE_STALE_MS = 10 * 60_000;
 /** The most transcript segments one run reads (about 15 hours of speech). */
 export const ENHANCE_MAX_SEGMENTS = 20_000;
 
-/** The body is `{ confirm?: boolean }`. */
+/** The body is `{ confirm?: boolean, templateId?: string }`. */
 const ENHANCE_BODY_MAX_BYTES = 1024;
 
 /** Enhance runs on a finished meeting, or on one never recorded (notes only). */
@@ -140,6 +142,13 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
     return validationError(requestId, { confirm: ["Must be a boolean"] });
   }
   const confirm = body.confirm === true;
+  // KG-8: the template to follow; it becomes the meeting's default.
+  let requestedTemplate: string | null = null;
+  if (body.templateId !== undefined) {
+    const read = readTemplateId(body.templateId);
+    if (typeof read !== "string") return validationError(requestId, { templateId: [read.error] });
+    requestedTemplate = read;
+  }
 
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.enhance"], requestId, meetingId))) {
     return notFoundResponse(requestId);
@@ -152,6 +161,14 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
     if (!ENHANCEABLE.has(meeting.state)) {
       return errorResponse("conflict", "The meeting is not ready to enhance", 409, requestId, { state: meeting.state });
     }
+
+    // The template: the one asked for, else the meeting's, else General. One
+    // that is unknown here — another workspace's, deleted, made up — is a 422,
+    // whether it was asked for or remembered on the meeting.
+    const templateId = requestedTemplate ?? meeting.templateId ?? DEFAULT_MEETING_TEMPLATE_ID;
+    const template = await resolveTemplate(repo, orgId, templateId);
+    if (template === "unavailable") return unavailable(requestId);
+    if (template === "unknown") return unknownTemplate(requestId, templateId);
 
     const model = resolveNotesModel(ctx.env);
     if (!model) {
@@ -197,12 +214,21 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
       );
     }
 
+    // The template asked for is remembered on the meeting, so the next run
+    // (and the meeting screen's picker) starts from it.
+    let current = meeting;
+    if (requestedTemplate !== null && requestedTemplate !== meeting.templateId) {
+      const remembered = await repo.setMeetingTemplate(orgId, meetingId, requestedTemplate, new Date());
+      if (!remembered.ok) return unavailable(requestId);
+      current = remembered.value;
+    }
+
     const now = new Date();
     const started = await repo.startEnhanceRun({
       id: crypto.randomUUID() as Uuid,
       orgId,
       meetingId,
-      templateId: meeting.templateId,
+      templateId: template.id,
       model: model.model,
       // KG-9: a run an agent starts is the agent's, as its page write is.
       actor: actor.agent?.connectionId ?? actor.subjectId,
@@ -223,13 +249,16 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
       meeting,
       runId,
       pageId,
-      prompt: buildEnhancePrompt({
-        title: meeting.title,
-        date: meetingDate(meeting),
-        attendees: [],
-        notesMarkdown,
-        transcript,
-      }),
+      prompt: buildEnhancePrompt(
+        {
+          title: meeting.title,
+          date: meetingDate(meeting),
+          attendees: [],
+          notesMarkdown,
+          transcript,
+        },
+        template,
+      ),
       replaceBlockIds: prior && prior.present > 0 ? prior.run.blockIds : undefined,
     });
 
@@ -245,7 +274,7 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
         run: toPublicEnhanceRun(after.value),
       });
     }
-    const data: EnhanceMeetingResponse = { run: toPublicEnhanceRun(after.value), meeting: toPublicMeeting(meeting) };
+    const data: EnhanceMeetingResponse = { run: toPublicEnhanceRun(after.value), meeting: toPublicMeeting(current) };
     return successResponse(data, requestId);
   });
 }

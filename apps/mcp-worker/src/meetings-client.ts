@@ -11,6 +11,7 @@ import type {
   EnhanceMeetingResponse,
   GetMeetingResponse,
   GetTranscriptResponse,
+  ListMeetingTemplatesResponse,
   ListMeetingsResponse,
   PublicEnhanceRun,
 } from "@saas/contracts/meetings";
@@ -22,6 +23,8 @@ const INTERNAL_CALLER = "mcp-worker";
 
 const MEETING_ID_RE = /^mtg_[0-9a-f]{32}$/;
 const CURSOR_RE = /^[A-Za-z0-9+/=_-]{1,512}$/;
+// KG-8: `builtin:<slug>` or `tpl_<32 hex>`.
+const TEMPLATE_ID_RE = /^(?:builtin:[a-z0-9-]{1,48}|tpl_[0-9a-f]{32})$/;
 
 export class MeetingsClientError extends Error {
   constructor(
@@ -37,6 +40,17 @@ export class MeetingsClientError extends Error {
 export function assertMeetingId(value: string): string {
   if (!MEETING_ID_RE.test(value)) {
     throw new MeetingsClientError("Invalid meetingId (expected mtg_ followed by 32 hex characters).", 400, "invalid_id");
+  }
+  return value;
+}
+
+export function assertTemplateId(value: string): string {
+  if (!TEMPLATE_ID_RE.test(value)) {
+    throw new MeetingsClientError(
+      "Invalid templateId (expected builtin:<name> or tpl_ followed by 32 hex characters; call list_meeting_templates).",
+      400,
+      "invalid_id",
+    );
   }
   return value;
 }
@@ -103,6 +117,13 @@ export function mapMeetingsError(status: number, body: ApiErrorEnvelope | null, 
         code,
       );
     }
+    if (code === "unknown_template") {
+      return new MeetingsClientError(
+        "No such meeting template in this workspace (it may have been deleted). Call list_meeting_templates and pass one of its ids as templateId.",
+        422,
+        code,
+      );
+    }
     return new MeetingsClientError(body?.error?.message ?? "Invalid request parameters.", 422, code);
   }
   if (status === 503 && code === "llm_not_configured") {
@@ -140,7 +161,8 @@ export class MeetingsClient {
     private readonly requestId: string,
   ) {}
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  /** `path` is under `…/meetings`, or under the workspace (`/meeting-templates`) with `scope: "org"`. */
+  private async request<T>(method: string, path: string, body?: unknown, scope: "meetings" | "org" = "meetings"): Promise<T> {
     if (!this.env.MEETINGS_WORKER) {
       throw new MeetingsClientError("Meetings service is not configured.", 503, "unavailable");
     }
@@ -158,7 +180,7 @@ export class MeetingsClient {
     }
 
     const res = await this.env.MEETINGS_WORKER.fetch(
-      `${MEETINGS_INTERNAL_ORIGIN}/v1/organizations/${encodeURIComponent(this.connection.orgId)}/meetings${path}`,
+      `${MEETINGS_INTERNAL_ORIGIN}/v1/organizations/${encodeURIComponent(this.connection.orgId)}${scope === "meetings" ? "/meetings" : ""}${path}`,
       init,
     );
     if (!res.ok) {
@@ -197,8 +219,17 @@ export class MeetingsClient {
     return this.request<GetTranscriptResponse>("GET", `/${meetingId}/transcript?${params.toString()}`);
   }
 
-  async enhance(meetingId: string, confirm: boolean): Promise<EnhanceMeetingResponse> {
+  async enhance(meetingId: string, confirm: boolean, templateId?: string): Promise<EnhanceMeetingResponse> {
     assertMeetingId(meetingId);
-    return this.request<EnhanceMeetingResponse>("POST", `/${meetingId}/enhance`, confirm ? { confirm: true } : {});
+    if (templateId !== undefined) assertTemplateId(templateId);
+    const body: { confirm?: true; templateId?: string } = {};
+    if (confirm) body.confirm = true;
+    if (templateId !== undefined) body.templateId = templateId;
+    return this.request<EnhanceMeetingResponse>("POST", `/${meetingId}/enhance`, body);
+  }
+
+  /** KG-8: the built-in templates and the workspace's. */
+  async listTemplates(): Promise<ListMeetingTemplatesResponse> {
+    return this.request<ListMeetingTemplatesResponse>("GET", "/meeting-templates", undefined, "org");
   }
 }

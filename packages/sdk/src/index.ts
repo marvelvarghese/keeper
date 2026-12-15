@@ -125,6 +125,7 @@ export {
 export { AgentConnectClient, AgentsClient } from "./agents.js";
 export {
   MeetingsClient,
+  MeetingTemplatesClient,
   type ListMeetingsQuery,
   type TranscriptQuery,
   type UploadAudioOptions,
@@ -419,6 +420,14 @@ export type {
   EnhanceMeetingRequest,
   EnhanceMeetingResponse,
   ListEnhanceRunsResponse,
+  UpdateMeetingRequest,
+  UpdateMeetingResponse,
+  PublicMeetingTemplate,
+  ListMeetingTemplatesResponse,
+  CreateMeetingTemplateRequest,
+  UpdateMeetingTemplateRequest,
+  MeetingTemplateResponse,
+  DeleteMeetingTemplateResponse,
 } from "@saas/contracts/meetings";
 
 export {
@@ -439,6 +448,11 @@ export {
   ENHANCE_RUN_ERRORS,
   ENHANCE_RUNS_LIST_LIMIT,
   MEETING_ERROR_CODES,
+  BUILTIN_TEMPLATE_ID_PREFIX,
+  DEFAULT_MEETING_TEMPLATE_ID,
+  MEETING_TEMPLATE_NAME_MAX_LENGTH,
+  MEETING_TEMPLATE_INSTRUCTIONS_MAX_LENGTH,
+  MEETING_TEMPLATES_MAX_PER_WORKSPACE,
 } from "@saas/contracts/meetings";
 
 export { ERROR_CODES, type ErrorCode } from "@saas/contracts/errors";

@@ -40,6 +40,8 @@ export interface Actor {
 export const OWNER: Actor = { subjectId: "usr_00000000000000000000000000000001", subjectType: "user" };
 export const BUILDER: Actor = { subjectId: "usr_00000000000000000000000000000002", subjectType: "user" };
 export const VIEWER: Actor = { subjectId: "usr_00000000000000000000000000000003", subjectType: "user" };
+/** KG-8: an admin manages meeting templates as an owner does. */
+export const ADMIN: Actor = { subjectId: "usr_00000000000000000000000000000004", subjectType: "user" };
 /** A member of organization B only. */
 export const OUTSIDER: Actor = { subjectId: "usr_00000000000000000000000000000005", subjectType: "user" };
 
@@ -48,6 +50,7 @@ const MEMBERSHIPS: Record<string, Record<string, string>> = {
   [OWNER.subjectId]: { [ORG_A]: "owner" },
   [BUILDER.subjectId]: { [ORG_A]: "builder" },
   [VIEWER.subjectId]: { [ORG_A]: "viewer" },
+  [ADMIN.subjectId]: { [ORG_A]: "admin" },
   [OUTSIDER.subjectId]: { [ORG_B]: "owner" },
 };
 

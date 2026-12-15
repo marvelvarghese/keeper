@@ -21,8 +21,15 @@
   `<keeper-meeting-transcript id="mtg_…" title="…" untrusted-content="true">`.
   Every `keeper-page`, `keeper-meetings` and `keeper-meeting-transcript` tag
   in the text is escaped, and each segment is one line.
-- `enhance_meeting {meetingId, confirm?, idempotencyKey}` → the run id, its
-  state, blocks written, and the page URL. Errors: 503 `llm_not_configured`
+- `list_meeting_templates {}` (KG-8) → each template's name, id
+  (`builtin:…` or `tpl_…`), whether it is built in, and its instructions,
+  inside `<keeper-meeting-templates … untrusted-content="true">` (workspace
+  templates are written by admins; the four envelope tags are escaped).
+- `enhance_meeting {meetingId, confirm?, templateId?, idempotencyKey}` → the
+  run id, its state, its template, blocks written, and the page URL. A
+  `templateId` of the wrong shape is refused before any call; 422
+  `unknown_template` means it is not in the workspace (deleted?) — call
+  `list_meeting_templates`. Errors: 503 `llm_not_configured`
   (no `MEETINGS_LLM_API_KEY` on meetings-worker), 409 `enhanced_notes_edited`
   (call again with `confirm: true` and a new key), 409 `enhance_in_progress`,
   409 `conflict` (still recording/transcribing), 422 `nothing_to_enhance`,

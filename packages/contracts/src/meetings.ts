@@ -11,7 +11,13 @@ export const MEETING_STATES = ["idle", "recording", "transcribing", "ready", "fa
 export type MeetingState = (typeof MEETING_STATES)[number];
 
 /** Policy actions meetings-worker authorizes against (see `@saas/policy-engine`). */
-export const MEETING_ACTIONS = ["meeting.read", "meeting.write", "meeting.enhance"] as const;
+export const MEETING_ACTIONS = [
+  "meeting.read",
+  "meeting.write",
+  "meeting.enhance",
+  /** KG-8: add, edit and delete a workspace's meeting templates (owner and admin). */
+  "meeting.template.manage",
+] as const;
 
 export type MeetingAction = (typeof MEETING_ACTIONS)[number];
 
@@ -26,7 +32,11 @@ export interface PublicMeeting {
   /** The page's title. */
   title: string;
   state: MeetingState;
-  /** The Enhance template; null until templates exist (KG3). */
+  /**
+   * The template Enhance uses by default (KG-8): `builtin:<slug>` or
+   * `tpl_<32 hex>`; null means General. Set by `PATCH …/meetings/{id}`, and
+   * by an Enhance that names a template.
+   */
   templateId: string | null;
   startedAt: string | null;
   endedAt: string | null;
@@ -43,6 +53,15 @@ export interface CreateMeetingRequest {
   title?: string;
   /** Create the meeting's page under this page (`pg_…`); default is the top level. */
   parentId?: string;
+}
+
+/** `PATCH …/meetings/{id}` (KG-8): the meeting's default template; null clears it (General). */
+export interface UpdateMeetingRequest {
+  templateId: string | null;
+}
+
+export interface UpdateMeetingResponse {
+  meeting: PublicMeeting;
 }
 
 export interface CreateMeetingResponse {
@@ -172,6 +191,10 @@ export const MEETING_ERROR_CODES = {
   ENHANCE_IN_PROGRESS: "enhance_in_progress",
   /** 502 — the model failed, refused, or wrote something that could not go in the page. The run says why. */
   ENHANCE_FAILED: "enhance_failed",
+  /** 422 — the template named (or the meeting's, since deleted) is not a built-in or a template of this workspace. */
+  UNKNOWN_TEMPLATE: "unknown_template",
+  /** 422 — the workspace already has `MEETING_TEMPLATES_MAX_PER_WORKSPACE` templates. */
+  TEMPLATE_LIMIT_REACHED: "template_limit_reached",
 } as const;
 
 export type MeetingErrorCode = (typeof MEETING_ERROR_CODES)[keyof typeof MEETING_ERROR_CODES];
@@ -210,6 +233,8 @@ export interface PublicEnhanceRun {
   pageVersion: string | null;
   /** The top-level blocks the run wrote, heading first; empty unless it succeeded. */
   blockIds: string[];
+  /** The template the run followed (`builtin:<slug>` or `tpl_…`); null for runs before KG-8. */
+  templateId: string | null;
   /** Set when `failed`: one of `ENHANCE_RUN_ERRORS`, or `refusal:<category>`. */
   error: string | null;
   /** Public subject id of the member who ran it. */
@@ -221,6 +246,12 @@ export interface PublicEnhanceRun {
 export interface EnhanceMeetingRequest {
   /** Replace the last run's Enhanced notes even though the member edited them. */
   confirm?: boolean;
+  /**
+   * KG-8: the template to follow (`builtin:<slug>` or `tpl_…`); it becomes
+   * the meeting's default. Without it: the meeting's template, else General.
+   * An unknown or deleted template answers 422 `unknown_template`.
+   */
+  templateId?: string;
 }
 
 export interface EnhanceMeetingResponse {
@@ -234,4 +265,72 @@ export const ENHANCE_RUNS_LIST_LIMIT = 20;
 export interface ListEnhanceRunsResponse {
   /** Newest first, at most `ENHANCE_RUNS_LIST_LIMIT`. */
   runs: PublicEnhanceRun[];
+}
+
+// ── Templates (KG-8) ─────────────────────────────────────────
+//
+// A template is a name plus Markdown instructions: the sections Enhance
+// writes after Summary, Decisions and Action items, and what goes in each.
+// Keeper ships five built-ins (ids `builtin:<slug>`, in code, the same in
+// every workspace); a workspace's owners and admins add their own
+// (`tpl_<32 hex>`, `meeting.template.manage`). Everyone who may read meetings
+// may list them. A template's instructions shape the sections; they never
+// override Enhance's fixed rules (the notes and transcript are data).
+
+/** The prefix of a built-in template's id. */
+export const BUILTIN_TEMPLATE_ID_PREFIX = "builtin:";
+
+/** The template Enhance uses when neither the request nor the meeting names one. */
+export const DEFAULT_MEETING_TEMPLATE_ID = "builtin:general";
+
+/** The longest template name. */
+export const MEETING_TEMPLATE_NAME_MAX_LENGTH = 80;
+
+/** The longest template instructions. */
+export const MEETING_TEMPLATE_INSTRUCTIONS_MAX_LENGTH = 8000;
+
+/** The most templates one workspace may have (built-ins not counted). */
+export const MEETING_TEMPLATES_MAX_PER_WORKSPACE = 50;
+
+export interface PublicMeetingTemplate {
+  /** `builtin:<slug>` or `tpl_<32 hex>`. */
+  id: string;
+  name: string;
+  /** Markdown: the sections Enhance writes after the fixed ones, and what goes in each. */
+  instructions: string;
+  /** True for Keeper's own templates, which cannot be edited or deleted. */
+  builtIn: boolean;
+  /** Public subject id of who added it; null for a built-in. */
+  createdBy: string | null;
+  /** Null for a built-in. */
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+/** `GET …/meeting-templates`: the built-ins first, then the workspace's, oldest first. */
+export interface ListMeetingTemplatesResponse {
+  templates: PublicMeetingTemplate[];
+}
+
+export interface CreateMeetingTemplateRequest {
+  /** 1–80 characters, not blank. */
+  name: string;
+  /** 1–8000 characters, not blank. */
+  instructions: string;
+}
+
+/** At least one field. */
+export interface UpdateMeetingTemplateRequest {
+  name?: string;
+  instructions?: string;
+}
+
+export interface MeetingTemplateResponse {
+  template: PublicMeetingTemplate;
+}
+
+export interface DeleteMeetingTemplateResponse {
+  /** `tpl_<32 hex>` */
+  id: string;
+  deleted: true;
 }

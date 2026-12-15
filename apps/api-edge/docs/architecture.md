@@ -46,6 +46,13 @@ organization. A create keeps the baseline's `Idempotency-Key` replay, so a
 retried create makes one meeting and one page. Any other path under
 `/meetings` answers 404 at the edge.
 
+KG-8 adds `PATCH …/meetings/{id}` (a meeting's default template) and the
+templates, `/v1/organizations/{org}/meeting-templates` (`GET`, `POST`) and
+`…/meeting-templates/{id}` (`PATCH`, `DELETE`), forwarded the same way to
+meetings-worker and counted in the `meetings` family. `PATCH` bodies stream
+through like `POST`'s. Who may write a template is meetings-worker's check
+(`meeting.template.manage`), not the edge's.
+
 ## Boundaries
 
 This Worker owns its bounded context: its data, its invariants, its
