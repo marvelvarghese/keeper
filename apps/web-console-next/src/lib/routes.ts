@@ -48,6 +48,19 @@ export function pagePath(slug: string, pageId: string): string {
   return `${workspacePath(slug)}/p/${encodeURIComponent(pageId)}`;
 }
 
+/**
+ * The workspace slug in an address under `/w/<slug>`, or null. The frame and
+ * the page screen read their ids from the address rather than the route's
+ * params: offline, the service worker may answer with the cached document of
+ * another address of the same shape, whose params (and server-passed props)
+ * are that address's; the address bar is always the one asked for
+ * (keeper-offline KN-2, risk KN-B).
+ */
+export function workspaceSlugFromPath(pathname: string): string | null {
+  const m = /^\/w\/([^/?#]+)/.exec(pathname);
+  return m ? decodeURIComponent(m[1]!) : null;
+}
+
 /** The page id in a page's address, or null when `pathname` is not a page. */
 export function pageIdFromPath(pathname: string): string | null {
   const m = /^\/w\/[^/]+\/p\/([^/?#]+)/.exec(pathname);

@@ -113,6 +113,13 @@ then the later parity epics.
   While recording (KG-7) it also holds a WebSocket to the edge's
   `…/meetings/{id}/live` (the bearer token as a subprotocol) and sends PCM
   from an AudioWorklet.
+  Offline (KN-2): a service worker (`public/sw.js`, production only) and,
+  per opened page, a `y-indexeddb` copy of its document
+  (`keeper:<usr>:<org>:doc:<pg>`) opened before the server's and merged by
+  state vector; a persisted query cache (`keeper:<usr>:query-cache`) so the
+  frame and a visited page paint offline; a sync indicator in the top bar.
+  The app reads its workspace slug and page id from the pathname, not
+  `useParams()` (see §7).
   The UI language is [`docs/keeper/ui-brief.md`](ui-brief.md).
 
 The full map of the baseline (worker anatomy, edge facades, wiring,
@@ -236,6 +243,34 @@ One task, one branch, one pull request. Everything below is done with `git`,
   never re-pin. Pages seeded before KN-1 keep random seeds. A client page
   id must be a v4 UUID (`isClientPageId`); the primary key is global, so an
   id taken in another workspace answers a generic 409 and nothing else.
+- **The service worker (KN-2).** `public/sw.js` imports `/sw-manifest.js`,
+  which only `scripts/sw-manifest.mjs` writes, into `.open-next/assets/`
+  after the OpenNext build (`next start` and `next dev` have none; the
+  worker then caches at runtime only). Caches are `keeper-static-<build>`
+  and `keeper-pages-<build>`; activation deletes every other `keeper-*`
+  cache, and a document is stored only if its HTML names the worker's build.
+  It never intercepts another origin (the edge API), `Authorization`
+  requests, non-GETs or RSC fetches; offline data comes from IndexedDB only.
+  `_headers` serves `sw.js` and `sw-manifest.js` with `no-cache`. A new
+  worker waits for the next load; KN-5 posts `SKIP_WAITING`. The in-app
+  Browser pane refuses to register service workers; test in Chrome.
+- **Cached HTML for another URL (KN-2, risk KN-B).** A cached App Router
+  document served for another address hydrates without errors and keeps the
+  URL, but `useParams()` and server-passed props carry the cached address's
+  values; `usePathname()` is right. Read route ids from the pathname
+  (`workspaceSlugFromPath`, `pageIdFromPath`) in anything under `/w/**`.
+- **`typeof process` in the browser bundle is "undefined".** Next inlines
+  `process.env.X` but provides no `process`; a `typeof process !== "undefined"`
+  guard turns the value into `undefined` in the browser. Read
+  `process.env.NODE_ENV` verbatim (`src/lib/sw-register.ts`). The same guard in
+  `src/lib/app-config.ts` (`NEXT_PUBLIC_DEPLOY_ENV`) is inert in the browser;
+  the runtime config from the layout covers it.
+- **Local data (KN-2).** IndexedDB databases are all `keeper:<usr_id>:…`;
+  sign-out deletes them (`wipeLocalData`). The persisted query cache is
+  restored only when `<prefix>.offline-account`'s token tag matches the
+  stored token. doc-sync's `onAcknowledged` is what advances a page's
+  `acked` vector; anything beyond it is resent on open, so a missed
+  acknowledgement costs a duplicate (idempotent) send, never a lost edit.
 - **Cron triggers and Workers AI:** crons exist on integrations-worker,
   metering-worker, webhooks-worker and (KG-3) meetings-worker. The account
   was once at the free plan's 5-cron limit; it is on Workers Paid now. An

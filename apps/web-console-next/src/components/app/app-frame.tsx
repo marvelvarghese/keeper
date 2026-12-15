@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { SettingsDialog } from "@/components/settings/settings-dialog";
@@ -12,6 +12,7 @@ import {
   writeSidebarState,
 } from "@/lib/local-state";
 import { screenTitle } from "@/lib/nav";
+import { workspaceSlugFromPath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { parseSettingsParam, settingsHref, SETTINGS_PARAM, type SettingsSection } from "@/lib/settings-link";
 import { shortcutFor } from "@/lib/shortcuts";
@@ -23,6 +24,7 @@ import { SearchDialog } from "./search-dialog";
 import { Sidebar, SidebarSkeleton } from "./sidebar";
 import { SidebarPages } from "@/components/pages/sidebar-pages";
 import { Topbar } from "./topbar";
+import { useRememberOfflineAccount, useSendUnsentDocs } from "./use-device-sync";
 
 const PHONE = "(max-width: 767px)";
 
@@ -40,7 +42,10 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname() ?? "";
   const search = useSearchParams();
-  const slug = useParams<{ workspace: string }>()?.workspace ?? "";
+  // From the address, not the route's params: offline, the service worker
+  // may answer with the cached document of another workspace's address
+  // (KN-2, risk KN-B).
+  const slug = workspaceSlugFromPath(pathname) ?? "";
   const { client } = useSession();
 
   const signedIn = useRequireAuth();
@@ -49,6 +54,11 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   useDropExpiredSession(workspaces.error, profile.error);
 
   const workspace = workspaces.data?.find((w) => w.slug === slug) ?? null;
+
+  // KN-2: whose records this device may restore, and the pages left with
+  // changes the server has not seen yet.
+  useRememberOfflineAccount(profile.data?.id);
+  useSendUnsentDocs(workspace?.id, profile.data?.id);
 
   // Not one of theirs (removed from it, a stale link, a typo): forget it and
   // let the root choose.

@@ -104,6 +104,54 @@ and Settings (cmd-,).
   while that socket is not live the panel asks for the transcript every 5 s.
   Resume, after a reload, makes this tab the writer again.
 
+## Offline (keeper-offline KN-2)
+
+- **Documents on the device.** `src/lib/local-doc.ts`: each opened page's
+  `Y.Doc` is bound to `y-indexeddb`, database
+  `keeper:<usr_id>:<org_id>:doc:<pg_id>`, which also keeps `acked` (the state
+  vector the server is known to hold all of) and `schema` (the page's KB-1
+  version). `openPageDoc` opens the device copy first, then the server's
+  document, and hands doc-sync exactly what the server lacks
+  (`encodeStateAsUpdate(doc, serverVector)`); with no server (no network, a
+  5xx, or 4 s of silence) it opens the copy alone and sends what it holds
+  beyond `acked` on reconnect. A page the device never held shows "Not
+  available offline"; a `not_found`/`forbidden` answer never opens the copy.
+  A page left with unsent changes is listed in `localStorage`
+  (`<prefix>.unsent.<usr>.<org>`) and sent by the frame on `online`
+  (`components/app/use-device-sync.ts`).
+- **Records on the device.** `src/lib/offline-cache.ts`: TanStack's
+  persisted cache (workspaces, profile, page records, tree, favourites,
+  recents; 7 days) in `keeper:<usr_id>:query-cache`, restored only for the
+  token it was seen with (`<prefix>.offline-account` holds the user id and an
+  FNV tag of the token). Sign-out deletes every `keeper:<usr_id>:*` database.
+- **The indicator.** `src/lib/sync-status.ts` + `components/app/sync-indicator.tsx`:
+  a cloud-off icon when the browser is offline or a save found no network, a
+  spinner after 1.2 s of changes waiting, nothing otherwise. It replaced the
+  page's "Saving… / Saved" text.
+- **The service worker.** `public/sw.js` (plain JS, production builds only,
+  scope `/`, registered by `src/lib/sw-register.ts`). It imports
+  `/sw-manifest.js`, written into `.open-next/assets/` by
+  `scripts/sw-manifest.mjs` at the end of `build`: the build id and the
+  chunks to precache (root chunks, every offline route's chunks, the page
+  editor: about 2.6 MB of the 13 MB). Other `/_next/static/**` files are
+  cached first-use (content-hashed). App navigations (`/`, `/login`,
+  `/welcome`, `/w/**`) are stale-while-revalidate from `keeper-pages-<build>`;
+  with nothing cached for the address, the cached document of the same shape
+  (a page for a page, a Home for a Home, including the `/w/_/home` and
+  `/w/_/p/_` shells fetched at install), then `/offline.html`. It never
+  touches another origin (the edge API), a request with `Authorization`, a
+  non-GET or an RSC fetch. A new worker waits for the next load
+  (`SKIP_WAITING` message for KN-5).
+- **Why ids come from the address.** A cached App Router document served for
+  another URL hydrates cleanly, keeps the URL, and `usePathname()` is the real
+  address, but `useParams()` and the server-passed `pageId` prop are the
+  cached URL's. So the frame reads the workspace slug and the page screen the
+  page id from the pathname (`workspaceSlugFromPath`, `pageIdFromPath`).
+- **Trying it locally.** `pnpm -F @saas/web-console-next build`, then
+  `pnpm exec wrangler dev --port 8788 --ip 127.0.0.1` in this directory and
+  open `http://127.0.0.1:8788`. The in-app Browser pane cannot register
+  service workers; use Chrome.
+
 ## Scripts
 
 ```bash

@@ -12,3 +12,10 @@
 # honours `_headers`. HTML stays dynamic (SSR, `no-store`) and is unaffected.
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable
+
+# keeper-offline KN-2 — the service worker and the manifest it imports must
+# never come from the HTTP cache, or a deploy would not reach the browser.
+/sw.js
+  Cache-Control: no-cache
+/sw-manifest.js
+  Cache-Control: no-cache

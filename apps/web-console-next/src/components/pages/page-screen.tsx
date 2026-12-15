@@ -4,7 +4,7 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
 import { FileText, ImagePlus, Link2, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
@@ -30,7 +30,7 @@ import type { DocSyncStatus, ReadOnlyReason } from "@/lib/doc-sync";
 import { SCHEMA_TOO_NEW_MESSAGE } from "@/lib/schema-version";
 import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
-import { pagePath, workspaceHomePath } from "@/lib/routes";
+import { pageIdFromPath, pagePath, workspaceHomePath } from "@/lib/routes";
 import { LiveTranscriptStore } from "@/lib/meetings/live-transcript";
 import { canPurgePages } from "@/lib/roles";
 import { useSession } from "@/lib/session";
@@ -59,7 +59,10 @@ const TITLE_SAVE_MS = 1000;
  * star and "…" menu in the top bar. A page in the trash opens read-only with
  * one line and Restore / Delete for good.
  */
-export function PageScreen({ pageId }: { pageId: string }) {
+export function PageScreen({ pageId: fromRoute }: { pageId: string }) {
+  // The address, not the route's params: offline, the service worker may
+  // answer with another page's cached document (KN-2, risk KN-B).
+  const pageId = pageIdFromPath(usePathname() ?? "") ?? fromRoute;
   const { workspace, topbar } = useFrame();
   const orgId = workspace.id;
   const qc = useQueryClient();
@@ -102,8 +105,18 @@ export function PageScreen({ pageId }: { pageId: string }) {
       </Column>
     );
   }
-  if (q.error || !q.data) {
-    const missing = q.error?.code === "not_found" || q.error?.code === "forbidden";
+  const missing = q.error?.code === "not_found" || q.error?.code === "forbidden";
+  if (!q.data && q.fetchStatus === "paused") {
+    // Offline, and this device never kept the page's record (KN-2).
+    return (
+      <Column>
+        <p className="text-faint">Not available offline</p>
+      </Column>
+    );
+  }
+  // A record kept on the device stands in while the server is out of reach;
+  // an answer about the page itself (gone, not yours) never does.
+  if (missing || !q.data) {
     return (
       <Column>
         <p className="text-muted-foreground">{missing ? "This page doesn't exist." : "Couldn't load this page."}</p>
@@ -206,7 +219,7 @@ function LoadedPage({
     <>
       {topbar.title ? createPortal(<Breadcrumb page={page} crumbs={breadcrumb} />, topbar.title) : null}
       {topbar.actions
-        ? createPortal(<PageActions page={page} status={trashed ? null : status} />, topbar.actions)
+        ? createPortal(<PageActions page={page} />, topbar.actions)
         : null}
       <div className="flex min-h-full">
         <div className="min-w-0 flex-1">
@@ -236,6 +249,7 @@ function LoadedPage({
               pageId={page.id}
               editable={editable}
               userName={user?.displayName ?? user?.email ?? ""}
+              userId={user?.id}
               onStatus={onStatus}
               onReadOnly={onReadOnly}
               onCreateSubpage={onCreateSubpage}
@@ -520,31 +534,17 @@ function CrumbIcon({ icon }: { icon: string | null }) {
   );
 }
 
-const STATUS_TEXT: Partial<Record<DocSyncStatus, string>> = {
-  saving: "Saving…",
-  retrying: "Waiting to save…",
-  saved: "Saved",
-};
-
-function PageActions({ page, status }: { page: PublicPage; status: DocSyncStatus | null }) {
+// Whether changes are on the server is the top bar's sync indicator (KN-2,
+// components/app/sync-indicator.tsx), for every page and the outbox alike.
+function PageActions({ page }: { page: PublicPage }) {
   const { workspace } = useFrame();
   const { toast } = useToast();
   const actions = usePageActions(workspace.id, workspace.slug);
   const favorites = useFavorites(workspace.id);
   const isFavorite = (favorites.data ?? []).some((f) => f.page.id === page.id);
   const trashed = page.trashedAt !== null;
-  // "Saved" only once something was saved here; a page just opened says nothing.
-  const [edited, setEdited] = React.useState(false);
-  React.useEffect(() => {
-    if (status === "saving") setEdited(true);
-  }, [status]);
-  const text = status && (edited || status !== "saved") ? STATUS_TEXT[status] : undefined;
-
   return (
     <>
-      <span className="mr-1 hidden text-xs text-faint sm:inline" aria-live="polite">
-        {text ?? ""}
-      </span>
       {trashed ? null : (
         <Tooltip label={isFavorite ? "Remove from favorites" : "Add to favorites"}>
           <button

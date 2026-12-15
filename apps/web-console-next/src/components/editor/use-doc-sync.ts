@@ -2,15 +2,25 @@
 
 import * as React from "react";
 import type * as Y from "yjs";
+import { markUnsent, unsentRegistry } from "@/components/app/use-device-sync";
 import { DocSync, createDocSyncClient, type DocSyncStatus, type ReadOnlyReason } from "@/lib/doc-sync";
+import type { LocalDoc } from "@/lib/local-doc";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
+import { syncStatus } from "@/lib/sync-status";
 
 /**
  * Run the autosave loop (lib/doc-sync.ts) for a page's document while the
  * editor is mounted and the page may be edited. Saves a last time, best
  * effort, when the tab is hidden, the page is closed, or the person leaves
  * the page.
+ *
+ * Offline (KN-2): `pending` (what the device's copy held beyond the server's
+ * acknowledgement when the page opened) is sent first; the browser's
+ * `online` event sends at once instead of waiting out the back-off; the top
+ * bar's indicator follows the loop; and while edits wait, the page is listed
+ * as unsent on this device, so it is sent after reconnecting even if it was
+ * closed meanwhile.
  */
 export function useDocSync(args: {
   orgId: string;
@@ -19,10 +29,16 @@ export function useDocSync(args: {
   enabled: boolean;
   onStatus: (status: DocSyncStatus) => void;
   onReadOnly: (reason: ReadOnlyReason) => void;
+  /** The device's copy of the document, when there is one (KN-2). */
+  local?: LocalDoc | null;
+  /** What the server lacks of the device's copy, sent first (KN-2). */
+  pending?: Uint8Array | null;
+  /** The signed-in person, for the device's list of unsent pages. */
+  userId?: string | undefined;
 }): { refresh: () => Promise<void> } {
   const { client } = useSession();
   const current = React.useRef<DocSync | null>(null);
-  const { orgId, pageId, doc, enabled } = args;
+  const { orgId, pageId, doc, enabled, local = null, pending = null, userId } = args;
   // The callbacks change every render; the loop reads the latest.
   const onStatus = React.useRef(args.onStatus);
   const onReadOnly = React.useRef(args.onReadOnly);
@@ -31,14 +47,26 @@ export function useDocSync(args: {
 
   React.useEffect(() => {
     if (!enabled) return;
+    const registry = userId && local ? unsentRegistry(userId, orgId) : null;
     const sync = new DocSync(
       doc,
       createDocSyncClient(client.pages, orgId, pageId, APP_SCHEMA_VERSION),
       {
         onStatus: (s) => onStatus.current(s),
         onReadOnly: (r) => onReadOnly.current(r),
+        onSyncState: (state) => {
+          syncStatus.setDoc(pageId, state);
+          if (registry && state.pending > 0) markUnsent(registry, pageId, true);
+        },
+        onAcknowledged: (stateVector) => {
+          if (!local) return;
+          void local.setAcked(stateVector);
+          if (registry) markUnsent(registry, pageId, false);
+        },
       },
     );
+    syncStatus.setDoc(pageId, { pending: 0, networkError: false });
+    if (pending) sync.queueUpdate(pending);
     onStatus.current(sync.currentStatus);
     current.current = sync;
 
@@ -48,18 +76,24 @@ export function useDocSync(args: {
       if (!visible) void sync.flush();
     };
     const onPageHide = () => void sync.flush({ keepalive: true });
+    const onOnline = () => sync.retryNow();
     sync.setVisible(document.visibilityState === "visible");
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("online", onOnline);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("online", onOnline);
       // Leaving the page: what is queued goes now; the request outlives us.
+      // Offline it stays on the device, listed as unsent.
       void sync.flush({ keepalive: true });
       sync.dispose();
+      syncStatus.removeDoc(pageId);
       if (current.current === sync) current.current = null;
     };
-  }, [client, orgId, pageId, doc, enabled]);
+    // `pending` is read once, when the loop starts for this document.
+  }, [client, orgId, pageId, doc, enabled, local, userId]);
 
   // Pull what the server has now (after Enhance wrote to the page).
   const refresh = React.useCallback(() => current.current?.refresh() ?? Promise.resolve(), []);

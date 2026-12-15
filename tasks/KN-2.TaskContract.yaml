@@ -8,6 +8,8 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KN-2.TaskContract.yaml
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-offline/IMPLEMENTATION-STATUS.md
     - pnpm-lock.yaml
   doneWhen:
     - the PR records the spike result on serving cached App Router HTML for another page id, and the fallback chosen

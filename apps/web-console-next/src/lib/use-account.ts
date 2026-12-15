@@ -3,7 +3,9 @@
 import * as React from "react";
 import { wrap } from "@/lib/api";
 import { useApiQuery, qk, type AsyncState } from "@/lib/query";
-import { useSession } from "@/lib/session";
+import { readStoredToken, useSession } from "@/lib/session";
+import { appConfig } from "@/lib/app-config";
+import { readOfflineAccount, wipeLocalData } from "@/lib/offline-cache";
 import { LOGIN_PATH } from "@/lib/routes";
 import { beginSignOut } from "@/lib/use-require-auth";
 import type { AuthUser } from "@saas/contracts/auth";
@@ -28,13 +30,18 @@ export function useProfile(enabled = true): AsyncState<AuthUser> {
 }
 
 /**
- * Log out: tell the API (best-effort), forget the token, go to sign in. A full
- * navigation, so nothing of the session survives in memory.
+ * Log out: tell the API (best-effort), delete what this device kept of the
+ * person (their page documents and cached records, KN-2), forget the token,
+ * go to sign in. A full navigation, so nothing of the session survives in
+ * memory.
  */
 export function useSignOut(): () => Promise<void> {
   const { client, setToken } = useSession();
   return React.useCallback(async () => {
     await wrap(() => client.auth.logout());
+    const prefix = appConfig().storagePrefix;
+    const storage = typeof window === "undefined" ? null : window.localStorage;
+    await wipeLocalData(readOfflineAccount(storage, prefix, readStoredToken()), storage, prefix);
     beginSignOut();
     setToken(null);
     window.location.assign(LOGIN_PATH);

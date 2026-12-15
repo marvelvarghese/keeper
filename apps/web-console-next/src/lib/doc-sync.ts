@@ -19,6 +19,14 @@
  *   forbidden / not_found / unauthenticated   stop
  *   anything else (network, 5xx)   back off 1 s, 2 s, 4 s … 30 s, keep the queue
  *
+ * Offline (KN-2): a network failure keeps the queue and backs off as above;
+ * `retryNow()` (the browser's `online` event) sends at once. Edits made before
+ * this loop started (a reload while offline: they came back from the device's
+ * copy, see local-doc.ts) are handed in with `queueUpdate`. `onSyncState`
+ * reports what the top bar's indicator needs, and `onAcknowledged` the state
+ * vector the server is known to hold all of, so the device's copy can tell
+ * later what it still has to send.
+ *
  * Pure TypeScript with Yjs as its only import: the clock and the client are
  * passed in, so tests drive it with a fake of each.
  */
@@ -99,6 +107,14 @@ export type DocSyncStatus =
   /** Stopped for good (signed out, the page is gone). */
   | "stopped";
 
+/** What the top bar's indicator needs from one document (KN-2). */
+export interface DocSyncState {
+  /** Edits not yet acknowledged by the server (queued or in flight). */
+  pending: number;
+  /** The last request failed without an answer: no network, or no route to the edge. */
+  networkError: boolean;
+}
+
 export interface DocSyncOptions {
   clock?: DocSyncClock;
   /** How long edits gather before a save. */
@@ -111,6 +127,13 @@ export interface DocSyncOptions {
   onStatus?: (status: DocSyncStatus) => void;
   /** Read-only because of what the server said (`page_in_trash`, `forbidden`, `schema_too_new`). */
   onReadOnly?: (reason: ReadOnlyReason) => void;
+  /** Pending count and network state, whenever either changes (KN-2). */
+  onSyncState?: (state: DocSyncState) => void;
+  /**
+   * The document's state vector at a moment the server held everything in
+   * it: after a save or pull answered with nothing left to send (KN-2).
+   */
+  onAcknowledged?: (stateVector: Uint8Array) => void;
 }
 
 const DEFAULTS = {
@@ -133,6 +156,18 @@ export type SaveFailure =
   | { kind: "too-large" }
   | { kind: "read-only"; reason: ReadOnlyReason }
   | { kind: "stop" };
+
+/**
+ * Whether a request failed without an answer from the server: `fetch`
+ * rejected (offline, DNS, CORS on a dead edge). The SDK turns every answer,
+ * 5xx included, into an error with a string `code`; a bare rejection has none.
+ */
+export function isNetworkError(err: unknown): boolean {
+  if (err === null || typeof err !== "object") return false;
+  const e = err as { code?: unknown; status?: unknown; name?: unknown };
+  if (typeof e.code === "string" || typeof e.status === "number") return false;
+  return e.name === "TypeError" || e.name === "NetworkError" || e.name === "AbortError" || e.name === "TimeoutError";
+}
 
 /** What to do about an error from a save, by its `code` (see the table above). */
 export function classifySaveError(err: unknown): SaveFailure {
@@ -173,7 +208,9 @@ const realClock: DocSyncClock = {
 
 export class DocSync {
   private readonly clock: DocSyncClock;
-  private readonly opts: Required<Omit<DocSyncOptions, "clock" | "onStatus" | "onReadOnly">>;
+  private readonly opts: Required<
+    Omit<DocSyncOptions, "clock" | "onStatus" | "onReadOnly" | "onSyncState" | "onAcknowledged">
+  >;
   private readonly queue: Uint8Array[] = [];
   private saveTimer: unknown = null;
   private pullTimer: unknown = null;
@@ -186,6 +223,8 @@ export class DocSync {
   private status: DocSyncStatus = "saved";
   private halted = false;
   private disposed = false;
+  private networkError = false;
+  private lastState: DocSyncState = { pending: 0, networkError: false };
 
   constructor(
     private readonly doc: Y.Doc,
@@ -210,6 +249,39 @@ export class DocSync {
 
   get currentStatus(): DocSyncStatus {
     return this.status;
+  }
+
+  /** Whether the last request failed for want of a network. */
+  get offline(): boolean {
+    return this.networkError;
+  }
+
+  /**
+   * Queue an update made before this loop started: edits from an earlier
+   * session that the server has not acknowledged (local-doc.ts works out
+   * which). Sent with the next save, as if typed now.
+   */
+  queueUpdate(update: Uint8Array): void {
+    if (this.disposed || update.byteLength <= 2) return;
+    this.queue.push(update);
+    if (this.halted) return;
+    this.setStatus(this.failures > 0 ? "retrying" : "saving");
+    this.clearPull();
+    this.scheduleSave(0);
+  }
+
+  /**
+   * Try now instead of waiting out the back-off: the browser says it is
+   * online again. Pulls when nothing is waiting, so the tab catches up too.
+   */
+  retryNow(): void {
+    if (this.halted || this.disposed) return;
+    if (this.queue.length > 0) {
+      if (this.inFlight) return;
+      this.scheduleSave(0, true);
+      return;
+    }
+    void this.refresh();
   }
 
   /** The tab's visibility: pulls happen only while visible. */
@@ -265,9 +337,23 @@ export class DocSync {
   };
 
   private setStatus(next: DocSyncStatus): void {
+    this.emitState();
     if (this.status === next) return;
     this.status = next;
     this.options.onStatus?.(next);
+  }
+
+  private emitState(): void {
+    const next: DocSyncState = { pending: this.queue.length, networkError: this.networkError };
+    if (next.pending === this.lastState.pending && next.networkError === this.lastState.networkError) return;
+    this.lastState = next;
+    this.options.onSyncState?.(next);
+  }
+
+  /** The server holds everything this document holds: tell the device's copy. */
+  private acknowledge(): void {
+    if (this.queue.length > 0 || this.disposed) return;
+    this.options.onAcknowledged?.(Y.encodeStateVector(this.doc));
   }
 
   private scheduleSave(ms: number, force = false): void {
@@ -323,12 +409,14 @@ export class DocSync {
         this.queue.splice(0, count);
         this.failures = 0;
         this.conflicts = 0;
+        this.networkError = false;
         this.apply(answer.update);
         if (this.queue.length > 0) {
           this.setStatus("saving");
           this.scheduleSave(this.opts.saveDelayMs);
         } else {
           this.setStatus("saved");
+          this.acknowledge();
           this.schedulePull();
         }
       } catch (err) {
@@ -342,6 +430,7 @@ export class DocSync {
   }
 
   private onSaveError(err: unknown): void {
+    this.networkError = isNetworkError(err);
     const failure = classifySaveError(err);
     switch (failure.kind) {
       case "resend":
@@ -393,7 +482,16 @@ export class DocSync {
     try {
       const answer = await this.client.pull(Y.encodeStateVector(this.doc));
       this.apply(answer.update);
+      if (this.networkError) {
+        this.networkError = false;
+        this.emitState();
+      }
+      if (!this.inFlight) this.acknowledge();
     } catch (err) {
+      if (isNetworkError(err) !== this.networkError) {
+        this.networkError = isNetworkError(err);
+        this.emitState();
+      }
       const failure = classifySaveError(err);
       if (failure.kind === "read-only") {
         this.halt("read-only");
