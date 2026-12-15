@@ -15,7 +15,7 @@ the code departed from `design.md`.
 | KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365) not started | |
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | | |
-| KG10 — your day, the meetings calendar and the library | in progress: KG-22 (the spec), KG-23 (All pages) and KG-24 (the meetings calendar) merged; KG-25 (meeting settings) in review | #73, #74, #75 |
+| KG10 — your day, the meetings calendar and the library | in progress: KG-22 to KG-25 merged; KG-26 (provenance in notes) in review | #73, #74, #75, #77 |
 
 ## Verified on stage
 
@@ -680,4 +680,17 @@ the code departed from `design.md`.
   Meetings page's side panel sets one event's choices. Departure from design
   §16: "every event two or more people accept" is read as "at least one
   other person accepted", which is the same meeting from the member's side.
+## KG-26 as built
+
+- The fixed prompt asks the model to end a line drawn from the transcript
+  with that line's time, `[mm:ss]`, and never to give one for the member's
+  own notes or make one up. meetings-worker turns each time into a link to
+  `#t=mm:ss` when the meeting has a transcript line at or before it (30 s of
+  slack), and drops a time past the last line.
+- Every block Enhance writes, except headings, carries BlockNote's `gray`
+  text colour; the member's blocks are untouched. A member can recolour a
+  line, which the prior-run check then reads as an edit, as before.
+- In the app a `#t=` link opens the transcript panel, scrolls to the segment
+  that holds the moment and marks it for a few seconds; the address does not
+  change.
 

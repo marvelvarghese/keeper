@@ -34,6 +34,7 @@ import { assertSafeBlockTree, MCP_MAX_BLOCKS, parseSafeMarkdown, renderSafeMarkd
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { enhanceRunPublicId, meetingPublicId, pagePublicId } from "../ids.js";
 import { NotesModelError, resolveNotesModel, type NotesModel } from "../llm/model.js";
+import { greyBlocks, linkTimestamps } from "../enhance/provenance.js";
 import { buildEnhancePrompt, type TranscriptLine } from "../llm/prompt.js";
 import { appendPageBlocks, getPageContent } from "../pages-client.js";
 import { toPublicEnhanceRun, toPublicMeeting } from "../present.js";
@@ -257,6 +258,7 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
       meeting,
       runId,
       pageId,
+      lastLineMs: transcript.length > 0 ? Math.max(...transcript.map((line) => line.startMs)) : null,
       prompt: buildEnhancePrompt(
         {
           title: meeting.title,
@@ -297,6 +299,8 @@ interface WriteNotesInput {
   prompt: ReturnType<typeof buildEnhancePrompt>;
   /** The last run's blocks, replaced in the same write when any is still on the page. */
   replaceBlockIds: string[] | undefined;
+  /** KG-26: when the last transcript line starts, for checking the times the notes cite. */
+  lastLineMs: number | null;
 }
 
 /** Call the model and write the notes; the run ends `succeeded` or `failed`. */
@@ -323,12 +327,12 @@ async function writeNotes(ctx: RouteContext, input: WriteNotesInput): Promise<"s
   }
   const usage = { model: output.model, inputTokens: output.inputTokens, outputTokens: output.outputTokens };
 
-  const blocks = notesBlocks(output.markdown);
+  const blocks = notesBlocks(linkTimestamps(output.markdown, input.lastLineMs));
   if (!blocks) return fail("output_invalid", usage);
   if (blocks.length === 0) return fail("empty_output", usage);
 
   const written = await appendPageBlocks(input.pages, ctx.orgPublicId, input.pageId, actor, requestId, {
-    blocks: [headingBlock(), ...(blocks as PageBlockInput[])],
+    blocks: [headingBlock(), ...(greyBlocks(blocks) as PageBlockInput[])],
     ...(input.replaceBlockIds ? { replaceBlockIds: input.replaceBlockIds } : {}),
   });
   if (!written.ok) return fail("page_write_failed", usage);

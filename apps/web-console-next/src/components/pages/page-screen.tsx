@@ -35,6 +35,7 @@ import { LiveTranscriptStore } from "@/lib/meetings/live-transcript";
 import { canPurgePages } from "@/lib/roles";
 import { useSession } from "@/lib/session";
 import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel";
+import { stampFromHref } from "@/lib/meetings/stamps";
 import { useMeetingByPage } from "@/components/meetings/use-meetings";
 import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
@@ -184,6 +185,26 @@ function LoadedPage({
   const meeting = meetingQ.data ?? null;
   const [hasNotes, setHasNotes] = React.useState(false);
   const [transcriptOpen, setTranscriptOpen] = React.useState(false);
+  // KG-26: a time Enhance wrote ("[00:41]") is a `#t=00:41` link: it opens the
+  // transcript at that moment instead of changing the address.
+  const [jump, setJump] = React.useState<{ ms: number; at: number } | null>(null);
+  const pageColumn = React.useRef<HTMLDivElement>(null);
+  const isMeetingPage = meeting !== null;
+  React.useEffect(() => {
+    const root = pageColumn.current;
+    if (!root || !isMeetingPage) return;
+    const onClick = (event: MouseEvent) => {
+      const link = (event.target as Element | null)?.closest?.("a[href^='#t=']");
+      const ms = stampFromHref(link?.getAttribute("href"));
+      if (ms === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setTranscriptOpen(true);
+      setJump({ ms, at: Date.now() });
+    };
+    root.addEventListener("click", onClick, true);
+    return () => root.removeEventListener("click", onClick, true);
+  }, [isMeetingPage]);
   // KG-7: the live transcript, one store per meeting; the bar's recording
   // writes it, the panel reads it. The panel opens when this tab starts
   // recording.
@@ -223,7 +244,7 @@ function LoadedPage({
         ? createPortal(<PageActions page={page} />, topbar.actions)
         : null}
       <div className="flex min-h-full">
-        <div className="min-w-0 flex-1">
+        <div ref={pageColumn} className="min-w-0 flex-1">
           {hasCover ? <PageCover page={page} editable={editable} /> : null}
           <Column hasCover={hasCover}>
             {trashed ? <TrashedBanner page={page} /> : null}
@@ -265,6 +286,7 @@ function LoadedPage({
             orgId={workspace.id}
             meeting={meeting}
             live={liveStore}
+            jump={jump}
             onClose={() => setTranscriptOpen(false)}
           />
         ) : null}
