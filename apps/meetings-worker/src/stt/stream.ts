@@ -32,8 +32,8 @@ export interface StreamOptions {
   /** BCP 47; absent means the provider's default. */
   language?: string;
   onSegment(segment: StreamSegment): void;
-  /** The stream failed or closed unasked; nothing more will arrive. */
-  onError(): void;
+  /** The stream failed or closed unasked; nothing more will arrive. `detail` says why, when known. */
+  onError(detail?: string): void;
 }
 
 export interface TranscriberStream {

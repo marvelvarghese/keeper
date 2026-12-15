@@ -52,6 +52,8 @@ export const LIVE_SESSION_HOST = "https://meeting-session.internal";
 export const PARTIAL_FLUSH_MS = 2_000;
 /** Windows waiting behind the one in flight before the oldest is dropped (~30 s of audio). */
 export const MAX_QUEUED_WINDOWS = 6;
+/** KG-7: at most 30 s of a stream's unfinalised audio is kept for the fallback (16 kHz × 2 bytes × 30 s). */
+export const MAX_STREAM_PENDING_BYTES = 16_000 * 2 * 30;
 /** How long a stop waits for the last windows to be transcribed. */
 export const STOP_DRAIN_MS = 15_000;
 
@@ -140,6 +142,15 @@ export class MeetingSession {
   private streamBase = 0;
   private streamCovered = 0;
   private streamFailed = false;
+  /**
+   * KG-7: the PCM sent to the stream since its last final, so a stream that
+   * dies mid-turn hands that audio to the window fallback instead of losing it.
+   * Capped (MAX_STREAM_PENDING_BYTES); the oldest bytes go first.
+   */
+  private streamPending: Uint8Array[] = [];
+  private streamPendingBytes = 0;
+  /** Where `streamPending` starts on the meeting clock, in samples. */
+  private streamPendingStart = 0;
   private provider: LiveProvider | null | undefined;
 
   constructor(
@@ -434,17 +445,44 @@ export class MeetingSession {
           sampleRate: MEETING_LIVE_SAMPLE_RATE,
           ...(this.meta?.language ? { language: this.meta.language } : {}),
           onSegment: (segment) => void this.onStreamSegment(segment),
-          onError: () => this.onStreamError(),
+          onError: (detail) => this.onStreamError(detail),
         });
+        this.streamPending = [];
+        this.streamPendingBytes = 0;
+        this.streamPendingStart = this.clock.samples;
       } catch {
-        this.onStreamError();
+        this.onStreamError("open_failed");
         const windower = (this.windower ??= new PcmWindower(this.clock.samples));
         for (const window of windower.push(pcmFromBytes(bytes))) this.enqueue(window);
         return;
       }
     }
     this.stream.send(bytes);
+    this.keepPending(bytes);
     this.clock = { ...this.clock, samples: this.clock.samples + (bytes.byteLength >> 1) };
+  }
+
+  private keepPending(bytes: ArrayBuffer): void {
+    this.streamPending.push(new Uint8Array(bytes.slice(0)));
+    this.streamPendingBytes += bytes.byteLength;
+    while (this.streamPendingBytes > MAX_STREAM_PENDING_BYTES && this.streamPending.length > 1) {
+      const dropped = this.streamPending.shift()!;
+      this.streamPendingBytes -= dropped.byteLength;
+      this.streamPendingStart += dropped.byteLength >> 1;
+    }
+  }
+
+  /** Forget the pending audio up to `endMs` on the meeting clock: a final covers it. */
+  private releasePending(endMs: number): void {
+    const until = msToSamples(endMs);
+    while (this.streamPending.length > 0) {
+      const head = this.streamPending[0]!;
+      const headEnd = this.streamPendingStart + (head.byteLength >> 1);
+      if (headEnd > until) break;
+      this.streamPending.shift();
+      this.streamPendingBytes -= head.byteLength;
+      this.streamPendingStart = headEnd;
+    }
   }
 
   private async onStreamSegment(segment: StreamSegment): Promise<void> {
@@ -457,14 +495,28 @@ export class MeetingSession {
     // The silence before this turn is covered too: a marker over it.
     if (startMs > this.streamCovered) await this.storeFinal(this.streamCovered, startMs, "");
     this.streamCovered = Math.max(this.streamCovered, endMs);
+    this.releasePending(this.streamCovered);
     await this.storeFinal(startMs, endMs, segment.text);
   }
 
-  private onStreamError(): void {
-    this.logIds("meetings.live.stream_failed");
+  private onStreamError(detail?: string): void {
+    this.logIds("meetings.live.stream_failed", detail ? { detail } : undefined);
     this.streamFailed = true;
     this.stream = null;
-    this.broadcast({ type: "error", code: "transcription_failed" });
+    this.broadcast({ type: "error", code: "transcription_failed", ...(detail ? { detail } : {}) });
+    // The audio the stream heard but never finalised goes to the windows, from
+    // where it starts: nothing between the last final and now is lost.
+    if (this.streamPending.length > 0) {
+      const windower = (this.windower ??= new PcmWindower(this.streamPendingStart));
+      const clockAfter = this.clock.samples;
+      for (const chunk of this.streamPending) {
+        for (const window of windower.push(pcmFromBytes(chunk.buffer as ArrayBuffer))) this.enqueue(window);
+      }
+      this.streamPending = [];
+      this.streamPendingBytes = 0;
+      // enqueue() moves the clock to each window's end; never let it go back.
+      if (this.clock.samples < clockAfter) this.clock = { ...this.clock, samples: clockAfter };
+    }
   }
 
   private async coverStreamTo(samples: number): Promise<void> {
@@ -516,7 +568,7 @@ export class MeetingSession {
     this.loaded = true;
   }
 
-  private logIds(msg: string): void {
-    log("warn", msg, { meetingId: this.meta ? meetingPublicId(this.meta.meetingId as Uuid) : null });
+  private logIds(msg: string, extra?: Record<string, string>): void {
+    log("warn", msg, { meetingId: this.meta ? meetingPublicId(this.meta.meetingId as Uuid) : null, ...extra });
   }
 }

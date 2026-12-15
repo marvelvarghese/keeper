@@ -114,6 +114,8 @@ export type MeetingLiveErrorCode = (typeof MEETING_LIVE_ERROR_CODES)[number];
 export interface MeetingLiveErrorMessage {
   type: "error";
   code: MeetingLiveErrorCode;
+  /** KG-7: why a streaming provider stopped (its close code, reason or error), when known. No user data. */
+  detail?: string;
 }
 
 export const MEETING_LIVE_CLOSE_REASONS = [
