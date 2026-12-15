@@ -45,7 +45,8 @@ spec:
       exitCriteria:
         - "a member connects Google Calendar, sees today's meetings on Home, and one click makes a meeting page titled and filled with attendees"
         - "the same works with a Microsoft 365 calendar"
-      tasks: [KG-15, KG-16]
+        - "with the network off, Today still lists the day's meetings, the starting-now ask still comes, and Take notes makes the meeting through the outbox"
+      tasks: [KG-15, KG-16, KG-21]
     - name: "KG8 — ask your meetings"
       exitCriteria:
         - "a member asks a question across the meetings they can open and gets an answer that cites the meeting pages it used, and none they cannot open"

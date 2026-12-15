@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-21
+  title: "The member's calendar works offline"
+spec:
+  goal: "With the network off, Today's meetings, the starting-now ask and Take notes keep working from the calendar data kept on the device, and sync when back online."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-meetings/**"
+    - "tasks/KG-21.TaskContract.yaml"
+  doneWhen:
+    - "the calendar's connections, the day's events and the event-to-meeting lookups are kept in the per-person offline cache and wiped at sign-out"
+    - "offline, Today lists the day's meetings and the ask still comes; Take notes makes the meeting through the outbox"
+  gates: []
