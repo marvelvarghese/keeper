@@ -220,6 +220,45 @@ export interface FailEnhanceRunInput {
   now: Date;
 }
 
+// ── Templates (KG-8) ────────────────────────────────────────
+
+/** A `kg_templates` row: a workspace's own meeting template. */
+export interface MeetingTemplate {
+  id: string;
+  orgId: string;
+  name: string;
+  instructions: string;
+  /** Public subject id (`usr_…`), not a UUID. */
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+  deletedAt: Date | null;
+}
+
+export interface CreateMeetingTemplateInput {
+  id: Uuid;
+  orgId: Uuid;
+  name: string;
+  instructions: string;
+  actor: string;
+  now: Date;
+  /** Refuse (`limit`) when the workspace already has this many live templates. */
+  maxPerOrg: number;
+}
+
+export type CreateMeetingTemplateOutcome =
+  | { kind: "created"; template: MeetingTemplate }
+  /** The workspace has `maxPerOrg` live templates; nothing was written. */
+  | { kind: "limit" };
+
+export interface UpdateMeetingTemplateInput {
+  orgId: Uuid;
+  templateId: Uuid;
+  name?: string;
+  instructions?: string;
+  now: Date;
+}
+
 export interface MeetingsRepository {
   /**
    * Insert a meeting in state `idle` for a live page of the organization.
@@ -302,4 +341,22 @@ export interface MeetingsRepository {
   getLatestSucceededEnhanceRun(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<EnhanceRun | null>>;
   /** The meeting's runs, newest first. */
   listEnhanceRuns(orgId: Uuid, meetingId: Uuid, limit: number): Promise<MeetingsResult<EnhanceRun[]>>;
+
+  // ── Templates (KG-8) ──
+  /**
+   * The meeting's default template (`builtin:<slug>` or `tpl_<32 hex>`, the
+   * public id; null for General). `not_found` when the meeting is not the
+   * organization's.
+   */
+  setMeetingTemplate(orgId: Uuid, meetingId: Uuid, templateId: string | null, now: Date): Promise<MeetingsResult<Meeting>>;
+  /** The workspace's live templates, oldest first. */
+  listTemplates(orgId: Uuid): Promise<MeetingsResult<MeetingTemplate[]>>;
+  /** A live template of the organization; `not_found` for a deleted one. */
+  getTemplate(orgId: Uuid, templateId: Uuid): Promise<MeetingsResult<MeetingTemplate>>;
+  /** Insert unless the workspace already has `maxPerOrg` live templates (checked in the insert). */
+  createTemplate(input: CreateMeetingTemplateInput): Promise<MeetingsResult<CreateMeetingTemplateOutcome>>;
+  /** Change a live template's name and/or instructions; `not_found` when it is deleted or not the organization's. */
+  updateTemplate(input: UpdateMeetingTemplateInput): Promise<MeetingsResult<MeetingTemplate>>;
+  /** Soft-delete a live template. `false` when there was none to delete. */
+  deleteTemplate(orgId: Uuid, templateId: Uuid, now: Date): Promise<MeetingsResult<boolean>>;
 }

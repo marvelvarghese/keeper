@@ -41,8 +41,8 @@ export interface AgentScope {
 
 /**
  * The routes an agent may reach, by method and the path after the meeting id
- * (`null` is the collection). Everything else — create, audio, stop — answers
- * 404 to an agent: the MCP tools need none of it.
+ * (`null` is the collection). Everything else — create, audio, stop, setting a
+ * meeting's template — answers 404 to an agent: the MCP tools need none of it.
  */
 const AGENT_ROUTES: ReadonlyArray<{ method: string; sub: string | null }> = [
   { method: "GET", sub: null }, // list
@@ -56,8 +56,16 @@ function notFound(requestId: string): Response {
   return errorResponse("not_found", "Not found", 404, requestId);
 }
 
-/** True when an agent may call this method on this path (segments after `/meetings`). */
-export function isAgentRoute(method: string, segments: readonly string[]): boolean {
+/** The path a route is under: the meetings, or the templates (KG-8). */
+export type MeetingsCollection = "meetings" | "meeting-templates";
+
+/**
+ * True when an agent may call this method on this path (segments after the
+ * collection). Of the templates (KG-8) an agent may only list them: adding,
+ * editing and deleting are a workspace admin's, in the app.
+ */
+export function isAgentRoute(method: string, segments: readonly string[], collection: MeetingsCollection = "meetings"): boolean {
+  if (collection === "meeting-templates") return method === "GET" && segments.length === 0;
   const sub = segments.length === 0 ? null : segments.length === 1 ? "" : segments.length === 2 ? segments[1]! : undefined;
   if (sub === undefined) return false;
   return AGENT_ROUTES.some((route) => route.method === method && route.sub === sub);
@@ -73,6 +81,7 @@ export async function attachAgent(
   env: Env,
   orgId: Uuid,
   actor: ActorContext,
+  collection: MeetingsCollection,
   segments: readonly string[],
   requestId: string,
 ): Promise<ActorContext | Response> {
@@ -86,7 +95,7 @@ export async function attachAgent(
   ) {
     return notFound(requestId);
   }
-  if (!isAgentRoute(request.method, segments)) return notFound(requestId);
+  if (!isAgentRoute(request.method, segments, collection)) return notFound(requestId);
 
   const connUuid = uuidFromPublicId(raw, "agc");
   if (!connUuid) return notFound(requestId);

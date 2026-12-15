@@ -5,7 +5,7 @@ import type { RouteFamily } from "./rate-limit.js";
 import { resolveActor } from "./resolve-actor.js";
 import { createTimings } from "@saas/contracts/timing";
 
-// Meetings (keeper-meetings, KG-2, KG-3), served by meetings-worker. Its
+// Meetings (keeper-meetings, KG-2, KG-3, KG-8), served by meetings-worker. Its
 // internal paths ARE the public ones, so a matched request is forwarded with
 // its path and query string unchanged, with the actor headers the edge sets.
 //
@@ -28,21 +28,27 @@ const ORG_MEETING_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/trans
 // KG-4.
 const ORG_MEETING_ENHANCE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance$`);
 const ORG_MEETING_ENHANCE_RUNS_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance-runs$`);
+// KG-8: the workspace's templates, counted in the `meetings` family.
+const ORG_MEETING_TEMPLATES_RE = new RegExp(`^${ORG}\\/meeting-templates$`);
+const ORG_MEETING_TEMPLATE_ID_RE = new RegExp(`^${ORG}\\/meeting-templates\\/[^/]+$`);
 
 /** Each route with the methods meetings-worker answers on it. */
 const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> = [
   { pattern: ORG_MEETINGS_RE, methods: new Set(["GET", "POST"]) },
-  { pattern: ORG_MEETING_ID_RE, methods: new Set(["GET"]) },
+  // KG-8: PATCH sets the meeting's default template.
+  { pattern: ORG_MEETING_ID_RE, methods: new Set(["GET", "PATCH"]) },
   { pattern: ORG_MEETING_AUDIO_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_STOP_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_TRANSCRIPT_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_ENHANCE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_ENHANCE_RUNS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_MEETING_TEMPLATES_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_MEETING_TEMPLATE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
 ];
 
 const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms"];
 
-const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PUT"]);
+const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
 
 export function isMeetingsRoute(pathname: string): boolean {
   return ROUTES.some((route) => route.pattern.test(pathname));

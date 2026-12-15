@@ -69,6 +69,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "meeting.read",
     "meeting.write",
     "meeting.enhance",
+    "meeting.template.manage",
   ],
   admin: [
     "organization.read",
@@ -122,6 +123,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "meeting.read",
     "meeting.write",
     "meeting.enhance",
+    "meeting.template.manage",
   ],
   // Every organization role may list the members (KP-6): a workspace shows
   // its people to everyone in it. Changing a role, removing a member and
@@ -318,6 +320,9 @@ const ALL_KNOWN_ACTIONS: ReadonlySet<string> = new Set([
   "meeting.read",
   "meeting.write",
   "meeting.enhance",
+  // Meeting templates (KG-8): every role that reads meetings lists them (that
+  // is meeting.read); only owner and admin add, edit and delete them.
+  "meeting.template.manage",
 ]);
 
 function isOrgRole(role: string): role is OrganizationRole {

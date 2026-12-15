@@ -705,7 +705,7 @@ describe("listEffectivePermissions", () => {
     expect(result.derivedScope.orgId).toBe("org_1");
 
     const allowed = result.permissions.filter((p) => p.allow);
-    expect(allowed.length).toBe(43);
+    expect(allowed.length).toBe(44);
   });
 
   it("returns limited permissions for viewer", () => {
@@ -1094,6 +1094,32 @@ describe("page actions", () => {
   });
 });
 
+// ── Meeting templates (apps/meetings-worker, KG-8) ───────────
+//
+// Every role that reads meetings lists the templates (meeting.read); only an
+// owner or an admin adds, edits and deletes a workspace's templates.
+describe("meeting.template.manage", () => {
+  const expected: Record<string, boolean> = {
+    owner: true,
+    admin: true,
+    builder: false,
+    viewer: false,
+    billing_admin: false,
+  };
+  for (const [role, allow] of Object.entries(expected)) {
+    it(`${role} ${allow ? "can" : "cannot"} manage meeting templates`, () => {
+      const result = authorize(authReq("meeting.template.manage", "org_1", [orgFact(role, "org_1")]));
+      expect(result.allow).toBe(allow);
+      expect(result.reason).toBe(allow ? `org_${role}` : "no_matching_role");
+    });
+  }
+
+  it("is not granted by a membership of another organization", () => {
+    const result = authorize(authReq("meeting.template.manage", "org_1", [orgFact("owner", "org_2")]));
+    expect(result.allow).toBe(false);
+  });
+});
+
 // ── Meetings (apps/meetings-worker, KG-2) ────────────────────
 //
 // A meeting is a page plus a recording, so its actions follow the page's:
@@ -1127,7 +1153,7 @@ describe("meeting actions", () => {
 
   it("is not granted by any project role", () => {
     for (const role of ["project_admin", "project_builder", "project_viewer"]) {
-      for (const action of MEETING_ACTIONS) {
+      for (const action of [...MEETING_ACTIONS, "meeting.template.manage"]) {
         const result = authorize(authReq(action, "org_1", [projectFact(role, "org_1", "prj_1")], "prj_1"));
         expect(result.allow).toBe(false);
       }

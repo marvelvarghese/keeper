@@ -3,8 +3,9 @@
 import * as React from "react";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import type { GetTranscriptResponse, PublicMeeting } from "@saas/contracts/meetings";
+import type { GetTranscriptResponse, PublicMeeting, PublicMeetingTemplate } from "@saas/contracts/meetings";
 import { useToast } from "@/components/ui/toast";
+import { orderTemplates } from "@/lib/meetings/templates";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
@@ -36,6 +37,16 @@ export function useSetMeeting(orgId: string) {
     (meeting: PublicMeeting) => qc.setQueryData(qk.meetingByPage(orgId, meeting.pageId), meeting),
     [qc, orgId],
   );
+}
+
+/** The workspace's meeting templates (KG-8): the built-ins first, then its own. */
+export function useMeetingTemplates(orgId: string) {
+  const { client } = useSession();
+  return useQuery<PublicMeetingTemplate[], ErrorLike>({
+    queryKey: qk.meetingTemplates(orgId),
+    queryFn: async () => orderTemplates((await client.meetings.templates.list(orgId)).templates),
+    staleTime: 60_000,
+  });
 }
 
 const TRANSCRIPT_PAGE = 500;

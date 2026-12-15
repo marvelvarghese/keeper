@@ -32,6 +32,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const ORG = "org_0123456789abcdef0123456789abcdef";
 const MEETING = "mtg_abcdef0123456789abcdef0123456789";
+const TEMPLATE = "tpl_0123456789abcdef0123456789abcdef";
 const BASE = `/v1/organizations/${ORG}`;
 const BEARER = "Bearer sps_ses_abc.secret";
 
@@ -171,6 +172,9 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/transcript`,
     `${BASE}/meetings/${MEETING}/enhance`,
     `${BASE}/meetings/${MEETING}/enhance-runs`,
+    `${BASE}/meeting-templates`,
+    `${BASE}/meeting-templates/${TEMPLATE}`,
+    `${BASE}/meeting-templates/builtin:general`,
   ])("matches %s", (path) => {
     expect(isMeetingsRoute(path)).toBe(true);
   });
@@ -186,6 +190,10 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/enhance/x`,
     `${BASE}/meetings/${MEETING}/enhance-runs/x`,
     `${BASE}/meetingsx`,
+    `${BASE}/meeting-templates/`,
+    `${BASE}/meeting-templates/${TEMPLATE}/x`,
+    `${BASE}/meeting-templatesx`,
+    `/v1/meeting-templates`,
     `/v1/meetings`,
     `/v1/organizations/meetings`,
     `/v2/organizations/${ORG}/meetings`,
@@ -212,9 +220,11 @@ describe("isMeetingsRoute", () => {
       `${BASE}/meetings/${MEETING}/audio/0`,
       `${BASE}/meetings/${MEETING}/stop`,
       `${BASE}/meetings/${MEETING}/transcript`,
+      `${BASE}/meeting-templates`,
+      `${BASE}/meeting-templates/${TEMPLATE}`,
     ]) {
       for (const other of others) expect(other(path)).toBe(false);
-      for (const method of ["GET", "POST", "PUT"]) expect(isSoloSuppressed(path, method)).toBe(false);
+      for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) expect(isSoloSuppressed(path, method)).toBe(false);
     }
   });
 });
@@ -229,6 +239,23 @@ const ROUTE_CASES = [
   { name: "read a transcript", method: "GET", path: `${BASE}/meetings/${MEETING}/transcript?limit=100` },
   { name: "enhance a meeting", method: "POST", path: `${BASE}/meetings/${MEETING}/enhance`, body: JSON.stringify({ confirm: true }) },
   { name: "list enhance runs", method: "GET", path: `${BASE}/meetings/${MEETING}/enhance-runs` },
+  // KG-8.
+  {
+    name: "enhance with a template",
+    method: "POST",
+    path: `${BASE}/meetings/${MEETING}/enhance`,
+    body: JSON.stringify({ templateId: "builtin:standup" }),
+  },
+  { name: "set a meeting's template", method: "PATCH", path: `${BASE}/meetings/${MEETING}`, body: JSON.stringify({ templateId: TEMPLATE }) },
+  { name: "list templates", method: "GET", path: `${BASE}/meeting-templates` },
+  {
+    name: "add a template",
+    method: "POST",
+    path: `${BASE}/meeting-templates`,
+    body: JSON.stringify({ name: "Retro", instructions: "## Went well" }),
+  },
+  { name: "edit a template", method: "PATCH", path: `${BASE}/meeting-templates/${TEMPLATE}`, body: JSON.stringify({ name: "Retro 2" }) },
+  { name: "delete a template", method: "DELETE", path: `${BASE}/meeting-templates/${TEMPLATE}` },
 ] as const;
 
 describe("handleMeetingsRoute forwarding", () => {
@@ -373,7 +400,7 @@ describe("handleMeetingsRoute authentication and failures", () => {
     ["PUT", `${BASE}/meetings`],
     ["DELETE", `${BASE}/meetings`],
     ["POST", `${BASE}/meetings/${MEETING}`],
-    ["PATCH", `${BASE}/meetings/${MEETING}`],
+    ["PUT", `${BASE}/meetings/${MEETING}`],
     ["DELETE", `${BASE}/meetings/${MEETING}`],
     ["GET", `${BASE}/meetings/${MEETING}/audio/0`],
     ["POST", `${BASE}/meetings/${MEETING}/audio/0`],
@@ -440,6 +467,68 @@ describe("the meetings rate-limit family", () => {
     } finally {
       Date.now = realNow;
     }
+  });
+});
+
+// ── Templates (KG-8) ─────────────────────────────────────────
+
+describe("meeting templates at the edge", () => {
+  it("count in the meetings family", () => {
+    for (const method of ["GET", "POST"]) expect(meetingsRouteFamily(`${BASE}/meeting-templates`, method)).toBe("meetings");
+    for (const method of ["PATCH", "DELETE"]) {
+      expect(meetingsRouteFamily(`${BASE}/meeting-templates/${TEMPLATE}`, method)).toBe("meetings");
+    }
+    expect(meetingsRouteFamily(`${BASE}/meetings/${MEETING}`, "PATCH")).toBe("meetings");
+  });
+
+  it("answers 405 to a method meetings-worker does not serve on them, without forwarding", async () => {
+    for (const [method, path] of [
+      ["DELETE", `${BASE}/meeting-templates`],
+      ["PUT", `${BASE}/meeting-templates`],
+      ["GET", `${BASE}/meeting-templates/${TEMPLATE}`],
+      ["POST", `${BASE}/meeting-templates/${TEMPLATE}`],
+      ["DELETE", `${BASE}/meetings/${MEETING}`],
+    ] as const) {
+      const { fetcher: identity } = createIdentityFetcher();
+      const { fetcher: meetings, calls } = createFakeFetcher();
+      const response = await handleMeetingsRoute(
+        makeRequest(method, path),
+        { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
+        "req_edge_1",
+        path,
+      );
+      expect(response.status).toBe(405);
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it("counts template writes in the meetings buckets", async () => {
+    const kv = createFakeKv();
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings } = createFakeFetcher(() => okEnvelope({ template: { id: TEMPLATE } }, 201));
+    const response = await handleMeetingsRoute(
+      makeRequest("POST", `${BASE}/meeting-templates`, { body: JSON.stringify({ name: "a", instructions: "b" }) }),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" },
+      "req_edge_1",
+      `${BASE}/meeting-templates`,
+    );
+    expect(response.status).toBe(201);
+    expect(kv.store.has(`rl:v1:org:meetings:${ORG}`)).toBe(true);
+    expect(kvKeys(kv, "rl:v1:org:pages:")).toHaveLength(0);
+  });
+
+  it("the edge entry forwards GET …/meeting-templates to meetings-worker", async () => {
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({ templates: [] }));
+    const { fetcher: pages, calls: pageCalls } = createFakeFetcher();
+    const response = await worker.fetch(
+      makeRequest("GET", `${BASE}/meeting-templates`),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, PAGES_WORKER: pages, ENVIRONMENT: "test" },
+    );
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(`https://meetings.internal${BASE}/meeting-templates`);
+    expect(pageCalls).toHaveLength(0);
   });
 });
 

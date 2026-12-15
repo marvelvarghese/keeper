@@ -22,6 +22,10 @@ export type {
   StartEnhanceRunOutcome,
   SucceedEnhanceRunInput,
   FailEnhanceRunInput,
+  MeetingTemplate,
+  CreateMeetingTemplateInput,
+  CreateMeetingTemplateOutcome,
+  UpdateMeetingTemplateInput,
 } from "./types.js";
 
 export { createMeetingsRepository } from "./repository.js";

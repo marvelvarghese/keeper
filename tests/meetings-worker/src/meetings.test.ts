@@ -370,7 +370,8 @@ describe("the router", () => {
 
   it("answers 405 to a method it does not serve, and 404 to a path it does not know", async () => {
     expect((await world.call("DELETE", "/meetings")).status).toBe(405);
-    expect((await world.call("PATCH", "/meetings/mtg_0123456789abcdef0123456789abcdef")).status).toBe(405);
+    // KG-8: PATCH on a meeting sets its template; DELETE is not served.
+    expect((await world.call("DELETE", "/meetings/mtg_0123456789abcdef0123456789abcdef")).status).toBe(405);
     expect((await world.call("GET", "/meetings/mtg_0123456789abcdef0123456789abcdef/audio")).status).toBe(404);
     expect((await world.call("GET", "/meetings/")).status).toBe(404);
   });

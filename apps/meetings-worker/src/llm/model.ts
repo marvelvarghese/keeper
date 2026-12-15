@@ -9,10 +9,12 @@ import type { Env } from "../env.js";
 import { createAnthropicNotesModel } from "./anthropic.js";
 import { createFakeNotesModel } from "./fake.js";
 
-/** What the model is given: stable instructions, and the meeting as data. */
+/** What the model is given: stable instructions, the template, and the meeting as data. */
 export interface NotesModelInput {
-  /** The instructions; the same for every meeting, so the provider can cache them. */
+  /** The fixed rules; the same for every meeting and template, so the provider can cache them. */
   system: string;
+  /** The template (KG-8): a second system block after the rules, outside the cached prefix. */
+  template: string;
   /** The meeting: title, date, the member's notes and the transcript, inside tags. */
   user: string;
 }

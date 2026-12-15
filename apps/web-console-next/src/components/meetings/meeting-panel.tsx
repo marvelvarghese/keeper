@@ -7,20 +7,23 @@ import type { PublicMeeting } from "@saas/contracts/meetings";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 import { readRecordingConsent, writeRecordingConsent } from "@/lib/local-state";
 import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } from "@/lib/meetings/meeting-flow";
+import { pickerValue } from "@/lib/meetings/templates";
 import { useSession } from "@/lib/session";
-import { useSetMeeting, useTranscript } from "./use-meetings";
+import { useMeetingTemplates, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
 
 /**
  * The meeting screen's parts (KG-5), on a page that holds a meeting:
  *
  *   MeetingBar          under the title: Record / Stop, the time, the upload
- *                       status, "Share a tab's audio", Transcript, Enhance
+ *                       status, "Share a tab's audio", Transcript, the
+ *                       template picker (KG-8) and Enhance
  *   RecordingIndicator  in the top bar for the whole recording
  *   TranscriptPanel     beside the page: the segments, `[mm:ss]` and speaker
  *
@@ -49,6 +52,11 @@ export function MeetingBar({
   indicatorSlot: HTMLElement | null;
 }) {
   const rec = useMeetingRecording(orgId, meeting);
+  const templates = useMeetingTemplates(orgId);
+  // The template Enhance follows: the meeting's, while the workspace has it,
+  // else General. Unknown until the list loads: Enhance then names none and
+  // the server uses the meeting's.
+  const templateId = templates.data ? pickerValue(meeting.templateId, templates.data) : undefined;
   const [shareTab, setShareTab] = React.useState(false);
   const [consentOpen, setConsentOpen] = React.useState(false);
 
@@ -89,13 +97,17 @@ export function MeetingBar({
             Transcript
           </Button>
           {editable ? (
-            <EnhanceButton
-              orgId={orgId}
-              meeting={meeting}
-              hasNotes={hasNotes}
-              busyElsewhere={rec.phase === "recording" || rec.phase === "stopping"}
-              onEnhanced={onEnhanced}
-            />
+            <>
+              <TemplatePicker orgId={orgId} meeting={meeting} value={templateId} />
+              <EnhanceButton
+                orgId={orgId}
+                meeting={meeting}
+                templateId={templateId}
+                hasNotes={hasNotes}
+                busyElsewhere={rec.phase === "recording" || rec.phase === "stopping"}
+                onEnhanced={onEnhanced}
+              />
+            </>
           ) : null}
         </div>
       </div>
@@ -305,17 +317,74 @@ function ConsentDialog({
   );
 }
 
+// --- The template -------------------------------------------------------------------
+
+/**
+ * Which template Enhance follows (KG-8): Keeper's built-ins, then the
+ * workspace's. A change is remembered on the meeting at once, so the next
+ * visit (and another member) starts from it.
+ */
+function TemplatePicker({ orgId, meeting, value }: { orgId: string; meeting: PublicMeeting; value: string | undefined }) {
+  const { client } = useSession();
+  const { toast } = useToast();
+  const setMeeting = useSetMeeting(orgId);
+  const templates = useMeetingTemplates(orgId);
+  const [saving, setSaving] = React.useState(false);
+
+  if (!templates.data || value === undefined) return null;
+  const list = templates.data;
+
+  const choose = async (templateId: string) => {
+    if (templateId === value) return;
+    const previous = meeting;
+    // Shown at once; put back if the server refuses.
+    setMeeting({ ...meeting, templateId });
+    setSaving(true);
+    try {
+      const res = await client.meetings.update(orgId, meeting.id, { templateId });
+      setMeeting(res.meeting);
+    } catch (err) {
+      setMeeting(previous);
+      const code = (err as { code?: string } | null)?.code;
+      if (code === "unknown_template") void templates.refetch();
+      toast(code === "unknown_template" ? "That template was deleted" : "Couldn't change the template");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Select value={value} onValueChange={(v) => void choose(v)} disabled={saving}>
+      <SelectTrigger quiet aria-label="Template" className="max-w-[180px]">
+        <span className="truncate">
+          <SelectValue />
+        </span>
+      </SelectTrigger>
+      <SelectContent align="end">
+        {list.map((t) => (
+          <SelectItem key={t.id} value={t.id}>
+            {t.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 // --- Enhance ---------------------------------------------------------------------
 
 function EnhanceButton({
   orgId,
   meeting,
+  templateId,
   hasNotes,
   busyElsewhere,
   onEnhanced,
 }: {
   orgId: string;
   meeting: PublicMeeting;
+  /** The picker's template; undefined while the list loads (the server then uses the meeting's). */
+  templateId: string | undefined;
   hasNotes: boolean;
   busyElsewhere: boolean;
   onEnhanced: () => Promise<void>;
@@ -332,7 +401,10 @@ function EnhanceButton({
       setRunning(true);
       setProblem(null);
       try {
-        const res = await client.meetings.enhance(orgId, meeting.id, confirmReplace ? { confirm: true } : {});
+        const body: { confirm?: boolean; templateId?: string } = {};
+        if (confirmReplace) body.confirm = true;
+        if (templateId) body.templateId = templateId;
+        const res = await client.meetings.enhance(orgId, meeting.id, body);
         setMeeting(res.meeting);
         await onEnhanced();
         toast("Enhanced notes added");
@@ -346,7 +418,7 @@ function EnhanceButton({
         setRunning(false);
       }
     },
-    [client, meeting.id, onEnhanced, orgId, setMeeting, toast],
+    [client, meeting.id, onEnhanced, orgId, setMeeting, templateId, toast],
   );
 
   const enabled = canEnhance(meeting.state, hasNotes) && !busyElsewhere;

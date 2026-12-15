@@ -11,8 +11,8 @@
 // - No `thinking` (adaptive by default on this model; disabling it or a
 //   budget is a 400), no sampling parameters, no assistant prefill. Effort is
 //   `medium`.
-// - The instructions are the system prompt, cached; the meeting is the user
-//   message.
+// - The system prompt is two blocks: the fixed rules, cached, then the
+//   template (KG-8); the meeting is the user message.
 
 import Anthropic from "@anthropic-ai/sdk";
 import { NotesModelError, type NotesModel, type NotesModelInput, type NotesModelOutput } from "./model.js";
@@ -77,7 +77,12 @@ export function createAnthropicNotesModel(options: AnthropicNotesModelOptions): 
           betas: [FALLBACK_BETA],
           fallbacks: "default",
           output_config: { effort: "medium" },
-          system: [{ type: "text", text: input.system, cache_control: { type: "ephemeral" } }],
+          // The fixed rules are the cached prefix; the template follows them,
+          // so a change of template does not cost the cache (KG-8).
+          system: [
+            { type: "text", text: input.system, cache_control: { type: "ephemeral" } },
+            ...(input.template ? [{ type: "text" as const, text: input.template }] : []),
+          ],
           messages: [{ role: "user", content: input.user }],
         });
         message = await stream.finalMessage();

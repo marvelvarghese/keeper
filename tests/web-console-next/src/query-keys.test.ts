@@ -27,6 +27,7 @@ describe("query cache keys (qk)", () => {
       "invitationPreview",
       "invitations",
       "meetingByPage",
+      "meetingTemplates",
       "meetings",
       "members",
       "page",

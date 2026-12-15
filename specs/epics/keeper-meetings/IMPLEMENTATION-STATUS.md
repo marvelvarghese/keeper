@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KG0 — the spec | ✅ 2026-12-15 | #37 |
 | KG1 — record, transcribe, enhance on the web | in progress: KG-2, KG-3 on stage; KG-4 needs the LLM key; KG-5 (the meeting screen) in review | #38, #39, #40 |
 | KG2 — the live transcript | | |
-| KG3 — templates and agents | | |
+| KG3 — templates and agents | in progress: KG-9 (MCP tools) merged; KG-8 (templates) in review | #42 |
 | KG4 — record offline | | |
 | KG5 — the desktop app records calls | | |
 | KG6 — the phone app | | |
@@ -145,6 +145,41 @@ the code departed from `design.md`.
   `ceil(elapsed since startedAt / 30 s) + 1` so no uploaded chunk is
   replaced. The upload pass transcribes only gap-free prefixes, so chunks
   after a gap wait for Stop or the sweeper.
+- **KG-8 — template ids are public ids in the columns.**
+  `kg_meetings.template_id` and `kg_enhance_runs.template_id` hold
+  `builtin:<slug>` or `tpl_<32 hex>`, not a UUID: the column names either a
+  built-in in code (no row) or a `kg_templates` row. `kg_templates.id` is a
+  UUID like every other table's.
+- **KG-8 — Decisions may be dropped by a template.** Design §5's fixed outline
+  is Summary, Decisions, Action items, then the template's sections. The
+  fixed rules let a template say to leave out Decisions (Standup unless
+  something was decided, Interview always); Summary and Action items are
+  always written.
+- **KG-8 — the prompt is two system blocks.** The fixed rules are the first,
+  with the cache breakpoint; the template is the second, inside
+  `<meeting_template name="…">`. The rules rank the template below themselves
+  (it shapes sections; it cannot make the model follow the notes or the
+  transcript, or add facts). A workspace template is written by an admin and
+  treated as lower trust than Keeper's rules.
+- **KG-8 — a deleted template is a 422, not a fallback.** Enhance answers 422
+  `unknown_template` for a template that is unknown, another workspace's or
+  deleted — asked for, or remembered on the meeting. The app's picker shows
+  General for a meeting whose template is gone and sends its choice with
+  every Enhance, so a member never sees the 422 unless a template is deleted
+  between loading the picker and pressing Enhance.
+- **KG-8 — `PATCH …/meetings/{id}` takes only `templateId`**, needs
+  `meeting.write` and `page.update`, and is not open to agents; an agent
+  picks a template per Enhance (which remembers it on the meeting, as the
+  app's Enhance does).
+- **KG-8 — a refused template write is 404**, like every meetings route
+  (not 403): a builder or viewer who may list the templates gets 404 on
+  POST, PATCH and DELETE.
+- **KG-8 — the picker is the meeting bar's own select.** Built-ins first, then
+  the workspace's; a change is saved to the meeting at once
+  (`PATCH …/meetings/{id}`), optimistically, and put back if refused. The
+  picker and Enhance show only to members who can edit the page.
+- **KG-8 — MCP gained `list_meeting_templates`** (read; envelope
+  `<keeper-meeting-templates …>`), so an agent can find a `templateId`.
 - **KG-5 — Enhance shows no streamed progress.** The POST answers once the
   notes are written; the button says "Enhancing…" until then, and the app
   then pulls the page's document (`DocSync.refresh`).
