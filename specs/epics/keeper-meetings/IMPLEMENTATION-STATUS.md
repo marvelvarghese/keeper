@@ -15,7 +15,7 @@ the code departed from `design.md`.
 | KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365) not started | |
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | | |
-| KG10 — your day, the meetings calendar and the library | in progress: KG-22 to KG-25 merged; KG-26 (provenance in notes) in review | #73, #74, #75, #77 |
+| KG10 — your day, the meetings calendar and the library | in progress: KG-22 to KG-26 merged; KG-27 (to-dos) in review | #73, #74, #75, #77, #78 |
 
 ## Verified on stage
 
@@ -712,5 +712,5 @@ the code departed from `design.md`.
   fails the notes.
 - Home's *To do today* lists them (open first, late ones marked), with tick
   off, move to tomorrow (Undo) and add. A to-do from a meeting links to the
-  meeting page at its moment (`#t=mm:ss`).
+  meeting page at its moment (`#t=mm:ss`), which opens the transcript there (KG-26's links, now also when the address carries the time).
 
