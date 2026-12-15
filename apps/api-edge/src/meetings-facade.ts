@@ -6,7 +6,7 @@ import type { RouteFamily } from "./rate-limit.js";
 import { resolveActor } from "./resolve-actor.js";
 import { createTimings } from "@saas/contracts/timing";
 
-// Meetings (keeper-meetings, KG-2, KG-3, KG-8), served by meetings-worker. Its
+// Meetings (keeper-meetings, KG-2, KG-3, KG-8, KG-12), served by meetings-worker. Its
 // internal paths ARE the public ones, so a matched request is forwarded with
 // its path and query string unchanged, with the actor headers the edge sets.
 //
@@ -32,6 +32,10 @@ const ORG_MEETING_ENHANCE_RUNS_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enh
 // KG-8: the workspace's templates, counted in the `meetings` family.
 const ORG_MEETING_TEMPLATES_RE = new RegExp(`^${ORG}\\/meeting-templates$`);
 const ORG_MEETING_TEMPLATE_ID_RE = new RegExp(`^${ORG}\\/meeting-templates\\/[^/]+$`);
+// KG-12: a chunk transcribed on the device, sent instead of its audio (small
+// JSON). Counted in the `meetings` family, not `meetings_audio`: no audio
+// crosses, and a reconnect replays a recording's worth of them at once.
+const ORG_MEETING_DEVICE_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/transcript\\/device\\/[^/]+$`);
 // KG-6.
 const ORG_MEETING_LIVE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/live$`);
 
@@ -43,6 +47,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_AUDIO_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_STOP_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_TRANSCRIPT_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_MEETING_DEVICE_TRANSCRIPT_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_ENHANCE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_ENHANCE_RUNS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_TEMPLATES_RE, methods: new Set(["GET", "POST"]) },

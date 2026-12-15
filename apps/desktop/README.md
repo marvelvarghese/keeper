@@ -2,7 +2,8 @@
 
 keeper-offline KN-6 (design §8). A [Tauri 2](https://v2.tauri.app) shell:
 one window that loads the hosted app, plus deep links, a quick-note
-shortcut and (keeper-meetings KG-11) native recording of calls. The app itself is `apps/web-console-next`, unchanged: its service
+shortcut, (keeper-meetings KG-11) native recording of calls and (KG-12)
+transcription on the device, opt-in. The app itself is `apps/web-console-next`, unchanged: its service
 worker and IndexedDB work in the system WebView, so the desktop app works
 offline exactly as the web app does. There is no bundled copy of the app.
 
@@ -12,14 +13,18 @@ apps/desktop/
   frontend/index.html    a placeholder Tauri embeds (never shown)
   scripts/make-icons.py  draws src-tauri/icons/ from the app's mark (stdlib only)
   src-tauri/
-    Cargo.toml           the app, and the root of a Cargo workspace (members: keeper-audio)
-    build.rs             checks KEEPER_APP_URL; declares the audio_* commands to the ACL
+    Cargo.toml           the app, and the root of a Cargo workspace (members: keeper-audio, keeper-whisper)
+    .cargo/config.toml   GGML_NATIVE=OFF for whisper.cpp (KG-12)
+    build.rs             checks KEEPER_APP_URL; declares the audio_* and whisper_model_* commands to the ACL
     tauri.conf.json      name, identifier, bundle (macOS 13+), the keeper scheme
     Info.plist           merged into the macOS bundle: the microphone's usage sentence
     src/lib.rs           windows, deep links, the shortcut, the plugins, the audio capability
     src/links.rs         the keeper:// parser
-    src/audio.rs         the audio_* commands and audio://chunk, audio://pcm events (KG-11)
-    keeper-audio/        native capture: sources, mixer, Opus/WebM chunks, the disk outbox
+    src/audio.rs         the audio_* commands and audio://chunk, audio://pcm, audio://device-segment events (KG-11, KG-12)
+    src/whisper.rs       the whisper_model_* commands and whisper://progress (KG-12)
+    keeper-audio/        native capture: sources, mixer, Opus/WebM chunks, the disk outbox,
+                         the transcription worker (no engine in it)
+    keeper-whisper/      whisper.cpp (whisper-rs) and the model's pinned, verified download (KG-12)
     icons/
 ```
 
@@ -143,12 +148,60 @@ because each OS compiles only its own capture code. The unit tests cover the
 mixer, the resampler, chunk rotation, an Opus tone round-tripped through the
 WebM writer, the outbox and the recorder; a real call needs a person.
 
+## Transcribe on this device (KG-12)
+
+The app can write a meeting's transcript itself, on the member's computer,
+with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (through the
+`whisper-rs` crate, in `src-tauri/keeper-whisper`). It is opt-in, from
+Settings → My account → **Transcribe on this device** (shown only inside the
+desktop app):
+
+- **The model.** whisper.cpp's `ggml-base` (multilingual, 74 M parameters),
+  **147,951,465 bytes (148 MB)**, downloaded only when the member presses
+  Download, from the official Hugging Face repository at a pinned revision:
+  `https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin`.
+  Its SHA-256, `60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe`,
+  is the file's Git LFS object id as the Hub's API lists it at that revision
+  (also the `x-linked-etag` the URL answers with). The URL, size and hash are
+  constants in `keeper-whisper/src/model.rs`; the page cannot name another.
+  The download resumes a stopped one (a `Range` request on
+  `<app data>/models/ggml-base.bin.part`), is hashed whole, and is renamed to
+  `<app data>/models/ggml-base.bin` only if the hash matches (otherwise it is
+  deleted); the model is hashed again each time it is loaded. **Remove**
+  deletes it (and stops a download). Sign-out does not remove it: it is not
+  the member's data.
+- **Recording.** With the model there and the switch on, each 30 s chunk's
+  16 kHz samples are kept beside it (`<seq>.pcm`, until transcribed) and
+  queued on one background thread, which transcribes one chunk at a time
+  (greedy, no context between chunks, up to four CPU threads, the meeting's
+  language or auto-detect) and never holds up the capture. The segments go to
+  the page as `audio://device-segment` (the transcript panel shows them,
+  offline too) and are kept as `<seq>.transcript.json`; then the chunk is
+  announced (`audio://chunk`, `transcript: "done"`). An app that quit with
+  chunks waiting transcribes them at its next start.
+- **Privacy.** When a chunk was transcribed here, **its audio never leaves
+  the computer**: the page sends the segments instead
+  (`PUT …/meetings/{id}/transcript/device/{seq}`, or a `transcript.device`
+  outbox op while offline) and then deletes the audio from disk. No live
+  transcript socket is opened for such a recording, since it would stream
+  the audio to the server. A chunk the device could not transcribe (no
+  model, an error, Stop waited two minutes for it) is uploaded as audio, as
+  before, and the server transcribes it. Device transcription is not
+  metered.
+- **CPU only.** No GPU backend: whisper-rs-sys turns Metal off without its
+  `metal` feature (macOS still uses Accelerate for BLAS), and CUDA/Vulkan
+  are not enabled. `src-tauri/.cargo/config.toml` sets `GGML_NATIVE=OFF` so a
+  build runs on any CPU of its architecture (and the universal macOS build
+  can cross-compile its x86_64 half).
+
 ## Build and run
 
-Needs Rust (stable, `rustup`), Node, the Tauri CLI and cmake (libopus is
-built from source), and on Linux WebKitGTK and ALSA:
+Needs Rust (stable, 1.88 or newer, `rustup`), Node, the Tauri CLI, cmake
+(libopus and whisper.cpp are built from source) and libclang (whisper-rs-sys
+runs bindgen; or set `WHISPER_DONT_GENERATE_BINDINGS=1` to use the bindings
+the crate ships), and on Linux WebKitGTK and ALSA:
 `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
-libasound2-dev`. See <https://v2.tauri.app/start/prerequisites/>.
+libasound2-dev libclang-dev`. See <https://v2.tauri.app/start/prerequisites/>.
 
 ```sh
 cd apps/desktop
@@ -156,7 +209,7 @@ npm install --global @tauri-apps/cli@2.13.1   # or: cargo install tauri-cli --ve
 tauri dev                                      # opens prod
 KEEPER_APP_URL=https://keeper-web-console-next-stage.cookpool.workers.dev tauri dev   # stage
 tauri build --debug                            # a bundle for this machine
-(cd src-tauri && cargo test --workspace)       # the link parser, the shell's checks, keeper-audio's tests
+(cd src-tauri && cargo test --workspace)       # the link parser, the shell's checks, keeper-audio's and keeper-whisper's tests (no model needed)
 ```
 
 `KEEPER_APP_URL` is read at build time (an `https://` origin, or

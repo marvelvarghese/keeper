@@ -106,6 +106,37 @@ export type PutAudioChunkOutcome =
   | { kind: "closed"; meeting: Meeting }
   | { kind: "not_found" };
 
+/**
+ * KG-12: a chunk transcribed on the device. Its audio never reaches the
+ * server: the chunk's row is written with no object (`r2_key` empty, 0
+ * bytes) and already transcribed, so its duration counts in later chunks'
+ * offsets and the meeting can become `ready`.
+ */
+export interface StoreDeviceTranscriptInput {
+  orgId: Uuid;
+  meetingId: Uuid;
+  chunkSeq: number;
+  durationMs: number;
+  /** On the meeting's clock already (shifted by the chunk's offset), `source: "device"`. */
+  segments: TranscriptSegmentRow[];
+  /** When it arrived; also the transcribed marker. */
+  at: Date;
+  /** As in StoreChunkTranscriptInput: live text in this range gives way to the device's. */
+  replaceLiveRange?: { fromMs: number; toMs: number };
+}
+
+export type StoreDeviceTranscriptOutcome =
+  /**
+   * Written. `replacedKey` is the object of an audio upload of the same chunk
+   * that was still waiting (the device's text won): the caller deletes it.
+   */
+  | { kind: "stored"; chunk: AudioChunk; meeting: Meeting; replacedKey: string | null }
+  /** The chunk was already transcribed (from its audio, or by an earlier send); nothing written. */
+  | { kind: "transcribed"; chunk: AudioChunk; meeting: Meeting }
+  /** The meeting no longer takes chunks, and has no such chunk waiting. */
+  | { kind: "closed"; meeting: Meeting }
+  | { kind: "not_found" };
+
 export interface TranscriptSegmentRow {
   seq: number;
   startMs: number;
@@ -300,6 +331,12 @@ export interface MeetingsRepository {
    * transcribed (nothing written).
    */
   storeChunkTranscript(input: StoreChunkTranscriptInput): Promise<MeetingsResult<boolean>>;
+  /**
+   * KG-12, in one D1 batch: the chunk's row (no audio, unless an upload of it
+   * is already waiting), its device segments, idle → recording, and the
+   * chunk marked transcribed. No usage is recorded: the device did the work.
+   */
+  storeDeviceTranscript(input: StoreDeviceTranscriptInput): Promise<MeetingsResult<StoreDeviceTranscriptOutcome>>;
   /** Mark a chunk deleted with no segments (its audio is gone, or its meeting failed). */
   markChunkDeleted(orgId: Uuid, meetingId: Uuid, seq: number, at: Date): Promise<MeetingsResult<boolean>>;
   /**

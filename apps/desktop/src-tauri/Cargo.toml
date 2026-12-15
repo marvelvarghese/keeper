@@ -9,16 +9,16 @@
 
 [workspace]
 resolver = "2"
-members = ["keeper-audio"]
-default-members = [".", "keeper-audio"]
+members = ["keeper-audio", "keeper-whisper"]
+default-members = [".", "keeper-audio", "keeper-whisper"]
 
 [package]
 name = "memorize"
 version = "0.1.0"
 description = "Memorize for the desktop"
 edition = "2021"
-# keeper-audio (screencapturekit 12) needs 1.82.
-rust-version = "1.82"
+# keeper-whisper (whisper-rs-sys 0.15) needs 1.88.
+rust-version = "1.88"
 publish = false
 
 [lib]
@@ -49,6 +49,9 @@ tauri-plugin-window-state = "2"
 # the live transcript's PCM frames sent to the page as events.
 keeper-audio = { path = "keeper-audio" }
 base64 = "0.22"
+# On-device transcription (keeper-meetings KG-12): whisper.cpp and the
+# opt-in model download.
+keeper-whisper = { path = "keeper-whisper" }
 
 [profile.release]
 codegen-units = 1

@@ -15,6 +15,8 @@ export type {
   TranscriptSegmentRow,
   ChunkUsage,
   StoreChunkTranscriptInput,
+  StoreDeviceTranscriptInput,
+  StoreDeviceTranscriptOutcome,
   TranscriptPageParams,
   TranscriptPage,
   EnhanceRun,

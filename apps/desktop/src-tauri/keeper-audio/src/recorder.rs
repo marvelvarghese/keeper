@@ -6,14 +6,22 @@
 //! `<meetingId>/<first_seq + index>.webm`, and tells [`RecorderEvents`]; it
 //! also frames the same samples as PCM16LE for the live socket and keeps the
 //! input level. [`Recorder`] pairs it with a [`Capture`].
+//!
+//! KG-12: with a [`TranscribeTap`], the sink also holds each chunk's samples
+//! (cut at the same sample count as the encoder), keeps them beside the
+//! chunk and queues the chunk on the transcription worker; such a chunk is
+//! announced by the worker once transcribed, not here. Every chunk's offset
+//! on the meeting's clock (the tap's first offset, then the durations of the
+//! chunks before it) is kept with it.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use crate::capture::{Capture, CaptureOptions, CaptureReport, FrameSink, MixedCapture};
-use crate::encoder::Chunker;
+use crate::encoder::{Chunker, EncodedChunk};
 use crate::mix::level;
-use crate::outbox::{is_meeting_id, Outbox, PendingChunk};
+use crate::outbox::{is_meeting_id, NewChunk, Outbox, PendingChunk};
+use crate::transcribe::{ChunkClock, Job, TranscribeWorker};
 use crate::{float_to_i16, AudioError, PCM_FRAME_SAMPLES};
 
 /// What a recording tells the app (on the mixer thread).
@@ -24,6 +32,14 @@ pub trait RecorderEvents: Send + Sync + 'static {
     fn pcm(&self, frame: &[u8]);
     /// Something went wrong that the recording survives (a chunk not kept).
     fn error(&self, message: &str);
+}
+
+/// KG-12: transcribe this recording's chunks on the device.
+#[derive(Clone)]
+pub struct TranscribeTap {
+    pub worker: Arc<TranscribeWorker>,
+    /// The meeting's language (BCP 47), or `None` to detect it.
+    pub language: Option<String>,
 }
 
 /// The input level, shared with whoever asks for it.
@@ -48,6 +64,11 @@ pub struct ChunkSink<E: RecorderEvents> {
     events: Arc<E>,
     pcm: Vec<f32>,
     level: Level,
+    /// KG-12: where the next chunk starts on the meeting's clock.
+    clock: ChunkClock,
+    /// KG-12: the transcription tap, and the samples not yet in a kept chunk.
+    transcribe: Option<TranscribeTap>,
+    held: Vec<f32>,
 }
 
 impl<E: RecorderEvents> ChunkSink<E> {
@@ -71,13 +92,55 @@ impl<E: RecorderEvents> ChunkSink<E> {
             events,
             pcm: Vec::with_capacity(PCM_FRAME_SAMPLES),
             level,
+            clock: ChunkClock::default(),
+            transcribe: None,
+            held: Vec::new(),
         }
     }
 
-    fn keep(&self, chunk: crate::encoder::EncodedChunk) {
+    /// KG-12: chunks start at `offset_ms` on the meeting's clock; with a tap,
+    /// each is transcribed on the device.
+    pub fn transcribing(mut self, offset_ms: u64, tap: Option<TranscribeTap>) -> Self {
+        self.clock = ChunkClock::starting_at(offset_ms);
+        self.transcribe = tap;
+        self
+    }
+
+    fn keep(&mut self, chunk: EncodedChunk) {
         let seq = self.first_seq.saturating_add(chunk.index);
-        match self.outbox.put(&self.meeting_id, seq, chunk.duration_ms, &chunk.bytes) {
-            Ok(pending) => self.events.chunk(&pending),
+        let offset_ms = self.clock.take(chunk.duration_ms);
+        // This chunk's samples: the first `chunk.samples` held.
+        let samples: Option<Vec<f32>> = self.transcribe.as_ref().map(|_| {
+            let n = chunk.samples.min(self.held.len());
+            self.held.drain(..n).collect()
+        });
+        let language = self.transcribe.as_ref().and_then(|t| t.language.clone());
+        let new = NewChunk {
+            duration_ms: chunk.duration_ms,
+            offset_ms,
+            bytes: &chunk.bytes,
+            pcm: samples.as_deref(),
+            language: language.as_deref(),
+        };
+        match self.outbox.put_chunk(&self.meeting_id, seq, new) {
+            Ok(pending) => {
+                let queued = self.transcribe.as_ref().is_some_and(|tap| {
+                    tap.worker.submit(Job { meeting_id: self.meeting_id.clone(), seq })
+                });
+                if queued {
+                    // The worker announces it once transcribed.
+                    return;
+                }
+                if self.transcribe.is_some() {
+                    // No worker after all: the audio goes up as before.
+                    match self.outbox.finish_transcript(&self.meeting_id, seq, Err(())) {
+                        Ok(Some(failed)) => self.events.chunk(&failed),
+                        _ => self.events.chunk(&pending),
+                    }
+                    return;
+                }
+                self.events.chunk(&pending);
+            }
             Err(e) => self.events.error(&format!("chunk {seq} was not kept: {e}")),
         }
     }
@@ -95,6 +158,9 @@ impl<E: RecorderEvents> ChunkSink<E> {
 impl<E: RecorderEvents> FrameSink for ChunkSink<E> {
     fn frames(&mut self, samples: &[f32]) {
         self.level.set(level(samples));
+        if self.transcribe.is_some() {
+            self.held.extend_from_slice(samples);
+        }
         match self.chunker.push(samples) {
             Ok(done) => {
                 for chunk in done {
@@ -120,11 +186,21 @@ impl<E: RecorderEvents> FrameSink for ChunkSink<E> {
             Ok(None) => {}
             Err(e) => self.events.error(&format!("encoding the last chunk: {e}")),
         }
+        self.held.clear();
         if !self.pcm.is_empty() {
             self.send_pcm();
         }
         self.level.set(0.0);
     }
+}
+
+/// How a recording runs beyond its sources (KG-12).
+#[derive(Clone, Default)]
+pub struct RecordingOptions {
+    /// Where the first chunk starts on the meeting's clock (the page's word).
+    pub offset_ms: u64,
+    /// Transcribe each chunk on the device.
+    pub transcribe: Option<TranscribeTap>,
 }
 
 /// One meeting being recorded.
@@ -133,6 +209,7 @@ pub struct Recorder {
     capture: Box<dyn Capture>,
     report: CaptureReport,
     level: Level,
+    transcribing: bool,
 }
 
 impl Recorder {
@@ -142,10 +219,11 @@ impl Recorder {
         meeting_id: &str,
         first_seq: u32,
         opts: CaptureOptions,
+        recording: RecordingOptions,
         outbox: Arc<Outbox>,
         events: Arc<E>,
     ) -> Result<Recorder, AudioError> {
-        Self::start_with(Box::new(MixedCapture::new()), meeting_id, first_seq, opts, outbox, events)
+        Self::start_with(Box::new(MixedCapture::new()), meeting_id, first_seq, opts, recording, outbox, events)
     }
 
     /// The same, on another capture (the tests' fakes).
@@ -154,6 +232,7 @@ impl Recorder {
         meeting_id: &str,
         first_seq: u32,
         opts: CaptureOptions,
+        recording: RecordingOptions,
         outbox: Arc<Outbox>,
         events: Arc<E>,
     ) -> Result<Recorder, AudioError> {
@@ -161,9 +240,11 @@ impl Recorder {
             return Err(AudioError::BadKey(format!("not a meeting id: {meeting_id:?}")));
         }
         let level = Level::default();
-        let sink = ChunkSink::new(meeting_id, first_seq, outbox, events, level.clone());
+        let transcribing = recording.transcribe.is_some();
+        let sink = ChunkSink::new(meeting_id, first_seq, outbox, events, level.clone())
+            .transcribing(recording.offset_ms, recording.transcribe);
         let report = capture.start(opts, Box::new(sink))?;
-        Ok(Recorder { meeting_id: meeting_id.to_string(), capture, report, level })
+        Ok(Recorder { meeting_id: meeting_id.to_string(), capture, report, level, transcribing })
     }
 
     pub fn meeting_id(&self) -> &str {
@@ -178,7 +259,13 @@ impl Recorder {
         self.level.get()
     }
 
-    /// Stop; returns once the last chunk is on disk and its event sent.
+    /// KG-12: this recording's chunks are transcribed on the device.
+    pub fn transcribing(&self) -> bool {
+        self.transcribing
+    }
+
+    /// Stop; returns once the last chunk is on disk and its event sent (or,
+    /// when transcribing, queued on the worker).
     pub fn stop(mut self) {
         self.capture.stop();
     }
@@ -286,6 +373,7 @@ mod tests {
             MTG,
             0,
             CaptureOptions { mic: true, system: true },
+            RecordingOptions::default(),
             outbox.clone(),
             seen.clone(),
         )
@@ -309,9 +397,120 @@ mod tests {
             "../../etc",
             0,
             CaptureOptions { mic: true, system: false },
+            RecordingOptions::default(),
             outbox,
             Arc::new(Seen::default()),
         );
         assert!(matches!(started, Err(AudioError::BadKey(_))));
+    }
+
+    // ── KG-12 ──
+
+    use crate::transcribe::{
+        ChunkTranscript, DeviceSegment, SpeechToText, SttProvider, TranscriptEvents, TranscriptState,
+    };
+
+    /// Reports how many samples each chunk held, so the cut can be checked.
+    struct Counter;
+    impl SpeechToText for Counter {
+        fn transcribe(&mut self, pcm: &[f32], _language: Option<&str>) -> Result<Vec<DeviceSegment>, String> {
+            Ok(vec![DeviceSegment { start_ms: 0, end_ms: 10, text: pcm.len().to_string() }])
+        }
+    }
+    struct CounterProvider;
+    impl SttProvider for CounterProvider {
+        fn load(&self) -> Result<Box<dyn SpeechToText>, String> {
+            Ok(Box::new(Counter))
+        }
+    }
+
+    #[derive(Default)]
+    struct Heard {
+        transcripts: Mutex<Vec<ChunkTranscript>>,
+        chunks: Mutex<Vec<PendingChunk>>,
+    }
+    impl TranscriptEvents for Heard {
+        fn segments(&self, t: &ChunkTranscript) {
+            self.transcripts.lock().unwrap().push(t.clone());
+        }
+        fn chunk(&self, c: &PendingChunk) {
+            self.chunks.lock().unwrap().push(c.clone());
+        }
+        fn error(&self, _m: &str) {}
+    }
+
+    #[test]
+    fn every_chunk_carries_its_offset_on_the_meetings_clock() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Arc::new(Outbox::new(dir.path().join("audio")));
+        let seen = Arc::new(Seen::default());
+        let mut sink = ChunkSink::with_chunker(MTG, 2, Chunker::with_chunk_samples(8_000), outbox, seen.clone(), Level::default())
+            .transcribing(60_000, None);
+        for block in vec![0.1f32; 20_800].chunks(777) {
+            sink.frames(block);
+        }
+        sink.end();
+        let offsets: Vec<(u32, u64, TranscriptState)> =
+            seen.chunks.lock().unwrap().iter().map(|c| (c.seq, c.offset_ms, c.transcript)).collect();
+        assert_eq!(
+            offsets,
+            vec![(2, 60_000, TranscriptState::Off), (3, 60_500, TranscriptState::Off), (4, 61_000, TranscriptState::Off)]
+        );
+    }
+
+    #[test]
+    fn with_a_tap_each_chunk_is_transcribed_from_exactly_its_own_samples() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Arc::new(Outbox::new(dir.path().join("audio")));
+        let seen = Arc::new(Seen::default());
+        let heard = Arc::new(Heard::default());
+        let worker = Arc::new(TranscribeWorker::start(outbox.clone(), Arc::new(CounterProvider), heard.clone()));
+        let tap = TranscribeTap { worker: worker.clone(), language: Some("en".into()) };
+        let mut sink = ChunkSink::with_chunker(
+            MTG,
+            0,
+            Chunker::with_chunk_samples(8_000),
+            outbox.clone(),
+            seen.clone(),
+            Level::default(),
+        )
+        .transcribing(0, Some(tap));
+        // 1.3 s, in odd blocks.
+        for block in vec![0.2f32; 20_800].chunks(1_001) {
+            sink.frames(block);
+        }
+        sink.end();
+        worker.shutdown();
+
+        // Not announced by the recorder: by the worker, once transcribed.
+        assert!(seen.chunks.lock().unwrap().is_empty());
+        let chunks = heard.chunks.lock().unwrap().clone();
+        assert_eq!(chunks.iter().map(|c| c.seq).collect::<Vec<_>>(), vec![0, 1, 2]);
+        assert!(chunks.iter().all(|c| c.transcript == TranscriptState::Done));
+        let counts: Vec<String> =
+            heard.transcripts.lock().unwrap().iter().map(|t| t.segments[0].text.clone()).collect();
+        assert_eq!(counts, vec!["8000", "8000", "4800"]);
+        let offsets: Vec<u64> = heard.transcripts.lock().unwrap().iter().map(|t| t.offset_ms).collect();
+        assert_eq!(offsets, vec![0, 500, 1_000]);
+        // The PCM is gone; the audio waits for the page's acknowledgement.
+        assert!(outbox.pending_transcriptions().unwrap().is_empty());
+        assert_eq!(outbox.pending().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn with_a_stopped_worker_the_chunk_falls_back_to_upload() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Arc::new(Outbox::new(dir.path().join("audio")));
+        let seen = Arc::new(Seen::default());
+        let worker = Arc::new(TranscribeWorker::start(outbox.clone(), Arc::new(CounterProvider), Arc::new(Heard::default())));
+        worker.shutdown();
+        let tap = TranscribeTap { worker, language: None };
+        let mut sink = ChunkSink::with_chunker(MTG, 0, Chunker::with_chunk_samples(8_000), outbox, seen.clone(), Level::default())
+            .transcribing(0, Some(tap));
+        sink.frames(&[0.1; 8_000]);
+        sink.end();
+        let chunks = seen.chunks.lock().unwrap().clone();
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].transcript, TranscriptState::Failed);
     }
 }

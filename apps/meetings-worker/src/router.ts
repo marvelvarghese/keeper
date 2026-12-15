@@ -3,6 +3,7 @@ import { attachAgent } from "./agent.js";
 import { notFoundResponse, type ActorContext } from "./authz.js";
 import type { Env } from "./env.js";
 import { handleGetTranscript, handleStopMeeting, handleUploadAudio } from "./handlers/audio.js";
+import { handlePutDeviceTranscript } from "./handlers/device-transcript.js";
 import { handleEnhanceMeeting, handleListEnhanceRuns } from "./handlers/enhance.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleLiveSession } from "./handlers/live.js";
@@ -86,6 +87,12 @@ const MEETING_ROUTES: readonly MeetingRoute[] = [
     // KG-6: the live transcript's WebSocket (src/handlers/live.ts).
     matches: (rest) => rest.length === 1 && rest[0] === "live",
     methods: { GET: (ctx, id) => handleLiveSession(ctx, id) },
+  },
+  {
+    // KG-12: `transcript/device/{chunkSeq}`, a chunk transcribed on the
+    // device instead of uploaded (src/handlers/device-transcript.ts).
+    matches: (rest) => rest.length === 3 && rest[0] === "transcript" && rest[1] === "device",
+    methods: { PUT: (ctx, id, rest) => handlePutDeviceTranscript(ctx, id, rest[2]!) },
   },
   {
     // KG-3: `audio/{seq}`; the seq is validated by the handler (422).

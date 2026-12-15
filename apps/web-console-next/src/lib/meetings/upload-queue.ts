@@ -25,6 +25,8 @@
  * with fakes. No DOM.
  */
 
+import type { DeviceTranscriptSegment } from "@saas/contracts/meetings";
+
 export type ChunkStatus = "queued" | "uploading" | "retrying" | "uploaded" | "saved" | "failed";
 
 /** One recorded chunk, as the recorder hands it over. */
@@ -32,6 +34,11 @@ export interface RecordedChunk {
   body: Blob;
   durationMs: number;
   contentType: string;
+  /**
+   * KG-12: transcribed on the device (the desktop app): its segments,
+   * relative to the chunk, go up instead of the audio (`body` is empty).
+   */
+  device?: { segments: DeviceTranscriptSegment[]; offsetMs: number };
 }
 
 /** What the panel shows of a chunk. */

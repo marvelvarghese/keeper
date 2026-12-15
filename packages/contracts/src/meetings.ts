@@ -146,7 +146,7 @@ export const MEETING_AUDIO_SECONDS_METRIC = "meeting.audio_seconds";
 export const TRANSCRIPT_DEFAULT_LIMIT = 500;
 export const TRANSCRIPT_MAX_LIMIT = 2000;
 
-/** Where a segment came from: the server's batch pass, the live stream (KG2) or the device (KG4). */
+/** Where a segment came from: the server's batch pass, the live stream (KG2) or the device (KG4; KG-12's desktop whisper.cpp). */
 export type TranscriptSource = "batch" | "live" | "device";
 
 export interface TranscriptSegment {
@@ -185,6 +185,50 @@ export interface GetTranscriptResponse {
   segments: TranscriptSegment[];
   /** Pass back as `cursor` for the next page; null on the last one. */
   nextCursor: string | null;
+}
+
+// ── Transcribed on the device (KG-12) ────────────────────────
+//
+// The desktop app can transcribe a chunk itself (whisper.cpp, on the
+// member's computer). It then sends the chunk's text, not its audio:
+// `PUT …/meetings/{id}/transcript/device/{chunkSeq}` stores the segments with
+// `source: "device"` and records the chunk as received and transcribed, with
+// its duration, so later chunks' offsets and the meeting's `ready` work as if
+// its audio had been uploaded. The audio never leaves the device. The same
+// chunk again (or one the server already transcribed from audio) is a no-op
+// answering 200, so a retry is safe. Device transcription is not metered.
+
+/** At most this many segments per chunk (the chunk's segment seqs are `chunkSeq × 1000 + index`). */
+export const DEVICE_TRANSCRIPT_MAX_SEGMENTS = 1000;
+
+/** A device segment's text is at most this many characters. */
+export const DEVICE_TRANSCRIPT_MAX_TEXT = 2000;
+
+/** The largest request body accepted, in bytes (256 KiB). */
+export const DEVICE_TRANSCRIPT_MAX_BYTES = 256 * 1024;
+
+/** One segment as the device heard it: milliseconds from the start of its chunk. */
+export interface DeviceTranscriptSegment {
+  /** From 0 to the chunk's `durationMs`. */
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+export interface PutDeviceTranscriptRequest {
+  /** The chunk's length in milliseconds, 1 to MEETING_AUDIO_MAX_DURATION_MS. */
+  durationMs: number;
+  /**
+   * In order; may be empty (the device heard no speech). Times are relative
+   * to the chunk: the server shifts them by where the chunk starts in the
+   * recording, exactly as it does for a chunk it transcribed itself.
+   */
+  segments: DeviceTranscriptSegment[];
+}
+
+export interface PutDeviceTranscriptResponse {
+  chunk: PublicAudioChunk;
+  meeting: PublicMeeting;
 }
 
 // ── Enhance (KG-4) ───────────────────────────────────────────

@@ -16,7 +16,10 @@
 //!    ├─ Chunker: 30 s of samples per chunk, each a fresh Opus encoder
 //!    │   (encoder.rs) muxed into a whole WebM file (webm.rs)  ─▶  Outbox
 //!    │   (outbox.rs: <data>/audio/<meetingId>/<seq>.webm + index.json)
-//!    └─ 250 ms PCM16LE frames for the live transcript, and the input level
+//!    ├─ 250 ms PCM16LE frames for the live transcript, and the input level
+//!    └─ KG-12, with on-device transcription on: each chunk's samples kept
+//!        beside it and handed to the TranscribeWorker (transcribe.rs), which
+//!        runs a speech-to-text engine (keeper-whisper) one chunk at a time
 //! ```
 //!
 //! The chunks are the browser's format (KG-5): 16 kHz mono Opus in WebM,
@@ -32,6 +35,7 @@ pub mod mix;
 pub mod outbox;
 pub mod recorder;
 pub mod resample;
+pub mod transcribe;
 pub mod webm;
 
 /// The rate everything after the sources runs at (the browser's, KG-5).

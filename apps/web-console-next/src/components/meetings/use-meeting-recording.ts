@@ -21,6 +21,14 @@ import {
   type NativeStatus,
 } from "@/lib/meetings/native-capture";
 import { isDesktopApp } from "@/lib/desktop";
+import { readDeviceTranscription } from "@/lib/local-state";
+import {
+  deviceToSegments,
+  deviceTranscriptBody,
+  deviceTranscriptKey,
+  deviceTranscriptOp,
+  shouldTranscribeOnDevice,
+} from "@/lib/meetings/device-transcription";
 import {
   CHUNK_MS,
   isCapturing,
@@ -73,6 +81,18 @@ import { useSetMeeting } from "./use-meetings";
  *           (2xx) or kept in the audio store with its `audio.upload` op.
  *           `shareTab` means "the call's audio" there. Elsewhere, the browser
  *           path.
+ *   device  (KG-12) inside the desktop app with the speech model downloaded
+ *           and "Transcribe on this device" on, the shell transcribes each
+ *           chunk (whisper.cpp). Its segments show in the panel as they are
+ *           made, offline too, and go up INSTEAD of the audio: online
+ *           `PUT …/transcript/device/{seq}`, otherwise a `transcript.device`
+ *           op in the outbox (segments in the op; no audio is kept for it).
+ *           The audio is then deleted from the disk without ever being
+ *           sent. A chunk the shell could not transcribe takes the audio
+ *           path. No live socket is opened for such a recording (it would
+ *           stream the audio to the server), and the sends go one at a time
+ *           in seq order, so the server's offsets are those of the chunks
+ *           before. Not metered.
  *
  * Leaving the page while recording asks first (beforeunload); unmounting the
  * screen (in-app navigation) finishes the recording in the background and
@@ -287,8 +307,69 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       const handedOff = async (seq: number) => {
         if (bridge) await ackNativeChunk(bridge, meetingId, seq);
       };
+      // KG-12: transcribe this recording on the device (the model is there and the switch on).
+      const onDevice = bridge !== null && shouldTranscribeOnDevice(nativeNow, readDeviceTranscription());
+      /** KG-12: a chunk's device transcript, straight up or (offline) into the outbox. */
+      const sendDevice = async (
+        seq: number,
+        chunk: RecordedChunk & { device: NonNullable<RecordedChunk["device"]> },
+      ): Promise<void | "saved"> => {
+        const key = deviceTranscriptKey(meetingId, nonce, seq);
+        const pending = outboxFor(orgId)?.isPendingCreate(meetingId) ?? false;
+        if (!deferRecording({ online: browserOnline(), meetingPending: pending, latched: state.deferred })) {
+          try {
+            const res = await client.meetings.putDeviceTranscript(
+              orgId,
+              meetingId,
+              seq,
+              deviceTranscriptBody(chunk.durationMs, chunk.device.segments),
+              { idempotencyKey: key },
+            );
+            showMeeting(res.meeting);
+            await handedOff(seq);
+            return;
+          } catch (err) {
+            if (!isNetworkError(err)) throw err;
+          }
+        }
+        if (!state.deferred) {
+          state.deferred = true;
+          setDeferred(true);
+        }
+        const outbox = outboxFor(orgId);
+        if (!outbox) throw Object.assign(new Error("No outbox"), { code: "device_unavailable" });
+        await outbox.enqueue(
+          deviceTranscriptOp(meetingId, pageId, seq, chunk.durationMs, chunk.device.segments),
+          { label: title },
+          { idempotencyKey: key },
+        );
+        // Queued with its text: the audio is not needed, here or anywhere.
+        await handedOff(seq);
+        return "saved";
+      };
+      // KG-12: one send at a time, in seq order, so each chunk's offset on the
+      // server counts every chunk before it.
+      let inOrder: Promise<unknown> = Promise.resolve();
+      const serial = <T,>(send: () => Promise<T>): Promise<T> => {
+        const next = inOrder.then(send, send);
+        inOrder = next.catch(() => undefined);
+        return next;
+      };
       const queue = new UploadQueue(
         async (seq, chunk) => {
+          if (onDevice) {
+            const { device } = chunk;
+            if (device) return serial(() => sendDevice(seq, { ...chunk, device }));
+            return serial(() => sendAudio(seq, chunk));
+          }
+          return sendAudio(seq, chunk);
+        },
+        { onChange: setChunks },
+      );
+      /** A chunk's audio, straight up or (offline) into the audio store and the outbox (KG-5, KG-10). */
+      async function sendAudio(seq: number, chunk: RecordedChunk): Promise<void | "saved"> {
+        {
+          // (A block of its own: this was the queue's upload before KG-12.)
           const key = `audio-${meetingId}-${nonce}-${seq}`;
           const pending = outboxFor(orgId)?.isPendingCreate(meetingId) ?? false;
           if (!deferRecording({ online: browserOnline(), meetingPending: pending, latched: state.deferred })) {
@@ -317,9 +398,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           const saved = await spill(state, seq, chunk, key);
           await handedOff(seq);
           return saved;
-        },
-        { onChange: setChunks },
-      );
+        }
+      }
       setChunks([]);
 
       let capture: SessionCapture;
@@ -335,8 +415,21 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
             firstSeq,
             mic: true,
             system: shareTab,
-            onChunk: (c) => queue.add(c.seq, { body: c.body, durationMs: c.durationMs, contentType: c.contentType }),
+            onChunk: (c) =>
+              queue.add(c.seq, {
+                body: c.body,
+                durationMs: c.durationMs,
+                contentType: c.contentType,
+                ...(c.device ? { device: c.device } : {}),
+              }),
             onError: () => toast("A part of the recording couldn't be read. It stays on this computer."),
+            // KG-12: the shell transcribes each chunk; its segments show at once.
+            transcribe: onDevice,
+            language: meeting.language,
+            offsetMs: firstSeq * CHUNK_MS,
+            onDeviceSegments: (t) => {
+              for (const segment of deviceToSegments(t)) live.addSegment(segment);
+            },
           });
         } catch (err) {
           queue.dispose();
@@ -384,7 +477,9 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       live.clearSegments();
       let liveSocket: LiveSocket | null = null;
       let stopTap: (() => Promise<void>) | null = null;
-      if (token && !meetingPending) {
+      // KG-12: a recording transcribed on the device streams nothing to the
+      // server: its transcript comes from the device, a chunk at a time.
+      if (token && !meetingPending && !onDevice) {
         const socket = new LiveSocket({
           url: liveSocketUrl(target.url, orgId, meetingId, "writer"),
           token,
@@ -401,7 +496,10 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           socket.open();
         }
       }
-      if (!liveSocket) live.setConnection("writer", "offline", meetingPending || !browserOnline() ? "no_network" : "unavailable");
+      if (!liveSocket) {
+        const reason = onDevice ? "on_device" : meetingPending || !browserOnline() ? "no_network" : "unavailable";
+        live.setConnection("writer", "offline", reason);
+      }
       const onOnline = () => liveSocket?.wake();
       window.addEventListener("online", onOnline);
       setStarting(false);
@@ -428,6 +526,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       client,
       dispatch,
       live,
+      meeting.language,
       meeting.startedAt,
       meeting.state,
       meetingId,

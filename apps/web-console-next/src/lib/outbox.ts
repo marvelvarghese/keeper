@@ -32,7 +32,9 @@
  * `audio.upload` whose bytes wait in the audio store
  * (`keeper:<usr>:<org>:audio`, lib/meetings/audio-store.ts) and are deleted
  * there once the server answered 2xx; `meeting.stop` and `meeting.enhance`
- * follow the chunks. A refused meeting op drops the later ops of that
+ * follow the chunks. KG-12: a chunk the desktop app transcribed itself is a
+ * `transcript.device` op instead, its segments in the op and no audio kept;
+ * it counts as a chunk everywhere an `audio.upload` does (`isChunkOp`). A refused meeting op drops the later ops of that
  * meeting (a refused chunk only itself, or with the chunks after it when the
  * meeting stopped taking audio). Enhance's 503 `llm_not_configured` and 502
  * `enhance_failed` are refusals, not outages; an Enhance that finds the
@@ -47,8 +49,11 @@ import {
   isClientMeetingId,
   type CreateMeetingRequest,
   type CreateMeetingResponse,
+  type DeviceTranscriptSegment,
   type EnhanceMeetingRequest,
   type EnhanceMeetingResponse,
+  type PutDeviceTranscriptRequest,
+  type PutDeviceTranscriptResponse,
   type StopMeetingResponse,
   type UploadAudioChunkResponse,
 } from "@saas/contracts/meetings";
@@ -81,6 +86,19 @@ export type PageOutboxOp =
 export type MeetingOutboxOp =
   | { kind: "meeting.create"; id: string; pageId: string }
   | { kind: "audio.upload"; id: string; pageId: string; seq: number; durationMs: number; contentType: string }
+  /**
+   * KG-12: a chunk transcribed on the device (the desktop app's whisper.cpp),
+   * sent instead of its audio. The segments ride in the op itself (a few KB);
+   * the audio is never queued, and leaves the device not at all.
+   */
+  | {
+      kind: "transcript.device";
+      id: string;
+      pageId: string;
+      seq: number;
+      durationMs: number;
+      segments: DeviceTranscriptSegment[];
+    }
   | { kind: "meeting.stop"; id: string; pageId: string }
   | { kind: "meeting.enhance"; id: string; pageId: string; templateId?: string };
 
@@ -89,7 +107,18 @@ export type OutboxOp = PageOutboxOp | MeetingOutboxOp;
 export type OutboxOpKind = OutboxOp["kind"];
 
 export function isMeetingOp(op: OutboxOp): op is MeetingOutboxOp {
-  return op.kind === "meeting.create" || op.kind === "audio.upload" || op.kind === "meeting.stop" || op.kind === "meeting.enhance";
+  return (
+    op.kind === "meeting.create" ||
+    op.kind === "audio.upload" ||
+    op.kind === "transcript.device" ||
+    op.kind === "meeting.stop" ||
+    op.kind === "meeting.enhance"
+  );
+}
+
+/** A chunk's op (KG-10's audio, or KG-12's device transcript): what Stop follows. */
+export function isChunkOp(op: OutboxOp): op is Extract<MeetingOutboxOp, { kind: "audio.upload" | "transcript.device" }> {
+  return op.kind === "audio.upload" || op.kind === "transcript.device";
 }
 
 /** The page an op touches: its own id, or a meeting op's page. */
@@ -363,7 +392,7 @@ export function dependentsOf(failed: OutboxEntry, later: readonly OutboxEntry[],
   const f = failed.op;
   if (isMeetingOp(f)) {
     if (f.kind === "meeting.create" || status === 404 || status === 403) deadMeetings.add(f.id);
-    else if (f.kind === "audio.upload" && status === 409) closedMeetings.add(f.id);
+    else if (isChunkOp(f) && status === 409) closedMeetings.add(f.id);
   } else if (f.kind === "page.create" || status === 404) {
     dead.add(f.id);
   }
@@ -375,7 +404,7 @@ export function dependentsOf(failed: OutboxEntry, later: readonly OutboxEntry[],
       if (deadMeetings.has(op.id) || dead.has(op.pageId)) {
         out.push(entry);
         deadMeetings.add(op.id);
-      } else if (op.kind === "audio.upload" && closedMeetings.has(op.id)) {
+      } else if (isChunkOp(op) && closedMeetings.has(op.id)) {
         out.push(entry);
       }
       continue;
@@ -460,6 +489,14 @@ export interface OutboxMeetingsClient {
     opts: OutboxRequestOptions,
   ): Promise<UploadAudioChunkResponse>;
   stop(orgId: string, meetingId: string, opts: OutboxRequestOptions): Promise<StopMeetingResponse>;
+  /** KG-12. */
+  putDeviceTranscript(
+    orgId: string,
+    meetingId: string,
+    chunkSeq: number,
+    body: PutDeviceTranscriptRequest,
+    opts: OutboxRequestOptions,
+  ): Promise<PutDeviceTranscriptResponse>;
   enhance(orgId: string, meetingId: string, body: EnhanceMeetingRequest, opts: OutboxRequestOptions): Promise<EnhanceMeetingResponse>;
 }
 
@@ -478,6 +515,7 @@ export type OutboxResult =
   | DeleteFavoriteResponse
   | CreateMeetingResponse
   | UploadAudioChunkResponse
+  | PutDeviceTranscriptResponse
   | StopMeetingResponse
   | EnhanceMeetingResponse;
 
@@ -553,6 +591,9 @@ async function sendMeetingOp(
       await clients.audio?.remove(op.id, op.seq).catch(() => undefined);
       return result;
     }
+    case "transcript.device":
+      // KG-12: idempotent per chunk on the server as well as by its key.
+      return meetings.putDeviceTranscript(orgId, op.id, op.seq, { durationMs: op.durationMs, segments: op.segments }, opts);
     case "meeting.stop":
       return meetings.stop(orgId, op.id, opts);
     case "meeting.enhance": {

@@ -170,6 +170,7 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/audio/1`,
     `${BASE}/meetings/${MEETING}/stop`,
     `${BASE}/meetings/${MEETING}/transcript`,
+    `${BASE}/meetings/${MEETING}/transcript/device/4`,
     `${BASE}/meetings/${MEETING}/enhance`,
     `${BASE}/meetings/${MEETING}/enhance-runs`,
     `${BASE}/meeting-templates`,
@@ -185,6 +186,10 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/audio`,
     `${BASE}/meetings/${MEETING}/audio/`,
     `${BASE}/meetings/${MEETING}/audio/1/x`,
+    `${BASE}/meetings/${MEETING}/transcript/device`,
+    `${BASE}/meetings/${MEETING}/transcript/device/`,
+    `${BASE}/meetings/${MEETING}/transcript/device/1/x`,
+    `${BASE}/meetings/${MEETING}/transcript/live/1`,
     `${BASE}/meetings/${MEETING}/stop/`,
     `${BASE}/meetings/${MEETING}/enhance/`,
     `${BASE}/meetings/${MEETING}/enhance/x`,
@@ -676,6 +681,32 @@ describe("meetings audio upload at the edge", () => {
     expect(forwarded.get("x-actor-subject-id")).toBe("usr_abc123");
     const received = new Uint8Array(await new Response(calls[0]!.init.body as BodyInit).arrayBuffer());
     expect(received).toEqual(bytes);
+  });
+
+  it("forwards a device transcript (KG-12) as JSON, counted in the meetings family", async () => {
+    const path = `${BASE}/meetings/${MEETING}/transcript/device/7`;
+    expect(isMeetingAudioUpload(path, "PUT")).toBe(false);
+    expect(meetingsRouteFamily(path, "PUT")).toBe("meetings");
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({ chunk: { seq: 7 } }, 201));
+    const body = JSON.stringify({ durationMs: 30000, segments: [{ startMs: 0, endMs: 900, text: "hi" }] });
+    const response = await handleMeetingsRoute(
+      makeRequest("PUT", path, { body }),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
+      "req_edge_dev",
+      path,
+    );
+    expect(response.status).toBe(201);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(`https://meetings.internal${path}`);
+    expect(await new Response(calls[0]!.init.body as BodyInit).text()).toBe(body);
+    const other = await handleMeetingsRoute(
+      makeRequest("POST", path),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
+      "req_edge_dev2",
+      path,
+    );
+    expect(other.status).toBe(405);
   });
 
   it("the meetings_audio family is 10 a minute per token and 600 per organization", () => {

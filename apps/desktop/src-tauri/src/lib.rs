@@ -15,11 +15,17 @@
 //! - native recording (keeper-meetings KG-11, `audio.rs`): the mic and the
 //!   call's audio through the `keeper-audio` crate, chunks kept on disk until
 //!   the page has uploaded them.
+//! - on-device transcription (keeper-meetings KG-12, `whisper.rs` and the
+//!   `keeper-whisper` crate): when the member downloaded the model and turned
+//!   it on, each chunk is transcribed here by whisper.cpp and its text is
+//!   sent instead of its audio.
 //!
 //! SECURITY. The pages are remote. KN-6 gave them nothing native; KG-11
 //! supersedes that with one narrow grant: the `keeper-audio` capability,
 //! added at start, lets the MAIN window call the seven `audio_*` commands
-//! and listen to events, and only while it shows the app's own origin
+//! (and KG-12's three `whisper_model_*` ones: status, download from a URL
+//! fixed in Rust, remove) and listen to events, and only while it shows the
+//! app's own origin
 //! (`remote.urls` = `<app origin>/*`, `local` off). The quick-note window,
 //! any other site the main window navigates to, and the bundled placeholder
 //! get nothing. The commands are declared to the ACL (build.rs), so none is
@@ -31,6 +37,8 @@
 #[cfg(desktop)]
 mod audio;
 mod links;
+#[cfg(desktop)]
+mod whisper;
 
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -176,6 +184,9 @@ pub fn run() {
             audio::audio_chunk_bytes,
             audio::audio_chunk_done,
             audio::audio_wipe,
+            whisper::whisper_model_status,
+            whisper::whisper_model_download,
+            whisper::whisper_model_remove,
         ]);
     }
 
@@ -190,7 +201,17 @@ pub fn run() {
             {
                 match app.path().app_data_dir() {
                     Ok(dir) => {
-                        app.manage(audio::AudioState::new(dir.join("audio")));
+                        // KG-12: the model (only if the member downloaded it)
+                        // under <app data>/models, and the transcription
+                        // worker, whose events go to the main window.
+                        let state = audio::AudioState::new(
+                            dir.join("audio"),
+                            dir.join("models"),
+                            app.handle().clone(),
+                            MAIN_LABEL,
+                        );
+                        state.resume_transcriptions();
+                        app.manage(state);
                         let origin = base.origin().ascii_serialization();
                         if let Err(err) = app.add_capability(audio::capability(&origin, MAIN_LABEL)) {
                             // The page then sees no native recording and uses the browser's.

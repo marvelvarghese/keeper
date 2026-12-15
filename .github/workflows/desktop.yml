@@ -63,18 +63,21 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v6
-      - name: Linux build dependencies (WebKitGTK, ALSA)
+      - name: Linux build dependencies (WebKitGTK, ALSA, libclang)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libasound2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libasound2-dev libclang-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
           key: check-${{ matrix.os }}
       # libopus is built from source with cmake (opusic-sys `bundled`); every
-      # runner image has cmake.
+      # runner image has cmake. KG-12: so is whisper.cpp (whisper-rs-sys),
+      # CPU only, with GGML_NATIVE=OFF (src-tauri/.cargo/config.toml); its
+      # bindgen needs libclang — apt above on Linux, Xcode's on macOS, the
+      # image's LLVM on Windows. Its tests need no model.
       - name: cargo check
         working-directory: apps/desktop/src-tauri
         run: cargo check --workspace --all-targets
@@ -113,11 +116,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Linux build dependencies (WebKitGTK, ALSA)
+      - name: Linux build dependencies (WebKitGTK, ALSA, libclang)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libasound2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libasound2-dev libclang-dev
 
       - uses: dtolnay/rust-toolchain@stable
         with:

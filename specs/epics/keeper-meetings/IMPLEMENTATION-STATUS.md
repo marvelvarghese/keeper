@@ -10,7 +10,7 @@ the code departed from `design.md`.
 | KG2 — the live transcript | in progress: KG-6 (the live session, server side) merged; KG-7 (the app panel) in review | #47 |
 | KG3 — templates and agents | ✅ on stage 2026-12-15 (KG-8 templates, KG-9 MCP tools); a real Enhance with a template waits on the LLM key | #42, #43, #45, #46 |
 | KG4 — record offline | KG-10 in review: create, record, stop and enhance offline through the outbox; stage check after merge | |
-| KG5 — the desktop app records calls | in progress: KG-11 (native capture, `keeper-audio`) in review — compiled and unit-tested by CI only; a real Zoom/Teams call on macOS and Windows not yet recorded | |
+| KG5 — the desktop app records calls | in progress: KG-11 (native capture, `keeper-audio`) in review — compiled and unit-tested by CI only; a real Zoom/Teams call on macOS and Windows not yet recorded. KG-12 (on-device transcription, whisper-rs; the device-transcript route) in review, on KG-11's branch — Rust compiled by CI only; a meeting transcribed offline on a real machine not yet run | |
 | KG6 — the phone app | | |
 | KG7 — the calendar | | |
 | KG8 — ask your meetings | | |
@@ -441,6 +441,61 @@ the code departed from `design.md`.
   or Teams) recorded on macOS and Windows, the permission prompts, and a
   chunk transcribed by the unchanged server are for a person with the built
   app (the contract's last "done when").
+- **KG-12 — audio is not uploaded for a chunk the device transcribed.** The
+  contract allowed either "the app doesn't upload the audio" or "the batch
+  path skips chunks with device segments"; it is the first, for privacy: the
+  page sends the chunk's segments (`PUT …/transcript/device/{chunkSeq}`,
+  body `{durationMs, segments}` with times relative to the chunk) and then
+  deletes the audio from disk; it never leaves the computer. The server
+  writes the chunk's `kg_audio_chunks` row with an empty `r2_key`, 0 bytes
+  and `deleted_at` set, in one batch with the segments (`source = 'device'`,
+  `chunkSeq × 1000 + i`, shifted by the server's own cumulative offset), so
+  later offsets and `ready` on Stop need no new column or migration. A chunk
+  the device could not transcribe is uploaded as audio as before. If both
+  arrive for one chunk, whichever lands first wins (the guard is the chunk
+  being pending); a device transcript over a waiting upload deletes the
+  upload. Not metered (§9).
+- **KG-12 — no live transcript while transcribing on the device.** The live
+  socket streams the recording's PCM to the server, which would defeat the
+  point; a recording transcribed on the device opens none, and the panel
+  shows the device's segments a chunk (30 s) at a time, with the status line
+  "Transcribing on this computer — the text appears every 30 seconds".
+- **KG-12 — the device's offsets are for showing; the server's are stored.**
+  The shell numbers its chunks' offsets from `offsetMs` (`firstSeq × 30 s`,
+  which the page passes at start) for the panel; the request carries times
+  relative to the chunk and the server shifts them by the sum of the earlier
+  chunks' durations, as for a chunk it transcribed. Because that sum is read
+  when the chunk arrives, the page sends a device-transcribed recording's
+  chunks one at a time in seq order (the outbox already does).
+- **KG-12 — the samples are kept, not decoded.** The recorder keeps each
+  chunk's 16 kHz samples (cut at the encoder's sample count) as PCM16LE
+  beside the chunk until it is transcribed, rather than decoding the Opus
+  chunk again; an app that quit mid-way transcribes them at its next start.
+  A transcribed chunk is announced to the page only when its transcript is
+  done (or failed), and Stop waits for those up to two minutes before
+  sending the rest as audio.
+- **KG-12 — the model.** `ggml-base.bin` (multilingual), 147,951,465 bytes,
+  from `https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin`,
+  SHA-256 `60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe`
+  — the Git LFS object id the Hub's API lists for the file at that revision
+  (and the URL's `x-linked-etag`); the file itself was not downloaded here.
+  Resumable (`Range`), hashed whole before it is renamed into place, hashed
+  again at load. On by default once downloaded (the download is the opt-in);
+  the member can switch it off. Sign-out keeps the model (not the member's
+  data).
+- **KG-12 — CPU only, and the build.** whisper-rs `=0.16.0` (sys crate
+  0.15, Rust 1.88), no GPU feature (Metal is off without whisper-rs's
+  `metal` feature; Accelerate is still linked on macOS). `GGML_NATIVE=OFF`
+  in `src-tauri/.cargo/config.toml`. bindgen needs libclang (installed on
+  Linux in the workflow). Cross-compiling whisper.cpp for the x86_64 half of
+  the universal macOS build is the build's biggest unknown; only the tag/
+  manual build job exercises it.
+- **KG-12 — not verified on a machine.** No Rust toolchain here: the
+  outbox's transcript bookkeeping, the worker (with a fake engine), the
+  segment and offset math, the recorder's sample cut, the SHA-256 check and
+  the download state machine (with a fake fetcher) are unit tests that CI
+  runs on three OSes; whisper itself, the 148 MB download and a meeting
+  transcribed with the network off are for a person with the built app.
 - **KG-6 — limits.** A session closes after 4 h and after 2 min without
   audio; more than six windows waiting drops the oldest (`behind`). The DO is
   SQLite-backed (`new_sqlite_classes`), as api-edge's rate limiter.

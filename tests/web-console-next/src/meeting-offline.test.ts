@@ -27,6 +27,7 @@ import {
   meetingRefusalMessage,
   overlayMeeting,
 } from "@web-console-next/lib/meetings/offline-meeting";
+import { deviceTranscriptKey, deviceTranscriptOp } from "@web-console-next/lib/meetings/device-transcription";
 import { UploadQueue } from "@web-console-next/lib/meetings/upload-queue";
 import { wipeLocalData } from "@web-console-next/lib/offline-cache";
 import {
@@ -205,6 +206,13 @@ class FakeServer implements OutboxPagesClient, OutboxMeetingsClient {
       return { chunk: { seq }, meeting: m };
     });
   }
+  putDeviceTranscript(_o: string, id: string, seq: number, body: unknown, opts: OutboxRequestOptions) {
+    return this.call({ what: "transcript.device", id, seq, key: opts.idempotencyKey, body }, () => {
+      const m = { ...(this.meetings.get(id) ?? meetingOf(id, "pg_x")), state: "recording" as const };
+      this.meetings.set(id, m);
+      return { chunk: { seq, bytes: 0, transcribed: true }, meeting: m };
+    });
+  }
   stop(_o: string, id: string, opts: OutboxRequestOptions) {
     return this.call({ what: "meeting.stop", id, key: opts.idempotencyKey }, () => {
       const m = { ...(this.meetings.get(id) ?? meetingOf(id, "pg_x")), state: "ready" as const };
@@ -225,6 +233,7 @@ function meetingsClient(server: FakeServer): OutboxMeetingsClient {
   return {
     create: (o, b, opts) => server.meetingsCreate(o, b, opts),
     uploadAudio: (...a) => server.uploadAudio(...a),
+    putDeviceTranscript: (...a) => server.putDeviceTranscript(...a),
     stop: (...a) => server.stop(...a),
     enhance: (...a) => server.enhance(...a),
   } as OutboxMeetingsClient;
@@ -809,5 +818,74 @@ describe("the live socket offline", () => {
     // The first frame kept is at 11 s: the server's clock skips the 10 s lost.
     expect(sockets[1]!.sent[0]).toBe(JSON.stringify({ type: "resume", offsetMs: 11_000 }));
     expect(sockets[1]!.sent).toHaveLength(11);
+  });
+});
+
+// --- KG-12: chunks transcribed on the device -------------------------------------------
+
+describe("device transcripts in the outbox (KG-12)", () => {
+  const segments = [{ startMs: 0, endMs: 900, text: "Hello" }];
+
+  /** What the recording hook does with a chunk the desktop app transcribed, offline. */
+  async function transcribedOffline(h: Harness, meetingId: string, pageId: string, seq: number): Promise<string> {
+    const key = deviceTranscriptKey(meetingId, "n0", seq);
+    await h.outbox.enqueue(deviceTranscriptOp(meetingId, pageId, seq, 30_000, segments), { label: "Meeting" }, { idempotencyKey: key });
+    return key;
+  }
+
+  test("replay in order with their keys, carry the segments, and keep no audio on the device", async () => {
+    const h = harness(false);
+    const { pageId, meetingId } = await makeOffline(h);
+    const k0 = await transcribedOffline(h, meetingId, pageId, 0);
+    // A chunk the device could not transcribe goes as audio, in its place.
+    const k1 = await recordOffline(h, meetingId, pageId, 1);
+    const k2 = await transcribedOffline(h, meetingId, pageId, 2);
+    await h.outbox.enqueue({ kind: "meeting.stop", id: meetingId, pageId }, { label: "Meeting" });
+    expect((await h.audio.usage()).count).toBe(1);
+
+    h.net.online = true;
+    await h.outbox.flush();
+    await settle();
+    expect(h.server.calls.map((c) => c.what + (c.seq !== undefined ? `:${c.seq}` : ""))).toEqual([
+      "page.create",
+      "meeting.create",
+      "transcript.device:0",
+      "audio.upload:1",
+      "transcript.device:2",
+      "meeting.stop",
+    ]);
+    expect(h.server.calls.filter((c) => c.seq !== undefined).map((c) => c.key)).toEqual([k0, k1, k2]);
+    expect(h.server.calls[2]!.body).toEqual({ durationMs: 30_000, segments });
+    expect(await h.store.list()).toEqual([]);
+    expect(await h.audio.usage()).toEqual({ count: 0, bytes: 0, durationMs: 0 });
+    expect(h.refused).toEqual([]);
+  });
+
+  test("count as the meeting's chunks: it reads as recording, and its next seq follows them", async () => {
+    const h = harness(false);
+    const { pageId, meetingId } = await makeOffline(h);
+    await transcribedOffline(h, meetingId, pageId, 4);
+    expect(maxPendingSeq(h.outbox.waiting, meetingId)).toBe(4);
+    const shown = overlayMeeting(meetingOf(meetingId, pageId, "idle"), h.outbox.waiting, pageId);
+    expect(shown?.state).toBe("recording");
+  });
+
+  test("a 409 (the meeting stopped taking chunks) drops the later chunks of either kind, not Stop", async () => {
+    const h = harness(false);
+    const { pageId, meetingId } = await makeOffline(h);
+    await transcribedOffline(h, meetingId, pageId, 0);
+    await recordOffline(h, meetingId, pageId, 1);
+    await transcribedOffline(h, meetingId, pageId, 2);
+    await h.outbox.enqueue({ kind: "meeting.stop", id: meetingId, pageId }, { label: "Meeting" });
+    h.server.respond = (c) => (c.what === "transcript.device" && c.seq === 0 ? httpError(409, "conflict") : undefined);
+    h.net.online = true;
+    await h.outbox.flush();
+    await settle();
+    expect(h.refused).toHaveLength(1);
+    expect(h.refused[0]!.dropped.map((e) => e.op.kind)).toEqual(["audio.upload", "transcript.device"]);
+    expect(h.server.calls.map((c) => c.what)).toEqual(["page.create", "meeting.create", "transcript.device", "meeting.stop"]);
+    expect(meetingRefusalMessage(h.refused[0]!.failed, h.refused[0]!.dropped)).toBe(
+      "Part of the transcript of 'Meeting' couldn't be saved or 2 parts after it",
+    );
   });
 });

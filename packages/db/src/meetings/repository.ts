@@ -16,6 +16,8 @@ import type {
   PutAudioChunkInput,
   PutAudioChunkOutcome,
   StoreChunkTranscriptInput,
+  StoreDeviceTranscriptInput,
+  StoreDeviceTranscriptOutcome,
   TranscriptPage,
   TranscriptPageParams,
   TranscriptSegmentRow,
@@ -370,6 +372,81 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       } catch {
         return internal("Failed to store transcript");
       }
+    },
+
+    async storeDeviceTranscript(input: StoreDeviceTranscriptInput): Promise<MeetingsResult<StoreDeviceTranscriptOutcome>> {
+      const at = input.at.toISOString();
+      const key = [input.orgId, input.meetingId, input.chunkSeq] as const;
+      const before = await getChunk(input.orgId, input.meetingId, input.chunkSeq);
+      if (!before.ok) return before;
+      const statements: SqlStatement[] = [
+        {
+          // A row with no object, while the meeting takes chunks. A chunk
+          // whose audio was uploaded and still waits keeps its row (and its
+          // duration): the device's text is written over it below.
+          text: `INSERT INTO kg_audio_chunks (meeting_id, seq, org_id, r2_key, bytes, duration_ms, received_at)
+                 SELECT $2, $3, $1, '', 0, $4, $5
+                 WHERE EXISTS (
+                   SELECT 1 FROM kg_meetings
+                   WHERE org_id = $1 AND id = $2 AND state IN ('idle', 'recording')
+                 )
+                 ON CONFLICT (meeting_id, seq) DO NOTHING`,
+          params: [...key, input.durationMs, at],
+        },
+      ];
+      if (input.replaceLiveRange && input.segments.length > 0) {
+        // As a batch pass does (KG-7): one reading of each stretch.
+        statements.push({
+          text: `DELETE FROM kg_transcript_segments
+                 WHERE org_id = $1 AND meeting_id = $2 AND source = 'live'
+                   AND (start_ms + end_ms) / 2 >= $4 AND (start_ms + end_ms) / 2 < $5
+                   AND ${CHUNK_PENDING}`,
+          params: [...key, input.replaceLiveRange.fromMs, input.replaceLiveRange.toMs],
+        });
+      }
+      statements.push(...input.segments.map((segment) => ({
+        text: `INSERT INTO kg_transcript_segments
+                 (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source, created_at)
+               SELECT $2, $4, $1, $5, $6, $7, $8, $9, $10
+               WHERE ${CHUNK_PENDING}
+               ON CONFLICT (meeting_id, seq) DO NOTHING`,
+        params: [...key, segment.seq, segment.startMs, segment.endMs, segment.speaker, segment.text, segment.source, at],
+      })));
+      statements.push(
+        {
+          text: `UPDATE kg_meetings
+                 SET state = 'recording', started_at = COALESCE(started_at, $4), updated_at = $4
+                 WHERE org_id = $1 AND id = $2 AND state = 'idle' AND ${CHUNK_PENDING}`,
+          params: [...key, at],
+        },
+        {
+          text: `UPDATE kg_audio_chunks SET deleted_at = $4
+                 WHERE org_id = $1 AND meeting_id = $2 AND seq = $3 AND deleted_at IS NULL
+                 RETURNING seq`,
+          params: [...key, at],
+        },
+      );
+      let written = false;
+      try {
+        const results = await executeBatch(executor, statements);
+        written = (results[results.length - 1]?.rowCount ?? 0) > 0;
+      } catch {
+        return internal("Failed to store device transcript");
+      }
+
+      const meeting = await getOne("m.org_id = $1 AND m.id = $2", [input.orgId, input.meetingId], "id");
+      if (!meeting.ok) return meeting.error.kind === "not_found" ? { ok: true, value: { kind: "not_found" } } : meeting;
+      const chunk = await getChunk(input.orgId, input.meetingId, input.chunkSeq);
+      if (!chunk.ok) return chunk;
+      if (written && chunk.value) {
+        const prior = before.value;
+        const replacedKey = prior && prior.deletedAt === null && prior.r2Key !== "" ? prior.r2Key : null;
+        return { ok: true, value: { kind: "stored", chunk: chunk.value, meeting: meeting.value, replacedKey } };
+      }
+      if (chunk.value?.deletedAt) {
+        return { ok: true, value: { kind: "transcribed", chunk: chunk.value, meeting: meeting.value } };
+      }
+      return { ok: true, value: { kind: "closed", meeting: meeting.value } };
     },
 
     async markChunkDeleted(orgId, meetingId, seq, at) {
