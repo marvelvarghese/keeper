@@ -169,8 +169,8 @@ it at start.
 ## Release builds (CI)
 
 Push a tag `desktop-v<version>` (keep `version` in `tauri.conf.json` and
-`Cargo.toml` in step). `.github/workflows/desktop.yml` builds macOS (arm64 and
-x64), Windows (x64; NSIS and MSI) and Linux (x64; AppImage, .deb, .rpm) and
+`Cargo.toml` in step). `.github/workflows/desktop.yml` builds macOS (one
+universal app, arm64 and x64), Windows (x64; NSIS and MSI) and Linux (x64; AppImage, .deb, .rpm) and
 uploads them as workflow artefacts (`memorize-<platform>-<arch>-<bundle>`) and
 to a **draft** pre-release named after the tag; nothing is published until
 somebody publishes the draft. "Run workflow" on the Actions tab builds the

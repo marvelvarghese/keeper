@@ -343,8 +343,8 @@ One task, one branch, one pull request. Everything below is done with `git`,
 - **The desktop app (KN-6).** `apps/desktop` has no `component.yaml` and
   no `package.json` on purpose: orun and turbo never see it, and a merge
   deploys nothing of it. It is built only by `.github/workflows/desktop.yml`:
-  push a tag `desktop-v<version>` and the unsigned bundles (macOS arm64/x64,
-  Windows, Linux) appear as that run's workflow artefacts and on a **draft**
+  push a tag `desktop-v<version>` and the unsigned bundles (macOS universal
+  arm64+x64 — one macOS runner at a time on this account — Windows, Linux) appear as that run's workflow artefacts and on a **draft**
   GitHub Release of the tag; "Run workflow" builds without a release
   (`app_url` input for a stage build). The window loads the hosted app, so
   the app's changes ship with the console, not with a desktop build. The
