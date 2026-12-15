@@ -1,0 +1,143 @@
+import { BLOCKS_SCHEMA_VERSION } from "@saas/blocks/schema";
+import { OWNER, Tab, createWorld, toBase64, type World } from "./harness";
+
+// KB-1: a page's document carries the highest editor schema version that
+// wrote it, and an app older than that cannot save to it (409
+// schema_too_new): it would delete the blocks it does not know. Reading is
+// always allowed.
+
+let world: World;
+
+beforeEach(() => {
+  world = createWorld();
+});
+
+afterEach(() => {
+  world.close();
+});
+
+async function createPage(): Promise<string> {
+  const res = await world.call("POST", "/pages", { body: { title: "Versioned" } });
+  expect(res.status).toBe(201);
+  return res.body.data.page.id as string;
+}
+
+async function open(page: string): Promise<{ tab: Tab; seq: number; schemaVersion: number }> {
+  const res = await world.call("GET", `/pages/${page}/doc`);
+  expect(res.status).toBe(200);
+  const tab = new Tab();
+  tab.receive(res.body.data.state);
+  return { tab, seq: res.body.data.seq as number, schemaVersion: res.body.data.schemaVersion as number };
+}
+
+/** POST the tab's pending edits, naming `schemaVersion` unless it is undefined. */
+function save(tab: Tab, page: string, schemaVersion?: unknown) {
+  const body: Record<string, unknown> = {
+    update: toBase64(tab.takeUpdate()),
+    stateVector: toBase64(tab.stateVector()),
+  };
+  if (schemaVersion !== undefined) body.schemaVersion = schemaVersion;
+  return world.call("POST", `/pages/${page}/doc`, { actor: OWNER, body });
+}
+
+describe("the document's schema version (KB-1)", () => {
+  it("a new page is version 1, and a save from the current app keeps it there", async () => {
+    expect(BLOCKS_SCHEMA_VERSION).toBe(1);
+    const page = await createPage();
+    const { tab, schemaVersion } = await open(page);
+    expect(schemaVersion).toBe(1);
+
+    tab.type(0, "hello");
+    expect((await save(tab, page, BLOCKS_SCHEMA_VERSION)).status).toBe(200);
+    expect((await open(page)).schemaVersion).toBe(1);
+  });
+
+  it("rises to the writer's version and never goes down", async () => {
+    const page = await createPage();
+    const { tab } = await open(page);
+
+    tab.type(0, "a");
+    expect((await save(tab, page, 3)).status).toBe(200);
+    expect((await open(page)).schemaVersion).toBe(3);
+
+    // A server-built write (an agent's append) stamps pages-worker's own
+    // version, 1 here, which does not lower the page's.
+    const appended = await world.call("POST", `/pages/${page}/blocks`, {
+      actor: OWNER,
+      body: { blocks: [{ type: "paragraph", content: "from an agent" }] },
+    });
+    expect(appended.status).toBe(201);
+    expect((await open(page)).schemaVersion).toBe(3);
+  });
+
+  it("refuses, without merging, a save from an app older than the page", async () => {
+    const page = await createPage();
+    const newer = await open(page);
+    newer.tab.type(0, "new");
+    expect((await save(newer.tab, page, 2)).status).toBe(200);
+
+    const before = await open(page);
+    const old = await open(page);
+    old.tab.type(0, " old edit");
+
+    const res = await save(old.tab, page, 1);
+    expect(res.status).toBe(409);
+    expect(res.body.error?.code).toBe("schema_too_new");
+    expect(res.body.error?.details).toEqual({ schemaVersion: 2, clientSchemaVersion: 1 });
+
+    const after = await open(page);
+    expect(after.seq).toBe(before.seq);
+    expect(after.schemaVersion).toBe(2);
+    const blocks = await world.call("GET", `/pages/${page}/blocks`);
+    expect(blocks.body.data.blocks.map((b: { text: string }) => b.text)).toEqual(["new"]);
+  });
+
+  it("takes a save with no version (an app from before KB-1) as version 1", async () => {
+    const page = await createPage();
+    const { tab } = await open(page);
+    tab.type(0, "x");
+    // On a version-1 page an old app still saves.
+    expect((await save(tab, page)).status).toBe(200);
+
+    tab.type(0, "y");
+    expect((await save(tab, page, 2)).status).toBe(200);
+
+    tab.type(0, "z");
+    const res = await save(tab, page);
+    expect(res.status).toBe(409);
+    expect(res.body.error?.code).toBe("schema_too_new");
+    expect(res.body.error?.details).toEqual({ schemaVersion: 2, clientSchemaVersion: 1 });
+  });
+
+  it("refuses a pull through the save route too, so an idle old tab learns to stop", async () => {
+    const page = await createPage();
+    const { tab } = await open(page);
+    tab.type(0, "v2");
+    expect((await save(tab, page, 2)).status).toBe(200);
+
+    const idle = await open(page);
+    // Nothing pending: an empty update, as DocSync's pull sends.
+    const res = await save(idle.tab, page, 1);
+    expect(res.status).toBe(409);
+    expect(res.body.error?.code).toBe("schema_too_new");
+  });
+
+  it("reading stays allowed whatever the version", async () => {
+    const page = await createPage();
+    const { tab } = await open(page);
+    tab.type(0, "read me");
+    expect((await save(tab, page, 5)).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}/doc`)).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}/blocks`)).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}/content`)).status).toBe(200);
+  });
+
+  it.each([["two"], [0], [-1], [1.5]])("rejects schemaVersion %p", async (bad) => {
+    const page = await createPage();
+    const { tab } = await open(page);
+    tab.type(0, "x");
+    const res = await save(tab, page, bad);
+    expect(res.status).toBe(422);
+    expect(res.body.error?.details).toEqual({ fields: { schemaVersion: ["Must be a positive integer"] } });
+  });
+});

@@ -203,9 +203,26 @@ One task, one branch, one pull request. Everything below is done with `git`,
   schema via `BlockNoteSchema.create().extend({ ... })` rather than spreading
   `defaultBlockSpecs` into `create()`, await dynamic imports of
   `@saas/blocks/server` and `@blocknote/server-util` sequentially in
-  `pages-worker/src/doc/editor.ts` to avoid Jest ESM linking races, and
+  `pages-worker/src/doc/editor.ts` (`getEditor` → `createDocEditor`) to
+  avoid Jest ESM linking races, and
   always load the server-seeded Yjs doc (`GET /pages/:id/doc`) before editing
   in tests so you never create a second root.
+- **One editor schema (KB-1).** Every block, inline and style type is
+  declared in `packages/blocks/src/schema.ts`; `@saas/blocks/server` and the
+  app's `components/editor/schema.tsx` build from it and assert it at module
+  load. A schema change bumps `BLOCKS_SCHEMA_VERSION` and adds
+  `tests/pages-worker/src/fixtures/schema-shape-v<N>.json`, or the parity
+  test fails. The browser's codeBlock default language is `javascript`, and
+  the server's now is too (`CODE_BLOCK_DEFAULT_LANGUAGE`). The parity test
+  imports the app's schema module into `tests/pages-worker` (jest maps `@/`
+  and `@web-console-next/`, transforms `.tsx`, and skips ts-jest diagnostics
+  for app and SDK files; `tsc` is kept out by a variable import specifier).
+- **The schema-version guard (KB-1).** `kp_page_docs.schema_version` only
+  rises; `POST …/doc` from an app with a lower `schemaVersion` (none = 1)
+  answers 409 `schema_too_new` and merges nothing, and the app then goes
+  read-only with "Reload to edit"; it also opens read-only when `GET …/doc`
+  says the page is newer. Deploy pages-worker and the app together after a
+  bump. keeper-offline (KN) relies on this for weeks-old cached apps.
 - **Cron triggers and Workers AI:** crons exist on integrations-worker,
   metering-worker, webhooks-worker and (KG-3) meetings-worker. The account
   was once at the free plan's 5-cron limit; it is on Workers Paid now. An

@@ -156,6 +156,7 @@ export {
   InternalError,
   RateLimitError,
   PageInTrashError,
+  SchemaTooNewError,
   PageCycleError,
   DocTooLargeError,
   FileTooLargeError,

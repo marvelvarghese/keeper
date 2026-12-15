@@ -26,7 +26,8 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { appName } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
 import { parseCover } from "@/lib/covers";
-import type { DocSyncStatus } from "@/lib/doc-sync";
+import type { DocSyncStatus, ReadOnlyReason } from "@/lib/doc-sync";
+import { SCHEMA_TOO_NEW_MESSAGE } from "@/lib/schema-version";
 import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
 import { pagePath, workspaceHomePath } from "@/lib/routes";
@@ -141,16 +142,19 @@ function LoadedPage({
   const actions = usePageActions(workspace.id, workspace.slug);
   const trashed = page.trashedAt !== null;
   const [forbidden, setForbidden] = React.useState(false);
+  // KB-1: the page was written by a newer version of the app than this tab.
+  const [schemaTooNew, setSchemaTooNew] = React.useState(false);
   const [status, setStatus] = React.useState<DocSyncStatus | null>(null);
   const editorRef = React.useRef<PageEditorHandle>(null);
-  const editable = !trashed && !forbidden;
+  const editable = !trashed && !forbidden && !schemaTooNew;
   const hasCover = parseCover(page.cover).kind !== "none";
 
   const onStatus = React.useCallback((s: DocSyncStatus) => setStatus(s), []);
   const qc = useQueryClient();
   const onReadOnly = React.useCallback(
-    (reason: "trashed" | "forbidden") => {
+    (reason: ReadOnlyReason) => {
       if (reason === "forbidden") setForbidden(true);
+      else if (reason === "schema") setSchemaTooNew(true);
       else void qc.invalidateQueries({ queryKey: qk.page(workspace.id, page.id) });
     },
     [qc, workspace.id, page.id],
@@ -209,6 +213,7 @@ function LoadedPage({
           {hasCover ? <PageCover page={page} editable={editable} /> : null}
           <Column hasCover={hasCover}>
             {trashed ? <TrashedBanner page={page} /> : null}
+            {schemaTooNew && !trashed ? <SchemaTooNewBanner /> : null}
             <PageHeader page={page} editable={editable} onEnter={() => editorRef.current?.focusStart()} />
             {meeting ? (
               <MeetingBar
@@ -589,6 +594,22 @@ function PageActions({ page, status }: { page: PublicPage; status: DocSyncStatus
         </DropdownMenuContent>
       </DropdownMenu>
     </>
+  );
+}
+
+// --- A page written by a newer app (KB-1) -----------------------------------------
+
+function SchemaTooNewBanner() {
+  return (
+    <div
+      role="status"
+      className="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-hover px-3 py-2 text-sm"
+    >
+      <span className="min-w-0 flex-1 text-muted-foreground">{SCHEMA_TOO_NEW_MESSAGE}</span>
+      <Button size="sm" variant="secondary" onClick={() => window.location.reload()}>
+        Reload
+      </Button>
+    </div>
   );
 }
 

@@ -46,7 +46,11 @@ function docTooLarge(requestId: string): Response {
   );
 }
 
-function mergeErrorResponse(error: MergeErrorCode, requestId: string): Response {
+function mergeErrorResponse(
+  error: MergeErrorCode,
+  requestId: string,
+  details: Record<string, unknown> = {},
+): Response {
   switch (error) {
     case "not_found":
       return pageNotFound(requestId);
@@ -63,6 +67,15 @@ function mergeErrorResponse(error: MergeErrorCode, requestId: string): Response 
     case "conflict":
       // Applying a Yjs update twice is harmless, so the caller just sends it again.
       return errorResponse("conflict", "The page is being written by others; send the update again", 409, requestId);
+    case "schema_too_new":
+      // KB-1: an app older than the page would delete blocks it cannot read.
+      return errorResponse(
+        PAGE_ERROR_CODES.SCHEMA_TOO_NEW,
+        "This page was edited with a newer version of Keeper; reload to edit it",
+        409,
+        requestId,
+        details,
+      );
     default:
       return unavailable(requestId);
   }
@@ -85,7 +98,10 @@ export async function handleGetDoc(ctx: RouteContext, pageId: Uuid): Promise<Res
     if (!doc.ok) return mergeErrorResponse(doc.error, requestId);
     // A page in the trash stays readable, so it can be looked at before it is
     // restored or deleted for good.
-    return successResponse({ state: bytesToBase64(doc.value.state), seq: doc.value.seq }, requestId);
+    return successResponse(
+      { state: bytesToBase64(doc.value.state), seq: doc.value.seq, schemaVersion: doc.value.schemaVersion },
+      requestId,
+    );
   });
 }
 
@@ -120,6 +136,20 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
     stateVector = decoded;
   }
 
+  // KB-1: the app's editor schema version. An app from before the field
+  // sends none and is taken as version 1, the version it was built with.
+  let clientSchemaVersion = 1;
+  if (body.schemaVersion !== undefined && body.schemaVersion !== null) {
+    if (
+      typeof body.schemaVersion !== "number" ||
+      !Number.isSafeInteger(body.schemaVersion) ||
+      body.schemaVersion < 1
+    ) {
+      return validationError(requestId, { schemaVersion: ["Must be a positive integer"] });
+    }
+    clientSchemaVersion = body.schemaVersion;
+  }
+
   if (!(await isAllowed(bindings, actor, orgId, "page.update", requestId, pageId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
@@ -130,8 +160,18 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
       agentConnectionId: actor.agent?.connectionId,
       via: actor.via,
     };
-    const merged = await mergeUpdate(executor, { orgId, pageId, update, stateVector, actor: mergeActor }, { repo });
-    if (!merged.ok) return mergeErrorResponse(merged.error, requestId);
+    const merged = await mergeUpdate(
+      executor,
+      { orgId, pageId, update, stateVector, actor: mergeActor, clientSchemaVersion },
+      { repo },
+    );
+    if (!merged.ok) {
+      const details =
+        merged.error === "schema_too_new"
+          ? { schemaVersion: merged.schemaVersion, clientSchemaVersion }
+          : {};
+      return mergeErrorResponse(merged.error, requestId, details);
+    }
     return successResponse(
       { seq: merged.value.seq, update: bytesToBase64(merged.value.update) },
       requestId,

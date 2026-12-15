@@ -14,6 +14,16 @@ spec:
     - default/keeper/contracts
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
+    - default/keeper/db
+    - default/keeper/db-migrate
+    - default/keeper/db-tests
+    - default/keeper/sdk
+    - default/keeper/contracts-tests
+    - default/keeper/meetings-worker
+    - default/keeper/mcp-worker
+    - packages/db/src/migrations/270_pages_schema_version/**
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-blocks/IMPLEMENTATION-STATUS.md
     - tasks/KB-1.TaskContract.yaml
     - pnpm-lock.yaml
   doneWhen:

@@ -147,6 +147,23 @@ export class PageInTrashError extends KeeperError {
   }
 }
 
+/**
+ * 409 `schema_too_new`: a document save from an app whose editor schema
+ * version is lower than the page's (KB-1). Nothing was merged. Not a
+ * `ConflictError`: sending it again cannot succeed; the app must reload.
+ */
+export class SchemaTooNewError extends KeeperError {
+  /** The page's schema version, when the server states it. */
+  readonly schemaVersion: number | null;
+
+  constructor(init: KeeperErrorInit) {
+    super(init);
+    this.name = "SchemaTooNewError";
+    const raw = init.envelope.details["schemaVersion"];
+    this.schemaVersion = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+  }
+}
+
 /** 409 `page_cycle`: a move that would put a page under itself or a descendant. */
 export class PageCycleError extends KeeperError {
   constructor(init: KeeperErrorInit) {
@@ -260,6 +277,8 @@ export async function decodeError(
       return new PageInTrashError(init);
     case PAGE_ERROR_CODES.PAGE_CYCLE:
       return new PageCycleError(init);
+    case PAGE_ERROR_CODES.SCHEMA_TOO_NEW:
+      return new SchemaTooNewError(init);
     case PAGE_ERROR_CODES.DOC_TOO_LARGE:
       return new DocTooLargeError(init);
     case PAGE_ERROR_CODES.FILE_TOO_LARGE:

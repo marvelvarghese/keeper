@@ -14,6 +14,7 @@ import {
   PageCycleError,
   PageInTrashError,
   RateLimitError,
+  SchemaTooNewError,
   UnauthenticatedError,
   UnsupportedMediaError,
   ValidationError,
@@ -298,6 +299,32 @@ describe("PagesClient — the document", () => {
     const { fetch, calls } = captureFetch(ok({ seq: 2, update: bytesToBase64(STATE) }));
     await client(fetch).pages.saveDoc(ORG, PAGE, { update: UPDATE });
     expect(bodyOf(calls[0]!)).toEqual({ update: bytesToBase64(UPDATE) });
+  });
+
+  it("getDoc returns the document's schema version, and 1 from a server that sends none (KB-1)", async () => {
+    const withVersion = captureFetch(ok({ state: bytesToBase64(STATE), seq: 4, schemaVersion: 3 }));
+    expect((await client(withVersion.fetch).pages.getDoc(ORG, PAGE)).schemaVersion).toBe(3);
+    const without = captureFetch(ok({ state: bytesToBase64(STATE), seq: 4 }));
+    expect((await client(without.fetch).pages.getDoc(ORG, PAGE)).schemaVersion).toBe(1);
+  });
+
+  it("saveDoc and pullDoc send the app's schema version when given (KB-1)", async () => {
+    const { fetch, calls } = captureFetch(ok({ seq: 2, update: "AAA=" }));
+    await client(fetch).pages.saveDoc(ORG, PAGE, { update: UPDATE, schemaVersion: 2 });
+    expect(bodyOf(calls[0]!)).toEqual({ update: bytesToBase64(UPDATE), schemaVersion: 2 });
+    await client(fetch).pages.pullDoc(ORG, PAGE, VECTOR, {}, 2);
+    expect(bodyOf(calls[1]!)).toEqual({ update: "AAA=", stateVector: bytesToBase64(VECTOR), schemaVersion: 2 });
+  });
+
+  it("a 409 schema_too_new is a SchemaTooNewError with the page's version, not a ConflictError", async () => {
+    const { fetch } = captureFetch(failure("schema_too_new", 409, { schemaVersion: 2, clientSchemaVersion: 1 }));
+    const err = await client(fetch)
+      .pages.saveDoc(ORG, PAGE, { update: UPDATE, schemaVersion: 1 })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SchemaTooNewError);
+    expect(err).not.toBeInstanceOf(ConflictError);
+    expect((err as SchemaTooNewError).code).toBe("schema_too_new");
+    expect((err as SchemaTooNewError).schemaVersion).toBe(2);
   });
 
   it("saveDoc never sends an Idempotency-Key, even when one is forced in", async () => {
