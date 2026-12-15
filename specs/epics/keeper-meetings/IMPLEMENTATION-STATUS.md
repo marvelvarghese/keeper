@@ -15,7 +15,7 @@ the code departed from `design.md`.
 | KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365) not started | |
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | | |
-| KG10 — your day, the meetings calendar and the library | in progress: KG-22 to KG-27 merged; KG-28 (your day) in review | #73, #74, #75, #77, #78, #79 |
+| KG10 — your day, the meetings calendar and the library | in progress: KG-22 to KG-28 merged; KG-29 (the day strip) in review | #73, #74, #75, #77, #78, #79, #80 |
 
 ## Verified on stage
 
@@ -747,3 +747,18 @@ the code departed from `design.md`.
   opens" turns the brief off (KG-25's `dayBrief`); Up next and Yesterday stay.
 - Departure from design.md: the route is `POST`, not `GET`, because the
   calendar is read by the app (KG-15) and its events are the request body.
+
+## KG-29 as built
+
+- `lib/day-strip.ts`: a pure scheduler. The free time is the working day
+  (08:00 to 18:00) from now on, rounded up to the quarter hour, between
+  today's timed events (declined and all-day ones left out; any event counts
+  as busy, with or without others). Each open to-do gets 30 minutes, late
+  ones first and then in list order, in the earliest gap long enough;
+  what does not fit today gets no slot.
+- Home → Today draws the hours, the events on top (one with other people
+  opens its notepad; past ones are dimmed), the suggested times underneath
+  and a red line at the time now. Choosing a suggested time picks out its
+  to-do in To do today and brings it into view; choosing it again lets go.
+- Nothing is written to the calendar. The strip is left out when there is
+  neither an event nor an open to-do.
