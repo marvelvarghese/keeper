@@ -5,6 +5,7 @@ import { Menu } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { useShortcutHint } from "@/lib/use-shortcut-hint";
+import { SyncIndicator } from "./sync-indicator";
 
 /**
  * The content area's top bar: 44px, transparent, the breadcrumb on the left
@@ -54,6 +55,7 @@ export function Topbar({
       <div ref={titleSlotRef} className="flex min-w-0 flex-1 items-center truncate px-1 text-sm">
         {title}
       </div>
+      <SyncIndicator />
       <div ref={actionsSlotRef} className="flex shrink-0 items-center gap-0.5 empty:hidden">
         {actions}
       </div>

@@ -2,11 +2,21 @@
 
 import * as React from "react";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
-import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { SessionProvider, useSession } from "@/lib/session";
+import { QueryClient, useQueryClient } from "@tanstack/react-query";
+import { PersistQueryClientProvider, type PersistedClient } from "@tanstack/react-query-persist-client";
+import { readStoredToken, SessionProvider, useSession } from "@/lib/session";
 import { ToastProvider } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { setAppConfig, type AppConfig } from "@/lib/app-config";
+import { appConfig, setAppConfig, type AppConfig } from "@/lib/app-config";
+import {
+  createOfflinePersister,
+  isPersistedQueryKey,
+  OFFLINE_CACHE_BUSTER,
+  OFFLINE_CACHE_MAX_AGE_MS,
+  readOfflineAccount,
+} from "@/lib/offline-cache";
+import { registerServiceWorker } from "@/lib/sw-register";
+import { syncStatus } from "@/lib/sync-status";
 
 const FINAL_CODES = new Set([
   "bad_request",
@@ -20,7 +30,7 @@ const FINAL_CODES = new Set([
 ]);
 
 function makeQueryClient(): QueryClient {
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: {
       queries: {
         // Stale-while-revalidate: cached data paints instantly on navigation
@@ -35,6 +45,53 @@ function makeQueryClient(): QueryClient {
       },
     },
   });
+  // KN-2: what is kept on the device must outlive the in-memory cache, or a
+  // page record unobserved for five minutes would be dropped from it too.
+  for (const key of [["workspaces"], ["profile"], ["pages"]]) {
+    client.setQueryDefaults(key, { gcTime: OFFLINE_CACHE_MAX_AGE_MS });
+  }
+  return client;
+}
+
+/** Whose device cache this browser may read: the person the stored token was seen to be. */
+function offlineAccount(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return readOfflineAccount(window.localStorage, appConfig().storagePrefix, readStoredToken());
+  } catch {
+    return null;
+  }
+}
+
+const persister = createOfflinePersister<PersistedClient>(offlineAccount);
+
+const persistOptions = {
+  persister,
+  maxAge: OFFLINE_CACHE_MAX_AGE_MS,
+  buster: OFFLINE_CACHE_BUSTER,
+  dehydrateOptions: {
+    shouldDehydrateQuery: (q: { queryKey: readonly unknown[]; state: { status: string } }) =>
+      q.state.status === "success" && isPersistedQueryKey(q.queryKey),
+  },
+};
+
+/**
+ * The service worker (production only) and the browser's online state for
+ * the top bar's indicator (KN-2).
+ */
+function OfflineWiring() {
+  React.useEffect(() => {
+    registerServiceWorker();
+    const update = () => syncStatus.setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+  return null;
 }
 
 /**
@@ -68,14 +125,15 @@ export function Providers({ config, children }: { config: AppConfig; children: R
     // The theme follows the system; light when the system does not say. A
     // choice made in Settings (Light / Dark) is remembered by next-themes.
     <NextThemesProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-      <QueryClientProvider client={queryClient}>
+      <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
         <SessionProvider>
           <CacheResetOnAuthChange />
+          <OfflineWiring />
           <ToastProvider>
             <TooltipProvider delayDuration={400}>{children}</TooltipProvider>
           </ToastProvider>
         </SessionProvider>
-      </QueryClientProvider>
+      </PersistQueryClientProvider>
     </NextThemesProvider>
   );
 }

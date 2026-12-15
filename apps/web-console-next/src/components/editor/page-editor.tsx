@@ -20,8 +20,9 @@ import {
 import { PAGE_DOC_FRAGMENT } from "@saas/contracts/pages";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { REMOTE_ORIGIN, type DocSyncStatus, type ReadOnlyReason } from "@/lib/doc-sync";
+import { type DocSyncStatus, type ReadOnlyReason } from "@/lib/doc-sync";
 import { loadSeededDoc } from "@/lib/doc-seed";
+import { bindLocalDoc, localDocName, openPageDoc, type LocalDoc } from "@/lib/local-doc";
 import { isEmptyParagraphBlock, parseBareHttpUrl } from "@/lib/bookmark";
 import { createFileUrlCache, validateUploadSize } from "@/lib/files";
 import { blocksHaveText } from "@/lib/meetings/meeting-flow";
@@ -42,9 +43,11 @@ import { EDIT_FLOWCHART_EVENT, type EditFlowchartDetail } from "./mermaid-previe
 /**
  * The page's block editor: BlockNote bound to the page's Yjs document.
  *
- * The document is loaded from the server first and the editor is created on
- * it; nothing is ever created locally (every page is seeded server-side with
- * its one root, and two writers each creating a root would leave two). The
+ * The document is opened before the editor is created on it: the device's
+ * copy first (y-indexeddb, KN-2), then the server's, merged; with no server,
+ * the device's copy alone, and "Not available offline" when the device has
+ * none. Nothing is ever created locally (every page is seeded server-side
+ * with its one root, and two writers each creating a root would leave two). The
  * schema (./schema.tsx) is built from `@saas/blocks`, the same declarations
  * pages-worker's server editor is built from (KB-1): a block type the browser
  * knows and the server does not would vanish from the projection, and one the
@@ -72,6 +75,8 @@ export interface PageEditorProps {
   editable: boolean;
   /** Shown to collaborators (KP3); required by BlockNote's collaboration. */
   userName: string;
+  /** The signed-in person: whose device copy the document is kept in (KN-2). */
+  userId?: string | undefined;
   onStatus: (status: DocSyncStatus) => void;
   onReadOnly: (reason: ReadOnlyReason) => void;
   /** The slash menu's "Page": make a child page; the editor links to it. */
@@ -124,27 +129,53 @@ interface FailedUpload {
   retrying: boolean;
 }
 
+type Loaded =
+  | { doc: Y.Doc; tooNew: boolean; local: LocalDoc | null; pending: Uint8Array | null }
+  | { error: true }
+  | { unavailable: true }
+  | null;
+
+/** With a copy on the device, how long the server may take before the copy opens alone. */
+const SERVER_WAIT_MS = 4000;
+
 export default function PageEditor(props: PageEditorProps) {
   const { client } = useSession();
   const { orgId, pageId } = props;
-  const [loaded, setLoaded] = React.useState<{ doc: Y.Doc; tooNew: boolean } | { error: true } | null>(null);
+  const [loaded, setLoaded] = React.useState<Loaded>(null);
   const [attempt, setAttempt] = React.useState(0);
+  // Whose device copy: read when the page opens. A profile that arrives later
+  // does not reopen the page; the next visit keeps it.
+  const userIdRef = React.useRef(props.userId);
+  userIdRef.current = props.userId;
 
   React.useEffect(() => {
     let alive = true;
     setLoaded(null);
-    loadSeededDoc(client.pages, orgId, pageId)
-      .then(({ state, schemaVersion }) => {
+    const doc = new Y.Doc();
+    const userId = userIdRef.current;
+    const local =
+      userId && typeof indexedDB !== "undefined" ? bindLocalDoc(localDocName(userId, orgId, pageId), doc) : null;
+    openPageDoc({ doc, local, load: () => loadSeededDoc(client.pages, orgId, pageId), serverWaitMs: SERVER_WAIT_MS })
+      .then((opened) => {
         if (!alive) return;
-        const doc = new Y.Doc();
-        Y.applyUpdate(doc, state, REMOTE_ORIGIN);
-        setLoaded({ doc, tooNew: isDocTooNewForApp(schemaVersion) });
+        if (opened.kind === "unavailable") setLoaded({ unavailable: true });
+        else setLoaded({ doc, local, pending: opened.pending, tooNew: isDocTooNewForApp(opened.schemaVersion) });
       })
       .catch(() => alive && setLoaded({ error: true }));
     return () => {
       alive = false;
+      void local?.destroy();
     };
   }, [client, orgId, pageId, attempt]);
+
+  // Not loaded for want of a network: try again once it is back.
+  const failed = loaded !== null && ("error" in loaded || "unavailable" in loaded);
+  React.useEffect(() => {
+    if (!failed) return;
+    const retry = () => setAttempt((n) => n + 1);
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [failed]);
 
   // KB-1: a page written by a newer app opens read-only, before any save.
   const tooNew = loaded !== null && "doc" in loaded && loaded.tooNew;
@@ -154,6 +185,9 @@ export default function PageEditor(props: PageEditorProps) {
   }, [tooNew, onReadOnly]);
 
   if (loaded === null) return <EditorSkeleton />;
+  if ("unavailable" in loaded) {
+    return <p className="text-sm text-faint">Not available offline</p>;
+  }
   if ("error" in loaded) {
     return (
       <div className="flex items-center gap-3 text-sm text-faint" role="alert">
@@ -168,7 +202,16 @@ export default function PageEditor(props: PageEditorProps) {
       </div>
     );
   }
-  return <LoadedEditor key={pageId} doc={loaded.doc} {...props} editable={props.editable && !loaded.tooNew} />;
+  return (
+    <LoadedEditor
+      key={pageId}
+      doc={loaded.doc}
+      local={loaded.local}
+      pending={loaded.pending}
+      {...props}
+      editable={props.editable && !loaded.tooNew}
+    />
+  );
 }
 
 function EditorSkeleton() {
@@ -183,6 +226,9 @@ function EditorSkeleton() {
 
 function LoadedEditor({
   doc,
+  local,
+  pending,
+  userId,
   orgId,
   pageId,
   editable,
@@ -193,7 +239,7 @@ function LoadedEditor({
   onSubpageLinked,
   handleRef,
   onHasText,
-}: PageEditorProps & { doc: Y.Doc }) {
+}: PageEditorProps & { doc: Y.Doc; local: LocalDoc | null; pending: Uint8Array | null }) {
   const { resolvedTheme } = useTheme();
   const { client } = useSession();
   const { toast } = useToast();
@@ -310,7 +356,7 @@ function LoadedEditor({
     [client, editor, orgId, pageId],
   );
 
-  const sync = useDocSync({ orgId, pageId, doc, enabled: editable, onStatus, onReadOnly });
+  const sync = useDocSync({ orgId, pageId, doc, enabled: editable, onStatus, onReadOnly, local, pending, userId });
 
   React.useImperativeHandle(
     handleRef,
