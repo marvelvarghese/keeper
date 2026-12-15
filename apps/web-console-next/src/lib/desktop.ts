@@ -18,8 +18,10 @@
  *               to `QUICK_NOTE_DONE_PATH`, which the shell intercepts (the
  *               navigation never happens) and answers by closing the window.
  *
- * The remote page is given no Tauri command at all, so a script on it can do
- * nothing native.
+ * The remote page is given one narrow grant (keeper-meetings KG-11): the
+ * shell's `audio_*` commands and listening to events, in the main window on
+ * the app's own origin only (lib/meetings/native-capture.ts). Nothing else
+ * native: no file system, shell, http or other plugin.
  *
  * Dependency-free, so it is unit-tested without a DOM.
  */

@@ -23,7 +23,8 @@ on:
     tags:
       - "desktop-v*"
   # A pull request that touches the desktop app compiles and tests the Rust
-  # (Linux only, no bundles): the orun pipeline does not build Rust.
+  # on Linux, macOS and Windows (no bundles): the orun pipeline does not
+  # build Rust.
   pull_request:
     paths:
       - "apps/desktop/**"
@@ -47,25 +48,39 @@ env:
 
 jobs:
   check:
-    name: check (cargo check + test, Linux)
+    # keeper-audio's capture code is per platform (ScreenCaptureKit on macOS,
+    # WASAPI loopback on Windows, ALSA on Linux), so each OS compiles and
+    # tests its own (keeper-meetings KG-11).
+    name: check (cargo check + test, ${{ matrix.os }})
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v6
-      - name: Linux build dependencies (WebKitGTK)
+      - name: Linux build dependencies (WebKitGTK, ALSA)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          key: check-${{ matrix.os }}
+      # libopus is built from source with cmake (opusic-sys `bundled`); every
+      # runner image has cmake.
       - name: cargo check
         working-directory: apps/desktop/src-tauri
-        run: cargo check --all-targets
+        run: cargo check --workspace --all-targets
       - name: cargo test
         working-directory: apps/desktop/src-tauri
-        run: cargo test
+        run: cargo test --workspace
 
   build:
     name: build (${{ matrix.name }})
@@ -74,14 +89,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macos-arm64
+          # One universal (arm64 + x64) build: this account gets one macOS
+          # runner at a time, and two macOS jobs left one queued until it was
+          # cancelled. tauri-action finds the bundles under
+          # target/universal-apple-darwin/release/bundle/ from --target, and
+          # names the artefacts memorize-macos-universal-<bundle>.
+          - name: macos-universal
             runner: macos-latest
-            rust_targets: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin
-          - name: macos-x64
-            runner: macos-latest
-            rust_targets: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: --target universal-apple-darwin
           - name: linux-x64
             # 22.04: the oldest glibc still supported, so the AppImage and
             # .deb run on more distributions. WebKitGTK 4.1 is from apt below.
@@ -97,11 +113,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Linux build dependencies (WebKitGTK)
+      - name: Linux build dependencies (WebKitGTK, ALSA)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libasound2-dev
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -129,7 +145,7 @@ jobs:
         working-directory: apps/desktop/src-tauri
         env:
           KEEPER_APP_URL: ${{ inputs.app_url }}
-        run: cargo test
+        run: cargo test --workspace
 
       - name: Build
         id: tauri

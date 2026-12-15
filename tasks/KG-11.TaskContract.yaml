@@ -11,6 +11,7 @@ spec:
     - ".github/workflows/desktop.yml"
     - "docs/keeper/STATE.md"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-offline/IMPLEMENTATION-STATUS.md"
     - "tasks/KG-11.TaskContract.yaml"
   doneWhen:
     - "keeper-audio captures system audio and mic via ScreenCaptureKit on macOS 13+ and WASAPI loopback on Windows"

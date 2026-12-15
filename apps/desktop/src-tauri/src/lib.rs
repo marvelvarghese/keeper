@@ -12,11 +12,24 @@
 //! - the main window remembers its size and place;
 //! - the title bar is the system's.
 //!
-//! SECURITY. The pages are remote, so they are given nothing native: no
-//! capability names these windows, no command is registered, and
-//! `withGlobalTauri` is off. A script on the page cannot reach the file
-//! system, a shell or any plugin. Everything native is driven from Rust.
+//! - native recording (keeper-meetings KG-11, `audio.rs`): the mic and the
+//!   call's audio through the `keeper-audio` crate, chunks kept on disk until
+//!   the page has uploaded them.
+//!
+//! SECURITY. The pages are remote. KN-6 gave them nothing native; KG-11
+//! supersedes that with one narrow grant: the `keeper-audio` capability,
+//! added at start, lets the MAIN window call the seven `audio_*` commands
+//! and listen to events, and only while it shows the app's own origin
+//! (`remote.urls` = `<app origin>/*`, `local` off). The quick-note window,
+//! any other site the main window navigates to, and the bundled placeholder
+//! get nothing. The commands are declared to the ACL (build.rs), so none is
+//! callable without the capability. There is no fs, shell, http or other
+//! plugin permission, and `withGlobalTauri` stays off (the page calls through
+//! `__TAURI_INTERNALS__`, which Tauri injects into every page; the ACL, not
+//! the injection, is the gate). Everything else native is driven from Rust.
 
+#[cfg(desktop)]
+mod audio;
 mod links;
 
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -153,10 +166,40 @@ pub fn run() {
             );
     }
 
+    #[cfg(desktop)]
+    {
+        builder = builder.invoke_handler(tauri::generate_handler![
+            audio::audio_start,
+            audio::audio_stop,
+            audio::audio_status,
+            audio::audio_pending_chunks,
+            audio::audio_chunk_bytes,
+            audio::audio_chunk_done,
+            audio::audio_wipe,
+        ]);
+    }
+
     builder
         .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
             use tauri_plugin_deep_link::DeepLinkExt;
+
+            // Native recording (KG-11): the outbox under the app's data
+            // directory, and the one capability the page gets.
+            #[cfg(desktop)]
+            {
+                match app.path().app_data_dir() {
+                    Ok(dir) => {
+                        app.manage(audio::AudioState::new(dir.join("audio")));
+                        let origin = base.origin().ascii_serialization();
+                        if let Err(err) = app.add_capability(audio::capability(&origin, MAIN_LABEL)) {
+                            // The page then sees no native recording and uses the browser's.
+                            eprintln!("memorize: native recording is off: {err}");
+                        }
+                    }
+                    Err(err) => eprintln!("memorize: no data directory, native recording is off: {err}"),
+                }
+            }
 
             // Linux and Windows learn the scheme from the installer; this also
             // covers an AppImage and a development run.

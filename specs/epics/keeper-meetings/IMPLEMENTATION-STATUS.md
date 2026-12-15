@@ -10,7 +10,7 @@ the code departed from `design.md`.
 | KG2 — the live transcript | in progress: KG-6 (the live session, server side) merged; KG-7 (the app panel) in review | #47 |
 | KG3 — templates and agents | ✅ on stage 2026-12-15 (KG-8 templates, KG-9 MCP tools); a real Enhance with a template waits on the LLM key | #42, #43, #45, #46 |
 | KG4 — record offline | KG-10 in review: create, record, stop and enhance offline through the outbox; stage check after merge | |
-| KG5 — the desktop app records calls | | |
+| KG5 — the desktop app records calls | in progress: KG-11 (native capture, `keeper-audio`) in review — compiled and unit-tested by CI only; a real Zoom/Teams call on macOS and Windows not yet recorded | |
 | KG6 — the phone app | | |
 | KG7 — the calendar | | |
 | KG8 — ask your meetings | | |
@@ -353,6 +353,94 @@ the code departed from `design.md`.
 - **KG-7 — states.** The socket's states are connecting, live, reconnecting,
   offline and ended (stop, or 4000 from the server); offline says why
   (`unavailable`, `gave_up`, `revoked`, `refused`, `max_duration`, `idle`).
+- **KG-11 — the page gets IPC (supersedes keeper-offline KN-6's "no IPC").**
+  The hosted page must start and stop native capture and receive chunks, so
+  the shell adds one capability at start (`keeper-audio`, `src/lib.rs`,
+  `src/audio.rs`): window `main` only, `remote.urls` = `<build's app
+  origin>/*` only, `local: false`; permissions `allow-audio-start`, `-stop`,
+  `-status`, `-pending-chunks`, `-chunk-bytes`, `-chunk-done`, `-wipe` and
+  `core:event:allow-listen`/`allow-unlisten`. It is added at run time
+  because the origin is the build's `KEEPER_APP_URL`, which a static
+  capability file cannot name. The seven commands are declared to the ACL in
+  `build.rs` (`AppManifest::commands`), so with an app manifest present
+  Tauri checks every app command against a capability (and recent Tauri
+  refuses custom commands from a remote origin without one anyway).
+  `withGlobalTauri` stays off: Tauri 2 injects `__TAURI_INTERNALS__` into
+  every page whatever that setting, and the ACL — not the injection — is the
+  gate; the page calls `invoke` and the event plugin's `listen`/`unlisten`
+  through it (no `@tauri-apps/api` dependency, no lockfile change). Why it is
+  safe: the commands take only a meeting id (`mtg_<32 hex>`, checked before
+  it becomes a path), a seq (a number) and booleans; they can read and delete
+  only the chunks under `<app data>/audio/`, start the mic (the OS shows its
+  indicator and asks permission) and system audio (macOS asks for Screen
+  Recording); the quick-note window, the bundled placeholder and any other
+  site the main window navigates to get nothing; there is no fs, shell, http
+  or other plugin permission and the page cannot emit events to Rust. A
+  script injected into the app's own origin could start a recording — the
+  same power it already has over `getUserMedia` in a browser that granted
+  the mic — and the recording indicator shows.
+- **KG-11 — a hand-written WebM, not a crate.** Each chunk is written in one
+  go once its 30 s are encoded, so every EBML size is known; `webm.rs` writes
+  the EBML header, Info (1 ms scale, Duration), one Opus track
+  (CodecPrivate = OpusHead, CodecDelay = pre-skip, SeekPreRoll 80 ms,
+  48 kHz/1 ch) and 5 s clusters of SimpleBlocks (one 20 ms packet each). No
+  SeekHead or Cues. Chosen over Ogg/Opus (which the server also accepts) so
+  the server sees exactly the browser's container (contract: "Opus WebM");
+  the layout was checked here with a Python mirror of `webm.rs` fed
+  libopus packets: ffprobe reads `matroska,webm`, opus, 30.000 s, and ffmpeg
+  decodes it without error. Opus is libopus through the `opus` crate
+  (opusic-sys builds it from source with cmake), 16 kHz mono, VoIP mode,
+  32 kb/s, 20 ms frames — the browser's rate and bit rate. Chunk rotation is
+  by sample count (exactly 480 000 samples), so durations are exact; the last
+  frame of a chunk is zero-padded and the file's Duration is the real length.
+- **KG-11 — the mixer is paced by the wall clock.** Each source resamples to
+  16 kHz on its own audio thread into its own buffer; a mixer thread running
+  100 ms behind the clock takes the same count from each every 20 ms and sums
+  them (silence for a source that has none; a source more than 300 ms ahead
+  loses its oldest samples). Resampling is linear with a moving-average
+  pre-filter when decimating ≥ 2× (48 → 16 kHz: 3 taps), not `rubato`.
+- **KG-11 — system audio per OS.** macOS: ScreenCaptureKit (`screencapturekit`
+  pinned `=12.0.2`), a display filter, audio only at 16 kHz mono, this
+  process's audio excluded; permission through `CGPreflightScreenCaptureAccess`
+  / `CGRequestScreenCaptureAccess`; macOS applies a new grant only after the
+  app restarts, so the first recording after granting is mic-only with a note
+  saying so. Windows: WASAPI loopback on the default output device through
+  cpal 0.15 (an input stream on a render device) — a call app playing to a
+  non-default device is not heard. Linux: an ALSA-visible input whose name
+  says "monitor", else `unsupported` and mic only (best effort, design §8).
+  `bundle.macOS.minimumSystemVersion` is now 13.0 (ScreenCaptureKit audio).
+- **KG-11 — the live transcript is fed from the shell.** Beside the chunks the
+  shell emits `audio://pcm` events (250 ms PCM16LE frames, base64) that the
+  page sends to the live socket exactly as the browser's worklet frames
+  (KG-7), and from which the meter reads its level. Not in the task's list of
+  events; it uses the same `core:event:allow-listen` permission, so it widens
+  nothing.
+- **KG-11 — the disk outbox hands chunks to the browser chunks' path.** On
+  each `audio://chunk` the page reads the bytes (`audio_chunk_bytes`) and adds
+  them to the same `UploadQueue` as the browser's chunks, so KG-10's rules
+  apply unchanged: straight up online, else the audio store plus an
+  `audio.upload` op (offline, on a network error, before the create lands),
+  Stop and Enhance queued behind. `audio_chunk_done` is called only once a
+  chunk is safe: an upload answered 2xx, or the chunk and its op both kept
+  (KG-10's `spill` resolved); a refused upload or a full device leaves it on
+  the shell's disk. A recording's start hands over chunks left
+  on disk for that meeting first; Stop sweeps `audio_pending_chunks` after
+  `audio_stop` so a final chunk whose event was lost is still sent. Chunks of
+  a meeting never recorded again stay on disk until sign-out
+  (`audio_wipe` in `useSignOut`, after KG-10's wipe of the audio database).
+- **KG-11 — Stop and "Include the call's audio".** Inside the desktop app the
+  meeting bar's checkbox reads "Include the call's audio" (the browser's
+  "Share a tab's audio"), the status line "Mic and call". On macOS the first
+  recording with it explains Screen Recording first ("Memorize needs Screen
+  Recording permission to hear the call's audio. macOS will ask next."), once
+  per device.
+- **KG-11 — not verified on a machine.** No Rust toolchain here: the crate's
+  unit tests (mixer, resampler, chunk rotation, Opus round trip through the
+  WebM writer, outbox, recorder) and the per-OS capture code are compiled and
+  run by the PR `check` job on Ubuntu, macOS and Windows. A real call (Zoom
+  or Teams) recorded on macOS and Windows, the permission prompts, and a
+  chunk transcribed by the unchanged server are for a person with the built
+  app (the contract's last "done when").
 - **KG-6 — limits.** A session closes after 4 h and after 2 min without
   audio; more than six windows waiting drops the oldest (`behind`). The DO is
   SQLite-backed (`new_sqlite_classes`), as api-edge's rate limiter.

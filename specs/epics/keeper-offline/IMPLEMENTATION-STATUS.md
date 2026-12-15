@@ -335,6 +335,16 @@ remain for real devices on stage.
   to `/quick-note/done`, which the shell intercepts (`on_navigation`) and
   answers by closing its window. Strictly less than the brief's
   "`remote.urls` limited to the app origin".
+  **Superseded by keeper-meetings KG-11:** native recording needs the page to
+  start and stop capture and receive chunks, so the shell now grants exactly
+  the brief's shape, and no more: one capability (`keeper-audio`, added at
+  start in `src-tauri/src/lib.rs`) for the main window, `remote.urls` = the
+  build's app origin only, `local: false`, granting the seven `audio_*`
+  commands (declared to the ACL in `build.rs`) and
+  `core:event:allow-listen`/`allow-unlisten` — no fs, shell, http or other
+  plugin, no `emit`. `withGlobalTauri` stays off; the page invokes through
+  `__TAURI_INTERNALS__`. The quick-note window still gets nothing. See
+  keeper-meetings IMPLEMENTATION-STATUS and `apps/desktop/README.md`.
 - **Detection** reads `window.__TAURI_INTERNALS__` (Tauri 2 injects it into
   every page) or `window.__KEEPER_DESKTOP__` (the shell's own initialization
   script); `window.__TAURI__` also counts, but is absent with
@@ -366,4 +376,5 @@ remain for real devices on stage.
   domain (`.rebrand/values.json` `productdomain` is empty). Settle it before
   KN-7: signing and the WebView's data directory hang on it.
 - **Window links to other sites** open in the window; no "open in browser"
-  without giving the page IPC.
+  without giving the page IPC. (KG-11's capability does not reach another
+  site the window navigates to: its `remote.urls` is the app's origin only.)
