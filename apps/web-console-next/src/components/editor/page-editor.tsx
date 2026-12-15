@@ -24,6 +24,7 @@ import { REMOTE_ORIGIN, type DocSyncStatus } from "@/lib/doc-sync";
 import { loadSeededDoc } from "@/lib/doc-seed";
 import { isEmptyParagraphBlock, parseBareHttpUrl } from "@/lib/bookmark";
 import { createFileUrlCache, validateUploadSize } from "@/lib/files";
+import { blocksHaveText } from "@/lib/meetings/meeting-flow";
 import { MERMAID_LANGUAGE, MERMAID_STARTER, mermaidFromPaste } from "@/lib/mermaid";
 import {
   flowchartBlockText,
@@ -57,6 +58,11 @@ import { EDIT_FLOWCHART_EVENT, type EditFlowchartDetail } from "./mermaid-previe
 export interface PageEditorHandle {
   /** Put the caret at the start of the first block. */
   focusStart: () => void;
+  /**
+   * Pull the server's copy of the document now (KG-5: after Enhance wrote
+   * to the page), so the new blocks show without a reload.
+   */
+  refresh: () => Promise<void>;
 }
 
 export interface PageEditorProps {
@@ -72,6 +78,8 @@ export interface PageEditorProps {
   /** Called after the link to a new child page is in the document. */
   onSubpageLinked: (href: string) => void;
   handleRef?: React.Ref<PageEditorHandle>;
+  /** Told whether the page holds any text, on load and after each change (KG-5: Enhance). */
+  onHasText?: (hasText: boolean) => void;
 }
 
 /** Slash menu entries this release does not offer. */
@@ -176,6 +184,7 @@ function LoadedEditor({
   onCreateSubpage,
   onSubpageLinked,
   handleRef,
+  onHasText,
 }: PageEditorProps & { doc: Y.Doc }) {
   const { resolvedTheme } = useTheme();
   const { client } = useSession();
@@ -293,7 +302,7 @@ function LoadedEditor({
     [client, editor, orgId, pageId],
   );
 
-  useDocSync({ orgId, pageId, doc, enabled: editable, onStatus, onReadOnly });
+  const sync = useDocSync({ orgId, pageId, doc, enabled: editable, onStatus, onReadOnly });
 
   React.useImperativeHandle(
     handleRef,
@@ -303,9 +312,30 @@ function LoadedEditor({
         editor.focus();
         if (first) editor.setTextCursorPosition(first, "start");
       },
+      refresh: sync.refresh,
     }),
-    [editor],
+    [editor, sync],
   );
+
+  // Whether the page has notes, for the meeting panel's Enhance.
+  const onHasTextRef = React.useRef(onHasText);
+  onHasTextRef.current = onHasText;
+  React.useEffect(() => {
+    if (!onHasTextRef.current) return;
+    let last: boolean | null = null;
+    const report = () => {
+      const has = blocksHaveText(editor.document as Parameters<typeof blocksHaveText>[0]);
+      if (has !== last) {
+        last = has;
+        onHasTextRef.current?.(has);
+      }
+    };
+    report();
+    const off = editor.onChange(report);
+    return () => {
+      if (typeof off === "function") off();
+    };
+  }, [editor]);
 
   const getItems = React.useCallback(
     async (query: string) => {

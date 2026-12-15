@@ -187,6 +187,19 @@ export class DocSync {
     return this.send(opts);
   }
 
+  /**
+   * Ask the server now for what this document lacks, without waiting for the
+   * next pull: after a write made elsewhere that this tab should show at once
+   * (KG-5: Enhance appends its notes on the server). Works while hidden and
+   * while edits are queued (merging is order-free); content is never created
+   * here, only received.
+   */
+  refresh(): Promise<void> {
+    if (this.halted || this.disposed) return Promise.resolve();
+    this.clearPull();
+    return this.pull(true);
+  }
+
   /** Stop listening and stop every timer. Anything in flight still lands. */
   dispose(): void {
     if (this.disposed) return;
@@ -329,9 +342,10 @@ export class DocSync {
     this.setStatus(status);
   }
 
-  private async pull(): Promise<void> {
-    if (this.halted || this.disposed || !this.visible) return;
-    if (this.inFlight || this.queue.length > 0) return; // a save pulls too
+  private async pull(force = false): Promise<void> {
+    if (this.halted || this.disposed) return;
+    if (!force && !this.visible) return;
+    if (!force && (this.inFlight || this.queue.length > 0)) return; // a save pulls too
     try {
       const answer = await this.client.pull(Y.encodeStateVector(this.doc));
       this.apply(answer.update);

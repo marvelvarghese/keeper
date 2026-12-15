@@ -1,0 +1,223 @@
+/**
+ * Audio capture for a meeting (KG-5), in the browser: the microphone and,
+ * when asked, a shared tab's audio, mixed into one mono stream.
+ *
+ *   getUserMedia(mic) ──────────────┐
+ *                                   ├─▶ AudioContext (16 kHz where the browser
+ *   getDisplayMedia(tab, audio) ────┘    allows it) ─▶ mono destination ─▶ MediaRecorder
+ *        (its video track is stopped at once)
+ *
+ * The destination node sums its inputs, so the mix needs no worklet; it is
+ * one channel (`channelCount = 1`, explicit down-mix). A browser that cannot
+ * join a stream to a 16 kHz context (Firefox refuses mixed sample rates)
+ * gets a context at its own rate; Opus encodes either.
+ *
+ * This file touches the DOM and is not unit-tested; the rules it uses live
+ * in meeting-flow.ts, and the chunking and uploads in chunk-recorder.ts and
+ * upload-queue.ts, which are.
+ */
+
+import type { RecorderLike } from "./chunk-recorder";
+import { canShareTabAudio, pickRecordingType } from "./meeting-flow";
+
+/** The rate the mix runs at where the browser allows it. */
+export const MIX_SAMPLE_RATE = 16_000;
+
+/** Opus at this rate keeps a 30-second chunk near 120 KB. */
+export const AUDIO_BITS_PER_SECOND = 32_000;
+
+export interface Capture {
+  /** The mixed, mono stream to record. */
+  stream: MediaStream;
+  /** The format the recorders write. */
+  contentType: string;
+  /** True when a tab's audio is in the mix. */
+  hasTabAudio: boolean;
+  /** The input level, 0..1, read when asked (for the meter). */
+  level(): number;
+  /** Called when the shared tab stops sharing (the browser's own Stop sharing). */
+  onTabEnded(fn: () => void): void;
+  /** Stop every track and close the context. Safe to call twice. */
+  release(): void;
+}
+
+export type CaptureErrorCode =
+  /** This browser cannot record Opus at all. */
+  | "unsupported"
+  /** The person (or the browser's settings) refused the microphone. */
+  | "mic-denied"
+  /** There is no microphone. */
+  | "no-mic"
+  /** Something else went wrong while starting. */
+  | "failed";
+
+export class CaptureError extends Error {
+  constructor(
+    readonly code: CaptureErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "CaptureError";
+  }
+}
+
+/** The line to show for a capture error. */
+export function captureErrorText(code: CaptureErrorCode): string {
+  switch (code) {
+    case "unsupported":
+      return "This browser can't record audio.";
+    case "mic-denied":
+      return "Allow the microphone to record.";
+    case "no-mic":
+      return "No microphone found.";
+    case "failed":
+      return "Couldn't start recording.";
+  }
+}
+
+/** What this browser can do, asked once when the panel mounts. */
+export function recordingSupport(): { contentType: string | null; tabAudio: boolean } {
+  if (typeof window === "undefined") return { contentType: null, tabAudio: false };
+  const hasMedia = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+  const Recorder = (window as { MediaRecorder?: typeof MediaRecorder }).MediaRecorder;
+  const contentType =
+    hasMedia && Recorder && typeof window.AudioContext === "function"
+      ? pickRecordingType((t) => Recorder.isTypeSupported(t))
+      : null;
+  const tabAudio = canShareTabAudio({
+    hasGetDisplayMedia: typeof navigator.mediaDevices?.getDisplayMedia === "function",
+    userAgent: navigator.userAgent,
+  });
+  return { contentType, tabAudio };
+}
+
+function micError(err: unknown): CaptureError {
+  const name = (err as { name?: string } | null)?.name;
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return new CaptureError("mic-denied", "Microphone permission was refused");
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") {
+    return new CaptureError("no-mic", "No microphone");
+  }
+  return new CaptureError("failed", "Could not open the microphone");
+}
+
+function makeContext(): AudioContext {
+  try {
+    return new AudioContext({ sampleRate: MIX_SAMPLE_RATE });
+  } catch {
+    return new AudioContext();
+  }
+}
+
+/**
+ * Open the mic (and, with `shareTab`, ask for a tab), and mix them. A tab
+ * the person declines to share is not an error: recording goes on with the
+ * mic alone (`hasTabAudio` false).
+ */
+export async function startCapture(opts: { shareTab: boolean }): Promise<Capture> {
+  const { contentType } = recordingSupport();
+  if (!contentType) throw new CaptureError("unsupported", "No Opus recorder in this browser");
+
+  const tracks: MediaStreamTrack[] = [];
+  let mic: MediaStream;
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    });
+  } catch (err) {
+    throw micError(err);
+  }
+  tracks.push(...mic.getTracks());
+
+  let tab: MediaStream | null = null;
+  if (opts.shareTab && typeof navigator.mediaDevices.getDisplayMedia === "function") {
+    try {
+      const display = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+      // Only the audio is wanted; video is asked for because browsers require it.
+      for (const v of display.getVideoTracks()) v.stop();
+      const audio = display.getAudioTracks();
+      tracks.push(...audio);
+      if (audio.length > 0) tab = new MediaStream(audio);
+    } catch {
+      // Declined or cancelled: the mic alone.
+    }
+  }
+
+  let ctx = makeContext();
+  const connect = (context: AudioContext) => {
+    const destination = context.createMediaStreamDestination();
+    destination.channelCount = 1;
+    destination.channelCountMode = "explicit";
+    destination.channelInterpretation = "speakers";
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 512;
+    const micSource = context.createMediaStreamSource(mic);
+    micSource.connect(destination);
+    micSource.connect(analyser);
+    if (tab) {
+      const tabSource = context.createMediaStreamSource(tab);
+      tabSource.connect(destination);
+      tabSource.connect(analyser);
+    }
+    return { destination, analyser };
+  };
+
+  let graph: ReturnType<typeof connect>;
+  try {
+    graph = connect(ctx);
+  } catch {
+    // Firefox: "Connecting AudioNodes from AudioContexts with different sample-rate".
+    void ctx.close().catch(() => undefined);
+    ctx = new AudioContext();
+    try {
+      graph = connect(ctx);
+    } catch {
+      for (const t of tracks) t.stop();
+      void ctx.close().catch(() => undefined);
+      throw new CaptureError("failed", "Could not mix the audio");
+    }
+  }
+  if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
+
+  const samples = new Uint8Array(graph.analyser.fftSize);
+  let released = false;
+  const tabEnded: Array<() => void> = [];
+  for (const t of tab?.getAudioTracks() ?? []) {
+    t.addEventListener("ended", () => tabEnded.forEach((fn) => fn()));
+  }
+
+  return {
+    stream: graph.destination.stream,
+    contentType,
+    hasTabAudio: tab !== null,
+    level() {
+      if (released) return 0;
+      graph.analyser.getByteTimeDomainData(samples);
+      let sum = 0;
+      for (const v of samples) {
+        const x = (v - 128) / 128;
+        sum += x * x;
+      }
+      // RMS, scaled so ordinary speech reaches the upper half.
+      return Math.min(1, Math.sqrt(sum / samples.length) * 4);
+    },
+    onTabEnded(fn) {
+      tabEnded.push(fn);
+    },
+    release() {
+      if (released) return;
+      released = true;
+      for (const t of tracks) t.stop();
+      for (const t of graph.destination.stream.getTracks()) t.stop();
+      void ctx.close().catch(() => undefined);
+    },
+  };
+}
+
+/** A MediaRecorder on the mixed stream, in the chosen format, seen through the slice ChunkRecorder uses. */
+export function createMediaRecorder(stream: MediaStream, contentType: string): RecorderLike {
+  const recorder = new MediaRecorder(stream, { mimeType: contentType, audioBitsPerSecond: AUDIO_BITS_PER_SECOND });
+  // Its handlers take a BlobEvent, which carries `data` as RecorderLike's do.
+  return recorder as unknown as RecorderLike;
+}

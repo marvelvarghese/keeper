@@ -20,8 +20,8 @@ describe("routes", () => {
 describe("buildSidebarNav", () => {
   const nav = buildSidebarNav("acme", { canInvite: true });
 
-  it("is Search and Home above the page tree, Settings and Invite members below it", () => {
-    expect(nav.top.map((i) => i.label)).toEqual(["Search", "Home"]);
+  it("is Search, Home and New meeting above the page tree, Settings and Invite members below it", () => {
+    expect(nav.top.map((i) => i.label)).toEqual(["Search", "Home", "New meeting"]);
     expect(nav.bottom.map((i) => i.label)).toEqual(["Settings", "Invite members"]);
   });
 
@@ -30,9 +30,9 @@ describe("buildSidebarNav", () => {
     expect(links).toEqual([{ id: "home", kind: "link", label: "Home", icon: "home", href: "/w/acme/home" }]);
   });
 
-  it("makes search, settings and inviting things the frame opens", () => {
+  it("makes search, a new meeting, settings and inviting things the frame does", () => {
     const actions = [...nav.top, ...nav.bottom].filter((i) => i.kind === "action").map((i) => i.id);
-    expect(actions).toEqual(["search", "settings", "invite"]);
+    expect(actions).toEqual(["search", "meeting", "settings", "invite"]);
   });
 
   it("offers Invite members only to somebody who may invite", () => {

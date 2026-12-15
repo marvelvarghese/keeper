@@ -53,6 +53,11 @@ export interface GetMeetingResponse {
   meeting: PublicMeeting;
 }
 
+/**
+ * `GET …/meetings` lists newest first. With `?pageId=pg_…` (KG-5) it answers
+ * the meeting that page holds as a list of zero or one (`nextCursor` null):
+ * how the app tells a meeting page from an ordinary one.
+ */
 export interface ListMeetingsResponse {
   /** Newest first. */
   meetings: PublicMeeting[];

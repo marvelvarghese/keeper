@@ -7,6 +7,10 @@ spec:
   affects:
     - "default/keeper/web-console-next"
     - "default/keeper/web-console-next-tests"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/sdk"
+    - "default/keeper/contracts"
     - "docs/keeper/STATE.md"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
     - "specs/epics/keeper-core/parity-check.md"

@@ -191,6 +191,34 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     return notFoundResponse(requestId);
   }
 
+  // KG-5: `?pageId=pg_…` finds the meeting a page holds (the app asks it of
+  // every page it opens). The answer is a list of zero or one, never a 404, so
+  // an ordinary page costs no error. Like GET /meetings/{id}, it includes a
+  // meeting whose page is in the trash, and asks pages-worker whether the
+  // actor may open the page.
+  const pageParam = new URL(ctx.request.url).searchParams.get("pageId");
+  if (pageParam !== null) {
+    const pageUuid = parsePagePublicId(pageParam);
+    if (!pageUuid) return validationError(requestId, { pageId: ["Must be a page id"] });
+    return withRepository(bindings.db, requestId, async (repo) => {
+      const found = await repo.getMeetingByPageId(orgId, pageUuid);
+      const none: ListMeetingsResponse = { meetings: [], nextCursor: null };
+      if (!found.ok) {
+        return found.error.kind === "not_found" ? successResponse(none, requestId) : unavailable(requestId);
+      }
+      const readable = await canReadPage(
+        bindings.pages,
+        ctx.orgPublicId,
+        pagePublicId(found.value.pageId),
+        actor,
+        requestId,
+      );
+      if (!readable) return successResponse(none, requestId);
+      const data: ListMeetingsResponse = { meetings: [toPublicMeeting(found.value)], nextCursor: null };
+      return successResponse(data, requestId);
+    });
+  }
+
   return withRepository(bindings.db, requestId, async (repo) => {
     const limit = agentListLimit(actor, params.value.limit);
     const listed = await repo.listMeetings(orgId, { ...params.value, limit });

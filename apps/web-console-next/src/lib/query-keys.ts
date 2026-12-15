@@ -25,4 +25,10 @@ export const qk = {
   recents: (orgId: string) => ["pages", orgId, "recents"] as const,
   trash: (orgId: string) => ["pages", orgId, "trash"] as const,
   agents: (orgId: string) => ["agents", orgId] as const,
+  /** Everything about a workspace's meetings (KG-5). */
+  meetings: (orgId: string) => ["meetings", orgId] as const,
+  /** The meeting a page holds, or null for an ordinary page. */
+  meetingByPage: (orgId: string, pageId: string) => ["meetings", orgId, "page", pageId] as const,
+  /** A meeting's transcript, cursor-paged. */
+  transcript: (orgId: string, meetingId: string) => ["meetings", orgId, "transcript", meetingId] as const,
 };
