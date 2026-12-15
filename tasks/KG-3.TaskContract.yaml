@@ -3,20 +3,24 @@ kind: TaskContract
 metadata:
   name: KG-3
 spec:
-  goal: "Recorded audio reaches R2 in chunks, a queue transcribes them in order with Workers AI Whisper, and each chunk is deleted from R2 as soon as its segments are stored."
+  goal: "Recorded audio reaches R2 in chunks, they are transcribed in order with Workers AI Whisper, and each chunk is deleted from R2 as soon as its segments are stored."
   affects:
     - "apps/meetings-worker/**"
     - "tests/meetings-worker/**"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/db"
     - "default/keeper/api-edge"
     - "default/keeper/api-edge-tests"
     - "default/keeper/contracts"
     - "default/keeper/sdk"
     - "default/keeper/metering-worker"
+    - "docs/keeper/STATE.md"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
     - "tasks/KG-3.TaskContract.yaml"
   doneWhen:
     - "PUT …/meetings/{id}/audio/{seq} stores a chunk in R2 with Idempotency-Key replay; chunks over 4 MB or 60 s answer 422"
-    - "Stop enqueues the meeting; the consumer writes ordered segments with shifted offsets and the meeting becomes ready"
+    - "chunks are transcribed on upload, on Stop and by a cron sweeper; segments are ordered with shifted offsets and the meeting becomes ready"
     - "each chunk is deleted from R2 and marked deleted_at when its segments are stored, unless Keep recordings is on"
     - "the Transcriber interface has a Workers AI implementation chosen by MEETINGS_STT_PROVIDER"
     - "meeting.audio_seconds is metered per workspace; rate family meetings_audio exists at the edge"

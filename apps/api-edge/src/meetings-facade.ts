@@ -1,34 +1,52 @@
 import type { Env } from "./env.js";
 import { errorResponse, withEdgeTimings } from "./http.js";
 import { replayOrExecute } from "./idempotency.js";
+import type { RouteFamily } from "./rate-limit.js";
 import { resolveActor } from "./resolve-actor.js";
 import { createTimings } from "@saas/contracts/timing";
 
-// Meetings (keeper-meetings, KG-2), served by meetings-worker. Its internal
-// paths ARE the public ones, so a matched request is forwarded with its path
-// and query string unchanged, with the actor headers the edge sets.
+// Meetings (keeper-meetings, KG-2, KG-3), served by meetings-worker. Its
+// internal paths ARE the public ones, so a matched request is forwarded with
+// its path and query string unchanged, with the actor headers the edge sets.
 //
 // Every pattern is anchored at both ends: a path under `/meetings` that is not
-// listed here does not match, and `index.ts` answers it 404. The audio, stop,
-// enhance and live routes arrive with KG-3 and later, each with its own
-// rate-limit family (`meetings_audio`, `meetings_live`; design §9).
+// listed here does not match, and `index.ts` answers it 404. Enhance and the
+// live socket arrive later, the socket with its own family (`meetings_live`;
+// design §9).
 
 const ORG = "\\/v1\\/organizations\\/[^/]+";
 const ORG_MEETINGS_RE = new RegExp(`^${ORG}\\/meetings$`);
 const ORG_MEETING_ID_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+$`);
+// KG-3. The seq is any single segment here; meetings-worker validates it.
+const ORG_MEETING_AUDIO_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/audio\\/[^/]+$`);
+const ORG_MEETING_STOP_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/stop$`);
+const ORG_MEETING_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/transcript$`);
 
 /** Each route with the methods meetings-worker answers on it. */
 const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> = [
   { pattern: ORG_MEETINGS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_ID_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_MEETING_AUDIO_RE, methods: new Set(["PUT"]) },
+  { pattern: ORG_MEETING_STOP_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_MEETING_TRANSCRIPT_RE, methods: new Set(["GET"]) },
 ];
 
-const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key"];
+const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms"];
 
-const BODY_METHODS: ReadonlySet<string> = new Set(["POST"]);
+const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PUT"]);
 
 export function isMeetingsRoute(pathname: string): boolean {
   return ROUTES.some((route) => route.pattern.test(pathname));
+}
+
+/** A chunk upload: `PUT …/meetings/{id}/audio/{seq}`. */
+export function isMeetingAudioUpload(pathname: string, method: string): boolean {
+  return method === "PUT" && ORG_MEETING_AUDIO_RE.test(pathname);
+}
+
+/** The rate-limit family a meetings request is counted under. */
+export function meetingsRouteFamily(pathname: string, method: string): RouteFamily {
+  return isMeetingAudioUpload(pathname, method) ? "meetings_audio" : "meetings";
 }
 
 export async function handleMeetingsRoute(
@@ -41,10 +59,16 @@ export async function handleMeetingsRoute(
   if (!route || !route.methods.has(request.method)) {
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
+  const audioUpload = isMeetingAudioUpload(pathname, request.method);
 
   // Creating a meeting is an unsafe POST that makes a page: it keeps the
   // baseline's Idempotency-Key replay, so a retried create makes one meeting.
-  return replayOrExecute(request, requestId, env, "meetings", async () => {
+  // A chunk upload keeps it too: the store holds the (small, JSON) response,
+  // never the request body, which streams through unread either way. The
+  // upload is also idempotent on its own — the same (meeting, seq) again
+  // replaces the chunk, or is a no-op once it is transcribed — so a retry
+  // without the header is safe as well. Stop is idempotent by state.
+  return replayOrExecute(request, requestId, env, meetingsRouteFamily(pathname, request.method), async () => {
     if (!env.IDENTITY_WORKER) {
       return errorResponse("internal_error", "Authentication service unavailable", 503, requestId);
     }
@@ -72,7 +96,8 @@ export async function handleMeetingsRoute(
     const url = new URL(request.url);
     const target = new URL(pathname + url.search, "https://meetings.internal");
     const init: RequestInit = { method: request.method, headers };
-    // Handed on as the stream it arrived as; meetings-worker caps it.
+    // Handed on as the stream it arrived as — never read or buffered here, so
+    // a 4 MiB chunk costs the edge no memory; meetings-worker counts and caps it.
     if (BODY_METHODS.has(request.method)) init.body = request.body;
 
     try {
@@ -84,7 +109,7 @@ export async function handleMeetingsRoute(
         headers: downstream.headers,
       });
       endTotal();
-      return withEdgeTimings(res, requestId, "edge.meetings", timings);
+      return withEdgeTimings(res, requestId, audioUpload ? "edge.meetings_audio" : "edge.meetings", timings);
     } catch {
       return errorResponse("internal_error", "Meetings service unavailable", 503, requestId);
     }

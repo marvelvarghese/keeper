@@ -8,7 +8,13 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker from "@api-edge/index";
 import type { Env } from "@api-edge/env";
-import { handleMeetingsRoute, isMeetingsRoute } from "@api-edge/meetings-facade";
+import {
+  handleMeetingsRoute,
+  isMeetingAudioUpload,
+  isMeetingsRoute,
+  meetingsRouteFamily,
+} from "@api-edge/meetings-facade";
+import { handlePreflight } from "@api-edge/cors";
 import { isPagesRoute } from "@api-edge/pages-facade";
 import { isAuditRoute } from "@api-edge/audit-facade";
 import { isBillingRoute } from "@api-edge/billing-facade";
@@ -157,15 +163,24 @@ beforeEach(() => {
 // ── Which paths are meetings paths ───────────────────────────
 
 describe("isMeetingsRoute", () => {
-  it.each([`${BASE}/meetings`, `${BASE}/meetings/${MEETING}`])("matches %s", (path) => {
+  it.each([
+    `${BASE}/meetings`,
+    `${BASE}/meetings/${MEETING}`,
+    `${BASE}/meetings/${MEETING}/audio/1`,
+    `${BASE}/meetings/${MEETING}/stop`,
+    `${BASE}/meetings/${MEETING}/transcript`,
+  ])("matches %s", (path) => {
     expect(isMeetingsRoute(path)).toBe(true);
   });
 
   it.each([
     `${BASE}/meetings/`,
     `${BASE}/meetings/${MEETING}/`,
-    `${BASE}/meetings/${MEETING}/audio/1`,
-    `${BASE}/meetings/${MEETING}/stop`,
+    `${BASE}/meetings/${MEETING}/audio`,
+    `${BASE}/meetings/${MEETING}/audio/`,
+    `${BASE}/meetings/${MEETING}/audio/1/x`,
+    `${BASE}/meetings/${MEETING}/stop/`,
+    `${BASE}/meetings/${MEETING}/enhance`,
     `${BASE}/meetingsx`,
     `/v1/meetings`,
     `/v1/organizations/meetings`,
@@ -187,9 +202,15 @@ describe("isMeetingsRoute", () => {
       isIntegrationsRoute,
       isNotificationsRoute,
     ];
-    for (const path of [`${BASE}/meetings`, `${BASE}/meetings/${MEETING}`]) {
+    for (const path of [
+      `${BASE}/meetings`,
+      `${BASE}/meetings/${MEETING}`,
+      `${BASE}/meetings/${MEETING}/audio/0`,
+      `${BASE}/meetings/${MEETING}/stop`,
+      `${BASE}/meetings/${MEETING}/transcript`,
+    ]) {
       for (const other of others) expect(other(path)).toBe(false);
-      for (const method of ["GET", "POST"]) expect(isSoloSuppressed(path, method)).toBe(false);
+      for (const method of ["GET", "POST", "PUT"]) expect(isSoloSuppressed(path, method)).toBe(false);
     }
   });
 });
@@ -200,6 +221,8 @@ const ROUTE_CASES = [
   { name: "create a meeting", method: "POST", path: `${BASE}/meetings`, body: JSON.stringify({ title: "Standup" }) },
   { name: "list meetings", method: "GET", path: `${BASE}/meetings?limit=10&cursor=eyJ2IjoxfQ%3D%3D` },
   { name: "get a meeting", method: "GET", path: `${BASE}/meetings/${MEETING}` },
+  { name: "stop a meeting", method: "POST", path: `${BASE}/meetings/${MEETING}/stop` },
+  { name: "read a transcript", method: "GET", path: `${BASE}/meetings/${MEETING}/transcript?limit=100` },
 ] as const;
 
 describe("handleMeetingsRoute forwarding", () => {
@@ -344,6 +367,10 @@ describe("handleMeetingsRoute authentication and failures", () => {
     ["POST", `${BASE}/meetings/${MEETING}`],
     ["PATCH", `${BASE}/meetings/${MEETING}`],
     ["DELETE", `${BASE}/meetings/${MEETING}`],
+    ["GET", `${BASE}/meetings/${MEETING}/audio/0`],
+    ["POST", `${BASE}/meetings/${MEETING}/audio/0`],
+    ["GET", `${BASE}/meetings/${MEETING}/stop`],
+    ["POST", `${BASE}/meetings/${MEETING}/transcript`],
   ])("405 for %s %s, without touching identity or meetings", async (method, path) => {
     const { fetcher: identity, calls: identityCalls } = createIdentityFetcher();
     const { fetcher: meetings, calls } = createFakeFetcher();
@@ -457,7 +484,7 @@ describe("the edge entry dispatches meetings routes", () => {
     expect(pageCalls).toHaveLength(0);
   });
 
-  it.each([`${BASE}/meetings/${MEETING}/audio/1`, `${BASE}/meetings/${MEETING}/enhance`])(
+  it.each([`${BASE}/meetings/${MEETING}/audio`, `${BASE}/meetings/${MEETING}/enhance`])(
     "404s the unknown path %s at the edge",
     async (path) => {
       const { fetcher: identity, calls: identityCalls } = createIdentityFetcher();
@@ -500,5 +527,141 @@ describe("MEETINGS_WORKER binding", () => {
   it.each(["stage", "prod"])("%s binds MEETINGS_WORKER to that environment's meetings-worker", (name) => {
     const bindings = (config.env[name]?.services ?? []).filter((s) => s.binding === "MEETINGS_WORKER");
     expect(bindings).toEqual([{ binding: "MEETINGS_WORKER", service: `keeper-meetings-worker-${name}` }]);
+  });
+});
+
+// ── Audio chunks (KG-3) ──────────────────────────────────────
+
+const AUDIO_PATH = `${BASE}/meetings/${MEETING}/audio/7`;
+
+function audioRequest(bytes: Uint8Array, headers: Record<string, string> = {}): Request {
+  return new Request(`https://api.example.com${AUDIO_PATH}`, {
+    method: "PUT",
+    headers: {
+      authorization: BEARER,
+      "content-type": "audio/webm;codecs=opus",
+      "x-audio-duration-ms": "30000",
+      ...headers,
+    },
+    body: bytes,
+  });
+}
+
+describe("meetings audio upload at the edge", () => {
+  it("is an upload only as PUT on …/audio/{seq}, and counts in meetings_audio", () => {
+    expect(isMeetingAudioUpload(AUDIO_PATH, "PUT")).toBe(true);
+    expect(isMeetingAudioUpload(AUDIO_PATH, "POST")).toBe(false);
+    expect(isMeetingAudioUpload(`${BASE}/meetings/${MEETING}/stop`, "PUT")).toBe(false);
+    expect(meetingsRouteFamily(AUDIO_PATH, "PUT")).toBe("meetings_audio");
+    expect(meetingsRouteFamily(`${BASE}/meetings/${MEETING}/stop`, "POST")).toBe("meetings");
+    expect(meetingsRouteFamily(`${BASE}/meetings/${MEETING}/transcript`, "GET")).toBe("meetings");
+  });
+
+  it("streams the binary body through unread, with its type and duration headers", async () => {
+    const bytes = new Uint8Array(256 * 1024).map((_, i) => i % 251);
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({ chunk: { seq: 7 } }, 201));
+    const response = await handleMeetingsRoute(
+      audioRequest(bytes),
+      { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" },
+      "req_edge_1",
+      AUDIO_PATH,
+    );
+    expect(response.status).toBe(201);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(`https://meetings.internal${AUDIO_PATH}`);
+    expect(calls[0]!.init.method).toBe("PUT");
+    // A stream, not a buffered copy.
+    expect(calls[0]!.init.body).toBeInstanceOf(ReadableStream);
+    const forwarded = new Headers(calls[0]!.init.headers as HeadersInit);
+    expect(forwarded.get("content-type")).toBe("audio/webm;codecs=opus");
+    expect(forwarded.get("x-audio-duration-ms")).toBe("30000");
+    expect(forwarded.get("x-actor-subject-id")).toBe("usr_abc123");
+    const received = new Uint8Array(await new Response(calls[0]!.init.body as BodyInit).arrayBuffer());
+    expect(received).toEqual(bytes);
+  });
+
+  it("the meetings_audio family is 10 a minute per token and 600 per organization", () => {
+    expect(__rateLimitConfigForTest.meetings_audio).toEqual({
+      identity: { limit: 10, windowSec: 60 },
+      org: { limit: 600, windowSec: 60 },
+    });
+  });
+
+  it("counts uploads in the meetings_audio buckets and stops them at 10 a minute per token", async () => {
+    const kv = createFakeKv();
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({}, 201));
+    const env: Env = { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" };
+    const realNow = Date.now;
+    const frozen = realNow();
+    Date.now = () => frozen;
+    try {
+      const first = await handleMeetingsRoute(audioRequest(new Uint8Array(8)), env, "r", AUDIO_PATH);
+      expect(first.headers.get("X-RateLimit-Limit-identity")).toBe("10");
+      expect(first.headers.get("X-RateLimit-Limit-org")).toBe("600");
+      expect(kv.store.has(`rl:v1:org:meetings_audio:${ORG}`)).toBe(true);
+      expect(kvKeys(kv, "rl:v1:org:meetings:")).toHaveLength(0);
+      let last: Response = first;
+      for (let i = 1; i < 11; i++) {
+        last = await handleMeetingsRoute(audioRequest(new Uint8Array(8)), env, "r", AUDIO_PATH);
+      }
+      expect(calls).toHaveLength(10);
+      expect(last.status).toBe(429);
+      // Other meetings routes have their own buckets and still answer.
+      const stop = await handleMeetingsRoute(
+        makeRequest("POST", `${BASE}/meetings/${MEETING}/stop`),
+        env,
+        "r",
+        `${BASE}/meetings/${MEETING}/stop`,
+      );
+      expect(stop.status).toBe(201);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  it("an upload with an Idempotency-Key is forwarded once and its answer replayed", async () => {
+    const kv = createFakeKv();
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({ chunk: { seq: 7 } }, 201));
+    const env: Env = { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" };
+    const send = () =>
+      handleMeetingsRoute(audioRequest(new Uint8Array(16), { "idempotency-key": "chunk-0007-abcdefghij" }), env, "r", AUDIO_PATH);
+    const first = await send();
+    const second = await send();
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(second.headers.get("x-saas-replay-source")).toBe("edge-idempotency");
+    expect(calls).toHaveLength(1);
+    expect(await second.json()).toEqual({ data: { chunk: { seq: 7 } }, meta: { requestId: "req_inner", cursor: null } });
+  });
+
+  it("the preflight lets the app send x-audio-duration-ms", () => {
+    const preflight = handlePreflight(
+      new Request(`https://api.example.com${AUDIO_PATH}`, {
+        method: "OPTIONS",
+        headers: {
+          origin: "http://localhost:3000",
+          "access-control-request-method": "PUT",
+          "access-control-request-headers": "x-audio-duration-ms",
+        },
+      }),
+      { ENVIRONMENT: "test" },
+    );
+    expect(preflight?.headers.get("access-control-allow-headers")).toContain("x-audio-duration-ms");
+    expect(preflight?.headers.get("access-control-allow-methods")).toContain("PUT");
+  });
+
+  it("the edge entry forwards an upload to meetings-worker", async () => {
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({}, 201));
+    const response = await worker.fetch(audioRequest(new Uint8Array(4)), {
+      IDENTITY_WORKER: identity,
+      MEETINGS_WORKER: meetings,
+      ENVIRONMENT: "test",
+    });
+    expect(response.status).toBe(201);
+    expect(calls).toHaveLength(1);
   });
 });

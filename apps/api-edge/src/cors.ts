@@ -26,6 +26,8 @@ const ALLOWED_HEADERS = [
   "traceparent",
   "idempotency-key",
   "x-file-name",
+  // KG-3: a meeting audio chunk's duration (PUT …/meetings/{id}/audio/{seq}).
+  "x-audio-duration-ms",
 ].join(", ");
 
 const EXPOSED_HEADERS = [

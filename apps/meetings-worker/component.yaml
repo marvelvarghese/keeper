@@ -43,12 +43,22 @@ spec:
         - mode: advisory
           when:
             triggerRef: github-pull-request
+    # KG-3: audio chunks go to the files bucket pages-worker uses (binding
+    # AUDIO), so its wiring comes from the same root. No new bucket.
+    - component: cloudflare-r2
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
   # BF6 wiring documents from orun secrets (SEC-JOB): lease-published by
   # the infra components; wire-live renders the wrangler template from
   # these instead of Secrets Manager documents.
   secretEnv:
     WIRING_CLOUDFLARE_D1_STAGE: "secret://ws_P02N2KWX/keeper/stage/WIRING_CLOUDFLARE_D1"
     WIRING_CLOUDFLARE_D1_PROD: "secret://ws_P02N2KWX/keeper/prod/WIRING_CLOUDFLARE_D1"
+    WIRING_CLOUDFLARE_R2_STAGE: "secret://ws_P02N2KWX/keeper/stage/WIRING_CLOUDFLARE_R2"
+    WIRING_CLOUDFLARE_R2_PROD: "secret://ws_P02N2KWX/keeper/prod/WIRING_CLOUDFLARE_R2"
 
   subscribe:
     environments:
@@ -91,7 +101,7 @@ spec:
     turboFilter: "@saas/meetings-worker"
     wranglerConfig: wrangler.jsonc
     wranglerTemplate: wrangler.template.jsonc
-    wiringComponents: "cloudflare-d1"
+    wiringComponents: "cloudflare-d1,cloudflare-r2"
     wiringEnvs: "stage,prod"
     wiringFixture: wiring.fixture.json
     skipResourceProvisioning: true
@@ -108,4 +118,4 @@ spec:
     layer: runtime
     surface: meetings
     runtime: cloudflare
-# orun: redeploy KG-2 20261215T100000Z
+# orun: redeploy KG-3 20261215T120000Z
