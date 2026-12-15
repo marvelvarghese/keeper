@@ -32,6 +32,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-deep-link = "2"
+# tauri::generate_context! expands to code that names these crates.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 # Desktop-only plugins: kept out of a mobile build (KG-13).
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
@@ -40,9 +43,6 @@ tauri-plugin-global-shortcut = "2"
 # handed to the running one's deep-link handler instead.
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-window-state = "2"
-
-[dev-dependencies]
-serde_json = "1"
 
 [profile.release]
 codegen-units = 1

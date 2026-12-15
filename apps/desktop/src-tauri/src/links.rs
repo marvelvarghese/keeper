@@ -37,9 +37,9 @@ pub fn app_path(raw: &str) -> Option<String> {
     if raw.len() > MAX_LEN {
         return None;
     }
-    let prefix = "keeper://";
+    let prefix = format!("{SCHEME}://");
     let head = raw.get(..prefix.len())?;
-    if !head.eq_ignore_ascii_case(prefix) {
+    if !head.eq_ignore_ascii_case(&prefix) {
         return None;
     }
     let rest = &raw[prefix.len()..];
