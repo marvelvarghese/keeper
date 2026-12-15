@@ -29,7 +29,7 @@ import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { REMOTE_ORIGIN, classifySaveError, isNetworkError, type DocSyncAnswer } from "./doc-sync";
 import type { SeededDoc } from "./doc-seed";
-import { forgetLocalDb, noteLocalDb } from "./local-registry";
+import { forgetLocalDb, localDataHalted, noteLocalDb } from "./local-registry";
 
 /** Every local database of one person starts with this. */
 export function localDbPrefix(userId: string): string {
@@ -128,7 +128,7 @@ export function deleteLocalDoc(name: string, idb: IDBFactory | undefined = globa
 
 /** Bind `doc` to its IndexedDB database. Updates are written as they happen. */
 export function bindLocalDoc(name: string, doc: Y.Doc): LocalDoc {
-  if (suspended) return detachedLocalDoc();
+  if (suspended || localDataHalted()) return detachedLocalDoc();
   // Noted first, so sign-out finds it where `indexedDB.databases()` is missing (KN-4).
   noteLocalDb(name);
   const persistence = new IndexeddbPersistence(name, doc);

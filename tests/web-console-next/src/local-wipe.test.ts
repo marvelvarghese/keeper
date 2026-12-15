@@ -25,6 +25,8 @@ import {
   noteLocalDb,
   ownerOfLocalDb,
   registeredLocalDbs,
+  haltLocalData,
+  resumeLocalDataForTests,
 } from "@web-console-next/lib/local-registry";
 import { idbOfflineStore, offlineDbName, recordOpened } from "@web-console-next/lib/offline-store";
 import { idbOutboxStore, outboxDbName } from "@web-console-next/lib/outbox";
@@ -215,6 +217,37 @@ describe("sign-out wipes the device (KN-4)", () => {
     await deleteLocalDoc(name);
     expect(await databaseNames()).not.toContain(name);
     expect(registeredLocalDbs("usr_d", storage)).toEqual([]);
+  });
+});
+
+describe("sign-out halts local writes before the wipe (KN-4 fix)", () => {
+  afterEach(() => {
+    resumeLocalDataForTests();
+    resumeLocalDocs();
+    storage.data.clear();
+  });
+
+  // On stage the outbox and offline-set databases and the registry key were
+  // back after sign-out: a runner wrote between the wipe and the navigation.
+  it("a runner writing after the halt can neither recreate a database nor re-register it", async () => {
+    writeOfflineAccount(storage, PREFIX, "tok-h", "usr_h");
+    const names = await leaveData("usr_h", "org_1");
+    haltLocalData();
+    await wipeLocalData("usr_h", storage, PREFIX, { closeOpen: closeAllLocalDocs, caches: null });
+    // The runners keep going after the wipe, as they did on stage.
+    const outbox = idbOutboxStore(outboxDbName("usr_h", "org_1"));
+    await expect(
+      outbox.add({ op: { kind: "favorite.put", id: "pg_1" }, idempotencyKey: "late", createdAt: 0, attempts: 0, lastError: null, context: {} }),
+    ).rejects.toThrow(/halted/);
+    await expect(recordOpened(idbOfflineStore(offlineDbName("usr_h", "org_1")), "pg_1", 2)).rejects.toThrow(/halted/);
+    const late = bindLocalDoc(localDocName("usr_h", "org_1", "pg_9"), new Y.Doc());
+    await late.destroy();
+    noteLocalDb(localDocName("usr_h", "org_1", "pg_9"));
+    await settle();
+    const left = await databaseNames();
+    for (const name of names) expect(left).not.toContain(name);
+    expect(left).not.toContain(localDocName("usr_h", "org_1", "pg_9"));
+    expect(storage.getItem(localRegistryKey("usr_h"))).toBeNull();
   });
 });
 
