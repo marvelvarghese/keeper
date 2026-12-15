@@ -113,6 +113,10 @@ export function liveStatusLine(snapshot: Pick<LiveSnapshot, "status" | "offlineR
   if (status === "reconnecting") return { text: "Reconnecting…", tone: "wait" };
   // offline
   if (role === "viewer") return { text: "Not live — refreshing every few seconds", tone: "off" };
+  if (offlineReason === "no_network") {
+    // KG-10: the device is offline; the chunks wait on it.
+    return { text: "No connection — still recording; the transcript will be filled from the recording", tone: "off" };
+  }
   if (offlineReason === "unavailable") {
     return { text: "Live transcript unavailable — the transcript will be written from the recording", tone: "off" };
   }

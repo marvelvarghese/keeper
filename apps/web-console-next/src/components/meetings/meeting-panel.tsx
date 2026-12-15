@@ -24,11 +24,13 @@ import {
   type LiveTranscriptStore,
 } from "@/lib/meetings/live-transcript";
 import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } from "@/lib/meetings/meeting-flow";
+import { hasPendingEnhance, onMeetingOpApplied, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import { needsScreenRecordingExplainer, SCREEN_RECORDING_EXPLAINER } from "@/lib/meetings/native-capture";
 import { pickerValue } from "@/lib/meetings/templates";
+import { outboxFor } from "@/lib/outbox-runtime";
 import { useSession } from "@/lib/session";
 import { useLiveSnapshot, useLiveViewer } from "./use-live-transcript";
-import { useMeetingTemplates, useSetMeeting, useTranscript } from "./use-meetings";
+import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
 
 /**
@@ -45,6 +47,10 @@ import { useMeetingRecording, type MeetingRecording } from "./use-meeting-record
  * The consent notice shows before the first recording in a workspace. Inside
  * the desktop app on macOS (KG-11), the first recording with the call's audio
  * first explains the Screen Recording permission macOS is about to ask for.
+ *
+ * KG-10: a meeting whose ops wait on this device (made offline, recorded
+ * offline, stopped offline) says so: "kept on this device", "the transcript
+ * comes once you're back online"; Enhance pressed then is queued behind Stop.
  */
 
 export function MeetingBar({
@@ -72,7 +78,18 @@ export function MeetingBar({
   indicatorSlot: HTMLElement | null;
 }) {
   const rec = useMeetingRecording(orgId, meeting, live);
+  const waiting = useMeetingWaiting(orgId, meeting.id);
   const templates = useMeetingTemplates(orgId);
+  // KG-10: an Enhance the outbox ran: pull the document so the editor shows it.
+  const enhanced = React.useRef(onEnhanced);
+  enhanced.current = onEnhanced;
+  React.useEffect(
+    () =>
+      onMeetingOpApplied((e) => {
+        if (e.meetingId === meeting.id && e.kind === "meeting.enhance") void enhanced.current();
+      }),
+    [meeting.id],
+  );
   // The template Enhance follows: the meeting's, while the workspace has it,
   // else General. Unknown until the list loads: Enhance then names none and
   // the server uses the meeting's.
@@ -112,6 +129,7 @@ export function MeetingBar({
       >
         <RecordControls
           rec={rec}
+          waiting={waiting.pending}
           editable={editable}
           shareTab={shareTab}
           onShareTab={setShareTab}
@@ -130,10 +148,11 @@ export function MeetingBar({
           </Button>
           {editable ? (
             <>
-              <TemplatePicker orgId={orgId} meeting={meeting} value={templateId} />
+              {waiting.created ? <TemplatePicker orgId={orgId} meeting={meeting} value={templateId} /> : null}
               <EnhanceButton
                 orgId={orgId}
                 meeting={meeting}
+                waiting={waiting.pending}
                 templateId={templateId}
                 hasNotes={hasNotes}
                 busyElsewhere={rec.phase === "recording" || rec.phase === "stopping"}
@@ -169,12 +188,15 @@ export function MeetingBar({
 
 function RecordControls({
   rec,
+  waiting,
   editable,
   shareTab,
   onShareTab,
   onRecord,
 }: {
   rec: MeetingRecording;
+  /** KG-10: the meeting has ops waiting on this device. */
+  waiting: boolean;
   editable: boolean;
   shareTab: boolean;
   onShareTab: (v: boolean) => void;
@@ -196,7 +218,7 @@ function RecordControls({
         </span>
         <LevelMeter level={rec.level} />
         <span className="text-muted-foreground" aria-live="polite">
-          {uploadLine(summary, rec.hasTabAudio, rec.support.native !== null)}
+          {uploadLine(summary, rec.hasTabAudio, rec.deferred, rec.support.native !== null)}
         </span>
         {failedSeqs.length > 0 ? (
           <Button size="sm" variant="quiet" onClick={() => failedSeqs.forEach((s) => rec.retryChunk(s))}>
@@ -235,7 +257,11 @@ function RecordControls({
   if (rec.phase === "transcribing") {
     return (
       <span className="text-muted-foreground" role="status" aria-live="polite">
-        Transcribing…
+        {!waiting
+          ? "Transcribing…"
+          : typeof navigator !== "undefined" && navigator.onLine === false
+            ? "Offline — the recording is kept on this device; the transcript comes once you're back online"
+            : "Sending the recording…"}
       </span>
     );
   }
@@ -294,11 +320,19 @@ function RecordControls({
   );
 }
 
-function uploadLine(s: { pending: number; uploaded: number; failed: number }, tab: boolean, native: boolean): string {
+function uploadLine(
+  s: { pending: number; uploaded: number; saved: number; failed: number },
+  tab: boolean,
+  deferred: boolean,
+  native: boolean,
+): string {
   const parts: string[] = [];
   if (tab) parts.push(native ? "Mic and call" : "Mic and tab");
   if (s.uploaded > 0) parts.push(s.uploaded === 1 ? "1 part saved" : `${s.uploaded} parts saved`);
-  if (s.pending > 0) parts.push("Uploading…");
+  // KG-10: kept here until the network is back; the outbox sends them.
+  if (s.saved > 0) parts.push(s.saved === 1 ? "1 part kept on this device" : `${s.saved} parts kept on this device`);
+  else if (deferred) parts.push("Offline — keeping the recording on this device");
+  if (s.pending > 0) parts.push(deferred ? "Saving…" : "Uploading…");
   if (s.failed > 0) parts.push(s.failed === 1 ? "1 part failed" : `${s.failed} parts failed`);
   return parts.join(" · ");
 }
@@ -449,6 +483,7 @@ function TemplatePicker({ orgId, meeting, value }: { orgId: string; meeting: Pub
 function EnhanceButton({
   orgId,
   meeting,
+  waiting,
   templateId,
   hasNotes,
   busyElsewhere,
@@ -456,6 +491,8 @@ function EnhanceButton({
 }: {
   orgId: string;
   meeting: PublicMeeting;
+  /** KG-10: the meeting has ops waiting on this device (an Enhance then waits behind them). */
+  waiting: boolean;
   /** The picker's template; undefined while the list loads (the server then uses the meeting's). */
   templateId: string | undefined;
   hasNotes: boolean;
@@ -469,8 +506,38 @@ function EnhanceButton({
   const [confirm, setConfirm] = React.useState(false);
   const [problem, setProblem] = React.useState<{ text: string; retry: boolean } | null>(null);
 
+  const queued = hasPendingEnhance(outboxFor(orgId)?.waiting ?? [], meeting.id);
+
+  /**
+   * KG-10: offline, or with the meeting's ops still on this device, Enhance is
+   * a `meeting.enhance` op behind them: it runs once Stop has landed and the
+   * transcript is ready, and the outbox says how it went.
+   */
+  const queue = React.useCallback(async () => {
+    const outbox = outboxFor(orgId);
+    if (!outbox) return toast("Couldn't enhance the notes.");
+    try {
+      const op: { kind: "meeting.enhance"; id: string; pageId: string; templateId?: string } = {
+        kind: "meeting.enhance",
+        id: meeting.id,
+        pageId: meeting.pageId,
+      };
+      if (templateId) op.templateId = templateId;
+      await outbox.enqueue(op, { label: meeting.title });
+      setMeeting(overlayMeeting(meeting, outbox.waiting, meeting.pageId) ?? meeting);
+      toast("Enhance will run once you're back online and the transcript is ready");
+    } catch {
+      toast("Couldn't enhance the notes.");
+    }
+  }, [meeting, orgId, setMeeting, templateId, toast]);
+
   const run = React.useCallback(
     async (confirmReplace: boolean) => {
+      const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+      if (!confirmReplace && (waiting || offline)) {
+        await queue();
+        return;
+      }
       setRunning(true);
       setProblem(null);
       try {
@@ -491,10 +558,10 @@ function EnhanceButton({
         setRunning(false);
       }
     },
-    [client, meeting.id, onEnhanced, orgId, setMeeting, templateId, toast],
+    [client, meeting.id, onEnhanced, orgId, queue, setMeeting, templateId, toast, waiting],
   );
 
-  const enabled = canEnhance(meeting.state, hasNotes) && !busyElsewhere;
+  const enabled = canEnhance(meeting.state, hasNotes, waiting) && !busyElsewhere && !queued;
 
   return (
     <>
@@ -521,7 +588,7 @@ function EnhanceButton({
         title={enabled ? undefined : enhanceHint(meeting, hasNotes, busyElsewhere)}
       >
         <Sparkles aria-hidden />
-        {running ? "Enhancing…" : "Enhance"}
+        {running ? "Enhancing…" : queued ? "Enhance queued" : "Enhance"}
       </Button>
       <ConfirmDialog
         open={confirm}
@@ -560,9 +627,13 @@ export function TranscriptPanel({
   // KG-7: a meeting recording elsewhere (another tab or device, or this tab
   // before Resume) is watched live; while no socket is live, the stored
   // transcript is asked for every 5 s instead.
-  useLiveViewer(orgId, meeting.id, meeting.state, live, snap.recordingHere);
-  const watching = meeting.state === "recording" && !snap.recordingHere;
-  const t = useTranscript(orgId, meeting.id, true, watching && snap.status !== "live" ? 5_000 : false);
+  // KG-10: a meeting whose ops wait on this device is recorded here, not
+  // elsewhere: nothing to watch; and one the server does not know yet has no
+  // transcript to ask for.
+  const waiting = useMeetingWaiting(orgId, meeting.id);
+  useLiveViewer(orgId, meeting.id, meeting.state, live, snap.recordingHere || waiting.pending);
+  const watching = meeting.state === "recording" && !snap.recordingHere && !waiting.pending;
+  const t = useTranscript(orgId, meeting.id, waiting.created, watching && snap.status !== "live" ? 5_000 : false);
   // The meeting moved on (another tab stopped it, the transcript finished): ask again.
   const reload = React.useRef(t.reload);
   reload.current = t.reload;
@@ -572,6 +643,14 @@ export function TranscriptPanel({
     seenState.current = meeting.state;
     reload.current();
   }, [meeting.state]);
+  // Offline, a failed load is not an error to retry: it says so, and loads
+  // again by itself once the browser is back online.
+  const online = useBrowserOnline();
+  const wasOnline = React.useRef(online);
+  React.useEffect(() => {
+    if (online && !wasOnline.current && t.error) reload.current();
+    wasOnline.current = online;
+  }, [online, t.error]);
 
   // The stored transcript and the live segments, one per seq, in time order.
   const segments = React.useMemo(() => mergeTranscript(t.segments, snap.segments), [t.segments, snap.segments]);
@@ -598,6 +677,12 @@ export function TranscriptPanel({
         <Skeleton className="h-3 w-[72%]" />
       </div>
     );
+  } else if (t.error && segments.length === 0 && !online) {
+    body = (
+      <p className="p-4 text-sm text-faint" role="status">
+        You&apos;re offline. The transcript comes once you&apos;re back online.
+      </p>
+    );
   } else if (t.error && segments.length === 0) {
     body = (
       <div className="flex items-center gap-2 p-4 text-sm text-faint">
@@ -608,7 +693,13 @@ export function TranscriptPanel({
       </div>
     );
   } else if (segments.length === 0) {
-    body = <p className="p-4 text-sm text-faint">{emptyLine(meeting.state, capturing, snap.status === "live")}</p>;
+    body = (
+      <p className="p-4 text-sm text-faint">
+        {waiting.pending && !snap.recordingHere
+          ? "The transcript is made once the recording reaches the server"
+          : emptyLine(meeting.state, capturing, snap.status === "live")}
+      </p>
+    );
   } else {
     body = (
       <ol className="space-y-3 p-4 text-sm leading-relaxed">
@@ -648,6 +739,24 @@ export function TranscriptPanel({
         {body}
       </div>
     </aside>
+  );
+}
+
+function subscribeOnline(onChange: () => void): () => void {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+}
+
+/** Whether the browser says it is online (true on the server). */
+function useBrowserOnline(): boolean {
+  return React.useSyncExternalStore(
+    subscribeOnline,
+    () => navigator.onLine !== false,
+    () => true,
   );
 }
 

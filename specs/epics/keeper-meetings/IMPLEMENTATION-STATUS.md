@@ -9,7 +9,7 @@ the code departed from `design.md`.
 | KG1 — record, transcribe, enhance on the web | code complete on stage (KG-2…KG-5); a real Enhance waits on the owner's LLM key | #38, #39, #40, #41, #44 |
 | KG2 — the live transcript | in progress: KG-6 (the live session, server side) merged; KG-7 (the app panel) in review | #47 |
 | KG3 — templates and agents | ✅ on stage 2026-12-15 (KG-8 templates, KG-9 MCP tools); a real Enhance with a template waits on the LLM key | #42, #43, #45, #46 |
-| KG4 — record offline | | |
+| KG4 — record offline | KG-10 in review: create, record, stop and enhance offline through the outbox; stage check after merge | |
 | KG5 — the desktop app records calls | in progress: KG-11 (native capture, `keeper-audio`) in review — compiled and unit-tested by CI only; a real Zoom/Teams call on macOS and Windows not yet recorded | |
 | KG6 — the phone app | | |
 | KG7 — the calendar | | |
@@ -92,6 +92,56 @@ the code departed from `design.md`.
   the same batch (only when the batch has text).
 
 ## Departures from the design
+
+- **KG-10 — chunks go to the device only when they must (design §10).** The
+  design queues every chunk recorded offline behind the meeting's create; it
+  does not say what happens online. Online, chunks still go straight up
+  through the KG-5 upload queue (two in flight, its Retry and "Finish without
+  them"), and Stop is direct: KN-3 routed every tree op through the outbox
+  because a later op could overtake an earlier one on the same page, but a
+  chunk names its own seq and the server replaces it until it is transcribed,
+  so a direct chunk overtaking a queued one is harmless. What must not be
+  overtaken is enforced instead: a chunk recorded offline, or whose upload
+  threw a network error, goes to the audio store and the outbox under the
+  Idempotency-Key it was sent with (a send that did arrive is replayed, not
+  repeated), and from then on the whole recording does, with Stop as a
+  `meeting.stop` op after it; a meeting whose create has not landed records
+  that way from the start (the recorder waits up to 5 s for a create that is
+  in flight online).
+- **KG-10 — New meeting always goes through the outbox.** Online too: a
+  `page.create` (client id, deterministic seed) then a `meeting.create`
+  `{ id, pageId }`, so there is one way a meeting is made and an online
+  create never races a queued one. meetings-worker's create gained `id` and
+  `pageId` (attach an existing page; the client's page is never trashed on a
+  failure). The page's title is `Meeting <UTC date>`, made in the browser
+  (meetings-worker's own default, mirrored).
+- **KG-10 — Enhance in the outbox.** 503 `llm_not_configured` and 502
+  `enhance_failed` are refusals (one toast, the queue goes on), not outages
+  to retry: stage has no LLM key, and a failed model call costs a run. A 409
+  saying the meeting is still `recording`/`transcribing` (Stop answered
+  before the transcript finished) is neither: the op waits 15 s
+  (`notBefore`) up to 240 times while ops of other pages go past it; ops of
+  the same meeting or page wait behind it. Each wait takes a new
+  Idempotency-Key: the edge stores any answer under 500 for 24 hours, so the
+  old key would replay the same 409. 409 `enhanced_notes_edited` is a
+  refusal asking the member to press Enhance (the confirm dialog is online
+  only).
+- **KG-10 — refusals of chunks.** 404/403 (access lost) drops the meeting's
+  later ops (chunks, Stop, Enhance) and their bytes with one toast; 409 (the
+  meeting no longer takes audio) drops the later chunks only; 422 or a chunk
+  whose bytes the browser evicted (410 `audio_missing`, made by the client)
+  only itself. 401 drops nothing and stops the outbox. The outbox and the
+  audio store are per person, and sign-out deletes both, so a chunk is never
+  sent as anyone else.
+- **KG-10 — the cap is 500 MB or 6 hours** of audio waiting on a device,
+  read from a `meta` store (no audio loaded). Recording offline will not
+  start past it; a chunk past it fails (Stop then offers "Finish without
+  them"). Two chunks written at once may pass it by one chunk.
+- **KG-10 — the live socket offline.** `LiveSocket` takes `online()`: offline
+  it opens nothing and spends no tries (`offline`, reason `no_network`), and
+  `wake()` on the browser's `online` event starts a fresh count; the clock
+  goes on, so the server is sent `resume`. No live socket for a meeting
+  whose create has not landed; its transcript is the chunks'.
 
 - **KG-3 — no Cloudflare Queue (design §2 steps 4–5).** A Queue is new
   infrastructure the brokered deploy token may not be able to create.
@@ -365,15 +415,19 @@ the code departed from `design.md`.
   (KG-7), and from which the meter reads its level. Not in the task's list of
   events; it uses the same `core:event:allow-listen` permission, so it widens
   nothing.
-- **KG-11 — the disk outbox hands chunks to the KG-5 queue.** On each
-  `audio://chunk` the page reads the bytes (`audio_chunk_bytes`), adds them to
-  the same `UploadQueue` as the browser's chunks, and after a successful
-  upload calls `audio_chunk_done`. A recording's start hands over chunks left
+- **KG-11 — the disk outbox hands chunks to the browser chunks' path.** On
+  each `audio://chunk` the page reads the bytes (`audio_chunk_bytes`) and adds
+  them to the same `UploadQueue` as the browser's chunks, so KG-10's rules
+  apply unchanged: straight up online, else the audio store plus an
+  `audio.upload` op (offline, on a network error, before the create lands),
+  Stop and Enhance queued behind. `audio_chunk_done` is called only once a
+  chunk is safe: an upload answered 2xx, or the chunk and its op both kept
+  (KG-10's `spill` resolved); a refused upload or a full device leaves it on
+  the shell's disk. A recording's start hands over chunks left
   on disk for that meeting first; Stop sweeps `audio_pending_chunks` after
   `audio_stop` so a final chunk whose event was lost is still sent. Chunks of
   a meeting never recorded again stay on disk until sign-out
-  (`audio_wipe` in `useSignOut`) — KG-10's audio outbox can take them over
-  through the same seam (`onChunk` then `ack` once safely stored).
+  (`audio_wipe` in `useSignOut`, after KG-10's wipe of the audio database).
 - **KG-11 — Stop and "Include the call's audio".** Inside the desktop app the
   meeting bar's checkbox reads "Include the call's audio" (the browser's
   "Share a tab's audio"), the status line "Mic and call". On macOS the first

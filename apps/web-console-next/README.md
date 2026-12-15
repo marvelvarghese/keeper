@@ -58,9 +58,14 @@ and Settings (cmd-,).
 
 ## Meetings (KG-5)
 
-- "New meeting" in the sidebar and in cmd-K makes a meeting (and its page,
-  `client.meetings.create`) and opens the page. A page is known to hold a
-  meeting by `client.meetings.getByPage` (`GET …/meetings?pageId=`).
+- "New meeting" in the sidebar and in cmd-K makes a meeting and opens its
+  page. Since KG-10 both go through the outbox, online or not: a
+  `page.create` (client page id, the deterministic seed) then a
+  `meeting.create` (client `mtg_` id, `pageId` of that page). A page is known
+  to hold a meeting by `client.meetings.getByPage` (`GET …/meetings?pageId=`),
+  with the meeting ops still waiting on the device laid over it
+  (`overlayMeeting`); a meeting whose create has not landed is shown from its
+  op and the server is not asked.
 - `src/components/meetings` — the meeting bar under the title, the top bar's
   recording indicator, the transcript panel, the consent notice (once per
   workspace, remembered in `localStorage`), Enhance (asks before replacing
@@ -104,6 +109,43 @@ and Settings (cmd-,).
   while that socket is not live the panel asks for the transcript every 5 s.
   Resume, after a reload, makes this tab the writer again.
 
+## Recording offline (KG-10)
+
+- **Online, nothing changes**: chunks go straight up through the KG-5 upload
+  queue (2 in flight) and Stop is a direct `POST …/stop`.
+- **A chunk recorded offline** (`navigator.onLine` false, or its upload threw
+  a network error, or the meeting's create has not landed) is kept in the
+  audio store, `src/lib/meetings/audio-store.ts`: IndexedDB
+  `keeper:<usr_id>:<org_id>:audio` (stores `chunks` — bytes as an
+  ArrayBuffer — and `meta`), opened through `noteLocalDb` and never after the
+  sign-out halt. An `audio.upload {meetingId, seq, durationMs, contentType}`
+  op goes into the outbox with the Idempotency-Key the chunk was (or would
+  have been) sent with. Once one chunk of a recording has gone that way, the
+  rest of the recording does too, and Stop is a `meeting.stop` op after them
+  (the server hears Stop after the last chunk). The bar says "N parts kept on
+  this device"; the queue's status is `saved`.
+- **Replay.** The outbox reads the bytes, uploads them, and deletes them from
+  the device after a 2xx. A refused chunk is dropped with one toast: 404/403
+  (access lost) takes the meeting's later ops and their bytes; 409 (the
+  meeting no longer takes audio) the later chunks; anything else only itself.
+  401 stops the outbox and drops nothing. Bytes no op will send (a delete
+  that failed) are swept at the next start once 10 minutes old.
+- **Bounded**: 500 MB or 6 hours of audio waits on a device. Recording
+  offline will not start past it, and a chunk past it fails with one toast.
+- **Enhance pressed offline** (or while the meeting's ops still wait) is a
+  `meeting.enhance` op after Stop. 503 `llm_not_configured` and 502
+  `enhance_failed` are refusals with one toast; a 409 that says the meeting is
+  still `transcribing` waits 15 s (`notBefore`, up to an hour) without
+  holding back other pages' ops. When it lands the page's document is pulled.
+- **The live socket** is not tried while the device is offline (`no_network`:
+  "No connection — still recording; the transcript will be filled from the
+  recording"); the browser's `online` event tries again with a fresh count,
+  and `resume` tells the server's clock what was missed. Not tried at all for
+  a meeting whose create has not landed. A recording whose live socket gave
+  up gets its transcript from the chunks after Stop (KG-6's gap-fill).
+- **Sign-out** deletes the audio database with the rest (it is in the
+  registry), and a recording running then can no longer write to it.
+
 ## Offline (keeper-offline KN-2 to KN-4)
 
 - **Documents on the device.** `src/lib/local-doc.ts`: each opened page's
@@ -141,8 +183,8 @@ and Settings (cmd-,).
   (a page for a page, a Home for a Home, including the `/w/_/home` and
   `/w/_/p/_` shells fetched at install), then `/offline.html`. It never
   touches another origin (the edge API), a request with `Authorization`, a
-  non-GET or an RSC fetch. A new worker waits for the next load
-  (`SKIP_WAITING` message for KN-5).
+  non-GET or an RSC fetch. A new worker waits for the next load or for the
+  update toast's Reload (below).
 - **The outbox (KN-3).** `src/lib/outbox.ts`: every change to the page tree
   (create, rename/icon/cover, move, favourite and unfavourite, trash,
   restore) is an op stored in `keeper:<usr_id>:<org_id>` (store `outbox`,
@@ -209,6 +251,35 @@ and Settings (cmd-,).
   `pnpm exec wrangler dev --port 8788 --ip 127.0.0.1` in this directory and
   open `http://127.0.0.1:8788`. The in-app Browser pane cannot register
   service workers; use Chrome.
+
+## Install (keeper-offline KN-5)
+
+- **The manifest.** `/manifest.webmanifest` (`src/app/manifest.webmanifest/route.ts`,
+  contents in `src/lib/web-manifest.ts`), built per request so `name` and
+  `short_name` are the configured product (`CONSOLE_PRODUCT_NAME`, shown as
+  "Memorize"). `id` and `scope` `/`, `start_url` `/?source=pwa`, standalone,
+  PNG icons 192 and 512 (`any`) and 512 (`maskable`), shortcuts "New page"
+  (`/?action=new-page`) and "Search" (`/?action=search`).
+- **The icons.** `public/icons/` (`icon-192.png`, `icon-512.png`,
+  `maskable-512.png`, `apple-touch-icon.png` 180), drawn from the mark by
+  `pnpm -F @saas/web-console-next icons` (`scripts/icons.mjs`, sharp). They
+  are committed: rerun the script when the mark changes. The service worker
+  precaches them, the manifest and `/`.
+- **iOS.** The layout's metadata: `apple-mobile-web-app-capable`, the status
+  bar style, the title and the apple-touch-icon link; the theme colour per
+  scheme.
+- **Install app.** `src/lib/install.ts` keeps Chromium's
+  `beforeinstallprompt`; the workspace menu shows "Install app" when it has
+  one (the row calls `prompt()`), and in Safari on iPhone or iPad a sheet
+  "Tap Share, then Add to Home Screen". Never inside the installed app.
+- **Shortcuts.** `/?action=…` is carried by the root redirect into the last
+  workspace; the frame (`components/app/launch-action.tsx`) creates a page
+  through the outbox or opens quick find, then drops the parameter.
+- **Updates.** When a deploy's worker is installed and waiting, a toast says
+  "A new version of Memorize is ready" with Reload (`src/lib/sw-update.ts`,
+  `components/app/update-prompt.tsx`): `SKIP_WAITING` to the waiting worker,
+  one reload on `controllerchange`. The app also checks for a new worker
+  when a tab becomes visible and hourly.
 
 ## Scripts
 

@@ -14,6 +14,7 @@
 import * as Y from "yjs";
 import { bindLocalDoc, hasContent, localDocName } from "./local-doc";
 import { noteOpened } from "./offline-runtime";
+import type { AudioStore } from "./meetings/audio-store";
 import type { Outbox } from "./outbox";
 
 const outboxes = new Map<string, Outbox>();
@@ -38,6 +39,43 @@ export function disposeAllOutboxes(): void {
 
 export function outboxFor(orgId: string): Outbox | null {
   return outboxes.get(orgId) ?? null;
+}
+
+// KG-10: the audio store the workspace's outbox reads chunks from. The
+// recorder writes to this one, so the two never disagree about the person.
+const audioStores = new Map<string, AudioStore>();
+
+export function registerAudioStore(orgId: string, store: AudioStore): () => void {
+  audioStores.set(orgId, store);
+  return () => {
+    if (audioStores.get(orgId) === store) audioStores.delete(orgId);
+  };
+}
+
+export function audioStoreOf(orgId: string): AudioStore | null {
+  return audioStores.get(orgId) ?? null;
+}
+
+// KG-10: who wants to know when a workspace's waiting ops change (the meeting
+// bar, to know whether its meeting still has ops on this device).
+const changeListeners = new Map<string, Set<() => void>>();
+
+/** Hear when the workspace's outbox's waiting ops change; returns the unsubscribe. */
+export function subscribeOutbox(orgId: string, fn: () => void): () => void {
+  let set = changeListeners.get(orgId);
+  if (!set) {
+    set = new Set();
+    changeListeners.set(orgId, set);
+  }
+  set.add(fn);
+  return () => {
+    set!.delete(fn);
+  };
+}
+
+/** The frame's outbox reports a change (its `onState`). */
+export function notifyOutbox(orgId: string): void {
+  for (const fn of [...(changeListeners.get(orgId) ?? [])]) fn();
 }
 
 /**

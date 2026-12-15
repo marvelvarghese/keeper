@@ -110,7 +110,7 @@ mixer (100 ms behind the clock, every 20 ms): sum → 16 kHz mono
 
 The page then reads a chunk (`audio_chunk_bytes`), uploads it through the
 same queue as a browser chunk (`PUT …/meetings/{id}/audio/{seq}`, unchanged
-server), and on success calls `audio_chunk_done`, which deletes it. Chunks
+server; offline, KG-10's audio store and outbox), and once it is safe — uploaded, or kept with its outbox op — calls `audio_chunk_done`, which deletes it. Chunks
 wait on disk across a crash or a quit; the next recording of the same
 meeting sends them first. Sign-out calls `audio_wipe` (stops any recording,
 deletes `<app data>/audio/`). `<app data>` is

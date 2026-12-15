@@ -15,7 +15,7 @@ import {
   OFFLINE_CACHE_MAX_AGE_MS,
   readOfflineAccount,
 } from "@/lib/offline-cache";
-import { registerServiceWorker } from "@/lib/sw-register";
+import { UpdatePrompt } from "@/components/app/update-prompt";
 import { syncStatus } from "@/lib/sync-status";
 
 const FINAL_CODES = new Set([
@@ -76,12 +76,11 @@ const persistOptions = {
 };
 
 /**
- * The service worker (production only) and the browser's online state for
- * the top bar's indicator (KN-2).
+ * The browser's online state for the top bar's indicator (KN-2). The service
+ * worker is registered by <UpdatePrompt> (KN-5), which needs the toasts.
  */
 function OfflineWiring() {
   React.useEffect(() => {
-    registerServiceWorker();
     const update = () => syncStatus.setOnline(navigator.onLine);
     update();
     window.addEventListener("online", update);
@@ -130,6 +129,7 @@ export function Providers({ config, children }: { config: AppConfig; children: R
           <CacheResetOnAuthChange />
           <OfflineWiring />
           <ToastProvider>
+            <UpdatePrompt />
             <TooltipProvider delayDuration={400}>{children}</TooltipProvider>
           </ToastProvider>
         </SessionProvider>

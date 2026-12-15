@@ -93,9 +93,12 @@ export function pollDelayMs(sinceStopMs: number): number {
  * Enhance may run once the transcript is ready, or on a meeting with no
  * recording (or a failed one) when the page has notes of its own.
  */
-export function canEnhance(state: MeetingState, hasNotes: boolean): boolean {
+export function canEnhance(state: MeetingState, hasNotes: boolean, stopQueued = false): boolean {
   if (state === "ready") return true;
   if (state === "idle" || state === "failed") return hasNotes;
+  // KG-10: Stop waits on this device; an Enhance queued behind it runs once
+  // the transcript is ready.
+  if (state === "transcribing" && stopQueued) return true;
   return false;
 }
 
@@ -171,21 +174,24 @@ export function resumeSeq(startedAt: string | null, nowMs: number, chunkMs = CHU
   return Math.min(maxSeq, Math.ceil(elapsed / chunkMs) + 1);
 }
 
-/** Uploading, uploaded and failed chunk counts, for the status line. */
+/** Uploading, uploaded, kept-on-the-device (KG-10) and failed chunk counts, for the status line. */
 export function chunkSummary(chunks: ReadonlyArray<{ status: string }>): {
   pending: number;
   uploaded: number;
+  saved: number;
   failed: number;
 } {
   let pending = 0;
   let uploaded = 0;
+  let saved = 0;
   let failed = 0;
   for (const c of chunks) {
     if (c.status === "uploaded") uploaded += 1;
+    else if (c.status === "saved") saved += 1;
     else if (c.status === "failed") failed += 1;
     else pending += 1;
   }
-  return { pending, uploaded, failed };
+  return { pending, uploaded, saved, failed };
 }
 
 // --- What this browser can do -------------------------------------------------

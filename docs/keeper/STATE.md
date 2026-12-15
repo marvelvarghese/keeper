@@ -65,7 +65,7 @@ with throwaway `…@example.com` addresses.
 | The live transcript, server side: `GET …/meetings/{id}/live` (WebSocket; token as the `bearer.<token>` subprotocol beside `keeper.v1`, resolved and stripped at the edge, never echoed; idempotency skipped; edge rate family `meetings_live` (10/200, durable); the edge relays the socket and closes it 4401 when identity refuses the token on a 60 s check); one `MeetingSession` Durable Object per meeting (SQLite-backed, hibernation API, one writer, viewers read-only, 2 min idle / 4 h cap); live provider `whisper-window` (4–6 s PCM windows cut at a quiet point, WAV to Workers AI Whisper, one in flight; no vendor, no secret), `workers-ai-stream` (Workers AI Deepgram Flux over the binding's WebSocket) typed but off; finals in `kg_transcript_segments` with `source = live`, empty-text coverage markers for silence (never listed); Stop closes the session first; the batch path skips chunks ≥ 90 % covered by live segments (audio deleted, seconds metered) | `apps/meetings-worker` (`src/live/`, `src/handlers/live.ts`, `src/stt/stream.ts`, `src/stt/workers-ai-stream.ts`, `src/transcription.ts`), `packages/db/src/meetings/live.ts`, `packages/contracts/src/meetings-live.ts`, api-edge `src/meetings-live.ts` | KG-6 (in review) |
 | The live transcript in the app: an AudioWorklet (Blob URL) taps the recording's mix into 16 kHz PCM16LE 250 ms frames beside the 30 s chunks; the writer socket (`bearer.<token>` subprotocol) reconnects 1/2/5/5/5 s then goes offline, keeps 10 s of frames, sends `resume {offsetMs}` when audio was lost and `stop` on Stop; the transcript panel opens on Record and shows live segments with Live / Reconnecting… / Offline, merged with the stored transcript by seq; a page whose meeting records elsewhere (or was reloaded mid-recording) opens the panel with the stored segments and a viewer socket, polling every 5 s while it is not live | `apps/web-console-next` (`src/lib/meetings/pcm.ts`, `live-socket.ts`, `live-transcript.ts`, `capture.ts`, `src/components/meetings/`) | KG-7 (in review) |
 | The desktop app (Memorize for macOS, Windows, Linux): a Tauri 2 shell whose window loads the hosted app (prod; `KEEPER_APP_URL` at build time for stage), remembers its size, native title bar; `keeper://w/<ws>/p/<pg>` and `keeper://w/<ws>/home` open in it (single instance); Cmd/Ctrl+Shift+K opens a quick note (`/quick-note`, a page through the outbox, offline too); "Copy desktop link" in the page menus inside the app; unsigned builds from `.github/workflows/desktop.yml` on a `desktop-v*` tag | `apps/desktop` (not an Orun component), `apps/web-console-next` (`src/lib/desktop.ts`, `src/lib/quick-note.ts`, `src/app/quick-note/`) | KN-6 (in review) |
-| Native recording in the desktop app: a `keeper-audio` crate captures the mic (cpal) and the call's audio (ScreenCaptureKit on macOS 13+, WASAPI loopback on Windows, a PulseAudio/PipeWire monitor through ALSA on Linux, best effort), mixes to 16 kHz mono and writes the browser's chunk format (30 s, Opus in a hand-written WebM, each a whole file) to `<app data>/audio/<meetingId>/<seq>.webm` with an `index.json`; the page drives it through seven `audio_*` commands and `audio://chunk`/`audio://pcm` events (the only IPC it has: one runtime capability, main window, app origin only), uploads each chunk through the KG-5 queue and acknowledges it; sign-out calls `audio_wipe`; macOS explains Screen Recording before the system prompt; outside the desktop app the browser path is unchanged | `apps/desktop/src-tauri/keeper-audio`, `apps/desktop/src-tauri/src/audio.rs`, `apps/web-console-next` (`src/lib/meetings/native-capture.ts`, `src/components/meetings/`) | KG-11 (in review; Rust compiled by CI only) |
+| Native recording in the desktop app: a `keeper-audio` crate captures the mic (cpal) and the call's audio (ScreenCaptureKit on macOS 13+, WASAPI loopback on Windows, a PulseAudio/PipeWire monitor through ALSA on Linux, best effort), mixes to 16 kHz mono and writes the browser's chunk format (30 s, Opus in a hand-written WebM, each a whole file) to `<app data>/audio/<meetingId>/<seq>.webm` with an `index.json`; the page drives it through seven `audio_*` commands and `audio://chunk`/`audio://pcm` events (the only IPC it has: one runtime capability, main window, app origin only), hands each chunk to the same path as a browser chunk (straight up online; KG-10's audio store and `audio.upload` op otherwise) and acknowledges it only once it is safe; sign-out calls `audio_wipe`; macOS explains Screen Recording before the system prompt; outside the desktop app the browser path is unchanged | `apps/desktop/src-tauri/keeper-audio`, `apps/desktop/src-tauri/src/audio.rs`, `apps/web-console-next` (`src/lib/meetings/native-capture.ts`, `src/components/meetings/`) | KG-11 (in review; Rust compiled by CI only) |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -132,6 +132,18 @@ then the later parity epics.
   and listed under Settings → My account → Unsynced changes (Export as
   Markdown, Discard); sign-out deletes every `keeper:<usr>:*` database (from a
   `localStorage` registry, so Firefox < 126 too) and the SW's page caches.
+  Installable (KN-5): the manifest (`src/lib/web-manifest.ts`, served per
+  request by `/manifest.webmanifest` with the configured product name) has
+  PNG icons 192, 512 and maskable 512 plus an apple-touch-icon, drawn from
+  the mark by `scripts/icons.mjs` and committed in `public/icons/`;
+  `start_url` `/?source=pwa`, shortcuts `/?action=new-page|search`. The
+  workspace menu shows "Install app" only where the browser can install
+  (`src/lib/install.ts`), and a deploy's waiting worker raises "A new version
+  of <product> is ready" with Reload (`src/lib/sw-update.ts`).
+  Meetings offline (KG-10): New meeting is a `page.create` plus a
+  `meeting.create` (client `mtg_` id, `pageId`) through the outbox, online or
+  not; chunks recorded offline wait in `keeper:<usr>:<org>:audio` with an
+  `audio.upload` op each, and Stop and Enhance follow them as ops.
   The desktop app (KN-6, `apps/desktop`) is a Tauri 2 window on the hosted
   app, so the same offline machinery runs in the system WebView; it adds
   `keeper://` links and a quick-note window. Its only IPC (KG-11) is native
@@ -271,8 +283,20 @@ One task, one branch, one pull request. Everything below is done with `git`,
   It never intercepts another origin (the edge API), `Authorization`
   requests, non-GETs or RSC fetches; offline data comes from IndexedDB only.
   `_headers` serves `sw.js` and `sw-manifest.js` with `no-cache`. A new
-  worker waits for the next load; KN-5 posts `SKIP_WAITING`. The in-app
-  Browser pane refuses to register service workers; test in Chrome.
+  worker waits; the update toast's Reload (KN-5) posts `SKIP_WAITING` and
+  reloads once on `controllerchange`, only for a switch this tab asked for
+  (another tab's switch never reloads this one). The in-app Browser pane
+  refuses to register service workers; test in Chrome.
+- **The PWA's icons are committed, not built (KN-5).** `public/icons/*.png`
+  come from `pnpm -F @saas/web-console-next icons` (sharp, a devDependency
+  used by that script only); change the mark, run it, commit the PNGs. The
+  worker precaches them and `/` (the installed app's start_url). Setting
+  `icons` in the layout's metadata drops Next's file-convention favicon
+  link, so `/icon.svg` is listed there by hand; Next 15 renders
+  `appleWebApp.capable` as `mobile-web-app-capable` only, so
+  `apple-mobile-web-app-capable` is added through `other`. Keep
+  `applicationName`: the deploy smoke greps `/` for
+  `name="application-name" content="Memorize"`.
 - **Cached HTML for another URL (KN-2, risk KN-B).** A cached App Router
   document served for another address hydrates without errors and keeps the
   URL, but `useParams()` and server-passed props carry the cached address's
@@ -339,11 +363,29 @@ One task, one branch, one pull request. Everything below is done with `git`,
   the PR `check` job compiles and tests the workspace on Ubuntu, macOS and
   Windows, and only it sees the per-OS capture code. Linux needs
   `libasound2-dev` (cpal); libopus is built from source with cmake. A chunk
-  stays on disk until the page's upload succeeds and it calls
+  stays on disk until it is safe — uploaded (2xx), or kept in KG-10's audio
+  store with its `audio.upload` op — and only then does the page call
   `audio_chunk_done`; a new recording of the same meeting re-offers what is
   left. macOS grants Screen Recording only after the app restarts; until then
   the recording is mic-only with a note. `bundle.macOS.minimumSystemVersion`
   is 13.0.
+- **Meetings offline (KG-10).** Online, chunks still go straight up (the
+  KG-5 queue) and Stop is direct; only a chunk recorded offline, or whose
+  upload threw a network error, goes to the audio store
+  (`src/lib/meetings/audio-store.ts`, its own database
+  `keeper:<usr>:<org>:audio`, opened through `noteLocalDb`, halted on
+  sign-out) plus an `audio.upload` outbox op under the key it was sent with.
+  From that chunk on, the whole recording goes that way and Stop is a
+  `meeting.stop` op after it: never send a direct `POST …/stop` while the
+  meeting has ops in the outbox (`outbox.hasPendingMeetingOps`), or Stop
+  overtakes chunks still on the device. Anything that asks the server about a
+  meeting made on this device waits for its create (`isPendingCreate(mtg_…)`)
+  or shows `overlayMeeting`; polling after a queued Stop is skipped, or the
+  server's stale `recording` flips the bar to "interrupted". Enhance's 503
+  `llm_not_configured` and 502 are refusals in the outbox (stage has no LLM
+  key); its 409 `transcribing` sets `notBefore` and lets other pages' ops pass,
+  with a new Idempotency-Key (the edge replays a stored 4xx for 24 hours).
+  `POST …/meetings` with `pageId` never trashes the page on failure.
 - **Cron triggers and Workers AI:** crons exist on integrations-worker,
   metering-worker, webhooks-worker and (KG-3) meetings-worker. The account
   was once at the free plan's 5-cron limit; it is on Workers Paid now. An
