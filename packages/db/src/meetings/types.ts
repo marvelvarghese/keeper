@@ -83,6 +83,37 @@ export interface EventPrefs {
   templateId: string | null;
 }
 
+/** KG-27: one of a member's to-dos. */
+export interface Todo {
+  id: string;
+  orgId: string;
+  userId: string;
+  text: string;
+  origin: "enhance" | "member";
+  meetingId: string | null;
+  /** The meeting's page (a UUID), where the to-do came from. */
+  sourcePageId: string | null;
+  sourceTitle: string | null;
+  /** The moment in the meeting's transcript, when Enhance cited one. */
+  sourceMs: number | null;
+  /** YYYY-MM-DD, the member's own calendar day. */
+  dueDay: string;
+  doneAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface NewTodo {
+  id: Uuid;
+  text: string;
+  dueDay: string;
+  origin: "enhance" | "member";
+  meetingId?: Uuid | null;
+  sourcePageId?: string | null;
+  sourceTitle?: string | null;
+  sourceMs?: number | null;
+}
+
 export interface ListMeetingsParams {
   limit: number;
   cursor: MeetingTimeCursor | null;
@@ -362,6 +393,25 @@ export interface MeetingsRepository {
   listEventPrefs(orgId: Uuid, userId: string, eventKeys: readonly string[]): Promise<MeetingsResult<EventPrefs[]>>;
   /** Set the member's choice for one event; both null removes it. */
   putEventPrefs(orgId: Uuid, userId: string, prefs: EventPrefs, at: Date): Promise<MeetingsResult<EventPrefs | null>>;
+
+  // ── To-dos (KG-27) ──
+  /** The member's to-dos open and due by `day`, and those they finished on it, oldest due first. */
+  listTodos(orgId: Uuid, userId: string, day: string, doneSince: Date): Promise<MeetingsResult<Todo[]>>;
+  /**
+   * Add to-dos for the member. One from a meeting whose text the member
+   * already has from that meeting is left out; the answer is what was added.
+   */
+  addTodos(orgId: Uuid, userId: string, todos: readonly NewTodo[], at: Date): Promise<MeetingsResult<Todo[]>>;
+  /** Change one of the member's to-dos; `not_found` when it is not theirs. */
+  updateTodo(
+    orgId: Uuid,
+    userId: string,
+    id: Uuid,
+    patch: { text?: string; dueDay?: string; done?: boolean },
+    at: Date,
+  ): Promise<MeetingsResult<Todo>>;
+  /** Remove one of the member's to-dos; false when there was none. */
+  deleteTodo(orgId: Uuid, userId: string, id: Uuid): Promise<MeetingsResult<boolean>>;
 
   // ── Audio (KG-3) ──
   getAudioChunk(orgId: Uuid, meetingId: Uuid, seq: number): Promise<MeetingsResult<AudioChunk | null>>;
