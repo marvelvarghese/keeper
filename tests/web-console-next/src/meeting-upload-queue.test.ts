@@ -118,7 +118,7 @@ describe("UploadQueue", () => {
     expect(calls.map((c) => c.seq)).toEqual([0, 1, 2, 3]);
     calls[2]!.resolve();
     calls[3]!.resolve();
-    await expect(q.drain()).resolves.toEqual({ uploaded: 4, failed: 0 });
+    await expect(q.drain()).resolves.toEqual({ uploaded: 4, saved: 0, failed: 0 });
   });
 
   it("starts the lowest seq first even when chunks arrive out of order", async () => {
@@ -159,7 +159,7 @@ describe("UploadQueue", () => {
     await flush();
     expect(q.chunks[0]).toMatchObject({ status: "failed", attempts: 3, error: "network_error" });
     expect(clock.pending).toBe(0);
-    await expect(q.drain()).resolves.toEqual({ uploaded: 0, failed: 1 });
+    await expect(q.drain()).resolves.toEqual({ uploaded: 0, saved: 0, failed: 1 });
   });
 
   it("fails a permanent refusal at once and lets the next chunk go", async () => {
@@ -184,7 +184,7 @@ describe("UploadQueue", () => {
     await clock.advance(3000);
     expect(calls).toHaveLength(2);
     calls[1]!.resolve();
-    await expect(q.drain()).resolves.toEqual({ uploaded: 1, failed: 0 });
+    await expect(q.drain()).resolves.toEqual({ uploaded: 1, saved: 0, failed: 0 });
   });
 
   it("counts a chunk waiting out its back-off against the two in flight", async () => {
@@ -213,7 +213,7 @@ describe("UploadQueue", () => {
     q.retry(0);
     expect(q.chunks[0]).toMatchObject({ status: "uploading", attempts: 1, error: null });
     calls[1]!.resolve();
-    await expect(q.drain()).resolves.toEqual({ uploaded: 1, failed: 0 });
+    await expect(q.drain()).resolves.toEqual({ uploaded: 1, saved: 0, failed: 0 });
   });
 
   it("retryFailed sends every failed chunk again", async () => {
@@ -241,7 +241,7 @@ describe("UploadQueue", () => {
   it("drains at once when empty, and waits for what is in flight", async () => {
     const { calls, upload } = controlledUpload();
     const q = new UploadQueue(upload, { clock: new FakeClock() });
-    await expect(q.drain()).resolves.toEqual({ uploaded: 0, failed: 0 });
+    await expect(q.drain()).resolves.toEqual({ uploaded: 0, saved: 0, failed: 0 });
 
     q.add(0, chunk());
     let settled = false;
@@ -252,7 +252,7 @@ describe("UploadQueue", () => {
     await flush();
     expect(settled).toBe(false);
     calls[0]!.resolve();
-    await expect(drained).resolves.toEqual({ uploaded: 1, failed: 0 });
+    await expect(drained).resolves.toEqual({ uploaded: 1, saved: 0, failed: 0 });
   });
 
   it("reports every change with the chunks in seq order", async () => {

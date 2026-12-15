@@ -3,10 +3,14 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/toast";
+import type { PublicMeeting } from "@saas/contracts/meetings";
+import { audioStoreFor, sweepOrphans } from "@/lib/meetings/audio-store";
+import { emitMeetingOpApplied, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import {
   InProcessLocks,
   MemoryOutboxStore,
   Outbox,
+  isMeetingOp,
   idbOutboxStore,
   outboxDbName,
   outboxLockName,
@@ -19,7 +23,7 @@ import * as Y from "yjs";
 import { bindLocalDoc, localDocName } from "@/lib/local-doc";
 import { unsyncedListFor } from "@/lib/offline-runtime";
 import { docHasText } from "@/lib/unsynced";
-import { registerOutbox } from "@/lib/outbox-runtime";
+import { notifyOutbox, registerAudioStore, registerOutbox } from "@/lib/outbox-runtime";
 import { reapplyPending, refusalMessage, settleApplied, undoRefused } from "@/lib/page-cache";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
@@ -76,29 +80,55 @@ export function useOutbox(orgId: string | undefined, userId: string | undefined)
       store = early;
     }
     const lockName = userId ? outboxLockName(userId, orgId) : `keeper:outbox:anonymous:${orgId}`;
+    // KG-10: the bytes of chunks recorded offline, read by `audio.upload`.
+    const audio = audioStoreFor(persistent ? userId : null, orgId);
     const outbox = new Outbox({
       orgId,
       store,
       client: client.pages,
+      meetings: client.meetings,
+      audio,
       locks: webLocks(typeof navigator === "undefined" ? null : navigator.locks) ?? fallbackLocks,
       lockName,
       online: () => typeof navigator === "undefined" || navigator.onLine !== false,
       onApplied: (entry, result) => {
+        const op = entry.op;
+        if (isMeetingOp(op)) {
+          // KG-10: the meeting as the server has it now, with what still waits over it.
+          if ("meeting" in result) {
+            const meeting = result.meeting as PublicMeeting;
+            qc.setQueryData(qk.meetingByPage(orgId, op.pageId), overlayMeeting(meeting, outbox.waiting, op.pageId));
+          }
+          if (op.kind === "meeting.create") void qc.invalidateQueries({ queryKey: qk.meetings(orgId), refetchType: "none" });
+          if (op.kind === "meeting.enhance") toast("Enhanced notes added");
+          emitMeetingOpApplied(op);
+          return;
+        }
         settleApplied(qc, orgId, entry.op, result);
         // The answer holds none of the later ops (a create answered before
         // its rename): lay them over it again.
         reapplyPending(qc, orgId, outbox.waiting);
       },
-      onRefused: (failed, _error, dropped) => {
-        undoRefused(qc, orgId, [failed, ...dropped]);
-        toast(refusalMessage(failed, dropped));
+      onRefused: (failed, error, dropped) => {
+        // KG-10: a meeting whose create was refused is an ordinary page again;
+        // any other refused meeting op goes back to the server's word.
+        for (const { op } of [failed, ...dropped]) {
+          if (op.kind === "meeting.create") qc.setQueryData(qk.meetingByPage(orgId, op.pageId), null);
+          else if (isMeetingOp(op)) void qc.invalidateQueries({ queryKey: qk.meetingByPage(orgId, op.pageId) });
+        }
+        if (!isMeetingOp(failed.op)) undoRefused(qc, orgId, [failed, ...dropped]);
+        toast(refusalMessage(failed, dropped, error));
         // A page made here and refused keeps what was written in it, for
         // export: listed under Unsynced changes when it holds text (KN-4).
         if (userId) void keepRefusedCreates(userId, orgId, [failed, ...dropped]);
       },
-      onState: (state) => syncStatus.setOutbox(state),
+      onState: (state) => {
+        syncStatus.setOutbox(state);
+        notifyOutbox(orgId);
+      },
     });
     const unregister = registerOutbox(orgId, outbox);
+    const unregisterAudio = registerAudioStore(orgId, audio);
 
     // Whenever the server's answer for a pages query lands (or a stored
     // cache is restored), lay the ops still waiting over it again.
@@ -149,6 +179,9 @@ export function useOutbox(orgId: string | undefined, userId: string | undefined)
       if (!alive) return;
       reapplyPending(qc, orgId, outbox.waiting);
       void outbox.flush();
+      // KG-10: bytes of chunks no op will send (a delete after a 2xx failed).
+      const chunks = outbox.waiting.flatMap((e) => (e.op.kind === "audio.upload" ? [{ meetingId: e.op.id, seq: e.op.seq }] : []));
+      void sweepOrphans(audio, chunks, Date.now()).catch(() => undefined);
     })();
 
     const onOnline = () => {
@@ -161,6 +194,7 @@ export function useOutbox(orgId: string | undefined, userId: string | undefined)
       window.removeEventListener("online", onOnline);
       unsubscribe();
       unregister();
+      unregisterAudio();
       outbox.dispose();
       syncStatus.setOutbox({ pageIds: [], networkError: false });
     };

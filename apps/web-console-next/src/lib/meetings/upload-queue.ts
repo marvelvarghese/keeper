@@ -17,12 +17,15 @@
  *   fails at once.
  * - Re-sending a seq is safe: the server replaces the chunk until it is
  *   transcribed, then ignores it.
+ * - KG-10: an upload may answer `"saved"` instead of sending — the chunk
+ *   went to the device (the audio store and the outbox), which sends it once
+ *   the network is back. It is `saved`: settled here, like `uploaded`.
  *
  * Pure TypeScript: the clock and the upload are passed in, so tests drive it
  * with fakes. No DOM.
  */
 
-export type ChunkStatus = "queued" | "uploading" | "retrying" | "uploaded" | "failed";
+export type ChunkStatus = "queued" | "uploading" | "retrying" | "uploaded" | "saved" | "failed";
 
 /** One recorded chunk, as the recorder hands it over. */
 export interface RecordedChunk {
@@ -43,7 +46,8 @@ export interface ChunkView {
   error: string | null;
 }
 
-export type UploadChunk = (seq: number, chunk: RecordedChunk) => Promise<void>;
+/** Sends the chunk; resolves `"saved"` when it was kept on the device instead (KG-10). */
+export type UploadChunk = (seq: number, chunk: RecordedChunk) => Promise<void | "saved">;
 
 export interface QueueClock {
   setTimeout(fn: () => void, ms: number): unknown;
@@ -62,11 +66,16 @@ export interface UploadQueueOptions {
 
 export interface DrainResult {
   uploaded: number;
+  /** Kept on the device for the outbox to send (KG-10). */
+  saved: number;
   failed: number;
 }
 
 /** Codes that a retry will not fix. */
 const PERMANENT_CODES = new Set([
+  // KG-10: the device would not keep the chunk (full, or no outbox).
+  "device_full",
+  "device_unavailable",
   "validation_failed",
   "bad_request",
   "conflict",
@@ -206,12 +215,14 @@ export class UploadQueue {
 
   private result(): DrainResult {
     let uploaded = 0;
+    let saved = 0;
     let failed = 0;
     for (const e of this.entries.values()) {
       if (e.status === "uploaded") uploaded += 1;
+      else if (e.status === "saved") saved += 1;
       else if (e.status === "failed") failed += 1;
     }
-    return { uploaded, failed };
+    return { uploaded, saved, failed };
   }
 
   private active(): number {
@@ -234,8 +245,8 @@ export class UploadQueue {
     e.attempts += 1;
     this.changed();
     this.upload(e.seq, e.chunk).then(
-      () => {
-        e.status = "uploaded";
+      (outcome) => {
+        e.status = outcome === "saved" ? "saved" : "uploaded";
         e.error = null;
         this.changed();
         this.pump();

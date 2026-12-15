@@ -139,6 +139,10 @@ then the later parity epics.
   workspace menu shows "Install app" only where the browser can install
   (`src/lib/install.ts`), and a deploy's waiting worker raises "A new version
   of <product> is ready" with Reload (`src/lib/sw-update.ts`).
+  Meetings offline (KG-10): New meeting is a `page.create` plus a
+  `meeting.create` (client `mtg_` id, `pageId`) through the outbox, online or
+  not; chunks recorded offline wait in `keeper:<usr>:<org>:audio` with an
+  `audio.upload` op each, and Stop and Enhance follow them as ops.
   The desktop app (KN-6, `apps/desktop`) is a Tauri 2 window on the hosted
   app, so the same offline machinery runs in the system WebView; it adds
   `keeper://` links and a quick-note window, and gives the page no IPC.
@@ -345,6 +349,23 @@ One task, one branch, one pull request. Everything below is done with `git`,
   and both are tested on `apps/desktop/link-cases.json`: change the table, not
   one side. The quick note closes by navigating to `/quick-note/done`, which
   the shell intercepts; keep that address. Signing (KN-7) is the owner's.
+- **Meetings offline (KG-10).** Online, chunks still go straight up (the
+  KG-5 queue) and Stop is direct; only a chunk recorded offline, or whose
+  upload threw a network error, goes to the audio store
+  (`src/lib/meetings/audio-store.ts`, its own database
+  `keeper:<usr>:<org>:audio`, opened through `noteLocalDb`, halted on
+  sign-out) plus an `audio.upload` outbox op under the key it was sent with.
+  From that chunk on, the whole recording goes that way and Stop is a
+  `meeting.stop` op after it: never send a direct `POST …/stop` while the
+  meeting has ops in the outbox (`outbox.hasPendingMeetingOps`), or Stop
+  overtakes chunks still on the device. Anything that asks the server about a
+  meeting made on this device waits for its create (`isPendingCreate(mtg_…)`)
+  or shows `overlayMeeting`; polling after a queued Stop is skipped, or the
+  server's stale `recording` flips the bar to "interrupted". Enhance's 503
+  `llm_not_configured` and 502 are refusals in the outbox (stage has no LLM
+  key); its 409 `transcribing` sets `notBefore` and lets other pages' ops pass,
+  with a new Idempotency-Key (the edge replays a stored 4xx for 24 hours).
+  `POST …/meetings` with `pageId` never trashes the page on failure.
 - **Cron triggers and Workers AI:** crons exist on integrations-worker,
   metering-worker, webhooks-worker and (KG-3) meetings-worker. The account
   was once at the free plan's 5-cron limit; it is on Workers Paid now. An

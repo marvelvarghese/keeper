@@ -165,7 +165,7 @@ describe("chunkSummary", () => {
         { status: "retrying" },
         { status: "failed" },
       ]),
-    ).toEqual({ uploaded: 1, failed: 1, pending: 3 });
+    ).toEqual({ uploaded: 1, saved: 0, failed: 1, pending: 3 });
   });
 });
 

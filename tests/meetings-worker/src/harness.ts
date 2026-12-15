@@ -283,8 +283,9 @@ export function pagesWorker(database: TestDatabase): PagesStub {
         return refusal;
       }
       if (stub.failCreate) return jsonResponse({ error: { code: "internal_error" } }, 500);
-      const body = JSON.parse(text) as { title?: string; parentId?: string };
-      const id = crypto.randomUUID();
+      const body = JSON.parse(text) as { id?: string; title?: string; parentId?: string };
+      // KN-1: a client-chosen id is kept.
+      const id = body.id ? uuidOf(body.id) : crypto.randomUUID();
       const now = new Date().toISOString();
       database.db
         .prepare(

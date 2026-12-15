@@ -14,7 +14,8 @@ import type { PagesPage } from "@saas/sdk";
 import type { GetPageResponse, PublicFavorite, PublicPage, PublicRecent } from "@saas/contracts/pages";
 import { insertSibling, patchInList, removeFromList, settleInList, sortSiblings } from "./page-tree";
 import { qk } from "./query-keys";
-import type { OutboxContext, OutboxEntry, OutboxOp, OutboxResult } from "./outbox";
+import { meetingRefusalMessage } from "./meetings/offline-meeting";
+import { isMeetingOp, type OutboxContext, type OutboxEntry, type OutboxOp, type OutboxResult, type PageOutboxOp } from "./outbox";
 
 export type ChildrenData = InfiniteData<PagesPage, string | undefined>;
 
@@ -435,9 +436,11 @@ function beforeOf(context: OutboxContext): Partial<PublicPage> | null {
 }
 
 /** The one line a refusal says: "Couldn't move 'Trip plan'". */
-export function refusalMessage(failed: OutboxEntry, dropped: readonly OutboxEntry[]): string {
+export function refusalMessage(failed: OutboxEntry, dropped: readonly OutboxEntry[], error?: unknown): string {
+  // KG-10: a meeting's op says it in the meeting's words.
+  if (isMeetingOp(failed.op)) return meetingRefusalMessage(failed, dropped, error);
   const name = failed.context.label?.trim() ? `'${failed.context.label.trim()}'` : "a page";
-  const what: Record<OutboxOp["kind"], string> = {
+  const what: Record<PageOutboxOp["kind"], string> = {
     "page.create": `Couldn't create ${name}`,
     "page.update": `Couldn't change ${name}`,
     "page.move": `Couldn't move ${name}`,

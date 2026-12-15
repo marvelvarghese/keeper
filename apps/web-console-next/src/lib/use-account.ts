@@ -9,6 +9,7 @@ import { closeAllLocalDocs } from "@/lib/local-doc";
 import { readOfflineAccount, wipeLocalData } from "@/lib/offline-cache";
 import { resetOfflineRuntime } from "@/lib/offline-runtime";
 import { haltLocalData } from "@/lib/local-registry";
+import { resetAudioStores } from "@/lib/meetings/audio-store";
 import { disposeAllOutboxes } from "@/lib/outbox-runtime";
 import { LOGIN_PATH } from "@/lib/routes";
 import { beginSignOut } from "@/lib/use-require-auth";
@@ -36,7 +37,8 @@ export function useProfile(enabled = true): AsyncState<AuthUser> {
 /**
  * Log out: tell the API (best-effort), delete everything this device kept of
  * the person (every `keeper:<usr>:*` database: page documents, the outbox,
- * the offline set, unsynced changes, cached records; the offline code's
+ * the offline set, unsynced changes, cached records, recorded audio waiting
+ * to upload (KG-10); the offline code's
  * `localStorage` keys; the service worker's page cache — KN-2, KN-4), forget
  * the token, go to sign in. A full navigation, so nothing of the session
  * survives in memory.
@@ -54,6 +56,7 @@ export function useSignOut(): () => Promise<void> {
     disposeAllOutboxes();
     await wipeLocalData(userId, storage, prefix, { closeOpen: closeAllLocalDocs });
     resetOfflineRuntime();
+    resetAudioStores();
     beginSignOut();
     setToken(null);
     window.location.assign(LOGIN_PATH);

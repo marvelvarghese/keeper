@@ -49,6 +49,8 @@ export function useLiveViewer(
       token,
       role: "viewer",
       createSocket: browserSocket,
+      // KG-10: offline, no tries are spent; back online, it tries again.
+      online: () => typeof navigator === "undefined" || navigator.onLine !== false,
       onState: (s, reason) => {
         if (mine()) store.setConnection("viewer", s, reason);
       },
@@ -58,7 +60,10 @@ export function useLiveViewer(
     });
     store.setConnection("viewer", "connecting", null);
     socket.open();
+    const onOnline = () => socket.wake();
+    window.addEventListener("online", onOnline);
     return () => {
+      window.removeEventListener("online", onOnline);
       const wasMine = mine();
       done = true;
       void socket.stop();

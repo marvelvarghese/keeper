@@ -30,6 +30,12 @@
  *   socket of a connection that just died) closes and tries again.
  * - stop(): a writer sends `{"type":"stop"}` and waits (up to 3 s) for the
  *   server to transcribe the last audio and close with `stopped`.
+ * - The device offline (KG-10, `online()` says no): no socket is tried and no
+ *   retry waits; it goes `offline` with `no_network` at once, so a recording
+ *   made offline costs no reconnect storm. `wake()` (the browser's `online`
+ *   event) tries again from there with a fresh count; the clock goes on, so
+ *   the first frame after the gap is sent with `resume` and the recording's
+ *   chunks fill the gap after Stop.
  *
  * Pure TypeScript: the socket factory and timers are passed in, so the tests
  * drive it with fakes. No DOM.
@@ -82,7 +88,9 @@ export type LiveOfflineReason =
   /** 4002: the session reached its four-hour limit. */
   | "max_duration"
   /** 4001 for a viewer: nobody has sent audio for two minutes. */
-  | "idle";
+  | "idle"
+  /** KG-10: the device is offline; `wake()` tries again once it is back. */
+  | "no_network";
 
 /** Waits before each reconnect; their count is the tries allowed in a row. */
 export const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 5_000, 5_000] as const;
@@ -127,6 +135,8 @@ export interface LiveSocketOptions {
   onSegment?: (segment: MeetingLiveSegmentMessage) => void;
   onInterim?: (interim: MeetingLiveInterimMessage) => void;
   onError?: (code: MeetingLiveErrorCode) => void;
+  /** KG-10: whether the device is online (`navigator.onLine`); assumed so when absent. */
+  online?: () => boolean;
 }
 
 const realTimers: LiveTimers = {
@@ -203,7 +213,32 @@ export class LiveSocket {
   open(): void {
     if (this.started) return;
     this.started = true;
+    if (!this.isOnline()) {
+      this.setState("offline", "no_network");
+      return;
+    }
     this.connect();
+  }
+
+  /**
+   * The device is back online (KG-10): a socket that went offline for want of
+   * a network tries again, with a fresh count of tries. Anything else is left
+   * as it is.
+   */
+  wake(): void {
+    if (!this.started || this.stopping) return;
+    if (this._state !== "offline" || this._reason !== "no_network") return;
+    if (!this.isOnline()) return;
+    this.failures = 0;
+    // Out of `offline` on purpose: only `no_network` may come back.
+    this._state = this.everReady ? "reconnecting" : "connecting";
+    this._reason = null;
+    this.options.onState?.(this._state, null);
+    this.connect();
+  }
+
+  private isOnline(): boolean {
+    return this.options.online ? this.options.online() : true;
   }
 
   /** One frame of PCM16LE mono 16 kHz audio (writer only). */
@@ -213,7 +248,8 @@ export class LiveSocket {
     if (samples === 0) return;
     const frame: Frame = { bytes, start: this.produced, samples };
     this.produced += samples;
-    if (this._state === "offline" || this._state === "ended" || this.stopping) return;
+    if (this._state === "ended" || this.stopping) return;
+    if (this._state === "offline" && this._reason !== "no_network") return;
     if (this.live && this.ws && this.ws.readyState === OPEN) {
       if (this.trySend(this.ws, bytes)) return;
     }
@@ -401,6 +437,12 @@ export class LiveSocket {
   /** A try failed or a live socket dropped: wait and try again, or give up. */
   private failed(): void {
     if (this.stopping) return;
+    if (!this.isOnline()) {
+      // No network: no tries to spend on it. The buffer keeps the last 10 s.
+      this.clearRetry();
+      this.setState("offline", "no_network");
+      return;
+    }
     if (this.failures >= this.delays.length) {
       this.pending = [];
       this.pendingSamples = 0;
