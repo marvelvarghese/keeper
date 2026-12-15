@@ -344,6 +344,10 @@ export interface EnhanceMeetingRequest {
    * An unknown or deleted template answers 422 `unknown_template`.
    */
   templateId?: string;
+  /** KG-27: the member's own day (YYYY-MM-DD): the action items naming them become their to-dos for it. */
+  day?: string;
+  /** KG-27: names the member goes by (at most 5), to find the action items that name them. */
+  names?: string[];
 }
 
 export interface EnhanceMeetingResponse {

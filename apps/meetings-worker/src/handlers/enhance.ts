@@ -35,6 +35,7 @@ import { errorResponse, successResponse, validationError } from "../http.js";
 import { enhanceRunPublicId, meetingPublicId, pagePublicId } from "../ids.js";
 import { NotesModelError, resolveNotesModel, type NotesModel } from "../llm/model.js";
 import { greyBlocks, linkTimestamps } from "../enhance/provenance.js";
+import { actionItems, itemsFor, memberFirstNames } from "../enhance/todos.js";
 import { buildEnhancePrompt, type TranscriptLine } from "../llm/prompt.js";
 import { appendPageBlocks, getPageContent } from "../pages-client.js";
 import { toPublicEnhanceRun, toPublicMeeting } from "../present.js";
@@ -153,6 +154,14 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
     requestedTemplate = read;
   }
 
+  // KG-27: the member's day (theirs, YYYY-MM-DD) and the names they go by, so
+  // the action items naming them become their to-dos for that day.
+  const todoDay = typeof body.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : new Date().toISOString().slice(0, 10);
+  const names =
+    Array.isArray(body.names) && body.names.length <= 5
+      ? body.names.filter((n): n is string => typeof n === "string" && n.length > 0 && n.length <= 80)
+      : [];
+
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.enhance"], requestId, meetingId))) {
     return notFoundResponse(requestId);
   }
@@ -259,6 +268,8 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
       runId,
       pageId,
       lastLineMs: transcript.length > 0 ? Math.max(...transcript.map((line) => line.startMs)) : null,
+      todoDay,
+      firstNames: memberFirstNames(names, actor.email),
       prompt: buildEnhancePrompt(
         {
           title: meeting.title,
@@ -301,6 +312,9 @@ interface WriteNotesInput {
   replaceBlockIds: string[] | undefined;
   /** KG-26: when the last transcript line starts, for checking the times the notes cite. */
   lastLineMs: number | null;
+  /** KG-27: the member's day, and the first names their action items are found by. */
+  todoDay: string;
+  firstNames: string[];
 }
 
 /** Call the model and write the notes; the run ends `succeeded` or `failed`. */
@@ -381,7 +395,30 @@ async function writeNotes(ctx: RouteContext, input: WriteNotesInput): Promise<"s
     },
   });
   if (!succeeded.ok || !succeeded.value) return fail("provider_error", usage);
-  log("info", "meetings.enhance.succeeded", { meetingId, runId: runPublicId, blocks: blockIds.length });
+  // KG-27: the action items naming the member become their to-dos, once per
+  // meeting and text. A failure here costs the to-dos, never the notes.
+  const mine = itemsFor(actionItems(output.markdown), input.firstNames);
+  const added = await repo.addTodos(
+    orgId,
+    actor.subjectId,
+    mine.map((item) => ({
+      id: crypto.randomUUID() as Uuid,
+      text: item.task,
+      dueDay: input.todoDay,
+      origin: "enhance" as const,
+      meetingId: input.meeting.id as Uuid,
+      sourcePageId: input.meeting.pageId,
+      sourceTitle: input.meeting.title,
+      sourceMs: item.ms,
+    })),
+    new Date(),
+  );
+  log("info", "meetings.enhance.succeeded", {
+    meetingId,
+    runId: runPublicId,
+    blocks: blockIds.length,
+    todos: added.ok ? added.value.length : -1,
+  });
   return "succeeded";
 }
 

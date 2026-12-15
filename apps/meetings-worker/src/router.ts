@@ -1,3 +1,4 @@
+import { handleCreateTodo, handleDeleteTodo, handleListTodos, handleUpdateTodo } from "./handlers/todos.js";
 import { handleGetPrefs, handlePutEventPrefs, handleUpdatePrefs } from "./handlers/prefs.js";
 import type { Uuid } from "@saas/db/ids";
 import { attachAgent } from "./agent.js";
@@ -22,7 +23,7 @@ import {
   type RouteContext,
 } from "./handlers/meetings.js";
 import { errorResponse, methodNotAllowed, notFound } from "./http.js";
-import { generateRequestId, parseMeetingPublicId, parseOrgPublicId } from "./ids.js";
+import { generateRequestId, parseMeetingPublicId, parseOrgPublicId, parseTodoPublicId } from "./ids.js";
 
 // The internal paths ARE the public ones: api-edge authenticates the caller,
 // sets the actor headers and forwards `/v1/organizations/{org}/meetings…`
@@ -30,7 +31,7 @@ import { generateRequestId, parseMeetingPublicId, parseOrgPublicId } from "./ids
 // routable (workers_dev is false in stage and prod), so it trusts those headers.
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|todos)(?:\/(.*))?$/;
 
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type MeetingHandler = (ctx: RouteContext, meetingId: Uuid, rest: string[]) => Promise<Response>;
@@ -151,6 +152,36 @@ async function routePrefs(
   return request.method === "GET" ? handleGetPrefs(routeCtx) : handleUpdatePrefs(routeCtx);
 }
 
+/**
+ * KG-27: `…/todos` (GET, POST) and `…/todos/{id}` (PATCH, DELETE): a member's
+ * own to-dos. Never an agent's: through an agent connection it is a 404.
+ */
+async function routeTodos(
+  request: Request,
+  env: Env,
+  orgPublicId: string,
+  segments: string[],
+  requestId: string,
+  ctx: WaitUntil | undefined,
+): Promise<Response> {
+  if (segments.length > 1) return notFound(requestId, new URL(request.url).pathname);
+  const allowed = segments.length === 0 ? ["GET", "POST"] : ["PATCH", "DELETE"];
+  if (!allowed.includes(request.method)) return methodNotAllowed(requestId);
+  const actor = resolveActor(request);
+  if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+  const orgId = parseOrgPublicId(orgPublicId);
+  if (!orgId || request.headers.get("x-agent-connection-id")) return notFoundResponse(requestId);
+  const waitUntil = (promise: Promise<unknown>): void => {
+    if (ctx) ctx.waitUntil(promise);
+    else void promise;
+  };
+  const routeCtx: RouteContext = { request, env, requestId, actor, orgId, orgPublicId, waitUntil };
+  if (segments.length === 0) return request.method === "GET" ? handleListTodos(routeCtx) : handleCreateTodo(routeCtx);
+  const id = parseTodoPublicId(segments[0]!);
+  if (!id) return notFoundResponse(requestId);
+  return request.method === "PATCH" ? handleUpdateTodo(routeCtx, id) : handleDeleteTodo(routeCtx, id);
+}
+
 export async function route(request: Request, env: Env, ctx?: WaitUntil): Promise<Response> {
   const url = new URL(request.url);
   const requestId = resolveRequestId(request);
@@ -168,6 +199,7 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
       return notFound(requestId, url.pathname);
     }
     if (scoped[2] === "meeting-prefs") return await routePrefs(request, env, scoped[1]!, segments, requestId, ctx);
+    if (scoped[2] === "todos") return await routeTodos(request, env, scoped[1]!, segments, requestId, ctx);
     const collection = scoped[2] === "meeting-templates" ? "meeting-templates" : "meetings";
 
     let handler: CollectionHandler | MeetingHandler | TemplateHandler | undefined;
