@@ -14,7 +14,7 @@ the code departed from `design.md`.
 | KG6 — the phone app | in progress: KG-13 (iOS and Android from the desktop crate; native mic recording with the screen locked; CI simulator and debug builds) in review, on KG-12's branch — Rust, Swift and Kotlin compiled by CI only; the static-export spike builds but the KG-D fallback (load the hosted app) is taken; a ten-minute screen-locked meeting on real phones not yet recorded | |
 | KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) in review — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-16 (Microsoft 365) not started | |
 | KG8 — ask your meetings | | |
-| KG9 — your day, the meetings calendar and the library | in progress: KG-22 (the spec) | |
+| KG9 — your day, the meetings calendar and the library | in progress: KG-22 (the spec) merged; KG-23 (All pages) in review | #73 |
 
 ## Verified on stage
 
@@ -614,4 +614,20 @@ the code departed from `design.md`.
   meetings-worker 9 new, app 16 new, SDK 4 new, edge allowlist cases.
 - **Known not done:** removing a member's calendar rows when they leave the
   workspace; a separate Google OAuth client per environment.
+
+## KG-23 as built
+
+- `GET /pages?all=1` (pages-worker `listLibrary`): every live page and
+  database (not database rows, not pages under a trashed page), each with its
+  top-level page, sorted by last edit or title, filtered by `mine=1` and
+  `root=`, paged by an opaque (sort key, id) cursor; an agent sees only its
+  subtree. One recursive query over the workspace's tree per call; fine at
+  today's sizes, to revisit with a materialized root column if a workspace's
+  tree grows past a few thousand pages.
+- The app's `/w/<slug>/pages` and an *All pages* row under the sidebar tree.
+  The Meetings chip tells meeting pages apart from the workspace's first 100
+  meetings (design §16 said a join on `kg_meetings`; pages-worker keeps to its
+  own tables instead). Bulk *Add to favorites* and *Move to trash* go through
+  the outbox like every other page action; Undo restores.
+- Not offline: the library needs the network, like the other server lists.
 

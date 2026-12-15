@@ -24,6 +24,9 @@ export const qk = {
   favorites: (orgId: string) => ["pages", orgId, "favorites"] as const,
   recents: (orgId: string) => ["pages", orgId, "recents"] as const,
   trash: (orgId: string) => ["pages", orgId, "trash"] as const,
+  /** KG-23: the library, one key per sort, "created by me" and section. */
+  library: (orgId: string, sort: string, mine: boolean, section: string) =>
+    ["pages", orgId, "library", sort, mine ? "mine" : "all", section] as const,
   agents: (orgId: string) => ["agents", orgId] as const,
   /** Everything about a workspace's meetings (KG-5). */
   meetings: (orgId: string) => ["meetings", orgId] as const,

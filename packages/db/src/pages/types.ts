@@ -44,6 +44,34 @@ export interface PageCrumb {
   icon: string | null;
 }
 
+/** A page in the library (KG-23): the page and the top-level page it sits under. */
+export interface LibraryPage extends Page {
+  /** The top-level ancestor (the page itself when it is top level). */
+  rootId: string;
+  rootTitle: string;
+  /** The value the list is ordered by, for the next cursor. */
+  sortKey: string;
+}
+
+/** Where the library continues after: the sort key and id of the last row read. */
+export interface LibraryCursor {
+  key: string;
+  id: string;
+}
+
+export interface ListLibraryOptions {
+  /** `edited`: newest edit first; `title`: A to Z, case-insensitive. */
+  sort: "edited" | "title";
+  limit: number;
+  after?: LibraryCursor;
+  /** Only pages this subject (`usr_...`) created. */
+  createdBy?: string;
+  /** Only pages under (or being) this top-level page. */
+  rootId?: Uuid;
+  /** An agent confined to a subtree sees only that subtree. */
+  confinedTo?: Uuid;
+}
+
 export interface CreatePageInput {
   id: Uuid;
   orgId: Uuid;
@@ -310,6 +338,13 @@ export interface PagesRepository {
 
   /** True if `targetPageId` is `rootPageId` or a descendant of it within `orgId`. */
   isPageInSubtree(orgId: Uuid, rootPageId: Uuid, targetPageId: Uuid): Promise<PagesResult<boolean>>;
+
+  /**
+   * Every live page and database of the organization (not database rows, not
+   * pages under a trashed page), with its top-level ancestor, in one sorted
+   * page of the library (KG-23).
+   */
+  listLibrary(orgId: Uuid, opts: ListLibraryOptions): Promise<PagesResult<LibraryPage[]>>;
 
   /** Case-insensitive title substring search on live pages, newest first. */
   searchPagesByTitle(

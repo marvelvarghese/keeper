@@ -90,3 +90,29 @@ export function parsePageParams<C>(
   }
   return { ok: true, value: { limit: limit.value, cursor } };
 }
+
+// ── (sort key, id) — the library (KG-23) ─────────────────────
+
+export interface KeyCursor {
+  key: string;
+  id: string;
+}
+
+export function encodeKeyCursor(key: string, id: string): string {
+  return btoa(unescape(encodeURIComponent(JSON.stringify({ v: CURSOR_VERSION, k: key, i: id }))));
+}
+
+export function decodeKeyCursor(raw: string): KeyCursor | null {
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    const value: unknown = JSON.parse(decodeURIComponent(escape(atob(raw))));
+    if (typeof value === "object" && value !== null && (value as Record<string, unknown>).v === CURSOR_VERSION) {
+      parsed = value as Record<string, unknown>;
+    }
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed.k !== "string" || typeof parsed.i !== "string") return null;
+  if (parsed.k.length > 600 || !UUID_RE.test(parsed.i)) return null;
+  return { key: parsed.k, id: parsed.i };
+}

@@ -1,4 +1,7 @@
 export type {
+  LibraryCursor,
+  LibraryPage,
+  ListLibraryOptions,
   Page,
   PageCrumb,
   CreatePageInput,

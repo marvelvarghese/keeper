@@ -699,3 +699,64 @@ describe("pages repository: favorites and recents", () => {
     h.db.close();
   });
 });
+
+describe("pages repository: the library (KG-23)", () => {
+  async function tree() {
+    const h = harness();
+    const a = await page(h, "Alpha");
+    const a1 = await page(h, "alpha notes", a);
+    const a1a = await page(h, "Deep", a1);
+    const b = await page(h, "Beta", null, "a1");
+    const b1 = await page(h, "Gone", b);
+    const b1x = await page(h, "Under gone", b1);
+    const other = await page(h, "Elsewhere", null, "a0", OTHER_ORG);
+    const trashed = await h.repo.trashPage(ORG, b1, AT);
+    if (!trashed.ok) throw new Error("trash failed");
+    h.db.prepare("UPDATE kp_pages SET kind = 'row' WHERE id = ?").run(a1a);
+    const stamp = (id: string, at: string, by = "usr_creator") =>
+      h.db.prepare("UPDATE kp_pages SET updated_at = ?, created_by = ? WHERE id = ?").run(at, by, id);
+    stamp(a, "2026-01-03T00:00:00.000Z");
+    stamp(a1, "2026-01-05T00:00:00.000Z", "usr_other");
+    stamp(b, "2026-01-04T00:00:00.000Z");
+    return { h, a, a1, a1a, b, b1, b1x, other };
+  }
+
+  it("lists live pages and databases with their top-level page, newest edit first", async () => {
+    const { h, a } = await tree();
+    const listed = await h.repo.listLibrary(ORG, { sort: "edited", limit: 10 });
+    expect(listed.ok && listed.value.map((p) => [p.title, p.rootTitle])).toEqual([
+      ["alpha notes", "Alpha"],
+      ["Beta", "Beta"],
+      ["Alpha", "Alpha"],
+    ]);
+    expect(listed.ok && listed.value[0]?.rootId).toBe(a);
+    h.db.close();
+  });
+
+  it("sorts by title without case and continues after a cursor", async () => {
+    const { h } = await tree();
+    const first = await h.repo.listLibrary(ORG, { sort: "title", limit: 2 });
+    expect(first.ok && first.value.map((p) => p.title)).toEqual(["Alpha", "alpha notes"]);
+    const last = first.ok ? first.value[1]! : null;
+    const rest = await h.repo.listLibrary(ORG, { sort: "title", limit: 2, after: { key: last!.sortKey, id: last!.id } });
+    expect(rest.ok && rest.value.map((p) => p.title)).toEqual(["Beta"]);
+    const edited = await h.repo.listLibrary(ORG, { sort: "edited", limit: 1 });
+    const top = edited.ok ? edited.value[0]! : null;
+    const next = await h.repo.listLibrary(ORG, { sort: "edited", limit: 5, after: { key: top!.sortKey, id: top!.id } });
+    expect(next.ok && next.value.map((p) => p.title)).toEqual(["Beta", "Alpha"]);
+    h.db.close();
+  });
+
+  it("filters by creator, by top-level page and to an agent's subtree", async () => {
+    const { h, a, a1 } = await tree();
+    const mine = await h.repo.listLibrary(ORG, { sort: "title", limit: 10, createdBy: "usr_other" });
+    expect(mine.ok && mine.value.map((p) => p.title)).toEqual(["alpha notes"]);
+    const underA = await h.repo.listLibrary(ORG, { sort: "title", limit: 10, rootId: a });
+    expect(underA.ok && underA.value.map((p) => p.title)).toEqual(["Alpha", "alpha notes"]);
+    const confined = await h.repo.listLibrary(ORG, { sort: "title", limit: 10, confinedTo: a1 });
+    expect(confined.ok && confined.value.map((p) => p.title)).toEqual(["alpha notes"]);
+    const elsewhere = await h.repo.listLibrary(OTHER_ORG, { sort: "title", limit: 10 });
+    expect(elsewhere.ok && elsewhere.value.map((p) => p.title)).toEqual(["Elsewhere"]);
+    h.db.close();
+  });
+});
