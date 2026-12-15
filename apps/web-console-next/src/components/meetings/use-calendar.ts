@@ -7,9 +7,10 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import type { CalendarEvent, CalendarProviderId, ListCalendarAccountsResponse } from "@saas/contracts/calendar";
-import type { PublicMeeting } from "@saas/contracts/meetings";
+import type { GetMeetingPrefsResponse, PublicMeeting } from "@saas/contracts/meetings";
 import { useToast } from "@/components/ui/toast";
 import { createPkce, dayWindow, rememberConnect, requestRecordOnOpen } from "@/lib/calendar";
+import { shouldRecord } from "@/lib/meeting-prefs";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
@@ -159,6 +160,20 @@ export function useTakeNotes(orgId: string, workspaceSlug: string) {
 
   return React.useCallback(
     async (event: CalendarEvent, opts: { record?: boolean } = {}) => {
+      // KG-25: Take notes records when asked, or when the member's settings
+      // say this event records on its own. A settings read that fails asks
+      // for nothing extra.
+      let record = opts.record === true;
+      if (!record) {
+        const prefs = await qc
+          .fetchQuery<GetMeetingPrefsResponse>({
+            queryKey: qk.meetingPrefs(orgId, event.key),
+            queryFn: () => client.meetings.prefs.get(orgId, [event.key]),
+            staleTime: 60_000,
+          })
+          .catch(() => null);
+        record = shouldRecord(event, prefs?.prefs, prefs?.events.find((e) => e.eventKey === event.key));
+      }
       const cached = qc.getQueryData<PublicMeeting | null>(qk.meetingByCalendarEvent(orgId, event.key));
       const existing =
         cached ??
@@ -166,11 +181,13 @@ export function useTakeNotes(orgId: string, workspaceSlug: string) {
           ? await client.meetings.getByCalendarEvent(orgId, event.key).catch(() => null)
           : null);
       if (existing) {
-        if (opts.record) requestRecordOnOpen(existing.pageId);
+        // An automatic recording starts only on a meeting that never recorded;
+        // asking for one by hand (Take notes and record) may resume.
+        if (opts.record === true || (record && existing.state === "idle")) requestRecordOnOpen(existing.pageId);
         router.push(pagePath(workspaceSlug, existing.pageId));
         return existing;
       }
-      return create({ event, record: opts.record === true });
+      return create({ event, record });
     },
     [client, create, orgId, qc, router, workspaceSlug],
   );

@@ -6,9 +6,10 @@ import {
 } from "@web-console-next/lib/settings-link";
 
 describe("the sections of Settings", () => {
-  it("are My account, Workspace, Members and Agents", () => {
+  it("are My account, Meetings and calendars (KG-25), Workspace, Members and Agents", () => {
     expect(SETTINGS_SECTIONS.map((s) => SETTINGS_LABELS[s])).toEqual([
       "My account",
+      "Meetings and calendars",
       "Workspace",
       "Members",
       "Agents",

@@ -1,0 +1,90 @@
+"use client";
+
+import * as React from "react";
+import { useFrame } from "@/components/app/frame-context";
+import { useMeetingTemplates } from "@/components/meetings/use-meetings";
+import { useMeetingPrefs, useUpdateMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { AUTO_RECORD_OPTIONS } from "@/lib/meeting-prefs";
+import { CalendarSection } from "./calendar-section";
+import { DeviceTranscription } from "./device-transcription";
+import { Field } from "./field";
+
+const GENERAL = "builtin:general";
+
+/**
+ * Meetings and calendars (KG-25): the member's calendar connections, whether
+ * meetings record on their own, the template notes follow when a meeting
+ * names none, and transcribing on this device. Each member's own.
+ */
+export function MeetingsSection() {
+  const { workspace } = useFrame();
+  const orgId = workspace.id;
+  const prefs = useMeetingPrefs(orgId);
+  const templates = useMeetingTemplates(orgId);
+  const update = useUpdateMeetingPrefs(orgId);
+  const current = prefs.data?.prefs;
+
+  return (
+    <div className="space-y-6">
+      <CalendarSection />
+
+      {prefs.isLoading ? (
+        <div className="space-y-6" aria-busy>
+          <Skeleton className="h-9 w-full max-w-[320px]" />
+          <Skeleton className="h-9 w-full max-w-[320px]" />
+        </div>
+      ) : current ? (
+        <>
+          <Field label="Record automatically">
+            <Select
+              value={current.autoRecord}
+              onValueChange={(value) => update.mutate({ autoRecord: value as "off" | "accepted" })}
+            >
+              <SelectTrigger className="w-full max-w-[320px]" aria-label="Record automatically">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {AUTO_RECORD_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              Take notes on a calendar meeting that someone else accepted and recording starts when its page opens. You can
+              change it for one meeting on the Meetings page.
+            </p>
+          </Field>
+
+          <Field label="Default notes template">
+            <Select
+              value={current.defaultTemplateId ?? GENERAL}
+              onValueChange={(value) => update.mutate({ defaultTemplateId: value === GENERAL ? null : value })}
+            >
+              <SelectTrigger className="w-full max-w-[320px]" aria-label="Default notes template">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(templates.data ?? []).map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              Enhance follows it when a meeting has no template of its own. Workspace templates are under Workspace.
+            </p>
+          </Field>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">Couldn&apos;t load your meeting settings.</p>
+      )}
+
+      <DeviceTranscription />
+    </div>
+  );
+}
