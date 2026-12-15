@@ -46,6 +46,11 @@ spec:
         - "a member connects Google Calendar, sees today's meetings on Home, and one click makes a meeting page titled and filled with attendees"
         - "the same works with a Microsoft 365 calendar"
       tasks: [KG-15, KG-16]
+    - name: "KG9 — the desktop app notices calls"
+      exitCriteria:
+        - "with the desktop app running in the menu bar or tray on macOS, Windows or Linux, starting a Zoom, Teams or browser call shows a prompt within ten seconds that names the calendar meeting when there is one"
+        - "Record from the prompt starts a meeting page recording in the main window; Not now stays quiet for that call; a call that ends while recording offers to stop"
+      tasks: [KG-20]
     - name: "KG8 — ask your meetings"
       exitCriteria:
         - "a member asks a question across the meetings they can open and gets an answer that cites the meeting pages it used, and none they cannot open"

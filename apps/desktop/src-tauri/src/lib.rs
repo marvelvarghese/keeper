@@ -45,6 +45,11 @@
 //! plugins, not built for the phones), and no on-device transcription.
 
 mod audio;
+// KG-20: noticing a call, and the icon that keeps the app watching.
+#[cfg(desktop)]
+mod call_watch;
+#[cfg(desktop)]
+mod calls;
 mod links;
 #[cfg(mobile)]
 mod mobile_audio;
@@ -198,9 +203,15 @@ pub fn run() {
             )
             .plugin(
                 tauri_plugin_window_state::Builder::default()
-                    .with_denylist(&[QUICK_NOTE_LABEL])
+                    .with_denylist(&[QUICK_NOTE_LABEL, call_watch::PROMPT_LABEL])
                     .build(),
-            );
+            )
+            // KG-20: "Open at login" (off until the member turns it on in the
+            // icon's menu); a launch at login starts with the window hidden.
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                Some(vec![call_watch::HIDDEN_ARG]),
+            ));
     }
 
     #[cfg(desktop)]
@@ -306,6 +317,9 @@ pub fn run() {
 
             let builder = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::External(start))
                 .initialization_script(shell_marker());
+            // KG-20: opened at login, the app starts in the menu bar / tray.
+            #[cfg(desktop)]
+            let builder = builder.visible(!std::env::args().any(|a| a == call_watch::HIDDEN_ARG));
             // iOS (KG-18): Info.ios.plist lists WKAppBoundDomains (service
             // workers need them), and with that key WKWebView runs no user
             // script — not Tauri's IPC, not the shell marker — unless the
@@ -323,6 +337,32 @@ pub fn run() {
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(480.0, 360.0);
             builder.build()?;
+
+            // KG-20: watch for calls, from the menu bar / tray. Closing the
+            // window hides it while watching is on; Quit is in the icon's menu.
+            #[cfg(desktop)]
+            {
+                if let Ok(dir) = app.path().app_data_dir() {
+                    let watch = call_watch::CallWatch::new(dir.join("calls.json"));
+                    if let Err(err) = call_watch::tray(app.handle(), watch.clone()) {
+                        eprintln!("memorize: no menu bar / tray icon: {err}");
+                    }
+                    if let Some(audio) = app.try_state::<audio::AudioState>() {
+                        call_watch::start(app.handle().clone(), base.clone(), audio.inner().clone(), watch.clone());
+                    }
+                    if let Some(main) = app.get_webview_window(MAIN_LABEL) {
+                        let window = main.clone();
+                        main.on_window_event(move |event| {
+                            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                                if watch.settings().watch {
+                                    api.prevent_close();
+                                    let _ = window.hide();
+                                }
+                            }
+                        });
+                    }
+                }
+            }
 
             let handle = app.handle().clone();
             let link_base = base.clone();

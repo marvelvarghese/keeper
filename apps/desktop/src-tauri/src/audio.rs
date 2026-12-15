@@ -176,6 +176,13 @@ impl AudioState {
         }
     }
 
+    /// KG-20: whether Keeper itself is recording (the call watcher then
+    /// leaves the microphone alone: the busy microphone is ours).
+    #[cfg(desktop)]
+    pub fn is_recording(&self) -> bool {
+        self.0.active.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
     fn take_active(&self) -> Option<Recorder> {
         self.0.active.lock().unwrap_or_else(|e| e.into_inner()).take()
     }

@@ -30,6 +30,7 @@ import { useOfflineSet } from "./use-offline-set";
 import { useOutbox } from "./use-outbox";
 import { useUnsynced } from "./use-unsynced";
 import { CalendarPrompt } from "@/components/meetings/calendar-prompt";
+import { DesktopCallListener } from "@/components/meetings/desktop-calls";
 
 const PHONE = "(max-width: 767px)";
 
@@ -231,6 +232,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
           <LaunchAction />
           <CalendarPrompt />
+          <DesktopCallListener />
           <SettingsDialog
             section={section}
             focusInvite={focusInvite}
