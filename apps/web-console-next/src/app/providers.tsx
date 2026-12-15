@@ -16,6 +16,7 @@ import {
   readOfflineAccount,
 } from "@/lib/offline-cache";
 import { UpdatePrompt } from "@/components/app/update-prompt";
+import { isMobileShell, PHONE_SHELL_CLASS } from "@/lib/desktop";
 import { syncStatus } from "@/lib/sync-status";
 
 const FINAL_CODES = new Set([
@@ -110,6 +111,19 @@ function CacheResetOnAuthChange() {
   return null;
 }
 
+/**
+ * KG-13: inside the phone app the page covers the whole screen
+ * (`viewport-fit=cover`), so `<html>` gets `keeper-phone` and globals.css pads
+ * the safe area (status bar, home indicator) and shortens the full-height
+ * frames to match. Browsers never get the class.
+ */
+function PhoneShellClass() {
+  React.useEffect(() => {
+    if (isMobileShell()) document.documentElement.classList.add(PHONE_SHELL_CLASS);
+  }, []);
+  return null;
+}
+
 export function Providers({ config, children }: { config: AppConfig; children: React.ReactNode }) {
   // Install the runtime config the root layout resolved on the server
   // (saas-console-artifact CA1) before anything below reads it: the session's
@@ -126,6 +140,7 @@ export function Providers({ config, children }: { config: AppConfig; children: R
     <NextThemesProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
         <SessionProvider>
+          <PhoneShellClass />
           <CacheResetOnAuthChange />
           <OfflineWiring />
           <ToastProvider>

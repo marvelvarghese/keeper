@@ -88,6 +88,13 @@ fn app_url() -> Url {
     Url::parse(raw).expect("KEEPER_APP_URL is a URL (checked by build.rs)")
 }
 
+/// Where the main window opens when no link launched the app: at sign-in,
+/// never on the marketing landing page, on desktop and phone alike. `/login`
+/// forwards a signed-in person to their workspace.
+fn app_start(base: &Url) -> Url {
+    base.join("login").unwrap_or_else(|_| base.clone())
+}
+
 /// The app URL a deep link opens, or `None` if it is not one we open.
 fn deep_link_target(base: &Url, link: &Url) -> Option<Url> {
     let path = links::app_path(link.as_str())?;
@@ -295,14 +302,19 @@ pub fn run() {
                 .ok()
                 .flatten()
                 .and_then(|urls| urls.iter().rev().find_map(|u| deep_link_target(&base, u)))
-                .unwrap_or_else(|| base.clone());
+                .unwrap_or_else(|| app_start(&base));
 
-            WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::External(start))
+            let builder = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::External(start))
+                .initialization_script(shell_marker());
+            // Desktop only: on a phone a size makes the webview lay the page
+            // out at that width (1200 pt on iOS showed the desktop layout's
+            // left edge); there the window is the screen.
+            #[cfg(desktop)]
+            let builder = builder
                 .title("Memorize")
                 .inner_size(1200.0, 800.0)
-                .min_inner_size(480.0, 360.0)
-                .initialization_script(shell_marker())
-                .build()?;
+                .min_inner_size(480.0, 360.0);
+            builder.build()?;
 
             let handle = app.handle().clone();
             let link_base = base.clone();
@@ -328,6 +340,12 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_app_opens_at_sign_in_not_the_landing_page() {
+        let base = Url::parse("https://keeper-web-console-next-stage.cookpool.workers.dev").unwrap();
+        assert_eq!(super::app_start(&base).as_str(), "https://keeper-web-console-next-stage.cookpool.workers.dev/login");
+    }
+
     use super::*;
 
     #[test]
