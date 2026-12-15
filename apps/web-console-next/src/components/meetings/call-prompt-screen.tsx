@@ -77,7 +77,10 @@ export function CallPromptScreen() {
 
   if (!signedIn) {
     return (
-      <PromptFrame title={`${app} started`} detail="Open Memorize and sign in to take notes on your calls.">
+      <PromptFrame
+        title={`${app.charAt(0).toUpperCase()}${app.slice(1)} started`}
+        detail="Open Memorize and sign in to take notes on your calls."
+      >
         <Button size="sm" variant="secondary" onClick={() => answer(false)}>
           Close
         </Button>
@@ -85,7 +88,8 @@ export function CallPromptScreen() {
     );
   }
 
-  const title = event ? event.title : `${app} started`;
+  const named = `${app.charAt(0).toUpperCase()}${app.slice(1)}`;
+  const title = event ? event.title : `${named} started`;
   const detail = event ? `${app} · ${attendeeSummary(event)}` : "Take notes and record this call?";
   return (
     <PromptFrame title={title} detail={detail}>
