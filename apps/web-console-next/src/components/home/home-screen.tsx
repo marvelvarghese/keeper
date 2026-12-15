@@ -4,6 +4,7 @@ import * as React from "react";
 import { useFrame } from "@/components/app/frame-context";
 import { formatToday, greetingLine } from "@/lib/greeting";
 import { HomeCalendar } from "./home-calendar";
+import { HomeDay } from "./home-day";
 import { HomeTodos } from "./home-todos";
 import { HomePages, NewPageButton, useHomePages } from "./home-pages";
 import { HomeView } from "./home-view";
@@ -39,6 +40,7 @@ export function HomeScreen() {
       date={formatToday(now)}
       actions={pages.empty ? undefined : <NewPageButton onClick={pages.create} />}
     >
+      <HomeDay now={now} />
       <HomeCalendar now={now} />
       <HomeTodos now={now} />
       <HomePages state={pages} />

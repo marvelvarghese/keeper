@@ -114,6 +114,36 @@ export interface NewTodo {
   sourceMs?: number | null;
 }
 
+/** KG-28: the brief last written for a member's day. */
+export interface DayBrief {
+  day: string;
+  inputsHash: string;
+  /** The JSON the brief was written from. */
+  inputs: string;
+  /** The brief as JSON. */
+  brief: string;
+  source: "llm" | "template";
+  writtenAt: Date;
+}
+
+/** KG-28: one change to a member's day they can read. */
+export interface DayChange {
+  id: string;
+  text: string;
+  createdAt: Date;
+}
+
+/** Usage a worker records in metering's table (KG-28: the brief's tokens). */
+export interface UsageRecordInput {
+  id: string;
+  resourceId: string;
+  metric: string;
+  quantity: number;
+  idempotencyKey: string;
+  metadata: Record<string, unknown>;
+  at: Date;
+}
+
 export interface ListMeetingsParams {
   limit: number;
   cursor: MeetingTimeCursor | null;
@@ -393,6 +423,23 @@ export interface MeetingsRepository {
   listEventPrefs(orgId: Uuid, userId: string, eventKeys: readonly string[]): Promise<MeetingsResult<EventPrefs[]>>;
   /** Set the member's choice for one event; both null removes it. */
   putEventPrefs(orgId: Uuid, userId: string, prefs: EventPrefs, at: Date): Promise<MeetingsResult<EventPrefs | null>>;
+
+  // ── The day (KG-28) ──
+  getDayBrief(orgId: Uuid, userId: string, day: string): Promise<MeetingsResult<DayBrief | null>>;
+  /** Store the day's brief and the changes it was written for, in one batch. */
+  putDayBrief(
+    orgId: Uuid,
+    userId: string,
+    brief: Omit<DayBrief, "writtenAt">,
+    changes: readonly string[],
+    at: Date,
+  ): Promise<MeetingsResult<DayBrief>>;
+  /** How many times the day's brief has been written (each write records its changes at one time). */
+  countDayBriefWrites(orgId: Uuid, userId: string, day: string): Promise<MeetingsResult<number>>;
+  /** The day's changes, newest first (at most 50). */
+  listDayChanges(orgId: Uuid, userId: string, day: string): Promise<MeetingsResult<DayChange[]>>;
+  /** Record usage in metering's table, once per idempotency key. */
+  recordUsage(orgId: Uuid, usage: UsageRecordInput): Promise<MeetingsResult<void>>;
 
   // ── To-dos (KG-27) ──
   /** The member's to-dos open and due by `day`, and those they finished on it, oldest due first. */

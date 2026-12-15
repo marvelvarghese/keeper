@@ -5,7 +5,8 @@ import type {
   CreateMeetingTemplateInput,
   EventPrefs,
   MemberPrefs,
-  NewTodo,
+  DayBrief,
+  DayChange,
   Todo,
   CreateMeetingTemplateOutcome,
   MeetingTemplate,
@@ -89,6 +90,17 @@ function mapEventPrefs(row: Row): EventPrefs {
     eventKey: String(row.event_key),
     autoRecord: row.auto_record === null || row.auto_record === undefined ? null : Number(row.auto_record) === 1,
     templateId: text(row.template_id),
+  };
+}
+
+function mapDayBrief(row: Row): DayBrief {
+  return {
+    day: String(row.day),
+    inputsHash: String(row.inputs_hash),
+    inputs: String(row.inputs),
+    brief: String(row.brief),
+    source: row.source === "llm" ? "llm" : "template",
+    writtenAt: new Date(String(row.written_at)),
   };
 }
 
@@ -397,6 +409,102 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         return { ok: true, value: prefs };
       } catch {
         return internal("Failed to save event settings");
+      }
+    },
+
+    // ── The day (KG-28) ──
+
+    async getDayBrief(orgId, userId, day): Promise<MeetingsResult<DayBrief | null>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kg_day_briefs WHERE org_id = $1 AND user_id = $2 AND day = $3`,
+          [orgId, userId, day],
+        );
+        const row = result.rows[0];
+        return { ok: true, value: row ? mapDayBrief(row) : null };
+      } catch {
+        return internal("Failed to read the day");
+      }
+    },
+
+    async putDayBrief(orgId, userId, brief, changes, at): Promise<MeetingsResult<DayBrief>> {
+      const now = at.toISOString();
+      try {
+        await executeBatch(executor, [
+          {
+            // A write that lost a race to one with the same inputs changes
+            // nothing, and its changes are not recorded twice (below).
+            text: `INSERT INTO kg_day_briefs (org_id, user_id, day, inputs_hash, inputs, brief, source, written_at)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                   ON CONFLICT (org_id, user_id, day) DO UPDATE SET
+                     inputs_hash = excluded.inputs_hash,
+                     inputs = excluded.inputs,
+                     brief = excluded.brief,
+                     source = excluded.source,
+                     written_at = excluded.written_at
+                   WHERE kg_day_briefs.inputs_hash <> excluded.inputs_hash
+                      OR kg_day_briefs.brief <> excluded.brief`,
+            params: [orgId, userId, brief.day, brief.inputsHash, brief.inputs, brief.brief, brief.source, now],
+          },
+          ...changes.slice(0, 20).map((text) => ({
+            text: `INSERT INTO kg_day_changes (id, org_id, user_id, day, text, created_at)
+                   SELECT $1, $2, $3, $4, $5, $6
+                   WHERE EXISTS (
+                     SELECT 1 FROM kg_day_briefs
+                     WHERE org_id = $2 AND user_id = $3 AND day = $4 AND inputs_hash = $7 AND written_at = $6
+                   )`,
+            params: [crypto.randomUUID(), orgId, userId, brief.day, text.slice(0, 300), now, brief.inputsHash],
+          })),
+        ]);
+        return { ok: true, value: { ...brief, writtenAt: at } };
+      } catch {
+        return internal("Failed to save the day");
+      }
+    },
+
+    async countDayBriefWrites(orgId, userId, day): Promise<MeetingsResult<number>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT COUNT(DISTINCT created_at) AS n FROM kg_day_changes WHERE org_id = $1 AND user_id = $2 AND day = $3`,
+          [orgId, userId, day],
+        );
+        return { ok: true, value: Number(result.rows[0]?.n ?? 0) };
+      } catch {
+        return internal("Failed to read the day's changes");
+      }
+    },
+
+    async listDayChanges(orgId, userId, day): Promise<MeetingsResult<DayChange[]>> {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT id, text, created_at FROM kg_day_changes
+           WHERE org_id = $1 AND user_id = $2 AND day = $3
+           ORDER BY created_at DESC, rowid DESC
+           LIMIT 50`,
+          [orgId, userId, day],
+        );
+        return {
+          ok: true,
+          value: result.rows.map((row) => ({ id: String(row.id), text: String(row.text), createdAt: new Date(String(row.created_at)) })),
+        };
+      } catch {
+        return internal("Failed to read the day's changes");
+      }
+    },
+
+    async recordUsage(orgId, usage): Promise<MeetingsResult<void>> {
+      try {
+        const at = usage.at.toISOString();
+        await executor.execute(
+          `INSERT INTO metering_usage_records
+             (id, org_id, project_id, environment_id, resource_id, metric, quantity, idempotency_key, recorded_at, metadata, created_at)
+           VALUES ($1, $2, NULL, NULL, $3, $4, $5, $6, $7, $8, $7)
+           ON CONFLICT (org_id, idempotency_key) DO NOTHING`,
+          [usage.id, orgId, usage.resourceId, usage.metric, usage.quantity, usage.idempotencyKey, at, JSON.stringify(usage.metadata)],
+        );
+        return { ok: true, value: undefined };
+      } catch {
+        return internal("Failed to record usage");
       }
     },
 

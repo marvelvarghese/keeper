@@ -15,7 +15,7 @@ the code departed from `design.md`.
 | KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365) not started | |
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | | |
-| KG10 — your day, the meetings calendar and the library | in progress: KG-22 to KG-26 merged; KG-27 (to-dos) in review | #73, #74, #75, #77, #78 |
+| KG10 — your day, the meetings calendar and the library | in progress: KG-22 to KG-27 merged; KG-28 (your day) in review | #73, #74, #75, #77, #78, #79 |
 
 ## Verified on stage
 
@@ -714,3 +714,36 @@ the code departed from `design.md`.
   off, move to tomorrow (Undo) and add. A to-do from a meeting links to the
   meeting page at its moment (`#t=mm:ss`), which opens the transcript there (KG-26's links, now also when the address carries the time).
 
+## KG-28 as built
+
+- `POST …/day` (not `GET`: the app sends today's calendar events, up to 40,
+  with its day and offset from UTC; the server reads the calendar no
+  further). The worker adds the member's open to-dos, yesterday's ready
+  meetings (the first sentence of each page's Summary when it has notes) and,
+  for the next meeting with others in it, the Decisions of the latest
+  meeting with the same title in the past 31 days whose notes the member can
+  read. Yesterday lists the member's own meetings (the ones they made), not
+  the workspace's. At most four pages are read.
+- At most 30 model-written briefs a member a day; after that the template
+  writes it. Two requests racing with the same inputs record their changes
+  once. A stored brief that cannot be read is written again.
+- What the brief is written from is hashed (sorted, so order changes
+  nothing). `kg_day_briefs` (migration `320_meetings_day`) keeps the brief,
+  the hash and the inputs; the brief is written again only when the hash
+  changes, and `kg_day_changes` records each change in plain words ("New
+  to-do: Reply to Sam.", "Weekly product sync moved from 10:30 to 11:30.").
+- The model writes three to five plain sentences from the data alone; an
+  answer with headings, bullets or more than six lines is not used. Without a
+  model, or when it fails, a fixed template writes the brief from the same
+  facts. The model's tokens are recorded as `meeting.llm_tokens` for every
+  model call.
+- Titles of meetings and pages the brief names become links (longest first,
+  once each).
+- Home shows Your day (the brief, its status, what changed), Up next (with
+  last time's decisions and Open the notepad) and Yesterday, in short. The
+  app asks again when today's events change, after a to-do changes, every two
+  minutes and when the tab comes back; sentences that changed are marked for
+  a moment. Settings → Meetings and calendars → "Write my day when Keeper
+  opens" turns the brief off (KG-25's `dayBrief`); Up next and Yesterday stay.
+- Departure from design.md: the route is `POST`, not `GET`, because the
+  calendar is read by the app (KG-15) and its events are the request body.

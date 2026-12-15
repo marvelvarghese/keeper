@@ -30,8 +30,11 @@ export type {
   UpdateMeetingTemplateInput,
   EventPrefs,
   MemberPrefs,
+  DayBrief,
+  DayChange,
   NewTodo,
   Todo,
+  UsageRecordInput,
 } from "./types.js";
 
 export { createMeetingsRepository } from "./repository.js";

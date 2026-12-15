@@ -35,6 +35,8 @@ const ORG_MEETING_TEMPLATE_ID_RE = new RegExp(`^${ORG}\\/meeting-templates\\/[^/
 // KG-25: the member's own meeting settings, and one calendar event's.
 const ORG_MEETING_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs$`);
 const ORG_MEETING_EVENT_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs\\/events\\/[^/]+$`);
+// KG-28: the member's day on Home.
+const ORG_DAY_RE = new RegExp(`^${ORG}\\/day$`);
 // KG-27: the member's own to-dos.
 const ORG_TODOS_RE = new RegExp(`^${ORG}\\/todos$`);
 const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
@@ -61,6 +63,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_LIVE_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_PREFS_RE, methods: new Set(["GET", "PATCH"]) },
   { pattern: ORG_TODOS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_DAY_RE, methods: new Set(["POST"]) },
   { pattern: ORG_TODO_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_EVENT_PREFS_RE, methods: new Set(["PUT"]) },
 ];

@@ -36,6 +36,8 @@ export const qk = {
   meetingTemplates: (orgId: string) => ["meetings", orgId, "templates"] as const,
   /** KG-15: the member's meeting for a calendar event (`provider:eventId`). */
   meetingByCalendarEvent: (orgId: string, key: string) => ["meetings", orgId, "calendar-event", key] as const,
+  /** KG-28: the member's day (YYYY-MM-DD), keyed by the events it was asked with. */
+  day: (orgId: string, day: string, events: string) => ["meetings", orgId, "day", day, events] as const,
   /** KG-27: the member's to-dos for one of their days (YYYY-MM-DD). */
   todos: (orgId: string, day: string) => ["meetings", orgId, "todos", day] as const,
   /** KG-25: the member's meeting settings, with the choices for these events (sorted keys, comma joined). */

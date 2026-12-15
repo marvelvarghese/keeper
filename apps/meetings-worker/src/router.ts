@@ -1,3 +1,4 @@
+import { handleDay } from "./handlers/day.js";
 import { handleCreateTodo, handleDeleteTodo, handleListTodos, handleUpdateTodo } from "./handlers/todos.js";
 import { handleGetPrefs, handlePutEventPrefs, handleUpdatePrefs } from "./handlers/prefs.js";
 import type { Uuid } from "@saas/db/ids";
@@ -31,7 +32,7 @@ import { generateRequestId, parseMeetingPublicId, parseOrgPublicId, parseTodoPub
 // routable (workers_dev is false in stage and prod), so it trusts those headers.
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|todos)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|todos|day)(?:\/(.*))?$/;
 
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type MeetingHandler = (ctx: RouteContext, meetingId: Uuid, rest: string[]) => Promise<Response>;
@@ -200,6 +201,20 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
     }
     if (scoped[2] === "meeting-prefs") return await routePrefs(request, env, scoped[1]!, segments, requestId, ctx);
     if (scoped[2] === "todos") return await routeTodos(request, env, scoped[1]!, segments, requestId, ctx);
+    if (scoped[2] === "day") {
+      // KG-28: the member's own day; never an agent's.
+      if (segments.length > 0) return notFound(requestId, url.pathname);
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      const dayActor = resolveActor(request);
+      if (!dayActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const dayOrg = parseOrgPublicId(scoped[1]!);
+      if (!dayOrg || request.headers.get("x-agent-connection-id")) return notFoundResponse(requestId);
+      const waitDay = (promise: Promise<unknown>): void => {
+        if (ctx) ctx.waitUntil(promise);
+        else void promise;
+      };
+      return await handleDay({ request, env, requestId, actor: dayActor, orgId: dayOrg, orgPublicId: scoped[1]!, waitUntil: waitDay });
+    }
     const collection = scoped[2] === "meeting-templates" ? "meeting-templates" : "meetings";
 
     let handler: CollectionHandler | MeetingHandler | TemplateHandler | undefined;
