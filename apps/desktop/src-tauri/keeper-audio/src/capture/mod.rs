@@ -401,15 +401,23 @@ mod tests {
             .unwrap();
         assert!(report.mic && report.system);
         assert!(report.system_unavailable.is_none());
+        let began = std::time::Instant::now();
         std::thread::sleep(Duration::from_millis(600));
         capture.stop();
         capture.stop(); // twice is harmless
+        let elapsed = began.elapsed().as_secs_f64();
 
         let c = collected.lock().unwrap();
         assert!(c.ended && !c.frames_after_end);
-        // About 0.6 s at 16 kHz, give or take scheduling.
+        // 16 kHz for as long as the capture really ran: a loaded CI runner can
+        // oversleep the 600 ms by a lot (0.85 s was seen on macOS), so the
+        // bound follows the measured time, with room for scheduling.
         let n = c.samples.len();
-        assert!((6_000..=13_000).contains(&n), "{n} samples");
+        let expected = elapsed * 16_000.0;
+        assert!(
+            (n as f64) >= expected * 0.5 && (n as f64) <= expected * 1.3 + 2_000.0,
+            "{n} samples in {elapsed:.3} s"
+        );
         // Past the first burst, both sources are in every sample.
         let steady = &c.samples[2_000..n - 2_000];
         let mixed = steady.iter().filter(|&&x| (x - 0.75).abs() < 1e-6).count();
