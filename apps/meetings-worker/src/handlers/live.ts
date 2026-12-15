@@ -1,0 +1,105 @@
+// The live transcript's socket (KG-6, design §3).
+//
+//   GET …/meetings/{id}/live            Upgrade: websocket — the writer
+//   GET …/meetings/{id}/live?role=viewer                    — read-only
+//
+// The writer needs `meeting.write` and a meeting that is `idle` or
+// `recording` (an `idle` one moves to `recording`, as a first chunk upload
+// moves it); a viewer needs `meeting.read`, in any state. Anything the actor
+// may not see answers 404 as every meeting route does. Then the upgrade goes
+// to the meeting's `MeetingSession` Durable Object, which answers the 101.
+// Agents never reach this route (src/agent.ts answers 404).
+//
+// api-edge has already authenticated the token (from `Sec-WebSocket-Protocol`)
+// and stripped it: the only subprotocol forwarded is `keeper.v1`.
+
+import { MEETING_LIVE_PROTOCOL } from "@saas/contracts/meetings-live";
+import { createSqlExecutor } from "@saas/db/d1";
+import type { Uuid } from "@saas/db/ids";
+import { createLiveTranscriptRepository, createMeetingsRepository } from "@saas/db/meetings";
+import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } from "../authz.js";
+import { errorResponse, validationError } from "../http.js";
+import {
+  LIVE_LANGUAGE_HEADER,
+  LIVE_MEETING_HEADER,
+  LIVE_ORG_HEADER,
+  LIVE_ROLE_HEADER,
+  LIVE_SESSION_HOST,
+} from "../live/session.js";
+import { accessibleMeeting } from "./audio.js";
+import { unavailable, type RouteContext } from "./meetings.js";
+
+const WRITER_STATES: ReadonlySet<string> = new Set(["idle", "recording"]);
+
+export async function handleLiveSession(ctx: RouteContext, meetingId: Uuid): Promise<Response> {
+  const { requestId, orgId, actor, request, env } = ctx;
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+    return errorResponse("upgrade_required", "This route takes a WebSocket upgrade", 426, requestId);
+  }
+  const roleParam = new URL(request.url).searchParams.get("role");
+  if (roleParam !== null && roleParam !== "viewer" && roleParam !== "writer") {
+    return validationError(requestId, { role: ["Must be viewer or writer"] });
+  }
+  const role = roleParam === "viewer" ? "viewer" : "writer";
+
+  const bindings = requireBindings(env, requestId);
+  if (bindings instanceof Response) return bindings;
+  const sessions = env.MEETING_SESSION;
+  if (!sessions) return unavailable(requestId);
+
+  const action = role === "writer" ? "meeting.write" : "meeting.read";
+  if (!(await isAllowed(bindings, actor, orgId, [action], requestId, meetingId))) {
+    return notFoundResponse(requestId);
+  }
+
+  const checked = await checkMeeting(ctx, bindings, meetingId, role);
+  if (checked instanceof Response) return checked;
+  const { language } = checked;
+
+  const headers = new Headers({
+    upgrade: "websocket",
+    [LIVE_ORG_HEADER]: orgId,
+    [LIVE_MEETING_HEADER]: meetingId,
+    [LIVE_ROLE_HEADER]: role,
+  });
+  if (language) headers.set(LIVE_LANGUAGE_HEADER, language);
+  const offered = (request.headers.get("sec-websocket-protocol") ?? "").split(",").map((p) => p.trim());
+  if (offered.includes(MEETING_LIVE_PROTOCOL)) headers.set("sec-websocket-protocol", MEETING_LIVE_PROTOCOL);
+
+  const stub = sessions.get(sessions.idFromName(meetingId));
+  try {
+    return await stub.fetch(new Request(`${LIVE_SESSION_HOST}/live`, { method: "GET", headers }));
+  } catch {
+    return unavailable(requestId);
+  }
+}
+
+/** The meeting's language if the socket may open; the refusal otherwise. */
+async function checkMeeting(
+  ctx: RouteContext,
+  bindings: MeetingRouteEnv,
+  meetingId: Uuid,
+  role: "writer" | "viewer",
+): Promise<{ language: string | null } | Response> {
+  const { requestId, orgId } = ctx;
+  const executor = createSqlExecutor(bindings.db);
+  try {
+    const meeting = await accessibleMeeting(ctx, bindings, createMeetingsRepository(executor), meetingId);
+    if (meeting === "not_found") return notFoundResponse(requestId);
+    if (meeting === "unavailable") return unavailable(requestId);
+    if (role === "writer") {
+      if (!WRITER_STATES.has(meeting.state)) {
+        return errorResponse("conflict", "The meeting is not recording", 409, requestId, { state: meeting.state });
+      }
+      if (meeting.state === "idle") {
+        const started = await createLiveTranscriptRepository(executor).startRecording(orgId, meetingId, new Date());
+        if (!started.ok) return unavailable(requestId);
+      }
+    }
+    return { language: meeting.language };
+  } catch {
+    return unavailable(requestId);
+  } finally {
+    await executor.dispose();
+  }
+}

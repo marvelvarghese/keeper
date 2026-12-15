@@ -63,6 +63,7 @@ export type RouteFamily =
   | "meetings"
   | "meetings_audio"
   | "meetings_enhance"
+  | "meetings_live"
   | "files"
   | "files_read"
   | "invitation"
@@ -180,6 +181,18 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 10, windowSec: 60 },
     org: { limit: 100, windowSec: 60 },
   },
+  // `GET …/meetings/{id}/live` with `Upgrade: websocket` (KG-6): counted once
+  // per upgrade, never per frame. A member opens one socket per recording
+  // and reconnects it when the network drops; a viewer opens one per device.
+  // 10 a minute per token is a recording with a few reconnects plus a second
+  // device; a client that reconnects in a loop is capped there. The org
+  // bucket is 200: twenty people at that rate. A GET, but counted in the
+  // durable limiter (DURABLE_FAMILIES): each upgrade holds a Durable Object
+  // and a transcription stream for up to four hours.
+  meetings_live: {
+    identity: { limit: 10, windowSec: 60 },
+    org: { limit: 200, windowSec: 60 },
+  },
   // `POST …/pages/{id}/files`: binary file uploads (up to 50 MiB).
   files: {
     identity: { limit: 30, windowSec: 60 },
@@ -219,6 +232,10 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
 const KV_PREFIX = "rl:v1";
 const KV_TTL_SECONDS = 600;
 const ORG_PATH_RE = /^\/v1\/organizations\/([^/]+)/;
+
+// Families counted in the durable limiter whatever their method: the OAuth
+// endpoints, and the live socket's upgrade (a GET that starts a session).
+const DURABLE_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["oauth", "meetings_live"]);
 
 // PERF5 Stage A: only mutating methods pay the durable cross-isolate KV
 // limiter. Safe reads use the in-isolate limiter below. Mirrors the
@@ -344,7 +361,7 @@ export async function enforceRateLimit(
   let decisions: BucketDecision[];
   let failureOpen = false;
 
-  if (DURABLE_LIMIT_METHODS.has(request.method) || routeFamily === "oauth") {
+  if (DURABLE_LIMIT_METHODS.has(request.method) || DURABLE_FAMILIES.has(routeFamily)) {
     // Unsafe (mutating) methods → durable, cross-isolate limiter.
     const ns = env.RATE_LIMITER_DO;
     if (ns) {

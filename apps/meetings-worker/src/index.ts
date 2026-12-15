@@ -2,6 +2,9 @@ import type { Env } from "./env.js";
 import { route } from "./router.js";
 import { sweep } from "./sweeper.js";
 
+// KG-6: the live transcript's Durable Object, bound as MEETING_SESSION.
+export { MeetingSession } from "./live/session.js";
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return route(request, env, ctx);

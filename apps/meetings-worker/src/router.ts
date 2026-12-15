@@ -5,6 +5,7 @@ import type { Env } from "./env.js";
 import { handleGetTranscript, handleStopMeeting, handleUploadAudio } from "./handlers/audio.js";
 import { handleEnhanceMeeting, handleListEnhanceRuns } from "./handlers/enhance.js";
 import { handleHealth } from "./handlers/health.js";
+import { handleLiveSession } from "./handlers/live.js";
 import {
   handleCreateTemplate,
   handleDeleteTemplate,
@@ -80,6 +81,11 @@ const MEETING_ROUTES: readonly MeetingRoute[] = [
   {
     matches: (rest) => rest.length === 1 && rest[0] === "enhance-runs",
     methods: { GET: (ctx, id) => handleListEnhanceRuns(ctx, id) },
+  },
+  {
+    // KG-6: the live transcript's WebSocket (src/handlers/live.ts).
+    matches: (rest) => rest.length === 1 && rest[0] === "live",
+    methods: { GET: (ctx, id) => handleLiveSession(ctx, id) },
   },
   {
     // KG-3: `audio/{seq}`; the seq is validated by the handler (422).

@@ -10,12 +10,21 @@
 // are written in one D1 batch that only applies while the chunk is pending;
 // then the audio is deleted from R2. A chunk already transcribed is skipped,
 // so transcribing twice is a no-op.
+//
+// KG-6: when the meeting has a live transcript, a chunk whose range the live
+// segments cover (≥ 90 %, src/live/coverage.ts) is not sent to the
+// transcriber: it is finished with no segments — audio deleted, seconds
+// metered — and answers `covered`. A chunk covered less is transcribed whole,
+// as before. The upload's background pass defers while a meeting has live
+// segments; Stop and the sweeper make the call once the live session has
+// caught up.
 
 import { MEETING_AUDIO_SECONDS_METRIC } from "@saas/contracts/meetings";
 import type { Uuid } from "@saas/db/ids";
-import type { AudioChunk, MeetingsRepository, TranscriptSegmentRow } from "@saas/db/meetings";
+import type { AudioChunk, LiveTranscriptRepository, MeetingsRepository, TranscriptSegmentRow } from "@saas/db/meetings";
 import type { AudioStore } from "./audio/store.js";
 import { meetingPublicId } from "./ids.js";
+import { coveredShare, LIVE_COVERAGE_THRESHOLD } from "./live/coverage.js";
 import type { Transcriber } from "./stt/transcriber.js";
 
 /**
@@ -36,11 +45,19 @@ export interface TranscriptionDeps {
   store: AudioStore;
   transcriber: Transcriber;
   now: () => Date;
+  /**
+   * KG-6: the live segments. With it, a chunk the live transcript already
+   * covers is not transcribed again (src/live/coverage.ts); without it every
+   * chunk is.
+   */
+  live?: LiveTranscriptRepository;
 }
 
 export type ChunkOutcome =
   /** Segments stored, audio deleted, usage recorded. */
   | "transcribed"
+  /** KG-6: the live transcript covers it: no segments, audio deleted, usage recorded. */
+  | "covered"
   /** Someone else transcribed it first; nothing written. */
   | "already"
   /** Its audio was not in R2: marked deleted with no segments. */
@@ -62,6 +79,15 @@ export async function transcribeChunk(
   const orgId = chunk.orgId as Uuid;
   const meetingId = chunk.meetingId as Uuid;
   const ids = { meetingId: meetingPublicId(meetingId), seq: chunk.seq };
+
+  if (deps.live) {
+    const covered = await liveCovers(deps, deps.live, chunk);
+    if (covered === "failed") return "failed";
+    if (covered) {
+      const done = await finishChunk(deps, chunk, []);
+      return done === "transcribed" ? "covered" : done;
+    }
+  }
 
   let object;
   try {
@@ -101,6 +127,41 @@ export async function transcribeChunk(
     source: "batch",
   }));
 
+  return finishChunk(deps, chunk, segments);
+}
+
+/**
+ * Whether the live segments cover at least LIVE_COVERAGE_THRESHOLD of the
+ * chunk's range on the meeting's audio clock.
+ */
+async function liveCovers(
+  deps: TranscriptionDeps,
+  live: LiveTranscriptRepository,
+  chunk: AudioChunk,
+): Promise<boolean | "failed"> {
+  const orgId = chunk.orgId as Uuid;
+  const meetingId = chunk.meetingId as Uuid;
+  const offset = await deps.repo.chunkOffset(orgId, meetingId, chunk.seq);
+  if (!offset.ok) return "failed";
+  const fromMs = offset.value.offsetMs;
+  const toMs = fromMs + chunk.durationMs;
+  const ranges = await live.listLiveRanges(orgId, meetingId, fromMs, toMs);
+  if (!ranges.ok) return "failed";
+  return coveredShare(ranges.value, fromMs, toMs) >= LIVE_COVERAGE_THRESHOLD;
+}
+
+/**
+ * The segments, the chunk's `deleted_at` and its usage in one batch, then the
+ * audio deleted. A chunk is metered once, whichever path wrote its text.
+ */
+async function finishChunk(
+  deps: TranscriptionDeps,
+  chunk: AudioChunk,
+  segments: TranscriptSegmentRow[],
+): Promise<"transcribed" | "already" | "failed"> {
+  const orgId = chunk.orgId as Uuid;
+  const meetingId = chunk.meetingId as Uuid;
+  const ids = { meetingId: meetingPublicId(meetingId), seq: chunk.seq };
   const stored = await deps.repo.storeChunkTranscript({
     orgId,
     meetingId,
@@ -146,6 +207,24 @@ export async function transcribeIfInOrder(
   if (!offset.ok) return "failed";
   if (offset.value.before !== chunk.seq) return "deferred";
   return transcribeChunk(deps, chunk, language);
+}
+
+/**
+ * The upload's background pass (KG-6): while a meeting has a live transcript,
+ * a chunk waits for Stop or the sweeper — by then the live segments for its
+ * last seconds are written, and only the gaps they left are transcribed.
+ */
+export async function transcribeUploadedChunk(
+  deps: TranscriptionDeps,
+  chunk: AudioChunk,
+  language: string | null,
+): Promise<ChunkOutcome | "deferred"> {
+  if (deps.live) {
+    const live = await deps.live.hasLiveSegments(chunk.orgId as Uuid, chunk.meetingId as Uuid);
+    if (!live.ok) return "failed";
+    if (live.value) return "deferred";
+  }
+  return transcribeIfInOrder(deps, chunk, language);
 }
 
 /**

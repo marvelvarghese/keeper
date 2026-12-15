@@ -13,7 +13,7 @@
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createMeetingsRepository } from "@saas/db/meetings";
+import { createLiveTranscriptRepository, createMeetingsRepository } from "@saas/db/meetings";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
@@ -45,7 +45,8 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
 
   // 1. Transcribe what was left.
   if (store && transcriber) {
-    const deps: TranscriptionDeps = { repo, store, transcriber, now };
+    const live = createLiveTranscriptRepository(createSqlExecutor(env.PLATFORM_DB));
+    const deps: TranscriptionDeps = { repo, store, transcriber, now, live };
     const stale = await repo.listStalePendingChunks(new Date(now().getTime() - SWEEP_CHUNK_MIN_AGE_MS), SWEEP_MAX_CHUNKS);
     if (stale.ok) {
       for (const chunk of stale.value) {

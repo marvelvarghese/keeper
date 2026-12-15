@@ -16,12 +16,99 @@ from `apps/meetings-worker`, deployed per environment by its CI lane.
 - **Workers AI** → `AI` (stage, prod), for `@cf/openai/whisper-large-v3-turbo`.
   `MEETINGS_STT_PROVIDER` (var, `workers-ai`) picks the transcriber.
 - **Cron trigger** `*/2 * * * *` (stage, prod): the sweeper (`src/sweeper.ts`).
+- **Durable Object** → `MEETING_SESSION`, class `MeetingSession`
+  (`src/live/session.ts`, exported from `src/index.ts`), SQLite-backed
+  (`migrations: [{ tag: "v1", new_sqlite_classes: ["MeetingSession"] }]`,
+  stage and prod), one per meeting (KG-6). `MEETINGS_LIVE_PROVIDER` (var,
+  `whisper-window`) picks the live provider.
 - **Wired configuration** (resolved at deploy time from job-output secrets
   published by the infrastructure terraform; names only):
   `WIRING_CLOUDFLARE_D1_STAGE`, `WIRING_CLOUDFLARE_D1_PROD`,
   `WIRING_CLOUDFLARE_R2_STAGE`, `WIRING_CLOUDFLARE_R2_PROD`.
-- **Test seams** in `Env`: `AUDIO_STORE` (replaces the R2 store) and
-  `TRANSCRIBER` (replaces the provider).
+- **Test seams** in `Env`: `AUDIO_STORE` (replaces the R2 store),
+  `TRANSCRIBER` (replaces the provider) and `LIVE_RUNTIME` (WebSocketPair,
+  the 101, the clock and timers of the live session).
+
+## The live transcript (KG-6)
+
+`GET …/meetings/{id}/live` with `Upgrade: websocket` (`src/handlers/live.ts`).
+api-edge authenticates the token the browser sends as the subprotocol
+`bearer.<token>` beside `keeper.v1`, strips it, counts the upgrade once in
+`meetings_live`, and relays the socket (closing it with 4401 `token_revoked`
+when identity-worker refuses the token on its once-a-minute check). Here:
+
+1. The writer needs `meeting.write` and a meeting `idle` or `recording`
+   (`idle` → `recording`, `started_at` set, as a first upload does); a viewer
+   (`?role=viewer`) needs `meeting.read`, any state. Anything else is 404, a
+   stopped meeting refuses a writer with 409, no `Upgrade` is 426. Agents get
+   404 (`src/agent.ts`).
+2. The upgrade goes to `MEETING_SESSION.idFromName(<meeting uuid>)` with the
+   meeting, role and language in `x-live-*` headers. The object accepts the
+   socket with the hibernation API (`state.acceptWebSocket`, tag `writer` or
+   `viewer`) and answers the 101 with `keeper.v1` if it was offered. A meeting
+   has one writer: a second writer request is attached as a viewer.
+
+**The protocol** (types in `@saas/contracts/meetings-live`):
+
+| Direction | Frame | Meaning |
+|---|---|---|
+| client → server | binary | PCM16LE mono 16 kHz audio, whole samples, ≤ 64 000 bytes (the app sends 250 ms) — writer only |
+| client → server | `{"type":"stop"}` | transcribe the rest, close every socket with `stopped` — writer only |
+| client → server | `{"type":"resume","offsetMs"}` | before a reconnected writer's first frame: move the live clock forward to the recording clock |
+| server → client | `{"type":"ready","role","clockMs"}` | first message; which role the socket got, where the clock stands |
+| server → client | `{"type":"interim","startMs","endMs","text"}` | text that may change (streaming provider only); never stored |
+| server → client | `{"type":"segment","seq","startMs","endMs","text","source":"live"}` | a final, stored |
+| server → client | `{"type":"error","code"}` | `read_only`, `bad_frame`, `bad_message`, `bad_resume`, `transcription_failed`, `behind`; the socket stays open |
+| server → client | `{"type":"closed","reason"}` | then a close frame: `stopped` 4000, `idle` 4001, `max_duration` 4002, `token_revoked` 4401 (from the edge) |
+
+**The clock.** `startMs`/`endMs` are on the meeting's audio clock: 0 at the
+first audio, advancing by the samples the writer sends (÷ 16 kHz),
+cumulative across sessions (kept in the object's storage). That is the clock
+the batch chunks use — a chunk starts at the sum of the durations before it
+— so a live segment and a chunk that hold the same speech hold the same
+range. A writer that reconnects after a gap sends `resume` with its recording
+clock; the live clock moves forward over audio it did not hear.
+
+**`whisper-window`** (default; no vendor, no secret). The object buffers the
+samples and cuts a window at the end of the first quiet 100 ms frame (RMS
+under 0.01) after 4 s, or at 6 s; a 2 s pause in the frames cuts what is
+buffered. Each window is wrapped as WAV (44-byte header) and sent to the
+batch transcriber (Workers AI Whisper) with `contentType: audio/wav`; its text
+is stored as one final segment and sent to every socket. One window is in
+flight at a time; past six waiting, the oldest is dropped (`behind`). A window
+with no frame above the threshold is not transcribed. A silent window, or one
+Whisper heard nothing in, is stored as a segment with empty text — a
+**coverage marker**: `listTranscript` never lists it, but it counts as
+covered. A failed window is not stored (`transcription_failed`); its chunk
+covers it.
+
+**`workers-ai-stream`** (off). Workers AI Deepgram Flux over the binding's
+WebSocket (`ai.run("@cf/deepgram/flux", { encoding: "linear16", sample_rate:
+"16000" }, { websocket: true })`, `src/stt/workers-ai-stream.ts`), through the
+Transcriber's optional `stream()`. Updates go out as `interim`; `EndOfTurn` is
+stored as a final from the turn's start, with a marker over the silence before
+it. Typed by the installed workers-types, unverified until deployed; a stream
+that fails falls back to whisper-window for the rest of the session. English
+only.
+
+**Seqs.** A live segment's seq is `bucket × 1000 + 500 + n` (bucket = start ÷
+30 s, n = live segments already started in that bucket, < 500); batch seqs are
+`chunk seq × 1000 + index`. A transcript that mixes them lists in time order
+to within one chunk; clients that need exact order sort by `startMs`.
+
+**Limits.** A session (first socket to last) closes after 4 h
+(`max_duration`) and after 2 min without audio (`idle`); the object's alarm
+checks both. Stop (`POST …/stop`) calls the object first (`POST /stop`, up to
+10 s): it transcribes the last audio and closes every socket with `stopped`,
+then the batch pass runs.
+
+**The batch path fills only the gaps** (`src/transcription.ts`,
+`src/live/coverage.ts`). While a meeting has live segments, the upload's
+background pass defers; Stop and the sweeper (chunks over a minute old) take
+each chunk in order and read the live segments over its range. Covered (the
+union of live segments, markers included, ≥ 90 % of the chunk's range): no
+batch segments, but its audio is deleted and its seconds metered once, as
+any chunk's (`covered`). Under 90 %: transcribed whole, as before.
 
 ## Audio and transcription (KG-3)
 

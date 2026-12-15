@@ -22,6 +22,8 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "MEETINGS_STT_PROVIDER": "workers-ai",
+        // KG-6: whisper-window (default) or workers-ai-stream (Flux; off until a deploy test).
+        "MEETINGS_LIVE_PROVIDER": "whisper-window",
         "MEETINGS_LLM_PROVIDER": "anthropic",
         "MEETINGS_LLM_MODEL": "claude-opus-5-5"
       },
@@ -48,6 +50,12 @@
           "database_id": "@@wiring(cloudflare-d1/stage:d1_database_id)@@"
         }
       ],
+      // KG-6: the live transcript, one MeetingSession per meeting
+      // (src/live/session.ts). SQLite-backed, as api-edge's RateLimiterDO.
+      "durable_objects": {
+        "bindings": [{ "name": "MEETING_SESSION", "class_name": "MeetingSession" }]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MeetingSession"] }],
       "services": [
         {
           "binding": "PAGES_WORKER",
@@ -68,6 +76,8 @@
       "vars": {
         "ENVIRONMENT": "prod",
         "MEETINGS_STT_PROVIDER": "workers-ai",
+        // KG-6: whisper-window (default) or workers-ai-stream (Flux; off until a deploy test).
+        "MEETINGS_LIVE_PROVIDER": "whisper-window",
         "MEETINGS_LLM_PROVIDER": "anthropic",
         "MEETINGS_LLM_MODEL": "claude-opus-5-5"
       },
@@ -94,6 +104,12 @@
           "database_id": "@@wiring(cloudflare-d1/prod:d1_database_id)@@"
         }
       ],
+      // KG-6: the live transcript, one MeetingSession per meeting
+      // (src/live/session.ts). SQLite-backed, as api-edge's RateLimiterDO.
+      "durable_objects": {
+        "bindings": [{ "name": "MEETING_SESSION", "class_name": "MeetingSession" }]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MeetingSession"] }],
       "services": [
         {
           "binding": "PAGES_WORKER",

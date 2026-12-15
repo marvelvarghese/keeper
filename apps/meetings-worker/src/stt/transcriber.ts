@@ -4,6 +4,7 @@
 
 import type { Env } from "../env.js";
 import { createFakeTranscriber } from "./fake.js";
+import type { StreamOptions, TranscriberStream } from "./stream.js";
 import { createWorkersAiTranscriber } from "./workers-ai.js";
 
 export interface TranscribedSegment {
@@ -29,11 +30,17 @@ export interface TranscribeOptions {
 
 export interface Transcriber {
   transcribe(audio: ArrayBuffer, opts: TranscribeOptions): Promise<TranscriptionResult>;
+  /** KG-6: a live stream of PCM16LE mono audio, for providers that have one (./stream.ts). */
+  stream?(opts: StreamOptions): Promise<TranscriberStream>;
 }
 
-/** The slice of the Workers AI binding this worker calls. */
+/**
+ * The slice of the Workers AI binding this worker calls. The third argument
+ * is the binding's `AiOptions`; `{ websocket: true }` answers a `Response`
+ * carrying the provider's WebSocket (KG-6, ./workers-ai-stream.ts).
+ */
 export interface AiBinding {
-  run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
+  run(model: string, inputs: Record<string, unknown>, options?: Record<string, unknown>): Promise<unknown>;
 }
 
 export const DEFAULT_STT_PROVIDER = "workers-ai";
