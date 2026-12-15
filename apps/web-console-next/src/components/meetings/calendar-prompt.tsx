@@ -44,7 +44,10 @@ export function CalendarPrompt() {
 
   const candidate = active ? eventToAskAbout(events.data?.events ?? [], now, dismissed, () => false) : null;
   const meeting = useMeetingForEvent(orgId, candidate?.key ?? null);
-  const event = candidate && meeting.isSuccess && !meeting.data ? candidate : null;
+  // KG-21: offline the lookup waits (paused); with nothing known of a meeting
+  // for the event, ask anyway — the meeting would be made through the outbox.
+  const known = meeting.isSuccess || meeting.fetchStatus === "paused";
+  const event = candidate && known && !meeting.data ? candidate : null;
 
   const dismiss = React.useCallback((key: string) => {
     dismissEvent(key, new Date());

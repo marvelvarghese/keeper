@@ -29,10 +29,19 @@ export const OFFLINE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /** Bumped when the shape of what is stored changes: older stores are dropped. */
 export const OFFLINE_CACHE_BUSTER = "kn2-1";
 
-/** Which queries are kept on the device (their keys, src/lib/query-keys.ts). */
+/**
+ * Which queries are kept on the device (their keys, src/lib/query-keys.ts).
+ * keeper-meetings KG-21: the member's calendar too — their connections, the
+ * day's events and which event already has a meeting — so Today's meetings,
+ * the "starting now" ask and Take notes work offline (the meeting itself is
+ * made through the outbox, KG-10). It is the member's own data, in their own
+ * per-person database, wiped at sign-out like the rest.
+ */
 export function isPersistedQueryKey(key: readonly unknown[]): boolean {
   const [head, , kind] = key;
   if (head === "workspaces" || head === "profile") return true;
+  if (head === "calendar") return kind === "accounts" || kind === "events";
+  if (head === "meetings" && kind === "calendar-event") return true;
   return head === "pages" && (kind === "page" || kind === "children" || kind === "favorites" || kind === "recents");
 }
 

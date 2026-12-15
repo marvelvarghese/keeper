@@ -55,6 +55,12 @@ describe("what is kept on the device", () => {
     expect(isPersistedQueryKey(qk.members("org_1"))).toBe(false);
     expect(isPersistedQueryKey(qk.invitationPreview("a".repeat(64)))).toBe(false);
     expect(isPersistedQueryKey(qk.transcript("org_1", "mtg_1"))).toBe(false);
+    // KG-21: the member's calendar, so Today and the ask work offline.
+    expect(isPersistedQueryKey(qk.calendarAccounts("org_1"))).toBe(true);
+    expect(isPersistedQueryKey(qk.calendarEvents("org_1", "2026-12-16"))).toBe(true);
+    expect(isPersistedQueryKey(qk.meetingByCalendarEvent("org_1", "google:e1"))).toBe(true);
+    expect(isPersistedQueryKey(qk.meetings("org_1"))).toBe(false);
+    expect(isPersistedQueryKey(qk.meetingTemplates("org_1"))).toBe(false);
     expect(OFFLINE_CACHE_MAX_AGE_MS).toBe(7 * 24 * 3600 * 1000);
   });
 
