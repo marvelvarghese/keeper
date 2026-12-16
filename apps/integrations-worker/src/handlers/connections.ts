@@ -20,7 +20,7 @@ import type { SqlExecutor } from "@saas/db/d1";
 import { fetchAuthorizationContext } from "../membership-client.js";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { checkBillingEntitlement } from "../billing-client.js";
-import { errorResponse, listResponse, successResponse } from "../http.js";
+import { errorResponse, listResponse, successResponse, validationError } from "../http.js";
 import { toPublicConnection, toPublicConnectionWithSelection } from "../mappers.js";
 import { generateUuid, orgPublicId } from "../ids.js";
 import { uuidFromPublicId } from "@saas/db/ids";
@@ -32,6 +32,7 @@ import {
   hashStateNonce,
   signConnectState,
 } from "../state.js";
+import { githubOAuthClient, integrationAppOrigins } from "./setup.js";
 
 /** Test seam: inject a fake executor; production callers omit it. */
 export interface HandlerDeps {
@@ -51,7 +52,7 @@ async function disposeIfOwned(executor: SqlExecutor, owned: boolean): Promise<vo
 
 // ── Authorization helper ─────────────────────────────────────
 
-async function authorizeIntegration(
+export async function authorizeIntegration(
   env: Env,
   actor: ActorContext,
   orgId: string,
@@ -127,8 +128,9 @@ export async function handleConnectIntegration(
   }
 
   // D1 gate: live connect parks until the environment's GitHub App exists.
+  // The OAuth client is needed too: completing checks who installed (KU-9).
   const configured = getConfiguredProvider(env, "github");
-  if (!configured || !env.INTEGRATIONS_STATE_SECRET) {
+  if (!configured || !env.INTEGRATIONS_STATE_SECRET || !githubOAuthClient(env)) {
     return errorResponse(
       "precondition_failed",
       "The GitHub App for this environment is not configured yet",
@@ -139,15 +141,22 @@ export async function handleConnectIntegration(
   }
 
   let displayName: string | null = null;
+  let appOrigin: string | null = null;
   if (request.headers.get("content-length") !== "0" && request.body) {
     try {
       const body = (await request.json()) as Record<string, unknown>;
       if (typeof body.displayName === "string" && body.displayName.trim()) {
         displayName = body.displayName.trim().slice(0, 200);
       }
+      if (typeof body.appOrigin === "string") appOrigin = body.appOrigin.replace(/\/+$/, "");
     } catch {
-      // Empty/absent body is fine — displayName is optional.
+      // Unreadable body: appOrigin is missing and refused below.
     }
+  }
+  // GitHub's redirect is sent on to this app origin, where the member who
+  // started the flow completes it (KU-9).
+  if (!appOrigin || !integrationAppOrigins(env).includes(appOrigin)) {
+    return validationError(requestId, { appOrigin: ["Must be one of this deployment's app origins"] });
   }
 
   // created_by stores the decoded actor UUID (repo-wide convention enforced
@@ -180,7 +189,7 @@ export async function handleConnectIntegration(
     }
 
     const state = await signConnectState(
-      { n: nonce, p: "github", c: connectionId, o: orgId, exp: now + CONNECT_STATE_TTL_MS },
+      { n: nonce, p: "github", c: connectionId, o: orgId, exp: now + CONNECT_STATE_TTL_MS, r: appOrigin },
       env.INTEGRATIONS_STATE_SECRET,
     );
     const installUrl = configured.provider.buildInstallUrl({ state });
@@ -344,6 +353,9 @@ export async function handleRevokeIntegration(
           Date.now(),
         );
       }
+      // If the uninstall failed, or the App stays installed, the installation
+      // must still be connectable again: a binding is never replaced (KU-9).
+      await repo.unbindGithubInstallation(connectionId);
     }
 
     try {

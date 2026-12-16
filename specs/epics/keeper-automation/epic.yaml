@@ -23,4 +23,4 @@ spec:
         - "an automation posts a message to a Slack channel when a row is added"
         - "a GitHub pull request URL in a database row shows its title and state and updates when the PR merges"
         - "the clipper extension saves an article as a Markdown page in the chosen workspace and parent page"
-      tasks: [KU-6, KU-7, KU-8]
+      tasks: [KU-6, KU-7, KU-8, KU-9]

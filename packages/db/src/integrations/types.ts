@@ -249,11 +249,22 @@ export interface IntegrationsRepository {
     query?: ListConnectionsQuery,
   ): Promise<IntegrationsResult<PagedResult<IntegrationConnection>>>;
   /**
-   * Resolve the pending connection for a connect-flow callback and consume
-   * its nonce atomically (single-use). Fails closed: expired or already-
-   * consumed state resolves to not_found.
+   * Read the pending connection a connect-flow state names, without using
+   * it (the setup ingress, which any browser reaches, stores nothing).
+   * Expired or used state resolves to not_found.
    */
-  consumeConnectionState(stateNonceHash: string): Promise<IntegrationsResult<IntegrationConnection>>;
+  peekConnectionState(stateNonceHash: string): Promise<IntegrationsResult<IntegrationConnection>>;
+  /**
+   * Consume a connect-flow state for its owner only (KU-9): the pending
+   * connection must be in `orgId` and created by `createdBy`, and its nonce
+   * is cleared in the same statement (single-use). Fails closed: expired,
+   * used, or someone else's state resolves to not_found and is left as is.
+   */
+  consumeConnectionState(
+    orgId: Uuid,
+    createdBy: string,
+    stateNonceHash: string,
+  ): Promise<IntegrationsResult<IntegrationConnection>>;
   /** Activate a pending connection with verified provider account facts. */
   activateConnection(
     orgId: Uuid,
@@ -267,6 +278,11 @@ export interface IntegrationsRepository {
   ): Promise<IntegrationsResult<IntegrationConnection>>;
 
   // GitHub installations
+  /**
+   * Release the installation bound to a revoked connection, so the same
+   * installation can be connected again (KU-9: upserts never re-bind).
+   */
+  unbindGithubInstallation(connectionId: Uuid): Promise<IntegrationsResult<{ released: number }>>;
   upsertGithubInstallation(
     input: UpsertGithubInstallationInput,
   ): Promise<IntegrationsResult<GithubInstallation>>;

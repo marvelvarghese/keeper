@@ -81,6 +81,9 @@ function createEnv(overrides?: Partial<Record<string, unknown>>): Env {
     GITHUB_APP_SLUG: "sourceplane-test",
     GITHUB_APP_PRIVATE_KEY: TEST_PRIVATE_KEY_PEM,
     GITHUB_APP_WEBHOOK_SECRET: "whsec",
+    GITHUB_APP_CLIENT_ID: "Iv1.client",
+    GITHUB_APP_CLIENT_SECRET: "client-secret",
+    CALENDAR_APP_ORIGINS: "https://app.example.test",
     ...overrides,
   } as unknown as Env;
 }
@@ -143,7 +146,8 @@ describe("POST .../integrations/github/connect", () => {
   function connectRequest(): Request {
     return new Request("https://worker.test/v1/organizations/x/integrations/github/connect", {
       method: "POST",
-      headers: { "content-length": "0" },
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ appOrigin: "https://app.example.test" }),
     });
   }
 
@@ -232,6 +236,7 @@ describe("GET /ingress/github/setup", () => {
         c: overrides?.c ?? CONNECTION_UUID,
         o: overrides?.o ?? ORG_UUID,
         exp: overrides?.exp ?? Date.now() + CONNECT_STATE_TTL_MS,
+        r: "https://app.example.test",
       },
       STATE_SECRET,
     );
@@ -281,11 +286,11 @@ describe("GET /ingress/github/setup", () => {
     expect(queries.some((q) => q.text.includes("SET status = 'active'"))).toBe(false);
   });
 
-  it("treats replayed/expired state (nonce no longer consumable) as orphaned", async () => {
+  it("treats replayed/expired state (nonce no longer pending) as orphaned", async () => {
     const env = createEnv();
     const { state } = await mintState();
     const { executor, queries } = fakeExecutor((text) => {
-      if (text.includes("SET state_nonce_hash = NULL")) return []; // already consumed
+      if (text.includes("SELECT * FROM integrations_connections")) return []; // already used
       if (text.includes("INSERT INTO integrations_github_installations")) {
         return [{ id: "x", connection_id: null, installation_id: "9912345", created_at: NOW.toISOString(), updated_at: NOW.toISOString() }];
       }
@@ -304,12 +309,12 @@ describe("GET /ingress/github/setup", () => {
     ).toBe(true);
   });
 
-  it("rejects state whose payload disagrees with the consumed row (cross-org redemption)", async () => {
+  it("rejects state whose payload disagrees with the pending row (cross-org redemption)", async () => {
     const env = createEnv();
     // State minted for ANOTHER org, but the nonce resolves to ORG_UUID's row.
     const { state } = await mintState({ o: OTHER_ORG_UUID });
-    const { executor, queries } = fakeExecutor((text) => {
-      if (text.includes("SET state_nonce_hash = NULL")) return [pendingRow()];
+    const { executor } = fakeExecutor((text) => {
+      if (text.includes("SELECT * FROM integrations_connections")) return [pendingRow()];
       if (text.includes("INSERT INTO integrations_github_installations")) {
         return [{ id: "x", connection_id: null, installation_id: "9912345", created_at: NOW.toISOString(), updated_at: NOW.toISOString() }];
       }
@@ -323,103 +328,31 @@ describe("GET /ingress/github/setup", () => {
       { executor, fetchImpl: githubFetch() },
     );
     expect(res.status).toBe(400);
-    expect(queries.some((q) => q.text.includes("SET status = 'active'"))).toBe(false);
+    expect(res.headers.get("location")).toBeNull();
   });
 
-  it("activates the pending connection on a valid single-use state", async () => {
+  it("binds nothing on a valid state: it only sends the browser on to the app (KU-9)", async () => {
     const env = createEnv();
     const { state, nonce } = await mintState();
     const expectedHash = await hashStateNonce(nonce);
-
     const { executor, queries } = fakeExecutor((text, params) => {
-      if (text.includes("SET state_nonce_hash = NULL")) {
+      if (text.includes("SELECT * FROM integrations_connections")) {
         expect(params[0]).toBe(expectedHash);
         return [pendingRow()];
       }
-      if (text.includes("INSERT INTO integrations_github_installations")) {
-        return [
-          {
-            id: "inst-row",
-            connection_id: CONNECTION_UUID,
-            installation_id: "9912345",
-            account_login: "acme",
-            account_id: "42",
-            account_type: "Organization",
-            repository_selection: "selected",
-            permissions: { contents: "read" },
-            events: ["push"],
-            suspended_at: null,
-            created_at: NOW.toISOString(),
-            updated_at: NOW.toISOString(),
-          },
-        ];
-      }
-      if (text.includes("SET status = 'active'")) {
-        return [
-          pendingRow({
-            status: "active",
-            external_account_login: "acme",
-            external_account_id: "42",
-            external_account_type: "Organization",
-            connected_at: NOW.toISOString(),
-          }),
-        ];
-      }
-      if (text.includes("INSERT INTO")) return [{ id: "evt" }]; // events + audit
       return [];
     });
 
     const res = await handleGithubSetupCallback(
-      setupRequest({ installation_id: "9912345", state, setup_action: "install" }),
+      setupRequest({ installation_id: "9912345", state, setup_action: "install", code: "c" }),
       env,
       "req_1",
       { executor, fetchImpl: githubFetch() },
     );
-    expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("GitHub connected");
-
-    const activate = queries.find((q) => q.text.includes("SET status = 'active'"));
-    expect(activate).toBeDefined();
-    expect(activate!.params[0]).toBe(ORG_UUID);
-    expect(activate!.params[1]).toBe(CONNECTION_UUID);
-    // The installation row is bound to the connection from the state, never
-    // from anything GitHub sent.
-    const install = queries.find((q) =>
-      q.text.includes("INSERT INTO integrations_github_installations"),
-    );
-    expect(install!.params[1]).toBe(CONNECTION_UUID);
-  });
-
-  it("refuses to flip an installation already bound to another connection", async () => {
-    const env = createEnv();
-    const { state } = await mintState();
-    const { executor, queries } = fakeExecutor((text) => {
-      if (text.includes("SET state_nonce_hash = NULL")) return [pendingRow()];
-      if (text.includes("INSERT INTO integrations_github_installations")) {
-        // Upsert resolves to a row owned by a DIFFERENT connection.
-        return [
-          {
-            id: "inst-row",
-            connection_id: "44444444-4444-4444-8444-444444444444",
-            installation_id: "9912345",
-            created_at: NOW.toISOString(),
-            updated_at: NOW.toISOString(),
-          },
-        ];
-      }
-      return [];
-    });
-
-    const res = await handleGithubSetupCallback(
-      setupRequest({ installation_id: "9912345", state }),
-      env,
-      "req_1",
-      { executor, fetchImpl: githubFetch() },
-    );
-    expect(res.status).toBe(400);
-    expect(await res.text()).toContain("Already connected");
-    expect(queries.some((q) => q.text.includes("SET status = 'active'"))).toBe(false);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toMatch(/^https:\/\/app\.example\.test\/integrations\/github\/connected#/);
+    // Read only: no write of any kind.
+    expect(queries.every((q) => /^\s*SELECT/.test(q.text))).toBe(true);
   });
 });
 
