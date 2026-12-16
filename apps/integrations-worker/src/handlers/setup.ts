@@ -453,7 +453,7 @@ async function bindInstallation(
   facts: GithubInstallationFacts,
   requestId: string,
 ): Promise<Response> {
-  const installation = await repo.upsertGithubInstallation({
+  const upsert = () => repo.upsertGithubInstallation({
     id: generateUuid(),
     connectionId: asUuid(connection.id),
     installationId,
@@ -465,7 +465,19 @@ async function bindInstallation(
     events: facts.events,
     suspendedAt: facts.suspendedAt ? new Date(facts.suspendedAt) : null,
   });
+  let installation = await upsert();
   if (!installation.ok) return errorResponse("internal_error", "Service unavailable", 503, requestId);
+  // A binding left by a revoked connection (one revoked before revoke
+  // released bindings, or whose release failed) is the only one released here.
+  const heldBy = installation.value.connectionId;
+  if (heldBy && heldBy !== connection.id) {
+    const holder = await repo.getConnectionById(asUuid(heldBy));
+    if (holder.ok && holder.value.status === "revoked") {
+      await repo.unbindGithubInstallation(asUuid(heldBy));
+      installation = await upsert();
+      if (!installation.ok) return errorResponse("internal_error", "Service unavailable", 503, requestId);
+    }
+  }
   // The installation row must end up bound to THIS connection — an
   // installation already claimed by another connection must not flip.
   if (installation.value.connectionId !== connection.id) {
@@ -479,6 +491,9 @@ async function bindInstallation(
     externalAccountType: facts.accountType,
   });
   if (!activated.ok) {
+    // The connection stays pending with its state used up: release the
+    // installation so it is not held by a connection that cannot finish.
+    await repo.unbindGithubInstallation(asUuid(connection.id));
     if (activated.error.kind === "conflict") {
       return errorResponse(
         "conflict",

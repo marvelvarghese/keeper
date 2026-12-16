@@ -467,4 +467,28 @@ describe("KU-9 GitHub connect binds to the member who started it", () => {
     expect((await setup({ installation_id: ACME_INSTALL })).status).toBe(400);
     expect(db.prepare("SELECT * FROM integrations_github_installations").get()).toEqual(before);
   });
+
+  it("takes over a binding left by a revoked connection, never a live one", async () => {
+    db.exec(`INSERT INTO integrations_connections (id, org_id, provider, status) VALUES ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', '${OTHER_ORG}', 'github', 'revoked')`);
+    db.exec(`INSERT INTO integrations_github_installations (id, connection_id, installation_id) VALUES ('old', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', ${ACME_INSTALL})`);
+    const state = await start(e);
+    expect((await call(e, "POST", completePath(), ADA, { state, installationId: ACME_INSTALL, code: "ada-code" })).status).toBe(200);
+    expect(installations()[0]!.connection_id).not.toBe("dddddddd-dddd-4ddd-8ddd-dddddddddddd");
+  });
+
+  it("releases the installation when the connection cannot be activated", async () => {
+    // Another active connection in this workspace already holds acme's account.
+    db.exec(`INSERT INTO integrations_connections (id, org_id, provider, status, external_account_id) VALUES ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', '${ORG}', 'github', 'active', '${ACME_INSTALL * 10}')`);
+    const state = await start(e);
+    expect((await call(e, "POST", completePath(), ADA, { state, installationId: ACME_INSTALL, code: "ada-code" })).status).toBe(409);
+    expect(installations()).toEqual([{ installation_id: ACME_INSTALL, connection_id: null }]);
+  });
+
+  it("refuses at the ingress a state whose connection does not match the pending row", async () => {
+    const state = await start(e);
+    db.exec("UPDATE integrations_connections SET org_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff'");
+    const res = await setup({ installation_id: ACME_INSTALL, code: "ada-code", state });
+    expect(res.status).toBe(400);
+    expect(res.headers.get("location")).toBeNull();
+  });
 });
