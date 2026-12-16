@@ -97,12 +97,16 @@ GitHub account that authorized during the install can access it:
    state is redirected to
    `{app origin}/integrations/github/connected#org=…&installation_id=…&code=…&state=…`;
    anything else records the installation as orphaned (never bound).
-3. That page, signed in, calls `…/integrations/github/complete`. It consumes
-   the state only for the caller's own pending connection in that workspace,
-   exchanges `code` for a GitHub user token, checks the installation is in
-   `GET /user/installations`, revokes the token, then verifies the
-   installation as the App and binds it. An installation already bound to a
-   connection is never re-bound (409).
+3. That page, signed in, calls `…/integrations/github/preview` (only the
+   member who started the flow may; it uses nothing up) and shows the GitHub
+   account it is about to connect. On **Connect** it calls
+   `…/integrations/github/complete`, which consumes the state only for the
+   caller's own pending connection in that workspace, exchanges `code` for a
+   GitHub user token, checks the installation is in `GET /user/installations`
+   and that the user owns its account (the account itself, or an active admin
+   of the organization via `GET /user/memberships/orgs/{org}`), revokes the
+   token, and binds. An installation already bound to a connection is never
+   re-bound (409); revoking a connection releases its installation.
 
 To turn it on for an environment, besides the App's id, slug, key and webhook
 secret:
@@ -111,12 +115,16 @@ secret:
   during installation**, and set its **Callback URL** to
   `{api edge}/ingress/github/setup`. Without it GitHub sends no `code` and
   every connect ends "GitHub did not confirm who installed the app".
+- Give the App the organization permission **Members: Read-only**: the
+  admin check reads the installer's org membership with their user token,
+  and without it every organization connect is refused.
 - `GITHUB_APP_CLIENT_ID` (a var) and `GITHUB_APP_CLIENT_SECRET` (a runtime
   secret) are the App's own OAuth client. Connect answers 412
   `github_app_registration` until both are set.
 
 Known limit: GitHub cannot bind its user authorization to Keeper's browser
-(no PKCE in the install flow), so if the GitHub admin who installed sends the
-page's URL, code included, back to the member who started it within ten
-minutes, that member can complete it. That takes the admin handing over the
-code; the calendar has the same limit.
+(no PKCE in the install flow). Someone holding a member's install link can
+install the App on an account they own and send the member a connected-page
+link with their own code; the page then shows that account and connects it
+only if the member clicks Connect. The confirmation is the defence there, not
+the server.

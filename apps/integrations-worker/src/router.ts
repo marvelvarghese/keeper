@@ -1,6 +1,10 @@
 import type { Env } from "./env.js";
 import { handleHealth } from "./handlers/health.js";
-import { handleCompleteGithubConnect, handleGithubSetupCallback } from "./handlers/setup.js";
+import {
+  handleCompleteGithubConnect,
+  handleGithubSetupCallback,
+  handlePreviewGithubConnect,
+} from "./handlers/setup.js";
 import { handleGithubWebhookIngest } from "./handlers/ingest.js";
 import { handleListDeliveries, handleReplayDelivery } from "./handlers/deliveries.js";
 import { handleListRepositories } from "./handlers/repositories.js";
@@ -60,7 +64,7 @@ function resolveActor(request: Request): ActorContext | null {
 const ORG_INTEGRATIONS_RE = /^\/v1\/organizations\/([^/]+)\/integrations$/;
 const ORG_INTEGRATIONS_CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/github\/connect$/;
 // KU-9: the member who started the install completes it.
-const ORG_GITHUB_COMPLETE_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/github\/complete$/;
+const ORG_GITHUB_COMPLETE_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/github\/(complete|preview)$/;
 const ORG_INTEGRATION_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/([^/]+)$/;
 const ORG_DELIVERIES_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/([^/]+)\/deliveries$/;
 const ORG_DELIVERY_REPLAY_RE =
@@ -177,7 +181,9 @@ export async function route(request: Request, env: Env): Promise<Response> {
     const orgId = parseOrgPublicId(m[1]!);
     if (!orgId) return notFound(requestId, pathname);
     if (request.method !== "POST") return methodNotAllowed(requestId);
-    return handleCompleteGithubConnect(request, env, requestId, actor, orgId);
+    return m[2] === "preview"
+      ? handlePreviewGithubConnect(request, env, requestId, actor, orgId)
+      : handleCompleteGithubConnect(request, env, requestId, actor, orgId);
   }
 
   m = pathname.match(ORG_INTEGRATIONS_RE);

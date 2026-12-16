@@ -161,10 +161,29 @@ export interface ConnectIntegrationResponse {
 // in the URL fragment. There the signed-in member who started the connect
 // calls `…/github/complete`, which consumes the state only for their own
 // pending connection in that workspace, and binds the installation only if
-// the GitHub user who authorized during the install can access it.
+// the GitHub user who authorized during the install can access it and owns
+// its account. The app shows the account (`…/github/preview`) and asks the
+// member to confirm first, so a link built by someone else never completes
+// silently.
 
 /** The app route GitHub's install redirect is sent on to. */
 export const GITHUB_CONNECTED_PATH = "/integrations/github/connected";
+
+/**
+ * POST /v1/organizations/{orgId}/integrations/github/preview — what the
+ * member is about to connect, shown for confirmation before `complete`.
+ * Uses nothing up; only the member who started the flow may call it.
+ */
+export interface PreviewGithubConnectRequest {
+  state: string;
+  installationId: number;
+}
+
+export interface PreviewGithubConnectResponse {
+  accountLogin: string | null;
+  accountType: string | null;
+  repositorySelection: string | null;
+}
 
 /** POST /v1/organizations/{orgId}/integrations/github/complete */
 export interface CompleteGithubConnectRequest {

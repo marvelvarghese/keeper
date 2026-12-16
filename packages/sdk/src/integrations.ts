@@ -2,6 +2,8 @@ import type {
   CompleteGithubConnectRequest,
   CompleteGithubConnectResponse,
   ConnectIntegrationRequest,
+  PreviewGithubConnectRequest,
+  PreviewGithubConnectResponse,
   IssueIntegrationTokenRequest,
   IssueIntegrationTokenResponse,
   CreateRepoLinkRequest,
@@ -85,6 +87,22 @@ export class IntegrationsClient {
       {
         method: "POST",
         path: `/v1/organizations/${encodeURIComponent(orgId)}/integrations/github/connect`,
+        body,
+      },
+      opts,
+    );
+  }
+
+  /** POST /v1/organizations/:orgId/integrations/github/preview — the account to confirm before completing (KU-9). */
+  previewGithub(
+    orgId: string,
+    body: PreviewGithubConnectRequest,
+    opts: RequestOptions = {},
+  ): Promise<PreviewGithubConnectResponse> {
+    return this.transport.request<PreviewGithubConnectResponse>(
+      {
+        method: "POST",
+        path: `/v1/organizations/${encodeURIComponent(orgId)}/integrations/github/preview`,
         body,
       },
       opts,

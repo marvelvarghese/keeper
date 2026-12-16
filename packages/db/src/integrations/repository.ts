@@ -386,6 +386,23 @@ export function createIntegrationsRepository(executor: SqlExecutor): Integration
 
     // ── GitHub installations ────────────────────────────────
 
+    async unbindGithubInstallation(
+      connectionId: Uuid,
+    ): Promise<IntegrationsResult<{ released: number }>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `UPDATE integrations_github_installations
+              SET connection_id = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE connection_id = $1
+            RETURNING id`,
+          [connectionId],
+        );
+        return { ok: true, value: { released: result.rowCount } };
+      } catch {
+        return safeError("Failed to unbind GitHub installation");
+      }
+    },
+
     async upsertGithubInstallation(
       input: UpsertGithubInstallationInput,
     ): Promise<IntegrationsResult<GithubInstallation>> {

@@ -1,6 +1,7 @@
 // The GitHub App install flow's second half (design §4; KU-9).
 //
 //   GET  /ingress/github/setup                               (GitHub's redirect)
+//   POST /v1/organizations/{org}/integrations/github/preview  (the member, before confirming)
 //   POST /v1/organizations/{org}/integrations/github/complete (the member)
 //
 // GitHub redirects whoever installed the App here with an `installation_id`,
@@ -14,10 +15,12 @@
 //   anything else        → record the installation as ORPHANED (admin-visible,
 //                          never auto-bound) — fail closed
 //
-// In the app, the signed-in member who started the connect calls `complete`.
+// In the app, the signed-in member who started the connect sees the GitHub
+// account (`preview`, which uses nothing up) and confirms; then `complete`.
 // It consumes the state only if the pending connection is that member's in
 // that workspace, exchanges the code for a GitHub user token, and binds the
-// installation only if that GitHub user can access it (GET /user/installations).
+// installation only if that GitHub user can access it (GET /user/installations)
+// and owns its account (the account itself, or an admin of the organization).
 // So an install link forwarded to someone else's GitHub org binds nothing to
 // the forwarder's workspace, and an installation id typed into the redirect
 // binds nothing at all.
@@ -25,12 +28,13 @@
 import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
 import type { SqlExecutor } from "@saas/db/d1";
-import type { FetchLike } from "../github-app.js";
+import type { FetchLike, GithubInstallationFacts } from "../github-app.js";
 import {
   GITHUB_CONNECTED_PATH,
   INTEGRATION_EVENT_TYPES,
   INTEGRATION_POLICY_ACTIONS,
   type CompleteGithubConnectResponse,
+  type PreviewGithubConnectResponse,
 } from "@saas/contracts/integrations";
 import {
   createIntegrationsRepository,
@@ -48,6 +52,7 @@ import { hashStateNonce, verifyConnectState } from "../state.js";
 import {
   exchangeGithubUserCode,
   revokeGithubUserToken,
+  userAdministersAccount,
   userCanAccessInstallation,
   type GithubOAuthClient,
 } from "../github-user.js";
@@ -109,6 +114,11 @@ async function recordOrphan(
   installationId: number,
   fetchImpl?: FetchLike,
 ): Promise<void> {
+  // Anyone can reach this path with any id: a known installation is left
+  // exactly as it is (its facts come from GitHub's webhooks and the
+  // member's own complete), and GitHub is asked about new ones only.
+  const known = await repo.getGithubInstallationByInstallationId(installationId);
+  if (known.ok) return;
   let facts: {
     accountLogin?: string | null;
     accountId?: number | null;
@@ -320,22 +330,35 @@ export async function handleCompleteGithubConnect(
         requestId,
       );
     }
-    let canAccess: boolean;
+    let canAccess = false;
+    let administers = false;
+    let facts: GithubInstallationFacts | null = null;
     try {
       canAccess = await userCanAccessInstallation(userToken, installationId as number, fetchImpl);
+      if (canAccess) {
+        // Verify the installation with GitHub as the App — never trust the
+        // redirect's claims beyond the id we look up.
+        facts = await configured.provider.completeConnect({ installationId: installationId as number, nowMs: Date.now() });
+        if (facts && facts.installationId === installationId) {
+          administers = await userAdministersAccount(userToken, facts, fetchImpl);
+        }
+      }
     } finally {
       await revokeGithubUserToken(oauth, userToken, fetchImpl);
     }
-    if (!canAccess) {
+    if (!canAccess || (facts && facts.installationId === installationId && !administers)) {
       return errorResponse(
         "github_installation_not_yours",
-        "Your GitHub account cannot access this installation. Start again.",
+        "Your GitHub account does not own this installation's account. Ask an owner of it to connect.",
         403,
         requestId,
       );
     }
+    if (!facts || facts.installationId !== installationId) {
+      return errorResponse("github_not_verified", "GitHub did not confirm this installation. Start again.", 502, requestId);
+    }
 
-    return await bindInstallation(repo, executor, configured, connection, installationId as number, requestId);
+    return await bindInstallation(repo, executor, connection, installationId as number, facts, requestId);
   } catch {
     return errorResponse("internal_error", "Service unavailable", 503, requestId);
   } finally {
@@ -343,22 +366,93 @@ export async function handleCompleteGithubConnect(
   }
 }
 
-/** Verify the installation as the App, bind it to the connection, activate it. */
+// ── POST …/integrations/github/preview ──────────────────────
+
+/**
+ * What the member is about to connect, before anything is used up: the app
+ * shows the GitHub account and asks the member to confirm, so a link someone
+ * else built for the member's own state (their installation, their code)
+ * does not connect silently. Only the member who started the flow, in that
+ * workspace, can preview it; the state stays unused.
+ */
+export async function handlePreviewGithubConnect(
+  request: Request,
+  env: Env,
+  requestId: string,
+  actor: ActorContext,
+  orgId: Uuid,
+  deps?: SetupDeps,
+): Promise<Response> {
+  const denied = await authorizeIntegration(env, actor, orgId, INTEGRATION_POLICY_ACTIONS.CONNECT, requestId);
+  if (denied) return denied;
+
+  const body = await readJson(request);
+  const state = body?.state;
+  const installationId = body?.installationId;
+  const fields: Record<string, string[]> = {};
+  if (typeof state !== "string" || state.length === 0 || state.length > 2048) fields.state = ["Required"];
+  if (typeof installationId !== "number" || !Number.isSafeInteger(installationId) || installationId <= 0) {
+    fields.installationId = ["Must be a positive integer"];
+  }
+  if (Object.keys(fields).length > 0) return validationError(requestId, fields);
+
+  const fetchImpl: FetchLike = deps?.fetchImpl ?? ((input, init) => fetch(input, init));
+  const configured = getConfiguredProvider(env, "github", fetchImpl);
+  if (!configured || !githubOAuthClient(env) || !env.INTEGRATIONS_STATE_SECRET || (!env.PLATFORM_DB && !deps?.executor)) {
+    return errorResponse(
+      "precondition_failed",
+      "The GitHub App for this environment is not configured yet",
+      412,
+      requestId,
+      { reason: "not_configured", gate: "github_app_registration" },
+    );
+  }
+  const expired = () =>
+    errorResponse("github_link_expired", "This connection has expired or is not yours. Start again.", 404, requestId);
+
+  const payload = await verifyConnectState(state as string, env.INTEGRATIONS_STATE_SECRET, Date.now());
+  const createdBy = uuidFromPublicId(actor.subjectId);
+  if (!payload || payload.p !== "github" || payload.o !== orgId || !createdBy) return expired();
+
+  const executor = deps?.executor ?? createSqlExecutor(env.PLATFORM_DB!);
+  const done = disposer(executor, !deps?.executor);
+  try {
+    const pending = await createIntegrationsRepository(executor).peekConnectionState(await hashStateNonce(payload.n));
+    if (
+      !pending.ok ||
+      pending.value.id !== payload.c ||
+      pending.value.orgId !== orgId ||
+      pending.value.createdBy !== createdBy ||
+      pending.value.provider !== "github"
+    ) {
+      return expired();
+    }
+    const facts = await configured.provider.completeConnect({ installationId: installationId as number, nowMs: Date.now() });
+    if (!facts || facts.installationId !== installationId) {
+      return errorResponse("github_not_verified", "GitHub did not confirm this installation. Start again.", 502, requestId);
+    }
+    const data: PreviewGithubConnectResponse = {
+      accountLogin: facts.accountLogin,
+      accountType: facts.accountType,
+      repositorySelection: facts.repositorySelection,
+    };
+    return successResponse(data, requestId);
+  } catch {
+    return errorResponse("internal_error", "Service unavailable", 503, requestId);
+  } finally {
+    await done();
+  }
+}
+
+/** Bind the verified installation to the connection and activate it. */
 async function bindInstallation(
   repo: IntegrationsRepository,
   executor: SqlExecutor,
-  configured: NonNullable<ReturnType<typeof getConfiguredProvider>>,
   connection: IntegrationConnection,
   installationId: number,
+  facts: GithubInstallationFacts,
   requestId: string,
 ): Promise<Response> {
-  // Verify the installation with GitHub as the App — never trust the
-  // redirect's claims beyond the id we look up.
-  const facts = await configured.provider.completeConnect({ installationId, nowMs: Date.now() });
-  if (!facts || facts.installationId !== installationId) {
-    return errorResponse("github_not_verified", "GitHub did not confirm this installation. Start again.", 502, requestId);
-  }
-
   const installation = await repo.upsertGithubInstallation({
     id: generateUuid(),
     connectionId: asUuid(connection.id),

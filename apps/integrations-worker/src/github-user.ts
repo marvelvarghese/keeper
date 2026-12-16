@@ -70,11 +70,7 @@ export async function userCanAccessInstallation(
     try {
       res = await fetchImpl(`${API_BASE}/user/installations?per_page=100&page=${page}`, {
         method: "GET",
-        headers: {
-          authorization: `Bearer ${userToken}`,
-          accept: "application/vnd.github+json",
-          "user-agent": USER_AGENT,
-        },
+        headers: userHeaders(userToken),
       });
     } catch {
       return false;
@@ -89,6 +85,54 @@ export async function userCanAccessInstallation(
     }
     if (installations.some((i) => (i as Record<string, unknown> | null)?.id === installationId)) return true;
     if (installations.length < 100) return false;
+  }
+  return false;
+}
+
+function userHeaders(userToken: string): Record<string, string> {
+  return {
+    authorization: `Bearer ${userToken}`,
+    accept: "application/vnd.github+json",
+    "user-agent": USER_AGENT,
+  };
+}
+
+async function getJson(url: string, userToken: string, fetchImpl: FetchLike): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetchImpl(url, { method: "GET", headers: userHeaders(userToken) });
+    if (!res.ok) return null;
+    const data = (await res.json()) as unknown;
+    return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the user owns the account the App is installed on: the account
+ * itself for a user installation, an active admin of the organization for an
+ * organization's. Access to one repository is not enough: an installation
+ * can reach repositories its claimant cannot see. Fails closed, so the App
+ * needs the organization permission "Members: read" for org installations.
+ */
+export async function userAdministersAccount(
+  userToken: string,
+  account: { accountLogin: string | null; accountType: string | null },
+  fetchImpl: FetchLike,
+): Promise<boolean> {
+  const login = account.accountLogin;
+  if (!login) return false;
+  if (account.accountType === "User") {
+    const me = await getJson(`${API_BASE}/user`, userToken, fetchImpl);
+    return typeof me?.login === "string" && me.login.toLowerCase() === login.toLowerCase();
+  }
+  if (account.accountType === "Organization") {
+    const membership = await getJson(
+      `${API_BASE}/user/memberships/orgs/${encodeURIComponent(login)}`,
+      userToken,
+      fetchImpl,
+    );
+    return membership?.state === "active" && membership.role === "admin";
   }
   return false;
 }

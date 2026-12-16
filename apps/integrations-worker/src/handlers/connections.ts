@@ -353,6 +353,9 @@ export async function handleRevokeIntegration(
           Date.now(),
         );
       }
+      // If the uninstall failed, or the App stays installed, the installation
+      // must still be connectable again: a binding is never replaced (KU-9).
+      await repo.unbindGithubInstallation(connectionId);
     }
 
     try {

@@ -278,6 +278,11 @@ export interface IntegrationsRepository {
   ): Promise<IntegrationsResult<IntegrationConnection>>;
 
   // GitHub installations
+  /**
+   * Release the installation bound to a revoked connection, so the same
+   * installation can be connected again (KU-9: upserts never re-bind).
+   */
+  unbindGithubInstallation(connectionId: Uuid): Promise<IntegrationsResult<{ released: number }>>;
   upsertGithubInstallation(
     input: UpsertGithubInstallationInput,
   ): Promise<IntegrationsResult<GithubInstallation>>;

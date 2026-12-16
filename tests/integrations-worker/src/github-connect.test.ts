@@ -143,6 +143,7 @@ function call(e: Env, method: string, path: string, actor: string | null = ADA, 
 
 const connectPath = (org = ORG_PUBLIC) => `/v1/organizations/${org}/integrations/github/connect`;
 const completePath = (org = ORG_PUBLIC) => `/v1/organizations/${org}/integrations/github/complete`;
+const previewPath = (org = ORG_PUBLIC) => `/v1/organizations/${org}/integrations/github/preview`;
 
 // ── A fake GitHub ───────────────────────────────────────────
 
@@ -152,17 +153,24 @@ interface GithubFake {
   codes: Record<string, string>;
   /** GitHub user → installations of the App they can access. */
   access: Record<string, number[]>;
-  /** Installations of the App that exist. */
+  /** Installations of the App that exist: account login and type. */
   installations: Record<number, string>;
+  types: Record<number, string>;
+  /** GitHub user → orgs they administer. */
+  admins: Record<string, string[]>;
 }
 
 function fakeGithub(): GithubFake {
   const fake: GithubFake = {
     calls: [],
-    codes: { "ada-code": "ada-gh", "gus-code": "gus-gh" },
-    access: { "ada-gh": [ACME_INSTALL], "gus-gh": [GLOBEX_INSTALL] },
+    codes: { "ada-code": "ada-gh", "gus-code": "gus-gh", "dev-code": "dev-gh" },
+    // dev-gh can read a globex repository but does not administer globex.
+    access: { "ada-gh": [ACME_INSTALL], "gus-gh": [GLOBEX_INSTALL], "dev-gh": [GLOBEX_INSTALL] },
     installations: { [ACME_INSTALL]: "acme", [GLOBEX_INSTALL]: "globex" },
+    types: {},
+    admins: { "ada-gh": ["acme"], "gus-gh": ["globex"] },
   };
+  const userOf = (init?: RequestInit) => (new Headers(init?.headers).get("authorization") ?? "").replace(/^Bearer tok-/, "");
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const method = init?.method ?? "GET";
@@ -176,11 +184,19 @@ function fakeGithub(): GithubFake {
       return Response.json({ access_token: `tok-${user}`, token_type: "bearer" });
     }
     if (url.startsWith("https://api.github.com/user/installations")) {
-      const auth = new Headers(init?.headers).get("authorization") ?? "";
-      const user = auth.replace(/^Bearer tok-/, "");
-      const ids = fake.access[user];
+      const ids = fake.access[userOf(init)];
       if (!ids) return new Response("{}", { status: 401 });
-      return Response.json({ total_count: ids.length, installations: ids.map((id) => ({ id })) });
+      const page = Number(new URL(url).searchParams.get("page") ?? "1");
+      // Pad the first page with 100 other installations when asked, to page.
+      const padded = fake.access["__pad"] ? [...Array.from({ length: 100 }, (_, i) => 10_000 + i), ...ids] : ids;
+      const slice = padded.slice((page - 1) * 100, page * 100);
+      return Response.json({ total_count: padded.length, installations: slice.map((id) => ({ id })) });
+    }
+    if (url === "https://api.github.com/user") return Response.json({ login: userOf(init) });
+    const org = url.match(/^https:\/\/api\.github\.com\/user\/memberships\/orgs\/([^/]+)$/);
+    if (org) {
+      const admin = (fake.admins[userOf(init)] ?? []).includes(decodeURIComponent(org[1]!));
+      return Response.json({ state: "active", role: admin ? "admin" : "member" });
     }
     if (url.startsWith("https://api.github.com/applications/")) return new Response(null, { status: 204 });
     const m = url.match(/^https:\/\/api\.github\.com\/app\/installations\/(\d+)$/);
@@ -189,7 +205,7 @@ function fakeGithub(): GithubFake {
       if (!login) return new Response("{}", { status: 404 });
       return Response.json({
         id: Number(m[1]),
-        account: { login, id: Number(m[1]) * 10, type: "Organization" },
+        account: { login, id: Number(m[1]) * 10, type: fake.types[Number(m[1])] ?? "Organization" },
         repository_selection: "all",
         permissions: { contents: "read" },
         events: ["push"],
@@ -390,5 +406,65 @@ describe("KU-9 GitHub connect binds to the member who started it", () => {
     const refused = await setup({ installation_id: ACME_INSTALL, code: "ada-code", state });
     expect(refused.status).toBe(400);
     expect(refused.headers.get("location")).toBeNull();
+  });
+
+  it("a link someone else built for the member's own connect shows whose account it is before anything is used", async () => {
+    // Ada forwards her install link; Gus installs on globex and sends Ada a
+    // connected-page link with his own code. The page previews first.
+    const state = await start(e, ADA);
+    const preview = await call(e, "POST", previewPath(), ADA, { state, installationId: GLOBEX_INSTALL });
+    expect(preview.status).toBe(200);
+    expect(((await preview.json()) as { data: { accountLogin: string } }).data.accountLogin).toBe("globex");
+    // Previewing used nothing up and bound nothing; only Ada can preview.
+    expect(connection()!.state_nonce_hash).not.toBeNull();
+    expect(installations()).toEqual([]);
+    expect((await call(e, "POST", previewPath(), BEN, { state, installationId: GLOBEX_INSTALL })).status).toBe(404);
+    expect(github.calls.some((c) => c.url.includes("/login/oauth/"))).toBe(false);
+  });
+
+  it("access to one repository is not enough: only an admin of the organization can connect it", async () => {
+    const state = await start(e);
+    const res = await call(e, "POST", completePath(), ADA, { state, installationId: GLOBEX_INSTALL, code: "dev-code" });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("github_installation_not_yours");
+    expect(installations()).toEqual([]);
+    expect(connection()!.status).toBe("pending");
+  });
+
+  it("a user installation connects only for that user", async () => {
+    github.installations[GLOBEX_INSTALL] = "gus-gh";
+    github.types[GLOBEX_INSTALL] = "User";
+    github.access["ada-gh"] = [ACME_INSTALL, GLOBEX_INSTALL];
+    const state = await start(e);
+    expect((await call(e, "POST", completePath(), ADA, { state, installationId: GLOBEX_INSTALL, code: "ada-code" })).status).toBe(403);
+    const again = await start(e);
+    expect((await call(e, "POST", completePath(), ADA, { state: again, installationId: GLOBEX_INSTALL, code: "gus-code" })).status).toBe(200);
+  });
+
+  it("finds the installation past the first page of the user's installations", async () => {
+    github.access["__pad"] = [];
+    const state = await start(e);
+    expect((await call(e, "POST", completePath(), ADA, { state, installationId: ACME_INSTALL, code: "ada-code" })).status).toBe(200);
+    expect(github.calls.some((c) => c.url.includes("/user/installations?per_page=100&page=2"))).toBe(true);
+  });
+
+  it("an installation can be connected again after its connection was revoked", async () => {
+    const state = await start(e);
+    expect((await call(e, "POST", completePath(), ADA, { state, installationId: ACME_INSTALL, code: "ada-code" })).status).toBe(200);
+    const id = (db.prepare("SELECT id FROM integrations_connections").get() as { id: string }).id;
+    const publicId = `int_${id.replace(/-/g, "")}`;
+    expect((await call(e, "DELETE", `/v1/organizations/${ORG_PUBLIC}/integrations/${publicId}`)).status).toBe(200);
+    expect(installations()).toEqual([{ installation_id: ACME_INSTALL, connection_id: null }]);
+    const again = await start(e);
+    expect((await call(e, "POST", completePath(), ADA, { state: again, installationId: ACME_INSTALL, code: "ada-code" })).status).toBe(200);
+  });
+
+  it("the unauthenticated orphan path leaves a known installation exactly as it is", async () => {
+    const state = await start(e);
+    expect((await call(e, "POST", completePath(), ADA, { state, installationId: ACME_INSTALL, code: "ada-code" })).status).toBe(200);
+    const before = db.prepare("SELECT * FROM integrations_github_installations").get();
+    github.installations = {}; // GitHub would now answer nothing
+    expect((await setup({ installation_id: ACME_INSTALL })).status).toBe(400);
+    expect(db.prepare("SELECT * FROM integrations_github_installations").get()).toEqual(before);
   });
 });
