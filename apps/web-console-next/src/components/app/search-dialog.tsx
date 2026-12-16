@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AudioLines, FileText, Search } from "lucide-react";
+import { AudioLines, FileText, Search, SquarePen } from "lucide-react";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
 import { matchCommands } from "@/lib/commands";
 import { filterByKind, SEARCH_KINDS, type SearchKind } from "@/lib/search-kinds";
@@ -21,7 +21,7 @@ export function SearchDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
-  const { workspace } = useFrame();
+  const { workspace, openCapture } = useFrame();
   const [query, setQuery] = React.useState("");
   const [kind, setKind] = React.useState<SearchKind>("all");
   const found = useSearchResults(query, workspace.id, kind);
@@ -89,9 +89,10 @@ export function SearchDialog({
                 onSelect={() => {
                   onOpenChange(false);
                   if (c.id === "new-meeting") void createMeeting();
+                  else if (c.id === "new-note") openCapture();
                 }}
               >
-                <AudioLines aria-hidden />
+                {c.id === "new-note" ? <SquarePen aria-hidden /> : <AudioLines aria-hidden />}
                 <span className="truncate">{c.label}</span>
               </CommandItem>
             ))}

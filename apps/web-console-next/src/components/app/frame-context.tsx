@@ -15,6 +15,8 @@ export interface Frame {
   workspaces: PublicOrganization[];
   user: AuthUser | null;
   openSearch: () => void;
+  /** New note (KP-10): the composer, over any screen. */
+  openCapture: () => void;
   openSettings: (section?: SettingsSection, opts?: { focusInvite?: boolean }) => void;
   /**
    * The top bar's two slots, for a screen to portal into: `title` (the

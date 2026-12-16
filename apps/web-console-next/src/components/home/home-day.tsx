@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { changesLabel, clockOf, newSentences, statusLine } from "@/lib/day";
 import { pagePath } from "@/lib/routes";
+import { HOME_HEADING } from "./home-view";
 import { useDay } from "./use-day";
 
 function sentenceText(parts: readonly DayBriefPart[]): string {
@@ -18,10 +19,10 @@ function sentenceText(parts: readonly DayBriefPart[]): string {
 }
 
 /**
- * Home → Your day (KG-28): a few sentences about the member's day, current
- * the moment something it rests on changes, with what changed; then the next
- * meeting and what it decided last time; and yesterday in short. The brief is
- * left out when the member turned it off in Settings.
+ * Home → Today (KG-28, simplified in KP-10): a few sentences about the
+ * member's day, current the moment something it rests on changes, with what
+ * changed; and the next meeting on one line, with the first thing decided
+ * last time. The brief is left out when the member turned it off in Settings.
  */
 export function HomeDay({ now }: { now: Date }) {
   const { workspace } = useFrame();
@@ -58,131 +59,97 @@ export function HomeDay({ now }: { now: Date }) {
   const data: DayResponse | undefined = day.data;
   const nextEvent = data?.next ? (events.data?.events ?? []).find((e) => e.key === data.next!.key) : undefined;
 
+  const briefOff = data?.enabled === false;
+  if (briefOff && !data?.next) return null;
+  const last = data?.next?.lastTime;
+
   return (
-    <>
-      {data?.enabled === false ? null : (
-        <section className="mt-10" aria-labelledby="day-heading" aria-live="polite">
-          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 id="day-heading" className="text-xs font-medium text-muted-foreground">
-              Your day
-            </h2>
-            {data?.brief ? (
-              <span className="flex items-center gap-1.5 text-xs text-faint">
-                <span
-                  className={cn("h-1.5 w-1.5 rounded-full", statusLine(data.brief.writtenAt, now) === "Updated just now" ? "bg-destructive" : "bg-[#448361]")}
-                  aria-hidden
-                />
-                {statusLine(data.brief.writtenAt, now)}
-              </span>
-            ) : null}
-            {data && data.changes.length > 0 ? (
-              <Button size="sm" variant="quiet" className="ml-auto h-6 px-1.5 text-xs" aria-expanded={showChanges} onClick={() => setShowChanges((v) => !v)}>
-                {showChanges ? "Hide changes" : changesLabel(data.changes.length)}
-              </Button>
-            ) : null}
-          </div>
-          <div className="rounded-md bg-[rgba(55,53,47,0.05)] px-4 py-3.5">
-            {!data ? (
-              <div className="space-y-2" aria-busy>
-                <Skeleton className="h-4 w-[90%]" />
-                <Skeleton className="h-4 w-[70%]" />
-              </div>
-            ) : (
-              <p className="text-base leading-relaxed">
-                {data.brief?.sentences.map((parts, i) => (
-                  <React.Fragment key={i}>
-                    <span
-                      className={cn(
-                        "rounded-[2px] transition-[background-color,box-shadow] duration-1000",
-                        marked.has(i) && "bg-[rgba(234,179,8,0.22)] shadow-[0_0_0_3px_rgba(234,179,8,0.22)]",
-                      )}
+    <section className="mt-10" aria-labelledby="day-heading" aria-live="polite">
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 id="day-heading" className={HOME_HEADING}>
+          Today
+        </h2>
+        {!briefOff && data?.brief ? (
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span
+              className={cn("h-1.5 w-1.5 rounded-full", statusLine(data.brief.writtenAt, now) === "Updated just now" ? "bg-destructive" : "bg-[#448361]")}
+              aria-hidden
+            />
+            {statusLine(data.brief.writtenAt, now)}
+          </span>
+        ) : null}
+        {!briefOff && data && data.changes.length > 0 ? (
+          <Button size="sm" variant="quiet" className="ml-auto h-6 px-1.5 text-xs" aria-expanded={showChanges} onClick={() => setShowChanges((v) => !v)}>
+            {showChanges ? "Hide changes" : changesLabel(data.changes.length)}
+          </Button>
+        ) : null}
+      </div>
+      {briefOff ? null : !data ? (
+        <div className="space-y-2" aria-busy>
+          <Skeleton className="h-4 w-[90%]" />
+          <Skeleton className="h-4 w-[70%]" />
+        </div>
+      ) : (
+        <p className="text-[17px] leading-relaxed">
+          {data.brief?.sentences.map((parts, i) => (
+            <React.Fragment key={i}>
+              <span
+                className={cn(
+                  "rounded-[2px] transition-[background-color,box-shadow] duration-1000",
+                  marked.has(i) && "bg-[rgba(234,179,8,0.22)] shadow-[0_0_0_3px_rgba(234,179,8,0.22)]",
+                )}
+              >
+                {parts.map((part, j) =>
+                  "pageId" in part ? (
+                    <Link
+                      key={j}
+                      href={pagePath(workspace.slug, part.pageId)}
+                      className="underline decoration-[rgba(55,53,47,0.25)] underline-offset-[3px] hover:decoration-foreground"
                     >
-                      {parts.map((part, j) =>
-                        "pageId" in part ? (
-                          <Link
-                            key={j}
-                            href={pagePath(workspace.slug, part.pageId)}
-                            className="underline decoration-[rgba(55,53,47,0.25)] underline-offset-[3px] hover:decoration-foreground"
-                          >
-                            {part.text}
-                          </Link>
-                        ) : (
-                          <React.Fragment key={j}>{part.text}</React.Fragment>
-                        ),
-                      )}
-                    </span>{" "}
-                  </React.Fragment>
-                ))}
-              </p>
-            )}
-            {showChanges && data ? (
-              <ol aria-label="What changed today" className="mt-3 space-y-1 border-t pt-3 text-sm text-muted-foreground">
-                {data.changes.map((c, i) => (
-                  <li key={i} className="flex gap-3">
-                    <span className="w-10 shrink-0 tabular-nums text-faint">{clockOf(c.at)}</span>
-                    <span>{c.text}</span>
-                  </li>
-                ))}
-              </ol>
-            ) : null}
-          </div>
-        </section>
+                      {part.text}
+                    </Link>
+                  ) : (
+                    <React.Fragment key={j}>{part.text}</React.Fragment>
+                  ),
+                )}
+              </span>{" "}
+            </React.Fragment>
+          ))}
+        </p>
       )}
+      {!briefOff && showChanges && data ? (
+        <ol aria-label="What changed today" className="mt-3 space-y-1 border-t pt-3 text-sm text-muted-foreground">
+          {data.changes.map((c, i) => (
+            <li key={i} className="flex gap-3">
+              <span className="w-10 shrink-0 tabular-nums">{clockOf(c.at)}</span>
+              <span>{c.text}</span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
 
       {data?.next ? (
-        <section className="mt-10" aria-labelledby="next-heading">
-          <h2 id="next-heading" className="mb-2 text-xs font-medium text-muted-foreground">
-            Up next
-          </h2>
-          <div className="space-y-2.5 rounded-lg border p-4">
-            <div>
-              <div className="text-base font-semibold">{data.next.title}</div>
-              <div className="text-sm text-muted-foreground">at {clockOf(data.next.startsAt)}</div>
-            </div>
-            {data.next.lastTime && data.next.lastTime.decisions.length > 0 ? (
-              <div>
-                <h3 className="text-xs font-medium text-muted-foreground">
-                  Decided last time, in{" "}
-                  <Link href={pagePath(workspace.slug, data.next.lastTime.pageId)} className="underline underline-offset-2">
-                    {data.next.lastTime.title}
-                  </Link>
-                </h3>
-                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">
-                  {data.next.lastTime.decisions.map((d, i) => (
-                    <li key={i}>{d}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {nextEvent ? (
-              <Button size="sm" onClick={() => void takeNotes(nextEvent as CalendarEvent)}>
-                Open the notepad
-              </Button>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
-
-      {data && data.yesterday.length > 0 ? (
-        <section className="mt-10" aria-labelledby="yesterday-heading">
-          <h2 id="yesterday-heading" className="mb-1 text-xs font-medium text-muted-foreground">
-            Yesterday, in short
-          </h2>
-          <ul className="-mx-2">
-            {data.yesterday.map((m) => (
-              <li key={m.meetingId}>
-                <Link href={pagePath(workspace.slug, m.pageId)} className="flex items-baseline gap-3 rounded-sm px-2 py-1.5 text-sm hover:bg-hover">
-                  <span className="min-w-0 flex-1">
-                    <span className="font-medium">{m.title || "Untitled meeting"}</span>
-                    {m.summary ? <span className="text-muted-foreground"> {m.summary}</span> : null}
-                  </span>
-                  {!m.hasNotes ? <span className="shrink-0 text-xs font-medium text-destructive-strong">Write the notes</span> : null}
+        <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2", briefOff ? "" : "mt-4 border-t pt-4")}>
+          <span className="text-base font-semibold tabular-nums">{clockOf(data.next.startsAt)}</span>
+          <span className="min-w-0 flex-1 basis-56">
+            <span className="block truncate font-medium">{data.next.title}</span>
+            {last && last.decisions.length > 0 ? (
+              <span className="block truncate text-sm text-muted-foreground">
+                Last time, in{" "}
+                <Link href={pagePath(workspace.slug, last.pageId)} className="underline underline-offset-2 hover:text-foreground">
+                  {last.title}
                 </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+                : {last.decisions[0]}
+              </span>
+            ) : null}
+          </span>
+          {nextEvent ? (
+            <Button size="sm" onClick={() => void takeNotes(nextEvent as CalendarEvent)}>
+              Open the notepad
+            </Button>
+          ) : null}
+        </div>
       ) : null}
-    </>
+    </section>
   );
 }

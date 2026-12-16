@@ -116,3 +116,15 @@ export function readDeviceTranscription(): boolean {
 export function writeDeviceTranscription(on: boolean): void {
   write("localStorage", key("device-transcription"), on ? "1" : "0");
 }
+
+// --- New note (KP-10) ------------------------------------------------------------
+// "Pick the page for me": on, a note's suggested page is chosen when the
+// composer opens; off, a new page is, and the suggestion is only offered.
+
+export function readCaptureAuto(): boolean {
+  return read("localStorage", key("capture-auto")) !== "0";
+}
+
+export function writeCaptureAuto(on: boolean): void {
+  write("localStorage", key("capture-auto"), on ? "1" : "0");
+}

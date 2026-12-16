@@ -1,11 +1,11 @@
 /**
- * The things quick find (cmd-K) can do besides opening a page (KG-5: New
- * meeting). Shown above the page results when the field is empty or the
+ * The things quick find (cmd-K) can do besides opening a page (KP-10: New
+ * note; KG-5: New meeting). Shown above the page results when the field is empty or the
  * query matches a word of the command's label or one of its aliases.
  * Dependency-free.
  */
 
-export type QuickCommandId = "new-meeting";
+export type QuickCommandId = "new-note" | "new-meeting";
 
 export interface QuickCommand {
   id: QuickCommandId;
@@ -14,6 +14,7 @@ export interface QuickCommand {
 }
 
 export const QUICK_COMMANDS: readonly QuickCommand[] = [
+  { id: "new-note", label: "New note", aliases: ["write", "capture", "jot"] },
   { id: "new-meeting", label: "New meeting", aliases: ["record", "transcribe"] },
 ];
 

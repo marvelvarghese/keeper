@@ -12,8 +12,10 @@ import type {
   PublicRecent,
   UpdatePageRequest,
 } from "@saas/contracts/pages";
+import { sendUnsentPage } from "@/components/app/use-device-sync";
 import { useToast } from "@/components/ui/toast";
 import { appConfig } from "@/lib/app-config";
+import { appendNoteToPage } from "@/lib/capture";
 import { newClientPageId, type OutboxContext, type OutboxOp } from "@/lib/outbox";
 import { awaitPageCreated, outboxFor, seedLocalPage } from "@/lib/outbox-runtime";
 import {
@@ -34,6 +36,7 @@ import {
   type MoveIntent,
 } from "@/lib/page-tree";
 import { pagePath } from "@/lib/routes";
+import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
 
 /**
@@ -230,12 +233,36 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
       }
     };
 
+    /** A new page's text, written to the server's document once its create has landed. */
+    const writeLinesOnServer = async (id: string, lines: readonly string[]) => {
+      await awaitPageCreated(orgId, id, { failOffline: true });
+      const result = await appendNoteToPage(
+        {
+          userId: "",
+          orgId,
+          load: async (pageId) => (await client.pages.getDoc(orgId, pageId)).state,
+          save: (pageId, update, stateVector) =>
+            client.pages.saveDoc(orgId, pageId, { update, stateVector, schemaVersion: APP_SCHEMA_VERSION }),
+          markUnsent: () => undefined,
+          online: () => true,
+        },
+        id,
+        lines,
+      );
+      if (result.status !== "sent") throw new Error("not sent");
+    };
+
     /**
      * Create a page (inside `parentId`, or at the top level) and open it. Its
      * id is made here (KN-1), so it opens at once, online or not, with the
-     * same first paragraph the server will give it.
+     * same first paragraph the server will give it. With `lines` (KP-10: a
+     * note saved as a new page) the text is written into the device copy and
+     * sent once the create has landed, from here or, offline, by the frame.
      */
-    const create = async (parentId: string | null = null, opts: { open?: boolean; title?: string } = {}) => {
+    const create = async (
+      parentId: string | null = null,
+      opts: { open?: boolean; title?: string; lines?: readonly string[] } = {},
+    ) => {
       const id = newClientPageId();
       const title = opts.title ?? "";
       const userId = qc.getQueryData<AuthUser>(qk.profile())?.id ?? null;
@@ -244,11 +271,18 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
       applyOptimistic(qc, orgId, op, { page });
       if (parentId) toggle(parentId, true);
       // The device copy is seeded before the page opens, so it opens offline.
-      const [stored] = await Promise.all([
+      const [stored, seeded] = await Promise.all([
         enqueue(op, { label: pageTitle(page) }, "Couldn't create a page"),
-        userId ? seedLocalPage(userId, orgId, id).catch(() => false) : Promise.resolve(false),
+        userId ? seedLocalPage(userId, orgId, id, opts.lines ?? []).catch(() => false) : Promise.resolve(false),
       ]);
       if (!stored) return null;
+      const lines = opts.lines ?? [];
+      if (lines.length > 0) {
+        if (userId && seeded) void sendUnsentPage(client, userId, orgId, id);
+        // No copy could be kept on this device (no IndexedDB): the text goes
+        // to the server once the page exists there, or the person is told.
+        else void writeLinesOnServer(id, lines).catch(() => toast("Couldn't save the note's text. The page was made empty."));
+      }
       if (opts.open !== false) router.push(pagePath(workspaceSlug, id));
       return page;
     };

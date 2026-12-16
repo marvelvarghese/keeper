@@ -42,3 +42,8 @@ spec:
         - "a Notion export zip of 50 pages imports with its tree, and a page exports to Markdown"
         - "the repository is public with a licence and a self-host guide that a stranger can follow"
       tasks: []
+    - name: "KP7 — write anything"
+      exitCriteria:
+        - "a member presses New note, types a thought, and saves it to the page Keeper suggests, a new page, or a page they choose, and finds it there after a reload"
+        - "Home opens on the write field, with the day's brief, to-dos and recent pages under it"
+      tasks: [KP-10]
