@@ -153,6 +153,19 @@ function rootGroup(doc: Y.Doc): Y.XmlElement | null {
   return group instanceof Y.XmlElement && group.nodeName === "blockGroup" ? group : null;
 }
 
+/**
+ * The root group, made when the document is still empty (a page created blank
+ * and never opened: the server holds no blocks for it yet). Null when the
+ * document holds something other than a page's blocks.
+ */
+function rootGroupOrNew(doc: Y.Doc): Y.XmlElement | null {
+  const fragment = doc.getXmlFragment(PAGE_DOC_FRAGMENT);
+  if (fragment.length > 0) return rootGroup(doc);
+  const group = new Y.XmlElement("blockGroup");
+  doc.transact(() => fragment.insert(0, [group]));
+  return group;
+}
+
 /** A top-level block's paragraph, if that is what it holds. */
 function paragraphOf(block: unknown): Y.XmlElement | null {
   if (!(block instanceof Y.XmlElement) || block.nodeName !== "blockContainer" || block.length === 0) return null;
@@ -178,12 +191,13 @@ export interface AppendNoteOptions {
 /**
  * Add `lines` as paragraphs after the page's last block (before a trailing
  * empty paragraph, which stays last). Returns the new blocks' ids, or null
- * (nothing written) when the document has no blocks to add after.
+ * (nothing written) when the document holds something other than a page's
+ * blocks. An empty document gets its group of blocks first.
  */
 export function appendNoteToDoc(doc: Y.Doc, lines: readonly string[], opts: AppendNoteOptions): string[] | null {
-  const group = rootGroup(doc);
+  if (lines.length === 0) return rootGroup(doc) ? [] : null;
+  const group = rootGroupOrNew(doc);
   if (!group) return null;
-  if (lines.length === 0) return [];
 
   let attrs = PARAGRAPH_DEFAULTS;
   let hasHeading = false;
@@ -349,9 +363,13 @@ export async function appendNoteToPage(
 /** Undo `appendNoteToPage`: take its blocks out again, the way they went in. False if it could not be done. */
 export async function removeNoteFromPage(deps: PageNoteDeps, pageId: string, blockIds: readonly string[]): Promise<boolean> {
   if (blockIds.length === 0) return true;
+  // A note kept on the device may not have reached the server yet: take it
+  // out of both, and say it is done only if one of them held it.
+  let fromServer = false;
   if (deps.online()) {
     const removed = await changeOnServer(deps, pageId, (doc) => removeBlocksFromDoc(doc, blockIds));
-    if (removed !== "unreachable") return true;
+    fromServer = removed !== "unreachable" && removed > 0;
   }
-  return changeOnDevice(deps, pageId, (doc) => removeBlocksFromDoc(doc, blockIds) > 0);
+  const fromDevice = await changeOnDevice(deps, pageId, (doc) => removeBlocksFromDoc(doc, blockIds) > 0);
+  return fromServer || fromDevice;
 }

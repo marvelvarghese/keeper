@@ -140,10 +140,17 @@ describe("appendNoteToDoc", () => {
     ]);
   });
 
-  it("writes nothing into a document that is not a page yet", () => {
+  it("gives an empty document (a blank page never opened) its blocks first", () => {
     const doc = new Y.Doc();
+    expect(appendNoteToDoc(doc, ["note"], { newBlockId: ids() })).toEqual(["n-1"]);
+    expect(paragraphs(doc).map((p) => p.text)).toEqual(["note"]);
+  });
+
+  it("writes nothing into a document that holds something other than a page's blocks", () => {
+    const doc = new Y.Doc();
+    doc.getXmlFragment(PAGE_DOC_FRAGMENT).insert(0, [new Y.XmlElement("paragraph")]);
     expect(appendNoteToDoc(doc, ["note"], { newBlockId: ids() })).toBeNull();
-    expect(doc.getXmlFragment(PAGE_DOC_FRAGMENT).length).toBe(0);
+    expect(doc.getXmlFragment(PAGE_DOC_FRAGMENT).length).toBe(1);
   });
 
   it("merges into the server's document as one root, and comes out again", () => {
@@ -247,6 +254,25 @@ describe("appendNoteToPage", () => {
 
     expect(await removeNoteFromPage(deps, page, ["s-1"])).toBe(true);
     expect(await deviceParagraphs(page)).toEqual([""]);
+  });
+
+  it("undo once back online takes out a note that only the device holds", async () => {
+    const page = "pg_kept_then_online";
+    await keepOnDevice(page);
+    const server = new FakeServer();
+    let online = false;
+    const deps = depsFor(server, { online: () => online });
+    const result = await appendNoteToPage(deps, page, ["kept"]);
+    expect(result).toEqual({ status: "kept", blockIds: ["s-1"] });
+    online = true;
+    expect(await removeNoteFromPage(deps, page, ["s-1"])).toBe(true);
+    expect(await deviceParagraphs(page)).toEqual([""]);
+  });
+
+  it("undo says so when neither the server nor the device held the note", async () => {
+    const server = new FakeServer();
+    const deps = depsFor(server);
+    expect(await removeNoteFromPage(deps, PG, ["gone-1"])).toBe(false);
   });
 
   it("offline with no copy of the page: says so and writes nothing", async () => {
