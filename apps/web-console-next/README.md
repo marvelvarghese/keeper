@@ -19,14 +19,14 @@ token, through `@saas/sdk`. Nothing authenticates on the server.
 | `/welcome` | First run, shown once after a person's first sign-in: name the workspace, or skip |
 | `/invite/[token]` | Where an invitation's link opens: sign in if needed, then "Join <workspace>" |
 | `/create-workspace` | A name and Continue: for an account with no workspace, and from the switcher |
-| `/w/[workspace]/home` | Home, inside the frame: recent pages, favorites, New page |
+| `/w/[workspace]/home` | Home, inside the frame, one column (KP-10): the write field, today (the brief and the next meeting), to do today, recent pages |
 | `/w/[workspace]/p/[pageId]` | A page: icon, title and the BlockNote editor; read-only while in the trash. A page that holds a meeting also shows the meeting bar (Record, Stop, Transcript, Enhance) and the transcript panel |
 | `/w/[workspace]/…?settings=account\|workspace\|members` | Settings, a dialog over any screen |
 
 The frame (`src/components/app/app-frame.tsx`) is the sidebar (workspace
-switcher, Search, Home, New meeting, Favorites, the page tree, Trash, Settings, Invite
-members; collapsible, a drawer under 768px), the top bar, quick find (cmd-K)
-and Settings (cmd-,).
+switcher, New note, Search, Home, New meeting, Favorites, the page tree, Trash, Settings, Invite
+members; collapsible, a drawer under 768px), the top bar, quick find (cmd-K),
+New note and Settings (cmd-,).
 
 ## Layout of the source
 
@@ -55,6 +55,34 @@ and Settings (cmd-,).
   saved through `POST …/doc` every second, the answer is applied with a remote
   origin, and an idle visible page pulls every 10 s. Live collaboration is a
   later milestone. `refresh()` pulls at once (after Enhance writes to the page).
+
+## New note (KP-10)
+
+- "New note" in the sidebar, Home's write field and cmd-K open the composer
+  (`src/components/capture/capture-dialog.tsx`, the frame's `openCapture`):
+  a box to type anything into and, under it, where the note goes. The page is
+  always shown before the note is saved; Cmd/Ctrl+Enter saves.
+  - **The suggested page**: the page whose title shares words with the note,
+    with the words that matched. Titles only, of the hundred pages edited
+    most recently; matching a note against what pages say is not built.
+  - **A new page**, titled from the note's first line.
+  - **Another page**, picked from the same hundred, filtered by title.
+  "Pick the page for me" (this device, `localStorage`) chooses the suggestion
+  when there is one; off, a new page is chosen and the suggestion only offered.
+- `src/lib/capture.ts`, plain and tested in `tests/web-console-next`:
+  `noteParts` (title and lines), `suggestPage`, `appendNoteToDoc` (after the
+  last block, under the day's date once, before a trailing empty paragraph)
+  and `appendNoteToPage`: online it loads the server's document, appends and
+  saves only the difference; offline, or when the server cannot be reached,
+  it writes into the device's copy and lists the page as unsent (KN-2). A
+  page with no copy on the device cannot be added to offline, and the
+  composer says so. `removeNoteFromPage` is the toast's Undo.
+- A note saved as a new page is a `page.create` through the outbox with its
+  text in the device copy (`usePageActions().create` with `lines`), sent by
+  `sendUnsentPage` once the create has landed, or by the frame when online.
+- Home no longer shows the day strip (KG-29), today's other meetings (KG-15)
+  or "Yesterday, in short": the week and the meetings waiting for notes are
+  on Meetings. `src/lib/day-strip.ts` and its tests remain.
 
 ## Meetings (KG-5)
 

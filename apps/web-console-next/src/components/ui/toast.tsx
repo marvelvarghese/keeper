@@ -11,6 +11,8 @@ export interface ToastAction {
 
 export interface ToastOptions {
   action?: ToastAction;
+  /** A second button, after the first (KP-10: "Undo" beside "Open"). */
+  secondAction?: ToastAction;
   /** Stay until dismissed or acted on, instead of the usual 3.5 seconds. */
   persistent?: boolean;
 }
@@ -22,7 +24,7 @@ interface ToastItem {
 }
 
 interface ToastCtx {
-  /** Say one short line at the bottom of the screen, with at most one button. */
+  /** Say one short line at the bottom of the screen, with at most two buttons. */
   toast: (message: string, options?: ToastOptions) => void;
 }
 
@@ -65,6 +67,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 className="-mr-1 shrink-0 rounded-full px-2 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
               >
                 {t.options.action.label}
+              </ToastPrimitive.Action>
+            ) : null}
+            {t.options.secondAction ? (
+              <ToastPrimitive.Action
+                altText={t.options.secondAction.label}
+                onClick={t.options.secondAction.onSelect}
+                className="-mr-1 shrink-0 rounded-full px-2 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+              >
+                {t.options.secondAction.label}
               </ToastPrimitive.Action>
             ) : null}
           </ToastPrimitive.Root>

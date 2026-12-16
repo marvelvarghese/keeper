@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-10
+spec:
+  goal: "New note: the member types anything and saves it to a suggested page, a new page or a page they choose; Home opens on the write field as one simple column."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "docs/keeper/STATE.md"
+    - "tasks/KP-10.TaskContract.yaml"
+  doneWhen:
+    - "New note opens from the sidebar, Home's write field and quick find; the note saves as a new page titled from its first line, or is added at the end of a chosen page"
+    - "a pure suggester proposes the page whose title matches the note's words, says which words matched, and is unit-tested; the member sees the page before saving"
+    - "adding to a page appends after its last block through the page's Yjs document, online or from the device copy offline, and can be undone"
+    - "Home is one column: the write field, today's brief with the next meeting, to-dos, recent pages"
+  gates: []

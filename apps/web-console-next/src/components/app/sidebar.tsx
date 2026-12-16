@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AudioLines, CalendarDays, ChevronsLeft, Home, Search, Settings, UserPlus, type LucideIcon } from "lucide-react";
+import { AudioLines, CalendarDays, ChevronsLeft, Home, Search, Settings, SquarePen, UserPlus, type LucideIcon } from "lucide-react";
 import { useWaitingForNotesCount } from "@/components/meetings/use-meetings-week";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -15,6 +15,7 @@ import { useFrame } from "./frame-context";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
+  note: SquarePen,
   search: Search,
   home: Home,
   meeting: AudioLines,
@@ -72,7 +73,7 @@ function Row({
  * The sidebar's contents, the same docked and in the phone's drawer.
  *
  *   workspace switcher
- *   Search, Home
+ *   New note, Search, Home
  *   `pages`                      ← Favorites and the page tree mount here
  *   Settings, Invite members     ← inviting only for owners and admins
  *
@@ -90,7 +91,7 @@ export function Sidebar({
   /** Called when a row leaves the sidebar (the drawer closes itself on it). */
   onNavigate?: () => void;
 }) {
-  const { workspace, openSearch, openSettings } = useFrame();
+  const { workspace, openSearch, openCapture, openSettings } = useFrame();
   // The person's role comes with the workspace; nothing is asked to learn it.
   const canInvite = canManageMembers(workspace.role);
   const nav = React.useMemo(
@@ -102,7 +103,8 @@ export function Sidebar({
 
   const onAction = (id: NavItem["id"]) => {
     onNavigate?.();
-    if (id === "search") openSearch();
+    if (id === "note") openCapture();
+    else if (id === "search") openSearch();
     else if (id === "meeting") void createMeeting();
     else if (id === "settings") openSettings("account");
     else if (id === "invite") openSettings("members", { focusInvite: true });
