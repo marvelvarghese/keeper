@@ -21,6 +21,12 @@ export interface Env {
   GITHUB_APP_PRIVATE_KEY?: string;
   /** HMAC secret GitHub signs inbound webhook deliveries with. */
   GITHUB_APP_WEBHOOK_SECRET?: string;
+  /**
+   * The App's OAuth client. Completing a connect exchanges the install
+   * redirect's code for a user token to check who installed (KU-9), so the
+   * App must have "Request user authorization (OAuth) during installation"
+   * on, and its callback URL must be `{edge}/ingress/github/setup`.
+   */
   GITHUB_APP_CLIENT_ID?: string;
   GITHUB_APP_CLIENT_SECRET?: string;
   /** GitHub App slug, used to build the public install URL. */
@@ -37,6 +43,6 @@ export interface Env {
   GOOGLE_CALENDAR_CLIENT_SECRET?: string;
   /** The public API origin Google redirects to: `{this}/ingress/calendar/google/callback`. */
   CALENDAR_OAUTH_REDIRECT_BASE_URL?: string;
-  /** Comma-separated app origins the callback may send the browser back to. */
+  /** Comma-separated app origins the callback may send the browser back to (the GitHub connect uses the same list, KU-9). */
   CALENDAR_APP_ORIGINS?: string;
 }

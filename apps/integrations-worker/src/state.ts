@@ -17,6 +17,11 @@ export interface ConnectStatePayload {
   o: string;
   /** Expiry, epoch milliseconds (TTL ≤ 10 minutes). */
   exp: number;
+  /**
+   * The app origin the flow returns to (GitHub connect, KU-9). Signed, and
+   * checked against the deployment's app origins again at the callback.
+   */
+  r?: string;
 }
 
 export const CONNECT_STATE_TTL_MS = 10 * 60 * 1000;
@@ -82,19 +87,20 @@ export async function verifyConnectState(
     return null;
   }
   if (!parsed || typeof parsed !== "object") return null;
-  const { n, p, c, o, exp } = parsed as Record<string, unknown>;
+  const { n, p, c, o, exp, r } = parsed as Record<string, unknown>;
   if (
     typeof n !== "string" ||
     typeof p !== "string" ||
     typeof c !== "string" ||
     typeof o !== "string" ||
-    typeof exp !== "number"
+    typeof exp !== "number" ||
+    (r !== undefined && typeof r !== "string")
   ) {
     return null;
   }
   if (exp <= nowMs) return null;
 
-  return { n, p, c, o, exp };
+  return typeof r === "string" ? { n, p, c, o, exp, r } : { n, p, c, o, exp };
 }
 
 export function generateStateNonce(): string {

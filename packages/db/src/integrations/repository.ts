@@ -276,21 +276,45 @@ export function createIntegrationsRepository(executor: SqlExecutor): Integration
       return pagedList(executor, sql, values, params.limit, params.cursor, mapConnection);
     },
 
-    async consumeConnectionState(
+    async peekConnectionState(
       stateNonceHash: string,
     ): Promise<IntegrationsResult<IntegrationConnection>> {
       try {
-        // Single-use: the nonce is cleared in the same statement that
-        // resolves it, and expired state never matches. Fail closed.
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT * FROM integrations_connections
+            WHERE state_nonce_hash = $1
+              AND status = 'pending'
+              AND state_expires_at IS NOT NULL
+              AND state_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+          [stateNonceHash],
+        );
+        if (result.rowCount === 0) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapConnection(result.rows[0]!) };
+      } catch {
+        return safeError("Failed to read connection state");
+      }
+    },
+
+    async consumeConnectionState(
+      orgId: Uuid,
+      createdBy: string,
+      stateNonceHash: string,
+    ): Promise<IntegrationsResult<IntegrationConnection>> {
+      try {
+        // Single-use and owner-only: the nonce is cleared in the same
+        // statement that resolves it, only for the org and the member who
+        // started the flow, and expired state never matches. Fail closed.
         const result = await executor.execute<Record<string, unknown>>(
           `UPDATE integrations_connections
               SET state_nonce_hash = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
             WHERE state_nonce_hash = $1
+              AND org_id = $2
+              AND created_by = $3
               AND status = 'pending'
               AND state_expires_at IS NOT NULL
               AND state_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')
             RETURNING *`,
-          [stateNonceHash],
+          [stateNonceHash, orgId, createdBy],
         );
         if (result.rowCount === 0) return { ok: false, error: { kind: "not_found" } };
         return { ok: true, value: mapConnection(result.rows[0]!) };
@@ -373,7 +397,10 @@ export function createIntegrationsRepository(executor: SqlExecutor): Integration
               suspended_at, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'))
            ON CONFLICT (installation_id) DO UPDATE SET
-             connection_id = COALESCE(EXCLUDED.connection_id, integrations_github_installations.connection_id),
+             -- An installation bound to a connection stays bound to it: a
+             -- later upsert may fill an orphan's binding, never replace one
+             -- (KU-9; the setup flow used to flip it to whoever claimed it).
+             connection_id = COALESCE(integrations_github_installations.connection_id, EXCLUDED.connection_id),
              account_login = EXCLUDED.account_login,
              account_id = EXCLUDED.account_id,
              account_type = EXCLUDED.account_type,

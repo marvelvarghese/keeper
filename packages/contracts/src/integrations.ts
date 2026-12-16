@@ -134,16 +134,50 @@ export interface IntegrationsCursor {
 export interface ConnectIntegrationRequest {
   /** Optional operator label for the connection. */
   displayName?: string;
+  /**
+   * The app origin the member is on (one of the deployment's app origins).
+   * GitHub's redirect is sent on to `{appOrigin}{GITHUB_CONNECTED_PATH}`,
+   * where the member completes the connection.
+   */
+  appOrigin: string;
 }
 
 export interface ConnectIntegrationResponse {
   connection: PublicConnection;
   /**
-   * Provider install URL carrying the signed single-use state. The console
-   * opens this in a popup; the provider redirects back to the platform's
-   * setup ingress which activates the connection.
+   * Provider install URL carrying the signed single-use state. The app opens
+   * it in a popup; GitHub redirects to the platform's setup ingress, which
+   * stores nothing and sends the browser on to the app, where the member who
+   * started the flow completes it (`…/github/complete`).
    */
   installUrl: string;
+}
+
+// The install binds to the member who started it (KU-9). GitHub's redirect
+// says nothing about who is in the browser, and its `installation_id` is a
+// query parameter anyone can write. So the setup ingress stores nothing: it
+// checks the signed state and sends the browser to `GITHUB_CONNECTED_PATH`
+// with the installation id, GitHub's user-authorization code and the state
+// in the URL fragment. There the signed-in member who started the connect
+// calls `…/github/complete`, which consumes the state only for their own
+// pending connection in that workspace, and binds the installation only if
+// the GitHub user who authorized during the install can access it.
+
+/** The app route GitHub's install redirect is sent on to. */
+export const GITHUB_CONNECTED_PATH = "/integrations/github/connected";
+
+/** POST /v1/organizations/{orgId}/integrations/github/complete */
+export interface CompleteGithubConnectRequest {
+  /** The signed state from the install URL. */
+  state: string;
+  /** GitHub's `installation_id` from the redirect. */
+  installationId: number;
+  /** GitHub's user-authorization code from the redirect. */
+  code: string;
+}
+
+export interface CompleteGithubConnectResponse {
+  connection: PublicConnection;
 }
 
 /** GET /v1/organizations/{orgId}/integrations */

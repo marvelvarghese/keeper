@@ -163,21 +163,33 @@ describe("IntegrationsRepository — connections", () => {
     }
   });
 
-  it("consumes connect state single-use, unexpired, pending-only", async () => {
+  it("consumes connect state single-use, unexpired, pending-only, for its owner only", async () => {
     const { executor, queries } = createFakeExecutor({ rows: [SAMPLE_CONNECTION_ROW] });
     const repo = createIntegrationsRepository(executor);
-    const result = await repo.consumeConnectionState("noncehash");
+    const result = await repo.consumeConnectionState(ORG_ID, "creator-uuid", "noncehash");
     expect(result.ok).toBe(true);
     const sql = queries[0]!.text;
     expect(sql).toContain("SET state_nonce_hash = NULL");
     expect(sql).toContain("status = 'pending'");
+    expect(sql).toContain("AND org_id = $2");
+    expect(sql).toContain("AND created_by = $3");
     expect(sql).toContain("state_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+    expect(queries[0]!.params).toEqual(["noncehash", ORG_ID, "creator-uuid"]);
+  });
+
+  it("peeks at connect state without using it", async () => {
+    const { executor, queries } = createFakeExecutor({ rows: [SAMPLE_CONNECTION_ROW] });
+    const repo = createIntegrationsRepository(executor);
+    const result = await repo.peekConnectionState("noncehash");
+    expect(result.ok).toBe(true);
+    expect(queries[0]!.text).toMatch(/^\s*SELECT/);
+    expect(queries[0]!.text).toContain("status = 'pending'");
   });
 
   it("fails closed when the state nonce does not resolve", async () => {
     const { executor } = createFakeExecutor({ rows: [], rowCount: 0 });
     const repo = createIntegrationsRepository(executor);
-    const result = await repo.consumeConnectionState("expired-or-replayed");
+    const result = await repo.consumeConnectionState(ORG_ID, "creator-uuid", "expired-or-replayed");
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.kind).toBe("not_found");
@@ -251,8 +263,9 @@ describe("IntegrationsRepository — GitHub installations", () => {
     }
     const sql = queries[0]!.text;
     expect(sql).toContain("ON CONFLICT (installation_id)");
-    // An orphan re-delivery (connection_id NULL) must never clear a binding.
-    expect(sql).toContain("COALESCE(EXCLUDED.connection_id, integrations_github_installations.connection_id)");
+    // An orphan re-delivery (connection_id NULL) must never clear a binding,
+    // and another connection must never replace one (KU-9).
+    expect(sql).toContain("COALESCE(integrations_github_installations.connection_id, EXCLUDED.connection_id)");
   });
 
   it("supports orphaned installations (no connection binding)", async () => {

@@ -81,3 +81,42 @@ Stage and prod keep separate databases, so a disconnect in one can still end
 the other's grant: a separate OAuth client per environment avoids that.
 Rows are not yet removed when a member leaves a workspace (a follow-up);
 pending rows of abandoned connect windows are swept on the next connect.
+
+## The GitHub App install (KU-9)
+
+`installation_id` in GitHub's install redirect is a query parameter anyone can
+write, and the redirect says nothing about who is in the browser. So the flow
+binds an installation only for the member who started it, and only if the
+GitHub account that authorized during the install can access it:
+
+1. The app calls `…/integrations/github/connect` with its own origin
+   (`appOrigin`, one of `CALENDAR_APP_ORIGINS`) and opens the returned
+   `installUrl`.
+2. GitHub returns the browser to `/ingress/github/setup` with
+   `installation_id`, `code` and `state`. It stores nothing: a valid, unused
+   state is redirected to
+   `{app origin}/integrations/github/connected#org=…&installation_id=…&code=…&state=…`;
+   anything else records the installation as orphaned (never bound).
+3. That page, signed in, calls `…/integrations/github/complete`. It consumes
+   the state only for the caller's own pending connection in that workspace,
+   exchanges `code` for a GitHub user token, checks the installation is in
+   `GET /user/installations`, revokes the token, then verifies the
+   installation as the App and binds it. An installation already bound to a
+   connection is never re-bound (409).
+
+To turn it on for an environment, besides the App's id, slug, key and webhook
+secret:
+
+- In the GitHub App's settings, turn on **Request user authorization (OAuth)
+  during installation**, and set its **Callback URL** to
+  `{api edge}/ingress/github/setup`. Without it GitHub sends no `code` and
+  every connect ends "GitHub did not confirm who installed the app".
+- `GITHUB_APP_CLIENT_ID` (a var) and `GITHUB_APP_CLIENT_SECRET` (a runtime
+  secret) are the App's own OAuth client. Connect answers 412
+  `github_app_registration` until both are set.
+
+Known limit: GitHub cannot bind its user authorization to Keeper's browser
+(no PKCE in the install flow), so if the GitHub admin who installed sends the
+page's URL, code included, back to the member who started it within ten
+minutes, that member can complete it. That takes the admin handing over the
+code; the calendar has the same limit.

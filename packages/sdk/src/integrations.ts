@@ -1,4 +1,6 @@
 import type {
+  CompleteGithubConnectRequest,
+  CompleteGithubConnectResponse,
   ConnectIntegrationRequest,
   IssueIntegrationTokenRequest,
   IssueIntegrationTokenResponse,
@@ -70,18 +72,35 @@ export class IntegrationsClient {
    * POST /v1/organizations/:orgId/integrations/github/connect
    *
    * Returns a pending connection plus the provider install URL carrying the
-   * signed single-use state; open the URL in a popup and poll `get` until the
-   * connection turns `active`.
+   * signed single-use state. Open the URL in a popup; GitHub's redirect comes
+   * back to `{appOrigin}/integrations/github/connected`, where
+   * {@link IntegrationsClient.completeGithub} finishes it as the same member.
    */
   connectGithub(
     orgId: string,
-    body: ConnectIntegrationRequest = {},
+    body: ConnectIntegrationRequest,
     opts: RequestOptions = {},
   ): Promise<ConnectIntegrationResponse> {
     return this.transport.request<ConnectIntegrationResponse>(
       {
         method: "POST",
         path: `/v1/organizations/${encodeURIComponent(orgId)}/integrations/github/connect`,
+        body,
+      },
+      opts,
+    );
+  }
+
+  /** POST /v1/organizations/:orgId/integrations/github/complete — as the member who started it (KU-9). */
+  completeGithub(
+    orgId: string,
+    body: CompleteGithubConnectRequest,
+    opts: RequestOptions = {},
+  ): Promise<CompleteGithubConnectResponse> {
+    return this.transport.request<CompleteGithubConnectResponse>(
+      {
+        method: "POST",
+        path: `/v1/organizations/${encodeURIComponent(orgId)}/integrations/github/complete`,
         body,
       },
       opts,

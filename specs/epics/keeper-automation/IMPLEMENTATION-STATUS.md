@@ -11,4 +11,16 @@ the code departed from `design.md`.
 
 ## Departures from the design
 
-None yet.
+- **KU-9 (security fix, before KU-7 registers the App).** The GitHub App's
+  setup callback, inherited from the baseline's saas-integrations epic, bound
+  whatever `installation_id` the redirect carried to the pending connection
+  its signed state named, and the installation upsert replaced an existing
+  binding. So any member who could start a connect could bind another
+  workspace's installation of the App to their own, without touching GitHub.
+  It was latent: the App is not registered on stage or prod. Now the callback
+  stores nothing; the member who started the flow completes it through
+  `…/integrations/github/complete`, which needs GitHub's user authorization
+  during the install and checks the installation against
+  `GET /user/installations`; a bound installation is never re-bound. The App
+  must have "Request user authorization (OAuth) during installation" on; see
+  `apps/integrations-worker/docs/runbook.md`.

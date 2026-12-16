@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KU-9
+spec:
+  goal: "A GitHub App install binds only to the member who started it, and only to an installation the authorizing GitHub user can access."
+  affects:
+    - "default/keeper/integrations-worker"
+    - "default/keeper/integrations-worker-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/contracts"
+    - "default/keeper/sdk"
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-automation/epic.yaml"
+    - "specs/epics/keeper-automation/IMPLEMENTATION-STATUS.md"
+    - "tasks/KU-9.TaskContract.yaml"
+  doneWhen:
+    - "/ingress/github/setup stores nothing for a valid state; it redirects to the app's /integrations/github/connected"
+    - "github/complete consumes the state only for the caller's own pending connection (org and created_by in the WHERE)"
+    - "complete binds only if the installation is in GET /user/installations for the install's user token, by test"
+    - "an installation bound to a connection is never re-bound by a later upsert, by a node:sqlite test"
+    - "a forwarded install link and a hand-written installation_id bind nothing, by test"
+  gates: []
