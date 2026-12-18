@@ -85,12 +85,15 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
     setAuto(readCaptureAuto());
   }, [open]);
 
-  // The pages a note can go to: the hundred edited most recently.
+  // The pages a note can go to: the hundred edited most recently. Asked
+  // afresh each time the composer opens, so a page made a moment ago (the
+  // last note's new page, say) can be suggested for the next note; the last
+  // answer shows meanwhile.
   const library = useQuery({
     queryKey: [...qk.pages(orgId), "library", "capture"],
     queryFn: () => client.pages.library(orgId, { sort: "edited", limit: 100 }),
     enabled: open,
-    staleTime: 30_000,
+    staleTime: 0,
   });
   const pages = React.useMemo<PublicLibraryPage[]>(
     () => (library.data?.pages ?? []).filter((p) => p.trashedAt === null),
