@@ -21,6 +21,7 @@ import { useDropExpiredSession, useProfile, useWorkspaces } from "@/lib/use-acco
 import { useRequireAuth } from "@/lib/use-require-auth";
 import { FrameProvider, type Frame } from "./frame-context";
 import { LaunchAction } from "./launch-action";
+import { CaptureDialog } from "@/components/capture/capture-dialog";
 import { SearchDialog } from "./search-dialog";
 import { Sidebar, SidebarSkeleton } from "./sidebar";
 import { SidebarPages } from "@/components/pages/sidebar-pages";
@@ -37,7 +38,7 @@ const PHONE = "(max-width: 767px)";
 /**
  * The app's frame, around every screen under `/w/<workspace>`: the sidebar
  * (docked, collapsible, a drawer under 768px), the top bar, and the two things
- * that open over any screen, quick find and Settings.
+ * that open over any screen: quick find, New note (KP-10) and Settings.
  *
  * It also owns the entry checks. No session: sign in, then come back. A
  * workspace the person is not in: back to the root, which finds one they are.
@@ -145,6 +146,10 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const [searchOpen, setSearchOpen] = React.useState(false);
   const openSearch = React.useCallback(() => setSearchOpen(true), []);
 
+  // --- New note (KP-10) -----------------------------------------------------
+  const [captureOpen, setCaptureOpen] = React.useState(false);
+  const openCapture = React.useCallback(() => setCaptureOpen(true), []);
+
   // --- Shortcuts ------------------------------------------------------------
   const settingsOpen = section !== null;
   React.useEffect(() => {
@@ -180,11 +185,12 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             workspaces: workspaces.data ?? [],
             user: profile.data,
             openSearch,
+            openCapture,
             openSettings,
             topbar: { title: titleSlot, actions: actionsSlot },
           }
         : null,
-    [workspace, workspaces.data, profile.data, openSearch, openSettings, titleSlot, actionsSlot],
+    [workspace, workspaces.data, profile.data, openSearch, openCapture, openSettings, titleSlot, actionsSlot],
   );
 
   const failed = !frame && workspaces.error && workspaces.error.code !== "unauthenticated";
@@ -230,6 +236,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             </SheetContent>
           </Sheet>
           <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
+          <CaptureDialog open={captureOpen} onOpenChange={setCaptureOpen} />
           <LaunchAction />
           <CalendarPrompt />
           <DesktopCallListener />

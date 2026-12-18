@@ -35,6 +35,42 @@ export function markUnsent(registry: UnsentRegistry, pageId: string, unsent: boo
 }
 
 /**
+ * Send one page's device copy now (KP-10: a note saved as a new page, which
+ * no editor has open): after its create has landed, what the server lacks.
+ * The page is listed as unsent first, so anything that stops this (offline,
+ * the tab closed) leaves it to `useSendUnsentDocs`. Resolves true once sent.
+ */
+export async function sendUnsentPage(
+  client: Pick<ReturnType<typeof useSession>["client"], "pages">,
+  userId: string,
+  orgId: string,
+  pageId: string,
+): Promise<boolean> {
+  if (typeof indexedDB === "undefined") return false;
+  const registry = unsentRegistry(userId, orgId);
+  markUnsent(registry, pageId, true);
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  const doc = new Y.Doc();
+  const local = bindLocalDoc(localDocName(userId, orgId, pageId), doc);
+  try {
+    await awaitPageCreated(orgId, pageId, { failOffline: true });
+    await flushLocalDoc({
+      doc,
+      local,
+      save: (update, stateVector) =>
+        client.pages.saveDoc(orgId, pageId, { update, stateVector, schemaVersion: APP_SCHEMA_VERSION }),
+    });
+    markUnsent(registry, pageId, false);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await local.destroy();
+    doc.destroy();
+  }
+}
+
+/**
  * Remember which person the stored token belongs to, so a reload restores
  * their cached records (lib/offline-cache.ts) and nobody else's.
  */

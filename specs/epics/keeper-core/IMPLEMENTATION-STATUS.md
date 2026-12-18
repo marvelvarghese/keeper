@@ -12,6 +12,7 @@ the code departed from `design.md`.
 | KP4 — databases | moved to epic keeper-databases (KD) | |
 | KP5 — sharing and search | moved to epic keeper-sharing (KS) | |
 | KP6 — import, export and the open-source release | moved to epic keeper-release (KR) | |
+| KP7 — write anything | in review: KP-10 built, tests green locally; not yet checked signed in on stage | |
 
 On 2026-12-10 the owner asked for an epic per milestone. KP2–KP6 keep their
 Orunbase milestones here as pointers (milestones are never deleted); their
@@ -30,6 +31,40 @@ tasks live in the epics named above, indexed in `specs/epics/README.md`.
 | KP-7 | #10 | page tree, page screen, BlockNote editor with autosave, Home recents and favourites, trash, cmd-K by title |
 | KP-8 | #8 | identity-worker internal (it answered on workers.dev and trusts edge headers); a test pins every internal worker |
 | KP-9 | | this roadmap: one epic per milestone, the handoff in `docs/keeper/` |
+
+## What KP7 is building
+
+KP7 was added on 2026-12-17 at the owner's request ("the app is primarily
+notes and knowledge of anyone": the plus should let them type anything, and
+the page should be picked for them). It has no section in `design.md`; this
+file is its record until one is written.
+
+| Task | PR | What landed |
+|---|---|---|
+| KP-10 | | New note: the composer (sidebar, Home, cmd-K), saved to the suggested page, a new page or a chosen page; Home as one column |
+
+### KP-10 as built
+
+- **The suggestion reads titles only.** `suggestPage` proposes the page whose
+  title shares words with the note (at least half of the title's telling
+  words), over the hundred pages edited most recently. Suggesting a page from
+  what the page says, which is what the owner asked for in full, needs the
+  server (page text or embeddings) and is a later task; the composer says
+  which title words matched, so the member can see why.
+- **Adding to a page is a client-side append** through `GET` and `POST
+  …/pages/{id}/doc`, not pages-worker's block-append route, which the edge
+  does not offer to members. Online, a save that timed out after the server
+  applied it and is then retried from the device can add the note twice.
+- **Offline, a page must already be on the device** (opened in the last 14
+  days or a favourite, KN-4) to be added to; otherwise the composer asks for
+  a new page or a retry online.
+- **Home dropped three sections**: the day strip (KG-29), today's other
+  meetings with Take notes (KG-15) and "Yesterday, in short" (KG-28). Their
+  data is still served; the week and the meetings waiting for notes are on
+  Meetings. The calendar-connect line that Home showed is now only on
+  Meetings and in Settings.
+- **Not restyled.** The composer and Home use the app's existing tokens; the
+  quieter ink palette of the 2026-12-17 design canvas is not applied.
 
 ## Departures from the design
 

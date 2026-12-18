@@ -1,13 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { Plus } from "lucide-react";
 import { useFrame } from "@/components/app/frame-context";
 import { formatToday, greetingLine } from "@/lib/greeting";
-import { HomeCalendar } from "./home-calendar";
 import { HomeDay } from "./home-day";
-import { HomeDayStrip } from "./home-day-strip";
 import { HomeTodos } from "./home-todos";
-import { HomePages, NewPageButton, useHomePages } from "./home-pages";
+import { HomePages, useHomePages } from "./home-pages";
 import { HomeView } from "./home-view";
 
 /** The time now, refreshed when the tab comes back and once a minute. */
@@ -26,27 +25,40 @@ function useNow(): Date {
 }
 
 /**
- * Home: a greeting by the reader's own clock and today's date, "New page",
- * "Today's meetings" from the member's calendar (KG-15), "Recently visited"
- * and "Favorites"; in a workspace with no pages yet, the
- * greeting and "Create your first page".
+ * Home's first thing (KP-10): a field that opens the composer. It is a
+ * button, not a text box: the note is typed in the composer, where it can be
+ * seen whole beside the page it will go to.
+ */
+function WriteField() {
+  const { openCapture } = useFrame();
+  return (
+    <button
+      type="button"
+      onClick={openCapture}
+      className="mt-6 flex h-14 w-full items-center gap-3 rounded-lg border border-faint px-4 text-left text-base text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"
+    >
+      <Plus className="h-5 w-5 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">Write anything</span>
+      <span className="hidden shrink-0 text-sm sm:inline">Saved to the page it fits, or a new one</span>
+    </button>
+  );
+}
+
+/**
+ * Home (KP-10), one column: the greeting by the reader's own clock, the
+ * write field, today (the brief and the next meeting), to do today, and the
+ * pages opened last. The week, the day's other meetings and the meetings
+ * waiting for notes are on Meetings; favorites are in the sidebar.
  */
 export function HomeScreen() {
   const { user } = useFrame();
   const now = useNow();
   const pages = useHomePages();
-  // KG-29: the to-do picked out from the day strip.
-  const [focusTodo, setFocusTodo] = React.useState<string | null>(null);
   return (
-    <HomeView
-      greeting={user ? greetingLine(now.getHours(), user) : null}
-      date={formatToday(now)}
-      actions={pages.empty ? undefined : <NewPageButton onClick={pages.create} />}
-    >
+    <HomeView greeting={user ? greetingLine(now.getHours(), user) : null} date={formatToday(now)}>
+      <WriteField />
       <HomeDay now={now} />
-      <HomeCalendar now={now} />
-      <HomeDayStrip now={now} selected={focusTodo} onSelect={setFocusTodo} />
-      <HomeTodos now={now} highlight={focusTodo} />
+      <HomeTodos now={now} />
       <HomePages state={pages} />
     </HomeView>
   );

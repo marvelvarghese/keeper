@@ -101,6 +101,6 @@ describe("KG-24: the week", () => {
     expect(workspaceMeetingsPath("acme")).toBe("/w/acme/meetings");
     expect(screenTitle("/w/acme/meetings")).toBe("Meetings");
     const top = buildSidebarNav("acme", { canInvite: false }).top;
-    expect(top.map((i) => i.id)).toEqual(["search", "home", "meeting", "meetings"]);
+    expect(top.map((i) => i.id)).toEqual(["note", "search", "home", "meeting", "meetings"]);
   });
 });
