@@ -67,7 +67,7 @@ with throwaway `…@example.com` addresses.
 | The desktop app (Memorize for macOS, Windows, Linux): a Tauri 2 shell whose window loads the hosted app (prod; `KEEPER_APP_URL` at build time for stage), remembers its size, native title bar; `keeper://w/<ws>/p/<pg>` and `keeper://w/<ws>/home` open in it (single instance); Cmd/Ctrl+Shift+K opens a quick note (`/quick-note`, a page through the outbox, offline too); "Copy desktop link" in the page menus inside the app; unsigned builds from `.github/workflows/desktop.yml` on a `desktop-v*` tag | `apps/desktop` (not an Orun component), `apps/web-console-next` (`src/lib/desktop.ts`, `src/lib/quick-note.ts`, `src/app/quick-note/`) | KN-6 (in review) |
 | Native recording in the desktop app: a `keeper-audio` crate captures the mic (cpal) and the call's audio (ScreenCaptureKit on macOS 13+, WASAPI loopback on Windows, a PulseAudio/PipeWire monitor through ALSA on Linux, best effort), mixes to 16 kHz mono and writes the browser's chunk format (30 s, Opus in a hand-written WebM, each a whole file) to `<app data>/audio/<meetingId>/<seq>.webm` with an `index.json`; the page drives it through seven `audio_*` commands and `audio://chunk`/`audio://pcm` events (the only IPC it has: one runtime capability, main window, app origin only), hands each chunk to the same path as a browser chunk (straight up online; KG-10's audio store and `audio.upload` op otherwise) and acknowledges it only once it is safe; sign-out calls `audio_wipe`; macOS explains Screen Recording before the system prompt; outside the desktop app the browser path is unchanged | `apps/desktop/src-tauri/keeper-audio`, `apps/desktop/src-tauri/src/audio.rs`, `apps/web-console-next` (`src/lib/meetings/native-capture.ts`, `src/components/meetings/`) | KG-11 (in review; Rust compiled by CI only) |
 | Transcription on the device in the desktop app, opt-in: Settings → My account → Transcribe on this device downloads whisper.cpp's `ggml-base` model (148 MB, official Hugging Face repository at a pinned revision, SHA-256 checked before it is kept and again at load; URL a Rust constant) into `<app data>/models/`; with it on, each native chunk is transcribed by whisper-rs on one background thread (CPU only, `GGML_NATIVE=OFF`), its segments shown live (`audio://device-segment`, offline too) and sent **instead of its audio** (`PUT …/meetings/{id}/transcript/device/{chunkSeq}`, or a `transcript.device` outbox op offline), then the audio is deleted on the device; the server records the chunk as received and transcribed with no object (`r2_key` empty) so offsets and `ready` work, stores the segments with `source = device`, and meters nothing; no live socket for such a recording | `apps/desktop/src-tauri/keeper-whisper`, `keeper-audio/src/transcribe.rs`, `src-tauri/src/whisper.rs`, `apps/meetings-worker/src/handlers/device-transcript.ts`, `packages/db` (`storeDeviceTranscript`), `apps/api-edge/src/meetings-facade.ts`, `apps/web-console-next` (`src/lib/meetings/device-transcription.ts`, Settings) | KG-12 (in review; Rust compiled by CI only) |
-| New note (the composer: type anything, save to the page suggested from its title, a new page, or a chosen page; append through the page's Yjs document, offline from the device copy; Undo) and Home as one column (write field, today, to-dos, recent pages) | `apps/web-console-next` (`src/lib/capture.ts`, `src/components/capture/`, `src/components/home/`) | KP-10 (in review; not yet checked signed in on stage) |
+| New note (the composer: type anything, save to the page suggested from its title, a new page, or a chosen page; append through the page's Yjs document, offline from the device copy; Undo) and Home as one column (write field, today, to-dos, recent pages) | `apps/web-console-next` (`src/lib/capture.ts`, `src/components/capture/`, `src/components/home/`) | KP-10 (#84, #85) |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -178,7 +178,10 @@ One task, one branch, one pull request. Everything below is done with `git`,
    names are `metadata.name` in each `component.yaml`), plus plain paths for
    non-component files. Keep each `doneWhen` line under 200 characters or the
    contract silently fails to attach.
-2. **The branch** is `orun/<KEY>-<slug>`. **Every commit** ends with the
+2. **The branch** is `orun/<KEY>-<slug>`, with the key in capitals as
+   issued (`orun/KP-10-…`, not `orun/kp-10-…`): Orunbase binds a branch to
+   its task only by that grammar, so a lowercase key records nothing and the
+   task never leaves `ready`. **Every commit** ends with the
    trailer `Orun-Task: <KEY>` (and a `Co-Authored-By` line naming the agent).
 3. **Before the PR:** run the touched suites (section 6), `typecheck`,
    `lint`, and `orun task check <KEY> --base origin/main` (run
@@ -476,6 +479,18 @@ One task, one branch, one pull request. Everything below is done with `git`,
   A writer that reconnects at once may be told `viewer` while the session
   still holds its dead socket; it closes and tries again. In `next dev`,
   React's strict mode opens and closes each socket once more.
+- **A lowercase task key in the branch name binds nothing (KP-10):**
+  Orunbase matches `^orun/([A-Z][A-Z0-9]{1,5}-[A-Z]?[0-9]+)`, so
+  `orun/kp-10-new-note-…` carried PRs #84 and #85 to `main` while KP-10
+  stayed at `ready` with no observations. Create the task before the branch
+  and copy its key exactly. There is no CLI command to attach past events.
+- **Claude's cloud container cannot load the signed-in app in its own
+  Chromium (KP-10):** every chunk under `/_next/static/chunks/app/(app)/w/%5Bworkspace%5D/`
+  answers 307 to the same address in a loop, while curl, Node and
+  Playwright's request client get 200; the site redirects only brackets that
+  arrive unencoded, so the container's browser route appears to decode them.
+  To check stage from there, fulfil those requests with `route.fetch()`.
+  Not yet confirmed in a real Chrome.
 - **Atomic file cleanup on purge:** mark `kp_files.deleted_at` via
   `UPDATE ... RETURNING *` inside the same D1 batch as page deletion
   (`purgePageWithFiles`) rather than pre-reading files before the batch.
@@ -511,3 +526,11 @@ One task, one branch, one pull request. Everything below is done with `git`,
   blocks, `seq === 0` seed guard, and real-pointer drag-and-drop verification.
   All parity rows 1–14 verified on stage (prod re-check awaits owner sign-in
   in KR1). Next: `keeper-mcp` (KM-1).
+- 2026-12-18, Claude Code. Landed keeper-core KP-10 (#84, #85): New note
+  (type anything; save it to the page suggested from its title, a new page,
+  or a chosen page, with Undo) and Home as one column. Added Orunbase
+  milestone KP7 (`mls_Z7MVE2NN`) and task KP-10 (`tsk_TZ49H1WT`). Checked
+  signed in on stage. The first branch's lowercase key bound nothing in
+  Orunbase (trap above); this status PR is on a correctly named branch.
+  Next: suggest a page from what it says, not only its title (needs the
+  server); restyle Home and the composer to the 2026-12-17 canvas.

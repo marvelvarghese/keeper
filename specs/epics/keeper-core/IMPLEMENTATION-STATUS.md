@@ -12,7 +12,7 @@ the code departed from `design.md`.
 | KP4 — databases | moved to epic keeper-databases (KD) | |
 | KP5 — sharing and search | moved to epic keeper-sharing (KS) | |
 | KP6 — import, export and the open-source release | moved to epic keeper-release (KR) | |
-| KP7 — write anything | in review: KP-10 built, tests green locally; not yet checked signed in on stage | |
+| KP7 — write anything | done: KP-10 merged (#84, #85) and checked signed in on stage, 2026-12-18 | |
 
 On 2026-12-10 the owner asked for an epic per milestone. KP2–KP6 keep their
 Orunbase milestones here as pointers (milestones are never deleted); their
@@ -65,6 +65,13 @@ file is its record until one is written.
   Meetings and in Settings.
 - **Not restyled.** The composer and Home use the app's existing tokens; the
   quieter ink palette of the 2026-12-17 design canvas is not applied.
+- **The page list is asked afresh each time the composer opens** (#85).
+  With a 30-second cache, a note written right after saving one as a new page
+  was not offered that page; stage caught it after #84 merged.
+- **Checked on stage, signed in, 2026-12-18:** a note saved as a new page
+  ("Hiring plan"); the next note was suggested that page and added at its end
+  under the day's date; a third was added and undone; after a reload the page
+  held exactly the first two.
 
 ## Departures from the design
 
