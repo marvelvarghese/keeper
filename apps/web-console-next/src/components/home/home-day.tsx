@@ -64,39 +64,45 @@ export function HomeDay({ now }: { now: Date }) {
   const last = data?.next?.lastTime;
 
   return (
-    <section className="mt-10" aria-labelledby="day-heading" aria-live="polite">
-      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+    <section className="mt-11" aria-labelledby="day-heading" aria-live="polite">
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 id="day-heading" className={HOME_HEADING}>
           Today
         </h2>
         {!briefOff && data?.brief ? (
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <span
-              className={cn("h-1.5 w-1.5 rounded-full", statusLine(data.brief.writtenAt, now) === "Updated just now" ? "bg-destructive" : "bg-[#448361]")}
+              className={cn(
+                "h-2 w-2 rounded-full",
+                statusLine(data.brief.writtenAt, now) === "Updated just now"
+                  ? "bg-[var(--ink-mark)] shadow-[inset_0_0_0_1px_var(--ink-mark-edge)]"
+                  : "bg-faint",
+              )}
               aria-hidden
             />
             {statusLine(data.brief.writtenAt, now)}
           </span>
         ) : null}
         {!briefOff && data && data.changes.length > 0 ? (
-          <Button size="sm" variant="quiet" className="ml-auto h-6 px-1.5 text-xs" aria-expanded={showChanges} onClick={() => setShowChanges((v) => !v)}>
+          <Button size="sm" variant="quiet" className="ml-auto h-8 rounded-[9px] px-2.5 text-sm font-semibold" aria-expanded={showChanges} onClick={() => setShowChanges((v) => !v)}>
             {showChanges ? "Hide changes" : changesLabel(data.changes.length)}
           </Button>
         ) : null}
       </div>
       {briefOff ? null : !data ? (
         <div className="space-y-2" aria-busy>
-          <Skeleton className="h-4 w-[90%]" />
-          <Skeleton className="h-4 w-[70%]" />
+          <Skeleton className="h-5 w-[90%]" />
+          <Skeleton className="h-5 w-[70%]" />
         </div>
       ) : (
-        <p className="text-[17px] leading-relaxed">
+        <p className="text-[19px] leading-[1.55] [text-wrap:pretty]">
           {data.brief?.sentences.map((parts, i) => (
             <React.Fragment key={i}>
               <span
                 className={cn(
-                  "rounded-[2px] transition-[background-color,box-shadow] duration-1000",
-                  marked.has(i) && "bg-[rgba(234,179,8,0.22)] shadow-[0_0_0_3px_rgba(234,179,8,0.22)]",
+                  "rounded-[4px] transition-[background-color] duration-1000 [box-decoration-break:clone] [-webkit-box-decoration-break:clone]",
+                  // The highlighter's own padding is drawn as a shadow, so the line does not move when it comes or goes.
+                  marked.has(i) && "bg-[var(--ink-mark)] font-medium shadow-[0_0_0_3px_var(--ink-mark)]",
                 )}
               >
                 {parts.map((part, j) =>
@@ -104,7 +110,7 @@ export function HomeDay({ now }: { now: Date }) {
                     <Link
                       key={j}
                       href={pagePath(workspace.slug, part.pageId)}
-                      className="underline decoration-[rgba(55,53,47,0.25)] underline-offset-[3px] hover:decoration-foreground"
+                      className="underline decoration-input underline-offset-[3px] hover:decoration-foreground"
                     >
                       {part.text}
                     </Link>
@@ -118,7 +124,7 @@ export function HomeDay({ now }: { now: Date }) {
         </p>
       )}
       {!briefOff && showChanges && data ? (
-        <ol aria-label="What changed today" className="mt-3 space-y-1 border-t pt-3 text-sm text-muted-foreground">
+        <ol aria-label="What changed today" className="mt-4 space-y-1.5 border-t pt-4 text-[15px] text-muted-foreground">
           {data.changes.map((c, i) => (
             <li key={i} className="flex gap-3">
               <span className="w-10 shrink-0 tabular-nums">{clockOf(c.at)}</span>
@@ -129,10 +135,10 @@ export function HomeDay({ now }: { now: Date }) {
       ) : null}
 
       {data?.next ? (
-        <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2", briefOff ? "" : "mt-4 border-t pt-4")}>
-          <span className="text-base font-semibold tabular-nums">{clockOf(data.next.startsAt)}</span>
+        <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2.5", briefOff ? "" : "mt-5 border-t pt-4")}>
+          <span className="text-[17px] font-bold tabular-nums">{clockOf(data.next.startsAt)}</span>
           <span className="min-w-0 flex-1 basis-56">
-            <span className="block truncate font-medium">{data.next.title}</span>
+            <span className="block truncate text-[17px] font-semibold">{data.next.title}</span>
             {last && last.decisions.length > 0 ? (
               <span className="block truncate text-sm text-muted-foreground">
                 Last time, in{" "}
@@ -144,7 +150,7 @@ export function HomeDay({ now }: { now: Date }) {
             ) : null}
           </span>
           {nextEvent ? (
-            <Button size="sm" onClick={() => void takeNotes(nextEvent as CalendarEvent)}>
+            <Button className="h-11 rounded-full px-5 text-[15px] font-bold" onClick={() => void takeNotes(nextEvent as CalendarEvent)}>
               Open the notepad
             </Button>
           ) : null}

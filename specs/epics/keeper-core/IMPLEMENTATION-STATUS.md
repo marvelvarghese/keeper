@@ -41,7 +41,8 @@ file is its record until one is written.
 
 | Task | PR | What landed |
 |---|---|---|
-| KP-10 | | New note: the composer (sidebar, Home, cmd-K), saved to the suggested page, a new page or a chosen page; Home as one column |
+| KP-10 | #84, #85 | New note: the composer (sidebar, Home, cmd-K), saved to the suggested page, a new page or a chosen page; Home as one column |
+| KP-11 | | Home and New note in the 2026-12-17 design canvas's ink palette, scoped under `.ink` |
 
 ### KP-10 as built
 
@@ -63,8 +64,8 @@ file is its record until one is written.
   data is still served; the week and the meetings waiting for notes are on
   Meetings. The calendar-connect line that Home showed is now only on
   Meetings and in Settings.
-- **Not restyled.** The composer and Home use the app's existing tokens; the
-  quieter ink palette of the 2026-12-17 design canvas is not applied.
+- **Restyled in KP-11.** KP-10 shipped on the app's existing tokens; KP-11
+  gives Home and the composer the canvas's ink palette (see below).
 - **The page list is asked afresh each time the composer opens** (#85).
   With a 30-second cache, a note written right after saving one as a new page
   was not offered that page; stage caught it after #84 merged.
@@ -72,6 +73,20 @@ file is its record until one is written.
   ("Hiring plan"); the next note was suggested that page and added at its end
   under the day's date; a third was added and undone; after a reload the page
   held exactly the first two.
+
+### KP-11 as built
+
+- **Scoped, like the public pages' `.mz`.** `src/styles/ink.css` sets the
+  app's own variables again under `.ink` (ink `#1c1b2e`, muted `#5c5a72`,
+  field outline `#8e8ca6`, hairline `#eae9f1`, highlighter `#faefa6`,
+  Familjen Grotesk), on Home's column and the composer's dialog only. The
+  sidebar, page editor and every other screen keep the app's tokens.
+- **Dark mode** keeps the same roles: light ink, a dimmed highlighter, and
+  `color-scheme: dark` so native checkboxes and radios are not white.
+- **Red only where it records or is late:** the brief's "Updated just now"
+  dot is the highlighter now, not red.
+- **Not yet:** the canvas's icon rail in place of the sidebar, and the other
+  canvas screens (Meetings, Pages, Find, Sign-in).
 
 ## Departures from the design
 
