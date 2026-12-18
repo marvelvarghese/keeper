@@ -35,10 +35,10 @@ function WriteField() {
     <button
       type="button"
       onClick={openCapture}
-      className="mt-6 flex h-14 w-full items-center gap-3 rounded-lg border border-faint px-4 text-left text-base text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"
+      className="mt-[22px] flex min-h-[68px] w-full items-center gap-3.5 rounded-[20px] border-[1.5px] border-input px-[22px] text-left text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"
     >
-      <Plus className="h-5 w-5 shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 truncate">Write anything</span>
+      <Plus className="h-[22px] w-[22px] shrink-0" strokeWidth={2.2} aria-hidden />
+      <span className="min-w-0 flex-1 truncate text-xl">Write anything</span>
       <span className="hidden shrink-0 text-sm sm:inline">Saved to the page it fits, or a new one</span>
     </button>
   );

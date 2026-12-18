@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import "@fontsource-variable/familjen-grotesk";
+import "@/styles/ink.css";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthUser } from "@saas/contracts/auth";
@@ -189,8 +191,8 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   const option = (id: Choice, title: React.ReactNode, line: string) => (
     <label
       className={cn(
-        "flex cursor-pointer items-start gap-3 rounded-md px-3 py-2.5 hover:bg-hover touch:py-3",
-        dest === id && "bg-hover",
+        "flex cursor-pointer items-start gap-3.5 rounded-[14px] px-3.5 py-3 hover:bg-hover",
+        dest === id && "bg-selected hover:bg-selected",
       )}
     >
       <input
@@ -198,11 +200,11 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         name="capture-destination"
         checked={dest === id}
         onChange={() => setChoice(id)}
-        className="mt-1 h-4 w-4 shrink-0 accent-primary touch:h-5 touch:w-5"
+        className="mt-px h-[22px] w-[22px] shrink-0 accent-primary"
       />
       <span className="min-w-0">
-        <span className="flex flex-wrap items-center gap-x-2 text-sm font-medium">{title}</span>
-        <span className="block text-sm text-muted-foreground">{line}</span>
+        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[17px] font-semibold">{title}</span>
+        <span className="block text-[14.5px] leading-[1.4] text-muted-foreground">{line}</span>
       </span>
     </label>
   );
@@ -218,27 +220,27 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           field.current?.focus();
         }}
         className={cn(
-          "top-[10dvh] block max-w-[640px] translate-y-0 gap-0 p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
+          "ink top-[10dvh] block max-w-[720px] translate-y-0 gap-0 overflow-hidden rounded-[22px] p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
           // A phone: the whole screen, the note at the top, Save within reach.
           "max-md:top-0 max-md:flex max-md:h-dvh max-md:max-h-none max-md:w-screen max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]",
         )}
       >
-        <div className="flex items-center gap-1 px-4 pt-2">
-          <DialogTitle className="mr-auto text-sm font-medium text-muted-foreground">New note</DialogTitle>
+        <div className="flex items-center gap-1 pl-[26px] pr-3.5 pt-2.5">
+          <DialogTitle className="mr-auto text-[15px] font-semibold text-muted-foreground">New note</DialogTitle>
           <Button
             variant="quiet"
-            size="sm"
+            className="h-11 px-2 font-semibold"
             disabled={busy}
             onClick={() => {
               onOpenChange(false);
               void createMeeting();
             }}
           >
-            <span className="h-2 w-2 rounded-full bg-destructive" aria-hidden />
+            <span className="h-[9px] w-[9px] rounded-full bg-destructive-strong" aria-hidden />
             Record a meeting instead
           </Button>
           <DialogClose asChild>
-            <Button variant="quiet" size="sm" disabled={busy}>
+            <Button variant="quiet" className="h-11 px-2.5 font-semibold" disabled={busy}>
               Close
             </Button>
           </DialogClose>
@@ -251,12 +253,12 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder="Write anything: a thought, a link, something to do."
-          className="block h-40 w-full resize-none bg-transparent px-5 pb-3 pt-2 text-lg leading-relaxed text-foreground outline-none placeholder:text-faint max-md:min-h-0 max-md:flex-1"
+          className="block h-[190px] w-full resize-none bg-transparent px-[26px] pb-[18px] pt-1.5 text-[21px] leading-normal text-foreground outline-none placeholder:text-faint max-md:min-h-0 max-md:flex-1"
         />
 
-        <fieldset className="border-t px-2 pb-2 pt-3">
+        <fieldset className="border-t px-3 pb-2.5 pt-4">
           <legend className="sr-only">Save to</legend>
-          <p className="px-3 pb-1 text-sm font-medium" aria-hidden>
+          <p className="px-3.5 pb-1.5 text-[15px] font-bold" aria-hidden>
             Save to
           </p>
           {suggestion
@@ -264,7 +266,7 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                 "suggest",
                 <>
                   <span className="truncate">{pageTitle(suggestion.page)}</span>
-                  <span className="rounded-sm bg-[rgba(234,179,8,0.22)] px-1.5 text-xs font-medium">Suggested</span>
+                  <span className="ink-mark px-[7px] py-0.5 text-[13px] font-semibold">Suggested</span>
                 </>,
                 `Its title matches what you wrote: ${quoted(suggestion.matched)}. Added at the end, under today's date.`,
               )
@@ -282,11 +284,17 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             other ? `Added at the end of ${pageTitle(other)}, under today's date.` : "Choose where it belongs yourself.",
           )}
           {dest === "other" ? (
-            <div className="ml-10 mr-3 mt-1 space-y-1">
+            <div className="mb-1.5 ml-[50px] mr-3.5 mt-0.5 space-y-1">
               <label htmlFor="capture-find" className="sr-only">
                 Find a page
               </label>
-              <Input id="capture-find" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find a page" />
+              <Input
+                id="capture-find"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Find a page"
+                className="h-11 rounded-xl border-[1.5px] px-3.5 text-[15px]"
+              />
               <ul role="listbox" aria-label="Pages" className="max-h-[188px] overflow-y-auto">
                 {shown.map((p) => (
                   <li key={p.id} role="option" aria-selected={p.id === otherId}>
@@ -294,13 +302,13 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                       type="button"
                       onClick={() => setOtherId(p.id)}
                       className={cn(
-                        "flex h-8 w-full items-center gap-3 rounded-sm px-2 text-left text-sm hover:bg-hover touch:h-11",
+                        "flex min-h-11 w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[15px] hover:bg-selected",
                         p.id === otherId && "bg-selected font-medium hover:bg-selected",
                       )}
                     >
                       <span className="min-w-0 flex-1 truncate">{pageTitle(p)}</span>
                       {p.root.id !== p.id ? (
-                        <span className="shrink-0 text-xs text-muted-foreground">{pageTitle(p.root)}</span>
+                        <span className="shrink-0 text-[13px] text-muted-foreground">{pageTitle(p.root)}</span>
                       ) : null}
                     </button>
                   </li>
@@ -315,13 +323,13 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         </fieldset>
 
         {error ? (
-          <p role="alert" className="px-5 pb-2 text-sm text-destructive-strong">
+          <p role="alert" className="px-[26px] pb-2 text-sm text-[var(--ink-late)]">
             {error}
           </p>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-5 py-3 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]">
-          <label className="mr-auto flex min-w-0 items-center gap-3 text-sm">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t pb-3.5 pl-[26px] pr-3.5 pt-3 max-md:pb-[calc(env(safe-area-inset-bottom)+14px)]">
+          <label className="flex min-w-0 flex-1 basis-[260px] items-center gap-3 text-[15px]">
             <input
               type="checkbox"
               role="switch"
@@ -331,14 +339,19 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                 writeCaptureAuto(e.target.checked);
                 setChoice(null);
               }}
-              className="h-4 w-4 shrink-0 accent-primary touch:h-5 touch:w-5"
+              className="ink-switch"
             />
             <span className="min-w-0">
-              <span className="block font-medium">Pick the page for me</span>
-              <span className="block text-xs text-muted-foreground">You see where a note goes before it is saved.</span>
+              <span className="block font-semibold">Pick the page for me</span>
+              <span className="block text-[13px] text-muted-foreground">You see where a note goes before it is saved.</span>
             </span>
           </label>
-          <Button onClick={() => void save()} disabled={!canSave} loading={busy}>
+          <Button
+            className="h-12 rounded-full px-[22px] text-[15px] font-bold"
+            onClick={() => void save()}
+            disabled={!canSave}
+            loading={busy}
+          >
             {saveLabel}
           </Button>
         </div>

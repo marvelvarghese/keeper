@@ -31,13 +31,13 @@ export function HomePages({ state }: { state: ReturnType<typeof useHomePages> })
   const list = (recents.data ?? []).slice(0, RECENT_SHOWN);
 
   return (
-    <section className="mt-12" aria-labelledby="recent-heading">
-      <div className="mb-1 flex items-baseline justify-between gap-3">
+    <section className="mt-11" aria-labelledby="recent-heading">
+      <div className="mb-2 flex items-baseline justify-between gap-3">
         <h2 id="recent-heading" className={HOME_HEADING}>
           Recent pages
         </h2>
         {empty ? null : (
-          <Link href={workspacePagesPath(workspace.slug)} className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+          <Link href={workspacePagesPath(workspace.slug)} className="text-sm font-semibold text-muted-foreground underline-offset-[3px] hover:text-foreground hover:underline">
             All pages
           </Link>
         )}
@@ -45,32 +45,32 @@ export function HomePages({ state }: { state: ReturnType<typeof useHomePages> })
       {loading ? (
         <div className="space-y-2" aria-busy>
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-8 w-full rounded-sm" />
+            <Skeleton key={i} className="h-11 w-full rounded-xl" />
           ))}
         </div>
       ) : empty ? (
-        <p className="text-sm text-faint">Nothing here yet. Write your first note above.</p>
+        <p className="text-[15px] text-faint">Nothing here yet. Write your first note above.</p>
       ) : list.length === 0 ? (
-        <p className="text-sm text-faint">Pages you open show up here.</p>
+        <p className="text-[15px] text-faint">Pages you open show up here.</p>
       ) : (
-        <ul className="-mx-2 space-y-px">
+        <ul className="-mx-3 space-y-0.5">
           {list.map(({ page, visitedAt }) => (
             <li key={page.id}>
               <Link
                 href={pagePath(workspace.slug, page.id)}
-                className="flex h-9 items-center gap-2.5 rounded-sm px-2 text-sm hover:bg-hover touch:h-11 touch:text-[15px]"
+                className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-base hover:bg-hover"
               >
                 {page.icon ? (
                   <span className="w-[18px] shrink-0 text-center leading-none" aria-hidden>
                     {page.icon}
                   </span>
                 ) : (
-                  <FileText className="h-[18px] w-[18px] shrink-0 text-faint" aria-hidden />
+                  <FileText className="h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden />
                 )}
-                <span className={page.title.trim() ? "min-w-0 flex-1 truncate font-medium" : "min-w-0 flex-1 truncate text-faint"}>
+                <span className={page.title.trim() ? "min-w-0 flex-1 truncate font-semibold" : "min-w-0 flex-1 truncate text-faint"}>
                   {pageTitle(page)}
                 </span>
-                <span className="shrink-0 text-xs text-muted-foreground">{formatAgo(visitedAt, now)}</span>
+                <span className="shrink-0 text-sm text-muted-foreground">{formatAgo(visitedAt, now)}</span>
               </Link>
             </li>
           ))}

@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-11
+spec:
+  goal: "Home and New note in the 2026-12-17 design canvas's ink palette: ink on white, one soft highlighter yellow, red only to record; light and dark; the rest of the app unchanged."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "docs/keeper/STATE.md"
+    - "tasks/KP-11.TaskContract.yaml"
+  doneWhen:
+    - "Home and the New note dialog use the canvas's ink, muted text, field outline, hairline and highlighter colours and Familjen Grotesk, scoped so other screens keep theirs"
+    - "Home's write field, headings, brief, to-dos and recent pages, and the composer's options, switch and Save, take the canvas's sizes and shapes"
+    - "dark mode keeps the same roles readable, native controls included; red appears only on Record and Late"
+    - "checked signed in on stage in light and dark"
+  gates: []

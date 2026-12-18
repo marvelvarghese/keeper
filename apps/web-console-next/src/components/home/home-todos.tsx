@@ -47,53 +47,53 @@ export function HomeTodos({ now }: { now: Date }) {
   };
 
   return (
-    <section className="mt-12" aria-labelledby="todos-heading">
+    <section className="mt-11" aria-labelledby="todos-heading">
       <div className="mb-2 flex items-baseline justify-between gap-3">
         <h2 id="todos-heading" className={HOME_HEADING}>
           To do today
         </h2>
-        {list.length > 0 ? <span className="text-xs text-faint">{leftLabel(list)}</span> : null}
+        {list.length > 0 ? <span className="text-sm text-muted-foreground">{leftLabel(list)}</span> : null}
       </div>
       {todos.isLoading ? (
         <div className="space-y-2" aria-busy>
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-8 w-full rounded-sm" />
+            <Skeleton key={i} className="h-11 w-full rounded-xl" />
           ))}
         </div>
       ) : (
-        <ul className="-mx-2">
+        <ul className="-mx-3 space-y-0.5">
           {list.map((todo) => (
             <li
               key={todo.id}
               id={`todo-${todo.id}`}
-              className="group/todo flex items-start gap-2.5 rounded-sm px-2 py-1.5 hover:bg-hover"
+              className="group/todo flex items-start gap-3.5 rounded-xl px-3 py-2 hover:bg-hover"
             >
               <input
                 type="checkbox"
                 aria-label={`Done: ${todo.text}`}
                 checked={todo.doneAt !== null}
                 onChange={(e) => update.mutate({ id: todo.id, patch: { done: e.target.checked } })}
-                className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-primary touch:h-5 touch:w-5"
+                className="mt-px h-[22px] w-[22px] shrink-0 accent-primary"
               />
               <span className="min-w-0 flex-1">
-                <span className={cn("block text-sm", todo.doneAt ? "text-faint line-through" : "text-foreground")}>{todo.text}</span>
+                <span className={cn("block text-base", todo.doneAt ? "text-muted-foreground line-through" : "text-foreground")}>{todo.text}</span>
                 {todo.source ? (
                   <Link
                     href={`${pagePath(workspace.slug, todo.source.pageId)}${momentHash(todo.source.ms)}`}
-                    className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+                    className="text-sm text-muted-foreground hover:text-foreground hover:underline"
                   >
                     From {todo.source.title || "a meeting"}
                   </Link>
                 ) : null}
               </span>
-              {isLate(todo, today) ? <span className="shrink-0 pt-0.5 text-xs font-medium text-destructive-strong">Late</span> : null}
+              {isLate(todo, today) ? <span className="shrink-0 rounded-[7px] bg-[var(--ink-late-bg)] px-2 py-0.5 text-[13px] font-bold text-[var(--ink-late)]">Late</span> : null}
               {!todo.doneAt ? (
                 <button
                   type="button"
                   onClick={() => moveToTomorrow(todo)}
                   aria-label={`Move to tomorrow: ${todo.text}`}
                   title="Move to tomorrow"
-                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:bg-selected hover:text-foreground focus-visible:opacity-100 group-hover/todo:opacity-100 touch:opacity-100"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground opacity-0 transition-opacity hover:bg-selected hover:text-foreground focus-visible:opacity-100 group-hover/todo:opacity-100 touch:opacity-100"
                 >
                   <ArrowRight className="h-4 w-4" aria-hidden />
                 </button>
@@ -101,7 +101,7 @@ export function HomeTodos({ now }: { now: Date }) {
             </li>
           ))}
           {list.length === 0 ? (
-            <li className="px-2 py-1.5 text-sm text-faint">Nothing due today. Action items that name you after Enhance land here.</li>
+            <li className="px-3 py-2 text-[15px] text-faint">Nothing due today. Action items that name you after Enhance land here.</li>
           ) : null}
         </ul>
       )}
@@ -115,9 +115,15 @@ export function HomeTodos({ now }: { now: Date }) {
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Add something for today"
           maxLength={500}
-          className="h-8 min-w-0 flex-1 rounded-sm border border-input bg-transparent px-2.5 text-base text-foreground outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-ring/35 md:text-sm touch:h-10"
+          className="h-11 min-w-0 flex-1 rounded-xl border-[1.5px] border-input bg-transparent px-3.5 text-base text-foreground outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-ring/35"
         />
-        <Button type="submit" variant="secondary" disabled={!draft.trim()} loading={create.isPending}>
+        <Button
+          type="submit"
+          variant="secondary"
+          className="h-11 rounded-xl border-0 bg-selected px-[18px] text-[15px] font-semibold hover:bg-hover"
+          disabled={!draft.trim()}
+          loading={create.isPending}
+        >
           Add
         </Button>
       </form>
