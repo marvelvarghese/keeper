@@ -86,3 +86,49 @@
 .ink-bar .ink-bar-action:hover {
   background: rgba(255, 255, 255, 0.9);
 }
+
+/*
+ * Log in and sign up (KP-15): the app's form controls at the canvas's size,
+ * and the lined page beside them.
+ */
+.ink-auth-form label {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ink-auth-form input:not([type="checkbox"]) {
+  height: 52px;
+  border-width: 1.5px;
+  border-color: var(--input);
+  border-radius: 14px;
+  padding: 0 16px;
+  font-size: 17px;
+}
+.ink-auth-form input:not([type="checkbox"]):focus {
+  border-color: var(--ink-violet);
+  box-shadow: 0 0 0 3px var(--ink-tint);
+}
+.ink-auth-form input[autocomplete="one-time-code"] {
+  height: 64px;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0.4em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ink-auth-form button {
+  height: 52px;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.ink-paper {
+  background-color: rgb(var(--sidebar));
+  background-image:
+    linear-gradient(90deg, transparent 71px, rgba(205, 43, 49, 0.2) 71px, rgba(205, 43, 49, 0.2) 72px, transparent 72px),
+    repeating-linear-gradient(180deg, transparent 0, transparent 39px, rgba(28, 27, 46, 0.07) 39px, rgba(28, 27, 46, 0.07) 40px);
+}
+.dark .ink-paper {
+  background-image:
+    linear-gradient(90deg, transparent 71px, rgba(255, 99, 105, 0.25) 71px, rgba(255, 99, 105, 0.25) 72px, transparent 72px),
+    repeating-linear-gradient(180deg, transparent 0, transparent 39px, rgba(255, 255, 255, 0.06) 39px, rgba(255, 255, 255, 0.06) 40px);
+}

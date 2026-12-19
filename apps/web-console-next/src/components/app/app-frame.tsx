@@ -23,6 +23,7 @@ import { FrameProvider, type Frame } from "./frame-context";
 import { LaunchAction } from "./launch-action";
 import { CaptureDialog } from "@/components/capture/capture-dialog";
 import { SearchDialog } from "./search-dialog";
+import { TabBar } from "./tab-bar";
 import { Sidebar, SidebarSkeleton } from "./sidebar";
 import { SidebarPages } from "@/components/pages/sidebar-pages";
 import { Topbar } from "./topbar";
@@ -223,6 +224,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             </div>
           ) : null}
         </main>
+        {frame ? <TabBar /> : null}
       </div>
       {frame ? (
         <>

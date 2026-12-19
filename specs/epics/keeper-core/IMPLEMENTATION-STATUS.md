@@ -46,6 +46,7 @@ file is its record until one is written.
 | KP-12 | | The ink palette as the app's own tokens, light and dark; the sidebar restyled, layout kept |
 | KP-13 | | Meetings and the meeting page in the canvas's layout: the week, waiting for notes, the floating ink control bar, the transcript |
 | KP-14 | | All pages and quick find in the canvas's layout |
+| KP-15 | | Log in and sign up, and the phone's tabs, in the canvas's layout |
 
 ### KP-10 as built
 
@@ -136,6 +137,21 @@ file is its record until one is written.
   beside it on every screen, the canvas's filter pills (ink when chosen),
   44px rows with 20px icons, and the key hints underneath (not on phones).
   `ui/command.tsx` changed with it; quick find is its only user.
+
+### KP-15 as built
+
+- **Log in and sign up** leave the landing page's indigo (`.mz`) for the
+  app's ink: the form on white with the ink mark, a 44px heading, 52px
+  fields and an ink button with 14px corners, a 64px code field; on wide
+  screens a lined page (`.ink-paper`) holding a day's brief with its newest
+  line in the highlighter. The landing page keeps `.mz`.
+- **A phone's tabs** (`app/tab-bar.tsx`, under 768px): Home, Meetings, New
+  note as the ink pill, Pages, Find. The drawer keeps the page tree and
+  Settings. New note's Save spans the width on a phone.
+- **Departures:** the canvas's account avatar on phone Home is not added
+  (Settings stays in the drawer); the sign-in screens keep their own words
+  and the code flow, not the canvas's Google and GitHub buttons, which need
+  the owner's OAuth setup.
 
 ## Departures from the design
 

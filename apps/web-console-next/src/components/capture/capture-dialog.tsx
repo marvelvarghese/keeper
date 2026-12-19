@@ -345,7 +345,7 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             </span>
           </label>
           <Button
-            className="h-12 rounded-full px-[22px] text-[15px] font-bold"
+            className="ml-auto h-12 rounded-full px-[22px] text-[15px] font-bold max-md:w-full"
             onClick={() => void save()}
             disabled={!canSave}
             loading={busy}
