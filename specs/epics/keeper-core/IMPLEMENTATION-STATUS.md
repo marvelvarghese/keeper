@@ -44,6 +44,7 @@ file is its record until one is written.
 | KP-10 | #84, #85 | New note: the composer (sidebar, Home, cmd-K), saved to the suggested page, a new page or a chosen page; Home as one column |
 | KP-11 | #87 | Home and New note in the 2026-12-17 design canvas's ink palette, scoped under `.ink` |
 | KP-12 | | The ink palette as the app's own tokens, light and dark; the sidebar restyled, layout kept |
+| KP-13 | | Meetings and the meeting page in the canvas's layout: the week, waiting for notes, the floating ink control bar, the transcript |
 
 ### KP-10 as built
 
@@ -104,6 +105,24 @@ file is its record until one is written.
   ink pill, and the waiting-for-notes count in the highlighter, not red.
 - **Not changed here:** the public pages keep `.mz`; screen layouts beyond
   colour are KP-13 to KP-15.
+
+### KP-13 as built
+
+- **Meetings:** the week above a 50px title; Previous, This week and Next
+  as quiet fills; Record now as an outlined pill. Waiting-for-notes is a
+  tinted card above the week, its heading in the highlighter, each
+  recording a white card. Blocks take the canvas's states: soft ink (has
+  notes), the highlighter (needs notes), white with an edge (coming up);
+  red only while recording. Today's date is a filled violet-ink circle.
+  The selected meeting's panel has full-width pills (Open the notepad; Take
+  notes and record) and "For this meeting only" with the canvas's switch.
+- **The meeting page:** the control bar is the canvas's dark ink bar, moved
+  under the notes and sticky at the foot of the page, with Record, Stop and
+  Enhance as white buttons. `.ink-bar` in `styles/ink.css` turns the
+  variables over inside it. The transcript has the canvas's 18px title,
+  bold speakers and 15.5px text.
+- **Not built:** the canvas's Enhanced / My notes switch, which needs the
+  enhanced notes kept apart from the member's own; a later task.
 
 ## Departures from the design
 

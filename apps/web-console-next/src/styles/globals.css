@@ -65,6 +65,15 @@
     --ink-late: #b4232b;
     --ink-late-bg: #fdecec;
 
+    /* A soft ink fill (a meeting with notes, a timestamp chip), its edge,
+       and the text on it; a near-white wash for side panels and today. */
+    --ink-tint: #edecf5;
+    --ink-tint-edge: #bdbbd3;
+    --ink-tint-ink: #2b2a4a;
+    --ink-wash: #fafafc;
+    /* The canvas's one violet: today's date, a timestamp's text. */
+    --ink-violet: #3f3b7d;
+
     /* The sidebar's own fills on its tinted ground: hover, and the current
        row as a white card with a faint edge. */
     --sidebar-hover: #e8e7f0;
@@ -121,6 +130,12 @@
     --ink-mark-edge: rgba(250, 239, 166, 0.5);
     --ink-late: #ff8a8f;
     --ink-late-bg: rgba(255, 99, 105, 0.14);
+
+    --ink-tint: rgba(255, 255, 255, 0.08);
+    --ink-tint-edge: rgba(255, 255, 255, 0.22);
+    --ink-tint-ink: #d4d2e6;
+    --ink-wash: rgba(255, 255, 255, 0.025);
+    --ink-violet: #a5a0e6;
 
     --sidebar-hover: rgba(255, 255, 255, 0.06);
     --sidebar-current: rgba(255, 255, 255, 0.1);

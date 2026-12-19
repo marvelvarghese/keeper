@@ -84,28 +84,32 @@ export function MeetingsScreen() {
   const reconnect = (events.data?.problems ?? []).some((p) => p.reason === "reconnect");
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-6 pb-24 pt-8 md:px-10 md:pt-12">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-[26px] font-semibold leading-8 sm:text-[30px] sm:leading-9">Meetings</h1>
-        <Button variant="secondary" onClick={() => void createMeeting()}>
-          <span className="h-2 w-2 rounded-full bg-destructive" aria-hidden />
-          Record now
-        </Button>
-      </div>
-
-      <div className="mt-6 flex flex-wrap items-center gap-2">
-        <Button size="icon" variant="quiet" aria-label="Previous week" onClick={() => setMonday(shiftWeek(monday, -1))}>
-          <ChevronLeft aria-hidden />
-        </Button>
-        <Button size="icon" variant="quiet" aria-label="Next week" onClick={() => setMonday(shiftWeek(monday, 1))}>
-          <ChevronRight aria-hidden />
-        </Button>
-        <h2 className="text-base font-semibold">{weekLabel(monday)}</h2>
-        {!isThisWeek ? (
-          <Button size="sm" variant="link" className="ml-1" onClick={() => setMonday(thisWeek)}>
-            Back to this week
+    <div className="mx-auto w-full max-w-[1200px] px-6 pb-24 pt-8 md:px-10 md:pt-11">
+      <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
+        <div className="mr-auto min-w-0">
+          <p className="text-base text-muted-foreground" aria-live="polite">
+            {weekLabel(monday)}
+          </p>
+          <h1 className="text-[38px] font-bold leading-[1.04] tracking-[-0.025em] sm:text-[50px]">Meetings</h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" className={WEEK_BUTTON + " w-10 px-0"} aria-label="Previous week" onClick={() => setMonday(shiftWeek(monday, -1))}>
+            <ChevronLeft aria-hidden />
           </Button>
-        ) : null}
+          <Button variant="secondary" className={WEEK_BUTTON} disabled={isThisWeek} onClick={() => setMonday(thisWeek)}>
+            This week
+          </Button>
+          <Button variant="secondary" className={WEEK_BUTTON + " w-10 px-0"} aria-label="Next week" onClick={() => setMonday(shiftWeek(monday, 1))}>
+            <ChevronRight aria-hidden />
+          </Button>
+          <Button variant="secondary" className="ml-2 h-10 rounded-full border-[1.5px] px-4 font-semibold" onClick={() => void createMeeting()}>
+            <span className="h-[9px] w-[9px] rounded-full bg-destructive-strong" aria-hidden />
+            Record now
+          </Button>
+        </div>
+      </header>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2 empty:hidden">
         {!accounts.isLoading && !active && available.includes("google") ? (
           <span className="ml-auto flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             Connect your calendar to see your week here.
@@ -123,22 +127,64 @@ export function MeetingsScreen() {
         ) : null}
       </div>
 
-      <div className="mt-4 flex flex-col gap-6 lg:flex-row lg:items-start">
+      {waiting.length > 0 ? (
+        <section
+          className="mt-6 flex flex-wrap items-center gap-x-7 gap-y-3 rounded-[18px] bg-sidebar px-[22px] py-[18px]"
+          aria-labelledby="waiting-heading"
+        >
+          <h2 id="waiting-heading" className="min-w-[200px] flex-1 text-[19px] font-bold leading-tight">
+            <span className="ink-mark px-1 py-px">{waitingLabel(waiting.length)}</span>
+          </h2>
+          <ul className="flex min-w-0 flex-[3_1_420px] flex-wrap gap-2.5">
+            {waiting.map((m) => (
+              <li key={m.id} className="min-w-0 flex-[1_1_200px]">
+                <Link
+                  href={pagePath(workspace.slug, m.pageId)}
+                  className="flex items-center gap-3 rounded-xl bg-background px-3.5 py-2 shadow-[inset_0_0_0_1px_var(--sidebar-edge)] hover:shadow-[inset_0_0_0_1px_var(--input)]"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-semibold">{m.title || "Untitled meeting"}</span>
+                    <span className="block text-[13px] text-muted-foreground">
+                      {DAY_NAMES[(new Date(m.startedAt ?? m.createdAt).getDay() + 6) % 7] ?? ""} {clock(new Date(m.startedAt ?? m.createdAt))}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-sm font-bold text-[var(--ink-violet)]">Write the notes</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="min-w-0 flex-1">
+          <Legend />
           <div className="overflow-x-auto">
-            <div className="grid min-w-[640px] grid-cols-[48px_repeat(5,minmax(0,1fr))] border-t">
+            <div className="mt-2.5 grid min-w-[640px] grid-cols-[50px_repeat(5,minmax(0,1fr))]">
               <div />
               {days.map((d, i) => (
-                <div key={i} className={cn("border-l px-2 py-2", i === todayIndex && "text-destructive-strong")}>
-                  <div className="text-xs text-muted-foreground">{DAY_NAMES[i]}</div>
-                  <div className="text-lg font-semibold leading-6">{d.getDate()}</div>
+                <div
+                  key={i}
+                  className={cn(
+                    "flex h-12 items-center gap-2 border-l px-2.5 text-[15px] font-semibold text-muted-foreground",
+                    i === todayIndex && "bg-[var(--ink-wash)] font-bold text-foreground",
+                  )}
+                >
+                  {DAY_NAMES[i]}
+                  {i === todayIndex ? (
+                    <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-[var(--ink-violet)] px-1 font-bold text-background">
+                      {d.getDate()}
+                    </span>
+                  ) : (
+                    <span className="font-bold text-foreground">{d.getDate()}</span>
+                  )}
                 </div>
               ))}
               <div className="relative h-[520px]">
                 {HOURS.slice(1).map((h, i) => (
                   <span
                     key={h}
-                    className="absolute right-2 -translate-y-1/2 text-[11px] text-faint"
+                    className="absolute right-2 -translate-y-1/2 text-[13px] tabular-nums text-muted-foreground"
                     style={{ top: `${((i + 1) / HOURS.length) * 100}%` }}
                   >
                     {String(h).padStart(2, "0")}:00
@@ -148,7 +194,7 @@ export function MeetingsScreen() {
               {days.map((_, day) => (
                 <div
                   key={day}
-                  className={cn("relative h-[520px] border-l", day === todayIndex && "bg-sidebar")}
+                  className={cn("relative h-[520px] border-l", day === todayIndex && "bg-[var(--ink-wash)]")}
                   style={{
                     backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent calc(${100 / HOURS.length}% - 1px), var(--border) calc(${100 / HOURS.length}% - 1px), var(--border) ${100 / HOURS.length}%)`,
                   }}
@@ -163,41 +209,18 @@ export function MeetingsScreen() {
                       ))
                   )}
                   {day === todayIndex && now_ !== null ? (
-                    <span aria-hidden className="pointer-events-none absolute inset-x-0 h-0.5 bg-destructive" style={{ top: `${now_}%` }}>
-                      <span className="absolute -left-1 -top-[3px] h-2 w-2 rounded-full bg-destructive" />
+                    <span aria-hidden className="pointer-events-none absolute inset-x-0 h-[1.5px] bg-destructive-strong" style={{ top: `${now_}%` }}>
+                      <span className="absolute -left-1 -top-[3px] h-2 w-2 rounded-full bg-destructive-strong" />
                     </span>
                   ) : null}
                 </div>
               ))}
             </div>
           </div>
-          <Legend />
 
-          <section className="mt-10" aria-labelledby="waiting-heading">
-            <h2 id="waiting-heading" className="mb-2 text-xs font-medium text-muted-foreground">
-              Waiting for notes
-            </h2>
-            {waiting.length === 0 ? (
-              <p className="text-sm text-faint">{loading ? "" : "Every recorded meeting this week has notes."}</p>
-            ) : (
-              <ul className="-mx-2">
-                {waiting.map((m) => (
-                  <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-2 py-1.5 hover:bg-hover">
-                    <span className="w-24 text-sm text-muted-foreground">
-                      {DAY_NAMES[(new Date(m.startedAt ?? m.createdAt).getDay() + 6) % 7] ?? ""} {clock(new Date(m.startedAt ?? m.createdAt))}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{m.title || "Untitled meeting"}</span>
-                    <Button asChild size="sm" variant="secondary">
-                      <Link href={pagePath(workspace.slug, m.pageId)}>Write the notes</Link>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
         </div>
 
-        <aside className="w-full shrink-0 rounded-lg border p-4 lg:sticky lg:top-4 lg:w-[300px]" aria-label="Selected meeting">
+        <aside className="w-full shrink-0 rounded-[18px] border bg-[var(--ink-wash)] px-6 py-6 lg:sticky lg:top-4 lg:w-[320px]" aria-label="Selected meeting">
           {selected ? (
             <Selected
               orgId={orgId}
@@ -206,7 +229,7 @@ export function MeetingsScreen() {
               onTakeNotes={(record) => selected.event && void takeNotes(selected.event as CalendarEvent, record ? { record } : {})}
             />
           ) : (
-            <p className="text-sm text-muted-foreground">Choose a meeting in the week to see it here.</p>
+            <p className="text-[15px] text-muted-foreground">Choose a meeting in the week to see it here.</p>
           )}
         </aside>
       </div>
@@ -214,14 +237,25 @@ export function MeetingsScreen() {
   );
 }
 
+// The canvas's three states: a soft ink fill once it has notes, the
+// highlighter while a recording waits for them, white with an edge for what
+// is coming up. Red only while it records.
 const BLOCK: Record<WeekItem["status"], string> = {
-  notes: "bg-hover text-muted-foreground",
-  "needs-notes": "bg-primary/10 text-foreground",
-  transcribing: "bg-primary/10 text-foreground",
+  notes: "bg-[var(--ink-tint)] text-[var(--ink-tint-ink)]",
+  "needs-notes": "bg-[var(--ink-mark)] text-foreground",
+  transcribing: "bg-[var(--ink-mark)] text-foreground",
   recording: "bg-destructive/15 text-destructive-strong",
-  upcoming: "bg-primary/10 text-foreground",
+  upcoming: "bg-background text-foreground shadow-[inset_0_0_0_1.5px_var(--ink-tint-edge)]",
   personal: "border border-dashed border-input text-muted-foreground",
 };
+
+const WEEK_BUTTON = "h-10 rounded-[10px] border-0 bg-selected px-3.5 font-semibold hover:bg-[var(--sidebar-hover)]";
+
+function waitingLabel(n: number): string {
+  const words = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+  const count = n < words.length ? words[n] : String(n);
+  return n === 1 ? "One recording is waiting for notes" : `${count} recordings are waiting for notes`;
+}
 
 function Block({ item, selected, onSelect }: { item: WeekItem; selected: boolean; onSelect: () => void }) {
   return (
@@ -231,30 +265,34 @@ function Block({ item, selected, onSelect }: { item: WeekItem; selected: boolean
       aria-pressed={selected}
       title={`${item.title}, ${clock(item.start)} to ${clock(item.end)}`}
       className={cn(
-        "absolute inset-x-1 flex min-h-[22px] flex-col overflow-hidden rounded-sm px-1.5 py-0.5 text-left text-xs transition-colors",
-        selected ? "bg-primary text-primary-foreground" : BLOCK[item.status],
+        "absolute inset-x-1 flex min-h-[24px] flex-col overflow-hidden rounded-[9px] px-2 py-1 text-left text-[13px] font-semibold leading-tight transition-[filter] hover:brightness-[0.97]",
+        selected ? "bg-primary text-primary-foreground shadow-[0_0_0_2px_rgb(var(--background)),0_0_0_4px_rgb(var(--primary))]" : BLOCK[item.status],
       )}
       style={{ top: `${item.topPct}%`, height: `calc(${item.heightPct}% - 2px)` }}
     >
-      <span className="truncate font-medium">{item.title}</span>
-      <span className="truncate opacity-80">{item.status === "needs-notes" ? "Needs notes" : clock(item.start)}</span>
+      <span className="truncate">{item.title}</span>
+      <span className="truncate text-xs font-medium opacity-80">{item.status === "needs-notes" ? "Needs notes" : clock(item.start)}</span>
     </button>
   );
 }
 
 function Legend() {
   return (
-    <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <span className="flex items-center gap-1.5">
-        <span className="h-2.5 w-2.5 rounded-sm bg-primary/10" aria-hidden />
-        Meeting
+    <p className="flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-muted-foreground">
+      <span className="flex items-center gap-[7px]">
+        <span className="h-3.5 w-3.5 rounded bg-[var(--ink-tint)] shadow-[inset_0_0_0_1px_var(--ink-tint-edge)]" aria-hidden />
+        Has notes
       </span>
-      <span className="flex items-center gap-1.5">
-        <span className="h-2.5 w-2.5 rounded-sm bg-hover" aria-hidden />
-        Notes written
+      <span className="flex items-center gap-[7px]">
+        <span className="h-3.5 w-3.5 rounded bg-[var(--ink-mark)]" aria-hidden />
+        Recorded, needs notes
       </span>
-      <span className="flex items-center gap-1.5">
-        <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-input" aria-hidden />
+      <span className="flex items-center gap-[7px]">
+        <span className="h-3.5 w-3.5 rounded bg-background shadow-[inset_0_0_0_1.5px_var(--ink-tint-edge)]" aria-hidden />
+        Coming up
+      </span>
+      <span className="flex items-center gap-[7px]">
+        <span className="h-3.5 w-3.5 rounded border border-dashed border-input" aria-hidden />
         Just you
       </span>
     </p>
@@ -275,34 +313,41 @@ function Selected({
   const date = item.start.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   const event = item.event as (CalendarEvent & { conferenceUrl?: string | null }) | null;
   return (
-    <div className="space-y-2">
-      <p className="text-xs text-muted-foreground">
-        {date}, {clock(item.start)} to {clock(item.end)}
-      </p>
-      <h3 className="text-base font-semibold leading-snug">{item.title}</h3>
-      {event && event.attendees.length > 0 ? <p className="text-sm text-muted-foreground">{attendeeSummary(event)}</p> : null}
-      <p className={cn("text-sm font-medium", item.status === "needs-notes" || item.status === "recording" ? "text-destructive-strong" : "text-muted-foreground")}>
-        {statusLine(item)}
-      </p>
-      <div className="flex flex-wrap gap-2 pt-1">
+    <div className="flex flex-col gap-5">
+      <div className="space-y-1.5">
+        <p className="text-sm text-muted-foreground">
+          {date}, {clock(item.start)} to {clock(item.end)}
+        </p>
+        <h3 className="break-words text-[26px] font-bold leading-[1.12] tracking-[-0.02em]">{item.title}</h3>
+        {event && event.attendees.length > 0 ? <p className="text-[15px] text-muted-foreground">{attendeeSummary(event)}</p> : null}
+        <p
+          className={cn(
+            "pt-0.5 text-sm font-semibold",
+            item.status === "recording" ? "text-destructive-strong" : item.status === "needs-notes" ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {item.status === "needs-notes" ? <span className="ink-mark px-1 py-px">{statusLine(item)}</span> : statusLine(item)}
+        </p>
+      </div>
+      <div className="flex flex-col gap-2.5">
         {href ? (
-          <Button asChild size="sm">
+          <Button asChild className={PILL}>
             <Link href={href}>{item.status === "needs-notes" ? "Write the notes" : "Open the page"}</Link>
           </Button>
         ) : event ? (
           <>
-            <Button size="sm" onClick={() => onTakeNotes(false)}>
-              Take notes
+            <Button className={PILL} onClick={() => onTakeNotes(false)}>
+              Open the notepad
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => onTakeNotes(true)}>
-              <span className="h-2 w-2 rounded-full bg-destructive" aria-hidden />
+            <Button variant="secondary" className={PILL + " border-[1.5px] border-[var(--sidebar-edge)] font-semibold"} onClick={() => onTakeNotes(true)}>
+              <span className="h-[9px] w-[9px] rounded-full bg-destructive-strong" aria-hidden />
               Take notes and record
             </Button>
           </>
         ) : null}
         {event && !item.meeting ? <EventSettings orgId={orgId} event={event} /> : null}
         {event?.conferenceUrl ? (
-          <Button asChild size="sm" variant="quiet">
+          <Button asChild variant="quiet" className="h-10 self-start font-semibold">
             <a href={event.conferenceUrl} target="_blank" rel="noreferrer">
               <Video aria-hidden />
               Join
@@ -313,6 +358,8 @@ function Selected({
     </div>
   );
 }
+
+const PILL = "h-[46px] w-full rounded-full text-[15px] font-bold";
 
 const GENERAL = "builtin:general";
 
@@ -337,23 +384,24 @@ function EventSettings({ orgId, event }: { orgId: string; event: CalendarEvent }
     });
   if (prefs.isLoading) return null;
   return (
-    <div className="w-full space-y-2 border-y py-3">
-      <label className="flex items-center justify-between gap-3 text-sm">
-        Record automatically
+    <div className="w-full space-y-3.5 border-t pt-5">
+      <h4 className="text-base font-bold">For this meeting only</h4>
+      <label className="flex items-center justify-between gap-3 text-[15px]">
+        Record when it starts
         <input
           type="checkbox"
           role="switch"
           checked={records}
           onChange={(e) => save({ autoRecord: e.target.checked })}
-          className="h-4 w-4 accent-primary"
+          className="ink-switch"
         />
       </label>
-      <label className="flex items-center justify-between gap-3 text-sm">
+      <label className="flex items-center justify-between gap-3 text-[15px]">
         Notes template
         <select
           value={templateId}
           onChange={(e) => save({ templateId: e.target.value === GENERAL ? null : e.target.value })}
-          className="h-7 max-w-[160px] rounded-sm border border-input bg-transparent px-1.5 text-sm"
+          className="h-10 max-w-[170px] rounded-[10px] border-[1.5px] border-input bg-background px-2 text-[15px]"
         >
           {(templates.data ?? []).map((t) => (
             <option key={t.id} value={t.id}>

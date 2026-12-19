@@ -140,10 +140,30 @@ export function MeetingBar({
       {indicatorSlot && rec.phase === "recording"
         ? createPortal(<RecordingIndicator elapsedMs={rec.elapsedMs} />, indicatorSlot)
         : null}
+      {callEnded.ended ? (
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-2 text-[15px]">
+          <span>The call ended. Stop recording?</span>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              callEnded.dismiss();
+              void rec.stop();
+            }}
+          >
+            Stop recording
+          </Button>
+          <Button size="sm" variant="quiet" onClick={callEnded.dismiss}>
+            Keep recording
+          </Button>
+        </div>
+      ) : null}
       <div
         role="region"
         aria-label="Meeting"
-        className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-hover px-3 py-2 text-sm"
+        // KP-13: the canvas's control bar, dark ink, floating at the foot of
+        // the page so Stop and Enhance stay in reach while the notes grow.
+        className="ink-bar sticky bottom-5 z-20 mx-auto mb-5 mt-10 flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-[22px] py-2.5 pl-5 pr-2.5 text-[15px] shadow-[0_14px_34px_-10px_rgba(28,27,46,0.45)]"
       >
         <RecordControls
           rec={rec}
@@ -153,13 +173,12 @@ export function MeetingBar({
           onShareTab={setShareTab}
           onRecord={record}
         />
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-1.5">
           <Button
-            size="sm"
             variant="quiet"
             aria-pressed={transcriptOpen}
             onClick={onToggleTranscript}
-            className={cn(transcriptOpen && "bg-selected text-foreground")}
+            className={cn("h-11 rounded-[14px] px-3.5 font-semibold", transcriptOpen && "bg-selected text-foreground")}
           >
             <PanelRight aria-hidden />
             Transcript
@@ -180,24 +199,6 @@ export function MeetingBar({
           ) : null}
         </div>
       </div>
-      {callEnded.ended ? (
-        <div role="status" className="-mt-4 mb-6 flex flex-wrap items-center gap-2 px-3 text-sm">
-          <span>The call ended. Stop recording?</span>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              callEnded.dismiss();
-              void rec.stop();
-            }}
-          >
-            Stop recording
-          </Button>
-          <Button size="sm" variant="quiet" onClick={callEnded.dismiss}>
-            Keep recording
-          </Button>
-        </div>
-      ) : null}
       <ConsentDialog
         open={consentOpen}
         onOpenChange={setConsentOpen}
@@ -244,18 +245,18 @@ function RecordControls({
   if (rec.phase === "recording") {
     return (
       <>
-        <Button size="sm" variant="secondary" onClick={() => void rec.stop()}>
-          <Square className="fill-current" aria-hidden />
-          Stop
-        </Button>
-        <span className="inline-flex items-center gap-1.5 font-medium text-destructive">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-destructive" aria-hidden />
-          <span className="tabular-nums">{formatElapsed(rec.elapsedMs)}</span>
+        <span className="inline-flex items-center gap-2.5 text-[17px] font-bold">
+          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#f0676d]" aria-hidden />
+          <span className="tabular-nums">Recording {formatElapsed(rec.elapsedMs)}</span>
         </span>
         <LevelMeter level={rec.level} />
-        <span className="text-muted-foreground" aria-live="polite">
+        <span className="text-sm text-muted-foreground" aria-live="polite">
           {uploadLine(summary, rec.hasTabAudio, rec.deferred, rec.support.native !== null)}
         </span>
+        <Button className="ink-bar-action h-11 rounded-[14px] px-5 font-bold" onClick={() => void rec.stop()}>
+          <span className="h-[11px] w-[11px] rounded-[3px] bg-destructive-strong" aria-hidden />
+          Stop
+        </Button>
         {failedSeqs.length > 0 ? (
           <Button size="sm" variant="quiet" onClick={() => failedSeqs.forEach((s) => rec.retryChunk(s))}>
             <RotateCw aria-hidden />
@@ -323,13 +324,13 @@ function RecordControls({
   }
   return (
     <>
-      <Button size="sm" variant="secondary" onClick={onRecord} loading={rec.starting}>
-        <span className="h-2 w-2 rounded-full bg-destructive" aria-hidden />
+      <Button className="ink-bar-action h-11 rounded-[14px] px-5 font-bold" onClick={onRecord} loading={rec.starting}>
+        <span className="h-[9px] w-[9px] rounded-full bg-destructive-strong" aria-hidden />
         {rec.phase === "interrupted" ? "Resume" : "Record"}
       </Button>
       {rec.phase === "interrupted" ? (
         <>
-          <Button size="sm" variant="quiet" onClick={() => void rec.stop()}>
+          <Button variant="quiet" className="h-11 rounded-[14px] px-3.5 font-semibold" onClick={() => void rec.stop()}>
             <Square aria-hidden />
             Stop
           </Button>
@@ -337,18 +338,18 @@ function RecordControls({
         </>
       ) : null}
       {rec.support.tabAudio ? (
-        <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground touch:min-h-10 touch:gap-2">
+        <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground touch:min-h-10">
           <input
             type="checkbox"
             checked={shareTab}
             onChange={(e) => onShareTab(e.target.checked)}
-            className="h-3.5 w-3.5 accent-[rgb(var(--primary))] touch:h-5 touch:w-5"
+            className="h-4 w-4 accent-white touch:h-5 touch:w-5"
           />
           {rec.support.native ? "Include the call's audio" : "Share a tab's audio"}
         </label>
       ) : (
-        <span className="inline-flex items-center gap-1 text-faint">
-          <Mic className="h-3.5 w-3.5" aria-hidden />
+        <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+          <Mic className="h-4 w-4" aria-hidden />
           Microphone
         </span>
       )}
@@ -621,8 +622,7 @@ function EnhanceButton({
         </span>
       ) : null}
       <Button
-        size="sm"
-        variant="secondary"
+        className="ink-bar-action h-11 rounded-[14px] px-5 font-bold"
         disabled={!enabled}
         loading={running}
         onClick={() => void run(false)}
@@ -737,13 +737,13 @@ export function TranscriptPanel({
     );
   } else if (t.error && segments.length === 0 && !online) {
     body = (
-      <p className="p-4 text-sm text-faint" role="status">
+      <p className="px-6 py-4 text-[15px] text-faint" role="status">
         You&apos;re offline. The transcript comes once you&apos;re back online.
       </p>
     );
   } else if (t.error && segments.length === 0) {
     body = (
-      <div className="flex items-center gap-2 p-4 text-sm text-faint">
+      <div className="flex items-center gap-2 px-6 py-4 text-[15px] text-faint">
         Couldn&apos;t load the transcript.
         <Button size="sm" variant="secondary" onClick={t.reload}>
           Retry
@@ -752,7 +752,7 @@ export function TranscriptPanel({
     );
   } else if (segments.length === 0) {
     body = (
-      <p className="p-4 text-sm text-faint">
+      <p className="px-6 py-4 text-[15px] text-faint">
         {waiting.pending && !snap.recordingHere
           ? "The transcript is made once the recording reaches the server"
           : emptyLine(meeting.state, capturing, snap.status === "live")}
@@ -760,16 +760,16 @@ export function TranscriptPanel({
     );
   } else {
     body = (
-      <ol className="space-y-3 p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] text-sm leading-relaxed touch:text-[15px]">
+      <ol className="space-y-5 px-6 pb-[calc(env(safe-area-inset-bottom)+20px)] pt-2 text-[15.5px] leading-normal">
         {segments.map((s) => (
           <li
             key={s.seq}
             data-seq={s.seq}
-            className={cn("-mx-2 rounded-sm px-2 transition-colors duration-700", marked === s.seq && "bg-[rgba(234,179,8,0.2)]")}
+            className={cn("-mx-2 rounded-lg px-2 transition-colors duration-700", marked === s.seq && "bg-[var(--ink-mark)]")}
           >
-            <div className="flex items-baseline gap-2 text-xs text-faint">
-              <span className="font-mono tabular-nums">{formatStamp(s.startMs)}</span>
-              {s.speaker ? <span className="font-medium text-muted-foreground">{s.speaker}</span> : null}
+            <div className="mb-0.5 flex items-baseline gap-2.5 text-sm">
+              {s.speaker ? <span className="font-bold text-foreground">{s.speaker}</span> : null}
+              <span className="tabular-nums text-muted-foreground">{formatStamp(s.startMs)}</span>
             </div>
             <p className="text-foreground">{s.text}</p>
           </li>
@@ -790,8 +790,8 @@ export function TranscriptPanel({
       aria-label="Transcript"
       className="fixed inset-y-0 right-0 z-30 flex w-full max-w-[360px] flex-col border-l bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] shadow-float max-sm:max-w-none max-sm:border-l-0 lg:sticky lg:pt-0 lg:pr-0 lg:top-0 lg:z-auto lg:h-[calc(100dvh-44px)] lg:shadow-none"
     >
-      <div className="flex h-11 shrink-0 items-center gap-2 px-4">
-        <h2 className="shrink-0 text-sm font-medium">Transcript</h2>
+      <div className="flex h-14 shrink-0 items-center gap-2.5 pl-6 pr-3">
+        <h2 className="shrink-0 text-lg font-bold">Transcript</h2>
         {status ? <LiveStatus text={status.text} tone={status.tone} /> : null}
         <Button size="icon" variant="quiet" aria-label="Close transcript" onClick={onClose} className="ml-auto shrink-0">
           <X aria-hidden />
@@ -829,15 +829,15 @@ function LiveStatus({ text, tone }: { text: string; tone: "live" | "wait" | "off
       role="status"
       title={text}
       className={cn(
-        "inline-flex min-w-0 items-center gap-1.5 text-xs",
-        tone === "live" ? "font-medium text-destructive" : "text-faint",
+        "inline-flex min-w-0 items-center gap-1.5 text-sm",
+        tone === "live" ? "font-bold text-destructive-strong" : "text-muted-foreground",
       )}
     >
       <span
         aria-hidden
         className={cn(
-          "h-1.5 w-1.5 shrink-0 rounded-full",
-          tone === "live" && "animate-pulse bg-destructive",
+          "h-2 w-2 shrink-0 rounded-full",
+          tone === "live" && "animate-pulse bg-destructive-strong",
           tone === "wait" && "bg-[var(--muted-foreground)] opacity-60",
           tone === "off" && "border border-[var(--muted-foreground)] opacity-60",
         )}
