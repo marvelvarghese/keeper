@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-14
+spec:
+  goal: "All pages and quick find in the design canvas's layout."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-14.TaskContract.yaml"
+  doneWhen:
+    - "All pages has the canvas's header, New page pill, 44px filter and section controls, segmented Show, a dark selection bar and 52px rows"
+    - "quick find has the canvas's 21px field, Close, filter pills, 44px rows and key hints"
+    - "checked signed in on stage in light and dark"
+  gates: []

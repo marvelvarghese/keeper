@@ -45,6 +45,7 @@ file is its record until one is written.
 | KP-11 | #87 | Home and New note in the 2026-12-17 design canvas's ink palette, scoped under `.ink` |
 | KP-12 | | The ink palette as the app's own tokens, light and dark; the sidebar restyled, layout kept |
 | KP-13 | | Meetings and the meeting page in the canvas's layout: the week, waiting for notes, the floating ink control bar, the transcript |
+| KP-14 | | All pages and quick find in the canvas's layout |
 
 ### KP-10 as built
 
@@ -123,6 +124,18 @@ file is its record until one is written.
   bold speakers and 15.5px text.
 - **Not built:** the canvas's Enhanced / My notes switch, which needs the
   enhanced notes kept apart from the member's own; a later task.
+
+### KP-14 as built
+
+- **All pages:** the workspace line above a 50px title, New page as an ink
+  pill, a 44px filter field, Show as a segmented control (white chip on a
+  quiet fill), a 44px Section select. The selection toolbar is the dark ink
+  bar with its buttons on `#34324f`. Rows are 52px with semibold titles; a
+  selected row takes the sidebar's ground.
+- **Quick find:** a 700px dialog with 22px corners, a 21px field, Close
+  beside it on every screen, the canvas's filter pills (ink when chosen),
+  44px rows with 20px icons, and the key hints underneath (not on phones).
+  `ui/command.tsx` changed with it; quick find is its only user.
 
 ## Departures from the design
 

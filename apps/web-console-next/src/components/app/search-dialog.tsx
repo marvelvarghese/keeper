@@ -44,7 +44,7 @@ export function SearchDialog({
         hideClose
         aria-describedby={undefined}
         className={cn(
-          "top-[12dvh] block max-w-[620px] translate-y-0 gap-0 overflow-hidden p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
+          "top-[12dvh] block max-w-[700px] translate-y-0 gap-0 overflow-hidden rounded-[22px] p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
           // A phone (KG-18): the whole screen, the field at the top under the
           // status bar, the results down to the home indicator.
           "max-md:top-0 max-md:flex max-md:h-dvh max-md:max-h-none max-md:w-screen max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]",
@@ -54,17 +54,19 @@ export function SearchDialog({
         {/* The results come from the source already matched; cmdk only moves
             the selection. */}
         <CommandRoot shouldFilter={false} label="Search" className="max-md:min-h-0 max-md:flex-1">
-          <div className="flex items-center gap-2 border-b px-3">
-            <Search className="h-[18px] w-[18px] shrink-0 text-faint" aria-hidden />
+          <div className="flex items-center gap-3 border-b py-2 pl-[22px] pr-3.5">
+            <Search className="h-[22px] w-[22px] shrink-0 text-muted-foreground" aria-hidden />
             <CommandInput
               value={query}
               onValueChange={setQuery}
               placeholder={`Search ${workspace.name}`}
             />
-            <DialogClose className="-mr-1 h-10 shrink-0 rounded-sm px-2 text-[15px] text-primary md:hidden">Cancel</DialogClose>
+            <DialogClose className="h-11 shrink-0 rounded-[10px] px-2.5 text-sm font-semibold text-muted-foreground hover:bg-hover hover:text-foreground">
+              Close
+            </DialogClose>
           </div>
           {/* KG-30: narrow the results to pages or meetings. */}
-          <div role="group" aria-label="Show" className="flex gap-1 border-b px-3 py-1.5">
+          <div role="group" aria-label="Show" className="flex gap-1 px-[18px] pb-1.5 pt-2.5">
             {SEARCH_KINDS.map((k) => (
               <button
                 key={k.id}
@@ -72,8 +74,8 @@ export function SearchDialog({
                 aria-pressed={kind === k.id}
                 onClick={() => setKind(k.id)}
                 className={cn(
-                  "h-6 rounded-sm px-2 text-xs",
-                  kind === k.id ? "bg-selected font-medium text-foreground" : "text-muted-foreground hover:bg-hover hover:text-foreground",
+                  "h-[34px] rounded-[9px] px-3 text-sm font-semibold transition-colors",
+                  kind === k.id ? "bg-primary text-primary-foreground" : "bg-selected text-muted-foreground hover:text-foreground",
                 )}
               >
                 {k.label}
@@ -118,8 +120,24 @@ export function SearchDialog({
               </CommandItem>
             ))}
           </CommandList>
+          {/* The canvas's key hints; a phone has no keyboard to hint at. */}
+          <p className="flex flex-wrap gap-x-[18px] gap-y-1.5 border-t px-[22px] py-3 text-[13px] text-muted-foreground max-md:hidden">
+            <span>
+              <Kbd>Up</Kbd> <Kbd>Down</Kbd> to move
+            </span>
+            <span>
+              <Kbd>Enter</Kbd> to open
+            </span>
+            <span>
+              <Kbd>Esc</Kbd> to close
+            </span>
+          </p>
         </CommandRoot>
       </DialogContent>
     </Dialog>
   );
+}
+
+function Kbd({ children }: { children: React.ReactNode }) {
+  return <kbd className="rounded-[5px] bg-selected px-1.5 py-px font-sans text-xs font-semibold">{children}</kbd>;
 }
