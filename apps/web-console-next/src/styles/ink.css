@@ -1,62 +1,11 @@
 /*
- * Ink (KP-10): the palette of the 2026-12-17 design canvas, for Home and New
- * note. Ink on white, one soft highlighter yellow for what is new or
- * suggested, and red only where something records. Scoped under `.ink`, the
- * way `.mz` scopes the public pages: it sets the app's own variables again,
- * so the classes inside (text-foreground, border-input, bg-primary, …) take
- * the canvas's values and every other screen keeps its own.
+ * Ink: two pieces the design canvas draws that the app's tokens alone do not
+ * (KP-11, KP-12). The palette itself is the app's (styles/globals.css):
+ * `.ink` on Home and New note is kept as a marker and sets nothing.
  */
 
-.ink {
-  --foreground: #1c1b2e;
-  --muted-foreground: #5c5a72;
-  /* Quieter text (empty states, placeholders); 4.5:1 on white. */
-  --faint: #77758f;
-  /* Hairlines between parts. */
-  --border: #eae9f1;
-  /* Field outlines: 3:1 on white, as a control's edge needs. */
-  --input: #8e8ca6;
-  --hover: #f6f6fa;
-  --selected: #efeff5;
-  --primary: 28 27 46;
-  --primary-foreground: 255 255 255;
-  --ring: 63 59 125;
-  --radius: 10px;
-  --font-sans: "Familjen Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
-
-  /* The highlighter: what is new since you last looked, and the suggestion. */
-  --ink-mark: #faefa6;
-  --ink-mark-edge: #c2b24a;
-  --ink-late: #b4232b;
-  --ink-late-bg: #fdecec;
-
-  font-family: var(--font-sans);
-  color: var(--foreground);
-}
-
-.dark .ink {
-  /* Native checkboxes and radios draw dark, not as white squares. */
-  color-scheme: dark;
-  --foreground: #e9e8f2;
-  --muted-foreground: #a9a7bf;
-  --faint: #8f8da7;
-  --border: rgba(255, 255, 255, 0.09);
-  --input: #6e6c86;
-  --hover: rgba(255, 255, 255, 0.05);
-  --selected: rgba(255, 255, 255, 0.09);
-  --primary: 233 232 242;
-  --primary-foreground: 28 27 46;
-  --ring: 165 160 230;
-
-  /* A dimmed highlighter keeps light text readable on it. */
-  --ink-mark: rgba(250, 239, 166, 0.24);
-  --ink-mark-edge: rgba(250, 239, 166, 0.5);
-  --ink-late: #ff8a8f;
-  --ink-late-bg: rgba(255, 99, 105, 0.14);
-}
-
 /* The highlighter on text: rounded, and kept whole across a line break. */
-.ink .ink-mark {
+.ink-mark {
   background: var(--ink-mark);
   border-radius: 4px;
   -webkit-box-decoration-break: clone;
@@ -64,7 +13,7 @@
 }
 
 /* A switch, as the canvas draws it, from a native checkbox (role="switch"). */
-.ink .ink-switch {
+.ink-switch {
   appearance: none;
   -webkit-appearance: none;
   position: relative;
@@ -77,7 +26,7 @@
   cursor: pointer;
   transition: background-color 120ms;
 }
-.ink .ink-switch::before {
+.ink-switch::before {
   content: "";
   position: absolute;
   top: 3px;
@@ -88,22 +37,22 @@
   background: #fff;
   transition: transform 120ms;
 }
-.ink .ink-switch:checked {
+.ink-switch:checked {
   background: rgb(var(--primary));
 }
-.ink .ink-switch:checked::before {
+.ink-switch:checked::before {
   transform: translateX(18px);
 }
-.dark .ink .ink-switch:checked::before {
+.dark .ink-switch:checked::before {
   background: rgb(var(--primary-foreground));
 }
-.ink .ink-switch:focus-visible {
+.ink-switch:focus-visible {
   outline: 2px solid rgb(var(--ring));
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ink .ink-switch,
-  .ink .ink-switch::before {
+  .ink-switch,
+  .ink-switch::before {
     transition: none;
   }
 }

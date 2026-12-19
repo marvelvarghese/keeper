@@ -1,8 +1,6 @@
 "use client";
 
 import * as React from "react";
-import "@fontsource-variable/familjen-grotesk";
-import "@/styles/ink.css";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthUser } from "@saas/contracts/auth";
