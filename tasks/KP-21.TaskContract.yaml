@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-21
+spec:
+  goal: "A meeting page's title on a phone is the canvas's 28px, as the 'Phone, recording' artboard draws it; checking KP-19 on stage found it at 32px."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-21.TaskContract.yaml"
+  doneWhen:
+    - "under 768px a meeting page's title is 28px bold with a 1.1 line height and -0.02em tracking; other pages keep 32px"
+    - "wide screens keep KP-18's 42px meeting title"
+    - "measured on stage at 390x844"
+  gates: []
