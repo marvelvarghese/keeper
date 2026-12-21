@@ -35,4 +35,6 @@ meeting page, the week, search, Settings, the sidebar, the top bar, All
 pages, trash, first-run setup). The 2026-12-17 canvas replaced it: the
 sidebar and top bar became the rail, and the page, Settings, trash and
 first-run boards were not redrawn, which is why design.md §8 specifies them.
+The owner then kept the sidebar instead of the rail (2026-12-19): every board
+here draws the rail, and design.md §6 says how each sits beside the sidebar.
 It is not copied here.

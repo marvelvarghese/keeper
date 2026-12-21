@@ -4,34 +4,33 @@ metadata:
   name: keeper-ink
   key: KI
 spec:
-  title: "Memorize in its own colours: the canvas made the app's look"
-  summary: "The 2026-12-17 design canvas becomes the whole app's look: its ink, highlighter and Familjen Grotesk tokens replace the grey Notion-style tokens everywhere, an icon rail replaces the sidebar, every drawn screen is built to its board and every undrawn screen follows the same rules, in light and dark, at desktop and phone widths, at WCAG AA."
+  title: "Memorize in its own colours: every screen laid out to the canvas"
+  summary: "keeper-core KP-11 and KP-12 (#87, #88) made the 2026-12-17 design canvas's palette and type the app's and restyled the sidebar, which the owner kept instead of the canvas's icon rail. This epic finishes the palette, puts the work on the canvas's card beside the sidebar, builds every drawn screen to its board and every undrawn screen to the same rules, in light and dark, on desktop and phones, at WCAG AA."
   state: backlog
   milestones:
-    - name: "KI1 — one palette"
+    - name: "KI1 — the palette finished"
       exitCriteria:
-        - "every colour in the app comes from a token, and a test fails if a retired grey or blue value comes back"
-        - "on stage every screen shows the canvas's ink, highlighter and Familjen Grotesk in light and dark, and no screen keeps a .ink scope"
-        - "a test computes the contrast of every token pair the design lists and all meet AA"
-      tasks: [KI-1, KI-2]
-    - name: "KI2 — the rail"
+        - "the canvas palette, Familjen Grotesk and the restyled sidebar are on stage (done by keeper-core KP-12, #88)"
+        - "no colour literal remains in the app outside its style files, and a test fails if one or a retired grey or blue value comes back"
+        - "a test computes every token pair design.md lists and all meet AA in light and dark; the faint text, highlighter edge and focus ring are fixed"
+      tasks: [KI-1]
+    - name: "KI2 — the card"
       exitCriteria:
-        - "on stage the sidebar is gone: the rail (mark, plus, Home, Meetings, Pages, Find, account) frames every workspace screen on a white card"
-        - "under 720px a bottom tab bar replaces the rail, and the page tree, pinned pages, trash, settings, invite and the workspace switch are each reachable in two taps or fewer"
-        - "the page tree panel shows on All pages and on pages, with drag and drop still working"
-      tasks: [KI-3, KI-4]
+        - "on stage every workspace screen sits on the canvas's white card beside the sidebar, with the top bar inside the card"
+        - "on phones the drawer stays and the top bar has a New note button"
+      tasks: [KI-2]
     - name: "KI3 — the drawn screens"
       exitCriteria:
-        - "Home, New note, Find, All pages, Meetings, the meeting page and Sign in match their boards on stage at 1440px and their phone boards at 390px"
+        - "Home, New note, Find, All pages, Meetings, the meeting page and Sign in match their boards in the sidebar frame at 1440px and their phone boards at 390px"
         - "every board element either binds to served data or was cut, as design.md says, and nothing on screen is sample text"
-      tasks: [KI-5, KI-6, KI-7, KI-8, KI-9, KI-10]
+      tasks: [KI-3, KI-4, KI-5, KI-6, KI-7, KI-8]
     - name: "KI4 — the undrawn screens"
       exitCriteria:
         - "the page editor, Settings, trash, invitations, welcome, create workspace, the dialogs, toasts and the desktop and phone app windows follow the new language"
-        - "no screen in the app still has the old geometry (240px sidebar rows, 4px rows, blue accent)"
-      tasks: [KI-11, KI-12, KI-13, KI-14]
+        - "no screen in the app still has the old geometry"
+      tasks: [KI-9, KI-10, KI-11, KI-12]
     - name: "KI5 — checked and closed"
       exitCriteria:
         - "an accessibility audit of every screen, light and dark, at 1440px and 375px, has no open AA failure"
         - "every screen was checked signed in on stage in light and dark at desktop and 375px, recorded in IMPLEMENTATION-STATUS.md, and STATE.md and ui-brief.md describe the app as built"
-      tasks: [KI-15, KI-16]
+      tasks: [KI-13, KI-14]

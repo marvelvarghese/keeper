@@ -3,16 +3,16 @@ kind: TaskContract
 metadata:
   name: KI-9
 spec:
-  goal: "The meeting page matches its board: the card bar, the meta line, the recording pill at the bottom and the transcript aside, and the phone recording screen."
+  goal: "The page editor follows the new language: column, type, links, code, callouts, covers, menus and banners, in light and dark."
   affects:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
     - tasks/KI-9.TaskContract.yaml
   doneWhen:
-    - "the meeting page shows the card bar, the 42px title and 'Today, 15:30, with …' from the meeting's calendar event or start time"
-    - "recording, ready and enhanced show in one pill at the bottom: time, level, upload line, Stop; template and Enhance notes; Record more"
-    - "the transcript aside shows Live, speakers and times, and Enhance's time links render as accent chips that open that line"
-    - "at 375px a My notes / Transcript switch, the live line card and a 52px Stop replace the aside, and the tab bar hides"
-    - "a meeting recorded and enhanced on stage works end to end in light and dark"
+    - "a page shows the card bar, the 42px title, 17px body and h1 28, h2 22, h3 18 headings in a 760px column"
+    - "BlockNote's slash menu, formatting toolbar, link popover and side menu use the menu style of design.md section 3.7 in both themes"
+    - "code blocks, callouts, quotes, to-dos, links and the text selection use the tokens; the six cover presets are re-tinted"
+    - "the trashed and schema banners are one line with one button"
+    - "drag a block, add a cover and an icon, and type with the slash menu on stage in light and dark"
   gates: []

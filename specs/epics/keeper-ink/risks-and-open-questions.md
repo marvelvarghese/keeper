@@ -4,15 +4,15 @@ Each entry is a letter, a title, and a state: **RISK** (open, with a
 mitigation), **RESOLVED** (decided; say what and why), **ACCEPTED** (a cost we
 carry knowingly), **OPEN** (the owner's call; says who decides).
 
-## KI-A — Does the rail replace the page tree entirely? (OPEN, the owner)
+## KI-A — The rail or the sidebar (RESOLVED, the owner, 2026-12-19)
 
-The canvas never draws the sidebar; it draws a page tree beside Pages and the
-meeting page only (the Pages and Meeting boards), and none on Home or
-Meetings. design.md §6.2 keeps the tree in that panel, toggled with `cmd-\`,
-because nesting and drag-to-nest have no other home. The owner may instead
-want the tree gone (All pages and breadcrumbs only), or on every screen. Also
-asked here: the UI word "Favorites" becomes **Pinned** (the boards' word);
-the API keeps "favorites". Until answered, KI-4 builds §6.2.
+Every board draws an icon rail, and the Pages and Meeting boards a page-tree
+column beside it. The owner kept the sidebar's layout, page tree included, and
+did not want the rail; #88 (KP-12) restyled the sidebar to the rail's look
+instead. design.md §6 places each drawn screen's card beside the sidebar, and
+keeps the phone drawer (§6.4) with a New note button in the phone top bar.
+The boards' word "Pinned" / "Pin" for favourites is adopted only if the owner
+asks; until then the app says Favorites.
 
 ## KI-B — Board lines the taste rule cuts (OPEN, the owner)
 
@@ -24,45 +24,50 @@ time links, and the transcript's "Following the latest…". It keeps: Home's
 legend ("Highlighted is new since you last looked. Updated 2 minutes ago.",
 because colour needs a key), Find's key hints (desktop only), and sign-in's
 "Enter your email and we'll send a six-digit code. No password to remember."
-plus its foot line (the only places the app says there is no password and that
-signing in makes an account). The owner decides whether to keep or cut each.
+plus its foot line. The owner decides whether to keep or cut each.
 
 ## KI-C — The landing page's palette (OPEN, the owner)
 
-`/` keeps the `.mz` lilac and electric-indigo palette (`#4B3BF5`), which the
-canvas does not use. After KI-10, the landing page is the only screen not in
-the ink palette, and it links straight into a sign-in that is. Moving it is a
-separate piece of work (it is marketing, not the app); the owner decides
+`/` keeps the `.mz` lilac and electric-indigo palette (`#4B3BF5`). After KI-8
+moves sign-in off `.mz`, the landing page is the only screen not in the ink
+palette. Moving it is marketing work outside this epic; the owner decides
 whether and when.
 
 ## KI-D — Red for the final delete (OPEN, the owner)
 
-The canvas says red only for recording and late. design.md §5.1 allows one
-more use: the confirming button of an irreversible delete, as `--late` text
-on `--late-soft` (never a red fill). The alternative is no red at all, with
-the words alone carrying the warning.
+The canvas says red only for recording and late; #88's comment adds
+"destructive". design.md §5.1 narrows that to the confirming button of an
+irreversible delete, as `--ink-late` text on `--ink-late-bg`, never a red
+fill. The alternative is no red at all, the words alone carrying the warning.
 
-## KI-E — The mark on the rail in accent (OPEN, the owner)
+## KI-E — The app icon in ink, not accent (OPEN, the owner)
 
-The rail's mark is drawn in the accent `#3F3B7D` (board), while sign-in, the
-favicon and the PWA icon have been ink (`#37352F` today). design.md §4 makes
-the favicon and app icons accent too, so the app's icon matches the mark the
-member sees inside. The owner may prefer ink icons (the mark as text colour)
-and accent only on the rail.
+The boards colour the mark accent `#3F3B7D`, but only on the rail, which is
+not built. design.md §4 makes the favicon and PWA icons ink `#1C1B2E`
+(replacing the retired `#37352F`). The owner may prefer the accent.
 
-## KI-F — Contrast forced value changes (RESOLVED)
+## KI-F — The dark card is darker than the dark ground (OPEN, the owner)
+
+#88's dark set puts the card at `#181720` and the sidebar (the ground) at
+`#1E1D28`, so in dark mode the card reads as a recess rather than a sheet on
+paper. Every text pair still meets AA (design.md §11.1). The alternative
+swaps them (ground `#181720`, card `#1E1D28`). KI-2 builds the card on #88's
+values unless the owner says otherwise.
+
+## KI-G — Contrast forced value changes (RESOLVED)
 
 Computed in design.md §11.1–§11.2. `--faint` `#77758F` measured 4.44:1 on
-white (KP-11's comment said 4.5:1) and becomes `#6F6D87`; the highlighter
-legend's edge `#C2B24A` (2.15:1) becomes `#9C8B2E`; the week's "Coming up"
-outline `#BDBBD3` (1.87:1) becomes `--input`; the focus ring goes from 60%
-alpha to full strength. Muted text never sits on the dark highlighter and
-fields never on the ground. The test in KI-2 keeps these true.
+white (#88's comment says 4.5:1) and becomes `#6F6D87`; `--ink-mark-edge`
+`#C2B24A` (2.15:1) becomes `#9C8B2E`; the week's "Coming up" outline
+`#BDBBD3` (1.87:1) becomes `--input`; the focus ring goes from 60% (3.32:1,
+passing narrowly) to full strength; dark `--destructive-foreground` leaves the
+old grey. Muted text never sits on the dark highlighter and fields never on
+the light ground. KI-1's contrast test keeps these true.
 
-## KI-G — Data the boards show that the API does not serve (RESOLVED: cut or client-side)
+## KI-H — Data the boards show that the API does not serve (RESOLVED: cut or client-side)
 
 - "Highlighted is new since you last looked": served in part (the brief),
-  completed client-side (KI-5, `lib/seen-brief.ts` in `localStorage`, wiped at
+  completed client-side (KI-3, `lib/seen-brief.ts` in `localStorage`, wiped at
   sign-out). Two devices each keep their own "last looked". ACCEPTED.
 - Recent pages' section name: cut (recents carry no top-level page).
 - Composer reasons from page content: cut (suggestions read titles).
@@ -72,43 +77,28 @@ fields never on the ground. The test in KI-2 keeps these true.
 - Enhance's Undo: cut until keeper-collab KC2 (version history).
 - The Enhanced / My notes tabs: cut on desktop (one document).
 
-## KI-H — One palette flip touches every screen at once (RISK)
+## KI-I — Literals #88 left behind (RISK)
 
-KI-2 changes every screen in one merge. A component with a hard-coded colour
-that KI-1 missed would show the old grey or blue beside the new ink.
-Mitigation: KI-1's literal test (it fails on any colour literal outside
-`src/styles/`), KI-2's signed-in pass of every route on stage in both themes
-before merge, and a revert of KI-2 alone restores the old look (KI-1 changes
-no value).
+#88 changed token values; a component with a hard-coded colour still shows
+the old grey or blue (the editor's CSS, the favicon, `theme-color`, covers).
+Mitigation: KI-1's literal test fails on any colour literal outside
+`src/styles/` and an allow-list, and KI-1 checks the editor, covers and code
+blocks on stage in both themes.
 
-## KI-I — BlockNote and Mantine resist restyling (RISK)
+## KI-J — BlockNote and Mantine resist restyling (RISK)
 
-The editor's menus are Mantine 8.3 components (React 19 RC pin; keeper-core
-"The editor runs BlockNote 0.57 with Mantine 8.3"). Their colours come from
-Mantine's CSS variables and BlockNote's theme object, not from our tokens.
-Mitigation: `page-editor.tsx` passes BlockNote only `"light"` or `"dark"`
-today; KI-1 gives it a theme object built from CSS variables; KI-11 overrides the Mantine variables under the
-editor's root only, and checks the slash menu, formatting toolbar, link
-popover, side menu and table handles in both themes.
+The editor's menus are Mantine 8.3 components (React 19 RC pin). Their
+colours come from Mantine's CSS variables and BlockNote's theme, not from our
+tokens; `page-editor.tsx` passes BlockNote only `"light"` or `"dark"`.
+Mitigation: KI-1 gives BlockNote a theme object built from CSS variables;
+KI-9 overrides the Mantine variables under the editor's root only, and checks
+the slash menu, formatting toolbar, link popover, side menu and table handles
+in both themes.
 
-## KI-J — Familjen Grotesk's weight and metrics (RISK)
+## KI-K — The card at narrow desktop widths (RISK)
 
-One variable font for all UI text adds a font file to first paint and
-changes line heights everywhere at once. Mitigation: self-hosted through
-`@fontsource-variable/familjen-grotesk` (already bundled), `font-display:
-swap`, preloaded in `app/layout.tsx`, latin subset; the service worker
-precaches it (KN-2) so offline first paint keeps it. KI-2 checks the editor's
-caret and block handles still line up with the new line heights.
-
-## KI-K — Navigation change surprises members (ACCEPTED)
-
-Everyone loses the sidebar in one merge (KI-3). The rail is labelled, the
-account menu holds what the sidebar's foot held, and design.md §6.5 maps every
-old place to its new one. No in-app announcement (the owner's taste: no
-helper copy).
-
-## KI-L — The pages panel and the card at 720–1100px (RISK)
-
-Rail (84) + panel (228) + card leaves under 400px for the card at 720px.
-Mitigation: the panel starts hidden below 1100px and opens over the card
-(§6.2); KI-4 checks 768, 1024 and 1280 widths.
+The sidebar (240) plus the card's 10px margins leave about 500px for the card
+at 768px; boards drawn at 1440px (Meetings' week and aside, the meeting page's
+transcript aside) will not fit. Mitigation: each screen task states its
+breakpoints (the week scrolls inside itself, the asides drop below the main
+column under 1100px) and checks 768, 1024 and 1280.

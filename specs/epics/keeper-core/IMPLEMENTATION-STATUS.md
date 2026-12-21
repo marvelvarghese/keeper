@@ -103,7 +103,8 @@ file is its record until one is written.
   semibold, the current row a white card with a faint edge, New note as an
   ink pill, and the waiting-for-notes count in the highlighter, not red.
 - **Not changed here:** the public pages keep `.mz`; screen layouts beyond
-  colour are KP-13 to KP-15.
+  colour are planned in detail as epic keeper-ink (KI, `specs/epics/keeper-ink/`),
+  whose spec lands as KP-13.
 
 ## Departures from the design
 

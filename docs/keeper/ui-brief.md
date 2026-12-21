@@ -10,11 +10,11 @@ now. The epic that moves the app to it is
 detail, the computed contrast and the reasons, and its
 [`design/`](../../specs/epics/keeper-ink/design/) folder holds the boards.
 
-**Until keeper-ink finishes**, screens it has not migrated keep the old
-tokens. Never half-convert a screen: a task that touches a screen keeper-ink
-has not reached keeps that screen's current look whole, or takes the whole
-screen to this language. Colours and type change for the whole app at once
-(KI-2), never for part of a screen.
+The palette and type are already the whole app's (keeper-core KP-12, #88).
+**Until keeper-ink finishes**, screens it has not laid out keep their current
+layout. Never half-convert a screen: a task that touches a screen keeper-ink
+has not reached keeps that screen's current layout whole, or takes the whole
+screen to this language in one change.
 
 The repository and its packages still say "keeper"; everything a member sees
 says Memorize.
@@ -31,53 +31,58 @@ says Memorize.
 
 ## Colour
 
-| Role | Light | Dark |
-|---|---|---|
-| Ground (behind the card; the rail) | `#F4F4F8` | `#121120` |
-| Card (the work; dialogs; phone screens) | `#FFFFFF`, 1px `#DEDDE8`, radius 26 | `#1B1A2B`, `rgba(255,255,255,.12)` |
-| Aside (side panels in the card) | `#FAFAFC` | `#1F1E30` |
-| Hairline | `#EAE9F1` | `rgba(255,255,255,.09)` |
-| Ink (text, primary buttons, pills) | `#1C1B2E` | `#E9E8F2` (pills `#2B2A4A`) |
-| Ink 2 (action labels) | `#474560` | `#C9C7DB` |
-| Muted (dates, places, headers) | `#5C5A72` | `#A9A7BF` |
-| Faint (placeholders, empty states) | `#6F6D87` | `#8F8DA7` |
-| Field outline | `#8E8CA6` | `#6E6C86` |
-| Hover / selected | `#F6F6FA` / `#EFEFF5` | `rgba(255,255,255,.05)` / `.09` |
-| Accent (focus, links in text, today, time chips, the mark) | `#3F3B7D`, soft `#EDECF5` | `#A5A0E6`, soft `rgba(165,160,230,.18)` |
-| Highlighter (new, suggested, needs notes) | `#FAEFA6`, edge `#9C8B2E` | `rgba(250,239,166,.24)` |
-| Recording, late | dot `#CD2B31`, text `#B4232B` on `#FDECEC` | `#FF6369`, `#FF8A8F` |
+The tokens are in `apps/web-console-next/src/styles/globals.css`; use their
+names, never a literal colour in a component.
+
+| Role | Token | Light | Dark |
+|---|---|---|---|
+| Ground (the sidebar, behind the card) | `--sidebar` | `#F4F4F8` | `#1E1D28` |
+| Card (the work, dialogs, phone screens) | `--card`, `--background` | `#FFFFFF`, 1px `--sidebar-edge` `#DEDDEA`, radius 26 | `#181720` |
+| Aside (side panels in the card) | `--aside` | `#FAFAFC` | `#1E1D28` |
+| Hairline | `--border` | `#EAE9F1` | `rgba(255,255,255,.09)` |
+| Ink (text, primary buttons) | `--foreground`, `--primary` | `#1C1B2E` | `#E9E8F2` |
+| Ink 2 (action labels) | `--ink-2` | `#474560` | `#C9C7DB` |
+| Muted (dates, places, headers) | `--muted-foreground` | `#5C5A72` | `#A9A7BF` |
+| Faint (placeholders, empty states) | `--faint` | `#6F6D87` | `#8F8DA7` |
+| Field outline | `--input` | `#8E8CA6` | `#6E6C86` |
+| Hover / selected | `--hover` / `--selected` | `#F6F6FA` / `#EFEFF5` | `rgba(255,255,255,.05)` / `.09` |
+| Toast, recording bar, selection toolbar | `--toast` | `#1C1B2E` | `#2C2B3C` |
+| Accent (focus, links in a sentence, today, time chips) | `--ring`, `--accent-soft` | `#3F3B7D`, `#EDECF5` | `#A5A0E6`, `rgba(165,160,230,.18)` |
+| Highlighter (new, suggested, needs notes) | `--ink-mark`, `--ink-mark-edge` | `#FAEFA6`, `#9C8B2E` | `rgba(250,239,166,.24)`, `.5` |
+| Recording, late | `--recording`, `--ink-late`, `--ink-late-bg` | `#CD2B31`; `#B4232B` on `#FDECEC` | `#FF6369`; `#FF8A8F` |
 
 Rules: buttons are ink, not accent. Red is only for recording and late (and
 the text of the final button of an irreversible delete). Yellow is only the
 highlighter, and text on it is always ink. Colour is never the only cue: every
 status is also a word, every highlight also weight 500 and a hidden label.
-Use the token names (`globals.css`), never a literal colour in a component.
 
 ## Type
 
-Familjen Grotesk, 400/500/600/700; mono only in code. Screen title 50px 700
+Familjen Grotesk (loaded once, since #88), 400/500/600/700; mono only in code. Screen title 50px 700
 (phone 34); page title 42px 700 (phone 28); greeting 34px; section heading
 20px 700; lead 19px/1.55; page body 17px/1.6; row title 16px 600; UI 15px;
-secondary 14px; labels 13px 600; rail and tab labels 12px 600. Titles −0.02
+sidebar rows 14px 600; secondary 14px; labels 13px 600. Titles −0.02
 to −0.025em. Times and counts tabular.
 
 ## The frame
 
-- **Rail** (≥720px), 84px on the ground: the mark (34px, accent, to Home), a
-  44px ink circle plus (New note), Home, Meetings, Pages, Find (68px items,
-  22px icon over a 12px label; current = white fill, hairline ring, weight
-  700, `aria-current`), and the account circle at the bottom (menu:
-  workspaces, Create workspace, Settings, Invite members for admins, Install
-  app, Log out).
-- **Card**: everything a screen draws, on white, radius 26, 10px from the
-  window's edges. Pages and meetings have a 56px bar in the card: breadcrumb,
-  save state, Pin, More.
-- **Pages panel**, 228px beside Pages and pages only: workspace switcher,
-  All pages, Pinned, the tree (34px rows), Trash. `cmd-\` toggles it.
-- **Phones (<720px)**: no ground; a bottom tab bar (Home, Meetings, a centre
-  New note capsule, Pages, Find) above the safe area; the account circle in
-  each screen's header; dialogs are full-screen sheets.
-- Shortcuts: `cmd-K` Find, `cmd-\` pages panel, `cmd-,` Settings.
+- **The sidebar stays** (owner, 2026-12-19; not the canvas's icon rail), as
+  #88 restyled it: 240px on the ground; the workspace switcher; New note as an
+  ink pill; Search, Home, New meeting, Meetings; Favorites and the page tree;
+  Trash; Settings, Invite members. Rows 34px, 10px corners, 14px 600 muted;
+  the current row a white card with a hairline ring, ink, weight 700 and
+  `aria-current`. The waiting-for-notes count is in the highlighter.
+  Collapses with `cmd-\`.
+- **The card**: everything a screen draws, on white, radius 26, a 1px
+  `--sidebar-edge` outline, 10px from the window's edges, beside the sidebar.
+  Pages and meetings have a 56px bar in the card: breadcrumb, save state,
+  favourite star, More.
+- The canvas's boards draw a rail; build each board's card to the right of
+  the sidebar instead (keeper-ink design.md §6.3).
+- **Phones (<768px)**: no card; the drawer stays; the top bar has ☰ on the
+  left and an ink New note button on the right; dialogs are full-screen
+  sheets.
+- Shortcuts: `cmd-K` Search, `cmd-\` the sidebar, `cmd-,` Settings.
 
 ## Parts
 
@@ -96,7 +101,7 @@ to −0.025em. Times and counts tabular.
   track, chosen segment white with a slight lift.
 - **Status words**: Late, Recording, Live, Needs notes, Suggested; 13px,
   as design.md §3.5 draws them. No counts on navigation.
-- **Pills**: the recording bar, the selection toolbar and toasts are ink pills
+- **Toasts**: the recording bar, the selection toolbar and toasts are ink pills
   (radius 18–22, one line, at most two buttons), bottom-centre, `role="status"`
   for toasts.
 - **Dialogs**: radius 22, 64–96px from the top, ink overlay at 38%, a one-line
@@ -113,9 +118,9 @@ to −0.025em. Times and counts tabular.
   holds them.
 - Focus: a 2px solid accent outline with a 2px offset on every control, never
   removed; dialogs trap focus and return it.
-- Targets 44×44 on touch and under 720px.
+- Targets 44×44 on touch and under 768px.
 - Real buttons and links; every icon-only button labelled; `nav` landmarks for
-  the rail and tab bar; `aria-current` on the current place; live regions for
+  the sidebar and `main` for the card; `aria-current` on the current place; live regions for
   toasts and the live transcript.
 - `prefers-reduced-motion` stops every animation. Works at 375px and at 400%
   zoom.

@@ -3,16 +3,17 @@ kind: TaskContract
 metadata:
   name: KI-1
 spec:
-  goal: "Every colour in the app comes from a token with today's value, so changing the look is a change of values in the style files only."
+  goal: "The palette KP-12 made global is finished: no literal colours left, the new tokens, the contrast fixes, a full-strength focus ring and a contrast test."
   affects:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
+    - docs/keeper/STATE.md
     - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
     - tasks/KI-1.TaskContract.yaml
   doneWhen:
-    - "every hard-coded colour in apps/web-console-next/src outside src/styles/ (editor CSS, page editor, page screen, covers, global error) is a CSS variable with today's value"
-    - "KP-11's --ink-mark, --ink-mark-edge, --ink-late and --ink-late-bg are renamed to --mark, --mark-edge, --late and --late-soft"
-    - "BlockNote gets a theme built from CSS variables instead of the bare light or dark string"
-    - "a test in tests/web-console-next fails on any colour literal in src outside src/styles/ and a short allow-list (OAuth provider icons)"
-    - "on stage every screen looks exactly as before, checked light and dark"
+    - "no colour literal remains in apps/web-console-next/src outside src/styles/ and an allow-list (OAuth provider icons), and a test enforces it"
+    - "--faint is #6F6D87, --ink-mark-edge #9C8B2E, dark --destructive-foreground is ink, and :focus-visible is a full-strength 2px ring with a 2px offset"
+    - "the new tokens of design.md section 2.1 exist, and a test checks every pair in section 11.1 against globals.css in light and dark"
+    - "the editor, covers and BlockNote take their colours from tokens; the favicon and PWA icons are ink; theme-color follows the ground"
+    - "the sidebar's current row is weight 700; on stage every screen is checked light and dark and the deploy smoke passes"
   gates: []

@@ -3,16 +3,15 @@ kind: TaskContract
 metadata:
   name: KI-11
 spec:
-  goal: "The page editor follows the new language: column, type, links, code, callouts, covers, menus and banners, in light and dark."
+  goal: "Trash, dialogs, menus, toasts, prompts and the error pages follow the new language."
   affects:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
     - tasks/KI-11.TaskContract.yaml
   doneWhen:
-    - "a page shows the card bar, the 42px title, 17px body and h1 28, h2 22, h3 18 headings in a 760px column"
-    - "BlockNote's slash menu, formatting toolbar, link popover and side menu use the menu style of design.md section 3.7 in both themes"
-    - "code blocks, callouts, quotes, to-dos, links and the text selection use the tokens; the six cover presets are re-tinted"
-    - "the trashed and schema banners are one line with one button"
-    - "drag a block, add a cover and an icon, and type with the slash menu on stage in light and dark"
+    - "the trash popover opens from the sidebar's Trash row with a filter, days left, Restore and Delete for good with a confirm"
+    - "confirm, consent and Screen Recording dialogs, the calendar and update prompts and the install sheet match design.md section 3.7"
+    - "toasts and the update prompt are ink toasts bottom-centre above the safe area; tooltips are small ink pills"
+    - "not-found, error and global error show one sentence and one button in the sign-in column"
   gates: []

@@ -3,7 +3,7 @@ kind: TaskContract
 metadata:
   name: KI-2
 spec:
-  goal: "The canvas's tokens, type and primitive shapes become the whole app's, and the .ink scope is retired."
+  goal: "The work sits on the canvas's white card beside the sidebar, with the top bar inside the card and New note in the phone top bar."
   affects:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
@@ -11,10 +11,9 @@ spec:
     - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
     - tasks/KI-2.TaskContract.yaml
   doneWhen:
-    - "globals.css holds design.md section 2.1's light and dark values for every token, Tailwind maps the new ones, and .ink no longer exists in src"
-    - "Familjen Grotesk is loaded once in app/layout.tsx and is the body font; no component imports it"
-    - "buttons, fields, switch, checkbox, radio, segmented, dialog, menu, toast and tooltip in components/ui match design.md section 3"
-    - "a test reads globals.css and checks every pair in design.md section 11.1 meets its contrast threshold in light and dark"
-    - "favicon, PWA icons and theme-color use the new values, and the deploy smoke still finds application-name Memorize"
-    - "on stage every screen is in the new colours and type in light and dark, checked signed in before merge"
+    - "at 768px and wider every /w/<ws> screen is on a white card with a 26px radius, a 1px edge and 10px margins on the ground beside the sidebar"
+    - "pages and meetings show the 56px card bar with breadcrumb, save state, favourite star and More; other screens have no bar"
+    - "collapsing the sidebar with cmd-backslash keeps the card's margins and does not flash on reload"
+    - "under 768px there is no card, the drawer stays, and the top bar has a labelled ink New note button"
+    - "checked signed in on stage on Home, a page, Meetings and All pages in light and dark at 1440px, 1024px and 375px"
   gates: []

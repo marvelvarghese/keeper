@@ -3,16 +3,16 @@ kind: TaskContract
 metadata:
   name: KI-7
 spec:
-  goal: "All pages matches its board: the title and New page, the controls row, the selection pill and the table with status words."
+  goal: "The meeting page matches its board in the sidebar frame: the card bar, the meta line, the recording bar at the bottom and the transcript aside, and the phone recording screen."
   affects:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
     - tasks/KI-7.TaskContract.yaml
   doneWhen:
-    - "All pages shows the 50px title with New page, and the filter field, kind filter and Section select in one row"
-    - "selecting rows shows the ink selection pill with Pin, Move to trash and Clear, and Undo after a move"
-    - "the table has Title, Section, Created by and Last edited, with Recording and Needs notes as words on meeting rows"
-    - "at 375px the table becomes a one-line list with section and time, and the Tree button opens the pages panel"
-    - "a test covers which rows say Recording and which say Needs notes"
+    - "the meeting page shows the card bar, the 42px title and 'Today, 15:30, with …' from the meeting's calendar event or start time"
+    - "recording, ready and enhanced show in one bar at the bottom: time, level, upload line, Stop; template and Enhance notes; Record more"
+    - "the transcript aside shows Live, speakers and times, and Enhance's time links render as accent chips that open that line"
+    - "at 375px a My notes / Transcript switch, the live line card and a 52px Stop replace the aside"
+    - "a meeting recorded and enhanced on stage works end to end in light and dark"
   gates: []

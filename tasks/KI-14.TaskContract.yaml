@@ -3,17 +3,18 @@ kind: TaskContract
 metadata:
   name: KI-14
 spec:
-  goal: "The desktop app's windows and the phone app's chrome follow the new language."
+  goal: "keeper-ink is checked on stage screen by screen and closed: the status, the brief and STATE.md describe what shipped."
   affects:
-    - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
-    - apps/desktop
+    - docs/keeper/STATE.md
+    - docs/keeper/ui-brief.md
+    - specs/epics/keeper-ink/README.md
+    - specs/epics/keeper-ink/epic.yaml
     - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
     - tasks/KI-14.TaskContract.yaml
   doneWhen:
-    - "the quick note window is the composer laid out as the phone composer, and still closes through /quick-note/done"
-    - "the call prompt window shows the call, Take notes and Not now on the ground colour"
-    - "the calendar and GitHub connected screens and the MCP connect screen use the sign-in column"
-    - "theme-color follows the ground in light and dark, so the desktop title bar and phone status bar match"
-    - "on the phone app the tab bar and the recording pill sit above the home indicator"
+    - "every screen in the status table was checked signed in on stage in light and dark at 1440px and 375px, with the date"
+    - "ui-brief.md no longer mentions the migration, and STATE.md describes the sidebar, the card, the tokens and fonts as built"
+    - "a grep of apps/web-console-next/src finds no .ink class, no colour literal outside the allow-list and no retired value"
+    - "every departure from design.md is recorded in IMPLEMENTATION-STATUS.md, and the epic reads shipped"
   gates: []

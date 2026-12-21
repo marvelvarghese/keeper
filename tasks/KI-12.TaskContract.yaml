@@ -3,15 +3,17 @@ kind: TaskContract
 metadata:
   name: KI-12
 spec:
-  goal: "Settings follows the new language in every section, with the delete rule of design.md section 5.1."
+  goal: "The desktop app's windows and the phone app's chrome follow the new language."
   affects:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
+    - apps/desktop
     - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
     - tasks/KI-12.TaskContract.yaml
   doneWhen:
-    - "the Settings dialog has a 22px radius, the ground-coloured nav with rail-style rows, and full screen on phones"
-    - "My account, Meetings, Workspace, Members, Agents, templates, calendar, device transcription and unsynced changes use one-line rows"
-    - "only the final button of an irreversible delete uses the late red text, and nothing else in Settings is red"
-    - "every switch, select and field in Settings has a visible label and 44px targets on touch"
+    - "the quick note window is the composer laid out as the phone composer, and still closes through /quick-note/done"
+    - "the call prompt window shows the call, Take notes and Not now on the ground colour"
+    - "the calendar and GitHub connected screens and the MCP connect screen use the sign-in column"
+    - "theme-color follows the ground in light and dark, so the desktop title bar and phone status bar match"
+    - "in the phone app the top bar, drawer and recording bar respect the safe area"
   gates: []

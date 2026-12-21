@@ -3,15 +3,16 @@ kind: TaskContract
 metadata:
   name: KI-13
 spec:
-  goal: "Trash, dialogs, menus, toasts, prompts and the error pages follow the new language."
+  goal: "Every screen passes a WCAG 2.2 AA audit in light and dark at 1440px and 375px, and the findings are fixed."
   affects:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
     - tasks/KI-13.TaskContract.yaml
   doneWhen:
-    - "the trash popover opens from the pages panel with a filter, days left, Restore and Delete for good with a confirm"
-    - "confirm, consent and Screen Recording dialogs, the calendar and update prompts and the install sheet match design.md section 3.7"
-    - "toasts and the update prompt are ink pills bottom-centre above the tab bar; tooltips are small ink pills"
-    - "not-found, error and global error show one sentence and one button in the sign-in column"
+    - "axe reports no serious or critical issue on any screen in either theme at either width, recorded per screen"
+    - "every screen works by keyboard alone with visible focus, and dialogs return focus to what opened them"
+    - "a screen reader pass names the sidebar, icon buttons, week blocks and status words, and announces toasts"
+    - "every interactive target is at least 44 by 44 at 375px, and at 400% zoom only the week and table scroll sideways"
+    - "IMPLEMENTATION-STATUS.md lists each screen's result and every fix with its PR"
   gates: []

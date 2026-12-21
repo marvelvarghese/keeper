@@ -24,7 +24,7 @@ it. How a task lands is in [`docs/keeper/STATE.md`](../../docs/keeper/STATE.md) 
 | 11 | [keeper-teams](keeper-teams/) | KT | Teamspaces on the baseline's projects, groups, the audit log screen, security settings, OIDC and SAML SSO, SCIM. | Draft | KS; KR (prod sign-in) for KT3 | 42 |
 | 12 | [keeper-automation](keeper-automation/) | KU | A documented REST API with API keys, webhooks in Settings, database automations, Slack and GitHub, a web clipper. | Draft | KM, KS, KD, KB (KB-6, KB-7), KC | 43 |
 | 13 | [keeper-meetings](keeper-meetings/) | KG | A meeting is a page with a recording: no bot in the call, a transcript beside the page, Enhance writes AI notes through the one merge; web first, then offline, the desktop (system audio) and phones. | Draft | KP, KF, KM; KN-2/KN-3 for KG4, KN-6 for KG5–KG6; KS for KG8 | 44 (meetings), 45 (calendar), 46 |
-| 14 | [keeper-ink](keeper-ink/) | KI | Memorize in its own colours: the 2026-12-17 canvas across the whole app, an icon rail in place of the sidebar, every screen drawn or undrawn in one look, AA contrast held by a test. | Draft | KP (KP-11 started it on Home and New note) | none (the look of every row) |
+| 14 | [keeper-ink](keeper-ink/) | KI | Memorize in its own colours: the 2026-12-17 canvas's layouts on every screen, drawn or undrawn, beside the restyled sidebar the owner kept; AA contrast held by a test. | Draft | KP (KP-11 and KP-12 gave the app the canvas palette and the restyled sidebar) | none (the look of every row) |
 
 Rows 44 (built-in AI) and 45 (calendar, mail, custom-domain sites) were not
 planned; keeper-meetings takes the meeting half of 44 and the calendar half of
@@ -100,8 +100,8 @@ each epic before starting the next unless a note says otherwise:
    widened it, start KM and come back.
 2. **KI** keeper-ink: the UI change to the owner's 2026-12-17 canvas, before
    any other epic adds screens, so nothing new is built in the retired look.
-   KI1 (one palette) lands first and alone; from then on every new screen follows
-   `docs/keeper/ui-brief.md`. KG may keep going beside it, adopting the rail and
+   KI-1 finishes the palette first; from then on every new screen follows
+   `docs/keeper/ui-brief.md`. KG may keep going beside it, adopting the card and
    tokens as each lands.
 3. **KM** keeper-mcp: from here on every epic ships its tools with its screens.
 4. **KC** keeper-collab.

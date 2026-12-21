@@ -3,17 +3,16 @@ kind: TaskContract
 metadata:
   name: KI-3
 spec:
-  goal: "An icon rail and a white card replace the sidebar and the frame's top bar, with an account menu and a phone tab bar, and nothing the sidebar offered is lost."
+  goal: "Home and New note match their boards in the sidebar frame on desktop and phone, including highlighting what is new since the member last looked."
   affects:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
-    - docs/keeper/STATE.md
     - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
     - tasks/KI-3.TaskContract.yaml
   doneWhen:
-    - "the rail shows the mark, New note, Home, Meetings, Pages, Find and the account at 720px and wider; sidebar.tsx and topbar.tsx are deleted"
-    - "every workspace screen sits on a white 26px-radius card on the ground; pages and meetings get the card's top bar with breadcrumb, save state, Pin and More"
-    - "the account menu lists workspaces, Create workspace, Settings, Invite members for admins, Install app where possible, and Log out"
-    - "under 720px a bottom tab bar (Home, Meetings, New note, Pages, Find) replaces the drawer and respects the safe area"
-    - "lib/nav.ts builds the rail and its test covers which items show, their order and which is current"
+    - "lib/seen-brief.ts keeps the brief sentences a member has seen per workspace and day in localStorage, wiped at sign-out, with a test"
+    - "Home highlights unseen sentences until the screen has been visible 5 seconds, with the legend line and a hidden 'New since you last looked' label"
+    - "the next meeting shows its length and first names from the calendar event, and recent meetings without notes say so"
+    - "New note remembers 'Pick the page for me' per member and drops the switch's helper line"
+    - "at 390px Home and New note match the phone boards, with a full-screen composer"
   gates: []
