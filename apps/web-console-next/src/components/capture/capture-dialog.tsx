@@ -223,11 +223,21 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           "max-md:top-0 max-md:flex max-md:h-dvh max-md:max-h-none max-md:w-screen max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]",
         )}
       >
-        <div className="flex items-center gap-1 pl-[26px] pr-3.5 pt-2.5">
-          <DialogTitle className="mr-auto text-[15px] font-semibold text-muted-foreground">New note</DialogTitle>
+        {/* KP-19: on a phone the canvas's header — Cancel, New note centred, Record. */}
+        <div className="flex items-center gap-1 pl-[26px] pr-3.5 pt-2.5 max-md:gap-2 max-md:pl-2 max-md:pr-3 max-md:pt-2">
+          <DialogClose asChild>
+            <Button variant="quiet" size={null} className="hidden h-11 px-3 text-base font-semibold text-[#474560] dark:text-muted-foreground max-md:inline-flex" disabled={busy}>
+              Cancel
+            </Button>
+          </DialogClose>
+          <DialogTitle className="mr-auto text-[15px] font-semibold text-muted-foreground max-md:mr-0 max-md:flex-1 max-md:text-center max-md:text-base max-md:font-bold max-md:text-foreground">
+            New note
+          </DialogTitle>
           <Button
             variant="quiet"
-            className="h-11 px-2 font-semibold"
+            size={null}
+            aria-label="Record a meeting instead"
+            className="h-11 px-2 font-semibold max-md:px-3 max-md:text-base max-md:text-[#474560] dark:max-md:text-muted-foreground"
             disabled={busy}
             onClick={() => {
               onOpenChange(false);
@@ -235,10 +245,11 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             }}
           >
             <span className="h-[9px] w-[9px] rounded-full bg-destructive-strong" aria-hidden />
-            Record a meeting instead
+            <span className="max-md:hidden">Record a meeting instead</span>
+            <span className="md:hidden">Record</span>
           </Button>
           <DialogClose asChild>
-            <Button variant="quiet" className="h-11 px-2.5 font-semibold" disabled={busy}>
+            <Button variant="quiet" className="h-11 px-2.5 font-semibold max-md:hidden" disabled={busy}>
               Close
             </Button>
           </DialogClose>
@@ -345,7 +356,8 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             </span>
           </label>
           <Button
-            className="ml-auto h-12 rounded-full px-[22px] text-[15px] font-bold max-md:w-full"
+            size={null}
+            className="ml-auto h-12 rounded-full px-[22px] text-[15px] font-bold max-md:h-[52px] max-md:w-full max-md:text-base"
             onClick={() => void save()}
             disabled={!canSave}
             loading={busy}

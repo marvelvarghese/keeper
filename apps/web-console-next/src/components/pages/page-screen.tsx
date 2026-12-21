@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileText, ImagePlus, Link2, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
+import { ChevronLeft, FileText, ImagePlus, Link2, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import type { PageEditorHandle, PageEditorProps } from "@/components/editor/page-editor";
@@ -30,7 +30,7 @@ import type { DocSyncStatus, ReadOnlyReason } from "@/lib/doc-sync";
 import { SCHEMA_TOO_NEW_MESSAGE } from "@/lib/schema-version";
 import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
-import { pageIdFromPath, pagePath, workspaceHomePath } from "@/lib/routes";
+import { pageIdFromPath, pagePath, workspaceHomePath, workspaceMeetingsPath } from "@/lib/routes";
 import { LiveTranscriptStore } from "@/lib/meetings/live-transcript";
 import { canPurgePages } from "@/lib/roles";
 import { useSession } from "@/lib/session";
@@ -39,6 +39,7 @@ import { stampFromHref } from "@/lib/meetings/stamps";
 import { useMeetingByPage } from "@/components/meetings/use-meetings";
 import { meetingLine } from "@/lib/meetings/meeting-line";
 import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/meetings/notes-view";
+import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
 import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
 import { IconPicker } from "./icon-picker";
@@ -240,6 +241,8 @@ function LoadedPage({
   }, []);
   // The transcript opens by itself when it becomes ready while the page is open.
   const meetingState = meeting?.state;
+  // KP-19: no tab bar on a phone while the meeting records.
+  useHideTabBar(meetingState === "recording");
   const lastState = React.useRef(meetingState);
   React.useEffect(() => {
     if (lastState.current && lastState.current !== "ready" && meetingState === "ready") setTranscriptOpen(true);
@@ -257,7 +260,7 @@ function LoadedPage({
   return (
     <>
       {topbar.title
-        ? createPortal(<Breadcrumb page={page} crumbs={breadcrumb} saveState={meeting ? saveStateWord(status) : null} />, topbar.title)
+        ? createPortal(<Breadcrumb page={page} crumbs={breadcrumb} saveState={meeting ? saveStateWord(status) : null} backOnPhone={meeting !== null} />, topbar.title)
         : null}
       {topbar.actions
         ? createPortal(<PageActions page={page} />, topbar.actions)
@@ -277,7 +280,16 @@ function LoadedPage({
             {status === "too-large" ? (
               <p className="mb-4 text-sm text-faint">This page is too large to save more changes.</p>
             ) : null}
-            {notesView.show ? <NotesViewSwitch view={notesView.view} onChange={notesView.setView} className="mb-4 md:w-fit" /> : null}
+            {notesView.show ? <NotesViewSwitch view={notesView.view} onChange={notesView.setView} className="mb-4 max-md:hidden md:w-fit" /> : null}
+            {meeting ? (
+              <PhoneMeetingTabs
+                enhanced={notesView.show}
+                view={notesView.view}
+                onView={notesView.setView}
+                transcriptOpen={transcriptOpen}
+                onTranscript={setTranscriptOpen}
+              />
+            ) : null}
             {notesView.css ? <style>{notesView.css}</style> : null}
             <div ref={notesScope} data-notes-scope="">
             <PageEditor
@@ -298,6 +310,7 @@ function LoadedPage({
             {meeting ? (
               // KP-18: the bar sits at the foot of the window, however short the notes.
               <div className="sticky bottom-0 z-20 mt-auto">
+              <PhoneLiveCard store={liveStore} recording={meetingState === "recording"} />
               <MeetingBar
                 orgId={workspace.id}
                 meeting={meeting}
@@ -561,10 +574,31 @@ function PageHeader({ page, editable, onEnter, subline = null }: { page: PublicP
 
 // --- The top bar ---------------------------------------------------------------
 
-function Breadcrumb({ page, crumbs, saveState = null }: { page: PublicPage; crumbs: GetPageResponse["breadcrumb"]; saveState?: string | null }) {
+function Breadcrumb({
+  page,
+  crumbs,
+  saveState = null,
+  backOnPhone = false,
+}: {
+  page: PublicPage;
+  crumbs: GetPageResponse["breadcrumb"];
+  saveState?: string | null;
+  backOnPhone?: boolean;
+}) {
   const { workspace } = useFrame();
+  // KP-19: on a phone a meeting page's bar goes back — to its parent page, else to Meetings.
+  const parent = crumbs[crumbs.length - 1];
   return (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center text-sm">
+      {backOnPhone ? (
+        <Link
+          href={parent ? pagePath(workspace.slug, parent.id) : workspaceMeetingsPath(workspace.slug)}
+          className="flex h-10 min-w-0 items-center gap-0.5 pr-2 text-[15px] font-semibold text-muted-foreground sm:hidden"
+        >
+          <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden />
+          <span className="truncate">{parent ? pageTitle(parent) : "Meetings"}</span>
+        </Link>
+      ) : null}
       {crumbs.map((c) => (
         <React.Fragment key={c.id}>
           <Link
@@ -579,7 +613,7 @@ function Breadcrumb({ page, crumbs, saveState = null }: { page: PublicPage; crum
           </span>
         </React.Fragment>
       ))}
-      <span aria-current="page" className="flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-foreground">
+      <span aria-current="page" className={cn("flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-foreground", backOnPhone && "max-sm:hidden")}>
         <CrumbIcon icon={page.icon} />
         <span className="truncate">{pageTitle(page)}</span>
       </span>

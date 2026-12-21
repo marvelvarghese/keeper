@@ -33,7 +33,7 @@ export function TabBar() {
     );
   };
   return (
-    <nav aria-label="Workspace" className="flex shrink-0 items-center border-t bg-background px-2.5 pb-1.5 pt-1.5 md:hidden">
+    <nav aria-label="Workspace" className="app-tabbar flex shrink-0 items-center border-t bg-background px-2.5 pb-[calc(env(safe-area-inset-bottom)+6px)] pt-1.5 md:hidden">
       {link(workspaceHomePath(workspace.slug), "Home", Home)}
       {link(workspaceMeetingsPath(workspace.slug), "Meetings", CalendarDays)}
       <button type="button" onClick={openCapture} className={cn(TAB, "text-foreground")}>

@@ -2,7 +2,7 @@ import * as React from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /** Home's section headings: one size, in the text colour. */
-export const HOME_HEADING = "text-xl font-bold tracking-[-0.01em]";
+export const HOME_HEADING = "text-[19px] font-bold tracking-[-0.01em] md:text-xl";
 
 /**
  * Home, as a layout (KP-10): one column, the greeting, and whatever comes
@@ -21,7 +21,7 @@ export function HomeView({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="ink mx-auto w-full max-w-[748px] px-6 pb-24 pt-8 md:pt-16">
+    <div className="ink mx-auto w-full max-w-[748px] px-[22px] pb-24 pt-8 md:px-6 md:pt-16">
       <p className="text-[15px] text-muted-foreground">{date}</p>
       {greeting === null ? (
         <Skeleton className="my-1 h-9 w-72 max-w-full" />

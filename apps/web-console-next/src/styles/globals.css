@@ -227,6 +227,11 @@
     --selected: var(--sidebar-current);
   }
 
+  /* KP-19: while a meeting records, the phone's tab bar steps aside. */
+  html[data-recording] .app-tabbar {
+    display: none;
+  }
+
   .app-sidebar {
     display: none;
   }
