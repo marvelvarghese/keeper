@@ -211,6 +211,24 @@ file is its record until one is written.
   wrapper sticks to the bottom); the transcript a 340px `--ink-wash` column
   under the floating top bar.
 
+### KP-19 as built
+
+- **Phone Home** takes the canvas's phone sizes under 768px: 22px margins,
+  Write anything 58px with 18px corners and 18px text, a 17px brief, 19px
+  headings. The tab bar leaves the home indicator's inset
+  (`env(safe-area-inset-bottom)`) under it.
+- **Phone New note:** the canvas's header — Cancel, New note centred,
+  Record — and a 52px save button across the width. The touch size that
+  grew every button to 40px (KG-18) no longer shrinks it. Pick the page
+  for me stays above it.
+- **Phone meeting page:** the bar goes back to the page's parent, else to
+  Meetings, with "Saved" beside it (KP-18); one full-width tablist under the
+  title — My notes and Transcript, with Enhanced first once there are
+  Enhanced notes (KP-16's switch steps aside on a phone); the newest live
+  line as a card above the control bar; and no tab bar while the meeting
+  records (`html[data-recording]`). The transcript still opens as the
+  phone's full-screen panel.
+
 ## Departures from the design
 
 ### Ids and timestamps follow the baseline
