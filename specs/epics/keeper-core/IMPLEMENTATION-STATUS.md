@@ -157,6 +157,22 @@ file is its record until one is written.
   and the code flow, not the canvas's Google and GitHub buttons, which need
   the owner's OAuth setup.
 
+### KP-17 as built
+
+- **The card.** From 768px up the screen beside the sidebar sits on the
+  canvas's white card: 10px in from the window on the sidebar's ground, 26px
+  corners and a 1px `--card-edge` (`#dedde8`; a white 8% edge in dark).
+  `.app-card` in `styles/globals.css`; with the sidebar collapsed the card
+  keeps 10px on its left. Phones are unchanged.
+- **The top bar floats.** On wide screens `.app-topbar` sits over the card's
+  top edge and fills in once the page scrolls, so a screen's content starts
+  where the canvas puts it: Home's date at 75px (was 108), Meetings' week
+  line at 55px and its title at 79px, as the artboards have them.
+- **Today's status is one line under the brief**, as the canvas draws it:
+  the highlighter swatch and "Highlighted is new since you last looked."
+  when a sentence is marked, then when it was written, then What it read
+  (or the changes count) as an underlined link. The heading stands alone.
+
 ## Departures from the design
 
 ### Ids and timestamps follow the baseline

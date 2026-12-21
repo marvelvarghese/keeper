@@ -79,6 +79,8 @@
     --sidebar-hover: #e8e7f0;
     --sidebar-current: #ffffff;
     --sidebar-edge: #deddea;
+    /* The edge of the card a wide screen sits on (KP-17). */
+    --card-edge: #dedde8;
 
     /* Things that float */
     --overlay: rgba(28, 27, 46, 0.38);
@@ -140,6 +142,7 @@
     --sidebar-hover: rgba(255, 255, 255, 0.06);
     --sidebar-current: rgba(255, 255, 255, 0.1);
     --sidebar-edge: rgba(255, 255, 255, 0.08);
+    --card-edge: rgba(255, 255, 255, 0.08);
 
     --overlay: rgba(8, 8, 14, 0.6);
     --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3),
@@ -248,6 +251,27 @@
     }
     html[data-sidebar="collapsed"] .app-sidebar-open {
       display: inline-flex;
+    }
+    /* KP-17: beside the sidebar, the screen sits on the canvas's white card,
+       10px in from the window on the sidebar's ground. With the sidebar
+       collapsed the card keeps its 10px on the left too. */
+    .app-card {
+      margin: 10px 10px 10px 0;
+      overflow: hidden;
+      border: 1px solid var(--card-edge);
+      border-radius: 26px;
+      background: rgb(var(--background));
+      transition: margin-left 200ms cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    html[data-sidebar="collapsed"] .app-card {
+      margin-left: 10px;
+    }
+    /* The top bar floats over the card's top edge, so a screen's content
+       starts where the canvas puts it; it fills in once the page scrolls. */
+    .app-card > .app-topbar {
+      position: absolute;
+      inset: 0 0 auto 0;
+      z-index: 10;
     }
   }
 }
