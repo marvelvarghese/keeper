@@ -54,7 +54,7 @@ file is its record until one is written.
 | KP-20 | #102 | A crowded hour on Meetings: at most three lanes, the rest folded into '+N more' |
 | KP-21 | #103 | A meeting page's title at the canvas's 28px on a phone |
 | KP-22 | #104 | A tab open across a deploy reloads once into the new build instead of 'Something went wrong' |
-| KP-23 | (this PR) | A meeting chosen on Meetings no longer empties the side column after a week change |
+| KP-23 | #105 | A meeting chosen on Meetings no longer empties the side column after a week change |
 
 ### KP-10 as built
 
