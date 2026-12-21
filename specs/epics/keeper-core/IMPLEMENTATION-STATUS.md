@@ -51,7 +51,7 @@ file is its record until one is written.
 | KP-17 | #98 | The screens on the canvas's white card, and Today's status as one line under the brief |
 | KP-18 | #100 | Meetings and the meeting page as the canvas measures them: overlapping meetings side by side, the meeting column, the title block, the control bar at the foot and the transcript column |
 | KP-19 | #101 | The phone's Home, meeting page and New note at the canvas's phone sizes |
-| KP-20 | | A crowded hour on Meetings: at most three lanes, the rest folded into '+N more' |
+| KP-20 | #102 | A crowded hour on Meetings: at most three lanes, the rest folded into '+N more' |
 
 ### KP-10 as built
 
