@@ -48,6 +48,7 @@ file is its record until one is written.
 | KP-14 | | All pages and quick find in the canvas's layout |
 | KP-15 | | Log in and sign up, and the phone's tabs, in the canvas's layout |
 | KP-16 | | The meeting page's Enhanced / My notes switch, from the blocks the last Enhance run wrote |
+| KP-17 | | The screens on the canvas's white card, and Today's status as one line under the brief |
 
 ### KP-10 as built
 

@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-17
+spec:
+  goal: "The frame around the screens and Home's Today, as measured against the design canvas on 2026-12-21: each wide screen on the canvas's white card, and Today's status as one line under the brief. Meetings and the meeting page are KP-18, the phone screens KP-19; the sidebar stays as decided."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-17.TaskContract.yaml"
+  doneWhen:
+    - "on wide screens each screen beside the sidebar sits on a white card with 26px corners and a 1px #DEDDE8 edge, 10px in from the window, on the #F4F4F8 ground; the page's content starts within 8px of the canvas's top"
+    - "the card holds on every screen beside the sidebar (Home, Meetings, a page, All pages, Settings) and leaves the phone layout as it is"
+    - "Home's Today heading stands alone; the brief's status and What it read move to one muted line under the brief, as the canvas's 'Highlighted is new since you last looked' line"
+    - "Home measured again against the Home artboard at 1440x1000: within 2px and the same colours; checked signed in on stage, light and dark"
+  gates: []
