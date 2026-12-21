@@ -52,6 +52,7 @@ file is its record until one is written.
 | KP-18 | #100 | Meetings and the meeting page as the canvas measures them: overlapping meetings side by side, the meeting column, the title block, the control bar at the foot and the transcript column |
 | KP-19 | #101 | The phone's Home, meeting page and New note at the canvas's phone sizes |
 | KP-20 | #102 | A crowded hour on Meetings: at most three lanes, the rest folded into '+N more' |
+| KP-21 | #103 | A meeting page's title at the canvas's 28px on a phone |
 | KP-22 | #104 | A tab open across a deploy reloads once into the new build instead of 'Something went wrong' |
 
 ### KP-10 as built
