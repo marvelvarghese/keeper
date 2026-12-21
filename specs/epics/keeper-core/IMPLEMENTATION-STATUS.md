@@ -54,6 +54,7 @@ file is its record until one is written.
 | KP-20 | #102 | A crowded hour on Meetings: at most three lanes, the rest folded into '+N more' |
 | KP-21 | #103 | A meeting page's title at the canvas's 28px on a phone |
 | KP-22 | #104 | A tab open across a deploy reloads once into the new build instead of 'Something went wrong' |
+| KP-23 | #105 | A meeting chosen on Meetings no longer empties the side column after a week change |
 
 ### KP-10 as built
 
@@ -257,6 +258,14 @@ file is its record until one is written.
   waiting service worker in first (so the reload is not answered from the
   old build's page cache). The reload time is kept in sessionStorage; a
   second chunk failure within a minute shows the error screen instead.
+
+### KP-23 as built
+
+- **Found while reading Meetings for KP-22's stage check:** the chosen
+  meeting's key outlived a week change, so after Next or Previous week the
+  side column said "Choose a meeting…" even in a week with meetings, and
+  stayed so on coming back to This week. `shownSelection` keeps the choice
+  only while it is in the week shown, else the week's default.
 
 ## Departures from the design
 

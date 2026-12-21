@@ -1,4 +1,4 @@
-import { dayLanes, defaultSelection, foldLanes } from "@web-console-next/lib/meetings-week";
+import { dayLanes, defaultSelection, foldLanes, shownSelection } from "@web-console-next/lib/meetings-week";
 import { meetingLine } from "@web-console-next/lib/meetings/meeting-line";
 
 describe("KP-18: overlapping meetings sit side by side", () => {
@@ -42,6 +42,13 @@ describe("KP-18: the meeting shown when nothing is chosen", () => {
     expect(defaultSelection(items, 0, at(13))).toBe("later");
     expect(defaultSelection(items, 0, at(17))).toBeNull();
     expect(defaultSelection(items, -1, at(11))).toBeNull();
+  });
+
+  it("KP-23: keeps a choice in the week shown, and drops one from another week", () => {
+    expect(shownSelection("past", items, 0, at(11, 30))).toBe("past");
+    expect(shownSelection("last-week", items, 0, at(11, 30))).toBe("now");
+    expect(shownSelection("last-week", items, -1, at(11, 30))).toBeNull();
+    expect(shownSelection(null, items, 0, at(13))).toBe("later");
   });
 });
 

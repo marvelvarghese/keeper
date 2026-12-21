@@ -260,6 +260,22 @@ export function defaultSelection(items: ReadonlyArray<Pick<WeekItem, "key" | "da
   return today[0]?.key ?? null;
 }
 
+/**
+ * KP-23: the meeting the side column shows. The one the member chose while
+ * it is in the week shown; once they move to another week it is not, and the
+ * week's own default (the meeting on now or next today) shows instead of
+ * "Choose a meeting".
+ */
+export function shownSelection(
+  selectedKey: string | null,
+  items: ReadonlyArray<Pick<WeekItem, "key" | "day" | "start" | "end">>,
+  todayIndex: number,
+  now: Date,
+): string | null {
+  if (selectedKey !== null && items.some((i) => i.key === selectedKey)) return selectedKey;
+  return defaultSelection(items, todayIndex, now);
+}
+
 // --- KP-20: a crowded hour folds into "+N more" ------------------------------
 
 /** One chip standing for the meetings past the last lane in a crowded run. */
