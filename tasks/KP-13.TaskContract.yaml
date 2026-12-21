@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-13
+spec:
+  goal: The UI change to the owner's 2026-12-17 canvas is planned as epic keeper-ink with task contracts, the UI brief describes the new look, and the roadmap and the Antigravity prompt follow it.
+  affects:
+    - specs/epics/**
+    - tasks/**
+    - docs/keeper/**
+  doneWhen:
+    - specs/epics/keeper-ink holds epic.yaml, README, design, plan, risks, status and snapshots of the ten canvas boards
+    - every KI task has a contract that orun task check accepts, and the epic is registered in Orunbase
+    - docs/keeper/ui-brief.md describes the Memorize look and retires the grey brief
+    - specs/epics/README.md runs keeper-ink after keeper-files, and the Antigravity prompt points at it
+  gates: []

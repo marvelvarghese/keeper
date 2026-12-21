@@ -21,7 +21,8 @@ const buttonVariants = cva(
         quiet: "text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected",
         destructive:
           "bg-destructive-strong text-destructive-foreground hover:bg-destructive-strong/90 active:bg-destructive-strong/80",
-        link: "h-auto rounded-sm px-0 text-primary underline-offset-4 hover:underline",
+        // Ink, so it is underlined to read as a link (KP-12).
+        link: "h-auto rounded-sm px-0 font-semibold text-primary underline decoration-input underline-offset-[3px] hover:decoration-foreground",
       },
       // On a touch screen (KG-18) every size grows toward a 44pt target.
       size: {

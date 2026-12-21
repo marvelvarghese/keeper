@@ -136,7 +136,7 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
 
 function SectionLabel({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="group/label flex h-[30px] items-center justify-between px-2 text-xs font-medium text-muted-foreground touch:h-9">
+    <div className="group/label flex h-[30px] items-center justify-between px-2.5 text-xs font-semibold text-muted-foreground touch:h-9">
       <span>{children}</span>
       {action}
     </div>
@@ -174,9 +174,9 @@ function Level({ parentId, depth, onAddFirst }: { parentId: string | null; depth
         <button
           type="button"
           onClick={onAddFirst}
-          className="flex h-[30px] w-full items-center gap-2 rounded-sm px-2 text-left text-sm font-medium text-muted-foreground hover:bg-hover active:bg-selected"
+          className="flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm font-semibold text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected touch:h-11"
         >
-          <Plus className="h-[18px] w-[18px] text-faint" aria-hidden />
+          <Plus className="h-[18px] w-[18px]" aria-hidden />
           Add a page
         </button>
       );
@@ -349,8 +349,8 @@ function PageRow({
       <div
         {...dnd}
         className={cn(
-          "group/row relative flex h-[30px] items-center rounded-sm pr-1 text-sm touch:h-10 touch:text-[15px] font-medium text-muted-foreground transition-colors hover:bg-hover",
-          current && "bg-selected text-foreground hover:bg-selected",
+          "group/row relative flex h-[34px] items-center rounded-[10px] pr-1 text-sm touch:h-11 touch:text-[15px] font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+          current && "bg-selected text-foreground shadow-[0_0_0_1px_var(--sidebar-edge)] hover:bg-selected",
           (menuOpen || renaming) && "bg-hover",
           over === "inside" && "bg-primary/15 hover:bg-primary/15",
           dragging && "opacity-50",
@@ -559,11 +559,11 @@ function AllPagesRow({ slug, onNavigate }: { slug: string; onNavigate?: (() => v
       onClick={() => onNavigate?.()}
       aria-current={current ? "page" : undefined}
       className={cn(
-        "flex h-[30px] w-full items-center gap-2 rounded-sm px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-hover active:bg-selected touch:h-10 touch:gap-3 touch:text-[15px]",
-        current && "bg-selected text-foreground hover:bg-selected",
+        "flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected touch:h-11 touch:gap-3 touch:text-[15px]",
+        current && "bg-selected text-foreground shadow-[0_0_0_1px_var(--sidebar-edge)] hover:bg-selected",
       )}
     >
-      <Library className="h-[18px] w-[18px] shrink-0 text-faint" aria-hidden />
+      <Library className="h-[18px] w-[18px] shrink-0" aria-hidden />
       <span className="truncate">All pages</span>
     </Link>
   );

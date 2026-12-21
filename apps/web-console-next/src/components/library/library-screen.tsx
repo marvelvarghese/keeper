@@ -236,7 +236,7 @@ export function LibraryScreen() {
       {q.error ? (
         <p className="mt-6 text-muted-foreground">
           Couldn't load your pages.{" "}
-          <button type="button" className="text-primary hover:underline" onClick={() => void q.refetch()}>
+          <button type="button" className="font-semibold text-primary underline decoration-input underline-offset-[3px] hover:decoration-foreground" onClick={() => void q.refetch()}>
             Try again
           </button>
         </p>

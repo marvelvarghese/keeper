@@ -17,7 +17,7 @@ import { canPurgePages } from "@/lib/roles";
 import { usePageActions, useTrash } from "./use-pages";
 
 const ROW =
-  "flex h-[30px] w-full touch:h-10 touch:gap-3 touch:text-[15px] items-center gap-2 rounded-sm px-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-hover active:bg-selected data-[state=open]:bg-hover";
+  "flex h-[34px] w-full touch:h-11 touch:gap-3 touch:text-[15px] items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected data-[state=open]:bg-hover";
 
 /**
  * The sidebar's Trash row and the popover it opens: a search field, the pages
@@ -34,7 +34,7 @@ export function TrashPopover({ onNavigate }: { onNavigate?: (() => void) | undef
     <>
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger className={ROW}>
-        <Trash2 className="h-[18px] w-[18px] shrink-0 text-faint" aria-hidden />
+        <Trash2 className="h-[18px] w-[18px] shrink-0" aria-hidden />
         <span className="truncate">Trash</span>
       </PopoverTrigger>
       <PopoverContent

@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "../styles/globals.css";
+import "@fontsource-variable/familjen-grotesk";
+import "../styles/ink.css";
 import { Providers } from "./providers";
 import { headers } from "next/headers";
 import { appName, rememberRequestHost, resolveAppConfig, type AppConfig } from "@/lib/app-config";
