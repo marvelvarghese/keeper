@@ -19,7 +19,7 @@ export const CommandInput = React.forwardRef<
   <Command.Input
     ref={ref}
     className={cn(
-      "h-12 w-full min-w-0 bg-transparent text-base outline-none disabled:cursor-not-allowed disabled:opacity-50",
+      "h-[52px] w-full min-w-0 bg-transparent text-[21px] font-medium outline-none placeholder:font-normal placeholder:text-faint disabled:cursor-not-allowed disabled:opacity-50",
       className,
     )}
     {...props}
@@ -33,7 +33,7 @@ export const CommandList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <Command.List
     ref={ref}
-    className={cn("scrollbar-thin max-h-[min(420px,50dvh)] overflow-y-auto overflow-x-hidden p-1", className)}
+    className={cn("scrollbar-thin max-h-[min(440px,52dvh)] overflow-y-auto overflow-x-hidden px-2 py-1.5", className)}
     {...props}
   />
 ));
@@ -54,9 +54,9 @@ export const CommandItem = React.forwardRef<
   <Command.Item
     ref={ref}
     className={cn(
-      "flex h-8 touch:h-11 touch:text-[15px] cursor-default select-none items-center gap-2 rounded-sm px-2 text-sm outline-none",
-      "aria-selected:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40",
-      "[&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-faint",
+      "flex min-h-11 cursor-default select-none items-center gap-3.5 rounded-xl px-3.5 py-2 text-base font-semibold outline-none",
+      "aria-selected:bg-selected data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40",
+      "[&_svg]:size-5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground",
       className,
     )}
     {...props}

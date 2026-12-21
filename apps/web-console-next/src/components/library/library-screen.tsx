@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryKey } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, AudioLines, FileText, Star, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioLines, FileText, Plus, Star, Trash2 } from "lucide-react";
 import type { LibrarySort, PublicLibraryPage } from "@saas/contracts/pages";
 import type { LibraryPageResult } from "@saas/sdk";
 import { useFrame } from "@/components/app/frame-context";
@@ -35,6 +35,9 @@ import { useSession } from "@/lib/session";
  * kind, by "created by me", by title and by top-level section; sort by title
  * or last edit; select rows to add to favorites or move to the trash, with Undo.
  */
+
+// The selection bar's buttons on its dark ink, as the canvas draws them.
+const BAR_BUTTON = "h-9 rounded-[10px] bg-[#34324f] px-3.5 font-semibold text-white hover:bg-[#3f3d5c] hover:text-white";
 export function LibraryScreen() {
   const { workspace, user } = useFrame();
   const orgId = workspace.id;
@@ -119,26 +122,27 @@ export function LibraryScreen() {
   const sortBy = (next: LibrarySort) => setSort(next);
 
   return (
-    <div className="mx-auto w-full max-w-[1100px] px-6 pb-24 pt-8 md:px-12 md:pt-16">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[26px] font-semibold leading-8 sm:text-[30px] sm:leading-9">All pages</h1>
-          <p className="mt-1 text-muted-foreground">Every page you can open in {workspace.name}.</p>
+    <div className="mx-auto w-full max-w-[1100px] px-6 pb-24 pt-8 md:px-12 md:pt-11">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <p className="text-base text-muted-foreground">Everything you can open in {workspace.name}</p>
+          <h1 className="text-[38px] font-bold leading-[1.04] tracking-[-0.025em] sm:text-[50px]">All pages</h1>
         </div>
-        <Button variant="secondary" onClick={() => void actions.create(null)}>
+        <Button className="h-11 rounded-full px-5 text-[15px] font-bold" onClick={() => void actions.create(null)}>
+          <Plus className="h-[18px] w-[18px]" strokeWidth={2.4} aria-hidden />
           New page
         </Button>
       </div>
 
-      <div className="mt-8 flex flex-wrap items-center gap-2">
+      <div className="mt-6 flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
         <input
           aria-label="Filter by title"
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="Filter by title"
-          className="h-8 w-full max-w-[240px] rounded-sm border border-input bg-transparent px-2.5 text-base text-foreground outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-ring/35 md:text-sm touch:h-10"
+          className="h-11 w-full max-w-[320px] flex-[1_1_220px] rounded-xl border-[1.5px] border-input bg-transparent px-3.5 text-[15px] text-foreground outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-ring/35"
         />
-        <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-0.5">
+        <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-0.5 rounded-xl bg-selected p-1">
           {LIBRARY_FILTERS.map((f) => (
             <button
               key={f.id}
@@ -147,8 +151,10 @@ export function LibraryScreen() {
               aria-checked={filter === f.id}
               onClick={() => setFilter(f.id)}
               className={cn(
-                "h-7 rounded-sm px-2 text-sm font-medium transition-colors touch:h-9",
-                filter === f.id ? "bg-selected text-foreground" : "text-muted-foreground hover:bg-hover hover:text-foreground",
+                "h-9 rounded-[9px] px-3 text-sm font-semibold transition-colors",
+                filter === f.id
+                  ? "bg-background text-foreground shadow-[0_1px_2px_rgba(28,27,46,0.18)]"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               {f.label}
@@ -160,7 +166,7 @@ export function LibraryScreen() {
           <select
             value={section}
             onChange={(e) => setSection(e.target.value)}
-            className="h-8 rounded-sm border border-input bg-transparent px-2 text-sm text-foreground touch:h-10"
+            className="h-11 rounded-xl border-[1.5px] border-input bg-background px-2.5 text-[15px] text-foreground"
           >
             <option value="all">All sections</option>
             {sections.map(([id, title]) => (
@@ -173,46 +179,50 @@ export function LibraryScreen() {
       </div>
 
       {selected.size > 0 ? (
-        <div role="toolbar" aria-label="Selected pages" className="mt-3 flex flex-wrap items-center gap-2 rounded-md bg-hover px-3 py-1.5 text-sm">
-          <span className="font-medium">{selectionLabel(selected.size)}</span>
+        <div
+          role="toolbar"
+          aria-label="Selected pages"
+          className="ink-bar mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] py-2 pl-[18px] pr-2 text-[15px]"
+        >
+          <span className="font-semibold">{selectionLabel(selected.size)}</span>
           <span className="flex-1" />
-          <Button size="sm" variant="secondary" onClick={() => void favoriteSelected()}>
+          <Button size="sm" variant="quiet" className={BAR_BUTTON} onClick={() => void favoriteSelected()}>
             <Star aria-hidden />
             Add to favorites
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => void trashSelected()}>
+          <Button size="sm" variant="quiet" className={BAR_BUTTON} onClick={() => void trashSelected()}>
             <Trash2 aria-hidden />
             Move to trash
           </Button>
-          <Button size="sm" variant="quiet" onClick={() => setSelected(new Set())}>
+          <Button size="sm" variant="quiet" className="h-9 rounded-[10px] px-3.5 font-semibold" onClick={() => setSelected(new Set())}>
             Clear
           </Button>
         </div>
       ) : null}
 
-      <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[640px] border-collapse text-sm">
+      <div className="-mx-3 mt-4 overflow-x-auto">
+        <table className="w-full min-w-[680px] border-collapse text-[15px]">
           <thead>
-            <tr className="border-b text-left text-xs font-medium text-muted-foreground">
-              <th className="w-8 py-2 pl-1">
+            <tr className="h-10 border-b text-left text-[13px] font-semibold text-muted-foreground">
+              <th className="w-10 pl-3">
                 <input
                   type="checkbox"
                   aria-label="Select all shown"
                   checked={allShownSelected(selected, shownIds)}
                   onChange={() => setSelected(toggleAllShown(selected, shownIds))}
-                  className="h-3.5 w-3.5 accent-primary"
+                  className="block h-[18px] w-[18px] accent-primary"
                 />
               </th>
               <SortHeader label="Title" active={sort === "title"} dir="up" onClick={() => sortBy("title")} />
-              <th className="px-2 py-2 font-medium">Section</th>
-              <th className="px-2 py-2 font-medium">Created by</th>
+              <th className="px-3 font-semibold">Section</th>
+              <th className="px-3 font-semibold">Created by</th>
               <SortHeader label="Last edited" active={sort === "edited"} dir="down" onClick={() => sortBy("edited")} alignRight />
             </tr>
           </thead>
           <tbody>
             {q.isLoading
               ? Array.from({ length: 6 }, (_, i) => (
-                  <tr key={i} className="border-b">
+                  <tr key={i} className="h-[52px] border-b">
                     <td colSpan={5} className="py-2.5">
                       <Skeleton className="h-4 w-1/2" />
                     </td>
@@ -262,7 +272,7 @@ export function LibraryScreen() {
       ) : null}
 
       {q.hasNextPage ? (
-        <Button className="mt-4" variant="quiet" onClick={() => void q.fetchNextPage()} disabled={q.isFetchingNextPage}>
+        <Button className="mx-auto mt-5 flex h-11 rounded-xl border-0 bg-selected px-5 text-[15px] font-semibold hover:bg-[var(--sidebar-hover)]" variant="secondary" onClick={() => void q.fetchNextPage()} disabled={q.isFetchingNextPage}>
           {q.isFetchingNextPage ? "Loading…" : "Load more"}
         </Button>
       ) : null}
@@ -284,17 +294,17 @@ function SortHeader({
   alignRight?: boolean;
 }) {
   return (
-    <th className={cn("px-1 py-1 font-medium", alignRight && "text-right")} aria-sort={active ? (dir === "up" ? "ascending" : "descending") : "none"}>
+    <th className={cn("px-2 font-semibold", alignRight && "pr-3 text-right")} aria-sort={active ? (dir === "up" ? "ascending" : "descending") : "none"}>
       <button
         type="button"
         onClick={onClick}
         className={cn(
-          "inline-flex h-7 items-center gap-1 rounded-sm px-1 transition-colors hover:bg-hover hover:text-foreground",
-          active && "text-foreground",
+          "inline-flex h-8 items-center gap-1 rounded-lg px-1 transition-colors hover:bg-hover hover:text-foreground",
+          active && "font-bold text-foreground",
         )}
       >
         {label}
-        {active ? dir === "up" ? <ArrowUp className="h-3 w-3" aria-hidden /> : <ArrowDown className="h-3 w-3" aria-hidden /> : null}
+        {active ? dir === "up" ? <ArrowUp className="h-3.5 w-3.5" aria-hidden /> : <ArrowDown className="h-3.5 w-3.5" aria-hidden /> : null}
       </button>
     </th>
   );
@@ -318,33 +328,33 @@ function Row({
   const Icon = isMeeting ? AudioLines : FileText;
   const title = pageTitle(page);
   return (
-    <tr className={cn("border-b transition-colors hover:bg-hover", selected && "bg-hover")}>
-      <td className="py-1.5 pl-1">
+    <tr className={cn("h-[52px] border-b transition-colors hover:bg-hover", selected && "bg-sidebar hover:bg-sidebar")}>
+      <td className="pl-3">
         <input
           type="checkbox"
           aria-label={`Select ${title}`}
           checked={selected}
           onChange={onToggle}
-          className="h-3.5 w-3.5 accent-primary"
+          className="block h-[18px] w-[18px] accent-primary"
         />
       </td>
-      <td className="px-2 py-1.5">
-        <Link href={href} className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+      <td className="px-3">
+        <Link href={href} className="flex min-w-0 items-center gap-2.5 font-semibold text-foreground">
           {page.icon ? (
             <span className="w-[18px] text-center text-[15px] leading-none" aria-hidden>
               {page.icon}
             </span>
           ) : (
-            <Icon className="h-[18px] w-[18px] shrink-0 text-faint" aria-hidden />
+            <Icon className="h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden />
           )}
           <span className={cn("truncate", !page.title && "text-faint")}>{title}</span>
         </Link>
       </td>
-      <td className="max-w-[200px] truncate px-2 py-1.5 text-muted-foreground">
+      <td className="max-w-[200px] truncate px-3">
         {page.root.id === page.id ? "Top level" : page.root.title || "Untitled"}
       </td>
-      <td className="px-2 py-1.5 text-muted-foreground">{owner}</td>
-      <td className="px-2 py-1.5 text-right text-muted-foreground">{formatAgo(page.updatedAt)}</td>
+      <td className="px-3">{owner}</td>
+      <td className="px-3 text-right text-muted-foreground">{formatAgo(page.updatedAt)}</td>
     </tr>
   );
 }
