@@ -209,3 +209,53 @@ export function statusLine(item: Pick<WeekItem, "status">): string {
       return "Not recorded yet";
   }
 }
+
+// --- KP-18: blocks that overlap sit side by side --------------------------------
+
+/** Where a block sits across its day: column `col` of `cols`. */
+export interface BlockLane {
+  col: number;
+  cols: number;
+}
+
+/**
+ * Lanes for one day's blocks. Two blocks overlap when their drawn boxes do —
+ * a block is at least `minPct` tall however short the meeting — so two
+ * one-minute recordings a minute apart sit side by side, not on top of each
+ * other. Blocks that overlap, directly or through others, share a lane count.
+ */
+export function dayLanes(items: ReadonlyArray<Pick<WeekItem, "key" | "topPct" | "heightPct">>, minPct: number): Map<string, BlockLane> {
+  const sorted = [...items].sort((a, b) => a.topPct - b.topPct || b.heightPct - a.heightPct);
+  const lanes = new Map<string, BlockLane>();
+  let cluster: { key: string; col: number }[] = [];
+  let columnsEnd: number[] = [];
+  let clusterEnd = -Infinity;
+  const close = () => {
+    const cols = columnsEnd.length;
+    for (const c of cluster) lanes.set(c.key, { col: c.col, cols });
+    cluster = [];
+    columnsEnd = [];
+  };
+  for (const item of sorted) {
+    const top = item.topPct;
+    const bottom = top + Math.max(item.heightPct, minPct);
+    if (top >= clusterEnd) close();
+    let col = columnsEnd.findIndex((end) => end <= top);
+    if (col === -1) {
+      col = columnsEnd.length;
+      columnsEnd.push(bottom);
+    } else columnsEnd[col] = bottom;
+    cluster.push({ key: item.key, col });
+    clusterEnd = Math.max(clusterEnd, bottom);
+  }
+  close();
+  return lanes;
+}
+
+/** With nothing chosen: today's meeting on now, else the next one today. */
+export function defaultSelection(items: ReadonlyArray<Pick<WeekItem, "key" | "day" | "start" | "end">>, todayIndex: number, now: Date): string | null {
+  if (todayIndex < 0) return null;
+  const today = items.filter((i) => i.day === todayIndex && i.end.getTime() > now.getTime());
+  today.sort((a, b) => a.start.getTime() - b.start.getTime());
+  return today[0]?.key ?? null;
+}

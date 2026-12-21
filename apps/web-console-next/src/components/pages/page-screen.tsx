@@ -37,6 +37,7 @@ import { useSession } from "@/lib/session";
 import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel";
 import { stampFromHref } from "@/lib/meetings/stamps";
 import { useMeetingByPage } from "@/components/meetings/use-meetings";
+import { meetingLine } from "@/lib/meetings/meeting-line";
 import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/meetings/notes-view";
 import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
@@ -132,11 +133,12 @@ export function PageScreen({ pageId: fromRoute }: { pageId: string }) {
   return <LoadedPage key={pageId} data={q.data} topbar={topbar} />;
 }
 
-function Column({ children, hasCover = false }: { children: React.ReactNode; hasCover?: boolean }) {
+function Column({ children, hasCover = false, className }: { children: React.ReactNode; hasCover?: boolean; className?: string | undefined }) {
   return (
     <div
       className={cn(
         "mx-auto w-full max-w-[900px] px-6 pb-40 md:px-24",
+        className,
         hasCover ? "pt-8" : "pt-10 md:pt-20",
       )}
     >
@@ -254,17 +256,24 @@ function LoadedPage({
 
   return (
     <>
-      {topbar.title ? createPortal(<Breadcrumb page={page} crumbs={breadcrumb} />, topbar.title) : null}
+      {topbar.title
+        ? createPortal(<Breadcrumb page={page} crumbs={breadcrumb} saveState={meeting ? saveStateWord(status) : null} />, topbar.title)
+        : null}
       {topbar.actions
         ? createPortal(<PageActions page={page} />, topbar.actions)
         : null}
       <div className="flex min-h-full">
-        <div ref={pageColumn} className="min-w-0 flex-1">
+        <div ref={pageColumn} className={cn("min-w-0 flex-1", meeting && "flex flex-col")}>
           {hasCover ? <PageCover page={page} editable={editable} /> : null}
-          <Column hasCover={hasCover}>
+          <Column hasCover={hasCover} className={meeting ? "flex flex-1 flex-col pb-0" : undefined}>
             {trashed ? <TrashedBanner page={page} /> : null}
             {schemaTooNew && !trashed ? <SchemaTooNewBanner /> : null}
-            <PageHeader page={page} editable={editable} onEnter={() => editorRef.current?.focusStart()} />
+            <PageHeader
+              page={page}
+              editable={editable}
+              onEnter={() => editorRef.current?.focusStart()}
+              subline={meeting ? meetingLine(meeting, new Date(), user?.email) : null}
+            />
             {status === "too-large" ? (
               <p className="mb-4 text-sm text-faint">This page is too large to save more changes.</p>
             ) : null}
@@ -287,6 +296,8 @@ function LoadedPage({
             </div>
             {notesView.show && notesView.view === "enhanced" ? <NotesViewFootnote /> : null}
             {meeting ? (
+              // KP-18: the bar sits at the foot of the window, however short the notes.
+              <div className="sticky bottom-0 z-20 mt-auto">
               <MeetingBar
                 orgId={workspace.id}
                 meeting={meeting}
@@ -301,6 +312,7 @@ function LoadedPage({
                 indicatorSlot={topbar.title}
                 live={liveStore}
               />
+              </div>
             ) : null}
           </Column>
         </div>
@@ -408,7 +420,7 @@ function PageCover({ page, editable }: { page: PublicPage; editable: boolean }) 
 
 // --- Header: icon and title ----------------------------------------------------
 
-function PageHeader({ page, editable, onEnter }: { page: PublicPage; editable: boolean; onEnter: () => void }) {
+function PageHeader({ page, editable, onEnter, subline = null }: { page: PublicPage; editable: boolean; onEnter: () => void; subline?: string | null }) {
   const { workspace } = useFrame();
   const actions = usePageActions(workspace.id, workspace.slug);
   const [pickerOpen, setPickerOpen] = React.useState(false);
@@ -536,15 +548,20 @@ function PageHeader({ page, editable, onEnter }: { page: PublicPage; editable: b
             onEnter();
           }
         }}
-        className="mb-4 block w-full resize-none overflow-hidden bg-transparent text-[32px] font-bold leading-[1.2] text-foreground outline-none placeholder:text-faint md:text-[40px]"
+        className={cn(
+          "block w-full resize-none overflow-hidden bg-transparent text-[32px] font-bold leading-[1.2] text-foreground outline-none placeholder:text-faint",
+          // KP-18: a meeting page has the canvas's 42px title and a line under it.
+          subline ? "mb-2 tracking-[-0.025em] md:text-[42px] md:leading-[1.08]" : "mb-4 md:text-[40px]",
+        )}
       />
+      {subline ? <p className="mb-6 text-[15px] text-muted-foreground">{subline}</p> : null}
     </div>
   );
 }
 
 // --- The top bar ---------------------------------------------------------------
 
-function Breadcrumb({ page, crumbs }: { page: PublicPage; crumbs: GetPageResponse["breadcrumb"] }) {
+function Breadcrumb({ page, crumbs, saveState = null }: { page: PublicPage; crumbs: GetPageResponse["breadcrumb"]; saveState?: string | null }) {
   const { workspace } = useFrame();
   return (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center text-sm">
@@ -566,8 +583,20 @@ function Breadcrumb({ page, crumbs }: { page: PublicPage; crumbs: GetPageRespons
         <CrumbIcon icon={page.icon} />
         <span className="truncate">{pageTitle(page)}</span>
       </span>
+      {saveState ? (
+        <span className="ml-2 shrink-0 text-[13px] text-muted-foreground" aria-live="polite">
+          {saveState}
+        </span>
+      ) : null}
     </nav>
   );
+}
+
+/** KP-18: the meeting page's save state beside its path, as the canvas has it. */
+function saveStateWord(status: DocSyncStatus | null): string | null {
+  if (status === "saved") return "Saved";
+  if (status === "saving" || status === "retrying") return "Saving…";
+  return null;
 }
 
 function CrumbIcon({ icon }: { icon: string | null }) {

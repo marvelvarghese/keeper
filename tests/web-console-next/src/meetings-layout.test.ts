@@ -1,0 +1,68 @@
+import { dayLanes, defaultSelection } from "@web-console-next/lib/meetings-week";
+import { meetingLine } from "@web-console-next/lib/meetings/meeting-line";
+
+describe("KP-18: overlapping meetings sit side by side", () => {
+  it("gives blocks that do not overlap the whole day", () => {
+    const lanes = dayLanes([{ key: "a", topPct: 0, heightPct: 10 }, { key: "b", topPct: 20, heightPct: 10 }], 5);
+    expect(lanes.get("a")).toEqual({ col: 0, cols: 1 });
+    expect(lanes.get("b")).toEqual({ col: 0, cols: 1 });
+  });
+
+  it("puts short meetings a minute apart side by side, by their drawn height", () => {
+    const lanes = dayLanes([{ key: "a", topPct: 35, heightPct: 0.2 }, { key: "b", topPct: 35.2, heightPct: 0.2 }], 7);
+    expect(lanes.get("a")).toEqual({ col: 0, cols: 2 });
+    expect(lanes.get("b")).toEqual({ col: 1, cols: 2 });
+  });
+
+  it("reuses a lane once it is free, within a chain of overlaps", () => {
+    const lanes = dayLanes(
+      [
+        { key: "a", topPct: 0, heightPct: 20 },
+        { key: "b", topPct: 10, heightPct: 20 },
+        { key: "c", topPct: 22, heightPct: 5 },
+      ],
+      5,
+    );
+    expect(lanes.get("a")).toEqual({ col: 0, cols: 2 });
+    expect(lanes.get("b")).toEqual({ col: 1, cols: 2 });
+    expect(lanes.get("c")).toEqual({ col: 0, cols: 2 });
+  });
+});
+
+describe("KP-18: the meeting shown when nothing is chosen", () => {
+  const at = (h: number, m = 0) => new Date(2026, 11, 21, h, m);
+  const items = [
+    { key: "past", day: 0, start: at(9), end: at(10) },
+    { key: "now", day: 0, start: at(11), end: at(12) },
+    { key: "later", day: 0, start: at(15), end: at(16) },
+    { key: "tomorrow", day: 1, start: at(9), end: at(10) },
+  ];
+  it("is the one on now, else the next today, else none", () => {
+    expect(defaultSelection(items, 0, at(11, 30))).toBe("now");
+    expect(defaultSelection(items, 0, at(13))).toBe("later");
+    expect(defaultSelection(items, 0, at(17))).toBeNull();
+    expect(defaultSelection(items, -1, at(11))).toBeNull();
+  });
+});
+
+describe("KP-18: the line under a meeting's title", () => {
+  const now = new Date(2026, 11, 21, 16, 0);
+  const ev = (attendees: { name: string | null; email: string | null }[]) => ({
+    provider: "google" as const,
+    eventId: "e",
+    title: "Design review",
+    startsAt: new Date(2026, 11, 21, 15, 30).toISOString(),
+    endsAt: new Date(2026, 11, 21, 16, 15).toISOString(),
+    attendees,
+  });
+  it("says the day, the time and who else was there", () => {
+    const m = { calendarEvent: ev([{ name: "Asha", email: "a@x" }, { name: null, email: "tomas@x" }, { name: "Linh", email: "l@x" }, { name: "Me", email: "me@x" }]), startedAt: null, createdAt: now.toISOString() };
+    expect(meetingLine(m, now, "ME@x")).toBe("Today, 15:30, with Asha, tomas and Linh");
+  });
+  it("falls back to when it started, with no one named", () => {
+    const m = { calendarEvent: null, startedAt: new Date(2026, 11, 20, 9, 5).toISOString(), createdAt: now.toISOString() };
+    expect(meetingLine(m, now)).toBe("Yesterday, 09:05");
+    const old = { calendarEvent: null, startedAt: new Date(2026, 11, 16, 9, 5).toISOString(), createdAt: now.toISOString() };
+    expect(meetingLine(old, now)).toBe("Wed 16 Dec, 09:05");
+  });
+});
