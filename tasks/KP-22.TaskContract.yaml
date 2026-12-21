@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-22
+spec:
+  goal: "A tab open across a deploy keeps working: on stage, going from a page to Meetings right after a merge showed 'Something went wrong' (ChunkLoadError, a 404 for a chunk the deploy removed) until a manual reload. The error boundary now reloads once into the new build, guarded so it cannot loop."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-22.TaskContract.yaml"
+  doneWhen:
+    - "a ChunkLoadError in the error boundary reloads the tab once, switching in a waiting service worker first, and shows 'Loading the new version…' instead of 'Something went wrong'"
+    - "a second chunk failure within a minute of that reload shows the error screen: no reload loop"
+    - "checked on stage: a tab opened before a merge navigates after the deploy without a manual reload"
+  gates: []

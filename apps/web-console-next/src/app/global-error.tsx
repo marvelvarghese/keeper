@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { recoverInBrowser } from "@/lib/chunk-recovery";
 
 /**
  * Last-resort boundary for errors in the root layout itself. It replaces the
@@ -16,6 +17,8 @@ export default function GlobalError({
 }) {
   React.useEffect(() => {
     console.error("Global error boundary:", error);
+    // A chunk a deploy removed (KP-22): reload once into the new build.
+    void recoverInBrowser(error);
   }, [error]);
 
   return (

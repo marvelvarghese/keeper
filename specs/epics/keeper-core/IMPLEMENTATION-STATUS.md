@@ -53,6 +53,7 @@ file is its record until one is written.
 | KP-19 | #101 | The phone's Home, meeting page and New note at the canvas's phone sizes |
 | KP-20 | #102 | A crowded hour on Meetings: at most three lanes, the rest folded into '+N more' |
 | KP-21 | #103 | A meeting page's title at the canvas's 28px on a phone |
+| KP-22 | (this PR) | A tab open across a deploy reloads once into the new build instead of 'Something went wrong' |
 
 ### KP-10 as built
 
@@ -244,6 +245,18 @@ file is its record until one is written.
 - **Found by checking KP-19 on stage:** the phone's meeting title was the
   app's 32px; under 768px a meeting page's title is now the canvas's 28px
   (1.1 line height, -0.02em). Other pages keep 32px; wide screens keep 42px.
+
+### KP-22 as built
+
+- **Found while landing KP-16 to KP-20:** a stage tab opened before a merge
+  went from a page to Meetings after the deploy and got `ChunkLoadError` (a
+  404 for `/_next/static/chunks/3869-….js`): Meetings' chunk is not in the
+  service worker's precache, and the deploy had removed it. `error.tsx` and
+  `global-error.tsx` now hand a chunk-load error to
+  `src/lib/chunk-recovery.ts`, which reloads the tab once, switching a
+  waiting service worker in first (so the reload is not answered from the
+  old build's page cache). The reload time is kept in sessionStorage; a
+  second chunk failure within a minute shows the error screen instead.
 
 ## Departures from the design
 
