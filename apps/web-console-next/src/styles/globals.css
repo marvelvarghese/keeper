@@ -29,12 +29,12 @@
     --popover: 255 255 255;
 
     /* Text: ink, muted ink (6.6:1), and a quieter ink for empty states and
-       placeholders (4.5:1 on white). */
+       placeholders (4.98:1 on white, 4.54:1 on the sidebar; #77758f was 4.44:1). */
     --foreground: #1c1b2e;
     --card-foreground: #1c1b2e;
     --popover-foreground: #1c1b2e;
     --muted-foreground: #5c5a72;
-    --faint: #77758f;
+    --faint: #6f6d87;
 
     /* Lines and fills. A field's outline is 3:1, as a control's edge needs;
        hairlines between parts stay quiet. */
