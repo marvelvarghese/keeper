@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-13
+spec:
+  goal: "Meetings and the meeting page in the design canvas's layout: the week view, waiting for notes, the selected meeting, the floating ink control bar and the transcript."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-13.TaskContract.yaml"
+  doneWhen:
+    - "Meetings shows the week above a large title, waiting-for-notes as a tinted card, blocks in the canvas's three states and today's date in a filled circle"
+    - "the selected meeting's panel has full-width pill actions and the canvas's switch for this meeting's recording"
+    - "the meeting page's controls are a dark ink bar at the foot of the page with Record, Stop and Enhance as white buttons"
+    - "checked signed in on stage in light and dark"
+  gates: []

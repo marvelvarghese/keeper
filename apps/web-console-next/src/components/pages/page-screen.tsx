@@ -261,19 +261,6 @@ function LoadedPage({
             {trashed ? <TrashedBanner page={page} /> : null}
             {schemaTooNew && !trashed ? <SchemaTooNewBanner /> : null}
             <PageHeader page={page} editable={editable} onEnter={() => editorRef.current?.focusStart()} />
-            {meeting ? (
-              <MeetingBar
-                orgId={workspace.id}
-                meeting={meeting}
-                editable={editable}
-                hasNotes={hasNotes}
-                transcriptOpen={transcriptOpen}
-                onToggleTranscript={() => setTranscriptOpen((o) => !o)}
-                onEnhanced={refreshDoc}
-                indicatorSlot={topbar.title}
-                live={liveStore}
-              />
-            ) : null}
             {status === "too-large" ? (
               <p className="mb-4 text-sm text-faint">This page is too large to save more changes.</p>
             ) : null}
@@ -290,6 +277,19 @@ function LoadedPage({
               handleRef={editorRef}
               onHasText={setHasNotes}
             />
+            {meeting ? (
+              <MeetingBar
+                orgId={workspace.id}
+                meeting={meeting}
+                editable={editable}
+                hasNotes={hasNotes}
+                transcriptOpen={transcriptOpen}
+                onToggleTranscript={() => setTranscriptOpen((o) => !o)}
+                onEnhanced={refreshDoc}
+                indicatorSlot={topbar.title}
+                live={liveStore}
+              />
+            ) : null}
           </Column>
         </div>
         {meeting && transcriptOpen ? (

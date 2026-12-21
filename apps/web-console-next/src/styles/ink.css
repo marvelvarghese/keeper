@@ -56,3 +56,33 @@
     transition: none;
   }
 }
+
+/*
+ * The meeting's control bar (KP-13): a dark ink surface that floats at the
+ * foot of the page, as the canvas draws it. Inside it the app's variables
+ * turn over, so the buttons, labels and template picker read on the ink.
+ */
+.ink-bar {
+  --foreground: #ffffff;
+  --muted-foreground: #c9c7db;
+  --faint: #a9a7bf;
+  --input: rgba(255, 255, 255, 0.32);
+  --border: rgba(255, 255, 255, 0.14);
+  --hover: rgba(255, 255, 255, 0.08);
+  --selected: rgba(255, 255, 255, 0.14);
+  --primary: 255 255 255;
+  --primary-foreground: 28 27 46;
+  --ring: 201 199 219;
+  color: var(--foreground);
+  background: rgb(var(--toast));
+  color-scheme: dark;
+}
+/* The bar's main actions: white, with ink labels. */
+.ink-bar .ink-bar-action {
+  border: 0;
+  background: #ffffff;
+  color: #1c1b2e;
+}
+.ink-bar .ink-bar-action:hover {
+  background: rgba(255, 255, 255, 0.9);
+}
