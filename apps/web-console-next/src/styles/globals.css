@@ -14,94 +14,122 @@
   :root {
     color-scheme: light;
 
-    --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial,
-      sans-serif;
+    /* KP-12: the 2026-12-17 design canvas's ink palette is the app's own.
+       Ink on white, muted ink for what is secondary, a field outline at 3:1,
+       one soft highlighter yellow for what is new or suggested, and red only
+       where something records, is late or is lost. */
+    --font-sans: "Familjen Grotesk Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont,
+      "Segoe UI", Helvetica, Arial, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
     /* Surfaces */
     --background: 255 255 255;
-    --sidebar: 247 247 245;
+    --sidebar: 244 244 248;
     --card: 255 255 255;
     --popover: 255 255 255;
 
-    /* Text. Secondary is 0.70, not 0.65: 0.65 measures 4.2:1 on the page and
-       3.9:1 on the sidebar, under the AA the same brief requires. */
-    --foreground: #37352f;
-    --card-foreground: #37352f;
-    --popover-foreground: #37352f;
-    --muted-foreground: rgba(55, 53, 47, 0.7);
-    --faint: rgba(55, 53, 47, 0.45);
+    /* Text: ink, muted ink (6.6:1), and a quieter ink for empty states and
+       placeholders (4.5:1 on white). */
+    --foreground: #1c1b2e;
+    --card-foreground: #1c1b2e;
+    --popover-foreground: #1c1b2e;
+    --muted-foreground: #5c5a72;
+    --faint: #77758f;
 
-    /* Lines and fills */
-    --border: rgba(55, 53, 47, 0.09);
-    --input: rgba(55, 53, 47, 0.09);
-    --hover: rgba(55, 53, 47, 0.06);
-    --selected: rgba(55, 53, 47, 0.1);
-    --secondary: rgba(55, 53, 47, 0.06);
-    --secondary-foreground: #37352f;
-    --muted: rgba(55, 53, 47, 0.06);
-    --accent: rgba(55, 53, 47, 0.06);
-    --accent-foreground: #37352f;
+    /* Lines and fills. A field's outline is 3:1, as a control's edge needs;
+       hairlines between parts stay quiet. */
+    --border: #eae9f1;
+    --input: #8e8ca6;
+    --hover: #f6f6fa;
+    --selected: #efeff5;
+    --secondary: #efeff5;
+    --secondary-foreground: #1c1b2e;
+    --muted: #f6f6fa;
+    --accent: #efeff5;
+    --accent-foreground: #1c1b2e;
 
-    /* The one colour: primary button, links, focus ring, selection */
-    --primary: 47 111 235;
+    /* The one colour is ink: primary buttons, links, the focus ring. */
+    --primary: 28 27 46;
     --primary-foreground: 255 255 255;
-    --ring: 47 111 235;
+    --ring: 63 59 125;
 
-    /* Danger is #E5484D for lines and rings. As text, and as a fill under
-       white text, it measures 3.9:1, so those use the stronger red (5.3:1). */
+    /* Red, for recording, late and destructive only. As text and under
+       white text the stronger red (5.3:1). */
     --destructive: 229 72 77;
     --destructive-strong: 205 43 49;
     --destructive-foreground: 255 255 255;
 
+    /* The highlighter, and the late chip. */
+    --ink-mark: #faefa6;
+    --ink-mark-edge: #c2b24a;
+    --ink-late: #b4232b;
+    --ink-late-bg: #fdecec;
+
+    /* The sidebar's own fills on its tinted ground: hover, and the current
+       row as a white card with a faint edge. */
+    --sidebar-hover: #e8e7f0;
+    --sidebar-current: #ffffff;
+    --sidebar-edge: #deddea;
+
     /* Things that float */
-    --overlay: rgba(15, 15, 15, 0.6);
-    --shadow-float: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1),
-      0 9px 24px rgba(15, 15, 15, 0.2);
-    --toast: 55 53 47;
+    --overlay: rgba(28, 27, 46, 0.38);
+    --shadow-float: 0 0 0 1px rgba(28, 27, 46, 0.08), 0 3px 6px rgba(28, 27, 46, 0.08),
+      0 14px 34px -10px rgba(28, 27, 46, 0.35);
+    --toast: 28 27 46;
     --toast-foreground: 255 255 255;
 
-    --radius: 6px;
+    --radius: 10px;
   }
 
   .dark {
     color-scheme: dark;
 
-    --background: 25 25 25;
-    --sidebar: 32 32 32;
-    --card: 25 25 25;
-    --popover: 37 37 37;
+    /* Ink, at night: the same roles on a near-black with a little of the
+       ink's violet in it. */
+    --background: 24 23 32;
+    --sidebar: 30 29 40;
+    --card: 24 23 32;
+    --popover: 36 35 48;
 
-    /* Secondary is 0.50, not 0.46: 0.46 measures 4.4:1 on a dialog. */
-    --foreground: rgba(255, 255, 255, 0.81);
-    --card-foreground: rgba(255, 255, 255, 0.81);
-    --popover-foreground: rgba(255, 255, 255, 0.81);
-    --muted-foreground: rgba(255, 255, 255, 0.5);
-    --faint: rgba(255, 255, 255, 0.28);
+    --foreground: #e9e8f2;
+    --card-foreground: #e9e8f2;
+    --popover-foreground: #e9e8f2;
+    --muted-foreground: #a9a7bf;
+    --faint: #8f8da7;
 
-    --border: rgba(255, 255, 255, 0.094);
-    --input: rgba(255, 255, 255, 0.094);
-    --hover: rgba(255, 255, 255, 0.055);
+    --border: rgba(255, 255, 255, 0.09);
+    --input: #6e6c86;
+    --hover: rgba(255, 255, 255, 0.05);
     --selected: rgba(255, 255, 255, 0.09);
-    --secondary: rgba(255, 255, 255, 0.055);
-    --secondary-foreground: rgba(255, 255, 255, 0.81);
-    --muted: rgba(255, 255, 255, 0.055);
-    --accent: rgba(255, 255, 255, 0.055);
-    --accent-foreground: rgba(255, 255, 255, 0.81);
+    --secondary: rgba(255, 255, 255, 0.07);
+    --secondary-foreground: #e9e8f2;
+    --muted: rgba(255, 255, 255, 0.05);
+    --accent: rgba(255, 255, 255, 0.07);
+    --accent-foreground: #e9e8f2;
 
-    /* White on #5B8DEF is 3.2:1, so the label on the accent is the page
-       colour here (5.4:1). */
-    --primary: 91 141 239;
-    --primary-foreground: 25 25 25;
-    --ring: 91 141 239;
+    /* Light ink buttons with dark labels. */
+    --primary: 233 232 242;
+    --primary-foreground: 28 27 46;
+    --ring: 165 160 230;
 
     --destructive: 255 99 105;
     --destructive-strong: 255 99 105;
     --destructive-foreground: 25 25 25;
 
+    /* A dimmed highlighter keeps light text readable on it. */
+    --ink-mark: rgba(250, 239, 166, 0.24);
+    --ink-mark-edge: rgba(250, 239, 166, 0.5);
+    --ink-late: #ff8a8f;
+    --ink-late-bg: rgba(255, 99, 105, 0.14);
+
+    --sidebar-hover: rgba(255, 255, 255, 0.06);
+    --sidebar-current: rgba(255, 255, 255, 0.1);
+    --sidebar-edge: rgba(255, 255, 255, 0.08);
+
+    --overlay: rgba(8, 8, 14, 0.6);
     --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3),
       0 9px 24px rgba(0, 0, 0, 0.5);
-    --toast: 58 58 58;
+    --toast: 44 43 60;
     --toast-foreground: 255 255 255;
   }
 
@@ -174,6 +202,13 @@
  * Under 768px the sidebar is a drawer, so the docked one never shows.
  */
 @layer components {
+  /* Inside the sidebar (docked or the phone's drawer) the page tree's hover
+     and current row take the sidebar's own fills (KP-12). */
+  .sidebar-scope {
+    --hover: var(--sidebar-hover);
+    --selected: var(--sidebar-current);
+  }
+
   .app-sidebar {
     display: none;
   }

@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-12
+spec:
+  goal: "The design canvas's ink palette as the app's own tokens, light and dark, and the sidebar restyled to the canvas's rail look with its layout and page tree kept."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-12.TaskContract.yaml"
+  doneWhen:
+    - "every screen inside the app uses ink, muted ink, the 3:1 field outline, hairlines, the highlighter and Familjen Grotesk; no blue accent remains"
+    - "dark mode keeps the same roles readable on an ink-tinted near-black"
+    - "the sidebar has the canvas's ground, 34px semibold rows, a white current row, New note as an ink pill; the page tree stays"
+    - "checked signed in on stage: Home, a page, Meetings, All pages, quick find, Settings, light and dark"
+  gates: []

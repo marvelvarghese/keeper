@@ -42,7 +42,8 @@ file is its record until one is written.
 | Task | PR | What landed |
 |---|---|---|
 | KP-10 | #84, #85 | New note: the composer (sidebar, Home, cmd-K), saved to the suggested page, a new page or a chosen page; Home as one column |
-| KP-11 | | Home and New note in the 2026-12-17 design canvas's ink palette, scoped under `.ink` |
+| KP-11 | #87 | Home and New note in the 2026-12-17 design canvas's ink palette, scoped under `.ink` |
+| KP-12 | | The ink palette as the app's own tokens, light and dark; the sidebar restyled, layout kept |
 
 ### KP-10 as built
 
@@ -87,6 +88,22 @@ file is its record until one is written.
   dot is the highlighter now, not red.
 - **Not yet:** the canvas's icon rail in place of the sidebar, and the other
   canvas screens (Meetings, Pages, Find, Sign-in).
+
+### KP-12 as built
+
+- **The palette is the app's** (`styles/globals.css`): ink, muted ink, the
+  3:1 field outline, hairlines, the highlighter and Familjen Grotesk replace
+  the Notion-grey tokens and the blue accent everywhere inside the app. Dark
+  mode is an ink-tinted near-black (`#181720`) with the same roles. `.ink`
+  on Home and the composer now sets nothing; `styles/ink.css` keeps only the
+  highlighter and the switch.
+- **Links are ink, so they are underlined** (the button's `link` variant).
+- **The sidebar keeps its layout** (owner's choice, 2026-12-19: not the
+  canvas's icon rail): the canvas's ground (`#f4f4f8`), 34px rows in
+  semibold, the current row a white card with a faint edge, New note as an
+  ink pill, and the waiting-for-notes count in the highlighter, not red.
+- **Not changed here:** the public pages keep `.mz`; screen layouts beyond
+  colour are KP-13 to KP-15.
 
 ## Departures from the design
 

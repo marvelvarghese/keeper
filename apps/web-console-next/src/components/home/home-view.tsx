@@ -1,6 +1,4 @@
 import * as React from "react";
-import "@fontsource-variable/familjen-grotesk";
-import "@/styles/ink.css";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /** Home's section headings: one size, in the text colour. */
@@ -9,7 +7,7 @@ export const HOME_HEADING = "text-xl font-bold tracking-[-0.01em]";
 /**
  * Home, as a layout (KP-10): one column, the greeting, and whatever comes
  * under it, in the order a day is read — write, today, to do, recent. In
- * the design canvas's ink palette (styles/ink.css).
+ * the design canvas's ink palette (styles/globals.css).
  */
 export function HomeView({
   greeting,
