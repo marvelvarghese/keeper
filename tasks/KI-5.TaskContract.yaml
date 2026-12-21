@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KI-5
+spec:
+  goal: "Home and New note match their boards on desktop and phone, including highlighting what is new since the member last looked."
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
+    - tasks/KI-5.TaskContract.yaml
+  doneWhen:
+    - "lib/seen-brief.ts keeps the brief sentences a member has seen per workspace and day in localStorage, wiped at sign-out, with a test"
+    - "Home highlights unseen sentences until the screen has been visible 5 seconds, with the legend line and a hidden 'New since you last looked' label"
+    - "the next meeting shows its length and first names from the calendar event, and recent meetings without notes say so"
+    - "New note remembers 'Pick the page for me' per member and drops the switch's helper line"
+    - "at 390px Home and New note match the phone boards, with the tab bar on Home and a full-screen composer"
+  gates: []

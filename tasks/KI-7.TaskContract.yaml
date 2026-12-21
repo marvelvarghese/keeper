@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KI-7
+spec:
+  goal: "All pages matches its board: the title and New page, the controls row, the selection pill and the table with status words."
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
+    - tasks/KI-7.TaskContract.yaml
+  doneWhen:
+    - "All pages shows the 50px title with New page, and the filter field, kind filter and Section select in one row"
+    - "selecting rows shows the ink selection pill with Pin, Move to trash and Clear, and Undo after a move"
+    - "the table has Title, Section, Created by and Last edited, with Recording and Needs notes as words on meeting rows"
+    - "at 375px the table becomes a one-line list with section and time, and the Tree button opens the pages panel"
+    - "a test covers which rows say Recording and which say Needs notes"
+  gates: []

@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KI-6
+spec:
+  goal: "Quick find matches the Find board: the field, kind filter, two-line results, the two actions and the key hints."
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
+    - tasks/KI-6.TaskContract.yaml
+  doneWhen:
+    - "Find is a dialog 96px from the top with a 52px field, the kind filter as drawn, and Close"
+    - "each result shows a page or meeting glyph, the title with the match in bold, and where it is or when the meeting was"
+    - "under the results, 'New page called <query>' creates that page and 'New meeting, and start recording' starts one"
+    - "key hints show on desktop only; on phones Find is a full-screen sheet"
+    - "a test covers the second line of a result for a top-level page, a child page and a meeting"
+  gates: []

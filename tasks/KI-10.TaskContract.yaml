@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KI-10
+spec:
+  goal: "Sign in and the screens before the app use one ink shell drawn from the Sign in board, and .mz leaves the auth screens."
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
+    - tasks/KI-10.TaskContract.yaml
+  doneWhen:
+    - "/login and /signup show the Sign in board: the lock-up, email step, OAuth buttons for configured providers, code step and paper column"
+    - "the code step says how long the code works from the challenge's expiresAt, and Dev code still shows on stage"
+    - "welcome, create workspace, invitation and the OAuth callback use the same left column without the paper"
+    - "auth-shell.tsx and the .mz-auth rules are deleted; the landing page at / is unchanged"
+    - "signing in with a new address on stage lands on welcome, then Home"
+  gates: []

@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KI-3
+spec:
+  goal: "An icon rail and a white card replace the sidebar and the frame's top bar, with an account menu and a phone tab bar, and nothing the sidebar offered is lost."
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
+    - tasks/KI-3.TaskContract.yaml
+  doneWhen:
+    - "the rail shows the mark, New note, Home, Meetings, Pages, Find and the account at 720px and wider; sidebar.tsx and topbar.tsx are deleted"
+    - "every workspace screen sits on a white 26px-radius card on the ground; pages and meetings get the card's top bar with breadcrumb, save state, Pin and More"
+    - "the account menu lists workspaces, Create workspace, Settings, Invite members for admins, Install app where possible, and Log out"
+    - "under 720px a bottom tab bar (Home, Meetings, New note, Pages, Find) replaces the drawer and respects the safe area"
+    - "lib/nav.ts builds the rail and its test covers which items show, their order and which is current"
+  gates: []

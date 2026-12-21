@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KI-9
+spec:
+  goal: "The meeting page matches its board: the card bar, the meta line, the recording pill at the bottom and the transcript aside, and the phone recording screen."
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
+    - tasks/KI-9.TaskContract.yaml
+  doneWhen:
+    - "the meeting page shows the card bar, the 42px title and 'Today, 15:30, with …' from the meeting's calendar event or start time"
+    - "recording, ready and enhanced show in one pill at the bottom: time, level, upload line, Stop; template and Enhance notes; Record more"
+    - "the transcript aside shows Live, speakers and times, and Enhance's time links render as accent chips that open that line"
+    - "at 375px a My notes / Transcript switch, the live line card and a 52px Stop replace the aside, and the tab bar hides"
+    - "a meeting recorded and enhanced on stage works end to end in light and dark"
+  gates: []

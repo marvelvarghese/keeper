@@ -1,0 +1,37 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-ink
+  key: KI
+spec:
+  title: "Memorize in its own colours: the canvas made the app's look"
+  summary: "The 2026-12-17 design canvas becomes the whole app's look: its ink, highlighter and Familjen Grotesk tokens replace the grey Notion-style tokens everywhere, an icon rail replaces the sidebar, every drawn screen is built to its board and every undrawn screen follows the same rules, in light and dark, at desktop and phone widths, at WCAG AA."
+  state: backlog
+  milestones:
+    - name: "KI1 — one palette"
+      exitCriteria:
+        - "every colour in the app comes from a token, and a test fails if a retired grey or blue value comes back"
+        - "on stage every screen shows the canvas's ink, highlighter and Familjen Grotesk in light and dark, and no screen keeps a .ink scope"
+        - "a test computes the contrast of every token pair the design lists and all meet AA"
+      tasks: [KI-1, KI-2]
+    - name: "KI2 — the rail"
+      exitCriteria:
+        - "on stage the sidebar is gone: the rail (mark, plus, Home, Meetings, Pages, Find, account) frames every workspace screen on a white card"
+        - "under 720px a bottom tab bar replaces the rail, and the page tree, pinned pages, trash, settings, invite and the workspace switch are each reachable in two taps or fewer"
+        - "the page tree panel shows on All pages and on pages, with drag and drop still working"
+      tasks: [KI-3, KI-4]
+    - name: "KI3 — the drawn screens"
+      exitCriteria:
+        - "Home, New note, Find, All pages, Meetings, the meeting page and Sign in match their boards on stage at 1440px and their phone boards at 390px"
+        - "every board element either binds to served data or was cut, as design.md says, and nothing on screen is sample text"
+      tasks: [KI-5, KI-6, KI-7, KI-8, KI-9, KI-10]
+    - name: "KI4 — the undrawn screens"
+      exitCriteria:
+        - "the page editor, Settings, trash, invitations, welcome, create workspace, the dialogs, toasts and the desktop and phone app windows follow the new language"
+        - "no screen in the app still has the old geometry (240px sidebar rows, 4px rows, blue accent)"
+      tasks: [KI-11, KI-12, KI-13, KI-14]
+    - name: "KI5 — checked and closed"
+      exitCriteria:
+        - "an accessibility audit of every screen, light and dark, at 1440px and 375px, has no open AA failure"
+        - "every screen was checked signed in on stage in light and dark at desktop and 375px, recorded in IMPLEMENTATION-STATUS.md, and STATE.md and ui-brief.md describe the app as built"
+      tasks: [KI-15, KI-16]

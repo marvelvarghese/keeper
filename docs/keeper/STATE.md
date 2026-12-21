@@ -534,3 +534,9 @@ One task, one branch, one pull request. Everything below is done with `git`,
   Orunbase (trap above); this status PR is on a correctly named branch.
   Next: suggest a page from what it says, not only its title (needs the
   server); restyle Home and the composer to the 2026-12-17 canvas.
+- 2026-12-21, Claude Code. Planned the UI change as epic keeper-ink (KI,
+  16 tasks): the owner's 2026-12-17 Memorize canvas across the whole app,
+  with snapshots of its ten boards in `specs/epics/keeper-ink/design/`.
+  Replaced `docs/keeper/ui-brief.md` (the grey Notion-style brief is retired).
+  Roadmap: KI runs right after keeper-files, before KM. Open owner questions
+  KI-A to KI-E are in its risks file.

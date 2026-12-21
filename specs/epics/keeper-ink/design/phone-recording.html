@@ -1,0 +1,109 @@
+<!doctype html>
+<!--
+  Reference snapshot of the board "Phone, recording" (PhoneRecord.dc.html) from the Claude Design canvas
+  "Keeper app modernization" (Memorize, the app in its own colours), approved by the owner on 2026-12-17.
+  Copied verbatim on 2026-12-21 for keeper-ink (KI); only the canvas runtime's script tag was removed.
+  The board is a template: <helmet>, <sc-if>, <sc-for>, {{ … }} and the DCLogic script are the canvas's
+  own template language, so a plain browser shows one pass of each list with the {{ }} names unfilled.
+  The people, workspace and meetings in it are sample data. The spec is ../design.md; this file is the picture.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone, recording</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#fff;font-family:'Familjen Grotesk',ui-sans-serif,system-ui,sans-serif;color:#1C1B2E;-webkit-font-smoothing:antialiased}
+a{color:inherit}a:hover{color:inherit}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid #3F3B7D;outline-offset:2px}
+.seg{flex:1 1 0;height:40px;border:0;border-radius:10px;font-size:15px;font-weight:600}
+.bar{width:3px;border-radius:2px;background:#C9C7DB;animation:lv 1s ease-in-out infinite alternate}
+@keyframes lv{from{transform:scaleY(.35)}to{transform:scaleY(1)}}
+@media(prefers-reduced-motion:reduce){.bar{animation:none}}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #fff; display: flex; flex-direction: column; overflow: hidden">
+
+<div style="flex: none; display: flex; align-items: center; gap: 4px; padding: 52px 10px 0">
+<a href="PhoneHome.dc.html" aria-label="Back to Home" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a>
+<span style="flex: 1 1 0; min-width: 0; font-size: 15px; color: #5C5A72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Design reviews</span>
+<span style="font-size: 14px; color: #5C5A72">Saved</span>
+<button aria-label="More for this page" style="width: 44px; height: 44px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>
+</div>
+
+<div style="flex: 1 1 0; min-height: 0; padding: 10px 22px 0; display: flex; flex-direction: column; gap: 16px; overflow: hidden">
+<header style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.12; font-weight: 700; letter-spacing: -0.02em">Design review: onboarding</h1>
+<p style="margin: 0; font-size: 15px; color: #5C5A72">Today, 15:30, with Asha, Tomás and Linh</p>
+</header>
+
+<div role="tablist" aria-label="Notes or transcript" style="display: flex; gap: 4px; background: #EFEFF5; border-radius: 13px; padding: 4px">
+<button class="seg" role="tab" aria-selected="{{ onNotes }}" onClick="{{ showNotes }}" style="background: {{ notesBg }}; box-shadow: {{ notesShadow }}">My notes</button>
+<button class="seg" role="tab" aria-selected="{{ onTranscript }}" onClick="{{ showTranscript }}" style="background: {{ trBg }}; box-shadow: {{ trShadow }}"><span style="display: inline-flex; align-items: center; gap: 7px">Transcript<span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: #CD2B31"></span></span></button>
+</div>
+
+<sc-if value="{{ onNotes }}" hint-placeholder-val="{{ true }}">
+<ul style="margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: 18px; line-height: 1.45">
+<li>checklist has 6 items, most people finish 2</li>
+<li>Tomás: one step at a time, better on phones too</li>
+<li><span style="background: #FAEFA6; border-radius: 4px; padding: 1px 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone">decided: single next step, checklist goes</span></li>
+<li>Asha sends new copy by Fri</li>
+<li>progress count to Settings?</li>
+</ul>
+</sc-if>
+
+<sc-if value="{{ onTranscript }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px; font-size: 16.5px; line-height: 1.45">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="display: flex; gap: 10px; font-size: 14px"><strong style="font-weight: 700">Asha</strong><span style="color: #5C5A72; font-variant-numeric: tabular-nums">12:40</span></span><p style="margin: 0">Then let's decide: one next step on Home, and the checklist goes. I'll send revised copy by Friday.</p></div>
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="display: flex; gap: 10px; font-size: 14px"><strong style="font-weight: 700">Linh</strong><span style="color: #5C5A72; font-variant-numeric: tabular-nums">12:44</span></span><p style="margin: 0">Can we keep the progress count somewhere? Support asks for it.</p></div>
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="display: flex; gap: 10px; font-size: 14px"><strong style="font-weight: 700">Tomás</strong><span style="color: #5C5A72; font-variant-numeric: tabular-nums">12:47</span></span><p style="margin: 0">Put it in Settings, under the workspace. <span style="color: #5C5A72">Nobody needs it on</span></p></div>
+</div>
+</sc-if>
+</div>
+
+<div style="flex: none; padding: 12px 12px 30px; display: flex; flex-direction: column; gap: 10px">
+<sc-if value="{{ onNotes }}" hint-placeholder-val="{{ true }}">
+<button onClick="{{ showTranscript }}" aria-label="Open the live transcript" style="display: flex; flex-direction: column; gap: 2px; text-align: left; border: 0; border-radius: 16px; background: #F4F4F8; padding: 12px 16px; min-height: 44px">
+<span style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #B4232B"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: #CD2B31"></span>Live</span>
+<span style="font-size: 15px; line-height: 1.4; color: #1C1B2E"><strong style="font-weight: 700">Tomás</strong> Put it in Settings, under the workspace. Nobody needs it on</span>
+</button>
+</sc-if>
+<div style="background: #1C1B2E; color: #fff; border-radius: 24px; padding: 12px 12px 12px 20px; display: flex; align-items: center; gap: 14px">
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+<span style="display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums"><span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 50%; background: #F0676D"></span>12:48<span aria-hidden="true" style="display: flex; align-items: center; gap: 3px; height: 22px; margin-left: 4px"><span class="bar" style="height: 9px"></span><span class="bar" style="height: 20px; animation-delay: -0.3s"></span><span class="bar" style="height: 13px; animation-delay: -0.6s"></span><span class="bar" style="height: 22px; animation-delay: -0.1s"></span><span class="bar" style="height: 11px; animation-delay: -0.8s"></span></span></span>
+<span style="font-size: 13px; color: #C9C7DB">Recording. All parts saved</span>
+</div>
+<a href="PhoneHome.dc.html" style="flex: none; display: flex; align-items: center; gap: 9px; height: 52px; padding: 0 24px; border-radius: 18px; background: #fff; color: #1C1B2E; font-size: 16px; font-weight: 700; text-decoration: none"><span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 3px; background: #CD2B31"></span>Stop</a>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'notes' };
+  }
+  renderVals() {
+    const notes = this.state.tab === 'notes';
+    const lift = '0 1px 2px rgba(28,27,46,0.18)';
+    return {
+      onNotes: notes,
+      onTranscript: !notes,
+      notesBg: notes ? '#fff' : 'transparent',
+      notesShadow: notes ? lift : 'none',
+      trBg: notes ? 'transparent' : '#fff',
+      trShadow: notes ? 'none' : lift,
+      showNotes: () => this.setState({ tab: 'notes' }),
+      showTranscript: () => this.setState({ tab: 'transcript' })
+    };
+  }
+}
+</script>
+</body>
+</html>

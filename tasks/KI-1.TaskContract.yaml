@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KI-1
+spec:
+  goal: "Every colour in the app comes from a token with today's value, so changing the look is a change of values in the style files only."
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
+    - tasks/KI-1.TaskContract.yaml
+  doneWhen:
+    - "every hard-coded colour in apps/web-console-next/src outside src/styles/ (editor CSS, page editor, page screen, covers, global error) is a CSS variable with today's value"
+    - "KP-11's --ink-mark, --ink-mark-edge, --ink-late and --ink-late-bg are renamed to --mark, --mark-edge, --late and --late-soft"
+    - "BlockNote gets a theme built from CSS variables instead of the bare light or dark string"
+    - "a test in tests/web-console-next fails on any colour literal in src outside src/styles/ and a short allow-list (OAuth provider icons)"
+    - "on stage every screen looks exactly as before, checked light and dark"
+  gates: []

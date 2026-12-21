@@ -1,127 +1,133 @@
-# Keeper — UI language (shared by every UI task)
+# Memorize — UI language (binding for every UI task)
 
-Keeper is a notes-and-databases workspace in Notion's layout and conventions,
-under its own name and mark. The owner's instruction: remove the baseline
-console UI and replace it with a new UI like Notion's, with a login page, a
-home ("dashboard") and everything else. One app, one look. No trace of the
-baseline's dark admin console may remain reachable.
+**Status, 2026-12-17.** The grey Notion-style brief this file used to hold
+(text `#37352F`, sidebar `#F7F7F5`, accent `#2F6FEB`, the system font, a 240px
+sidebar) is **retired** as of the owner's approval of the design canvas
+"Memorize, the app in its own colours" on 2026-12-17. This is the language
+now. The epic that moves the app to it is
+[`keeper-ink`](../../specs/epics/keeper-ink/) (KI); its
+[`design.md`](../../specs/epics/keeper-ink/design.md) has the screen-by-screen
+detail, the computed contrast and the reasons, and its
+[`design/`](../../specs/epics/keeper-ink/design/) folder holds the boards.
 
-## Taste rules (the owner's, learned on earlier products)
+**Until keeper-ink finishes**, screens it has not migrated keep the old
+tokens. Never half-convert a screen: a task that touches a screen keeper-ink
+has not reached keeps that screen's current look whole, or takes the whole
+screen to this language. Colours and type change for the whole app at once
+(KI-2), never for part of a screen.
 
-- Calm and native-feeling. No helper paragraphs, no sub-lines under titles, no
-  decorative chips or badges, no marketing copy inside the app. A screen
-  explains itself or is redesigned.
-- One line per row. Flat surfaces. Shadows only on things that float (menus,
-  dialogs, popovers).
-- Copy is short and plain: "New page", "Add a page", "Invite", "Trash",
-  "Settings". Sentence case everywhere. No exclamation marks, no emoji in UI
-  copy (page icons are the user's emoji and are fine).
+The repository and its packages still say "keeper"; everything a member sees
+says Memorize.
 
-## Tokens
+## Taste (the owner's)
 
-Replace the baseline's HSL token values in `src/styles/globals.css`; keep the
-token names so the local shadcn-style components keep working, and add the
-few new ones below. Default theme follows the system (`enableSystem`), light
-when unknown.
+- Calm. One title per screen, no helper paragraphs, no sub-lines that explain
+  a screen, no decorative chips or badges, no marketing copy in the app. A
+  secondary line is allowed only when it is data (a date, a place, a time).
+- One line per row. Flat surfaces; shadows only on what floats.
+- Copy: sentence case, short verbs ("Email me a code", "Open the notepad",
+  "Move to trash"), digits for numbers, no exclamation marks, no emoji in UI
+  copy (page icons are the member's own).
 
-| Token | Light | Dark |
+## Colour
+
+| Role | Light | Dark |
 |---|---|---|
-| page background | `#FFFFFF` | `#191919` |
-| sidebar background | `#F7F7F5` | `#202020` |
-| text | `#37352F` | `rgba(255,255,255,0.81)` |
-| text, secondary | `rgba(55,53,47,0.65)` | `rgba(255,255,255,0.46)` |
-| text, faint (placeholders, icons at rest) | `rgba(55,53,47,0.45)` | `rgba(255,255,255,0.28)` |
-| divider / border | `rgba(55,53,47,0.09)` | `rgba(255,255,255,0.094)` |
-| hover fill | `rgba(55,53,47,0.06)` | `rgba(255,255,255,0.055)` |
-| selected / pressed fill | `rgba(55,53,47,0.10)` | `rgba(255,255,255,0.09)` |
-| accent (primary button, links, focus ring, selection) | `#2F6FEB` | `#5B8DEF` |
-| danger | `#E5484D` | `#FF6369` |
-| floating surface (menu, dialog) | `#FFFFFF` + shadow `0 0 0 1px rgba(15,15,15,.05), 0 3px 6px rgba(15,15,15,.1), 0 9px 24px rgba(15,15,15,.2)` | `#252525` + same shadow, stronger |
+| Ground (behind the card; the rail) | `#F4F4F8` | `#121120` |
+| Card (the work; dialogs; phone screens) | `#FFFFFF`, 1px `#DEDDE8`, radius 26 | `#1B1A2B`, `rgba(255,255,255,.12)` |
+| Aside (side panels in the card) | `#FAFAFC` | `#1F1E30` |
+| Hairline | `#EAE9F1` | `rgba(255,255,255,.09)` |
+| Ink (text, primary buttons, pills) | `#1C1B2E` | `#E9E8F2` (pills `#2B2A4A`) |
+| Ink 2 (action labels) | `#474560` | `#C9C7DB` |
+| Muted (dates, places, headers) | `#5C5A72` | `#A9A7BF` |
+| Faint (placeholders, empty states) | `#6F6D87` | `#8F8DA7` |
+| Field outline | `#8E8CA6` | `#6E6C86` |
+| Hover / selected | `#F6F6FA` / `#EFEFF5` | `rgba(255,255,255,.05)` / `.09` |
+| Accent (focus, links in text, today, time chips, the mark) | `#3F3B7D`, soft `#EDECF5` | `#A5A0E6`, soft `rgba(165,160,230,.18)` |
+| Highlighter (new, suggested, needs notes) | `#FAEFA6`, edge `#9C8B2E` | `rgba(250,239,166,.24)` |
+| Recording, late | dot `#CD2B31`, text `#B4232B` on `#FDECEC` | `#FF6369`, `#FF8A8F` |
 
-Type: the system stack (`ui-sans-serif, -apple-system, BlinkMacSystemFont,
-"Segoe UI", Helvetica, Arial, sans-serif`), mono `ui-monospace, SFMono-Regular,
-Menlo, monospace`. Drop the Inter and JetBrains Mono web fonts. Sizes: UI 14px,
-sidebar rows 14px medium weight in secondary text colour, page body 16px with
-line-height 1.5, page title 40px bold, h1 30 / h2 24 / h3 20 semi-bold.
-Radii: 4px for rows and inputs, 6px for buttons and cards, 8px for dialogs.
-Spacing on an 8-point grid (4 allowed inside rows).
+Rules: buttons are ink, not accent. Red is only for recording and late (and
+the text of the final button of an irreversible delete). Yellow is only the
+highlighter, and text on it is always ink. Colour is never the only cue: every
+status is also a word, every highlight also weight 500 and a hidden label.
+Use the token names (`globals.css`), never a literal colour in a component.
 
-## Frame
+## Type
 
-- **Sidebar**, 240px, sidebar background, no border shadow, resizable later.
-  Rows are 30px tall, 4px radius, 8px horizontal inset, icon 18px in faint
-  colour then label; hover fill on hover; selected fill plus full text colour
-  when current. Top to bottom: workspace switcher (workspace initial in a 20px
-  rounded square, name, chevron; menu: workspaces, "Create workspace",
-  "Settings", "Log out"), Search, Home, Inbox (when it exists), then section
-  label "Favorites" (only when non-empty), section label "Pages" with a + that
-  appears on hover, the page tree, then Trash, Settings, "Invite members".
-  Section labels are 12px, secondary colour, medium weight.
-  Collapses with a « button on hover and `cmd-\`; under 768px it is a drawer
-  opened by a ☰ in the top bar.
-- **Top bar** of the content area, 44px, transparent: breadcrumb on the left
-  (page icons and titles, truncated), page actions on the right as quiet icon
-  buttons. No bottom border until the page scrolls.
-- **Content**: one column, 708px max for text with 96px side padding on wide
-  screens, 24px on phones. The page starts 80px below the top bar (less when
-  there is a cover).
-- **Page tree row**: chevron (appears on hover in place of the icon when the
-  page has children; always visible when expanded), page icon (emoji or a
-  plain document glyph), title ("Untitled" in faint colour when empty), and on
-  hover a "…" menu and a + (add a page inside). Children indent 12px per
-  level. An empty expanded page shows "No pages inside" in faint colour.
-  Drag to reorder and re-parent with a 2px accent drop line.
-- **Menus** are floating surfaces with 28px rows; destructive rows turn danger
-  colour on hover. **Dialogs** are centred, 8px radius, dim the page with
-  `rgba(15,15,15,0.6)`. **Settings** is a large dialog (min(1150px, 100vw-100px)
-  wide, 80vh tall) with its own left nav on the sidebar background.
-- **Buttons**: primary = accent fill, white text, 32px tall, 6px radius;
-  secondary = transparent with border; quiet = no border, hover fill.
-- **Inputs**: 32–36px tall, 4px radius, border token, focus = 2px accent ring
-  at 35% opacity plus accent border. Placeholders in faint colour.
-- **Empty states**: one faint line and at most one button. Skeletons, not
-  spinners, while loading; nothing jumps when data arrives.
-- **Toasts** bottom-centre, dark pill, one line.
+Familjen Grotesk, 400/500/600/700; mono only in code. Screen title 50px 700
+(phone 34); page title 42px 700 (phone 28); greeting 34px; section heading
+20px 700; lead 19px/1.55; page body 17px/1.6; row title 16px 600; UI 15px;
+secondary 14px; labels 13px 600; rail and tab labels 12px 600. Titles −0.02
+to −0.025em. Times and counts tabular.
 
-## The mark
+## The frame
 
-Keeper's own: a rounded-square glyph with a bold "K" (or a simple bookmark
-ribbon cut into the square), in the text colour, used at 20px in the sidebar,
-32px on the sign-in screen, and as the favicon and web manifest icon. Draw it
-as an inline SVG component; no external assets. Do not imitate Notion's logo.
+- **Rail** (≥720px), 84px on the ground: the mark (34px, accent, to Home), a
+  44px ink circle plus (New note), Home, Meetings, Pages, Find (68px items,
+  22px icon over a 12px label; current = white fill, hairline ring, weight
+  700, `aria-current`), and the account circle at the bottom (menu:
+  workspaces, Create workspace, Settings, Invite members for admins, Install
+  app, Log out).
+- **Card**: everything a screen draws, on white, radius 26, 10px from the
+  window's edges. Pages and meetings have a 56px bar in the card: breadcrumb,
+  save state, Pin, More.
+- **Pages panel**, 228px beside Pages and pages only: workspace switcher,
+  All pages, Pinned, the tree (34px rows), Trash. `cmd-\` toggles it.
+- **Phones (<720px)**: no ground; a bottom tab bar (Home, Meetings, a centre
+  New note capsule, Pages, Find) above the safe area; the account circle in
+  each screen's header; dialogs are full-screen sheets.
+- Shortcuts: `cmd-K` Find, `cmd-\` pages panel, `cmd-,` Settings.
 
-## Screens
+## Parts
 
-- **Sign in** `/login`: centred column 320px wide, the mark, "Log in to
-  Keeper" (22px semi-bold), email field, primary "Continue"; then the six-digit
-  code step ("Enter the code we sent to <email>", code field, "Continue",
-  quiet "Use a different email"). OAuth buttons above the email field, only for
-  configured providers, as secondary buttons with a divider "or". Nothing else
-  on the page.
-- **First run** `/welcome`: the same centred column, "Name your workspace",
-  one field prefilled with the workspace's current name, "Continue" and quiet
-  "Skip".
-- **Home** `/w/[workspace]/home`: content column; a greeting ("Good morning,
-  Ada", 30px semi-bold, by local time), "Recently visited" as a horizontal row
-  of page cards (144×144, border token, 8px radius, icon, title, "2h ago" in
-  faint), "Favorites" as a plain list, and a "New page" secondary button in
-  the greeting row. With no pages yet: the greeting and one primary button
-  "Create your first page".
-- **Page**, **Trash**, **Search**, **Settings** as described in
-  `specs/epics/keeper-core/design.md` §5.
+- **Rows**: one line (plus at most one line of data), 44–52px, radius 12,
+  hover fill; the whole row is the link; extra actions appear on hover and
+  are always reachable by keyboard and on touch.
+- **Buttons**: primary = ink fill, white 700 text, 44px, fully rounded (48–52px
+  on phones and sign-in); secondary = card fill with a 1.5px `#DEDDE8` ring;
+  quiet = no fill, muted 600, hover fill, radius 9; icon buttons 40px (44 on
+  touch). One primary per screen or dialog.
+- **Fields**: 44px, radius 12, 1.5px outline, labelled (visibly on forms,
+  hidden where the board shows only a placeholder); focus = accent border and
+  a 3px soft-accent halo. Fields sit on the card or aside, never the ground.
+- **Choices**: switch 46×28 (ink when on); checkbox 26/18/16px with a 1.5px
+  outline, ink when checked; radio 22px; segmented control on a `#EFEFF5`
+  track, chosen segment white with a slight lift.
+- **Status words**: Late, Recording, Live, Needs notes, Suggested; 13px,
+  as design.md §3.5 draws them. No counts on navigation.
+- **Pills**: the recording bar, the selection toolbar and toasts are ink pills
+  (radius 18–22, one line, at most two buttons), bottom-centre, `role="status"`
+  for toasts.
+- **Dialogs**: radius 22, 64–96px from the top, ink overlay at 38%, a one-line
+  header with the title (15px muted) and "Close"; menus and popovers radius
+  14 with 40px rows.
+- **Empty**: one faint line and at most one button. **Loading**: skeletons
+  shaped like the rows, no spinners except inside a working button.
+  **Error**: one line saying what failed and "Try again".
+
+## Accessibility
+
+- Text 4.5:1 and outlines, rings and meaningful graphics 3:1 against what
+  they sit on, in both themes; design.md §11.1 lists every pair and a test
+  holds them.
+- Focus: a 2px solid accent outline with a 2px offset on every control, never
+  removed; dialogs trap focus and return it.
+- Targets 44×44 on touch and under 720px.
+- Real buttons and links; every icon-only button labelled; `nav` landmarks for
+  the rail and tab bar; `aria-current` on the current place; live regions for
+  toasts and the live transcript.
+- `prefers-reduced-motion` stops every animation. Works at 375px and at 400%
+  zoom.
 
 ## Hard rules
 
-- The deploy smoke test greps the server-rendered `/` for the literal
-  `<productName> Console` (see the baseline map §6). Either keep that string
-  in the document `<title>` logic the smoke reads, or change the smoke test in
-  the same pull request so it greps for something the new app renders; do not
-  leave them inconsistent.
-- Keep `@saas/sdk`, the session/token plumbing (`src/lib/session.tsx`),
-  TanStack Query and the app-config/env detection; they are the wire, not the
-  UI. Keep the local `components/ui` primitives, restyled by the tokens.
-- Keyboard: every menu and dialog is reachable and dismissible by keyboard;
-  focus is visible (accent ring); `cmd-K` opens search.
-- Works at 375px wide.
-- Accessibility: real buttons and links, labelled inputs, `aria-current` on
-  the active sidebar row, contrast at or above AA for text.
+- The deploy smoke greps `/` for `<meta name="application-name"
+  content="Memorize">`; keep it.
+- Keep `@saas/sdk`, the session plumbing (`src/lib/session.tsx`), TanStack
+  Query and the app-config detection; restyle `components/ui`, do not
+  replace it.
+- Logic a screen adds goes in a plain `.ts` module with a test in
+  `tests/web-console-next` (no DOM there).
+- Check every screen you change on stage, signed in, in light and dark, at
+  desktop width and at 375px, and say what you saw in the PR.

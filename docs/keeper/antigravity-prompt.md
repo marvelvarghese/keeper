@@ -25,7 +25,11 @@ Read these in order, fully, and treat them as binding:
 2. `specs/epics/README.md`: the roadmap: every epic, its key, what it
    depends on, and the order to run them in.
 3. `AGENTS.md` and `ai/context/operations.md`: the repository's own rules.
-4. `docs/keeper/ui-brief.md`: the UI language for any screen you touch.
+4. `docs/keeper/ui-brief.md`: the UI language (Memorize, from the owner's
+   2026-12-17 canvas) for any screen you touch, and `specs/epics/keeper-ink/`
+   for the screen-by-screen design and the canvas snapshots in its `design/`
+   folder. Never build a new screen in the retired grey look, and never leave a
+   screen half in one look and half in the other.
 5. `docs/keeper/baseline-map.md`: the platform's internals, when a task
    touches a worker, the edge, migrations or the app.
 6. For the epic you are working on: `specs/epics/<epic>/` (README,

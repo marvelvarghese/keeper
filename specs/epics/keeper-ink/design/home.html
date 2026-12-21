@@ -1,0 +1,153 @@
+<!doctype html>
+<!--
+  Reference snapshot of the board "Home" (Main.dc.html) from the Claude Design canvas
+  "Keeper app modernization" (Memorize, the app in its own colours), approved by the owner on 2026-12-17.
+  Copied verbatim on 2026-12-21 for keeper-ink (KI); only the canvas runtime's script tag was removed.
+  The board is a template: <helmet>, <sc-if>, <sc-for>, {{ … }} and the DCLogic script are the canvas's
+  own template language, so a plain browser shows one pass of each list with the {{ }} names unfilled.
+  The people, workspace and meetings in it are sample data. The spec is ../design.md; this file is the picture.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F4F8;font-family:'Familjen Grotesk',ui-sans-serif,system-ui,sans-serif;color:#1C1B2E;-webkit-font-smoothing:antialiased}
+a{color:inherit}a:hover{color:#3F3B7D}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid #3F3B7D;outline-offset:2px}
+.nav{display:flex;flex-direction:column;align-items:center;gap:3px;width:68px;padding:9px 0;border-radius:14px;font-size:12px;font-weight:600;color:#5C5A72;text-decoration:none}
+.nav:hover{background:#E8E7F0;color:#1C1B2E}
+.nav.on,.nav.on:hover{background:#fff;color:#1C1B2E;box-shadow:0 0 0 1px #DEDDE8}
+.q{border:0;background:transparent;border-radius:9px;padding:6px 10px;font-size:14px;font-weight:600;color:#5C5A72}
+.q:hover{background:#EFEFF5;color:#1C1B2E}
+.row:hover{background:#F6F6FA}
+.cap:hover{border-color:#1C1B2E!important;color:#1C1B2E!important}
+@media(max-width:720px){.rail{flex-direction:row!important;flex-wrap:wrap;justify-content:center}}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; box-sizing: border-box">
+
+<nav class="rail" aria-label="Workspace" style="flex: 1 1 84px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 8px; box-sizing: border-box">
+<a href="Main.dc.html" aria-label="Memorize, home" style="display: flex; color: #3F3B7D; margin-bottom: 10px"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" aria-hidden="true"><path d="M6.5 2h11A4.5 4.5 0 0 1 22 6.5v11a4.5 4.5 0 0 1-4.5 4.5h-11A4.5 4.5 0 0 1 2 17.5v-11A4.5 4.5 0 0 1 6.5 2ZM6.8 17.5v-11h2.8l2.4 4.1 2.4-4.1h2.8v11h-2.6v-6.3L12 15.2l-2.6-4v6.3Z"/></svg></a>
+<a href="Capture.dc.html" aria-label="New note" style="width: 44px; height: 44px; border-radius: 50%; background: #1C1B2E; color: #fff; display: flex; align-items: center; justify-content: center; margin-bottom: 10px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+<a class="nav on" href="Main.dc.html" aria-current="page"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
+<a class="nav" href="Meetings.dc.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Meetings</span></a>
+<a class="nav" href="Pages.dc.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4M9 13h6M9 17h4"/></svg><span>Pages</span></a>
+<a class="nav" href="Find.dc.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Find</span></a>
+<div style="flex: 1 1 0"></div>
+<button aria-label="Ada Okafor, account and settings" style="width: 40px; height: 40px; border: 0; border-radius: 50%; background: #E6E5EE; font-size: 14px; font-weight: 700">AO</button>
+</nav>
+
+<main style="flex: 999 1 600px; min-width: 0; margin: 10px 10px 10px 0; background: #fff; border: 1px solid #DEDDE8; border-radius: 26px; box-sizing: border-box; padding: 64px 28px 72px">
+<div style="max-width: 700px; margin: 0 auto; display: flex; flex-direction: column; gap: 44px">
+
+<div style="display: flex; flex-direction: column; gap: 22px">
+<header style="display: flex; flex-direction: column; gap: 2px">
+<p style="margin: 0; font-size: 15px; color: #5C5A72">Thursday, 17 December</p>
+<h1 style="margin: 0; font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em">Good afternoon, Ada</h1>
+</header>
+<a class="cap" href="Capture.dc.html" style="display: flex; align-items: center; gap: 14px; min-height: 68px; box-sizing: border-box; padding: 0 22px; border: 1.5px solid #8E8CA6; border-radius: 20px; text-decoration: none; color: #5C5A72"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M12 5v14M5 12h14"/></svg><span style="flex: 1 1 0; min-width: 0; font-size: 20px">Write anything</span><span style="font-size: 14px">Memorize finds the page for it</span></a>
+</div>
+
+<section aria-labelledby="day-h" style="display: flex; flex-direction: column; gap: 14px">
+<h2 id="day-h" style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em">Today</h2>
+<p style="margin: 0; font-size: 19px; line-height: 1.55; text-wrap: pretty">Three meetings, and the one to prepare for is the design review at 15:30. <span style="background: #FAEFA6; border-radius: 4px; padding: 1px 3px; font-weight: 500; -webkit-box-decoration-break: clone; box-decoration-break: clone">Linh moved the pricing sync to tomorrow, so 14:00 to 15:00 is free now.</span></p>
+<p style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; color: #5C5A72"><span aria-hidden="true" style="width: 20px; height: 11px; border-radius: 3px; background: #FAEFA6; box-shadow: inset 0 0 0 1px #C2B24A"></span>Highlighted is new since you last looked. Updated 2 minutes ago.</p>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; border-top: 1px solid #EAE9F1; padding-top: 16px; margin-top: 4px">
+<span style="font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums">15:30</span>
+<span style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column"><a href="Meeting.dc.html" style="font-size: 17px; font-weight: 600; text-decoration: none">Design review: onboarding</a><span style="font-size: 14px; color: #5C5A72">45 minutes with Asha, Tomás and Linh</span></span>
+<a href="Meeting.dc.html" style="display: inline-flex; align-items: center; height: 44px; padding: 0 20px; border-radius: 22px; background: #1C1B2E; color: #fff; font-size: 15px; font-weight: 700; text-decoration: none">Open the notepad</a>
+</div>
+</section>
+
+<section aria-labelledby="todo-h" style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px">
+<h2 id="todo-h" style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em">To do today</h2>
+<span style="font-size: 14px; color: #5C5A72">{{ leftLabel }}</span>
+</div>
+<ul style="margin: 0 -12px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px">
+<sc-for list="{{ todos }}" as="t" hint-placeholder-count="3">
+<li class="row" style="display: flex; align-items: center; gap: 14px; padding: 8px 12px; border-radius: 12px">
+<button aria-pressed="{{ t.done }}" aria-label="{{ t.aria }}" onClick="{{ t.toggle }}" style="flex: none; width: 26px; height: 26px; border-radius: 8px; border: 1.5px solid {{ t.boxLine }}; background: {{ t.boxFill }}; color: #fff; display: flex; align-items: center; justify-content: center; padding: 0"><sc-if value="{{ t.done }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></sc-if></button>
+<span style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+<span style="font-size: 16px; color: {{ t.ink }}; text-decoration: {{ t.deco }}">{{ t.text }}</span>
+<sc-if value="{{ t.source }}" hint-placeholder-val="{{ true }}"><a href="Meeting.dc.html" style="font-size: 14px; color: #5C5A72; text-decoration: none; align-self: flex-start">{{ t.source }}</a></sc-if>
+</span>
+<sc-if value="{{ t.late }}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; font-weight: 700; color: #B4232B; background: #FDECEC; border-radius: 7px; padding: 3px 8px">Late</span></sc-if>
+<sc-if value="{{ t.open }}" hint-placeholder-val="{{ true }}"><button class="q" onClick="{{ t.later }}">Move to tomorrow</button></sc-if>
+</li>
+</sc-for>
+</ul>
+<sc-if value="{{ moved }}" hint-placeholder-val="{{ false }}">
+<p role="status" style="margin: 0; display: flex; align-items: center; gap: 6px; font-size: 14px; color: #5C5A72">Moved to tomorrow.<button class="q" onClick="{{ undoMove }}" style="color: #1C1B2E; text-decoration: underline; text-underline-offset: 3px">Undo</button></p>
+</sc-if>
+<div style="display: flex; gap: 8px; margin-top: 4px">
+<label for="add" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Add something for today</label>
+<input id="add" placeholder="Add something for today" style="flex: 1 1 0; min-width: 0; height: 44px; box-sizing: border-box; border: 1.5px solid #8E8CA6; border-radius: 12px; padding: 0 14px; font-size: 16px; background: #fff">
+<button style="height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: #EFEFF5; font-size: 15px; font-weight: 600">Add</button>
+</div>
+</section>
+
+<section aria-labelledby="rec-h" style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 2px">
+<h2 id="rec-h" style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em">Recent pages</h2>
+<a href="Pages.dc.html" style="font-size: 14px; font-weight: 600; color: #474560; text-underline-offset: 3px">All pages</a>
+</div>
+<a class="row" href="Pages.dc.html" style="margin: 0 -12px; min-height: 48px; padding: 0 12px; border-radius: 12px; display: flex; align-items: center; gap: 12px; font-size: 16px; text-decoration: none; color: #1C1B2E"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5C5A72" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4"/></svg><span style="flex: 1 1 0; min-width: 0; font-weight: 600">Onboarding plan</span><span style="font-size: 14px; color: #5C5A72">Product, 2 hours ago</span></a>
+<a class="row" href="Pages.dc.html" style="margin: 0 -12px; min-height: 48px; padding: 0 12px; border-radius: 12px; display: flex; align-items: center; gap: 12px; font-size: 16px; text-decoration: none; color: #1C1B2E"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5C5A72" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4"/></svg><span style="flex: 1 1 0; min-width: 0; font-weight: 600">Pricing notes</span><span style="font-size: 14px; color: #5C5A72">Product, yesterday</span></a>
+<a class="row" href="Meeting.dc.html" style="margin: 0 -12px; min-height: 48px; padding: 0 12px; border-radius: 12px; display: flex; align-items: center; gap: 12px; font-size: 16px; text-decoration: none; color: #1C1B2E"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5C5A72" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M5 10v4M9.5 6v12M14.5 9v6M19 11v2"/></svg><span style="flex: 1 1 0; min-width: 0; font-weight: 600">Brightwell customer call</span><span style="font-size: 14px; color: #5C5A72">Recorded yesterday, no notes yet</span></a>
+<a class="row" href="Pages.dc.html" style="margin: 0 -12px; min-height: 48px; padding: 0 12px; border-radius: 12px; display: flex; align-items: center; gap: 12px; font-size: 16px; text-decoration: none; color: #1C1B2E"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5C5A72" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4"/></svg><span style="flex: 1 1 0; min-width: 0; font-weight: 600">Team handbook</span><span style="font-size: 14px; color: #5C5A72">Top level, 2 Dec</span></a>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      moved: null,
+      todos: [
+        { id: 'a', text: 'Send the revised onboarding copy to Asha', source: 'From Design review, 10 Dec', late: true, done: false },
+        { id: 'b', text: 'Check the calendar reminder wording with Tomás', source: 'From Weekly planning, Monday', late: false, done: false },
+        { id: 'c', text: 'Write the notes for the Brightwell call', source: '', late: false, done: false }
+      ]
+    };
+  }
+  renderVals() {
+    const s = this.state;
+    const left = s.todos.filter((t) => !t.done).length;
+    const todos = s.todos.map((t) => ({
+      ...t,
+      open: !t.done,
+      late: t.late && !t.done,
+      aria: (t.done ? 'Not done: ' : 'Done: ') + t.text,
+      boxLine: t.done ? '#1C1B2E' : '#8E8CA6',
+      boxFill: t.done ? '#1C1B2E' : '#fff',
+      ink: t.done ? '#5C5A72' : '#1C1B2E',
+      deco: t.done ? 'line-through' : 'none',
+      toggle: () => this.setState({ todos: s.todos.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)) }),
+      later: () => this.setState({ todos: s.todos.filter((x) => x.id !== t.id), moved: { todo: t, at: s.todos.indexOf(t) } })
+    }));
+    return {
+      todos,
+      leftLabel: left === 0 ? 'Nothing left for today' : left + ' left',
+      moved: !!s.moved,
+      undoMove: () => {
+        const back = s.todos.slice();
+        back.splice(s.moved.at, 0, s.moved.todo);
+        this.setState({ todos: back, moved: null });
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

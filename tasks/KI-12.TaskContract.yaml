@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KI-12
+spec:
+  goal: "Settings follows the new language in every section, with the delete rule of design.md section 5.1."
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
+    - tasks/KI-12.TaskContract.yaml
+  doneWhen:
+    - "the Settings dialog has a 22px radius, the ground-coloured nav with rail-style rows, and full screen on phones"
+    - "My account, Meetings, Workspace, Members, Agents, templates, calendar, device transcription and unsynced changes use one-line rows"
+    - "only the final button of an irreversible delete uses the late red text, and nothing else in Settings is red"
+    - "every switch, select and field in Settings has a visible label and 44px targets on touch"
+  gates: []

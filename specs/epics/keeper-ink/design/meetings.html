@@ -1,0 +1,178 @@
+<!doctype html>
+<!--
+  Reference snapshot of the board "Meetings, the week" (Meetings.dc.html) from the Claude Design canvas
+  "Keeper app modernization" (Memorize, the app in its own colours), approved by the owner on 2026-12-17.
+  Copied verbatim on 2026-12-21 for keeper-ink (KI); only the canvas runtime's script tag was removed.
+  The board is a template: <helmet>, <sc-if>, <sc-for>, {{ … }} and the DCLogic script are the canvas's
+  own template language, so a plain browser shows one pass of each list with the {{ }} names unfilled.
+  The people, workspace and meetings in it are sample data. The spec is ../design.md; this file is the picture.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meetings, the week</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F4F8;font-family:'Familjen Grotesk',ui-sans-serif,system-ui,sans-serif;color:#1C1B2E;-webkit-font-smoothing:antialiased}
+a{color:inherit}a:hover{color:#3F3B7D}
+button,select{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid #3F3B7D;outline-offset:2px}
+.nav{display:flex;flex-direction:column;align-items:center;gap:3px;width:68px;padding:9px 0;border-radius:14px;font-size:12px;font-weight:600;color:#5C5A72;text-decoration:none}
+.nav:hover{background:#E8E7F0;color:#1C1B2E}
+.nav.on,.nav.on:hover{background:#fff;color:#1C1B2E;box-shadow:0 0 0 1px #DEDDE8}
+.q{border:0;background:#EFEFF5;border-radius:10px;height:40px;padding:0 14px;font-size:14px;font-weight:600}
+.q:hover{background:#E4E3EE}
+.ev{position:absolute;left:4px;right:4px;box-sizing:border-box;border-radius:9px;padding:4px 9px;font-size:13px;font-weight:600;line-height:1.3;text-decoration:none;overflow:hidden;display:flex;flex-direction:column}
+.ev small{font-size:12px;font-weight:500}
+.ok{background:#EDECF5;color:#2B2A4A}.need{background:#FAEFA6;color:#1C1B2E}.up{background:#fff;color:#1C1B2E;box-shadow:inset 0 0 0 1.5px #BDBBD3}
+.ev:hover{color:inherit;filter:brightness(.96)}
+.day{flex:1 1 0;min-width:0;border-left:1px solid #EAE9F1}
+.grid{position:relative;height:504px;background:repeating-linear-gradient(180deg,#EAE9F1 0,#EAE9F1 1px,transparent 1px,transparent 56px)}
+@media(max-width:720px){.rail{flex-direction:row!important;flex-wrap:wrap;justify-content:center}}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; box-sizing: border-box">
+
+<nav class="rail" aria-label="Workspace" style="flex: 1 1 84px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 8px; box-sizing: border-box">
+<a href="Main.dc.html" aria-label="Memorize, home" style="display: flex; color: #3F3B7D; margin-bottom: 10px"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" aria-hidden="true"><path d="M6.5 2h11A4.5 4.5 0 0 1 22 6.5v11a4.5 4.5 0 0 1-4.5 4.5h-11A4.5 4.5 0 0 1 2 17.5v-11A4.5 4.5 0 0 1 6.5 2ZM6.8 17.5v-11h2.8l2.4 4.1 2.4-4.1h2.8v11h-2.6v-6.3L12 15.2l-2.6-4v6.3Z"/></svg></a>
+<a href="Capture.dc.html" aria-label="New note" style="width: 44px; height: 44px; border-radius: 50%; background: #1C1B2E; color: #fff; display: flex; align-items: center; justify-content: center; margin-bottom: 10px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+<a class="nav" href="Main.dc.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
+<a class="nav on" href="Meetings.dc.html" aria-current="page"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Meetings</span></a>
+<a class="nav" href="Pages.dc.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4M9 13h6M9 17h4"/></svg><span>Pages</span></a>
+<a class="nav" href="Find.dc.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Find</span></a>
+<div style="flex: 1 1 0"></div>
+<button aria-label="Ada Okafor, account and settings" style="width: 40px; height: 40px; border: 0; border-radius: 50%; background: #E6E5EE; font-size: 14px; font-weight: 700">AO</button>
+</nav>
+
+<main style="flex: 999 1 600px; min-width: 0; margin: 10px 10px 10px 0; background: #fff; border: 1px solid #DEDDE8; border-radius: 26px; display: flex; flex-wrap: wrap; overflow: hidden">
+
+<div style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 44px 40px 40px 52px; display: flex; flex-direction: column; gap: 26px">
+
+<header style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px">
+<div style="flex: 1 1 280px; display: flex; flex-direction: column; gap: 4px">
+<p style="margin: 0; font-size: 16px; color: #5C5A72">14 to 18 December</p>
+<h1 style="margin: 0; font-size: 50px; line-height: 1.04; font-weight: 700; letter-spacing: -0.025em">Meetings</h1>
+</div>
+<div style="display: flex; gap: 8px">
+<button class="q" aria-label="Previous week" style="width: 40px; padding: 0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 7l-5 5 5 5"/></svg></button>
+<button class="q">This week</button>
+<button class="q" aria-label="Next week" style="width: 40px; padding: 0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg></button>
+</div>
+</header>
+
+<section aria-labelledby="wait-h" style="background: #F4F4F8; border-radius: 18px; padding: 18px 22px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px">
+<h2 id="wait-h" style="margin: 0; flex: 1 1 200px; font-size: 19px; line-height: 1.25; font-weight: 700"><span style="background: #FAEFA6; border-radius: 4px; padding: 1px 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone">Two recordings are waiting for notes</span></h2>
+<div style="flex: 3 1 420px; display: flex; flex-wrap: wrap; gap: 10px">
+<a href="Meeting.dc.html" style="flex: 1 1 200px; display: flex; align-items: center; gap: 12px; background: #fff; box-shadow: inset 0 0 0 1px #DEDDE8; border-radius: 12px; padding: 9px 14px; text-decoration: none; color: #1C1B2E"><span style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column"><strong style="font-size: 15px; font-weight: 600">Brightwell customer call</strong><span style="font-size: 13px; color: #5C5A72">Wednesday, 38 minutes</span></span><span style="font-size: 14px; font-weight: 700; color: #3F3B7D">Write the notes</span></a>
+<a href="Meeting.dc.html" style="flex: 1 1 200px; display: flex; align-items: center; gap: 12px; background: #fff; box-shadow: inset 0 0 0 1px #DEDDE8; border-radius: 12px; padding: 9px 14px; text-decoration: none; color: #1C1B2E"><span style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column"><strong style="font-size: 15px; font-weight: 600">Hiring sync</strong><span style="font-size: 13px; color: #5C5A72">Today, 52 minutes</span></span><span style="font-size: 14px; font-weight: 700; color: #3F3B7D">Write the notes</span></a>
+</div>
+</section>
+
+<div style="overflow-x: auto">
+<div style="min-width: 700px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; color: #5C5A72">
+<span style="display: flex; align-items: center; gap: 7px"><span aria-hidden="true" style="width: 14px; height: 14px; border-radius: 4px; background: #EDECF5; box-shadow: inset 0 0 0 1px #BDBBD3"></span>Has notes</span>
+<span style="display: flex; align-items: center; gap: 7px"><span aria-hidden="true" style="width: 14px; height: 14px; border-radius: 4px; background: #FAEFA6"></span>Recorded, needs notes</span>
+<span style="display: flex; align-items: center; gap: 7px"><span aria-hidden="true" style="width: 14px; height: 14px; border-radius: 4px; background: #fff; box-shadow: inset 0 0 0 1.5px #BDBBD3"></span>Coming up</span>
+</div>
+<div style="display: flex">
+<div aria-hidden="true" style="flex: none; width: 50px; padding-top: 48px; font-size: 13px; color: #5C5A72; font-variant-numeric: tabular-nums; display: flex; flex-direction: column"><span style="height: 56px">09:00</span><span style="height: 56px">10:00</span><span style="height: 56px">11:00</span><span style="height: 56px">12:00</span><span style="height: 56px">13:00</span><span style="height: 56px">14:00</span><span style="height: 56px">15:00</span><span style="height: 56px">16:00</span><span style="height: 56px">17:00</span></div>
+
+<section class="day" aria-label="Monday 14">
+<h3 style="margin: 0; height: 48px; padding: 0 10px; font-size: 15px; font-weight: 600; color: #5C5A72; display: flex; align-items: center; gap: 8px">Mon <span style="color: #1C1B2E; font-weight: 700">14</span></h3>
+<div class="grid">
+<a class="ev ok" href="Meeting.dc.html" style="top: 29px; height: 26px">Standup</a>
+<a class="ev ok" href="Meeting.dc.html" style="top: 113px; height: 54px">Weekly planning<small>Notes ready</small></a>
+</div>
+</section>
+
+<section class="day" aria-label="Tuesday 15">
+<h3 style="margin: 0; height: 48px; padding: 0 10px; font-size: 15px; font-weight: 600; color: #5C5A72; display: flex; align-items: center; gap: 8px">Tue <span style="color: #1C1B2E; font-weight: 700">15</span></h3>
+<div class="grid">
+<a class="ev ok" href="Meeting.dc.html" style="top: 29px; height: 26px">Standup</a>
+<a class="ev ok" href="Meeting.dc.html" style="top: 281px; height: 54px">Roadmap check-in<small>Notes ready</small></a>
+</div>
+</section>
+
+<section class="day" aria-label="Wednesday 16">
+<h3 style="margin: 0; height: 48px; padding: 0 10px; font-size: 15px; font-weight: 600; color: #5C5A72; display: flex; align-items: center; gap: 8px">Wed <span style="color: #1C1B2E; font-weight: 700">16</span></h3>
+<div class="grid">
+<a class="ev ok" href="Meeting.dc.html" style="top: 29px; height: 26px">Standup</a>
+<a class="ev need" href="Meeting.dc.html" style="top: 337px; height: 40px">Brightwell call<small>Needs notes</small></a>
+</div>
+</section>
+
+<section class="day" aria-label="Thursday 17, today" style="background: #FAFAFC">
+<h3 style="margin: 0; height: 48px; padding: 0 10px; font-size: 15px; font-weight: 700; color: #1C1B2E; display: flex; align-items: center; gap: 8px">Thu <span style="min-width: 28px; height: 28px; border-radius: 14px; background: #3F3B7D; color: #fff; display: inline-flex; align-items: center; justify-content: center">17</span></h3>
+<div class="grid">
+<a class="ev ok" href="Meeting.dc.html" style="top: 29px; height: 26px">Standup</a>
+<a class="ev need" href="Meeting.dc.html" style="top: 113px; height: 54px">Hiring sync<small>Needs notes</small></a>
+<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 242px; height: 1.5px; background: #CD2B31"></div>
+<span style="position: absolute; left: 0; top: 223px; background: #FAFAFC; color: #B4232B; font-size: 12px; font-weight: 700; padding: 0 5px 0 2px; font-variant-numeric: tabular-nums">Now 13:20</span>
+<a class="ev" href="Meeting.dc.html" aria-current="true" style="top: 365px; height: 41px; background: #2B2A4A; color: #fff; box-shadow: 0 0 0 3px #fff, 0 0 0 5px #2B2A4A">Design review: onboarding</a>
+</div>
+</section>
+
+<section class="day" aria-label="Friday 18">
+<h3 style="margin: 0; height: 48px; padding: 0 10px; font-size: 15px; font-weight: 600; color: #5C5A72; display: flex; align-items: center; gap: 8px">Fri <span style="color: #1C1B2E; font-weight: 700">18</span></h3>
+<div class="grid">
+<a class="ev up" href="Meeting.dc.html" style="top: 29px; height: 26px">Standup</a>
+<a class="ev up" href="Meeting.dc.html" style="top: 57px; height: 54px">Pricing sync<small>Moved from Thursday</small></a>
+<a class="ev up" href="Meeting.dc.html" style="top: 281px; height: 40px">1:1 with Jonas<small>Not recorded</small></a>
+</div>
+</section>
+</div>
+</div>
+</div>
+</div>
+
+<aside aria-labelledby="sel-h" style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; background: #FAFAFC; border-left: 1px solid #EAE9F1; padding: 48px 28px 32px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<p style="margin: 0; font-size: 14px; color: #5C5A72">Thursday, 15:30 to 16:15</p>
+<h2 id="sel-h" style="margin: 0; font-size: 28px; line-height: 1.12; font-weight: 700; letter-spacing: -0.02em">Design review: onboarding</h2>
+<p style="margin: 0; font-size: 15px; color: #474560">Asha Menon, Tomás Rivera and Linh Tran</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<a href="Meeting.dc.html" style="display: flex; align-items: center; justify-content: center; height: 46px; border-radius: 23px; background: #1C1B2E; color: #fff; font-size: 15px; font-weight: 700; text-decoration: none">Open the notepad</a>
+<a href="Meeting.dc.html" style="display: flex; align-items: center; justify-content: center; gap: 9px; height: 46px; border-radius: 23px; background: #fff; box-shadow: inset 0 0 0 1.5px #DEDDE8; color: #1C1B2E; font-size: 15px; font-weight: 600; text-decoration: none"><span aria-hidden="true" style="width: 9px; height: 9px; border-radius: 50%; background: #CD2B31"></span>Take notes and record</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px; border-top: 1px solid #E6E5EE; padding-top: 20px">
+<h3 style="margin: 0; font-size: 16px; font-weight: 700">For this meeting only</h3>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px"><span id="rec-l">Record when it starts</span><button role="switch" aria-checked="{{ rec }}" aria-labelledby="rec-l" onClick="{{ toggleRec }}" style="flex: none; width: 46px; height: 28px; border: 0; border-radius: 14px; background: {{ recBg }}; padding: 3px; display: flex; justify-content: {{ recSide }}"><span style="width: 22px; height: 22px; border-radius: 50%; background: #fff"></span></button></div>
+<label style="display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px">Notes template<select style="height: 40px; border: 1.5px solid #8E8CA6; border-radius: 10px; background: #fff; padding: 0 8px; font-size: 15px"><option>Design review</option><option>General</option><option>Customer call</option></select></label>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; border-top: 1px solid #E6E5EE; padding-top: 20px; font-size: 15px; line-height: 1.45">
+<h3 style="margin: 0; font-size: 16px; font-weight: 700">Decided last time</h3>
+<ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px">
+<li>Naming the workspace moves to after the first page is made.</li>
+<li>The calendar step stays optional, with one reminder on Home.</li>
+</ul>
+<a href="Meeting.dc.html" style="font-weight: 600; color: #3F3B7D; align-self: flex-start">Design review, 10 Dec</a>
+</div>
+</aside>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { rec: true };
+  }
+  renderVals() {
+    const rec = this.state.rec;
+    return {
+      rec,
+      recBg: rec ? '#3F3B7D' : '#8E8CA6',
+      recSide: rec ? 'flex-end' : 'flex-start',
+      toggleRec: () => this.setState({ rec: !rec })
+    };
+  }
+}
+</script>
+</body>
+</html>

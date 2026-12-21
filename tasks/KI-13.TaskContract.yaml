@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KI-13
+spec:
+  goal: "Trash, dialogs, menus, toasts, prompts and the error pages follow the new language."
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
+    - tasks/KI-13.TaskContract.yaml
+  doneWhen:
+    - "the trash popover opens from the pages panel with a filter, days left, Restore and Delete for good with a confirm"
+    - "confirm, consent and Screen Recording dialogs, the calendar and update prompts and the install sheet match design.md section 3.7"
+    - "toasts and the update prompt are ink pills bottom-centre above the tab bar; tooltips are small ink pills"
+    - "not-found, error and global error show one sentence and one button in the sign-in column"
+  gates: []

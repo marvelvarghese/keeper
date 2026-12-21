@@ -24,6 +24,7 @@ it. How a task lands is in [`docs/keeper/STATE.md`](../../docs/keeper/STATE.md) 
 | 11 | [keeper-teams](keeper-teams/) | KT | Teamspaces on the baseline's projects, groups, the audit log screen, security settings, OIDC and SAML SSO, SCIM. | Draft | KS; KR (prod sign-in) for KT3 | 42 |
 | 12 | [keeper-automation](keeper-automation/) | KU | A documented REST API with API keys, webhooks in Settings, database automations, Slack and GitHub, a web clipper. | Draft | KM, KS, KD, KB (KB-6, KB-7), KC | 43 |
 | 13 | [keeper-meetings](keeper-meetings/) | KG | A meeting is a page with a recording: no bot in the call, a transcript beside the page, Enhance writes AI notes through the one merge; web first, then offline, the desktop (system audio) and phones. | Draft | KP, KF, KM; KN-2/KN-3 for KG4, KN-6 for KG5–KG6; KS for KG8 | 44 (meetings), 45 (calendar), 46 |
+| 14 | [keeper-ink](keeper-ink/) | KI | Memorize in its own colours: the 2026-12-17 canvas across the whole app, an icon rail in place of the sidebar, every screen drawn or undrawn in one look, AA contrast held by a test. | Draft | KP (KP-11 started it on Home and New note) | none (the look of every row) |
 
 Rows 44 (built-in AI) and 45 (calendar, mail, custom-domain sites) were not
 planned; keeper-meetings takes the meeting half of 44 and the calendar half of
@@ -31,7 +32,7 @@ planned; keeper-meetings takes the meeting half of 44 and the calendar half of
 planned. Rows 38 and 39 are labelled "later: keeper-databases" in the ledger;
 they belong to keeper-databases-plus (KA), the later half of that work.
 
-Keys are reserved per epic (KP, KF, KM, KC, KD, KS, KR, KA, KB, KN, KT, KU, KG);
+Keys are reserved per epic (KP, KF, KM, KC, KD, KS, KR, KA, KB, KN, KT, KU, KG, KI);
 no other epic or console mint may use them. Migrations take the next free
 number in tens when their task lands; no epic reserves a band.
 
@@ -72,6 +73,7 @@ graph LR
   KB --> KU
   KC -.-> KU
   KP --> KG[KG meetings]
+  KP --> KI[KI ink: the UI]
   KM --> KG
   KN -.-> KG
   KS -.-> KG
@@ -96,23 +98,28 @@ each epic before starting the next unless a note says otherwise:
 
 1. **KF** keeper-files: closes keeper-core's KP1 and its parity rows (KF-10). It needs the R2 token (KP-J); if the owner has not
    widened it, start KM and come back.
-2. **KM** keeper-mcp: from here on every epic ships its tools with its screens.
-3. **KC** keeper-collab.
-4. **KD** keeper-databases. Before its migration lands, keep type columns free
+2. **KI** keeper-ink: the UI change to the owner's 2026-12-17 canvas, before
+   any other epic adds screens, so nothing new is built in the retired look.
+   KI1 (one palette) lands first and alone; from then on every new screen follows
+   `docs/keeper/ui-brief.md`. KG may keep going beside it, adopting the rail and
+   tokens as each lands.
+3. **KM** keeper-mcp: from here on every epic ships its tools with its screens.
+4. **KC** keeper-collab.
+5. **KD** keeper-databases. Before its migration lands, keep type columns free
    of CHECK constraints (keeper-databases-plus risk KA-A).
-5. **KS** keeper-sharing.
-6. **KR** keeper-release. Its first task, sign-in on prod, needs the owner (a
+6. **KS** keeper-sharing.
+7. **KR** keeper-release. Its first task, sign-in on prod, needs the owner (a
    sending domain or OAuth credentials) and should be raised with the owner as
    early as possible, because no parity row can be verified on prod before it.
-7. **KA** keeper-databases-plus: the next most-used Notion features, on the
+8. **KA** keeper-databases-plus: the next most-used Notion features, on the
    databases just built.
-8. **KB** keeper-blocks: KB-1 (the shared schema) is a prerequisite of KN and
+9. **KB** keeper-blocks: KB-1 (the shared schema) is a prerequisite of KN and
    of every later custom block, and KB-6 and KB-7 are prerequisites of KU2.
-9. **KU** keeper-automation: KU1 (API and webhooks) is cheap and could move
+10. **KU** keeper-automation: KU1 (API and webhooks) is cheap and could move
     ahead to right after KS if an owner asks for the API sooner; KU2 needs KB.
-10. **KT** keeper-teams: matters once workspaces pass a few dozen people; KT3
+11. **KT** keeper-teams: matters once workspaces pass a few dozen people; KT3
     waits on the owner's IdP test accounts.
-11. **KN** keeper-offline: last, as keeper-core decided (KP-M); it is the
+12. **KN** keeper-offline: last, as keeper-core decided (KP-M); it is the
     largest change to the app and depends on the schema guard from KB; KN-7
     waits on signing certificates.
 

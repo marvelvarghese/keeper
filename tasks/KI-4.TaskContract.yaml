@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KI-4
+spec:
+  goal: "The page tree, Pinned pages, the workspace switcher and Trash live in a pages panel beside All pages and pages."
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-ink/IMPLEMENTATION-STATUS.md
+    - tasks/KI-4.TaskContract.yaml
+  doneWhen:
+    - "the pages panel shows on /pages and /p/* with the switcher, All pages, Pinned, the tree and Trash, and is absent on Home and Meetings"
+    - "cmd-backslash hides and shows the panel without a flash on reload; between 720px and 1100px it opens over the card"
+    - "on phones the Pages tab's Tree button opens the panel as a sheet from the left"
+    - "the UI says Pinned where it said Favorites; the API and code keep favorites"
+    - "dragging a page to reorder and to nest works on stage with a real pointer and survives reload"
+  gates: []
