@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-16
+spec:
+  goal: "The design canvas's Enhanced / My notes switch on the meeting page: once a meeting is enhanced, the member flips between the notes Enhance wrote and the notes they typed themselves."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-16.TaskContract.yaml"
+  doneWhen:
+    - "a meeting with no Enhance run shows the member's notes alone, with no switch"
+    - "after Enhance, the meeting page shows the canvas's segmented switch above the notes, on Enhanced: only the blocks the last run wrote (its blockIds), under its heading"
+    - "My notes shows every other block of the page and hides the Enhanced section; the line 'What you typed yourself stays under My notes' sits under the Enhanced view"
+    - "the choice is per meeting, kept on reload, and Enhance (or a re-run) switches back to Enhanced"
+    - "typing in either view edits the one page; editing the Enhanced blocks still asks before a re-run replaces them (enhanced_notes_edited), as today"
+    - "a time link in the Enhanced notes still opens the transcript at that moment"
+    - "the switch is a real tablist reachable by keyboard; on a phone it sits under the title at full width"
+    - "checked signed in on stage, desktop and phone, light and dark"
+  gates: []
