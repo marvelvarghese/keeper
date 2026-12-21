@@ -54,7 +54,7 @@ file is its record until one is written.
 | KP-20 | #102 | A crowded hour on Meetings: at most three lanes, the rest folded into '+N more' |
 | KP-21 | #103 | A meeting page's title at the canvas's 28px on a phone |
 | KP-22 | #104 | A tab open across a deploy reloads once into the new build instead of 'Something went wrong' |
-| KP-23 | #105 | A meeting chosen on Meetings no longer empties the side column after a week change |
+| KP-23 | #105 | Back on This week after choosing a meeting in another week, the side column shows today's meeting again |
 
 ### KP-10 as built
 
@@ -262,10 +262,20 @@ file is its record until one is written.
 ### KP-23 as built
 
 - **Found while reading Meetings for KP-22's stage check:** the chosen
-  meeting's key outlived a week change, so after Next or Previous week the
-  side column said "Choose a meeting…" even in a week with meetings, and
-  stayed so on coming back to This week. `shownSelection` keeps the choice
-  only while it is in the week shown, else the week's default.
+  meeting's key outlived a week change. That only mattered on coming back:
+  a meeting chosen in another week, then This week, left the side column on
+  "Choose a meeting…" where it would have shown the meeting on now or next
+  today. Off This week the column says "Choose a meeting…" either way, as
+  the default is today's. `shownSelection` keeps the choice only while it is
+  in the week shown, else the week's default.
+- **Corrected after the merge (2026-12-21):** the first version of this
+  entry and of the contract said the column emptied on any week change; it
+  did not. Not shown on stage: the week before had no meetings, and nothing
+  was left on the day.
+- **As KP-22's second merge:** a tab on the build before #105 went to
+  Meetings after #105 deployed and opened the new build with no manual
+  reload. Next's own check of the build id did a full navigation there, so
+  KP-22's reload was not the path taken.
 
 ## Departures from the design
 

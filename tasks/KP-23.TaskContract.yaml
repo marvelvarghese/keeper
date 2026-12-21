@@ -3,7 +3,7 @@ kind: TaskContract
 metadata:
   name: KP-23
 spec:
-  goal: "A meeting chosen on Meetings does not empty the side column once the member moves to another week: a choice that is not in the week shown gives way to that week's default (the meeting on now or next today)."
+  goal: "Back on This week after choosing a meeting in another week, Meetings' side column shows the meeting on now or next today, not 'Choose a meeting': a choice that is not in the week shown gives way to that week's default."
   affects:
     - "default/keeper/web-console-next"
     - "default/keeper/web-console-next-tests"
@@ -11,7 +11,7 @@ spec:
     - "specs/epics/keeper-core/epic.yaml"
     - "tasks/KP-23.TaskContract.yaml"
   doneWhen:
-    - "after choosing a meeting and pressing Next week then This week, the column shows the meeting on now or next today, not 'Choose a meeting'"
+    - "after choosing a meeting in another week and pressing This week, the column shows the meeting on now or next today when there is one, not 'Choose a meeting'"
     - "a meeting chosen in the week shown stays chosen"
-    - "its deploy is the second merge of KP-22's stage check: a tab open across it goes to Meetings without a manual reload"
+    - "its deploy is the second merge of KP-22's stage check: a tab open across it goes to Meetings without a manual reload (it did, by Next's own full navigation)"
   gates: []
