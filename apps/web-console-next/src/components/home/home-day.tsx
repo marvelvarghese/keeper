@@ -65,30 +65,9 @@ export function HomeDay({ now }: { now: Date }) {
 
   return (
     <section className="mt-11" aria-labelledby="day-heading" aria-live="polite">
-      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 id="day-heading" className={HOME_HEADING}>
-          Today
-        </h2>
-        {!briefOff && data?.brief ? (
-          <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <span
-              className={cn(
-                "h-2 w-2 rounded-full",
-                statusLine(data.brief.writtenAt, now) === "Updated just now"
-                  ? "bg-[var(--ink-mark)] shadow-[inset_0_0_0_1px_var(--ink-mark-edge)]"
-                  : "bg-faint",
-              )}
-              aria-hidden
-            />
-            {statusLine(data.brief.writtenAt, now)}
-          </span>
-        ) : null}
-        {!briefOff && data && data.changes.length > 0 ? (
-          <Button size="sm" variant="quiet" className="ml-auto h-8 rounded-[9px] px-2.5 text-sm font-semibold" aria-expanded={showChanges} onClick={() => setShowChanges((v) => !v)}>
-            {showChanges ? "Hide changes" : changesLabel(data.changes.length)}
-          </Button>
-        ) : null}
-      </div>
+      <h2 id="day-heading" className={cn(HOME_HEADING, "mb-3.5")}>
+        Today
+      </h2>
       {briefOff ? null : !data ? (
         <div className="space-y-2" aria-busy>
           <Skeleton className="h-5 w-[90%]" />
@@ -123,6 +102,32 @@ export function HomeDay({ now }: { now: Date }) {
           ))}
         </p>
       )}
+      {!briefOff && data?.brief ? (
+        // KP-17: the canvas's line under the brief: what the highlighter means,
+        // when the brief was written, and what it read.
+        <p className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+          {marked.size > 0 ? (
+            <>
+              <span
+                className="h-[11px] w-5 shrink-0 rounded-[3px] bg-[var(--ink-mark)] shadow-[inset_0_0_0_1px_var(--ink-mark-edge)]"
+                aria-hidden
+              />
+              <span>Highlighted is new since you last looked.</span>
+            </>
+          ) : null}
+          {statusLine(data.brief.writtenAt, now) ? <span>{statusLine(data.brief.writtenAt, now)}.</span> : null}
+          {data.changes.length > 0 ? (
+            <button
+              type="button"
+              className="font-semibold text-foreground underline decoration-input underline-offset-[3px] hover:decoration-foreground"
+              aria-expanded={showChanges}
+              onClick={() => setShowChanges((v) => !v)}
+            >
+              {showChanges ? "Hide changes" : changesLabel(data.changes.length)}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
       {!briefOff && showChanges && data ? (
         <ol aria-label="What changed today" className="mt-4 space-y-1.5 border-t pt-4 text-[15px] text-muted-foreground">
           {data.changes.map((c, i) => (

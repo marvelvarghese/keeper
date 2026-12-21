@@ -41,8 +41,8 @@ export function Topbar({
   return (
     <header
       className={cn(
-        "flex h-11 shrink-0 items-center gap-1 border-b px-3 transition-colors",
-        scrolled ? "border-border" : "border-transparent",
+        "app-topbar flex h-11 shrink-0 items-center gap-1 border-b px-3 transition-colors",
+        scrolled ? "border-border bg-background" : "border-transparent",
       )}
     >
       {/* Shown under 768px (the drawer) and whenever the sidebar is collapsed;

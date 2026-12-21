@@ -198,11 +198,11 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
 
   return (
     <FrameProvider value={frame}>
-    <div className="flex h-dvh overflow-hidden bg-background">
+    <div className="flex h-dvh overflow-hidden bg-background md:bg-sidebar">
       <aside className="app-sidebar w-60 shrink-0 bg-sidebar">
         {frame ? <Sidebar pages={<SidebarPages />} onCollapse={() => setDocked("collapsed")} /> : <SidebarSkeleton />}
       </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="app-card relative flex min-w-0 flex-1 flex-col">
         <Topbar
           title={frame ? screenTitle(pathname) : ""}
           scrolled={scrolled}

@@ -48,7 +48,7 @@ file is its record until one is written.
 | KP-14 | | All pages and quick find in the canvas's layout |
 | KP-15 | | Log in and sign up, and the phone's tabs, in the canvas's layout |
 | KP-16 | | The meeting page's Enhanced / My notes switch, from the blocks the last Enhance run wrote |
-| KP-17 | | The screens on the canvas's white card, and Today's status as one line under the brief |
+| KP-17 | #98 | The screens on the canvas's white card, and Today's status as one line under the brief |
 | KP-18 | | Meetings and the meeting page as the canvas measures them: overlapping meetings side by side, the meeting column, the title block, the control bar at the foot and the transcript column |
 | KP-19 | | The phone's Home, meeting page and New note at the canvas's phone sizes |
 
@@ -156,6 +156,22 @@ file is its record until one is written.
   (Settings stays in the drawer); the sign-in screens keep their own words
   and the code flow, not the canvas's Google and GitHub buttons, which need
   the owner's OAuth setup.
+
+### KP-17 as built
+
+- **The card.** From 768px up the screen beside the sidebar sits on the
+  canvas's white card: 10px in from the window on the sidebar's ground, 26px
+  corners and a 1px `--card-edge` (`#dedde8`; a white 8% edge in dark).
+  `.app-card` in `styles/globals.css`; with the sidebar collapsed the card
+  keeps 10px on its left. Phones are unchanged.
+- **The top bar floats.** On wide screens `.app-topbar` sits over the card's
+  top edge and fills in once the page scrolls, so a screen's content starts
+  where the canvas puts it: Home's date at 75px (was 108), Meetings' week
+  line at 55px and its title at 79px, as the artboards have them.
+- **Today's status is one line under the brief**, as the canvas draws it:
+  the highlighter swatch and "Highlighted is new since you last looked."
+  when a sentence is marked, then when it was written, then What it read
+  (or the changes count) as an underlined link. The heading stands alone.
 
 ## Departures from the design
 
