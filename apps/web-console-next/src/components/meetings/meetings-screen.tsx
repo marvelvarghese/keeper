@@ -21,7 +21,7 @@ import {
   weekDays,
   weekItems,
   weekLabel,
-  type WeekItem, defaultSelection, foldLanes, type MoreChip } from "@/lib/meetings-week";
+  type WeekItem, shownSelection, foldLanes, type MoreChip } from "@/lib/meetings-week";
 import { pagePath } from "@/lib/routes";
 import { useConnectCalendar, useTakeNotes } from "./use-calendar";
 import { useCreateMeeting } from "./use-meetings";
@@ -77,7 +77,8 @@ export function MeetingsScreen() {
   const isThisWeek = monday.getTime() === thisWeek.getTime();
   const todayIndex = isThisWeek ? (now.getDay() + 6) % 7 : -1;
   // KP-18: with nothing chosen, the meeting on now or next today.
-  const shownKey = selectedKey ?? defaultSelection(items, todayIndex, now);
+  // KP-23: a choice from another week does not leave the column empty.
+  const shownKey = shownSelection(selectedKey, items, todayIndex, now);
   const selected = items.find((i) => i.key === shownKey) ?? null;
   // KP-18: blocks that overlap, as drawn, sit side by side.
   // KP-20: at most three lanes; a crowded run folds the rest into "+N more".
