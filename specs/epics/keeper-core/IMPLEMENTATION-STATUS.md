@@ -47,7 +47,7 @@ file is its record until one is written.
 | KP-13 | | Meetings and the meeting page in the canvas's layout: the week, waiting for notes, the floating ink control bar, the transcript |
 | KP-14 | | All pages and quick find in the canvas's layout |
 | KP-15 | | Log in and sign up, and the phone's tabs, in the canvas's layout |
-| KP-16 | | The meeting page's Enhanced / My notes switch, from the blocks the last Enhance run wrote |
+| KP-16 | #99 | The meeting page's Enhanced / My notes switch, from the blocks the last Enhance run wrote |
 | KP-17 | #98 | The screens on the canvas's white card, and Today's status as one line under the brief |
 | KP-18 | | Meetings and the meeting page as the canvas measures them: overlapping meetings side by side, the meeting column, the title block, the control bar at the foot and the transcript column |
 | KP-19 | | The phone's Home, meeting page and New note at the canvas's phone sizes |
@@ -156,6 +156,25 @@ file is its record until one is written.
   (Settings stays in the drawer); the sign-in screens keep their own words
   and the code flow, not the canvas's Google and GitHub buttons, which need
   the owner's OAuth setup.
+
+### KP-16 as built
+
+- **No server change.** Enhance already wrote its notes after the member's,
+  as top-level blocks it records by id (`PublicEnhanceRun.blockIds`), so the
+  switch reads the meeting's newest run that wrote blocks
+  (`GET …/enhance-runs`, refetched when the meeting changes) and draws one
+  part of the one page: Enhanced is every top-level block from the first of
+  the run's blocks still on the page; My notes is every block the run did not
+  write. One scoped `<style>` hides the other part
+  (`lib/meetings/notes-view.ts`), so both views edit the same document and a
+  line added inside the Enhanced section stays in it.
+- **The canvas's segmented switch** sits above the notes once there are
+  Enhanced notes on the page; it is a tablist (arrow keys, Home, End) and
+  spans the width on a phone. The choice is kept per meeting on the device,
+  and Enhance turns it back to Enhanced. Under the Enhanced notes, the
+  canvas's line "What you typed yourself stays under My notes".
+- **Unchanged:** editing the Enhanced blocks still asks before a re-run
+  replaces them, and their times still open the transcript (KG-26).
 
 ### KP-17 as built
 
