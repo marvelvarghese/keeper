@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-20
+spec:
+  goal: "A crowded hour on Meetings stays readable: KP-18 sat overlapping meetings side by side, and on stage a burst of six short recordings became 16px slivers. At most three lanes show; the rest fold into a '+N more' chip."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-20.TaskContract.yaml"
+  doneWhen:
+    - "a day's overlapping meetings take at most three lanes, each at least a third of the day's width"
+    - "the meetings past the third lane fold into one '+N more' chip in the third lane, which selects the first of them"
+    - "a meeting folded away is still shown in the selected-meeting column when chosen"
+    - "checked signed in on stage at 1440, on the day with the burst of recordings"
+  gates: []

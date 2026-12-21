@@ -21,7 +21,7 @@ import {
   weekDays,
   weekItems,
   weekLabel,
-  type WeekItem, dayLanes, defaultSelection } from "@/lib/meetings-week";
+  type WeekItem, defaultSelection, foldLanes, type MoreChip } from "@/lib/meetings-week";
 import { pagePath } from "@/lib/routes";
 import { useConnectCalendar, useTakeNotes } from "./use-calendar";
 import { useCreateMeeting } from "./use-meetings";
@@ -80,10 +80,18 @@ export function MeetingsScreen() {
   const shownKey = selectedKey ?? defaultSelection(items, todayIndex, now);
   const selected = items.find((i) => i.key === shownKey) ?? null;
   // KP-18: blocks that overlap, as drawn, sit side by side.
-  const lanes = React.useMemo(() => {
-    const all = new Map<string, { col: number; cols: number }>();
-    for (let d = 0; d < 5; d++) dayLanes(items.filter((i) => i.day === d), BLOCK_MIN_PCT).forEach((v, k) => all.set(k, v));
-    return all;
+  // KP-20: at most three lanes; a crowded run folds the rest into "+N more".
+  const { lanes, hidden, more } = React.useMemo(() => {
+    const lanes = new Map<string, { col: number; cols: number }>();
+    const hidden = new Set<string>();
+    const more: MoreChip[][] = [];
+    for (let d = 0; d < 5; d++) {
+      const day = foldLanes(items.filter((i) => i.day === d), BLOCK_MIN_PCT, MAX_LANES);
+      day.lanes.forEach((v, k) => lanes.set(k, v));
+      day.hidden.forEach((k) => hidden.add(k));
+      more[d] = day.more;
+    }
+    return { lanes, hidden, more };
   }, [items]);
   const now_ = nowPct(now);
   const loading = meetings.isLoading || (active && events.isLoading);
@@ -211,11 +219,29 @@ export function MeetingsScreen() {
                     <Skeleton className="absolute inset-x-1 top-[10%] h-12" />
                   ) : (
                     items
-                      .filter((item) => item.day === day)
+                      .filter((item) => item.day === day && !hidden.has(item.key))
                       .map((item) => (
                         <Block key={item.key} item={item} lane={lanes.get(item.key)} selected={item.key === shownKey} onSelect={() => setSelectedKey(item.key)} />
                       ))
                   )}
+                  {!loading
+                    ? (more[day] ?? []).map((chip) => (
+                        <button
+                          key={chip.firstKey}
+                          type="button"
+                          onClick={() => setSelectedKey(chip.firstKey)}
+                          aria-label={`${chip.count} more meetings`}
+                          className="absolute flex min-h-[38px] items-center justify-center rounded-[9px] bg-secondary text-[13px] font-bold text-foreground hover:bg-[var(--sidebar-hover)]"
+                          style={{
+                            top: `${chip.topPct}%`,
+                            left: `calc(${((MAX_LANES - 1) / MAX_LANES) * 100}% + 4px)`,
+                            width: `calc(${100 / MAX_LANES}% - 8px)`,
+                          }}
+                        >
+                          +{chip.count}
+                        </button>
+                      ))
+                    : null}
                   {day === todayIndex && now_ !== null ? (
                     <span aria-hidden className="pointer-events-none absolute inset-x-0 h-[1.5px] bg-destructive-strong" style={{ top: `${now_}%` }}>
                       <span className="absolute -left-1 -top-[3px] h-2 w-2 rounded-full bg-destructive-strong" />
@@ -262,6 +288,8 @@ const BLOCK: Record<WeekItem["status"], string> = {
 
 /** A block is drawn at least 38px tall in the 520px day: two lines. */
 const BLOCK_MIN_PCT = (40 / 520) * 100;
+/** KP-20: the most lanes a crowded hour shows; the rest fold into "+N more". */
+const MAX_LANES = 3;
 
 const WEEK_BUTTON = "h-10 rounded-[10px] border-0 bg-selected px-3.5 font-semibold hover:bg-[var(--sidebar-hover)]";
 
