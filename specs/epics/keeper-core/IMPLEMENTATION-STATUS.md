@@ -55,7 +55,7 @@ file is its record until one is written.
 | KP-21 | #103 | A meeting page's title at the canvas's 28px on a phone |
 | KP-22 | #104 | A tab open across a deploy reloads once into the new build instead of 'Something went wrong' |
 | KP-23 | #105 | Back on This week after choosing a meeting in another week, the side column shows today's meeting again |
-| KP-24 | | The last measured differences: Quick find and New note's place, the pills' colour, the Section select's width, the transcript from the card's top |
+| KP-24 | #107 | The last measured differences: Quick find and New note's place, the pills' colour, the Section select's width, the transcript from the card's top |
 
 ### KP-10 as built
 
