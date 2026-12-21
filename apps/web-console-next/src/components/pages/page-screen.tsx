@@ -37,6 +37,7 @@ import { useSession } from "@/lib/session";
 import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel";
 import { stampFromHref } from "@/lib/meetings/stamps";
 import { useMeetingByPage } from "@/components/meetings/use-meetings";
+import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/meetings/notes-view";
 import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
 import { IconPicker } from "./icon-picker";
@@ -190,6 +191,9 @@ function LoadedPage({
   const [jump, setJump] = React.useState<{ ms: number; at: number } | null>(null);
   const pageColumn = React.useRef<HTMLDivElement>(null);
   const isMeetingPage = meeting !== null;
+  // KP-16: once Enhance has written, the Enhanced / My notes switch.
+  const notesScope = React.useRef<HTMLDivElement>(null);
+  const notesView = useNotesView(workspace.id, meeting, notesScope, "[data-notes-scope]");
   React.useEffect(() => {
     const root = pageColumn.current;
     if (!root || !isMeetingPage) return;
@@ -264,6 +268,9 @@ function LoadedPage({
             {status === "too-large" ? (
               <p className="mb-4 text-sm text-faint">This page is too large to save more changes.</p>
             ) : null}
+            {notesView.show ? <NotesViewSwitch view={notesView.view} onChange={notesView.setView} className="mb-4 md:w-fit" /> : null}
+            {notesView.css ? <style>{notesView.css}</style> : null}
+            <div ref={notesScope} data-notes-scope="">
             <PageEditor
               orgId={workspace.id}
               pageId={page.id}
@@ -277,6 +284,8 @@ function LoadedPage({
               handleRef={editorRef}
               onHasText={setHasNotes}
             />
+            </div>
+            {notesView.show && notesView.view === "enhanced" ? <NotesViewFootnote /> : null}
             {meeting ? (
               <MeetingBar
                 orgId={workspace.id}
@@ -285,7 +294,10 @@ function LoadedPage({
                 hasNotes={hasNotes}
                 transcriptOpen={transcriptOpen}
                 onToggleTranscript={() => setTranscriptOpen((o) => !o)}
-                onEnhanced={refreshDoc}
+                onEnhanced={async () => {
+                  await refreshDoc();
+                  notesView.setView("enhanced");
+                }}
                 indicatorSlot={topbar.title}
                 live={liveStore}
               />

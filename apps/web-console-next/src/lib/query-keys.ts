@@ -32,6 +32,8 @@ export const qk = {
   meetings: (orgId: string) => ["meetings", orgId] as const,
   /** The meeting a page holds, or null for an ordinary page. */
   meetingByPage: (orgId: string, pageId: string) => ["meetings", orgId, "page", pageId] as const,
+  /** KP-16: a meeting's recent Enhance runs, newest first. */
+  enhanceRuns: (orgId: string, meetingId: string) => ["meetings", orgId, "enhance-runs", meetingId] as const,
   /** The workspace's meeting templates, built-ins first (KG-8). */
   meetingTemplates: (orgId: string) => ["meetings", orgId, "templates"] as const,
   /** KG-15: the member's meeting for a calendar event (`provider:eventId`). */

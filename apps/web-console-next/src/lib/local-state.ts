@@ -92,6 +92,17 @@ export function writeRecordingConsent(orgId: string): void {
   write("localStorage", key(`recording-consent.${orgId}`), "1");
 }
 
+// --- Which notes a meeting page shows (KP-16) -------------------------------
+// "enhanced" or "mine", per meeting; Enhance sets it back to "enhanced".
+
+export function readNotesView(meetingId: string): string | null {
+  return read("localStorage", key(`notes-view.${meetingId}`));
+}
+
+export function writeNotesView(meetingId: string, view: string): void {
+  write("localStorage", key(`notes-view.${meetingId}`), view);
+}
+
 // --- Screen Recording, explained (KG-11) ---------------------------------------
 // The desktop app on macOS explains why it needs the Screen Recording
 // permission before macOS asks; once on this device (risk KG-K).
