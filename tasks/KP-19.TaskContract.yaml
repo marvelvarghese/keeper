@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-19
+spec:
+  goal: "The phone's Home, meeting page and New note, as measured against the design canvas's phone artboards on 2026-12-21. The phone keeps its drawer and has no avatar on Home, as decided in KP-15."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-19.TaskContract.yaml"
+  doneWhen:
+    - "Home on a phone: Write anything 58px with 18px corners and 18px text, a 17px brief, 19px headings, 22px side margins, Today's status on one line, and a tab bar that leaves room for the home indicator"
+    - "the meeting page on a phone: back and the save state at the top, the date line, My notes and Transcript as a full-width tablist under the title, the live line as a card above the control bar, the bar at the foot, and no tab bar while it records"
+    - "New note on a phone: Cancel, New note centred and Record in the header, and a 52px save button with 26px corners at the foot"
+    - "each screen measured again against its phone artboard at 390x844: within 2px and the same colours; checked signed in on stage, light and dark"
+  gates: []
