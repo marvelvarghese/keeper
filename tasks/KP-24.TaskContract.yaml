@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-24
+spec:
+  goal: "The last differences the 2026-12-21 measurement found that no task covered: Quick find and New note sit where the canvas puts them, Quick find's filter pills take the canvas's text colour, All pages' Section select is as wide as its choice, and the meeting page's transcript runs from the card's top edge with the top bar ending beside it."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-24.TaskContract.yaml"
+  doneWhen:
+    - "at 1440x1000 Quick find's dialog starts at 96px and New note's at 64px, as their artboards have them"
+    - "Quick find's unchosen filter pills use the canvas's #474560 text (a lighter equivalent in dark)"
+    - "All pages' Section select is as wide as the section shown, at most 240px"
+    - "from 1024px, an open transcript on a meeting page runs from the card's top edge, and the top bar ends at its left edge"
+    - "measured on stage at 1440x1000, light and dark"
+  gates: []

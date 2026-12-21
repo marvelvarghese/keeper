@@ -218,7 +218,7 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           field.current?.focus();
         }}
         className={cn(
-          "ink top-[10dvh] block max-w-[720px] translate-y-0 gap-0 overflow-hidden rounded-[22px] p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
+          "ink top-16 block max-w-[720px] translate-y-0 gap-0 overflow-hidden rounded-[22px] p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
           // A phone: the whole screen, the note at the top, Save within reach.
           "max-md:top-0 max-md:flex max-md:h-dvh max-md:max-h-none max-md:w-screen max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]",
         )}

@@ -166,7 +166,7 @@ export function LibraryScreen() {
           <select
             value={section}
             onChange={(e) => setSection(e.target.value)}
-            className="h-11 rounded-xl border-[1.5px] border-input bg-background px-2.5 text-[15px] text-foreground"
+            className="h-11 max-w-[240px] rounded-xl border-[1.5px] border-input bg-background px-2.5 text-[15px] text-foreground [field-sizing:content]"
           >
             <option value="all">All sections</option>
             {sections.map(([id, title]) => (

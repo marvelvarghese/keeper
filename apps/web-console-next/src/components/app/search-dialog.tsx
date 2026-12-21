@@ -44,7 +44,7 @@ export function SearchDialog({
         hideClose
         aria-describedby={undefined}
         className={cn(
-          "top-[12dvh] block max-w-[700px] translate-y-0 gap-0 overflow-hidden rounded-[22px] p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
+          "top-24 block max-w-[700px] translate-y-0 gap-0 overflow-hidden rounded-[22px] p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
           // A phone (KG-18): the whole screen, the field at the top under the
           // status bar, the results down to the home indicator.
           "max-md:top-0 max-md:flex max-md:h-dvh max-md:max-h-none max-md:w-screen max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]",
@@ -75,7 +75,7 @@ export function SearchDialog({
                 onClick={() => setKind(k.id)}
                 className={cn(
                   "h-[34px] rounded-[9px] px-3 text-sm font-semibold transition-colors",
-                  kind === k.id ? "bg-primary text-primary-foreground" : "bg-selected text-muted-foreground hover:text-foreground",
+                  kind === k.id ? "bg-primary text-primary-foreground" : "bg-selected text-[var(--ink-soft)] hover:text-foreground",
                 )}
               >
                 {k.label}

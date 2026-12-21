@@ -81,6 +81,8 @@
     --sidebar-edge: #deddea;
     /* The edge of the card a wide screen sits on (KP-17). */
     --card-edge: #dedde8;
+    /* KP-24: the canvas's softer ink for quiet controls (#474560). */
+    --ink-soft: #474560;
 
     /* Things that float */
     --overlay: rgba(28, 27, 46, 0.38);
@@ -143,6 +145,7 @@
     --sidebar-current: rgba(255, 255, 255, 0.1);
     --sidebar-edge: rgba(255, 255, 255, 0.08);
     --card-edge: rgba(255, 255, 255, 0.08);
+    --ink-soft: #c9c7db;
 
     --overlay: rgba(8, 8, 14, 0.6);
     --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3),
@@ -277,6 +280,13 @@
       position: absolute;
       inset: 0 0 auto 0;
       z-index: 10;
+    }
+  }
+  /* KP-24: with the transcript open on a wide screen it runs from the card's
+     top edge, as the canvas draws it, and the top bar ends beside it. */
+  @media (min-width: 1024px) {
+    .app-card:has(.app-transcript) > .app-topbar {
+      right: 340px;
     }
   }
 }

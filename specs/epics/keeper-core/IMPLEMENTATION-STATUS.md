@@ -55,6 +55,7 @@ file is its record until one is written.
 | KP-21 | #103 | A meeting page's title at the canvas's 28px on a phone |
 | KP-22 | #104 | A tab open across a deploy reloads once into the new build instead of 'Something went wrong' |
 | KP-23 | #105 | Back on This week after choosing a meeting in another week, the side column shows today's meeting again |
+| KP-24 | | The last measured differences: Quick find and New note's place, the pills' colour, the Section select's width, the transcript from the card's top |
 
 ### KP-10 as built
 
@@ -276,6 +277,19 @@ file is its record until one is written.
   Meetings after #105 deployed and opened the new build with no manual
   reload. Next's own check of the build id did a full navigation there, so
   KP-22's reload was not the path taken.
+
+### KP-24 as built
+
+- **The last measured differences** from 2026-12-21 that no task covered:
+  Quick find's dialog starts at 96px and New note's at 64px (were 12dvh and
+  10dvh: 120px and 100px at 1000px tall); Quick find's unchosen pills use
+  `--ink-soft` (`#474560`, `#c9c7db` in dark); All pages' Section select is
+  as wide as the section it shows (`field-sizing: content`, at most 240px;
+  it was as wide as the longest page title).
+- **The transcript runs from the card's top edge** from 1024px: 340px at
+  1089,11 at 1440x1000, the artboard's place, and the floating top bar
+  ends at its left edge (`.app-card:has(.app-transcript)`). Phones keep the
+  full-screen panel.
 
 ## Departures from the design
 
