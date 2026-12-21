@@ -47,6 +47,7 @@ file is its record until one is written.
 | KP-13 | | Meetings and the meeting page in the canvas's layout: the week, waiting for notes, the floating ink control bar, the transcript |
 | KP-14 | | All pages and quick find in the canvas's layout |
 | KP-15 | | Log in and sign up, and the phone's tabs, in the canvas's layout |
+| KP-16 | | The meeting page's Enhanced / My notes switch, from the blocks the last Enhance run wrote |
 
 ### KP-10 as built
 
