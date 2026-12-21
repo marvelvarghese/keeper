@@ -49,7 +49,7 @@ file is its record until one is written.
 | KP-15 | | Log in and sign up, and the phone's tabs, in the canvas's layout |
 | KP-16 | #99 | The meeting page's Enhanced / My notes switch, from the blocks the last Enhance run wrote |
 | KP-17 | #98 | The screens on the canvas's white card, and Today's status as one line under the brief |
-| KP-18 | | Meetings and the meeting page as the canvas measures them: overlapping meetings side by side, the meeting column, the title block, the control bar at the foot and the transcript column |
+| KP-18 | #100 | Meetings and the meeting page as the canvas measures them: overlapping meetings side by side, the meeting column, the title block, the control bar at the foot and the transcript column |
 | KP-19 | | The phone's Home, meeting page and New note at the canvas's phone sizes |
 
 ### KP-10 as built
@@ -191,6 +191,25 @@ file is its record until one is written.
   the highlighter swatch and "Highlighted is new since you last looked."
   when a sentence is marked, then when it was written, then What it read
   (or the changes count) as an underlined link. The heading stands alone.
+
+### KP-18 as built
+
+- **Overlapping meetings sit side by side** (`dayLanes` in
+  `lib/meetings-week.ts`): blocks overlap by their drawn height — a block is
+  at least 40px of the 520px day, two lines — so two short recordings a
+  minute apart share the day's width instead of covering each other.
+- **The selected meeting is a full-height column** from 1024px up: 320px on
+  the right, `--ink-wash`, a left edge, its contents held 72px down as the
+  page scrolls. With nothing chosen it shows the meeting on now, else the
+  next one today (`defaultSelection`), else the empty line. Narrower, it is
+  the card under the week, as before.
+- **The meeting page:** a 42px title with the canvas's line under it
+  (`meetingLine`: "Today, 15:30, with Asha, Tomás and Linh", from the
+  calendar event, else when it started; the member's own address left out);
+  "Saved" or "Saving…" beside the path; the dark bar at the foot of the
+  window however short the notes (the column is a flex column and the bar's
+  wrapper sticks to the bottom); the transcript a 340px `--ink-wash` column
+  under the floating top bar.
 
 ## Departures from the design
 

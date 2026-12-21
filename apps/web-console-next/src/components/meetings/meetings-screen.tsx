@@ -21,8 +21,7 @@ import {
   weekDays,
   weekItems,
   weekLabel,
-  type WeekItem,
-} from "@/lib/meetings-week";
+  type WeekItem, dayLanes, defaultSelection } from "@/lib/meetings-week";
 import { pagePath } from "@/lib/routes";
 import { useConnectCalendar, useTakeNotes } from "./use-calendar";
 import { useCreateMeeting } from "./use-meetings";
@@ -74,17 +73,26 @@ export function MeetingsScreen() {
     [monday, events.data, meetings.data],
   );
   const waiting = React.useMemo(() => waitingForNotes(meetings.data?.meetings ?? []), [meetings.data]);
-  const selected = items.find((i) => i.key === selectedKey) ?? null;
   const days = weekDays(monday);
   const isThisWeek = monday.getTime() === thisWeek.getTime();
   const todayIndex = isThisWeek ? (now.getDay() + 6) % 7 : -1;
+  // KP-18: with nothing chosen, the meeting on now or next today.
+  const shownKey = selectedKey ?? defaultSelection(items, todayIndex, now);
+  const selected = items.find((i) => i.key === shownKey) ?? null;
+  // KP-18: blocks that overlap, as drawn, sit side by side.
+  const lanes = React.useMemo(() => {
+    const all = new Map<string, { col: number; cols: number }>();
+    for (let d = 0; d < 5; d++) dayLanes(items.filter((i) => i.day === d), BLOCK_MIN_PCT).forEach((v, k) => all.set(k, v));
+    return all;
+  }, [items]);
   const now_ = nowPct(now);
   const loading = meetings.isLoading || (active && events.isLoading);
   const available = accounts.data?.available ?? [];
   const reconnect = (events.data?.problems ?? []).some((p) => p.reason === "reconnect");
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-6 pb-24 pt-8 md:px-10 md:pt-11">
+    <div className="flex min-h-full flex-col lg:flex-row">
+    <div className="min-w-0 flex-1 px-6 pb-10 pt-8 md:px-10 md:pt-11 lg:pb-24">
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="mr-auto min-w-0">
           <p className="text-base text-muted-foreground" aria-live="polite">
@@ -156,8 +164,8 @@ export function MeetingsScreen() {
         </section>
       ) : null}
 
-      <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-start">
-        <div className="min-w-0 flex-1">
+      <div className="mt-6">
+        <div className="min-w-0">
           <Legend />
           <div className="overflow-x-auto">
             <div className="mt-2.5 grid min-w-[640px] grid-cols-[50px_repeat(5,minmax(0,1fr))]">
@@ -205,7 +213,7 @@ export function MeetingsScreen() {
                     items
                       .filter((item) => item.day === day)
                       .map((item) => (
-                        <Block key={item.key} item={item} selected={item.key === selectedKey} onSelect={() => setSelectedKey(item.key)} />
+                        <Block key={item.key} item={item} lane={lanes.get(item.key)} selected={item.key === shownKey} onSelect={() => setSelectedKey(item.key)} />
                       ))
                   )}
                   {day === todayIndex && now_ !== null ? (
@@ -220,7 +228,10 @@ export function MeetingsScreen() {
 
         </div>
 
-        <aside className="w-full shrink-0 rounded-[18px] border bg-[var(--ink-wash)] px-6 py-6 lg:sticky lg:top-4 lg:w-[320px]" aria-label="Selected meeting">
+      </div>
+    </div>
+        <aside className="mx-6 mb-24 shrink-0 rounded-[18px] border bg-[var(--ink-wash)] px-6 py-6 md:mx-10 lg:m-0 lg:w-[320px] lg:rounded-none lg:border-0 lg:border-l lg:px-7 lg:pb-8 lg:pt-[72px]" aria-label="Selected meeting">
+          <div className="lg:sticky lg:top-[72px]">
           {selected ? (
             <Selected
               orgId={orgId}
@@ -231,8 +242,8 @@ export function MeetingsScreen() {
           ) : (
             <p className="text-[15px] text-muted-foreground">Choose a meeting in the week to see it here.</p>
           )}
+          </div>
         </aside>
-      </div>
     </div>
   );
 }
@@ -249,6 +260,9 @@ const BLOCK: Record<WeekItem["status"], string> = {
   personal: "border border-dashed border-input text-muted-foreground",
 };
 
+/** A block is drawn at least 38px tall in the 520px day: two lines. */
+const BLOCK_MIN_PCT = (40 / 520) * 100;
+
 const WEEK_BUTTON = "h-10 rounded-[10px] border-0 bg-selected px-3.5 font-semibold hover:bg-[var(--sidebar-hover)]";
 
 function waitingLabel(n: number): string {
@@ -257,7 +271,9 @@ function waitingLabel(n: number): string {
   return n === 1 ? "One recording is waiting for notes" : `${count} recordings are waiting for notes`;
 }
 
-function Block({ item, selected, onSelect }: { item: WeekItem; selected: boolean; onSelect: () => void }) {
+function Block({ item, lane, selected, onSelect }: { item: WeekItem; lane: { col: number; cols: number } | undefined; selected: boolean; onSelect: () => void }) {
+  const cols = lane?.cols ?? 1;
+  const col = lane?.col ?? 0;
   return (
     <button
       type="button"
@@ -265,10 +281,15 @@ function Block({ item, selected, onSelect }: { item: WeekItem; selected: boolean
       aria-pressed={selected}
       title={`${item.title}, ${clock(item.start)} to ${clock(item.end)}`}
       className={cn(
-        "absolute inset-x-1 flex min-h-[24px] flex-col overflow-hidden rounded-[9px] px-2 py-1 text-left text-[13px] font-semibold leading-tight transition-[filter] hover:brightness-[0.97]",
+        "absolute flex min-h-[38px] flex-col overflow-hidden rounded-[9px] px-2 py-1 text-left text-[13px] font-semibold leading-tight transition-[filter] hover:brightness-[0.97]",
         selected ? "bg-primary text-primary-foreground shadow-[0_0_0_2px_rgb(var(--background)),0_0_0_4px_rgb(var(--primary))]" : BLOCK[item.status],
       )}
-      style={{ top: `${item.topPct}%`, height: `calc(${item.heightPct}% - 2px)` }}
+      style={{
+        top: `${item.topPct}%`,
+        height: `calc(${item.heightPct}% - 2px)`,
+        left: `calc(${(col / cols) * 100}% + 4px)`,
+        width: `calc(${100 / cols}% - 8px)`,
+      }}
     >
       <span className="truncate">{item.title}</span>
       <span className="truncate text-xs font-medium opacity-80">{item.status === "needs-notes" ? "Needs notes" : clock(item.start)}</span>
