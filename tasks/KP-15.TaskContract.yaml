@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-15
+spec:
+  goal: "Log in and sign up, and the phone's navigation, in the design canvas's layout."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-15.TaskContract.yaml"
+  doneWhen:
+    - "log in and sign up use the app's ink on white with the canvas's field and button sizes, and a lined page with a highlighted brief on wide screens"
+    - "a phone shows tabs for Home, Meetings, New note, Pages and Find, with New note as the ink pill"
+    - "checked on stage at desktop and phone sizes, light and dark"
+  gates: []
