@@ -51,6 +51,7 @@ file is its record until one is written.
 | KP-17 | #98 | The screens on the canvas's white card, and Today's status as one line under the brief |
 | KP-18 | #100 | Meetings and the meeting page as the canvas measures them: overlapping meetings side by side, the meeting column, the title block, the control bar at the foot and the transcript column |
 | KP-19 | #101 | The phone's Home, meeting page and New note at the canvas's phone sizes |
+| KP-20 | | A crowded hour on Meetings: at most three lanes, the rest folded into '+N more' |
 
 ### KP-10 as built
 
@@ -228,6 +229,14 @@ file is its record until one is written.
   line as a card above the control bar; and no tab bar while the meeting
   records (`html[data-recording]`). The transcript still opens as the
   phone's full-screen panel.
+
+### KP-20 as built
+
+- **Found by checking KP-18 on stage:** a burst of six short test
+  recordings around 17:00 got six lanes, each 16px wide. `foldLanes` keeps
+  a run that needs more than three lanes to two lanes of a third each and
+  folds the rest into one "+N more" chip in the third lane; the chip selects
+  the first meeting folded away, which the selected-meeting column shows.
 
 ## Departures from the design
 

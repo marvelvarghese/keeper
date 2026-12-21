@@ -259,3 +259,61 @@ export function defaultSelection(items: ReadonlyArray<Pick<WeekItem, "key" | "da
   today.sort((a, b) => a.start.getTime() - b.start.getTime());
   return today[0]?.key ?? null;
 }
+
+// --- KP-20: a crowded hour folds into "+N more" ------------------------------
+
+/** One chip standing for the meetings past the last lane in a crowded run. */
+export interface MoreChip {
+  /** The first meeting folded away: the chip selects it. */
+  firstKey: string;
+  topPct: number;
+  count: number;
+}
+
+/**
+ * The day's lanes with at most `max` showing. In a run of overlapping
+ * meetings that needs more, the first `max - 1` lanes show as they are and
+ * the rest fold into one chip in the last lane, so no block is narrower than
+ * a `max`th of the day.
+ */
+export function foldLanes(
+  items: ReadonlyArray<Pick<WeekItem, "key" | "topPct" | "heightPct">>,
+  minPct: number,
+  max: number,
+): { lanes: Map<string, BlockLane>; hidden: Set<string>; more: MoreChip[] } {
+  const all = dayLanes(items, minPct);
+  const lanes = new Map<string, BlockLane>();
+  const hidden = new Set<string>();
+  // Group a crowded run by its lane count and first block: dayLanes gives a
+  // run one count, and runs do not interleave once sorted by top.
+  const byTop = [...items].sort((a, b) => a.topPct - b.topPct);
+  const runs: { cols: number; keys: string[] }[] = [];
+  let end = -Infinity;
+  for (const item of byTop) {
+    const bottom = item.topPct + Math.max(item.heightPct, minPct);
+    if (item.topPct >= end) {
+      runs.push({ cols: all.get(item.key)!.cols, keys: [] });
+      end = bottom;
+    } else end = Math.max(end, bottom);
+    runs[runs.length - 1]!.keys.push(item.key);
+  }
+  const more: MoreChip[] = [];
+  const topOf = new Map(items.map((i) => [i.key, i.topPct]));
+  for (const run of runs) {
+    if (run.cols <= max) {
+      for (const key of run.keys) lanes.set(key, all.get(key)!);
+      continue;
+    }
+    const folded: string[] = [];
+    for (const key of run.keys) {
+      const lane = all.get(key)!;
+      if (lane.col < max - 1) lanes.set(key, { col: lane.col, cols: max });
+      else {
+        hidden.add(key);
+        folded.push(key);
+      }
+    }
+    more.push({ firstKey: folded[0]!, topPct: topOf.get(folded[0]!)!, count: folded.length });
+  }
+  return { lanes, hidden, more };
+}

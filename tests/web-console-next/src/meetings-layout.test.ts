@@ -1,4 +1,4 @@
-import { dayLanes, defaultSelection } from "@web-console-next/lib/meetings-week";
+import { dayLanes, defaultSelection, foldLanes } from "@web-console-next/lib/meetings-week";
 import { meetingLine } from "@web-console-next/lib/meetings/meeting-line";
 
 describe("KP-18: overlapping meetings sit side by side", () => {
@@ -64,5 +64,22 @@ describe("KP-18: the line under a meeting's title", () => {
     expect(meetingLine(m, now)).toBe("Yesterday, 09:05");
     const old = { calendarEvent: null, startedAt: new Date(2026, 11, 16, 9, 5).toISOString(), createdAt: now.toISOString() };
     expect(meetingLine(old, now)).toBe("Wed 16 Dec, 09:05");
+  });
+});
+
+describe("KP-20: a crowded hour folds into +N more", () => {
+  const burst = ["a", "b", "c", "d", "e", "f"].map((key, i) => ({ key, topPct: 80 + i * 0.3, heightPct: 0.2 }));
+  it("shows two lanes and folds the rest into one chip in the third", () => {
+    const { lanes, hidden, more } = foldLanes(burst, 7, 3);
+    expect(lanes.get("a")).toEqual({ col: 0, cols: 3 });
+    expect(lanes.get("b")).toEqual({ col: 1, cols: 3 });
+    expect([...hidden]).toEqual(["c", "d", "e", "f"]);
+    expect(more).toEqual([{ firstKey: "c", topPct: 80.6, count: 4 }]);
+  });
+  it("leaves a run that fits as it is", () => {
+    const { lanes, hidden, more } = foldLanes(burst.slice(0, 3), 7, 3);
+    expect(lanes.get("c")).toEqual({ col: 2, cols: 3 });
+    expect(hidden.size).toBe(0);
+    expect(more).toEqual([]);
   });
 });
