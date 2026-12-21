@@ -74,7 +74,7 @@ export function HomeDay({ now }: { now: Date }) {
           <Skeleton className="h-5 w-[70%]" />
         </div>
       ) : (
-        <p className="text-[19px] leading-[1.55] [text-wrap:pretty]">
+        <p className="text-[17px] leading-[1.5] [text-wrap:pretty] md:text-[19px] md:leading-[1.55]">
           {data.brief?.sentences.map((parts, i) => (
             <React.Fragment key={i}>
               <span

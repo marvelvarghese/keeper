@@ -50,7 +50,7 @@ file is its record until one is written.
 | KP-16 | #99 | The meeting page's Enhanced / My notes switch, from the blocks the last Enhance run wrote |
 | KP-17 | #98 | The screens on the canvas's white card, and Today's status as one line under the brief |
 | KP-18 | #100 | Meetings and the meeting page as the canvas measures them: overlapping meetings side by side, the meeting column, the title block, the control bar at the foot and the transcript column |
-| KP-19 | | The phone's Home, meeting page and New note at the canvas's phone sizes |
+| KP-19 | #101 | The phone's Home, meeting page and New note at the canvas's phone sizes |
 
 ### KP-10 as built
 
@@ -210,6 +210,24 @@ file is its record until one is written.
   window however short the notes (the column is a flex column and the bar's
   wrapper sticks to the bottom); the transcript a 340px `--ink-wash` column
   under the floating top bar.
+
+### KP-19 as built
+
+- **Phone Home** takes the canvas's phone sizes under 768px: 22px margins,
+  Write anything 58px with 18px corners and 18px text, a 17px brief, 19px
+  headings. The tab bar leaves the home indicator's inset
+  (`env(safe-area-inset-bottom)`) under it.
+- **Phone New note:** the canvas's header — Cancel, New note centred,
+  Record — and a 52px save button across the width. The touch size that
+  grew every button to 40px (KG-18) no longer shrinks it. Pick the page
+  for me stays above it.
+- **Phone meeting page:** the bar goes back to the page's parent, else to
+  Meetings, with "Saved" beside it (KP-18); one full-width tablist under the
+  title — My notes and Transcript, with Enhanced first once there are
+  Enhanced notes (KP-16's switch steps aside on a phone); the newest live
+  line as a card above the control bar; and no tab bar while the meeting
+  records (`html[data-recording]`). The transcript still opens as the
+  phone's full-screen panel.
 
 ## Departures from the design
 
