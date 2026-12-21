@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KP-18
+spec:
+  goal: "Meetings and the meeting page on wide screens, as measured against the design canvas on 2026-12-21: overlapping meetings readable, the selected meeting as a full-height column, and the meeting page's title block, path, control bar and transcript where the canvas puts them. The Enhanced / My notes switch is KP-16; the phone's meeting page is KP-19."
+  affects:
+    - "default/keeper/web-console-next"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-core/epic.yaml"
+    - "tasks/KP-18.TaskContract.yaml"
+  doneWhen:
+    - "meetings that overlap in time sit side by side in their day, each block readable, none drawn over another"
+    - "the selected meeting is a full-height 320px column on the right (#FAFAFC) and the week fills the rest; with nothing chosen it shows the meeting on now or next today, else the empty line"
+    - "the meeting page has the date and attendees under a 42px title, and the page's path and its save state in the bar above"
+    - "the dark control bar sits at the foot of the window however short the notes are"
+    - "on wide screens the transcript is a 340px column on the right, as the canvas draws it"
+    - "Meetings and the meeting page measured again against their artboards at 1440x1000: within 2px and the same colours; checked signed in on stage, light and dark"
+  gates: []
