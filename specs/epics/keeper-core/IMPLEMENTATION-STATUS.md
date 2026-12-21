@@ -50,6 +50,7 @@ file is its record until one is written.
 | KP-16 | | The meeting page's Enhanced / My notes switch, from the blocks the last Enhance run wrote |
 | KP-17 | | The screens on the canvas's white card, and Today's status as one line under the brief |
 | KP-18 | | Meetings and the meeting page as the canvas measures them: overlapping meetings side by side, the meeting column, the title block, the control bar at the foot and the transcript column |
+| KP-19 | | The phone's Home, meeting page and New note at the canvas's phone sizes |
 
 ### KP-10 as built
 

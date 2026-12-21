@@ -46,4 +46,4 @@ spec:
       exitCriteria:
         - "a member presses New note, types a thought, and saves it to the page Keeper suggests, a new page, or a page they choose, and finds it there after a reload"
         - "Home opens on the write field, with the day's brief, to-dos and recent pages under it"
-      tasks: [KP-10, KP-11, KP-12, KP-13, KP-14, KP-15, KP-16, KP-17, KP-18]
+      tasks: [KP-10, KP-11, KP-12, KP-13, KP-14, KP-15, KP-16, KP-17, KP-18, KP-19]
