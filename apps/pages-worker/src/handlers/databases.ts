@@ -940,11 +940,13 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
     if (writes.length === 0 && read.links.length === 0) return validationError(ctx.requestId, { body: ["Send at least one property value"] });
     const linkStatements: SqlStatement[] = [];
     const touched: Group[] = [];
+    const relinked: string[] = [];
     for (const link of read.links) {
       const plan = await planLinks(ctx, bindings, repo, executor, link.property, rowId, { replace: link.ids });
       if (plan instanceof Response) return plan;
       linkStatements.push(...plan.statements);
       touched.push(plan.touched);
+      if (plan.changed) relinked.push(link.property.id);
     }
     // KA-3: the row's rollups and formulas, and the rows that read it, in the
     // same batch as the write (an overlay carries the values being written).
@@ -981,7 +983,7 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
       ctx,
       row.value,
       changedValues(before.ok ? before.value.get(rowId) : undefined, writes),
-      read.links.map((l) => l.property.id),
+      relinked,
     );
     const values = await dbs.readValues(ctx.orgId, [rowId]);
     const out = values.ok ? publicValues(values.value.get(rowId)) : {};

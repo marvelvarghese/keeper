@@ -26,7 +26,7 @@ import {
 import { createSqlExecutor, executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
 import { createDatabasesRepository, insertPropertyStatement, relations, type DbProperty, type Relation, type RelationSide } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
-import { createPagesRepository, type PagesRepository } from "@saas/db/pages";
+import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
 import { atLeast, resolveAccess, type Level } from "../access.js";
 import { effectiveActorId, isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.js";
@@ -35,7 +35,7 @@ import { pagePublicId, parsePagePublicId, parsePropertyPublicId, propertyPublicI
 import { keyAfter } from "../positions.js";
 import { recomputeAfter } from "../databases/compute.js";
 import { requireDatabaseAccess } from "./databases.js";
-import { pageInTrash, pageNotFound, readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
+import { appendRowUpdated, pageInTrash, pageNotFound, readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
 
 const PAGE_SIZE = 50;
 
@@ -249,7 +249,7 @@ export function updateRelationConfig(previous: PropertyConfig, raw: unknown): Pr
 // ── Writing links ───────────────────────────────────────────
 
 /** The statements of a link change, and the rows on the other end it touches (whose rollups follow). */
-type Plan = { statements: SqlStatement[]; touched: { databaseId: string; rowIds: string[] } } | Response;
+type Plan = { statements: SqlStatement[]; touched: { databaseId: string; rowIds: string[] }; /** Whether the links differ afterwards (KU-3). */ changed: boolean } | Response;
 
 function readIds(raw: unknown, field: string, requestId: string): Uuid[] | Response {
   if (!Array.isArray(raw) || raw.length > RELATION_LIMITS.perRequest || !raw.every((v) => typeof v === "string")) {
@@ -369,12 +369,14 @@ export async function planLinks(
   return {
     statements: relations.linkStatements(ctx.orgId, relation, side, rowId, { add: positioned, remove }, new Date()),
     touched: { databaseId: other, rowIds: [...new Set([...add, ...remove])] },
+    changed: total !== currentIds.length || add.some((id) => !currentIds.includes(id)),
   };
 }
 
 // ── The routes ──────────────────────────────────────────────
 
 interface RowContext {
+  row: Page;
   bindings: PageRouteEnv;
   repo: PagesRepository;
   executor: SqlExecutor;
@@ -405,7 +407,7 @@ async function withRowRelation(
     const propertyId = parsePropertyPublicId(propertyPublic);
     const property = properties.value.find((p) => p.id === propertyId && p.type === "relation");
     if (!property || !relationOf(property)) return pageNotFound(ctx.requestId);
-    return run({ bindings, repo, executor, property });
+    return run({ bindings, repo, executor, property, row: row.value });
   });
 }
 
@@ -471,6 +473,7 @@ async function writeLinks(ctx: RouteContext, rowId: Uuid, propertyPublic: string
       return unavailable(ctx.requestId);
     }
     await recomputeAfter(c.executor, ctx.orgId, [{ databaseId: c.property.databaseId, rowIds: [rowId] }, plan.touched]);
+    if (plan.changed) await appendRowUpdated(c.executor, ctx, c.row, [], [c.property.id]);
     const page = await listPage(ctx, c, rowId, 0);
     return page ? successResponse(page, ctx.requestId) : unavailable(ctx.requestId);
   });

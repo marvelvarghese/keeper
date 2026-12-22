@@ -75,6 +75,18 @@ describe("events as webhooks see them", () => {
     expect(JSON.stringify(sent)).not.toContain("private words");
   });
 
+  test("links changed on the relations route are a row update too", async () => {
+    const { page, row } = await database();
+    const people = (await world.call("POST", "/pages", { body: { title: "People", kind: "database" } })).body.data.page.id as string;
+    const ada = (await world.call("POST", `/databases/${people}/rows`, { body: { title: "Ada" } })).body.data.page.id as string;
+    const rel = (await world.call("POST", `/databases/${page}/properties`, { body: { name: "Who", type: "relation", config: { targetDatabaseId: people } } })).body.data.property.id as string;
+    expect((await world.call("POST", `/pages/${row}/relations/${rel}`, { body: { add: [ada] } })).status).toBe(200);
+    expect(payloads("database.row.updated").at(-1)).toMatchObject({ rowId: row, changedPropertyIds: [rel], changes: {} });
+    const before = payloads("database.row.updated").length;
+    await world.call("PUT", `/pages/${row}/relations/${rel}`, { body: { targetRowIds: [ada] } });
+    expect(payloads("database.row.updated")).toHaveLength(before);
+  });
+
   test("under a restricted page an event names no title and no value", async () => {
     const { page, done, set } = await database();
     expect((await world.call("PUT", `/pages/${page}/restriction`, { actor: OWNER })).status).toBe(200);
