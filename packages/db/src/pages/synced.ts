@@ -92,11 +92,12 @@ export function syncedRefStatements(orgId: Uuid, pageId: Uuid, refs: readonly Sy
   const at = now.toISOString();
   const json = JSON.stringify(refs.map((r) => ({ s: r.syncedId, b: r.blockId })));
   return [
-    // Those this page showed: orphaned unless another page shows them too
-    // (decided again after the rebuild, below).
+    // Those this page showed and no other page shows: orphaned (undone
+    // below for those it still shows).
     {
       text: `UPDATE kp_synced_blocks SET orphaned_at = COALESCE(orphaned_at, $3)
-             WHERE org_id = $1 AND id IN (SELECT synced_id FROM kp_synced_refs WHERE org_id = $1 AND page_id = $2)`,
+             WHERE org_id = $1 AND id IN (SELECT synced_id FROM kp_synced_refs WHERE org_id = $1 AND page_id = $2)
+               AND NOT EXISTS (SELECT 1 FROM kp_synced_refs r WHERE r.synced_id = kp_synced_blocks.id AND r.page_id <> $2)`,
       params: [orgId, pageId, at],
     },
     { text: `DELETE FROM kp_synced_refs WHERE org_id = $1 AND page_id = $2`, params: [orgId, pageId] },
@@ -107,12 +108,12 @@ export function syncedRefStatements(orgId: Uuid, pageId: Uuid, refs: readonly Sy
              WHERE EXISTS (SELECT 1 FROM kp_synced_blocks s WHERE s.id = json_extract(j.value, '$.s') AND s.org_id = $1)`,
       params: [orgId, pageId, json],
     },
-    // Anything still shown somewhere is not an orphan.
+    // What this page shows is not an orphan.
     {
       text: `UPDATE kp_synced_blocks SET orphaned_at = NULL
              WHERE org_id = $1 AND orphaned_at IS NOT NULL
-               AND EXISTS (SELECT 1 FROM kp_synced_refs r WHERE r.synced_id = kp_synced_blocks.id)`,
-      params: [orgId],
+               AND id IN (SELECT r.synced_id FROM kp_synced_refs r WHERE r.org_id = $1 AND r.page_id = $2)`,
+      params: [orgId, pageId],
     },
   ];
 }
@@ -127,7 +128,7 @@ export interface SyncedRepository {
   /** The synced ids, among `ids`, that the page already shows (a reference kept needs no new check). */
   refsOfPage(orgId: Uuid, pageId: Uuid): Promise<PagesResult<Uuid[]>>;
   /** Purge synced blocks orphaned before `before`, with their documents, projections and versions. */
-  purgeOrphans(before: Date, limit: number): Promise<PagesResult<number>>;
+  purgeOrphans(before: Date, limit: number, now?: Date): Promise<PagesResult<number>>;
 }
 
 export function createSyncedRepository(executor: SqlExecutor): SyncedRepository {
@@ -265,12 +266,21 @@ export function createSyncedRepository(executor: SqlExecutor): SyncedRepository 
       }
     },
 
-    async purgeOrphans(before, limit) {
+    async purgeOrphans(before, limit, now = new Date()) {
+      // Shown means referenced from a page that still exists (in the trash
+      // counts: it may be restored). A page purged for good leaves its
+      // references behind; they show nothing.
+      const unshown = `NOT EXISTS (SELECT 1 FROM kp_synced_refs r JOIN kp_pages p ON p.id = r.page_id AND p.org_id = r.org_id
+                                   WHERE r.synced_id = kp_synced_blocks.id)`;
       try {
+        // Start the clock on blocks whose last page went without a merge saying so.
+        await executor.execute(
+          `UPDATE kp_synced_blocks SET orphaned_at = $1 WHERE orphaned_at IS NULL AND ${unshown}`,
+          [now.toISOString()],
+        );
         const res = await executor.execute<Row>(
           `SELECT id FROM kp_synced_blocks
-           WHERE orphaned_at IS NOT NULL AND orphaned_at < $1
-             AND NOT EXISTS (SELECT 1 FROM kp_synced_refs r WHERE r.synced_id = kp_synced_blocks.id)
+           WHERE orphaned_at IS NOT NULL AND orphaned_at < $1 AND ${unshown}
            ORDER BY orphaned_at LIMIT $2`,
           [before.toISOString(), Math.max(1, Math.floor(limit))],
         );
@@ -279,12 +289,13 @@ export function createSyncedRepository(executor: SqlExecutor): SyncedRepository 
         const list = JSON.stringify(ids);
         const cutoff = before.toISOString();
         // Each statement re-checks the orphan: a reference added meanwhile keeps it.
-        const still = `SELECT id FROM kp_synced_blocks WHERE id IN (SELECT value FROM json_each($1)) AND orphaned_at IS NOT NULL AND orphaned_at < $2
-                       AND NOT EXISTS (SELECT 1 FROM kp_synced_refs r WHERE r.synced_id = kp_synced_blocks.id)`;
+        const still = `SELECT id FROM kp_synced_blocks WHERE id IN (SELECT value FROM json_each($1))
+                         AND orphaned_at IS NOT NULL AND orphaned_at < $2 AND ${unshown}`;
         await executeBatch(executor, [
           { text: `DELETE FROM kp_blocks WHERE page_id IN (${still})`, params: [list, cutoff] },
           { text: `DELETE FROM kp_page_versions WHERE page_id IN (${still})`, params: [list, cutoff] },
           { text: `DELETE FROM kp_page_docs WHERE page_id IN (${still})`, params: [list, cutoff] },
+          { text: `DELETE FROM kp_synced_refs WHERE synced_id IN (${still})`, params: [list, cutoff] },
           { text: `DELETE FROM kp_synced_blocks WHERE id IN (${still})`, params: [list, cutoff] },
         ]);
         return { ok: true, value: ids.length };

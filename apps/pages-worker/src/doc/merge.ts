@@ -35,7 +35,7 @@ import {
 } from "@saas/db/pages";
 import { uuidFromPublicId } from "@saas/db/ids";
 import { base64ToBytes, bytesToBase64 } from "../base64.js";
-import { pagePublicId, syncedPublicId } from "../ids.js";
+import { pagePublicId } from "../ids.js";
 import { getEditor, type DocEditor } from "./editor.js";
 import { projectBlocks } from "./project.js";
 
@@ -557,18 +557,16 @@ export async function mergeSyncedUpdate(
 }
 
 /**
- * A synced block's first document: the given blocks, or the deterministic
- * seed (one empty paragraph) when there are none. Written by the create
+ * A synced block's first document: the given blocks, or one empty
+ * paragraph when there are none. Written by the create
  * route before it answers, so every reader starts from the same root.
  */
-export async function firstSyncedUpdate(syncedId: Uuid, blocks: PageBlockInput[]): Promise<Uint8Array> {
+export async function firstSyncedUpdate(blocks: PageBlockInput[]): Promise<Uint8Array> {
   const editor = await getEditor();
-  if (blocks.length === 0) {
-    const { seedUpdateForPage } = await import("@saas/blocks/seed");
-    return seedUpdateForPage(syncedPublicId(syncedId));
-  }
+  // Only the create route writes it, before anyone can read the document, so
+  // (unlike a page's seed) it need not be the same bytes everywhere.
   const doc = new Y.Doc();
-  editor.blocksToYXmlFragment(blocks, doc.getXmlFragment(PAGE_DOC_FRAGMENT));
+  editor.blocksToYXmlFragment(blocks.length > 0 ? blocks : [{ type: "paragraph" }], doc.getXmlFragment(PAGE_DOC_FRAGMENT));
   return Y.encodeStateAsUpdate(doc);
 }
 

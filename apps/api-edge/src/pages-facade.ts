@@ -39,6 +39,10 @@ const ORG_MY_TASKS_RE = new RegExp(`^${ORG}\\/my-tasks$`);
 // KS-2: full-text search, and a page's backlinks.
 const ORG_SEARCH_RE = new RegExp(`^${ORG}\\/search$`);
 const ORG_PAGE_BACKLINKS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/backlinks$`);
+// KB-4: synced blocks and their documents.
+const ORG_SYNCED_BLOCKS_RE = new RegExp(`^${ORG}\\/synced-blocks$`);
+const ORG_SYNCED_BLOCK_RE = new RegExp(`^${ORG}\\/synced-blocks\\/[^/]+$`);
+const ORG_SYNCED_DOC_RE = new RegExp(`^${ORG}\\/synced-blocks\\/[^/]+\\/doc$`);
 const ORG_FILE_ID_RE = new RegExp(`^${ORG}\\/files\\/[^/]+$`);
 const ORG_LINK_PREVIEWS_RE = new RegExp(`^${ORG}\\/link-previews$`);
 const ORG_TRASH_RE = new RegExp(`^${ORG}\\/trash$`);
@@ -77,6 +81,9 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MY_TASKS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SEARCH_RE, methods: new Set(["GET"]) },
   { pattern: ORG_PAGE_BACKLINKS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_SYNCED_BLOCKS_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_SYNCED_BLOCK_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_SYNCED_DOC_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_FILE_ID_RE, methods: new Set(["GET"]) },
   { pattern: ORG_LINK_PREVIEWS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_TRASH_RE, methods: new Set(["GET"]) },
@@ -108,7 +115,8 @@ export function isPagesRoute(pathname: string): boolean {
  * rate-limit family and stays out of the idempotency store.
  */
 export function isPageDocSave(pathname: string, method: string): boolean {
-  return method === "POST" && ORG_PAGE_DOC_RE.test(pathname);
+  // KB-4: a synced block's document is saved the same way, as often.
+  return method === "POST" && (ORG_PAGE_DOC_RE.test(pathname) || ORG_SYNCED_DOC_RE.test(pathname));
 }
 
 /**

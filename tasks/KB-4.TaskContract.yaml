@@ -19,6 +19,12 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KB-4.TaskContract.yaml
+    - default/keeper/blocks-tests
+    - default/keeper/mcp-worker
+    - default/keeper/meetings-worker
+    - default/keeper/sdk-tests
+    - packages/db/src/migrations/420_blocks_synced/**
+    - specs/epics/keeper-blocks/**
   doneWhen:
     - syncedBlock is registered in pages-worker's server editor schema, and kp_synced_blocks and kp_synced_refs are migrated on stage and prod
     - the synced document is merged by mergeUpdate with a synced target, and kp_synced_refs is rebuilt from pages on merge

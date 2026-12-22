@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KB1 — one schema, columns and equations | KB-1 merged; KB-2 first deploy #138; KB-3 (equations) first deploy in review | KB-1; #138; KB-3: PR pending |
-| KB2 — synced blocks and embeds | | |
+| KB2 — synced blocks and embeds | KB-4 (synced blocks) first deploy in review | KB-4: PR pending |
 | KB3 — buttons and reminders | | |
 
 ## KB-1 — as built
@@ -100,6 +100,54 @@ the code departed from `design.md`.
 - Shipped in two deploys: this one with "Equation", "Inline equation" and the
   typing shortcuts off (`EQUATIONS_IN_SLASH_MENU`).
 
+## KB-4 — as built
+
+- `syncedBlock` (props `{ syncedId: "syn_<32 hex>" }`, content `none`);
+  `BLOCKS_SCHEMA_VERSION` 6 (`schema-shape-v6.json`); a page holding one
+  needs 6.
+- Migration `420_blocks_synced`: `kp_synced_blocks` (id, org, origin page,
+  creator, `orphaned_at`) and `kp_synced_refs` (synced id, page, block id).
+  The synced document is a `kp_page_docs` row keyed by the synced id, its
+  projection `kp_blocks` rows and its versions `kp_page_versions` rows under
+  it (at most one per ten minutes, the newest 50 kept).
+- `mergeSyncedUpdate` (doc/merge.ts) is `mergeUpdate`'s rules with the
+  existence check against `kp_synced_blocks`
+  (`packages/db/src/pages/synced.ts`); no mentions, search rows or links.
+  Every page merge rebuilds the page's `kp_synced_refs` from its projection
+  in the same batch (`syncedRefStatements`): a reference the page already
+  held is kept, a new one only if the merging actor can read that synced
+  block (`syncedReferenceCheck`, passed by the doc, append, update and
+  restore routes); a forged or foreign id is never recorded.
+- Access (`synced-access.ts`): the caller's highest level on any LIVE page
+  that shows it or on its origin page, through KS-4's access function
+  (grants, restrictions, the workspace rule). A confined agent counts only
+  pages in its subtree. View reads, edit merges (403 with view only, which
+  the app turns into read-only); anything else is 404.
+- Routes: `POST /synced-blocks` (edit on the origin page; writes the first
+  document before answering, so every reader starts from one root),
+  `GET /synced-blocks/{id}` (only the readable pages are named),
+  `GET|POST /synced-blocks/{id}/doc`. The edge forwards them; a synced save
+  is in the `pages_doc` rate family. The SDK has `createSyncedBlock`,
+  `getSyncedBlock`, `getSyncedDoc`, `saveSyncedDoc` and `pullSyncedDoc`.
+- Orphans: a synced block no existing page shows has `orphaned_at` set (by
+  the merge that dropped its last reference, or by the daily purge for one
+  whose pages were purged); the daily cron purges those orphaned for 30 days
+  with their documents, projections and versions.
+- MCP: the content route gives a readable synced block its content
+  (`syncedContent`), else `syncedAccess: "none"`; `get_page` writes it as
+  `<!-- synced syn_… -->` … `<!-- /synced -->` (or `no-access`). Reading
+  that Markdown back makes a reference only: what is between belongs to the
+  synced block, and `append_blocks` cannot change it.
+- App: the block renders a nested BlockNote editor bound to the synced
+  document, saved by the same autosave loop (`lib/doc-sync.ts`) on the
+  synced routes. The page's editor does not see its keys, pastes or drops.
+  "Synced · N pages" and a menu (Copy and sync, Unsync, Go to original) show
+  on hover or focus. Copy and sync puts the Markdown marker on the
+  clipboard; pasting it into a page inserts the block. Unsync replaces the
+  reference with the content as ordinary blocks.
+- Shipped in two deploys: this one with "Synced block" and the paste off
+  (`SYNCED_BLOCKS_IN_SLASH_MENU`).
+
 ## Verified on stage
 
 - **KB-1 (2026-12-15).** A new page's `GET …/doc` answered `schemaVersion: 1`.
@@ -110,6 +158,15 @@ the code departed from `design.md`.
   page saved and survived a reload.
 
 ## Departures from the design
+
+- **KB-4: no live room for a synced document.** It saves over HTTP like a
+  page without a room (design 2.4 allows this until keeper-collab's room
+  serves it); another tab sees an edit within the pull interval.
+- **KB-4: a synced block's content is not in the host page's search row.**
+  The page's projection holds the `syncedBlock` row only.
+- **KB-4: `kp_synced_blocks.orphaned_at` instead of `trashed_at`**, and no
+  `org_id` on the refs' primary key (ids are UUIDs, refs are written only for
+  ids of the same workspace).
 
 - **KB-2: the server does not import `xl-multi-column`.** It declares the two
   configs itself (see above); the app uses the package. Design §1 had

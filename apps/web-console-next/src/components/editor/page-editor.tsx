@@ -9,7 +9,7 @@ import * as Y from "yjs";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { Awareness } from "y-protocols/awareness";
 import { useTheme } from "next-themes";
-import { Bookmark, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, Radical, Sigma, Table2, Workflow } from "lucide-react";
+import { Bookmark, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, Radical, RefreshCcw, Sigma, Table2, Workflow } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { withCollaboration } from "@blocknote/core/yjs";
@@ -41,6 +41,7 @@ import { isEmptyParagraphBlock, parseBareHttpUrl } from "@/lib/bookmark";
 import { createFileUrlCache, validateUploadSize } from "@/lib/files";
 import { blocksHaveText } from "@/lib/meetings/meeting-flow";
 import { MERMAID_LANGUAGE, MERMAID_STARTER, mermaidFromPaste } from "@/lib/mermaid";
+import { syncedIdFromPaste } from "@/lib/synced";
 import {
   flowchartBlockText,
   flowchartFromBlockText,
@@ -137,6 +138,12 @@ export const COLUMNS_AND_CONTENTS_IN_SLASH_MENU = false;
  * typing shortcuts ($$, $…$) off; the deploy after turns them on.
  */
 export const EQUATIONS_IN_SLASH_MENU = false;
+
+/**
+ * KB-4: synced blocks ship to both schemas first, with "Synced block" and
+ * pasting a copied one off; the deploy after turns them on.
+ */
+export const SYNCED_BLOCKS_IN_SLASH_MENU = false;
 
 const HIDDEN_SLASH_ITEMS = new Set(["audio", "heading_4", "heading_5", "heading_6"]);
 
@@ -437,6 +444,12 @@ function LoadedEditor({
       // Pasted Mermaid becomes a diagram block instead of paragraphs of code.
       pasteHandler: ({ event, editor: target, defaultPasteHandler }) => {
         const loose = target as unknown as LooseEditor;
+        // KB-4: a synced block copied with "Copy and sync" pastes as that block.
+        const syncedId = SYNCED_BLOCKS_IN_SLASH_MENU ? syncedIdFromPaste(event.clipboardData?.getData("text/plain")) : null;
+        if (syncedId && loose.prosemirrorState.selection.empty) {
+          insertOrUpdateBlockForSlashMenu(loose, { type: "syncedBlock", props: { syncedId } });
+          return true;
+        }
         const source = mermaidFromPaste(event.clipboardData?.getData("text/plain"));
         // Only at a plain caret outside code and tables: a paste over a
         // selection must replace it, and a table cell can't hold a diagram.
@@ -745,15 +758,36 @@ function LoadedEditor({
             },
           ]
         : [];
+      // KB-4: a synced block, made on this page, one deploy after both schemas knew it.
+      const synced: DefaultReactSuggestionItem[] = SYNCED_BLOCKS_IN_SLASH_MENU
+        ? [
+            {
+              title: "Synced block",
+              subtext: "Show the same content on several pages",
+              aliases: ["synced", "sync", "shared", "mirror", "transclusion"],
+              group: "Basic blocks",
+              icon: <RefreshCcw size={18} />,
+              onItemClick: () => {
+                const current = editor.getTextCursorPosition().block;
+                void client.pages
+                  .createSyncedBlock(orgId, { originPageId: pageId })
+                  .then((made) => {
+                    editor.insertBlocks([{ type: "syncedBlock", props: { syncedId: made.syncedBlock.id } }], current, "after");
+                  })
+                  .catch(() => toast("Couldn't make a synced block"));
+              },
+            },
+          ]
+        : [];
       // "Page", "Database", "Callout", "Bookmark", "Diagram" and "Flowchart" join Basic blocks.
-      const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart, ...layout, ...equations.filter((i) => i.group !== "Inline")];
+      const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart, ...layout, ...synced, ...equations.filter((i) => i.group !== "Inline")];
       const at = items.findIndex((i) => i.group !== items[0]?.group);
       const all = at < 0 ? [...items, ...ours] : [...items.slice(0, at), ...ours, ...items.slice(at)];
       // The "Inline" group goes last.
       all.push(...equations.filter((i) => i.group === "Inline"));
       return filterSuggestionItems(all, query);
     },
-    [editor, onCreateSubpage, onSubpageLinked, onCreateDatabase, onCreateInlineDatabase],
+    [editor, onCreateSubpage, onSubpageLinked, onCreateDatabase, onCreateInlineDatabase, client, orgId, pageId, toast],
   );
 
   const insertBookmarkBlock = React.useCallback(

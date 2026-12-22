@@ -26,6 +26,12 @@ import type {
   UpdateCommentResponse,
   ListPageVersionsResponse,
   MergePageDocRequest,
+  CreateSyncedBlockRequest,
+  CreateSyncedBlockResponse,
+  GetSyncedBlockResponse,
+  GetSyncedDocResponse,
+  MergeSyncedDocRequest,
+  MergeSyncedDocResponse,
   PublicPageVersion,
   RestorePageVersionResponse,
   MergePageDocResponse,
@@ -646,6 +652,72 @@ export class PagesClient {
   }
 
   // -------------------------------------------------------------------------
+  // Synced blocks (keeper-blocks KB-4)
+  // -------------------------------------------------------------------------
+
+  /**
+   * POST /v1/organizations/:orgId/synced-blocks
+   *
+   * Make a synced block on `originPageId` (edit access needed), with `blocks`
+   * as its first content or one empty paragraph. Put it in a page as a
+   * `syncedBlock` block whose `syncedId` is the answer's id.
+   */
+  createSyncedBlock(orgId: string, body: CreateSyncedBlockRequest, opts: RequestOptions = {}): Promise<CreateSyncedBlockResponse> {
+    return this.transport.request<CreateSyncedBlockResponse>(
+      { method: "POST", path: `${orgPath(orgId)}/synced-blocks`, body },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/synced-blocks/:id — the block and the pages showing it that the caller may open. */
+  getSyncedBlock(orgId: string, syncedId: string, opts: RequestOptions = {}): Promise<GetSyncedBlockResponse> {
+    return this.transport.request<GetSyncedBlockResponse>(
+      { method: "GET", path: syncedPath(orgId, syncedId) },
+      opts,
+    );
+  }
+
+  /** GET …/synced-blocks/:id/doc — a synced block's document, as {@link getDoc} gives a page's. */
+  async getSyncedDoc(orgId: string, syncedId: string, opts: RequestOptions = {}): Promise<PageDoc> {
+    const raw = await this.transport.request<GetSyncedDocResponse>(
+      { method: "GET", path: `${syncedPath(orgId, syncedId)}/doc` },
+      opts,
+    );
+    return { state: base64ToBytes(raw.state), seq: raw.seq, schemaVersion: raw.schemaVersion ?? 1 };
+  }
+
+  /** POST …/synced-blocks/:id/doc — merge into a synced block's document, as {@link saveDoc} does a page's. */
+  async saveSyncedDoc(
+    orgId: string,
+    syncedId: string,
+    input: Omit<SaveDocInput, "checkpoint">,
+    opts: SaveDocOptions = {},
+  ): Promise<SavedDoc> {
+    const body: MergeSyncedDocRequest = { update: bytesToBase64(input.update) };
+    if (input.stateVector !== undefined) body.stateVector = bytesToBase64(input.stateVector);
+    if (input.schemaVersion !== undefined) body.schemaVersion = input.schemaVersion;
+    const raw = await this.transport.request<MergeSyncedDocResponse>(
+      { method: "POST", path: `${syncedPath(orgId, syncedId)}/doc`, body },
+      withoutIdempotencyKey(opts),
+    );
+    return { seq: raw.seq, update: base64ToBytes(raw.update) };
+  }
+
+  /** What others wrote to a synced document, without saving anything (an empty {@link saveSyncedDoc}). */
+  pullSyncedDoc(
+    orgId: string,
+    syncedId: string,
+    stateVector?: Uint8Array,
+    opts: SaveDocOptions = {},
+    schemaVersion?: number,
+  ): Promise<SavedDoc> {
+    const input: Omit<SaveDocInput, "checkpoint"> = { update: EMPTY_YJS_UPDATE };
+    if (stateVector !== undefined) input.stateVector = stateVector;
+    if (schemaVersion !== undefined) input.schemaVersion = schemaVersion;
+    return this.saveSyncedDoc(orgId, syncedId, input, opts);
+  }
+
+  // -------------------------------------------------------------------------
   // Favorites and recents — the caller's own
   // -------------------------------------------------------------------------
 
@@ -794,6 +866,10 @@ const EMPTY_YJS_UPDATE = new Uint8Array([0, 0]);
 
 function orgPath(orgId: string): string {
   return `/v1/organizations/${encodeURIComponent(orgId)}`;
+}
+
+function syncedPath(orgId: string, syncedId: string): string {
+  return `${orgPath(orgId)}/synced-blocks/${encodeURIComponent(syncedId)}`;
 }
 
 function pagePath(orgId: string, pageId: string): string {

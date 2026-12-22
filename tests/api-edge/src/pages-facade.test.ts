@@ -181,6 +181,9 @@ describe("isPagesRoute", () => {
     `${BASE}/favorites`,
     `${BASE}/favorites/${PAGE}`,
     `${BASE}/recents`,
+    `${BASE}/synced-blocks`,
+    `${BASE}/synced-blocks/syn_0123`,
+    `${BASE}/synced-blocks/syn_0123/doc`,
   ])("matches %s", (path) => {
     expect(isPagesRoute(path)).toBe(true);
   });
@@ -195,6 +198,8 @@ describe("isPagesRoute", () => {
     `${BASE}/trash/${PAGE}`,
     `${BASE}/favorites/${PAGE}/pin`,
     `${BASE}/recents/${PAGE}`,
+    `${BASE}/synced-blocks/syn_0123/doc/x`,
+    `${BASE}/synced-blocks/`,
     `${BASE}/pagesx`,
     `/v1/pages`,
     `/v1/organizations/pages`,
@@ -562,6 +567,10 @@ describe("pages rate-limit families", () => {
     expect(pagesRouteFamily(`${BASE}/pages/${PAGE}/doc`, "POST")).toBe("pages_doc");
 
     expect(isPageDocSave(`${BASE}/pages/${PAGE}/doc`, "GET")).toBe(false);
+    // KB-4: a synced block's document is saved as often as a page's.
+    expect(pagesRouteFamily(`${BASE}/synced-blocks/syn_0123/doc`, "POST")).toBe("pages_doc");
+    expect(pagesRouteFamily(`${BASE}/synced-blocks/syn_0123/doc`, "GET")).toBe("pages");
+    expect(pagesRouteFamily(`${BASE}/synced-blocks`, "POST")).toBe("pages");
     for (const { method, path } of ROUTE_CASES) {
       const pathname = pathnameOf(path);
       if (method === "POST" && pathname.endsWith("/doc")) continue;

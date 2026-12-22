@@ -15,6 +15,7 @@ import {
   mergeUpdate,
   readBlocks,
   readPageContent,
+  readSyncedBlocks,
   projectState,
   replaceBlock,
   type MergeErrorCode,
@@ -25,7 +26,9 @@ import { rebuildLinkStatements } from "@saas/db/pages";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { versionPublicId } from "../ids.js";
 import { roomBroadcast } from "../room-broadcast.js";
-import { syncedReferenceCheck } from "../synced-access.js";
+import { syncedAccess, syncedReferenceCheck } from "../synced-access.js";
+import { atLeast } from "../access.js";
+import { uuidFromPublicId } from "@saas/db/ids";
 import { emailMentions, mentionRecipients } from "./inbox.js";
 import { toPublicBlock } from "../present.js";
 import {
@@ -314,6 +317,14 @@ export async function handleGetContent(ctx: RouteContext, pageId: Uuid): Promise
     if (!allowed || !inScope) return denied(requestId);
     const content = await readPageContent(executor, { orgId, pageId }, { repo });
     if (!content.ok) return mergeErrorResponse(content.error, requestId);
+    // KB-4: a synced block carries its content (`syncedContent`) when the
+    // caller may read it, and `syncedAccess: "none"` when not.
+    await expandSyncedBlocks(content.value.blocks, async (syncedId) => {
+      const access = await syncedAccess(bindings, executor, repo, actor, orgId, syncedId, requestId);
+      if (!access || !atLeast(access.level, "view")) return null;
+      const read = await readSyncedBlocks(executor, { orgId, syncedId });
+      return read.ok ? read.value : null;
+    });
     return successResponse({ blocks: content.value.blocks, seq: content.value.seq }, requestId);
   });
 }
@@ -493,4 +504,42 @@ export async function handleDeleteBlock(
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     return successResponse({ seq: res.value.seq }, requestId);
   });
+}
+
+/** At most this many synced blocks are expanded in one page's content. */
+const SYNCED_EXPAND_MAX = 20;
+
+/**
+ * KB-4: give each `syncedBlock` in `blocks` (top level and nested) its
+ * content as `syncedContent`, or `syncedAccess: "none"` when `load` answers
+ * null. In place; one load per synced id.
+ */
+export async function expandSyncedBlocks(
+  blocks: unknown[],
+  load: (syncedId: Uuid) => Promise<unknown[] | null>,
+): Promise<void> {
+  const found: Array<Record<string, unknown>> = [];
+  const walk = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const b of list) {
+      if (typeof b !== "object" || b === null) continue;
+      const block = b as Record<string, unknown>;
+      if (block.type === "syncedBlock") found.push(block);
+      walk(block.children);
+    }
+  };
+  walk(blocks);
+  const cache = new Map<string, Promise<unknown[] | null>>();
+  for (const block of found.slice(0, SYNCED_EXPAND_MAX)) {
+    const props = (block.props ?? {}) as Record<string, unknown>;
+    const id = typeof props.syncedId === "string" ? (uuidFromPublicId(props.syncedId, "syn") as Uuid | null) : null;
+    if (!id) {
+      block.syncedAccess = "none";
+      continue;
+    }
+    if (!cache.has(id)) cache.set(id, load(id).catch(() => null));
+    const content = await cache.get(id)!;
+    if (content) block.syncedContent = content;
+    else block.syncedAccess = "none";
+  }
 }

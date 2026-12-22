@@ -96,6 +96,10 @@ export interface MarkdownBlock {
   props?: Record<string, unknown>;
   content?: MarkdownInlineContent[] | MarkdownTableContent | string;
   children?: MarkdownBlock[];
+  /** KB-4: a synced block's content, as pages-worker's content route gives it to readers who may see it. */
+  syncedContent?: MarkdownBlock[];
+  /** KB-4: "none" when the reader may not see the synced block's content. */
+  syncedAccess?: string;
 }
 
 export interface BlocksToMarkdownOptions {
@@ -125,6 +129,9 @@ const COLUMNS_OPEN_RE = /^<!--\s*columns\s*-->$/;
 const COLUMNS_CLOSE_RE = /^<!--\s*\/columns\s*-->$/;
 const COLUMN_RE = /^<!--\s*column(?:\s+width=([0-9]*\.?[0-9]+))?\s*-->$/;
 const TOC_MARKER = "[toc]";
+// KB-4: a synced block's content between markers naming its id.
+const SYNCED_OPEN_RE = /^<!--\s*synced\s+(syn_[0-9a-f]{32})(?:\s+[^>]*)?\s*-->$/;
+const SYNCED_CLOSE_RE = /^<!--\s*\/synced\s*-->$/;
 const VIDEO_EXT_RE = /\.(?:mp4|webm|mov|m4v|ogv|mkv)$/i;
 const EMOJI_PREFIX_RE =
   /^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s*/u;
@@ -544,6 +551,19 @@ function renderSingleBlock(
     case "tableOfContents": {
       parts.push(TOC_MARKER);
       break;
+    }
+
+    case "syncedBlock": {
+      // KB-4: its content between markers naming it, or a note that the reader may not see it.
+      const raw = typeof props.syncedId === "string" ? props.syncedId : "";
+      const syncedId = /^syn_[0-9a-f]{32}$/.test(raw) ? raw : "";
+      if (!syncedId || block.syncedAccess === "none" || !block.syncedContent) {
+        parts.push(syncedId ? `<!-- synced ${syncedId} no-access -->\n\n<!-- /synced -->` : `<!-- keeper:block type=syncedBlock -->`);
+      } else {
+        const inner = renderBlockList(block.syncedContent, 0, { ...options, includeBlockIds: false }, false);
+        parts.push(`<!-- synced ${syncedId} -->${inner.length > 0 ? `\n\n${inner}` : ""}\n\n<!-- /synced -->`);
+      }
+      return parts.join("\n");
     }
 
     case "equation": {
@@ -1001,6 +1021,23 @@ function mdastNodesToBlocks(
         if (ID_COMMENT_RE.test(trimmed) || PLACEHOLDER_COMMENT_RE.test(trimmed)) {
           break;
         }
+
+        // KB-4: <!-- synced syn_… --> … <!-- /synced --> is a reference to
+        // that synced block; what is between is its content, not this page's,
+        // and is skipped (edit a synced block's content in the app).
+        const synced = SYNCED_OPEN_RE.exec(trimmed);
+        if (synced) {
+          let j = i + 1;
+          while (j < nodes.length) {
+            const candidate = nodes[j]!;
+            if (candidate.type === "html" && SYNCED_CLOSE_RE.test(candidate.value.trim())) break;
+            j += 1;
+          }
+          i = j;
+          blocks.push({ id: genId(), type: "syncedBlock", props: { syncedId: synced[1] }, children: [] });
+          break;
+        }
+        if (SYNCED_CLOSE_RE.test(trimmed)) break;
 
         // KB-2: <!-- columns --> … <!-- column --> … <!-- /columns -->.
         if (COLUMNS_OPEN_RE.test(trimmed)) {

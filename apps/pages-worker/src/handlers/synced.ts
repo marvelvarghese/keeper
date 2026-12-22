@@ -84,7 +84,7 @@ export async function handleCreateSyncedBlock(ctx: RouteContext): Promise<Respon
     const id = crypto.randomUUID() as Uuid;
     let update: Uint8Array;
     try {
-      update = await firstSyncedUpdate(id, blocks);
+      update = await firstSyncedUpdate(blocks);
     } catch {
       return validationError(requestId, { blocks: ["The blocks could not be built"] });
     }
