@@ -12,7 +12,7 @@ const nextConfig = {
   // import specifiers that resolve to the sibling `.ts` source. Next's
   // webpack pipeline does not perform that pairing for source-mode workspace
   // deps, so register an extension alias and run the package through SWC.
-  transpilePackages: ["@saas/sdk", "@saas/blocks"],
+  transpilePackages: ["@saas/sdk", "@saas/blocks", "@saas/formula"],
   webpack(config) {
     config.resolve = config.resolve || {};
     config.resolve.extensionAlias = {

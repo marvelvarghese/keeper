@@ -65,6 +65,7 @@ import {
   visibleRange,
 } from "@/lib/database-values";
 import { Cell, OptionChip } from "./cells";
+import { PropertyDialog, type ConfiguredType } from "./property-dialogs";
 import type { useDatabaseActions } from "./use-database";
 
 export const TYPE_ICONS: Record<PropertyType, LucideIcon> = {
@@ -311,8 +312,9 @@ function TitleCell({ row, editable, onRename }: { row: PublicRow; editable: bool
   );
 }
 
-function ColumnHeader({ property, width, editable, view, actions, database }: TableViewProps & { property: PublicProperty; width: number }) {
+function ColumnHeader({ property, width, editable, view, actions, database, orgId }: TableViewProps & { property: PublicProperty; width: number }) {
   const Icon = TYPE_ICONS[property.type];
+  const [editingConfig, setEditingConfig] = React.useState(false);
   const [renaming, setRenaming] = React.useState(false);
   const [name, setName] = React.useState(property.name);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
@@ -368,6 +370,12 @@ function ColumnHeader({ property, width, editable, view, actions, database }: Ta
             Rename
           </DropdownMenuItem>
           {hasOptions(property.type) ? <OptionsEditor property={property} actions={actions} /> : null}
+          {property.type === "rollup" || property.type === "formula" ? (
+            <DropdownMenuItem onSelect={() => setEditingConfig(true)}>
+              <Pencil aria-hidden />
+              {property.type === "formula" ? "Edit formula" : "Edit rollup"}
+            </DropdownMenuItem>
+          ) : null}
           {property.type === "number" ? (
             <FormatItems
               label="Number format"
@@ -393,6 +401,15 @@ function ColumnHeader({ property, width, editable, view, actions, database }: Ta
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <PropertyDialog
+        orgId={orgId}
+        database={database}
+        view={view}
+        actions={actions}
+        type={editingConfig && (property.type === "rollup" || property.type === "formula") ? property.type : null}
+        editing={property}
+        onClose={() => setEditingConfig(false)}
+      />
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
@@ -479,15 +496,20 @@ function OptionsEditor({ property, actions }: { property: PublicProperty; action
   );
 }
 
-function AddProperty({ database, view, actions }: TableViewProps) {
+function AddProperty({ database, view, actions, orgId }: TableViewProps) {
+  // KA-4: a relation, rollup or formula opens its dialog first.
+  const [dialog, setDialog] = React.useState<ConfiguredType | null>(null);
   const add = (type: PropertyType) =>
-    actions.addProperty.mutate({
+    CONFIGURED_PROPERTY_TYPES.has(type)
+      ? setDialog(type as ConfiguredType)
+      : actions.addProperty.mutate({
       name: freshPropertyName(type, database.properties.map((p) => p.name)),
       type,
       viewId: view.id,
       visible: view.config.visible,
     });
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
@@ -500,7 +522,7 @@ function AddProperty({ database, view, actions }: TableViewProps) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-[60vh] w-56 overflow-y-auto">
         <DropdownMenuLabel className="text-xs font-normal text-faint">Type</DropdownMenuLabel>
-        {PROPERTY_TYPES.filter((type) => !CONFIGURED_PROPERTY_TYPES.has(type)).map((type) => {
+        {PROPERTY_TYPES.map((type) => {
           const Icon = TYPE_ICONS[type];
           return (
             <DropdownMenuItem key={type} onSelect={() => add(type)}>
@@ -511,6 +533,8 @@ function AddProperty({ database, view, actions }: TableViewProps) {
         })}
       </DropdownMenuContent>
     </DropdownMenu>
+    <PropertyDialog orgId={orgId} database={database} view={view} actions={actions} type={dialog} onClose={() => setDialog(null)} />
+    </>
   );
 }
 

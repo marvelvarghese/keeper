@@ -18,6 +18,7 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KA-7.TaskContract.yaml
+    - specs/epics/keeper-databases-plus/**
   doneWhen:
     - a form view with ordered, required questions is built in the app, and its public link opens signed out at /f/<slug>
     - a submission creates a row by Form; keys the form does not ask are ignored and invalid values answer 422

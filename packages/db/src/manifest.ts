@@ -399,5 +399,23 @@ export const manifest: MigrationManifest = {
       description:
         "Reminders on date mentions, derived from page documents and sent by the workspace scheduler (kp_reminders) (keeper-blocks KB-7)",
     },
+    {
+      id: "450_pages_forms",
+      context: "pages",
+      path: "450_pages_forms/up.sql",
+      checksum:
+        "d622a8840b70687a4feadaeb9cff043d0c6b7691a2942ac10bf3d1926d7de890",
+      description:
+        "Public links to database forms (kp_form_links: the slug, its view and database, revocation, and the daily submission count) (keeper-databases-plus KA-7)",
+    },
+    {
+      id: "460_pages_templates",
+      context: "pages",
+      path: "460_pages_templates/up.sql",
+      checksum:
+        "754a43c65451b5a5ed4dbd424b3e742ba5059d303ea8ed035130bedbeaad11c8",
+      description:
+        "Templates: one row per page marked as a template (kp_page_templates), copied with its sub-pages and databases when used (keeper-release KR-7)",
+    },
   ],
 };

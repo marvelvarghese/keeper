@@ -81,6 +81,8 @@ describe("contracts: pages constants", () => {
       UNSUPPORTED_MEDIA: "unsupported_media",
       BLOCK_NOT_FOUND: "block_not_found",
       SCHEMA_TOO_NEW: "schema_too_new",
+      VERSION_NOT_FOUND: "version_not_found",
+      COMMENT_NOT_FOUND: "comment_not_found",
     });
     const baseline = Object.values(ERROR_CODES) as string[];
     for (const code of Object.values(PAGE_ERROR_CODES)) expect(baseline).not.toContain(code);
@@ -92,8 +94,8 @@ describe("contracts: pages constants", () => {
     expect(ERROR_CODES.NOT_FOUND).toBe("not_found");
   });
 
-  it("lists the five page policy actions", () => {
-    expect([...PAGE_ACTIONS]).toEqual(["page.read", "page.create", "page.update", "page.delete", "page.purge"]);
+  it("lists the six page policy actions", () => {
+    expect([...PAGE_ACTIONS]).toEqual(["page.read", "page.create", "page.update", "page.delete", "page.purge", "page.comment"]);
   });
 
   it("is re-exported from the package root", () => {

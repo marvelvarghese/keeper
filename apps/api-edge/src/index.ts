@@ -16,6 +16,8 @@ import {
   handleAgentConnectRoute,
 } from "./mcp-facade";
 import { isPublicFileContentRoute, handlePublicFileContentRoute } from "./files-facade";
+import { isPublicFormRoute, handlePublicFormRoute } from "./public-forms-facade";
+import { isPublicPageRoute, handlePublicPageRoute } from "./public-pages-facade";
 import { isAuditRoute, handleAuditRoute } from "./audit-facade";
 import { isConfigRoute, handleConfigRoute } from "./config-facade";
 import { isWebhooksRoute, handleWebhooksRoute } from "./webhooks-facade";
@@ -86,10 +88,16 @@ export default {
       // Public inbound provider webhook (no session) — matched before the
       // authenticated webhooks/billing facades.
       response = await handleBillingWebhookRoute(request, env, requestId, url.pathname);
+    } else if (isPublicFormRoute(url.pathname)) {
+      // KA-7: a public form (no session); pages-worker never answers it with row data.
+      response = await handlePublicFormRoute(request, env, requestId, url.pathname);
     } else if (isPublicFileContentRoute(url.pathname)) {
       // Public signed file download (no session) — authorization is the HMAC
       // signature checked by pages-worker.
       response = await handlePublicFileContentRoute(request, env, requestId, url.pathname);
+    } else if (isPublicPageRoute(url.pathname)) {
+      // KS-9: a published page, for anyone (no session); rate-limited per IP.
+      response = await handlePublicPageRoute(request, env, requestId, url.pathname);
     } else if (isWebhooksRoute(url.pathname)) {
       response = await handleWebhooksRoute(request, env, requestId, url.pathname);
     } else if (isNotificationsRoute(url.pathname)) {

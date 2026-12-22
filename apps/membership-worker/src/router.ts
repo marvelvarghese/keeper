@@ -1,4 +1,5 @@
 import type { Env } from "./env.js";
+import { handleOrganizationSummary } from "./handlers/organization-summary.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleCreateOrganization } from "./handlers/create-organization.js";
 import { handleListOrganizations } from "./handlers/list-organizations.js";
@@ -62,6 +63,13 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (request.method === "POST") {
         return handleAuthorizationContext(request, env, requestId);
       }
+      return methodNotAllowed(requestId);
+    }
+
+    // KS-7: a workspace's name and slug, for pages-worker (a guest's shared-with-me).
+    const summary = url.pathname.match(/^\/v1\/internal\/membership\/organizations\/([^/]+)\/summary$/);
+    if (summary) {
+      if (request.method === "GET") return handleOrganizationSummary(request, env, requestId, summary[1]!);
       return methodNotAllowed(requestId);
     }
 

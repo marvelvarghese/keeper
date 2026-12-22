@@ -18,6 +18,7 @@ import type {
   ListPagesResponse,
   PublicAgentConnection,
   PublicPage,
+  PutGrantResponse,
   ResolveAgentTokenResponse,
   RestorePageVersionResponse,
   TrashPageResponse,
@@ -26,6 +27,9 @@ import type {
 } from "@saas/contracts/pages";
 import type { MarkdownBlock } from "@saas/blocks/markdown";
 import type {
+  AggregateRequest,
+  AggregateResponse,
+  CreateRelationConfig,
   PropertyConfig,
   PropertyType,
   PropertyValue,
@@ -34,6 +38,7 @@ import type {
   QueryDatabaseRequest,
   QueryDatabaseResponse,
 } from "@saas/contracts/databases";
+import type { UseTemplateResponse } from "@saas/contracts/templates";
 import type { Env } from "./env.js";
 
 const PAGES_INTERNAL_ORIGIN = "https://pages.internal";
@@ -107,6 +112,9 @@ function mapHttpError(status: number, body: ApiErrorEnvelope | null, retryAfter:
       409,
       code,
     );
+  }
+  if (status === 413 && code === "template_too_large") {
+    return new PagesClientError("This template is too large to copy (more than 200 pages).", 413, code);
   }
   if (status === 413) {
     return new PagesClientError(
@@ -471,6 +479,25 @@ export class PagesClient {
     );
   }
 
+  /** KR-7: copy a template (and its sub-pages) under `parentId`, or at the top. */
+  async useTemplate(
+    templateId: string,
+    input: { parentId?: string; title?: string },
+  ): Promise<UseTemplateResponse> {
+    assertSafeId(templateId, "templateId");
+    const payload: Record<string, unknown> = {};
+    if (input.parentId !== undefined) {
+      assertSafeId(input.parentId, "parentId");
+      payload.parentId = input.parentId;
+    }
+    if (input.title !== undefined) payload.title = input.title;
+    return this.requestPages<UseTemplateResponse>(
+      "POST",
+      `${this.orgBase()}/templates/${encodeURIComponent(templateId)}/use`,
+      payload,
+    );
+  }
+
   async appendBlocks(
     pageId: string,
     blocks: readonly MarkdownBlock[],
@@ -533,6 +560,23 @@ export class PagesClient {
     );
   }
 
+  // --- KS-8: share_page (pages-worker allows it only for mcp-worker, on a
+  // write connection whose member holds full access to the page) ---
+
+  async sharePage(
+    pageId: string,
+    principal: { email: string } | { userId: string },
+    role: "view" | "comment" | "edit",
+  ): Promise<PutGrantResponse> {
+    assertSafeId(pageId, "pageId");
+    if ("userId" in principal) assertSafeId(principal.userId, "userId");
+    return this.requestPages<PutGrantResponse>(
+      "PUT",
+      `${this.orgBase()}/pages/${encodeURIComponent(pageId)}/grants`,
+      { principal, role },
+    );
+  }
+
   // --- KC-11: history and comments (pages-worker enforces scope and access) ---
 
   async listVersions(pageId: string, cursor?: string): Promise<ListPageVersionsResponse> {
@@ -588,6 +632,12 @@ export class PagesClient {
     return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/query`, body);
   }
 
+  /** KA-4: grouped counts and sums. */
+  async aggregateDatabase(databaseId: string, body: AggregateRequest): Promise<AggregateResponse> {
+    assertSafeId(databaseId, "databaseId");
+    return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/aggregate`, body);
+  }
+
   async createRow(
     databaseId: string,
     body: { title?: string; values?: Record<string, PropertyValue> },
@@ -603,8 +653,8 @@ export class PagesClient {
 
   async createProperty(
     databaseId: string,
-    body: { name: string; type: PropertyType; config?: PropertyConfig },
-  ): Promise<{ property: PublicProperty }> {
+    body: { name: string; type: PropertyType; config?: PropertyConfig | CreateRelationConfig },
+  ): Promise<{ property: PublicProperty; reverseProperty?: PublicProperty | null }> {
     assertSafeId(databaseId, "databaseId");
     return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/properties`, body);
   }

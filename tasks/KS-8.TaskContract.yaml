@@ -9,7 +9,10 @@ spec:
     - default/keeper/web-console-next-tests
     - default/keeper/mcp-worker
     - default/keeper/mcp-worker-tests
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
     - tasks/KS-8.TaskContract.yaml
+    - specs/epics/keeper-sharing/**
   doneWhen:
     - Share invites a member or an email at each role, lists every entry with where it is inherited from, and restricts via No access
     - on stage a guest signing in with the shared email sees only that page and its children; a restricted page vanishes for others

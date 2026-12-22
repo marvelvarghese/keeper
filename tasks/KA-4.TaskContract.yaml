@@ -11,6 +11,12 @@ spec:
     - default/keeper/mcp-worker
     - default/keeper/mcp-worker-tests
     - tasks/KA-4.TaskContract.yaml
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/contracts
+    - specs/epics/keeper-databases-plus/**
     - pnpm-lock.yaml
   doneWhen:
     - on stage a member makes a two-way relation, links rows with the picker, and sees the links on both databases' row pages

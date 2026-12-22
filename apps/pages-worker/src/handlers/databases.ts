@@ -18,6 +18,7 @@
 // write) on the database page, and an agent's scope.
 
 import {
+  AGGREGATE_FUNCTIONS,
   CONFIGURED_PROPERTY_TYPES,
   COMPUTED_PROPERTY_TYPES,
   DATABASE_ERROR_CODES,
@@ -58,6 +59,7 @@ import {
 import { keyAfter, keyBetween } from "../positions.js";
 import { compileQuery, decodeCursor, encodeCursor, fingerprint, InvalidFilter, type Compiled, type QueryProperty } from "../databases/query.js";
 import { toPublicPage } from "../present.js";
+import { normalizeFormConfig } from "./forms.js";
 import { cycleResponse, type Dep, depsStatements, findCycle, prepareFormula, prepareRollup, renameInSource } from "./computed.js";
 import { clearStale, recomputeAfter, recomputeStatements, staleDatabaseStatements, type Group, type Overlay } from "../databases/compute.js";
 import {
@@ -202,8 +204,13 @@ export function normalizeConfig(type: PropertyType, raw: unknown, previous: Prop
   return out;
 }
 
+/** Property public id → type, for a form's questions. */
+function typesOf(properties: readonly DbProperty[]): Map<string, PropertyType> {
+  return new Map(properties.map((p) => [propertyPublicId(p.id), p.type]));
+}
+
 /** A view's config, with property ids checked against the database's. */
-function normalizeViewConfig(raw: unknown, properties: Set<string>): ViewConfig | null {
+function normalizeViewConfig(raw: unknown, properties: Set<string>, types: ReadonlyMap<string, PropertyType> = new Map()): ViewConfig | null {
   if (raw === undefined) return {};
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
   const c = raw as Record<string, unknown>;
@@ -222,13 +229,56 @@ function normalizeViewConfig(raw: unknown, properties: Set<string>): ViewConfig 
     }
     out.widths = widths;
   }
-  for (const key of ["groupBy", "dateProperty"] as const) {
+  for (const key of ["groupBy", "dateProperty", "startPropertyId"] as const) {
     if (c[key] !== undefined && c[key] !== null) {
       if (!isProp(c[key])) return null;
       out[key] = c[key] as string;
     }
   }
-  for (const key of ["hideEmptyGroups", "wrap"] as const) {
+  // KA-5: the timeline's end and its zoom; the gallery's card.
+  if (c.endPropertyId !== undefined) {
+    if (c.endPropertyId !== null && !isProp(c.endPropertyId)) return null;
+    out.endPropertyId = c.endPropertyId as string | null;
+  }
+  const oneOf = <T extends string>(key: "zoom" | "cardPreview" | "cardSize", allowed: readonly T[]): boolean => {
+    if (c[key] === undefined) return true;
+    if (!allowed.includes(c[key] as T)) return false;
+    (out as Record<string, unknown>)[key] = c[key];
+    return true;
+  };
+  if (!oneOf("zoom", ["week", "month", "quarter", "year"]) || !oneOf("cardPreview", ["cover", "content", "none"]) || !oneOf("cardSize", ["small", "medium", "large"])) {
+    return null;
+  }
+  // KA-7: a form's questions, checked against the properties' types.
+  if (c.form !== undefined) {
+    const form = normalizeFormConfig(c.form, types);
+    if (!form) return null;
+    out.form = form;
+  }
+  // KA-6: a chart's kind, group, value and order.
+  const chartKeys = [
+    ["chartType", ["bar", "line", "donut", "number"]],
+    ["dateUnit", ["day", "week", "month", "year"]],
+    ["orientation", ["vertical", "horizontal"]],
+    ["sortGroups", ["value", "label"]],
+  ] as const;
+  for (const [key, allowed] of chartKeys) {
+    if (c[key] === undefined) continue;
+    if (!(allowed as readonly string[]).includes(c[key] as string)) return null;
+    (out as Record<string, unknown>)[key] = c[key];
+  }
+  if (c.groupByPropertyId !== undefined) {
+    const ownField = ["title", "created_time", "last_edited_time", "created_by"];
+    if (c.groupByPropertyId !== null && !(isProp(c.groupByPropertyId) || ownField.includes(c.groupByPropertyId as string))) return null;
+    out.groupByPropertyId = c.groupByPropertyId as string | null;
+  }
+  if (c.aggregate !== undefined) {
+    const a = c.aggregate as { fn?: unknown; propertyId?: unknown } | null;
+    if (!a || typeof a !== "object" || !AGGREGATE_FUNCTIONS.includes(a.fn as never)) return null;
+    if (a.propertyId !== undefined && a.propertyId !== null && !isProp(a.propertyId)) return null;
+    out.aggregate = { fn: a.fn as (typeof AGGREGATE_FUNCTIONS)[number], ...(typeof a.propertyId === "string" ? { propertyId: a.propertyId } : {}) };
+  }
+  for (const key of ["hideEmptyGroups", "wrap", "showTable", "fitImage"] as const) {
     if (c[key] !== undefined) {
       if (typeof c[key] !== "boolean") return null;
       out[key] = c[key] as boolean;
@@ -521,6 +571,36 @@ async function fillComputed(
   }
 }
 
+/**
+ * KA-5: each row's cover, and the first image of its body (`kp_blocks`), for
+ * a gallery's cards.
+ */
+async function fillPreviews(
+  executor: SqlExecutor,
+  orgId: string,
+  rows: Array<{ rowId: string; cover?: string | null; preview?: { url: string } | null }>,
+  pageRows: Array<Record<string, unknown>>,
+): Promise<void> {
+  const covers = new Map(pageRows.map((r) => [String(r.id), r.cover == null ? null : String(r.cover)]));
+  let images = new Map<string, string>();
+  try {
+    const found = await executor.execute<Record<string, unknown>>(
+      `SELECT b.page_id, json_extract(b.props, '$.url') AS url FROM kp_blocks b
+       WHERE b.org_id = $1 AND b.page_id IN (SELECT value FROM json_each($2)) AND b.type = 'image'
+         AND b.position = (SELECT MIN(x.position) FROM kp_blocks x WHERE x.page_id = b.page_id AND x.type = 'image')`,
+      [orgId, JSON.stringify(rows.map((r) => r.rowId))],
+    );
+    images = new Map(found.rows.filter((r) => typeof r.url === "string" && r.url !== "").map((r) => [String(r.page_id), String(r.url)]));
+  } catch {
+    // Cards show without a preview.
+  }
+  for (const row of rows) {
+    row.cover = covers.get(row.rowId) ?? null;
+    const url = images.get(row.rowId);
+    row.preview = url ? { url } : null;
+  }
+}
+
 /** A loader of another database's properties, for a rollup. */
 function loadPropertiesWith(executor: SqlExecutor, orgId: string) {
   return async (id: string) => {
@@ -673,7 +753,7 @@ export async function handleCreateView(ctx: RouteContext, databaseId: Uuid): Pro
     const [properties, views] = await Promise.all([dbs.listProperties(ctx.orgId, databaseId), dbs.listViews(ctx.orgId, databaseId)]);
     if (!properties.ok || !views.ok) return unavailable(ctx.requestId);
     if (views.value.length >= VIEWS_MAX) return validationError(ctx.requestId, { name: [`A database holds at most ${VIEWS_MAX} views`] });
-    const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))));
+    const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))), typesOf(properties.value));
     if (!config) return validationError(ctx.requestId, { config: ["Is not a view config for this database"] });
     const created = await dbs.insertView(
       ctx.orgId,
@@ -703,7 +783,7 @@ export async function handleUpdateView(ctx: RouteContext, databaseId: Uuid, view
     if (body.config !== undefined) {
       const properties = await dbs.listProperties(ctx.orgId, databaseId);
       if (!properties.ok) return unavailable(ctx.requestId);
-      const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))));
+      const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))), typesOf(properties.value));
       if (!config) fields.config = ["Is not a view config for this database"];
       else change.config = config;
     }
@@ -714,6 +794,15 @@ export async function handleUpdateView(ctx: RouteContext, databaseId: Uuid, view
     if (Object.keys(fields).length > 0) return validationError(ctx.requestId, fields);
     const updated = await dbs.updateView(ctx.orgId, databaseId, viewId, change, new Date());
     if (!updated.ok) return updated.error.kind === "not_found" ? pageNotFound(ctx.requestId) : unavailable(ctx.requestId);
+    // KA-7 review: a form no longer public loses its link for good; making it
+    // public again makes a new one, so a leaked address never comes back.
+    if (updated.value.type === "form" && updated.value.config.form?.access !== "public") {
+      try {
+        await executor.execute(`UPDATE kp_form_links SET revoked_at = $3 WHERE org_id = $1 AND view_id = $2 AND revoked_at IS NULL`, [ctx.orgId, viewId, new Date().toISOString()]);
+      } catch {
+        return unavailable(ctx.requestId);
+      }
+    }
     return successResponse({ view: toPublicView(updated.value) }, ctx.requestId);
   });
 }
@@ -942,6 +1031,20 @@ async function fillRelations(
 
 const QUERY_DEFAULT_LIMIT = 100;
 
+/** A database's properties as the query compiler knows them. */
+export function queryPropertiesOf(properties: readonly DbProperty[]): QueryProperty[] {
+  return properties.map((p) => {
+    const r = relationOf(p);
+    return {
+      id: p.id,
+      publicId: propertyPublicId(p.id),
+      type: p.type,
+      ...(r ? { relation: { forwardId: r.relation.forwardId, side: r.side } } : {}),
+      ...(p.type === "rollup" || p.type === "formula" ? { result: p.config.resultType ?? "text", volatile: p.config.volatile === true } : {}),
+    };
+  });
+}
+
 export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): Promise<Response> {
   const body = await readSmallJsonObject(ctx.request, ctx.requestId);
   if (body instanceof Response) return body;
@@ -974,16 +1077,7 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
     } catch {
       // Best effort: the query still runs on the values stored.
     }
-    const queryProps: QueryProperty[] = properties.value.map((p) => {
-      const r = relationOf(p);
-      return {
-        id: p.id,
-        publicId: propertyPublicId(p.id),
-        type: p.type,
-        ...(r ? { relation: { forwardId: r.relation.forwardId, side: r.side } } : {}),
-        ...(p.type === "rollup" || p.type === "formula" ? { result: p.config.resultType ?? "text", volatile: p.config.volatile === true } : {}),
-      };
-    });
+    const queryProps = queryPropertiesOf(properties.value);
     let compiled: Compiled;
     try {
       compiled = compileQuery(filter, sorts, queryProps, 2);
@@ -1010,7 +1104,7 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
     let total: number | undefined;
     try {
       const result = await executor.execute<Record<string, unknown>>(
-        `SELECT r.id, r.title, r.icon, r.created_at, r.created_by, r.updated_at, r.position
+        `SELECT r.id, r.title, r.icon, r.cover, r.created_at, r.created_by, r.updated_at, r.position
          FROM kp_pages r INDEXED BY kp_pages_database_rows_idx${compiled.joins}
          ${scope}${compiled.where}
          ORDER BY ${compiled.orderBy}
@@ -1051,6 +1145,7 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
       };
     });
     const related = await fillRelations(ctx, bindings, repo, executor, properties.value, out);
+    if (body.previews === true) await fillPreviews(executor, ctx.orgId, out, page);
     await fillComputed(executor, ctx.orgId, properties.value, out);
     const nextCursor = rows.length > limit ? encodeCursor(offset + limit, print) : null;
     const data: QueryDatabaseResponse = {
