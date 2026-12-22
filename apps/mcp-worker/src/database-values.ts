@@ -13,6 +13,10 @@ import {
   type PublicDatabase,
   type PublicProperty,
 } from "@saas/contracts/databases";
+import { sanitizeSingleLine } from "./envelope.js";
+
+/** A name written by a person, safe for one line of a message. */
+const n = (name: string) => sanitizeSingleLine(name);
 
 export class ValueError extends Error {}
 
@@ -26,27 +30,27 @@ export function propertyByKey(database: PublicDatabase, key: string): PublicProp
     database.properties.find((p) => p.id === k) ??
     database.properties.find((p) => p.name.toLowerCase() === k.toLowerCase());
   if (!found) {
-    const names = database.properties.map((p) => p.name).join(", ");
-    throw new ValueError(`"${k}" is not a property of this database. Properties: ${names || "none"}.`);
+    const names = database.properties.map((p) => n(p.name)).join(", ");
+    throw new ValueError(`"${n(k)}" is not a property of this database. Properties: ${names || "none"}.`);
   }
   return found;
 }
 
 function optionId(property: PublicProperty, raw: unknown): string {
-  if (typeof raw !== "string" || raw.trim() === "") throw new ValueError(`${property.name} takes an option name.`);
+  if (typeof raw !== "string" || raw.trim() === "") throw new ValueError(`${n(property.name)} takes an option name.`);
   const v = raw.trim();
   const options = property.config.options ?? [];
   const found = options.find((o) => o.id === v) ?? options.find((o) => o.name.toLowerCase() === v.toLowerCase());
   if (!found) {
-    const names = options.map((o) => o.name).join(", ");
-    throw new ValueError(`"${v}" is not an option of ${property.name}. Options: ${names || "none"}. add_property cannot add options to an existing property; ask a person to.`);
+    const names = options.map((o) => n(o.name)).join(", ");
+    throw new ValueError(`"${n(v)}" is not an option of ${n(property.name)}. Options: ${names || "none"}. add_property cannot add options to an existing property; ask a person to.`);
   }
   return found.id;
 }
 
 function isoDate(property: PublicProperty, raw: unknown): string {
   if (typeof raw !== "string" || !ISO_DATE_RE.test(raw.trim()) || Number.isNaN(Date.parse(raw.trim()))) {
-    throw new ValueError(`${property.name} takes an ISO date (YYYY-MM-DD or a date-time), not ${JSON.stringify(raw)}.`);
+    throw new ValueError(`${n(property.name)} takes an ISO date (YYYY-MM-DD or a date-time), not ${n(JSON.stringify(raw) ?? "that")}.`);
   }
   return raw.trim();
 }
@@ -54,21 +58,21 @@ function isoDate(property: PublicProperty, raw: unknown): string {
 /** One value, as the API takes it; null clears it. */
 export function resolveValue(property: PublicProperty, raw: unknown): PropertyValue {
   if (raw === null) return null;
-  if (COMPUTED_PROPERTY_TYPES.has(property.type)) throw new ValueError(`${property.name} is computed and cannot be written.`);
+  if (COMPUTED_PROPERTY_TYPES.has(property.type)) throw new ValueError(`${n(property.name)} is computed and cannot be written.`);
   switch (property.type) {
     case "text":
     case "url":
     case "email":
     case "phone":
-      if (typeof raw !== "string") throw new ValueError(`${property.name} takes text.`);
+      if (typeof raw !== "string") throw new ValueError(`${n(property.name)} takes text.`);
       return raw;
     case "number": {
-      const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
-      if (!Number.isFinite(n)) throw new ValueError(`${property.name} takes a number.`);
-      return n;
+      const num = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
+      if (!Number.isFinite(num)) throw new ValueError(`${n(property.name)} takes a number.`);
+      return num;
     }
     case "checkbox":
-      if (typeof raw !== "boolean") throw new ValueError(`${property.name} takes true or false.`);
+      if (typeof raw !== "boolean") throw new ValueError(`${n(property.name)} takes true or false.`);
       return raw;
     case "select":
     case "status":
@@ -85,19 +89,19 @@ export function resolveValue(property: PublicProperty, raw: unknown): PropertyVa
         if (d.end !== undefined && d.end !== null) value.end = isoDate(property, d.end);
         return value;
       }
-      throw new ValueError(`${property.name} takes an ISO date, or { start, end }.`);
+      throw new ValueError(`${n(property.name)} takes an ISO date, or { start, end }.`);
     }
     case "person": {
       const list = Array.isArray(raw) ? raw : [raw];
       if (!list.every((v) => typeof v === "string" && USER_ID_RE.test(v))) {
-        throw new ValueError(`${property.name} takes member ids (usr_…); whoami shows yours.`);
+        throw new ValueError(`${n(property.name)} takes member ids (usr_…); whoami shows yours.`);
       }
       return [...new Set(list as string[])];
     }
     case "files":
-      throw new ValueError(`${property.name} holds files, which these tools do not write.`);
+      throw new ValueError(`${n(property.name)} holds files, which these tools do not write.`);
     default:
-      throw new ValueError(`${property.name} cannot be written here.`);
+      throw new ValueError(`${n(property.name)} cannot be written here.`);
   }
 }
 
@@ -131,29 +135,36 @@ function resolveField(database: PublicDatabase, key: unknown): { id: string; pro
 }
 
 /** A filter with property and option names turned into ids; other values pass as they are. */
-export function resolveFilter(database: PublicDatabase, node: unknown, depth = 0): PropertyFilterGroup | PropertyFilterCondition {
-  if (depth > 3) throw new ValueError("Filters nest at most two groups deep.");
+export function resolveFilter(database: PublicDatabase, node: unknown): PropertyFilterGroup {
+  const resolved = resolveNode(database, node, 0);
+  // The query takes a group at the top: a bare condition is a group of one.
+  return "property" in resolved ? { and: [resolved] } : resolved;
+}
+
+function resolveNode(database: PublicDatabase, node: unknown, depth: number): PropertyFilterGroup | PropertyFilterCondition {
   if (!node || typeof node !== "object" || Array.isArray(node)) throw new ValueError("A filter is { and: [...] }, { or: [...] } or a condition.");
-  const n = node as Record<string, unknown>;
+  const c = node as Record<string, unknown>;
   for (const key of ["and", "or"] as const) {
-    if (n[key] !== undefined) {
-      if (!Array.isArray(n[key])) throw new ValueError(`"${key}" takes a list.`);
-      return { [key]: (n[key] as unknown[]).map((item) => resolveFilter(database, item, depth + 1)) } as PropertyFilterGroup;
+    if (c[key] !== undefined) {
+      // As the query (MAX_DEPTH): groups two levels deep.
+      if (depth >= 2) throw new ValueError("Filters nest at most two groups deep.");
+      if (!Array.isArray(c[key])) throw new ValueError(`"${key}" takes a list.`);
+      return { [key]: (c[key] as unknown[]).map((item) => resolveNode(database, item, depth + 1)) } as PropertyFilterGroup;
     }
   }
-  const field = resolveField(database, n.property);
-  const op = typeof n.op === "string" ? n.op : typeof n.operator === "string" ? n.operator : null;
-  if (!op) throw new ValueError(`The condition on ${String(n.property)} needs an "op".`);
+  const field = resolveField(database, c.property);
+  const op = typeof c.op === "string" ? c.op : typeof c.operator === "string" ? c.operator : null;
+  if (!op) throw new ValueError(`The condition on ${n(String(c.property))} needs an "op".`);
   const condition: PropertyFilterCondition = { property: field.id, op };
-  if (n.value !== undefined) {
+  if (c.value !== undefined) {
     const p = field.property;
-    if (p && (p.type === "select" || p.type === "status") && (op === "is" || op === "is_not")) condition.value = optionId(p, n.value);
-    else if (p && (p.type === "select" || p.type === "status") && op === "is_any_of" && Array.isArray(n.value)) {
-      condition.value = n.value.map((v) => optionId(p, v));
-    } else if (p && p.type === "multi_select" && op === "contains") condition.value = optionId(p, n.value);
-    else if (p && p.type === "multi_select" && op === "contains_any" && Array.isArray(n.value)) {
-      condition.value = n.value.map((v) => optionId(p, v));
-    } else condition.value = n.value;
+    if (p && (p.type === "select" || p.type === "status") && (op === "is" || op === "is_not")) condition.value = optionId(p, c.value);
+    else if (p && (p.type === "select" || p.type === "status") && op === "is_any_of" && Array.isArray(c.value)) {
+      condition.value = c.value.map((v) => optionId(p, v));
+    } else if (p && p.type === "multi_select" && op === "contains") condition.value = optionId(p, c.value);
+    else if (p && p.type === "multi_select" && op === "contains_any" && Array.isArray(c.value)) {
+      condition.value = c.value.map((v) => optionId(p, v));
+    } else condition.value = c.value;
   }
   return condition;
 }
@@ -189,5 +200,9 @@ export function showValue(property: PublicProperty, value: PropertyValue | undef
 
 /** Text safe inside a Markdown table cell: one line, pipes escaped. */
 export function cell(text: string): string {
-  return text.replace(/[\r\n]+/g, " ").replace(/\|/g, "\\|").trim();
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/[\x00-\x1f\x7f\u2028\u2029]+/g, " ")
+    .replace(/\|/g, "\\|")
+    .trim();
 }

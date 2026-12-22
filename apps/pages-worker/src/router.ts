@@ -171,7 +171,7 @@ async function attachAgentContext(
       },
     };
 
-    if (!isMethodAllowedForAgent(withAgent, request.method)) {
+    if (!isMethodAllowedForAgent(withAgent, request.method, new URL(request.url).pathname)) {
       return errorResponse("not_found", "Not found", 404, requestId);
     }
 

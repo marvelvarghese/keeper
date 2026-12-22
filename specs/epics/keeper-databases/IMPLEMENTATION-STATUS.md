@@ -192,6 +192,15 @@ the code departed from `design.md`.
   envelope, escaped like the others.
 - The manifest test pins the 24 tools' names and schemas; a read connection
   is refused the three writes (tested).
+- An independent review found that pages-worker refused every POST from a
+  read connection, the query included; now `POST …/databases/{id}/query` is
+  allowed to read connections (it only reads; the handler checks read access
+  and scope). Fixed with it: errors that name properties and options come
+  inside the envelope with their names cleaned; a bare condition is a group
+  of one; groups nest two deep as the query allows; table cells escape
+  backslashes and control characters; a status option's group follows its
+  name ("Done" finishes); a row whose body fails is reported, not retried
+  into a second row.
 - **Not checked on a deployed environment yet:** "what is overdue in Tasks"
   and "add a task due Friday" from Claude on stage. Parity rows 22–27 say
   built, with the stage check pending.

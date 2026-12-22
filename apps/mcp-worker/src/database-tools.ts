@@ -26,6 +26,17 @@ interface Helpers {
   formatError: (err: unknown) => ToolResult;
 }
 
+/**
+ * A status option's group from its name: "Done", "Complete", "Closed" and the
+ * like finish; "In progress", "Doing", "Review" are under way; the rest are to do.
+ */
+export function statusGroupOf(name: string): "To-do" | "In progress" | "Complete" {
+  const v = name.toLowerCase();
+  if (/\b(done|complete|completed|finished|closed|shipped|resolved|cancel+ed)\b/.test(v)) return "Complete";
+  if (/\b(in progress|doing|started|review|reviewing|blocked|active|wip)\b/.test(v)) return "In progress";
+  return "To-do";
+}
+
 /** query_database answers at most this many rows a call. */
 const QUERY_LIMIT = 50;
 
@@ -90,7 +101,7 @@ export function registerDatabaseReadTools(server: McpServer, client: PagesClient
         const request: QueryDatabaseRequest = { limit: QUERY_LIMIT, count: !cursor };
         if (viewId) request.viewId = viewId;
         else {
-          if (filter && Object.keys(filter).length > 0) request.filter = resolveFilter(database, filter) as QueryDatabaseRequest["filter"] & object;
+          if (filter && Object.keys(filter).length > 0) request.filter = resolveFilter(database, filter);
           if (sorts?.length) request.sorts = resolveSorts(database, sorts);
         }
         if (cursor) request.cursor = cursor;
@@ -128,9 +139,18 @@ export function registerDatabaseWriteTools(server: McpServer, client: PagesClien
           const blocks = body && body.trim() ? parseSafeMarkdown(body) : [];
           const created = await client.createRow(databaseId, { title, values: resolved });
           const rowId = created.page.id;
-          if (blocks.length > 0) await client.appendBlocks(rowId, blocks);
           const url = await client.pageUrl(rowId);
-          return [`Created row ${rowId} in ${database.id}.`, `Row ID: ${rowId}`, `URL: ${url}`].join("\n");
+          // The row exists now: a body that fails is said, not thrown, so a
+          // retry with this key does not make a second row.
+          let bodyNote: string[] = [];
+          if (blocks.length > 0) {
+            try {
+              await client.appendBlocks(rowId, blocks);
+            } catch {
+              bodyNote = ["The row was made but its body was not written; add it with append_blocks on the row id."];
+            }
+          }
+          return [`Created row ${rowId} in ${database.id}.`, `Row ID: ${rowId}`, `URL: ${url}`, ...bodyNote].join("\n");
         });
         return okText(text);
       } catch (err) {
@@ -165,7 +185,7 @@ export function registerDatabaseWriteTools(server: McpServer, client: PagesClien
 
   server.tool(
     "add_property",
-    "Add a property to a database, with its options for a select, multi-select or status.",
+    "Add a property to a database, with its options for a select, multi-select or status. A status option's group follows its name: Done/Complete/Closed finish, In progress/Doing/Review are under way, the rest are to do.",
     TOOL_INPUT_SCHEMAS.add_property,
     async ({ databaseId, name, type, options, idempotencyKey }) => {
       try {
@@ -173,7 +193,12 @@ export function registerDatabaseWriteTools(server: McpServer, client: PagesClien
           const takesOptions = type === "select" || type === "multi_select" || type === "status";
           if (options?.length && !takesOptions) throw new ValueError(`A ${type} property has no options.`);
           const config = options?.length
-            ? { options: options.map((o) => ({ name: o, color: "default" }) as unknown as SelectOption) }
+            ? {
+                options: options.map(
+                  (o) =>
+                    ({ name: o, color: "default", ...(type === "status" ? { group: statusGroupOf(o) } : {}) }) as unknown as SelectOption,
+                ),
+              }
             : undefined;
           const { property } = await client.createProperty(databaseId, { name, type, ...(config ? { config } : {}) });
           return [`Added the property ${sanitizeSingleLine(property.name)} (${property.type}).`, `Property ID: ${property.id}`, `Database ID: ${databaseId}`].join("\n");

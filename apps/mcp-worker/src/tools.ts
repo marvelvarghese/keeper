@@ -14,6 +14,7 @@ import type { PublicPage } from "@saas/contracts/pages";
 import { z } from "zod";
 import type { Env } from "./env.js";
 import {
+  DATABASE_UNTRUSTED_CONTENT_NOTICE,
   formatKeeperPageEnvelope,
   formatUntrustedEnvelope,
   MEETING_UNTRUSTED_CONTENT_NOTICE,
@@ -311,10 +312,13 @@ function formatError(err: unknown): ToolResult {
     err instanceof PagesClientError ||
     err instanceof MeetingsClientError ||
     err instanceof IdempotencyError ||
-    err instanceof MarkdownLimitError ||
-    err instanceof ValueError
+    err instanceof MarkdownLimitError
   ) {
     return errText(err.message);
+  }
+  // KD-12: these name properties and options, which people wrote.
+  if (err instanceof ValueError) {
+    return errText(`${formatUntrustedEnvelope("keeper-database", {}, err.message)}\n${DATABASE_UNTRUSTED_CONTENT_NOTICE}`);
   }
   return errText("An unexpected error occurred while running this tool.");
 }
