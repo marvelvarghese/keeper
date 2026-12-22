@@ -77,3 +77,27 @@ pnpm --filter @saas/pages-worker-tests test
 - **Bundle too large / slow start**: the bundle is about 1.7 MB gzipped,
   nearly all of it BlockNote, ProseMirror and React (limit 10 MB). Keep the
   BlockNote import lazy (`src/doc/editor.ts`).
+
+## Full-text search index (KS-1)
+
+`kp_search_fts` is an FTS5 virtual table (migration `370_pages_search`), one
+row per page, keyed by `kp_search_docs.rid`. The merge, a rename and a purge
+keep it in step in their own batches; links (`kp_links`) are rebuilt by the
+merge and, for a page whose `kp_search_docs.links_seq` is behind its
+document's `seq`, by `GET …/doc` after it answers.
+
+- **`wrangler d1 export` may refuse the database** because of the virtual
+  table ("virtual tables are not supported"). Export without it: drop it in
+  a scratch copy, or export table by table (`--table kp_pages`, …). The index
+  holds nothing that is not in `kp_pages` and `kp_blocks`.
+- **Rebuilding the index** (after an import, or if search misses pages):
+  run, in order,
+  `DELETE FROM kp_search_fts;`
+  `UPDATE kp_search_docs SET links_seq = 0;`
+  then the two backfill statements at the end of
+  `packages/db/src/migrations/370_pages_search/up.sql` (the
+  `INSERT OR IGNORE INTO kp_search_docs …` and the `INSERT INTO
+  kp_search_fts … WHERE NOT EXISTS …`). They are idempotent. Links come back
+  as each page is next opened or saved.
+- A page missing from search but present in `kp_pages`: its
+  `kp_search_docs` row is absent. Saving the page (or renaming it) writes it.

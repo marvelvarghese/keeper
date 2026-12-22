@@ -11,6 +11,7 @@ spec:
     - default/keeper/pages-worker
     - default/keeper/pages-worker-tests
     - tasks/KS-1.TaskContract.yaml
+    - specs/epics/keeper-sharing/**
   doneWhen:
     - a migration creates kp_search_docs, the kp_search_fts FTS5 table and kp_links, and backfills existing titles and bodies idempotently
     - saveDoc writes the page's search row and links in the same executeBatch as the projection; a test reads both after a merge

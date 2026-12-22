@@ -43,6 +43,39 @@ export function extractPageLinks(content: unknown): string[] {
   return extractInlineProps(content, "pageLink", "pageId");
 }
 
+/** A Keeper page URL: `/w/<workspace>/p/pg_<32 hex>`, with or without an origin. */
+const PAGE_HREF_RE = /\/p\/(pg_[0-9a-f]{32})(?:[/?#]|$)/;
+
+/**
+ * KS-1: the pages a block's inline links point to by URL (the sub-page link
+ * the editor inserts), distinct and in order.
+ */
+export function extractLinkedPages(content: unknown): string[] {
+  const out: string[] = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    if (!isRecord(node)) return;
+    if (node.type === "link" && typeof node.href === "string") {
+      const m = PAGE_HREF_RE.exec(node.href);
+      if (m && !out.includes(m[1]!)) out.push(m[1]!);
+    }
+    if (node.type === "tableContent" && Array.isArray(node.rows)) {
+      for (const row of node.rows) {
+        if (isRecord(row) && Array.isArray(row.cells)) {
+          for (const cell of row.cells) walk(isRecord(cell) && "content" in cell ? cell.content : cell);
+        }
+      }
+      return;
+    }
+    if ("content" in node) walk(node.content);
+  };
+  walk(content);
+  return out;
+}
+
 /** Collect the people a block's content mentions (`mention` inline nodes' userIds, KC-8). */
 export function extractMentions(content: unknown): string[] {
   return extractInlineProps(content, "mention", "userId");
@@ -120,6 +153,10 @@ export function projectBlocks(document: unknown): BlockRow[] {
       const mentions = extractMentions(block.content);
       if (mentions.length > 0) {
         baseProps.mentions = mentions;
+      }
+      const linkedPages = extractLinkedPages(block.content);
+      if (linkedPages.length > 0) {
+        baseProps.linkedPages = linkedPages;
       }
 
       rows.push({

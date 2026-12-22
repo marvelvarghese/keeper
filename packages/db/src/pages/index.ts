@@ -29,7 +29,7 @@ export type {
   PagesRepositoryError,
 } from "./types.js";
 
-export { createPagesRepository } from "./repository.js";
+export { createPagesRepository, linkStatements, rebuildLinkStatements, searchRowStatements } from "./repository.js";
 
 export type { Comment, CommentThreadState, CommentsRepository, NewComment } from "./comments.js";
 export { createCommentsRepository } from "./comments.js";

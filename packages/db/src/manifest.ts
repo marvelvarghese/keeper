@@ -336,5 +336,14 @@ export const manifest: MigrationManifest = {
       description:
         "Databases whose rows are pages (kp_databases, kp_db_properties, kp_row_values with typed sort copies, kp_row_people, kp_db_views, and the rows index on kp_pages) (keeper-databases KD-1)",
     },
+    {
+      id: "370_pages_search",
+      context: "pages",
+      path: "370_pages_search/up.sql",
+      checksum:
+        "725abe2dc07802f343c324840ee70f388d5053a9bbbe09e9eafc8992242645fd",
+      description:
+        "Full-text search, one FTS5 row per page (kp_search_docs, kp_search_fts), and the links between pages (kp_links), backfilled from titles and kp_blocks (keeper-sharing KS-1)",
+    },
   ],
 };
