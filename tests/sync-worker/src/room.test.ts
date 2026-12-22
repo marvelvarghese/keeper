@@ -6,7 +6,7 @@
 
 import type { Env } from "@sync-worker/env";
 import { ROOM_CLOSE_CODES } from "@sync-worker/protocol";
-import { FLUSH_DELAY_MS, ROOM_HEADERS, roomName } from "@sync-worker/room";
+import { FLUSH_DELAY_MS, RECHECK_EVERY_MS, ROOM_HEADERS, roomName } from "@sync-worker/room";
 import worker from "@sync-worker/index";
 import { ADA, BEN, CAL, Client, createWorld, ORG, PAGE, randomNonce, runAlarm } from "./fakes.js";
 
@@ -78,7 +78,8 @@ describe("PageRoom: two people in one page", () => {
     expect(world.pages.saves.every((s) => s.schemaVersion === 1)).toBe(true);
     expect(world.pages.text()).toBe("stored a1a2b1");
     expect(world.state.storage.pendingCount()).toBe(0);
-    expect(world.state.storage.alarm).toBeNull();
+    // Nothing left to save; the alarm left is the five-minute re-check (KS-5).
+    expect(world.state.storage.alarm).toBe(world.state.storage.data.get("recheck-at"));
   });
 
   test("a save brings back what another writer stored meanwhile, to every socket", async () => {
@@ -207,6 +208,43 @@ describe("PageRoom: losing access and failures", () => {
     await ben.join();
     await ben.sendRaw(new Uint8Array([0, 2, 200, 1, 2]));
     expect(ben.socket.closed?.code).toBe(ROOM_CLOSE_CODES.BAD_FRAME);
+  });
+});
+
+describe("PageRoom: re-checking access (KS-5)", () => {
+  test("a re-check closes the sockets of a person who lost access and stops the edits of one who may only read now", async () => {
+    const world = createWorld();
+    const ada = new Client(world, ADA);
+    const ben = new Client(world, BEN);
+    const cal = new Client(world, CAL);
+    await ada.join();
+    await ben.join();
+    await cal.join();
+    world.pages.forbidden.add(BEN);
+    world.pages.readOnly.add(CAL);
+    const res = await world.room.fetch(new Request("https://room/recheck", { method: "POST" }));
+    expect(res.status).toBe(200);
+    expect(ben.socket.closed?.code).toBe(ROOM_CLOSE_CODES.FORBIDDEN);
+    expect(ada.socket.closed).toBeNull();
+    expect(cal.socket.closed).toBeNull();
+    cal.type("late edit");
+    await cal.pump();
+    expect(cal.authMessages).toEqual(["read-only"]);
+    await ada.pump();
+    expect(ada.text()).toBe("stored ");
+  });
+
+  test("sockets are re-checked every five minutes while anyone is in the room", async () => {
+    const world = createWorld();
+    const ada = new Client(world, ADA);
+    const joinedAt = world.time.now;
+    await ada.join();
+    expect(world.state.storage.alarm).toBe(joinedAt + RECHECK_EVERY_MS);
+    world.pages.accessChecks.length = 0;
+    world.pages.forbidden.add(ADA);
+    await runAlarm(world);
+    expect(world.pages.accessChecks.length + (ada.socket.closed ? 1 : 0)).toBeGreaterThan(0);
+    expect(ada.socket.closed?.code).toBe(ROOM_CLOSE_CODES.FORBIDDEN);
   });
 });
 

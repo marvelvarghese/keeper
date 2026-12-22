@@ -22,7 +22,7 @@ import * as encoding from "lib0/encoding";
 import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
 import type { Env } from "./env.js";
-import { loadDoc, mergeDoc, type RoomActor } from "./pages-client.js";
+import { loadDoc, mergeDoc, pageAccess, type RoomActor } from "./pages-client.js";
 import {
   awarenessMessage,
   base64ToBytes,
@@ -118,6 +118,10 @@ interface PendingRow {
 }
 
 const META_KEY = "meta";
+/** KS-5: when the room next asks pages-worker again whether each person may still be here. */
+const RECHECK_KEY = "recheck-at";
+/** KS-5: sockets are re-checked this often, so a lost grant closes them without a reload. */
+export const RECHECK_EVERY_MS = 5 * 60 * 1000;
 const SEQ_KEY = "seq";
 const BACKOFF_KEY = "backoff";
 const PENDING_PREFIX = "p:";
@@ -213,6 +217,11 @@ export class PageRoom {
     if (url.pathname === "/apply" && request.method === "POST") {
       return this.applyOutside(request);
     }
+    // KS-5: pages-worker changed who may open the page: ask again for everyone here.
+    if (url.pathname === "/recheck" && request.method === "POST") {
+      await this.recheckSockets();
+      return Response.json({ rechecked: true });
+    }
     return new Response("not found", { status: 404 });
   }
 
@@ -261,6 +270,57 @@ export class PageRoom {
     await this.expirePresence();
     await this.flush();
     await this.armForPresence();
+    // KS-5: every five minutes while anyone is here.
+    const due = await this.ctx.storage.get<number>(RECHECK_KEY);
+    if (due !== undefined && due <= this.rt.now()) await this.recheckSockets();
+    await this.armRecheck();
+  }
+
+  /** KS-5: keeps the five-minute re-check armed while a socket is open. */
+  private async armRecheck(): Promise<void> {
+    if (this.ctx.getWebSockets().length === 0) {
+      await this.ctx.storage.delete(RECHECK_KEY);
+      return;
+    }
+    let due = await this.ctx.storage.get<number>(RECHECK_KEY);
+    if (due === undefined || due <= this.rt.now()) {
+      due = this.rt.now() + RECHECK_EVERY_MS;
+      await this.ctx.storage.put(RECHECK_KEY, due);
+    }
+    await this.armAt(due);
+  }
+
+  /**
+   * KS-5: asks pages-worker, as each person here, what they may do now. A
+   * person who may no longer open the page is closed (forbidden); one who may
+   * no longer edit keeps reading, and their updates are dropped from now on.
+   * An unanswered question changes nothing.
+   */
+  async recheckSockets(): Promise<void> {
+    const meta = await this.ctx.storage.get<Meta>(META_KEY);
+    const pages = this.env.PAGES_WORKER;
+    if (!meta || !pages) return;
+    const users = new Set<string>();
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = attachmentOf(ws);
+      if (a) users.add(a.userId);
+    }
+    for (const userId of users) {
+      const actor = await this.actorFor(userId);
+      if (!actor) {
+        this.closeUser(userId, ROOM_CLOSE_CODES.FORBIDDEN, "forbidden");
+        continue;
+      }
+      const access = await pageAccess(pages, meta.org, meta.page, actor, `room-recheck-${crypto.randomUUID()}`);
+      if (access.kind === "forbidden") {
+        this.closeUser(userId, ROOM_CLOSE_CODES.FORBIDDEN, "forbidden");
+      } else if (access.kind === "ok") {
+        for (const ws of this.ctx.getWebSockets(userId)) {
+          const a = attachmentOf(ws);
+          if (a && a.canWrite !== access.write) ws.serializeAttachment({ ...a, canWrite: access.write, toldReadOnly: false } satisfies Attachment);
+        }
+      }
+    }
   }
 
   // ── Joining ──
@@ -309,6 +369,7 @@ export class PageRoom {
       clients: {},
     } satisfies Attachment);
 
+    await this.armRecheck();
     // Sync step 1: the room's state vector, so the client sends what the room lacks.
     send(server, syncMessage((encoder) => syncProtocol.writeSyncStep1(encoder, this.doc!)));
     if (this.awareness.size > 0) send(server, awarenessMessage([...this.awareness.values()]));
@@ -509,7 +570,11 @@ export class PageRoom {
       if (gone.length > 0) this.broadcast(awarenessMessage(gone), ws);
     }
     const others = this.ctx.getWebSockets().filter((s) => s !== ws);
-    if (others.length === 0) await this.flush();
+    if (others.length === 0) {
+      await this.flush();
+      // KS-5: nobody left to re-check.
+      await this.ctx.storage.delete(RECHECK_KEY);
+    }
   }
 
   private closeUser(userId: string, code: number, reason: string): void {

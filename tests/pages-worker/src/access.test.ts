@@ -13,7 +13,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // ── The rule ────────────────────────────────────────────────────────────
 
-type Row = { start_id: string; page_id: string; parent_id?: string | null; depth: number; restricted: string | null; principal: string | null; role: string | null };
+type Row = { start_id: string; page_id: string; parent_id?: string | null; trashed_at?: string | null; depth: number; restricted: string | null; principal: string | null; role: string | null };
 
 /** Chain rows for page "c" under "b" under "a", with the given restrictions and grants. */
 function chain(opts: { restricted?: string[]; grants?: Array<[page: string, principal: string, role: string]> }): Row[] {
@@ -83,6 +83,21 @@ describe("the access rule", () => {
     // A chain that reaches its top (no parent) inside the limit is decided as usual.
     const top = rows.slice(0, 10).map((r, i) => (i === 9 ? { ...r, parent_id: null } : r));
     expect(decideAccess(top, ["c"], { subjectId: ME, email: null }, member("edit")).get("c")).toBe("edit");
+  });
+
+  test("KS-5: an agent is capped by its connection and confined to its root", () => {
+    const rows = chain({ grants: [["a", ME, "full"]] });
+    const as = (agent: { access: "read" | "write"; rootPageId: string | null }) =>
+      decideAccess(rows, ["c"], { subjectId: ME, email: null }, member("full"), agent).get("c");
+    expect(as({ access: "read", rootPageId: null })).toBe("view");
+    expect(as({ access: "write", rootPageId: null })).toBe("edit");
+    expect(as({ access: "write", rootPageId: "b" })).toBe("edit");
+    expect(as({ access: "write", rootPageId: "elsewhere" })).toBe("none");
+    // A root in the trash closes its whole tree.
+    const trashedRoot = rows.map((r) => (r.page_id === "b" ? { ...r, trashed_at: "2026-12-22" } : r));
+    expect(decideAccess(trashedRoot, ["c"], { subjectId: ME, email: null }, member("full"), { access: "write", rootPageId: "b" }).get("c")).toBe("none");
+    // The member's own access stays the ceiling.
+    expect(decideAccess(chain({ restricted: ["b"] }), ["c"], { subjectId: ME, email: null }, member("full"), { access: "write", rootPageId: null }).get("c")).toBe("none");
   });
 
   test("an unknown role counts as nothing", () => {
