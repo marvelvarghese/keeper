@@ -15,7 +15,7 @@ All under `/v1/organizations/{org}`, in the `{ data, meta }` envelope.
 | Method and path | What it does | Policy action |
 |---|---|---|
 | `POST /pages` | Create a page (`id?`, `parentId?`, `title?`, `icon?`, `afterId?`); with a client-chosen v4 `id` (KN-1) the same create again answers 200 with the page | `page.create` |
-| `GET /pages?parent=<id\|root>` | Children in sidebar order, each with `hasChildren`; cursor-paged | `page.read` |
+| `GET /pages?parent=<id\|root>&teamspace=<prj\|none>` | Children in sidebar order, each with `hasChildren`; cursor-paged. KT-2: `teamspace` keeps the top level to one section (`none`: the workspace's own) | `page.read` |
 | `GET /pages/{id}` | The page and its breadcrumb; records a recent visit for a person | `page.read` |
 | `PATCH /pages/{id}` | Rename, re-decorate, move (`parentId`) or reorder (`afterId` / `beforeId`) | `page.update` |
 | `DELETE /pages/{id}` | Move to the trash with its whole subtree | `page.delete` |
@@ -38,7 +38,39 @@ All under `/v1/organizations/{org}`, in the `{ data, meta }` envelope.
 
 Errors are the baseline's codes plus `page_in_trash` (409), `page_cycle` (409) and `doc_too_large` (413). A page that does not exist and an actor without the needed action get the same 404 `not_found`, as everywhere in the baseline. A body over its size limit gets 413; a write that kept losing a race gets 409 `conflict` and can be sent again.
 
+## Teamspaces (keeper-teams KT-2)
+
+A page is in one section: a teamspace (`kp_pages.teamspace_id`, a project's
+UUID) or, with null, the workspace's own. Every page of a subtree has its top
+page's section. `kp_teamspaces` holds a teamspace's name, icon, access mode and
+default role; its people are membership-worker's project roles, read with the
+caller's role facts on every request.
+
+The section is the base of `src/access.ts`, under grants and restrictions:
+
+| Section | Base access |
+|---|---|
+| the workspace's | the workspace role, as before |
+| an open teamspace | its people by role (`project_admin` full, `project_builder` edit, `project_viewer` view); other members of the workspace, view |
+| a closed or private teamspace | its people by role; nobody else, workspace owners included |
+
+A page grant adds someone, a guest too; a restriction cuts a page off from the
+base. An API key is in no teamspace.
+
+| Method and path | What it does | Who |
+|---|---|---|
+| `GET /teamspaces?all=1&archived=1` | the caller's, the open and the closed; `all` adds the private ones for workspace owners and admins (settings, not pages) | members |
+| `POST /teamspaces` | `{ name, icon?, access?, defaultRole? }`: a project with a neutral name (every member can list projects), its owner's role, the row; a later failure archives the project | `teamspace.create`; people only |
+| `PATCH /teamspaces/{prj}` | `{ name?, icon?, access?, defaultRole?, position? }` | its owners, workspace owners and admins |
+| `POST /teamspaces/{prj}/archive`, `/unarchive` | archived: its pages stay for its people, no new page at its top (409 `teamspace_archived`) | as `PATCH` |
+| `POST /teamspaces/{prj}/join` | an open one, with its default role | `teamspace.join` |
+| `PATCH /pages/{id}` `{ teamspaceId }` | move to the top of a section with the whole subtree: full access on every page of it, edit where it lands | |
+| `GET /readable-pages?ids=` | which of up to 100 pages the caller can open; not public, for meetings-worker | |
+| `POST /v1/internal/pages/teamspaces/recheck` | membership-worker only: a teamspace's people changed, so the live rooms of its 200 last edited pages check again | internal |
+
 ## Depends on
+
+- **projects-worker** — makes and archives a teamspace's project
 
 - **membership-worker** — Cloudflare Worker for the Membership org runtime
 - **db-migrate** — Applies database migrations to the stage and prod Cloudflare D1 databases
@@ -48,5 +80,6 @@ Errors are the baseline's codes plus `page_in_trash` (409), `page_cycle` (409) a
 ## Depended on by
 
 - **api-edge** — the pages facade
+- **membership-worker** — tells it when a teamspace's people change (best effort)
 - **mcp-worker** — agent reads and writes
 - **meetings-worker** — creates, reads and trashes a meeting's page as the actor

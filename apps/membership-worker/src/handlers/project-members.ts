@@ -32,10 +32,7 @@ import { asUuid, isUuid, type Uuid } from "@saas/db/ids";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseOrgPublicId, parseProjectPublicId, projectPublicId } from "../ids.js";
 import { authorizeViaPolicy } from "../policy-client.js";
-<<<<<<< HEAD
 import { recheckTeamspaces } from "../teamspace-recheck.js";
-=======
->>>>>>> origin/main
 
 const USER_ID_RE = /^usr_[0-9a-f]{32}$/;
 export const PROJECT_MEMBER_CALLERS: ReadonlySet<string> = new Set(["pages-worker"]);
@@ -232,13 +229,9 @@ export async function handleSetProjectMember(
   if (!scope.manages) return denied(requestId);
   const body = await readBody(request);
   if (!isRole(body?.role)) return validationError(requestId, { role: [`Must be one of: ${TEAMSPACE_ROLES.join(", ")}`] });
-<<<<<<< HEAD
   const response = await setRole(scope.executor, requestId, actor, scope.orgId, scope.projectId, subjectId, body.role);
   if (response.ok) await recheckTeamspaces(env, requestId, scope.orgId, [scope.projectId]);
   return response;
-=======
-  return setRole(scope.executor, requestId, actor, scope.orgId, scope.projectId, subjectId, body.role);
->>>>>>> origin/main
 }
 
 export async function handleRemoveProjectMember(
@@ -268,10 +261,7 @@ export async function handleRemoveProjectMember(
     return errorResponse("conflict", "A teamspace needs at least one owner", 409, requestId, { reason: "last_owner" });
   }
   if (result.value.kind === "not_found") return errorResponse("not_found", "Member not found", 404, requestId);
-<<<<<<< HEAD
   await recheckTeamspaces(env, requestId, orgId, [projectId]);
-=======
->>>>>>> origin/main
   const body: RemoveTeamspaceMemberResponse = { removed: true };
   return successResponse(body, requestId);
 }
