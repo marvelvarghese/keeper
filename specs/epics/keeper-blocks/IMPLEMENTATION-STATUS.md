@@ -100,6 +100,7 @@ the code departed from `design.md`.
 - Shipped in two deploys: this one with "Equation", "Inline equation" and the
   typing shortcuts off (`EQUATIONS_IN_SLASH_MENU`).
 
+- **Second deploy:** "Equation", "Inline equation" and the $$ and $…$ shortcuts turned on once #143 was live on stage and prod.
 ## KB-4 — as built
 
 - `syncedBlock` (props `{ syncedId: "syn_<32 hex>" }`, content `none`);
