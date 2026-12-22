@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KD1 — the database resource | KD-1 to KD-4 merged | #119, #120, #121, #122 |
 | KD2 — the table view | KD-5 merged; KD-6 (views) in review | #123 |
-| KD3 — board, list, calendar and the row page | | |
+| KD3 — board, list, calendar and the row page | KD-7 (board and list) in review | |
 | KD4 — inline databases, My tasks and agents | | |
 
 ## KD-1 — as built
@@ -98,6 +98,20 @@ the code departed from `design.md`.
 - **Not checked on stage yet:** two views keeping different filters and
   columns after reload needs a signed-in browser.
 
+## KD-7 — as built
+
+- Board (`components/databases/board-view.tsx`): a column per option of the
+  group property (the view's, else the first status, else the first select),
+  in option order, with counts, then No value. Drag a card to another column
+  and its value changes at once; within a column, with no sort, it lands
+  between its neighbours (`PATCH /pages/{id}` with `afterId`/`beforeId`).
+  New at a column's foot makes a row with that value. Group in the bar picks
+  the property and hides empty groups.
+- List (`list-view.tsx`): one line per row, icon, title, its visible
+  properties right-aligned in faint text; virtualised like the table.
+- The board's logic is `lib/database-board.ts`, tested in jest.
+- **Not checked on stage yet:** a drag holding after reload.
+
 ## Departures from the design
 
 - **KD-1: no CHECK on `kp_db_properties.type` or `kp_db_views.type`**, though
@@ -121,9 +135,12 @@ the code departed from `design.md`.
   its viewport.
 - **KD-5: "New database" sits in a sidebar page's ⋯ menu**, beside the
   existing + that makes a page, rather than turning the + into a menu.
-- **KD-6: the + offers Table only** until the board, list and calendar
-  views arrive (KD-7, KD-8); a view of another type made over the API shows
-  as a table until then.
+- **KD-6: the + offered Table only**; KD-7 adds Board and List, KD-8 the
+  calendar. Until then a calendar view made over the API shows as a table.
 - **KD-6: the builder edits one level** (conditions joined by and or or);
   a nested group saved over the API keeps working and shows as one pill.
+- **KD-7: a board reads up to 1,000 rows** (ten pages) so its columns and
+  counts are whole; past that the counts are of the rows read.
+- **KD-7: dragging is the browser's own drag and drop**, so it is mouse
+  only; on a touch screen a card opens its row, where the value can change.
 - **KD-1: migration 360**, the next free number in tens.

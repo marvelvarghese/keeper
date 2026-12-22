@@ -6,6 +6,8 @@ import * as React from "react";
 import { useMembers } from "@/lib/use-members";
 import { TableView } from "./table-view";
 import { ViewBar } from "./view-bar";
+import { BoardView } from "./board-view";
+import { ListView } from "./list-view";
 import { useDatabase, useDatabaseActions, useRows } from "./use-database";
 
 export interface DatabaseViewProps {
@@ -50,22 +52,52 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
         members={members}
         actions={actions}
       />
-      <TableView
-        orgId={orgId}
-        slug={slug}
-        database={database}
-        view={view}
-        rows={rows}
-        total={total}
-        loading={rowsQ.isLoading}
-        hasMore={rowsQ.hasNextPage}
-        loadingMore={rowsQ.isFetchingNextPage}
-        onLoadMore={loadMore}
-        editable={editable}
-        people={people}
-        members={members}
-        actions={actions}
-      />
+      {view.type === "board" ? (
+        <BoardView
+          slug={slug}
+          database={database}
+          view={view}
+          rows={rows}
+          loading={rowsQ.isLoading}
+          hasMore={rowsQ.hasNextPage}
+          loadingMore={rowsQ.isFetchingNextPage}
+          onLoadMore={loadMore}
+          editable={editable}
+          people={people}
+          actions={actions}
+        />
+      ) : view.type === "list" ? (
+        <ListView
+          slug={slug}
+          database={database}
+          view={view}
+          rows={rows}
+          loading={rowsQ.isLoading}
+          hasMore={rowsQ.hasNextPage}
+          loadingMore={rowsQ.isFetchingNextPage}
+          onLoadMore={loadMore}
+          editable={editable}
+          people={people}
+          actions={actions}
+        />
+      ) : (
+        <TableView
+          orgId={orgId}
+          slug={slug}
+          database={database}
+          view={view}
+          rows={rows}
+          total={total}
+          loading={rowsQ.isLoading}
+          hasMore={rowsQ.hasNextPage}
+          loadingMore={rowsQ.isFetchingNextPage}
+          onLoadMore={loadMore}
+          editable={editable}
+          people={people}
+          members={members}
+          actions={actions}
+        />
+      )}
     </section>
   );
 }

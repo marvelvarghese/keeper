@@ -118,6 +118,43 @@ export function useDatabaseActions(orgId: string, databaseId: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["pages", orgId] }),
   });
 
+  /** KD-7: a row placed after or before another row of the same database. */
+  const moveRow = useMutation({
+    mutationFn: ({ rowId, anchor }: { rowId: string; anchor: { afterId: string } | { beforeId: string } }) =>
+      client.pages.update(orgId, rowId, anchor),
+    onMutate: ({ rowId, anchor }) => {
+      const before = qc.getQueriesData<RowPages>({ queryKey: dbKeys.allRows(orgId, databaseId) });
+      for (const [key, data] of before) {
+        if (!data) continue;
+        const all = data.pages.flatMap((p) => p.rows);
+        const moving = all.find((r) => r.id === rowId);
+        const anchorId = "afterId" in anchor ? anchor.afterId : anchor.beforeId;
+        if (!moving || !all.some((r) => r.id === anchorId)) continue;
+        const rest = all.filter((r) => r.id !== rowId);
+        const at = rest.findIndex((r) => r.id === anchorId);
+        rest.splice("afterId" in anchor ? at + 1 : at, 0, moving);
+        // Same page sizes, rows shifted across them.
+        let i = 0;
+        qc.setQueryData<RowPages>(key, {
+          ...data,
+          pages: data.pages.map((p) => {
+            const rows = rest.slice(i, i + p.rows.length);
+            i += p.rows.length;
+            return { ...p, rows };
+          }),
+        });
+      }
+      return () => {
+        for (const [key, data] of before) qc.setQueryData(key, data);
+      };
+    },
+    onError: (_e, _v, undo) => {
+      undo?.();
+      toast("Couldn't move the row");
+    },
+    onSettled: refreshRows,
+  });
+
   const addRow = useMutation({
     mutationFn: (body: { title?: string; values?: Record<string, PropertyValue> } = {}) =>
       client.databases.createRow(orgId, databaseId, body),
@@ -205,5 +242,5 @@ export function useDatabaseActions(orgId: string, databaseId: string) {
     onError: (error) => toast(message(error, "Couldn't delete the view")),
   });
 
-  return { setValue, setTitle, addRow, addProperty, updateProperty, deleteProperty, updateView, addView, deleteView };
+  return { setValue, setTitle, moveRow, addRow, addProperty, updateProperty, deleteProperty, updateView, addView, deleteView };
 }

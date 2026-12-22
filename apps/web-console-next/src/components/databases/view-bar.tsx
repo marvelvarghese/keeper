@@ -18,6 +18,10 @@ import {
   Pencil,
   Plus,
   SlidersHorizontal,
+  Columns3,
+  Calendar,
+  LayoutList,
+  Rows3,
   Table2,
   Trash2,
   X,
@@ -67,11 +71,12 @@ import {
   type FilterModel,
 } from "@/lib/database-filters";
 import { viewPositionAt } from "@/lib/view-position";
+import { groupProperty, groupableProperties } from "@/lib/database-board";
 import { TYPE_ICONS } from "./table-view";
 import type { useDatabaseActions } from "./use-database";
 
-/** The view types the + offers; the others arrive with their views (KD-7, KD-8). */
-export const OFFERED_VIEW_TYPES: ViewType[] = ["table"];
+/** The view types the + offers; the calendar arrives with KD-8. */
+export const OFFERED_VIEW_TYPES: ViewType[] = ["table", "board", "list"];
 
 export interface ViewBarProps {
   database: PublicDatabase;
@@ -84,6 +89,13 @@ export interface ViewBarProps {
   actions: ReturnType<typeof useDatabaseActions>;
   offeredTypes?: ViewType[];
 }
+
+export const VIEW_ICONS: Record<ViewType, typeof Table2> = {
+  table: Table2,
+  board: Columns3,
+  list: LayoutList,
+  calendar: Calendar,
+};
 
 const iconButton =
   "inline-flex h-7 items-center gap-1 rounded-sm px-1.5 text-sm text-muted-foreground hover:bg-hover hover:text-foreground data-[state=open]:bg-hover";
@@ -108,6 +120,7 @@ export function ViewBar(props: ViewBarProps) {
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           {props.total !== undefined ? <span className="mr-1 text-xs text-faint max-sm:hidden">{props.total}</span> : null}
+          {view.type === "board" ? <GroupMenu {...props} onSave={(config) => save(config)} /> : null}
           <Popover open={filterOpen} onOpenChange={setFilterOpen}>
             <Tooltip label="Filter">
               <PopoverTrigger asChild>
@@ -176,6 +189,40 @@ export function ViewBar(props: ViewBarProps) {
   );
 }
 
+function GroupMenu({ database, view, editable, onSave }: ViewBarProps & { onSave: (config: ViewConfig) => void }) {
+  const groupable = groupableProperties(database.properties);
+  const current = groupProperty(database.properties, view);
+  return (
+    <DropdownMenu>
+      <Tooltip label="Group">
+        <DropdownMenuTrigger asChild>
+          <button type="button" aria-label="Group" disabled={!editable} className={iconButton}>
+            <Rows3 className="h-4 w-4" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-56">
+        {groupable.length === 0 ? <p className="px-2 py-1.5 text-sm text-faint">No select or status property</p> : null}
+        {groupable.map((p) => (
+          <DropdownMenuItem key={p.id} onSelect={() => onSave({ groupBy: p.id })}>
+            <span className={cn("w-4", p.id !== current?.id && "invisible")} aria-hidden>
+              ✓
+            </span>
+            {p.name}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => onSave({ hideEmptyGroups: !view.config.hideEmptyGroups })}>
+          <span className={cn("w-4", !view.config.hideEmptyGroups && "invisible")} aria-hidden>
+            ✓
+          </span>
+          Hide empty groups
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function Pill({ children, icon: Icon, onClick }: { children: React.ReactNode; icon: typeof Filter; onClick: () => void }) {
   return (
     <button
@@ -233,7 +280,7 @@ function ViewTab({ v, index, active, database, onSelect, editable, actions }: Vi
         active && "font-medium text-foreground",
       )}
     >
-      <Table2 className="h-3.5 w-3.5" aria-hidden />
+      {React.createElement(VIEW_ICONS[v.type], { className: "h-3.5 w-3.5", "aria-hidden": true })}
       {v.name}
     </button>
   );
@@ -285,7 +332,10 @@ function ViewTab({ v, index, active, database, onSelect, editable, actions }: Vi
 
 function AddView({ database, onSelect, actions, offeredTypes = OFFERED_VIEW_TYPES }: ViewBarProps) {
   const add = async (type: ViewType) => {
-    const made = await actions.addView.mutateAsync({ name: freshViewName(database.views, type), type }).catch(() => null);
+    const group = type === "board" ? groupProperty(database.properties, { config: {} } as PublicView) : undefined;
+    const made = await actions
+      .addView.mutateAsync({ name: freshViewName(database.views, type), type, ...(group ? { config: { groupBy: group.id } } : {}) })
+      .catch(() => null);
     if (made) onSelect(made.id);
   };
   return (
@@ -300,7 +350,7 @@ function AddView({ database, onSelect, actions, offeredTypes = OFFERED_VIEW_TYPE
       <DropdownMenuContent align="start" className="w-44">
         {offeredTypes.map((type) => (
           <DropdownMenuItem key={type} onSelect={() => void add(type)}>
-            <Table2 aria-hidden />
+            {React.createElement(VIEW_ICONS[type], { "aria-hidden": true })}
             {VIEW_TYPE_LABELS[type]}
           </DropdownMenuItem>
         ))}
