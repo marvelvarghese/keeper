@@ -245,6 +245,7 @@ function People({ teamspace: t, peopleRef }: { teamspace: PublicTeamspace; peopl
                 key={`${m.subjectId}:${m.via}`}
                 member={m}
                 through={m.via === "direct" ? null : (groupNames.get(m.via) ?? "a group")}
+                also={m.alsoVia ? `${teamspaceRoleLabel(m.alsoVia.role)} from ${groupNames.get(m.alsoVia.groupId) ?? "a group"}` : null}
                 self={m.subjectId === user?.id}
                 canManage={t.canManage}
                 busy={busy === m.subjectId}
@@ -260,7 +261,9 @@ function People({ teamspace: t, peopleRef }: { teamspace: PublicTeamspace; peopl
         onOpenChange={(open) => (open ? undefined : setRemoving(null))}
         title={leaving ? `Leave ${t.name}?` : `Remove ${removing ? personName(removing) : "this person"}?`}
         description={
-          t.access === "open"
+          removing?.alsoVia
+            ? `${leaving ? "You" : "They"} stay in it through the group ${groupNames.get(removing.alsoVia.groupId) ?? "that gives them access"}, as ${teamspaceRoleLabel(removing.alsoVia.role).toLowerCase()}.`
+            : t.access === "open"
             ? `${leaving ? "You" : "They"} can still read its pages, as everyone in the workspace can.`
             : `${leaving ? "You" : "They"} lose access to its pages.`
         }
@@ -336,6 +339,7 @@ function personName(m: PublicTeamspaceMember): string {
 function PersonRow({
   member: m,
   through,
+  also,
   self,
   canManage,
   busy,
@@ -345,6 +349,8 @@ function PersonRow({
   member: PublicTeamspaceMember;
   /** The group they are in it through, or null for a role of their own. */
   through: string | null;
+  /** What a group gives them besides their own role. */
+  also: string | null;
   self: boolean;
   canManage: boolean;
   busy: boolean;
@@ -359,7 +365,7 @@ function PersonRow({
           {name}
           {self ? <span className="text-muted-foreground"> (you)</span> : null}
         </span>
-        {through ? <span className="truncate text-xs text-muted-foreground">from {through}</span> : null}
+        {through || also ? <span className="truncate text-xs text-muted-foreground">{through ? `from ${through}` : `also ${also}`}</span> : null}
       </span>
       {canManage && through === null ? (
         <>

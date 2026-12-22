@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS membership_groups (
   id          TEXT PRIMARY KEY,
   org_id      TEXT NOT NULL,
   name        TEXT NOT NULL,
+  name_key    TEXT NOT NULL,
   description TEXT,
   scim_id     TEXT,
   created_by  TEXT NOT NULL,
@@ -15,10 +16,11 @@ CREATE TABLE IF NOT EXISTS membership_groups (
   deleted_at  TEXT
 );
 -- column membership_groups.id: grp_<32 hex>, the id a page grant names.
+-- column membership_groups.name_key: the name lower-cased in every script (groupNameKey), which is what is unique; SQLite's NOCASE folds only ASCII.
 -- column membership_groups.scim_id: the identity provider's id when SCIM manages the group (KT-7); null otherwise.
 
 CREATE UNIQUE INDEX IF NOT EXISTS membership_groups_org_name_idx
-  ON membership_groups (org_id, name COLLATE NOCASE) WHERE deleted_at IS NULL;
+  ON membership_groups (org_id, name_key) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS membership_groups_org_scim_idx
   ON membership_groups (org_id, scim_id) WHERE deleted_at IS NULL AND scim_id IS NOT NULL;
 

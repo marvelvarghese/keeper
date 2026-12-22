@@ -458,7 +458,7 @@ export const manifest: MigrationManifest = {
       context: "membership",
       path: "510_membership_groups/up.sql",
       checksum:
-        "f810ea32654612e67c907621068b6f0cefd8d4d86b846e2d9692c47fbd25be6d",
+        "a21b7b52438fea0dfd75309473cbf35d76c547197818323d37fc10eba9fd0d8e",
       description:
         "Groups: named sets of a workspace's members (membership_groups, membership_group_members) and a group's role in a teamspace (membership_group_project_roles) (keeper-teams KT-4)",
     },

@@ -103,6 +103,13 @@ describe("sharing with a group", () => {
     expect((await share(id, { groupId: EMPTY }, "view", VIEWER)).status).toBe(404);
   });
 
+  // (review) A 404 makes a live room drop unsaved edits; an outage is not "no access".
+  test("when membership-worker cannot say who someone is, a page is unavailable, not missing", async () => {
+    const id = await page("Open");
+    world.env.MEMBERSHIP_WORKER = { fetch: async () => new Response("", { status: 500 }) } as unknown as Fetcher;
+    expect(await open(id, BUILDER)).toBe(503);
+  });
+
   test("when membership-worker cannot say whether the group exists, nothing is shared", async () => {
     const id = await secret();
     const { MEMBERSHIP_WORKER } = world.env;

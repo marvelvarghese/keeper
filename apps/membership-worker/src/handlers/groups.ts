@@ -15,7 +15,7 @@
 // names are not every member's to read.
 
 import type {
-  DeleteGroupResponse, GetGroupResponse, GroupMemberResponse, GroupResponse, ListGroupsResponse, LookupGroupsResponse, PublicGroup, SetTeamspaceGroupResponse,
+  DeleteGroupResponse, GetGroupResponse, GroupMemberResponse, GroupResponse, ListGroupsResponse, LookupGroupsResponse, PublicGroup, SetTeamspaceGroupResponse, TeamspaceRole,
 } from "@saas/contracts/membership";
 import { GROUP_DESCRIPTION_MAX, GROUP_NAME_MAX, TEAMSPACE_ROLES } from "@saas/contracts/membership";
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
@@ -75,7 +75,7 @@ async function open(env: Env, requestId: string, actor: ActorContext, orgParam: 
 }
 
 /** The audit entry of a change to a group, written in the batch that makes the change. */
-function recording(requestId: string, actor: ActorContext, orgId: Uuid, group: { id: string; name: string }, type: string, description: string, payload: Record<string, unknown> = {}): RecordGroupChange {
+export function recordGroupChange(requestId: string, actor: ActorContext, orgId: Uuid, group: { id: string; name: string }, type: string, description: string, payload: Record<string, unknown> = {}): RecordGroupChange {
   const input: AppendEventWithAuditInput = {
     event: {
       id: crypto.randomUUID(),
@@ -97,6 +97,9 @@ function recording(requestId: string, actor: ActorContext, orgId: Uuid, group: {
   return (only) => eventWithAuditStatements(input, only(EVENT_PARAMS + 1));
 }
 
+/** How often a change is tried again when what it was decided on has moved. */
+const TRIES = 4;
+
 /** The response of a change that was not made; null when it was. */
 function refused(requestId: string, change: GroupChange): Response | null {
   switch (change.kind) {
@@ -111,6 +114,8 @@ function refused(requestId: string, change: GroupChange): Response | null {
       return errorResponse("conflict", "A group with this name exists", 409, requestId, { reason: "name_taken" });
     case "not_a_member":
       return validationError(requestId, { userId: ["Must be a member of the workspace"] });
+    case "stale":
+      return errorResponse("conflict", "Someone else is changing this; try again", 409, requestId, { reason: "changed" });
     case "limit":
       return errorResponse("conflict", "The workspace or the group is full", 409, requestId, { reason: "limit" });
   }
@@ -159,7 +164,7 @@ export async function handleCreateGroup(request: Request, env: Env, requestId: s
   const id = newGroupId();
   const made = await at.repo.create({
     id, orgId: at.orgId, name, description, actor: actor.subjectId, at: new Date(),
-    record: recording(requestId, actor, at.orgId, { id, name }, "group.created", `Created the group "${name}"`),
+    record: recordGroupChange(requestId, actor, at.orgId, { id, name }, "group.created", `Created the group "${name}"`),
   });
   if (!made.ok) return unavailable(requestId);
   return refused(requestId, made.value) ?? answer(at.repo, requestId, at.orgId, id, 201);
@@ -188,21 +193,31 @@ export async function handleGetGroup(env: Env, requestId: string, actor: ActorCo
 export async function handleUpdateGroup(request: Request, env: Env, requestId: string, actor: ActorContext, orgParam: string, groupId: string): Promise<Response> {
   const at = await named(env, requestId, actor, orgParam, groupId, "organization.group.write");
   if (at instanceof Response) return at;
-  const { group } = at;
   const body = await readBody(request);
-  const fields: Fields = {};
   if (!body) return validationError(requestId, { body: ["Must be a JSON object"] });
+  return changeGroup(at, requestId, actor, groupId, body, 1);
+}
+
+/** Only the fields sent change: someone else's change to the other is kept. */
+async function changeGroup(at: Access & { group: Group }, requestId: string, actor: ActorContext, groupId: string, body: Record<string, unknown>, attempt: number): Promise<Response> {
+  const { group } = at;
+  const fields: Fields = {};
   const name = "name" in body ? readName(body.name, fields) : group.name;
   const description = "description" in body ? readDescription(body.description, fields) : group.description;
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
   if (group.scimId === null && name === group.name && description === group.description) return answer(at.repo, requestId, at.orgId, groupId);
   const changed = await at.repo.update({
-    id: groupId, orgId: at.orgId, name, description, at: new Date(),
-    record: recording(requestId, actor, at.orgId, { id: groupId, name }, "group.updated", name === group.name ? `Changed the description of the group "${name}"` : `Renamed the group "${group.name}" to "${name}"`, {
+    id: groupId, orgId: at.orgId, was: { name: group.name, description: group.description }, name, description, at: new Date(),
+    record: recordGroupChange(requestId, actor, at.orgId, { id: groupId, name }, "group.updated", name === group.name ? `Changed the description of the group "${name}"` : `Renamed the group "${group.name}" to "${name}"`, {
       before: { name: group.name, description: group.description }, after: { name, description },
     }),
   });
   if (!changed.ok) return unavailable(requestId);
+  if (changed.value.kind === "stale" && attempt < TRIES) {
+    const now = await at.repo.get(at.orgId, groupId);
+    if (!now.ok) return unavailable(requestId);
+    return now.value ? changeGroup({ ...at, group: now.value }, requestId, actor, groupId, body, attempt + 1) : notFound(requestId);
+  }
   return refused(requestId, changed.value) ?? answer(at.repo, requestId, at.orgId, groupId);
 }
 
@@ -212,8 +227,18 @@ export async function handleDeleteGroup(env: Env, requestId: string, actor: Acto
   const projects = await at.repo.projectsOf(at.orgId, groupId);
   if (!projects.ok) return unavailable(requestId);
   const removed = await at.repo.remove({
-    id: groupId, orgId: at.orgId, at: new Date(),
-    record: recording(requestId, actor, at.orgId, at.group, "group.deleted", `Deleted the group "${at.group.name}"`, { memberCount: at.group.memberCount }),
+    id: groupId, orgId: at.orgId, at: new Date(), projects: projects.value,
+    // Each teamspace's history says the group left it. The group's own entry
+    // does not name them.
+    recordProject: (projectId) => {
+      const event = changeEvent(requestId, actor, at.orgId, asUuid(projectId), {
+        type: "teamspace.member.removed",
+        payload: { groupId, reason: "group_deleted" },
+        description: `The group "${at.group.name}" was deleted, and left the teamspace with it`,
+      });
+      return (only) => eventWithAuditStatements(event, only(EVENT_PARAMS + 1));
+    },
+    record: recordGroupChange(requestId, actor, at.orgId, at.group, "group.deleted", `Deleted the group "${at.group.name}"`, { memberCount: at.group.memberCount }),
   });
   if (!removed.ok) return unavailable(requestId);
   const no = refused(requestId, removed.value);
@@ -228,7 +253,7 @@ function changeMember(member: boolean) {
     if (at instanceof Response) return at;
     if (!USER_ID_RE.test(userId)) return errorResponse("not_found", "Member not found", 404, requestId);
     const { repo, orgId, group } = at;
-    const record = recording(
+    const record = recordGroupChange(
       requestId, actor, orgId, group, member ? "group.member.added" : "group.member.removed",
       member ? `Added a person to the group "${group.name}"` : `Removed a person from the group "${group.name}"`, { subjectId: userId },
     );
@@ -267,6 +292,21 @@ async function teamspaceGroup(env: Env, requestId: string, actor: ActorContext, 
   return { ...scope, repo, group: group.value, previousRole: previousRole.value };
 }
 
+/** Make a change to the group's role over the role it has now, so the entry names the one it replaced. */
+async function onRole(
+  at: { repo: GroupsRepository; orgId: Uuid; projectId: Uuid; previousRole: TeamspaceRole | null },
+  groupId: string,
+  change: (was: TeamspaceRole | null) => ReturnType<GroupsRepository["setProjectRole"]>,
+): ReturnType<GroupsRepository["setProjectRole"]> {
+  let changed = await change(at.previousRole);
+  for (let attempt = 1; attempt < TRIES && changed.ok && changed.value.kind === "stale"; attempt++) {
+    const now = await at.repo.projectRole(at.orgId, at.projectId, groupId);
+    if (!now.ok) return now;
+    changed = await change(now.value);
+  }
+  return changed;
+}
+
 /**
  * PUT …/projects/{prj}/groups/{grp} `{ role }`. A group that owns a teamspace
  * does not stand in for its last owner (KT-1): anyone could empty the group.
@@ -276,14 +316,16 @@ export async function handleSetTeamspaceGroup(request: Request, env: Env, reques
   if (at instanceof Response) return at;
   const role = (await readBody(request))?.role;
   if (!isRole(role)) return validationError(requestId, { role: [`Must be one of: ${TEAMSPACE_ROLES.join(", ")}`] });
-  const event = changeEvent(requestId, actor, at.orgId, at.projectId, {
-    type: "teamspace.member.added",
-    payload: { groupId, role, previousRole: at.previousRole },
-    description: at.previousRole ? `Changed the role of the group "${at.group.name}" in a teamspace from ${at.previousRole} to ${role}` : `Added the group "${at.group.name}" to a teamspace as ${role}`,
-  });
-  const changed = await at.repo.setProjectRole({
-    groupId, orgId: at.orgId, projectId: at.projectId, role, actor: actor.subjectId, at: new Date(),
-    record: (only) => eventWithAuditStatements(event, only(EVENT_PARAMS + 1)),
+  const changed = await onRole(at, groupId, (was) => {
+    const event = changeEvent(requestId, actor, at.orgId, at.projectId, {
+      type: "teamspace.member.added",
+      payload: { groupId, role, previousRole: was },
+      description: was ? `Changed the role of the group "${at.group.name}" in a teamspace from ${was} to ${role}` : `Added the group "${at.group.name}" to a teamspace as ${role}`,
+    });
+    return at.repo.setProjectRole({
+      groupId, orgId: at.orgId, projectId: at.projectId, was, role, actor: actor.subjectId, at: new Date(),
+      record: (only) => eventWithAuditStatements(event, only(EVENT_PARAMS + 1)),
+    });
   });
   if (!changed.ok) return unavailable(requestId);
   const no = refused(requestId, changed.value);
@@ -295,14 +337,16 @@ export async function handleSetTeamspaceGroup(request: Request, env: Env, reques
 export async function handleRemoveTeamspaceGroup(env: Env, requestId: string, actor: ActorContext, orgParam: string, projectParam: string, groupId: string): Promise<Response> {
   const at = await teamspaceGroup(env, requestId, actor, orgParam, projectParam, groupId);
   if (at instanceof Response) return at;
-  const event = changeEvent(requestId, actor, at.orgId, at.projectId, {
-    type: "teamspace.member.removed",
-    payload: { groupId, previousRole: at.previousRole },
-    description: `Removed the group "${at.group.name}" from a teamspace`,
-  });
-  const changed = await at.repo.removeProjectRole({
-    groupId, orgId: at.orgId, projectId: at.projectId,
-    record: (only) => eventWithAuditStatements(event, only(EVENT_PARAMS + 1)),
+  const changed = await onRole(at, groupId, (was) => {
+    const event = changeEvent(requestId, actor, at.orgId, at.projectId, {
+      type: "teamspace.member.removed",
+      payload: { groupId, previousRole: was },
+      description: `Removed the group "${at.group.name}" from a teamspace`,
+    });
+    return at.repo.removeProjectRole({
+      groupId, orgId: at.orgId, projectId: at.projectId, was,
+      record: (only) => eventWithAuditStatements(event, only(EVENT_PARAMS + 1)),
+    });
   });
   if (!changed.ok) return unavailable(requestId);
   const no = refused(requestId, changed.value);
@@ -323,9 +367,8 @@ export async function handleLookupGroups(request: Request, env: Env, requestId: 
   if (typeof orgId !== "string" || !isUuid(orgId) || !Array.isArray(groupIds) || groupIds.length > LOOKUP_MAX || !groupIds.every((id) => typeof id === "string")) {
     return validationError(requestId, { body: [`orgId and at most ${LOOKUP_MAX} groupIds are required`] });
   }
-  const groups = await createGroupsRepository(createSqlExecutor(env.PLATFORM_DB)).list(asUuid(orgId));
+  const groups = await createGroupsRepository(createSqlExecutor(env.PLATFORM_DB)).existing(asUuid(orgId), groupIds as string[]);
   if (!groups.ok) return unavailable(requestId);
-  const asked = new Set(groupIds as string[]);
-  const body: LookupGroupsResponse = { groups: groups.value.filter((g) => asked.has(g.id)).map((g) => ({ id: g.id, name: g.name, memberCount: g.memberCount })) };
+  const body: LookupGroupsResponse = { groups: groups.value.map((g) => ({ id: g.id, name: g.name, memberCount: g.memberCount })) };
   return successResponse(body, requestId);
 }

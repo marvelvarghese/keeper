@@ -192,6 +192,8 @@ export interface PublicTeamspaceMember {
   role: TeamspaceRole;
   /** `direct`, or the group (`grp_…`) that gives the role. */
   via: string;
+  /** A direct member who is also in it through a group: the highest role a group gives, which holds when it is higher and stays when their own is removed. */
+  alsoVia?: { groupId: string; role: TeamspaceRole };
   joinedAt: string;
   /** Composed by api-edge from identity-worker, as on `GET …/members`. */
   displayName?: string | null;

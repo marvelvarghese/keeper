@@ -173,13 +173,13 @@ export async function handleListProjectMembers(env: Env, requestId: string, acto
     createGroupsRepository(scope.executor).groupsOfProject(scope.orgId, scope.projectId),
   ]);
   if (!members.ok || !groups.ok) return unavailable(requestId);
-  // A person's own role is the line that can be changed here; whoever is in
-  // the teamspace only through groups is listed at the highest of those.
+  // A person's own role is the line that can be changed here, with the group
+  // that also lets them in; whoever is in the teamspace only through groups is
+  // listed at the highest of those.
   const direct = new Set(members.value.map((m) => m.subjectId));
   const throughGroups = new Map<string, PublicTeamspaceMember>();
   for (const group of groups.value) {
     for (const subjectId of group.userIds) {
-      if (direct.has(subjectId)) continue;
       const held = throughGroups.get(subjectId);
       if (held && higherRole(held.role, group.role) === held.role) continue;
       throughGroups.set(subjectId, { subjectType: "user", subjectId, role: group.role, via: group.groupId, joinedAt: group.addedAt.toISOString() });
@@ -187,8 +187,14 @@ export async function handleListProjectMembers(env: Env, requestId: string, acto
   }
   const body: ListTeamspaceMembersResponse = {
     members: [
-      ...members.value.map((m) => ({ subjectType: "user" as const, subjectId: m.subjectId, role: m.role, via: "direct", joinedAt: m.since.toISOString() })),
-      ...throughGroups.values(),
+      ...members.value.map((m) => {
+        const also = throughGroups.get(m.subjectId);
+        return {
+          subjectType: "user" as const, subjectId: m.subjectId, role: m.role, via: "direct", joinedAt: m.since.toISOString(),
+          ...(also ? { alsoVia: { groupId: also.via, role: also.role } } : {}),
+        };
+      }),
+      ...[...throughGroups.values()].filter((m) => !direct.has(m.subjectId)),
     ],
     groups: groups.value.map((g) => ({ groupId: g.groupId, name: g.name, role: g.role, memberCount: g.userIds.length })),
   };

@@ -642,7 +642,7 @@ async function orphanedRestricted(
   const bases = await sectionBases(bindings, actor, orgId, requestId);
   if (!bases) return null;
   const isGroup = (id: string) => id.startsWith("grp_");
-  const groups = await lookupGroups(bindings.membership, orgId, [...new Set(listed.value.flatMap((p) => p.holders.filter(isGroup)))].slice(0, 500), requestId);
+  const groups = await lookupGroups(bindings.membership, orgId, [...new Set(listed.value.flatMap((p) => p.holders.filter(isGroup)))], requestId);
   if (!groups) return null;
   const peopled = new Set(groups.filter((g) => g.memberCount > 0).map((g) => g.id));
   const pages = createPagesRepository(createSqlExecutor(bindings.db));

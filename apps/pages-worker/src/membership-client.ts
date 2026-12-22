@@ -62,9 +62,21 @@ export async function fetchAuthorizationContext(
   return { ok: true, memberships: typed.memberships, groups };
 }
 
+/** At most this many a call (membership-worker's handlers/groups.ts). */
+const LOOKUP_MAX = 500;
+
 /** KT-4: the ones of these groups that exist, with how many people are in each; null when membership-worker cannot say. */
 export async function lookupGroups(membershipWorker: Fetcher, orgId: string, groupIds: readonly string[], requestId: string): Promise<LookupGroupsResponse["groups"] | null> {
-  if (groupIds.length === 0) return [];
+  const found: LookupGroupsResponse["groups"] = [];
+  for (let i = 0; i < groupIds.length; i += LOOKUP_MAX) {
+    const some = await lookupSome(membershipWorker, orgId, groupIds.slice(i, i + LOOKUP_MAX), requestId);
+    if (!some) return null;
+    found.push(...some);
+  }
+  return found;
+}
+
+async function lookupSome(membershipWorker: Fetcher, orgId: string, groupIds: readonly string[], requestId: string): Promise<LookupGroupsResponse["groups"] | null> {
   try {
     const response = await membershipWorker.fetch("https://membership.internal/v1/internal/membership/groups/lookup", {
       method: "POST",

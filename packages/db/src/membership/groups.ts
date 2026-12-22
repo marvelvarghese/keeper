@@ -34,6 +34,11 @@ export interface GroupMember {
   addedAt: Date;
 }
 
+/** What makes two names the same one: case, in any script, and how accents are encoded. */
+export function groupNameKey(name: string): string {
+  return name.normalize("NFKC").toLowerCase().normalize("NFKC");
+}
+
 /** What a person has through the groups they are in. */
 export interface SubjectGroups {
   groupIds: string[];
@@ -65,7 +70,9 @@ export type GroupChange =
   | { kind: "managed" }
   | { kind: "name_taken" }
   | { kind: "not_a_member" }
-  | { kind: "limit" };
+  | { kind: "limit" }
+  /** What the caller read before deciding has changed since: read again. */
+  | { kind: "stale" };
 
 export interface GroupsRepository {
   list(orgId: Uuid): Promise<MembershipResult<Group[]>>;
@@ -73,22 +80,26 @@ export interface GroupsRepository {
   /** Its active people, in the order they were added. */
   members(orgId: Uuid, groupId: string): Promise<MembershipResult<GroupMember[]>>;
   create(input: { id: string; orgId: Uuid; name: string; description: string | null; actor: string; at: Date; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
-  update(input: { id: string; orgId: Uuid; name: string; description: string | null; at: Date; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
-  /** Deletes the group with who is in it and its teamspace roles. */
-  remove(input: { id: string; orgId: Uuid; at: Date; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
+  /** Writes only over `was`, what the caller read (`stale` otherwise), so two changes at once both hold. */
+  update(input: { id: string; orgId: Uuid; was: { name: string; description: string | null }; name: string; description: string | null; at: Date; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
+  /** Deletes the group with who is in it and its teamspace roles, recording each of `projects` it leaves. */
+  remove(input: { id: string; orgId: Uuid; at: Date; projects: readonly string[]; record: RecordGroupChange; recordProject: (projectId: string) => RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
   addMember(input: { groupId: string; orgId: Uuid; userId: string; actor: string; at: Date; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
   removeMember(input: { groupId: string; orgId: Uuid; userId: string; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
   /** The role the group has in the project, or null. */
   projectRole(orgId: Uuid, projectId: string, groupId: string): Promise<MembershipResult<ProjectMemberRole | null>>;
-  setProjectRole(input: { groupId: string; orgId: Uuid; projectId: string; role: ProjectMemberRole; actor: string; at: Date; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
-  removeProjectRole(input: { groupId: string; orgId: Uuid; projectId: string; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
+  /** `was` is the role the caller read (`stale` when it is another by now), here and in the next. */
+  setProjectRole(input: { groupId: string; orgId: Uuid; projectId: string; was: ProjectMemberRole | null; role: ProjectMemberRole; actor: string; at: Date; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
+  removeProjectRole(input: { groupId: string; orgId: Uuid; projectId: string; was: ProjectMemberRole | null; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
   /** The projects the group has a role in. */
   projectsOf(orgId: Uuid, groupId: string): Promise<MembershipResult<string[]>>;
   groupsOfProject(orgId: Uuid, projectId: string): Promise<MembershipResult<ProjectGroup[]>>;
   /** The groups an active member is in, and the teamspace roles those give. */
   ofSubject(orgId: Uuid, userId: string): Promise<MembershipResult<SubjectGroups>>;
-  /** Takes a person out of every group, as they leave the workspace; what they had. */
-  leaveAll(orgId: Uuid, userId: string): Promise<MembershipResult<SubjectGroups>>;
+  /** The live ones of these groups. */
+  existing(orgId: Uuid, groupIds: readonly string[]): Promise<MembershipResult<Group[]>>;
+  /** Takes a person out of every group, SCIM's too, as they leave the workspace; what they had. Each is recorded with its removal. */
+  leaveAll(orgId: Uuid, userId: string, record: (group: { id: string; name: string }) => RecordGroupChange): Promise<MembershipResult<SubjectGroups>>;
 }
 
 type Row = Record<string, unknown>;
@@ -185,11 +196,11 @@ export function createGroupsRepository(executor: SqlExecutor): GroupsRepository 
       try {
         const [inserted] = await executeBatch(executor, [
           {
-            text: `INSERT INTO membership_groups (id, org_id, name, description, created_by, created_at, updated_at)
-                   SELECT $2, $1, $3, $4, $5, $6, $6
+            text: `INSERT INTO membership_groups (id, org_id, name, name_key, description, created_by, created_at, updated_at)
+                   SELECT $2, $1, $3, $7, $4, $5, $6, $6
                     WHERE (SELECT COUNT(*) FROM membership_groups WHERE org_id = $1 AND deleted_at IS NULL) < ${GROUPS_MAX}
                    RETURNING id`,
-            params: [orgId, id, name, description, actor, at.toISOString()],
+            params: [orgId, id, name, description, actor, at.toISOString(), groupNameKey(name)],
           },
           ...record((n) => ({ where: `EXISTS (SELECT 1 FROM membership_groups WHERE id = $${n})`, params: [id] })),
         ]);
@@ -200,29 +211,40 @@ export function createGroupsRepository(executor: SqlExecutor): GroupsRepository 
       }
     },
 
-    async update({ id, orgId, name, description, at, record }) {
+    async update({ id, orgId, was, name, description, at, record }) {
       try {
         // The entry goes first, while what it depends on still stands.
         const results = await executeBatch(executor, [
-          ...record((n) => ({ where: `EXISTS (SELECT 1 FROM membership_groups WHERE org_id = $${n} AND id = $${n + 1} AND deleted_at IS NULL AND scim_id IS NULL)`, params: [orgId, id] })),
+          ...record((n) => ({
+            where: `EXISTS (SELECT 1 FROM membership_groups WHERE org_id = $${n} AND id = $${n + 1} AND deleted_at IS NULL AND scim_id IS NULL
+                             AND name = $${n + 2} AND description IS $${n + 3})`,
+            params: [orgId, id, was.name, was.description],
+          })),
           {
-            text: `UPDATE membership_groups SET name = $3, description = $4, updated_at = $5
-                    WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL AND scim_id IS NULL RETURNING id`,
-            params: [orgId, id, name, description, at.toISOString()],
+            text: `UPDATE membership_groups SET name = $3, name_key = $6, description = $4, updated_at = $5
+                    WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL AND scim_id IS NULL AND name = $7 AND description IS $8 RETURNING id`,
+            params: [orgId, id, name, description, at.toISOString(), groupNameKey(name), was.name, was.description],
           },
         ]);
         if ((results.at(-1)?.rows.length ?? 0) > 0) return done;
-        return { ok: true, value: (await refusal(orgId, id)) ?? { kind: "not_found" } };
+        return { ok: true, value: (await refusal(orgId, id)) ?? { kind: "stale" } };
       } catch (err) {
         if (isUniqueViolation(err)) return { ok: true, value: { kind: "name_taken" } };
         return failure("Failed to change a group", err);
       }
     },
 
-    async remove({ id, orgId, at, record }) {
+    async remove({ id, orgId, at, projects, record, recordProject }) {
       try {
         const results = await executeBatch(executor, [
           ...record((n) => ({ where: `EXISTS (SELECT 1 FROM membership_groups WHERE org_id = $${n} AND id = $${n + 1} AND deleted_at IS NULL AND scim_id IS NULL)`, params: [orgId, id] })),
+          ...projects.flatMap((projectId) =>
+            recordProject(projectId)((n) => ({
+              where: `EXISTS (SELECT 1 FROM membership_group_project_roles pr JOIN membership_groups g ON g.id = pr.group_id
+                       WHERE g.org_id = $${n} AND g.id = $${n + 1} AND g.deleted_at IS NULL AND g.scim_id IS NULL AND pr.project_id = $${n + 2})`,
+              params: [orgId, id, projectId],
+            })),
+          ),
           { text: `DELETE FROM membership_group_members WHERE group_id = $2 AND ${EDITABLE}`, params: [orgId, id] },
           { text: `DELETE FROM membership_group_project_roles WHERE group_id = $2 AND ${EDITABLE}`, params: [orgId, id] },
           {
@@ -297,38 +319,40 @@ export function createGroupsRepository(executor: SqlExecutor): GroupsRepository 
       }
     },
 
-    async setProjectRole({ groupId, orgId, projectId, role, actor, at, record }) {
+    async setProjectRole({ groupId, orgId, projectId, was, role, actor, at, record }) {
       try {
-        const may = (org: string, group: string, project: string, wanted: string) => `EXISTS (SELECT 1 FROM membership_groups g
+        const may = (org: string, group: string, project: string, wanted: string, before: string) => `EXISTS (SELECT 1 FROM membership_groups g
                       WHERE g.org_id = ${org} AND g.id = ${group} AND g.deleted_at IS NULL)
-                    AND NOT EXISTS (SELECT 1 FROM membership_group_project_roles WHERE group_id = ${group} AND project_id = ${project} AND role = ${wanted})`;
+                    AND ${wanted} IS NOT ${before}
+                    AND (SELECT role FROM membership_group_project_roles WHERE group_id = ${group} AND project_id = ${project}) IS ${before}`;
         const results = await executeBatch(executor, [
-          ...record((n) => ({ where: may(`$${n}`, `$${n + 1}`, `$${n + 2}`, `$${n + 3}`), params: [orgId, groupId, projectId, role] })),
+          ...record((n) => ({ where: may(`$${n}`, `$${n + 1}`, `$${n + 2}`, `$${n + 3}`, `$${n + 4}`), params: [orgId, groupId, projectId, role, was] })),
           {
             text: `INSERT INTO membership_group_project_roles (group_id, org_id, project_id, role, added_by, added_at)
-                   SELECT $2, $1, $3, $4, $5, $6 WHERE ${may("$1", "$2", "$3", "$4")}
+                   SELECT $2, $1, $3, $4, $5, $6 WHERE ${may("$1", "$2", "$3", "$4", "$7")}
                    ON CONFLICT (group_id, project_id) DO UPDATE SET role = excluded.role
                    RETURNING role`,
-            params: [orgId, groupId, projectId, role, actor, at.toISOString()],
+            params: [orgId, groupId, projectId, role, actor, at.toISOString(), was],
           },
         ]);
         if ((results.at(-1)?.rows.length ?? 0) > 0) return done;
-        return { ok: true, value: { kind: (await find(orgId, groupId)) ? "unchanged" : "not_found" } };
+        return { ok: true, value: { kind: !(await find(orgId, groupId)) ? "not_found" : was === role ? "unchanged" : "stale" } };
       } catch (err) {
         return failure("Failed to give a group a teamspace role", err);
       }
     },
 
-    async removeProjectRole({ groupId, orgId, projectId, record }) {
+    async removeProjectRole({ groupId, orgId, projectId, was, record }) {
       try {
+        if (was === null) return { ok: true, value: { kind: "not_found" } };
         const results = await executeBatch(executor, [
           ...record((n) => ({
-            where: `EXISTS (SELECT 1 FROM membership_group_project_roles WHERE org_id = $${n} AND group_id = $${n + 1} AND project_id = $${n + 2})`,
-            params: [orgId, groupId, projectId],
+            where: `EXISTS (SELECT 1 FROM membership_group_project_roles WHERE org_id = $${n} AND group_id = $${n + 1} AND project_id = $${n + 2} AND role = $${n + 3})`,
+            params: [orgId, groupId, projectId, was],
           })),
-          { text: `DELETE FROM membership_group_project_roles WHERE org_id = $1 AND group_id = $2 AND project_id = $3 RETURNING role`, params: [orgId, groupId, projectId] },
+          { text: `DELETE FROM membership_group_project_roles WHERE org_id = $1 AND group_id = $2 AND project_id = $3 AND role = $4 RETURNING role`, params: [orgId, groupId, projectId, was] },
         ]);
-        return (results.at(-1)?.rows.length ?? 0) > 0 ? done : { ok: true, value: { kind: "not_found" } };
+        return (results.at(-1)?.rows.length ?? 0) > 0 ? done : { ok: true, value: { kind: "stale" } };
       } catch (err) {
         return failure("Failed to take a group out of a teamspace", err);
       }
@@ -387,19 +411,36 @@ export function createGroupsRepository(executor: SqlExecutor): GroupsRepository 
       }
     },
 
-    async leaveAll(orgId, userId) {
+    async existing(orgId, groupIds) {
       try {
-        const [had] = await executeBatch(executor, [
-          {
-            text: `SELECT gm.group_id, pr.project_id, pr.role
-                     FROM membership_group_members gm
-                     LEFT JOIN membership_group_project_roles pr ON pr.group_id = gm.group_id AND pr.org_id = $1
-                    WHERE gm.org_id = $1 AND gm.user_id = $2`,
-            params: [orgId, userId],
-          },
-          { text: `DELETE FROM membership_group_members WHERE org_id = $1 AND user_id = $2`, params: [orgId, userId] },
+        const { rows } = await executor.execute<Row>(
+          `SELECT ${COLUMNS} FROM membership_groups g WHERE g.org_id = $1 AND g.deleted_at IS NULL AND g.id IN (SELECT value FROM json_each($2))`,
+          [orgId, JSON.stringify(groupIds)],
+        );
+        return { ok: true, value: rows.map(mapGroup) };
+      } catch (err) {
+        return failure("Failed to look groups up", err);
+      }
+    },
+
+    async leaveAll(orgId, userId, record) {
+      try {
+        const { rows } = await executor.execute<Row>(
+          `SELECT gm.group_id, g.name, pr.project_id, pr.role
+             FROM membership_group_members gm
+             JOIN membership_groups g ON g.id = gm.group_id
+             LEFT JOIN membership_group_project_roles pr ON pr.group_id = gm.group_id AND pr.org_id = $1
+            WHERE gm.org_id = $1 AND gm.user_id = $2`,
+          [orgId, userId],
+        );
+        const names = new Map(rows.map((r) => [String(r.group_id), String(r.name)]));
+        const each = [...names].map(([id, name]) => [
+          ...record({ id, name })((n) => ({ where: `EXISTS (SELECT 1 FROM membership_group_members WHERE group_id = $${n} AND user_id = $${n + 1})`, params: [id, userId] })),
+          { text: `DELETE FROM membership_group_members WHERE org_id = $1 AND user_id = $2 AND group_id = $3`, params: [orgId, userId, id] },
         ]);
-        return { ok: true, value: subjectGroups((had?.rows ?? []) as Row[]) };
+        // A group's entry and its row always go together; many groups take several batches.
+        for (let i = 0; i < each.length; i += 15) await executeBatch(executor, each.slice(i, i + 15).flat());
+        return { ok: true, value: subjectGroups(rows) };
       } catch (err) {
         return failure("Failed to take a person out of their groups", err);
       }

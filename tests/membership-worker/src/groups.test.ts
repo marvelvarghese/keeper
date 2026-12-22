@@ -252,3 +252,64 @@ describe("the lookup", () => {
     expect((await ask(ORG, "meetings-worker")).status).toBe(404);
   });
 });
+
+// What the independent review of KT-4 found and showed on the code before the fix.
+describe("review", () => {
+  const events = (type: string) =>
+    world.rows(`SELECT project_id, payload FROM events_event_log WHERE type = ? ORDER BY rowid`, type).map((r): Record<string, unknown> => ({ project: r.project_id, ...(JSON.parse(String(r.payload)) as object) }));
+  const memberId = async (person: string) => (await world.call("GET", "/members")).body.data.members.find((m: { subjectId: string }) => m.subjectId === person).id as string;
+
+  it("leaving the workspace is recorded in each group left", async () => {
+    const [a, b] = [await make("A", [OTHER]), await make("B", [OTHER])];
+    world.rows(`UPDATE membership_groups SET scim_id = 'ext' WHERE id = ?`, b);
+    expect((await world.call("DELETE", `/members/${await memberId(OTHER)}`)).status).toBe(200);
+    expect(events("group.member.removed")).toEqual(expect.arrayContaining([a, b].map((groupId) => expect.objectContaining({ groupId, subjectId: OTHER, reason: "left_workspace" }))));
+    expect(events("group.member.removed")).toHaveLength(2);
+  });
+
+  it("a removal whose group part fails changes nothing and can be tried again", async () => {
+    await make("A", [OTHER]);
+    const id = await memberId(OTHER);
+    world.rows(`CREATE TRIGGER stuck BEFORE DELETE ON membership_group_members BEGIN SELECT RAISE(ABORT, 'no'); END`);
+    expect((await world.call("DELETE", `/members/${id}`)).status).toBe(500);
+    world.rows(`DROP TRIGGER stuck`);
+    expect((await world.call("DELETE", `/members/${id}`)).status).toBe(200);
+    expect(world.rows(`SELECT * FROM membership_group_members`)).toEqual([]);
+  });
+
+  it("deleting a group is in the history of each teamspace it was in, and its own entry names none", async () => {
+    const id = await make("A", [OTHER]);
+    await inTeam("PUT", id, "project_viewer");
+    await world.call("DELETE", `/groups/${id}`);
+    expect(events("teamspace.member.removed")).toEqual([expect.objectContaining({ project: TEAM, groupId: id, reason: "group_deleted" })]);
+    expect(JSON.stringify(events("group.deleted"))).not.toContain(TEAM.replace(/-/g, ""));
+    expect(JSON.stringify(events("group.deleted"))).not.toContain(TEAM);
+  });
+
+  it("two changes at once both hold, and the history says what happened", async () => {
+    const id = await make("Old");
+    const both = await Promise.all([world.call("PATCH", `/groups/${id}`, { body: { name: "New" } }), world.call("PATCH", `/groups/${id}`, { body: { description: "Desc" } })]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect((await world.call("GET", `/groups/${id}`)).body.data.group).toMatchObject({ name: "New", description: "Desc" });
+    const last = events("group.updated").at(-1) as { after?: unknown };
+    expect(last.after).toEqual({ name: "New", description: "Desc" });
+    await inTeam("PUT", id, "project_viewer");
+    await Promise.all([inTeam("PUT", id, "project_builder"), inTeam("PUT", id, "project_admin")]);
+    const steps = events("teamspace.member.added").filter((e) => e.groupId === id) as Array<{ role?: string; previousRole?: string | null }>;
+    steps.forEach((s, i) => expect(s.previousRole).toBe(i === 0 ? null : steps[i - 1]!.role));
+  });
+
+  it("someone with a role of their own is also listed with what a group gives them", async () => {
+    const id = await make("A", [OTHER]);
+    world.give(OTHER, "project_viewer");
+    await inTeam("PUT", id, "project_admin");
+    const lines = (await team()).body.data.members.filter((m: { subjectId: string }) => m.subjectId === OTHER);
+    expect(lines).toEqual([expect.objectContaining({ role: "project_viewer", via: "direct", alsoVia: { groupId: id, role: "project_admin" } })]);
+    expect((await team()).body.data.members.find((m: { subjectId: string }) => m.subjectId === BUILDER)).not.toHaveProperty("alsoVia");
+  });
+
+  it("a name is unique in any script, however its accents are written", async () => {
+    await make("Équipe");
+    for (const name of ["équipe", "E\u0301QUIPE"]) expect((await world.call("POST", "/groups", { body: { name } })).status).toBe(409);
+  });
+});

@@ -33,6 +33,14 @@ spec:
           when:
             triggerRef: github-pull-request
     - component: billing-worker
+    # KT-4: every access check of every Worker reads what 510_membership_groups
+    # adds, so this Worker must not go live before it.
+    - component: db-migrate
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     - component: cloudflare-d1
       mode: enforced
       modeRules:

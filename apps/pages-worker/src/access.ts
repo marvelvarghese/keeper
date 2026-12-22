@@ -132,7 +132,10 @@ export function workspaceAccess(bindings: PageRouteEnv, actor: ActorContext, org
   if (cached) return cached;
   const computed = (async (): Promise<WorkspaceAccess> => {
     const context = await fetchAuthorizationContext(bindings.membership, actor.subjectId, actor.subjectType, orgId, requestId);
-    if (!context.ok) return { level: "none", member: false };
+    // Someone with no role gets an answer, an empty one. No answer is an outage:
+    // it opens nothing, but it is not "no access" either (a live room drops
+    // unsaved edits on a 404).
+    if (!context.ok) throw new AccessUnavailableError();
     const resource = { kind: "page", orgId };
     const allows = await Promise.all(
       (["page.purge", "page.update", "page.comment", "page.read"] as const).map((action) =>
