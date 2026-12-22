@@ -123,4 +123,27 @@ describe("the full-text row and the links (KS-1)", () => {
     Y.applyUpdate(doc, state);
     expect(doc.getXmlFragment(PAGE_DOC_FRAGMENT).length).toBeGreaterThan(0);
   });
+
+  test("a new page is found by its title before anything is written in it", async () => {
+    const page = await createPage("Pangolin notes");
+    expect(match("title:pangolin")).toEqual([pageUuid(page)]);
+  });
+
+  test("a rebuild from an older document writes nothing over a newer merge's links", async () => {
+    const target = await createPage("Target");
+    const page = await createPage("Racing");
+    await append(page, [{ type: "paragraph", content: "first" }]);
+    const old = await world.call("GET", `/pages/${page}/doc`);
+    const oldSeq = old.body.data.seq as number;
+    const oldState = fromBase64(old.body.data.state as string);
+    // A merge moves the document on, with a link.
+    await append(page, [{ type: "paragraph", content: [{ type: "pageLink", props: { pageId: target } }] }]);
+    expect(links(page)).toEqual([{ target: pageUuid(target) }]);
+    world.database.db.prepare(`UPDATE kp_search_docs SET links_seq = 0 WHERE page_id = ?`).run(pageUuid(page));
+    // The rebuild from the older document is refused as a whole.
+    expect(await rebuildLinksIfBehind(executorFor(world.database), ORG_A, pageUuid(page), oldSeq, oldState)).toBe(false);
+    expect(links(page)).toEqual([{ target: pageUuid(target) }]);
+    const seq = world.database.db.prepare(`SELECT links_seq FROM kp_search_docs WHERE page_id = ?`).get(pageUuid(page)) as { links_seq: number };
+    expect(seq.links_seq).toBe(0);
+  });
 });
