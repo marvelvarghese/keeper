@@ -16,6 +16,7 @@
     "./events": "./src/events.ts",
     "./health": "./src/health.ts",
     "./idempotency": "./src/idempotency.ts",
+    "./imports": "./src/imports.ts",
     "./integrations": "./src/integrations.ts",
     "./meetings": "./src/meetings.ts",
     "./meetings-live": "./src/meetings-live.ts",

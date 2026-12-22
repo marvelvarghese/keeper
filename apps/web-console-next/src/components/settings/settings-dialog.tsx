@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Bot, Building2, CalendarDays, CircleUser, Users, type LucideIcon } from "lucide-react";
+import { Bot, Building2, CalendarDays, CircleUser, FileInput, Users, type LucideIcon } from "lucide-react";
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-link";
 import { AccountSection } from "./account-section";
 import { AgentsSection } from "./agents-section";
+import { ImportSection } from "./import-section";
 import { MeetingsSection } from "./meetings-section";
 import { MembersSection } from "./members-section";
 import { WorkspaceSection } from "./workspace-section";
@@ -17,6 +18,7 @@ const ICONS: Record<SettingsSection, LucideIcon> = {
   workspace: Building2,
   members: Users,
   agents: Bot,
+  import: FileInput,
 };
 
 /**
@@ -87,6 +89,7 @@ export function SettingsDialog({
               {shown === "workspace" ? <WorkspaceSection /> : null}
               {shown === "members" ? <MembersSection focusInvite={focusInvite} /> : null}
               {shown === "agents" ? <AgentsSection /> : null}
+              {shown === "import" ? <ImportSection /> : null}
             </div>
           </section>
         </div>

@@ -94,3 +94,8 @@ export function syncedPublicId(uuid: string): string {
 export function parseSyncedPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "syn");
 }
+
+/** KR-4: an import job's public id, `imp_<32 hex>`. */
+export function parseImportJobPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "imp");
+}

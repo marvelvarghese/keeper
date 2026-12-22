@@ -1,6 +1,10 @@
 import type { Env } from "./env.js";
 import { route } from "./router.js";
 import { purgeExpiredTrash } from "./trash/purge.js";
+import { sweepStaleImports } from "./imports/runner.js";
+
+// KR-4: the import job, a Durable Object class of this worker.
+export { ImportJob } from "./imports/durable.js";
 
 // KB-7: the per-workspace reminder scheduler (Durable Object class).
 export { WorkspaceScheduler } from "./scheduler.js";
@@ -15,6 +19,12 @@ export default {
       purgeExpiredTrash(env, new Date(controller.scheduledTime)).then((summary) => {
         if (summary.failed > 0 || summary.listFailed) console.warn(JSON.stringify({ msg: "trash purge: some pages could not be deleted", ...summary }));
       }),
+    );
+    // KR-4: imports whose Durable Object gave up are failed and their zips deleted.
+    ctx.waitUntil(
+      sweepStaleImports(env, new Date(controller.scheduledTime)).catch((err: unknown) =>
+        console.warn(JSON.stringify({ msg: "import sweep failed", error: err instanceof Error ? err.message : String(err) })),
+      ),
     );
   },
 } satisfies ExportedHandler<Env>;
