@@ -48,6 +48,10 @@ export const READ_TOOL_NAMES = [
   // KD-12: databases.
   "get_database",
   "query_database",
+  // KA-4: grouped counts and sums.
+  "aggregate_database",
+  // KR-6: a page as Markdown or HTML.
+  "export_page",
 ] as const;
 
 export const WRITE_TOOL_NAMES = [
@@ -60,12 +64,16 @@ export const WRITE_TOOL_NAMES = [
   "update_row",
   "add_property",
   "create_page",
+  // KR-7: a page from a template.
+  "create_from_template",
   "append_blocks",
   "update_block",
   "delete_block",
   "move_page",
   "trash_page",
   "enhance_meeting",
+  // KS-8: share a page with a member or an email (never publish).
+  "share_page",
 ] as const;
 
 export const ALL_TOOL_NAMES = [...READ_TOOL_NAMES, ...WRITE_TOOL_NAMES] as const;
@@ -114,6 +122,10 @@ export const TOOL_INPUT_SCHEMAS = {
   get_backlinks: {
     pageId: z.string().min(1).max(128).describe("The page id (pg_…) whose backlinks to list."),
   },
+  export_page: {
+    pageId: z.string().min(1).max(128).describe("The page id (pg_…) to export."),
+    format: z.enum(["markdown", "html"]).describe("markdown: the page as a Markdown file with its title as front matter; html: a standalone HTML document."),
+  },
   create_page: {
     title: z.string().min(1).max(500).describe("Title of the new page."),
     parentId: z
@@ -127,6 +139,17 @@ export const TOOL_INPUT_SCHEMAS = {
       .max(MAX_MARKDOWN_CHARS)
       .optional()
       .describe("Optional Markdown body to append after creating the page."),
+    idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
+  create_from_template: {
+    templateId: z.string().min(1).max(128).describe("The template page id (pg_…) to copy."),
+    parentId: z
+      .string()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe("Optional parent page id; omit to create at the top level (or required when the connection is confined to a page)."),
+    title: z.string().min(1).max(500).optional().describe("Optional title of the new page; defaults to the template's."),
     idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
   },
   append_blocks: {
@@ -175,6 +198,25 @@ export const TOOL_INPUT_SCHEMAS = {
       .describe("Optional sibling page id to place this page after."),
     idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
   },
+  share_page: {
+    pageId: z.string().min(1).max(128).describe("The page id (pg_…) to share."),
+    email: z
+      .string()
+      .min(3)
+      .max(254)
+      .optional()
+      .describe("Share with this email address (a guest when they are not a member). Give email or userId."),
+    userId: z
+      .string()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe("Share with this workspace member (usr_…). Give email or userId."),
+    role: z
+      .enum(["view", "comment", "edit"])
+      .describe("What they may do: view, comment or edit. Full access is given only by a person."),
+    idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
   trash_page: {
     pageId: z.string().min(1).max(128).describe("Page id to move to the trash."),
     idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
@@ -216,7 +258,7 @@ export const TOOL_INPUT_SCHEMAS = {
       .record(z.unknown())
       .optional()
       .describe(
-        'A filter: { and: [...] } or { or: [...] } of conditions { property, op, value }. Property and option by name or id, e.g. { and: [{ property: "Status", op: "is_not", value: "Done" }, { property: "Due", op: "before", value: "2026-12-22" }] }. Ops: text equals/contains/does_not_contain/starts_with; number = != > < >= <=; select/status is/is_not/is_any_of (status also group_is To-do|In progress|Complete); multi_select/person contains/contains_any; date on/before/after/within {start,end}; checkbox is; any is_empty/is_not_empty.',
+        'A filter: { and: [...] } or { or: [...] } of conditions { property, op, value }. Property and option by name or id, e.g. { and: [{ property: "Status", op: "is_not", value: "Done" }, { property: "Due", op: "before", value: "2026-12-22" }] }. Ops: text equals/contains/does_not_contain/starts_with; number = != > < >= <=; select/status is/is_not/is_any_of (status also group_is To-do|In progress|Complete); multi_select/person contains/contains_any; date on/before/after/within {start,end}; checkbox is; relation contains/does_not_contain/contains_any (row ids pg_…); a rollup or formula by the type of its result (one using now() cannot be filtered); any is_empty/is_not_empty.',
       ),
     sorts: z
       .array(z.object({ property: z.string().min(1).max(200), direction: z.enum(["asc", "desc"]).optional() }))
@@ -237,17 +279,34 @@ export const TOOL_INPUT_SCHEMAS = {
   },
   update_row: {
     rowId: z.string().min(1).max(128).describe("The row's page id (pg_…), from query_database."),
-    values: z.record(z.unknown()).describe("Values to set by property name or id; null clears one."),
+    values: z.record(z.unknown()).describe("Values to set by property name or id; null clears one. A relation takes a list of row ids (pg_…) and replaces its links."),
     idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
   },
   add_property: {
     databaseId: z.string().min(1).max(128).describe("The database's page id (pg_…)."),
     name: z.string().min(1).max(100).describe("The property's name, unique in the database."),
     type: z
-      .enum(["text", "number", "select", "multi_select", "status", "date", "person", "checkbox", "url", "email", "phone", "files", "created_time", "created_by", "last_edited_time"])
+      .enum(["text", "number", "select", "multi_select", "status", "date", "person", "checkbox", "url", "email", "phone", "files", "created_time", "created_by", "last_edited_time", "relation", "rollup", "formula"])
       .describe("The property's type."),
     options: z.array(z.string().min(1).max(100)).max(100).optional().describe("Option names, for select, multi_select or status."),
+    relatedDatabaseId: z.string().min(1).max(128).optional().describe("relation: the database it links to (pg_…)."),
+    twoWay: z.boolean().optional().describe("relation: also show it on the related database (default false)."),
+    relation: z.string().min(1).max(200).optional().describe("rollup: the relation property of this database it reads through, by name or id."),
+    rollupOf: z.string().min(1).max(200).optional().describe('rollup: the property of the related rows it reads, by name or id, or "title".'),
+    calculate: z.enum(["count", "count_values", "count_unique", "count_empty", "count_not_empty", "percent_empty", "percent_not_empty", "sum", "average", "median", "min", "max", "range", "earliest", "latest", "date_range", "checked", "unchecked", "percent_checked", "show_original", "show_unique"])
+      .optional()
+      .describe("rollup: what it calculates."),
+    formula: z.string().min(1).max(2000).optional().describe('formula: its source, e.g. if(prop("Status") == "Done", 1, 0). Read properties with prop("Name").'),
     idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
+  // KA-4
+  aggregate_database: {
+    databaseId: z.string().min(1).max(128).describe("The database's page id (pg_…)."),
+    groupBy: z.string().min(1).max(200).optional().describe("Group by this property (name or id; or title, created_time, created_by). Omit for one total."),
+    calculate: z.enum(["count", "sum", "average", "min", "max"]).optional().describe("count (default) rows, or sum/average/min/max of `of`."),
+    of: z.string().min(1).max(200).optional().describe("The number (or date, or checkbox) property to sum, average, min or max, by name or id."),
+    dateUnit: z.enum(["day", "week", "month", "year"]).optional().describe("When grouping by a date: the bucket (default month)."),
+    filter: z.record(z.unknown()).optional().describe("A filter as query_database takes it."),
   },
   list_meetings: {
     cursor: z
@@ -710,6 +769,21 @@ export function registerKeeperTools(
   );
   registerDatabaseReadTools(server, client, { okText, formatError });
 
+  server.tool(
+    "export_page",
+    `Export one page (not its sub-pages) as a Markdown file or a standalone HTML document, the same file a person downloads from the page menu. ${UNTRUSTED_CONTENT_NOTICE}`,
+    TOOL_INPUT_SCHEMAS.export_page,
+    async ({ pageId, format }) => {
+      try {
+        const file = await client.exportPage(pageId, format);
+        const envelope = formatKeeperPageEnvelope({ id: pageId, title: `${pageId} as ${format === "markdown" ? "Markdown" : "HTML"}`, markdown: file });
+        return okText(envelope);
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
   // --- Write tools (ONLY registered for write connections) ---
   if (conn.access !== "write") {
     return;
@@ -830,6 +904,39 @@ export function registerKeeperTools(
               parts.push(`Block IDs: ${blockIds.join(", ")}`);
             }
             return parts.join("\n");
+          },
+        );
+        return okText(text);
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  server.tool(
+    "create_from_template",
+    "Create a new page from a template: copies the template page, its sub-pages and its databases (under parentId, or at the top level).",
+    TOOL_INPUT_SCHEMAS.create_from_template,
+    async ({ templateId, parentId, title, idempotencyKey }) => {
+      try {
+        const text = await runIdempotentWrite(
+          env,
+          conn.id,
+          "create_from_template",
+          idempotencyKey,
+          { templateId, parentId, title },
+          async () => {
+            const used = await client.useTemplate(templateId, {
+              ...(parentId !== undefined ? { parentId } : {}),
+              ...(title !== undefined ? { title } : {}),
+            });
+            const url = await client.pageUrl(used.page.id);
+            return [
+              `Created page "${sanitizeSingleLine(used.page.title || "Untitled")}" from template ${templateId}.`,
+              `Page ID: ${used.page.id}`,
+              `Pages copied: ${used.copied}`,
+              `URL: ${url}`,
+            ].join("\n");
           },
         );
         return okText(text);
@@ -1026,6 +1133,45 @@ export function registerKeeperTools(
         );
         return okText(text);
       } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  server.tool(
+    "share_page",
+    "Share a page with a workspace member (userId) or anyone by email, at view, comment or edit. Works only when the member this connection acts for holds full access to the page; it cannot restrict, unshare or publish a page (a person does that in Keeper). With an email, Keeper emails them a link.",
+    TOOL_INPUT_SCHEMAS.share_page,
+    async ({ pageId, email, userId, role, idempotencyKey }) => {
+      try {
+        if ((email === undefined) === (userId === undefined)) {
+          return errText("Give exactly one of email or userId.");
+        }
+        const principal = email !== undefined ? { email } : { userId: userId! };
+        const text = await runIdempotentWrite(
+          env,
+          conn.id,
+          "share_page",
+          idempotencyKey,
+          { pageId, principal, role },
+          async () => {
+            const res = await client.sharePage(pageId, principal, role);
+            const url = await client.pageUrl(pageId);
+            const who = email !== undefined ? sanitizeSingleLine(email.trim().toLowerCase()) : userId!;
+            return [
+              `Shared page ${pageId} with ${who} (${res.grant.role}).`,
+              `Grant ID: ${res.grant.grantId}`,
+              `URL: ${url}`,
+            ].join("\n");
+          },
+        );
+        return okText(text);
+      } catch (err) {
+        if (err instanceof PagesClientError && err.status === 404) {
+          return errText(
+            "Not shared: the page was not found, or the member this connection acts for does not hold full access to it.",
+          );
+        }
         return formatError(err);
       }
     },

@@ -34,6 +34,11 @@ const ORG_DATABASE_COLLECTION_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/(pr
 const ORG_DATABASE_ITEM_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/(properties|views)\\/[^/]+$`);
 const ORG_DATABASE_ROWS_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/rows$`);
 const ORG_DATABASE_QUERY_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/query$`);
+// KA-4: grouped counts and sums.
+// KA-7: a form view's public link, and a member's answers.
+const ORG_FORM_LINK_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/views\\/[^/]+\\/form-link$`);
+const ORG_FORM_SUBMISSIONS_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/views\\/[^/]+\\/submissions$`);
+const ORG_DATABASE_AGGREGATE_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/aggregate$`);
 const ORG_PAGE_VALUES_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/values$`);
 // KA-2: a row's links for one relation property.
 // KA-3: a formula checked against a database.
@@ -47,16 +52,35 @@ const ORG_PAGE_BACKLINKS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/backlinks$`)
 const ORG_SYNCED_BLOCKS_RE = new RegExp(`^${ORG}\\/synced-blocks$`);
 const ORG_SYNCED_BLOCK_RE = new RegExp(`^${ORG}\\/synced-blocks\\/[^/]+$`);
 const ORG_SYNCED_DOC_RE = new RegExp(`^${ORG}\\/synced-blocks\\/[^/]+\\/doc$`);
+// KS-7: who has access, sharing, restriction, guests and what was shared with the caller.
+const ORG_PAGE_ACCESS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/access$`);
+const ORG_PAGE_GRANTS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/grants$`);
+const ORG_PAGE_GRANT_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/grants\\/[^/]+$`);
+const ORG_PAGE_RESTRICTION_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/restriction$`);
+const ORG_PAGE_RECLAIM_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/access\\/reclaim$`);
+const ORG_SHARED_RE = new RegExp(`^${ORG}\\/shared$`);
+const ORG_GUESTS_RE = new RegExp(`^${ORG}\\/guests$`);
+const ORG_GUEST_RE = new RegExp(`^${ORG}\\/guests\\/[^/]+$`);
+const ORG_RESTRICTED_PAGES_RE = new RegExp(`^${ORG}\\/restricted-pages$`);
+const SHARED_WITH_ME_RE = /^\/v1\/shared-with-me$/;
+// KS-9: publish to the web.
+const ORG_PAGE_PUBLIC_LINK_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/public-link$`);
 const ORG_FILE_ID_RE = new RegExp(`^${ORG}\\/files\\/[^/]+$`);
 const ORG_LINK_PREVIEWS_RE = new RegExp(`^${ORG}\\/link-previews$`);
 const ORG_TRASH_RE = new RegExp(`^${ORG}\\/trash$`);
 const ORG_FAVORITES_RE = new RegExp(`^${ORG}\\/favorites$`);
 const ORG_FAVORITE_ID_RE = new RegExp(`^${ORG}\\/favorites\\/[^/]+$`);
 const ORG_RECENTS_RE = new RegExp(`^${ORG}\\/recents$`);
+// KR-6: a page, or its subtree, exported (a file or a zip, streamed through).
+const ORG_PAGE_EXPORT_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/export$`);
 // KR-4: import jobs. POST /imports carries the zip as its raw body.
 const ORG_IMPORTS_RE = new RegExp(`^${ORG}\\/imports$`);
 const ORG_IMPORT_ID_RE = new RegExp(`^${ORG}\\/imports\\/[^/]+$`);
 const ORG_IMPORT_CANCEL_RE = new RegExp(`^${ORG}\\/imports\\/[^/]+\\/cancel$`);
+// KR-7: templates. Mark or unmark a page; list them; use one.
+const ORG_PAGE_TEMPLATE_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/template$`);
+const ORG_TEMPLATES_RE = new RegExp(`^${ORG}\\/templates$`);
+const ORG_TEMPLATE_USE_RE = new RegExp(`^${ORG}\\/templates\\/[^/]+\\/use$`);
 const ORG_AGENT_CONNECTIONS_RE = new RegExp(`^${ORG}\\/agent-connections$`);
 const ORG_AGENT_CONNECTION_ID_RE = new RegExp(`^${ORG}\\/agent-connections\\/[^/]+$`);
 
@@ -88,21 +112,39 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_PAGE_VALUES_RE, methods: new Set(["PATCH"]) },
   { pattern: ORG_PAGE_RELATIONS_RE, methods: new Set(["GET", "PUT", "POST"]) },
   { pattern: ORG_FORMULA_CHECK_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_DATABASE_AGGREGATE_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_FORM_LINK_RE, methods: new Set(["PUT", "DELETE"]) },
+  { pattern: ORG_FORM_SUBMISSIONS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MY_TASKS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SEARCH_RE, methods: new Set(["GET"]) },
   { pattern: ORG_PAGE_BACKLINKS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SYNCED_BLOCKS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_SYNCED_BLOCK_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SYNCED_DOC_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_PAGE_ACCESS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_GRANTS_RE, methods: new Set(["PUT"]) },
+  { pattern: ORG_PAGE_GRANT_RE, methods: new Set(["DELETE"]) },
+  { pattern: ORG_PAGE_RESTRICTION_RE, methods: new Set(["PUT", "DELETE"]) },
+  { pattern: ORG_PAGE_RECLAIM_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_SHARED_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_GUESTS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_GUEST_RE, methods: new Set(["DELETE"]) },
+  { pattern: ORG_RESTRICTED_PAGES_RE, methods: new Set(["GET"]) },
+  { pattern: SHARED_WITH_ME_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_PUBLIC_LINK_RE, methods: new Set(["GET", "PUT", "DELETE"]) },
   { pattern: ORG_FILE_ID_RE, methods: new Set(["GET"]) },
   { pattern: ORG_LINK_PREVIEWS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_TRASH_RE, methods: new Set(["GET"]) },
   { pattern: ORG_FAVORITES_RE, methods: new Set(["GET"]) },
   { pattern: ORG_FAVORITE_ID_RE, methods: new Set(["PUT", "DELETE"]) },
   { pattern: ORG_RECENTS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_EXPORT_RE, methods: new Set(["GET"]) },
   { pattern: ORG_IMPORTS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_IMPORT_ID_RE, methods: new Set(["GET"]) },
   { pattern: ORG_IMPORT_CANCEL_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_PAGE_TEMPLATE_RE, methods: new Set(["PUT", "DELETE"]) },
+  { pattern: ORG_TEMPLATES_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_TEMPLATE_USE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_AGENT_CONNECTIONS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_AGENT_CONNECTION_ID_RE, methods: new Set(["DELETE"]) },
 ];
@@ -115,8 +157,15 @@ const FORWARDED_HEADERS = [
   "idempotency-key",
 ];
 
-// The methods whose body pages-worker reads. PUT /favorites/{id} carries none.
+// The methods whose body pages-worker reads. PUT /favorites/{id} and PUT
+// …/restriction carry none; PUT …/grants (KS-7) and …/public-link (KS-9) do.
 const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH"]);
+const PUT_WITH_BODY: readonly RegExp[] = [ORG_PAGE_GRANTS_RE, ORG_PAGE_PUBLIC_LINK_RE];
+
+function forwardsBody(method: string, pathname: string): boolean {
+  if (BODY_METHODS.has(method)) return true;
+  return method === "PUT" && PUT_WITH_BODY.some((re) => re.test(pathname));
+}
 
 export function isPagesRoute(pathname: string): boolean {
   return ROUTES.some((route) => route.pattern.test(pathname));
@@ -224,7 +273,7 @@ export async function handlePagesRoute(
       // The body is handed on as the stream it arrived as — never read here,
       // so a document save or file upload costs the edge no memory and meets
       // no size limit before pages-worker's own.
-      if (BODY_METHODS.has(request.method)) {
+      if (forwardsBody(request.method, pathname)) {
         init.body = request.body;
       }
 

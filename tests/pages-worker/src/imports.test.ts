@@ -96,7 +96,7 @@ function markdownFolder(): Uint8Array {
   files["Vault/images/diagram.png"] = PNG;
   files["Vault/images/logo.png"] = PNG;
   files["Vault/.DS_Store"] = strToU8("junk");
-  files["Vault/notes.pdf"] = strToU8("%PDF");
+  files["Vault/setup.exe"] = strToU8("MZ");
   return zipSync(files);
 }
 
@@ -182,7 +182,7 @@ describe("a Markdown folder", () => {
     // 18 notes + Projects.md + Home.md + 2 folders (Journal, Reading) + 2 images.
     expect(finished.total).toBe(24);
     expect(finished.done).toBe(24);
-    expect(finished.errors).toEqual([{ path: "notes.pdf", reason: "Skipped: .pdf files are not imported" }]);
+    expect(finished.errors).toEqual([{ path: "setup.exe", reason: "Skipped: .exe files are not imported" }]);
     expect(finished.rootPageId).toMatch(/^pg_/);
 
     // The single top folder is the root; its folders and files are its pages.

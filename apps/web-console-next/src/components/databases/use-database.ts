@@ -14,6 +14,7 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import type {
+  CreateRelationConfig,
   PropertyConfig,
   PropertyType,
   PropertyValue,
@@ -174,6 +175,19 @@ export function useDatabaseActions(orgId: string, databaseId: string) {
       undo?.();
       toast(message(error, "Couldn't save that value"));
     },
+    // KA-4: rollups and formulas follow on the server; read them back when the database has any.
+    onSuccess: () => {
+      const db = qc.getQueryData<PublicDatabase>(dbKey);
+      if (db?.properties.some((p) => p.type === "rollup" || p.type === "formula" || p.type === "relation")) void qc.invalidateQueries({ queryKey: ["databases", orgId] });
+    },
+  });
+
+  /** KA-4: links added to or removed from a row's relation; both databases' rows are read again. */
+  const changeLinks = useMutation({
+    mutationFn: ({ rowId, propertyId, add, remove }: { rowId: string; propertyId: string; add?: string[]; remove?: string[] }) =>
+      client.databases.changeRelations(orgId, rowId, propertyId, { ...(add?.length ? { add } : {}), ...(remove?.length ? { remove } : {}) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["databases", orgId] }),
+    onError: (error) => toast(message(error, "Couldn't change the link")),
   });
 
   const setTitle = useMutation({
@@ -231,15 +245,28 @@ export function useDatabaseActions(orgId: string, databaseId: string) {
   });
 
   const addProperty = useMutation({
-    mutationFn: async ({ name, type, viewId, visible }: { name: string; type: PropertyType; viewId?: string; visible?: string[] | undefined }) => {
-      const { property } = await client.databases.createProperty(orgId, databaseId, { name, type });
+    mutationFn: async ({
+      name,
+      type,
+      viewId,
+      visible,
+      config,
+    }: {
+      name: string;
+      type: PropertyType;
+      viewId?: string;
+      visible?: string[] | undefined;
+      config?: PropertyConfig | CreateRelationConfig;
+    }) => {
+      const { property } = await client.databases.createProperty(orgId, databaseId, { name, type, ...(config ? { config } : {}) });
       // A view that lists its columns shows the new one at the end.
       if (viewId && visible && !visible.includes(property.id)) {
         await client.databases.updateView(orgId, databaseId, viewId, { config: { visible: [...visible, property.id] } });
       }
       return property;
     },
-    onSuccess: refreshDatabase,
+    // KA-4: a two-way relation adds a property to the other database too; a rollup or formula fills in.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["databases", orgId] }),
     onError: (error) => toast(message(error, "Couldn't add the property")),
   });
 
@@ -310,5 +337,5 @@ export function useDatabaseActions(orgId: string, databaseId: string) {
     onError: (error) => toast(message(error, "Couldn't delete the view")),
   });
 
-  return { setValue, setTitle, moveRow, addRow, addProperty, updateProperty, deleteProperty, updateView, addView, deleteView };
+  return { setValue, changeLinks, setTitle, moveRow, addRow, addProperty, updateProperty, deleteProperty, updateView, addView, deleteView };
 }

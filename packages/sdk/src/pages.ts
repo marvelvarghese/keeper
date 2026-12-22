@@ -1,4 +1,14 @@
 import type {
+  DeletePublicLinkResponse,
+  PublicLinkResponse,
+  AccessRole,
+  DeleteGrantResponse,
+  GetPageAccessResponse,
+  GrantPrincipal,
+  PageRestrictionResponse,
+  PutGrantResponse,
+  ReclaimPageResponse,
+  RestrictedPagesResponse,
   BacklinksResponse,
   SearchPagesResponse,
   CreatePageRequest,
@@ -445,6 +455,75 @@ export class PagesClient {
   }
 
   /**
+   * KS-7: who has access to the page and why, the caller's level, and the
+   * nearest restriction at or above it.
+   */
+  access(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<GetPageAccessResponse> {
+    return this.transport.request<GetPageAccessResponse>({ method: "GET", path: `${pagePath(orgId, pageId)}/access` }, opts);
+  }
+
+  /**
+   * KS-7: give a person (`{ userId }`), an email (`{ email }`, a guest) or the
+   * workspace (`{ workspace: true }`) a role on the page, or change theirs.
+   * Needs full access. An email grant sends the page.shared email.
+   */
+  grant(orgId: string, pageId: string, principal: GrantPrincipal, role: AccessRole, opts: RequestOptions = {}): Promise<PutGrantResponse> {
+    return this.transport.request<PutGrantResponse>(
+      { method: "PUT", path: `${pagePath(orgId, pageId)}/grants`, body: { principal, role } },
+      opts,
+    );
+  }
+
+  /** KS-7: remove a grant that sits on this page. Needs full access. */
+  revokeGrant(orgId: string, pageId: string, grantId: string, opts: RequestOptions = {}): Promise<DeleteGrantResponse> {
+    return this.transport.request<DeleteGrantResponse>(
+      { method: "DELETE", path: `${pagePath(orgId, pageId)}/grants/${encodeURIComponent(grantId)}` },
+      opts,
+    );
+  }
+
+  /**
+   * KS-7: stop the page inheriting access from above. The caller keeps full
+   * access through a grant written in the same batch.
+   */
+  restrict(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PageRestrictionResponse> {
+    return this.transport.request<PageRestrictionResponse>({ method: "PUT", path: `${pagePath(orgId, pageId)}/restriction` }, opts);
+  }
+
+  /** KS-7: let the page inherit access from above again. */
+  unrestrict(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PageRestrictionResponse> {
+    return this.transport.request<PageRestrictionResponse>({ method: "DELETE", path: `${pagePath(orgId, pageId)}/restriction` }, opts);
+  }
+
+  /** KS-9: the page's public link, or `publicLink: null` when it is not published. */
+  publicLink(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PublicLinkResponse> {
+    return this.transport.request<PublicLinkResponse>({ method: "GET", path: `${pagePath(orgId, pageId)}/public-link` }, opts);
+  }
+
+  /**
+   * KS-9: publish the page to the web (full access), or change whether search
+   * engines may index it. The slug stays the same once made.
+   */
+  publish(orgId: string, pageId: string, options: { indexable?: boolean } = {}, opts: RequestOptions = {}): Promise<PublicLinkResponse> {
+    return this.transport.request<PublicLinkResponse>({ method: "PUT", path: `${pagePath(orgId, pageId)}/public-link`, body: options }, opts);
+  }
+
+  /** KS-9: take the page off the web. */
+  unpublish(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<DeletePublicLinkResponse> {
+    return this.transport.request<DeletePublicLinkResponse>({ method: "DELETE", path: `${pagePath(orgId, pageId)}/public-link` }, opts);
+  }
+
+  /** KS-7: an owner takes full access to a restricted page no one holds full on. */
+  reclaim(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<ReclaimPageResponse> {
+    return this.transport.request<ReclaimPageResponse>({ method: "POST", path: `${pagePath(orgId, pageId)}/access/reclaim` }, opts);
+  }
+
+  /** KS-7: owners — restricted pages with no full holder left in the workspace. */
+  restrictedPages(orgId: string, opts: RequestOptions = {}): Promise<RestrictedPagesResponse> {
+    return this.transport.request<RestrictedPagesResponse>({ method: "GET", path: `${orgPath(orgId)}/restricted-pages` }, opts);
+  }
+
+  /**
    * GET /v1/organizations/:orgId/pages/:pageId/comments (KC-6)
    *
    * The page's comment threads in the order they were started, each with its
@@ -808,6 +887,41 @@ export class PagesClient {
       { method: "POST", path: `${pagePath(orgId, pageId)}/files`, rawBody },
       reqOpts,
     );
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/pages/:pageId/export?format=…&subtree=0|1 (KR-6)
+   *
+   * One page as Markdown or HTML, or with `subtree` the page and the pages
+   * under it the caller can read, as a zip. Resolves with the file and the
+   * name the server gave it.
+   */
+  async exportPage(
+    orgId: string,
+    pageId: string,
+    options: { format: "markdown" | "html"; subtree?: boolean },
+    opts: Omit<RequestOptions, "idempotencyKey"> = {},
+  ): Promise<{ blob: Blob; fileName: string }> {
+    const response = await this.transport.requestRaw(
+      {
+        method: "GET",
+        path: `${pagePath(orgId, pageId)}/export`,
+        query: { format: options.format, subtree: options.subtree ? 1 : 0 },
+      },
+      withoutIdempotencyKey(opts),
+    );
+    const disposition = response.headers.get("content-disposition") ?? "";
+    const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+    const plain = /filename="([^"]*)"/i.exec(disposition)?.[1];
+    let fileName = plain ?? "export";
+    if (encoded) {
+      try {
+        fileName = decodeURIComponent(encoded);
+      } catch {
+        // keep the ASCII name
+      }
+    }
+    return { blob: await response.blob(), fileName };
   }
 
   /**

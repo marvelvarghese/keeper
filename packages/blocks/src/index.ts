@@ -20,3 +20,4 @@ export {
   type SchemaLike,
   type SchemaShape,
 } from "./schema.js";
+export { blocksToHtml, escapeHtml, safeHref, type BlocksToHtmlOptions } from "./html.js";

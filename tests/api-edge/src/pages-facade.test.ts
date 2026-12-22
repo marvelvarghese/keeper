@@ -360,11 +360,33 @@ describe("handlePagesRoute forwarding", () => {
     expect(forwarded.get("x-actor-subject-id")).toBe("usr_abc123");
   });
 
+  it("KS-9: forwards the body of the public-link PUT (indexable)", async () => {
+    const path = `${BASE}/pages/${PAGE}/public-link`;
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: pages, calls } = createFakeFetcher();
+    const body = JSON.stringify({ indexable: true });
+    await handlePagesRoute(makeRequest("PUT", path, { body }), { IDENTITY_WORKER: identity, PAGES_WORKER: pages, ENVIRONMENT: "test" }, "req_edge_1", path);
+    expect(await new Response(calls[0]!.init.body as BodyInit).text()).toBe(body);
+  });
+
+  it("KS-7 review: forwards the body of a PUT that carries one (a grant)", async () => {
+    const path = `${BASE}/pages/${PAGE}/grants`;
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: pages, calls } = createFakeFetcher();
+    const body = JSON.stringify({ principal: { email: "g@example.com" }, role: "view" });
+    await handlePagesRoute(makeRequest("PUT", path, { body }), { IDENTITY_WORKER: identity, PAGES_WORKER: pages, ENVIRONMENT: "test" }, "req_edge_1", path);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.init.body).toBeDefined();
+    expect(await new Response(calls[0]!.init.body as BodyInit).text()).toBe(body);
+  });
+
   it("sends no body on PUT or DELETE even when the caller supplies one", async () => {
     for (const [method, path] of [
       ["PUT", `${BASE}/favorites/${PAGE}`],
       ["DELETE", `${BASE}/favorites/${PAGE}`],
       ["DELETE", `${BASE}/pages/${PAGE}?permanent=1`],
+      ["PUT", `${BASE}/pages/${PAGE}/restriction`],
+      ["DELETE", `${BASE}/pages/${PAGE}/grants/grt_0123456789abcdef0123456789abcdef`],
     ] as const) {
       const { fetcher: identity } = createIdentityFetcher();
       const { fetcher: pages, calls } = createFakeFetcher();
@@ -1002,12 +1024,12 @@ describe("database routes (KD-4)", () => {
   const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
   const db = `${org}/databases/pg_abcdef0123456789abcdef0123456789`;
   it("are pages routes", () => {
-    for (const path of [db, `${db}/properties`, `${db}/views`, `${db}/properties/prop_1`, `${db}/views/view_1`, `${db}/rows`, `${db}/query`, `${org}/pages/pg_1/values`, `${org}/my-tasks`]) {
+    for (const path of [db, `${db}/properties`, `${db}/views`, `${db}/properties/prop_1`, `${db}/views/view_1`, `${db}/rows`, `${db}/query`, `${db}/aggregate`, `${org}/pages/pg_1/values`, `${org}/my-tasks`]) {
       expect(isPagesRoute(path)).toBe(true);
     }
   });
   it("anchored: other paths under them are not", () => {
-    for (const path of [`${org}/databases`, `${db}/rows/x`, `${db}/query/x`, `${db}/other`, `${db}/properties/x/y`, `${org}/my-tasks/x`]) {
+    for (const path of [`${org}/databases`, `${db}/rows/x`, `${db}/query/x`, `${db}/aggregate/x`, `${db}/other`, `${db}/properties/x/y`, `${org}/my-tasks/x`]) {
       expect(isPagesRoute(path)).toBe(false);
     }
   });
@@ -1045,6 +1067,32 @@ describe("search and backlinks routes (KS-2)", () => {
   });
   it("anchored: other paths under them are not", () => {
     for (const path of [`${org}/search/x`, `${org}/pages/pg_1/backlinks/x`, `${org}/searches`]) {
+      expect(isPagesRoute(path)).toBe(false);
+    }
+  });
+});
+
+// KS-7: sharing routes through the edge, anchored.
+describe("sharing routes (KS-7)", () => {
+  const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
+  it("are pages routes", () => {
+    for (const path of [
+      `${org}/pages/pg_1/access`,
+      `${org}/pages/pg_1/grants`,
+      `${org}/pages/pg_1/grants/grt_1`,
+      `${org}/pages/pg_1/restriction`,
+      `${org}/pages/pg_1/access/reclaim`,
+      `${org}/shared`,
+      `${org}/guests`,
+      `${org}/guests/a%40b.co`,
+      `${org}/restricted-pages`,
+      "/v1/shared-with-me",
+    ]) {
+      expect(isPagesRoute(path)).toBe(true);
+    }
+  });
+  it("anchored: other paths under them are not", () => {
+    for (const path of [`${org}/pages/pg_1/grants/grt_1/x`, `${org}/guests/a/b`, "/v1/shared-with-me/x", `${org}/shared/x`]) {
       expect(isPagesRoute(path)).toBe(false);
     }
   });

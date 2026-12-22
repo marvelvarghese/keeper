@@ -30,7 +30,6 @@ import {
   handleMergeDoc,
   handleSeedDoc,
   handleUpdateBlock,
-  handleGetAccess,
 } from "./handlers/doc.js";
 import { handleGetVersion, handleListVersions, handleRestoreVersion } from "./handlers/versions.js";
 import { handleCreateComment, handleDeleteComment, handleListComments, handleUpdateComment } from "./handlers/comments.js";
@@ -39,7 +38,23 @@ import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
 import { handleCreateSyncedBlock, handleGetSyncedBlock, handleGetSyncedDoc, handleMergeSyncedDoc } from "./handlers/synced.js";
 import { handleCheckFormula } from "./handlers/computed.js";
+import { handleDeleteFormLink, handleInternalForm, handleMemberSubmission, handlePutFormLink, INTERNAL_FORM_RE, isFromEdge } from "./handlers/forms.js";
+import { handleAggregateDatabase } from "./handlers/aggregate.js";
 import { handleChangeRelations, handleGetRelations, handleReplaceRelations } from "./handlers/relations.js";
+import {
+  handleDeleteGrant,
+  handleDeleteRestriction,
+  handleGetPageAccess,
+  handleListGuests,
+  handleListRestrictedPages,
+  handleListShared,
+  handlePutGrant,
+  handlePutRestriction,
+  handleReclaim,
+  handleRemoveGuest,
+  handleSharedWithMe,
+} from "./handlers/sharing.js";
+import { handleDeletePublicLink, handleGetPublicLink, handlePublicPage, handlePutPublicLink } from "./handlers/public-pages.js";
 import {
   handleCreateProperty,
   handleCreateRow,
@@ -60,8 +75,10 @@ const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
 /** KD-11: the caller's open tasks, from every database. */
 const MY_TASKS_RE = /^\/v1\/organizations\/([^/]+)\/my-tasks$/;
 import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
+import { handleExportPage } from "./handlers/export.js";
 import { handleCancelImport, handleCreateImport, handleGetImport, handleListImports } from "./handlers/imports.js";
 import { handleHealth } from "./handlers/health.js";
+import { handleListTemplates, handleMarkTemplate, handleUnmarkTemplate, handleUseTemplate } from "./handlers/templates.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
 import {
   handleCreatePage,
@@ -202,7 +219,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|synced-blocks|imports|formulas)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -234,15 +251,32 @@ const PAGE_BLOCK: Partial<Record<Method, PageBlockHandler>> = {
   DELETE: handleDeleteBlock,
 };
 const PAGE_SEED: Partial<Record<Method, PageHandler>> = { POST: handleSeedDoc };
-const PAGE_ACCESS: Partial<Record<Method, PageHandler>> = { GET: handleGetAccess };
+// KS-7: who has access and why (and, since KC-2, read/write for the room).
+const PAGE_ACCESS: Partial<Record<Method, PageHandler>> = { GET: handleGetPageAccess };
+const PAGE_GRANTS: Partial<Record<Method, PageHandler>> = { PUT: handlePutGrant };
+const PAGE_GRANT: Partial<Record<Method, PageBlockHandler>> = { DELETE: handleDeleteGrant };
+const PAGE_RESTRICTION: Partial<Record<Method, PageHandler>> = { PUT: handlePutRestriction, DELETE: handleDeleteRestriction };
+const PAGE_RECLAIM: Partial<Record<Method, PageHandler>> = { POST: handleReclaim };
+// KS-9: publish to the web.
+const PAGE_PUBLIC_LINK: Partial<Record<Method, PageHandler>> = { GET: handleGetPublicLink, PUT: handlePutPublicLink, DELETE: handleDeletePublicLink };
+const SHARED: Partial<Record<Method, CollectionHandler>> = { GET: handleListShared };
+const GUESTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListGuests };
+const RESTRICTED_PAGES: Partial<Record<Method, CollectionHandler>> = { GET: handleListRestrictedPages };
+// KR-6: a page, or its subtree, as Markdown or HTML.
+const PAGE_EXPORT: Partial<Record<Method, PageHandler>> = { GET: handleExportPage };
 // KD-2: databases; the block id slot carries a property's or view's public id.
 const DATABASE: Partial<Record<Method, PageHandler>> = { GET: handleGetDatabase };
 const DATABASE_PROPERTIES: Partial<Record<Method, PageHandler>> = { GET: handleListProperties, POST: handleCreateProperty };
 const DATABASE_PROPERTY: Partial<Record<Method, PageBlockHandler>> = { PATCH: handleUpdateProperty, DELETE: handleDeleteProperty };
 const DATABASE_VIEWS: Partial<Record<Method, PageHandler>> = { GET: handleListViews, POST: handleCreateView };
 const DATABASE_VIEW: Partial<Record<Method, PageBlockHandler>> = { PATCH: handleUpdateView, DELETE: handleDeleteView };
+// KA-7: forms; the block id slot carries the form view's public id.
+const FORM_LINK: Partial<Record<Method, PageBlockHandler>> = { PUT: handlePutFormLink, DELETE: handleDeleteFormLink };
+const FORM_SUBMISSIONS: Partial<Record<Method, PageBlockHandler>> = { POST: handleMemberSubmission };
 const DATABASE_ROWS: Partial<Record<Method, PageHandler>> = { POST: handleCreateRow };
 const DATABASE_QUERY: Partial<Record<Method, PageHandler>> = { POST: handleQueryDatabase };
+// KA-4: grouped counts and sums, for agents and charts.
+const DATABASE_AGGREGATE: Partial<Record<Method, PageHandler>> = { POST: handleAggregateDatabase };
 const PAGE_VALUES: Partial<Record<Method, PageHandler>> = { PATCH: handleUpdateValues };
 // KA-2: a row's links for one relation property; the block id slot carries the property's public id.
 const PAGE_RELATIONS: Partial<Record<Method, PageBlockHandler>> = { GET: handleGetRelations, PUT: handleReplaceRelations, POST: handleChangeRelations };
@@ -276,6 +310,10 @@ const SYNCED_DOC: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSynce
 const IMPORTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListImports, POST: handleCreateImport };
 const IMPORT: Partial<Record<Method, ImportHandler>> = { GET: handleGetImport };
 const IMPORT_CANCEL: Partial<Record<Method, ImportHandler>> = { POST: handleCancelImport };
+// KR-7: templates. Marking needs edit on the page; a use, read on the template.
+const PAGE_TEMPLATE: Partial<Record<Method, PageHandler>> = { PUT: handleMarkTemplate, DELETE: handleUnmarkTemplate };
+const TEMPLATES: Partial<Record<Method, CollectionHandler>> = { GET: handleListTemplates };
+const TEMPLATE_USE: Partial<Record<Method, PageHandler>> = { POST: handleUseTemplate };
 const AGENT_CONNECTIONS: Partial<Record<Method, CollectionHandler>> = {
   GET: handleListAgentConnections,
   POST: handleCreateAgentConnection,
@@ -307,6 +345,8 @@ function match(resource: string, rest: string | undefined): Matched | null {
         if (more.length > 0) return null;
         return { pageBlock: { handlers: PAGE_COMMENT, publicId: first, blockId: third } };
       }
+      if (second === "grants" && more.length === 0) return { pageBlock: { handlers: PAGE_GRANT, publicId: first, blockId: third } };
+      if (second === "access" && third === "reclaim" && more.length === 0) return { page: { handlers: PAGE_RECLAIM, publicId: first } };
       if (second === "versions") {
         if (more.length === 0) return { pageBlock: { handlers: PAGE_VERSION, publicId: first, blockId: third } };
         if (more.length === 1 && more[0] === "restore") {
@@ -333,25 +373,37 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "blocks") return { page: { handlers: PAGE_BLOCKS, publicId: first } };
     if (second === "seed") return { page: { handlers: PAGE_SEED, publicId: first } };
     if (second === "access") return { page: { handlers: PAGE_ACCESS, publicId: first } };
+    if (second === "grants") return { page: { handlers: PAGE_GRANTS, publicId: first } };
+    if (second === "restriction") return { page: { handlers: PAGE_RESTRICTION, publicId: first } };
+    if (second === "export") return { page: { handlers: PAGE_EXPORT, publicId: first } };
+    if (second === "public-link") return { page: { handlers: PAGE_PUBLIC_LINK, publicId: first } };
     if (second === "versions") return { page: { handlers: PAGE_VERSIONS, publicId: first } };
     if (second === "comments") return { page: { handlers: PAGE_COMMENTS, publicId: first } };
     if (second === "values") return { page: { handlers: PAGE_VALUES, publicId: first } };
     if (second === "files") return { page: { handlers: PAGE_FILES, publicId: first } };
     if (second === "backlinks") return { page: { handlers: PAGE_BACKLINKS, publicId: first } };
+    if (second === "template") return { page: { handlers: PAGE_TEMPLATE, publicId: first } };
     return null;
   }
-  if (resource === "databases") {
-    if (first === undefined || more.length > 0) return null;
+  if (resource === "databases" && more.length === 0) {
+    if (first === undefined) return null;
     if (second === undefined) return { page: { handlers: DATABASE, publicId: first } };
     if (third === undefined) {
       if (second === "properties") return { page: { handlers: DATABASE_PROPERTIES, publicId: first } };
       if (second === "views") return { page: { handlers: DATABASE_VIEWS, publicId: first } };
       if (second === "rows") return { page: { handlers: DATABASE_ROWS, publicId: first } };
       if (second === "query") return { page: { handlers: DATABASE_QUERY, publicId: first } };
+      if (second === "aggregate") return { page: { handlers: DATABASE_AGGREGATE, publicId: first } };
       return null;
     }
     if (second === "properties") return { pageBlock: { handlers: DATABASE_PROPERTY, publicId: first, blockId: third } };
     if (second === "views") return { pageBlock: { handlers: DATABASE_VIEW, publicId: first, blockId: third } };
+    return null;
+  }
+  if (resource === "databases" && first !== undefined && second === "views" && third !== undefined && more.length === 1) {
+    // KA-7: a form view's public link, and a member's answers.
+    if (more[0] === "form-link") return { pageBlock: { handlers: FORM_LINK, publicId: first, blockId: third } };
+    if (more[0] === "submissions") return { pageBlock: { handlers: FORM_SUBMISSIONS, publicId: first, blockId: third } };
     return null;
   }
   if (resource === "files") {
@@ -369,11 +421,22 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "doc" && third === undefined) return { synced: { handlers: SYNCED_DOC, publicId: first } };
     return null;
   }
+  if (resource === "guests") {
+    if (first === undefined) return { collection: GUESTS };
+    if (second !== undefined) return null;
+    const email = first;
+    return { collection: { DELETE: (ctx: RouteContext) => handleRemoveGuest(ctx, email) } };
+  }
   if (resource === "imports") {
     if (first === undefined) return { collection: IMPORTS };
     if (third !== undefined) return null;
     if (second === undefined) return { importJob: { handlers: IMPORT, publicId: first } };
     if (second === "cancel") return { importJob: { handlers: IMPORT_CANCEL, publicId: first } };
+    return null;
+  }
+  if (resource === "templates") {
+    if (first === undefined) return { collection: TEMPLATES };
+    if (second === "use" && third === undefined) return { page: { handlers: TEMPLATE_USE, publicId: first } };
     return null;
   }
   if (resource === "agent-connections") {
@@ -387,8 +450,12 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "trash") return { collection: TRASH };
   if (resource === "recents") return { collection: RECENTS };
   if (resource === "search") return { collection: SEARCH };
+  if (resource === "shared") return { collection: SHARED };
+  if (resource === "restricted-pages") return { collection: RESTRICTED_PAGES };
   return null;
 }
+
+const PUBLIC_PAGE_PREFIX = "/v1/public/pages/";
 
 export async function route(request: Request, env: Env, execution?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
@@ -405,6 +472,13 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       return await handleGetFileContent(request, env, requestId, contentMatch[1]!);
     }
 
+    // KA-7: the public form, through api-edge only; any other caller finds nothing.
+    const formMatch = url.pathname.match(INTERNAL_FORM_RE);
+    if (formMatch) {
+      if (!isFromEdge(request)) return notFound(requestId, url.pathname);
+      return await handleInternalForm(request, env, requestId, formMatch[1]!, formMatch[2] !== undefined);
+    }
+
     if (url.pathname === INTERNAL_AGENT_RESOLVE_PATH) {
       if (!isInternalMcpRequest(request, url)) return notFound(requestId, url.pathname);
       if (request.method !== "POST") return methodNotAllowed(requestId);
@@ -418,6 +492,21 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       // An agent has no inbox: a request through a connection reads as not found.
       if (request.headers.get("x-agent-connection-id")) return errorResponse("not_found", "Not found", 404, requestId);
       return await handleInbox({ request, env, requestId, actor, execution }, inboxMatch[1]!, inboxMatch[2] ?? "");
+    }
+
+    // KS-9: a published page, for anyone: no session, and no actor header is read.
+    if (url.pathname.startsWith(PUBLIC_PAGE_PREFIX)) {
+      if (request.method !== "GET") return methodNotAllowed(requestId);
+      return await handlePublicPage(env, requestId, url.pathname.slice(PUBLIC_PAGE_PREFIX.length));
+    }
+
+    // KS-7: what was shared with the caller, across workspaces (a guest's way in).
+    if (url.pathname === "/v1/shared-with-me") {
+      const actor = resolveActor(request);
+      if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      if (request.headers.get("x-agent-connection-id")) return errorResponse("not_found", "Not found", 404, requestId);
+      if (request.method !== "GET") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+      return await handleSharedWithMe({ request, env, requestId, actor, execution });
     }
 
     const myTasksMatch = url.pathname.match(MY_TASKS_RE);

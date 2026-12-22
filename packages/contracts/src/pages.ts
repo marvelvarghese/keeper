@@ -789,3 +789,147 @@ export type GetSyncedDocResponse = GetPageDocResponse;
 /** `POST …/synced-blocks/{id}/doc` takes and answers what a page's document save does (no `checkpoint`). */
 export type MergeSyncedDocRequest = Omit<MergePageDocRequest, "checkpoint">;
 export type MergeSyncedDocResponse = MergePageDocResponse;
+
+// ── KS-7: sharing, restriction and guests ────────────────────────────────
+
+export const ACCESS_ROLES = ["view", "comment", "edit", "full"] as const;
+export type AccessRole = (typeof ACCESS_ROLES)[number];
+export type AccessLevel = "none" | AccessRole;
+
+/** Who a grant is for. */
+export type GrantPrincipal = { userId: string } | { email: string } | { workspace: true };
+
+/** One line of a page's access list (design §4): a grant on it or inherited from above. */
+export interface PublicAccessEntry {
+  /** `grt_…`; changed or removed on the page it is from. */
+  grantId: string;
+  principal: GrantPrincipal;
+  role: AccessRole;
+  /** The page the grant sits on, `pg_…`. */
+  from: string;
+  fromTitle: string;
+  /** True when it sits on an ancestor. */
+  inherited: boolean;
+}
+
+/** `GET …/pages/{id}/access`. `read` and `write` as since KC-2 (the room uses them). */
+export interface GetPageAccessResponse {
+  read: true;
+  write: boolean;
+  /** The caller's level on the page. */
+  level: AccessLevel;
+  /** True when the caller may change who has access (full). */
+  canShare: boolean;
+  /** The nearest restricted page at or above, or null when everyone in the workspace inherits. */
+  restricted: { pageId: string; title: string; inherited: boolean } | null;
+  entries: PublicAccessEntry[];
+}
+
+/** `PUT …/pages/{id}/grants`. */
+export interface PutGrantRequest {
+  principal: GrantPrincipal;
+  role: AccessRole;
+}
+
+export interface PutGrantResponse {
+  grant: PublicAccessEntry;
+  /** With DEBUG_DELIVERY on (stage), the link the guest's email would carry. */
+  inviteLink?: string;
+}
+
+/** `GET …/shared` — pages granted to the caller whose parent they cannot open. */
+export interface SharedPagesResponse {
+  pages: PublicPage[];
+}
+
+export interface PublicGuest {
+  email: string;
+  pages: number;
+}
+
+/** `GET …/guests` — owners and admins. */
+export interface GuestsResponse {
+  guests: PublicGuest[];
+}
+
+/** `GET …/restricted-pages` — owners: restricted pages with no full holder left in the workspace. */
+export interface RestrictedPagesResponse {
+  pages: Array<{ id: string; title: string }>;
+}
+
+/** `GET /v1/shared-with-me` — per workspace where the caller holds email grants. */
+export interface SharedWithMeResponse {
+  workspaces: Array<{
+    orgId: string;
+    name: string;
+    slug: string;
+    pages: Array<{ id: string; title: string; icon: string | null; role: AccessRole }>;
+  }>;
+}
+
+/** `DELETE …/pages/{id}/grants/{grantId}`. */
+export interface DeleteGrantResponse {
+  grantId: string;
+  /** False when no such grant was left to remove. */
+  removed: boolean;
+}
+
+/** `PUT` and `DELETE …/pages/{id}/restriction`. */
+export interface PageRestrictionResponse {
+  pageId: string;
+  restricted: boolean;
+}
+
+/** `POST …/pages/{id}/access/reclaim` — an owner takes full on an orphaned restricted page. */
+export interface ReclaimPageResponse {
+  pageId: string;
+  reclaimed: true;
+}
+
+/** `DELETE …/guests/{email}` — every grant the guest held in the workspace. */
+export interface RemoveGuestResponse {
+  email: string;
+  removedGrants: number;
+}
+
+// ── KS-9: publish to web ─────────────────────────────────────────────────
+
+/** `PUT …/pages/{id}/public-link`. */
+export interface PutPublicLinkRequest {
+  /** Allow search engines (default false: every public page says noindex). */
+  indexable?: boolean;
+}
+
+/** `GET`/`PUT …/pages/{id}/public-link`: the page's link, or null when it is not published. */
+export interface PublicLinkResponse {
+  publicLink: { slug: string; indexable: boolean; createdAt: string } | null;
+}
+
+/** `DELETE …/pages/{id}/public-link`. */
+export interface DeletePublicLinkResponse {
+  removed: boolean;
+}
+
+/** A page of a published tree, as a visitor sees it. */
+export interface PublicTreePage {
+  id: string;
+  title: string;
+  icon: string | null;
+}
+
+/**
+ * `GET /v1/public/pages/{slug}` and `…/{slug}/{pageId}`: no session. Only
+ * what a visitor may see: never an org id, an actor, a member's name, a
+ * comment or a page outside the published tree.
+ */
+export interface PublicPageResponse {
+  slug: string;
+  page: PublicTreePage & { cover: string | null };
+  /** Escaped HTML from `blocksToHtml`. */
+  html: string;
+  /** Live, unrestricted sub-pages. */
+  children: PublicTreePage[];
+  /** From the published page down to this page's parent. */
+  breadcrumb: PublicTreePage[];
+  indexable: boolean;
+}

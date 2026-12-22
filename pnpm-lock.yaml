@@ -552,6 +552,9 @@ importers:
       '@saas/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@saas/formula':
+        specifier: workspace:*
+        version: link:../../packages/formula
       '@saas/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
