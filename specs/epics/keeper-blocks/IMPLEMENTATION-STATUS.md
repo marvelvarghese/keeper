@@ -251,6 +251,7 @@ the code departed from `design.md`.
   actions (an agent cannot click or program one).
 - Shipped in two deploys: this one with "Button" off (`BUTTONS_IN_SLASH_MENU`).
 
+- **Second deploy:** "Button" turned on once #148 was live on stage and prod.
 ## KB-7 — as built
 
 - `dateMention` (inline; props `date` (`YYYY-MM-DD` or an ISO date-time),
