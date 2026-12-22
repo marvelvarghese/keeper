@@ -8,6 +8,26 @@ import type { PagesResult } from "./types.js";
 
 type Row = Record<string, unknown>;
 
+/**
+ * KT-2 review: who may see a section's rows changed, and a list rollup in
+ * another database may hold their values. Every computed value of a database
+ * with a list rollup is emptied and marked stale, so none shows the old
+ * answer; the next query computes it again under the new sections
+ * (pages-worker's databases/compute.ts).
+ */
+export function hideListRollups(orgId: string): SqlStatement {
+  return {
+    text: `INSERT INTO kp_row_values (org_id, database_id, page_id, property_id, value, sort_text, sort_num, computed, stale)
+           SELECT r.org_id, r.database_id, r.id, p.id, 'null', NULL, NULL, 1, 1
+             FROM kp_db_properties p JOIN kp_pages r ON r.org_id = p.org_id AND r.database_id = p.database_id AND r.kind = 'row'
+            WHERE p.org_id = $1 AND p.type IN ('rollup', 'formula')
+              AND p.database_id IN (SELECT l.database_id FROM kp_db_properties l
+                                     WHERE l.org_id = $1 AND l.type = 'rollup' AND json_extract(l.config, '$.fn') IN ('show_original', 'show_unique'))
+           ON CONFLICT (page_id, property_id) DO UPDATE SET value = 'null', sort_text = NULL, sort_num = NULL, stale = 1`,
+    params: [orgId],
+  };
+}
+
 export type TeamspaceAccess = "open" | "closed" | "private";
 export type TeamspaceDefaultRole = "project_builder" | "project_viewer";
 
@@ -114,7 +134,7 @@ export function createTeamspacesRepository(executor: SqlExecutor): TeamspacesRep
       if (changes.archivedAt !== undefined) set("archived_at", changes.archivedAt?.toISOString() ?? null);
       try {
         const update: SqlStatement = { text: `UPDATE kp_teamspaces SET ${sets.join(", ")} WHERE org_id = $1 AND project_id = $2 RETURNING *`, params };
-        const rows = (await executeBatch(executor, [update, ...record]))[0]!.rows as Row[];
+        const rows = (await executeBatch(executor, [update, ...record, ...(changes.access !== undefined ? [hideListRollups(orgId)] : [])]))[0]!.rows as Row[];
         return { ok: true, value: rows[0] ? map(rows[0]) : null };
       } catch {
         return internal("Failed to change the teamspace");

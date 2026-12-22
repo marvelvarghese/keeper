@@ -5,13 +5,13 @@
 // files from R2, databases as CSV). A page the caller cannot read is left out
 // with everything under it, so nothing is placed outside where it belongs.
 
+import { appendEventAboutPage } from "../unnamed-events.js";
 import { Zip, ZipPassThrough } from "fflate";
 import { blocksToHtml, htmlDocument } from "@saas/blocks/html";
 import { blocksToMarkdown, type MarkdownBlock } from "@saas/blocks/markdown";
 import { COMPUTED_PROPERTY_TYPES } from "@saas/contracts/databases";
 import { createDatabasesRepository } from "@saas/db/databases";
 import { createSqlExecutor, selectWhereIn, type SqlExecutor } from "@saas/db/d1";
-import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
 import { filterReadable } from "../access.js";
 import { effectiveActorId, effectiveActorType, isPageAllowedForAgent } from "../agent-scope.js";
@@ -289,8 +289,7 @@ function zipStream(source: AsyncGenerator<{ path: string; chunk: Uint8Array; las
 }
 
 async function recordExport(executor: SqlExecutor, ctx: RouteContext, pageId: string, title: string, format: Format, pages: number): Promise<void> {
-  await createEventsRepository(executor)
-    .appendEventWithAudit({
+  await appendEventAboutPage(executor, { pageId }, {
       event: {
         id: crypto.randomUUID(),
         type: "page.exported",

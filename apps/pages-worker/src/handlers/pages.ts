@@ -644,6 +644,14 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
     const current = await repo.getPage(orgId, pageId);
     if (!current.ok) return current.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (current.value.trashedAt) return pageInTrash(requestId);
+    // KT-2 review: a row lives in its database, whose queries show it by
+    // `database_id`. Anywhere else, its page and its row would answer to
+    // different people.
+    if (current.value.kind === "row") {
+      const why = ["A row stays in its database"];
+      if (teamspaceId !== undefined) return validationError(requestId, { teamspaceId: why });
+      if (parentId !== undefined && parentId !== current.value.databaseId) return validationError(requestId, { parentId: why });
+    }
 
     if (coverFileId) {
       const file = await repo.getFile(orgId, coverFileId);
@@ -905,6 +913,7 @@ async function purgePage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
           "file.deleted",
           file,
           `Deleted file "${file.name}" with purged page`,
+          { teamspaceId: current.value.teamspaceId },
         ).catch(() => false);
       }
     }

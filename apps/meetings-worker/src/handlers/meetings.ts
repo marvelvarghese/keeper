@@ -14,7 +14,7 @@ import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type M
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseMeetingPublicId, pagePublicId, parsePagePublicId } from "../ids.js";
-import { canReadPage, createPage, filterReadable, trashPage } from "../pages-client.js";
+import { canEditPage, canReadPage, createPage, filterReadable, trashPage } from "../pages-client.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
 import { toPublicMeeting } from "../present.js";
 import { parseMeetingCalendarEvent } from "../calendar-event.js";
@@ -253,7 +253,7 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
 /**
  * KG-10: make the meeting `meetingId` on the existing page `pageId` (created
  * by the outbox's `page.create` just before). The actor must be allowed to
- * write meetings and update pages, and pages-worker must let the actor open
+ * write meetings and update pages, and pages-worker must let the actor edit
  * the page; otherwise 404, as for a page that does not exist. The page is
  * never trashed here: the client made it, and it holds the member's notes.
  */
@@ -268,9 +268,9 @@ async function attachMeeting(
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.write", "page.update"], requestId))) {
     return notFoundResponse(requestId);
   }
-  if (!(await canReadPage(bindings.pages, ctx.orgPublicId, pagePublicId(pageId), actor, requestId))) {
-    return notFoundResponse(requestId);
-  }
+  const editable = await canEditPage(bindings.pages, ctx.orgPublicId, pagePublicId(pageId), actor, requestId);
+  if (editable === null) return unavailable(requestId);
+  if (!editable) return notFoundResponse(requestId);
   return withRepository(bindings.db, requestId, async (repo) => {
     // Already made (by this same create, the first time it was sent)?
     const existing = await repo.getMeetingById(orgId, meetingId);

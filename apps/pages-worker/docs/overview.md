@@ -57,6 +57,12 @@ The section is the base of `src/access.ts`, under grants and restrictions:
 A page grant adds someone, a guest too; a restriction cuts a page off from the
 base. An API key is in no teamspace.
 
+A database's rows stay in it, and go where it goes. Events about a page of a
+closed or private teamspace carry its ids and none of its words
+(`src/unnamed-events.ts`), since workspace owners read the audit log. A list
+rollup leaves out rows of a closed or private teamspace its own database is not
+in. When the database cannot say who may open a page, the answer is 503.
+
 | Method and path | What it does | Who |
 |---|---|---|
 | `GET /teamspaces?all=1&archived=1` | the caller's, the open and the closed; `all` adds the private ones for workspace owners and admins (settings, not pages) | members |

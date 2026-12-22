@@ -103,6 +103,36 @@ export async function canReadPage(
   }
 }
 
+/**
+ * KT-2 review: may the actor edit the page? What writes to a meeting asks
+ * this: everyone in the workspace can open a page of an open teamspace, and
+ * only its people can change it. Null when pages-worker could not say. The
+ * level is asked, not `write`, which is false in the trash: a recording can
+ * still be stopped there.
+ */
+export async function canEditPage(
+  pages: Fetcher,
+  orgPublicId: string,
+  pagePublicId: string,
+  actor: ActorContext,
+  requestId: string,
+): Promise<boolean | null> {
+  try {
+    const response = await pages.fetch(pagesUrl(orgPublicId, `/${encodeURIComponent(pagePublicId)}/access`), {
+      method: "GET",
+      headers: actorHeaders(actor, requestId, false),
+    });
+    if (response.status !== 200) {
+      await response.body?.cancel().catch(() => undefined);
+      return response.status === 404 ? false : null;
+    }
+    const level = ((await response.json()) as { data?: { level?: unknown } }).data?.level;
+    return level === "edit" || level === "full";
+  } catch {
+    return null;
+  }
+}
+
 /** At most this many page ids in one question (pages-worker's own cap). */
 const READABLE_BATCH = 100;
 

@@ -15,12 +15,12 @@
 // relation links and files that point into the template's subtree point at
 // the copies; anything pointing outside it stays as it was.
 
+import { appendEventAboutPage, isUnnamed } from "../unnamed-events.js";
 import { COMPUTED_PROPERTY_TYPES, DERIVED_PROPERTY_TYPES, type PropertyFilterGroup, type PropertyValue, type ViewConfig } from "@saas/contracts/databases";
 import { FILE_URL_PREFIX, type PageBlockInput } from "@saas/contracts/pages";
 import { TEMPLATE_ERROR_CODES, TEMPLATE_FILE_BYTES_MAX, TEMPLATE_FILES_MAX, TEMPLATE_PAGES_MAX, TEMPLATE_TITLE_MAX, type PublicTemplate } from "@saas/contracts/templates";
 import { executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
 import { createDatabasesRepository, relations, type DbProperty, type DbView, type NewProperty, type NewView, type ValueWrite } from "@saas/db/databases";
-import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
 import type { Page, PagesRepository } from "@saas/db/pages";
 import { atLeast, resolveAccess, SUBTREE_MAX } from "../access.js";
@@ -379,7 +379,8 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
 
     const top = await repo.getPage(orgId, topId);
     if (!top.ok) return unavailable(requestId);
-    await appendTemplateEvent(executor, ctx, "template.used", top.value, `Created ${pageLabel(top.value)} from the template ${pageLabel(template.value)}`, {
+    const from = (await isUnnamed(executor, orgId, { teamspaceId: template.value.teamspaceId })) ? "a template in a teamspace" : `the template ${pageLabel(template.value)}`;
+    await appendTemplateEvent(executor, ctx, "template.used", top.value, `Created ${pageLabel(top.value)} from ${from}`, {
       templateId: pagePublicId(templateId),
       parentId: parent ? pagePublicId(parent) : null,
       copied: kept.length,
@@ -777,7 +778,7 @@ async function appendTemplateEvent(
   description: string,
   payload: Record<string, unknown>,
 ): Promise<boolean> {
-  const result = await createEventsRepository(executor).appendEventWithAudit({
+  const result = await appendEventAboutPage(executor, { teamspaceId: page.teamspaceId }, {
     event: {
       id: crypto.randomUUID(),
       type,

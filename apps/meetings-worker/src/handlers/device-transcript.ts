@@ -148,7 +148,7 @@ export async function handlePutDeviceTranscript(ctx: RouteContext, meetingId: Uu
   const { durationMs, segments } = parsed;
 
   return withRepository(bindings.db, requestId, async (repo) => {
-    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId);
+    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "write");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
 
