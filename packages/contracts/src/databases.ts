@@ -74,6 +74,61 @@ export interface PropertyConfig {
   side?: "forward" | "reverse";
   /** relation: how many rows one row may link to (the forward side). */
   limit?: "one" | "many";
+  /** rollup: the relation property on this database it reads through, `prop_…`. */
+  relationPropertyId?: string;
+  /** rollup: the property of the related rows it reads, `prop_…`, or `title`. */
+  targetPropertyId?: string;
+  /** rollup: what it calculates. */
+  fn?: RollupFunction;
+  /** formula: its source text. */
+  source?: string;
+  /** rollup and formula: the type of the value (set by the server). */
+  resultType?: FormulaResultType;
+  /** formula: reads now() or today() (or a formula that does): never stored, never sorted or filtered on. */
+  volatile?: boolean;
+  /** formula: the properties it reads, `prop_…` (or `title`). */
+  dependsOn?: string[];
+}
+
+/** KA-3: what a rollup calculates over the related rows' values (design §1.1). */
+export const ROLLUP_FUNCTIONS = [
+  "count",
+  "count_values",
+  "count_unique",
+  "count_empty",
+  "count_not_empty",
+  "percent_empty",
+  "percent_not_empty",
+  "sum",
+  "average",
+  "median",
+  "min",
+  "max",
+  "range",
+  "earliest",
+  "latest",
+  "date_range",
+  "checked",
+  "unchecked",
+  "percent_checked",
+  "show_original",
+  "show_unique",
+] as const;
+export type RollupFunction = (typeof ROLLUP_FUNCTIONS)[number];
+
+/** KA-3: the stored type of a rollup's or formula's value. */
+export type FormulaResultType = "number" | "text" | "boolean" | "date" | "list";
+
+/** `POST …/formulas/check` (KA-3). */
+export interface CheckFormulaRequest {
+  databaseId: string;
+  source: string;
+}
+export interface CheckFormulaResponse {
+  resultType: FormulaResultType | null;
+  volatile: boolean;
+  dependsOn: string[];
+  error: { code: string; message: string; at: number } | null;
 }
 
 /** KA-2: `POST …/properties` with type relation takes this config. */
@@ -167,6 +222,10 @@ export interface PublicRow {
   values: Record<string, PropertyValue>;
   /** KA-2: per relation property, how many links the row has and how many of those shown are hidden from the caller. */
   relations?: Record<string, RelationSummary>;
+  /** KA-3: per rollup or formula property, why its value is empty (a formula error code). */
+  errors?: Record<string, string>;
+  /** KA-3: rollup and formula properties whose value is waiting to be recomputed. */
+  stale?: string[];
 }
 
 export interface RelationSummary {

@@ -1027,6 +1027,15 @@ describe("relation routes (KA-2)", () => {
   });
 });
 
+// KA-3: the formula check answers through the edge, and only it.
+describe("formula check route (KA-3)", () => {
+  const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
+  it("is a pages route, anchored", () => {
+    expect(isPagesRoute(`${org}/formulas/check`)).toBe(true);
+    for (const path of [`${org}/formulas`, `${org}/formulas/check/x`, `${org}/formulas/other`]) expect(isPagesRoute(path)).toBe(false);
+  });
+});
+
 // KS-2: search and backlinks answer through the edge; nothing else under them.
 describe("search and backlinks routes (KS-2)", () => {
   const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
