@@ -196,7 +196,10 @@ export function projectBlocks(document: unknown): BlockRow[] {
         text:
           block.type === "equation" && typeof baseProps.latex === "string"
             ? baseProps.latex
-            : inlineText(block.content),
+            : // KB-5: an embed reads as its title and link, so search finds it.
+              block.type === "embed"
+              ? [baseProps.title, baseProps.url].filter((v) => typeof v === "string" && v.length > 0).join(" ")
+              : inlineText(block.content),
       });
       visit(block.children, id, depth + 1);
     }

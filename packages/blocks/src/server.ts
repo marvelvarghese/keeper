@@ -11,6 +11,7 @@ import {
   COLUMN_BLOCK_CONFIG,
   COLUMN_LIST_BLOCK_CONFIG,
   DATABASE_BLOCK_CONFIG,
+  EMBED_BLOCK_CONFIG,
   EQUATION_BLOCK_CONFIG,
   INLINE_EQUATION_INLINE_CONFIG,
   SYNCED_BLOCK_CONFIG,
@@ -46,6 +47,10 @@ const inlineEquationServerSpec = createInlineContentSpec(INLINE_EQUATION_INLINE_
   render: stubRender,
 });
 
+const embedServerSpec = createBlockSpec(EMBED_BLOCK_CONFIG, {
+  render: stubRender,
+});
+
 const syncedBlockServerSpec = createBlockSpec(SYNCED_BLOCK_CONFIG, {
   render: stubRender,
 });
@@ -78,6 +83,7 @@ const customBlockSpecs = {
   callout: calloutServerSpec(),
   bookmark: bookmarkServerSpec(),
   database: databaseServerSpec(),
+  embed: embedServerSpec(),
   equation: equationServerSpec(),
   syncedBlock: syncedBlockServerSpec(),
   tableOfContents: tableOfContentsServerSpec(),
