@@ -751,3 +751,41 @@ export interface SearchPagesResponse {
 export interface BacklinksResponse {
   pages: PublicPage[];
 }
+
+// ── Synced blocks (keeper-blocks KB-4) ───────────────────────
+
+/** `POST …/synced-blocks`: make a synced block on a page (edit access to it needed). */
+export interface CreateSyncedBlockRequest {
+  /** The page it is made on (`pg_…`); its access is where the block's starts. */
+  originPageId: string;
+  /** Its first content; one empty paragraph when absent. At most 200 blocks. */
+  blocks?: PageBlockInput[];
+}
+
+export interface PublicSyncedBlock {
+  /** `syn_<32 hex>`: the `syncedId` prop of every `syncedBlock` that shows it. */
+  id: string;
+  originPageId: string;
+  createdAt: string;
+}
+
+export interface CreateSyncedBlockResponse {
+  syncedBlock: PublicSyncedBlock;
+}
+
+/**
+ * `GET …/synced-blocks/{id}`: the block and the live pages showing it that
+ * the caller may open (no others are named). 404 when they may open none.
+ */
+export interface GetSyncedBlockResponse {
+  syncedBlock: PublicSyncedBlock;
+  pages: Array<{ id: string; title: string; icon: string | null }>;
+  /** Whether the caller may edit its content (edit access to one of those pages). */
+  canEdit: boolean;
+}
+
+/** `GET …/synced-blocks/{id}/doc` answers as a page's document does. */
+export type GetSyncedDocResponse = GetPageDocResponse;
+/** `POST …/synced-blocks/{id}/doc` takes and answers what a page's document save does (no `checkpoint`). */
+export type MergeSyncedDocRequest = Omit<MergePageDocRequest, "checkpoint">;
+export type MergeSyncedDocResponse = MergePageDocResponse;

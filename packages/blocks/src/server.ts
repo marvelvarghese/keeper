@@ -13,6 +13,7 @@ import {
   DATABASE_BLOCK_CONFIG,
   EQUATION_BLOCK_CONFIG,
   INLINE_EQUATION_INLINE_CONFIG,
+  SYNCED_BLOCK_CONFIG,
   TABLE_OF_CONTENTS_BLOCK_CONFIG,
   MENTION_INLINE_CONFIG,
   PAGE_LINK_INLINE_CONFIG,
@@ -45,6 +46,10 @@ const inlineEquationServerSpec = createInlineContentSpec(INLINE_EQUATION_INLINE_
   render: stubRender,
 });
 
+const syncedBlockServerSpec = createBlockSpec(SYNCED_BLOCK_CONFIG, {
+  render: stubRender,
+});
+
 const tableOfContentsServerSpec = createBlockSpec(TABLE_OF_CONTENTS_BLOCK_CONFIG, {
   render: stubRender,
 });
@@ -74,6 +79,7 @@ const customBlockSpecs = {
   bookmark: bookmarkServerSpec(),
   database: databaseServerSpec(),
   equation: equationServerSpec(),
+  syncedBlock: syncedBlockServerSpec(),
   tableOfContents: tableOfContentsServerSpec(),
 } satisfies Record<KeeperCustomBlockType, unknown>;
 

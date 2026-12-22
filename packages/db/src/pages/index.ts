@@ -36,3 +36,12 @@ export { createCommentsRepository } from "./comments.js";
 
 export type { InboxFilter, InboxItem, InboxKind, InboxRepository, NewInboxItem } from "./inbox.js";
 export { createInboxRepository } from "./inbox.js";
+
+export type { SaveSyncedDocInput, StoredSyncedDoc, SyncedBlock, SyncedRef, SyncedRepository } from "./synced.js";
+export {
+  SYNCED_ORPHAN_TTL_MS,
+  SYNCED_VERSION_INTERVAL_MS,
+  SYNCED_VERSION_RETENTION,
+  createSyncedRepository,
+  syncedRefStatements,
+} from "./synced.js";

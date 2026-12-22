@@ -354,5 +354,14 @@ export const manifest: MigrationManifest = {
       description:
         "Page access beyond the workspace rule: grants to members, guests and the workspace (kp_page_grants), restrictions that stop inheritance (kp_page_restrictions), and public links (kp_public_links) (keeper-sharing KS-4)",
     },
+    {
+      id: "420_blocks_synced",
+      context: "pages",
+      path: "420_blocks_synced/up.sql",
+      checksum:
+        "313224fd906de0ca96fff2974ad6bddd17af8701e1556b18f809cdae8a0b97f4",
+      description:
+        "Synced blocks: one document shown on several pages (kp_synced_blocks) and the pages that show it (kp_synced_refs) (keeper-blocks KB-4)",
+    },
   ],
 };

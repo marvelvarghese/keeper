@@ -85,3 +85,12 @@ export function parseViewPublicId(publicId: string): Uuid | null {
 export function newOptionId(): string {
   return `opt_${crypto.randomUUID().replace(/-/g, "")}`;
 }
+
+/** A synced block's public id: `syn_<32 hex>` (KB-4). */
+export function syncedPublicId(uuid: string): string {
+  return `syn_${uuidToHex(uuid)}`;
+}
+
+export function parseSyncedPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "syn");
+}

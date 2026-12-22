@@ -25,6 +25,7 @@ import { rebuildLinkStatements } from "@saas/db/pages";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { versionPublicId } from "../ids.js";
 import { roomBroadcast } from "../room-broadcast.js";
+import { syncedReferenceCheck } from "../synced-access.js";
 import { emailMentions, mentionRecipients } from "./inbox.js";
 import { toPublicBlock } from "../present.js";
 import {
@@ -38,11 +39,11 @@ import {
 
 // base64 grows bytes by 4/3; anything longer than this cannot decode to an
 // update within the document limit, so it is refused before it is decoded.
-const MAX_UPDATE_BASE64_CHARS = Math.ceil(PAGE_DOC_MAX_BYTES / 3) * 4;
+export const MAX_UPDATE_BASE64_CHARS = Math.ceil(PAGE_DOC_MAX_BYTES / 3) * 4;
 // The JSON body carries the update and a small state vector.
-const MAX_BODY_BYTES = MAX_UPDATE_BASE64_CHARS + 262_144;
+export const MAX_BODY_BYTES = MAX_UPDATE_BASE64_CHARS + 262_144;
 
-function docTooLarge(requestId: string): Response {
+export function docTooLarge(requestId: string): Response {
   return errorResponse(
     PAGE_ERROR_CODES.DOC_TOO_LARGE,
     `The document would exceed ${PAGE_DOC_MAX_BYTES} bytes`,
@@ -230,6 +231,7 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
       {
         repo,
         onApplied: roomBroadcast(ctx),
+        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId),
         mentionRecipients: mentionRecipients(ctx, pageId),
         onMentionItems: emailMentions(ctx, pageId),
         // KC-13: a save the person asked for makes its own checkpoint.
@@ -316,11 +318,11 @@ export async function handleGetContent(ctx: RouteContext, pageId: Uuid): Promise
   });
 }
 
-const BLOCK_WRITE_MAX_BYTES = 262_144;
+export const BLOCK_WRITE_MAX_BYTES = 262_144;
 const BLOCK_WRITE_MAX_COUNT = 200;
 const BLOCK_WRITE_MAX_DEPTH = 20;
 
-function validateBlockTree(
+export function validateBlockTree(
   nodes: unknown[],
   depth: number,
   counter: { count: number },
@@ -410,7 +412,8 @@ export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promi
     const res = await appendBlocks(
       executor,
       { orgId, pageId, blocks: body.blocks as PageBlockInput[], afterBlockId, replaceBlockIds, actor: mergeActor },
-      { repo, onApplied: roomBroadcast(ctx), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
+      { repo, onApplied: roomBroadcast(ctx),
+        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     const versionId = res.value.versionId ? versionPublicId(res.value.versionId) : null;
@@ -453,7 +456,8 @@ export async function handleUpdateBlock(
     const res = await replaceBlock(
       executor,
       { orgId, pageId, blockId, block: read.value.block as PageBlockInput, actor: mergeActor },
-      { repo, onApplied: roomBroadcast(ctx), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
+      { repo, onApplied: roomBroadcast(ctx),
+        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     return successResponse({ seq: res.value.seq }, requestId);
@@ -484,7 +488,7 @@ export async function handleDeleteBlock(
     const res = await deleteBlock(
       executor,
       { orgId, pageId, blockId, actor: mergeActor },
-      { repo, onApplied: roomBroadcast(ctx) },
+      { repo, onApplied: roomBroadcast(ctx), syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     return successResponse({ seq: res.value.seq }, requestId);

@@ -27,12 +27,15 @@ import type { SqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import {
   createPagesRepository,
+  createSyncedRepository,
   type BlockRow,
   type PagesRepository,
   type SaveDocVersionInput,
+  type SyncedRef,
 } from "@saas/db/pages";
+import { uuidFromPublicId } from "@saas/db/ids";
 import { base64ToBytes, bytesToBase64 } from "../base64.js";
-import { pagePublicId } from "../ids.js";
+import { pagePublicId, syncedPublicId } from "../ids.js";
 import { getEditor, type DocEditor } from "./editor.js";
 import { projectBlocks } from "./project.js";
 
@@ -139,6 +142,13 @@ export interface MergeOptions {
   /** KC-13: the person asked to save (Cmd-S): write a checkpoint of its own. */
   checkpoint?: boolean | undefined;
   /**
+   * KB-4: of the synced blocks a page newly shows, those the actor may
+   * reference (pages-worker's `syncedReferenceCheck`). A reference the page
+   * already held is kept without asking; without this option, a new one is
+   * not recorded (the block then shows "No access" to everyone).
+   */
+  syncedReferences?: ((syncedIds: Uuid[]) => Promise<Set<string>>) | undefined;
+  /**
    * KC-9: given the people this merge newly mentions, answers those who get
    * an inbox item (not the actor; able to read the page). Without it no
    * mention items are written.
@@ -158,7 +168,7 @@ export interface MergeOptions {
 
 /**
  * The lowest editor schema version that can hold this content without loss:
- * 5 once a page holds a block or inline equation (KB-3), 4 once it holds
+ * 6 once a page holds a synced block (KB-4), 5 once a page holds a block or inline equation (KB-3), 4 once it holds
  * columns or a table of contents (KB-2), 3 once it holds
  * an inline database (KD-10), 2 once a block mentions a
  * person (KC-8, the `mention` inline type), else 1. A write that names no version of its own (an agent, Enhance, a restore,
@@ -167,6 +177,7 @@ export interface MergeOptions {
  * version, as KB-1 decided.
  */
 export function requiredSchemaVersion(blocks: readonly BlockRow[]): number {
+  if (blocks.some((b) => b.type === "syncedBlock")) return 6;
   if (blocks.some((b) => b.type === "equation" || (typeof b.props?.inlineEquations === "number" && b.props.inlineEquations > 0))) return 5;
   if (blocks.some((b) => b.type === "columnList" || b.type === "column" || b.type === "tableOfContents")) return 4;
   if (blocks.some((b) => b.type === "database")) return 3;
@@ -271,6 +282,39 @@ export function projectState(editor: DocEditor, state: Uint8Array): BlockRow[] {
  * An update that changes nothing (a replay, an idle autosave) writes nothing
  * and returns the current `seq`.
  */
+/** The synced id a `syncedBlock` row names, as a UUID, or null for an empty or malformed one. */
+export function syncedIdOf(block: BlockRow): Uuid | null {
+  const raw = block.props?.syncedId;
+  return typeof raw === "string" && raw.length > 0 ? (uuidFromPublicId(raw, "syn") as Uuid | null) : null;
+}
+
+/**
+ * The references a page's projection makes to synced blocks: those it held
+ * already, and new ones the actor may reference. Null when the stored
+ * references cannot be read.
+ */
+async function pageSyncedRefs(
+  db: SqlExecutor,
+  orgId: Uuid,
+  pageId: Uuid,
+  blocks: readonly BlockRow[],
+  allowNew: MergeOptions["syncedReferences"],
+): Promise<SyncedRef[] | null> {
+  const wanted: SyncedRef[] = [];
+  for (const b of blocks) {
+    if (b.type !== "syncedBlock") continue;
+    const syncedId = syncedIdOf(b);
+    if (syncedId) wanted.push({ syncedId, blockId: b.id });
+  }
+  if (wanted.length === 0) return [];
+  const held = await createSyncedRepository(db).refsOfPage(orgId, pageId);
+  if (!held.ok) return null;
+  const known = new Set<string>(held.value);
+  const fresh = [...new Set(wanted.map((r) => r.syncedId).filter((id) => !known.has(id)))];
+  const allowed = fresh.length > 0 && allowNew ? await allowNew(fresh) : new Set<string>();
+  return wanted.filter((r) => known.has(r.syncedId) || allowed.has(r.syncedId));
+}
+
 export async function mergeUpdate(
   db: SqlExecutor,
   input: MergeUpdateInput,
@@ -376,6 +420,10 @@ export async function mergeUpdate(
       }
     }
 
+    // KB-4: the synced blocks the page shows, for kp_synced_refs.
+    const syncedRefs = await pageSyncedRefs(db, input.orgId, input.pageId, blocks, options.syncedReferences);
+    if (!syncedRefs) return { ok: false, error: "internal" };
+
     const mentionInbox = options.mentionRecipients
       ? await newMentionItems(repo, input.orgId, input.pageId, blocks, options.mentionRecipients)
       : [];
@@ -385,6 +433,7 @@ export async function mergeUpdate(
       pageId: input.pageId,
       expectedSeq: stored.value.seq,
       ...(mentionInbox.length > 0 ? { mentionInbox } : {}),
+      syncedRefs,
       stateB64: bytesToBase64(after),
       blocks,
       actor: effectiveActor,
@@ -422,6 +471,135 @@ export async function mergeUpdate(
   }
 
   return { ok: false, error: "conflict" };
+}
+
+// ── Synced documents (KB-4) ──────────────────────────────────
+
+export interface MergeSyncedInput {
+  orgId: Uuid;
+  syncedId: Uuid;
+  update: Uint8Array;
+  stateVector?: Uint8Array | undefined;
+  actor: MergeActor;
+  /** As for a page (KB-1): an app older than the document may not write it. */
+  clientSchemaVersion?: number | undefined;
+}
+
+/**
+ * Merge an update into a synced block's document: the same rules as
+ * `mergeUpdate` (an optimistic seq, the projection in the same batch, the
+ * schema guard), with the existence check against kp_synced_blocks instead
+ * of kp_pages, a version at most every ten minutes, and nothing a page has
+ * (mentions, search, links, references). Access is the caller's to check.
+ */
+export async function mergeSyncedUpdate(
+  db: SqlExecutor,
+  input: MergeSyncedInput,
+  options: Pick<MergeOptions, "now"> = {},
+): Promise<MergeResult<MergedDoc>> {
+  if (input.update.length > PAGE_DOC_MAX_BYTES) return { ok: false, error: "doc_too_large" };
+  const synced = createSyncedRepository(db);
+  const clock = options.now ?? (() => new Date());
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const stored = await synced.getDoc(input.orgId, input.syncedId);
+    if (!stored.ok) return { ok: false, error: stored.error.kind === "not_found" ? "not_found" : "internal" };
+    if (input.clientSchemaVersion !== undefined && input.clientSchemaVersion < stored.value.schemaVersion) {
+      return { ok: false, error: "schema_too_new", schemaVersion: stored.value.schemaVersion };
+    }
+    const doc = docFromState(stored.value.stateB64);
+    if (!doc) return { ok: false, error: "internal" };
+    const before = Y.encodeStateAsUpdate(doc);
+    try {
+      Y.applyUpdate(doc, input.update);
+    } catch {
+      return { ok: false, error: "invalid_update" };
+    }
+    const after = Y.encodeStateAsUpdate(doc);
+    let diff: Uint8Array;
+    try {
+      diff = input.stateVector ? Y.encodeStateAsUpdate(doc, input.stateVector) : after;
+    } catch {
+      return { ok: false, error: "invalid_state_vector" };
+    }
+    if (sameBytes(before, after)) return { ok: true, value: { seq: stored.value.seq, update: diff, versionId: null } };
+    if (after.length > PAGE_DOC_MAX_BYTES) return { ok: false, error: "doc_too_large" };
+
+    let editor: DocEditor;
+    try {
+      editor = await getEditor();
+    } catch {
+      return { ok: false, error: "internal" };
+    }
+    let blocks: BlockRow[];
+    try {
+      blocks = projectState(editor, after);
+    } catch {
+      return { ok: false, error: "invalid_update" };
+    }
+    const isAgent = Boolean(input.actor.agentConnectionId);
+    const saved = await synced.saveDoc({
+      orgId: input.orgId,
+      syncedId: input.syncedId,
+      expectedSeq: stored.value.seq,
+      stateB64: bytesToBase64(after),
+      blocks,
+      actor: input.actor.agentConnectionId ?? input.actor.subjectId,
+      actorType: isAgent ? "agent" : input.actor.subjectType,
+      now: clock(),
+      schemaVersion: Math.max(input.clientSchemaVersion ?? 1, requiredSchemaVersion(blocks)),
+    });
+    if (saved.ok) return { ok: true, value: { seq: saved.value.seq, update: diff, versionId: null } };
+    if (saved.error.kind === "too_large") return { ok: false, error: "doc_too_large" };
+    if (saved.error.kind !== "conflict") return { ok: false, error: "internal" };
+  }
+  return { ok: false, error: "conflict" };
+}
+
+/**
+ * A synced block's first document: the given blocks, or the deterministic
+ * seed (one empty paragraph) when there are none. Written by the create
+ * route before it answers, so every reader starts from the same root.
+ */
+export async function firstSyncedUpdate(syncedId: Uuid, blocks: PageBlockInput[]): Promise<Uint8Array> {
+  const editor = await getEditor();
+  if (blocks.length === 0) {
+    const { seedUpdateForPage } = await import("@saas/blocks/seed");
+    return seedUpdateForPage(syncedPublicId(syncedId));
+  }
+  const doc = new Y.Doc();
+  editor.blocksToYXmlFragment(blocks, doc.getXmlFragment(PAGE_DOC_FRAGMENT));
+  return Y.encodeStateAsUpdate(doc);
+}
+
+/** A synced document's state and seq (no copy is converted: see the module comment). */
+export async function loadSyncedDoc(
+  db: SqlExecutor,
+  input: { orgId: Uuid; syncedId: Uuid },
+): Promise<MergeResult<{ state: Uint8Array; seq: number; schemaVersion: number }>> {
+  const stored = await createSyncedRepository(db).getDoc(input.orgId, input.syncedId);
+  if (!stored.ok) return { ok: false, error: stored.error.kind === "not_found" ? "not_found" : "internal" };
+  const doc = docFromState(stored.value.stateB64);
+  if (!doc) return { ok: false, error: "internal" };
+  return { ok: true, value: { state: Y.encodeStateAsUpdate(doc), seq: stored.value.seq, schemaVersion: stored.value.schemaVersion } };
+}
+
+/** A synced document as BlockNote blocks, read from a copy (for get_page). */
+export async function readSyncedBlocks(
+  db: SqlExecutor,
+  input: { orgId: Uuid; syncedId: Uuid },
+): Promise<MergeResult<unknown[]>> {
+  const loaded = await loadSyncedDoc(db, input);
+  if (!loaded.ok) return loaded;
+  if (loaded.value.seq === 0) return { ok: true, value: [] };
+  try {
+    const editor = await getEditor();
+    const copy = new Y.Doc();
+    Y.applyUpdate(copy, loaded.value.state);
+    return { ok: true, value: editor.yXmlFragmentToBlocks(copy.getXmlFragment(PAGE_DOC_FRAGMENT)) };
+  } catch {
+    return { ok: false, error: "internal" };
+  }
 }
 
 /**

@@ -37,6 +37,7 @@ import { handleCreateComment, handleDeleteComment, handleListComments, handleUpd
 import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
+import { handleCreateSyncedBlock, handleGetSyncedBlock, handleGetSyncedDoc, handleMergeSyncedDoc } from "./handlers/synced.js";
 import {
   handleCreateProperty,
   handleCreateRow,
@@ -74,6 +75,7 @@ import {
   generateRequestId,
   parseAgentConnectionPublicId,
   parseFilePublicId,
+  parseSyncedPublicId,
   parseOrgPublicId,
   parsePagePublicId,
 } from "./ids.js";
@@ -196,7 +198,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|synced-blocks)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -204,6 +206,7 @@ type PageBlockHandler = (ctx: RouteContext, pageId: Uuid, blockId: string) => Pr
 type FileHandler = (ctx: RouteContext, fileId: Uuid) => Promise<Response>;
 type AgentConnectionHandler = (ctx: RouteContext, connectionId: Uuid) => Promise<Response>;
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
+type SyncedHandler = (ctx: RouteContext, syncedId: Uuid) => Promise<Response>;
 
 const PAGES: Partial<Record<Method, CollectionHandler>> = {
   POST: handleCreatePage,
@@ -256,6 +259,10 @@ const RECENTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListRec
 // KS-2: full-text search, and the pages that link to a page.
 const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch };
 const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBacklinks };
+// KB-4: synced blocks.
+const SYNCED_BLOCKS: Partial<Record<Method, CollectionHandler>> = { POST: handleCreateSyncedBlock };
+const SYNCED_BLOCK: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSyncedBlock };
+const SYNCED_DOC: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSyncedDoc, POST: handleMergeSyncedDoc };
 const AGENT_CONNECTIONS: Partial<Record<Method, CollectionHandler>> = {
   GET: handleListAgentConnections,
   POST: handleCreateAgentConnection,
@@ -270,6 +277,7 @@ interface Matched {
   pageBlock?: { handlers: Partial<Record<Method, PageBlockHandler>>; publicId: string; blockId: string };
   file?: { handlers: Partial<Record<Method, FileHandler>>; publicId: string };
   agentConnection?: { handlers: Partial<Record<Method, AgentConnectionHandler>>; publicId: string };
+  synced?: { handlers: Partial<Record<Method, SyncedHandler>>; publicId: string };
 }
 
 function match(resource: string, rest: string | undefined): Matched | null {
@@ -338,6 +346,12 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "favorites") {
     if (first === undefined) return { collection: FAVORITES };
     if (second === undefined) return { page: { handlers: FAVORITE, publicId: first } };
+    return null;
+  }
+  if (resource === "synced-blocks") {
+    if (first === undefined) return { collection: SYNCED_BLOCKS };
+    if (second === undefined) return { synced: { handlers: SYNCED_BLOCK, publicId: first } };
+    if (second === "doc" && third === undefined) return { synced: { handlers: SYNCED_DOC, publicId: first } };
     return null;
   }
   if (resource === "agent-connections") {
@@ -437,6 +451,19 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       const connectionId = parseAgentConnectionPublicId(publicId);
       if (!connectionId) return pageNotFound(requestId);
       return await handler({ request, env, requestId, actor, orgId, execution }, connectionId);
+    }
+
+    if (matched.synced) {
+      const { handlers, publicId } = matched.synced;
+      const handler = handlers[method];
+      if (!handler) return methodNotAllowed(requestId);
+      const baseActor = resolveActor(request);
+      if (!baseActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const actor = await attachAgentContext(request, env, orgId, baseActor, resource, requestId);
+      if (actor instanceof Response) return actor;
+      const syncedId = parseSyncedPublicId(publicId);
+      if (!syncedId) return errorResponse("not_found", "Not found", 404, requestId);
+      return await handler({ request, env, requestId, actor, orgId, execution }, syncedId);
     }
 
     if (matched.pageBlock) {
