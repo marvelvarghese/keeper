@@ -39,6 +39,9 @@ export const qk = {
     ["pages", orgId, "library", sort, mine ? "mine" : "all", section] as const,
   agents: (orgId: string) => ["agents", orgId] as const,
   apiKeys: (orgId: string) => ["api-keys", orgId] as const,
+  webhooks: (orgId: string) => ["webhooks", orgId] as const,
+  webhookSubscriptions: (orgId: string, endpointId: string) => ["webhooks", orgId, endpointId, "subscriptions"] as const,
+  webhookDeliveries: (orgId: string, endpointId: string) => ["webhooks", orgId, endpointId, "deliveries"] as const,
   /** KR-5: the signed-in member's imports in a workspace. */
   imports: (orgId: string) => ["imports", orgId] as const,
   /** Everything about a workspace's meetings (KG-5). */

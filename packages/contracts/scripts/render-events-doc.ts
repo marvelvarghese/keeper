@@ -1,7 +1,9 @@
 // The text of docs/api/events.md, from the catalogue in src/keeper-events.ts.
-const code = (names) => names.map((n) => `\`${n}\``).join(", ");
+import type * as Catalogue from "../src/keeper-events.ts";
 
-export function renderEventsDoc({ KEEPER_EVENTS, KEEPER_EVENT_AREAS, KEEPER_EVENT_AREA_DATA }) {
+const code = (names: readonly string[]): string => names.map((n) => `\`${n}\``).join(", ");
+
+export function renderEventsDoc({ KEEPER_EVENTS, KEEPER_EVENT_AREAS, KEEPER_EVENT_AREA_DATA }: typeof Catalogue): string {
   const out = [
     "<!-- Generated from packages/contracts/src/keeper-events.ts by `pnpm --filter @saas/contracts events-doc`. Do not edit. -->",
     "",
@@ -15,7 +17,7 @@ export function renderEventsDoc({ KEEPER_EVENTS, KEEPER_EVENT_AREAS, KEEPER_EVEN
     "a page that is restricted, or under one that is, `title`, a file's `name` and",
     "a row's `changes` are null.",
   ];
-  for (const [area, label] of Object.entries(KEEPER_EVENT_AREAS)) {
+  for (const [area, label] of Object.entries(KEEPER_EVENT_AREAS) as Array<[Catalogue.KeeperEventArea, string]>) {
     out.push("", `## ${label}`, "", `Each carries ${code(KEEPER_EVENT_AREA_DATA[area])}.`, "", "| Type | When | Also carries |", "|---|---|---|");
     for (const e of KEEPER_EVENTS.filter((x) => x.type.startsWith(`${area}.`))) {
       out.push(`| \`${e.type}\` | ${e.when} | ${code(e.data)} |`);

@@ -53,6 +53,7 @@ import {
   unavailable,
   withDatabase,
   type RouteContext,
+  isHiddenFromWorkspace,
 } from "./shared.js";
 
 // ── Marking ──────────────────────────────────────────────────

@@ -1,6 +1,8 @@
+import type { PropertyType, PropertyValue } from "@saas/contracts/databases";
 import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import { PAGE_ERROR_CODES, PAGE_JSON_BODY_MAX_BYTES } from "@saas/contracts/pages";
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
+import type { ValueWrite } from "@saas/db/databases";
 import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PageFile, type PagesRepository } from "@saas/db/pages";
@@ -10,7 +12,7 @@ import { effectiveActorId, effectiveActorType } from "../agent-scope.js";
 import type { Env } from "../env.js";
 import { createR2FileStore, type FileStore } from "../files/store.js";
 import { errorResponse, validationError } from "../http.js";
-import { filePublicId, orgPublicId, pagePublicId } from "../ids.js";
+import { filePublicId, orgPublicId, pagePublicId, propertyPublicId } from "../ids.js";
 
 /** What the router hands every organization-scoped handler. */
 export interface RouteContext {
@@ -192,6 +194,65 @@ export async function appendPageEvent(
     },
   });
   return result.ok;
+}
+
+/** Property types whose old and new values `database.row.updated` carries: choices, never text. */
+const CHOICE_TYPES: ReadonlySet<PropertyType> = new Set(["select", "status", "checkbox", "date", "person"]);
+
+export interface RowChange {
+  property: { id: string; type: PropertyType };
+  from: PropertyValue;
+  to: PropertyValue;
+}
+
+/** The writes that change something, against the row's values before them (KU-3). */
+export function changedValues(before: ReadonlyMap<string, PropertyValue> | undefined, writes: readonly ValueWrite[]): RowChange[] {
+  const out: RowChange[] = [];
+  for (const { property, value } of writes) {
+    const from = before?.get(property.id) ?? null;
+    if (JSON.stringify(from) !== JSON.stringify(value)) out.push({ property, from, to: value });
+  }
+  return out;
+}
+
+/**
+ * KU-3: a row's values changed. An event for webhooks, with no audit entry:
+ * people edit cells all day, and the audit log is for what shapes the
+ * workspace. Never fails the write it reports.
+ */
+export async function appendRowUpdated(executor: SqlExecutor, ctx: RouteContext, row: Page, changes: readonly RowChange[], linked: readonly string[] = []): Promise<void> {
+  if (changes.length === 0 && linked.length === 0) return;
+  const hidden = await isHiddenFromWorkspace(executor, ctx.orgId, row.id);
+  const type: KeeperEventType = "database.row.updated";
+  await createEventsRepository(executor)
+    .appendEvent({
+      id: crypto.randomUUID(),
+      type,
+      version: 1,
+      source: "pages-worker",
+      occurredAt: new Date(),
+      actorType: effectiveActorType(ctx.actor),
+      actorId: effectiveActorId(ctx.actor),
+      orgId: ctx.orgId,
+      subjectKind: "page",
+      subjectId: row.id,
+      subjectName: row.title || "Untitled",
+      requestId: ctx.requestId,
+      payload: {
+        pageId: pagePublicId(row.id),
+        rowId: pagePublicId(row.id),
+        orgId: orgPublicId(ctx.orgId),
+        title: hidden ? null : row.title,
+        databaseId: row.databaseId ? pagePublicId(row.databaseId) : null,
+        changedPropertyIds: [...changes.map((c) => c.property.id), ...linked].map(propertyPublicId),
+        changes: hidden
+          ? null
+          : Object.fromEntries(
+              changes.filter((c) => CHOICE_TYPES.has(c.property.type)).map((c) => [propertyPublicId(c.property.id), { from: c.from, to: c.to }]),
+            ),
+      },
+    })
+    .catch(() => undefined);
 }
 
 export function pageLabel(page: Page): string {

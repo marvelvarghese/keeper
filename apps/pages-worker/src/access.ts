@@ -18,7 +18,7 @@
 // `isAllowed` always decided it: purge → full, update → edit, comment →
 // comment, read → view.
 
-import { createSqlExecutor } from "@saas/db/d1";
+import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import type { ActorContext, PageRouteEnv } from "./authz.js";
 import { fetchAuthorizationContext } from "./membership-client.js";

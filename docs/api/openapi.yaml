@@ -802,7 +802,7 @@ paths:
       tags: [Webhooks]
       operationId: createWebhookEndpoint
       summary: Add an endpoint
-      description: Webhooks need an owner or admin. Rotate its secret once to read one, then subscribe it to events.
+      description: Webhooks need an owner or admin. The signing secret is in this answer and nowhere else. Then subscribe the endpoint to events.
       requestBody:
         required: true
         content:
@@ -882,7 +882,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [endpointId, eventType], properties: { endpointId: { type: string }, eventType: { type: string, examples: [page.created] } } }
+            schema: { type: object, required: [endpointId, eventType], properties: { endpointId: { type: string }, eventType: { type: string, description: "One type, an area as `page.*`, or `*`", examples: [page.created] } } }
       responses: { "201": { $ref: "#/components/responses/Done" }, "404": { $ref: "#/components/responses/NotFound" }, "422": { $ref: "#/components/responses/Invalid" } }
 
   /v1/organizations/{org}/webhooks/subscriptions/{subscription}:

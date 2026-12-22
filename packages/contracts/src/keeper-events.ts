@@ -65,9 +65,9 @@ export const KEEPER_EVENTS = [
   { type: "file.deleted", when: "A file was deleted with its page", data: [] },
   { type: "template.marked", when: "A page became a template", data: [] },
   { type: "template.unmarked", when: "A page stopped being a template", data: [] },
-  { type: "template.used", when: "A page was made from a template", data: ["templateId", "pages"] },
+  { type: "template.used", when: "A page was made from a template", data: ["templateId", "parentId", "copied"] },
   { type: "import.started", when: "An import started", data: [] },
-  { type: "import.finished", when: "An import finished or failed", data: ["status"] },
+  { type: "import.finished", when: "An import finished or failed", data: ["state", "total", "errorCount", "reason"] },
   { type: "agent.connected", when: "An agent was connected", data: [] },
   { type: "agent.revoked", when: "An agent's connection was revoked", data: [] },
 ] as const satisfies readonly KeeperEvent[];

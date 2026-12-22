@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KU1 — the public API and webhooks | KU-1 and KU-2 built | #171 |
+| KU1 — the public API and webhooks | Built | #171, #173, KU-3 |
 | KU2 — database automations | | |
 | KU3 — integrations and the web clipper | | |
 
@@ -65,12 +65,31 @@ connection releases its installation. The App
   the members and invitations routes, so the owner-key rule alone does not
   keep an admin from becoming one. Those routes belong to membership-worker.
 - **KU-2, "Limit to a teamspace"** waits for keeper-teams.
+- **KU-3 changes the delivery engine**, which the design left alone, because
+  it did not work. A real delivery failed `webhook-verifier` (an ISO timestamp,
+  and the secret without its `whsec_`). A retry sent `data: {}`. `page.*`
+  matched nothing. A project's subscription got the whole workspace's events.
+  Redirects were followed, and any `https://` host was accepted.
+- **KU-3, the secret comes with the new endpoint.** `POST …/endpoints` answers
+  with it, so adding one takes no rotation. That answer and rotation's are out
+  of the idempotency store.
+- **KU-3, restricted pages.** A webhook takes events out of Keeper, so an event
+  about a page under a restriction has no title, file name or values. The audit
+  log still names the page. `page.purged` and `file.deleted` never carry a
+  name: the page is gone by then, and with it where it was.
+- **KU-3, `database.row.updated` has no audit entry.** People edit cells all
+  day; the audit log stays about what shapes the workspace.
+- **KU-3, an endpoint's events can be changed** in Settings, which the design
+  did not list.
 
 ## Pending checks (need a signed-in browser or a real key)
 
 - KU-2 on stage: create a key in Settings, run the guide's curl example with
   it, revoke it and see the next call fail within 30 seconds; share a
   restricted page with it from the Share dialog.
+- KU-3 on stage: add an endpoint in Settings, create a page, and see the
+  delivery arrive within a minute and pass `webhook-verifier`; then Replay,
+  Turn off, Rotate secret and Delete.
 
 ## Found on the way, not fixed here
 

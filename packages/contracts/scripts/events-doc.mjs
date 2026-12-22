@@ -7,6 +7,6 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as catalogue from "../src/keeper-events.ts";
-import { renderEventsDoc } from "./render-events-doc.mjs";
+import { renderEventsDoc } from "./render-events-doc.ts";
 
 writeFileSync(fileURLToPath(new URL("../../../docs/api/events.md", import.meta.url)), renderEventsDoc(catalogue));

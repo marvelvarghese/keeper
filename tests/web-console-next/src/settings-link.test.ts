@@ -15,6 +15,7 @@ describe("the sections of Settings", () => {
       "Members",
       "Agents",
       "API keys",
+      "Webhooks",
       "Import",
     ]);
   });
@@ -24,7 +25,8 @@ describe("settingsSectionsFor (KU-2)", () => {
   it("keeps API keys to owners and admins", () => {
     expect(settingsSectionsFor("owner")).toEqual([...SETTINGS_SECTIONS]);
     expect(settingsSectionsFor("admin")).toContain("api");
-    for (const role of ["builder", "viewer", "billing_admin", null, undefined]) expect(settingsSectionsFor(role)).not.toContain("api");
+    for (const role of ["builder", "viewer", "billing_admin", null, undefined]) expect(settingsSectionsFor(role)).not.toEqual(expect.arrayContaining(["api"]));
+    for (const role of ["builder", "viewer"]) expect(settingsSectionsFor(role)).not.toContain("webhooks");
   });
 });
 

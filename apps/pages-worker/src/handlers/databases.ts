@@ -71,7 +71,7 @@ import {
   relationOf,
   updateRelationConfig,
 } from "./relations.js";
-import { appendPageEvent, pageInTrash, pageNotFound, readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
+import { appendPageEvent, appendRowUpdated, changedValues, pageInTrash, pageNotFound, readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
 
 const NAME_MAX = 100;
 const OPTIONS_MAX = 200;
@@ -960,6 +960,7 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
         computed = [];
       }
     }
+    const before = await dbs.readValues(ctx.orgId, [rowId]);
     const now = new Date().toISOString();
     try {
       await executeBatch(executor, [
@@ -975,6 +976,13 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
       return unavailable(ctx.requestId);
     }
     await recomputeAfter(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }, ...touched]);
+    await appendRowUpdated(
+      executor,
+      ctx,
+      row.value,
+      changedValues(before.ok ? before.value.get(rowId) : undefined, writes),
+      read.links.map((l) => l.property.id),
+    );
     const values = await dbs.readValues(ctx.orgId, [rowId]);
     const out = values.ok ? publicValues(values.value.get(rowId)) : {};
     const filled: { rowId: string; values: typeof out; relations?: Record<string, { total: number; hidden: number }> } = { rowId, values: out };

@@ -72,7 +72,7 @@ Each carries `pageId`, `title`.
 |---|---|---|
 | `template.marked` | A page became a template |  |
 | `template.unmarked` | A page stopped being a template |  |
-| `template.used` | A page was made from a template | `templateId`, `pages` |
+| `template.used` | A page was made from a template | `templateId`, `parentId`, `copied` |
 
 ## Imports
 
@@ -81,7 +81,7 @@ Each carries `importId`, `source`, `fileName`.
 | Type | When | Also carries |
 |---|---|---|
 | `import.started` | An import started |  |
-| `import.finished` | An import finished or failed | `status` |
+| `import.finished` | An import finished or failed | `state`, `total`, `errorCount`, `reason` |
 
 ## Agents
 
