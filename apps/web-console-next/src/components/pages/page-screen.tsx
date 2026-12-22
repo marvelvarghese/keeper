@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, FileText, History, ImagePlus, Link2, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
+import { ChevronLeft, Download, FileText, History, ImagePlus, Link2, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import type { PageEditorHandle, PageEditorProps } from "@/components/editor/page-editor";
@@ -42,6 +42,7 @@ import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/m
 import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
 import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
+import { ExportDialog } from "./export-dialog";
 import { IconPicker } from "./icon-picker";
 import { useExpanded, useFavorites, usePage, usePageActions } from "./use-pages";
 
@@ -825,8 +826,10 @@ function PageActions({
   const favorites = useFavorites(workspace.id);
   const isFavorite = (favorites.data ?? []).some((f) => f.page.id === page.id);
   const trashed = page.trashedAt !== null;
+  const [exportOpen, setExportOpen] = React.useState(false);
   return (
     <>
+      <ExportDialog page={page} open={exportOpen} onOpenChange={setExportOpen} />
       <PresenceBar people={present} />
       <Tooltip label="Comments">
         <button
@@ -888,6 +891,12 @@ function PageActions({
             Copy link
           </DropdownMenuItem>
           <CopyDesktopLinkItem />
+          {trashed ? null : (
+            <DropdownMenuItem onSelect={() => setExportOpen(true)}>
+              <Download aria-hidden />
+              Export
+            </DropdownMenuItem>
+          )}
           {trashed ? null : (
             <>
               <DropdownMenuSeparator />
