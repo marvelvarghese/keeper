@@ -693,6 +693,19 @@ export interface GetPageContentResponse {
   seq: number;
 }
 
+/** Between Workers only (KG-17), not at the edge: `POST …/readable-pages` `{ pageIds, content? }`. */
+export const READABLE_PAGES_MAX = 3000;
+export const READABLE_CONTENTS_MAX = 10;
+/** The pages the caller may read, in the order asked. */
+export interface ReadablePagesResponse {
+  pageIds: string[];
+}
+/** With `content: true`: those pages' blocks; `failed` counts the ones that could not be loaded. */
+export interface ReadablePageContentsResponse {
+  pages: { pageId: string; blocks: unknown[] }[];
+  failed: number;
+}
+
 /** The largest Markdown one content write takes, in bytes of UTF-8 (KU-1). */
 export const PAGE_MARKDOWN_MAX_BYTES = 262_144;
 

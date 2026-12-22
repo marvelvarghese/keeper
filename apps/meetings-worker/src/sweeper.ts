@@ -26,6 +26,8 @@ export const SWEEP_STUCK_AFTER_MS = 30 * 60_000;
 export const SWEEP_MAX_CHUNKS = 25;
 export const SWEEP_MAX_MEETINGS = 100;
 export const SWEEP_MAX_INDEXED = 20;
+/** A meeting is indexed once nothing about it has changed for this long. */
+export const SWEEP_INDEX_AFTER_MS = 60_000;
 /** Stop taking new chunks after this much of a run: a cron run is not a queue. */
 export const SWEEP_BUDGET_MS = 60_000;
 
@@ -91,8 +93,16 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
   }
 
   // 5. Searchable.
-  const indexed = await createMeetingSearch(createSqlExecutor(env.PLATFORM_DB)).indexPending(SWEEP_MAX_INDEXED);
-  if (indexed.ok) summary.indexed = indexed.value;
+  const indexed = await createMeetingSearch(createSqlExecutor(env.PLATFORM_DB)).indexPending(
+    SWEEP_MAX_INDEXED,
+    new Date(now().getTime() - SWEEP_INDEX_AFTER_MS),
+  );
+  if (indexed.ok) summary.indexed = indexed.value.indexed;
+  const unindexed = indexed.ok ? indexed.value.failed : ["*"];
+  for (const meetingId of unindexed) {
+    // eslint-disable-next-line no-console -- structured operational line; an id only
+    console.warn(JSON.stringify({ level: "warn", msg: "meetings.index.failed", meetingId }));
+  }
 
   return summary;
 }

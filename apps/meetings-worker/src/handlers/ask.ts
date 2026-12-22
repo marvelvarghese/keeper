@@ -1,15 +1,15 @@
 // KG-17: `POST …/meeting-questions`, a question across the meetings the
 // member can open (design §12).
 //
-// The search gives candidates by id only. Each candidate's page is then read
-// through pages-worker as the member (`GET …/pages/{id}/content`), which
-// decides with keeper-sharing's access function: a page it does not answer
-// 200 for is dropped there, and its title, notes and transcript are never
-// read for the prompt. The answer cites only meetings that were in it.
+// The search gives candidates by id. pages-worker says, in one call and as the
+// member, which of their pages keeper-sharing's access function lets them
+// open; the rest are dropped before anything is ranked. The pages of the best
+// ones are then read through pages-worker, which decides again, and only then
+// is a transcript read. The answer cites only meetings that were in it.
 //
 // Nothing in a response says that a meeting was dropped: a member asking
 // about a restricted meeting gets the answer they would get if it were not
-// there.
+// there (up to CANDIDATES matches a search).
 
 import {
   MEETING_ERROR_CODES,
@@ -17,6 +17,7 @@ import {
   MEETING_QUESTION_MAX_LENGTH,
   type AskMeetingsResponse,
 } from "@saas/contracts/meetings";
+import { READABLE_CONTENTS_MAX } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createMeetingSearch, type MeetingCandidate, type MeetingsRepository } from "@saas/db/meetings";
 import { ASK_MAX_MEETINGS, askPrompt, fuse, questionTerms, readAnswer, type AskMeeting } from "../ask/compose.js";
@@ -25,25 +26,29 @@ import { renderSafeMarkdown } from "../enhance/markdown-guard.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { meetingPublicId, pagePublicId } from "../ids.js";
 import { NotesModelError, resolveNotesModel } from "../llm/model.js";
-import { getPageContent } from "../pages-client.js";
+import { readablePageContents, readablePageIds } from "../pages-client.js";
 import { readTranscript } from "./enhance.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 const BODY_MAX_BYTES = 8 * 1024;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-/** Candidates each search gives. */
-const CANDIDATES = 40;
+/** Ids each search gives. High, because the ones the member cannot open are taken out after it. */
+const CANDIDATES = 1000;
+/** The member's latest meetings considered whatever their words. */
 const LATEST = 10;
-/** Pages asked of pages-worker for one question, and how many at once. */
-const PAGE_CHECKS_MAX = 60;
-const PAGE_CHECKS_AT_ONCE = 6;
+/**
+ * Calls for page content one question may make. A request may make 32 Worker
+ * invocations in all; a call to pages-worker costs six (itself, the roles and
+ * four decisions).
+ */
+const CONTENT_ROUNDS = 2;
 
 interface OpenMeeting {
   candidate: MeetingCandidate;
   meeting: AskMeeting;
 }
 
-/** The best candidates the member can open, with their text; null when pages-worker or D1 failed. */
+/** The best of `candidates` the member can open, with their text; null when pages-worker or D1 failed. */
 async function openMeetings(
   ctx: RouteContext,
   pages: Fetcher,
@@ -52,15 +57,19 @@ async function openMeetings(
 ): Promise<OpenMeeting[] | null> {
   const open: OpenMeeting[] = [];
   let failed = false;
-  const checked = candidates.slice(0, PAGE_CHECKS_MAX);
-  for (let i = 0; i < checked.length && open.length < ASK_MAX_MEETINGS; i += PAGE_CHECKS_AT_ONCE) {
+  for (let round = 0; round < CONTENT_ROUNDS && open.length < ASK_MAX_MEETINGS; round++) {
+    const batch = candidates.slice(round * READABLE_CONTENTS_MAX, (round + 1) * READABLE_CONTENTS_MAX);
+    if (batch.length === 0) break;
+    const contents = await readablePageContents(pages, ctx.orgPublicId, batch.map((c) => pagePublicId(c.pageId)), ctx.actor, ctx.requestId);
+    if (!contents) {
+      failed = true;
+      break;
+    }
+    if (contents.failed > 0) failed = true;
     const read = await Promise.all(
-      checked.slice(i, i + PAGE_CHECKS_AT_ONCE).map(async (candidate): Promise<OpenMeeting | null> => {
-        const content = await getPageContent(pages, ctx.orgPublicId, pagePublicId(candidate.pageId), ctx.actor, ctx.requestId);
-        if (!content.ok) {
-          if (content.status === null || content.status >= 500) failed = true;
-          return null;
-        }
+      batch.map(async (candidate): Promise<OpenMeeting | null> => {
+        const blocks = contents.blocks.get(pagePublicId(candidate.pageId));
+        if (!blocks) return null;
         // Only now, with the page open to the member, is its transcript read.
         const transcript = await readTranscript(repo, ctx.orgId, candidate.meetingId);
         if (!transcript) {
@@ -69,7 +78,7 @@ async function openMeetings(
         }
         let notesMarkdown = "";
         try {
-          notesMarkdown = renderSafeMarkdown(content.value.blocks, { includeBlockIds: false }).trim();
+          notesMarkdown = renderSafeMarkdown(blocks, { includeBlockIds: false }).trim();
         } catch {
           // A page past the renderer's limits: its transcript still counts.
         }
@@ -126,16 +135,20 @@ export async function handleAskMeetings(ctx: RouteContext): Promise<Response> {
       const [spoken, written, latest] = await Promise.all([
         search.byTranscript(orgId, terms, CANDIDATES),
         search.byPage(orgId, terms, CANDIDATES),
-        search.latest(orgId, LATEST),
+        search.latest(orgId, CANDIDATES),
       ]);
       if (!spoken.ok || !written.ok || !latest.ok) return unavailable(requestId);
+      const found = [...new Set([...written.value, ...spoken.value, ...latest.value].map((c) => pagePublicId(c.pageId)))];
+      const readable = await readablePageIds(bindings.pages, ctx.orgPublicId, found, actor, requestId);
+      if (!readable) return unavailable(requestId);
+      const theirs = (list: readonly MeetingCandidate[]) => list.filter((c) => readable.has(pagePublicId(c.pageId)));
       // The latest meetings stand in for a question about time ("last week")
       // and for transcripts not indexed yet; a word that matches outranks them.
       candidates = fuse(
         [
-          { items: written.value, weight: 1 },
-          { items: spoken.value, weight: 1 },
-          { items: latest.value, weight: 0.5 },
+          { items: theirs(written.value), weight: 1 },
+          { items: theirs(spoken.value), weight: 1 },
+          { items: theirs(latest.value).slice(0, LATEST), weight: 0.5 },
         ],
         (c) => c.meetingId,
       );

@@ -9,7 +9,7 @@ import { MarkdownLimitError, parseSafeMarkdown, renderSafeMarkdown } from "@saas
 import type { Uuid } from "@saas/db/ids";
 import type { PagesRepository } from "@saas/db/pages";
 import { isPageAllowedForAgent } from "../agent-scope.js";
-import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.js";
+import { denied, isAllowed, requireBindings, type PageRouteEnv, type ActorContext } from "../authz.js";
 import { base64ToBytes, bytesToBase64 } from "../base64.js";
 import {
   appendBlocks,
@@ -312,6 +312,25 @@ export async function handleSeedDoc(ctx: RouteContext, pageId: Uuid): Promise<Re
 
 // ── GET /pages/{id}/content ──────────────────────────────────
 
+/** A page's blocks for a caller already allowed to read it. */
+export async function readExpandedContent(
+  deps: { bindings: PageRouteEnv; executor: SqlExecutor; repo: PagesRepository; actor: ActorContext; orgId: Uuid; requestId: string },
+  pageId: Uuid,
+): ReturnType<typeof readPageContent> {
+  const { bindings, executor, repo, actor, orgId, requestId } = deps;
+  const content = await readPageContent(executor, { orgId, pageId }, { repo });
+  if (!content.ok) return content;
+  // KB-4: a synced block carries its content (`syncedContent`) when the
+  // caller may read it, and `syncedAccess: "none"` when not.
+  await expandSyncedBlocks(content.value.blocks, async (syncedId) => {
+    const access = await syncedAccess(bindings, executor, repo, actor, orgId, syncedId, requestId);
+    if (!access || !atLeast(access.level, "view")) return null;
+    const read = await readSyncedBlocks(executor, { orgId, syncedId });
+    return read.ok ? read.value : null;
+  });
+  return content;
+}
+
 export async function handleGetContent(ctx: RouteContext, pageId: Uuid): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
@@ -330,16 +349,8 @@ export async function handleGetContent(ctx: RouteContext, pageId: Uuid): Promise
       isPageAllowedForAgent(repo, orgId, actor, pageId),
     ]);
     if (!allowed || !inScope) return denied(requestId);
-    const content = await readPageContent(executor, { orgId, pageId }, { repo });
+    const content = await readExpandedContent({ bindings, executor, repo, actor, orgId, requestId }, pageId);
     if (!content.ok) return mergeErrorResponse(content.error, requestId);
-    // KB-4: a synced block carries its content (`syncedContent`) when the
-    // caller may read it, and `syncedAccess: "none"` when not.
-    await expandSyncedBlocks(content.value.blocks, async (syncedId) => {
-      const access = await syncedAccess(bindings, executor, repo, actor, orgId, syncedId, requestId);
-      if (!access || !atLeast(access.level, "view")) return null;
-      const read = await readSyncedBlocks(executor, { orgId, syncedId });
-      return read.ok ? read.value : null;
-    });
     if (format === "markdown") {
       const markdown = renderSafeMarkdown(content.value.blocks as MarkdownBlock[], {
         includeBlockIds: params.get("blockIds") === "1",

@@ -53,11 +53,22 @@ export function fuse<T>(lists: ReadonlyArray<{ items: readonly T[]; weight: numb
   return [...scores.values()].sort((a, b) => b.score - a.score).map((entry) => entry.item);
 }
 
-function matcher(terms: readonly string[]): (text: string) => boolean {
-  if (terms.length === 0) return () => false;
+/** Accents taken off, as the search does, without moving any character. */
+const fold = (text: string) => text.replace(/[\u00c0-\u024f\u1e00-\u1eff]/g, (c) => c.normalize("NFD")[0]!);
+
+/** Where the first of the terms is in a text, or -1. */
+function matcher(terms: readonly string[]): (text: string) => number {
+  if (terms.length === 0) return () => -1;
   // Terms are letters and digits only (questionTerms), so nothing to escape.
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms.join("|")})`, "iu");
-  return (text) => pattern.test(text);
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms.map(fold).join("|")})`, "iu");
+  return (text) => fold(text).search(pattern);
+}
+
+/** A line too long to keep, cut to the part around its match, else to its start. */
+function cutLine(line: string, at: number, max: number): string {
+  const from = Math.max(0, at - Math.floor(max / 2));
+  const to = from + max;
+  return `${from > 0 ? `${LEFT_OUT} ` : ""}${line.slice(from, to)}${to < line.length ? ` ${LEFT_OUT}` : ""}`;
 }
 
 /**
@@ -65,12 +76,13 @@ function matcher(terms: readonly string[]): (text: string) => boolean {
  * the text while no line matches, or the matching lines with their
  * neighbours. Gaps are marked.
  */
-export function excerpt(lines: readonly string[], terms: readonly string[], maxChars: number): string {
+export function excerpt(given: readonly string[], terms: readonly string[], maxChars: number): string {
+  const lines = given.map((line) => line.normalize("NFC"));
   if (lines.reduce((n, line) => n + line.length + 1, 0) <= maxChars) return lines.join("\n");
   const matches = matcher(terms);
   const wanted = new Set<number>();
   lines.forEach((line, i) => {
-    if (!matches(line)) return;
+    if (matches(line) < 0) return;
     for (let j = Math.max(0, i - WINDOW); j <= Math.min(lines.length - 1, i + WINDOW); j++) wanted.add(j);
   });
   const order = wanted.size > 0 ? [...wanted].sort((a, b) => a - b) : lines.map((_, i) => i);
@@ -79,7 +91,7 @@ export function excerpt(lines: readonly string[], terms: readonly string[], maxC
   let previous = -1;
   for (const i of order) {
     // One long line is cut, not dropped.
-    const line = lines[i]!.length > maxChars ? `${lines[i]!.slice(0, maxChars / 2)} ${LEFT_OUT}` : lines[i]!;
+    const line = lines[i]!.length > maxChars ? cutLine(lines[i]!, matches(lines[i]!), Math.floor(maxChars / 2)) : lines[i]!;
     if (used + line.length + 1 > maxChars) break;
     if (i !== previous + 1) out.push(LEFT_OUT);
     out.push(line);
@@ -99,12 +111,14 @@ export interface AskMeeting {
   transcript: readonly TranscriptLine[];
 }
 
-const TAGS = ["question", "meetings", "meeting", "notes", "transcript"];
-const TAG_RE = new RegExp(`<(?=\\s*\\/?\\s*(?:${TAGS.join("|")})(?![\\p{L}\\p{N}_-]))`, "giu");
-
-/** Data cannot open or close one of the prompt's tags. */
+/**
+ * Data cannot open or close one of the prompt's tags, nor offer a citation:
+ * every `<` (and what looks like one) is written out, and `[m2]` loses its
+ * bracket. No pattern here looks further than a few characters ahead, so a
+ * page cannot make it slow.
+ */
 export function neutralize(text: string): string {
-  return text.replace(TAG_RE, "&lt;");
+  return text.replace(/[<\uff1c\ufe64]/g, "&lt;").replace(/\[(?=\s{0,8}m\s{0,8}\d)/gi, "(");
 }
 
 const oneLine = (text: string) => neutralize(text.replace(/\s+/g, " ").trim());
@@ -163,7 +177,7 @@ export function askPrompt(question: string, today: string, meetings: readonly As
   return { system: askSystemPrompt(), template: "", user: askUserMessage(question, today, meetings, terms) };
 }
 
-const CITATION_RE = /\s*\[\s*(m\d+(?:\s*[,;]\s*m\d+)*)\s*\]/gi;
+const CITATION_RE = /\s{0,4}\[\s{0,4}(m\d{1,3}(?:\s{0,4}[,;]\s{0,4}m\d{1,3})*)\s{0,4}\]/gi;
 
 /**
  * The model's answer with its citations numbered from 1 in the order they
@@ -173,20 +187,27 @@ const CITATION_RE = /\s*\[\s*(m\d+(?:\s*[,;]\s*m\d+)*)\s*\]/gi;
  */
 export function readAnswer(text: string, given: number): { answer: string; cited: number[] } {
   const cited: number[] = [];
-  const answer = text
+  const marked = text
+    .slice(0, ANSWER_MAX_CHARS * 2)
     .trim()
     .slice(0, ANSWER_MAX_CHARS)
-    // The model's own "[1]" would read as a citation it is not.
-    .replace(/\[(\d+)\]/g, "($1)")
+    .replace(/[\ue000\ue001]/g, "")
+    // Our own marks stand between private characters until the end, so nothing
+    // the model wrote around them can be read as one.
     .replace(CITATION_RE, (_, ids: string) => {
       const marks = ids.split(/[,;]/).flatMap((id) => {
         const index = Number(id.trim().slice(1)) - 1;
         if (!Number.isInteger(index) || index < 0 || index >= given) return [];
         if (!cited.includes(index)) cited.push(index);
-        return [`[${cited.indexOf(index) + 1}]`];
+        return [`\ue000${cited.indexOf(index) + 1}\ue001`];
       });
       return marks.length > 0 ? ` ${[...new Set(marks)].join(" ")}` : "";
-    })
+    });
+  const answer = marked
+    // The model's own "[1]" would read as a citation it is not.
+    .replace(/\[(\d+)\]/g, "($1)")
+    .replace(/\ue000/g, "[")
+    .replace(/\ue001/g, "]")
     .trim();
   return { answer, cited };
 }

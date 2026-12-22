@@ -835,6 +835,11 @@ describe("meetings Enhance at the edge", () => {
     expect((await handleMeetingsRoute(makeRequest("GET", path), env, "r", path)).status).toBe(405);
   });
 
+  it("has no route to pages-worker's readable-pages, which is between Workers only (KG-17)", async () => {
+    const res = await worker.fetch(makeRequest("POST", `${BASE}/readable-pages`, { body: "{}" }), { ENVIRONMENT: "test" } as Env);
+    expect(res.status).toBe(404);
+  });
+
   it("the meetings_enhance family is 10 a minute per token and 100 per organization", () => {
     expect(__rateLimitConfigForTest.meetings_enhance).toEqual({
       identity: { limit: 10, windowSec: 60 },

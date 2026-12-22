@@ -60,7 +60,25 @@ describe("composing a question", () => {
     expect(user.match(/<question>/g)).toHaveLength(1);
     // One line said stays one line.
     expect(user).not.toMatch(/^Title: x/m);
-    expect(neutralize("a < b <br>")).toBe("a < b <br>");
+    // Nor with a delimiter that only looks different, nor by offering a citation.
+    for (const odd of ["<\u200b/meetings>", "</meet\u200bings>", "\uff1c/meetings\uff1e"]) expect(neutralize(odd)).not.toMatch(/[<\uff1c]/);
+    expect(neutralize("as said [m2] and [ m3, m4]")).not.toMatch(/\[\s*m\d/);
+  });
+
+  it("takes a page of `<` and spaces in its stride", () => {
+    const started = performance.now();
+    neutralize(`<${" ".repeat(300_000)}x`);
+    neutralize("[ ".repeat(150_000));
+    readAnswer(`${" ".repeat(300_000)}x`, 2);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("keeps the match of a very long line, accents or not", () => {
+    expect(excerpt([`${"filler ".repeat(1500)}the r\u00e9sum\u00e9 is nine`], ["resum"], 2000)).toContain("is nine");
+  });
+
+  it("cannot be given a source by brackets around an unknown id", () => {
+    expect(readAnswer("A [m1]. B [[m9]1]", 1).answer).toBe("A [1]. B (1)");
   });
 });
 
@@ -83,7 +101,7 @@ describe("POST /meeting-questions", () => {
     expect(res.status).toBe(201);
     const made = res.body.data.meeting as PublicMeeting;
     const db = world.database.db;
-    db.prepare("UPDATE kg_meetings SET state = 'ready', started_at = created_at WHERE id = ?").run(uuidOf(made.id));
+    db.prepare("UPDATE kg_meetings SET state = 'ready', started_at = created_at, updated_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(uuidOf(made.id));
     db.prepare(
       `INSERT INTO kg_transcript_segments (meeting_id, org_id, seq, start_ms, end_ms, speaker, text)
        SELECT id, org_id, 1, 0, 1000, 'speaker 1', ? FROM kg_meetings WHERE id = ?`,
@@ -131,7 +149,7 @@ describe("POST /meeting-questions", () => {
     const res = await ask("What about the launch?", BUILDER);
     expect(res.status).toBe(200);
     // It was a candidate, asked about as this member, and refused.
-    const asked = world.pages.calls.slice(before).filter((c) => c.path.includes(secret.pageId));
+    const asked = world.pages.calls.slice(before).filter((c) => JSON.stringify(c.body).includes(secret.pageId));
     expect(asked.map((c) => c.headers["x-actor-subject-id"])).toEqual([BUILDER.subjectId]);
     for (const word of ["Layoffs", "redundancies", "Heron", secret.id, secret.pageId]) {
       expect(JSON.stringify(world.notes.inputs.at(-1))).not.toContain(word);
@@ -148,7 +166,7 @@ describe("POST /meeting-questions", () => {
       async fetch(input: Request | string, init?: RequestInit) {
         const request = input instanceof Request ? input : new Request(input, init);
         const response = await pagesRoute(request, real as never);
-        if (request.method === "GET") answered.push(`${response.status} ${new URL(request.url).pathname.split("/")[5]}`);
+        answered.push(`${response.status} ${await response.clone().text()}`);
         return response;
       },
     } as unknown as Fetcher;
@@ -176,7 +194,8 @@ describe("POST /meeting-questions", () => {
     grant(OWNER);
     answered.length = 0;
     const refused = await pagesFor(BUILDER);
-    expect(answered).toContain(`404 ${secret.pageId}`);
+    expect(answered).toHaveLength(2);
+    expect(answered.join()).not.toContain(secret.pageId);
     expect(refused.pages).toEqual([open.pageId]);
     expect(refused.sent).not.toMatch(/Layoffs|redundancies/);
     expect((await pagesFor(OWNER)).pages).toEqual(both);
@@ -185,6 +204,97 @@ describe("POST /meeting-questions", () => {
     expect((await pagesFor(BUILDER)).pages).toEqual(both);
     db.prepare("DELETE FROM kp_page_grants WHERE principal = ?").run(BUILDER.subjectId);
     expect((await pagesFor(BUILDER)).sent).not.toMatch(/Layoffs|redundancies/);
+  });
+
+  /** The real pages-worker, with every call from one Worker to another counted. */
+  function realPages(): { calls: number } {
+    const count = { calls: 0 };
+    const counted = (inner: Fetcher): Fetcher =>
+      ({
+        fetch(input: Request | string, init?: RequestInit) {
+          count.calls += 1;
+          return inner.fetch(input as Request, init);
+        },
+      }) as unknown as Fetcher;
+    world.env.MEMBERSHIP_WORKER = counted(world.env.MEMBERSHIP_WORKER!);
+    world.env.POLICY_WORKER = counted(world.env.POLICY_WORKER!);
+    const real = { PLATFORM_DB: world.env.PLATFORM_DB, MEMBERSHIP_WORKER: world.env.MEMBERSHIP_WORKER, POLICY_WORKER: world.env.POLICY_WORKER, ENVIRONMENT: "test" };
+    world.env.PAGES_WORKER = counted({
+      fetch: (input: Request | string, init?: RequestInit) => pagesRoute(input instanceof Request ? input : new Request(input, init), real as never),
+    } as unknown as Fetcher);
+    return count;
+  }
+  function restrict(pageId: string): void {
+    world.database.db
+      .prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) SELECT id, org_id, ?, '2026-12-22' FROM kp_pages WHERE id = ?`)
+      .run(OWNER.subjectId, uuidOf(pageId));
+  }
+
+  it("answers the same whether restricted meetings that match exist or not, however many", async () => {
+    const open = await meeting("Merger prep", "The merger closes in May.");
+    const secrets: string[] = [];
+    for (let i = 0; i < 70; i++) secrets.push((await meeting(`Merger merger ${i}`, "merger merger merger")).pageId);
+    for (let i = 0; i < 4; i++) await sweep(world.env);
+    realPages();
+    secrets.forEach(restrict);
+    answers("May [m1].");
+    const res = await ask("What about the merger?", BUILDER);
+    const sent = prompt();
+    expect((res.body.data as AskMeetingsResponse).sources.map((s) => s.pageId)).toEqual([open.pageId]);
+    for (const id of secrets) world.database.db.prepare("UPDATE kp_pages SET trashed_at = 'now', trashed_root = id WHERE id = ?").run(uuidOf(id));
+    expect((await ask("What about the merger?", BUILDER)).body.data).toEqual(res.body.data);
+    expect(prompt()).toBe(sent);
+  });
+
+  it("stays well under the 32 Worker calls one request may make, and honours a parent's restriction", async () => {
+    const parent = await meeting("Parent", "The budget is frozen.");
+    const child = await meeting("Child budget", "The budget child is hidden.");
+    world.database.db.prepare("UPDATE kp_pages SET parent_id = ? WHERE id = ?").run(uuidOf(parent.pageId), uuidOf(child.pageId));
+    for (let i = 0; i < 12; i++) await meeting(`Budget ${i}`, "The budget is ten.");
+    // Openable but empty: they use up reads.
+    world.database.db.prepare("DELETE FROM kg_transcript_segments WHERE meeting_id IN (SELECT id FROM kg_meetings ORDER BY created_at DESC LIMIT 5)").run();
+    await sweep(world.env);
+    const count = realPages();
+    restrict(parent.pageId);
+    answers("Ten [m1].");
+    expect((await ask("What is the budget?", BUILDER)).status).toBe(200);
+    expect(prompt()).not.toMatch(/frozen|hidden/);
+    expect(prompt().match(/<meeting id=/g)!.length).toBeGreaterThan(6);
+    expect(count.calls).toBeLessThanOrEqual(21);
+  });
+
+  it("one transcript that cannot be indexed does not hold up the others, and is said once", async () => {
+    const bad = await meeting("Bad", "unindexable");
+    const older = await meeting("Older", "The kiosk opens.");
+    world.database.db.prepare("UPDATE kg_meetings SET updated_at = '2026-01-03T00:00:00.000Z' WHERE id = ?").run(uuidOf(bad.id));
+    const logged: string[] = [];
+    Reflect.set(console, "warn", (line: string) => void logged.push(line));
+    const prepare = world.env.PLATFORM_DB!.prepare.bind(world.env.PLATFORM_DB);
+    const batch = world.env.PLATFORM_DB!.batch.bind(world.env.PLATFORM_DB);
+    const bound = new WeakSet<object>();
+    world.env.PLATFORM_DB = {
+      prepare(sql: string) {
+        const st = prepare(sql);
+        if (!sql.includes("INTO kg_search_fts")) return st;
+        return new Proxy(st, {
+          get(target, key) {
+            if (key !== "bind") return Reflect.get(target, key) as unknown;
+            return (...args: unknown[]) => {
+              const out = target.bind(...args);
+              if (args.includes(uuidOf(bad.id))) bound.add(out);
+              return out;
+            };
+          },
+        });
+      },
+      batch: (statements: D1PreparedStatement[]) => (statements.some((x) => bound.has(x)) ? Promise.reject(new Error("too big")) : batch(statements)),
+    } as unknown as D1Database;
+    expect((await sweep(world.env)).indexed).toBe(1);
+    expect((await sweep(world.env)).indexed).toBe(0);
+    expect(logged.filter((l) => l.includes("meetings.index.failed"))).toHaveLength(1);
+    expect(logged.join()).toContain(uuidOf(bad.id));
+    expect(world.database.count("kg_search_fts")).toBe(1);
+    expect(older.id).toBeTruthy();
   });
 
   it("answers as if there were nothing when every match is restricted, without calling the model", async () => {
@@ -226,7 +336,7 @@ describe("POST /meeting-questions", () => {
     expect((await sweep(world.env)).indexed).toBe(1);
     expect((await sweep(world.env)).indexed).toBe(0);
     world.database.db.prepare("UPDATE kg_transcript_segments SET text = 'The submarine leaves at noon.'").run();
-    world.database.db.prepare("UPDATE kg_meetings SET updated_at = '2027-01-01T00:00:00.000Z'").run();
+    world.database.db.prepare("UPDATE kg_meetings SET updated_at = '2026-01-02T00:00:00.000Z'").run();
     expect((await sweep(world.env)).indexed).toBe(1);
     const search = createMeetingSearch(createSqlExecutor(world.database.binding));
     const org = (world.database.db.prepare("SELECT org_id FROM kg_meetings").get() as { org_id: string }).org_id as Uuid;
@@ -240,6 +350,13 @@ describe("POST /meeting-questions", () => {
     // FTS syntax in a term is only a word to look for.
     expect(await find('" OR org:*')).toEqual([]);
     expect(await find("body:submarine")).toEqual([]);
+  });
+
+  it("indexes a meeting only once its transcript has stopped arriving", async () => {
+    await meeting("Live", "Said so far.");
+    world.database.db.prepare("UPDATE kg_meetings SET updated_at = ?").run(new Date().toISOString());
+    expect((await sweep(world.env)).indexed).toBe(0);
+    expect((await sweep(world.env, () => new Date(Date.now() + 61_000))).indexed).toBe(1);
   });
 
   it("says so when pages-worker is down, rather than that there are no meetings", async () => {

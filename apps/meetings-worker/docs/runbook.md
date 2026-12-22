@@ -201,6 +201,9 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   meetings appear over the first runs after the deploy; until then they are
   found by their notes. To rebuild, delete the rows of both tables: the sweeper
   fills them again.
+- **`meetings.index.failed`**: that meeting's transcript could not be indexed
+  and is skipped until it changes (delete its `kg_search_docs` row to retry);
+  `*` means the indexing step itself failed and runs again in two minutes.
 - **"It did not find my meeting"**: the member cannot open the page, the page is
   in the trash, the meeting is not finished (its transcript is indexed once it
   is `ready` or `failed`), or it uses other words than the question.

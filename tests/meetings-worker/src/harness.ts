@@ -268,6 +268,17 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       return jsonResponse({ error: { code: "not_found" } }, 404);
     }
 
+    // KG-17: many pages at once, those the caller can open.
+    if (url.pathname.endsWith("/readable-pages")) {
+      const asked = JSON.parse(text) as { pageIds: string[]; content?: boolean };
+      const readable = asked.pageIds.filter((id) => !stub.unreadable.has(id));
+      return jsonResponse({
+        data: asked.content
+          ? { pages: readable.map((pageId) => ({ pageId, blocks: structuredClone(stub.blocks.get(pageId) ?? []) })), failed: 0 }
+          : { pageIds: readable },
+      });
+    }
+
     const sub = url.pathname.match(PAGE_SUB_RE);
     if (sub) return blocksRoute(request.method, sub[2]!, sub[3]!, text);
 

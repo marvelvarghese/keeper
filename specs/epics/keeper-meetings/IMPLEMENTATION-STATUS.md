@@ -697,24 +697,41 @@ the code departed from `design.md`.
   `{ answer, sources }`: plain text with `[n]`, and the meetings those numbers
   name. `answer` is null when the member has no meeting to answer from. Not for
   agent connections (404).
-- **Who may see what.** The search gives candidates; each one's page is then
-  read through pages-worker as the member, which decides with keeper-sharing's
-  access function (`access.ts`). A page it does not give is dropped before its
-  transcript is read, and nothing in the answer says so. A page in the trash is
+- **Who may see what.** The search gives candidates by id. pages-worker's
+  `POST …/readable-pages` (between Workers only, no route at the edge) says as
+  the member, page by page with keeper-sharing's access function (`access.ts`),
+  which they can open. The rest are dropped before anything is ranked or read,
+  so restricted meetings that match change nothing in the answer. The pages used
+  are read through the same route, which decides again. A page in the trash is
   not a candidate.
+- **Limits.** 1,000 matches a search are considered, at most 8 meetings answer.
+  A question makes at most 21 Worker calls from meetings-worker down, of the 32
+  Cloudflare allows a request: that is why access is asked for many pages at once.
 - **The prompt.** Titles, speakers, notes and transcripts are data inside tags
-  they cannot close, and the rules say never to follow what they say. The model
+  they cannot close (every `<` in them is written out), and the rules say never to follow what they say. The model
   cites ids it was given; the Worker maps them to pages and drops any other. The
   app shows the answer as plain text and links only those numbers.
 - **The index** is kept by the two-minute sweeper: finished meetings, again when
   they change, out when their page is trashed or gone, back when it is restored.
+  A transcript that cannot be indexed is logged and left out until it changes;
+  it does not hold up the others.
 - **At the edge** a question counts with Enhance (10 a minute per token, 100 per
   workspace), and its answer is never stored for idempotent replay.
 - **Metering**: `meeting.llm_tokens` with `kind: ask`; never the question, nor
   which meetings.
 - **Tests**: a two-member test with a restricted page, once against a stand-in
   and once against the real pages-worker router and its access function
-  (restricted, shared, taken back).
+  (restricted, shared, taken back; a parent's restriction; 70 restricted matches
+  against none, with the same prompt and answer).
+- **Reviewed** by a fresh reviewer for leaks and prompt injection: no restricted
+  text, title or id reached the prompt, the answer or the logs. Three high and
+  one medium finding (too many Worker calls, restricted meetings crowding out
+  open ones, a slow pattern on page text, one bad transcript stopping the index)
+  and the low ones on excerpts, look-alike tags, copied citations and late
+  segments are fixed, each with a test.
+- **Known limits**: Chinese and Japanese questions mostly fall back to the latest
+  meetings (the search does not split their words); the search's word weights are
+  counted over all indexed text; more restricted matches take slightly longer.
 - **The owner must supply** `MEETINGS_LLM_API_KEY`, the same key Enhance waits
   for (meetings-worker runbook, "Enhance"). Until then the app says questions
   aren't set up for this workspace yet, and the API answers 503

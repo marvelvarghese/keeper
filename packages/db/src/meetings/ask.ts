@@ -58,9 +58,10 @@ export interface MeetingSearch {
   /**
    * All organizations: take out of the index the meetings whose page is in the
    * trash or gone, and index finished ones that are not, or no longer, up to
-   * date. How many it indexed.
+   * date: those unchanged since `before`, so a live transcript has stopped
+   * arriving. One that fails is left out until it changes, and named.
    */
-  indexPending(limit: number): Promise<MeetingsResult<number>>;
+  indexPending(limit: number, before: Date): Promise<MeetingsResult<{ indexed: number; failed: string[] }>>;
 }
 
 export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
@@ -113,7 +114,7 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
       );
     },
 
-    async indexPending(limit) {
+    async indexPending(limit, before) {
       try {
         const gone = `SELECT d.rid FROM kg_search_docs d
                        WHERE NOT EXISTS (SELECT 1 FROM kg_meetings m JOIN kp_pages p ON p.id = m.page_id AND p.org_id = m.org_id
@@ -125,33 +126,46 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
         const pending = await executor.execute<Row>(
           `SELECT m.id FROM kg_meetings m
              LEFT JOIN kg_search_docs d ON d.meeting_id = m.id
-            WHERE m.state IN ('ready', 'failed') AND (d.rid IS NULL OR d.indexed_at <> m.updated_at)
+            WHERE m.state IN ('ready', 'failed') AND (d.rid IS NULL OR d.indexed_at <> m.updated_at) AND m.updated_at <= $2
               AND EXISTS (SELECT 1 FROM kp_pages p WHERE p.id = m.page_id AND p.org_id = m.org_id AND p.trashed_at IS NULL)
             ORDER BY m.updated_at DESC LIMIT $1`,
-          [limit],
+          [limit, before.toISOString()],
         );
+        const failed: string[] = [];
         for (const row of pending.rows) {
           const id = String(row.id);
-          // One batch, so the row and the text it stands for change together.
-          await executeBatch(executor, [
-            {
-              text: `INSERT INTO kg_search_docs (meeting_id, org_id, indexed_at)
-                     SELECT id, org_id, updated_at FROM kg_meetings WHERE id = $1
-                     ON CONFLICT (meeting_id) DO UPDATE SET indexed_at = excluded.indexed_at`,
-              params: [id],
-            },
-            { text: `DELETE FROM kg_search_fts WHERE rowid = (SELECT rid FROM kg_search_docs WHERE meeting_id = $1)`, params: [id] },
-            {
-              text: `INSERT INTO kg_search_fts (rowid, org, body)
-                     SELECT d.rid, 'o' || replace(d.org_id, '-', ''),
-                            substr(COALESCE((SELECT group_concat(s.text, ' ') FROM kg_transcript_segments s
-                                              WHERE s.org_id = d.org_id AND s.meeting_id = d.meeting_id), ''), 1, ${INDEX_MAX_CHARS})
-                       FROM kg_search_docs d WHERE d.meeting_id = $1`,
-              params: [id],
-            },
-          ]);
+          const seen = {
+            text: `INSERT INTO kg_search_docs (meeting_id, org_id, indexed_at)
+                   SELECT id, org_id, updated_at FROM kg_meetings WHERE id = $1
+                   ON CONFLICT (meeting_id) DO UPDATE SET indexed_at = excluded.indexed_at`,
+            params: [id],
+          };
+          const clear = { text: `DELETE FROM kg_search_fts WHERE rowid = (SELECT rid FROM kg_search_docs WHERE meeting_id = $1)`, params: [id] };
+          try {
+            // One batch, so the row and the text it stands for change together.
+            // The text is cut before it is joined: D1 makes no string over 2 MB.
+            await executeBatch(executor, [
+              seen,
+              clear,
+              {
+                text: `INSERT INTO kg_search_fts (rowid, org, body)
+                       SELECT d.rid, 'o' || replace(d.org_id, '-', ''),
+                              COALESCE((SELECT group_concat(t.text, ' ') FROM (
+                                SELECT s.text, SUM(length(s.text) + 1) OVER (ORDER BY s.seq) AS upto
+                                  FROM kg_transcript_segments s WHERE s.meeting_id = $1) t
+                                WHERE t.upto <= ${INDEX_MAX_CHARS}), '')
+                         FROM kg_search_docs d WHERE d.meeting_id = $1`,
+                params: [id],
+              },
+            ]);
+          } catch {
+            failed.push(id);
+            // Marked as seen, or it would take a place in every run. When this
+            // fails too the database is at fault, and the next run tries again.
+            await executeBatch(executor, [seen, clear]).catch(() => undefined);
+          }
         }
-        return { ok: true, value: pending.rows.length };
+        return { ok: true, value: { indexed: pending.rows.length - failed.length, failed } };
       } catch {
         return { ok: false, error: { kind: "internal", message: "Failed to index transcripts" } };
       }
