@@ -1,4 +1,5 @@
 import type {
+  MyTasksResponse,
   PropertyConfig,
   PropertyType,
   PropertyValue,
@@ -144,8 +145,8 @@ export class DatabasesClient {
   }
 
   /** GET …/my-tasks — rows naming the caller in a person property that are not done (KD-11). */
-  myTasks(orgId: string, opts: RequestOptions = {}): Promise<{ rows: Array<PublicRow & { databaseId: string }> }> {
-    return this.transport.request<{ rows: Array<PublicRow & { databaseId: string }> }>({ method: "GET", path: `${orgPath(orgId)}/my-tasks` }, opts);
+  myTasks(orgId: string, opts: RequestOptions = {}): Promise<MyTasksResponse> {
+    return this.transport.request<MyTasksResponse>({ method: "GET", path: `${orgPath(orgId)}/my-tasks` }, opts);
   }
 }
 

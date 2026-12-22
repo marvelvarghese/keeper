@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KD1 — the database resource | KD-1 to KD-4 merged | #119, #120, #121, #122 |
 | KD2 — the table view | done: KD-5, KD-6 merged | #123, #124 |
 | KD3 — board, list, calendar and the row page | done: KD-7, KD-8, KD-9 merged | #125, #126, #127 |
-| KD4 — inline databases, My tasks and agents | KD-10 (inline block, first deploy) in review | |
+| KD4 — inline databases, My tasks and agents | KD-10 first deploy merged; KD-11 (My tasks) in review | #129 |
 
 ## KD-1 — as built
 
@@ -160,6 +160,23 @@ the code departed from `design.md`.
   schemas with "Database – inline" off (`INLINE_DATABASE_IN_SLASH_MENU`);
   the next turns it on.
 
+## KD-11 — as built
+
+- `GET /my-tasks` (`apps/pages-worker/src/handlers/my-tasks.ts`): one
+  statement from `kp_row_people (org_id, user_id)`: the caller's rows, not
+  trashed, in databases not trashed, not in a Complete status (when the
+  database has a status property) and not checked (its first checkbox, when
+  it has no status), ordered by the database's first date property, then
+  last edited, 50 at most. Each with its database's title, its due date and
+  its status option. A member only; an agent gets 404.
+- Home (`components/home/home-tasks.tsx`) lists them under Recent pages:
+  status dot, title, database name in faint text, due date on the right
+  ("Today", "Tomorrow", "Dec 30"), overdue in the late colour. With no
+  tasks the section is absent. A task opens its database with the row in
+  the peek.
+- **Not checked on stage yet:** a row moved to Complete leaving My tasks
+  (tested against the routes; the browser check needs a signed-in session).
+
 ## Departures from the design
 
 - **KD-1: no CHECK on `kp_db_properties.type` or `kp_db_views.type`**, though
@@ -200,4 +217,6 @@ the code departed from `design.md`.
 - **KD-10: the block's config lives in `@saas/blocks`**, not
   `packages/contracts/src/blocks/`: since KB-1 that package is the one
   declaration both editors are built and checked from.
+- **KD-11: My tasks sits under Recent pages**, Home's name for Recently
+  visited since KP-10.
 - **KD-1: migration 360**, the next free number in tens.
