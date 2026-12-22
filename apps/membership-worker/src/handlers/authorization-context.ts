@@ -1,16 +1,17 @@
 import type { Env } from "../env.js";
 import type { AuthorizationContextRequest, AuthorizationContextResponse } from "@saas/contracts/policy";
 import type { MembershipRepository } from "@saas/db/membership";
-import { createMembershipRepository } from "@saas/db/membership";
+import { createGroupsRepository, createMembershipRepository, type GroupsRepository, type SubjectGroups } from "@saas/db/membership";
 import { createSqlExecutor } from "@saas/db/d1";
 import { asUuid } from "@saas/db/ids";
-import { mapRoleAssignmentsToFacts } from "../membership-facts.js";
+import { groupRolesToFacts, mapRoleAssignmentsToFacts } from "../membership-facts.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 
 const SUBJECT_TYPES = new Set(["user", "service_principal", "workflow", "system"]);
 
 export interface HandleAuthorizationContextDeps {
   repo?: MembershipRepository;
+  groups?: Pick<GroupsRepository, "ofSubject">;
 }
 
 export async function handleAuthorizationContext(
@@ -59,14 +60,23 @@ export async function handleAuthorizationContext(
   const executor = deps?.repo ? null : createSqlExecutor(env.PLATFORM_DB);
   const repo = deps?.repo ?? createMembershipRepository(executor!);
 
+  // KT-4: only a person is in a group. A caller that passes its own repository
+  // passes the groups too, or has none.
+  const groupsRepo = typedReq.subject.type !== "user" ? null : (deps?.groups ?? (executor ? createGroupsRepository(executor) : null));
+
   try {
-    const rolesResult = await repo.listRoleAssignments(asUuid(typedReq.orgId), typedReq.subject.id);
-    if (!rolesResult.ok) {
+    const orgId = asUuid(typedReq.orgId);
+    const none: SubjectGroups = { groupIds: [], projectRoles: [] };
+    const [rolesResult, groupsResult] = await Promise.all([
+      repo.listRoleAssignments(orgId, typedReq.subject.id),
+      groupsRepo ? groupsRepo.ofSubject(orgId, typedReq.subject.id) : { ok: true as const, value: none },
+    ]);
+    if (!rolesResult.ok || !groupsResult.ok) {
       return errorResponse("internal_error", "Failed to retrieve authorization context", 500, requestId);
     }
 
-    const memberships = mapRoleAssignmentsToFacts(typedReq.orgId, rolesResult.value);
-    const responseBody: AuthorizationContextResponse = { memberships };
+    const memberships = [...mapRoleAssignmentsToFacts(typedReq.orgId, rolesResult.value), ...groupRolesToFacts(typedReq.orgId, groupsResult.value)];
+    const responseBody: AuthorizationContextResponse = { memberships, ...(groupsRepo ? { groups: groupsResult.value.groupIds } : {}) };
 
     return successResponse(responseBody, requestId);
   } catch (err) {

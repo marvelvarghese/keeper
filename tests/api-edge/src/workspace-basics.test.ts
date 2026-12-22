@@ -516,3 +516,39 @@ describe("a teamspace's people (keeper-teams KT-1)", () => {
     expect((await send(m, "PATCH", `${BASE}/${USR}`, {})).status).toBe(405);
   });
 });
+
+describe("groups (keeper-teams KT-4)", () => {
+  const GRP = `grp_${"d".repeat(32)}`;
+  const USR = `usr_${"a".repeat(32)}`;
+  const BASE = `/v1/organizations/${ORG}/groups`;
+  const IN_TEAMSPACE = `/v1/organizations/${ORG}/projects/prj_${"c".repeat(32)}/groups/${GRP}`;
+  const send = async (m: ReturnType<typeof membership>, method: string, path: string, body?: unknown) =>
+    (
+      await handleOrgRoute(
+        new Request(`https://api.example.com${path}`, { method, headers: { ...AUTH, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }),
+        { IDENTITY_WORKER: identity().fetcher, MEMBERSHIP_WORKER: m.fetcher, ENVIRONMENT: "test" },
+        "req_1",
+        path,
+      )
+    ).status;
+
+  it("go to membership-worker by their own methods, and only on whole ids", async () => {
+    const m = membership();
+    const routes: Array<[string, string[]]> = [
+      [BASE, ["GET", "POST"]],
+      [`${BASE}/${GRP}`, ["GET", "PATCH", "DELETE"]],
+      [`${BASE}/${GRP}/members/${USR}`, ["PUT", "DELETE"]],
+      [IN_TEAMSPACE, ["PUT", "DELETE"]],
+    ];
+    for (const [path, methods] of routes) {
+      expect(isOrgRoute(path)).toBe(true);
+      for (const method of ["GET", "POST", "PATCH", "PUT", "DELETE"]) {
+        const status = await send(m, method, path, method === "GET" || method === "DELETE" ? undefined : { a: 1 });
+        expect([path, method, status === 405]).toEqual([path, method, !methods.includes(method)]);
+      }
+    }
+    expect(m.calls.map((c) => `${c.method} ${c.url}`)).toEqual(routes.flatMap(([path, methods]) => ["GET", "POST", "PATCH", "PUT", "DELETE"].filter((x) => methods.includes(x)).map((x) => `${x} https://membership.internal${path}`)));
+    expect(m.calls.find((c) => c.method === "PATCH")!.body).toBe(`{"a":1}`);
+    for (const path of [`${BASE}/nope`, `${BASE}/${GRP}/members/nope`, `${BASE}/${GRP}/x`, "/v1/internal/membership/groups/lookup"]) expect(isOrgRoute(path)).toBe(false);
+  });
+});
