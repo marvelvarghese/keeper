@@ -716,3 +716,28 @@ export interface DeleteBlockResponse {
 
 /** KG-30: days a page stays in the trash before it is deleted for good. */
 export const TRASH_RETENTION_DAYS = 30;
+
+// ── KS-2: full-text search and backlinks ─────────────────────────────────
+
+/** The characters around a match in a search snippet: private-use, never HTML. */
+export const SEARCH_MARK_START = "\uE000";
+export const SEARCH_MARK_END = "\uE001";
+
+export interface PublicSearchResult {
+  page: PublicPage;
+  /** Text around the match, the matched words between SEARCH_MARK_START and SEARCH_MARK_END; empty for a title-only match. */
+  snippet: string;
+  /** The first block whose text holds the first word, to open the page at; null when only the title matched. */
+  blockId: string | null;
+}
+
+/** `GET …/search?q=&cursor=` — 20 at a time. */
+export interface SearchPagesResponse {
+  results: PublicSearchResult[];
+  nextCursor: string | null;
+}
+
+/** `GET …/pages/{id}/backlinks` — live pages that link to this one. */
+export interface BacklinksResponse {
+  pages: PublicPage[];
+}

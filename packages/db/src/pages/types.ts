@@ -389,6 +389,21 @@ export interface PagesRepository {
   saveDoc(
     input: SaveDocInput,
   ): Promise<PagesResult<{ seq: number; mentionItems?: Array<{ id: string; userId: string; blockId: string }> }>>;
+  /**
+   * KS-2: live pages of the organization whose full-text row matches `match`
+   * (an FTS5 expression the caller built), best first (bm25, title 5:1 over
+   * body), with a snippet whose matches sit between U+E000 and U+E001.
+   */
+  searchPages(
+    orgId: Uuid,
+    match: string,
+    limit: number,
+    offset: number,
+  ): Promise<PagesResult<Array<{ page: Page; snippet: string }>>>;
+  /** KS-2: the first block of the page whose text holds `word` (any case), or null. */
+  firstBlockContaining(orgId: Uuid, pageId: Uuid, word: string): Promise<PagesResult<string | null>>;
+  /** KS-2: live pages of the organization that link to `pageId`, last edited first. */
+  listBacklinks(orgId: Uuid, pageId: Uuid, limit: number): Promise<PagesResult<Page[]>>;
   /** A page's versions, newest first, without their documents. */
   /**
    * Versions newest first. KC-4: `before` pages the list: only versions older

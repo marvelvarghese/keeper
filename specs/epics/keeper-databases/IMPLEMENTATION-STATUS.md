@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KD1 — the database resource | KD-1 to KD-4 merged | #119, #120, #121, #122 |
 | KD2 — the table view | done: KD-5, KD-6 merged | #123, #124 |
 | KD3 — board, list, calendar and the row page | done: KD-7, KD-8, KD-9 merged | #125, #126, #127 |
-| KD4 — inline databases, My tasks and agents | KD-10 first deploy merged, slash item in review; KD-11, KD-12 in review | #129 |
+| KD4 — inline databases, My tasks and agents | done: KD-10, KD-11, KD-12 merged (stage and prod checks pending) | #129, #130, #131, #133 |
 
 ## KD-1 — as built
 
@@ -158,7 +158,52 @@ the code departed from `design.md`.
   Deleting the block keeps the database, a child page of the host page.
 - **Shipped in two deploys** (KD-D): #129 put the block in both schemas
   with "Database – inline" off (`INLINE_DATABASE_IN_SLASH_MENU`); once it
-  was live on stage and prod, the next deploy turned it on.
+  was live on stage and prod, #131 turned it on.
+
+## KD-11 — as built
+
+- `GET /my-tasks` (`apps/pages-worker/src/handlers/my-tasks.ts`): one
+  statement from `kp_row_people (org_id, user_id)`: the caller's rows, not
+  trashed, in databases not trashed, not in a Complete status (when the
+  database has a status property) and not checked (its first checkbox, when
+  it has no status), ordered by the database's first date property, then
+  last edited, 50 at most. Each with its database's title, its due date and
+  its status option. A member only; an agent gets 404.
+- Home (`components/home/home-tasks.tsx`) lists them under Recent pages:
+  status dot, title, database name in faint text, due date on the right
+  ("Today", "Tomorrow", "Dec 30"), overdue in the late colour. With no
+  tasks the section is absent. A task opens its database with the row in
+  the peek.
+- **Not checked on stage yet:** a row moved to Complete leaving My tasks
+  (tested against the routes; the browser check needs a signed-in session).
+
+## KD-12 — as built
+
+- Five MCP tools (`apps/mcp-worker/src/database-tools.ts`): `get_database`
+  (properties with types and options, views, row count) and
+  `query_database` (a Markdown table with row ids, 50 rows a call, by filter
+  and sorts or a view) for every connection; `create_row` (values and an
+  optional Markdown body), `update_row` and `add_property` for write
+  connections only.
+- Values and filters name properties and options by name or id, in any case
+  (`database-values.ts`); an option that does not exist is refused, never
+  created; dates are ISO only; files and computed properties are not
+  written. Names, titles and values come back inside a `<keeper-database>`
+  envelope, escaped like the others.
+- The manifest test pins the 24 tools' names and schemas; a read connection
+  is refused the three writes (tested).
+- An independent review found that pages-worker refused every POST from a
+  read connection, the query included; now `POST …/databases/{id}/query` is
+  allowed to read connections (it only reads; the handler checks read access
+  and scope). Fixed with it: errors that name properties and options come
+  inside the envelope with their names cleaned; a bare condition is a group
+  of one; groups nest two deep as the query allows; table cells escape
+  backslashes and control characters; a status option's group follows its
+  name ("Done" finishes); a row whose body fails is reported, not retried
+  into a second row.
+- **Not checked on a deployed environment yet:** "what is overdue in Tasks"
+  and "add a task due Friday" from Claude on stage. Parity rows 22–27 say
+  built, with the stage check pending.
 
 ## Departures from the design
 
@@ -200,4 +245,6 @@ the code departed from `design.md`.
 - **KD-10: the block's config lives in `@saas/blocks`**, not
   `packages/contracts/src/blocks/`: since KB-1 that package is the one
   declaration both editors are built and checked from.
+- **KD-11: My tasks sits under Recent pages**, Home's name for Recently
+  visited since KP-10.
 - **KD-1: migration 360**, the next free number in tens.

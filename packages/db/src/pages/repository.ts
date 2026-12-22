@@ -200,6 +200,109 @@ export function mentionInsertStatements(orgId: string, pageId: string, blocks: B
   return statements;
 }
 
+// ── KS-1: the full-text row and the links ─────────────────────────────────
+
+const PG_PUBLIC_RE = /^pg_([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/;
+
+/** `pg_<32 hex>` → the page's UUID, or null. */
+function pageUuidOf(publicId: string): string | null {
+  const m = PG_PUBLIC_RE.exec(publicId);
+  return m ? `${m[1]}-${m[2]}-${m[3]}-${m[4]}-${m[5]}` : null;
+}
+
+/**
+ * The page's FTS row rewritten from its title and the text of its kp_blocks
+ * rows, as the batch has just left them. $1 page id, $2 org id.
+ */
+export function searchRowStatements(orgId: string, pageId: string): SqlStatement[] {
+  return [
+    {
+      text: `INSERT OR IGNORE INTO kp_search_docs (page_id, org_id, links_seq)
+             SELECT $1, $2, 0 WHERE EXISTS (SELECT 1 FROM kp_pages WHERE id = $1 AND org_id = $2)`,
+      params: [pageId, orgId],
+    },
+    {
+      text: `DELETE FROM kp_search_fts WHERE rowid = (SELECT rid FROM kp_search_docs WHERE page_id = $1)`,
+      params: [pageId],
+    },
+    {
+      text: `INSERT INTO kp_search_fts (rowid, org, title, body)
+             SELECT d.rid, 'o' || replace(d.org_id, '-', ''), p.title,
+                    COALESCE((SELECT group_concat(t, char(10)) FROM (
+                      SELECT b.text AS t FROM kp_blocks b WHERE b.page_id = $1 AND b.text <> '' ORDER BY b.position
+                    )), '')
+             FROM kp_search_docs d JOIN kp_pages p ON p.id = d.page_id AND p.org_id = $2
+             WHERE d.page_id = $1`,
+      params: [pageId, orgId],
+    },
+  ];
+}
+
+/**
+ * The page's outgoing links, from the projection: every page it links to
+ * (pageLink mentions, `pageLinks`; sub-page links by URL, `linkedPages`; an
+ * inline database, `databaseId`), once per block. Then `links_seq` follows
+ * the document's seq.
+ */
+export function linkStatements(orgId: string, pageId: string, blocks: BlockRow[], fromSeq?: number): SqlStatement[] {
+  const rows: string[] = [];
+  const seen = new Set<string>();
+  for (const block of blocks) {
+    const props = block.props ?? {};
+    const targets: unknown[] = [
+      ...(Array.isArray(props.pageLinks) ? props.pageLinks : []),
+      ...(Array.isArray(props.linkedPages) ? props.linkedPages : []),
+      ...(block.type === "database" && typeof props.databaseId === "string" ? [props.databaseId] : []),
+    ];
+    for (const target of targets) {
+      const uuid = typeof target === "string" ? pageUuidOf(target) : null;
+      if (!uuid || uuid === pageId) continue;
+      const key = `${block.id}\u0000${uuid}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push(JSON.stringify({ b: block.id, t: uuid }));
+    }
+  }
+  const statements: SqlStatement[] = [{ text: `DELETE FROM kp_links WHERE source_page_id = $1`, params: [pageId] }];
+  for (let i = 0; i < rows.length; i += BLOCKS_PER_STATEMENT) {
+    statements.push({
+      text: `INSERT OR IGNORE INTO kp_links (org_id, source_page_id, block_id, target_page_id)
+             SELECT $1, $2, json_extract(j.value, '$.b'), json_extract(j.value, '$.t') FROM json_each($3) AS j`,
+      params: [orgId, pageId, `[${rows.slice(i, i + BLOCKS_PER_STATEMENT).join(",")}]`],
+    });
+  }
+  statements.push(
+    fromSeq === undefined
+      ? {
+          text: `UPDATE kp_search_docs SET links_seq = COALESCE((SELECT seq FROM kp_page_docs WHERE page_id = $1), links_seq) WHERE page_id = $1`,
+          params: [pageId],
+        }
+      : { text: `UPDATE kp_search_docs SET links_seq = $2 WHERE page_id = $1`, params: [pageId, fromSeq] },
+  );
+  return statements;
+}
+
+/**
+ * KS-1 review: the links rebuilt from the document at `seq`, outside a merge.
+ * The batch aborts (a NOT NULL failure, as saveDoc's guard) when the document
+ * moved on since it was read, so links from an older document are never
+ * marked current over a newer merge's.
+ */
+export function rebuildLinkStatements(orgId: string, pageId: string, blocks: BlockRow[], seq: number): SqlStatement[] {
+  const [ensureRow, ...rewriteRow] = searchRowStatements(orgId, pageId);
+  return [
+    ensureRow!,
+    {
+      text: `UPDATE kp_search_docs
+             SET links_seq = CASE WHEN (SELECT seq FROM kp_page_docs WHERE page_id = $1) = $2 THEN links_seq ELSE NULL END
+             WHERE page_id = $1`,
+      params: [pageId, seq],
+    },
+    ...rewriteRow,
+    ...linkStatements(orgId, pageId, blocks, seq),
+  ];
+}
+
 // The TRASHED subtree of a trashed page. The seed refuses a live page, so a
 // purge that raced a restore deletes nothing; the walk refuses one too, so
 // whatever else has gone wrong a purge can never take a page that is live.
@@ -260,14 +363,17 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       try {
         // The parent check rides in the insert, so a parent trashed or purged
         // between the handler's read and this write leaves no orphan.
-        const result = await executor.execute<Row>(
-          `INSERT INTO kp_pages (id, org_id, parent_id, kind, title, icon, position, created_by, updated_by, created_at, updated_at, database_id)
+        // KS-1: and its full-text row in the same batch, so a page made with
+        // a title and never edited is found by it. The row's statements
+        // write nothing when the insert did not happen.
+        const insert: SqlStatement = {
+          text: `INSERT INTO kp_pages (id, org_id, parent_id, kind, title, icon, position, created_by, updated_by, created_at, updated_at, database_id)
            SELECT $1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $9, $10
            WHERE $3 IS NULL OR EXISTS (
              SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3 AND trashed_at IS NULL
            )
            RETURNING *`,
-          [
+          params: [
             input.id,
             input.orgId,
             input.parentId,
@@ -279,7 +385,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             input.createdAt.toISOString(),
             input.databaseId ?? null,
           ],
-        );
+        };
+        const result = (await executeBatch(executor, [insert, ...searchRowStatements(input.orgId, input.id)]))[0]!;
         if (result.rowCount === 0) {
           return { ok: false, error: { kind: "conflict", entity: "parent" } };
         }
@@ -434,13 +541,18 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           return current;
         }
 
-        const result = await executor.execute<Row>(
-          `UPDATE kp_pages SET ${sets.join(", ")}
+        const update: SqlStatement = {
+          text: `UPDATE kp_pages SET ${sets.join(", ")}
            WHERE org_id = $1 AND id = $2 AND trashed_at IS NULL${guard}
            RETURNING id`,
           params,
-        );
-        if (result.rowCount === 0) {
+        };
+        // KS-1: a rename rewrites the page's full-text row in the same batch.
+        const result =
+          input.title !== undefined
+            ? (await executeBatch(executor, [update, ...searchRowStatements(orgId, pageId)]))[0]!
+            : await executor.execute<Row>(update.text, update.params);
+        if ((result.rowCount ?? result.rows.length) === 0) {
           return { ok: false, error: { kind: "conflict", entity: "page" } };
         }
         return repo.getPage(orgId, pageId);
@@ -558,6 +670,18 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           text: `${TRASHED_SUBTREE} DELETE FROM ${table} WHERE page_id IN (SELECT id FROM sub)`,
           params,
         }));
+        // KS-1: the full-text rows (by rowid, before their map goes) and the links.
+        statements.push(
+          {
+            text: `${TRASHED_SUBTREE} DELETE FROM kp_search_fts WHERE rowid IN (SELECT rid FROM kp_search_docs WHERE page_id IN (SELECT id FROM sub))`,
+            params,
+          },
+          { text: `${TRASHED_SUBTREE} DELETE FROM kp_search_docs WHERE page_id IN (SELECT id FROM sub)`, params },
+          {
+            text: `${TRASHED_SUBTREE} DELETE FROM kp_links WHERE source_page_id IN (SELECT id FROM sub) OR target_page_id IN (SELECT id FROM sub)`,
+            params,
+          },
+        );
         const filesIndex = statements.length;
         statements.push({
           text: `${TRASHED_SUBTREE} UPDATE kp_files SET deleted_at = $3
@@ -1080,6 +1204,9 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         { text: `DELETE FROM kp_mentions WHERE page_id = $1 AND org_id = $2`, params: [input.pageId, input.orgId] },
         ...mentionInsertStatements(input.orgId, input.pageId, input.blocks),
       );
+      // KS-1: the full-text row and the links, from the same projection, after
+      // the document (whose seq links_seq takes) and the blocks.
+      statements.push(...searchRowStatements(input.orgId, input.pageId), ...linkStatements(input.orgId, input.pageId, input.blocks));
 
       try {
         const results = await executeBatch(executor, statements);
@@ -1101,6 +1228,55 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           return { ok: false, error: { kind: "conflict", entity: "page_doc" } };
         }
         return internal("Failed to save page document");
+      }
+    },
+
+    async searchPages(orgId, match, limit, offset) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT p.*, snippet(kp_search_fts, 2, char(57344), char(57345), '…', 12) AS search_snippet
+           FROM kp_search_fts f
+           JOIN kp_search_docs d ON d.rid = f.rowid AND d.org_id = $1
+           JOIN kp_pages p ON p.id = d.page_id AND p.org_id = $1 AND p.trashed_at IS NULL
+           WHERE kp_search_fts MATCH $2
+           ORDER BY bm25(kp_search_fts, 0.0, 5.0, 1.0), p.id
+           LIMIT $3 OFFSET $4`,
+          [orgId, match, limit, offset],
+        );
+        return {
+          ok: true,
+          value: result.rows.map((row) => ({ page: mapPage(row), snippet: String(row.search_snippet ?? "") })),
+        };
+      } catch {
+        return internal("Failed to search pages");
+      }
+    },
+
+    async firstBlockContaining(orgId, pageId, word) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT id FROM kp_blocks WHERE page_id = $1 AND org_id = $2 AND instr(lower(text), lower($3)) > 0 ORDER BY position LIMIT 1`,
+          [pageId, orgId, word],
+        );
+        return { ok: true, value: result.rows[0] ? String(result.rows[0].id) : null };
+      } catch {
+        return internal("Failed to read blocks");
+      }
+    },
+
+    async listBacklinks(orgId, pageId, limit) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT p.* FROM kp_pages p
+           WHERE p.org_id = $1 AND p.trashed_at IS NULL AND p.id <> $2
+             AND p.id IN (SELECT l.source_page_id FROM kp_links l WHERE l.target_page_id = $2 AND l.org_id = $1)
+           ORDER BY p.updated_at DESC, p.id
+           LIMIT $3`,
+          [orgId, pageId, limit],
+        );
+        return { ok: true, value: result.rows.map(mapPage) };
+      } catch {
+        return internal("Failed to list backlinks");
       }
     },
 
