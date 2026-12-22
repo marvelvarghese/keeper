@@ -135,6 +135,10 @@ function mapHttpError(status: number, body: ApiErrorEnvelope | null, retryAfter:
       code,
     );
   }
+  // KT-5: the workspace turned it off; the connection is not what is wrong.
+  if (status === 403 && code === "turned_off_by_workspace") {
+    return new PagesClientError(body?.error?.message ?? "The workspace has this turned off.", status, code);
+  }
   if (status === 401 || status === 403) {
     return new PagesClientError(
       "This connection is not authorized for that action.",

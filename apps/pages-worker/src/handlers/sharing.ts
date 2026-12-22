@@ -412,6 +412,11 @@ export async function handlePutGrant(
     actor: actor.subjectId,
     at: new Date(),
   });
+  // Turned off since it was checked above.
+  if (!written.ok && written.error.kind === "conflict" && "email" in p) {
+    const refused = await refusedBySetting(executor, ctx, "guestsAllowed");
+    if (refused) return refused;
+  }
   if (!written.ok)
     return written.error.kind === "not_found"
       ? pageNotFound(requestId)

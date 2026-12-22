@@ -249,6 +249,12 @@ describe("KT-5: the audit log names its people", () => {
     expect(body.meta.cursor).toBe("next");
   });
 
+  it("support staff are neither looked up nor named", async () => {
+    const answer = Response.json({ data: { auditEntries: [{ ...entry("user", "usr_1"), category: "support" }] }, meta: { requestId: "r", cursor: null } });
+    const { asked, body } = await read(users, answer);
+    expect([body.data!.auditEntries[0]!.actorName, asked.flatMap((a) => a.userIds)]).toEqual([null, []]);
+  });
+
   it("goes out unnamed when identity cannot be asked", async () => {
     for (const bad of [() => Promise.reject(new Error("down")), () => new Response("no", { status: 500 })]) {
       const { res, body } = await read(bad);

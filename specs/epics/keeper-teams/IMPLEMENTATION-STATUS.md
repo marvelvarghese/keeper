@@ -262,3 +262,25 @@ except the deploy order, which was checked in the plan of a push to main.
   tab and Export when turned off. **Not checked: stage, signed in.**
 - Left as it is: filters by person and by kind have no index of their own;
   they read the workspace's entries in date order.
+
+### Independent review of KT-5
+
+No high-severity finding. Each one fixed has a test that failed before.
+
+| Finding | What was done |
+|---|---|
+| Medium: using a restricted template named it in the audit log | "a restricted template" |
+| Medium: a page, form or guest could be let in between a setting's check and the write, and changing a link removed meanwhile made it again | The setting is a condition of each write; a link that is there is only ever updated |
+| Low: the count of public links held those of trashed pages and purged databases | The count is of links that open; Unpublish all still takes the trash's; a purge takes form links |
+| Low: an endpoint Keeper turned off, secrets and integrations were in no kind | In Security |
+| Low: nobody could filter by a guest or someone who left | People seen in the entries can be picked |
+| Low: an agent was told its connection was not authorized when the workspace had turned something off | mcp-worker passes on what the server said |
+| Low: gaps in the CSV formula guard | Every cell is quoted; line feeds and full-width signs count |
+| Low: support staff would have been named to a workspace | Not looked up; "Keeper support" |
+
+Kept: the numbers in a `workspace.unpublished` entry are read just before the
+links are removed, so a link made or removed at that moment can make them one
+off. Not KT-5's, and listed as a follow-up: webhooks-worker's check at sending
+time looks for `page_` ids where Keeper's are `pg_`
+(`apps/webhooks-worker/src/delivery.ts`), so it does not cover file, comment
+and import events.

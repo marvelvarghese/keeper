@@ -16,6 +16,7 @@ import {
   NO_AUDIT_FILTERS,
   actorLabel,
   actorNames,
+  addSeen,
   auditCsv,
   auditQuery,
   auditText,
@@ -24,6 +25,7 @@ import {
   type ActorNames,
   type AuditFilterState,
   type AuditPage,
+  type Person,
 } from "@/lib/audit";
 import { downloadBlob } from "@/lib/export";
 import { qk } from "@/lib/query-keys";
@@ -82,6 +84,9 @@ export function AuditSection() {
   });
   const entries = React.useMemo(() => (log.data?.pages ?? []).flatMap((p) => p.entries), [log.data]);
 
+  const [seen, setSeen] = React.useState<readonly Person[]>([]);
+  React.useEffect(() => setSeen((was) => addSeen(was, entries)), [entries]);
+
   // The next page is asked for as the end of the list comes into view.
   const end = React.useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = log;
@@ -96,7 +101,7 @@ export function AuditSection() {
   return (
     <div>
       <p className="text-sm text-muted-foreground">Who shared, published, invited and changed settings. Edits to a page are in its history.</p>
-      <Filters filters={filters} onChange={setFilters} agents={actors.data?.agents ?? []} keys={actors.data?.keys ?? []} />
+      <Filters filters={filters} onChange={setFilters} seen={seen} agents={actors.data?.agents ?? []} keys={actors.data?.keys ?? []} />
       <div className="mt-3 flex items-center gap-2">
         {hasFilters(filters) ? (
           <Button variant="quiet" size="sm" onClick={() => setFilters(NO_AUDIT_FILTERS)}>
@@ -159,19 +164,22 @@ export function AuditSection() {
 function Filters({
   filters,
   onChange,
+  seen,
   agents,
   keys,
 }: {
   filters: AuditFilterState;
   onChange: (next: AuditFilterState) => void;
+  seen: readonly Person[];
   agents: ReadonlyArray<{ id: string; name: string }>;
   keys: ReadonlyArray<{ id: string; label: string; servicePrincipal: { subjectId: string } }>;
 }) {
   const { workspace } = useFrame();
   const members = useMembers(workspace.id);
-  const people = (members.data ?? [])
+  const inside = (members.data ?? [])
     .filter((m) => m.subjectType === "user")
-    .map((m) => ({ id: m.subjectId, name: m.displayName?.trim() || m.email || "A member" }))
+    .map((m) => ({ id: m.subjectId, name: m.displayName?.trim() || m.email || "A member" }));
+  const people = [...inside, ...seen.filter((p) => !inside.some((m) => m.id === p.id))]
     .sort((a, b) => a.name.localeCompare(b.name));
   const others = [
     ...agents.map((a) => ({ id: a.id, name: `${a.name} (agent)` })),

@@ -28,10 +28,29 @@ export function actorNames(
   return names;
 }
 
+export interface Person {
+  id: string;
+  name: string;
+}
+
+/** `seen` with the named people of these entries: a guest or someone who left is in no list of members. The same array when there is nobody new. */
+export function addSeen(seen: readonly Person[], entries: ReadonlyArray<PublicAuditEntry>): readonly Person[] {
+  const ids = new Set(seen.map((p) => p.id));
+  const fresh: Person[] = [];
+  for (const e of entries) {
+    const name = e.actorType === "user" ? e.actorName?.trim() : null;
+    if (!name || ids.has(e.actorId)) continue;
+    ids.add(e.actorId);
+    fresh.push({ id: e.actorId, name });
+  }
+  return fresh.length > 0 ? [...seen, ...fresh] : seen;
+}
+
 /** Who did it, as the line names them. */
-export function actorLabel(entry: Pick<PublicAuditEntry, "actorId" | "actorName"> & { actorType: string }, names: ActorNames): string {
+export function actorLabel(entry: Pick<PublicAuditEntry, "actorId" | "actorName"> & { actorType: string; category?: string }, names: ActorNames): string {
   const known = names.get(entry.actorId);
   if (known) return known;
+  if (entry.category === "support") return "Keeper support";
   if (entry.actorId === "scim" || entry.actorId.startsWith("scim:")) return "SCIM";
   switch (entry.actorType) {
     case "user":
@@ -154,10 +173,10 @@ export async function collectAudit(
   return { entries, more: true };
 }
 
-/** A CSV cell. One that a spreadsheet would run as a formula starts with an apostrophe. */
+/** A CSV cell, always quoted: a spreadsheet may split at semicolons. One it would run as a formula starts with an apostrophe. */
 function cell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  const safe = /^[=+\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]/.test(value) ? `'${value}` : value;
+  return `"${safe.replaceAll('"', '""')}"`;
 }
 
 export function auditCsv(entries: ReadonlyArray<PublicAuditEntry>, names: ActorNames): string {

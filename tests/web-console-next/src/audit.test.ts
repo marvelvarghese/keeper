@@ -2,7 +2,7 @@
 // CSV, and the words for what a workspace has turned off.
 
 import type { PublicAuditEntry } from "@saas/contracts/events";
-import { NO_AUDIT_FILTERS, actorLabel, actorNames, auditCsv, auditQuery, auditText, collectAudit, hasFilters } from "@web-console-next/lib/audit";
+import { NO_AUDIT_FILTERS, addSeen, actorLabel, actorNames, auditCsv, auditQuery, auditText, collectAudit, hasFilters } from "@web-console-next/lib/audit";
 import { publishErrorMessage } from "@web-console-next/lib/public-page";
 import { shareErrorMessage } from "@web-console-next/lib/sharing";
 import { teamspaceErrorMessage } from "@web-console-next/lib/teamspaces";
@@ -67,12 +67,29 @@ describe("the filters", () => {
   test("a half-typed date is no filter", () => expect(auditQuery({ ...NO_AUDIT_FILTERS, from: "2026-" })).toEqual({}));
 });
 
+describe("who can be picked", () => {
+  test("people in the entries who are no longer, or never were, members; each once, and nobody else", () => {
+    const first = addSeen([], [entry({ actorId: "usr_9", actorName: "Gone" }), entry({ actorId: "usr_9", actorName: "Gone" }), entry({ actorId: "system", actorType: "system" as never })]);
+    expect(first).toEqual([{ id: "usr_9", name: "Gone" }]);
+    expect(addSeen(first, [entry({ actorId: "usr_9", actorName: "Gone" })])).toBe(first);
+  });
+  test("support is named as support", () => {
+    expect(actorLabel({ ...entry({ actorName: null }), category: "support" }, new Map())).toBe("Keeper support");
+  });
+});
+
 describe("the export", () => {
   test("a cell a spreadsheet would run is text, and quotes and lines hold", () => {
     const csv = auditCsv([entry({ description: '=HYPERLINK("http://evil")', actorName: "@Rae" }), entry({ description: "a\nb, c" })], new Map());
-    expect(csv.startsWith("\uFEFFTime,Actor,")).toBe(true);
-    expect(csv).toContain(`,'@Rae,usr_1,page.shared,"'=HYPERLINK(""http://evil"")",page,Plan,${PAGE},req_1\r\n`);
+    expect(csv.startsWith('\uFEFF"Time","Actor",')).toBe(true);
+    expect(csv).toContain(`,"'@Rae","usr_1","page.shared","'=HYPERLINK(""http://evil"")","page","Plan","${PAGE}","req_1"\r\n`);
     expect(csv).toContain('"a\nb, c"');
+  });
+  test("a line break, a full-width sign or a semicolon does not start a formula either", () => {
+    const csv = auditCsv([entry({ description: "\n=1+1" }), entry({ description: "\uFF1D1+1" }), entry({ description: "x;=1+1" })], new Map());
+    expect(csv).toContain(`"'\n=1+1"`);
+    expect(csv).toContain(`"'\uFF1D1+1"`);
+    expect(csv).toContain('"x;=1+1"');
   });
   test("walks the pages, waits when told too many, and carries on from the same page", async () => {
     const asked: Array<string | null> = [];

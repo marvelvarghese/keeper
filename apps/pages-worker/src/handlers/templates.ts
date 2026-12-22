@@ -16,7 +16,7 @@
 // the copies; anything pointing outside it stays as it was.
 
 import type { KeeperEventType } from "@saas/contracts/keeper-events";
-import { appendEventAboutPage, isUnnamed } from "../unnamed-events.js";
+import { appendEventAboutPage, isRestricted, isUnnamed } from "../unnamed-events.js";
 import { COMPUTED_PROPERTY_TYPES, DERIVED_PROPERTY_TYPES, type PropertyFilterGroup, type PropertyValue, type ViewConfig } from "@saas/contracts/databases";
 import { FILE_URL_PREFIX, type PageBlockInput } from "@saas/contracts/pages";
 import { TEMPLATE_ERROR_CODES, TEMPLATE_FILE_BYTES_MAX, TEMPLATE_FILES_MAX, TEMPLATE_PAGES_MAX, TEMPLATE_TITLE_MAX, type PublicTemplate } from "@saas/contracts/templates";
@@ -381,7 +381,7 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
 
     const top = await repo.getPage(orgId, topId);
     if (!top.ok) return unavailable(requestId);
-    const from = (await isUnnamed(executor, orgId, { teamspaceId: template.value.teamspaceId })) ? "a template in a teamspace" : `the template ${pageLabel(template.value)}`;
+    const from = (await isUnnamed(executor, orgId, { teamspaceId: template.value.teamspaceId })) ? "a template in a teamspace" : (await isRestricted(executor, orgId, templateId)) ? "a restricted template" : `the template ${pageLabel(template.value)}`;
     await appendTemplateEvent(executor, ctx, "template.used", top.value, `Created ${pageLabel(top.value)} from ${from}`, {
       templateId: pagePublicId(templateId),
       parentId: parent ? pagePublicId(parent) : null,

@@ -78,9 +78,11 @@ export async function withAuditActorNames(downstream: Response, identity: Fetche
   }
   const entries = envelope.data?.auditEntries;
   if (!Array.isArray(entries)) return new Response(text, { status: 200, headers: downstream.headers });
-  const names = await namesOf(identity, entries.filter((e) => e.actorType === "user").map((e) => e.actorId), requestId);
+  // Support staff are not the workspace's people, and are not named to it.
+  const isNamed = (e: PublicAuditEntry) => e.actorType === "user" && e.category !== "support";
+  const names = await namesOf(identity, entries.filter(isNamed).map((e) => e.actorId), requestId);
   const auditEntries = entries.map((e) => {
-    const who = e.actorType === "user" ? names.get(e.actorId) : undefined;
+    const who = isNamed(e) ? names.get(e.actorId) : undefined;
     return { ...e, actorName: who?.displayName ?? who?.email ?? null };
   });
   const headers = new Headers(downstream.headers);

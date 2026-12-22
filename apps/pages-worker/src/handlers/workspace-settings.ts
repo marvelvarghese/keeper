@@ -154,7 +154,7 @@ export async function handleUnpublishAll(ctx: RouteContext): Promise<Response> {
   const bindings = await manager(ctx);
   if (bindings instanceof Response) return bindings;
   const repo = createWorkspaceSettingsRepository(createSqlExecutor(bindings.db));
-  const before = await repo.published(ctx.orgId);
+  const before = await repo.published(ctx.orgId, { trashed: true });
   if (!before.ok) return unavailable(ctx.requestId);
   const { pages, forms } = before.value;
   if (pages + forms === 0) return successResponse({ removed: { pages: 0, forms: 0 } } satisfies UnpublishAllResponse, ctx.requestId);

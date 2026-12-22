@@ -97,15 +97,18 @@ export async function handlePutPublicLink(ctx: RouteContext, pageId: Uuid): Prom
     const refused = await refusedBySetting(executor, ctx, "publishAllowed");
     if (refused) return refused;
   }
-  const written = await links.put({
-    orgId,
-    pageId,
-    slug: newPublicSlug(),
-    indexable: typeof body.indexable === "boolean" ? body.indexable : (before.value?.indexable ?? false),
-    actor: actor.subjectId,
-    at: new Date(),
-  });
-  if (!written.ok) return written.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
+  // (KT-5 review) A link that is there is changed, never made again: it may
+  // have been removed since it was read. Both writes check the setting too.
+  const indexable = typeof body.indexable === "boolean" ? body.indexable : (before.value?.indexable ?? false);
+  const written = before.value
+    ? await links.setIndexable(orgId, pageId, indexable)
+    : await links.put({ orgId, pageId, slug: newPublicSlug(), indexable, actor: actor.subjectId, at: new Date() });
+  if (!written.ok && written.error.kind !== "not_found") return unavailable(requestId);
+  if (!written.ok || !written.value) {
+    const refused = await refusedBySetting(executor, ctx, "publishAllowed");
+    if (refused) return refused;
+    return before.value ? errorResponse("conflict", "The page was unpublished meanwhile", 409, requestId) : pageNotFound(requestId);
+  }
   if (!before.value)
     await appendPageEvent(executor, ctx, "page.published", at.page, `Published ${at.page.title || "Untitled"} to the web`, { indexable: written.value.indexable });
   return successResponse(toLinkBody(written.value), requestId);

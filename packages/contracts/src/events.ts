@@ -213,6 +213,8 @@ const WEBHOOK_EVENTS = [
   "webhook_endpoint.enabled",
   "webhook_endpoint.disabled",
   "webhook_endpoint.deleted",
+  // Keeper turns an endpoint off after too many failures.
+  "webhook.disabled",
   "webhook_endpoint.secret_rotated",
   "webhook_subscription.created",
   "webhook_subscription.updated",
@@ -224,5 +226,5 @@ export const AUDIT_KIND_RULES: Readonly<Record<AuditKind, AuditKindRule>> = {
   sharing: { categories: [], eventTypes: SHARING_EVENTS, except: [] },
   members: { categories: ["membership", "invitation", "groups"], eventTypes: [], except: [] },
   teamspaces: { categories: ["teamspaces", "projects"], eventTypes: [], except: [] },
-  security: { categories: ["security", "api_keys", "support"], eventTypes: [...AGENT_EVENTS, ...WEBHOOK_EVENTS], except: [...SHARING_EVENTS] },
+  security: { categories: ["security", "api_keys", "support", "config", "integrations"], eventTypes: [...AGENT_EVENTS, ...WEBHOOK_EVENTS], except: [...SHARING_EVENTS] },
 };

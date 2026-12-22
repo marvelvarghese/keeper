@@ -11,6 +11,8 @@ spec:
     - default/keeper/db-tests
     - default/keeper/db-migrate
     - default/keeper/events-worker
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
     - default/keeper/api-edge
     - default/keeper/api-edge-tests
     - default/keeper/contracts

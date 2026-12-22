@@ -171,6 +171,77 @@ test("unpublishing one workspace leaves another's links", async () => {
   expect(await visitor(slug)).toBe(200);
 });
 
+/** Runs `act` in the moment between a route's check of the setting and its write. */
+function between(check: string, act: () => void): void {
+  let armed = true;
+  let seen = false;
+  world.database.intercept = (query) => {
+    if (armed && seen && !query.includes("SELECT * FROM kp_workspace_settings")) {
+      armed = false;
+      act();
+    }
+    if (query.includes(check)) seen = true;
+  };
+}
+const off = (column: string) =>
+  world.database.db.prepare(`INSERT INTO kp_workspace_settings (org_id, ${column}, updated_by, updated_at) VALUES (?, 0, 'usr_x', 'now') ON CONFLICT (org_id) DO UPDATE SET ${column} = 0`).run(ORG_A);
+const SETTING = "SELECT * FROM kp_workspace_settings";
+
+test("turned off between the check and the write, nothing is published or shared", async () => {
+  const id = await page("Plan");
+  const form = await publicForm();
+  const free = () => {
+    world.database.intercept = null;
+    world.database.db.prepare("UPDATE kp_workspace_settings SET publish_allowed = 1, guests_allowed = 1").run();
+  };
+  between(SETTING, () => off("publish_allowed"));
+  expect(outcome(await publish(id))).toEqual([403, OFF]);
+  expect(world.database.count("kp_public_links")).toBe(0);
+  free();
+  between(SETTING, () => off("publish_allowed"));
+  expect(outcome(await form.put())).toEqual([403, OFF]);
+  expect(world.database.count("kp_form_links")).toBe(0);
+  free();
+  between(SETTING, () => off("guests_allowed"));
+  expect(outcome(await share(id, { email: "ada@example.com" }, "view"))).toEqual([403, OFF]);
+  world.database.intercept = null;
+  expect(audit("event_type IN ('page.published', 'database.form.published')")).toEqual([]);
+});
+
+test("a link removed while its page's settings are being changed does not come back", async () => {
+  const id = await page("Plan");
+  await publish(id);
+  between("SELECT * FROM kp_public_links WHERE org_id", () => {
+    off("publish_allowed");
+    world.database.db.prepare("DELETE FROM kp_public_links").run();
+  });
+  expect((await publish(id, { indexable: false })).status).toBe(403);
+  world.database.intercept = null;
+  expect(world.database.count("kp_public_links")).toBe(0);
+});
+
+test("the count is of links that open; Unpublish all takes the ones in the trash too", async () => {
+  const id = await page("Plan");
+  const slug = (await publish(id)).body.data.publicLink.slug as string;
+  const form = await publicForm();
+  await form.put();
+  await world.call("DELETE", `/pages/${id}`, { actor: BUILDER });
+  await world.call("DELETE", `/pages/${form.db}`, { actor: BUILDER });
+  expect((await settings()).body.data.published).toEqual({ pages: 0, forms: 0 });
+  expect((await unpublishAll()).body.data.removed).toEqual({ pages: 1, forms: 1 });
+  expect((await world.call("POST", `/pages/${id}/restore`, { actor: BUILDER })).status).toBe(200);
+  expect(await visitor(slug)).toBe(404);
+});
+
+test("a purged database takes its form's link with it", async () => {
+  const form = await publicForm();
+  await form.put();
+  await world.call("DELETE", `/pages/${form.db}`, { actor: BUILDER });
+  await world.call("DELETE", `/pages/${form.db}?permanent=1`, { actor: BUILDER });
+  expect(world.database.count("kp_pages", "id = '" + pageUuid(form.db) + "'")).toBe(0);
+  expect(world.database.count("kp_form_links")).toBe(0);
+});
+
 // ── Export ───────────────────────────────────────────────────
 
 test("export off holds for people, owners, agents and API keys, and only after the page is theirs to read", async () => {
@@ -233,6 +304,16 @@ test("an entry about a restricted page, one under it or a file in it carries no 
   // Opened again, it is named again.
   await world.call("DELETE", `/pages/${id}/restriction`, { actor: BUILDER });
   expect(audit("event_type = 'page.unrestricted'")[0]!.description).toContain("Layoffs");
+});
+
+test("a page made from a restricted template does not say which", async () => {
+  const id = await page("Layoffs");
+  expect((await world.call("PUT", `/pages/${id}/template`, { actor: BUILDER, body: {} })).status).toBeLessThan(300);
+  await restrict(id);
+  expect((await world.call("POST", `/templates/${id}/use`, { actor: BUILDER, body: { title: "Neutral" } })).status).toBe(201);
+  const [used] = audit("event_type = 'template.used'");
+  expect(used!.description).toContain("Neutral");
+  expect(JSON.stringify(used)).not.toContain("Layoffs");
 });
 
 test("a restricted page the trash deletes after its days is not named either", async () => {
