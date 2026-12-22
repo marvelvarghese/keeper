@@ -295,6 +295,14 @@ the code departed from `design.md`.
   ISO dates and M/D.
 - Shipped in two deploys: this one with the dates in the `@` menu and "Date
   or reminder" off (`DATE_MENTIONS_IN_MENUS`).
+- **The HTML export (KR-6) and public pages (KS-9/KS-10) learn every KB
+  block** (`packages/blocks/src/html.ts`, in this PR because it came after
+  KR-6 landed). Columns are side by side. A table of contents lists the
+  document's headings. Equations are their LaTeX source, as text (no KaTeX
+  outside the app). An embed is a link, only when its URL is on the
+  allow-list. A date mention is its date, never its reminder. A synced
+  block shows its content only when the caller supplied it (access already
+  checked), so a public page shows none. A button shows nothing.
 
 ## Verified on stage
 
