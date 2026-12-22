@@ -10,7 +10,6 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
-  type InfiniteData,
   type QueryKey,
 } from "@tanstack/react-query";
 import type {
@@ -26,6 +25,7 @@ import type {
   ViewType,
 } from "@saas/contracts/databases";
 import { KeeperError } from "@saas/sdk";
+import { readRow, type RowPages } from "@/lib/database-row";
 import { useSession } from "@/lib/session";
 import { useToast } from "@/components/ui/toast";
 import { githubPullRequest } from "@saas/contracts/github";
@@ -46,8 +46,6 @@ export function useDatabase(orgId: string, databaseId: string) {
     staleTime: 10_000,
   });
 }
-
-type RowPages = InfiniteData<QueryDatabaseResponse, string | undefined>;
 
 export function useRows(orgId: string, databaseId: string, viewId: string | undefined, enabled = true) {
   const { client } = useSession();
@@ -119,18 +117,7 @@ export function useRow(orgId: string, databaseId: string | null, rowId: string, 
     queryKey: [...dbKeys.allRows(orgId, databaseId ?? "none"), "row", rowId],
     enabled: databaseId !== null,
     staleTime: 10_000,
-    queryFn: async () => {
-      const wrap = (row: PublicRow | undefined): RowPages => ({ pages: [{ rows: row ? [row] : [], nextCursor: null }], pageParams: [undefined] });
-      for (const [, data] of qc.getQueriesData<RowPages>({ queryKey: dbKeys.allRows(orgId, databaseId!) })) {
-        const found = data?.pages?.flatMap((p) => p.rows).find((r) => r.id === rowId);
-        if (found) return wrap(found);
-      }
-      const res = await client.databases.query(orgId, databaseId!, {
-        filter: { and: [{ property: "title", op: "equals", value: title }] },
-        limit: PAGE_SIZE,
-      });
-      return wrap(res.rows.find((r) => r.id === rowId));
-    },
+    queryFn: () => readRow(qc, dbKeys.allRows(orgId, databaseId!), rowId, (query) => client.databases.query(orgId, databaseId!, query), title),
   });
 }
 

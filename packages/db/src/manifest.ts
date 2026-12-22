@@ -485,7 +485,7 @@ export const manifest: MigrationManifest = {
       context: "pages",
       path: "540_pages_github/up.sql",
       checksum:
-        "262017c02766f75e29b2644fd797afceb56272c1293722b114a1df6c84d825cd",
+        "c4cd3348fa856f7a8b36b4f62d111b4abe99597651679df31bc0314d6ff63534",
       description:
         "The GitHub pull request a row's URL property points at (kp_github_links) (keeper-automation KU-7)",
     },

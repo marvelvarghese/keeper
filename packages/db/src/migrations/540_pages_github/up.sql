@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS kp_github_links (
   property_id   TEXT NOT NULL,
   repo          TEXT NOT NULL,
   number        INTEGER NOT NULL,
+  repo_now      TEXT,
+  hidden        INTEGER NOT NULL DEFAULT 0,
   title         TEXT,
   state         TEXT,
   checks        TEXT,
@@ -23,6 +25,8 @@ CREATE TABLE IF NOT EXISTS kp_github_links (
 );
 
 -- column kp_github_links.repo: owner/name, in lower case.
+-- column kp_github_links.repo_now: what GitHub calls the repository now, when that is another name.
+-- column kp_github_links.hidden: 1 when GitHub last said nothing of it (not covered by the App, or gone). The state is then the last one known.
 -- column kp_github_links.state: open, draft, merged or closed.
 -- column kp_github_links.checks: success, failure or pending, null for none.
 -- column kp_github_links.head_sha: a check on a fork's branch names only the commit.

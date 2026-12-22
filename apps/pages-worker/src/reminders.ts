@@ -13,6 +13,7 @@ import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, createRemindersRepository, type StoredReminder } from "@saas/db/pages";
 import { atLeast, resolveAccess } from "./access.js";
+import type { Meter } from "./automations/meter.js";
 import type { Env } from "./env.js";
 import { INTERNAL_CALLER, blockLink, emailSnippet, lookupUsers, workspaceSlugAs } from "./inbox-email.js";
 
@@ -42,7 +43,7 @@ async function blockText(executor: SqlExecutor, r: StoredReminder): Promise<stri
   }
 }
 
-export async function sendDueReminders(env: Env, orgId: Uuid, now: Date = new Date()): Promise<SendSummary> {
+export async function sendDueReminders(env: Env, orgId: Uuid, now: Date = new Date(), meter?: Meter): Promise<SendSummary> {
   const summary: SendSummary = { sent: 0, cancelled: 0, retried: 0, next: null };
   if (!env.PLATFORM_DB) return summary;
   const executor = createSqlExecutor(env.PLATFORM_DB);
@@ -54,6 +55,8 @@ export async function sendDueReminders(env: Env, orgId: Uuid, now: Date = new Da
     if (due.ok && due.value.length > 0) {
       const people = await lookupUsers(env, [...new Set(due.value.map((r) => r.userId))], requestId);
       for (const r of due.value) {
+        // The rest are still due: the next alarm sends them.
+        if (meter?.spent()) break;
         const page = await pages.getPage(orgId, r.pageId);
         const actor = { subjectId: r.userId, subjectType: "user" };
         const canRead =

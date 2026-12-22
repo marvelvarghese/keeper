@@ -2,7 +2,8 @@
 // stand-in for integrations-worker.
 
 import { GITHUB_PULL_REQUEST_PATH, GITHUB_PULL_REQUESTS_CHANGED_PATH, githubPullRequest, type GithubPullRequestFacts } from "@saas/contracts/github";
-import { checkDueLinks } from "@pages-worker/github/links";
+import type { Uuid } from "@saas/db/ids";
+import { checkDueLinks, githubMode } from "@pages-worker/github/links";
 import { runDueAutomations } from "@pages-worker/automations/run";
 import { route } from "@pages-worker/router";
 import { WorkspaceScheduler, wakeGithub, type SchedulerState } from "@pages-worker/scheduler";
@@ -11,6 +12,8 @@ import { BUILDER, createWorld, ORG_A, ORG_B, OUTSIDER, OWNER, type Actor, type W
 
 let world: World;
 let asked: Array<{ orgId: string; repo: string; number: number }>;
+/** Seconds an answer of "down" says to wait. */
+let retryAfter = 0;
 /** What GitHub says of each: null is not there or not seen, "down" is no answer. */
 let github: Map<string, Partial<GithubPullRequestFacts> | null | "down">;
 
@@ -25,6 +28,7 @@ const MINUTE = 60_000;
 beforeEach(() => {
   world = createWorld();
   asked = [];
+  retryAfter = 0;
   github = new Map([["acme/store#7", { title: "Add a cart", state: "open", checks: "pending", headSha: "a".repeat(40) }]]);
   env().INTEGRATIONS_WORKER = {
     fetch: async (url: string, init: RequestInit) => {
@@ -33,7 +37,7 @@ beforeEach(() => {
       const body = JSON.parse(String(init.body)) as { orgId: string; repo: string; number: number };
       asked.push(body);
       const facts = github.get(`${body.repo}#${body.number}`);
-      if (facts === "down") return new Response("{}", { status: 503 });
+      if (facts === "down") return new Response("{}", { status: 503, ...(retryAfter ? { headers: { "retry-after": String(retryAfter) } } : {}) });
       return Response.json({ data: { pullRequest: facts ? { ...body, checks: null, headSha: "b".repeat(40), title: "x", state: "open", ...facts } : null } });
     },
   };
@@ -177,10 +181,12 @@ describe("a pull request's URL in a row", () => {
 
 describe("GitHub's word of a change", () => {
   test("is taken from integrations-worker only", async () => {
-    const body = { orgId: ORG_A, repo: "acme/store", numbers: [7] };
+    const body = { orgId: ORG_A, changes: [{ repo: "acme/store", numbers: [7] }] };
     expect((await tell(body, "api-edge")).status).toBe(404);
     expect((await tell(body, "integrations-worker", "api.example.com")).status).toBe(404);
-    for (const bad of [{ ...body, orgId: "x" }, { ...body, repo: "acme" }, { ...body, repo: "Acme/Store" }, { ...body, numbers: ["7"] }, { ...body, headSha: "zz" }]) expect((await tell(bad)).status).toBe(422);
+    const one = body.changes[0]!;
+    const changes = [[], [{ ...one, repo: "acme" }], [{ ...one, repo: "Acme/Store" }], [{ ...one, numbers: ["7"] }], [{ ...one, headSha: "zz" }], [one, null], [{ numbers: null }], Array(101).fill(one)];
+    for (const bad of [{ ...body, orgId: "x" }, ...changes.map((c) => ({ ...body, changes: c }))]) expect((await tell(bad)).status).toBe(422);
     expect((await tell(body)).status).toBe(200);
   });
 
@@ -189,14 +195,14 @@ describe("GitHub's word of a change", () => {
     await add(d, PR);
     await check();
     github.set("acme/store#7", { title: "Add a cart", state: "merged" });
-    await tell({ orgId: ORG_B, repo: "acme/store", numbers: [7] });
-    await tell({ orgId: ORG_A, repo: "acme/other", numbers: [7] });
+    await tell({ orgId: ORG_B, changes: [{ repo: "acme/store", numbers: [7] }] });
+    await tell({ orgId: ORG_A, changes: [{ repo: "acme/other", numbers: [7] }] });
     await check(MINUTE);
     expect(asked).toHaveLength(1);
-    await tell({ orgId: ORG_A, repo: "acme/store", numbers: [7] });
+    await tell({ orgId: ORG_A, changes: [{ repo: "acme/store", numbers: [7] }] });
     await check(MINUTE);
     expect((await rowsOf(d.db))[0]!.github![d.url]).toMatchObject({ state: "merged" });
-    await tell({ orgId: ORG_A, repo: "acme/store", numbers: [], headSha: "b".repeat(40) });
+    await tell({ orgId: ORG_A, changes: [{ repo: "acme/store", numbers: [], headSha: "b".repeat(40) }] });
     await check(MINUTE);
     expect(asked).toHaveLength(3);
   });
@@ -205,11 +211,124 @@ describe("GitHub's word of a change", () => {
     const d = await database();
     await add(d, PR);
     const inner = env().INTEGRATIONS_WORKER as { fetch: (u: string, i: RequestInit) => Promise<Response> };
-    env().INTEGRATIONS_WORKER = { fetch: async (u: string, i: RequestInit) => (await tell({ orgId: ORG_A, repo: "acme/store", numbers: [7] }), inner.fetch(u, i)) };
+    env().INTEGRATIONS_WORKER = { fetch: async (u: string, i: RequestInit) => (await tell({ orgId: ORG_A, changes: [{ repo: "acme/store", numbers: [7] }] }), inner.fetch(u, i)) };
     await check();
     expect(links()[0]).toMatchObject({ state: "open" });
     expect(links()[0]!.next_check_at).not.toBeNull();
   });
+});
+
+describe("what the GitHub App can see changes", () => {
+  const everything = { orgId: ORG_A, changes: [{ repo: null, numbers: null }] };
+  const DAY = 24 * 60 * MINUTE;
+
+  test("connecting it later shows old links, and sets nothing off for them", async () => {
+    github.set("acme/store#7", null);
+    const d = await database();
+    await automate(d);
+    await add(d, PR);
+    await check();
+    github.set("acme/store#7", { state: "merged", title: "Old" });
+    expect((await tell({ ...everything, orgId: ORG_B })).status).toBe(200);
+    await check(MINUTE);
+    expect(asked).toHaveLength(1);
+    await tell(everything);
+    await check(MINUTE);
+    expect((await rowsOf(d.db))[0]!.github![d.url]).toMatchObject({ state: "merged", title: "Old" });
+    expect(runs()).toHaveLength(0);
+  });
+
+  test("taking it away takes the title away; back again, only a real change sets something off", async () => {
+    const d = await database();
+    await automate(d);
+    await add(d, PR);
+    await check();
+    const before = runs().length;
+    github.set("acme/store#7", null);
+    await tell({ orgId: ORG_A, changes: [{ repo: "acme/store", numbers: null }] });
+    await check(MINUTE);
+    expect((await rowsOf(d.db))[0]!.github).toBeUndefined();
+    expect(links()[0]).toMatchObject({ title: null, state: "open" });
+    github.set("acme/store#7", { state: "open" });
+    await tell(everything);
+    await check(MINUTE);
+    expect((await rowsOf(d.db))[0]!.github).toBeDefined();
+    expect(runs()).toHaveLength(before);
+    github.set("acme/store#7", null);
+    await tell(everything);
+    await check(MINUTE);
+    github.set("acme/store#7", { state: "merged" });
+    await tell(everything);
+    await check(MINUTE);
+    expect(runs()).toHaveLength(before + 1);
+  });
+
+  test("one it can't see is asked about again weekly", async () => {
+    github.set("acme/store#7", null);
+    const d = await database();
+    await add(d, PR);
+    await check();
+    expect(await wakeGithub(world.env, new Date(Date.now() + DAY))).toBe(0);
+    expect(await wakeGithub(world.env, new Date(Date.now() + 8 * DAY))).toBe(1);
+  });
+
+  test("a renamed repository's changes find the row that has its old name", async () => {
+    const d = await database();
+    github.set("acme/store#7", { repo: "acme/shop" });
+    await add(d, PR);
+    await check();
+    github.set("acme/store#7", { repo: "acme/shop", state: "merged" });
+    await tell({ orgId: ORG_A, changes: [{ repo: "acme/shop", numbers: [7] }] });
+    await check(MINUTE);
+    expect((await rowsOf(d.db))[0]!.github![d.url]).toMatchObject({ state: "merged" });
+  });
+});
+
+describe("asking GitHub", () => {
+  test("stops when its limit is reached, and every link waits for as long as it says", async () => {
+    const d = await database();
+    for (const n of [7, 8, 9]) github.set(`acme/store#${n}`, "down"), await add(d, `https://github.com/acme/store/pull/${n}`);
+    retryAfter = 600;
+    await check();
+    expect(asked).toHaveLength(1);
+    await check(9 * MINUTE);
+    expect(asked).toHaveLength(1);
+    expect(links().every((l) => l.attempts === 0)).toBe(true);
+    retryAfter = 0;
+    await check(11 * MINUTE);
+    expect(asked).toHaveLength(4);
+  });
+
+  test("a link that can't be stored does not keep the others from their turn", async () => {
+    const d = await database();
+    github.set("acme/store#7", { title: "boom" });
+    world.database.db.exec(`CREATE TRIGGER boom BEFORE UPDATE ON kp_github_links WHEN NEW.title = 'boom' BEGIN SELECT RAISE(ABORT, 'boom'); END`);
+    await add(d, PR);
+    await add(d, "https://github.com/acme/store/pull/8");
+    github.set("acme/store#8", { title: "Eight" });
+    await check();
+    expect(links().map((l) => [l.title, l.attempts])).toEqual([[null, 1], ["Eight", 0]]);
+  });
+
+  test("no look-up for an agent kept to one page and what is under it", async () => {
+    const d = await database();
+    const row = await add(d, "https://example.com");
+    const writes = [{ property: { type: "url" }, value: PR }] as unknown as Parameters<typeof githubMode>[5];
+    const bindings = { db: world.env.PLATFORM_DB!, membership: world.env.MEMBERSHIP_WORKER!, policy: world.env.POLICY_WORKER! };
+    expect(await githubMode(world.env, bindings, OWNER, ORG_A as Uuid, "r", writes, "on")).toBe("on");
+    expect(await githubMode(world.env, bindings, { ...OWNER, agent: { rootPageId: row } } as unknown as Parameters<typeof githubMode>[2], ORG_A as Uuid, "r", writes, "on")).toBeUndefined();
+  });
+});
+
+test("deleting a database's last URL property turns off what waits for a pull request", async () => {
+  const [d, other] = [await database(), await database()];
+  for (const x of [d, other]) expect((await automate(x)).status).toBe(201);
+  const second = (await world.call("POST", `/databases/${d.db}/properties`, { body: { name: "Docs", type: "url" } })).body.data.property.id as string;
+  const enabled = () => sql<{ enabled: number; disabled_reason: string | null }>(`SELECT enabled, disabled_reason FROM kp_automations ORDER BY rowid`);
+  expect((await world.call("DELETE", `/databases/${d.db}/properties/${d.url}`)).status).toBe(200);
+  expect(enabled().map((a) => a.enabled)).toEqual([1, 1]);
+  expect((await world.call("DELETE", `/databases/${d.db}/properties/${second}`)).status).toBe(200);
+  expect(enabled()).toEqual([{ enabled: 0, disabled_reason: "property_changed" }, { enabled: 1, disabled_reason: null }]);
 });
 
 describe("an automation on the pull request's state", () => {
@@ -221,7 +340,7 @@ describe("an automation on the pull request's state", () => {
     expect(runs()).toHaveLength(0);
     github.set("acme/store#7", { state: "merged" });
     for (let i = 0; i < 2; i++) {
-      await tell({ orgId: ORG_A, repo: "acme/store", numbers: [7] });
+      await tell({ orgId: ORG_A, changes: [{ repo: "acme/store", numbers: [7] }] });
       await check(MINUTE);
     }
     expect(runs()).toHaveLength(1);
@@ -241,7 +360,7 @@ describe("an automation on the pull request's state", () => {
     await add(d, PR);
     await check();
     github.set("acme/store#7", { state: "closed" });
-    await tell({ orgId: ORG_A, repo: "acme/store", numbers: [7] });
+    await tell({ orgId: ORG_A, changes: [{ repo: "acme/store", numbers: [7] }] });
     await check(MINUTE);
     await runDueAutomations(world.env, ORG_A, new Date());
     expect(runs().map((r) => r.error)).toEqual([null, null]);
@@ -265,6 +384,12 @@ describe("an automation on the pull request's state", () => {
     expect(used.status).toBe(201);
     expect(links().at(-1)).toMatchObject({ quiet: 1 });
     expect(links()).toHaveLength(2);
+    // Its copied automations, turned on, are not set off by what the copied rows already were.
+    world.database.db.exec(`UPDATE kp_automations SET enabled = 1`);
+    const before = runs().length;
+    await check();
+    expect(links().at(-1)).toMatchObject({ quiet: 0, state: "open" });
+    expect(runs()).toHaveLength(before);
   });
 
   test("a row that points elsewhere by the time GitHub answers is left alone", async () => {
@@ -307,7 +432,10 @@ test("the workspace's scheduler sets its alarm for a link, and asks at it", asyn
   expect(alarms.at(-1)).toBeGreaterThan(Date.now());
   await scheduler.alarm();
   expect(links()[0]).toMatchObject({ state: "open" });
-  // What it set off ran in the same alarm.
+  // GitHub is asked last, so what it set off is the next alarm's, at once.
+  expect(runs()[0]).toMatchObject({ status: "queued" });
+  expect(alarms.at(-1)! - Date.now()).toBeLessThan(5_000);
+  await scheduler.alarm();
   expect(runs()[0]).toMatchObject({ status: "succeeded" });
   expect(alarms.at(-1)).toBe(-1);
 });

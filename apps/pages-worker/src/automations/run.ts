@@ -282,40 +282,50 @@ async function notify(r: Running, action: Extract<AutomationAction, { type: "not
     const people = values.get(property.id);
     if (Array.isArray(people)) for (const id of people) wanted.add(id);
   }
-  // Nobody is told about a row they cannot open.
-  const recipients: string[] = [];
-  for (const userId of [...wanted].filter((u) => u.startsWith("usr_")).slice(0, 50)) {
-    if (atLeast(await accessTo(r.access.bindings, { subjectId: userId, subjectType: "user" }, orgId, r.row.id, r.requestId), "view")) recipients.push(userId);
+  const candidates = [...wanted].filter((u) => u.startsWith("usr_")).slice(0, 50);
+  // One by one, kept as they are done: fifty people are more than one alarm may ask about (meter.ts).
+  const done = [...r.run.doneRows];
+  let words: Words | undefined;
+  for (const userId of candidates) {
+    if (done.includes(userId)) continue;
+    if (r.meter.spent()) throw new Pause();
+    // Nobody is told about a row they cannot open.
+    const mayOpen = atLeast(await accessTo(r.access.bindings, { subjectId: userId, subjectType: "user" }, orgId, r.row.id, r.requestId), "view");
+    // "No access" from a check that failed is not an answer: nobody would be told, and the log would say they were.
+    if (r.access.failed()) throw new ActionFailed("Notify: Keeper could not check who may open the row");
+    if (mayOpen) {
+      words ??= await wordsFor(r, action.message, values, candidates);
+      await tell(r, words, userId, index);
+    }
+    done.push(userId);
+    if (!(await r.repo.rowsDone(r.automation.orgId, r.run.id, index, done))) throw new Changed();
   }
-  // "No access" from a check that failed is not an answer: nobody would be told, and the log would say they were.
-  if (r.access.failed()) throw new ActionFailed("Notify: Keeper could not check who may open the row");
-  if (recipients.length === 0) return;
+}
 
-  const { message, title, url, people } = await wordsFor(r, action.message, values, recipients);
-
-  for (const userId of recipients) {
-    const itemId = await stableUuid(`${r.run.id}:${index}:${userId}`);
-    await r.executor.execute(
-      `INSERT OR IGNORE INTO kp_inbox_items (id, org_id, user_id, kind, page_id, block_id, actor, actor_type, message, created_at)
-       VALUES ($1, $2, $3, 'automation', $4, '', $5, 'user', $6, $7)`,
-      [itemId, orgId, userId, r.row.id, r.automation.author, message, r.now.toISOString()],
-    );
-    const address = people.get(userId)?.email;
-    if (!r.env.NOTIFICATIONS_WORKER || !address) continue;
-    const sent = await enqueueNotification(
-      r.env,
-      { internalActor: INTERNAL_CALLER, actorSubjectType: r.author.subjectType, actorSubjectId: r.author.subjectId, requestId: r.requestId },
-      {
-        orgId,
-        category: "product",
-        templateKey: "automation.notify",
-        templateData: { pageTitle: title, snippet: emailSnippet(message), link: url },
-        recipient: { channel: "email", address },
-        idempotencyKey: buildIdempotencyKey("automation.notify", itemId),
-      },
-    ).catch(() => ({ ok: false as const }));
-    if (!sent.ok) throw new ActionFailed("Notify: an email could not be sent");
-  }
+/** One person, in their inbox and by email, each once however often it is tried. */
+async function tell(r: Running, { message, title, url, people }: Words, userId: string, index: number): Promise<void> {
+  const { orgId } = r.automation;
+  const itemId = await stableUuid(`${r.run.id}:${index}:${userId}`);
+  await r.executor.execute(
+    `INSERT OR IGNORE INTO kp_inbox_items (id, org_id, user_id, kind, page_id, block_id, actor, actor_type, message, created_at)
+     VALUES ($1, $2, $3, 'automation', $4, '', $5, 'user', $6, $7)`,
+    [itemId, orgId, userId, r.row.id, r.automation.author, message, r.now.toISOString()],
+  );
+  const address = people.get(userId)?.email;
+  if (!r.env.NOTIFICATIONS_WORKER || !address) return;
+  const sent = await enqueueNotification(
+    r.env,
+    { internalActor: INTERNAL_CALLER, actorSubjectType: r.author.subjectType, actorSubjectId: r.author.subjectId, requestId: r.requestId },
+    {
+      orgId,
+      category: "product",
+      templateKey: "automation.notify",
+      templateData: { pageTitle: title, snippet: emailSnippet(message), link: url },
+      recipient: { channel: "email", address },
+      idempotencyKey: buildIdempotencyKey("automation.notify", itemId),
+    },
+  ).catch(() => ({ ok: false as const }));
+  if (!sent.ok) throw new ActionFailed("Notify: an email could not be sent");
 }
 
 /** How long a message waits for its channel's turn before the run goes back in the queue. */

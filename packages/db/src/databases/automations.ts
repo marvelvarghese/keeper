@@ -201,6 +201,20 @@ export function disableUsingStatements(orgId: string, propertyPublicIds: readonl
   });
 }
 
+/** KU-7: the same for those about pull requests in a database with no URL property left. */
+export function disableWithoutUrlStatements(orgId: string, at: string): SqlStatement[] {
+  const gone = `org_id = $1 AND enabled = 1 AND instr(triggers, '"github.state"') > 0
+    AND NOT EXISTS (SELECT 1 FROM kp_db_properties p WHERE p.org_id = $1 AND p.database_id = kp_automations.database_id AND p.type = 'url')`;
+  return [
+    {
+      text: `UPDATE kp_automation_runs SET status = 'skipped', error = 'The automation was turned off', finished_at = $2
+             WHERE org_id = $1 AND status = 'queued' AND automation_id IN (SELECT id FROM kp_automations WHERE ${gone})`,
+      params: [orgId, at],
+    },
+    { text: `UPDATE kp_automations SET enabled = 0, disabled_reason = 'property_changed', updated_at = $2 WHERE ${gone} RETURNING id, database_id, name`, params: [orgId, at] },
+  ];
+}
+
 /** Workspaces with a run overdue since `before`: their scheduler's wake was lost. */
 export async function workspacesWithOverdueRuns(executor: SqlExecutor, before: string, limit: number): Promise<string[]> {
   const res = await executor.execute<Row>(

@@ -47,6 +47,7 @@ export interface GithubPullRequestRequest extends GithubPullRequestRef {
   orgId: string;
 }
 export interface GithubPullRequestFacts extends GithubPullRequestRef {
+  /** `repo` is what GitHub calls it now, which is not what the URL says once it is renamed. */
   title: string;
   state: GithubPrState;
   checks: GithubChecks | null;
@@ -57,12 +58,18 @@ export interface GithubPullRequestAnswer {
   pullRequest: GithubPullRequestFacts | null;
 }
 
-/** integrations-worker tells pages-worker that pull requests changed; pages-worker asks what they are now. */
+/** integrations-worker tells pages-worker what may have changed; pages-worker asks what it is now. */
 export const GITHUB_PULL_REQUESTS_CHANGED_PATH = "/v1/internal/pages/github/pull-requests";
-export interface GithubPullRequestsChanged {
-  orgId: string;
-  repo: string;
-  numbers: number[];
+export const GITHUB_CHANGES_MAX = 100;
+export interface GithubChange {
+  /** Null: every repository, since what the workspace's GitHub App can see changed. */
+  repo: string | null;
+  /** Null: every pull request of it. */
+  numbers: number[] | null;
   /** Of a check whose pull requests GitHub does not name (a fork's). */
   headSha?: string;
+}
+export interface GithubPullRequestsChanged {
+  orgId: string;
+  changes: GithubChange[];
 }
