@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KC1 — the live room | KC-1 merged (sync-worker, the PageRoom Durable Object); KC-2 in review (tickets, the edge passage, the broadcast) | #108 |
+| KC1 — the live room | KC-1, KC-2 merged; KC-3 in review (the app on the room) | #108, #109 |
 | KC2 — history | | |
 | KC3 — comments and mentions | | |
 | KC4 — inbox, email and agent tools | | |
@@ -60,6 +60,23 @@ not apply: agent tokens (`kpa_…`) are resolved by mcp-worker through
 pages-worker, never by identity-worker, so the edge's `resolveActor` refuses
 them.
 
+## KC-3 — as built
+
+- `lib/room-sync.ts` (`RoomSync`): ticket → socket → y-protocols sync and
+  awareness; a fresh ticket per reconnect (1 s, 2 s, 4 s … 30 s); falls back
+  on no ticket, no open in 5 s, or three drops within a minute; ends on 4403,
+  4409, 4422. `presentPeople`, `presenceColour` (eight colours), `initials`.
+- `DocSync.setRoomLive`: while the room is live, no pulls and HTTP saves only
+  every 60 s (`ROOM_BACKSTOP_MS`), a backstop that keeps acknowledging the
+  device's copy (KN-2); when it is not, what is queued goes at once.
+- `use-doc-sync.ts` runs the room beside the HTTP loop and retries it 60 s
+  after a fallback (or at once on `online`); the status line reads Saved while
+  the room is live.
+- `page-editor.tsx`: one `Awareness` per document passed to BlockNote
+  (`collaboration.provider`), the person's colour, `keeper.userId` in
+  awareness; `presence-bar.tsx` in the top bar's actions: up to five circles
+  and "+n", an agent with a bot glyph.
+
 ## Departures from the design
 
 - **KC-1: pending updates are storage keys, not a SQL table.** Each is a
@@ -92,6 +109,13 @@ them.
 - **KC-2: a seeded document is not broadcast** (`ensureSeeded` writes without
   the merge hook); a page is seeded when it is made, before anyone can be in
   its room.
+- **KC-3: the HTTP loop keeps running beside the room**, as a one-minute
+  backstop instead of stopping: the device's offline copy (KN-2) is
+  acknowledged only by an HTTP answer, and a save of what the room already
+  stored merges to nothing.
+- **KC-3: only someone who may edit joins the room.** The sync hook runs only
+  for an editable page, so a viewer sees others' edits on reload, as before,
+  and is not in the presence bar. A viewer's live view is left for later.
 - **KC-1: more close codes than 4403**: 4409 `schema_too_new`, 4422 edits
   refused for good (413, 422), 4400 an unreadable frame, 1011 the document
   could not be loaded.
