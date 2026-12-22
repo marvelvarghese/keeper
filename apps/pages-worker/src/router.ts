@@ -38,6 +38,7 @@ import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
 import { handleCheckFormula } from "./handlers/computed.js";
+import { handleDeleteFormLink, handleInternalForm, handleMemberSubmission, handlePutFormLink, INTERNAL_FORM_RE, isFromEdge } from "./handlers/forms.js";
 import { handleAggregateDatabase } from "./handlers/aggregate.js";
 import { handleChangeRelations, handleGetRelations, handleReplaceRelations } from "./handlers/relations.js";
 import {
@@ -242,6 +243,9 @@ const DATABASE_PROPERTIES: Partial<Record<Method, PageHandler>> = { GET: handleL
 const DATABASE_PROPERTY: Partial<Record<Method, PageBlockHandler>> = { PATCH: handleUpdateProperty, DELETE: handleDeleteProperty };
 const DATABASE_VIEWS: Partial<Record<Method, PageHandler>> = { GET: handleListViews, POST: handleCreateView };
 const DATABASE_VIEW: Partial<Record<Method, PageBlockHandler>> = { PATCH: handleUpdateView, DELETE: handleDeleteView };
+// KA-7: forms; the block id slot carries the form view's public id.
+const FORM_LINK: Partial<Record<Method, PageBlockHandler>> = { PUT: handlePutFormLink, DELETE: handleDeleteFormLink };
+const FORM_SUBMISSIONS: Partial<Record<Method, PageBlockHandler>> = { POST: handleMemberSubmission };
 const DATABASE_ROWS: Partial<Record<Method, PageHandler>> = { POST: handleCreateRow };
 const DATABASE_QUERY: Partial<Record<Method, PageHandler>> = { POST: handleQueryDatabase };
 // KA-4: grouped counts and sums, for agents and charts.
@@ -339,8 +343,8 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "backlinks") return { page: { handlers: PAGE_BACKLINKS, publicId: first } };
     return null;
   }
-  if (resource === "databases") {
-    if (first === undefined || more.length > 0) return null;
+  if (resource === "databases" && more.length === 0) {
+    if (first === undefined) return null;
     if (second === undefined) return { page: { handlers: DATABASE, publicId: first } };
     if (third === undefined) {
       if (second === "properties") return { page: { handlers: DATABASE_PROPERTIES, publicId: first } };
@@ -352,6 +356,12 @@ function match(resource: string, rest: string | undefined): Matched | null {
     }
     if (second === "properties") return { pageBlock: { handlers: DATABASE_PROPERTY, publicId: first, blockId: third } };
     if (second === "views") return { pageBlock: { handlers: DATABASE_VIEW, publicId: first, blockId: third } };
+    return null;
+  }
+  if (resource === "databases" && first !== undefined && second === "views" && third !== undefined && more.length === 1) {
+    // KA-7: a form view's public link, and a member's answers.
+    if (more[0] === "form-link") return { pageBlock: { handlers: FORM_LINK, publicId: first, blockId: third } };
+    if (more[0] === "submissions") return { pageBlock: { handlers: FORM_SUBMISSIONS, publicId: first, blockId: third } };
     return null;
   }
   if (resource === "files") {
@@ -397,6 +407,13 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
     if (contentMatch) {
       if (request.method !== "GET") return methodNotAllowed(requestId);
       return await handleGetFileContent(request, env, requestId, contentMatch[1]!);
+    }
+
+    // KA-7: the public form, through api-edge only; any other caller finds nothing.
+    const formMatch = url.pathname.match(INTERNAL_FORM_RE);
+    if (formMatch) {
+      if (!isFromEdge(request)) return notFound(requestId, url.pathname);
+      return await handleInternalForm(request, env, requestId, formMatch[1]!, formMatch[2] !== undefined);
     }
 
     if (url.pathname === INTERNAL_AGENT_RESOLVE_PATH) {
