@@ -36,6 +36,8 @@ import { pageNotFound, resolveFileStore, unavailable, withDatabase, type RouteCo
 export const EXPORT_PAGES_MAX = 500;
 /** Bytes of files one export may carry; past this, 413. */
 export const EXPORT_FILE_BYTES_MAX = 200 * 1024 * 1024;
+/** Files one export may carry; past this, 413 (each is a read from R2). */
+export const EXPORT_FILES_MAX = 2_000;
 
 type Format = "markdown" | "html";
 
@@ -72,11 +74,13 @@ export async function handleExportPage(ctx: RouteContext, pageId: Uuid): Promise
     if (subtree) {
       const rows = (
         await executor.execute<{ id: string; parent_id: string | null; kind: string; title: string }>(
+          // The walk stops itself one page past the cap, however wide the tree.
           `WITH RECURSIVE sub(id, depth) AS (
              SELECT id, 0 FROM kp_pages WHERE org_id = $1 AND id = $2
              UNION ALL
              SELECT p.id, sub.depth + 1 FROM kp_pages p JOIN sub ON p.parent_id = sub.id
               WHERE p.org_id = $1 AND p.trashed_at IS NULL AND sub.depth < 64
+             LIMIT ${EXPORT_PAGES_MAX + 1}
            )
            SELECT p.id, p.parent_id, p.kind, p.title FROM sub JOIN kp_pages p ON p.id = sub.id AND p.org_id = $1
             ORDER BY sub.depth, p.parent_id, p.position, p.id LIMIT ${EXPORT_PAGES_MAX + 1}`,
@@ -92,7 +96,8 @@ export async function handleExportPage(ctx: RouteContext, pageId: Uuid): Promise
       for (const row of readable) {
         // Walk order is parents first: a page whose parent was left out goes too.
         if (row.id !== pageId && (row.parent_id === null || !kept.has(row.parent_id))) continue;
-        if (actor.agent?.rootPageId && !(await isPageAllowedForAgent(repo, orgId, actor, row.id as Uuid))) continue;
+        // A confined agent: the root passed isPageAllowedForAgent above, and
+        // everything under a page inside its root is inside it too.
         kept.add(row.id);
         pages.push({ id: row.id, publicId: pagePublicId(row.id), parentId: row.id === pageId ? null : row.parent_id, kind: row.kind, title: row.title });
       }
@@ -131,6 +136,9 @@ export async function handleExportPage(ctx: RouteContext, pageId: Uuid): Promise
       (list) => `SELECT id, page_id, name, size, r2_key FROM kp_files WHERE org_id = $1 AND deleted_at IS NULL AND page_id IN (${list})`,
       [orgId],
     );
+    if (fileRows.length > EXPORT_FILES_MAX) {
+      return tooLarge(requestId, `An export can carry at most ${EXPORT_FILES_MAX} files`, { maxFiles: EXPORT_FILES_MAX });
+    }
     const fileBytes = fileRows.reduce((n, f) => n + Number(f.size), 0);
     if (fileBytes > EXPORT_FILE_BYTES_MAX) {
       return tooLarge(requestId, `An export can carry at most ${EXPORT_FILE_BYTES_MAX / (1024 * 1024)} MB of files`, { maxBytes: EXPORT_FILE_BYTES_MAX });
@@ -160,7 +168,9 @@ export async function handleExportPage(ctx: RouteContext, pageId: Uuid): Promise
             yield { path, chunk: encoder.encode(await csvFor(exec, orgId, page, pages)), last: true };
             continue;
           }
-          const blocks = (await contentOf(exec, orgId, page.id as Uuid)) ?? [];
+          const blocks = await contentOf(exec, orgId, page.id as Uuid);
+          // A page that cannot be read now fails the download rather than arriving empty.
+          if (blocks === null) throw new Error("A page could not be read");
           const links = { from: path, pagePath, pageTitle: titleOf, filePath };
           const body =
             format === "markdown"

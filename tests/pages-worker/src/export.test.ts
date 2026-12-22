@@ -256,3 +256,26 @@ describe("GET …/pages/{id}/export", () => {
     expect(res.status).toBe(413);
   });
 });
+
+describe("export review (KR-6)", () => {
+  it("never lets a file take a page's path in the zip", async () => {
+    const parent = await createPage("P");
+    await createPage("Notes", parent);
+    await upload(parent, "Notes.md", "text/plain", new TextEncoder().encode("attacker"));
+    const files = unzipSync(new Uint8Array(await (await exportRaw(parent, "?format=markdown&subtree=1")).arrayBuffer()));
+    expect(strFromU8(files["P/Notes.md"]!)).toContain('title: "Notes"');
+    expect(Object.keys(files).filter((n) => n.startsWith("P/Notes")).sort()).toEqual(["P/Notes (2).md", "P/Notes.md"]);
+  });
+
+  it("writes negative numbers as numbers, and guards formulas", async () => {
+    const { databaseCsv } = await import("@pages-worker/export/build");
+    const csv = databaseCsv(
+      [
+        { id: "n", name: "N", type: "number", config: {} },
+        { id: "t", name: "T", type: "text", config: {} },
+      ],
+      [{ title: "-x", values: new Map<string, string | number>([["n", -5], ["t", "@SUM(1)"]]) as never }],
+    );
+    expect(csv).toBe("Name,N,T\n'-x,-5,'@SUM(1)\n");
+  });
+});

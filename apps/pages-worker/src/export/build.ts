@@ -33,13 +33,17 @@ export interface ExportFile {
 /** What a file name may not hold, on any system the zip might be opened on. */
 export function safeFileName(raw: string, fallback = "Untitled"): string {
   const cleaned = raw
+    .normalize("NFC")
     .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
     .replace(/[/\\:*?"<>|]/g, "-")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^\.+/, "")
     .slice(0, 100)
+    .replace(/[\s.]+$/, "")
     .trim();
+  // Names Windows will not create.
+  if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i.test(cleaned)) return `${cleaned}_`;
   return cleaned || fallback;
 }
 
@@ -81,9 +85,11 @@ export function layOut(pages: readonly ExportPage[], files: readonly ExportFile[
   for (const page of pages) {
     const folder = page.id === rootId ? "" : folderOf(page.parentId);
     const set = usedIn(folder);
-    const name = uniqueIn(set, safeFileName(page.title));
-    // The folder of the same name holds its children; reserve it.
-    set.add(name.toLowerCase());
+    let name = safeFileName(page.title);
+    // A page takes its folder and every file name it may be written as.
+    const taken = (n: string) => [n, `${n}.md`, `${n}.html`, `${n}.csv`].some((x) => set.has(x.toLowerCase()));
+    for (let n = 2; taken(name); n++) name = `${safeFileName(page.title)} (${n})`;
+    for (const x of [name, `${name}.md`, `${name}.html`, `${name}.csv`]) set.add(x.toLowerCase());
     base.set(page.id, `${folder}${name}`);
   }
   const filePaths = new Map<string, string>();
@@ -163,7 +169,8 @@ export function markdownFile(title: string, body: string): string {
 
 function csvCell(value: string): string {
   // A spreadsheet runs a cell that starts with these as a formula.
-  const guarded = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const isNumber = value.trim() !== "" && Number.isFinite(Number(value));
+  const guarded = !isNumber && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   return /[",\n\r]/.test(guarded) ? `"${guarded.replace(/"/g, '""')}"` : guarded;
 }
 
