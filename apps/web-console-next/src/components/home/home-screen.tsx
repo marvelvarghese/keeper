@@ -7,6 +7,7 @@ import { formatToday, greetingLine } from "@/lib/greeting";
 import { HomeDay } from "./home-day";
 import { HomeTodos } from "./home-todos";
 import { HomePages, useHomePages } from "./home-pages";
+import { HomeTasks } from "./home-tasks";
 import { HomeView } from "./home-view";
 
 /** The time now, refreshed when the tab comes back and once a minute. */
@@ -60,6 +61,7 @@ export function HomeScreen() {
       <HomeDay now={now} />
       <HomeTodos now={now} />
       <HomePages state={pages} />
+      <HomeTasks now={now} />
     </HomeView>
   );
 }
