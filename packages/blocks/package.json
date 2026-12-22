@@ -8,6 +8,7 @@
     "./schema": "./src/schema.ts",
     "./server": "./src/server.ts",
     "./markdown": "./src/markdown.ts",
+    "./markdown-guard": "./src/markdown-guard.ts",
     "./html": "./src/html.ts",
     "./seed": "./src/seed.ts",
     "./embeds": "./src/embeds.ts",

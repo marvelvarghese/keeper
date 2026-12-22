@@ -282,6 +282,8 @@ const ROUTE_CASES: RouteCase[] = [
   { name: "delete a page for good", method: "DELETE", path: `${BASE}/pages/${PAGE}?permanent=1` },
   { name: "read a document", method: "GET", path: `${BASE}/pages/${PAGE}/doc` },
   { name: "save a document", method: "POST", path: `${BASE}/pages/${PAGE}/doc`, body: JSON.stringify({ update: "AAA=", stateVector: "AA==" }) },
+  { name: "read the content as Markdown (KU-1)", method: "GET", path: `${BASE}/pages/${PAGE}/content?format=markdown&blockIds=1` },
+  { name: "append Markdown (KU-1)", method: "POST", path: `${BASE}/pages/${PAGE}/content`, body: JSON.stringify({ markdown: "# Hi" }) },
   { name: "read the blocks", method: "GET", path: `${BASE}/pages/${PAGE}/blocks` },
   { name: "list the trash", method: "GET", path: `${BASE}/trash?limit=20` },
   { name: "list favorites", method: "GET", path: `${BASE}/favorites` },

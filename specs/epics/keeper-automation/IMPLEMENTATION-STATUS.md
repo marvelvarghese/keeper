@@ -5,12 +5,29 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KU1 — the public API and webhooks | | |
+| KU1 — the public API and webhooks | KU-1 built | |
 | KU2 — database automations | | |
 | KU3 — integrations and the web clipper | | |
 
 ## Departures from the design
 
+- **KU-1, whoami.** The design documents `GET /v1/auth/session`, which answers
+  a person's session only. The document lists `GET /v1/auth/resolve`, which
+  answers an API key too.
+- **KU-1, the format parameter.** `GET …/content` already existed inside
+  pages-worker and answers editor blocks to mcp-worker and meetings-worker.
+  Markdown is `?format=markdown`, required in the public document;
+  `&blockIds=1` adds the ids `after` takes.
+- **KU-1, body size.** A create with `content` may be 512 KiB of JSON (256 KiB
+  of Markdown, escaped). Without `content` it is held to 16 KB as before.
+- **KU-1, the served document.** `src/generated/openapi.json` is committed, not
+  made in the deploy; the coverage test fails when it is behind the YAML
+  (`pnpm --filter @saas/api-edge openapi` writes it).
+- **KU-1, the edge's tests now gate.** `tests/api-edge` was on `quick-check`,
+  which installs and runs nothing, and 13 of its tests failed on main because
+  a comment stripper cut `https://` values. They are fixed and the component
+  is on `verify`.
+- **KU-1, `events.md` is by hand** until KU-3 generates it from the catalogue.
 - **KU-9 (security fix, before KU-7 registers the App).** The GitHub App's
   setup callback, inherited from the baseline's saas-integrations epic, bound
   whatever `installation_id` the redirect carried to the pending connection
@@ -27,3 +44,10 @@ on the app's page; a bound installation is never re-bound, and revoking a
 connection releases its installation. The App
   must have "Request user authorization (OAuth) during installation" on; see
   `apps/integrations-worker/docs/runbook.md`.
+
+## Found on the way, not fixed here
+
+- `tests/contracts`, `tests/integrations-worker`, `tests/membership-worker` and
+  `tests/config-worker` have failing tests on main (stale expectations; one
+  missing `dependsOn` from web-console-next to api-edge). They are on
+  `quick-check`, so CI does not run them.
