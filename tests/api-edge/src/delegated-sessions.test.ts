@@ -101,7 +101,8 @@ it("one is made from the app only, and its token is not stored for a replay", as
   for (let i = 0; i < 2; i++) expect((await send("POST", path, { origin: APP, ...key })).status).toBe(200);
   expect(calls).toHaveLength(2);
   expect(calls[0]!.headers.get("authorization")).toBe("Bearer sps_ses_x");
-  expect(kept.size).toBe(0);
+  // Only the count the rate limit keeps.
+  expect([...kept].filter(([k, v]) => !k.startsWith("rl:") || String(v).includes("sps_"))).toEqual([]);
 });
 
 it("lists and ends them, by the right method only", async () => {

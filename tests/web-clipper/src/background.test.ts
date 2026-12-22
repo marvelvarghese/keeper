@@ -1,3 +1,4 @@
+export {};
 // The background worker against a stand-in for the browser and the API.
 
 const APP = "https://app.test";

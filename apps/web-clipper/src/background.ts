@@ -169,7 +169,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
     );
     return true;
   };
-  if (`${from.origin}${from.pathname}` === chrome.runtime.getURL("popup.html")) return reply(fromPopup(message as PopupRequest));
+  if (sender.url.split(/[?#]/)[0] === chrome.runtime.getURL("popup.html")) return reply(fromPopup(message as PopupRequest));
   if (from.origin === APP_ORIGIN && from.pathname === CLIPPER_CONNECT_PATH && sender.frameId === 0) return reply(fromConnectPage(message as ConnectRequest, sender));
   return false;
 });
