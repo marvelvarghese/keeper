@@ -26,6 +26,7 @@ import {
   type PutEventPrefsRequest,
   type PutEventPrefsResponse,
   type UpdateMeetingPrefsRequest,
+  type VocabularyResponse,
   type CreateTodoRequest,
   type DayRequest,
   type DayResponse,
@@ -422,6 +423,24 @@ export class MeetingPrefsClient {
   update(orgId: string, body: UpdateMeetingPrefsRequest, opts: RequestOptions = {}): Promise<GetMeetingPrefsResponse> {
     return this.transport.request<GetMeetingPrefsResponse>(
       { method: "PATCH", path: `${orgPath(orgId)}/meeting-prefs`, body },
+      opts,
+    );
+  }
+
+  /** GET …/meeting-vocabulary — the terms spelled as given: the member's own and the workspace's (KV-3). */
+  getVocabulary(orgId: string, opts: RequestOptions = {}): Promise<VocabularyResponse> {
+    return this.transport.request<VocabularyResponse>({ method: "GET", path: `${orgPath(orgId)}/meeting-vocabulary` }, opts);
+  }
+
+  /** PUT …/meeting-vocabulary/{own|workspace} — replace a list; the workspace's needs an owner or admin. */
+  putVocabulary(
+    orgId: string,
+    whose: "own" | "workspace",
+    terms: readonly string[],
+    opts: RequestOptions = {},
+  ): Promise<VocabularyResponse> {
+    return this.transport.request<VocabularyResponse>(
+      { method: "PUT", path: `${orgPath(orgId)}/meeting-vocabulary/${whose}`, body: { terms } },
       opts,
     );
   }

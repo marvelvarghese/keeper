@@ -29,12 +29,13 @@ import type { Uuid } from "@saas/db/ids";
 import {
   createLiveTranscriptRepository,
   createMeetingsRepository,
+  createSpeechRepository,
   type AudioChunk,
   type Meeting,
   type MeetingsRepository,
 } from "@saas/db/meetings";
 import { audioKey, resolveAudioStore, type AudioStore } from "../audio/store.js";
-import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } from "../authz.js";
+import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
 import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
@@ -128,12 +129,23 @@ async function readCapped(request: Request, maxBytes: number): Promise<Uint8Arra
   return bytes;
 }
 
+/**
+ * KV-3: whoever sends a meeting's first audio recorded it: their language and
+ * terms apply. Best effort; the next chunk tries again.
+ */
+export async function noteRecorder(db: D1Database, meeting: Meeting, actor: ActorContext): Promise<void> {
+  if (meeting.recordedBy) return;
+  const noted = await createSpeechRepository(createSqlExecutor(db)).noteRecorder(meeting.orgId as Uuid, meeting.id as Uuid, actor.subjectId);
+  if (noted.ok) meeting.recordedBy = actor.subjectId;
+}
+
 function transcriptionDeps(db: D1Database, store: AudioStore, ctx: RouteContext): TranscriptionDeps | null {
   const transcriber = resolveTranscriber(ctx.env);
   if (!transcriber) return null;
   return {
     repo: createMeetingsRepository(createSqlExecutor(db)),
     live: createLiveTranscriptRepository(createSqlExecutor(db)),
+    speech: createSpeechRepository(createSqlExecutor(db)),
     store,
     transcriber,
     now: () => new Date(),
@@ -232,6 +244,7 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
     }
 
     const { chunk } = put.value;
+    await noteRecorder(bindings.db, put.value.meeting, ctx.actor);
     // A replacement sent as the other media type lives under another key.
     if (existing.value && existing.value.r2Key !== key) {
       await store.delete([existing.value.r2Key]).catch(() => undefined);
@@ -239,7 +252,7 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
 
     const deps = transcriptionDeps(bindings.db, store, ctx);
     if (deps) {
-      ctx.waitUntil(transcribeUploadedChunk(deps, chunk, put.value.meeting.language).catch(() => undefined));
+      ctx.waitUntil(transcribeUploadedChunk(deps, chunk).catch(() => undefined));
     }
 
     const data: UploadAudioChunkResponse = { chunk: toPublicChunk(chunk), meeting: toPublicMeeting(put.value.meeting, ctx.actor.subjectId) };
@@ -277,7 +290,7 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
       const store = resolveAudioStore(ctx.env);
       const deps = store ? transcriptionDeps(bindings.db, store, ctx) : null;
       if (deps) {
-        await transcribePending(deps, orgId, meetingId, stopped.value.meeting.language, STOP_TRANSCRIBE_BUDGET_MS);
+        await transcribePending(deps, orgId, meetingId, STOP_TRANSCRIBE_BUDGET_MS);
       } else {
         // No transcriber here: a meeting with no audio is still ready.
         await repo.finishIfTranscribed(orgId, meetingId, new Date());

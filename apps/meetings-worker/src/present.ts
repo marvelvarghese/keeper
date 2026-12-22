@@ -37,6 +37,7 @@ export function toPublicMeeting(meeting: Meeting, viewer?: string): PublicMeetin
     endedAt: meeting.endedAt?.toISOString() ?? null,
     language: meeting.language,
     createdBy: meeting.createdBy,
+    recordedBy: meeting.recordedBy,
     calendarEvent: viewer !== undefined && viewer === meeting.createdBy ? storedCalendarEvent(meeting.calendarEvent) : null,
     notesAt: meeting.notesAt ? meeting.notesAt.toISOString() : null,
     createdAt: meeting.createdAt.toISOString(),

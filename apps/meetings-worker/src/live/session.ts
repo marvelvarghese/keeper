@@ -33,11 +33,12 @@ import {
 import { speakerOf, type AudioActivity, type AudioSource } from "@saas/contracts/meetings-activity";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createLiveTranscriptRepository, type LiveSegmentRow } from "@saas/db/meetings";
+import { createLiveTranscriptRepository, createSpeechRepository, type LiveSegmentRow } from "@saas/db/meetings";
 import type { Env } from "../env.js";
 import { meetingPublicId } from "../ids.js";
 import { resolveLiveProvider, type LiveProvider, type StreamSegment, type TranscriberStream } from "../stt/stream.js";
 import type { Transcriber } from "../stt/transcriber.js";
+import { speechOptions } from "../transcription.js";
 import { nextLiveSeq, type LiveSeqState } from "./coverage.js";
 import { encodeWav, msToSamples, pcmFromBytes, PcmWindower, samplesToMs, WINDOW_MAX_MS, type PcmWindow } from "./pcm.js";
 
@@ -45,7 +46,6 @@ import { encodeWav, msToSamples, pcmFromBytes, PcmWindower, samplesToMs, WINDOW_
 export const LIVE_ORG_HEADER = "x-live-org-id";
 export const LIVE_MEETING_HEADER = "x-live-meeting-id";
 export const LIVE_ROLE_HEADER = "x-live-role";
-export const LIVE_LANGUAGE_HEADER = "x-live-language";
 /** The host of the worker's calls to the object. */
 export const LIVE_SESSION_HOST = "https://meeting-session.internal";
 
@@ -59,6 +59,8 @@ export const PARTIAL_FLUSH_MS = 2_000;
 export const MAX_QUEUED_MS = 6 * WINDOW_MAX_MS;
 /** KV-2: a change of speaker cuts the window once it holds this much. */
 export const SPEAKER_CUT_MIN_MS = 1_500;
+/** KV-3: how long the language and terms read are used before they are read again. */
+const SPEECH_SETTINGS_MS = 30_000;
 /** KV-2: how far back intervals are kept: longer than any audio waits for its text. */
 const ACTIVITY_KEPT_MS = 5 * 60_000;
 /** KG-7: at most 30 s of a stream's unfinalised audio is kept for the fallback (16 kHz × 2 bytes × 30 s). */
@@ -96,7 +98,6 @@ export const workersRuntime: LiveRuntime = {
 interface Meta {
   orgId: string;
   meetingId: string;
-  language: string | null;
 }
 
 interface Clock {
@@ -151,6 +152,9 @@ export class MeetingSession {
   private readonly queue: PcmWindow[] = [];
   private draining: Promise<void> | null = null;
   private cancelPartialFlush: (() => void) | null = null;
+
+  /** KV-3. */
+  private speech: { readAt: number; options: { language?: string; keyterms?: string[] } } | null = null;
 
   /** KV-2: which source was active when, on the meeting's clock; and the last one that was. */
   private activity: AudioActivity[] = [];
@@ -270,9 +274,8 @@ export class MeetingSession {
     if (this.meta && (this.meta.meetingId !== meetingId || this.meta.orgId !== orgId)) {
       return new Response("another meeting's session", { status: 409 });
     }
-    const language = request.headers.get(LIVE_LANGUAGE_HEADER) || null;
-    if (!this.meta || this.meta.language !== language) {
-      this.meta = { orgId, meetingId, language };
+    if (!this.meta) {
+      this.meta = { orgId, meetingId };
       await this.state.storage.put("meta", this.meta);
     }
 
@@ -425,6 +428,25 @@ export class MeetingSession {
     return this.provider;
   }
 
+  /**
+   * KV-3: the meeting's language and terms, read again every half minute, so
+   * a language chosen while it records applies to what follows. When they
+   * cannot be read, the last ones known are used.
+   */
+  private async speechOptions(): Promise<{ language?: string; keyterms?: string[] }> {
+    const now = this.rt.now();
+    if (this.meta && this.env.PLATFORM_DB && (!this.speech || now - this.speech.readAt >= SPEECH_SETTINGS_MS)) {
+      const executor = createSqlExecutor(this.env.PLATFORM_DB);
+      try {
+        const read = await createSpeechRepository(executor).getSpeechSettings(this.meta.orgId as Uuid, this.meta.meetingId as Uuid);
+        this.speech = { readAt: now, options: read.ok ? speechOptions(read.value) : (this.speech?.options ?? {}) };
+      } finally {
+        await executor.dispose();
+      }
+    }
+    return this.speech?.options ?? {};
+  }
+
   private windowTranscriber(): Transcriber | null {
     const provider = this.liveProvider();
     if (!provider) return null;
@@ -476,7 +498,7 @@ export class MeetingSession {
       try {
         const result = await transcriber.transcribe(encodeWav(window.samples), {
           contentType: "audio/wav",
-          ...(this.meta?.language ? { language: this.meta.language } : {}),
+          ...(await this.speechOptions()),
         });
         text = result.segments.map((segment) => segment.text.trim()).filter(Boolean).join(" ");
       } catch {
@@ -496,10 +518,11 @@ export class MeetingSession {
     if (!this.stream) {
       this.streamBase = samplesToMs(this.clock.samples);
       this.streamCovered = this.streamBase;
+      const { language } = await this.speechOptions();
       try {
         this.stream = await provider.transcriber.stream({
           sampleRate: MEETING_LIVE_SAMPLE_RATE,
-          ...(this.meta?.language ? { language: this.meta.language } : {}),
+          ...(language ? { language } : {}),
           onSegment: (segment) => void this.onStreamSegment(segment),
           onError: (detail) => this.onStreamError(detail),
         });

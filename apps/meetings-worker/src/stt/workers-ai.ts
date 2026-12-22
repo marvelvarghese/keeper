@@ -75,6 +75,31 @@ export function parseWhisperOutput(output: unknown): TranscriptionResult {
   return language ? { segments, language } : { segments };
 }
 
+/**
+ * The most of Whisper's prompt the terms take. The model keeps 224 tokens of
+ * it, the last ones; at some three characters a token for names, this fits.
+ */
+export const WHISPER_PROMPT_MAX = 600;
+
+/** The terms as Whisper's prompt: as many as fit, the member's own first. Null for none. */
+export function whisperPrompt(keyterms: readonly string[] = []): string | null {
+  let list = "";
+  for (const term of keyterms) {
+    const next = list ? `${list}, ${term}` : term;
+    if (next.length > WHISPER_PROMPT_MAX) break;
+    list = next;
+  }
+  return list ? `${list}.` : null;
+}
+
+const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Whisper, given a prompt, may write it out where nobody speaks: a segment that is only a run of the terms. */
+function echoesPrompt(text: string, prompt: string): boolean {
+  const said = bare(text);
+  return said.split(" ").length >= 3 && ` ${bare(prompt)} `.includes(` ${said} `);
+}
+
 export function createWorkersAiTranscriber(ai: AiBinding): Transcriber {
   return {
     async transcribe(audio, opts) {
@@ -82,7 +107,10 @@ export function createWorkersAiTranscriber(ai: AiBinding): Transcriber {
       // Whisper takes an ISO 639-1 code; a BCP 47 tag's primary subtag is one.
       const primary = opts.language?.split("-")[0]?.toLowerCase();
       if (primary && /^[a-z]{2,3}$/.test(primary)) inputs.language = primary;
-      return parseWhisperOutput(await ai.run(WHISPER_MODEL, inputs));
+      const prompt = whisperPrompt(opts.keyterms);
+      if (prompt) inputs.initial_prompt = prompt;
+      const result = parseWhisperOutput(await ai.run(WHISPER_MODEL, inputs));
+      return prompt ? { ...result, segments: result.segments.filter((segment) => !echoesPrompt(segment.text, prompt)) } : result;
     },
   };
 }

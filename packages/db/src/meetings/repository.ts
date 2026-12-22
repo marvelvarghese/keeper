@@ -67,6 +67,7 @@ function mapMeeting(row: Row): Meeting {
     endedAt: date(row.ended_at),
     language: text(row.language),
     createdBy: String(row.created_by),
+    recordedBy: text(row.recorded_by),
     calendarEvent: parseCalendarEvent(row.calendar_event),
     calendarEventKey: text(row.calendar_event_key),
     notesAt: date(row.notes_at),
@@ -76,11 +77,12 @@ function mapMeeting(row: Row): Meeting {
 }
 
 function mapMemberPrefs(row: Row | undefined): MemberPrefs {
-  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, updatedAt: null };
+  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, updatedAt: null };
   return {
     autoRecord: row.auto_record === "accepted" ? "accepted" : "off",
     defaultTemplateId: text(row.default_template_id),
     dayBrief: Number(row.day_brief ?? 1) === 1,
+    language: text(row.language),
     updatedAt: date(row.updated_at),
   };
 }
@@ -329,7 +331,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async getMemberPrefs(orgId, userId): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const result = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         return { ok: true, value: mapMemberPrefs(result.rows[0]) };
@@ -341,7 +343,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async putMemberPrefs(orgId, userId, patch, at): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const current = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         const before = mapMemberPrefs(current.rows[0]);
@@ -349,16 +351,18 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           autoRecord: patch.autoRecord ?? before.autoRecord,
           defaultTemplateId: patch.defaultTemplateId !== undefined ? patch.defaultTemplateId : before.defaultTemplateId,
           dayBrief: patch.dayBrief ?? before.dayBrief,
+          language: patch.language !== undefined ? patch.language : before.language,
         };
         await executor.execute(
-          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6)
+          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, language, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
            ON CONFLICT (org_id, user_id) DO UPDATE SET
              auto_record = excluded.auto_record,
              default_template_id = excluded.default_template_id,
              day_brief = excluded.day_brief,
+             language = excluded.language,
              updated_at = excluded.updated_at`,
-          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, at.toISOString()],
+          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, next.language, at.toISOString()],
         );
         return { ok: true, value: { ...next, updatedAt: at } };
       } catch {
@@ -905,7 +909,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async listStalePendingChunks(receivedBefore, limit) {
       try {
         const result = await executor.execute<Row>(
-          `SELECT c.*, m.state AS meeting_state, m.language AS meeting_language
+          `SELECT c.*, m.state AS meeting_state
            FROM kg_audio_chunks c
            JOIN kg_meetings m ON m.org_id = c.org_id AND m.id = c.meeting_id
            WHERE c.deleted_at IS NULL AND c.received_at < $1
@@ -917,7 +921,6 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         const chunks: PendingAudioChunk[] = result.rows.map((row) => ({
           ...mapChunk(row),
           meetingState: String(row.meeting_state),
-          meetingLanguage: text(row.meeting_language),
         }));
         return { ok: true, value: chunks };
       } catch {

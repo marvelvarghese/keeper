@@ -7,9 +7,11 @@ import { useMeetingPrefs, useUpdateMeetingPrefs } from "@/components/meetings/us
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AUTO_RECORD_OPTIONS } from "@/lib/meeting-prefs";
+import { DETECT, languageOptions } from "@/lib/meetings/vocabulary";
 import { CalendarSection } from "./calendar-section";
 import { DeviceTranscription } from "./device-transcription";
 import { Field } from "./field";
+import { VocabularySettings } from "./vocabulary";
 
 const GENERAL = "builtin:general";
 
@@ -58,6 +60,27 @@ export function MeetingsSection() {
               change it for one meeting on the Meetings page.
             </p>
           </Field>
+
+          <Field label="Meeting language">
+            <Select value={current.language ?? DETECT} onValueChange={(value) => update.mutate({ language: value === DETECT ? null : value })}>
+              <SelectTrigger className="w-full max-w-[320px]" aria-label="Meeting language">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="max-h-[320px]">
+                <SelectItem value={DETECT}>Detect language</SelectItem>
+                {languageOptions().map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              For the meetings you record. You can choose another for one meeting on its page.
+            </p>
+          </Field>
+
+          <VocabularySettings orgId={orgId} />
 
           <Field label="Your day on Home">
             <label className="flex items-center gap-2 text-sm">

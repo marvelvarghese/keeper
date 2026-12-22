@@ -179,6 +179,10 @@ describe("isMeetingsRoute", () => {
     // KG-25
     `${BASE}/meeting-prefs`,
     `${BASE}/meeting-prefs/events/google%3Aevt_1`,
+    // KV-3
+    `${BASE}/meeting-vocabulary`,
+    `${BASE}/meeting-vocabulary/own`,
+    `${BASE}/meeting-vocabulary/workspace`,
     // KG-27
     `${BASE}/todos`,
     // KG-28
@@ -209,6 +213,8 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meeting-templates/${TEMPLATE}/x`,
     `${BASE}/meeting-prefs/events`,
     `${BASE}/meeting-prefs/other/x`,
+    `${BASE}/meeting-vocabulary/others`,
+    `${BASE}/meeting-vocabulary/own/x`,
     `${BASE}/todos/x/y`,
     `${BASE}/day/x`,
     `${BASE}/meeting-questions/x`,
