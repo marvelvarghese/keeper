@@ -4,7 +4,7 @@
 // checks with them before it writes, and the repository writes what they say.
 
 import type { DateValue, PropertyConfig, PropertyType, PropertyValue, SelectOption, StatusGroup } from "@saas/contracts/databases";
-import { COMPUTED_PROPERTY_TYPES, STATUS_GROUPS } from "@saas/contracts/databases";
+import { COMPUTED_PROPERTY_TYPES, DERIVED_PROPERTY_TYPES, STATUS_GROUPS } from "@saas/contracts/databases";
 
 export const TEXT_MAX = 10_000;
 export const SORT_TEXT_MAX = 200;
@@ -62,7 +62,8 @@ function isDateString(s: unknown): s is string {
  * take no value.
  */
 export function checkValue(type: PropertyType, config: PropertyConfig, raw: unknown): ValueCheck {
-  if (COMPUTED_PROPERTY_TYPES.has(type)) return { ok: false, reason: "This property is computed and takes no value" };
+  if (COMPUTED_PROPERTY_TYPES.has(type) || DERIVED_PROPERTY_TYPES.has(type)) return { ok: false, reason: "This property is computed and takes no value" };
+  if (type === "relation") return { ok: false, reason: "A relation takes a list of row ids" };
   switch (type) {
     case "text": {
       if (typeof raw !== "string" || raw.length > TEXT_MAX) return { ok: false, reason: `Must be text of at most ${TEXT_MAX} characters` };

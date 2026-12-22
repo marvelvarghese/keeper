@@ -35,6 +35,10 @@ describe("client.databases (KD-4)", () => {
     ["updateValues", (k) => k.databases.updateValues(ORG, "pg_row", { prop_1: null }), "PATCH", `${BASE}/pages/pg_row/values`, { prop_1: null }],
     ["query", (k) => k.databases.query(ORG, DB, { viewId: "view_1", limit: 10 }), "POST", `${BASE}/databases/pg_db/query`, { viewId: "view_1", limit: 10 }],
     ["myTasks", (k) => k.databases.myTasks(ORG), "GET", `${BASE}/my-tasks`],
+    // KA-2: relations.
+    ["relations", (k) => k.databases.relations(ORG, "pg_row", "prop_1", { cursor: "50" }), "GET", `${BASE}/pages/pg_row/relations/prop_1?cursor=50`],
+    ["replaceRelations", (k) => k.databases.replaceRelations(ORG, "pg_row", "prop_1", ["pg_a"]), "PUT", `${BASE}/pages/pg_row/relations/prop_1`, { targetRowIds: ["pg_a"] }],
+    ["changeRelations", (k) => k.databases.changeRelations(ORG, "pg_row", "prop_1", { add: ["pg_a"] }), "POST", `${BASE}/pages/pg_row/relations/prop_1`, { add: ["pg_a"] }],
   ];
 
   it.each(calls)("%s calls its route", async (_name, call, method, url, body) => {
