@@ -33,7 +33,8 @@ import { parseUserPublicId, userPublicId } from "../ids.js";
 export const INTERNAL_HOST = "identity.internal";
 export const INTERNAL_CALLER_HEADER = "x-internal-caller";
 /** Workers allowed to call identity's internal routes. Add one deliberately; no wildcards. */
-export const ALLOWED_INTERNAL_CALLERS: ReadonlySet<string> = new Set(["api-edge"]);
+// pages-worker (KC-10): the addresses and names for inbox emails.
+export const ALLOWED_INTERNAL_CALLERS: ReadonlySet<string> = new Set(["api-edge", "pages-worker"]);
 
 /** Did this request come from an allow-listed worker over a service binding? */
 export function isInternalRequest(request: Request, url: URL): boolean {

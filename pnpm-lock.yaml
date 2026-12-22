@@ -368,6 +368,9 @@ importers:
       '@saas/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@saas/notifications-client':
+        specifier: workspace:*
+        version: link:../../packages/notifications-client
       fractional-indexing:
         specifier: ^3.2.0
         version: 3.4.0

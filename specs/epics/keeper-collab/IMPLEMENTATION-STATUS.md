@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KC1 — the live room | KC-1, KC-2, KC-3 merged; the two-browser check on stage is still to do | #108, #109, #110 |
 | KC2 — history | KC-4, KC-5 merged; the restore-and-back check on stage is still to do | #111, #112 |
 | KC3 — comments and mentions | KC-6, KC-7, KC-8 merged; the two-member check on stage is still to do | #113, #114, #115 |
-| KC4 — inbox, email and agent tools | KC-9 in review (the inbox) | |
+| KC4 — inbox, email and agent tools | KC-9 merged; KC-10 (email) in review | #116 |
 
 ## KC-1 — as built
 
@@ -190,6 +190,18 @@ count; an agent no longer notifies the person it acts for. Noted, unchanged:
 each comment that mentions someone is an item (as notifications go); editing
 a comment to add a mention does not notify; a restore that brings mentions
 back notifies after the day's window.
+
+## KC-10 — as built
+
+- notifications-worker templates `page.mentioned` and `comment.created`
+  (who, page, the words, a button to the block; escaped, one-line subjects,
+  http(s) links only); `pages-worker` is an allowed notifications actor and
+  identity users-lookup caller, and binds both workers (`APP_ORIGIN` per
+  environment for links).
+- The merge batch returns the mention items it really wrote; each item —
+  from a page or a comment — enqueues one email keyed `<template>:<item id>`,
+  after the answer (`waitUntil`), so a failed lookup or send never fails the
+  write. Links read the workspace's slug from membership-worker as the actor.
 
 ## Departures from the design
 

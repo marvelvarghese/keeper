@@ -1,0 +1,51 @@
+// KC-10: the inbox's emails — page.mentioned and comment.created.
+
+import { renderEmailTemplate } from "@notifications-worker/templates/index";
+
+const LINK = "https://app.example/w/acme/p/pg_0123456789abcdef0123456789abcdef#block-b1";
+
+describe("page.mentioned", () => {
+  test("says who, which page, what was said, and links to the block", () => {
+    const mail = renderEmailTemplate(
+      "page.mentioned",
+      { actorName: "Ada Lovelace", pageTitle: "Trip plan", snippet: "Ask @ about the train", kind: "mention", link: LINK },
+      { brandName: "Keeper" },
+    )!;
+    expect(mail.subject).toBe("Ada Lovelace mentioned you in Trip plan");
+    expect(mail.text).toContain('"Ask @ about the train"');
+    expect(mail.text).toContain(LINK);
+    expect(mail.html).toContain(`href="${LINK}"`);
+    expect(mail.html).toContain("Open Trip plan");
+  });
+
+  test("escapes everything, keeps the subject on one line, and writes no unsafe link", () => {
+    const mail = renderEmailTemplate("page.mentioned", {
+      actorName: "Eve\r\nBcc: x@evil.example",
+      pageTitle: "<script>alert(1)</script>",
+      snippet: '<img src=x onerror="alert(1)">',
+      kind: "mention",
+      link: "javascript:alert(1)",
+    })!;
+    expect(mail.subject).not.toMatch(/[\r\n]/);
+    expect(mail.html).not.toContain("<script>");
+    expect(mail.html).not.toContain("<img");
+    expect(mail.html).not.toContain("javascript:");
+    expect(mail.text).not.toContain("javascript:");
+  });
+
+  test("falls back to plain words without a name, a title or a link", () => {
+    const mail = renderEmailTemplate("page.mentioned", { kind: "mention" })!;
+    expect(mail.subject).toBe("Someone mentioned you in Untitled");
+    expect(mail.html).not.toContain("href=");
+  });
+});
+
+describe("comment.created", () => {
+  test("a mention in a comment, and a reply, read differently", () => {
+    const mention = renderEmailTemplate("comment.created", { actorName: "Ada", pageTitle: "Plan", kind: "comment", snippet: "x", link: LINK })!;
+    expect(mention.subject).toBe("Ada mentioned you in a comment on Plan");
+    const reply = renderEmailTemplate("comment.created", { actorName: "Ada", pageTitle: "Plan", kind: "reply", snippet: "On it", link: LINK })!;
+    expect(reply.subject).toBe("Ada replied in Plan");
+    expect(reply.text).toContain('"On it"');
+  });
+});

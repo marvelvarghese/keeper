@@ -907,7 +907,9 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       }
     },
 
-    async saveDoc(input: SaveDocInput): Promise<PagesResult<{ seq: number }>> {
+    async saveDoc(
+      input: SaveDocInput,
+    ): Promise<PagesResult<{ seq: number; mentionItems?: Array<{ id: string; userId: string; blockId: string }> }>> {
       // The projection is written with its document or not at all. One that
       // would not fit the batch is refused before anything is written.
       const blockInserts = blockInsertStatements(input.orgId, input.pageId, input.blocks);
@@ -1045,7 +1047,9 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       // KC-9: an inbox item for each person newly mentioned in a block, decided
       // against kp_mentions as stored before this merge (so before the rebuild
       // below), and at most once per person, block and day.
+      let inboxIndex = -1;
       if (input.mentionInbox && input.mentionInbox.length > 0) {
+        inboxIndex = statements.length;
         const at = input.now.toISOString();
         const dayAgo = new Date(input.now.getTime() - 24 * 60 * 60 * 1000).toISOString();
         statements.push({
@@ -1064,7 +1068,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
                    WHERE i.page_id = $2 AND i.kind = 'mention'
                      AND i.user_id = json_extract(j.value, '$.userId')
                      AND i.created_at >= $7
-                 )`,
+                 )
+                 RETURNING id, user_id, block_id`,
           params: [input.orgId, input.pageId, input.actor, input.actorType, at, JSON.stringify(input.mentionInbox), dayAgo],
         });
       }
@@ -1081,7 +1086,15 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         if (!row || row.seq === null || row.seq === undefined) {
           return internal("Failed to save page document");
         }
-        return { ok: true, value: { seq: Number(row.seq) } };
+        // KC-10: the inbox items the batch really wrote, for their emails.
+        const written = inboxIndex >= 0 ? (results[inboxIndex]?.rows ?? []) : [];
+        return {
+          ok: true,
+          value: {
+            seq: Number(row.seq),
+            mentionItems: written.map((r) => ({ id: String(r.id), userId: String(r.user_id), blockId: String(r.block_id) })),
+          },
+        };
       } catch (err: unknown) {
         if (SEQ_GUARD_RE.test(messageOf(err))) {
           return { ok: false, error: { kind: "conflict", entity: "page_doc" } };

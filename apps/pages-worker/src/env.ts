@@ -18,4 +18,9 @@ export interface Env {
    * page's room, fire and forget, so people with the page open see it.
    */
   SYNC_WORKER?: Fetcher;
+  /** KC-10: email for inbox items (notifications-worker), and recipients' addresses (identity-worker). */
+  NOTIFICATIONS_WORKER?: Fetcher;
+  IDENTITY_WORKER?: Fetcher;
+  /** KC-10: the app's origin, for the links in those emails. */
+  APP_ORIGIN?: string;
 }
