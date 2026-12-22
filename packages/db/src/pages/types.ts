@@ -253,8 +253,10 @@ export interface SaveDocInput {
    * KC-9: inbox items for people this merge mentions, each `{ id, userId,
    * blockId }`, already checked to be able to read the page and not to be
    * the actor. Written in the batch only where the (block, person) pair is
-   * new against the stored kp_mentions, and not already an item of the last
-   * 24 hours; `actor` is the item's actor.
+   * new against the stored kp_mentions, and the person has no mention item
+   * on this page from the last 24 hours (KC-9 review: per page, not per
+   * block, so pasting many mentions makes one item); `actor` is the item's
+   * actor. At most one entry per person.
    */
   mentionInbox?: Array<{ id: string; userId: string; blockId: string }>;
 }

@@ -1062,7 +1062,6 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
                  AND NOT EXISTS (
                    SELECT 1 FROM kp_inbox_items i
                    WHERE i.page_id = $2 AND i.kind = 'mention'
-                     AND i.block_id = json_extract(j.value, '$.blockId')
                      AND i.user_id = json_extract(j.value, '$.userId')
                      AND i.created_at >= $7
                  )`,

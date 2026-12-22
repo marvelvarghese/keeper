@@ -192,9 +192,15 @@ async function newMentionItems(
   } catch {
     return [];
   }
-  return fresh
-    .filter((m) => allowed.has(m.userId))
-    .map((m) => ({ id: crypto.randomUUID(), userId: m.userId, blockId: m.blockId }));
+  // One item per person per merge, on the first block that newly mentions them.
+  const items: Array<{ id: string; userId: string; blockId: string }> = [];
+  const seen = new Set<string>();
+  for (const m of fresh) {
+    if (!allowed.has(m.userId) || seen.has(m.userId)) continue;
+    seen.add(m.userId);
+    items.push({ id: crypto.randomUUID(), userId: m.userId, blockId: m.blockId });
+  }
+  return items;
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {

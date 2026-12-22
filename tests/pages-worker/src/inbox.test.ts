@@ -68,9 +68,9 @@ describe("page mentions", () => {
     await write(page, [{ id: "b1", type: "paragraph", content: "gone" }]);
     await write(page, [mentionBlock("b1", BUILDER.subjectId)]);
     expect((await inbox(BUILDER, "all")).items).toHaveLength(1);
-    // A mention in another block is news.
+    // Another block on the same page the same day is not news either (KC-9 review).
     await write(page, [mentionBlock("b1", BUILDER.subjectId), mentionBlock("b2", BUILDER.subjectId)]);
-    expect((await inbox(BUILDER, "all")).items.map((i) => i.blockId).sort()).toEqual(["b1", "b2"]);
+    expect((await inbox(BUILDER, "all")).items.map((i) => i.blockId)).toEqual(["b1"]);
   });
 });
 
@@ -113,7 +113,9 @@ describe("comments", () => {
 describe("the routes", () => {
   test("read, archive, read-all; only one's own items", async () => {
     const page = await createPage();
-    await write(page, [mentionBlock("b1", BUILDER.subjectId), mentionBlock("b2", BUILDER.subjectId)]);
+    const other = await createPage();
+    await write(page, [mentionBlock("b1", BUILDER.subjectId)]);
+    await write(other, [mentionBlock("b1", BUILDER.subjectId)]);
     const { items } = await inbox(BUILDER);
     expect(items).toHaveLength(2);
 
@@ -130,7 +132,8 @@ describe("the routes", () => {
     expect((await inbox(BUILDER, "archived")).items.map((i) => i.id)).toEqual([items[1]!.id]);
     expect((await inbox(BUILDER, "all")).items).toHaveLength(1);
 
-    await write(page, [mentionBlock("b1", BUILDER.subjectId), mentionBlock("b2", BUILDER.subjectId), mentionBlock("b3", BUILDER.subjectId)]);
+    const third = await createPage();
+    await write(third, [mentionBlock("b1", BUILDER.subjectId)]);
     const all = await world.call("POST", "/inbox/read-all", { actor: BUILDER });
     expect(all.status).toBe(200);
     expect((await inbox(BUILDER)).unreadCount).toBe(0);
@@ -142,5 +145,34 @@ describe("the routes", () => {
     expect((await world.call("GET", "/inbox", { actor: OUTSIDER })).status).toBe(404);
     expect((await world.call("GET", "/inbox?filter=nope")).status).toBe(422);
     expect((await world.call("GET", "/inbox", { actor: BILLING })).status).toBe(200);
+  });
+});
+
+describe("the review's findings (KC-9)", () => {
+  test("pasting many blocks that mention someone makes one item", async () => {
+    const page = await createPage();
+    await write(page, Array.from({ length: 40 }, (_, i) => mentionBlock(`b${i}`, BUILDER.subjectId)));
+    expect((await inbox(BUILDER, "all")).items).toHaveLength(1);
+  });
+
+  test("an agent does not notify the person it acts for", async () => {
+    const page = await createPage();
+    const conn = (await world.call("POST", "/agent-connections", { body: { name: "Claude", access: "write" } })).body.data.connection.id;
+    const res = await world.call("POST", `/pages/${page}/blocks`, {
+      headers: { "x-agent-connection-id": conn },
+      body: { blocks: [{ type: "paragraph", content: [{ type: "mention", props: { userId: OWNER.subjectId } }, { type: "mention", props: { userId: BUILDER.subjectId } }] }] },
+    });
+    expect(res.status).toBe(201);
+    expect((await inbox(OWNER, "all")).items).toEqual([]);
+    expect((await inbox(BUILDER, "all")).items.map((i) => i.actor)).toEqual([conn]);
+  });
+
+  test("items on a page in the trash leave the list and the count", async () => {
+    const page = await createPage();
+    await write(page, [mentionBlock("b1", BUILDER.subjectId)]);
+    expect((await inbox(BUILDER)).unreadCount).toBe(1);
+    await world.call("DELETE", `/pages/${page}`);
+    const after = await inbox(BUILDER);
+    expect(after).toMatchObject({ unreadCount: 0, items: [] });
   });
 });

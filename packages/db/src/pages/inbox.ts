@@ -36,7 +36,7 @@ export interface NewInboxItem {
 }
 
 export interface InboxRepository {
-  /** Newest first; `before` pages by (created_at, id). Items of pages gone from the workspace are left out. */
+  /** Newest first; `before` pages by (created_at, id). Items of pages in the trash or gone are left out. */
   list(
     orgId: string,
     userId: string,
@@ -99,7 +99,7 @@ const SELECT = `SELECT i.id, i.kind, i.page_id, i.block_id, i.comment_id, i.acto
        c.body AS comment_body, c.deleted_at AS comment_deleted,
        b.text AS block_text
   FROM kp_inbox_items i
-  JOIN kp_pages p ON p.id = i.page_id AND p.org_id = i.org_id
+  JOIN kp_pages p ON p.id = i.page_id AND p.org_id = i.org_id AND p.trashed_at IS NULL
   LEFT JOIN kp_comments c ON c.id = i.comment_id AND c.org_id = i.org_id
   LEFT JOIN kp_blocks b ON b.page_id = i.page_id AND b.id = i.block_id`;
 
@@ -139,7 +139,8 @@ export function createInboxRepository(executor: SqlExecutor): InboxRepository {
     async unreadCount(orgId, userId) {
       try {
         const result = await executor.execute<Row>(
-          `SELECT COUNT(*) AS n FROM kp_inbox_items i JOIN kp_pages p ON p.id = i.page_id AND p.org_id = i.org_id
+          `SELECT COUNT(*) AS n FROM kp_inbox_items i
+           JOIN kp_pages p ON p.id = i.page_id AND p.org_id = i.org_id AND p.trashed_at IS NULL
            WHERE i.org_id = $1 AND i.user_id = $2 AND i.read_at IS NULL AND i.archived_at IS NULL`,
           [orgId, userId],
         );

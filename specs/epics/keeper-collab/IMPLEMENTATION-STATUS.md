@@ -179,6 +179,18 @@ Noted, not changed: any commenter can resolve or reopen any thread (design
   item opens the page at `#block-…` (or `#thread-…`, which opens its
   thread), flashes the block, and marks it read.
 
+### KC-9 — the independent review
+
+Nothing high. Fixed in #116 with tests: (medium) the cap of 50 counted
+people, not items, and the day's dedupe was per block, so pasting a thousand
+blocks that mention someone made a thousand items; now one item per person
+per merge and per page per day. (low) Recipient checks are capped at 50
+before any is asked; items on pages in the trash leave the list and the
+count; an agent no longer notifies the person it acts for. Noted, unchanged:
+each comment that mentions someone is an item (as notifications go); editing
+a comment to add a mention does not notify; a restore that brings mentions
+back notifies after the day's window.
+
 ## Departures from the design
 
 - **KC-1: pending updates are storage keys, not a SQL table.** Each is a

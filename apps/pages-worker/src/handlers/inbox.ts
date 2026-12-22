@@ -26,8 +26,9 @@ import { readSmallJsonObject, unavailable, withDatabase, type RouteContext } fro
 const INBOX_PAGE_SIZE = 50;
 const USER_ID_RE = /^usr_[0-9a-f]{32}$/;
 const MENTION_IN_BODY_RE = /@\[(usr_[0-9a-f]{32})\]/g;
-/** At most this many people are told of one comment. */
+/** At most this many people are told of one comment, or asked about by one write. */
 const MAX_COMMENT_RECIPIENTS = 50;
+const MAX_RECIPIENTS = 50;
 
 export function inboxItemPublicId(uuid: string): string {
   return `inb_${uuid.replace(/-/g, "")}`;
@@ -49,8 +50,10 @@ async function readers(
   requestId: string,
   userIds: string[],
 ): Promise<string[]> {
-  const me = effectiveActorId(actor);
-  const candidates = [...new Set(userIds)].filter((u) => USER_ID_RE.test(u) && u !== me);
+  // An agent never notifies the person it acts for, nor anyone it names as itself.
+  const me = new Set([effectiveActorId(actor), actor.subjectId]);
+  // At most 50 people are asked about, so one write cannot fan out policy calls (KC-9 review).
+  const candidates = [...new Set(userIds)].filter((u) => USER_ID_RE.test(u) && !me.has(u)).slice(0, MAX_RECIPIENTS);
   const checks = await Promise.all(
     candidates.map(async (userId) =>
       (await isAllowed(bindings, { subjectId: userId, subjectType: "user" }, orgId, "page.read", requestId, pageId)) ? userId : null,
@@ -85,7 +88,7 @@ export async function writeCommentInbox(
     if (authors.ok) participants = authors.value;
   }
   const allowed = new Set(
-    await readers(bindings, ctx.actor, ctx.orgId, pageId, ctx.requestId, [...mentioned, ...participants].slice(0, MAX_COMMENT_RECIPIENTS * 2)),
+    await readers(bindings, ctx.actor, ctx.orgId, pageId, ctx.requestId, [...mentioned, ...participants]),
   );
   const items: NewInboxItem[] = [];
   const told = new Set<string>();
