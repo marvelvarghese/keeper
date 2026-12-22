@@ -5,13 +5,14 @@ metadata:
 spec:
   goal: "The list of meetings holds only those whose page the caller can open, for a member and an agent acting for them, and neither it nor its cursor says that others exist."
   affects:
-    - "apps/meetings-worker/**"
-    - "tests/meetings-worker/**"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
     - "default/keeper/pages-worker"
     - "default/keeper/pages-worker-tests"
     - "docs/keeper/STATE.md"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
     - "specs/epics/keeper-meetings/epic.yaml"
+    - "specs/epics/keeper-meetings/implementation-plan.md"
     - "tasks/KG-31.TaskContract.yaml"
   doneWhen:
     - "a two-member test with a restricted meeting page proves the list leaves it out, for a member and for an agent acting for them"
