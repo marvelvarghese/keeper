@@ -273,3 +273,68 @@ describe("KS-7 review", () => {
     expect((await world.call("POST", `/pages/${page}/access/reclaim`)).status).toBe(200);
   }, 60_000);
 });
+
+// ── KS-8: share_page, the one share an agent makes ───────────
+
+describe("KS-8 share_page through mcp-worker", () => {
+  const MCP = { "x-internal-caller": "mcp-worker" };
+
+  async function connect(actor: Actor, access: "read" | "write"): Promise<string> {
+    const res = await world.call("POST", "/agent-connections", { actor, body: { name: "Agent", access } });
+    expect(res.status).toBe(201);
+    return res.body.data.connection.id as string;
+  }
+
+  function agentShare(pageId: string, actor: Actor, connection: string, principal: unknown, role: string, headers: Record<string, string> = MCP) {
+    return world.call("PUT", `/pages/${pageId}/grants`, { actor, body: { principal, role }, headers: { ...headers, "x-agent-connection-id": connection } });
+  }
+
+  test("a write connection of a member with full access shares by email and with a member", async () => {
+    world.env.DEBUG_DELIVERY = "true";
+    const page = await createPage("Plans");
+    const conn = await connect(OWNER, "write");
+    const byEmail = await agentShare(page, OWNER, conn, { email: GUEST_EMAIL }, "comment");
+    expect(byEmail.status).toBe(200);
+    expect(byEmail.body.data.grant).toMatchObject({ principal: { email: GUEST_EMAIL }, role: "comment" });
+    expect(byEmail.body.data.inviteLink).toContain(`/shared/${ORG_A_PUBLIC}/${page}`);
+    expect((await agentShare(page, OWNER, conn, { userId: VIEWER.subjectId }, "edit")).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}`, asGuest)).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}/access`, { actor: VIEWER })).body.data.level).toBe("edit");
+  });
+
+  test("a read connection, a connection of an edit-only member, a request without mcp-worker's header and an API key are refused", async () => {
+    const page = await createPage("Plans");
+    const read = await connect(OWNER, "read");
+    expect((await agentShare(page, OWNER, read, { email: GUEST_EMAIL }, "view")).status).toBe(404);
+    const builders = await connect(BUILDER, "write");
+    expect((await agentShare(page, BUILDER, builders, { email: GUEST_EMAIL }, "view")).status).toBe(404);
+    const owners = await connect(OWNER, "write");
+    expect((await agentShare(page, OWNER, owners, { email: GUEST_EMAIL }, "view", {})).status).toBe(404);
+    expect((await agentShare(page, OWNER, owners, { email: GUEST_EMAIL }, "view", { "x-internal-caller": "sync-worker" })).status).toBe(404);
+    expect((await world.call("PUT", `/pages/${page}/grants`, { actor: OWNER_KEY, body: { principal: { email: GUEST_EMAIL }, role: "view" }, headers: MCP })).status).toBe(404);
+    expect((await world.call("GET", "/guests")).body.data.guests).toEqual([]);
+  });
+
+  test("an agent gives neither full access nor the workspace, nor lowers a full holder", async () => {
+    const page = await createPage("Plans");
+    const conn = await connect(OWNER, "write");
+    expect((await agentShare(page, OWNER, conn, { email: GUEST_EMAIL }, "full")).status).toBe(404);
+    expect((await agentShare(page, OWNER, conn, { workspace: true }, "view")).status).toBe(404);
+    await world.call("PUT", `/pages/${page}/restriction`);
+    await share(page, { userId: BUILDER.subjectId }, "full");
+    expect((await agentShare(page, OWNER, conn, { userId: BUILDER.subjectId }, "view")).status).toBe(404);
+    expect((await world.call("GET", `/pages/${page}/access`, { actor: BUILDER })).body.data.level).toBe("full");
+  });
+
+  test("agents still cannot restrict, unrestrict or unshare, even through mcp-worker", async () => {
+    const page = await createPage("Plans");
+    const conn = await connect(OWNER, "write");
+    const headers = { ...MCP, "x-agent-connection-id": conn };
+    expect((await world.call("PUT", `/pages/${page}/restriction`, { headers })).status).toBe(404);
+    await share(page, { email: GUEST_EMAIL }, "view");
+    const grant = (await world.call("GET", `/pages/${page}/access`)).body.data.entries[0].grantId as string;
+    expect((await world.call("DELETE", `/pages/${page}/grants/${grant}`, { headers })).status).toBe(404);
+    await world.call("PUT", `/pages/${page}/restriction`);
+    expect((await world.call("DELETE", `/pages/${page}/restriction`, { headers })).status).toBe(404);
+  });
+});

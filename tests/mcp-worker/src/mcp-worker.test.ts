@@ -507,7 +507,7 @@ describe("@saas/mcp-worker", () => {
   });
 
   describe("tool manifest & read/write scoping", () => {
-    it("pins all 28 tool names and input schemas for a write token (14, KC-11's five, KS-3's get_backlinks, KD-12's five, KA-4's aggregate_database KR-6's export_page and KR-7's create_from_template)", async () => {
+    it("pins all 29 tool names and input schemas for a write token (14, KC-11's five, KS-3's get_backlinks, KD-12's five, KA-4's aggregate_database KR-6's export_page, KR-7's create_from_template and KS-8's share_page)", async () => {
       const { env } = createTestEnv();
       const { status, json } = await mcpRpc(env, "kpa_write_valid_token", "tools/list");
       expect(status).toBe(200);
@@ -561,6 +561,10 @@ describe("@saas/mcp-worker", () => {
           properties: ["idempotencyKey", "pageId"],
           required: ["idempotencyKey", "pageId"],
         },
+        share_page: {
+          properties: ["email", "idempotencyKey", "pageId", "role", "userId"],
+          required: ["idempotencyKey", "pageId", "role"],
+        },
         list_meetings: { properties: ["cursor", "limit"], required: [] },
         get_transcript: { properties: ["cursor", "limit", "meetingId"], required: ["meetingId"] },
         list_meeting_templates: { properties: [], required: [] },
@@ -606,7 +610,7 @@ describe("@saas/mcp-worker", () => {
           required: ["databaseId", "idempotencyKey", "name", "type"],
         },
       });
-      expect(names).toHaveLength(28);
+      expect(names).toHaveLength(29);
     });
 
     it("lists only read tools for a read token and rejects write tool calls", async () => {
@@ -1139,6 +1143,11 @@ describe("@saas/mcp-worker", () => {
       delete_block: { pageId: HIDDEN, blockId: "b1" },
       move_page: { pageId: HIDDEN, parentId: SAMPLE_PAGE.id },
       trash_page: { pageId: HIDDEN },
+      share_page: { pageId: HIDDEN, email: "guest@example.com", role: "view" },
+      // Added since KS-5 by other epics (KA, KR); held to the same rule here.
+      aggregate_database: { databaseId: HIDDEN },
+      export_page: { pageId: HIDDEN, format: "markdown" },
+      create_from_template: { templateId: HIDDEN },
     };
     it("every tool is either called here on a hidden page or named with why it names none", () => {
       for (const name of ALL_TOOL_NAMES) {
@@ -1168,6 +1177,90 @@ describe("@saas/mcp-worker", () => {
         const firstRefused = after.findIndex(names);
         expect([name, after.slice(firstRefused + 1).filter((c) => c.method !== "GET" && !c.url.includes("/internal/")).length]).toEqual([name, 0]);
       }
+    });
+  });
+
+  // KS-8: share_page, the one share an agent makes (pages-worker decides
+  // that the member holds full access; tests/pages-worker covers that side).
+  describe("share_page (KS-8)", () => {
+    it("is a write tool only: a read token neither lists nor calls it", async () => {
+      const { env, pagesCalls } = createTestEnv();
+      const list = await mcpRpc(env, "kpa_read_valid_token", "tools/list");
+      expect((list.json.result as { tools: { name: string }[] }).tools.map((t) => t.name)).not.toContain("share_page");
+      const before = pagesCalls.length;
+      const res = await mcpRpc(env, "kpa_read_valid_token", "tools/call", {
+        name: "share_page",
+        arguments: { pageId: SAMPLE_PAGE.id, email: "guest@example.com", role: "view", idempotencyKey: "s-read" },
+      });
+      const refused = Boolean(res.json.error) || Boolean((res.json.result as { isError?: boolean } | undefined)?.isError);
+      expect(refused).toBe(true);
+      expect(pagesCalls.slice(before).filter((c) => c.url.includes("/grants"))).toHaveLength(0);
+    });
+
+    it("sends PUT …/grants with the principal and role, as the member and the connection", async () => {
+      const grantsPath = `/v1/organizations/${WRITE_CONNECTION.orgId}/pages/${SAMPLE_PAGE.id}/grants`;
+      const { env, pagesCalls } = createTestEnv({
+        onPagesRequest: (call) =>
+          call.method === "PUT" && new URL(call.url).pathname === grantsPath
+            ? Response.json({
+                data: {
+                  grant: {
+                    grantId: "grt_00000000000000000000000000000001",
+                    principal: { email: "guest@example.com" },
+                    role: "comment",
+                    from: SAMPLE_PAGE.id,
+                    fromTitle: "",
+                    inherited: false,
+                  },
+                },
+              })
+            : null,
+      });
+      const res = await mcpRpc(env, "kpa_write_valid_token", "tools/call", {
+        name: "share_page",
+        arguments: { pageId: SAMPLE_PAGE.id, email: "Guest@Example.com", role: "comment", idempotencyKey: "s-1" },
+      });
+      const result = res.json.result as { isError?: boolean; content: { text: string }[] };
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0]!.text).toContain("Shared page");
+      expect(result.content[0]!.text).toContain("guest@example.com (comment)");
+      const put = pagesCalls.find((c) => c.method === "PUT" && c.url.includes("/grants"));
+      expect(put?.body).toEqual({ principal: { email: "Guest@Example.com" }, role: "comment" });
+      expect(put?.headers["x-internal-caller"]).toBe("mcp-worker");
+      expect(put?.headers["x-agent-connection-id"]).toBe(WRITE_CONNECTION.id);
+      expect(put?.headers["x-actor-subject-id"]).toBe(WRITE_CONNECTION.userId);
+    });
+
+    it("asks for exactly one of email or userId, and offers no full access", async () => {
+      const { env, pagesCalls } = createTestEnv();
+      const both = await mcpRpc(env, "kpa_write_valid_token", "tools/call", {
+        name: "share_page",
+        arguments: { pageId: SAMPLE_PAGE.id, email: "a@b.co", userId: "usr_00000000000000000000000000000001", role: "view", idempotencyKey: "s-2" },
+      });
+      expect((both.json.result as { isError?: boolean }).isError).toBe(true);
+      const full = await mcpRpc(env, "kpa_write_valid_token", "tools/call", {
+        name: "share_page",
+        arguments: { pageId: SAMPLE_PAGE.id, email: "a@b.co", role: "full", idempotencyKey: "s-3" },
+      });
+      const refused = Boolean(full.json.error) || Boolean((full.json.result as { isError?: boolean } | undefined)?.isError);
+      expect(refused).toBe(true);
+      expect(pagesCalls.filter((c) => c.url.includes("/grants"))).toHaveLength(0);
+    });
+
+    it("says it was refused when the member does not hold full access (pages-worker answers 404)", async () => {
+      const { env } = createTestEnv({
+        onPagesRequest: (call) =>
+          call.method === "PUT" && call.url.includes("/grants")
+            ? new Response(JSON.stringify({ error: { code: "not_found", message: "Not found" } }), { status: 404, headers: { "content-type": "application/json" } })
+            : null,
+      });
+      const res = await mcpRpc(env, "kpa_write_valid_token", "tools/call", {
+        name: "share_page",
+        arguments: { pageId: SAMPLE_PAGE.id, userId: "usr_00000000000000000000000000000009", role: "edit", idempotencyKey: "s-4" },
+      });
+      const result = res.json.result as { isError?: boolean; content: { text: string }[] };
+      expect(result.isError).toBe(true);
+      expect(result.content[0]!.text).toMatch(/full access/);
     });
   });
 

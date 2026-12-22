@@ -24,6 +24,15 @@ export interface Frame {
    * the top bar has mounted.
    */
   topbar: { title: HTMLElement | null; actions: HTMLElement | null };
+  /**
+   * KS-8: set when the person is a guest here (not a member; pages were
+   * shared with their email): the pages shared with them. The frame is then
+   * the guest frame: the workspace's name, "Shared with you", and nothing
+   * else. Null for a member.
+   */
+  guest: { pages: ReadonlyArray<{ id: string; title: string; icon: string | null; role: string }> } | null;
+  /** KS-8: workspaces where the person is a guest only, for the switcher's "Guest" group. */
+  guestWorkspaces: ReadonlyArray<{ orgId: string; name: string; slug: string; pages: ReadonlyArray<{ id: string }> }>;
 }
 
 const Ctx = React.createContext<Frame | null>(null);
