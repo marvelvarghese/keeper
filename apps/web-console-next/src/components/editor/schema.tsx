@@ -6,11 +6,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BlockNoteSchema, createCodeBlockSpec } from "@blocknote/core";
 import { codeBlockOptions } from "@blocknote/code-block";
 import { createReactBlockSpec, createReactInlineContentSpec } from "@blocknote/react";
+import { ColumnBlock, ColumnListBlock } from "@blocknote/xl-multi-column";
 import {
   BOOKMARK_BLOCK_CONFIG,
   CALLOUT_BLOCK_CONFIG,
   CODE_BLOCK_DEFAULT_LANGUAGE,
   DATABASE_BLOCK_CONFIG,
+  TABLE_OF_CONTENTS_BLOCK_CONFIG,
   MENTION_INLINE_CONFIG,
   PAGE_LINK_INLINE_CONFIG,
   assertKeeperSchema,
@@ -27,6 +29,7 @@ import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
+import { tableOfContents, tocIndent, type TocEntry } from "@/lib/table-of-contents";
 import { useMembers } from "@/lib/use-members";
 import { withMermaidPreview } from "./mermaid-preview";
 
@@ -251,6 +254,48 @@ const DatabaseBlock = createReactBlockSpec(DATABASE_BLOCK_CONFIG, {
   },
 });
 
+/**
+ * KB-2: the page's headings as links, live. Clicking one scrolls to it; the
+ * list follows every change to the document.
+ */
+const TableOfContentsBlock = createReactBlockSpec(TABLE_OF_CONTENTS_BLOCK_CONFIG, {
+  render: function TableOfContentsRender({ editor }) {
+    const [entries, setEntries] = React.useState<TocEntry[]>(() => tableOfContents(editor.document));
+    React.useEffect(() => {
+      setEntries(tableOfContents(editor.document));
+      return editor.onChange(() => setEntries(tableOfContents(editor.document)));
+    }, [editor]);
+
+    const go = (id: string) => {
+      const root = editor.domElement;
+      const target = root?.querySelector(`[data-id="${CSS.escape(id)}"]`);
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+
+    return (
+      <nav contentEditable={false} aria-label="Table of contents" className="keeper-toc w-full py-1">
+        {entries.length === 0 ? (
+          <p className="text-sm text-faint">Add headings to the page and they appear here.</p>
+        ) : (
+          <ul className="m-0 list-none p-0">
+            {entries.map((entry) => (
+              <li key={entry.id} style={{ paddingLeft: tocIndent(entry, entries) }}>
+                <button
+                  type="button"
+                  onClick={() => go(entry.id)}
+                  className="block w-full truncate rounded-[4px] px-1 py-0.5 text-left text-sm text-muted-foreground underline decoration-border underline-offset-2 hover:bg-hover hover:text-foreground"
+                >
+                  {entry.text}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </nav>
+    );
+  },
+});
+
 const customBlockSpecs = {
   // A code block in `mermaid` also draws its diagram (lib/mermaid.ts).
   codeBlock: withMermaidPreview(
@@ -259,6 +304,7 @@ const customBlockSpecs = {
   callout: CalloutBlock(),
   bookmark: BookmarkBlock(),
   database: DatabaseBlock(),
+  tableOfContents: TableOfContentsBlock(),
 } satisfies Record<KeeperCustomBlockType | "codeBlock", unknown>;
 
 const customInlineContentSpecs = {
@@ -266,9 +312,13 @@ const customInlineContentSpecs = {
   pageLink: PageLinkInline,
 } satisfies Record<KeeperCustomInlineType, unknown>;
 
+// Columns (KB-2) come from @blocknote/xl-multi-column (GPL-3.0, used under
+// that licence alongside Keeper's AGPL-3.0: design §2.1), on both sides.
 export const keeperAppSchema = assertKeeperSchema(
   BlockNoteSchema.create().extend({
-    blockSpecs: customBlockSpecs,
+    // As `withMultiColumn` adds them (its generic signature does not survive
+    // exactOptionalPropertyTypes).
+    blockSpecs: { ...customBlockSpecs, column: ColumnBlock, columnList: ColumnListBlock },
     inlineContentSpecs: customInlineContentSpecs,
   }),
   "browser",

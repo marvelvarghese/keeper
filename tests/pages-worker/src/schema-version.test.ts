@@ -42,8 +42,9 @@ function save(tab: Tab, page: string, schemaVersion?: unknown) {
 
 describe("the document's schema version (KB-1)", () => {
   it("a new page is version 1 (its content needs no more), and a save from the current app raises it to the app's", async () => {
-    // 2 since KC-8 (the mention inline type), 3 since KD-10 (the database block).
-    expect(BLOCKS_SCHEMA_VERSION).toBe(3);
+    // 2 since KC-8 (the mention inline type), 3 since KD-10 (the database
+    // block), 4 since KB-2 (columns and the table of contents).
+    expect(BLOCKS_SCHEMA_VERSION).toBe(4);
     const page = await createPage();
     const { tab, schemaVersion } = await open(page);
     expect(schemaVersion).toBe(1);
@@ -95,6 +96,42 @@ describe("the document's schema version (KB-1)", () => {
     const { tab } = await open(page);
     tab.type(0, "x");
     expect((await save(tab, page, 2)).status).toBe(409);
+  });
+
+  it("KB-2: a page with columns or a table of contents needs 4; a version-3 app may not save it", async () => {
+    const page = await createPage();
+    const added = await world.call("POST", `/pages/${page}/blocks`, {
+      actor: OWNER,
+      body: {
+        blocks: [
+          {
+            type: "columnList",
+            children: [
+              { type: "column", children: [{ type: "paragraph", content: "Left" }] },
+              { type: "column", children: [{ type: "paragraph", content: "Right" }] },
+            ],
+          },
+        ],
+      },
+    });
+    expect(added.status).toBe(201);
+    expect((await open(page)).schemaVersion).toBe(4);
+    const blocks = await world.call("GET", `/pages/${page}/blocks`);
+    const rows = blocks.body.data.blocks as Array<{ type: string; text: string; depth: number }>;
+    expect(rows.filter((r) => r.type !== "paragraph" || r.text !== "").map((r) => [r.type, r.depth, r.text])).toEqual([
+      ["columnList", 0, ""],
+      ["column", 1, ""],
+      ["paragraph", 2, "Left"],
+      ["column", 1, ""],
+      ["paragraph", 2, "Right"],
+    ]);
+    const { tab } = await open(page);
+    tab.type(0, "x");
+    expect((await save(tab, page, 3)).status).toBe(409);
+
+    const toc = await createPage();
+    expect((await world.call("POST", `/pages/${toc}/blocks`, { actor: OWNER, body: { blocks: [{ type: "tableOfContents" }] } })).status).toBe(201);
+    expect((await open(toc)).schemaVersion).toBe(4);
   });
 
   it("rises to the writer's version and never goes down", async () => {

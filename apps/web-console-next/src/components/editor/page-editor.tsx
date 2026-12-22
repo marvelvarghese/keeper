@@ -8,11 +8,13 @@ import * as Y from "yjs";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { Awareness } from "y-protocols/awareness";
 import { useTheme } from "next-themes";
-import { Bookmark, FileText, GitFork, MessageSquareQuote, Table2, Workflow } from "lucide-react";
+import { Bookmark, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, Table2, Workflow } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
+import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { withCollaboration } from "@blocknote/core/yjs";
 import { syntaxHighlighter } from "@blocknote/code-block";
 import { BlockNoteView } from "@blocknote/mantine";
+import { insertColumnList, multiColumnDropCursor } from "@blocknote/xl-multi-column";
 import {
   BlockColorsItem,
   DragHandleMenu,
@@ -120,6 +122,13 @@ export interface PageEditorProps {
  * it is on from the deploy after (#129 first, this second).
  */
 export const INLINE_DATABASE_IN_SLASH_MENU = true;
+
+/**
+ * KB-2: columns and the table of contents ship to both schemas first, with
+ * their slash items off (a tab that does not know a block deletes it on
+ * load); the deploy after turns them on.
+ */
+export const COLUMNS_AND_CONTENTS_IN_SLASH_MENU = false;
 
 const HIDDEN_SLASH_ITEMS = new Set(["audio", "heading_4", "heading_5", "heading_6"]);
 
@@ -413,6 +422,8 @@ function LoadedEditor({
     withCollaboration({
       schema,
       extensions: [syntaxHighlighter],
+      // KB-2: drop a block at another block's side to make columns.
+      dropCursor: multiColumnDropCursor,
       uploadFile,
       resolveFileUrl,
       // Pasted Mermaid becomes a diagram block instead of paragraphs of code.
@@ -675,8 +686,38 @@ function LoadedEditor({
               },
             }
           : null;
+      // KB-2: columns and a live table of contents, one deploy after the
+      // blocks reached both schemas (COLUMNS_AND_CONTENTS_IN_SLASH_MENU).
+      const layout: DefaultReactSuggestionItem[] = COLUMNS_AND_CONTENTS_IN_SLASH_MENU
+        ? [
+            {
+              title: "Two columns",
+              subtext: "Lay blocks out side by side",
+              aliases: ["columns", "column", "two", "side", "layout"],
+              group: "Basic blocks",
+              icon: <Columns2 size={18} />,
+              onItemClick: () => insertColumnList(editor, 2),
+            },
+            {
+              title: "Three columns",
+              subtext: "Lay blocks out in three",
+              aliases: ["columns", "column", "three", "layout"],
+              group: "Basic blocks",
+              icon: <Columns3 size={18} />,
+              onItemClick: () => insertColumnList(editor, 3),
+            },
+            {
+              title: "Table of contents",
+              subtext: "Links to this page's headings",
+              aliases: ["toc", "contents", "outline", "headings"],
+              group: "Basic blocks",
+              icon: <ListTree size={18} />,
+              onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "tableOfContents" }),
+            },
+          ]
+        : [];
       // "Page", "Database", "Callout", "Bookmark", "Diagram" and "Flowchart" join Basic blocks.
-      const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart];
+      const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart, ...layout];
       const at = items.findIndex((i) => i.group !== items[0]?.group);
       const all = at < 0 ? [...items, ...ours] : [...items.slice(0, at), ...ours, ...items.slice(at)];
       return filterSuggestionItems(all, query);

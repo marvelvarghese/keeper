@@ -372,6 +372,86 @@ describe("@saas/blocks/markdown", () => {
     });
   });
 
+  describe("columns and the table of contents (KB-2)", () => {
+    const layout: MarkdownBlock[] = [
+      { id: "toc", type: "tableOfContents", props: {}, children: [] },
+      {
+        id: "cl",
+        type: "columnList",
+        props: {},
+        children: [
+          {
+            id: "c1",
+            type: "column",
+            props: { width: 1 },
+            children: [
+              { id: "h", type: "heading", props: { level: 2 }, content: [text("Left")], children: [] },
+              { id: "p", type: "paragraph", props: {}, content: [text("One")], children: [] },
+            ],
+          },
+          {
+            id: "c2",
+            type: "column",
+            props: { width: 1.5 },
+            children: [{ id: "q", type: "paragraph", props: {}, content: [text("Two")], children: [] }],
+          },
+        ],
+      },
+      { id: "after", type: "paragraph", props: {}, content: [text("After")], children: [] },
+    ];
+
+    it("writes columns one after the other between markers, and [toc]", () => {
+      const md = blocksToMarkdown(layout, { includeBlockIds: false });
+      expect(md).toBe(
+        [
+          "[toc]",
+          "",
+          "<!-- columns -->",
+          "",
+          "<!-- column -->",
+          "",
+          "## Left",
+          "",
+          "One",
+          "",
+          "<!-- column width=1.5 -->",
+          "",
+          "Two",
+          "",
+          "<!-- /columns -->",
+          "",
+          "After",
+        ].join("\n"),
+      );
+    });
+
+    it("reads them back, with or without block ids", () => {
+      expect(stripIds(markdownToBlocks(blocksToMarkdown(layout)))).toEqual(stripIds(layout));
+      expect(stripIds(markdownToBlocks(blocksToMarkdown(layout, { includeBlockIds: false })))).toEqual(stripIds(layout));
+    });
+
+    it("gives an empty column a paragraph, and one column is just its blocks", () => {
+      const two = markdownToBlocks("<!-- columns -->\n\n<!-- column -->\n\nA\n\n<!-- column -->\n\n<!-- /columns -->");
+      expect(two[0]?.type).toBe("columnList");
+      expect(two[0]?.children?.[1]?.children?.map((b) => b.type)).toEqual(["paragraph"]);
+      const one = markdownToBlocks("<!-- columns -->\n\n<!-- column -->\n\nOnly\n\n<!-- /columns -->");
+      expect(stripIds(one)).toEqual([{ type: "paragraph", props: {}, content: [text("Only")], children: [] }]);
+    });
+
+    it("an unclosed layout runs to the end; stray markers are ignored", () => {
+      const open = markdownToBlocks("<!-- columns -->\n\n<!-- column -->\n\nA\n\n<!-- column -->\n\nB");
+      expect(open.map((b) => b.type)).toEqual(["columnList"]);
+      expect(markdownToBlocks("<!-- column -->\n\n<!-- /columns -->\n\nText").map((b) => b.type)).toEqual(["paragraph"]);
+    });
+
+    it("does not nest a layout in a column: an inner open marker is dropped", () => {
+      const md = "<!-- columns -->\n\n<!-- column -->\n\n<!-- columns -->\n\nA\n\n<!-- column -->\n\nB\n\n<!-- /columns -->\n\nC";
+      const out = markdownToBlocks(md);
+      expect(out.map((b) => b.type)).toEqual(["columnList", "paragraph"]);
+      expect(out[0]?.children?.map((c) => c.children?.map((b) => b.type))).toEqual([["paragraph"], ["paragraph"]]);
+    });
+  });
+
   describe("block id comments", () => {
     it("precedes every block with its id comment on output and assigns fresh ids on input", () => {
       const original: MarkdownBlock[] = [
