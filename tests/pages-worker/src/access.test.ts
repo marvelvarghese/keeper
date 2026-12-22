@@ -237,6 +237,15 @@ describe("every page route goes through the access function", () => {
     expect(opened.status).toBe(200);
     expect(opened.body.data.breadcrumb).toEqual([]);
 
+    // My tasks, too: a row of a database restricted since leaves it.
+    const db = await world.call("POST", "/pages", { body: { kind: "database", title: "Hidden tasks" } });
+    const dbId = db.body.data.page.id as string;
+    const who = (await world.call("POST", `/databases/${dbId}/properties`, { body: { name: "Who", type: "person" } })).body.data.property.id as string;
+    await world.call("POST", `/databases/${dbId}/rows`, { body: { title: "Task", values: { [who]: [BUILDER.subjectId] } } });
+    expect((await world.call("GET", "/my-tasks", { actor: BUILDER })).body.data.tasks).toHaveLength(1);
+    restrictToOwner(dbId);
+    expect((await world.call("GET", "/my-tasks", { actor: BUILDER })).body.data.tasks).toEqual([]);
+
     // The trash, too.
     expect((await world.call("DELETE", `/pages/${secret}`)).status).toBe(200);
     expect(ids((await world.call("GET", "/trash", { actor: BUILDER })).body.data.pages)).not.toContain(secret);
