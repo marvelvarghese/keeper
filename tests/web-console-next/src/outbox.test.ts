@@ -619,6 +619,20 @@ describe("offline, then back", () => {
     expect(await h.store.list()).toEqual([]);
   });
 
+  test("KT-3: a page made in a teamspace and moved to the workspace's own section names the section each time", async () => {
+    const h = harness();
+    const page = ids();
+    await h.outbox.enqueue({ kind: "page.create", id: page, parentId: null, title: "Plan", teamspaceId: "prj_1" });
+    await h.outbox.enqueue({ kind: "page.move", id: page, parentId: null, teamspaceId: null, afterId: "pg_x" });
+    await h.outbox.enqueue({ kind: "page.move", id: page, parentId: null });
+    await h.outbox.flush();
+    expect(h.client.calls.map((c) => c.body)).toEqual([
+      { id: page, parentId: null, title: "Plan", teamspaceId: "prj_1" },
+      { teamspaceId: null, afterId: "pg_x" },
+      { parentId: null },
+    ]);
+  });
+
   test("a page's record and document wait for its create; offline they are told at once", async () => {
     const h = harness({ online: false });
     const unregister = registerOutbox(ORG, h.outbox);
@@ -817,6 +831,78 @@ describe("the optimistic cache", () => {
     undoRefused(qc, ORG, [entry({ kind: "page.move", id: b.id, parentId: a.id }, { before: { parentId: null } })]);
     expect(cachedChildren(qc, ORG, a.id)).toEqual([]);
     expect(cachedChildren(qc, ORG, null)?.map((p) => p.id)).toContain(b.id);
+  });
+
+  describe("sections (KT-3)", () => {
+    const T1 = "prj_1";
+    const T2 = "prj_2";
+    const inSection = (page: PublicPage, teamspaceId: string | null): PublicPage => ({ ...page, teamspaceId });
+    const titles = (qc: QueryClient, parent: string | null, teamspaceId: string | null = null) => cachedChildren(qc, ORG, parent, teamspaceId)?.map((p) => p.title);
+
+    /** Alpha (with Inside) and Beta in the workspace's own; Theirs in T1; T2 empty. */
+    function sections() {
+      const { qc, a, b } = setup();
+      const inside = serverPage(ids(), a.id, "Inside");
+      const theirs = inSection(serverPage(ids(), null, "Theirs"), T1);
+      qc.setQueryData(qk.pageChildren(ORG, a.id), childrenData([inside]));
+      qc.setQueryData(qk.pageChildren(ORG, null, T1), childrenData([theirs]));
+      qc.setQueryData(qk.pageChildren(ORG, null, T2), childrenData([]));
+      return { qc, a, b, inside, theirs };
+    }
+
+    test("a page made in a teamspace shows there only, and a page under it is in it too", () => {
+      const { qc } = sections();
+      const id = ids();
+      const sub = ids();
+      applyOptimistic(qc, ORG, { kind: "page.create", id, parentId: null, title: "Plan", teamspaceId: T2 });
+      applyOptimistic(qc, ORG, { kind: "page.create", id: sub, parentId: id, title: "Part" });
+      expect(titles(qc, null, T2)).toEqual(["Plan"]);
+      expect(titles(qc, null)).toEqual(["Alpha", "Beta"]);
+      expect(titles(qc, null, T1)).toEqual(["Theirs"]);
+      expect(cachedChildren(qc, ORG, id)?.[0]?.teamspaceId).toBe(T2);
+      settleApplied(qc, ORG, { kind: "page.create", id, parentId: null, title: "Plan", teamspaceId: T2 }, { page: inSection(serverPage(id, null, "Plan", "a5"), T2) });
+      expect(titles(qc, null, T2)).toEqual(["Plan"]);
+      expect(titles(qc, null)).toEqual(["Alpha", "Beta"]);
+    });
+
+    test("a move to a section takes the page and what is inside it, survives a refetch, and settles once", () => {
+      const { qc, a, b, inside } = sections();
+      const op: OutboxOp = { kind: "page.move", id: a.id, parentId: null, teamspaceId: T1 };
+      const check = () => {
+        expect(titles(qc, null)).toEqual(["Beta"]);
+        expect(titles(qc, null, T1)).toEqual(["Theirs", "Alpha"]);
+        expect(cachedChildren(qc, ORG, null, T1)?.map((p) => p.teamspaceId)).toEqual([T1, T1]);
+        expect(cachedChildren(qc, ORG, a.id)?.map((p) => [p.id, p.teamspaceId])).toEqual([[inside.id, T1]]);
+      };
+      applyOptimistic(qc, ORG, op);
+      check();
+      qc.setQueryData(qk.pageChildren(ORG, null), childrenData([a, b]));
+      reapplyPending(qc, ORG, [entry(op)]);
+      check();
+      settleApplied(qc, ORG, op, { page: inSection(serverPage(a.id, null, "Alpha", "a9"), T1) });
+      check();
+    });
+
+    test("a refused move between sections goes back, with what is inside it", () => {
+      const { qc, a } = sections();
+      const op: OutboxOp = { kind: "page.move", id: a.id, parentId: null, teamspaceId: T1 };
+      applyOptimistic(qc, ORG, op);
+      undoRefused(qc, ORG, [entry(op, { before: { parentId: null, teamspaceId: null } })]);
+      expect(titles(qc, null)?.sort()).toEqual(["Alpha", "Beta"]);
+      expect(titles(qc, null, T1)).toEqual(["Theirs"]);
+      expect(cachedChildren(qc, ORG, a.id)?.map((p) => p.teamspaceId)).toEqual([null]);
+    });
+
+    test("a page put under one of another section takes that section; a trashed one leaves its own", () => {
+      const { qc, b, theirs } = sections();
+      applyOptimistic(qc, ORG, { kind: "page.move", id: b.id, parentId: theirs.id });
+      expect(titles(qc, null)).toEqual(["Alpha"]);
+      expect(titles(qc, theirs.id)).toEqual(["Beta"]);
+      expect(cachedChildren(qc, ORG, theirs.id)?.[0]?.teamspaceId).toBe(T1);
+      applyOptimistic(qc, ORG, { kind: "page.trash", id: theirs.id });
+      expect(titles(qc, null, T1)).toEqual([]);
+      expect(titles(qc, null)).toEqual(["Alpha"]);
+    });
   });
 
   test("the server's answer to a create replaces the local record", () => {
