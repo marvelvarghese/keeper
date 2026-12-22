@@ -174,6 +174,29 @@ connection releases its installation. The App
   can overwrite it.
 - **KU-6, a run whose channel is off or removed is skipped, not failed**, so a
   broken channel does not turn the automation off too.
+- **KU-7 did not wait for the GitHub App.** It is built and tested against
+  stand-ins. Until the App's id, private key and webhook secret are set, and
+  the workspace has connected an account (KU-9), every URL is a plain link.
+- **KU-7, integrations-worker says which pull requests changed, not what they
+  are like now.** pages-worker then asks, as it does for a new URL. An event
+  can arrive late or out of order, and says nothing of drafts or checks as a
+  whole; GitHub's own answer is always the latest.
+- **KU-7, the look-up follows the write**, in the workspace scheduler, a few
+  seconds later: GitHub being slow never holds up a row. It is tried four
+  times, and open pull requests are asked about once a day as well.
+- **KU-7, the repository must belong to an installation this workspace
+  connected.** That is asked of GitHub first, since an installation's token
+  can read any public repository. Anything else is a plain link.
+- **KU-7, only a member's URLs are looked up**, not a guest's or a public
+  form's: they could otherwise read the titles of a private repository's pull
+  requests one number at a time. Once shown, a title is seen by everyone who
+  can open the row.
+- **KU-7, a pull request's first state sets off automations too** (pasting a
+  merged one "becomes merged"), except in an import, a copy of a template and
+  a URL an automation wrote.
+- **KU-7, `checks` puts all check runs of the last commit together**: any
+  failed or cancelled is a failure, then any unfinished is pending. The older
+  commit statuses are not read.
 
 ## Pending checks (need a signed-in browser or a real key)
 
@@ -193,6 +216,11 @@ connection releases its installation. The App
   webhook, Send test, and an automation that posts when a row is added. The
   owner supplies the webhook URL; so far only a stand-in for Slack has been
   posted to.
+
+- KU-7 on stage: with the GitHub App set up, paste a test pull request's URL
+  into a row and see its title and checks; merge it and see the chip turn
+  "Merged" and an automation on it set Status to Done. The chip has not been
+  seen in a browser.
 
 ## Found on the way, not fixed here
 
