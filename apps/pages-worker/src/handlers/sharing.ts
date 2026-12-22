@@ -2,7 +2,7 @@
 // routes that change it.
 //
 //   GET    /pages/{id}/access              who has access and why (view; read and write as since KC-2)
-//   PUT    /pages/{id}/grants              share with a member, an email or the workspace (full)
+//   PUT    /pages/{id}/grants              share with a member, an email, the workspace or an API key (full)
 //   DELETE /pages/{id}/grants/{grt}        unshare (full)
 //   PUT    /pages/{id}/restriction         restrict: the restriction and a full grant to the caller (full)
 //   DELETE /pages/{id}/restriction         inherit again (full)
@@ -27,6 +27,7 @@ import type {
   SharedWithMeResponse,
 } from "@saas/contracts/pages";
 import { ACCESS_ROLES } from "@saas/contracts/pages";
+import { isServicePrincipalSubjectId } from "@saas/contracts/service-principal";
 import {
   buildIdempotencyKey,
   enqueueNotification,
@@ -84,21 +85,24 @@ function isRole(value: unknown): value is AccessRole {
   return ACCESS_ROLES.includes(value as AccessRole);
 }
 
-/** The principal as stored: `usr_…`, `email:<lowercased>`, or `workspace`. */
+/** The principal as stored: `usr_…`, `email:<lowercased>`, `workspace`, or an API key's `sp_…`. */
 function storedPrincipal(p: GrantPrincipal): string {
   if ("userId" in p) return p.userId;
   if ("email" in p) return `email:${p.email}`;
+  if ("serviceId" in p) return p.serviceId;
   return "workspace";
 }
 
 function publicPrincipal(stored: string): GrantPrincipal {
   if (stored === "workspace") return { workspace: true };
   if (stored.startsWith("email:")) return { email: stored.slice(6) };
+  if (isServicePrincipalSubjectId(stored)) return { serviceId: stored };
   return { userId: stored };
 }
 
 /** The principal's kind for an event: never a guest's address (design §6). */
-function principalKind(p: GrantPrincipal): "member" | "guest" | "workspace" {
+function principalKind(p: GrantPrincipal): "member" | "guest" | "workspace" | "api_key" {
+  if ("serviceId" in p) return "api_key";
   return "userId" in p ? "member" : "email" in p ? "guest" : "workspace";
 }
 
@@ -144,17 +148,18 @@ function toEntry(grant: ChainGrant): PublicAccessEntry {
   };
 }
 
-/** True when `userId` is a member of the workspace (membership-worker says so). */
+/** True when the subject (a person, or an API key's service principal) is a member of the workspace (membership-worker says so). */
 export async function isMember(
   bindings: PageRouteEnv,
-  userId: string,
+  subjectId: string,
   orgId: Uuid,
   requestId: string,
+  subjectType: "user" | "service_principal" = "user",
 ): Promise<boolean> {
   const context = await fetchAuthorizationContext(
     bindings.membership,
-    userId,
-    "user",
+    subjectId,
+    subjectType,
     orgId,
     requestId,
   );
@@ -269,13 +274,15 @@ export async function handleGetPageAccess(
 
 // ── PUT /pages/{id}/grants ───────────────────────────────────
 
+const PRINCIPAL_SHAPES = "Must be { userId }, { email }, { workspace: true } or { serviceId }";
+
 function readPrincipal(raw: unknown): GrantPrincipal | string {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
-    return "Must be { userId }, { email } or { workspace: true }";
+    return PRINCIPAL_SHAPES;
   const p = raw as Record<string, unknown>;
   const keys = Object.keys(p);
   if (keys.length !== 1)
-    return "Must name exactly one of userId, email, workspace";
+    return "Must name exactly one of userId, email, workspace, serviceId";
   if (typeof p.userId === "string")
     return USER_ID_RE.test(p.userId)
       ? { userId: p.userId }
@@ -287,7 +294,11 @@ function readPrincipal(raw: unknown): GrantPrincipal | string {
       : "email must be an email address";
   }
   if (p.workspace === true) return { workspace: true };
-  return "Must be { userId }, { email } or { workspace: true }";
+  if (typeof p.serviceId === "string")
+    return isServicePrincipalSubjectId(p.serviceId)
+      ? { serviceId: p.serviceId }
+      : "serviceId must be sp_<32 hex>";
+  return PRINCIPAL_SHAPES;
 }
 
 export async function handlePutGrant(
@@ -312,12 +323,15 @@ export async function handlePutGrant(
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
   const p = principal as GrantPrincipal;
   const role = body.role as AccessRole;
+  // KU-2: full is a person's: it shares, restricts and purges.
+  if ("serviceId" in p && role === "full")
+    return validationError(requestId, { role: ["An API key can have view, comment or edit"] });
 
   let at: { page: Page; level: Level } | Response;
   if (viaMcp) {
     // share_page names a person (a member or an email), never the workspace:
     // a workspace grant on a restricted page opens it to everyone.
-    if ("workspace" in p || !AGENT_SHARE_ROLES.includes(role)) return denied(requestId);
+    if ("workspace" in p || "serviceId" in p || !AGENT_SHARE_ROLES.includes(role)) return denied(requestId);
     // The connection's own scope (its root, its write cap) at edit…
     at = await pageAt(ctx, bindings, pageId, "edit");
     if (at instanceof Response) return at;
@@ -349,6 +363,12 @@ export async function handlePutGrant(
     return validationError(requestId, {
       principal: ["Is not a member of this workspace; share by email instead"],
     });
+  }
+  if (
+    "serviceId" in p &&
+    !(await isMember(bindings, p.serviceId, orgId, requestId, "service_principal"))
+  ) {
+    return validationError(requestId, { principal: ["Is not an API key of this workspace"] });
   }
 
   const executor = createSqlExecutor(bindings.db);

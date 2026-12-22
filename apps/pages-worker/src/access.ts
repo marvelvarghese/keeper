@@ -11,7 +11,9 @@
 //
 // Matching: `usr_…` matches the caller only while they are a member;
 // `email:<address>` matches the caller's email (a guest, member or not);
-// `workspace` matches any member, at the grant's level capped by theirs.
+// `workspace` matches any member, at the grant's level capped by theirs;
+// `sp_…` (KU-2) matches an API key, capped by the key's workspace level too: a
+// key made to read never writes, whoever shares a page with it.
 // The workspace level comes from the role through the policy engine, as
 // `isAllowed` always decided it: purge → full, update → edit, comment →
 // comment, read → view.
@@ -170,7 +172,7 @@ export function decideAccess(
       if (cutAt !== null && row.depth > cutAt) break;
       if (row.principal) {
         const role = grantLevel(row.role);
-        if (row.principal === caller.subjectId && workspace.member) level = max(level, role);
+        if (row.principal === caller.subjectId && workspace.member) level = max(level, caller.isUser === false ? min(role, workspace.level) : role);
         else if (email !== null && row.principal === email) level = max(level, role);
         else if (row.principal === "workspace" && workspace.member) level = max(level, min(role, workspace.level));
       }

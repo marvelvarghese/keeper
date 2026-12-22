@@ -6,7 +6,7 @@
 
 export const SETTINGS_PARAM = "settings";
 
-export const SETTINGS_SECTIONS = ["account", "meetings", "workspace", "members", "agents", "import"] as const;
+export const SETTINGS_SECTIONS = ["account", "meetings", "workspace", "members", "agents", "api", "import"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export const SETTINGS_LABELS: Record<SettingsSection, string> = {
@@ -15,8 +15,18 @@ export const SETTINGS_LABELS: Record<SettingsSection, string> = {
   workspace: "Workspace",
   members: "Members",
   agents: "Agents",
+  api: "API keys",
   import: "Import",
 };
+
+/** Sections only owners and admins see (KU-2). */
+const MANAGER_SECTIONS: ReadonlySet<SettingsSection> = new Set(["api"]);
+
+/** The sections this workspace role sees, in order. */
+export function settingsSectionsFor(role: string | null | undefined): SettingsSection[] {
+  const manages = role === "owner" || role === "admin";
+  return SETTINGS_SECTIONS.filter((s) => manages || !MANAGER_SECTIONS.has(s));
+}
 
 /**
  * The section a `settings` value names: null when the parameter is absent

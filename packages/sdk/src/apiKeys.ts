@@ -46,6 +46,22 @@ export class ApiKeysClient {
     );
   }
 
+  /**
+   * GET /v1/organizations/:orgId/api-keys, one page at a time, newest first,
+   * revoked keys included (KU-2). `nextCursor` is null at the end.
+   */
+  async listPage(
+    orgId: string,
+    query: { limit?: number; cursor?: string } = {},
+    opts: RequestOptions = {},
+  ): Promise<ListApiKeysResponse & { nextCursor: string | null }> {
+    const { data, meta } = await this.transport.requestWithEnvelope<ListApiKeysResponse>(
+      { method: "GET", path: `/v1/organizations/${encodeURIComponent(orgId)}/api-keys`, query: { ...query } },
+      opts,
+    );
+    return { apiKeys: data.apiKeys, nextCursor: meta.cursor ?? null };
+  }
+
   /** GET /v1/organizations/:orgId/api-keys/:apiKeyId */
   get(
     orgId: string,
@@ -64,8 +80,8 @@ export class ApiKeysClient {
   /**
    * POST /v1/organizations/:orgId/api-keys
    *
-   * The response carries a one-time-reveal `secret`. Pass `idempotencyKey`
-   * in `opts` for safe retry semantics (Stripe parity — caller-owned key).
+   * The response carries a one-time-reveal `secret`. It is not replayed for an
+   * idempotency key: a secret is not kept to be answered twice (KU-2).
    */
   create(
     orgId: string,

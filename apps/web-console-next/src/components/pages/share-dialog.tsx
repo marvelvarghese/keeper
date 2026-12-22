@@ -11,7 +11,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Copy, Link2 } from "lucide-react";
+import { Check, ChevronDown, Copy, KeyRound, Link2 } from "lucide-react";
 import type { PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import { WorkspaceSquare } from "@/components/app/workspace-switcher";
@@ -28,7 +28,10 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { useApiKeys } from "@/components/settings/use-api-keys";
+import { connectionsOf, type ShareConnection } from "@/lib/api-keys";
 import { cn } from "@/lib/cn";
+import { canManageMembers } from "@/lib/roles";
 import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { useMembers } from "@/lib/use-members";
@@ -41,6 +44,7 @@ import {
   roleLabel,
   ROLE_LABELS,
   shareErrorMessage,
+  suggestConnections,
   suggestMembers,
   workspaceChange,
   type AccessRole,
@@ -137,6 +141,10 @@ function ShareTab({ page }: { page: PublicPage }) {
     [membersQ.data],
   );
 
+  // KU-2: API keys, as Connections, for who can list them (owners and admins).
+  const keysQ = useApiKeys(orgId, !guest && canManageMembers(workspace.role));
+  const connections = React.useMemo(() => connectionsOf(keysQ.data ?? []), [keysQ.data]);
+
   const [error, setError] = React.useState<string | null>(null);
   const [inviteLink, setInviteLink] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -171,7 +179,7 @@ function ShareTab({ page }: { page: PublicPage }) {
     });
 
   const data = access.data;
-  const rows = data ? accessRows(data, workspace.name, members, { guest: guest !== null }) : [];
+  const rows = data ? accessRows(data, workspace.name, members, { guest: guest !== null, connections }) : [];
   const canShare = data?.canShare === true;
 
   const onWorkspace = (row: AccessRow, next: WorkspaceValue) => {
@@ -206,6 +214,7 @@ function ShareTab({ page }: { page: PublicPage }) {
       {canShare ? (
         <InviteForm
           members={members}
+          connections={connections}
           access={data ?? null}
           busy={busy}
           onInvite={grant}
@@ -246,8 +255,12 @@ function ShareTab({ page }: { page: PublicPage }) {
           <p className="px-1.5 py-4 text-center text-sm text-faint">Couldn&apos;t load who has access</p>
         ) : (
           <ul aria-label="Who has access" className="space-y-px">
-            {rows.map((row) => (
-              <li key={row.key} className="flex min-h-9 items-center gap-2 rounded-sm px-1.5 py-1">
+            {rows.map((row, i) => (
+              <React.Fragment key={row.key}>
+              {row.kind === "connection" && rows[i - 1]?.kind !== "connection" ? (
+                <li className="px-1.5 pb-0.5 pt-2 text-xs font-medium text-faint">Connections</li>
+              ) : null}
+              <li className="flex min-h-9 items-center gap-2 rounded-sm px-1.5 py-1">
                 {row.kind === "workspace" ? (
                   <WorkspaceSquare name={workspace.name} className="h-6 w-6" />
                 ) : (
@@ -255,7 +268,11 @@ function ShareTab({ page }: { page: PublicPage }) {
                     aria-hidden
                     className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-selected text-xs font-semibold text-foreground"
                   >
-                    {(row.label.trim()[0] ?? "?").toUpperCase()}
+                    {row.kind === "connection" ? (
+                      <KeyRound className="h-3.5 w-3.5" />
+                    ) : (
+                      (row.label.trim()[0] ?? "?").toUpperCase()
+                    )}
                   </span>
                 )}
                 <span className="min-w-0 flex-1 leading-tight">
@@ -271,6 +288,7 @@ function ShareTab({ page }: { page: PublicPage }) {
                   onChoose={(next) => (row.kind === "workspace" ? onWorkspace(row, next as WorkspaceValue) : onPerson(row, next))}
                 />
               </li>
+              </React.Fragment>
             ))}
           </ul>
         )}
@@ -337,7 +355,7 @@ function RoleControl({
             ))}
             {menu.remove ? (
               <>
-                <DropdownMenuSeparator />
+                {menu.options.length > 0 ? <DropdownMenuSeparator /> : null}
                 <DropdownMenuItem destructive onSelect={() => onChoose("remove")}>
                   Remove
                 </DropdownMenuItem>
@@ -353,32 +371,47 @@ function RoleControl({
 /** "Email or name", member suggestions, the role menu and Invite. */
 function InviteForm({
   members,
+  connections,
   access,
   busy,
   onInvite,
   onError,
 }: {
   members: ShareMember[];
+  connections: ShareConnection[];
   access: Parameters<typeof suggestMembers>[2];
   busy: boolean;
-  onInvite: (principal: { userId: string } | { email: string }, role: AccessRole) => Promise<boolean>;
+  onInvite: (principal: { userId: string } | { email: string } | { serviceId: string }, role: AccessRole) => Promise<boolean>;
   onError: (message: string | null) => void;
 }) {
   const [text, setText] = React.useState("");
   const [picked, setPicked] = React.useState<ShareMember | null>(null);
-  const [role, setRole] = React.useState<AccessRole>("edit");
-  const suggestions = picked ? [] : suggestMembers(text, members, access);
+  const [pickedKey, setPickedKey] = React.useState<ShareConnection | null>(null);
+  const [wantedRole, setRole] = React.useState<AccessRole>("edit");
+  // A key takes the roles its own access allows; never full.
+  const roles = pickedKey ? pickedKey.roles : ACCESS_ROLES;
+  const role = roles.includes(wantedRole) ? wantedRole : roles[0]!;
+  const chosen = picked?.name ?? pickedKey?.name ?? null;
+  const suggestions = chosen ? [] : suggestMembers(text, members, access);
+  const keySuggestions = chosen ? [] : suggestConnections(text, connections, access);
+
+  const clear = () => {
+    setText("");
+    setPicked(null);
+    setPickedKey(null);
+  };
 
   const submit = async () => {
+    if (pickedKey) {
+      if (await onInvite({ serviceId: pickedKey.serviceId }, role)) clear();
+      return;
+    }
     const who = invitee(text, picked, members);
     if ("error" in who) {
       onError(who.error);
       return;
     }
-    if (await onInvite(who.principal, role)) {
-      setText("");
-      setPicked(null);
-    }
+    if (await onInvite(who.principal, role)) clear();
   };
 
   return (
@@ -392,11 +425,12 @@ function InviteForm({
       >
         <Input
           autoFocus
-          aria-label="Email or name"
-          placeholder="Email or name"
-          value={picked ? picked.name : text}
+          aria-label={connections.length > 0 ? "Email, name or API key" : "Email or name"}
+          placeholder={connections.length > 0 ? "Email, name or API key" : "Email or name"}
+          value={chosen ?? text}
           onChange={(e) => {
             setPicked(null);
+            setPickedKey(null);
             setText(e.target.value);
             onError(null);
           }}
@@ -411,7 +445,7 @@ function InviteForm({
             <ChevronDown className="h-3 w-3" aria-hidden />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {ACCESS_ROLES.map((r) => (
+            {roles.map((r) => (
               <DropdownMenuItem key={r} role="menuitemradio" aria-checked={r === role} onSelect={() => setRole(r)}>
                 <span className="flex-1">{ROLE_LABELS[r]}</span>
                 {r === role ? <Check className="!text-foreground" aria-label="Current" /> : null}
@@ -419,13 +453,13 @@ function InviteForm({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button type="submit" size="sm" loading={busy} disabled={!text.trim() && !picked}>
+        <Button type="submit" size="sm" loading={busy} disabled={!text.trim() && !chosen}>
           Invite
         </Button>
       </form>
-      {suggestions.length > 0 ? (
+      {suggestions.length > 0 || keySuggestions.length > 0 ? (
         <ul
-          aria-label="Members"
+          aria-label="Suggestions"
           className="absolute inset-x-3 top-full z-10 mt-1 space-y-px rounded-md bg-popover p-1 shadow-float"
         >
           {suggestions.map((m) => (
@@ -437,6 +471,21 @@ function InviteForm({
               >
                 <span className="min-w-0 flex-1 truncate">{m.name}</span>
                 {m.email && m.email !== m.name ? <span className="truncate text-xs text-faint">{m.email}</span> : null}
+              </button>
+            </li>
+          ))}
+          {keySuggestions.length > 0 ? (
+            <li className="px-2 pb-0.5 pt-1.5 text-xs font-medium text-faint">Connections</li>
+          ) : null}
+          {keySuggestions.map((c) => (
+            <li key={c.serviceId}>
+              <button
+                type="button"
+                onClick={() => setPickedKey(c)}
+                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-hover"
+              >
+                <KeyRound className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{c.name}</span>
               </button>
             </li>
           ))}
