@@ -122,6 +122,8 @@ const META_KEY = "meta";
 const RECHECK_KEY = "recheck-at";
 /** KS-5: sockets are re-checked this often, so a lost grant closes them without a reload. */
 export const RECHECK_EVERY_MS = 5 * 60 * 1000;
+/** KS-5 review: how many people a re-check asks about at once. */
+const RECHECK_CONCURRENCY = 4;
 const SEQ_KEY = "seq";
 const BACKOFF_KEY = "backoff";
 const PENDING_PREFIX = "p:";
@@ -292,8 +294,9 @@ export class PageRoom {
 
   /**
    * KS-5: asks pages-worker, as each person here, what they may do now. A
-   * person who may no longer open the page is closed (forbidden); one who may
-   * no longer edit keeps reading, and their updates are dropped from now on.
+   * person who may no longer open the page is closed (forbidden) and their
+   * record dropped; one who may no longer edit keeps reading, and their
+   * updates are dropped from now on.
    * An unanswered question changes nothing.
    */
   async recheckSockets(): Promise<void> {
@@ -305,15 +308,24 @@ export class PageRoom {
       const a = attachmentOf(ws);
       if (a) users.add(a.userId);
     }
-    for (const userId of users) {
-      const actor = await this.actorFor(userId);
-      if (!actor) {
-        this.closeUser(userId, ROOM_CLOSE_CODES.FORBIDDEN, "forbidden");
-        continue;
+    // KS-5 review: a few at a time, so a large room does not wait on one by one.
+    const queue = [...users];
+    const results = new Map<string, Awaited<ReturnType<typeof pageAccess>> | "no-actor">();
+    const worker = async () => {
+      for (let userId = queue.shift(); userId !== undefined; userId = queue.shift()) {
+        const actor = await this.actorFor(userId);
+        results.set(userId, actor ? await pageAccess(pages, meta.org, meta.page, actor, `room-recheck-${crypto.randomUUID()}`) : "no-actor");
       }
-      const access = await pageAccess(pages, meta.org, meta.page, actor, `room-recheck-${crypto.randomUUID()}`);
-      if (access.kind === "forbidden") {
+    };
+    await Promise.all(Array.from({ length: Math.min(RECHECK_CONCURRENCY, queue.length) }, worker));
+    // Known: edits someone typed in the moments before losing edit are not
+    // saved (pages-worker refuses them as that person now) and that save
+    // closes their sockets; with saves every two seconds, that is what was
+    // typed in the last two.
+    for (const [userId, access] of results) {
+      if (access === "no-actor" || access.kind === "forbidden") {
         this.closeUser(userId, ROOM_CLOSE_CODES.FORBIDDEN, "forbidden");
+        await this.ctx.storage.delete(`${ACTOR_PREFIX}${userId}`);
       } else if (access.kind === "ok") {
         for (const ws of this.ctx.getWebSockets(userId)) {
           const a = attachmentOf(ws);
@@ -631,7 +643,12 @@ export class PageRoom {
     const seq = ((await this.ctx.storage.get<number>(SEQ_KEY)) ?? 0) + 1;
     const row: PendingRow = { userId, update: bytesToBase64(update), at: this.rt.now() };
     await this.ctx.storage.put({ [SEQ_KEY]: seq, [pendingKey(seq)]: row });
-    if ((await this.ctx.storage.getAlarm()) === null) {
+    // KS-5 review: the save comes FLUSH_DELAY_MS after the edit even when a
+    // later alarm (the five-minute re-check) is set; armAt keeps the sooner.
+    // While a failed save backs off, its alarm stands.
+    if ((await this.ctx.storage.get(BACKOFF_KEY)) === undefined) {
+      await this.armAt(this.rt.now() + FLUSH_DELAY_MS);
+    } else if ((await this.ctx.storage.getAlarm()) === null) {
       await this.ctx.storage.setAlarm(this.rt.now() + FLUSH_DELAY_MS);
     }
   }
@@ -708,9 +725,7 @@ export class PageRoom {
     await this.ctx.storage.delete(BACKOFF_KEY);
     // Updates that arrived while this flush ran wait for the next one.
     const left = await this.ctx.storage.list({ prefix: PENDING_PREFIX, limit: 1 });
-    if (left.size > 0 && (await this.ctx.storage.getAlarm()) === null) {
-      await this.ctx.storage.setAlarm(this.rt.now() + FLUSH_DELAY_MS);
-    }
+    if (left.size > 0) await this.armAt(this.rt.now() + FLUSH_DELAY_MS);
   }
 
   /**
