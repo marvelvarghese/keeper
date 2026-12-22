@@ -13,6 +13,7 @@ export const KEEPER_EVENT_AREAS = {
   file: "Files",
   template: "Templates",
   import: "Imports",
+  automation: "Automations",
   agent: "Agents",
 } as const;
 export type KeeperEventArea = keyof typeof KEEPER_EVENT_AREAS;
@@ -33,6 +34,7 @@ export const KEEPER_EVENT_AREA_DATA: Record<KeeperEventArea, readonly string[]> 
   file: ["fileId", "pageId", "name", "mime", "size", "kind"],
   template: ["pageId", "title"],
   import: ["importId", "source", "parentId", "fileName"],
+  automation: ["automationId", "databaseId", "name"],
   agent: ["connectionId", "userId", "name", "access", "rootPageId", "via"],
 };
 
@@ -68,6 +70,11 @@ export const KEEPER_EVENTS = [
   { type: "template.used", when: "A page was made from a template", data: ["templateId", "parentId", "copied"] },
   { type: "import.started", when: "An import started", data: [] },
   { type: "import.finished", when: "An import finished or failed", data: ["state", "total", "errorCount", "reason"] },
+  { type: "automation.created", when: "An automation was added to a database", data: [] },
+  { type: "automation.updated", when: "An automation was changed, or turned on or off", data: ["enabled"] },
+  { type: "automation.deleted", when: "An automation was deleted", data: [] },
+  { type: "automation.disabled", when: "Keeper turned an automation off", data: ["reason"] },
+  { type: "automation.fired", when: "An automation's own \"Send an event\" step ran", data: ["label", "rowId", "title"] },
   { type: "agent.connected", when: "An agent was connected", data: [] },
   { type: "agent.revoked", when: "An agent's connection was revoked", data: [] },
 ] as const satisfies readonly KeeperEvent[];

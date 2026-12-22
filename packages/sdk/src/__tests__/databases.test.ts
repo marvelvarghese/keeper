@@ -41,6 +41,13 @@ describe("client.databases (KD-4)", () => {
     ["submitForm", (k) => k.databases.submitForm(ORG, DB, "view_1", { answers: { title: "x" } }), "POST", `${BASE}/databases/pg_db/views/view_1/submissions`, { answers: { title: "x" } }],
     ["publicForm", (k) => k.databases.publicForm("slug_1"), "GET", "https://api.example.com/v1/public/forms/slug_1"],
     ["submitPublicForm", (k) => k.databases.submitPublicForm("slug_1", { answers: {} }), "POST", "https://api.example.com/v1/public/forms/slug_1/submissions", { answers: {} }],
+    // KU-4: automations.
+    ["listAutomations", (k) => k.databases.listAutomations(ORG, DB), "GET", `${BASE}/databases/pg_db/automations`],
+    ["createAutomation", (k) => k.databases.createAutomation(ORG, DB, { name: "A", triggers: [{ type: "row.created" }], actions: [{ type: "emit_event", label: "x" }] }), "POST", `${BASE}/databases/pg_db/automations`, { name: "A", triggers: [{ type: "row.created" }], actions: [{ type: "emit_event", label: "x" }] }],
+    ["updateAutomation", (k) => k.databases.updateAutomation(ORG, DB, "aut_1", { enabled: false }), "PATCH", `${BASE}/databases/pg_db/automations/aut_1`, { enabled: false }],
+    ["deleteAutomation", (k) => k.databases.deleteAutomation(ORG, DB, "aut_1"), "DELETE", `${BASE}/databases/pg_db/automations/aut_1`],
+    ["listAutomationRuns", (k) => k.databases.listAutomationRuns(ORG, DB, "aut_1", { limit: 5 }), "GET", `${BASE}/databases/pg_db/automations/aut_1/runs?limit=5`],
+    ["retryAutomationRun", (k) => k.databases.retryAutomationRun(ORG, DB, "aut_1", "arn_1"), "POST", `${BASE}/databases/pg_db/automations/aut_1/runs/arn_1/retry`],
     // KA-4: grouped counts and sums.
     ["aggregate", (k) => k.databases.aggregate(ORG, DB, { aggregate: { fn: "count" } }), "POST", `${BASE}/databases/pg_db/aggregate`, { aggregate: { fn: "count" } }],
     // KA-3: a formula checked.

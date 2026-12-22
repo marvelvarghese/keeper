@@ -19,8 +19,9 @@ export function useInbox(orgId: string, filter: "unread" | "all" | "archived" = 
   });
 }
 
-/** The fragment that opens a page at a block (and its thread, for a comment). */
+/** The fragment that opens a page at a block (and its thread, for a comment); none for an item about the whole page. */
 export function blockHash(blockId: string, thread: boolean): string {
+  if (!blockId) return "";
   return `#${thread ? "thread" : "block"}-${encodeURIComponent(blockId)}`;
 }
 

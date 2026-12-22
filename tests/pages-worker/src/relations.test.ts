@@ -150,7 +150,8 @@ describe("links", () => {
     expect(patched.body.data.values[s.fwd.id]).toEqual([s.t1]);
     const p2 = await addRow(s.projects.id, "Second", { [s.fwd.id]: [s.t1, s.t2] });
     expect(titles(await links(p2, s.fwd.id))).toEqual(["Write spec", "Ship it"]);
-    expect(titles(await links(s.t1, s.rev.id))).toEqual(["Launch", "Second"]);
+    // Both may be linked in the same millisecond, which leaves their order open.
+    expect(titles(await links(s.t1, s.rev.id)).sort()).toEqual(["Launch", "Second"]);
     await world.call("PATCH", `/pages/${s.p1}/values`, { body: { [s.fwd.id]: null } });
     expect(titles(await links(s.p1, s.fwd.id))).toEqual([]);
   });

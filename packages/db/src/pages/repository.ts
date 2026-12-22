@@ -400,7 +400,12 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             input.teamspaceId ?? null,
           ],
         };
-        const result = (await executeBatch(executor, [insert, ...searchRowStatements(input.orgId, input.id)]))[0]!;
+        // Without its page the rest must not land either: `json` of a word that
+        // is not JSON raises, and the batch rolls back.
+        const guard: SqlStatement[] = input.with?.length
+          ? [{ text: `SELECT json(CASE WHEN EXISTS (SELECT 1 FROM kp_pages WHERE org_id = $1 AND id = $2) THEN '1' ELSE 'no page' END)`, params: [input.orgId, input.id] }]
+          : [];
+        const result = (await executeBatch(executor, [insert, ...guard, ...searchRowStatements(input.orgId, input.id), ...(input.with ?? [])]))[0]!;
         if (result.rowCount === 0) {
           return { ok: false, error: { kind: "conflict", entity: "parent" } };
         }
@@ -409,6 +414,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         const message = messageOf(err);
         if (PAGE_POSITION_TAKEN_RE.test(message)) return POSITION_TAKEN;
         if (PAGE_ID_TAKEN_RE.test(message)) return { ok: false, error: { kind: "conflict", entity: "page" } };
+        if (/malformed JSON/i.test(message)) return { ok: false, error: { kind: "conflict", entity: "parent" } };
         return internal("Failed to create page");
       }
     },
@@ -726,6 +732,14 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           text: `${TRASHED_SUBTREE} DELETE FROM ${table} WHERE page_id IN (SELECT id FROM sub)`,
           params,
         }));
+        // KU-4: a purged database's automations go with their runs, and a purged row's runs.
+        statements.push(
+          {
+            text: `${TRASHED_SUBTREE} DELETE FROM kp_automation_runs WHERE row_id IN (SELECT id FROM sub) OR automation_id IN (SELECT id FROM kp_automations WHERE org_id = $1 AND database_id IN (SELECT id FROM sub))`,
+            params,
+          },
+          { text: `${TRASHED_SUBTREE} DELETE FROM kp_automations WHERE org_id = $1 AND database_id IN (SELECT id FROM sub)`, params },
+        );
         // KS-1: the full-text rows (by rowid, before their map goes) and the links.
         statements.push(
           {

@@ -256,6 +256,8 @@ const renderCommentCreated = pageNoticeRenderer((who, page, kind) =>
 
 /** KB-7: "Reminder: Trip plan", with the words around the date and a link to the block. */
 const renderPageReminder = pageNoticeRenderer((_who, page) => `Reminder: ${page}`);
+/** KU-4: "Update on Trip plan", with the words an automation was given and a link to the row. */
+const renderAutomationNotify = pageNoticeRenderer((_who, page) => `Update on ${page}`);
 /** KS-7: "Someone shared Plans with you", for a guest invited by email; `kind` is the role. */
 const ROLE_WORDS: Record<string, string> = { view: "can view", comment: "can comment", edit: "can edit", full: "full access" };
 const renderPageShared = pageNoticeRenderer((who, page, role) => `${who} shared ${page} with you${ROLE_WORDS[role] ? ` (${ROLE_WORDS[role]})` : ""}`);
@@ -269,6 +271,8 @@ const TEMPLATES: Record<string, TemplateRenderer> = {
   "comment.created": renderCommentCreated,
   // KB-7: a reminder on a date in a page (pages-worker's workspace scheduler).
   "page.reminder": renderPageReminder,
+  // KU-4: a database automation tells someone (pages-worker).
+  "automation.notify": renderAutomationNotify,
   // KS-7: a page shared with an email (pages-worker).
   "page.shared": renderPageShared,
 };

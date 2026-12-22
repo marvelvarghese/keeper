@@ -83,6 +83,18 @@ Each carries `importId`, `source`, `parentId`, `fileName`.
 | `import.started` | An import started |  |
 | `import.finished` | An import finished or failed | `state`, `total`, `errorCount`, `reason` |
 
+## Automations
+
+Each carries `automationId`, `databaseId`, `name`.
+
+| Type | When | Also carries |
+|---|---|---|
+| `automation.created` | An automation was added to a database |  |
+| `automation.updated` | An automation was changed, or turned on or off | `enabled` |
+| `automation.deleted` | An automation was deleted |  |
+| `automation.disabled` | Keeper turned an automation off | `reason` |
+| `automation.fired` | An automation's own "Send an event" step ran | `label`, `rowId`, `title` |
+
 ## Agents
 
 Each carries `connectionId`, `userId`, `name`, `access`, `rootPageId`, `via`.

@@ -7,7 +7,7 @@ import type { PagesResult } from "./types.js";
 
 type Row = Record<string, unknown>;
 
-export type InboxKind = "mention" | "comment" | "reply" | "reminder";
+export type InboxKind = "mention" | "comment" | "reply" | "reminder" | "automation";
 export type InboxFilter = "unread" | "all" | "archived";
 
 export interface InboxItem {
@@ -75,7 +75,7 @@ function snippetOf(value: unknown): string {
 }
 
 function mapItem(row: Row): InboxItem {
-  const kind: InboxKind = row.kind === "comment" || row.kind === "reply" || row.kind === "reminder" ? row.kind : "mention";
+  const kind: InboxKind = row.kind === "comment" || row.kind === "reply" || row.kind === "reminder" || row.kind === "automation" ? row.kind : "mention";
   return {
     id: String(row.id),
     kind,
@@ -86,7 +86,7 @@ function mapItem(row: Row): InboxItem {
     commentId: row.comment_id == null ? null : String(row.comment_id),
     actor: String(row.actor),
     actorType: String(row.actor_type),
-    snippet: snippetOf(kind === "mention" ? row.block_text : row.comment_deleted ? "" : row.comment_body),
+    snippet: snippetOf(kind === "automation" ? row.message : kind === "mention" ? row.block_text : row.comment_deleted ? "" : row.comment_body),
     createdAt: new Date(String(row.created_at)),
     readAt: date(row.read_at),
     archivedAt: date(row.archived_at),
@@ -94,7 +94,7 @@ function mapItem(row: Row): InboxItem {
 }
 
 const SELECT = `SELECT i.id, i.kind, i.page_id, i.block_id, i.comment_id, i.actor, i.actor_type, i.created_at,
-       i.read_at, i.archived_at,
+       i.read_at, i.archived_at, i.message,
        p.title AS page_title, p.icon AS page_icon,
        c.body AS comment_body, c.deleted_at AS comment_deleted,
        b.text AS block_text

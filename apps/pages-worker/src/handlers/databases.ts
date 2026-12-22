@@ -39,7 +39,7 @@ import {
   type ViewType,
 } from "@saas/contracts/databases";
 import { createSqlExecutor, executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
-import { checkValue, createDatabasesRepository, insertPropertyStatement, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
+import { checkValue, createAutomationsRepository, createDatabasesRepository, disableUsingStatements, insertPropertyStatement, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
 import { atLeast, resolveAccess } from "../access.js";
@@ -57,7 +57,10 @@ import {
   viewPublicId,
 } from "../ids.js";
 import { keyAfter, keyBetween } from "../positions.js";
-import { compileQuery, decodeCursor, encodeCursor, fingerprint, InvalidFilter, type Compiled, type QueryProperty } from "../databases/query.js";
+import { appendAutomationEvent } from "../automations/events.js";
+import { matchAutomations, matchLinked, runsQueued, type LinkChange } from "../automations/match.js";
+import { queryPropertiesOf } from "../databases/query-properties.js";
+import { compileQuery, decodeCursor, encodeCursor, fingerprint, InvalidFilter, type Compiled } from "../databases/query.js";
 import { toPublicPage } from "../present.js";
 import { normalizeFormConfig } from "./forms.js";
 import { cycleResponse, type Dep, depsStatements, findCycle, prepareFormula, prepareRollup, renameInSource } from "./computed.js";
@@ -314,7 +317,8 @@ interface ReadValues {
   links: Array<{ property: DbProperty; ids: Uuid[] }>;
 }
 
-function readValues(raw: unknown, properties: DbProperty[], requestId: string): ReadValues | Response {
+/** Exported for automations (KU-4), whose actions are checked when they are saved. */
+export function readValues(raw: unknown, properties: DbProperty[], requestId: string): ReadValues | Response {
   if (raw === undefined) return { writes: [], links: [] };
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return validationError(requestId, { values: ["Must be an object of property id to value"] });
@@ -416,6 +420,11 @@ export function handleGetDatabase(ctx: RouteContext, databaseId: Uuid): Promise<
       properties: properties.value.map(toPublicProperty),
       views: views.value.map(toPublicView),
     };
+    try {
+      out.automations = (await createAutomationsRepository(executor).list(ctx.orgId, databaseId)).map(({ id, name, enabled, triggers }) => ({ id, name, enabled, triggers }));
+    } catch {
+      return unavailable(ctx.requestId);
+    }
     return successResponse({ database: out }, ctx.requestId);
   });
 }
@@ -528,12 +537,19 @@ async function readersStaleStatements(executor: SqlExecutor, orgId: string, ids:
   return readers.rows.flatMap((r) => staleDatabaseStatements(orgId, String(r.database_id), [String(r.property_id)]));
 }
 
-async function afterPropertyDeleted(executor: SqlExecutor, orgId: string, ids: string[]): Promise<void> {
+async function afterPropertyDeleted(executor: SqlExecutor, ctx: RouteContext, ids: string[]): Promise<void> {
+  const orgId = ctx.orgId;
   try {
-    await executeBatch(executor, [
+    const results = await executeBatch(executor, [
+      // KU-4: an automation that uses it no longer says what it said.
+      ...disableUsingStatements(orgId, ids.map(propertyPublicId), new Date().toISOString()),
       { text: `DELETE FROM kp_formula_deps WHERE org_id = $1 AND property_id IN (SELECT value FROM json_each($2))`, params: [orgId, JSON.stringify(ids)] },
       ...(await readersStaleStatements(executor, orgId, ids)),
     ]);
+    for (const off of results.slice(0, ids.length * 2).flatMap((r) => r.rows)) {
+      const automation = { id: String(off.id), orgId, databaseId: String(off.database_id), name: String(off.name) };
+      await appendAutomationEvent(executor, "automation.disabled", automation, { actorType: "system", actorId: "pages-worker", requestId: ctx.requestId }, `Turned off the automation ${automation.name}`, { reason: "property_changed" });
+    }
   } catch {
     // Best effort: a reader left as it was recomputes at its next change.
   }
@@ -730,7 +746,7 @@ export function handleDeleteProperty(ctx: RouteContext, databaseId: Uuid, proper
       const deleted = await dbs.deleteProperty(ctx.orgId, databaseId, propertyId);
       if (!deleted.ok) return deleted.error.kind === "not_found" ? pageNotFound(ctx.requestId) : unavailable(ctx.requestId);
     }
-    await afterPropertyDeleted(executor, ctx.orgId, [propertyId, ...(rel?.side === "forward" && rel.relation.reverseId ? [rel.relation.reverseId] : [])]);
+    await afterPropertyDeleted(executor, ctx, [propertyId, ...(rel?.side === "forward" && rel.relation.reverseId ? [rel.relation.reverseId] : [])]);
     await appendPageEvent(executor, ctx, "database.property.deleted", page, `Deleted the property ${property?.name ?? ""}`, { property: propertyPublic });
     return successResponse({ id: propertyPublic, deleted: true }, ctx.requestId);
   });
@@ -839,14 +855,16 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
     const writes = read.writes;
 
     // KA-2 review: links are checked before the row exists, so a refused one makes no row.
-    const rowId = crypto.randomUUID() as Uuid;
+    const rowId = ctx.rowId ?? (crypto.randomUUID() as Uuid);
     const linkStatements: SqlStatement[] = [];
     const touched: Group[] = [];
+    const linked: LinkChange[] = [];
     for (const link of read.links) {
       const plan = await planLinks(ctx, bindings, repo, executor, link.property, rowId, { replace: link.ids });
       if (plan instanceof Response) return plan;
       linkStatements.push(...plan.statements);
       touched.push(plan.touched);
+      linked.push(plan.linked);
     }
 
     let position: string;
@@ -864,7 +882,21 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
       if (!last.ok) return unavailable(ctx.requestId);
       position = keyAfter(last.value);
     }
+    let runs: SqlStatement[];
+    try {
+      runs = await matchAutomations(
+        executor,
+        ctx,
+        { databaseId, rowId, created: true, changes: changedValues(undefined, writes), relinked: read.links.filter((l) => l.ids.length > 0).map((l) => l.property.id) },
+        properties.value,
+      );
+      runs.push(...(await matchLinked(executor, ctx, linked)));
+    } catch {
+      return unavailable(ctx.requestId);
+    }
     const created = await repo.createPage({
+      // KU-4: the row, its values and the automation runs it sets off land together.
+      with: [...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes), ...linkStatements, ...runs],
       id: rowId,
       orgId: ctx.orgId,
       parentId: databaseId,
@@ -879,17 +911,7 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
     if (!created.ok) {
       return created.error.kind === "conflict" ? errorResponse("conflict", "Try again", 409, ctx.requestId) : unavailable(ctx.requestId);
     }
-    if (writes.length > 0) {
-      const written = await dbs.writeValues(ctx.orgId, databaseId, rowId, writes);
-      if (!written.ok) return unavailable(ctx.requestId);
-    }
-    if (linkStatements.length > 0) {
-      try {
-        await executeBatch(executor, linkStatements);
-      } catch {
-        return unavailable(ctx.requestId);
-      }
-    }
+    runsQueued(ctx, runs);
     await recomputeAfter(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }, ...touched]);
     await seedDoc(
       executor,
@@ -940,12 +962,14 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
     if (writes.length === 0 && read.links.length === 0) return validationError(ctx.requestId, { body: ["Send at least one property value"] });
     const linkStatements: SqlStatement[] = [];
     const touched: Group[] = [];
+    const linked: LinkChange[] = [];
     const relinked: string[] = [];
     for (const link of read.links) {
       const plan = await planLinks(ctx, bindings, repo, executor, link.property, rowId, { replace: link.ids });
       if (plan instanceof Response) return plan;
       linkStatements.push(...plan.statements);
       touched.push(plan.touched);
+      linked.push(plan.linked);
       if (plan.changed) relinked.push(link.property.id);
     }
     // KA-3: the row's rollups and formulas, and the rows that read it, in the
@@ -963,8 +987,13 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
       }
     }
     const before = await dbs.readValues(ctx.orgId, [rowId]);
+    // Not known, not "from nothing": a failed read reports no values.
+    const changes = before.ok ? changedValues(before.value.get(rowId), writes) : [];
     const now = new Date().toISOString();
+    let runs: SqlStatement[];
     try {
+      runs = await matchAutomations(executor, ctx, { databaseId, rowId, created: false, changes, relinked }, properties.value);
+      runs.push(...(await matchLinked(executor, ctx, linked)));
       await executeBatch(executor, [
         ...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes),
         ...linkStatements,
@@ -973,17 +1002,19 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
           text: `UPDATE kp_pages SET updated_at = $3, updated_by = $4 WHERE org_id = $1 AND id = $2`,
           params: [ctx.orgId, rowId, now, effectiveActorId(ctx.actor)],
         },
+        // KU-4: last, so their conditions read the values above.
+        ...runs,
       ]);
     } catch {
       return unavailable(ctx.requestId);
     }
+    runsQueued(ctx, runs);
     await recomputeAfter(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }, ...touched]);
     await appendRowUpdated(
       executor,
       ctx,
       row.value,
-      // Not known, not "from nothing": a failed read reports no values.
-      before.ok ? changedValues(before.value.get(rowId), writes) : [],
+      changes,
       relinked,
     );
     const values = await dbs.readValues(ctx.orgId, [rowId]);
@@ -1041,20 +1072,6 @@ async function fillRelations(
 // ── POST /databases/{id}/query (KD-3, design §1.2) ────────────
 
 const QUERY_DEFAULT_LIMIT = 100;
-
-/** A database's properties as the query compiler knows them. */
-export function queryPropertiesOf(properties: readonly DbProperty[]): QueryProperty[] {
-  return properties.map((p) => {
-    const r = relationOf(p);
-    return {
-      id: p.id,
-      publicId: propertyPublicId(p.id),
-      type: p.type,
-      ...(r ? { relation: { forwardId: r.relation.forwardId, side: r.side } } : {}),
-      ...(p.type === "rollup" || p.type === "formula" ? { result: p.config.resultType ?? "text", volatile: p.config.volatile === true } : {}),
-    };
-  });
-}
 
 export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): Promise<Response> {
   const body = await readSmallJsonObject(ctx.request, ctx.requestId);

@@ -104,4 +104,4 @@ spec:
     surface: events
     runtime: cloudflare
 # ci: cycle-break pass 1 — deploy cluster with feedback edges stripped (20260622T135810Z)
-# orun: redeploy 01-product 20261209T223800Z
+# orun: redeploy KT-5 20261224T120000Z

@@ -463,6 +463,15 @@ export const manifest: MigrationManifest = {
         "Groups: named sets of a workspace's members (membership_groups, membership_group_members) and a group's role in a teamspace (membership_group_project_roles) (keeper-teams KT-4)",
     },
     {
+      id: "520_pages_automations",
+      context: "pages",
+      path: "520_pages_automations/up.sql",
+      checksum:
+        "4ab6d3df5f76f6c9afc783c361cb30af5eadbdcc495bbc7acaa3385b1e618b3d",
+      description:
+        "Database automations and their runs (kp_automations, kp_automation_runs), and an inbox item's own words (keeper-automation KU-4)",
+    },
+    {
       id: "530_pages_workspace_settings",
       context: "pages",
       path: "530_pages_workspace_settings/up.sql",

@@ -164,6 +164,8 @@ describe("every page route goes through the access function", () => {
     const dbId = db.body.data.page.id as string;
     const database = (await world.call("GET", `/databases/${dbId}`)).body.data.database;
     const row = (await world.call("POST", `/databases/${dbId}/rows`, { body: { title: "R" } })).body.data.page.id as string;
+    const automation = await world.call("POST", `/databases/${dbId}/automations`, { body: { name: "A", triggers: [{ type: "row.created" }], actions: [{ type: "emit_event", label: "x" }] } });
+    const automationId = automation.body.data.automation.id as string;
     const comment = await world.call("POST", `/pages/${secret}/comments`, { body: { blockId, body: "hm" } });
     const commentId = comment.body.data.comment.id as string;
     const versions = (await world.call("GET", `/pages/${secret}/versions`)).body.data.versions as Array<{ id: string }>;
@@ -212,6 +214,11 @@ describe("every page route goes through the access function", () => {
       DATABASE_VIEW: [["PATCH", `/databases/${dbId}/views/${view}`, { name: "W" }], ["DELETE", `/databases/${dbId}/views/${view}`]],
       FORM_LINK: [["PUT", `/databases/${dbId}/views/${view}/form-link`], ["DELETE", `/databases/${dbId}/views/${view}/form-link`]],
       FORM_SUBMISSIONS: [["POST", `/databases/${dbId}/views/${view}/submissions`, { answers: {} }]],
+      // KU-4
+      DATABASE_AUTOMATIONS: [["GET", `/databases/${dbId}/automations`], ["POST", `/databases/${dbId}/automations`, { name: "A", triggers: [{ type: "row.created" }], actions: [{ type: "emit_event", label: "x" }] }]],
+      DATABASE_AUTOMATION: [["PATCH", `/databases/${dbId}/automations/${automationId}`, { name: "B" }], ["DELETE", `/databases/${dbId}/automations/${automationId}`]],
+      AUTOMATION_RUNS: [["GET", `/databases/${dbId}/automations/${automationId}/runs`]],
+      AUTOMATION_RUN_RETRY: [["POST", `/databases/${dbId}/automations/${automationId}/runs/arn_${"0".repeat(32)}/retry`]],
       DATABASE_ROWS: [["POST", `/databases/${dbId}/rows`, { title: "x" }]],
       DATABASE_QUERY: [["POST", `/databases/${dbId}/query`, {}]],
       DATABASE_AGGREGATE: [["POST", `/databases/${dbId}/aggregate`, { aggregate: { fn: "count" } }]],

@@ -12,6 +12,7 @@ import type { PagesResult } from "../pages/types.js";
 import { typedColumns } from "./values.js";
 
 export { checkValue, typedColumns, type TypedColumns, type ValueCheck } from "./values.js";
+export * from "./automations.js";
 export * as relations from "./relations.js";
 export type { Relation, RelationSide, LinkChange, LinkedRow } from "./relations.js";
 

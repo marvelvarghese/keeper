@@ -36,6 +36,11 @@ const ORG_DATABASE_COLLECTION_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/(pr
 const ORG_DATABASE_ITEM_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/(properties|views)\\/[^/]+$`);
 const ORG_DATABASE_ROWS_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/rows$`);
 const ORG_DATABASE_QUERY_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/query$`);
+// KU-4: a database's automations and their runs.
+const ORG_AUTOMATIONS_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/automations$`);
+const ORG_AUTOMATION_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/automations\\/[^/]+$`);
+const ORG_AUTOMATION_RUNS_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/automations\\/[^/]+\\/runs$`);
+const ORG_AUTOMATION_RETRY_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/automations\\/[^/]+\\/runs\\/[^/]+\\/retry$`);
 // KA-4: grouped counts and sums.
 // KA-7: a form view's public link, and a member's answers.
 const ORG_FORM_LINK_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/views\\/[^/]+\\/form-link$`);
@@ -124,6 +129,10 @@ export const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<strin
   { pattern: ORG_DATABASE_RE, methods: new Set(["GET"]) },
   { pattern: ORG_DATABASE_COLLECTION_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_DATABASE_ITEM_RE, methods: new Set(["PATCH", "DELETE"]) },
+  { pattern: ORG_AUTOMATIONS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_AUTOMATION_RE, methods: new Set(["PATCH", "DELETE"]) },
+  { pattern: ORG_AUTOMATION_RUNS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_AUTOMATION_RETRY_RE, methods: new Set(["POST"]) },
   { pattern: ORG_DATABASE_ROWS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_DATABASE_QUERY_RE, methods: new Set(["POST"]) },
   { pattern: ORG_PAGE_VALUES_RE, methods: new Set(["PATCH"]) },

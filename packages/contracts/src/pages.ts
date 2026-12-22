@@ -547,9 +547,10 @@ export interface PublicInboxItem {
   id: string;
   /**
    * `mention` in a page, `comment` (a mention in a comment), `reply` in a
-   * thread you wrote in, or `reminder` (KB-7: one you set on a date, now due).
+   * thread you wrote in, `reminder` (KB-7: one you set on a date, now due), or
+   * `automation` (KU-4: `snippet` is what the automation says; no block).
    */
-  kind: "mention" | "comment" | "reply" | "reminder";
+  kind: "mention" | "comment" | "reply" | "reminder" | "automation";
   pageId: string;
   pageTitle: string;
   pageIcon: string | null;

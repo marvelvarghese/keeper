@@ -26,6 +26,8 @@ function line(item: PublicInboxItem, who: string): string {
   if (item.kind === "comment") return `${who} mentioned you in a comment on ${page}`;
   // KB-7: a reminder you set.
   if (item.kind === "reminder") return `Reminder: ${page}`;
+  // KU-4: a database automation; its message is the line below.
+  if (item.kind === "automation") return `Update on ${page}`;
   return `${who} replied in ${page}`;
 }
 
