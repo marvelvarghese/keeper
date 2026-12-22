@@ -29,6 +29,8 @@ import {
   type PropertyValue,
   type PublicDatabase,
   type PublicProperty,
+  type PublicRow,
+  type QueryDatabaseResponse,
   type PublicView,
   type SelectOption,
   type ViewConfig,
@@ -52,6 +54,7 @@ import {
   viewPublicId,
 } from "../ids.js";
 import { keyAfter, keyBetween } from "../positions.js";
+import { compileQuery, decodeCursor, encodeCursor, fingerprint, InvalidFilter, type Compiled, type QueryProperty } from "../databases/query.js";
 import { toPublicPage } from "../present.js";
 import { appendPageEvent, pageInTrash, pageNotFound, readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
 
@@ -639,3 +642,105 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
 
 /** Types the API accepts on a property today; computed ones take no value. */
 export const WRITABLE_TYPES = PROPERTY_TYPES.filter((t) => !COMPUTED_PROPERTY_TYPES.has(t));
+
+// ── POST /databases/{id}/query (KD-3, design §1.2) ────────────
+
+const QUERY_DEFAULT_LIMIT = 100;
+
+export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): Promise<Response> {
+  const body = await readSmallJsonObject(ctx.request, ctx.requestId);
+  if (body instanceof Response) return body;
+  const limit = body.limit === undefined ? QUERY_DEFAULT_LIMIT : body.limit;
+  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+    return validationError(ctx.requestId, { limit: ["Must be an integer from 1 to 100"] });
+  }
+  if (body.count !== undefined && typeof body.count !== "boolean") return validationError(ctx.requestId, { count: ["Must be true or false"] });
+
+  return requireDatabaseAccess(ctx, databaseId, "read", async ({ executor }) => {
+    const dbs = createDatabasesRepository(executor);
+    const properties = await dbs.listProperties(ctx.orgId, databaseId);
+    if (!properties.ok) return unavailable(ctx.requestId);
+
+    let filter: unknown = body.filter;
+    let sorts: unknown = body.sorts;
+    if (body.viewId !== undefined) {
+      const viewId = typeof body.viewId === "string" ? parseViewPublicId(body.viewId) : null;
+      const views = await dbs.listViews(ctx.orgId, databaseId);
+      if (!views.ok) return unavailable(ctx.requestId);
+      const view = views.value.find((v) => v.id === viewId);
+      if (!view) return validationError(ctx.requestId, { viewId: ["Must be a view of this database"] });
+      filter = view.config.filter;
+      sorts = view.config.sorts;
+    }
+
+    const queryProps: QueryProperty[] = properties.value.map((p) => ({ id: p.id, publicId: propertyPublicId(p.id), type: p.type }));
+    let compiled: Compiled;
+    try {
+      compiled = compileQuery(filter, sorts, queryProps, 2);
+    } catch (err) {
+      if (err instanceof InvalidFilter) {
+        return errorResponse(DATABASE_ERROR_CODES.INVALID_FILTER, err.message, 422, ctx.requestId, { path: err.path });
+      }
+      throw err;
+    }
+    const print = fingerprint(filter, sorts);
+    let offset = 0;
+    if (body.cursor !== undefined) {
+      const decoded = typeof body.cursor === "string" ? decodeCursor(body.cursor, print) : null;
+      if (decoded === null) return validationError(ctx.requestId, { cursor: ["Is not a cursor of this query"] });
+      offset = decoded;
+    }
+
+    // INDEXED BY: the planner otherwise takes the organization-wide
+    // (org_id, trashed_at) index, which walks every page of the workspace.
+    const scope = `WHERE r.org_id = $1 AND r.database_id = $2 AND r.kind = 'row' AND r.trashed_at IS NULL`;
+    const params = [ctx.orgId, databaseId, ...compiled.params];
+    const limitAt = params.length + 1;
+    let rows: Array<Record<string, unknown>>;
+    let total: number | undefined;
+    try {
+      const result = await executor.execute<Record<string, unknown>>(
+        `SELECT r.id, r.title, r.icon, r.created_at, r.created_by, r.updated_at, r.position
+         FROM kp_pages r INDEXED BY kp_pages_database_rows_idx${compiled.joins}
+         ${scope}${compiled.where}
+         ORDER BY ${compiled.orderBy}
+         LIMIT $${limitAt} OFFSET $${limitAt + 1}`,
+        [...params, limit + 1, offset],
+      );
+      rows = result.rows;
+      if (body.count === true) {
+        const counted = await executor.execute<Record<string, unknown>>(
+          `SELECT COUNT(*) AS n FROM kp_pages r INDEXED BY kp_pages_database_rows_idx${compiled.joins} ${scope}${compiled.where}`,
+          params,
+        );
+        total = Number(counted.rows[0]?.n ?? 0);
+      }
+    } catch {
+      return unavailable(ctx.requestId);
+    }
+    const page = rows.slice(0, limit);
+    const values = await dbs.readValues(ctx.orgId, page.map((r) => String(r.id)));
+    if (!values.ok) return unavailable(ctx.requestId);
+    const computed = properties.value.filter((p) => COMPUTED_PROPERTY_TYPES.has(p.type));
+    const out: PublicRow[] = page.map((r) => {
+      const v = publicValues(values.value.get(String(r.id)));
+      for (const p of computed) {
+        v[propertyPublicId(p.id)] =
+          p.type === "created_time" ? String(r.created_at) : p.type === "last_edited_time" ? String(r.updated_at) : [String(r.created_by)];
+      }
+      return {
+        id: pagePublicId(String(r.id)),
+        title: String(r.title ?? ""),
+        icon: r.icon == null ? null : String(r.icon),
+        createdAt: String(r.created_at),
+        createdBy: String(r.created_by),
+        updatedAt: String(r.updated_at),
+        position: String(r.position),
+        values: v,
+      };
+    });
+    const nextCursor = rows.length > limit ? encodeCursor(offset + limit, print) : null;
+    const data: QueryDatabaseResponse = { rows: out, nextCursor, ...(total !== undefined ? { total } : {}) };
+    return successResponse(data, ctx.requestId);
+  });
+}

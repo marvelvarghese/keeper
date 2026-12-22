@@ -44,6 +44,7 @@ import {
   handleGetDatabase,
   handleListProperties,
   handleListViews,
+  handleQueryDatabase,
   handleUpdateProperty,
   handleUpdateValues,
   handleUpdateView,
@@ -226,6 +227,7 @@ const DATABASE_PROPERTY: Partial<Record<Method, PageBlockHandler>> = { PATCH: ha
 const DATABASE_VIEWS: Partial<Record<Method, PageHandler>> = { GET: handleListViews, POST: handleCreateView };
 const DATABASE_VIEW: Partial<Record<Method, PageBlockHandler>> = { PATCH: handleUpdateView, DELETE: handleDeleteView };
 const DATABASE_ROWS: Partial<Record<Method, PageHandler>> = { POST: handleCreateRow };
+const DATABASE_QUERY: Partial<Record<Method, PageHandler>> = { POST: handleQueryDatabase };
 const PAGE_VALUES: Partial<Record<Method, PageHandler>> = { PATCH: handleUpdateValues };
 const PAGE_VERSIONS: Partial<Record<Method, PageHandler>> = { GET: handleListVersions };
 // KC-6: comments; the block id slot carries the comment's public id.
@@ -311,6 +313,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
       if (second === "properties") return { page: { handlers: DATABASE_PROPERTIES, publicId: first } };
       if (second === "views") return { page: { handlers: DATABASE_VIEWS, publicId: first } };
       if (second === "rows") return { page: { handlers: DATABASE_ROWS, publicId: first } };
+      if (second === "query") return { page: { handlers: DATABASE_QUERY, publicId: first } };
       return null;
     }
     if (second === "properties") return { pageBlock: { handlers: DATABASE_PROPERTY, publicId: first, blockId: third } };
