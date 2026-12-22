@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KU1 — the public API and webhooks | Built | #171, #173, KU-3 |
+| KU1 — the public API and webhooks | Built | #171, #173, #176 |
 | KU2 — database automations | | |
 | KU3 — integrations and the web clipper | | |
 
