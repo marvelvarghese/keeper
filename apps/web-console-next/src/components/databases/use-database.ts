@@ -19,6 +19,7 @@ import type {
   PropertyValue,
   PublicDatabase,
   PublicRow,
+  QueryDatabaseRequest,
   QueryDatabaseResponse,
   ViewConfig,
   ViewType,
@@ -46,11 +47,11 @@ export function useDatabase(orgId: string, databaseId: string) {
 
 type RowPages = InfiniteData<QueryDatabaseResponse, string | undefined>;
 
-export function useRows(orgId: string, databaseId: string, viewId: string | undefined) {
+export function useRows(orgId: string, databaseId: string, viewId: string | undefined, enabled = true) {
   const { client } = useSession();
   return useInfiniteQuery<QueryDatabaseResponse, Error, RowPages, QueryKey, string | undefined>({
     queryKey: dbKeys.rows(orgId, databaseId, viewId ?? "none"),
-    enabled: viewId !== undefined,
+    enabled: enabled && viewId !== undefined,
     initialPageParam: undefined,
     queryFn: ({ pageParam }) =>
       client.databases.query(orgId, databaseId, {
@@ -61,6 +62,46 @@ export function useRows(orgId: string, databaseId: string, viewId: string | unde
       }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     staleTime: 10_000,
+  });
+}
+
+/** A month or "No date" query of a calendar: at most this many rows. */
+const CALENDAR_ROWS_MAX = 500;
+
+/**
+ * KD-8: the rows of one query that is not a view's own (a calendar month,
+ * the rows with no date), read whole up to 500. Kept in the same shape and
+ * under the same key prefix as a view's rows, so cell edits and refreshes
+ * reach them too.
+ */
+export function useQueryRows(
+  orgId: string,
+  databaseId: string,
+  key: readonly unknown[],
+  request: Omit<QueryDatabaseRequest, "cursor" | "limit">,
+  enabled = true,
+) {
+  const { client } = useSession();
+  return useQuery<RowPages & { total?: number }>({
+    queryKey: [...dbKeys.allRows(orgId, databaseId), ...key],
+    enabled,
+    staleTime: 10_000,
+    queryFn: async () => {
+      const rows: PublicRow[] = [];
+      let cursor: string | undefined;
+      let total: number | undefined;
+      do {
+        const page = await client.databases.query(orgId, databaseId, {
+          ...request,
+          limit: PAGE_SIZE,
+          ...(cursor ? { cursor } : { count: true }),
+        });
+        if (page.total !== undefined) total = page.total;
+        rows.push(...page.rows);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor && rows.length < CALENDAR_ROWS_MAX);
+      return { pages: [{ rows, nextCursor: null }], pageParams: [undefined], ...(total !== undefined ? { total } : {}) };
+    },
   });
 }
 

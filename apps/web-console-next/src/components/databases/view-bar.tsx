@@ -72,11 +72,12 @@ import {
 } from "@/lib/database-filters";
 import { viewPositionAt } from "@/lib/view-position";
 import { groupProperty, groupableProperties } from "@/lib/database-board";
+import { dateProperty } from "@/lib/database-calendar";
 import { TYPE_ICONS } from "./table-view";
 import type { useDatabaseActions } from "./use-database";
 
-/** The view types the + offers; the calendar arrives with KD-8. */
-export const OFFERED_VIEW_TYPES: ViewType[] = ["table", "board", "list"];
+/** The view types the + offers. */
+export const OFFERED_VIEW_TYPES: ViewType[] = ["table", "board", "list", "calendar"];
 
 export interface ViewBarProps {
   database: PublicDatabase;
@@ -121,6 +122,7 @@ export function ViewBar(props: ViewBarProps) {
         <div className="flex shrink-0 items-center gap-0.5">
           {props.total !== undefined ? <span className="mr-1 text-xs text-faint max-sm:hidden">{props.total}</span> : null}
           {view.type === "board" ? <GroupMenu {...props} onSave={(config) => save(config)} /> : null}
+          {view.type === "calendar" ? <DateMenu {...props} onSave={(config) => save(config)} /> : null}
           <Popover open={filterOpen} onOpenChange={setFilterOpen}>
             <Tooltip label="Filter">
               <PopoverTrigger asChild>
@@ -218,6 +220,33 @@ function GroupMenu({ database, view, editable, onSave }: ViewBarProps & { onSave
           </span>
           Hide empty groups
         </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function DateMenu({ database, view, editable, onSave }: ViewBarProps & { onSave: (config: ViewConfig) => void }) {
+  const dates = database.properties.filter((p) => p.type === "date");
+  const current = dateProperty(database.properties, view);
+  return (
+    <DropdownMenu>
+      <Tooltip label="Show by">
+        <DropdownMenuTrigger asChild>
+          <button type="button" aria-label="Show by date property" disabled={!editable} className={iconButton}>
+            <Calendar className="h-4 w-4" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-56">
+        {dates.length === 0 ? <p className="px-2 py-1.5 text-sm text-faint">No date property</p> : null}
+        {dates.map((p) => (
+          <DropdownMenuItem key={p.id} onSelect={() => onSave({ dateProperty: p.id })}>
+            <span className={cn("w-4", p.id !== current?.id && "invisible")} aria-hidden>
+              ✓
+            </span>
+            {p.name}
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -333,8 +362,10 @@ function ViewTab({ v, index, active, database, onSelect, editable, actions }: Vi
 function AddView({ database, onSelect, actions, offeredTypes = OFFERED_VIEW_TYPES }: ViewBarProps) {
   const add = async (type: ViewType) => {
     const group = type === "board" ? groupProperty(database.properties, { config: {} } as PublicView) : undefined;
+    const date = type === "calendar" ? dateProperty(database.properties, { config: {} } as PublicView) : undefined;
+    const config: ViewConfig = { ...(group ? { groupBy: group.id } : {}), ...(date ? { dateProperty: date.id } : {}) };
     const made = await actions
-      .addView.mutateAsync({ name: freshViewName(database.views, type), type, ...(group ? { config: { groupBy: group.id } } : {}) })
+      .addView.mutateAsync({ name: freshViewName(database.views, type), type, config })
       .catch(() => null);
     if (made) onSelect(made.id);
   };

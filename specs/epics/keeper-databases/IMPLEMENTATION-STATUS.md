@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KD1 — the database resource | KD-1 to KD-4 merged | #119, #120, #121, #122 |
 | KD2 — the table view | KD-5 merged; KD-6 (views) in review | #123 |
-| KD3 — board, list, calendar and the row page | KD-7 (board and list) in review | |
+| KD3 — board, list, calendar and the row page | KD-7 (board and list), KD-8 (calendar) in review | |
 | KD4 — inline databases, My tasks and agents | | |
 
 ## KD-1 — as built
@@ -112,6 +112,20 @@ the code departed from `design.md`.
 - The board's logic is `lib/database-board.ts`, tested in jest.
 - **Not checked on stage yet:** a drag holding after reload.
 
+## KD-8 — as built
+
+- Calendar (`components/databases/calendar-view.tsx`): a month grid, Monday
+  first, by the view's date property (else the first one; the bar picks
+  another). A row sits on its start date and spans to its end date, in lanes
+  so bars do not overlap; three lanes show, then "+n more". Today and the
+  month arrows move it.
+- Each month asks only for its own days: the view's filter and a `within`
+  on the date property, up to 500 rows. "No date" counts the rest and lists
+  them; drag one onto a day to date it.
+- Dragging a row to another day keeps its length and time of day; New on a
+  day makes a row on that date.
+- The grid and bar logic is `lib/database-calendar.ts`, tested in jest.
+
 ## Departures from the design
 
 - **KD-1: no CHECK on `kp_db_properties.type` or `kp_db_views.type`**, though
@@ -136,11 +150,14 @@ the code departed from `design.md`.
 - **KD-5: "New database" sits in a sidebar page's ⋯ menu**, beside the
   existing + that makes a page, rather than turning the + into a menu.
 - **KD-6: the + offered Table only**; KD-7 adds Board and List, KD-8 the
-  calendar. Until then a calendar view made over the API shows as a table.
+  calendar.
 - **KD-6: the builder edits one level** (conditions joined by and or or);
   a nested group saved over the API keeps working and shows as one pill.
 - **KD-7: a board reads up to 1,000 rows** (ten pages) so its columns and
   counts are whole; past that the counts are of the rows read.
 - **KD-7: dragging is the browser's own drag and drop**, so it is mouse
   only; on a touch screen a card opens its row, where the value can change.
+- **KD-8: a month asks for rows that start in its days**: a row that began
+  in an earlier month and runs into this one shows only in the month it
+  starts in.
 - **KD-1: migration 360**, the next free number in tens.
