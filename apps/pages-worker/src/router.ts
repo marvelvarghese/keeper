@@ -100,6 +100,9 @@ function resolveActor(request: Request): ActorContext | null {
   const subjectType = request.headers.get("x-actor-subject-type");
   if (!subjectId || !subjectType) return null;
   const actor: ActorContext = { subjectId, subjectType };
+  // KS-4: a guest grant matches the session's email.
+  const email = request.headers.get("x-actor-email");
+  if (email) actor.email = email.trim().toLowerCase();
   // Attribution, never authority: the actor's access is checked exactly as
   // for any other request. An agent connection's attribution wins over it.
   const caller = request.headers.get(INTERNAL_CALLER_HEADER);

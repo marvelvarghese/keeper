@@ -4,6 +4,7 @@ import type { Env } from "./env.js";
 import { errorResponse } from "./http.js";
 import { fetchAuthorizationContext } from "./membership-client.js";
 import { authorizeViaPolicy } from "./policy-client.js";
+import { ACTION_LEVEL, accessTo, atLeast, workspaceAccess } from "./access.js";
 
 export interface AgentContext {
   /** Public id `agc_<32hex>` */
@@ -31,6 +32,12 @@ export interface ActorContext {
    * forwards that header (it builds the forwarded headers from an allow-list).
    */
   via?: string;
+  /**
+   * KS-4: the caller's email, from `x-actor-email` (api-edge sets it from the
+   * session; pages-worker is reached only through service bindings). A guest
+   * grant (`email:<address>`) matches it.
+   */
+  email?: string;
 }
 
 /** The bindings a page route needs, proven present. */
@@ -62,6 +69,16 @@ export async function isAllowed(
   requestId: string,
   pageId?: Uuid,
 ): Promise<boolean> {
+  // KS-4: a page action goes through the one access function: on a page, the
+  // caller's level there (grants, restrictions and the workspace rule); with
+  // no page (a list, a top-level create), their workspace level.
+  const needed = ACTION_LEVEL[action];
+  if (needed) {
+    const level = pageId
+      ? await accessTo(bindings, actor, orgId, pageId, requestId)
+      : (await workspaceAccess(bindings, actor, orgId, requestId)).level;
+    return atLeast(level, needed);
+  }
   const context = await fetchAuthorizationContext(
     bindings.membership,
     actor.subjectId,

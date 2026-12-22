@@ -345,5 +345,14 @@ export const manifest: MigrationManifest = {
       description:
         "Full-text search, one FTS5 row per page (kp_search_docs, kp_search_fts), and the links between pages (kp_links), backfilled from titles and kp_blocks (keeper-sharing KS-1)",
     },
+    {
+      id: "380_pages_sharing",
+      context: "pages",
+      path: "380_pages_sharing/up.sql",
+      checksum:
+        "ae99c31229186686269e738b3a54738e6c4040db60ba14e82a5c20fe2ae22fb6",
+      description:
+        "Page access beyond the workspace rule: grants to members, guests and the workspace (kp_page_grants), restrictions that stop inheritance (kp_page_restrictions), and public links (kp_public_links) (keeper-sharing KS-4)",
+    },
   ],
 };
