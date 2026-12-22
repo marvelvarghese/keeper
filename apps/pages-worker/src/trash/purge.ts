@@ -73,7 +73,7 @@ export async function purgeExpiredTrash(env: Env, now: Date = new Date()): Promi
               payload: {
                 pageId: pagePublicId(page.id),
                 orgId: orgPublicId(page.orgId),
-                title: page.title,
+                title: null,
                 purgedCount: purged.value.purgedCount,
                 reason: "trash_expired",
                 fileIds: files.map((f) => filePublicId(f.id)),

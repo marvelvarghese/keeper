@@ -1,4 +1,4 @@
-import type { SqlExecutor } from "../d1/executor.js";
+import { executeBatch, type SqlExecutor } from "../d1/executor.js";
 import type {
   WebhookRepository,
   WebhookResult,
@@ -18,6 +18,7 @@ import type {
   EndpointForDelivery,
   MatchedSubscription,
   DispatchCursor,
+  DispatchScope,
   RotateEndpointSecretInput,
   RotateEndpointSecretResult,
 } from "./types.js";
@@ -144,11 +145,13 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
       try {
         const hasCiphertext = input.secretCiphertext !== undefined;
         const sql = hasCiphertext
-          ? `INSERT INTO webhooks_webhook_endpoints (id, org_id, project_id, url, name, description, secret_ciphertext, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+          ? `INSERT INTO webhooks_webhook_endpoints (id, org_id, project_id, url, name, description, secret_ciphertext, active_from, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'))
              RETURNING ${ENDPOINT_SAFE_COLUMNS}`
-          : `INSERT INTO webhooks_webhook_endpoints (id, org_id, project_id, url, name, description, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+          : `INSERT INTO webhooks_webhook_endpoints (id, org_id, project_id, url, name, description, active_from, created_at, updated_at)
+             -- Two minutes back, as far as dispatch may lag: changing what an endpoint
+           -- gets loses nothing. A new endpoint's own active_from is still now.
+           VALUES ($1, $2, $3, $4, $5, $6, strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 minutes'), strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'))
              RETURNING ${ENDPOINT_SAFE_COLUMNS}`;
         const values: unknown[] = [
           input.id,
@@ -214,7 +217,7 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
 
     async updateEndpoint(orgId: string, endpointId: string, input: UpdateWebhookEndpointInput): Promise<WebhookResult<WebhookEndpoint>> {
       try {
-        const setClauses: string[] = ["updated_at = now()"];
+        const setClauses: string[] = ["updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')"];
         const values: unknown[] = [orgId, endpointId];
         let idx = 3;
         if (input.url !== undefined) {
@@ -271,7 +274,7 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
         // `pending` endpoints are intentionally excluded.
         const result = await executor.execute<Record<string, unknown>>(
           `UPDATE webhooks_webhook_endpoints
-           SET status = 'active', disabled_reason = NULL, disabled_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           SET status = 'active', disabled_reason = NULL, disabled_at = NULL, active_from = strftime('%Y-%m-%dT%H:%M:%fZ','now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE org_id = $1 AND id = $2 AND status = 'disabled'
            RETURNING ${ENDPOINT_SAFE_COLUMNS}`,
           [orgId, endpointId],
@@ -287,11 +290,14 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
 
     async deleteEndpoint(orgId: string, endpointId: string): Promise<WebhookResult<{ deleted: true }>> {
       try {
-        const result = await executor.execute<Record<string, unknown>>(
-          `DELETE FROM webhooks_webhook_endpoints WHERE org_id = $1 AND id = $2`,
-          [orgId, endpointId],
-        );
-        if (result.rowCount === 0) {
+        // KU-3: with its subscriptions and its log. No foreign key does it.
+        const params = [orgId, endpointId];
+        const [result] = await executeBatch(executor, [
+          { text: `DELETE FROM webhooks_webhook_endpoints WHERE org_id = $1 AND id = $2 RETURNING id`, params },
+          { text: `DELETE FROM webhooks_webhook_subscriptions WHERE org_id = $1 AND endpoint_id = $2`, params },
+          { text: `DELETE FROM webhooks_webhook_delivery_attempts WHERE org_id = $1 AND endpoint_id = $2`, params },
+        ]);
+        if (result!.rowCount === 0) {
           return { ok: false, error: { kind: "not_found" } };
         }
         return { ok: true, value: { deleted: true } };
@@ -345,7 +351,7 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
 
         const sql = `UPDATE webhooks_webhook_endpoints
                      SET ${setClause}
-                     WHERE org_id = $1 AND id = $2 AND status = 'active'
+                     WHERE org_id = $1 AND id = $2
                      RETURNING ${ENDPOINT_SAFE_COLUMNS}, previous_secret_version, previous_secret_expires_at`;
 
         const result = await executor.execute<Record<string, unknown>>(sql, values);
@@ -376,8 +382,8 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
     async createSubscription(input: CreateWebhookSubscriptionInput): Promise<WebhookResult<WebhookSubscription>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
-          `INSERT INTO webhooks_webhook_subscriptions (id, org_id, endpoint_id, project_id, event_type, enabled, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+          `INSERT INTO webhooks_webhook_subscriptions (id, org_id, endpoint_id, project_id, event_type, enabled, active_from, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'))
            RETURNING *`,
           [input.id, input.orgId, input.endpointId, input.projectId ?? null, input.eventType, input.enabled ?? true],
         );
@@ -421,11 +427,13 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
 
     async updateSubscription(orgId: string, subscriptionId: string, input: UpdateWebhookSubscriptionInput): Promise<WebhookResult<WebhookSubscription>> {
       try {
-        const setClauses: string[] = ["updated_at = now()"];
+        const setClauses: string[] = ["updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')"];
         const values: unknown[] = [orgId, subscriptionId];
         let idx = 3;
         if (input.enabled !== undefined) {
           setClauses.push(`enabled = $${idx}`);
+          // Turned on again: from now, not from where it left off.
+          setClauses.push(`active_from = CASE WHEN $${idx} AND NOT enabled THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE active_from END`);
           values.push(input.enabled);
           idx++;
         }
@@ -445,7 +453,7 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
     async deleteSubscription(orgId: string, subscriptionId: string): Promise<WebhookResult<{ deleted: true }>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
-          `DELETE FROM webhooks_webhook_subscriptions WHERE org_id = $1 AND id = $2`,
+          `DELETE FROM webhooks_webhook_subscriptions WHERE org_id = $1 AND id = $2 RETURNING id`,
           [orgId, subscriptionId],
         );
         if (result.rowCount === 0) {
@@ -481,7 +489,7 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
 
     async updateDeliveryAttempt(orgId: string, attemptId: string, input: UpdateDeliveryAttemptInput): Promise<WebhookResult<WebhookDeliveryAttempt>> {
       try {
-        const setClauses: string[] = ["updated_at = now()", "status = $3"];
+        const setClauses: string[] = ["updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')", "status = $3"];
         const values: unknown[] = [orgId, attemptId, input.status];
         let idx = 4;
         if (input.attemptNumber !== undefined) {
@@ -584,17 +592,24 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
       }
     },
 
-    async findMatchingSubscriptions(orgId: string, eventType: string): Promise<WebhookResult<MatchedSubscription[]>> {
+    async findMatchingSubscriptions(orgId: string, eventType: string, projectId: string | null = null, occurredAt: string | null = null): Promise<WebhookResult<MatchedSubscription[]>> {
       try {
-        // Match exact event type OR wildcard subscriptions (e.g. "project.*" matches "project.created")
+        // Match exact event type OR wildcard subscriptions (e.g. "project.*" matches "project.created").
+        // KU-3: `$2 LIKE event_type || '.%'` asked for "project.*.…", so no
+        // wildcard ever matched. A project's subscription takes that project's
+        // events only: a builder can make one, and must not read the workspace's.
         const result = await executor.execute<Record<string, unknown>>(
           `SELECT s.id, s.org_id, s.endpoint_id, s.project_id, s.event_type
            FROM webhooks_webhook_subscriptions s
            JOIN webhooks_webhook_endpoints e ON e.id = s.endpoint_id AND e.org_id = s.org_id
            WHERE s.org_id = $1 AND s.enabled = true AND e.status = 'active'
              AND (s.event_type = $2 OR s.event_type = '*'
-                  OR ($2 LIKE s.event_type || '.%' AND s.event_type LIKE '%.*'))`,
-          [orgId, eventType],
+                  OR (s.event_type LIKE '%.*'
+                      AND substr($2, 1, length(s.event_type) - 1) = substr(s.event_type, 1, length(s.event_type) - 1)))
+             AND (COALESCE(s.project_id, e.project_id) IS NULL OR COALESCE(s.project_id, e.project_id) = $3)
+             AND ($4 IS NULL OR $4 >= max(COALESCE(s.active_from, ''), COALESCE(e.active_from, '')))
+           ORDER BY s.created_at, s.id`,
+          [orgId, eventType, projectId, occurredAt],
         );
         const subs: MatchedSubscription[] = result.rows.map((row) => ({
           id: row.id as string,
@@ -613,14 +628,47 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
       try {
         const result = await executor.execute<Record<string, unknown>>(
           `SELECT * FROM webhooks_webhook_delivery_attempts
-           WHERE status = 'retrying' AND next_retry_at IS NOT NULL AND next_retry_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           ORDER BY next_retry_at ASC
+           WHERE (status = 'retrying' AND next_retry_at IS NOT NULL AND next_retry_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+              OR (status = 'pending' AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))
+           ORDER BY COALESCE(next_retry_at, created_at) ASC
            LIMIT $1`,
           [limit],
         );
         return { ok: true, value: result.rows.map(mapDeliveryAttempt) };
       } catch {
         return safeError("Failed to list retryable deliveries");
+      }
+    },
+
+    async claimDelivery(attempt: WebhookDeliveryAttempt): Promise<WebhookResult<boolean>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `UPDATE webhooks_webhook_delivery_attempts
+              SET status = 'retrying', next_retry_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','+5 minutes'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE org_id = $1 AND id = $2 AND status = $3 AND COALESCE(next_retry_at, '') = $4
+            RETURNING id`,
+          [attempt.orgId, attempt.id, attempt.status, attempt.nextRetryAt?.toISOString() ?? ""],
+        );
+        return { ok: true, value: result.rows.length > 0 };
+      } catch {
+        return safeError("Failed to claim delivery");
+      }
+    },
+
+    async getDispatchScope(orgId: string): Promise<WebhookResult<DispatchScope>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT s.event_type, min(max(COALESCE(s.active_from, ''), COALESCE(e.active_from, ''))) AS since
+             FROM webhooks_webhook_subscriptions s
+             JOIN webhooks_webhook_endpoints e ON e.id = s.endpoint_id AND e.org_id = s.org_id
+            WHERE s.org_id = $1 AND s.enabled = true AND e.status = 'active'
+            GROUP BY s.event_type`,
+          [orgId],
+        );
+        const since = result.rows.map((r) => String(r.since)).sort()[0] ?? "";
+        return { ok: true, value: { eventTypes: result.rows.map((r) => String(r.event_type)), since } };
+      } catch {
+        return safeError("Failed to read what a workspace subscribes to");
       }
     },
 
@@ -697,6 +745,7 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
           `SELECT COUNT(*) AS streak
            FROM webhooks_webhook_delivery_attempts
            WHERE org_id = $1 AND endpoint_id = $2 AND status = 'failed'
+             AND created_at >= COALESCE((SELECT active_from FROM webhooks_webhook_endpoints WHERE org_id = $1 AND id = $2), '')
              AND completed_at > COALESCE(
                (SELECT MAX(completed_at) FROM webhooks_webhook_delivery_attempts
                 WHERE org_id = $1 AND endpoint_id = $2 AND status = 'success'),

@@ -14,8 +14,7 @@ import type { Uuid } from "@saas/db/ids";
 import type { PolicyResource } from "@saas/contracts/policy";
 import type { UpdateWebhookEndpointInput, DisableWebhookEndpointInput, WebhookRepository } from "@saas/db/webhooks";
 import type { EventsRepository } from "@saas/db/events";
-
-const URL_RE = /^https:\/\/.{1,2048}$/;
+import { isDeliverableUrl } from "../endpoint-url.js";
 
 function randomHex(bytes: number): string {
   const buf = new Uint8Array(bytes);
@@ -109,8 +108,8 @@ export async function handleCreateWebhookEndpoint(
   };
   const fields: Record<string, string[]> = {};
 
-  if (typeof url !== "string" || !URL_RE.test(url)) {
-    fields.url = ["A valid HTTPS URL is required"];
+  if (typeof url !== "string" || !isDeliverableUrl(url)) {
+    fields.url = ["Use an https:// URL with a public host name"];
   }
   if (name !== undefined && name !== null && typeof name !== "string") {
     fields.name = ["Name must be a string or null"];
@@ -146,7 +145,8 @@ export async function handleCreateWebhookEndpoint(
   const endpointId = crypto.randomUUID();
 
   const encrypted = await encryptSigningSecret(env);
-  const secretCiphertext = encrypted?.ciphertext;
+  // Without a secret nothing it is sent could be checked.
+  if (!encrypted) return errorResponse("internal_error", "Service unavailable", 503, requestId);
 
   const executor = createSqlExecutor(env.PLATFORM_DB!);
   try {
@@ -161,9 +161,7 @@ export async function handleCreateWebhookEndpoint(
       name: (name as string) ?? null,
       description: (description as string) ?? null,
     };
-    if (secretCiphertext !== undefined) {
-      createInput.secretCiphertext = secretCiphertext;
-    }
+    createInput.secretCiphertext = encrypted.ciphertext;
 
     const result = await repo.createEndpoint(createInput);
 
@@ -198,7 +196,12 @@ export async function handleCreateWebhookEndpoint(
       },
     });
 
-    return successResponse({ endpoint: toPublicWebhookEndpoint(result.value) }, requestId, 201);
+    // KU-3: the signing secret, here once, as rotation shows it.
+    return successResponse(
+      { endpoint: toPublicWebhookEndpoint(result.value), secret: `whsec_${encrypted.secret}` },
+      requestId,
+      201,
+    );
   } catch {
     return errorResponse("internal_error", "Service unavailable", 503, requestId);
   } finally {
@@ -318,8 +321,8 @@ export async function handleUpdateWebhookEndpoint(
   const { url, name, description } = body as { url?: unknown; name?: unknown; description?: unknown };
   const fields: Record<string, string[]> = {};
 
-  if (url !== undefined && (typeof url !== "string" || !URL_RE.test(url))) {
-    fields.url = ["A valid HTTPS URL is required"];
+  if (url !== undefined && (typeof url !== "string" || !isDeliverableUrl(url))) {
+    fields.url = ["Use an https:// URL with a public host name"];
   }
   if (name !== undefined && name !== null && typeof name !== "string") {
     fields.name = ["Name must be a string or null"];

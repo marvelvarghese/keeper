@@ -169,13 +169,23 @@ export interface AuditOrgFilters {
 // Repository interface
 // ---------------------------------------------------------------------------
 
+/** KU-3: the events webhook dispatch reads. */
+export interface EventsOnly {
+  /** Types, areas (`page.*`) or `*`. */
+  types: readonly string[];
+  /** Types left out whatever `types` says. */
+  except: readonly string[];
+  /** None after this: an event is stamped before it is written, so the newest seconds are not settled. */
+  until: string;
+}
+
 export interface EventsRepository {
   appendEvent(input: AppendEventInput): Promise<EventsResult<StoredEvent>>;
   appendEventWithAudit(input: AppendEventWithAuditInput): Promise<EventsResult<{ event: StoredEvent; audit: StoredAuditEntry }>>;
   queryAuditByOrg(orgId: string, params: EventsPageQueryParams, category?: string, filters?: AuditOrgFilters): Promise<EventsResult<EventsPagedResult<StoredAuditEntry>>>;
   queryAuditByTarget(orgId: string, subjectKind: string, subjectId: string, params: EventsPageQueryParams): Promise<EventsResult<EventsPagedResult<StoredAuditEntry>>>;
   /** Query events for an org after a cursor position (for webhook dispatch fanout). */
-  queryEventsByOrg(orgId: string, afterOccurredAt: string | null, afterEventId: string | null, limit: number): Promise<EventsResult<StoredEvent[]>>;
+  queryEventsByOrg(orgId: string, afterOccurredAt: string | null, afterEventId: string | null, limit: number, only?: EventsOnly): Promise<EventsResult<StoredEvent[]>>;
   /**
    * Read a single org-scoped event by id. Returns `null` (not an error) when no
    * row matches — callers distinguish "absent" from "infra failure" without a

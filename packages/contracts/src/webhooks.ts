@@ -50,6 +50,8 @@ export interface CreateWebhookEndpointRequest {
 
 export interface CreateWebhookEndpointResponse {
   endpoint: PublicWebhookEndpoint;
+  /** The signing secret, `whsec_…`, shown in this answer only (KU-3). Absent when the server has no encryption key. */
+  secret?: string;
 }
 
 export interface UpdateWebhookEndpointRequest {

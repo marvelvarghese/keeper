@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bot, Building2, CalendarDays, CircleUser, FileInput, KeyRound, Users, type LucideIcon } from "lucide-react";
+import { Bot, Building2, CalendarDays, CircleUser, FileInput, KeyRound, Users, Webhook, type LucideIcon } from "lucide-react";
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useFrame } from "@/components/app/frame-context";
 import { cn } from "@/lib/cn";
@@ -9,6 +9,7 @@ import { SETTINGS_LABELS, settingsSectionsFor, type SettingsSection } from "@/li
 import { AccountSection } from "./account-section";
 import { AgentsSection } from "./agents-section";
 import { ApiKeysSection } from "./api-keys-section";
+import { WebhooksSection } from "./webhooks-section";
 import { ImportSection } from "./import-section";
 import { MeetingsSection } from "./meetings-section";
 import { MembersSection } from "./members-section";
@@ -21,6 +22,7 @@ const ICONS: Record<SettingsSection, LucideIcon> = {
   members: Users,
   agents: Bot,
   api: KeyRound,
+  webhooks: Webhook,
   import: FileInput,
 };
 
@@ -97,6 +99,7 @@ export function SettingsDialog({
               {shown === "members" ? <MembersSection focusInvite={focusInvite} /> : null}
               {shown === "agents" ? <AgentsSection /> : null}
               {shown === "api" ? <ApiKeysSection /> : null}
+              {shown === "webhooks" ? <WebhooksSection /> : null}
               {shown === "import" ? <ImportSection /> : null}
             </div>
           </section>
