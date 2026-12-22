@@ -440,7 +440,6 @@ describe("a private teamspace tells nobody outside it anything", () => {
       "/pages", "/pages?all=1", "/pages?q=zebracorn", `/pages?teamspace=${t}`, `/pages?parent=${secret}`, "/search?q=zebracorn", `/pages/${pub}/backlinks`,
       "/recents", "/favorites", "/trash", "/shared", "/restricted-pages", "/templates", "/my-tasks", "/teamspaces", "/teamspaces?archived=1",
       `/pages/${secret}`, `/pages/${below}`, `/pages/${secret}/content`, `/pages/${secret}/blocks`, `/pages/${secret}/access`, `/databases/${db}`, `/pages/${secret}/export?format=markdown&subtree=1`,
-      `/readable-pages?ids=${secret},${below},${db}`,
     ];
     const control = JSON.stringify((await world.call("GET", "/search?q=zebracorn", { actor: BUILDER })).body);
     expect(control).toMatch(/zebracorn/i);
@@ -452,6 +451,8 @@ describe("a private teamspace tells nobody outside it anything", () => {
           expect([path, /zebracorn/i.test(text)]).toEqual([path, false]);
           expect([path, [secret, below, db].some((id) => text.includes(id))]).toEqual([path, false]);
         }
+        const readable = await world.call("POST", "/readable-pages", { actor, headers, body: { pageIds: [secret, below, db, pub] } });
+        expect(readable.body.data.pageIds).toEqual([pub]);
       }
     }
     expect((await world.call("POST", `/databases/${db}/query`, { body: {} })).status).toBe(404);

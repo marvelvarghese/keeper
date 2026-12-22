@@ -9,11 +9,13 @@
 //      chunk before it has arrived, so its offset is final);
 //   2. meetings transcribing with no pending chunk → ready;
 //   3. meetings transcribing for over 30 minutes since Stop → failed;
-//   4. pending chunks of failed meetings → their audio deleted, not kept.
+//   4. pending chunks of failed meetings → their audio deleted, not kept;
+//   5. finished meetings → their transcripts searchable, for questions across
+//      meetings (KG-17); trashed ones taken out.
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createLiveTranscriptRepository, createMeetingsRepository } from "@saas/db/meetings";
+import { createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository } from "@saas/db/meetings";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
@@ -23,6 +25,9 @@ export const SWEEP_CHUNK_MIN_AGE_MS = 60_000;
 export const SWEEP_STUCK_AFTER_MS = 30 * 60_000;
 export const SWEEP_MAX_CHUNKS = 25;
 export const SWEEP_MAX_MEETINGS = 100;
+export const SWEEP_MAX_INDEXED = 20;
+/** A meeting is indexed once nothing about it has changed for this long. */
+export const SWEEP_INDEX_AFTER_MS = 60_000;
 /** Stop taking new chunks after this much of a run: a cron run is not a queue. */
 export const SWEEP_BUDGET_MS = 60_000;
 
@@ -33,10 +38,11 @@ export interface SweepSummary {
   ready: number;
   failedMeetings: number;
   purged: number;
+  indexed: number;
 }
 
 export async function sweep(env: Env, now: () => Date = () => new Date()): Promise<SweepSummary> {
-  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0 };
+  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0 };
   if (!env.PLATFORM_DB) return summary;
   const repo = createMeetingsRepository(createSqlExecutor(env.PLATFORM_DB));
   const store = resolveAudioStore(env);
@@ -84,6 +90,18 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
         if (marked.ok && marked.value) summary.purged += 1;
       }
     }
+  }
+
+  // 5. Searchable.
+  const indexed = await createMeetingSearch(createSqlExecutor(env.PLATFORM_DB)).indexPending(
+    SWEEP_MAX_INDEXED,
+    new Date(now().getTime() - SWEEP_INDEX_AFTER_MS),
+  );
+  if (indexed.ok) summary.indexed = indexed.value.indexed;
+  const unindexed = indexed.ok ? indexed.value.failed : ["*"];
+  for (const meetingId of unindexed) {
+    // eslint-disable-next-line no-console -- structured operational line; an id only
+    console.warn(JSON.stringify({ level: "warn", msg: "meetings.index.failed", meetingId }));
   }
 
   return summary;

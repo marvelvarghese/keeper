@@ -268,18 +268,23 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     // refuses it — read-only and not a GET, or a page outside its root's tree.
     const agentId = headers["x-agent-connection-id"];
     const pageInPath = url.pathname.match(PAGE_SUB_RE)?.[2] ?? url.pathname.match(PAGE_PATH_RE)?.[2];
-    if (agentId !== undefined && agentRefuses(agentId, request.method, pageInPath)) {
+    if (agentId !== undefined && agentRefuses(agentId, url.pathname.endsWith("/readable-pages") ? "GET" : request.method, pageInPath)) {
       return jsonResponse({ error: { code: "not_found" } }, 404);
+    }
+
+    // KG-17: many pages at once, those the caller can open.
+    if (url.pathname.endsWith("/readable-pages")) {
+      const asked = JSON.parse(text) as { pageIds: string[]; content?: boolean };
+      const readable = asked.pageIds.filter((id) => !stub.unreadable.has(id));
+      return jsonResponse({
+        data: asked.content
+          ? { pages: readable.map((pageId) => ({ pageId, blocks: structuredClone(stub.blocks.get(pageId) ?? []) })), failed: 0 }
+          : { pageIds: readable },
+      });
     }
 
     const sub = url.pathname.match(PAGE_SUB_RE);
     if (sub) return blocksRoute(request.method, sub[2]!, sub[3]!, text);
-
-    // KT-2: which of these pages the caller may read.
-    if (/^\/v1\/organizations\/[^/]+\/readable-pages$/.test(url.pathname) && request.method === "GET") {
-      const ids = (url.searchParams.get("ids") ?? "").split(",").filter(Boolean);
-      return jsonResponse({ data: { pageIds: ids.filter((id) => !stub.unreadable.has(id)) } });
-    }
 
     // KT-2 review: the caller's level on one page.
     const asked = url.pathname.match(/^\/v1\/organizations\/([^/]+)\/pages\/([^/]+)\/access$/);

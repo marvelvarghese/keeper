@@ -39,6 +39,10 @@ export type {
 
 export { createMeetingsRepository } from "./repository.js";
 
+// KG-17: the candidates for a question across meetings.
+export type { MeetingCandidate, MeetingSearch } from "./ask.js";
+export { createMeetingSearch } from "./ask.js";
+
 // KG-6: the live transcript's rows.
 export type { LiveSegmentRow, LiveRange, LiveTranscriptRepository } from "./live.js";
 export { createLiveTranscriptRepository } from "./live.js";
