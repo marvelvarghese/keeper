@@ -5,9 +5,9 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KA1 — relations, rollups and formulas | KA-1, KA-2 merged; KA-3 in review | #140, #144 |
-| KA2 — timeline, gallery and chart views | | |
-| KA3 — forms | | |
+| KA1 — relations, rollups and formulas | KA-1 to KA-4 merged (stage and prod checks pending) | #140, #144, #146, #153 |
+| KA2 — timeline, gallery and chart views | KA-5, KA-6 merged (stage checks pending) | #155, #156 |
+| KA3 — forms | KA-7 merged (stage checks pending) | #157 |
 
 ## KA-1 — as built
 
@@ -134,6 +134,157 @@ the code departed from `design.md`.
   a deleted relation or target answers `unknown_property`; a purge deletes
   the row's values; a dependency chain too long to follow is refused.
 
+## KA-4 — as built
+
+- The "+" menu offers Relation, Rollup and Formula, each opening its dialog
+  (`components/databases/property-dialogs.tsx`): a relation picks a
+  database by search (or this one), "1 page / No limit" and "Show on <db>";
+  a rollup is three selects (relation, property, calculate), offering only
+  the calculations that fit; a formula is a monospace editor coloured by
+  `@saas/formula`'s tokenizer over a transparent textarea, the properties on
+  the left (click inserts `prop("Name")`), the functions with one-line
+  signatures, and the first row's result under it as you type; an error
+  shows with its column underlined and blocks Done. A rollup's or formula's
+  column menu has "Edit rollup" / "Edit formula".
+- Cells (`components/databases/computed-cells.tsx`): a relation shows its
+  linked rows as quiet chips (three, "+N", "N without access" in faint
+  text, from the query's `relations` and `related`) and edits in a picker
+  over the related database (search, recent rows, "New page in <db>"); a
+  rollup or formula is read-only text in its result's format, faint while
+  stale, with a small warning icon whose title says why it is empty. A
+  formula using now() is evaluated in the browser with the same package.
+  The logic is `lib/database-computed.ts`, tested in jest (15 cases).
+- `POST /databases/{id}/aggregate` (`handlers/aggregate.ts`): `{ viewId |
+  filter, groupByPropertyId, dateUnit, aggregate: { fn, propertyId },
+  limitGroups ≤ 50 }` → `{ groups: [{ key, label, value, count }], total,
+  rowCount, truncated }`, one grouped SQL statement plus one for the total,
+  on the query's filter compiler and index. Grouping by a relation names
+  only rows the caller can read; the rest are one "Without access" group.
+  Read connections may call it. SDK `client.databases.aggregate`.
+- MCP: `add_property` takes relation (`relatedDatabaseId`, `twoWay`),
+  rollup (`relation`, `rollupOf`, `calculate`) and formula (`formula`);
+  `update_row` takes relation values as row ids; computed ones are refused;
+  `get_database` says what each relation links to, each rollup's
+  calculation and each formula's source and result; `query_database`'s
+  filter help names the relation and computed operators; new
+  `aggregate_database` ("how many tasks are open per assignee?"). The
+  manifest test pins 26 tools.
+- An independent review (PR #153) found no injection, leak or XSS; fixed
+  from it, with a test: the "Without access" group counts a row once
+  however many hidden rows it links to (one exact statement), and hidden
+  groups no longer push readable ones out; text groups by its exact value;
+  the picker's "New page" replaces the link of a one-page relation, and a
+  one-page relation linked to a row the caller cannot read says so instead
+  of failing; the rollup dialog resets its property when the relation
+  changes.
+- **Not checked on stage yet** (needs a signed-in browser): making a two-way
+  relation and linking rows with the picker, seeing the links on both
+  databases' row pages; the formula editor's preview and error underline;
+  stale values showing faint. Parity row 38 stays unticked until it is
+  verified on prod.
+
+## KA-5 — as built
+
+- `kp_db_views` takes `timeline` and `gallery` (`VIEW_TYPES`), their config
+  checked in code: timeline `startPropertyId`, `endPropertyId` (a property,
+  or null for the start's own end), `zoom` (week, month, quarter, year),
+  `showTable`; gallery `cardPreview` (cover, content, none), `cardSize`
+  (small, medium, large), `fitImage`. Both keep KD's filter, sorts and
+  visible properties.
+- `POST …/query` with `previews: true` adds each row's `cover` and
+  `preview` (the first image block of its body, from `kp_blocks`).
+- Timeline (`timeline-view.tsx`, logic `lib/database-timeline.ts`, 7
+  tests): a table of titles on the left (a toggle; hidden on a phone), the
+  axis (days, Mondays or months by zoom) with today in the accent, a bar
+  per row; drag a bar to move both dates, an edge to change one; a row
+  with no date waits in "No date" and is dragged onto the axis. The window
+  asks the query for its own days (and 90 before, for long bars).
+- Gallery (`gallery-view.tsx`): cards 180/260/320px wide on a grid that
+  shrinks to one column at 375px; the preview is the cover (a preset
+  gradient, or the file) or the body's first image, `fitImage` contains it;
+  then the title and the visible properties, one line each.
+- The view bar offers Timeline (dates menu: start, end) and Gallery (card
+  menu: preview, size, fit).
+- **Not checked on stage yet** (needs a signed-in browser): a drag holding
+  after reload, the No date tray, the gallery's previews, 375px, dark mode.
+
+## KA-6 — as built
+
+- `kp_db_views` takes `chart` with `chartType` (bar, line, donut, number),
+  `groupByPropertyId` (a property, or created time, created by, title),
+  `dateUnit`, `aggregate` (`{ fn: count | sum | average | min | max,
+  propertyId }`), `orientation` and `sortGroups`, checked in code.
+- The chart view (`chart-view.tsx`) reads KA-4's aggregate route and draws
+  inline SVG from `lib/charts.ts` (nice scale, bars, line points and path,
+  donut arcs with an "Other" past eight, the rows-behind-a-group filter; 7
+  jest tests): bars and points in the accent, donut slices in its tints, the
+  grid in the divider token, a single number in large type. Hover shows a
+  value (`<title>`); clicking a bar, point or slice lists its rows (up to
+  50, with the total) in a dialog. A settings popover in the view bar sets
+  type, group, value, sort, orientation and date bucket.
+- Timing: locally 5,000 rows group by status in one statement, well under a
+  second (`aggregate.test.ts`). On stage,
+  `tests/api-edge/scripts/database-aggregate-timing.mjs` makes a 5,000-row
+  database and times the bar chart's aggregate (limit 1 s); it needs a
+  signed-in token, so it has **not been run yet**.
+- **Not checked on stage yet**: the four charts in light and dark, clicking
+  a bar for its rows. Parity row 39 stays unticked until verified on prod.
+
+## KA-7 — as built
+
+- Migration `450_pages_forms`: `kp_form_links` (slug, organization, view,
+  database, creator, revoked, and the day and its count).
+- A form is a view of type `form` whose `config.form` holds the title,
+  description, questions (`propertyId`, label, help, required), access
+  (members or public), `closedAt` and confirmation, checked in code: a
+  question asks the row's name or a property of an askable type (not
+  rollup, formula, created or edited fields or files); a person or relation
+  only on a members' form.
+- `PUT|DELETE …/views/{view}/form-link` (edit on the database) makes or
+  revokes the public link (24 random url-safe characters); `POST
+  …/views/{view}/submissions` lets a member who can read the database
+  answer (an agent may not); events `database.form.published`,
+  `.unpublished` and `database.row.created` with `via: "form"`.
+- The public side: `apps/api-edge/src/public-forms-facade.ts` answers
+  `GET /v1/public/forms/{slug}` and `POST …/submissions` with no session,
+  reads the body with a 16 KB cap, and forwards to
+  `/v1/internal/pages/forms/{slug}[/submissions]` with `x-internal-caller:
+  api-edge` and `x-client-ip` only; pages-worker answers those paths to
+  api-edge on its internal host alone (404 to anyone else). The family
+  `public_forms` allows 10 a minute per client IP and 120 a minute per form;
+  pages-worker allows 1,000 submissions a form per UTC day (one atomic
+  statement, 429 past it). A revoked link or a closed form answers 410
+  `form_closed`.
+- A submission maps answers to the form's questions only (anything else is
+  ignored), checks each against its property (422
+  `property_type_mismatch`, or `validation_failed` for a missing required
+  answer, before anything is written), makes the row as the form
+  (`created_by` = `view_…`), computes its rollups and formulas, and answers
+  `{ submitted: true }` — never row data (a test sweeps every public answer
+  for titles, values and row ids).
+- The app: the form view (`form-builder.tsx`) edits the questions in one
+  column (up/down, required, label, help, add, remove), sets who can answer,
+  gets and revokes the link, and previews the form, which a member can
+  answer there. `/f/[slug]` (`public-form-screen.tsx`) is the public form:
+  640px column, 30px title, Submit, the confirmation, a faint "Made with
+  Keeper"; no referrer, not indexed. Shared renderer `forms/form-fields.tsx`;
+  logic `lib/database-forms.ts` (5 jest tests).
+- Turnstile (risk KA-E) is not built: the owner has not decided on it, and
+  forms rely on the limits.
+- An independent review of the public route and the internal caller check
+  passed with no blockers (recorded in the PR). Fixed from it, with a test:
+  a form made members-only revokes its link, so making it public again
+  gives a new address and a leaked one never returns; the limiter keys only
+  a 24-character slug. Accepted: a member who can only read a database can
+  add a row through its form (that is what a form is for), and on a
+  members' form can name any `usr_…` id in a person answer, as an editor
+  can; the daily count is taken just before the row is written, so a failed
+  write can use a slot; Turnstile waits for the owner (risk KA-E, now saying
+  so).
+- **Not checked on stage yet** (needs a browser): building a form, opening
+  `/f/<slug>` signed out, submitting it, the row "Created by Form", a burst
+  answered 429, 375px.
+
 ## Departures from the design
 
 - **KA-2: a relation's config also holds `side`** (`forward` owns the
@@ -172,6 +323,26 @@ the code departed from `design.md`.
   language's text limit, rather than failing the formula.
 - **KA-3: percent rollups store a fraction** (0.5 for half); the app formats
   it.
+- **KA-7: a form's config sits under `config.form`**, not at the top of the
+  view config, so its `title` and `description` cannot be mistaken for
+  another view's keys. The row's name is a question (`propertyId: "title"`).
+- **KA-7: the public form page is rendered in the browser**, not on the
+  server for its first paint (KS's `/s/[slug]` precedent has not landed);
+  it is `noindex` and sends no referrer.
+- **KA-7: the members' route needs read on the database**, not edit: a form
+  is how a member who cannot edit the database adds a row to it.
+- **KA-5: the timeline moves by arrows and Today, not by scrolling**; each
+  window asks for its own rows. The zoom buttons sit in the timeline's own
+  row rather than the view bar.
+- **KA-5: timeline rows are one line each** (no lanes), as Notion's
+  timeline table; grouping a timeline by a property is not built.
+- **KA-4: the aggregate route lands with KA-4**, not KA-6, because
+  `aggregate_database` needs it; KA-6 adds the chart view on it. It also
+  takes `dateUnit` (day, week, month, year) for a date group, and answers
+  `count` per group beside the value.
+- **KA-4: the formula editor is a dialog from the column menu**, and the
+  relation picker searches databases through the workspace search (so a
+  database shows once indexed).
 - **KA-1: `empty(x)` is true for empty, `""` and `[]` only**, not for 0 or
   false as in Notion: a zero budget or an unchecked box is a value.
 - **KA-1: `day(d)` is the day of the month** (1–31), and `month(d)` is 1–12.

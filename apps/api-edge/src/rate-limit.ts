@@ -71,7 +71,10 @@ export type RouteFamily =
   | "invitation"
   | "mcp"
   | "mcp_ip"
-  | "oauth";
+  | "oauth"
+  // KA-7: the public form routes, no session: per client IP, and per form.
+  | "public_forms"
+  | "public_page";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -214,6 +217,12 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 120, windowSec: 60 },
     org: { limit: 3000, windowSec: 60 },
   },
+  // KA-7 (design §2): ten a minute from one address; the second bucket is
+  // keyed on the form's slug (the path has no organization), 120 a minute.
+  public_forms: {
+    identity: { limit: 10, windowSec: 60 },
+    org: { limit: 120, windowSec: 60 },
+  },
   // `POST …/pages/{id}/files`: binary file uploads (up to 50 MiB).
   files: {
     identity: { limit: 30, windowSec: 60 },
@@ -248,11 +257,19 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 30, windowSec: 60 },
     org: { limit: 300, windowSec: 60 },
   },
+  // `GET /v1/public/pages/{slug}[/{pageId}]` (KS-9): published pages, read by
+  // anyone. 60 a minute per client IP; the path has no org segment, so only
+  // the IP bucket applies (`org` keeps the table uniform).
+  public_page: {
+    identity: { limit: 60, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
+  },
 };
 
 const KV_PREFIX = "rl:v1";
 const KV_TTL_SECONDS = 600;
 const ORG_PATH_RE = /^\/v1\/organizations\/([^/]+)/;
+const PUBLIC_FORM_SLUG_RE = /^\/v1\/public\/forms\/([A-Za-z0-9_-]{24})(?:\/|$)/;
 
 // Families counted in the durable limiter whatever their method: the OAuth
 // endpoints, and the live socket's upgrade (a GET that starts a session).
@@ -378,6 +395,11 @@ export async function enforceRateLimit(
       key: `${KV_PREFIX}:org:${routeFamily}:${orgId}`,
       limits: config.org,
     });
+  }
+  // KA-7: a public form has no organization in its path; its second bucket is the form.
+  const formSlug = routeFamily === "public_forms" ? PUBLIC_FORM_SLUG_RE.exec(url.pathname)?.[1] : undefined;
+  if (formSlug) {
+    buckets.push({ scope: "org", key: `${KV_PREFIX}:form:${routeFamily}:${formSlug}`, limits: config.org });
   }
   buckets.push({
     scope: "identity",
@@ -701,7 +723,9 @@ async function deriveIdentityKey(
     routeFamily !== "files_read" &&
     routeFamily !== "mcp_ip" &&
     routeFamily !== "oauth" &&
-    routeFamily !== "pages_room_socket"
+    routeFamily !== "pages_room_socket" &&
+    routeFamily !== "public_forms" &&
+    routeFamily !== "public_page"
   ) {
     const auth = request.headers.get("authorization");
     if (auth) {

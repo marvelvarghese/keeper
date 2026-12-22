@@ -15,6 +15,8 @@ export interface BlocksToHtmlOptions {
   pageTitle?: (pageId: string) => string;
   /** Where a `keeper://file/<id>` image or file points, or null to leave it out. */
   fileHref?: (fileId: string) => string | null;
+  /** KS-9: a mention shows only "@", never the person's name (a public page). */
+  anonymousMentions?: boolean;
 }
 
 const FILE_PREFIX = "keeper://file/";
@@ -71,7 +73,9 @@ function inlineHtml(items: readonly MarkdownInlineContent[] | undefined, options
       const href = options.pageHref?.(pageId) ?? null;
       out += href ? `<a href="${escapeHtml(href)}">${title}</a>` : title;
     } else if (item.type === "mention") {
-      out += `<span class="mention">@${escapeHtml(String((item.props as { name?: unknown } | undefined)?.name ?? "someone"))}</span>`;
+      out += options.anonymousMentions
+        ? `<span class="mention">@</span>`
+        : `<span class="mention">@${escapeHtml(String((item.props as { name?: unknown } | undefined)?.name ?? "someone"))}</span>`;
     }
   }
   return out;

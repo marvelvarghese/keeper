@@ -13,7 +13,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // ── The rule ────────────────────────────────────────────────────────────
 
-type Row = { start_id: string; page_id: string; parent_id?: string | null; depth: number; restricted: string | null; principal: string | null; role: string | null };
+type Row = { start_id: string; page_id: string; parent_id?: string | null; trashed_at?: string | null; depth: number; restricted: string | null; principal: string | null; role: string | null };
 
 /** Chain rows for page "c" under "b" under "a", with the given restrictions and grants. */
 function chain(opts: { restricted?: string[]; grants?: Array<[page: string, principal: string, role: string]> }): Row[] {
@@ -85,6 +85,21 @@ describe("the access rule", () => {
     expect(decideAccess(top, ["c"], { subjectId: ME, email: null }, member("edit")).get("c")).toBe("edit");
   });
 
+  test("KS-5: an agent is capped by its connection and confined to its root", () => {
+    const rows = chain({ grants: [["a", ME, "full"]] });
+    const as = (agent: { access: "read" | "write"; rootPageId: string | null }) =>
+      decideAccess(rows, ["c"], { subjectId: ME, email: null }, member("full"), agent).get("c");
+    expect(as({ access: "read", rootPageId: null })).toBe("view");
+    expect(as({ access: "write", rootPageId: null })).toBe("edit");
+    expect(as({ access: "write", rootPageId: "b" })).toBe("edit");
+    expect(as({ access: "write", rootPageId: "elsewhere" })).toBe("none");
+    // A root in the trash closes its whole tree.
+    const trashedRoot = rows.map((r) => (r.page_id === "b" ? { ...r, trashed_at: "2026-12-22" } : r));
+    expect(decideAccess(trashedRoot, ["c"], { subjectId: ME, email: null }, member("full"), { access: "write", rootPageId: "b" }).get("c")).toBe("none");
+    // The member's own access stays the ceiling.
+    expect(decideAccess(chain({ restricted: ["b"] }), ["c"], { subjectId: ME, email: null }, member("full"), { access: "write", rootPageId: null }).get("c")).toBe("none");
+  });
+
   test("an unknown role counts as nothing", () => {
     expect(decide(chain({ restricted: ["c"], grants: [["c", ME, "owner"]] }), member("full"))).toBe("none");
   });
@@ -143,6 +158,7 @@ describe("every page route goes through the access function", () => {
     const comment = await world.call("POST", `/pages/${secret}/comments`, { body: { blockId, body: "hm" } });
     const commentId = comment.body.data.comment.id as string;
     const versions = (await world.call("GET", `/pages/${secret}/versions`)).body.data.versions as Array<{ id: string }>;
+    expect((await world.call("PUT", `/pages/${secret}/template`)).status).toBe(200);
     restrictToOwner(secret);
 
     const prop = database.properties[0].id as string;
@@ -157,7 +173,12 @@ describe("every page route goes through the access function", () => {
       PAGE_BLOCK: [["PATCH", `/pages/${secret}/blocks/${blockId}`, { block: { type: "paragraph", content: "x" } }], ["DELETE", `/pages/${secret}/blocks/${blockId}`]],
       PAGE_SEED: [["POST", `/pages/${secret}/seed`]],
       PAGE_ACCESS: [["GET", `/pages/${secret}/access`]],
+      PAGE_GRANTS: [["PUT", `/pages/${secret}/grants`, { principal: { email: "x@example.com" }, role: "view" }]],
+      PAGE_GRANT: [["DELETE", `/pages/${secret}/grants/grt_00000000000000000000000000000001`]],
+      PAGE_RESTRICTION: [["PUT", `/pages/${secret}/restriction`], ["DELETE", `/pages/${secret}/restriction`]],
+      PAGE_RECLAIM: [["POST", `/pages/${secret}/access/reclaim`]],
       PAGE_EXPORT: [["GET", `/pages/${secret}/export?format=markdown&subtree=1`]],
+      PAGE_PUBLIC_LINK: [["GET", `/pages/${secret}/public-link`], ["PUT", `/pages/${secret}/public-link`], ["DELETE", `/pages/${secret}/public-link`]],
       PAGE_VERSIONS: [["GET", `/pages/${secret}/versions`]],
       PAGE_VERSION: [["GET", `/pages/${secret}/versions/${versions[0]?.id ?? "ver_00000000000000000000000000000000"}`]],
       PAGE_VERSION_RESTORE: [["POST", `/pages/${secret}/versions/${versions[0]?.id ?? "ver_00000000000000000000000000000000"}/restore`]],
@@ -172,13 +193,19 @@ describe("every page route goes through the access function", () => {
       PAGE_FILES: [["POST", `/pages/${secret}/files`]],
       PAGE_BACKLINKS: [["GET", `/pages/${secret}/backlinks`]],
       FAVORITE: [["PUT", `/favorites/${secret}`], ["DELETE", `/favorites/${secret}`]],
+      // KR-7: marking needs edit on the page, a use read on the template.
+      PAGE_TEMPLATE: [["PUT", `/pages/${secret}/template`], ["DELETE", `/pages/${secret}/template`]],
+      TEMPLATE_USE: [["POST", `/templates/${secret}/use`, {}]],
       DATABASE: [["GET", `/databases/${dbId}`]],
       DATABASE_PROPERTIES: [["GET", `/databases/${dbId}/properties`], ["POST", `/databases/${dbId}/properties`, { name: "X", type: "text" }]],
       DATABASE_PROPERTY: [["PATCH", `/databases/${dbId}/properties/${prop}`, { name: "Y" }], ["DELETE", `/databases/${dbId}/properties/${prop}`]],
       DATABASE_VIEWS: [["GET", `/databases/${dbId}/views`], ["POST", `/databases/${dbId}/views`, { name: "V", type: "table" }]],
       DATABASE_VIEW: [["PATCH", `/databases/${dbId}/views/${view}`, { name: "W" }], ["DELETE", `/databases/${dbId}/views/${view}`]],
+      FORM_LINK: [["PUT", `/databases/${dbId}/views/${view}/form-link`], ["DELETE", `/databases/${dbId}/views/${view}/form-link`]],
+      FORM_SUBMISSIONS: [["POST", `/databases/${dbId}/views/${view}/submissions`, { answers: {} }]],
       DATABASE_ROWS: [["POST", `/databases/${dbId}/rows`, { title: "x" }]],
       DATABASE_QUERY: [["POST", `/databases/${dbId}/query`, {}]],
+      DATABASE_AGGREGATE: [["POST", `/databases/${dbId}/aggregate`, { aggregate: { fn: "count" } }]],
     };
 
     // The table covers every page route of the router, method for method.

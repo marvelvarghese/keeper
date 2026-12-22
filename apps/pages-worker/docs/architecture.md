@@ -240,6 +240,57 @@ text "Untitled", so no title from outside it is written. At most 500
 pages and 200 MB of files (413 `export_too_large`). `page.exported` is
 appended. MCP `export_page` asks the same route for one page as the agent.
 
+## Templates (KR-7)
+
+`kp_page_templates` (migration `460_pages_templates`) holds one row per page
+marked as a template; a purge deletes it with the page. The routes are in
+`src/handlers/templates.ts`:
+
+- `PUT` and `DELETE …/pages/{id}/template` mark and unmark a page or a
+  database (not a row). Edit access on the page (`page.update` through the
+  access function); twice is once. `template.marked` and
+  `template.unmarked` are appended only when something changed.
+- `GET …/templates` lists the marked live pages the caller can read (the
+  access function), newest first, at most 200; a confined agent sees only
+  the ones inside its root.
+- `POST …/templates/{id}/use { parentId?, title? }` needs read access on the
+  template (which must be marked) and `page.create` on the parent, or the
+  workspace level at the top; a confined agent needs both inside its root.
+  It copies the template and its live sub-pages the caller can read (a page
+  under one they cannot read is left out with it), at most 200 pages with
+  database rows counted (else 413 `template_too_large`, nothing made),
+  parents first:
+  1. the pages: new ids, titles (the `title` override for the top copy),
+     icons, kinds, sub-pages at their positions under their parent's copy,
+     the top copy last under its parent;
+  2. each database's `kp_databases` row, properties (new ids, option ids
+     kept) and views, their configs moved to the copied properties (visible,
+     sorts, filters, groupBy, dateProperty, widths; a reference to a
+     property not copied is dropped);
+  3. the files the copies show (`keeper://file/<id>` in a document, a file
+     cover, a `files` value): the R2 object and the `kp_files` row are
+     copied, owned by the copy of the page that owned the file, so purging
+     the template never breaks a copy. A file of a page the caller cannot
+     read is not copied and its reference stays;
+  4. covers, then row values (relation, computed and derived types are not
+     copied as values) and relation links whose two rows are both copies,
+     with the link counts recomputed;
+  5. documents: the template page's blocks (`readPageContent`, a copy of the
+     stored state) are rewritten — new block ids; page, database, view and
+     file ids inside the template's subtree moved to the copies' — and
+     written as the copy's FIRST update (`buildAppendBlocksUpdate(null, …)`
+     then `mergeUpdate` at `expectedSeq: 0`), never on a seed. A copy whose
+     template page has no document is seeded at the end (`ensureSeeded`).
+  Links to pages outside the template stay as they are. A relation to a
+  database outside the copy becomes one-way with no links; the reverse side
+  of a relation whose forward side is outside is left out. If anything
+  fails after the top copy exists, the top copy goes to the trash with what
+  was made under it and the answer is 503. `template.used` is appended
+  with the template id, the parent and the number copied.
+
+The use is one request, not a job: 200 pages fit one Worker invocation
+(each copy is a page insert, a merge and a few statements).
+
 ## Audit
 
 `page.created`, `page.moved` (a change of parent — not a rename or a reorder),

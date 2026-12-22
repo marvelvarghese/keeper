@@ -25,6 +25,8 @@ export interface Env {
   IDENTITY_WORKER?: Fetcher;
   /** KC-10: the app's origin, for the links in those emails. */
   APP_ORIGIN?: string;
+  /** KS-7: on stage, a guest's share link comes back in the answer instead of an email. */
+  DEBUG_DELIVERY?: string;
   /** KR-4: one ImportJob Durable Object per import, named by the job's id. */
   IMPORT_JOBS?: DurableObjectNamespace;
 }

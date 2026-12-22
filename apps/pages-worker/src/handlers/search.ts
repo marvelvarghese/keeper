@@ -64,7 +64,9 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
       more = found.value.length === SEARCH_CANDIDATES || used < found.value.length;
       if (!more) break;
     }
-    const body: SearchPagesResponse = { results, nextCursor: more && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
+    // KS-6 (review L3): a page of nothing the caller can open ends the search,
+    // so a cursor never says that hidden pages matched.
+    const body: SearchPagesResponse = { results, nextCursor: more && results.length > 0 && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
     return successResponse(body, requestId);
   });
 }

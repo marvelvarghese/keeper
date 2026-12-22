@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
-import { CREATE_WORKSPACE_PATH, workspaceHomePath } from "@/lib/routes";
+import { CREATE_WORKSPACE_PATH, pagePath, workspaceHomePath } from "@/lib/routes";
 import { useSignOut } from "@/lib/use-account";
 import { workspaceInitial } from "@/lib/workspace";
 import { showsInstallRow } from "@/lib/install";
@@ -41,7 +41,7 @@ export function WorkspaceSquare({ name, className }: { name: string; className?:
  */
 export function WorkspaceSwitcher({ onNavigate }: { onNavigate: (() => void) | undefined }) {
   const router = useRouter();
-  const { workspace, workspaces, user, openSettings } = useFrame();
+  const { workspace, workspaces, guestWorkspaces, user, openSettings } = useFrame();
   const signOut = useSignOut();
   const install = useInstallState();
   const [iosSheet, setIosSheet] = React.useState(false);
@@ -74,6 +74,20 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate: (() => void) | u
             <WorkspaceSquare name={w.name} />
             <span className="min-w-0 flex-1 truncate">{w.name}</span>
             {w.id === workspace.id ? <Check className="!text-foreground" aria-label="Current" /> : null}
+          </DropdownMenuItem>
+        ))}
+        {/* KS-8: workspaces where pages were shared with the person, who is not a member there. */}
+        {guestWorkspaces.length > 0 ? <DropdownMenuLabel>Guest</DropdownMenuLabel> : null}
+        {guestWorkspaces.map((w) => (
+          <DropdownMenuItem
+            key={w.orgId}
+            onSelect={() => {
+              const first = w.pages[0];
+              if (first) go(pagePath(w.slug, first.id));
+            }}
+          >
+            <WorkspaceSquare name={w.name} />
+            <span className="min-w-0 flex-1 truncate">{w.name}</span>
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />

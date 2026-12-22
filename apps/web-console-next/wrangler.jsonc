@@ -11,6 +11,16 @@
   // The product's identity, read per request by src/lib/app-config.ts
   // (saas-console-artifact CA1): a console built from any tree serves the
   // product this file belongs to. The rebrand rewrites these with the rest.
+  // keeper-sharing KS-10: the server-rendered /s/<slug> page reads the public
+  // route through api-edge over a service binding, forwarding the visitor's
+  // address so the edge's per-IP limit counts visitors, not this Worker. One
+  // file deploys every environment (the deploy renames the Worker, it passes
+  // no --env), so both deployed edges are bound and the page picks its own
+  // (src/lib/public-page.ts edgeBindingName).
+  "services": [
+    { "binding": "API_EDGE_STAGE", "service": "keeper-api-edge-stage" },
+    { "binding": "API_EDGE_PROD", "service": "keeper-api-edge-prod" }
+  ],
   "vars": {
     "CONSOLE_PRODUCT_NAME": "memorize",
     "CONSOLE_WORKERS_DEV_SUBDOMAIN": "cookpool",

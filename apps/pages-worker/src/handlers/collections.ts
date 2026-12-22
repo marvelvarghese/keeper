@@ -2,6 +2,7 @@ import type { Uuid } from "@saas/db/ids";
 import { isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { filterReadable } from "../access.js";
+import { sealCursor, unsealCursorParam } from "../cursor-seal.js";
 import { successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
 import { decodeTimeCursor, encodeTimeCursor, parseLimit, parsePageParams } from "../pagination.js";
@@ -29,7 +30,10 @@ export async function handleListTrash(ctx: RouteContext): Promise<Response> {
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
 
-  const paging = parsePageParams(new URL(ctx.request.url), decodeTimeCursor);
+  const url = new URL(ctx.request.url);
+  // KS-6 (review L1): sealed, so it does not name the last trashed page read, which may be hidden.
+  if (!(await unsealCursorParam(ctx.env, orgId, "trash", url))) return validationError(requestId, { cursor: ["Is not a cursor this list issued"] });
+  const paging = parsePageParams(url, decodeTimeCursor);
   if (!paging.ok) return validationError(requestId, { [paging.field]: [paging.reason] });
 
   return withDatabase(bindings.db, requestId, async (repo) => {
@@ -45,7 +49,7 @@ export async function handleListTrash(ctx: RouteContext): Promise<Response> {
     if (!trash.ok) return unavailable(requestId);
 
     const cursor = trash.value.nextCursor
-      ? encodeTimeCursor(trash.value.nextCursor.at, trash.value.nextCursor.id)
+      ? await sealCursor(ctx.env, orgId, "trash", encodeTimeCursor(trash.value.nextCursor.at, trash.value.nextCursor.id))
       : null;
     // KS-4: only pages the caller may open.
     const items = await filterReadable(bindings, actor, orgId, trash.value.items, (p) => p.id, requestId);
