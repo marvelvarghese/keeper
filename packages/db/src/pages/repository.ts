@@ -547,6 +547,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           "kp_blocks",
           "kp_mentions",
           "kp_comments",
+          "kp_inbox_items",
           "kp_page_docs",
           "kp_page_versions",
           "kp_favorites",
@@ -1041,6 +1042,32 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       });
 
       statements.push(...blockInserts);
+      // KC-9: an inbox item for each person newly mentioned in a block, decided
+      // against kp_mentions as stored before this merge (so before the rebuild
+      // below), and at most once per person, block and day.
+      if (input.mentionInbox && input.mentionInbox.length > 0) {
+        const at = input.now.toISOString();
+        const dayAgo = new Date(input.now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+        statements.push({
+          text: `INSERT INTO kp_inbox_items (id, org_id, user_id, kind, page_id, block_id, actor, actor_type, created_at)
+                 SELECT json_extract(j.value, '$.id'), $1, json_extract(j.value, '$.userId'), 'mention', $2,
+                        json_extract(j.value, '$.blockId'), $3, $4, $5
+                 FROM json_each($6) AS j
+                 WHERE NOT EXISTS (
+                   SELECT 1 FROM kp_mentions m
+                   WHERE m.page_id = $2 AND m.org_id = $1 AND m.target_kind = 'user'
+                     AND m.block_id = json_extract(j.value, '$.blockId')
+                     AND m.target_id = json_extract(j.value, '$.userId')
+                 )
+                 AND NOT EXISTS (
+                   SELECT 1 FROM kp_inbox_items i
+                   WHERE i.page_id = $2 AND i.kind = 'mention'
+                     AND i.user_id = json_extract(j.value, '$.userId')
+                     AND i.created_at >= $7
+                 )`,
+          params: [input.orgId, input.pageId, input.actor, input.actorType, at, JSON.stringify(input.mentionInbox), dayAgo],
+        });
+      }
       // KC-8: kp_mentions is rebuilt with kp_blocks, from the same projection.
       // At most a few statements: one row per mention, 500 rows a statement.
       statements.push(
@@ -1091,6 +1118,21 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         };
       } catch {
         return internal("Failed to list page versions");
+      }
+    },
+
+    async listUserMentions(orgId, pageId) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT block_id, target_id FROM kp_mentions WHERE org_id = $1 AND page_id = $2 AND target_kind = 'user'`,
+          [orgId, pageId],
+        );
+        return {
+          ok: true,
+          value: result.rows.map((row) => ({ blockId: String(row.block_id), userId: String(row.target_id) })),
+        };
+      } catch {
+        return internal("Failed to read mentions");
       }
     },
 

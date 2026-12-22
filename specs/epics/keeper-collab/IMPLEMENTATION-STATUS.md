@@ -7,8 +7,8 @@ the code departed from `design.md`.
 |---|---|---|
 | KC1 — the live room | KC-1, KC-2, KC-3 merged; the two-browser check on stage is still to do | #108, #109, #110 |
 | KC2 — history | KC-4, KC-5 merged; the restore-and-back check on stage is still to do | #111, #112 |
-| KC3 — comments and mentions | KC-6, KC-7 merged; KC-8 (mentions) in review; the two-member check on stage is still to do | #113, #114 |
-| KC4 — inbox, email and agent tools | | |
+| KC3 — comments and mentions | KC-6, KC-7, KC-8 merged; the two-member check on stage is still to do | #113, #114, #115 |
+| KC4 — inbox, email and agent tools | KC-9 in review (the inbox) | |
 
 ## KC-1 — as built
 
@@ -156,6 +156,40 @@ Noted, not changed: any commenter can resolve or reopen any thread (design
 - `@` in the editor offers members, then pages by title (SDK
   `pages.searchTitles`); a person is "@Name" in the accent colour. `@` in a
   comment field (`MentionTextarea`) writes `@[usr_…]` / `@[pg_…]`.
+
+## KC-9 — as built
+
+- Migration `350_pages_inbox` (`kp_inbox_items`), `@saas/db/pages`
+  `createInboxRepository`; a purge deletes a page's items.
+- Page mentions: the merge finds the (block, person) pairs that
+  `kp_mentions` does not hold yet, asks the policy engine which of those
+  people may read the page (never the actor; at most 50 a merge), and the
+  batch writes their items — again only where the pair is new against the
+  stored mentions, and not already an item of the last 24 hours — before it
+  rebuilds `kp_mentions`. Every doc write and a restore pass the check; a
+  room's flushes are doc writes, so live edits notify too.
+- Comments: people mentioned (`comment`) and the thread's earlier
+  participants on a reply (`reply`), one item each, never the actor or anyone
+  who cannot read the page.
+- Routes `GET /inbox?filter=`, `PATCH /inbox/{inb}`, `POST /inbox/read-all`
+  (pages-worker, at the edge, SDK `listInbox`, `updateInboxItem`,
+  `readAllInbox`); an agent has no inbox (404).
+- The app: Inbox in the sidebar with the unread count; a panel beside the
+  sidebar (full screen on a phone) with Unread, All and Archived; choosing an
+  item opens the page at `#block-…` (or `#thread-…`, which opens its
+  thread), flashes the block, and marks it read.
+
+### KC-9 — the independent review
+
+Nothing high. Fixed in #116 with tests: (medium) the cap of 50 counted
+people, not items, and the day's dedupe was per block, so pasting a thousand
+blocks that mention someone made a thousand items; now one item per person
+per merge and per page per day. (low) Recipient checks are capped at 50
+before any is asked; items on pages in the trash leave the list and the
+count; an agent no longer notifies the person it acts for. Noted, unchanged:
+each comment that mentions someone is an item (as notifications go); editing
+a comment to add a mention does not notify; a restore that brings mentions
+back notifies after the day's window.
 
 ## Departures from the design
 

@@ -976,3 +976,14 @@ describe("comment routes (KC-6)", () => {
     expect(isPagesRoute(`${base}/comments/cmt_x/y`)).toBe(false);
   });
 });
+
+// KC-9: the inbox goes to pages-worker unchanged.
+describe("inbox routes (KC-9)", () => {
+  const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
+  it("are pages routes", () => {
+    expect(isPagesRoute(`${org}/inbox`)).toBe(true);
+    expect(isPagesRoute(`${org}/inbox/read-all`)).toBe(true);
+    expect(isPagesRoute(`${org}/inbox/inb_0123456789abcdef0123456789abcdef`)).toBe(true);
+    expect(isPagesRoute(`${org}/inbox/x/y`)).toBe(false);
+  });
+});

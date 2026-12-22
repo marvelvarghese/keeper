@@ -21,6 +21,7 @@ import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseVersionPublicId, versionPublicId } from "../ids.js";
 import { decodeTimeCursor, encodeTimeCursor } from "../pagination.js";
 import { roomBroadcast } from "../room-broadcast.js";
+import { mentionRecipients } from "./inbox.js";
 import { pageInTrash, pageNotFound, unavailable, withDatabase, type RouteContext } from "./shared.js";
 import { mergeErrorResponse } from "./doc.js";
 
@@ -132,7 +133,7 @@ export async function handleRestoreVersion(ctx: RouteContext, pageId: Uuid, vers
           via: actor.via,
         },
       },
-      { repo, onApplied: roomBroadcast(ctx) },
+      { repo, onApplied: roomBroadcast(ctx), mentionRecipients: mentionRecipients(ctx, pageId) },
     );
     if (!restored.ok) {
       return restored.error === "page_in_trash" ? pageInTrash(requestId) : mergeErrorResponse(restored.error, requestId);

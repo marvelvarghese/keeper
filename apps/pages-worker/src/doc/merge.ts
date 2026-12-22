@@ -137,6 +137,12 @@ export interface MergeOptions {
    * restore can itself be undone.
    */
   versionReason?: "restore" | undefined;
+  /**
+   * KC-9: given the people this merge newly mentions, answers those who get
+   * an inbox item (not the actor; able to read the page). Without it no
+   * mention items are written.
+   */
+  mentionRecipients?: ((userIds: string[]) => Promise<string[]>) | undefined;
 }
 
 /**
@@ -149,6 +155,52 @@ export interface MergeOptions {
  */
 export function requiredSchemaVersion(blocks: readonly BlockRow[]): number {
   return blocks.some((b) => Array.isArray(b.props?.mentions) && b.props.mentions.length > 0) ? 2 : 1;
+}
+
+/** At most this many people are told of new mentions by one merge. */
+const MAX_MENTION_RECIPIENTS = 50;
+
+/**
+ * KC-9: the (block, person) mentions in `blocks` that kp_mentions does not
+ * hold yet, for the people `recipients` keeps, as inbox items. The batch
+ * checks "new" and "once a day" again, atomically; this read only spares
+ * asking about people who were mentioned already.
+ */
+async function newMentionItems(
+  repo: PagesRepository,
+  orgId: Uuid,
+  pageId: Uuid,
+  blocks: readonly BlockRow[],
+  recipients: (userIds: string[]) => Promise<string[]>,
+): Promise<Array<{ id: string; userId: string; blockId: string }>> {
+  const after: Array<{ blockId: string; userId: string }> = [];
+  for (const block of blocks) {
+    const ids = block.props?.mentions;
+    if (!Array.isArray(ids)) continue;
+    for (const id of ids) if (typeof id === "string" && /^usr_[0-9a-f]{32}$/.test(id)) after.push({ blockId: block.id, userId: id });
+  }
+  if (after.length === 0) return [];
+  const stored = await repo.listUserMentions(orgId, pageId);
+  if (!stored.ok) return [];
+  const before = new Set(stored.value.map((m) => `${m.blockId} ${m.userId}`));
+  const fresh = after.filter((m) => !before.has(`${m.blockId} ${m.userId}`));
+  if (fresh.length === 0) return [];
+  const people = [...new Set(fresh.map((m) => m.userId))].slice(0, MAX_MENTION_RECIPIENTS);
+  let allowed: Set<string>;
+  try {
+    allowed = new Set(await recipients(people));
+  } catch {
+    return [];
+  }
+  // One item per person per merge, on the first block that newly mentions them.
+  const items: Array<{ id: string; userId: string; blockId: string }> = [];
+  const seen = new Set<string>();
+  for (const m of fresh) {
+    if (!allowed.has(m.userId) || seen.has(m.userId)) continue;
+    seen.add(m.userId);
+    items.push({ id: crypto.randomUUID(), userId: m.userId, blockId: m.blockId });
+  }
+  return items;
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -309,10 +361,15 @@ export async function mergeUpdate(
       }
     }
 
+    const mentionInbox = options.mentionRecipients
+      ? await newMentionItems(repo, input.orgId, input.pageId, blocks, options.mentionRecipients)
+      : [];
+
     const saved = await repo.saveDoc({
       orgId: input.orgId,
       pageId: input.pageId,
       expectedSeq: stored.value.seq,
+      ...(mentionInbox.length > 0 ? { mentionInbox } : {}),
       stateB64: bytesToBase64(after),
       blocks,
       actor: effectiveActor,

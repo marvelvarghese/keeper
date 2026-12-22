@@ -51,6 +51,7 @@ import { useDocSync } from "./use-doc-sync";
 import { CommentMargin, CommentMenuItem, ThreadPopover } from "./block-comments";
 import { openCountsByBlock, OPEN_THREAD_EVENT, type OpenThreadDetail } from "@/lib/comments";
 import { useComments } from "@/lib/use-comments";
+import { parseBlockHash } from "@/lib/use-inbox";
 import { useMembers } from "@/lib/use-members";
 import { FlowchartBuilder } from "./flowchart-builder";
 import { EDIT_FLOWCHART_EVENT, type EditFlowchartDetail } from "./mermaid-preview";
@@ -294,6 +295,28 @@ function LoadedEditor({
     };
     window.addEventListener(OPEN_THREAD_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_THREAD_EVENT, onOpen);
+  }, [rootEl]);
+  // KC-9: an inbox item opens the page at `#block-<id>` (or `#thread-<id>`):
+  // scroll to the block, flash it, and open its thread for a comment.
+  React.useEffect(() => {
+    if (!rootEl) return;
+    const go = () => {
+      const target = parseBlockHash(window.location.hash);
+      if (!target) return;
+      const el = rootEl.querySelector<HTMLElement>(`[data-node-type="blockContainer"][data-id="${CSS.escape(target.blockId)}"]`);
+      if (!el) return;
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      el.classList.add("keeper-flash");
+      window.setTimeout(() => el.classList.remove("keeper-flash"), 1600);
+      if (target.thread) setOpenThread({ blockId: target.blockId, startNew: false });
+    };
+    // After the document has drawn.
+    const timer = window.setTimeout(go, 150);
+    window.addEventListener("hashchange", go);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("hashchange", go);
+    };
   }, [rootEl]);
   // KC-3: presence and cursors in the page's live room. One awareness per
   // document; BlockNote writes `user` (name, colour, cursor) into it, and

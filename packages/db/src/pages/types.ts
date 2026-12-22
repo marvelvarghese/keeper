@@ -249,6 +249,16 @@ export interface SaveDocInput {
    * and an existing one keeps its version.
    */
   schemaVersion?: number;
+  /**
+   * KC-9: inbox items for people this merge mentions, each `{ id, userId,
+   * blockId }`, already checked to be able to read the page and not to be
+   * the actor. Written in the batch only where the (block, person) pair is
+   * new against the stored kp_mentions, and the person has no mention item
+   * on this page from the last 24 hours (KC-9 review: per page, not per
+   * block, so pasting many mentions makes one item); `actor` is the item's
+   * actor. At most one entry per person.
+   */
+  mentionInbox?: Array<{ id: string; userId: string; blockId: string }>;
 }
 
 export interface PagesRepository {
@@ -386,6 +396,8 @@ export interface PagesRepository {
     limit: number,
     before?: { createdAt: string; id: string },
   ): Promise<PagesResult<PageVersionSummary[]>>;
+  /** KC-9: the people each block of a page mentions now, as stored in kp_mentions. */
+  listUserMentions(orgId: Uuid, pageId: Uuid): Promise<PagesResult<Array<{ blockId: string; userId: string }>>>;
   /** KC-4: one version with its stored state; not_found when it is not this page's. */
   getPageVersion(
     orgId: Uuid,
