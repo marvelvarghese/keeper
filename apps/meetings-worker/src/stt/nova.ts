@@ -58,6 +58,42 @@ export function speakerKey(speaker: number): string {
   return `s${speaker + 1}`;
 }
 
+const SENTENCE_END_RE = /[.?!。？！]["'”’)]*$/;
+/** How far a change of speaker is moved to meet the end of a sentence. */
+const TURN_SNAP_S = 1.5;
+
+/**
+ * Speakers change where a sentence ends. The multilingual model, used unless
+ * the language is English, gives words times about 0.8 s late and its speakers
+ * right ones, so the last words of a turn go to whoever speaks next
+ * ("…the page for" | "Orunbase? Yes."). A change inside a sentence is moved to
+ * the nearest sentence end close by, later before earlier; one with none
+ * close by is an interruption, and stays. No turn is ever moved away whole.
+ */
+export function snapTurns<T extends { start: number; text: string; speaker: number | null }>(words: readonly T[]): T[] {
+  const out = words.map((word) => ({ ...word }));
+  const ends = (i: number) => SENTENCE_END_RE.test(out[i]!.text);
+  for (let i = 1; i < out.length; i++) {
+    const before = out[i - 1]!.speaker;
+    const after = out[i]!.speaker;
+    if (before === after || before === null || after === null || ends(i - 1)) continue;
+    const at = out[i]!.start;
+    let to = i;
+    while (to < out.length && out[to]!.speaker === after && out[to]!.start - at <= TURN_SNAP_S && !ends(to)) to += 1;
+    if (to + 1 < out.length && out[to]!.speaker === after && out[to + 1]!.speaker === after && ends(to) && out[to]!.start - at <= TURN_SNAP_S) {
+      for (let k = i; k <= to; k++) out[k]!.speaker = before;
+      i = to;
+      continue;
+    }
+    let from = i - 1;
+    while (from >= 0 && out[from]!.speaker === before && at - out[from]!.start <= TURN_SNAP_S && !ends(from)) from -= 1;
+    if (from >= 0 && out[from]!.speaker === before && ends(from) && at - out[from]!.start <= TURN_SNAP_S) {
+      for (let k = from + 1; k < i; k++) out[k]!.speaker = after;
+    }
+  }
+  return out;
+}
+
 function toSegments(words: Word[]): TranscribedSegment[] {
   const groups: Word[][] = [];
   for (const word of words) {
@@ -101,7 +137,7 @@ export function parseNovaOutput(output: unknown): TranscriptionResult {
   if (!channel || !alternative || typeof alternative.transcript !== "string") throw new Error("Nova answered no transcript");
 
   const rawWords = Array.isArray(alternative.words) ? alternative.words : [];
-  const segments = toSegments(rawWords.map(parseWord).filter((word): word is Word => word !== null));
+  const segments = toSegments(snapTurns(rawWords.map(parseWord).filter((word): word is Word => word !== null)));
   const transcript = alternative.transcript.trim();
   if (segments.length === 0 && transcript.length === 0 && rawWords.length > 0) throw new Error("Nova answered no transcript it could place");
   if (segments.length === 0 && transcript.length > 0) {
@@ -118,8 +154,15 @@ export function novaOptions(opts: TranscribeOptions): Record<string, unknown> {
   const inputs: Record<string, unknown> = { smart_format: true, punctuate: true };
   // The primary subtag: Nova refuses the tags it does not list (`es-MX`).
   const primary = opts.language?.split("-")[0]?.toLowerCase();
+  // English is the model's own default, whose word times are right; named or
+  // detected, a language gets the multilingual one (snapTurns).
+  if (primary === "en") return withOptions(inputs, opts);
   if (primary) inputs.language = primary;
   else inputs.detect_language = true;
+  return withOptions(inputs, opts);
+}
+
+function withOptions(inputs: Record<string, unknown>, opts: TranscribeOptions): Record<string, unknown> {
   if (opts.keyterms && opts.keyterms.length > 0) inputs.keyterm = opts.keyterms;
   if (opts.diarize) inputs.diarize = true;
   return inputs;
