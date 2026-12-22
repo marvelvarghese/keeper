@@ -36,6 +36,7 @@ import {
 import { handleGetVersion, handleListVersions, handleRestoreVersion } from "./handlers/versions.js";
 import { handleCreateComment, handleDeleteComment, handleListComments, handleUpdateComment } from "./handlers/comments.js";
 import { handleInbox } from "./handlers/inbox.js";
+import { handleReadablePages } from "./handlers/readable.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
 import { handleResolveEmbed } from "./handlers/embeds.js";
@@ -99,7 +100,6 @@ import {
   handleDeletePage,
   handleGetPage,
   handleListPages,
-  handleReadablePages,
   handleRestorePage,
   handleUpdatePage,
 } from "./handlers/pages.js";
@@ -315,6 +315,8 @@ const FAVORITE: Partial<Record<Method, PageHandler>> = {
 };
 const RECENTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListRecents };
 // KS-2: full-text search, and the pages that link to a page.
+// KG-17: for meetings-worker; not at the edge.
+const READABLE_PAGES: Partial<Record<Method, CollectionHandler>> = { POST: handleReadablePages };
 const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch };
 // KA-3: a formula checked against a database without saving it.
 const FORMULA_CHECK: Partial<Record<Method, CollectionHandler>> = { POST: handleCheckFormula };
@@ -336,7 +338,6 @@ const PAGE_TEMPLATE: Partial<Record<Method, PageHandler>> = { PUT: handleMarkTem
 const TEMPLATES: Partial<Record<Method, CollectionHandler>> = { GET: handleListTemplates };
 const TEMPLATE_USE: Partial<Record<Method, PageHandler>> = { POST: handleUseTemplate };
 // KT-2: which of these pages the caller may read, for meetings-worker (the edge has no such route).
-const READABLE_PAGES: Partial<Record<Method, CollectionHandler>> = { GET: handleReadablePages };
 // KT-2: teamspaces.
 const TEAMSPACES: Partial<Record<Method, CollectionHandler>> = { GET: handleListTeamspaces, POST: handleCreateTeamspace };
 const TEAMSPACE: Partial<Record<Method, TeamspaceHandler>> = { PATCH: handleUpdateTeamspace };
@@ -487,10 +488,10 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "formulas") return first === "check" && second === undefined ? { collection: FORMULA_CHECK } : null;
   if (first !== undefined) return null;
   if (resource === "link-previews") return { collection: LINK_PREVIEWS };
-  if (resource === "readable-pages") return { collection: READABLE_PAGES };
   if (resource === "trash") return { collection: TRASH };
   if (resource === "recents") return { collection: RECENTS };
   if (resource === "reminders") return { collection: REMINDERS };
+  if (resource === "readable-pages") return { collection: READABLE_PAGES };
   if (resource === "search") return { collection: SEARCH };
   if (resource === "shared") return { collection: SHARED };
   if (resource === "restricted-pages") return { collection: RESTRICTED_PAGES };

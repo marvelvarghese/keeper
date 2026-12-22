@@ -310,6 +310,9 @@ what is left with links to the meeting pages. Nothing the member cannot open
 is ever put in the prompt. This needs keeper-sharing (KS) and is last for
 that reason.
 
+As built (KG-17), candidates come from full-text search in the platform
+database, not Vectorize; see the status file's departures.
+
 ## 13. Privacy and consent
 
 - Before the first recording in a workspace, the app shows a notice: some

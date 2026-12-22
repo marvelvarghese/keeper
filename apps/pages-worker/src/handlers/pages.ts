@@ -515,29 +515,6 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
   });
 }
 
-// ── GET /readable-pages?ids= ─────────────────────────────────
-
-const READABLE_IDS_MAX = 100;
-
-/**
- * KT-2: of the page ids given, those the caller may read. meetings-worker asks
- * it for its lists, so a meeting in a restricted page or a private teamspace
- * is listed only to who can open it. An id that is not a page's is left out,
- * like one the caller may not read.
- */
-export async function handleReadablePages(ctx: RouteContext): Promise<Response> {
-  const bindings = requireBindings(ctx.env, ctx.requestId);
-  if (bindings instanceof Response) return bindings;
-  const ids = (new URL(ctx.request.url).searchParams.get("ids") ?? "").split(",").filter((id) => id.length > 0);
-  if (ids.length > READABLE_IDS_MAX) return validationError(ctx.requestId, { ids: [`At most ${READABLE_IDS_MAX}`] });
-  const pages = ids.flatMap((id) => {
-    const uuid = parsePagePublicId(id);
-    return uuid ? [{ id, uuid }] : [];
-  });
-  const readable = await filterReadable(bindings, ctx.actor, ctx.orgId, pages, (p) => p.uuid, ctx.requestId);
-  return successResponse({ pageIds: readable.map((p) => p.id) }, ctx.requestId);
-}
-
 // ── GET /pages/{id} ──────────────────────────────────────────
 
 export async function handleGetPage(ctx: RouteContext, pageId: Uuid): Promise<Response> {

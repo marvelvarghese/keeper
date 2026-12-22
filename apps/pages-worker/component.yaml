@@ -34,7 +34,7 @@ spec:
     - component: identity-worker
     # Its tables come from migration 200_pages_core, which db-migrate applies
     # on the same merge. Declared the way notifications-worker declares it.
-    # Enforced since KT-2: every access check reads what 480_pages_teamspaces
+    # Enforced since KT-2: every access check reads what 490_pages_teamspaces
     # adds, so this Worker must not go live before it.
     - component: db-migrate
       mode: enforced
@@ -139,4 +139,4 @@ spec:
     layer: runtime
     surface: pages
     runtime: cloudflare
-# orun: redeploy KU-2 20261223T140000Z
+# orun: redeploy KG-17 20261223T190000Z

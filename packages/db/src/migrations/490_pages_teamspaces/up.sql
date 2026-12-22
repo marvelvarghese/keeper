@@ -1,4 +1,4 @@
--- 480_pages_teamspaces
+-- 490_pages_teamspaces
 -- Teamspaces (keeper-teams KT-2, design 1.1): Keeper's settings for a
 -- project, and the teamspace each page is in
 -- Bounded context: pages

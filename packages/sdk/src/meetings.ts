@@ -1,5 +1,7 @@
 import {
   MEETING_AUDIO_DURATION_HEADER,
+  type AskMeetingsRequest,
+  type AskMeetingsResponse,
   type CreateMeetingRequest,
   type CreateMeetingResponse,
   type CreateMeetingTemplateRequest,
@@ -134,6 +136,14 @@ export class MeetingsClient {
    */
   day(orgId: string, body: DayRequest, opts: RequestOptions = {}): Promise<DayResponse> {
     return this.transport.request<DayResponse>({ method: "POST", path: `${orgPath(orgId)}/day`, body }, opts);
+  }
+
+  /**
+   * KG-17: ask a question across the meetings the caller can open. The answer
+   * cites them as `[n]`. 503 `llm_not_configured` until the LLM key is set.
+   */
+  ask(orgId: string, body: AskMeetingsRequest, opts: RequestOptions = {}): Promise<AskMeetingsResponse> {
+    return this.transport.request<AskMeetingsResponse>({ method: "POST", path: `${orgPath(orgId)}/meeting-questions`, body }, opts);
   }
 
   list(orgId: string, query: ListMeetingsQuery = {}, opts: RequestOptions = {}): Promise<ListMeetingsResponse> {

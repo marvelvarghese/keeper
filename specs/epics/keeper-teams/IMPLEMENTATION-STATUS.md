@@ -96,12 +96,12 @@ code before its fix.
 | Finding | What was done |
 |---|---|
 | High: a database row could be moved to another section, or detached and left behind when its database went private; the database's queries and the row's page then answered to different people | A row stays in its database (422). A move takes rows by `database_id` too, one detached earlier included, and needs full access on them |
-| High: nothing made the Worker's deploy wait for migration 480, and until it ran every page would answer 404, on which a live room drops unsaved edits | `db-migrate` is an enforced dependency of pages-worker (checked in the plan of a push to main: before, no path to it in stage or prod). An access question the database cannot answer is 503, and a reminder due then is tried again instead of cancelled |
+| High: nothing made the Worker's deploy wait for migration 490, and until it ran every page would answer 404, on which a live room drops unsaved edits | `db-migrate` is an enforced dependency of pages-worker (checked in the plan of a push to main: before, no path to it in stage or prod). An access question the database cannot answer is 503, and a reminder due then is tried again instead of cancelled |
 | Medium: view access to a page was enough to record into, stop, attach or enhance its meeting | Meeting writes need edit on the page; 503 when pages-worker cannot say |
 | Medium: a list rollup showed a private teamspace's row values to everyone who opens the reading database | Rows of a closed or private teamspace are left out of `show_original` and `show_unique` outside it. A move between sections, or a change of access mode, empties those values and computes them again |
 | Medium: page titles of private teamspaces reached workspace owners through the audit log, and webhooks | Events about a page, file, comment or export in a closed or private teamspace carry ids and no words of the page |
 | Low: one change of people could ask up to 20,000 rooms to check again | At most 400 in one request; the rest check within five minutes |
-| Low: migration 480 cannot be run again after failing half way | The recovery is written in the file |
+| Low: migration 490 cannot be run again after failing half way | The recovery is written in the file |
 
 Left as they are, on purpose or for later:
 
