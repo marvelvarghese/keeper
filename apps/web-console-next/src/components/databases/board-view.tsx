@@ -22,6 +22,7 @@ import {
 } from "@/lib/database-board";
 import { OptionChip } from "./cells";
 import type { useDatabaseActions } from "./use-database";
+import { GithubChip } from "./github-chip";
 
 /** A board reads every row (up to this many) so its columns and counts are whole. */
 const BOARD_ROWS_MAX = 1000;
@@ -185,7 +186,7 @@ function Card({
       </span>
       {shown.map((p) => (
         <span key={p.id} className="mt-0.5 block truncate text-xs text-muted-foreground">
-          {formatValue(p, row.values[p.id], people)}
+          {row.github?.[p.id] ? <GithubChip link={row.github[p.id]!} /> : formatValue(p, row.values[p.id], people)}
         </span>
       ))}
     </>

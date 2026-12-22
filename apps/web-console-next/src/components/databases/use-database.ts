@@ -28,6 +28,7 @@ import type {
 import { KeeperError } from "@saas/sdk";
 import { useSession } from "@/lib/session";
 import { useToast } from "@/components/ui/toast";
+import { githubPullRequest } from "@saas/contracts/github";
 
 export const dbKeys = {
   database: (orgId: string, id: string) => ["databases", orgId, id] as const,
@@ -169,14 +170,18 @@ export function useDatabaseActions(orgId: string, databaseId: string) {
         const values = { ...r.values };
         if (value === null) delete values[propertyId];
         else values[propertyId] = value;
-        return { ...r, values };
+        const github = { ...r.github };
+        if (value !== r.values[propertyId]) delete github[propertyId];
+        return { ...r, values, github };
       }),
     onError: (error, _v, undo) => {
       undo?.();
       toast(message(error, "Couldn't save that value"));
     },
     // KA-4: rollups and formulas follow on the server; read them back when the database has any.
-    onSuccess: () => {
+    onSuccess: (_d, { value }) => {
+      // KU-7: GitHub is asked after the write.
+      if (githubPullRequest(value)) for (const ms of [3_000, 10_000]) setTimeout(() => void refreshRows(), ms);
       const db = qc.getQueryData<PublicDatabase>(dbKey);
       if (db?.properties.some((p) => p.type === "rollup" || p.type === "formula" || p.type === "relation")) void qc.invalidateQueries({ queryKey: ["databases", orgId] });
     },
