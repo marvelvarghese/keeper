@@ -1,4 +1,6 @@
 import type {
+  AggregateRequest,
+  AggregateResponse,
   CheckFormulaResponse,
   CreateRelationConfig,
   MyTasksResponse,
@@ -167,6 +169,11 @@ export class DatabasesClient {
     opts: RequestOptions = {},
   ): Promise<RelationRowsResponse> {
     return this.transport.request<RelationRowsResponse>({ method: "POST", path: relPath(orgId, rowId, propertyId), body }, opts);
+  }
+
+  /** POST …/databases/:id/aggregate — rows grouped by a property and counted or summed on the server (KA-4). */
+  aggregate(orgId: string, databaseId: string, body: AggregateRequest, opts: RequestOptions = {}): Promise<AggregateResponse> {
+    return this.transport.request<AggregateResponse>({ method: "POST", path: `${dbPath(orgId, databaseId)}/aggregate`, body }, opts);
   }
 
   /** POST …/formulas/check — what a formula gives on this database, without saving it (KA-3). */

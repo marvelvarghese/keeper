@@ -12,6 +12,8 @@ import { ListView } from "./list-view";
 import { CalendarView } from "./calendar-view";
 import { RowPeek } from "./row-peek";
 import { useDatabase, useDatabaseActions, useRows } from "./use-database";
+import { CellContext, type DatabaseCellContext } from "./computed-cells";
+import type { RelatedRow } from "@saas/contracts/databases";
 
 /** An inline database shows this many rows at a time. */
 const INLINE_ROWS = 10;
@@ -44,6 +46,12 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
   );
   const people = React.useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
   const rows = React.useMemo(() => rowsQ.data?.pages.flatMap((p) => p.rows) ?? [], [rowsQ.data]);
+  // KA-4: what relation and computed cells share.
+  const cellContext = React.useMemo<DatabaseCellContext>(() => {
+    const related = new Map<string, RelatedRow>();
+    for (const page of rowsQ.data?.pages ?? []) for (const [id, r] of Object.entries(page.related ?? {})) related.set(id, r);
+    return { database: database ?? null, related, rows: new Map(rows.map((r) => [r.id, r])), actions, people };
+  }, [rowsQ.data, rows, database, actions, people]);
   const total = rowsQ.data?.pages[0]?.total;
   const loadMore = React.useCallback(() => void rowsQ.fetchNextPage(), [rowsQ]);
 
@@ -73,6 +81,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
   if (!database || !view) return <p className="text-sm text-faint">Loading…</p>;
 
   return (
+    <CellContext.Provider value={cellContext}>
     <section aria-label="Database" className={inline ? "mb-2" : "mb-8"}>
       <ViewBar
         database={database}
@@ -148,5 +157,6 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
         <RowPeek orgId={orgId} slug={slug} databaseId={databaseId} rowId={peek} editable={editable} onClose={closePeek} />
       ) : null}
     </section>
+    </CellContext.Provider>
   );
 }
