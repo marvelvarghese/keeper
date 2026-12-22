@@ -10,7 +10,8 @@
 // POST …/rows is a list of row ids, and means the same as PUT.
 //
 // Who may: reading needs read on the row and its database; linking needs
-// edit on both, and read on every row linked. A row the caller cannot read is
+// edit on the row and its database, and read on every row linked (as in
+// Notion, a link made from the other side shows in that row's cell too). A row the caller cannot read is
 // never named: lists count it as hidden, writes keep its link untouched.
 
 import {
@@ -314,16 +315,19 @@ export async function planLinks(
 
   const current = await allLinks(executor, ctx.orgId, relation, side, rowId);
   const currentIds = current.map((l) => l.id);
-  const readable = await readableRows(ctx, bindings, repo, other, currentIds);
+  // KA-2 review: a link the caller cannot see stays — one to a row they
+  // cannot read, and one to a trashed row (it shows again on restore).
+  const [readable, currentPages] = await Promise.all([readableRows(ctx, bindings, repo, other, currentIds), readPages(executor, ctx.orgId, currentIds)]);
+  const visible = (id: string) => readable.has(id) && currentPages.get(id)?.trashed === false;
   let add: Uuid[];
   let remove: string[];
   if ("replace" in change) {
-    // Readable links are replaced wholesale, so the order given is the order kept.
-    remove = currentIds.filter((id) => readable.has(id));
+    // Visible links are replaced wholesale, so the order given is the order kept.
+    remove = currentIds.filter(visible);
     add = change.replace;
   } else {
     const removing = new Set<string>(change.remove);
-    remove = currentIds.filter((id) => removing.has(id) && readable.has(id));
+    remove = currentIds.filter((id) => removing.has(id) && visible(id));
     add = change.add.filter((id) => !currentIds.includes(id) || removing.has(id));
   }
   const kept = currentIds.filter((id) => !remove.includes(id));
@@ -334,11 +338,32 @@ export async function planLinks(
   if (total > RELATION_LIMITS.linksPerRow) {
     return validationError(ctx.requestId, { targetRowIds: [`A row links to at most ${RELATION_LIMITS.linksPerRow} rows`] });
   }
-  let last = kept.length > 0 ? current.filter((l) => kept.includes(l.id)).reduce((m, l) => (l.position > m ? l.position : m), "") || null : null;
-  const positioned = add.map((id) => {
-    last = keyAfter(last);
-    return { id, position: last };
-  });
+
+  let positioned: Array<{ id: string; position: string }>;
+  if (side === "forward") {
+    let last = kept.length > 0 ? current.filter((l) => kept.includes(l.id)).reduce((m, l) => (l.position > m ? l.position : m), "") || null : null;
+    positioned = add.map((id) => {
+      last = keyAfter(last);
+      return { id, position: last };
+    });
+  } else {
+    // KA-2 review: from the reverse side each source row gains a link, so its
+    // own limit and cap hold, and the link goes after its last one.
+    const newSources = add.filter((id) => !kept.includes(id));
+    const forward = (await createDatabasesRepository(executor).listProperties(ctx.orgId, relation.sourceDatabaseId));
+    if (!forward.ok) return unavailable(ctx.requestId);
+    const forwardProperty = forward.value.find((p) => p.id === relation.forwardId);
+    const max = forwardProperty?.config.limit === "one" ? 1 : RELATION_LIMITS.linksPerRow;
+    const counts = await relations.linkCounts(executor, ctx.orgId, relation, "forward", newSources);
+    const full = newSources.filter((id) => (counts.get(id) ?? 0) + 1 > max);
+    if (full.length > 0) {
+      return validationError(ctx.requestId, {
+        targetRowIds: [max === 1 ? "Those rows link to one row already" : `Those rows link to ${RELATION_LIMITS.linksPerRow} rows already`],
+      });
+    }
+    const lasts = await relations.lastPositions(executor, ctx.orgId, relation.forwardId, add);
+    positioned = add.map((id) => ({ id, position: keyAfter(lasts.get(id) ?? null) }));
+  }
   return { statements: relations.linkStatements(ctx.orgId, relation, side, rowId, { add: positioned, remove }, new Date()) };
 }
 

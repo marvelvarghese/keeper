@@ -82,14 +82,10 @@ export function linkStatements(orgId: string, relation: Relation, side: Relation
   if (change.add.length > 0) {
     const rowExpr = side === "forward" ? "$3" : "json_extract(j.value, '$.id')";
     const targetExpr = side === "forward" ? "json_extract(j.value, '$.id')" : "$3";
-    // A reverse row adding a link appends it at the end of the source row's cell.
-    const positionExpr =
-      side === "forward"
-        ? "json_extract(j.value, '$.pos')"
-        : `COALESCE((SELECT MAX(x.position) FROM kp_row_relations x WHERE x.property_id = $2 AND x.row_id = json_extract(j.value, '$.id')), '') || 'V'`;
+    // The position is the source row's: the caller computes it after that row's last link.
     statements.push({
       text: `INSERT OR IGNORE INTO kp_row_relations (org_id, property_id, row_id, target_row_id, position, created_at)
-             SELECT $1, $2, ${rowExpr}, ${targetExpr}, ${positionExpr}, $5 FROM json_each($4) j`,
+             SELECT $1, $2, ${rowExpr}, ${targetExpr}, json_extract(j.value, '$.pos'), $5 FROM json_each($4) j`,
       params: [orgId, relation.forwardId, rowId, JSON.stringify(change.add.map((a) => ({ id: a.id, pos: a.position }))), now.toISOString()],
     });
   }
@@ -97,6 +93,55 @@ export function linkStatements(orgId: string, relation: Relation, side: Relation
   const otherSide: RelationSide = side === "forward" ? "reverse" : "forward";
   statements.push(...countStatements(orgId, relation, side, [rowId]), ...countStatements(orgId, relation, otherSide, others));
   return statements;
+}
+
+/** The last position of each of these source rows' links, for appending after it. */
+export async function lastPositions(executor: SqlExecutor, orgId: string, forwardId: string, sourceRowIds: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (sourceRowIds.length === 0) return out;
+  const rows = await executor.execute<Record<string, unknown>>(
+    `SELECT row_id, MAX(position) AS position FROM kp_row_relations
+     WHERE org_id = $1 AND property_id = $2 AND row_id IN (SELECT value FROM json_each($3)) GROUP BY row_id`,
+    [orgId, forwardId, JSON.stringify([...new Set(sourceRowIds)])],
+  );
+  for (const r of rows.rows) out.set(String(r.row_id), String(r.position));
+  return out;
+}
+
+/**
+ * For a purge: before the links of the purged pages (`sub`, a CTE the caller
+ * prefixes) go, the counts of the rows that survive them drop by the links
+ * they lose, on both sides, and counts that reach zero go. `$1` is the
+ * organization.
+ */
+export function purgeCountStatements(withSub: string, params: unknown[]): SqlStatement[] {
+  const relationProps = `SELECT id FROM kp_db_properties WHERE org_id = $1 AND type = 'relation'`;
+  const lostForward = `(SELECT COUNT(*) FROM kp_row_relations rr
+      WHERE rr.org_id = $1 AND rr.property_id = kp_row_values.property_id AND rr.row_id = kp_row_values.page_id
+        AND rr.target_row_id IN (SELECT id FROM sub))`;
+  const lostReverse = `(SELECT COUNT(*) FROM kp_row_relations rr JOIN kp_db_properties fp ON fp.id = rr.property_id AND fp.org_id = $1
+      WHERE rr.org_id = $1 AND rr.target_row_id = kp_row_values.page_id AND rr.row_id IN (SELECT id FROM sub)
+        AND json_extract(fp.config, '$.reversePropertyId') = 'prop_' || replace(kp_row_values.property_id, '-', ''))`;
+  return [
+    {
+      text: `${withSub} UPDATE kp_row_values SET sort_num = sort_num - ${lostForward}, value = sort_num - ${lostForward}
+             WHERE org_id = $1 AND page_id NOT IN (SELECT id FROM sub)
+               AND page_id IN (SELECT row_id FROM kp_row_relations WHERE org_id = $1 AND target_row_id IN (SELECT id FROM sub))
+               AND property_id IN (${relationProps})`,
+      params,
+    },
+    {
+      text: `${withSub} UPDATE kp_row_values SET sort_num = sort_num - ${lostReverse}, value = sort_num - ${lostReverse}
+             WHERE org_id = $1 AND page_id NOT IN (SELECT id FROM sub)
+               AND page_id IN (SELECT target_row_id FROM kp_row_relations WHERE org_id = $1 AND row_id IN (SELECT id FROM sub))
+               AND property_id IN (${relationProps} AND json_extract(config, '$.side') = 'reverse')`,
+      params,
+    },
+    {
+      text: `DELETE FROM kp_row_values WHERE org_id = $1 AND sort_num <= 0 AND property_id IN (${relationProps})`,
+      params: [params[0]],
+    },
+  ];
 }
 
 /** A relation property's links, as a property delete removes them. */

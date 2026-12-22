@@ -359,7 +359,7 @@ export const manifest: MigrationManifest = {
       context: "pages",
       path: "390_pages_relations/up.sql",
       checksum:
-        "54e17721f20e5aee5908474049c7c89921a2648e4eaf1708ce19663cf4f3e6dc",
+        "ed4591d3db5b0f44f9f7fa0c71f90abe8a09839ce5abc80fc542a5bd918cbff1",
       description:
         "Relations between database rows (kp_row_relations, with the reverse index), what computed properties read (kp_formula_deps), and computed, stale and error on kp_row_values (keeper-databases-plus KA-2)",
     },

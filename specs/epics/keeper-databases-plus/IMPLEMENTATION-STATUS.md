@@ -71,6 +71,14 @@ the code departed from `design.md`.
 - Deleting the forward property deletes its links and the reverse property;
   deleting the reverse leaves the forward one-way. Purging a row deletes its
   links both ways in the purge batch; trashing keeps them.
+- An independent review (PR #144) found no leak or injection and six
+  should-fixes, all fixed with tests: the limit and the cap now hold for
+  links made from the reverse side; a replace keeps links to trashed rows;
+  a purge lowers the surviving rows' counts on both sides before the links
+  go (and an index on `org_id, row_id` serves it); deleting a two-way
+  relation needs edit on the other database too (else 409); a new row whose
+  links are refused is not made; links added from the reverse side get a
+  real position after the source row's last.
 - The edge forwards `/pages/{id}/relations/{prop}` (GET, PUT, POST);
   `client.databases.relations`, `replaceRelations`, `changeRelations` in the
   SDK. The app knows the three new types by name and icon and leaves them out
@@ -81,12 +89,16 @@ the code departed from `design.md`.
 - **KA-2: a relation's config also holds `side`** (`forward` owns the
   links, `reverse` reads them), and its ids are public (`pg_…`, `prop_…`).
 - **KA-2: the stored count includes links to trashed rows** until they are
-  purged, and a purge does not refresh the other side's counts: the cell and
-  the relations route read the links themselves and skip trashed rows, so
-  only "is empty" and a sort by count can be off for a trashed target. The
-  next link change on that row refreshes it.
-- **KA-2: deleting a forward relation property also deletes its reverse** on
-  the other database, whoever deletes it.
+  purged (purge lowers it): "is empty" and a sort by count treat a link to a
+  trashed row as a link. The cell and the relations route skip it.
+- **KA-2: deleting a forward relation property also deletes its reverse**,
+  so it needs edit on both databases.
+- **KA-2, accepted from the review:** a link made from the reverse side
+  shows in the source row's cell though the caller needs only read on that
+  row (as in Notion); a filter `contains <row id>` naming a row the caller
+  cannot read still matches (the hidden count already says a link exists);
+  the reverse property is named after the source database by default; two
+  concurrent link writes can both pass the limit-one check.
 - **KA-2: no `database.property.created` event**: KD's property routes write
   none, and the relation follows them; KA-3 adds the events for all property
   changes.

@@ -34,6 +34,10 @@ CREATE TABLE IF NOT EXISTS kp_row_relations (
 CREATE INDEX IF NOT EXISTS kp_row_relations_target_idx
   ON kp_row_relations (org_id, target_row_id, property_id);
 
+-- The links a row owns, for a purge that walks rows rather than properties.
+CREATE INDEX IF NOT EXISTS kp_row_relations_row_idx
+  ON kp_row_relations (org_id, row_id);
+
 CREATE TABLE IF NOT EXISTS kp_formula_deps (
   org_id       TEXT NOT NULL,
   property_id  TEXT NOT NULL,

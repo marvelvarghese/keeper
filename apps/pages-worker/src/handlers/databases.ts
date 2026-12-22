@@ -40,6 +40,7 @@ import { createSqlExecutor, executeBatch, type SqlExecutor, type SqlStatement } 
 import { checkValue, createDatabasesRepository, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
+import { atLeast, resolveAccess } from "../access.js";
 import { effectiveActorId, isMethodAllowedForAgent, isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.js";
 import { seedDoc } from "../doc/merge.js";
@@ -482,13 +483,21 @@ export async function handleUpdateProperty(ctx: RouteContext, databaseId: Uuid, 
 
 export function handleDeleteProperty(ctx: RouteContext, databaseId: Uuid, propertyPublic: string): Promise<Response> {
   const propertyId = parsePropertyPublicId(propertyPublic);
-  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor, bindings }) => {
     if (!propertyId) return pageNotFound(ctx.requestId);
     const dbs = createDatabasesRepository(executor);
     const listed = await dbs.listProperties(ctx.orgId, databaseId);
     if (!listed.ok) return unavailable(ctx.requestId);
     const property = listed.value.find((p) => p.id === propertyId);
     const relationDelete = property ? deleteRelationStatements(ctx.orgId, property) : null;
+    const rel = property ? relationOf(property) : null;
+    if (rel && rel.side === "forward" && rel.relation.reverseId) {
+      // KA-2 review: it also removes the reverse property, so edit on that database too.
+      const level = (await resolveAccess(bindings, ctx.actor, ctx.orgId, [rel.relation.targetDatabaseId], ctx.requestId)).get(rel.relation.targetDatabaseId);
+      if (!atLeast(level ?? "none", "edit")) {
+        return errorResponse("conflict", "Deleting this relation also removes it from the related database, which you cannot edit", 409, ctx.requestId);
+      }
+    }
     if (relationDelete) {
       try {
         await executeBatch(executor, relationDelete);
@@ -596,6 +605,15 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
     if (read instanceof Response) return read;
     const writes = read.writes;
 
+    // KA-2 review: links are checked before the row exists, so a refused one makes no row.
+    const rowId = crypto.randomUUID() as Uuid;
+    const linkStatements: SqlStatement[] = [];
+    for (const link of read.links) {
+      const plan = await planLinks(ctx, bindings, repo, executor, link.property, rowId, { replace: link.ids });
+      if (plan instanceof Response) return plan;
+      linkStatements.push(...plan.statements);
+    }
+
     let position: string;
     const afterId = typeof body.afterId === "string" ? parsePagePublicId(body.afterId) : null;
     if (body.afterId !== undefined) {
@@ -611,7 +629,6 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
       if (!last.ok) return unavailable(ctx.requestId);
       position = keyAfter(last.value);
     }
-    const rowId = crypto.randomUUID() as Uuid;
     const created = await repo.createPage({
       id: rowId,
       orgId: ctx.orgId,
@@ -631,12 +648,9 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
       const written = await dbs.writeValues(ctx.orgId, databaseId, rowId, writes);
       if (!written.ok) return unavailable(ctx.requestId);
     }
-    // KA-2: relation values link the new row; a refused link fails the request, the row stays.
-    for (const link of read.links) {
-      const plan = await planLinks(ctx, bindings, repo, executor, link.property, rowId, { replace: link.ids });
-      if (plan instanceof Response) return plan;
+    if (linkStatements.length > 0) {
       try {
-        await executeBatch(executor, plan.statements);
+        await executeBatch(executor, linkStatements);
       } catch {
         return unavailable(ctx.requestId);
       }

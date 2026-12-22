@@ -299,3 +299,93 @@ describe("deleting, trashing and purging", () => {
     expect(titles(await links(rb2, rev.id))).toEqual([]);
   });
 });
+
+// Regressions from the independent review of KA-2 (PR #144).
+describe("review fixes", () => {
+  async function pair(limit?: "one") {
+    const tasks = await createDatabase("Tasks");
+    const projects = await createDatabase("Projects");
+    const made = (await relate(tasks.id, projects.id, { twoWay: true, ...(limit ? { limit } : {}) }, "Project")).body.data as { property: Prop; reverseProperty: Prop };
+    return { tasks, projects, fwd: made.property, rev: made.reverseProperty };
+  }
+
+  test("limit one holds when linking from the reverse side", async () => {
+    const s = await pair("one");
+    const t = await addRow(s.tasks.id, "T");
+    const a = await addRow(s.projects.id, "A");
+    const b = await addRow(s.projects.id, "B");
+    expect((await world.call("POST", `/pages/${a}/relations/${s.rev.id}`, { body: { add: [t] } })).status).toBe(200);
+    expect((await world.call("POST", `/pages/${b}/relations/${s.rev.id}`, { body: { add: [t] } })).status).toBe(422);
+    expect(titles(await links(t, s.fwd.id))).toEqual(["A"]);
+  });
+
+  test("a replace keeps links to trashed rows", async () => {
+    const s = await pair();
+    const t = await addRow(s.tasks.id, "T");
+    const a = await addRow(s.projects.id, "A");
+    const b = await addRow(s.projects.id, "B");
+    await world.call("PUT", `/pages/${t}/relations/${s.fwd.id}`, { body: { targetRowIds: [a, b] } });
+    await world.call("DELETE", `/pages/${b}`);
+    await world.call("PATCH", `/pages/${t}/values`, { body: { [s.fwd.id]: [a] } });
+    await world.call("POST", `/pages/${b}/restore`);
+    // B kept its link; A was replaced, so it now comes after B.
+    expect(titles(await links(t, s.fwd.id))).toEqual(["B", "A"]);
+  });
+
+  test("a purge lowers the counts of the rows that survive it, on both sides", async () => {
+    const s = await pair();
+    const t1 = await addRow(s.tasks.id, "T1");
+    const t2 = await addRow(s.tasks.id, "T2");
+    const a = await addRow(s.projects.id, "A");
+    await world.call("PUT", `/pages/${a}/relations/${s.rev.id}`, { body: { targetRowIds: [t1, t2] } });
+    await world.call("DELETE", `/pages/${t1}`);
+    await world.call("DELETE", `/pages/${t1}?permanent=1`);
+    const q = await query(s.projects.id);
+    expect(q.rows[0]!.relations![s.rev.id]).toEqual({ total: 1, hidden: 0 });
+    await world.call("DELETE", `/pages/${t2}`);
+    await world.call("DELETE", `/pages/${t2}?permanent=1`);
+    const empty = await query(s.projects.id, { filter: { and: [{ property: s.rev.id, op: "is_empty" }] } });
+    expect(empty.rows.map((r) => r.title)).toEqual(["A"]);
+    // The other side: purge the project; a surviving task's count goes too.
+    const t3 = await addRow(s.tasks.id, "T3", { [s.fwd.id]: [a] });
+    await world.call("DELETE", `/pages/${a}`);
+    await world.call("DELETE", `/pages/${a}?permanent=1`);
+    const tq = await query(s.tasks.id, { filter: { and: [{ property: s.fwd.id, op: "is_empty" }] } });
+    expect(tq.rows.map((r) => r.id)).toEqual([t3]);
+    // A count of another property is never touched.
+    expect(world.database.count("kp_row_values", "sort_num < 0")).toBe(0);
+  });
+
+  test("deleting a two-way relation needs edit on the other database too", async () => {
+    const s = await pair();
+    restrictToOwner(s.projects.id);
+    world.database.db
+      .prepare(`INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at)
+                SELECT ?, org_id, id, ?, 'view', ?, '2026-12-22', '2026-12-22' FROM kp_pages WHERE id = ?`)
+      .run(crypto.randomUUID(), BUILDER.subjectId, OWNER.subjectId, pageUuid(s.projects.id));
+    const res = await world.call("DELETE", `/databases/${s.tasks.id}/properties/${s.fwd.id}`, { actor: BUILDER });
+    expect(res.status).toBe(409);
+    expect((await world.call("DELETE", `/databases/${s.tasks.id}/properties/${s.fwd.id}`)).status).toBe(200);
+  });
+
+  test("a new row with a refused link is not made", async () => {
+    const s = await pair();
+    const other = await addRow(s.tasks.id, "Not a project");
+    const before = world.database.count("kp_pages", "kind = 'row'");
+    const res = await world.call("POST", `/databases/${s.tasks.id}/rows`, { body: { title: "X", values: { [s.fwd.id]: [other] } } });
+    expect(res.status).toBe(422);
+    expect(world.database.count("kp_pages", "kind = 'row'")).toBe(before);
+  });
+
+  test("links added from the reverse side keep valid positions after the source row's last", async () => {
+    const s = await pair();
+    const t = await addRow(s.tasks.id, "T");
+    const a = await addRow(s.projects.id, "A");
+    const b = await addRow(s.projects.id, "B");
+    await world.call("PUT", `/pages/${t}/relations/${s.fwd.id}`, { body: { targetRowIds: [a] } });
+    await world.call("POST", `/pages/${b}/relations/${s.rev.id}`, { body: { add: [t] } });
+    expect(titles(await links(t, s.fwd.id))).toEqual(["A", "B"]);
+    const positions = world.database.db.prepare(`SELECT position FROM kp_row_relations ORDER BY position`).all() as Array<{ position: string }>;
+    expect(positions.every((p) => p.position.startsWith("a"))).toBe(true);
+  });
+});
