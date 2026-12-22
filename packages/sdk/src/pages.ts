@@ -14,7 +14,11 @@ import type {
   ListRecentsResponse,
   ListTrashResponse,
   CreateRoomTicketRequest,
+  CommentResponse,
+  CreateCommentRequest,
   GetPageVersionResponse,
+  ListCommentsResponse,
+  UpdateCommentResponse,
   ListPageVersionsResponse,
   MergePageDocRequest,
   PublicPageVersion,
@@ -406,6 +410,68 @@ export class PagesClient {
   ): Promise<RestorePageVersionResponse> {
     return this.transport.request<RestorePageVersionResponse>(
       { method: "POST", path: `${pagePath(orgId, pageId)}/versions/${encodeURIComponent(versionId)}/restore` },
+      opts,
+    );
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/pages/:pageId/comments (KC-6)
+   *
+   * The page's comment threads in the order they were started, each with its
+   * comments in order. `state` is `open` (default), `resolved` or `all`.
+   */
+  listComments(
+    orgId: string,
+    pageId: string,
+    state: "open" | "resolved" | "all" = "open",
+    opts: RequestOptions = {},
+  ): Promise<ListCommentsResponse> {
+    return this.transport.request<ListCommentsResponse>(
+      { method: "GET", path: `${pagePath(orgId, pageId)}/comments`, query: { state } },
+      opts,
+    );
+  }
+
+  /** POST …/comments (KC-6): a new thread on `blockId`, or a reply when `threadId` is given. */
+  addComment(orgId: string, pageId: string, body: CreateCommentRequest, opts: RequestOptions = {}): Promise<CommentResponse> {
+    return this.transport.request<CommentResponse>(
+      { method: "POST", path: `${pagePath(orgId, pageId)}/comments`, body },
+      opts,
+    );
+  }
+
+  /** PATCH …/comments/:commentId (KC-6): new words, by the author only. */
+  editComment(
+    orgId: string,
+    pageId: string,
+    commentId: string,
+    text: string,
+    opts: RequestOptions = {},
+  ): Promise<UpdateCommentResponse> {
+    return this.transport.request<UpdateCommentResponse>(
+      { method: "PATCH", path: `${pagePath(orgId, pageId)}/comments/${encodeURIComponent(commentId)}`, body: { body: text } },
+      opts,
+    );
+  }
+
+  /** PATCH …/comments/:threadId (KC-6): resolve (or, with false, reopen) a thread through its first comment. */
+  resolveComment(
+    orgId: string,
+    pageId: string,
+    threadId: string,
+    resolved = true,
+    opts: RequestOptions = {},
+  ): Promise<UpdateCommentResponse> {
+    return this.transport.request<UpdateCommentResponse>(
+      { method: "PATCH", path: `${pagePath(orgId, pageId)}/comments/${encodeURIComponent(threadId)}`, body: { resolved } },
+      opts,
+    );
+  }
+
+  /** DELETE …/comments/:commentId (KC-6): by its author, or an owner or admin; the comment stays as "deleted". */
+  deleteComment(orgId: string, pageId: string, commentId: string, opts: RequestOptions = {}): Promise<CommentResponse> {
+    return this.transport.request<CommentResponse>(
+      { method: "DELETE", path: `${pagePath(orgId, pageId)}/comments/${encodeURIComponent(commentId)}` },
       opts,
     );
   }

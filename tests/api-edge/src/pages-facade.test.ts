@@ -966,3 +966,13 @@ describe("history routes (KC-4)", () => {
     expect(isPagesRoute(`${base}/versions/ver_x/restore/x`)).toBe(false);
   });
 });
+
+// KC-6: comments go to pages-worker unchanged.
+describe("comment routes (KC-6)", () => {
+  const base = "/v1/organizations/org_0123456789abcdef0123456789abcdef/pages/pg_abcdef0123456789abcdef0123456789";
+  it("are pages routes", () => {
+    expect(isPagesRoute(`${base}/comments`)).toBe(true);
+    expect(isPagesRoute(`${base}/comments/cmt_0123456789abcdef0123456789abcdef`)).toBe(true);
+    expect(isPagesRoute(`${base}/comments/cmt_x/y`)).toBe(false);
+  });
+});

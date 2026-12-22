@@ -90,6 +90,8 @@ export const PAGE_ERROR_CODES = {
   UNSUPPORTED_MEDIA: "unsupported_media",
   /** 404 — a block id that does not exist in the page's document. */
   BLOCK_NOT_FOUND: "block_not_found",
+  /** 404 — a comment id that is not one of this page's (KC-6). */
+  COMMENT_NOT_FOUND: "comment_not_found",
   /** 404 — a version id that is not one of this page's (KC-4). */
   VERSION_NOT_FOUND: "version_not_found",
   /**
@@ -109,6 +111,7 @@ export const PAGE_ACTIONS = [
   "page.update",
   "page.delete",
   "page.purge",
+  "page.comment",
 ] as const;
 
 export type PageAction = (typeof PAGE_ACTIONS)[number];
@@ -356,6 +359,68 @@ export interface RestorePageVersionResponse {
   seq: number;
   /** The restore's own version, or null when the page already held that content. */
   versionId: string | null;
+}
+
+// ── Comments (keeper-collab KC-6) ────────────────────────────
+
+/** Comment bodies are at most this many characters. */
+export const COMMENT_MAX_CHARS = 4000;
+
+export interface PublicComment {
+  /** `cmt_<32 hex>`. */
+  id: string;
+  /** The thread's first comment; equal to `id` for that one. */
+  threadId: string;
+  blockId: string;
+  /** `usr_…` or `agc_…`. */
+  author: string;
+  authorType: "user" | "agent";
+  /** Mentions as `@[usr_…]` and `@[pg_…]`. Empty when deleted. */
+  body: string;
+  createdAt: string;
+  editedAt: string | null;
+  deleted: boolean;
+}
+
+export interface PublicCommentThread {
+  /** The first comment's id. */
+  id: string;
+  blockId: string;
+  resolvedAt: string | null;
+  resolvedBy: string | null;
+  /** How many comments the thread holds; `comments` lists at most the first 100. */
+  commentCount: number;
+  comments: PublicComment[];
+}
+
+/** `GET …/pages/{id}/comments?state=open|resolved|all` (default open). */
+export interface ListCommentsResponse {
+  /** At most 200 threads, oldest first. */
+  threads: PublicCommentThread[];
+  /** How many threads are in that state in all. */
+  threadCount: number;
+  /** More threads exist than were listed. */
+  truncated: boolean;
+}
+
+/** `POST …/pages/{id}/comments`: a new thread on `blockId`, or a reply in `threadId`. */
+export interface CreateCommentRequest {
+  blockId: string;
+  body: string;
+  threadId?: string;
+}
+
+export interface CommentResponse {
+  comment: PublicComment;
+}
+
+/** `PATCH …/pages/{id}/comments/{cmt}`: `body` (the author only), or `resolved` (on a thread's first comment). */
+export type UpdateCommentRequest = { body: string } | { resolved: boolean };
+
+export interface UpdateCommentResponse {
+  comment: PublicComment;
+  /** Present when the request resolved or reopened the thread. */
+  thread?: { id: string; resolvedAt: string | null; resolvedBy: string | null };
 }
 
 // ── The block projection ─────────────────────────────────────

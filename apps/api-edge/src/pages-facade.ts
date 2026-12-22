@@ -23,6 +23,8 @@ const ORG_PAGE_FILES_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/files$`);
 const ORG_PAGE_VERSIONS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/versions$`);
 const ORG_PAGE_VERSION_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/versions\\/[^/]+$`);
 const ORG_PAGE_VERSION_RESTORE_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/versions\\/[^/]+\\/restore$`);
+const ORG_PAGE_COMMENTS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/comments$`);
+const ORG_PAGE_COMMENT_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/comments\\/[^/]+$`);
 const ORG_FILE_ID_RE = new RegExp(`^${ORG}\\/files\\/[^/]+$`);
 const ORG_LINK_PREVIEWS_RE = new RegExp(`^${ORG}\\/link-previews$`);
 const ORG_TRASH_RE = new RegExp(`^${ORG}\\/trash$`);
@@ -45,6 +47,9 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_PAGE_VERSIONS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_PAGE_VERSION_RE, methods: new Set(["GET"]) },
   { pattern: ORG_PAGE_VERSION_RESTORE_RE, methods: new Set(["POST"]) },
+  // KC-6: comments.
+  { pattern: ORG_PAGE_COMMENTS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_PAGE_COMMENT_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_FILE_ID_RE, methods: new Set(["GET"]) },
   { pattern: ORG_LINK_PREVIEWS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_TRASH_RE, methods: new Set(["GET"]) },
