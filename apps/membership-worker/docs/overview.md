@@ -51,3 +51,22 @@ After a change to a teamspace's people, or when someone leaves the workspace,
 it tells pages-worker (`PAGES_WORKER`), which has the live rooms of the
 teamspace's pages check access again. Best effort: every request checks access
 anyway, and a room checks by itself every five minutes.
+
+## Groups (keeper-teams KT-4)
+
+A group is a named set of the workspace's members. A page can be shared with
+one (pages-worker) and one can have a role in a teamspace. What it gives is
+read with who is in it at each request, never copied to its people.
+
+| Route | What | Who |
+|---|---|---|
+| `GET /v1/organizations/{org}/groups`, `GET …/groups/{grp}` | the groups; one with its people | members |
+| `POST …/groups`, `PATCH`/`DELETE …/groups/{grp}` | `{ name, description? }`; 409 `name_taken`, `limit` | owners and admins |
+| `PUT`/`DELETE …/groups/{grp}/members/{usr}` | add a workspace member, or remove them | owners and admins |
+| `PUT`/`DELETE …/projects/{prj}/groups/{grp}` | `{ role }`: the group's role in a teamspace | `teamspace.manage` |
+| `POST /v1/internal/membership/groups/lookup` | pages-worker only: which of these groups exist, and how many people each has | internal |
+
+A group SCIM manages (`managedBy: "scim"`) keeps its name and people from the
+identity provider (409 `managed_by_scim`); what it is given is still set here.
+A group is never a teamspace's last owner. The Worker deploys after
+`db-migrate`: the authorization context reads these tables on every request.
