@@ -25,6 +25,8 @@ describe("query cache keys (qk)", () => {
       "agents",
       "allTeamspaces",
       "apiKeys",
+      "automationRuns",
+      "automations",
       "calendarAccounts",
       "calendarEvents",
       "calendarWeek",
