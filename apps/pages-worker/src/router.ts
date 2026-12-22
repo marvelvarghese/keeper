@@ -37,6 +37,7 @@ import { handleCreateComment, handleDeleteComment, handleListComments, handleUpd
 import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
+import { handleCheckFormula } from "./handlers/computed.js";
 import { handleChangeRelations, handleGetRelations, handleReplaceRelations } from "./handlers/relations.js";
 import {
   handleCreateProperty,
@@ -197,7 +198,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|formulas)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -258,6 +259,8 @@ const FAVORITE: Partial<Record<Method, PageHandler>> = {
 const RECENTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListRecents };
 // KS-2: full-text search, and the pages that link to a page.
 const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch };
+// KA-3: a formula checked against a database without saving it.
+const FORMULA_CHECK: Partial<Record<Method, CollectionHandler>> = { POST: handleCheckFormula };
 const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBacklinks };
 const AGENT_CONNECTIONS: Partial<Record<Method, CollectionHandler>> = {
   GET: handleListAgentConnections,
@@ -349,6 +352,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === undefined) return { agentConnection: { handlers: AGENT_CONNECTION, publicId: first } };
     return null;
   }
+  if (resource === "formulas") return first === "check" && second === undefined ? { collection: FORMULA_CHECK } : null;
   if (first !== undefined) return null;
   if (resource === "link-previews") return { collection: LINK_PREVIEWS };
   if (resource === "trash") return { collection: TRASH };

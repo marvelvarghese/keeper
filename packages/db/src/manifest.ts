@@ -363,5 +363,14 @@ export const manifest: MigrationManifest = {
       description:
         "Relations between database rows (kp_row_relations, with the reverse index), what computed properties read (kp_formula_deps), and computed, stale and error on kp_row_values (keeper-databases-plus KA-2)",
     },
+    {
+      id: "400_pages_computed_stale",
+      context: "pages",
+      path: "400_pages_computed_stale/up.sql",
+      checksum:
+        "789ca3c2e4b795532f160a67496371aab5bacd857a573eb9e0f056bff78d243e",
+      description:
+        "A partial index on kp_row_values for the rows whose rollups and formulas wait to be recomputed (keeper-databases-plus KA-3)",
+    },
   ],
 };
