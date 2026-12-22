@@ -665,6 +665,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           "kp_page_versions",
           "kp_favorites",
           "kp_recents",
+          // KS-9 review: a purged page's public link goes too.
+          "kp_public_links",
         ];
         const statements: SqlStatement[] = dependents.map((table) => ({
           text: `${TRASHED_SUBTREE} DELETE FROM ${table} WHERE page_id IN (SELECT id FROM sub)`,

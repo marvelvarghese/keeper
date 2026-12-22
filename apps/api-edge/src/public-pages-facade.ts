@@ -6,16 +6,21 @@
 // Answered before any session is resolved: no Authorization is read, and no
 // actor header reaches pages-worker (its public branch never reads one
 // either). Rate-limited per client IP in the `public_page` family (60 a
-// minute). Every answer says noindex — the API is never for crawlers; the
-// app's /s page carries the owner's choice — and is kept 60 seconds in the
-// edge's cache, so an unpublished page is gone everywhere within a minute.
+// minute, in each isolate, like the public file downloads). Every answer says
+// noindex — the API is never for crawlers; the app's /s page carries the
+// owner's choice — and a 200 or 404 is kept 60 seconds in the edge's cache
+// only, so an unpublished page is gone everywhere within a minute.
 
 import type { Env } from "./env.js";
 import { errorResponse } from "./http.js";
 import { enforceRateLimit, mergeRateLimitHeaders } from "./rate-limit.js";
 
-const PUBLIC_PAGE_RE = /^\/v1\/public\/pages\/[0-9A-Za-z]{1,64}(?:\/[0-9A-Za-z_]{1,64})?$/;
-const CACHE_SECONDS = 60;
+const PUBLIC_PAGE_RE = /^\/v1\/public\/pages\/[0-9A-Za-z]{22}(?:\/pg_[0-9a-f]{32})?$/;
+// (review) The edge keeps a 200 or 404 for 60 seconds (s-maxage); a visitor's
+// browser keeps nothing, so unpublishing shows within a minute. Anything else
+// (a 429, a 5xx) is not stored anywhere.
+const CACHEABLE = "public, max-age=0, s-maxage=60";
+const NOT_CACHEABLE = "no-store";
 
 export function isPublicPageRoute(pathname: string): boolean {
   return pathname.startsWith("/v1/public/pages/");
@@ -24,7 +29,7 @@ export function isPublicPageRoute(pathname: string): boolean {
 function withPublicHeaders(response: Response): Response {
   const res = new Response(response.body, response);
   res.headers.set("x-robots-tag", "noindex");
-  if (!res.headers.has("cache-control")) res.headers.set("cache-control", `public, max-age=${CACHE_SECONDS}`);
+  res.headers.set("cache-control", res.status === 200 || res.status === 404 ? CACHEABLE : NOT_CACHEABLE);
   return res;
 }
 
@@ -70,7 +75,6 @@ export async function handlePublicPageRoute(
     return mergeRateLimitHeaders(withPublicHeaders(errorResponse("internal_error", "Pages service unavailable", 503, requestId)), rl.headers);
   }
   const res = withPublicHeaders(downstream);
-  res.headers.set("cache-control", `public, max-age=${CACHE_SECONDS}`);
   if (cache && (res.status === 200 || res.status === 404)) {
     await cache.put(cacheKey, res.clone()).catch(() => undefined);
   }

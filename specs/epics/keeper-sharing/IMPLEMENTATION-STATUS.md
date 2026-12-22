@@ -168,6 +168,72 @@ the code departed from `design.md`.
   on one outside access and gets not found. Each tool that names none is
   listed with why, and the test fails if a new tool is in neither list.
 
+## KS-9 — as built
+
+- `GET`, `PUT` and `DELETE …/pages/{id}/public-link`
+  (`apps/pages-worker/src/handlers/public-pages.ts`).
+  - Reading the link needs view.
+  - Publishing and unpublishing need full access, and must come from a
+    member: not a guest, an agent connection or an API key.
+  - Only a page can be published, not a database, a row or a page in the
+    trash.
+  - The slug is 22 base62 characters from 128 random bits (`newPublicSlug`).
+    Publishing again keeps the slug and only changes `indexable`. The events
+    are `page.published` and `page.unpublished`.
+- `GET /v1/public/pages/{slug}` and `…/{slug}/{pageId}` need no session.
+  - pages-worker answers them in a router branch that never reads an actor
+    header.
+  - The published tree is the page plus the live pages of kind `page` below
+    it. A restricted page, and everything under one, is not in it. Neither
+    are databases and rows (`packages/db/src/pages/public-links.ts`).
+  - The answer holds only the title, icon, a preset cover, the HTML, the
+    children, the breadcrumb within the tree, and `indexable`. A test
+    checks that no org id, actor id, member, comment, or page outside the
+    tree appears.
+- `blocksToHtml` (`packages/blocks/src/html.ts`, 16 tests):
+  - It escapes every piece of text and every attribute.
+  - Links keep only http, https and mailto, normalised by the URL parser.
+  - A page link inside the tree becomes `/s/<slug>/<pageId>`. Outside the
+    tree it reads "Page not published".
+  - A mention shows only "@". Files, audio and video render nothing.
+  - An inline database shows its title and "Not published".
+- The edge (`apps/api-edge/src/public-pages-facade.ts`) answers these routes
+  before any session is resolved.
+  - Only the request id and traceparent are forwarded, never credentials or
+    actor headers.
+  - Its paths are strict: a 22-character slug and an optional
+    `pg_<32 hex>`.
+  - The new `public_page` rate family allows 60 a minute per IP and ignores
+    bearer tokens. The 61st request gets 429 (tested).
+  - Every answer carries `X-Robots-Tag: noindex`. A 200 or 404 is kept 60
+    seconds in `caches.default` only (`s-maxage=60`, `max-age=0`).
+- SDK: `client.pages.publicLink`, `publish` and `unpublish`, plus
+  `client.publicPages.get`, which sends no credential (a new `anonymous`
+  request option).
+- **Independent review (required before merge).** It found no high issues.
+  Each finding fixed here has a test that failed before the fix:
+  - **Medium: an inline database block could show a restricted page's
+    title.** This covered a restricted database, or any restricted page
+    named as a database. It now shows the title only of a live,
+    unrestricted database that sits on a published page.
+  - **Low, fixed:**
+    - Browsers no longer keep a copy for another 60 seconds.
+    - A 429 or a 5xx is `no-store`.
+    - A malformed sub-page id never reaches pages-worker.
+    - A purge deletes the page's public link.
+    - A guest with full access cannot publish.
+    - The breadcrumb walk stops on a cycle.
+  - **Accepted:**
+    - The per-IP limit is counted in each isolate, as the public file
+      downloads are, not in the durable limiter.
+    - Restricting a published page leaves it published; the Publish tab says
+      so.
+    - Restoring a trashed published page brings its link back.
+    - Two first publishes at once write two events.
+- **Not done here:** images that are Keeper files are left out of public
+  pages. Design §2.3's `GET /v1/public/files/{slug}/{fileId}` route is not
+  built. Outside http(s) images are kept.
+
 ## KS-6 — as built
 
 - An independent reviewer who wrote none of KS-4 or KS-5 reviewed the access
@@ -261,6 +327,8 @@ the code departed from `design.md`.
   beside the access function, which now decides an agent's scope too; it
   goes once every route reads the scope from the function alone.
 - **KS-4: migration 380.**
+- **KS-9: no public file route yet**, so a published page leaves out
+  pictures stored in Keeper (outside pictures show).
 - **KS-6: the MCP leak test runs at pages-worker** with the tools' own
   requests, not through mcp-worker, whose test package cannot load
   pages-worker's database harness.

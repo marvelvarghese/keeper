@@ -104,7 +104,7 @@ describe("the public route", () => {
     const res = await visit(slug);
     expect(res.status).toBe(200);
     expect(res.headers.get("x-robots-tag")).toBe("noindex");
-    expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=0, s-maxage=60");
     const data = JSON.parse(res.text).data;
     expect(Object.keys(data).sort()).toEqual(["breadcrumb", "children", "html", "indexable", "page", "slug"]);
     expect(Object.keys(data.page).sort()).toEqual(["cover", "icon", "id", "title"]);
@@ -188,5 +188,41 @@ describe("the public route", () => {
     expect((await visit(`${slug}/${dbId}`)).status).toBe(404);
     expect((await visit(`${slug}/${row}`)).status).toBe(404);
     expect(pageUuid(row)).toBeTruthy();
+  });
+});
+
+// ── The independent review of KS-9 ───────────────────────────
+
+describe("KS-9 review", () => {
+  test("an inline database shows no title when it is restricted, and a database block names no other page", async () => {
+    const root = await createPage("Published");
+    const db = (await world.call("POST", "/pages", { body: { kind: "database", title: "Restricted prices", parentId: root } })).body.data.page.id as string;
+    const sibling = await createPage("Restricted sibling", root);
+    await world.call("POST", `/pages/${root}/blocks`, { body: { blocks: [{ type: "database", props: { databaseId: db, viewId: "" } }] } });
+    await world.call("POST", `/pages/${root}/blocks`, { body: { blocks: [{ type: "database", props: { databaseId: sibling, viewId: "" } }] } });
+    await world.call("PUT", `/pages/${db}/restriction`);
+    await world.call("PUT", `/pages/${sibling}/restriction`);
+    const slug = (await publish(root)).body.data.publicLink.slug as string;
+    const res = await visit(slug);
+    expect(res.text).not.toContain("Restricted prices");
+    expect(res.text).not.toContain("Restricted sibling");
+    expect(JSON.parse(res.text).data.html).toContain("Not published");
+  });
+
+  test("a guest holding full access cannot put a workspace page on the web", async () => {
+    const page = await createPage("Shared with a guest");
+    await world.call("PUT", `/pages/${page}/grants`, { body: { principal: { email: "guest@example.com" }, role: "full" } });
+    const asGuest = { actor: { subjectId: "usr_00000000000000000000000000000005", subjectType: "user" as const }, headers: { "x-actor-email": "guest@example.com" } };
+    expect((await world.call("GET", `/pages/${page}`, asGuest)).status).toBe(200);
+    expect((await world.call("PUT", `/pages/${page}/public-link`, asGuest)).status).toBe(403);
+  });
+
+  test("purging a page removes its public link", async () => {
+    const page = await createPage("To purge");
+    await publish(page);
+    await world.call("DELETE", `/pages/${page}`);
+    expect((await world.call("DELETE", `/pages/${page}?permanent=1`)).status).toBe(200);
+    const left = world.database.db.prepare("SELECT COUNT(*) AS n FROM kp_public_links WHERE page_id = ?").get(pageUuid(page)) as { n: number };
+    expect(left.n).toBe(0);
   });
 });

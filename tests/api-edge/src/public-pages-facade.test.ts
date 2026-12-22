@@ -64,7 +64,7 @@ describe("the public page route (KS-9)", () => {
       expect([name, forwarded.get(name)]).toEqual([name, null]);
     }
     expect(res.headers.get("x-robots-tag")).toBe("noindex");
-    expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=0, s-maxage=60");
   });
 
   it("the 61st request in a minute from one address gets 429; another address is unaffected", async () => {
@@ -94,5 +94,46 @@ describe("the public page route (KS-9)", () => {
     const res = await get(`/v1/public/pages/${SLUG}`);
     expect(res.status).toBe(404);
     expect(res.headers.get("x-robots-tag")).toBe("noindex");
+  });
+});
+
+describe("KS-9 review", () => {
+  it("a 429 and a 5xx are never cacheable; a 200 is kept by the edge only", async () => {
+    const { get } = setup(503);
+    const failed = await get(`/v1/public/pages/${SLUG}`);
+    expect(failed.status).toBe(503);
+    expect(failed.headers.get("cache-control")).toBe("no-store");
+    for (let i = 0; i < 59; i += 1) await get(`/v1/public/pages/${SLUG}`);
+    const limited = await get(`/v1/public/pages/${SLUG}`);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("a copy served from the edge's cache does not tell the browser to keep it", async () => {
+    const store = new Map<string, Response>();
+    const cache = {
+      match: async (req: Request) => store.get(req.url)?.clone(),
+      put: async (req: Request, res: Response) => void store.set(req.url, res),
+    };
+    (globalThis as { caches?: unknown }).caches = { default: cache };
+    try {
+      const { pages, get } = setup();
+      await get(`/v1/public/pages/${SLUG}`);
+      const hit = await get(`/v1/public/pages/${SLUG}`);
+      expect(pages.calls).toHaveLength(1);
+      expect(hit.status).toBe(200);
+      expect(hit.headers.get("cache-control")).not.toMatch(/(^|[ ,])max-age=60/);
+    } finally {
+      delete (globalThis as { caches?: unknown }).caches;
+    }
+  });
+
+  it("a sub-page id that is not a page id never reaches pages-worker", async () => {
+    const { pages, get } = setup();
+    for (const sub of ["pg_short", "anything", `pg_${"A".repeat(32)}`]) {
+      expect((await get(`/v1/public/pages/${SLUG}/${sub}`)).status).toBe(404);
+    }
+    expect((await get(`/v1/public/pages/short`)).status).toBe(404);
+    expect(pages.calls).toHaveLength(0);
   });
 });

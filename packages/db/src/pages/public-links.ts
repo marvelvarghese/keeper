@@ -40,6 +40,11 @@ export interface PublicLinksRepository {
   remove(orgId: string, pageId: string): Promise<PagesResult<boolean>>;
   /** The link with this slug, whose page is live. */
   bySlug(slug: string): Promise<PagesResult<PublicLink | null>>;
+  /**
+   * Titles of the live, unrestricted databases among `ids` whose parent is
+   * one of `parents` (an inline database on a published page).
+   */
+  databaseTitles(orgId: string, ids: readonly string[], parents: readonly string[]): Promise<PagesResult<Map<string, string>>>;
   /** The published tree: the page, then its live unrestricted pages below, by depth and position. */
   tree(orgId: string, pageId: string): Promise<PagesResult<PublishedPage[]>>;
 }
@@ -106,6 +111,23 @@ export function createPublicLinksRepository(executor: SqlExecutor): PublicLinksR
         return { ok: true, value: result.rows[0] ? mapLink(result.rows[0]) : null };
       } catch {
         return internal("Failed to read the public link");
+      }
+    },
+
+    async databaseTitles(orgId, ids, parents) {
+      if (ids.length === 0) return { ok: true, value: new Map() };
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT p.id, p.title FROM kp_pages p
+            WHERE p.org_id = $1 AND p.kind = 'database' AND p.trashed_at IS NULL
+              AND p.id IN (SELECT value FROM json_each($2))
+              AND p.parent_id IN (SELECT value FROM json_each($3))
+              AND NOT EXISTS (SELECT 1 FROM kp_page_restrictions r WHERE r.org_id = $1 AND r.page_id = p.id)`,
+          [orgId, JSON.stringify(ids), JSON.stringify(parents)],
+        );
+        return { ok: true, value: new Map(result.rows.map((r) => [String(r.id), String(r.title ?? "")])) };
+      } catch {
+        return internal("Failed to read database titles");
       }
     },
 

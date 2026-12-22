@@ -29,6 +29,7 @@ import {
   type PublishedPage,
 } from "@saas/db/pages";
 import { requireBindings } from "../authz.js";
+import { workspaceAccess } from "../access.js";
 import { readPageContent } from "../doc/merge.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -78,6 +79,9 @@ export async function handlePutPublicLink(ctx: RouteContext, pageId: Uuid): Prom
     return validationError(requestId, { indexable: ["Must be true or false"] });
   const at = await pageAt(ctx, bindings, pageId, "full");
   if (at instanceof Response) return at;
+  // (review) Putting a workspace's page on the web is a member's act, as restricting is.
+  if (!(await workspaceAccess(bindings, actor, orgId, requestId)).member)
+    return errorResponse("forbidden", "Only members of the workspace can publish a page", 403, requestId);
   if (at.page.kind !== "page")
     return validationError(requestId, { page: ["Only a page can be published; databases and rows cannot"] });
   if (at.page.trashedAt) return errorResponse("conflict", "The page is in the trash", 409, requestId);
@@ -118,16 +122,19 @@ export async function handleDeletePublicLink(ctx: RouteContext, pageId: Uuid): P
 
 // ── The public route ─────────────────────────────────────────
 
+// (review) Kept 60 seconds by the edge only (s-maxage); a visitor's browser
+// asks again, so an unpublished page is gone within a minute, not two.
+export const PUBLIC_CACHE_CONTROL = "public, max-age=0, s-maxage=60";
 const PUBLIC_HEADERS = {
   "content-type": "application/json",
   "x-robots-tag": "noindex",
-  "cache-control": "public, max-age=60",
+  "cache-control": PUBLIC_CACHE_CONTROL,
 } as const;
 
 function publicNotFound(requestId: string): Response {
   const res = errorResponse("not_found", "Not found", 404, requestId);
   res.headers.set("x-robots-tag", "noindex");
-  res.headers.set("cache-control", "public, max-age=60");
+  res.headers.set("cache-control", PUBLIC_CACHE_CONTROL);
   return res;
 }
 
@@ -151,6 +158,9 @@ export async function handlePublicPage(env: Env, requestId: string, rest: string
   const slug = parts[0]!;
   const pagePublic = parts.length === 2 ? parts[1]! : null;
   if (!PUBLIC_SLUG_RE.test(slug)) return publicNotFound(requestId);
+  // (review) A malformed sub-page id costs no query.
+  const parsedTarget = pagePublic === null ? null : parsePagePublicId(pagePublic);
+  if (pagePublic !== null && !parsedTarget) return publicNotFound(requestId);
   if (!env.PLATFORM_DB) return unavailable(requestId);
   const executor = createSqlExecutor(env.PLATFORM_DB);
   const links = createPublicLinksRepository(executor);
@@ -162,10 +172,9 @@ export async function handlePublicPage(env: Env, requestId: string, rest: string
   const byId = new Map(tree.value.map((p) => [p.id, p]));
   const rootId = link.value.pageId;
   let targetId: string = rootId;
-  if (pagePublic !== null) {
-    const parsed = parsePagePublicId(pagePublic);
-    if (!parsed || !byId.has(parsed)) return publicNotFound(requestId);
-    targetId = parsed;
+  if (parsedTarget) {
+    if (!byId.has(parsedTarget)) return publicNotFound(requestId);
+    targetId = parsedTarget;
   }
   const target = byId.get(targetId);
   if (!target) return publicNotFound(requestId);
@@ -175,14 +184,17 @@ export async function handlePublicPage(env: Env, requestId: string, rest: string
   if (!content.ok) return unavailable(requestId);
   const blocks = content.value.blocks as MarkdownBlock[];
 
-  // An inline database shows its title only when it sits on a published page.
-  const dbTitles = new Map<string, string>();
-  for (const dbPublic of databaseIds(blocks)) {
-    const dbId = parsePagePublicId(dbPublic);
-    if (!dbId) continue;
-    const db = await repo.getPage(link.value.orgId as Uuid, dbId);
-    if (db.ok && !db.value.trashedAt && db.value.parentId && byId.has(db.value.parentId)) dbTitles.set(dbPublic, db.value.title);
+  // An inline database shows its title only when it is a live, unrestricted
+  // database on a published page (review: never another page's title).
+  const dbPublics = [...databaseIds(blocks)];
+  const dbUuids = new Map<string, string>();
+  for (const dbPublic of dbPublics) {
+    const id = parsePagePublicId(dbPublic);
+    if (id) dbUuids.set(id, dbPublic);
   }
+  const dbRows = await links.databaseTitles(link.value.orgId, [...dbUuids.keys()], [...byId.keys()]);
+  if (!dbRows.ok) return unavailable(requestId);
+  const dbTitles = new Map([...dbRows.value].map(([id, title]) => [dbUuids.get(id)!, title]));
 
   const href = (id: string) => (id === rootId ? `/s/${slug}` : `/s/${slug}/${pagePublicId(id)}`);
   const titles = new Map(tree.value.map((p) => [pagePublicId(p.id), p.title || "Untitled"]));
@@ -196,7 +208,9 @@ export async function handlePublicPage(env: Env, requestId: string, rest: string
   });
 
   const breadcrumb: PublicTreePage[] = [];
-  for (let p = target.parentId ? byId.get(target.parentId) : undefined; p; p = p.parentId ? byId.get(p.parentId) : undefined) {
+  const seen = new Set<string>([target.id]);
+  for (let p = target.parentId ? byId.get(target.parentId) : undefined; p && !seen.has(p.id); p = p.parentId ? byId.get(p.parentId) : undefined) {
+    seen.add(p.id);
     breadcrumb.unshift(treePage(p));
   }
   const body: PublicPageResponse = {
