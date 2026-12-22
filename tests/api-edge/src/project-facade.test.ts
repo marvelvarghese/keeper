@@ -1,13 +1,10 @@
+import { stripJsoncComments } from "./jsonc.js";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isProjectRoute, handleProjectRoute } from "@api-edge/project-facade";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-
-function stripJsoncComments(text: string): string {
-  return text.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
-}
 
 interface FetchCall {
   url: string;

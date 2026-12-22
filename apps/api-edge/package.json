@@ -9,6 +9,7 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
+    "openapi": "node scripts/openapi.mjs",
     "verify-bindings": "node scripts/verify-bindings.mjs",
     "wire:fixture": "node ../../tooling/wire/render.mjs --template wrangler.template.jsonc --out wrangler.jsonc --map wiring.fixture.json"
   },
@@ -17,7 +18,8 @@
     "@saas/eslint-config": "workspace:*",
     "@saas/tsconfig": "workspace:*",
     "typescript": "^5.8.3",
-    "wrangler": "^4.14.4"
+    "wrangler": "^4.14.4",
+    "yaml": "^2.9.1"
   },
   "dependencies": {
     "@saas/contracts": "workspace:*",
