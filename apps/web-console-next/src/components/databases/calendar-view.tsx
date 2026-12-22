@@ -41,7 +41,7 @@ export interface CalendarViewProps {
   view: PublicView;
   editable: boolean;
   actions: ReturnType<typeof useDatabaseActions>;
-  onOpenRow?: (rowId: string) => void;
+  onOpenRow?: ((rowId: string) => void) | undefined;
 }
 
 export function CalendarView({ orgId, slug, database, view, editable, actions, onOpenRow }: CalendarViewProps) {
