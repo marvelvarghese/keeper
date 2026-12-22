@@ -99,7 +99,7 @@ export interface TableViewProps {
   people: ReadonlyMap<string, string>;
   members: ReadonlyArray<{ id: string; name: string }>;
   actions: ReturnType<typeof useDatabaseActions>;
-  onOpenRow?: (rowId: string) => void;
+  onOpenRow?: ((rowId: string) => void) | undefined;
 }
 
 export function TableView(props: TableViewProps) {

@@ -24,7 +24,7 @@
  * stands for (`tests/pages-worker/src/fixtures/schema-shape-v<N>.json`, from
  * `schemaShape`), so a shape change without a bump fails it.
  */
-export const BLOCKS_SCHEMA_VERSION = 2;
+export const BLOCKS_SCHEMA_VERSION = 3;
 
 // Version history: 1 — KB-1's schema. 2 — the `mention` inline type (KC-8).
 
@@ -73,12 +73,27 @@ export const MENTION_INLINE_CONFIG = {
 } as const;
 
 /**
+ * An inline database (keeper-databases KD-10): the database page it shows and
+ * the view it opens on. The database is a child page of the host page and
+ * outlives the block.
+ */
+export const DATABASE_BLOCK_CONFIG = {
+  type: "database",
+  propSchema: {
+    databaseId: { default: "" },
+    viewId: { default: "" },
+  },
+  content: "none",
+} as const;
+
+/**
  * Keeper's own block types, keyed by type. Each editor registers exactly
  * these on top of BlockNote's defaults (with its own render).
  */
 export const KEEPER_CUSTOM_BLOCK_CONFIGS = {
   bookmark: BOOKMARK_BLOCK_CONFIG,
   callout: CALLOUT_BLOCK_CONFIG,
+  database: DATABASE_BLOCK_CONFIG,
 } as const;
 
 /** Keeper's own inline content types, keyed by type. */
@@ -103,6 +118,7 @@ export const KEEPER_BLOCK_TYPES = [
   "callout",
   "checkListItem",
   "codeBlock",
+  "database",
   "divider",
   "file",
   "heading",

@@ -248,6 +248,18 @@ function LoadedPage({
       return null;
     }
   }, [historyClient, qc, historyToast, workspace.id, workspace.slug, page.id]);
+  // KD-10: "Database – inline" makes an inline database inside this page.
+  const onCreateInlineDatabase = React.useCallback(async () => {
+    try {
+      const { page: created } = await historyClient.databases.create(workspace.id, { parentId: page.id, inline: true });
+      const { database } = await historyClient.databases.get(workspace.id, created.id);
+      void qc.invalidateQueries({ queryKey: qk.pages(workspace.id) });
+      return { databaseId: created.id, viewId: database.views[0]?.id ?? "" };
+    } catch {
+      historyToast("Couldn't make a database");
+      return null;
+    }
+  }, [historyClient, qc, historyToast, workspace.id, page.id]);
   const isDatabase = page.kind === "database";
 
   // KG-5: a page that holds a meeting shows the meeting bar and the transcript.
@@ -421,6 +433,7 @@ function LoadedPage({
               onCreateSubpage={onCreateSubpage}
               onSubpageLinked={onSubpageLinked}
               onCreateDatabase={onCreateDatabase}
+              onCreateInlineDatabase={onCreateInlineDatabase}
               handleRef={editorRef}
               onHasText={setHasNotes}
               onPresence={setPresent}

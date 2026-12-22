@@ -13,17 +13,23 @@ import { CalendarView } from "./calendar-view";
 import { RowPeek } from "./row-peek";
 import { useDatabase, useDatabaseActions, useRows } from "./use-database";
 
+/** An inline database shows this many rows at a time. */
+const INLINE_ROWS = 10;
+
 export interface DatabaseViewProps {
   orgId: string;
   slug: string;
   databaseId: string;
   editable: boolean;
+  /** KD-10: shown inside a page: the table capped at ten rows, rows open on their own page. */
+  inline?: boolean;
+  initialViewId?: string | undefined;
 }
 
-export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseViewProps) {
+export function DatabaseView({ orgId, slug, databaseId, editable, inline = false, initialViewId }: DatabaseViewProps) {
   const db = useDatabase(orgId, databaseId);
   const database = db.data;
-  const [viewId, setViewId] = React.useState<string | undefined>(undefined);
+  const [viewId, setViewId] = React.useState<string | undefined>(initialViewId);
   const view = database?.views.find((v) => v.id === viewId) ?? database?.views[0];
   // A calendar asks for its own months.
   const rowsQ = useRows(orgId, databaseId, view?.id, view?.type !== "calendar");
@@ -56,14 +62,18 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
     },
     [router, pathname, search],
   );
-  const openRow = React.useCallback((rowId: string) => setPeek(rowId), [setPeek]);
+  const openRowInPeek = React.useCallback((rowId: string) => setPeek(rowId), [setPeek]);
+  // Inside a page, a row opens on its own page: the host page may hold several databases.
+  const openRow = inline ? undefined : openRowInPeek;
+  const [shown, setShown] = React.useState(INLINE_ROWS);
+  const shownRows = inline ? rows.slice(0, shown) : rows;
   const closePeek = React.useCallback(() => setPeek(null), [setPeek]);
 
   if (db.isError) return <p className="text-sm text-faint">Couldn&apos;t load this database.</p>;
   if (!database || !view) return <p className="text-sm text-faint">Loading…</p>;
 
   return (
-    <section aria-label="Database" className="mb-8">
+    <section aria-label="Database" className={inline ? "mb-2" : "mb-8"}>
       <ViewBar
         database={database}
         view={view}
@@ -96,7 +106,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
           slug={slug}
           database={database}
           view={view}
-          rows={rows}
+          rows={shownRows}
           loading={rowsQ.isLoading}
           hasMore={rowsQ.hasNextPage}
           loadingMore={rowsQ.isFetchingNextPage}
@@ -112,7 +122,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
           slug={slug}
           database={database}
           view={view}
-          rows={rows}
+          rows={shownRows}
           total={total}
           loading={rowsQ.isLoading}
           hasMore={rowsQ.hasNextPage}
@@ -125,7 +135,16 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
           onOpenRow={openRow}
         />
       )}
-      {peek && /^pg_[0-9a-f]{32}$/.test(peek) ? (
+      {inline && rows.length > shown ? (
+        <button
+          type="button"
+          onClick={() => setShown((n) => n + INLINE_ROWS)}
+          className="mt-1 h-7 rounded-sm px-2 text-sm text-muted-foreground hover:bg-hover hover:text-foreground"
+        >
+          Load more
+        </button>
+      ) : null}
+      {!inline && peek && /^pg_[0-9a-f]{32}$/.test(peek) ? (
         <RowPeek orgId={orgId} slug={slug} databaseId={databaseId} rowId={peek} editable={editable} onClose={closePeek} />
       ) : null}
     </section>

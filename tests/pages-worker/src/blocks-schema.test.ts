@@ -164,6 +164,7 @@ describe("one editor schema (KB-1)", () => {
       { type: "file", props: { url: "https://example.com/a.pdf", name: "a.pdf" } },
       { type: "callout", props: { emoji: "🚀", backgroundColor: "blue" }, content: "Callout" },
       { type: "bookmark", props: { url: "https://example.com", title: "Example", siteName: "Example" } },
+      { type: "database", props: { databaseId: "pg_33333333333333333333333333333333", viewId: "view_44444444444444444444444444444444" } },
     ];
 
     const doc = new Y.Doc();
