@@ -85,7 +85,30 @@ spec:
     typecheckCommand: pnpm exec turbo run typecheck --filter=@saas/sync-worker
     dryRunCommand: pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --env prod
     deployCommand: pnpm exec wrangler deploy --config wrangler.jsonc --env prod
-    preDeployCommand: "echo 'No pre-deploy step configured.'"
+    # KC-2: ROOM_TICKET_SECRET, the key that signs room tickets, has one owner:
+    # this step. It is generated once per environment when the Worker has
+    # none, never read back, never logged, and never overwritten — a failed
+    # list stops the deploy instead of being taken for "absent". Only the
+    # environment being deployed is touched (ORUN_ENVIRONMENT; both when a
+    # run does not say).
+    preDeployCommand: |
+      set -eu
+      case "${ORUN_ENVIRONMENT:-}" in
+        stage|prod) envs="$ORUN_ENVIRONMENT" ;;
+        *) envs="stage prod" ;;
+      esac
+      for e in $envs; do
+        if ! list=$(pnpm exec wrangler secret list --config wrangler.jsonc --env "$e"); then
+          echo "Could not list sync-worker secrets for env $e; not touching ROOM_TICKET_SECRET" >&2
+          exit 1
+        fi
+        if printf '%s' "$list" | grep -q '"ROOM_TICKET_SECRET"'; then
+          echo "ROOM_TICKET_SECRET already present for env $e"
+        else
+          echo "Provisioning ROOM_TICKET_SECRET for env $e"
+          openssl rand -hex 32 | pnpm exec wrangler secret put ROOM_TICKET_SECRET --config wrangler.jsonc --env "$e"
+        fi
+      done
     migrationCommand: "echo 'No migrations configured.'"
     smokeCommand: "echo 'No smoke test configured.'"
   labels:

@@ -63,6 +63,46 @@ export async function loadDoc(pages: Fetcher, org: string, page: string, actor: 
   }
 }
 
+export type AccessResult =
+  | { kind: "ok"; write: boolean }
+  /** 404: the person cannot read the page, or it is not there. */
+  | { kind: "forbidden" }
+  | { kind: "unavailable" };
+
+/** KC-2: what the person may do with the page (pages-worker's GET …/access), for their ticket. */
+export async function pageAccess(
+  pages: Fetcher,
+  org: string,
+  page: string,
+  actor: RoomActor,
+  requestId: string,
+): Promise<AccessResult> {
+  const url = docUrl(org, page).replace(/\/doc$/, "/access");
+  const h = headers(actor, false);
+  h.set("x-request-id", requestId);
+  let response: Response;
+  try {
+    response = await pages.fetch(url, { method: "GET", headers: h });
+  } catch {
+    return { kind: "unavailable" };
+  }
+  if (response.status === 404) {
+    await response.body?.cancel().catch(() => undefined);
+    return { kind: "forbidden" };
+  }
+  if (response.status !== 200) {
+    await response.body?.cancel().catch(() => undefined);
+    return { kind: "unavailable" };
+  }
+  try {
+    const parsed = (await response.json()) as { data?: { read?: unknown; write?: unknown } };
+    if (parsed.data?.read !== true) return { kind: "forbidden" };
+    return { kind: "ok", write: parsed.data.write === true };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
 export type FlushOutcome =
   /** Merged. `update` is what the room lacks, when it sent its state vector. */
   | { kind: "saved"; update: string | null }

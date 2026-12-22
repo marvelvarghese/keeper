@@ -18,6 +18,8 @@ export interface RouteContext {
   actor: ActorContext;
   /** The organization from the path, decoded to its UUID. */
   orgId: Uuid;
+  /** The request's execution context, for work that outlives the answer (KC-2's room broadcast). */
+  execution?: ExecutionContext | undefined;
 }
 
 /**

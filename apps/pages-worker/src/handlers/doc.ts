@@ -20,6 +20,7 @@ import {
 } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { versionPublicId } from "../ids.js";
+import { roomBroadcast } from "../room-broadcast.js";
 import { toPublicBlock } from "../present.js";
 import {
   pageInTrash,
@@ -105,6 +106,34 @@ export async function handleGetDoc(ctx: RouteContext, pageId: Uuid): Promise<Res
   });
 }
 
+// ── GET /pages/{id}/access ───────────────────────────────────
+
+/**
+ * KC-2: what the actor may do with the page, for sync-worker's room ticket.
+ * 404 when the actor may not read it (as every page route answers), else
+ * `{ read: true, write }`, where write is page.update and, for a page in the
+ * trash, false: the room must not take edits the merge would refuse.
+ */
+export async function handleGetAccess(ctx: RouteContext, pageId: Uuid): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  return withDatabase(bindings.db, requestId, async (repo) => {
+    const [canRead, canUpdate, inScope, page] = await Promise.all([
+      isAllowed(bindings, actor, orgId, "page.read", requestId, pageId),
+      isAllowed(bindings, actor, orgId, "page.update", requestId, pageId),
+      isPageAllowedForAgent(repo, orgId, actor, pageId),
+      repo.getPage(orgId, pageId),
+    ]);
+    if (!canRead || !inScope) return denied(requestId);
+    if (!page.ok) return page.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
+    const agentMayWrite = !actor.agent || actor.agent.access === "write";
+    const write = canUpdate && agentMayWrite && !page.value.trashedAt;
+    return successResponse({ read: true, write }, requestId);
+  });
+}
+
 // ── POST /pages/{id}/doc — the merge ─────────────────────────
 
 export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<Response> {
@@ -163,7 +192,7 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
     const merged = await mergeUpdate(
       executor,
       { orgId, pageId, update, stateVector, actor: mergeActor, clientSchemaVersion },
-      { repo },
+      { repo, onApplied: roomBroadcast(ctx) },
     );
     if (!merged.ok) {
       const details =
@@ -339,7 +368,7 @@ export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promi
     const res = await appendBlocks(
       executor,
       { orgId, pageId, blocks: body.blocks as PageBlockInput[], afterBlockId, replaceBlockIds, actor: mergeActor },
-      { repo },
+      { repo, onApplied: roomBroadcast(ctx) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     const versionId = res.value.versionId ? versionPublicId(res.value.versionId) : null;
@@ -382,7 +411,7 @@ export async function handleUpdateBlock(
     const res = await replaceBlock(
       executor,
       { orgId, pageId, blockId, block: read.value.block as PageBlockInput, actor: mergeActor },
-      { repo },
+      { repo, onApplied: roomBroadcast(ctx) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     return successResponse({ seq: res.value.seq }, requestId);
@@ -410,7 +439,11 @@ export async function handleDeleteBlock(
       agentConnectionId: actor.agent?.connectionId,
       via: actor.via,
     };
-    const res = await deleteBlock(executor, { orgId, pageId, blockId, actor: mergeActor }, { repo });
+    const res = await deleteBlock(
+      executor,
+      { orgId, pageId, blockId, actor: mergeActor },
+      { repo, onApplied: roomBroadcast(ctx) },
+    );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     return successResponse({ seq: res.value.seq }, requestId);
   });

@@ -8,6 +8,7 @@ import { isOrgRoute, handleOrgRoute } from "./org-facade";
 import { isProjectRoute, handleProjectRoute } from "./project-facade";
 import { isPagesRoute, handlePagesRoute } from "./pages-facade";
 import { isMeetingsRoute, handleMeetingsRoute } from "./meetings-facade";
+import { isRoomSocketRoute, handleRoomSocket, isRoomTicketRoute, handleRoomTicket } from "./room-facade";
 import {
   isMcpRoute,
   handleMcpRoute,
@@ -51,6 +52,13 @@ export default {
       return handleMcpRoute(request, env, requestId, url.pathname);
     }
 
+    // KC-2: a page's live room. The WebSocket upgrade is dispatched before the
+    // preflight and answered as sync-worker answered it — never rebuilt, so
+    // its socket survives, and without CORS (src/room-facade.ts).
+    if (isRoomSocketRoute(url.pathname)) {
+      return handleRoomSocket(request, env, requestId);
+    }
+
     const preflight = handlePreflight(request, env);
     if (preflight) return preflight;
 
@@ -92,6 +100,9 @@ export default {
       response = await handleBillingRoute(request, env, requestId, url.pathname);
     } else if (isProjectRoute(url.pathname)) {
       response = await handleProjectRoute(request, env, requestId, url.pathname);
+    } else if (isRoomTicketRoute(url.pathname)) {
+      // KC-2: a single-use ticket for the page's live room (sync-worker).
+      response = await handleRoomTicket(request, env, requestId, url.pathname);
     } else if (isPagesRoute(url.pathname)) {
       // Pages, documents, trash, favorites and recents (pages-worker). Never
       // Solo-suppressed: the notes are the product in either profile.

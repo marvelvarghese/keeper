@@ -51,6 +51,7 @@ spec:
     - component: pages-worker
     - component: mcp-worker
     - component: meetings-worker
+    - component: sync-worker
     - component: policy-worker
       mode: enforced
       modeRules:

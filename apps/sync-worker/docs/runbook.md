@@ -7,10 +7,15 @@ Merges to `main` converge automatically: CI plans changed components
 namespace is created by the `v1` migration in `wrangler.template.jsonc`, in
 every environment. No secret, no D1, KV or R2.
 
-From KC-2, `api-edge` and `pages-worker` bind to it (`SYNC_WORKER`). This
-worker must be deployed before that merge: a binding to a missing Worker fails
-the deploy, and policy-worker's placeholder (`tooling/deploy/fleet-stubs.mjs`)
-would carry no Durable Object.
+`api-edge` and `pages-worker` bind to it (`SYNC_WORKER`, KC-2); it was
+deployed by an earlier merge (KC-1), since a binding to a missing Worker fails
+the deploy and policy-worker's placeholder (`tooling/deploy/fleet-stubs.mjs`)
+would carry no Durable Object. Its pre-deploy step generates
+`ROOM_TICKET_SECRET` in stage and prod when the Worker has none.
+
+To rotate the ticket key: `wrangler secret put ROOM_TICKET_SECRET --env <env>`
+with a new random value. Tickets in flight (60 s) stop working; open sockets
+are not affected; apps ask for a new ticket on their next reconnect.
 
 ## Rollback
 

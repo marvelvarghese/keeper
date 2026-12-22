@@ -64,6 +64,8 @@ export type RouteFamily =
   | "meetings_audio"
   | "meetings_enhance"
   | "meetings_live"
+  | "pages_room"
+  | "pages_room_socket"
   | "files"
   | "files_read"
   | "invitation"
@@ -193,6 +195,25 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 10, windowSec: 60 },
     org: { limit: 200, windowSec: 60 },
   },
+  // `POST …/pages/{id}/room-ticket` (KC-2): one ticket per socket the app
+  // opens — on opening a page, and on each reconnect (1 s, 2 s, 4 s … 30 s).
+  // 60 a minute per token is a person flicking through pages in a few tabs
+  // with reconnects; the org bucket is 1200, twenty people at that rate.
+  pages_room: {
+    identity: { limit: 60, windowSec: 60 },
+    org: { limit: 1200, windowSec: 60 },
+  },
+  // `GET …/pages/{id}/room?ticket=` with `Upgrade: websocket` (KC-2): the
+  // upgrade carries no bearer (the ticket is the credential), so it is keyed
+  // on the client IP, counted once per upgrade, never per frame, in the
+  // durable limiter (DURABLE_FAMILIES): each upgrade holds a room's socket.
+  // 120 a minute per IP: an office behind one address opening pages. No org
+  // bucket (NO_ORG_BUCKET_FAMILIES): the org in the path is not yet checked,
+  // so anyone could otherwise fill an org's bucket; `org` keeps the table uniform.
+  pages_room_socket: {
+    identity: { limit: 120, windowSec: 60 },
+    org: { limit: 3000, windowSec: 60 },
+  },
   // `POST …/pages/{id}/files`: binary file uploads (up to 50 MiB).
   files: {
     identity: { limit: 30, windowSec: 60 },
@@ -235,7 +256,10 @@ const ORG_PATH_RE = /^\/v1\/organizations\/([^/]+)/;
 
 // Families counted in the durable limiter whatever their method: the OAuth
 // endpoints, and the live socket's upgrade (a GET that starts a session).
-const DURABLE_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["oauth", "meetings_live"]);
+/** Families counted on the client IP alone, with no per-organization bucket (the org in their path is unauthenticated). */
+const NO_ORG_BUCKET_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["pages_room_socket"]);
+
+const DURABLE_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["oauth", "meetings_live", "pages_room_socket"]);
 
 // PERF5 Stage A: only mutating methods pay the durable cross-isolate KV
 // limiter. Safe reads use the in-isolate limiter below. Mirrors the
@@ -345,7 +369,10 @@ export async function enforceRateLimit(
     key: string;
     limits: BucketLimits;
   }> = [];
-  if (orgId) {
+  // KC-2 review: an unauthenticated family keyed on a path segment anyone can
+  // write must not have an org bucket, or a few IPs could use up an org's
+  // share for every member. Its IP bucket is the only one.
+  if (orgId && !NO_ORG_BUCKET_FAMILIES.has(routeFamily)) {
     buckets.push({
       scope: "org",
       key: `${KV_PREFIX}:org:${routeFamily}:${orgId}`,
@@ -670,7 +697,12 @@ async function deriveIdentityKey(
   // IP-only families (public signed file downloads and the companion `/mcp`
   // per-IP guard) ignore Authorization so a caller cannot rotate arbitrary
   // Bearer headers to bypass the IP limit.
-  if (routeFamily !== "files_read" && routeFamily !== "mcp_ip" && routeFamily !== "oauth") {
+  if (
+    routeFamily !== "files_read" &&
+    routeFamily !== "mcp_ip" &&
+    routeFamily !== "oauth" &&
+    routeFamily !== "pages_room_socket"
+  ) {
     const auth = request.headers.get("authorization");
     if (auth) {
       const m = /^Bearer\s+(\S+)$/i.exec(auth.trim());

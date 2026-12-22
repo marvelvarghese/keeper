@@ -53,6 +53,9 @@ export const ROOM_HEADERS = {
   write: "x-room-write",
   /** The app's editor schema version (KB-1). */
   schemaVersion: "x-room-schema-version",
+  /** KC-2: the ticket's nonce and expiry (ms): a ticket opens one socket. */
+  nonce: "x-room-nonce",
+  ticketExpires: "x-room-ticket-expires",
 } as const;
 
 /** The host of the worker's calls to the object. */
@@ -62,6 +65,10 @@ export const ROOM_HOST = "https://page-room.internal";
 export const FLUSH_DELAY_MS = 2_000;
 /** The longest wait between flush attempts while pages-worker is failing. */
 export const MAX_BACKOFF_MS = 60_000;
+/** KC-2: how long an agent shows in the room's awareness after it writes. */
+export const AGENT_PRESENCE_MS = 5_000;
+/** The colour an agent's presence carries (the app draws its own for people). */
+export const AGENT_COLOUR = "#6b7280";
 
 /** A room's Durable Object name: the organization and page, as the public ids the routes carry. */
 export function roomName(orgPublicId: string, pagePublicId: string): string {
@@ -115,6 +122,31 @@ const SEQ_KEY = "seq";
 const BACKOFF_KEY = "backoff";
 const PENDING_PREFIX = "p:";
 const ACTOR_PREFIX = "actor:";
+const NONCE_PREFIX = "nonce:";
+const PRESENCE_PREFIX = "presence:";
+
+/** An agent's transient awareness entry, kept until `until` so the alarm can say it left. */
+interface Presence {
+  clientId: number;
+  clock: number;
+  until: number;
+}
+
+/** What pages-worker posts for a write that did not come through the room (KC-2). */
+interface ApplyBody {
+  update?: unknown;
+  writer?: { type?: unknown; id?: unknown; name?: unknown };
+}
+
+/** A stable awareness client id for an agent connection (FNV-1a, 31 bits, never 0). */
+export function agentClientId(connectionId: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < connectionId.length; i++) {
+    hash ^= connectionId.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return (hash & 0x7fffffff) || 1;
+}
 
 function pendingKey(seq: number): string {
   return `${PENDING_PREFIX}${String(seq).padStart(12, "0")}`;
@@ -161,6 +193,8 @@ export class PageRoom {
   /** The last awareness entry per client id, for sockets that join later. Lost on eviction; clients renew theirs. */
   private readonly awareness = new Map<number, AwarenessEntry>();
   private flushing: Promise<void> | null = null;
+  /** Awareness client ids this room gave agents: a socket may not announce them (KC-2 review). */
+  private readonly agentClients = new Set<number>();
 
   constructor(
     private readonly ctx: DurableObjectState,
@@ -175,6 +209,9 @@ export class PageRoom {
     const url = new URL(request.url);
     if (url.pathname === "/socket" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
       return this.accept(request);
+    }
+    if (url.pathname === "/apply" && request.method === "POST") {
+      return this.applyOutside(request);
     }
     return new Response("not found", { status: 404 });
   }
@@ -221,7 +258,9 @@ export class PageRoom {
   }
 
   async alarm(): Promise<void> {
+    await this.expirePresence();
     await this.flush();
+    await this.armForPresence();
   }
 
   // ── Joining ──
@@ -231,7 +270,11 @@ export class PageRoom {
     const org = h.get(ROOM_HEADERS.org);
     const page = h.get(ROOM_HEADERS.page);
     const userId = h.get(ROOM_HEADERS.user);
-    if (!org || !page || !userId) return new Response("missing room headers", { status: 400 });
+    const nonce = h.get(ROOM_HEADERS.nonce);
+    const ticketExpires = Number(h.get(ROOM_HEADERS.ticketExpires));
+    if (!org || !page || !userId || !nonce || !Number.isFinite(ticketExpires)) {
+      return new Response("missing room headers", { status: 400 });
+    }
     const schema = Number(h.get(ROOM_HEADERS.schemaVersion) ?? "1");
     const actor: RoomActor = {
       userId,
@@ -242,6 +285,14 @@ export class PageRoom {
     const meta = await this.ctx.storage.get<Meta>(META_KEY);
     if (!meta) await this.ctx.storage.put(META_KEY, { org, page } satisfies Meta);
     else if (meta.org !== org || meta.page !== page) return new Response("wrong room", { status: 409 });
+
+    // A ticket opens one socket: its nonce is kept until the ticket expires.
+    if (!(await this.spendNonce(nonce, ticketExpires))) {
+      return Response.json(
+        { error: { code: "unauthenticated", message: "Invalid room ticket", details: {} } },
+        { status: 401 },
+      );
+    }
     await this.ctx.storage.put(`${ACTOR_PREFIX}${userId}`, actor);
 
     const loaded = await this.load(actor);
@@ -262,6 +313,113 @@ export class PageRoom {
     send(server, syncMessage((encoder) => syncProtocol.writeSyncStep1(encoder, this.doc!)));
     if (this.awareness.size > 0) send(server, awarenessMessage([...this.awareness.values()]));
     return this.rt.upgrade(client);
+  }
+
+  /** True the first time a nonce is seen; drops the nonces of expired tickets on the way. */
+  private async spendNonce(nonce: string, expires: number): Promise<boolean> {
+    const key = `${NONCE_PREFIX}${nonce}`;
+    if ((await this.ctx.storage.get(key)) !== undefined) return false;
+    const now = this.rt.now();
+    const kept = await this.ctx.storage.list<number>({ prefix: NONCE_PREFIX });
+    const stale = [...kept].filter(([, until]) => until <= now).map(([k]) => k);
+    if (stale.length > 0) await this.ctx.storage.delete(stale);
+    await this.ctx.storage.put(key, expires);
+    return true;
+  }
+
+  // ── Writes made elsewhere (KC-2) ──
+
+  /**
+   * A write pages-worker stored that did not come through this room: applied
+   * and relayed when people are in the room, ignored when nobody is (the next
+   * load reads the stored document). An agent shows in awareness for a few
+   * seconds, which is how it appears in the presence bar while it writes.
+   */
+  private async applyOutside(request: Request): Promise<Response> {
+    let body: ApplyBody;
+    try {
+      body = (await request.json()) as ApplyBody;
+    } catch {
+      return new Response("bad body", { status: 400 });
+    }
+    if (typeof body.update !== "string") return new Response("bad body", { status: 400 });
+    const sockets = this.ctx.getWebSockets();
+    if (sockets.length === 0) return new Response(null, { status: 204 });
+
+    // Loaded as someone in the room: pages-worker already authorized the write itself.
+    const first = sockets.map(attachmentOf).find((a): a is Attachment => a !== null);
+    const actor = first ? await this.actorFor(first.userId) : null;
+    if (!actor || (await this.load(actor)) !== "loaded") return new Response(null, { status: 202 });
+
+    let update: Uint8Array;
+    try {
+      update = base64ToBytes(body.update);
+    } catch {
+      return new Response("bad body", { status: 400 });
+    }
+    try {
+      this.applyCapturing(update, "pages-worker");
+    } catch {
+      return new Response("bad update", { status: 400 });
+    }
+    // Relayed whole even when the room's copy had it already: a room that just
+    // woke loaded it from the store, but its sockets have not seen it.
+    // Applying a Yjs update twice is harmless.
+    this.broadcast(updateMessage(update), null);
+
+    const writer = body.writer;
+    if (writer?.type === "agent" && typeof writer.id === "string") {
+      await this.showAgent(writer.id, typeof writer.name === "string" ? writer.name.slice(0, 100) : "Agent");
+    }
+    return new Response(null, { status: 204 });
+  }
+
+  private async showAgent(connectionId: string, name: string): Promise<void> {
+    const clientId = agentClientId(connectionId);
+    const key = `${PRESENCE_PREFIX}${clientId}`;
+    const previous = await this.ctx.storage.get<Presence>(key);
+    const now = this.rt.now();
+    const clock = Math.max((previous?.clock ?? 0) + 1, Math.floor(now / 1000));
+    const entry: AwarenessEntry = {
+      clientId,
+      clock,
+      state: JSON.stringify({ user: { name, color: AGENT_COLOUR, agent: true } }),
+    };
+    this.agentClients.add(clientId);
+    this.awareness.set(clientId, entry);
+    this.broadcast(awarenessMessage([entry]), null);
+    const presence: Presence = { clientId, clock, until: now + AGENT_PRESENCE_MS };
+    await this.ctx.storage.put(key, presence);
+    await this.armAt(presence.until);
+  }
+
+  /** Says "gone" for every agent whose few seconds are up. */
+  private async expirePresence(): Promise<void> {
+    const now = this.rt.now();
+    const all = await this.ctx.storage.list<Presence>({ prefix: PRESENCE_PREFIX });
+    const gone: AwarenessEntry[] = [];
+    const keys: string[] = [];
+    for (const [key, presence] of all) {
+      if (presence.until > now) continue;
+      keys.push(key);
+      gone.push({ clientId: presence.clientId, clock: presence.clock + 1, state: "null" });
+      this.awareness.delete(presence.clientId);
+      this.agentClients.delete(presence.clientId);
+    }
+    if (keys.length > 0) await this.ctx.storage.delete(keys);
+    if (gone.length > 0) this.broadcast(awarenessMessage(gone), null);
+  }
+
+  private async armForPresence(): Promise<void> {
+    const all = await this.ctx.storage.list<Presence>({ prefix: PRESENCE_PREFIX });
+    const next = Math.min(...[...all.values()].map((p) => p.until));
+    if (Number.isFinite(next)) await this.armAt(next);
+  }
+
+  /** Sets the alarm to `at` unless one is already set sooner. */
+  private async armAt(at: number): Promise<void> {
+    const current = await this.ctx.storage.getAlarm();
+    if (current === null || at < current) await this.ctx.storage.setAlarm(at);
   }
 
   // ── Frames ──
@@ -293,7 +451,10 @@ export class PageRoom {
   }
 
   private onAwareness(ws: WebSocket, attachment: Attachment, payload: Uint8Array): void {
-    const entries = readAwarenessUpdate(payload);
+    const all = readAwarenessUpdate(payload);
+    // An agent's entry is the room's to set: a socket cannot hide or impersonate it.
+    const entries = all.filter((entry) => !this.agentClients.has(entry.clientId));
+    if (entries.length === 0) return;
     const clients = { ...attachment.clients };
     for (const entry of entries) {
       if (entry.state === "null") {
@@ -305,10 +466,14 @@ export class PageRoom {
       }
     }
     ws.serializeAttachment({ ...attachment, clients } satisfies Attachment);
+    this.broadcast(entries.length === all.length ? this.rawAwareness(payload) : awarenessMessage(entries), ws);
+  }
+
+  private rawAwareness(payload: Uint8Array): Uint8Array {
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
     encoding.writeVarUint8Array(encoder, payload);
-    this.broadcast(encoding.toUint8Array(encoder), ws);
+    return encoding.toUint8Array(encoder);
   }
 
   /** Applies an update and answers what it changed, merged; null when it changed nothing. */
@@ -405,6 +570,7 @@ export class PageRoom {
       await this.ctx.storage.setAlarm(this.rt.now() + FLUSH_DELAY_MS);
     }
   }
+
 
   /** Saves every pending update, each person's merged into one write made as them. */
   private flush(): Promise<void> {

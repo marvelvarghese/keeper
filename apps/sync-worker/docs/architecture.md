@@ -3,6 +3,23 @@
 The design is `specs/epics/keeper-collab/design.md` §1; this page records how
 it is built.
 
+## Tickets and the passage (KC-2)
+
+The app asks `POST …/room-ticket` through the edge (an ordinary bearer
+request). sync-worker asks pages-worker `GET …/access` as the person and
+signs `{ v, sub, email, org, page, write, sv, exp, nonce }` with
+`ROOM_TICKET_SECRET` (HMAC-SHA256, base64url): 60 seconds, 128-bit nonce. The
+app then opens `GET …/room?ticket=` from its own origin. The edge checks the
+Origin and the per-IP rate and passes the upgrade whole; sync-worker checks
+the signature (`crypto.subtle.verify`), the shape, the expiry and the page,
+replaces every identity header with the ticket's, and hands it to the room,
+which keeps the nonce until the ticket expires and refuses it a second time.
+
+Write access is fixed when the ticket is made. Someone who loses edit access
+while their socket is open keeps a writable socket until it closes, but each
+flush is authorized as them by pages-worker, so their edits are refused (404 →
+4403) and dropped.
+
 ## The room
 
 `PageRoom` (`src/room.ts`), one per page, named `roomName(org, page)` from the
@@ -58,6 +75,19 @@ room lacked (another writer's edits) is applied and sent to every socket.
 | 5xx, 429, 409 `conflict`, no answer | keeps the rows, re-arms the alarm: 4 s, 8 s … 60 s |
 
 The last socket's close saves at once.
+
+## Writes made elsewhere (KC-2)
+
+pages-worker posts every merge that changed a document and did not come from
+a room (`x-keeper-origin: room`) to `POST /internal/rooms/{org}/{page}/apply`,
+fire and forget, with the writer. If no socket is open the room ignores it.
+Otherwise it loads its document if it must (as someone in the room), applies
+the update, and relays it whole to every socket (a woken room loaded it
+already, but its sockets have not seen it). An agent writer gets an
+awareness entry — `{ user: { name, color: "#6b7280", agent: true } }`,
+client id a hash of the connection id (the id itself is not shown) — removed
+by the alarm five seconds later. A socket's awareness frames naming that
+client id are dropped, so nobody in the room can hide or rename the agent.
 
 ## Known limits
 

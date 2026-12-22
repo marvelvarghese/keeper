@@ -15,6 +15,7 @@ spec:
     - default/keeper/sdk
     - default/keeper/config-worker-tests
     - tasks/KC-2.TaskContract.yaml
+    - specs/epics/keeper-collab/**
   doneWhen:
     - POST room-ticket returns a 60 s HMAC ticket bound to user, page and write access, from pages-worker's new access route
     - tests refuse a ticket that is expired, reused, for another page, mis-signed, or from an origin not allowed

@@ -13,4 +13,9 @@ export interface Env {
   PREVIEW_FETCH?: typeof fetch;
   PREVIEW_TIMEOUT_MS?: number;
   ENVIRONMENT: string;
+  /**
+   * KC-2: the live rooms. Every merge not made by a room is sent to the
+   * page's room, fire and forget, so people with the page open see it.
+   */
+  SYNC_WORKER?: Fetcher;
 }

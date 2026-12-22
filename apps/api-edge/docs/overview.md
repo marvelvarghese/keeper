@@ -20,6 +20,7 @@ Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage
 - **notifications-worker** — Cloudflare Worker for the Notifications bounded context
 - **pages-worker** — Cloudflare Worker for pages and their documents — the page tree, the Yjs document with its one merge function, the block projection, trash, favorites and recents
 - **meetings-worker** — Cloudflare Worker for meetings — a meeting is a page plus a kg_meetings row; access to a meeting is access to its page
+- **sync-worker** — the live rooms (KC-2): `POST …/pages/{id}/room-ticket` (bearer, family `pages_room`, never replayed) and `GET …/pages/{id}/room?ticket=` (WebSocket upgrade; dispatched before the preflight, Origin checked against the app's, counted per client IP in `pages_room_socket`, handed to sync-worker whole and its 101 returned untouched, without CORS). `src/room-facade.ts`
 - **policy-worker** — Cloudflare Worker for policy authorization decisions
 
 ## Depended on by
