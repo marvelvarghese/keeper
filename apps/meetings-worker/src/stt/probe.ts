@@ -2,8 +2,9 @@
 //
 // `PUT …/meetings/{id}/audio/{seq}?probe=<json>` sends the body to a speech
 // model and answers what the model said, unparsed. Nothing is stored. It needs
-// `MEETINGS_STT_PROBE=on` and `ENVIRONMENT=stage`, and a caller who may write
-// the meeting; the edge counts it with audio uploads.
+// `ENVIRONMENT=stage`, a caller who may write the meeting, and that meeting's
+// workspace to be the one `MEETINGS_STT_PROBE` names: stage has open sign-up,
+// and Nova is billed by the minute.
 
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -26,16 +27,18 @@ const OPTIONS: ReadonlySet<string> = new Set([
   "utterances",
 ]);
 
-export function probeEnabled(env: Env): boolean {
-  return env.ENVIRONMENT === "stage" && env.MEETINGS_STT_PROBE === "on";
+export function probeEnabled(env: Env, orgPublicId: string): boolean {
+  return env.ENVIRONMENT === "stage" && !!env.MEETINGS_STT_PROBE && env.MEETINGS_STT_PROBE === orgPublicId;
 }
 
+/** `readSmall` buffers a body up to an ordinary chunk's size: Whisper takes base64. Nova gets the stream. */
 export async function runProbe(
   env: Env,
   rawProbe: string,
-  audio: Uint8Array,
+  request: Request,
   contentType: string,
   requestId: string,
+  readSmall: () => Promise<Uint8Array | string>,
 ): Promise<Response> {
   let probe: { model?: unknown; options?: unknown };
   try {
@@ -45,20 +48,25 @@ export async function runProbe(
   }
   const options = Object.fromEntries(Object.entries(Object(probe?.options)).filter(([key]) => OPTIONS.has(key)));
   if (!env.AI) return errorResponse("internal_error", "No AI binding", 503, requestId);
+  const bytes = Number(request.headers.get("content-length"));
+  if (!request.body || !(bytes > 0 && bytes <= PROBE_MAX_BYTES)) {
+    return validationError(requestId, { "content-length": [`Must be from 1 to ${PROBE_MAX_BYTES}`] });
+  }
   const started = Date.now();
   try {
-    const output =
-      probe?.model === "whisper"
-        ? await env.AI.run(WHISPER_MODEL, {
-            audio: toBase64(audio),
-            task: "transcribe",
-            ...(typeof options.language === "string" ? { language: options.language } : {}),
-          })
-        : await runNova(env.AI, audio, contentType, options);
-    return successResponse({ ms: Date.now() - started, bytes: audio.byteLength, output }, requestId);
+    let output: unknown;
+    if (probe?.model === "whisper") {
+      const audio = await readSmall();
+      if (typeof audio === "string") return validationError(requestId, { body: [audio] });
+      const language = typeof options.language === "string" ? { language: options.language } : {};
+      output = await env.AI.run(WHISPER_MODEL, { audio: toBase64(audio), task: "transcribe", ...language });
+    } else {
+      output = await runNova(env.AI, request.body, contentType, options);
+    }
+    return successResponse({ ms: Date.now() - started, bytes, output }, requestId);
   } catch (error) {
     // The caller sent the audio, so the provider's reason tells them nothing new.
     const reason = error instanceof Error ? error.message.slice(0, 400) : "unknown";
-    return successResponse({ ms: Date.now() - started, bytes: audio.byteLength, error: reason }, requestId);
+    return successResponse({ ms: Date.now() - started, bytes, error: reason }, requestId);
   }
 }

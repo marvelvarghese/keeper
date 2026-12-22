@@ -6,7 +6,7 @@ import type { PublicMeeting } from "@saas/contracts/meetings";
 import { createNovaTranscriber, NOVA_MODEL, parseNovaOutput } from "@meetings-worker/stt/nova";
 import { resolveTranscriber, type AiBinding } from "@meetings-worker/stt/transcriber";
 import type { Env } from "@meetings-worker/env";
-import { createWorld, OUTSIDER } from "./harness.js";
+import { createWorld, ORG_A_PUBLIC, OUTSIDER } from "./harness.js";
 
 interface W {
   word: string;
@@ -97,6 +97,12 @@ describe("how Nova's answer is read", () => {
     ]);
   });
 
+  it("a run-on without pauses or sentences is cut at 30 seconds", () => {
+    const words = Array.from({ length: 80 }, (_, i) => ({ word: "la", start: i / 2, end: i / 2 + 0.5 }));
+    const { segments } = parseNovaOutput(answer(words));
+    expect(segments.map((s) => [s.startMs, s.endMs])).toEqual([[0, 30000], [30000, 40000]]);
+  });
+
   it("a text without word times is one segment over the audio; silence is none", () => {
     const text = { metadata: { duration: 3.5 }, results: { channels: [{ alternatives: [{ transcript: " Bonjour. " }] }] } };
     expect(parseNovaOutput(text).segments).toEqual([{ startMs: 0, endMs: 3500, text: "Bonjour." }]);
@@ -105,10 +111,10 @@ describe("how Nova's answer is read", () => {
 
   it("drops words it cannot place", () => {
     const words = [{ word: "x" }, null, { word: " ", start: 1, end: 2 }, { word: "ok", start: 1, end: 0.5, speaker: -1 }];
-    expect(parseNovaOutput({ results: { channels: [{ alternatives: [{ words }] }] } }).segments).toEqual([{ startMs: 1000, endMs: 1000, text: "ok" }]);
+    expect(parseNovaOutput({ results: { channels: [{ alternatives: [{ transcript: "ok", words }] }] } }).segments).toEqual([{ startMs: 1000, endMs: 1000, text: "ok" }]);
   });
 
-  it.each([null, "error", {}, { results: {} }, { results: { channels: [] } }])("throws on %j rather than call it silence", (output) => {
+  it.each([null, "error", {}, { results: {} }, { results: { channels: [] } }, { results: { channels: [{}] } }, { results: { channels: [{ alternatives: [] }] } }, { results: { channels: [{ alternatives: [{}] }] } }, { results: { channels: [{ alternatives: [{ transcript: "", words: [{}] }] }] } }])("throws on %j rather than call it silence", (output) => {
     expect(() => parseNovaOutput(output)).toThrow("no transcript");
   });
 
@@ -139,29 +145,38 @@ describe("the stage probe", () => {
       const query = encodeURIComponent(JSON.stringify({ options: { diarize: true, redact: "x" } }));
       const res = await world.call("PUT", `/meetings/${meeting.id}/audio/0?probe=${query}`, {
         bytes: "opus",
-        headers: { "content-type": "audio/webm", "x-audio-duration-ms": "1000" },
+        headers: { "content-type": "audio/webm", "content-length": "4", "x-audio-duration-ms": "1000" },
         ...(outsider ? { actor: OUTSIDER } : {}),
       });
-      return { res, ai, chunks: world.database.count("kg_audio_chunks") };
+      return { res, ai, chunks: world.database.count("kg_audio_chunks"), objects: world.audio.objects.size };
     } finally {
       world.close();
     }
   }
 
   it("answers what the model said and stores nothing", async () => {
-    const { res, ai, chunks } = await probe({ ENVIRONMENT: "stage", MEETINGS_STT_PROBE: "on" });
+    const { res, ai, chunks, objects } = await probe({ ENVIRONMENT: "stage", MEETINGS_STT_PROBE: ORG_A_PUBLIC });
     expect(res.status).toBe(200);
     expect(res.body.data.output).toEqual(answer([]));
     expect(ai.calls[0]!.inputs).toMatchObject({ diarize: true });
     expect(ai.calls[0]!.inputs).not.toHaveProperty("redact");
     expect(chunks).toBe(0);
+    expect(objects).toBe(0);
+  });
+
+  it("is an ordinary upload for a workspace it does not name, or with none named", async () => {
+    for (const named of [undefined, "", "on", "org_other"]) {
+      const { res, chunks } = await probe({ ENVIRONMENT: "stage", ...(named === undefined ? {} : { MEETINGS_STT_PROBE: named }) });
+      expect(res.status).toBe(201);
+      expect(chunks).toBe(1);
+    }
   });
 
   it("is an ordinary upload anywhere but stage, and 404 to who cannot write the meeting", async () => {
-    const prod = await probe({ ENVIRONMENT: "prod", MEETINGS_STT_PROBE: "on" });
+    const prod = await probe({ ENVIRONMENT: "prod", MEETINGS_STT_PROBE: ORG_A_PUBLIC });
     expect(prod.res.status).toBe(201);
     expect(prod.chunks).toBe(1);
-    const outsider = await probe({ ENVIRONMENT: "stage", MEETINGS_STT_PROBE: "on" }, true);
+    const outsider = await probe({ ENVIRONMENT: "stage", MEETINGS_STT_PROBE: ORG_A_PUBLIC }, true);
     expect(outsider.res.status).toBe(404);
     expect(outsider.ai.calls).toHaveLength(0);
   });

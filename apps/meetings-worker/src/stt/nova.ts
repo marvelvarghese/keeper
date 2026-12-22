@@ -85,23 +85,23 @@ function toSegments(words: Word[]): TranscribedSegment[] {
 }
 
 /**
- * Nova's answer. Silence is an answer with an empty transcript: no segments.
- * An answer without `results.channels` is not a transcript at all, and
- * throws: read as silence, it would delete audio nobody transcribed.
+ * Nova's answer. Silence is an answer that says so: a transcript, empty, and
+ * no words. Anything else that yields no text (no channel, no alternative, no
+ * transcript, words that cannot be read) throws: taken as silence, it would
+ * delete audio nobody transcribed.
  */
 export function parseNovaOutput(output: unknown): TranscriptionResult {
   const root = record(output);
   const results = record(root?.results);
   const channels = results?.channels;
   const channel = Array.isArray(channels) ? record(channels[0]) : null;
-  if (!channel) throw new Error("Nova answered no transcript");
-  const alternative = Array.isArray(channel.alternatives) ? record(channel.alternatives[0]) : null;
+  const alternative = Array.isArray(channel?.alternatives) ? record(channel.alternatives[0]) : null;
+  if (!channel || !alternative || typeof alternative.transcript !== "string") throw new Error("Nova answered no transcript");
 
-  const words = Array.isArray(alternative?.words)
-    ? alternative.words.map(parseWord).filter((word): word is Word => word !== null)
-    : [];
-  const segments = toSegments(words);
-  const transcript = typeof alternative?.transcript === "string" ? alternative.transcript.trim() : "";
+  const rawWords = Array.isArray(alternative.words) ? alternative.words : [];
+  const segments = toSegments(rawWords.map(parseWord).filter((word): word is Word => word !== null));
+  const transcript = alternative.transcript.trim();
+  if (segments.length === 0 && transcript.length === 0 && rawWords.length > 0) throw new Error("Nova answered no transcript it could place");
   if (segments.length === 0 && transcript.length > 0) {
     // A text without word times: one segment over what was sent.
     const duration = seconds(record(root?.metadata)?.duration);
@@ -123,11 +123,11 @@ export function novaOptions(opts: TranscribeOptions): Record<string, unknown> {
 
 export function runNova(
   ai: AiBinding,
-  audio: ArrayBuffer | Uint8Array,
+  audio: ArrayBuffer | ReadableStream,
   contentType: string,
   inputs: Record<string, unknown>,
 ): Promise<unknown> {
-  return ai.run(NOVA_MODEL, { ...inputs, audio: { body: new Response(audio as BodyInit).body, contentType } });
+  return ai.run(NOVA_MODEL, { ...inputs, audio: { body: audio instanceof ReadableStream ? audio : new Response(audio).body, contentType } });
 }
 
 export function createNovaTranscriber(ai: AiBinding): Transcriber {
