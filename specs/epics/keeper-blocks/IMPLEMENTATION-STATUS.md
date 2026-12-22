@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KB1 — one schema, columns and equations | KB-1 merged; KB-2 first deploy #138; KB-3 (equations) first deploy in review | KB-1; #138; KB-3: PR pending |
 | KB2 — synced blocks and embeds | KB-4 (synced blocks) first deploy #145; KB-5 (embeds) first deploy in review | #145; KB-5: PR pending |
-| KB3 — buttons and reminders | KB-6 (buttons) first deploy in review | KB-6: PR pending |
+| KB3 — buttons and reminders | KB-6 (buttons) first deploy #148; KB-7 (date mentions, reminders) first deploy in review | #148; KB-7: PR pending |
 
 ## KB-1 — as built
 
@@ -251,6 +251,51 @@ the code departed from `design.md`.
   actions (an agent cannot click or program one).
 - Shipped in two deploys: this one with "Button" off (`BUTTONS_IN_SLASH_MENU`).
 
+## KB-7 — as built
+
+- `dateMention` (inline; props `date` (`YYYY-MM-DD` or an ISO date-time),
+  `endDate`, `includeTime`, `reminder`: "" or JSON `{ id: "rem_…", offset,
+  userId, dueAt }`, since BlockNote props are scalars).
+  `BLOCKS_SCHEMA_VERSION` 9 (`schema-shape-v9.json`); a page holding one
+  needs 9. `inlineText` gives its ISO date, so search finds "2026-12-24", and
+  Markdown writes the date. The rules are in `packages/blocks/src/reminders.ts`.
+- `dueAt` is worked out by the app in the person's own time zone (the date,
+  09:00 local without a time, minus the offset). A reminder without one is
+  taken as the date at 09:00 UTC.
+- Migration `430_blocks_reminders`: `kp_reminders` (scheduled, sent,
+  cancelled, failed; attempts). Every page merge, in its batch
+  (`reminderStatements`): the page's open reminders no longer in the
+  document are cancelled, and the merging actor's own are upserted
+  (re-dated means scheduled again). A reminder naming anyone else is never
+  written, so nobody sets one for another person. An agent's actor is its
+  `agc_` id, so agents set none.
+- `WorkspaceScheduler` (`apps/pages-worker/src/scheduler.ts`) is
+  pages-worker's first Durable Object class, one per workspace
+  (`idFromName(orgId)`), bound as `SCHEDULER` with migration tag
+  `kb7-workspace-scheduler` in every wrangler env. Its storage holds only
+  the workspace id (an object cannot read the name it was addressed by).
+  `POST /schedule` (sent after a merge that may have changed the actor's
+  reminders) sets the alarm for the earliest scheduled reminder. `alarm()`
+  calls `sendDueReminders`: for each due reminder (25 per alarm), the page
+  must be live and its person able to view it, else it is cancelled. Then
+  an inbox item (kind `reminder`, its id derived from the reminder's) and a
+  `page.reminder` email (idempotency key the reminder's) are written, and it
+  is marked sent. A failed email stays scheduled for the next alarm, and is
+  `failed` after five tries. Then the next alarm is set.
+- notifications-worker: template `page.reminder` ("Reminder: <page>", the
+  words around the date, a link to the block). The inbox panel shows
+  "Reminder: <page>". `GET /reminders?mine=1` (through the edge; people
+  only, never an agent) lists the caller's scheduled reminders; SDK
+  `listMyReminders`.
+- App: the mention reads "Today", "Tomorrow", a weekday within the week, or
+  "Dec 24", with the time if set and a bell when a reminder is set. A click
+  opens the picker: date, a time toggle and time, and "Remind me" with the
+  six offsets, which only the reminder's setter can change.
+  `lib/date-mention.ts` reads "today", "tomorrow", weekdays, "next friday",
+  ISO dates and M/D.
+- Shipped in two deploys: this one with the dates in the `@` menu and "Date
+  or reminder" off (`DATE_MENTIONS_IN_MENUS`).
+
 ## Verified on stage
 
 - **KB-1 (2026-12-15).** A new page's `GET …/doc` answered `schemaVersion: 1`.
@@ -261,6 +306,14 @@ the code departed from `design.md`.
   page saved and survived a reload.
 
 ## Departures from the design
+
+- **KB-7: the reminder carries `dueAt`**, worked out by the app in the
+  person's own time zone; the server cannot know it. Without `dueAt`, a
+  date with no time is taken as 09:00 UTC.
+- **KB-7: the scheduler stores its workspace's id** in Durable Object
+  storage (the reminders themselves stay in D1).
+- **KB-7: the `reminder.sent` event is not emitted yet**: the inbox item
+  and the email are the record.
 
 - **KB-5: only the frame directives are enforced.** Design 2.5 enforces the
   whole CSP after one report-only deploy, checked in the browser console on

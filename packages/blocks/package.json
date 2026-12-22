@@ -9,7 +9,8 @@
     "./server": "./src/server.ts",
     "./markdown": "./src/markdown.ts",
     "./seed": "./src/seed.ts",
-    "./embeds": "./src/embeds.ts"
+    "./embeds": "./src/embeds.ts",
+    "./reminders": "./src/reminders.ts"
   },
   "scripts": {
     "build": "tsc --project tsconfig.build.json",

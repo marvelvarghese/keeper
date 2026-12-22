@@ -33,6 +33,7 @@ import type {
   MergeSyncedDocRequest,
   MergeSyncedDocResponse,
   ResolveEmbedResponse,
+  ListRemindersResponse,
   PublicPageVersion,
   RestorePageVersionResponse,
   MergePageDocResponse,
@@ -663,6 +664,11 @@ export class PagesClient {
       { method: "GET", path: `${orgPath(orgId)}/embeds/resolve?url=${encodeURIComponent(url)}` },
       opts,
     );
+  }
+
+  /** GET …/reminders?mine=1 (KB-7): the caller's scheduled reminders, soonest first. */
+  listMyReminders(orgId: string, opts: RequestOptions = {}): Promise<ListRemindersResponse> {
+    return this.transport.request<ListRemindersResponse>({ method: "GET", path: `${orgPath(orgId)}/reminders?mine=1` }, opts);
   }
 
   // -------------------------------------------------------------------------

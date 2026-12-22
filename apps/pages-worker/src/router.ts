@@ -38,6 +38,7 @@ import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
 import { handleResolveEmbed } from "./handlers/embeds.js";
+import { handleListReminders } from "./handlers/reminders.js";
 import { handleCreateSyncedBlock, handleGetSyncedBlock, handleGetSyncedDoc, handleMergeSyncedDoc } from "./handlers/synced.js";
 import {
   handleCreateProperty,
@@ -199,7 +200,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|synced-blocks|embeds)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|synced-blocks|embeds|reminders)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -260,6 +261,8 @@ const RECENTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListRec
 // KS-2: full-text search, and the pages that link to a page.
 const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch };
 const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBacklinks };
+// KB-7: the caller's reminders.
+const REMINDERS: Partial<Record<Method, CollectionHandler>> = { GET: handleListReminders };
 // KB-5: what a link embeds as.
 const EMBEDS_RESOLVE: Partial<Record<Method, CollectionHandler>> = { GET: handleResolveEmbed };
 // KB-4: synced blocks.
@@ -368,6 +371,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "link-previews") return { collection: LINK_PREVIEWS };
   if (resource === "trash") return { collection: TRASH };
   if (resource === "recents") return { collection: RECENTS };
+  if (resource === "reminders") return { collection: REMINDERS };
   if (resource === "search") return { collection: SEARCH };
   return null;
 }

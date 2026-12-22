@@ -49,3 +49,20 @@ describe("comment.created", () => {
     expect(reply.text).toContain('"On it"');
   });
 });
+
+// KB-7: a reminder on a date in a page.
+describe("page.reminder", () => {
+  test("names the page, quotes the words around the date and links to the block", () => {
+    const mail = renderEmailTemplate("page.reminder", { pageTitle: "Trip plan", snippet: "Book the train 2026-12-24", link: LINK }, { brandName: "Keeper" })!;
+    expect(mail.subject).toBe("Reminder: Trip plan");
+    expect(mail.text).toContain('"Book the train 2026-12-24"');
+    expect(mail.html).toContain(`href="${LINK}"`);
+  });
+
+  test("escapes the page's words and writes no unsafe link", () => {
+    const mail = renderEmailTemplate("page.reminder", { pageTitle: "A\r\nBcc: x@evil.example", snippet: "<script>x</script>", link: "javascript:alert(1)" })!;
+    expect(mail.subject).not.toMatch(/[\r\n]/);
+    expect(mail.html).not.toContain("<script>");
+    expect(mail.html).not.toContain("javascript:");
+  });
+});

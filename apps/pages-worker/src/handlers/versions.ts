@@ -21,6 +21,7 @@ import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseVersionPublicId, versionPublicId } from "../ids.js";
 import { decodeTimeCursor, encodeTimeCursor } from "../pagination.js";
 import { roomBroadcast } from "../room-broadcast.js";
+import { remindersChanged } from "../reminder-wake.js";
 import { syncedReferenceCheck } from "../synced-access.js";
 import { emailMentions, mentionRecipients } from "./inbox.js";
 import { pageInTrash, pageNotFound, unavailable, withDatabase, type RouteContext } from "./shared.js";
@@ -135,7 +136,8 @@ export async function handleRestoreVersion(ctx: RouteContext, pageId: Uuid, vers
         },
       },
       { repo, onApplied: roomBroadcast(ctx),
-        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
+        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId),
+        onReminders: remindersChanged(ctx), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
     );
     if (!restored.ok) {
       return restored.error === "page_in_trash" ? pageInTrash(requestId) : mergeErrorResponse(restored.error, requestId);

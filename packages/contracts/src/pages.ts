@@ -440,8 +440,11 @@ export interface UpdateCommentResponse {
 export interface PublicInboxItem {
   /** `inb_<32 hex>`. */
   id: string;
-  /** `mention` in a page, `comment` (a mention in a comment), or `reply` in a thread you wrote in. */
-  kind: "mention" | "comment" | "reply";
+  /**
+   * `mention` in a page, `comment` (a mention in a comment), `reply` in a
+   * thread you wrote in, or `reminder` (KB-7: one you set on a date, now due).
+   */
+  kind: "mention" | "comment" | "reply" | "reminder";
   pageId: string;
   pageTitle: string;
   pageIcon: string | null;
@@ -804,4 +807,20 @@ export interface ResolveEmbedResponse {
   title: string;
   /** A frame height in px for the page's width. */
   height: number;
+}
+
+// ── Reminders (keeper-blocks KB-7) ───────────────────────────
+
+export interface PublicReminder {
+  /** `rem_<32 hex>`. */
+  id: string;
+  pageId: string;
+  blockId: string;
+  /** ISO, UTC. */
+  dueAt: string;
+}
+
+/** `GET …/reminders?mine=1`: the caller's scheduled reminders, soonest first (at most 100). */
+export interface ListRemindersResponse {
+  reminders: PublicReminder[];
 }

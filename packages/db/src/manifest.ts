@@ -363,5 +363,14 @@ export const manifest: MigrationManifest = {
       description:
         "Synced blocks: one document shown on several pages (kp_synced_blocks) and the pages that show it (kp_synced_refs) (keeper-blocks KB-4)",
     },
+    {
+      id: "430_blocks_reminders",
+      context: "pages",
+      path: "430_blocks_reminders/up.sql",
+      checksum:
+        "99f63172069076ed4d9d758ed172a9ba5c304ef368888df1ab02a55bcd880fa8",
+      description:
+        "Reminders on date mentions, derived from page documents and sent by the workspace scheduler (kp_reminders) (keeper-blocks KB-7)",
+    },
   ],
 };

@@ -24,6 +24,8 @@ function line(item: PublicInboxItem, who: string): string {
   const page = item.pageTitle || "Untitled";
   if (item.kind === "mention") return `${who} mentioned you in ${page}`;
   if (item.kind === "comment") return `${who} mentioned you in a comment on ${page}`;
+  // KB-7: a reminder you set.
+  if (item.kind === "reminder") return `Reminder: ${page}`;
   return `${who} replied in ${page}`;
 }
 
@@ -49,7 +51,7 @@ export function InboxPanel({ onClose }: { onClose: () => void }) {
 
   const open = async (item: PublicInboxItem) => {
     onClose();
-    router.push(pagePath(workspace.slug, item.pageId) + blockHash(item.blockId, item.kind !== "mention"));
+    router.push(pagePath(workspace.slug, item.pageId) + blockHash(item.blockId, item.kind === "comment" || item.kind === "reply"));
     if (!item.readAt) {
       await client.pages.updateInboxItem(workspace.id, item.id, { read: true }).catch(() => undefined);
       void refresh();

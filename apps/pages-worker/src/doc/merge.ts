@@ -149,6 +149,12 @@ export interface MergeOptions {
    */
   syncedReferences?: ((syncedIds: Uuid[]) => Promise<Set<string>>) | undefined;
   /**
+   * KB-7: told, after the merge is stored, when the actor's reminders on the
+   * page may have changed (the document holds one of theirs, or held one), so
+   * the workspace scheduler can set its next alarm.
+   */
+  onReminders?: (() => void) | undefined;
+  /**
    * KC-9: given the people this merge newly mentions, answers those who get
    * an inbox item (not the actor; able to read the page). Without it no
    * mention items are written.
@@ -168,7 +174,7 @@ export interface MergeOptions {
 
 /**
  * The lowest editor schema version that can hold this content without loss:
- * 8 once a page holds a button (KB-6), 7 once it holds an embed (KB-5), 6 once it holds a synced block (KB-4), 5 once a page holds a block or inline equation (KB-3), 4 once it holds
+ * 9 once a page holds a date mention (KB-7), 8 once it holds a button (KB-6), 7 once it holds an embed (KB-5), 6 once it holds a synced block (KB-4), 5 once a page holds a block or inline equation (KB-3), 4 once it holds
  * columns or a table of contents (KB-2), 3 once it holds
  * an inline database (KD-10), 2 once a block mentions a
  * person (KC-8, the `mention` inline type), else 1. A write that names no version of its own (an agent, Enhance, a restore,
@@ -177,6 +183,7 @@ export interface MergeOptions {
  * version, as KB-1 decided.
  */
 export function requiredSchemaVersion(blocks: readonly BlockRow[]): number {
+  if (blocks.some((b) => typeof b.props?.dateMentions === "number" && b.props.dateMentions > 0)) return 9;
   if (blocks.some((b) => b.type === "button")) return 8;
   if (blocks.some((b) => b.type === "embed")) return 7;
   if (blocks.some((b) => b.type === "syncedBlock")) return 6;
@@ -284,6 +291,30 @@ export function projectState(editor: DocEditor, state: Uint8Array): BlockRow[] {
  * An update that changes nothing (a replay, an idle autosave) writes nothing
  * and returns the current `seq`.
  */
+/** KB-7: every reminder in a projection, with the block it is in. */
+export function pageReminders(blocks: readonly BlockRow[]): Array<{ id: string; userId: string; dueAt: string; blockId: string }> {
+  const out: Array<{ id: string; userId: string; dueAt: string; blockId: string }> = [];
+  for (const b of blocks) {
+    const list = b.props?.reminders;
+    if (!Array.isArray(list)) continue;
+    for (const r of list as Array<{ id?: unknown; userId?: unknown; dueAt?: unknown }>) {
+      if (typeof r.id === "string" && typeof r.userId === "string" && typeof r.dueAt === "string" && !out.some((x) => x.id === r.id)) {
+        out.push({ id: r.id, userId: r.userId, dueAt: r.dueAt, blockId: b.id });
+      }
+    }
+  }
+  return out;
+}
+
+/** Whether a stored document's bytes mention a reminder at all (a cheap check before waking the scheduler). */
+function hadReminders(state: Uint8Array): boolean {
+  // "rem_" in the encoded props; a false positive only wakes the scheduler.
+  for (let i = 0; i + 3 < state.length; i++) {
+    if (state[i] === 0x72 && state[i + 1] === 0x65 && state[i + 2] === 0x6d && state[i + 3] === 0x5f) return true;
+  }
+  return false;
+}
+
 /** The synced id a `syncedBlock` row names, as a UUID, or null for an empty or malformed one. */
 export function syncedIdOf(block: BlockRow): Uuid | null {
   const raw = block.props?.syncedId;
@@ -435,6 +466,9 @@ export async function mergeUpdate(
     const syncedRefs = await pageSyncedRefs(db, input.orgId, input.pageId, blocks, options.syncedReferences);
     if (!syncedRefs) return { ok: false, error: "internal" };
 
+    // KB-7: every reminder in the document, for kp_reminders.
+    const reminders = pageReminders(blocks);
+
     const mentionInbox = options.mentionRecipients
       ? await newMentionItems(repo, input.orgId, input.pageId, blocks, options.mentionRecipients)
       : [];
@@ -445,6 +479,7 @@ export async function mergeUpdate(
       expectedSeq: stored.value.seq,
       ...(mentionInbox.length > 0 ? { mentionInbox } : {}),
       syncedRefs,
+      reminders,
       stateB64: bytesToBase64(after),
       blocks,
       actor: effectiveActor,
@@ -461,6 +496,13 @@ export async function mergeUpdate(
           options.onApplied(Y.encodeStateAsUpdate(doc, beforeVector));
         } catch {
           // Telling a room is never a reason for a stored merge to fail.
+        }
+      }
+      if (options.onReminders && (reminders.length > 0 || hadReminders(before))) {
+        try {
+          options.onReminders();
+        } catch {
+          // The scheduler also wakes at the next merge; never a reason to fail this one.
         }
       }
       const written = saved.value.mentionItems ?? [];

@@ -2,6 +2,7 @@ import type { SqlExecutor, SqlStatement } from "../d1/executor.js";
 import { executeBatch } from "../d1/executor.js";
 import { parseJsonColumn } from "../json.js";
 import { syncedRefStatements } from "./synced.js";
+import { reminderStatements } from "./reminders.js";
 import type {
   AgentConnection,
   AgentConnectionAccess,
@@ -1236,6 +1237,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       statements.push(...searchRowStatements(input.orgId, input.pageId), ...linkStatements(input.orgId, input.pageId, input.blocks));
       // KB-4: the synced blocks the page shows, from the same projection.
       if (input.syncedRefs) statements.push(...syncedRefStatements(input.orgId, input.pageId, input.syncedRefs, input.now));
+      // KB-7: the page's reminders, from the same projection.
+      if (input.reminders) statements.push(...reminderStatements(input.orgId, input.pageId, input.actor, input.reminders, input.now));
 
       try {
         const results = await executeBatch(executor, statements);

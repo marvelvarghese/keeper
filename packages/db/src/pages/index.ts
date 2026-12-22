@@ -46,3 +46,6 @@ export {
   syncedDocKey,
   syncedRefStatements,
 } from "./synced.js";
+
+export type { DocReminder, RemindersRepository, StoredReminder } from "./reminders.js";
+export { REMINDER_MAX_ATTEMPTS, createRemindersRepository, reminderStatements } from "./reminders.js";

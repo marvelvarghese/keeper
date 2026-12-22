@@ -154,6 +154,7 @@ describe("one editor schema (KB-1)", () => {
           { type: "pageLink", props: { pageId: "pg_11111111111111111111111111111111" } },
           { type: "mention", props: { userId: "usr_22222222222222222222222222222222" } },
           { type: "inlineEquation", props: { latex: "x^2" } },
+          { type: "dateMention", props: { date: "2026-12-24", endDate: "", includeTime: false, reminder: "" } },
         ],
       },
       { type: "heading", props: { level: 2 }, content: "Heading" },

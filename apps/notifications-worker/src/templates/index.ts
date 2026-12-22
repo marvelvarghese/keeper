@@ -254,6 +254,9 @@ const renderCommentCreated = pageNoticeRenderer((who, page, kind) =>
   kind === "reply" ? `${who} replied in ${page}` : `${who} mentioned you in a comment on ${page}`,
 );
 
+/** KB-7: "Reminder: Trip plan", with the words around the date and a link to the block. */
+const renderPageReminder = pageNoticeRenderer((_who, page) => `Reminder: ${page}`);
+
 const TEMPLATES: Record<string, TemplateRenderer> = {
   "auth.magic_link": renderMagicLink,
   "invitation.created": renderInvitationCreated,
@@ -261,6 +264,8 @@ const TEMPLATES: Record<string, TemplateRenderer> = {
   // KC-10: Keeper's inbox items by email (pages-worker).
   "page.mentioned": renderPageMentioned,
   "comment.created": renderCommentCreated,
+  // KB-7: a reminder on a date in a page (pages-worker's workspace scheduler).
+  "page.reminder": renderPageReminder,
 };
 
 /**

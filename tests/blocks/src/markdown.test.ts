@@ -452,6 +452,16 @@ describe("@saas/blocks/markdown", () => {
     });
   });
 
+  describe("date mentions (KB-7)", () => {
+    it("writes a date mention as its ISO date", () => {
+      const md = blocksToMarkdown(
+        [{ type: "paragraph", props: {}, content: [text("Due "), { type: "dateMention", props: { date: "2026-12-24", endDate: "", includeTime: false, reminder: "" } }], children: [] }],
+        { includeBlockIds: false },
+      );
+      expect(md).toBe("Due 2026-12-24");
+    });
+  });
+
   describe("buttons (KB-6)", () => {
     it("writes a button as [button: label] and reads one back with no actions", () => {
       const md = blocksToMarkdown([{ type: "button", props: { label: "Add task", actions: "[]" } }], { includeBlockIds: false });

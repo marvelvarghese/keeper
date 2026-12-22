@@ -11,14 +11,37 @@
   "vars": {
     "ENVIRONMENT": "local"
   },
+  // KB-7: the per-workspace reminder scheduler (src/scheduler.ts).
+  "durable_objects": {
+    "bindings": [{ "name": "SCHEDULER", "class_name": "WorkspaceScheduler" }]
+  },
+  "migrations": [
+    { "tag": "kb7-workspace-scheduler", "new_sqlite_classes": ["WorkspaceScheduler"] }
+  ],
   "env": {
     "dev": {
+      // KB-7: the per-workspace reminder scheduler. Wrangler envs do not
+      // inherit bindings or migrations, so each env repeats them.
+      "durable_objects": {
+        "bindings": [{ "name": "SCHEDULER", "class_name": "WorkspaceScheduler" }]
+      },
+      "migrations": [
+        { "tag": "kb7-workspace-scheduler", "new_sqlite_classes": ["WorkspaceScheduler"] }
+      ],
       "vars": {
         "ENVIRONMENT": "dev"
       }
     },
     "stage": {
       "workers_dev": false,
+      // KB-7: the per-workspace reminder scheduler. Wrangler envs do not
+      // inherit bindings or migrations, so each env repeats them.
+      "durable_objects": {
+        "bindings": [{ "name": "SCHEDULER", "class_name": "WorkspaceScheduler" }]
+      },
+      "migrations": [
+        { "tag": "kb7-workspace-scheduler", "new_sqlite_classes": ["WorkspaceScheduler"] }
+      ],
       // KG-30: the daily trash purge (03:17 UTC).
       "triggers": {
         "crons": ["17 3 * * *"]
@@ -71,6 +94,14 @@
     },
     "prod": {
       "workers_dev": false,
+      // KB-7: the per-workspace reminder scheduler. Wrangler envs do not
+      // inherit bindings or migrations, so each env repeats them.
+      "durable_objects": {
+        "bindings": [{ "name": "SCHEDULER", "class_name": "WorkspaceScheduler" }]
+      },
+      "migrations": [
+        { "tag": "kb7-workspace-scheduler", "new_sqlite_classes": ["WorkspaceScheduler"] }
+      ],
       // KG-30: the daily trash purge (03:17 UTC).
       "triggers": {
         "crons": ["17 3 * * *"]
