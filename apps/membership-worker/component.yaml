@@ -112,4 +112,4 @@ spec:
     surface: membership
     runtime: cloudflare
 # ci: re-trigger deploy (batch A — runner-starvation recovery 20260622T115650Z)
-# orun: redeploy KT-4 20261224T090000Z
+# orun: redeploy KT-6 20261225T120000Z

@@ -19,6 +19,43 @@ repo is the source of truth.
 The deploy lane's own verify/smoke is the gate. End-to-end behavior is
 exercised through `api-edge` (this Worker has no public URL).
 
+## Turning on OpenID Connect connections
+
+SAML connections need nothing. OpenID Connect ones keep a client secret, which
+needs `SSO_ENCRYPTION_KEY`: 64 hex characters, one per environment. Until it
+is there, Settings → Security offers SAML only. The workspace's owner makes it
+and stores it without showing it:
+
+```bash
+openssl rand -hex 32 | tr -d '\n' | orun secrets set SSO_ENCRYPTION_KEY --org <workspace> --env <env>
+```
+
+Then redeploy this Worker. **Do not change the key later**: client
+secrets saved under the old one cannot be read, and each connection needs its
+secret entered again.
+
+## Someone cannot sign in through their provider
+
+- The app shows a general reason; the audit log of the workspace has
+  `sso_connection.*` and `email_domain.*` entries for what changed.
+- **"didn't sign you in, or its answer couldn't be trusted"**: for SAML, both
+  the response and the assertion must be signed (Okta and Entra ID sign only
+  the assertion until told otherwise), with SHA-256, by a certificate in the
+  connection's settings; the name ID must be the email.
+- **"didn't say that your email is confirmed"**: the provider leaves out
+  `email_verified`, as Entra ID does. An owner can turn on "Trust emails it
+  doesn't confirm" in the connection's settings, if people cannot change their
+  own address there.
+- **It worked and now nobody at the domain is sent to the provider**: the
+  domain's TXT record has been gone for three days (`email_domain.lapsed` in
+  the audit log). Put the record back and verify the domain again.
+- **Each refused sign-in** is in `identity_security_events` as
+  `sso.sign_in.failed`, with the connection's id and the reason.
+- **A workspace locked out** because it requires single sign-on and its
+  provider is down: owners who are still signed in (sessions last 30 days) can
+  turn the requirement off in Settings → Security. If nobody is, an operator
+  sets `require_sso = 0` for the domain in `identity_org_domains`.
+
 ## Common failures
 
 - **Missing `WIRING_*` secret at deploy**: the infrastructure terraform

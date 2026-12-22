@@ -99,7 +99,7 @@ export function SettingsDialog({
           </nav>
           <DialogCloseButton className="shrink-0 md:hidden" />
         </div>
-        <div className="scrollbar-thin min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="scrollbar-thin relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
           <section className="mx-auto w-full max-w-[720px] px-5 pb-[calc(env(safe-area-inset-bottom)+64px)] pt-6 md:px-12 md:pt-9">
             <h2 className="border-b pb-3 text-base font-semibold">{SETTINGS_LABELS[shown]}</h2>
             <div className="pt-5">
