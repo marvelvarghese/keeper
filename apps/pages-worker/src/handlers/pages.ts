@@ -9,12 +9,12 @@ import {
   trimBreadcrumbForAgent,
 } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
-import { accessTo, atLeast, filterReadable, nearestRestriction, resolveAccess, subtreeAllowed } from "../access.js";
+import { accessTo, atLeast, filterReadable, nearestRestriction, resolveAccess, sectionAccess, subtreeAllowed } from "../access.js";
 import { seedBlockIdForPage } from "@saas/blocks/seed";
 import { seedDoc } from "../doc/merge.js";
 import { appendToPage, CONTENT_BODY_MAX_BYTES, mergeErrorResponse, readMarkdown } from "./doc.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { pagePublicId, parseFilePublicId, parsePagePublicId } from "../ids.js";
+import { pagePublicId, parseFilePublicId, parsePagePublicId, parseTeamspacePublicId, teamspacePublicId } from "../ids.js";
 import {
   decodeKeyCursor,
   decodePositionCursor,
@@ -59,6 +59,18 @@ function readPageId(value: unknown, nullable: boolean): Uuid | null | undefined 
   return parsePagePublicId(value) ?? false;
 }
 
+/** A teamspace id from a request body: `undefined` = absent, `null` = the workspace section, `false` = malformed. */
+function readTeamspaceId(value: unknown): Uuid | null | undefined | false {
+  if (value === undefined || value === null) return value;
+  if (typeof value !== "string") return false;
+  return parseTeamspacePublicId(value) ?? false;
+}
+
+/** KT-2: an archived teamspace keeps its pages and takes no new ones at its top level. */
+function teamspaceArchived(requestId: string): Response {
+  return errorResponse("conflict", "The teamspace is archived", 409, requestId, { reason: "teamspace_archived" });
+}
+
 /** The write lost its sibling position to another writer: compute it again. */
 function isPositionTaken(result: PagesResult<unknown>): boolean {
   return !result.ok && result.error.kind === "conflict" && result.error.entity === "position";
@@ -91,14 +103,15 @@ function pageIdTaken(requestId: string): Response {
 /**
  * What a create with a client-chosen id (KN-1) answers when that id already
  * names `existing`, a page of this organization: the same create again — same
- * parent, same title, a live page — is a replay and gets the page (200, no
+ * parent (at the top level, same teamspace), same title, a live page — is a replay and gets the page (200, no
  * second seed, no second place in the tree); anything else is a clash (409).
  */
-function replayOrClash(existing: Page, parent: Uuid | null, title: string, requestId: string): Response {
+function replayOrClash(existing: Page, parent: Uuid | null, teamspace: Uuid | null, title: string, requestId: string): Response {
   const same =
     existing.kind === "page" &&
     existing.trashedAt === null &&
     (existing.parentId ?? null) === parent &&
+    (parent !== null || existing.teamspaceId === teamspace) &&
     existing.title === title;
   if (!same) return pageIdTaken(requestId);
   return successResponse({ page: toPublicPage(existing) }, requestId, 200);
@@ -136,6 +149,9 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
   const icon = readText(body, "icon", ICON_MAX, true, fields) ?? null;
   const parentId = readPageId(body.parentId, true);
   if (parentId === false) fields.parentId = ["Must be a page id, or null for a top-level page"];
+  const teamspaceId = readTeamspaceId(body.teamspaceId);
+  if (teamspaceId === false) fields.teamspaceId = ["Must be a teamspace id, or null for the workspace section"];
+  else if (teamspaceId && parentId) fields.teamspaceId = ["Only for a top-level page; a page is in its parent's teamspace"];
   const afterId = readPageId(body.afterId, false);
   if (afterId === false) fields.afterId = ["Must be a page id"];
   // KD-2: a database too; a row is made by POST /databases/{id}/rows.
@@ -154,14 +170,22 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
     else if (kind === "database") fields.content = ["A database has no content"];
     else content = parsed.blocks;
   }
-  if (Object.keys(fields).length > 0 || parentId === false || afterId === false) {
+  if (Object.keys(fields).length > 0 || parentId === false || teamspaceId === false || afterId === false) {
     return validationError(requestId, fields);
   }
   const parent: Uuid | null = parentId ?? null;
+  const teamspace: Uuid | null = parent ? null : (teamspaceId ?? null);
 
   // KS-4 review: under a parent, edit on that parent (a restriction there
-  // decides, and a guest with edit there may); at the top, the workspace level.
-  if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId, parent ?? undefined))) return denied(requestId);
+  // decides, and a guest with edit there may); at the top, the level of the
+  // section it goes to (KT-2): the workspace's, or the teamspace's.
+  if (parent) {
+    if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId, parent))) return denied(requestId);
+  } else {
+    const section = await sectionAccess(bindings, actor, orgId, teamspace, requestId);
+    if (!atLeast(section.level, "edit")) return denied(requestId);
+    if (section.teamspace?.archivedAt) return teamspaceArchived(requestId);
+  }
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
     if (actor.agent?.rootPageId) {
@@ -172,7 +196,7 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
     if (clientId) {
       // Already made (by this same create, the first time it was sent)?
       const existing = await repo.getPage(orgId, clientId);
-      if (existing.ok) return replayOrClash(existing.value, parent, title, requestId);
+      if (existing.ok) return replayOrClash(existing.value, parent, teamspace, title, requestId);
       if (existing.error.kind !== "not_found") return unavailable(requestId);
     }
     if (parent) {
@@ -194,14 +218,14 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
       if (afterId) {
         const after = await repo.getPage(orgId, afterId);
         if (!after.ok && after.error.kind !== "not_found") return unavailable(requestId);
-        if (!after.ok || after.value.trashedAt || after.value.parentId !== parent) {
+        if (!after.ok || after.value.trashedAt || after.value.parentId !== parent || (!parent && after.value.teamspaceId !== teamspace)) {
           return validationError(requestId, { afterId: ["Must be a page under the same parent"] });
         }
-        const next = await repo.nextSiblingPosition(orgId, parent, after.value.position);
+        const next = await repo.nextSiblingPosition(orgId, parent, after.value.position, teamspace);
         if (!next.ok) return unavailable(requestId);
         position = keyBetween(after.value.position, next.value) ?? keyAfter(after.value.position);
       } else {
-        const last = await repo.lastChildPosition(orgId, parent);
+        const last = await repo.lastChildPosition(orgId, parent, teamspace);
         if (!last.ok) return unavailable(requestId);
         position = keyAfter(last.value);
       }
@@ -210,6 +234,7 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
         id: clientId ?? (crypto.randomUUID() as Uuid),
         orgId,
         parentId: parent,
+        teamspaceId: teamspace,
         kind,
         title,
         icon,
@@ -226,7 +251,7 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
       // taken in another organization, which this one must learn nothing of.
       if (!clientId) return unavailable(requestId);
       const existing = await repo.getPage(orgId, clientId);
-      if (existing.ok) return replayOrClash(existing.value, parent, title, requestId);
+      if (existing.ok) return replayOrClash(existing.value, parent, teamspace, title, requestId);
       return existing.error.kind === "not_found" ? pageIdTaken(requestId) : unavailable(requestId);
     }
     if (!created.ok) {
@@ -286,7 +311,7 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
       "page.created",
       created.value,
       `Created ${pageLabel(created.value)}`,
-      { parentId: parent ? pagePublicId(parent) : null },
+      { parentId: parent ? pagePublicId(parent) : null, ...(created.value.teamspaceId ? { teamspaceId: teamspacePublicId(created.value.teamspaceId) } : {}) },
     );
     if (!audited) return unavailable(requestId);
 
@@ -424,6 +449,16 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
     parent = parsePagePublicId(parentParam);
     if (!parent) return pageNotFound(requestId);
   }
+  // KT-2: one section of the top level. A teamspace the caller cannot read, or
+  // that does not exist, lists nothing: the two look the same.
+  const teamspaceParam = url.searchParams.get("teamspace");
+  let teamspaceFilter: { teamspaceId?: Uuid | null } = {};
+  if (teamspaceParam !== null) {
+    if (parent) return validationError(requestId, { teamspace: ["Only with parent=root"] });
+    const teamspaceId = teamspaceParam === "none" ? null : parseTeamspacePublicId(teamspaceParam);
+    if (teamspaceParam !== "none" && !teamspaceId) return validationError(requestId, { teamspace: ["Must be a teamspace id, or none"] });
+    teamspaceFilter = { teamspaceId };
+  }
 
   return withDatabase(bindings.db, requestId, async (repo) => {
     const confinedRoot = actor.agent?.rootPageId ?? null;
@@ -452,7 +487,7 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
       isAllowed(bindings, actor, orgId, "page.read", requestId, parent ?? undefined),
       parent ? isPageAllowedForAgent(repo, orgId, actor, parent) : true,
       parent ? repo.getPage(orgId, parent) : null,
-      repo.listChildren(orgId, parent, paging.value),
+      repo.listChildren(orgId, parent, { ...paging.value, ...teamspaceFilter }),
     ]);
     if (!allowed || !inScope) return denied(requestId);
     if (parentPage && !parentPage.ok) {
@@ -555,12 +590,16 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
   }
   const parentId = readPageId(body.parentId, true);
   if (parentId === false) fields.parentId = ["Must be a page id, or null for the top level"];
+  // KT-2: the top of another section. With parentId null, or alone.
+  const teamspaceId = readTeamspaceId(body.teamspaceId);
+  if (teamspaceId === false) fields.teamspaceId = ["Must be a teamspace id, or null for the workspace section"];
+  else if (teamspaceId !== undefined && parentId) fields.teamspaceId = ["Only for the top level; a page is in its parent's teamspace"];
   const afterId = readPageId(body.afterId, false);
   if (afterId === false) fields.afterId = ["Must be a page id"];
   const beforeId = readPageId(body.beforeId, false);
   if (beforeId === false) fields.beforeId = ["Must be a page id"];
   if (afterId && beforeId) fields.beforeId = ["Send afterId or beforeId, not both"];
-  if (Object.keys(fields).length > 0 || parentId === false || afterId === false || beforeId === false) {
+  if (Object.keys(fields).length > 0 || parentId === false || teamspaceId === false || afterId === false || beforeId === false) {
     return validationError(requestId, fields);
   }
   if (
@@ -568,6 +607,7 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
     icon === undefined &&
     cover === undefined &&
     parentId === undefined &&
+    teamspaceId === undefined &&
     !afterId &&
     !beforeId
   ) {
@@ -581,6 +621,14 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
     const current = await repo.getPage(orgId, pageId);
     if (!current.ok) return current.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (current.value.trashedAt) return pageInTrash(requestId);
+    // KT-2 review: a row lives in its database, whose queries show it by
+    // `database_id`. Anywhere else, its page and its row would answer to
+    // different people.
+    if (current.value.kind === "row") {
+      const why = ["A row stays in its database"];
+      if (teamspaceId !== undefined) return validationError(requestId, { teamspaceId: why });
+      if (parentId !== undefined && parentId !== current.value.databaseId) return validationError(requestId, { parentId: why });
+    }
 
     if (coverFileId) {
       const file = await repo.getFile(orgId, coverFileId);
@@ -599,23 +647,42 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
     }
 
     const targetParent: Uuid | null =
-      parentId !== undefined ? parentId : (current.value.parentId as Uuid | null);
-    const moving = targetParent !== current.value.parentId;
+      parentId !== undefined ? parentId : teamspaceId !== undefined ? null : (current.value.parentId as Uuid | null);
+    // KT-2: the section it lands in: its new parent's, the one named, or its
+    // own (moving a sub-page "to the top" keeps it in its teamspace).
+    const fromSection = current.value.teamspaceId as Uuid | null;
+    let toSection: Uuid | null = teamspaceId !== undefined ? teamspaceId : fromSection;
+    const moving = targetParent !== current.value.parentId || (targetParent === null && toSection !== fromSection);
     const repositioning = moving || afterId !== undefined || beforeId !== undefined;
 
-    // KS-4 review: a move needs edit on where it lands (the workspace level at
+    // KS-4 review: a move needs edit on where it lands (the section's level at
     // the top), the anchor it lands beside readable, and full on the page when
-    // it crosses a restriction: leaving or entering one changes who can open it.
+    // it crosses a restriction: leaving or entering one changes who can open
+    // it. KT-2: so does crossing from one section to another, and that changes
+    // it for every page below, so it needs full on all of them.
     let crossesRestriction = false;
     if (moving) {
-      if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId, targetParent ?? undefined))) return denied(requestId);
+      if (targetParent) {
+        if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId, targetParent))) return denied(requestId);
+        const parentPage = await repo.getPage(orgId, targetParent);
+        if (!parentPage.ok) return parentPage.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
+        toSection = parentPage.value.teamspaceId as Uuid | null;
+      } else {
+        const section = await sectionAccess(bindings, actor, orgId, toSection, requestId);
+        if (!atLeast(section.level, "edit")) return denied(requestId);
+        if (section.teamspace?.archivedAt && toSection !== fromSection) return teamspaceArchived(requestId);
+      }
       const [from, to] = await Promise.all([
         nearestRestriction(bindings, orgId, current.value.parentId),
         nearestRestriction(bindings, orgId, targetParent),
       ]);
       if (from === "unknown" || to === "unknown") return unavailable(requestId);
-      if (from !== to && !(await isAllowed(bindings, actor, orgId, "page.purge", requestId, pageId))) return denied(requestId);
-      crossesRestriction = from !== to;
+      const changesSection = toSection !== fromSection;
+      crossesRestriction = from !== to || changesSection;
+      if (crossesRestriction && !(await isAllowed(bindings, actor, orgId, "page.purge", requestId, pageId))) return denied(requestId);
+      if (changesSection && !(await subtreeAllowed(bindings, actor, orgId, pageId, "all", "full", requestId))) {
+        return errorResponse("conflict", "Some pages inside this one are not yours to move to another teamspace", 409, requestId);
+      }
     }
     for (const anchor of [afterId, beforeId]) {
       if (anchor && anchor !== pageId && !(await isAllowed(bindings, actor, orgId, "page.read", requestId, anchor))) {
@@ -666,20 +733,20 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
         const field = afterId ? "afterId" : "beforeId";
         const anchor = anchorId === pageId ? null : await repo.getPage(orgId, anchorId);
         if (anchor && !anchor.ok && anchor.error.kind !== "not_found") return unavailable(requestId);
-        if (!anchor || !anchor.ok || anchor.value.trashedAt || anchor.value.parentId !== targetParent) {
+        if (!anchor || !anchor.ok || anchor.value.trashedAt || anchor.value.parentId !== targetParent || anchor.value.teamspaceId !== toSection) {
           return validationError(requestId, { [field]: ["Must be another page under the target parent"] });
         }
         const at = anchor.value.position;
         const neighbour = afterId
-          ? await repo.nextSiblingPosition(orgId, targetParent, at)
-          : await repo.previousSiblingPosition(orgId, targetParent, at);
+          ? await repo.nextSiblingPosition(orgId, targetParent, at, toSection)
+          : await repo.previousSiblingPosition(orgId, targetParent, at, toSection);
         if (!neighbour.ok) return unavailable(requestId);
         const between = afterId ? keyBetween(at, neighbour.value) : keyBetween(neighbour.value, at);
         // No key between them: the anchor moved between the two reads.
         if (!between) continue;
         position = between;
       } else if (moving) {
-        const last = await repo.lastChildPosition(orgId, targetParent);
+        const last = await repo.lastChildPosition(orgId, targetParent, toSection);
         if (!last.ok) return unavailable(requestId);
         position = keyAfter(last.value);
       }
@@ -688,7 +755,10 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
       if (title !== undefined && title !== null) input.title = title;
       if (icon !== undefined) input.icon = icon;
       if (cover !== undefined) input.cover = cover;
-      if (moving) input.parentId = targetParent;
+      if (moving) {
+        input.parentId = targetParent;
+        input.section = { from: fromSection, to: toSection };
+      }
       if (position !== undefined) input.position = position;
 
       updated = await repo.updatePage(orgId, pageId, input);
@@ -715,6 +785,9 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
         {
           fromParentId: current.value.parentId ? pagePublicId(current.value.parentId) : null,
           toParentId: targetParent ? pagePublicId(targetParent) : null,
+          ...(toSection !== fromSection
+            ? { fromTeamspaceId: fromSection ? teamspacePublicId(fromSection) : null, toTeamspaceId: toSection ? teamspacePublicId(toSection) : null }
+            : {}),
         },
       );
       if (!audited) return unavailable(requestId);
@@ -817,6 +890,7 @@ async function purgePage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
           "file.deleted",
           file,
           `Deleted file "${file.name}" with purged page`,
+          { teamspaceId: current.value.teamspaceId },
         ).catch(() => false);
       }
     }
@@ -875,7 +949,7 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
       }
 
       // If the place it lived is gone or still in the trash, it comes back at
-      // the top level rather than hanging off a page nobody can open.
+      // the top level of its own section (KT-2) rather than hanging off a page nobody can open.
       let moveToTop: { position: string } | null = null;
       if (current.value.parentId) {
         const parentPage = await repo.getPage(orgId, current.value.parentId as Uuid);
@@ -883,9 +957,10 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
         if (!parentPage.ok || parentPage.value.trashedAt) {
           // A confined agent cannot restore a page out to the workspace top level.
           if (actor.agent?.rootPageId) return denied(requestId);
-          // KS-4 review: coming back at the top is a move there: the workspace
+          // KS-4 review: coming back at the top is a move there: the section's
           // level to land, and full on the page if it leaves a restriction.
-          if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId))) {
+          const section = current.value.teamspaceId as Uuid | null;
+          if (!atLeast((await sectionAccess(bindings, actor, orgId, section, requestId)).level, "edit")) {
             return errorResponse("conflict", "Its place is gone and you cannot add pages at the top level", 409, requestId);
           }
           const above = await nearestRestriction(bindings, orgId, current.value.parentId);
@@ -893,7 +968,7 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
           if (above !== null && !(await isAllowed(bindings, actor, orgId, "page.purge", requestId, pageId))) {
             return errorResponse("conflict", "Its place is gone and it would leave a restricted page; ask someone with full access", 409, requestId);
           }
-          const last = await repo.lastChildPosition(orgId, null);
+          const last = await repo.lastChildPosition(orgId, null, section);
           if (!last.ok) return unavailable(requestId);
           moveToTop = { position: keyAfter(last.value) };
         }

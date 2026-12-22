@@ -16,6 +16,7 @@ import type {
   ListCommentsResponse,
   ListPageVersionsResponse,
   ListPagesResponse,
+  ListTeamspacesResponse,
   PublicAgentConnection,
   PublicPage,
   PutGrantResponse,
@@ -395,6 +396,11 @@ export class PagesClient {
     return this.requestPages<SearchPagesResponse>("GET", `${this.orgBase()}/search?${params.toString()}`);
   }
 
+  /** KT-2: the teamspaces the member is in, and the open and closed ones; none for a confined connection. */
+  async listTeamspaces(): Promise<ListTeamspacesResponse> {
+    return this.requestPages<ListTeamspacesResponse>("GET", `${this.orgBase()}/teamspaces`);
+  }
+
   /** KS-3: the live pages that link to a page. */
   async getBacklinks(pageId: string): Promise<BacklinksResponse> {
     assertSafeId(pageId, "pageId");
@@ -466,12 +472,14 @@ export class PagesClient {
   async createPage(input: {
     title: string;
     parentId?: string;
+    teamspaceId?: string;
   }): Promise<{ page: PublicPage }> {
     const payload: Record<string, unknown> = { title: input.title };
     if (input.parentId !== undefined) {
       assertSafeId(input.parentId, "parentId");
       payload.parentId = input.parentId;
     }
+    if (input.teamspaceId !== undefined) payload.teamspaceId = input.teamspaceId;
     return this.requestPages<{ page: PublicPage }>(
       "POST",
       `${this.orgBase()}/pages`,

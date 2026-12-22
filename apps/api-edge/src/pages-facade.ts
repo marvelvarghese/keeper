@@ -90,6 +90,10 @@ const ORG_TEMPLATE_USE_RE = new RegExp(`^${ORG}\\/templates\\/[^/]+\\/use$`);
 const ORG_AGENT_CONNECTIONS_RE = new RegExp(`^${ORG}\\/agent-connections$`);
 const ORG_AGENT_CONNECTION_ID_RE = new RegExp(`^${ORG}\\/agent-connections\\/[^/]+$`);
 
+const ORG_TEAMSPACES_RE = /^\/v1\/organizations\/[^/]+\/teamspaces$/;
+const ORG_TEAMSPACE_ID_RE = /^\/v1\/organizations\/[^/]+\/teamspaces\/[^/]+$/;
+const ORG_TEAMSPACE_ACTION_RE = /^\/v1\/organizations\/[^/]+\/teamspaces\/[^/]+\/(archive|unarchive|join)$/;
+
 /**
  * Each route with the methods pages-worker answers on it. A route added here
  * is documented in docs/api/openapi.yaml or listed as undocumented, with a
@@ -158,6 +162,10 @@ export const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<strin
   { pattern: ORG_PAGE_TEMPLATE_RE, methods: new Set(["PUT", "DELETE"]) },
   { pattern: ORG_TEMPLATES_RE, methods: new Set(["GET"]) },
   { pattern: ORG_TEMPLATE_USE_RE, methods: new Set(["POST"]) },
+  // KT-2: teamspaces.
+  { pattern: ORG_TEAMSPACES_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_TEAMSPACE_ID_RE, methods: new Set(["PATCH"]) },
+  { pattern: ORG_TEAMSPACE_ACTION_RE, methods: new Set(["POST"]) },
   { pattern: ORG_AGENT_CONNECTIONS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_AGENT_CONNECTION_ID_RE, methods: new Set(["DELETE"]) },
 ];

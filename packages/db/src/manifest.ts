@@ -435,5 +435,14 @@ export const manifest: MigrationManifest = {
       description:
         "Full-text search over finished meetings' transcripts (kg_search_docs, kg_search_fts), for questions across meetings (keeper-meetings KG-17)",
     },
+    {
+      id: "490_pages_teamspaces",
+      context: "pages",
+      path: "490_pages_teamspaces/up.sql",
+      checksum:
+        "3c88a87d2bf53cc2fa6b8b49ee87db33d312cdf180983eb0ae72341a1f3ced61",
+      description:
+        "Teamspaces: Keeper's settings for a project (kp_teamspaces), the teamspace each page is in, and sibling positions unique per section (keeper-teams KT-2)",
+    },
   ],
 };

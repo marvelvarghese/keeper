@@ -84,7 +84,7 @@ async function checkMeeting(
   const { requestId, orgId } = ctx;
   const executor = createSqlExecutor(bindings.db);
   try {
-    const meeting = await accessibleMeeting(ctx, bindings, createMeetingsRepository(executor), meetingId);
+    const meeting = await accessibleMeeting(ctx, bindings, createMeetingsRepository(executor), meetingId, role === "writer" ? "write" : "read");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
     if (role === "writer") {

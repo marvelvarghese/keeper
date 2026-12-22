@@ -273,6 +273,20 @@ describe("GET /meetings", () => {
     expect(other.body.data.meetings).toEqual([]);
   });
 
+  it("leaves out meetings whose page the caller cannot open (KT-2), and pages on past them", async () => {
+    const kept = await createMeeting({ title: "Kept" });
+    await new Promise((r) => setTimeout(r, 5));
+    const secret = await createMeeting({ title: "Secret" });
+    world.pages.unreadable.add(secret.pageId);
+    const res = await world.call("GET", "/meetings");
+    expect(res.body.data.meetings.map((m: PublicMeeting) => m.id)).toEqual([kept.id]);
+    expect(JSON.stringify(res.body)).not.toContain("Secret");
+    const first = await world.call("GET", "/meetings?limit=1");
+    expect(first.body.data.meetings).toEqual([]);
+    const next = await world.call("GET", `/meetings?limit=1&cursor=${encodeURIComponent(first.body.data.nextCursor)}`);
+    expect(next.body.data.meetings.map((m: PublicMeeting) => m.id)).toEqual([kept.id]);
+  });
+
   it("asks for meeting.read and page.read", async () => {
     await world.call("GET", "/meetings", { actor: VIEWER });
     expect(world.policy.actions).toEqual(["meeting.read", "page.read"]);

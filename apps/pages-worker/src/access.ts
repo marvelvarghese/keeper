@@ -14,12 +14,20 @@
 // `workspace` matches any member, at the grant's level capped by theirs;
 // `sp_…` (KU-2) matches an API key, capped by the key's workspace level too: a
 // key made to read never writes, whoever shares a page with it.
+// keeper-teams KT-2 (design §1.2) changes only what applies at the top of the
+// walk. A page in a teamspace has the teamspace's base instead of the
+// workspace rule: its people by their role there; in an open teamspace every
+// other member of the workspace at view; nobody else, workspace owners
+// included. Everything above (grants, restrictions, guests) is unchanged.
+//
 // The workspace level comes from the role through the policy engine, as
 // `isAllowed` always decided it: purge → full, update → edit, comment →
 // comment, read → view.
 
 import { createSqlExecutor } from "@saas/db/d1";
+import type { MembershipFact } from "@saas/contracts/policy";
 import type { Uuid } from "@saas/db/ids";
+import { createTeamspacesRepository, type Teamspace } from "@saas/db/pages";
 import type { ActorContext, PageRouteEnv } from "./authz.js";
 import { fetchAuthorizationContext } from "./membership-client.js";
 import { authorizeViaPolicy } from "./policy-client.js";
@@ -62,6 +70,44 @@ export interface WorkspaceAccess {
   /** The caller's level by the workspace rule; none for a non-member. */
   level: Level;
   member: boolean;
+  /** KT-2: the caller's level by their role in each teamspace they are in, by project UUID. */
+  teamspaces?: ReadonlyMap<string, Level>;
+}
+
+/** KT-2: what a role in a teamspace gives on its pages. */
+const TEAMSPACE_ROLE_LEVEL: Readonly<Record<string, Level>> = {
+  project_admin: "full",
+  project_builder: "edit",
+  project_viewer: "view",
+};
+
+/**
+ * The teamspaces the caller is in. Only people are: an API key can hold a
+ * project role too (a project-scoped key), and it opens no teamspace.
+ */
+function teamspaceLevels(actor: ActorContext, orgId: Uuid, memberships: readonly MembershipFact[]): Map<string, Level> {
+  const out = new Map<string, Level>();
+  if (actor.subjectType !== "user") return out;
+  for (const fact of memberships) {
+    if (fact.kind !== "role_assignment" || fact.scope.kind !== "project") continue;
+    const { projectId } = fact.scope;
+    if (fact.scope.orgId !== orgId || !projectId) continue;
+    out.set(projectId, max(out.get(projectId) ?? "none", TEAMSPACE_ROLE_LEVEL[fact.role] ?? "none"));
+  }
+  return out;
+}
+
+/**
+ * KT-2: the caller's level on the pages of a section before any grant: the
+ * workspace rule for the workspace section (`teamspaceId` null), the
+ * teamspace's base otherwise. `access` is the teamspace's row's; without one
+ * (null) the teamspace is unknown and gives nothing.
+ */
+export function sectionBase(workspace: WorkspaceAccess, teamspaceId: string | null, access: string | null): Level {
+  if (teamspaceId === null) return workspace.level;
+  if (!workspace.member || access === null) return "none";
+  const own = workspace.teamspaces?.get(teamspaceId) ?? "none";
+  return access === "open" ? max(own, min("view", workspace.level)) : own;
 }
 
 // One membership call and the policy decisions per (request, caller, org): a
@@ -92,10 +138,10 @@ export function workspaceAccess(bindings: PageRouteEnv, actor: ActorContext, org
       ),
     );
     const level: Level = allows[0] ? "full" : allows[1] ? "edit" : allows[2] ? "comment" : allows[3] ? "view" : "none";
-    // KU-2 review: a viewer may comment, but the app sells a viewer's key as
-    // "Read", so it only reads.
-    if (level === "comment" && actor.subjectType === "service_principal") return { level: "view", member: true };
-    return { level, member: level !== "none" };
+      // KU-2 review: a viewer may comment, but the app sells a viewer's key as
+      // "Read", so it only reads.
+      const capped: Level = level === "comment" && actor.subjectType === "service_principal" ? "view" : level;
+      return { level: capped, member: level !== "none", teamspaces: teamspaceLevels(actor, orgId, context.memberships) };
   })();
   perRequest.set(key, computed);
   // A failed call is not remembered.
@@ -110,6 +156,9 @@ interface ChainRow {
   parent_id?: string | null;
   /** KS-5: when the page is in the trash (a confined agent's root must not be). */
   trashed_at?: string | null;
+  /** KT-2: the section it is in, and that teamspace's access mode (null when it has no row). */
+  teamspace_id?: string | null;
+  teamspace_access?: string | null;
   depth: number;
   restricted: string | null;
   principal: string | null;
@@ -118,15 +167,16 @@ interface ChainRow {
 
 /** Every chain at once: each page, its ancestors with their depth, restriction and grants. */
 export const CHAIN_SQL = `
-WITH RECURSIVE chain(start_id, page_id, parent_id, trashed_at, depth) AS (
-  SELECT id, id, parent_id, trashed_at, 0 FROM kp_pages
+WITH RECURSIVE chain(start_id, page_id, parent_id, trashed_at, teamspace_id, depth) AS (
+  SELECT id, id, parent_id, trashed_at, teamspace_id, 0 FROM kp_pages
    WHERE org_id = $1 AND id IN (SELECT value FROM json_each($2))
   UNION ALL
-  SELECT c.start_id, p.id, p.parent_id, p.trashed_at, c.depth + 1
+  SELECT c.start_id, p.id, p.parent_id, p.trashed_at, p.teamspace_id, c.depth + 1
     FROM chain c JOIN kp_pages p ON p.org_id = $1 AND p.id = c.parent_id
    WHERE c.depth < ${MAX_DEPTH})
-SELECT c.start_id, c.page_id, c.parent_id, c.trashed_at, c.depth, r.page_id AS restricted, g.principal, g.role
+SELECT c.start_id, c.page_id, c.parent_id, c.trashed_at, c.teamspace_id, t.access AS teamspace_access, c.depth, r.page_id AS restricted, g.principal, g.role
   FROM chain c
+  LEFT JOIN kp_teamspaces t ON t.project_id = c.teamspace_id AND t.org_id = $1
   LEFT JOIN kp_page_restrictions r ON r.page_id = c.page_id AND r.org_id = $1
   LEFT JOIN kp_page_grants g ON g.page_id = c.page_id AND g.org_id = $1
  ORDER BY c.start_id, c.depth`;
@@ -187,7 +237,13 @@ export function decideAccess(
     const deepest = chain[chain.length - 1]!;
     const truncated = cutAt === null && deepest.depth >= MAX_DEPTH && deepest.parent_id != null;
     if (truncated) level = "none";
-    else if (cutAt === null) level = max(level, workspace.level);
+    else if (cutAt === null) {
+      // Every page of a chain is in one section. Were a write ever to leave
+      // two in it, the lower base holds.
+      let base: Level = "full";
+      for (const row of chain) base = min(base, sectionBase(workspace, row.teamspace_id ?? null, row.teamspace_access ?? null));
+      level = max(level, base);
+    }
     if (agent) {
       level = min(level, agent.access === "write" ? "edit" : "view");
       if (agent.rootPageId) {
@@ -200,7 +256,18 @@ export function decideAccess(
   return out;
 }
 
-/** The caller's level on each page (none for a page missing or of another org), up to RESOLVE_MAX ids. */
+/**
+ * KT-2 review: the database could not say who may open a page. The request
+ * answers 503 (router.ts), never 404: a room drops a person's unsaved edits
+ * on a 404 and keeps them on a 503.
+ */
+export class AccessUnavailableError extends Error {
+  constructor() {
+    super("page access could not be decided");
+  }
+}
+
+/** The caller's level on each page (none for a page missing or of another org), up to RESOLVE_MAX ids. Throws AccessUnavailableError. */
 export async function resolveAccess(
   bindings: PageRouteEnv,
   actor: ActorContext,
@@ -219,9 +286,8 @@ export async function resolveAccess(
     try {
       rows = (await executor.execute<Record<string, unknown>>(CHAIN_SQL, [orgId, JSON.stringify(slice)])).rows as unknown as ChainRow[];
     } catch {
-      // Unanswerable is none: nothing is shown that was not decided.
-      for (const id of slice) out.set(id, "none");
-      continue;
+      // Nothing is shown that was not decided.
+      throw new AccessUnavailableError();
     }
     for (const [id, level] of decideAccess(rows, slice, { subjectId: actor.subjectId, email: actor.email ?? null, isUser: actor.subjectType === "user" }, workspace, actor.agent ? { access: actor.agent.access, rootPageId: actor.agent.rootPageId } : undefined)) {
       out.set(id, level);
@@ -233,6 +299,31 @@ export async function resolveAccess(
 /** The caller's level on one page. */
 export async function accessTo(bindings: PageRouteEnv, actor: ActorContext, orgId: Uuid, pageId: string, requestId: string): Promise<Level> {
   return (await resolveAccess(bindings, actor, orgId, [pageId], requestId)).get(pageId) ?? "none";
+}
+
+/**
+ * KT-2: the caller's level at the top of a section, where there is no page to
+ * ask about: creating there, landing a move there, listing it. An agent is
+ * capped as on a page, and one confined to a page has nothing at any top
+ * level. `teamspace` is null for the workspace section, for a teamspace that
+ * does not exist, and when it could not be read (`level` is then none).
+ */
+export async function sectionAccess(
+  bindings: PageRouteEnv,
+  actor: ActorContext,
+  orgId: Uuid,
+  teamspaceId: string | null,
+  requestId: string,
+): Promise<{ level: Level; teamspace: Teamspace | null }> {
+  const workspace = await workspaceAccess(bindings, actor, orgId, requestId);
+  let teamspace: Teamspace | null = null;
+  if (teamspaceId !== null) {
+    const found = await createTeamspacesRepository(createSqlExecutor(bindings.db)).get(orgId, teamspaceId);
+    teamspace = found.ok ? found.value : null;
+  }
+  let level = sectionBase(workspace, teamspaceId, teamspace?.access ?? null);
+  if (actor.agent) level = actor.agent.rootPageId ? "none" : min(level, actor.agent.access === "write" ? "edit" : "view");
+  return { level, teamspace };
 }
 
 /** Keeps the items whose page the caller may at least view. */
@@ -281,7 +372,8 @@ export const SUBTREE_MAX = 5000;
 /**
  * KS-4 review: true when the caller holds at least `minimum` on every page an
  * operation on `rootId`'s subtree would touch — `live` descendants (trash),
- * those `trashedWith` it (restore), or its `trashed` subtree (purge). The
+ * those `trashedWith` it (restore), its `trashed` subtree (purge), or `all` of
+ * them (a move to another section, KT-2). The
  * repository's statements take the whole subtree, restricted pages included,
  * so a page the caller cannot reach refuses the operation.
  */
@@ -290,7 +382,7 @@ export async function subtreeAllowed(
   actor: ActorContext,
   orgId: Uuid,
   rootId: Uuid,
-  mode: "live" | "trashed" | "trashedWith",
+  mode: "live" | "trashed" | "trashedWith" | "all",
   minimum: Level,
   requestId: string,
 ): Promise<boolean> {
@@ -300,14 +392,17 @@ export async function subtreeAllowed(
   const sql =
     mode === "trashedWith"
       ? `SELECT id FROM kp_pages WHERE org_id = $1 AND (id = $2 OR trashed_root = $2) LIMIT ${SUBTREE_MAX + 1}`
-      : mode === "live"
+      : mode === "live" || mode === "all"
         ? `WITH RECURSIVE sub(id) AS (
              SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2
              UNION
-             SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1
+             SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1${
+               // A database's rows go where it goes, one detached from it included.
+               mode === "all" ? "\n             UNION SELECT r.id FROM kp_pages r JOIN sub ON r.database_id = sub.id WHERE r.org_id = $1 AND r.kind = 'row'" : ""
+             }
            )
            SELECT s.id FROM sub s JOIN kp_pages p ON p.id = s.id AND p.org_id = $1
-            WHERE p.trashed_at IS NULL OR p.id = $2 LIMIT ${SUBTREE_MAX + 1}`
+            ${mode === "all" ? "" : "WHERE p.trashed_at IS NULL OR p.id = $2"} LIMIT ${SUBTREE_MAX + 1}`
         : `WITH RECURSIVE sub(id) AS (
              SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2
              UNION

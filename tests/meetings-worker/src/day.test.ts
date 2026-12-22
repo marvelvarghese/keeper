@@ -166,6 +166,12 @@ describe("POST /day", () => {
     const day = res.body.data as DayResponse;
     expect(day.next?.lastTime).toEqual({ pageId: last.pageId, title: "Weekly product sync", decisions: ["Offline ships first"] });
     expect(day.yesterday.map((m) => [m.title, m.hasNotes])).toEqual([["Weekly product sync", true]]);
+
+    // KT-2: a meeting whose page the member cannot open is not in their day.
+    world.pages.unreadable.add(last.pageId);
+    const without = (await world.call("POST", "/day", { body: body() })).body.data as DayResponse;
+    expect(without.yesterday).toEqual([]);
+    expect(without.next?.lastTime ?? null).toBeNull();
   });
 
   it("uses the model's brief when it gives a plain one, and records its tokens", async () => {
