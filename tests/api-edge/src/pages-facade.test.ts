@@ -355,6 +355,15 @@ describe("handlePagesRoute forwarding", () => {
     expect(forwarded.get("x-actor-subject-id")).toBe("usr_abc123");
   });
 
+  it("KS-9: forwards the body of the public-link PUT (indexable)", async () => {
+    const path = `${BASE}/pages/${PAGE}/public-link`;
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: pages, calls } = createFakeFetcher();
+    const body = JSON.stringify({ indexable: true });
+    await handlePagesRoute(makeRequest("PUT", path, { body }), { IDENTITY_WORKER: identity, PAGES_WORKER: pages, ENVIRONMENT: "test" }, "req_edge_1", path);
+    expect(await new Response(calls[0]!.init.body as BodyInit).text()).toBe(body);
+  });
+
   it("KS-7 review: forwards the body of a PUT that carries one (a grant)", async () => {
     const path = `${BASE}/pages/${PAGE}/grants`;
     const { fetcher: identity } = createIdentityFetcher();

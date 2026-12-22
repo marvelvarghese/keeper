@@ -53,6 +53,8 @@ export interface RequestOptions {
    * last save on `pagehide`). Browsers cap a keepalive body at 64 KB.
    */
   keepalive?: boolean;
+  /** Send no credential even when the client has one (KS-9: public pages). */
+  anonymous?: boolean;
 }
 
 export interface SuccessEnvelope<T> {
@@ -129,7 +131,7 @@ export class Transport {
 
     const headers = new Headers();
     for (const [k, v] of Object.entries(this.defaultHeaders)) headers.set(k, v);
-    if (this.auth) applyAuth(headers, this.auth);
+    if (this.auth && !opts.anonymous) applyAuth(headers, this.auth);
 
     let body: BodyInit | undefined;
     if (input.rawBody !== undefined) {

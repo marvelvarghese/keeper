@@ -50,6 +50,8 @@ const ORG_GUESTS_RE = new RegExp(`^${ORG}\\/guests$`);
 const ORG_GUEST_RE = new RegExp(`^${ORG}\\/guests\\/[^/]+$`);
 const ORG_RESTRICTED_PAGES_RE = new RegExp(`^${ORG}\\/restricted-pages$`);
 const SHARED_WITH_ME_RE = /^\/v1\/shared-with-me$/;
+// KS-9: publish to the web.
+const ORG_PAGE_PUBLIC_LINK_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/public-link$`);
 const ORG_FILE_ID_RE = new RegExp(`^${ORG}\\/files\\/[^/]+$`);
 const ORG_LINK_PREVIEWS_RE = new RegExp(`^${ORG}\\/link-previews$`);
 const ORG_TRASH_RE = new RegExp(`^${ORG}\\/trash$`);
@@ -98,6 +100,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_GUEST_RE, methods: new Set(["DELETE"]) },
   { pattern: ORG_RESTRICTED_PAGES_RE, methods: new Set(["GET"]) },
   { pattern: SHARED_WITH_ME_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_PUBLIC_LINK_RE, methods: new Set(["GET", "PUT", "DELETE"]) },
   { pattern: ORG_FILE_ID_RE, methods: new Set(["GET"]) },
   { pattern: ORG_LINK_PREVIEWS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_TRASH_RE, methods: new Set(["GET"]) },
@@ -117,9 +120,9 @@ const FORWARDED_HEADERS = [
 ];
 
 // The methods whose body pages-worker reads. PUT /favorites/{id} and PUT
-// …/restriction carry none; PUT …/grants (KS-7) does.
+// …/restriction carry none; PUT …/grants (KS-7) and …/public-link (KS-9) do.
 const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH"]);
-const PUT_WITH_BODY: readonly RegExp[] = [ORG_PAGE_GRANTS_RE];
+const PUT_WITH_BODY: readonly RegExp[] = [ORG_PAGE_GRANTS_RE, ORG_PAGE_PUBLIC_LINK_RE];
 
 function forwardsBody(method: string, pathname: string): boolean {
   if (BODY_METHODS.has(method)) return true;

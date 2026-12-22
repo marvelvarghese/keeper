@@ -146,7 +146,10 @@ export type PageEventType =
   | "page.unshared"
   | "page.restricted"
   | "page.unrestricted"
-  | "page.access.reclaimed";
+  | "page.access.reclaimed"
+  // KS-9: published to the web, and taken down.
+  | "page.published"
+  | "page.unpublished";
 
 /**
  * Append a page event and its audit entry (one atomic batch inside the events

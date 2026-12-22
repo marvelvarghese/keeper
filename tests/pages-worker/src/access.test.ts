@@ -176,6 +176,7 @@ describe("every page route goes through the access function", () => {
       PAGE_GRANT: [["DELETE", `/pages/${secret}/grants/grt_00000000000000000000000000000001`]],
       PAGE_RESTRICTION: [["PUT", `/pages/${secret}/restriction`], ["DELETE", `/pages/${secret}/restriction`]],
       PAGE_RECLAIM: [["POST", `/pages/${secret}/access/reclaim`]],
+      PAGE_PUBLIC_LINK: [["GET", `/pages/${secret}/public-link`], ["PUT", `/pages/${secret}/public-link`], ["DELETE", `/pages/${secret}/public-link`]],
       PAGE_VERSIONS: [["GET", `/pages/${secret}/versions`]],
       PAGE_VERSION: [["GET", `/pages/${secret}/versions/${versions[0]?.id ?? "ver_00000000000000000000000000000000"}`]],
       PAGE_VERSION_RESTORE: [["POST", `/pages/${secret}/versions/${versions[0]?.id ?? "ver_00000000000000000000000000000000"}/restore`]],
