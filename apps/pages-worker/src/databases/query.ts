@@ -95,8 +95,14 @@ function str(value: unknown, path: string, max = 500): string {
   return value;
 }
 
-function escapeLike(s: string): string {
-  return s.replace(/[\\%_]/g, (c) => `\\${c}`);
+// Not LIKE: D1 refuses a pattern over 50 bytes, and does so when it runs, so an
+// automation's condition would fail the edit it is checked in (KU-4 review).
+// Like LIKE, these ignore the case of ASCII letters.
+function holds(b: Builder, column: string, s: string): string {
+  return `instr(lower(${column}), lower(${bind(b, s)})) > 0`;
+}
+function begins(b: Builder, column: string, s: string): string {
+  return `lower(substr(${column}, 1, ${bind(b, [...s].length)})) = lower(${bind(b, s)})`;
 }
 
 /** One condition on a property: an EXISTS (or NOT EXISTS) on its value. */
@@ -113,9 +119,9 @@ function propertyCondition(b: Builder, computed: QueryProperty, op: string, valu
   if (TEXT_TYPES.has(p.type)) {
     const s = str(value, path);
     if (op === "equals") return has(`json_extract(v.value, '$') = ${bind(b, s)} COLLATE NOCASE`);
-    if (op === "contains") return has(`json_extract(v.value, '$') LIKE ${bind(b, `%${escapeLike(s)}%`)} ESCAPE '\\'`);
-    if (op === "starts_with") return has(`v.sort_text LIKE ${bind(b, `${escapeLike(s)}%`)} ESCAPE '\\'`);
-    if (op === "does_not_contain") return hasNot(`json_extract(v.value, '$') LIKE ${bind(b, `%${escapeLike(s)}%`)} ESCAPE '\\'`);
+    if (op === "contains") return has(holds(b, `json_extract(v.value, '$')`, s));
+    if (op === "starts_with") return has(begins(b, `json_extract(v.value, '$')`, s));
+    if (op === "does_not_contain") return hasNot(holds(b, `json_extract(v.value, '$')`, s));
   }
   if (p.type === "number") {
     if (typeof value !== "number" || !Number.isFinite(value)) throw new InvalidFilter(path, "Must be a number");
@@ -194,9 +200,9 @@ function rowCondition(b: Builder, field: string, op: string, value: unknown, pat
     if (op === "is_not_empty") return `r.title <> ''`;
     const s = str(value, path);
     if (op === "equals") return `r.title = ${bind(b, s)} COLLATE NOCASE`;
-    if (op === "contains") return `r.title LIKE ${bind(b, `%${escapeLike(s)}%`)} ESCAPE '\\'`;
-    if (op === "starts_with") return `r.title LIKE ${bind(b, `${escapeLike(s)}%`)} ESCAPE '\\'`;
-    if (op === "does_not_contain") return `r.title NOT LIKE ${bind(b, `%${escapeLike(s)}%`)} ESCAPE '\\'`;
+    if (op === "contains") return holds(b, "r.title", s);
+    if (op === "starts_with") return begins(b, "r.title", s);
+    if (op === "does_not_contain") return `NOT ${holds(b, "r.title", s)}`;
   }
   if (field === "created_by") {
     if (op === "is") return `r.created_by = ${bind(b, str(value, path, 64))}`;

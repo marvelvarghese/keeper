@@ -1,4 +1,11 @@
 import type {
+  AutomationInput,
+  AutomationResponse,
+  AutomationRunResponse,
+  ListAutomationRunsResponse,
+  ListAutomationsResponse,
+} from "@saas/contracts/automations";
+import type {
   FormLinkResponse,
   FormSubmission,
   PublicForm,
@@ -206,6 +213,42 @@ export class DatabasesClient {
     return this.transport.request<AggregateResponse>({ method: "POST", path: `${dbPath(orgId, databaseId)}/aggregate`, body }, opts);
   }
 
+  /** GET …/databases/:id/automations — with edit on the database (KU-4). */
+  listAutomations(orgId: string, databaseId: string, opts: RequestOptions = {}): Promise<ListAutomationsResponse> {
+    return this.transport.request<ListAutomationsResponse>({ method: "GET", path: `${dbPath(orgId, databaseId)}/automations` }, opts);
+  }
+
+  /** It runs with the caller's access. */
+  createAutomation(orgId: string, databaseId: string, body: AutomationInput, opts: RequestOptions = {}): Promise<AutomationResponse> {
+    return this.transport.request<AutomationResponse>({ method: "POST", path: `${dbPath(orgId, databaseId)}/automations`, body }, opts);
+  }
+
+  /** Changing what it does, or turning it on, makes it run with the caller's access from then on. */
+  updateAutomation(orgId: string, databaseId: string, automationId: string, body: Partial<AutomationInput>, opts: RequestOptions = {}): Promise<AutomationResponse> {
+    return this.transport.request<AutomationResponse>({ method: "PATCH", path: automationPath(orgId, databaseId, automationId), body }, opts);
+  }
+
+  deleteAutomation(orgId: string, databaseId: string, automationId: string, opts: RequestOptions = {}): Promise<{ id: string; deleted: true }> {
+    return this.transport.request<{ id: string; deleted: true }>({ method: "DELETE", path: automationPath(orgId, databaseId, automationId) }, opts);
+  }
+
+  /** The runs of the last 30 days, newest first. */
+  listAutomationRuns(orgId: string, databaseId: string, automationId: string, page: { cursor?: string; limit?: number } = {}, opts: RequestOptions = {}): Promise<ListAutomationRunsResponse> {
+    const query = new URLSearchParams();
+    if (page.cursor) query.set("cursor", page.cursor);
+    if (page.limit !== undefined) query.set("limit", String(page.limit));
+    const search = query.size > 0 ? `?${query.toString()}` : "";
+    return this.transport.request<ListAutomationRunsResponse>({ method: "GET", path: `${automationPath(orgId, databaseId, automationId)}/runs${search}` }, opts);
+  }
+
+  /** A failed or skipped run, tried again from the action it stopped at. */
+  retryAutomationRun(orgId: string, databaseId: string, automationId: string, runId: string, opts: RequestOptions = {}): Promise<AutomationRunResponse> {
+    return this.transport.request<AutomationRunResponse>(
+      { method: "POST", path: `${automationPath(orgId, databaseId, automationId)}/runs/${encodeURIComponent(runId)}/retry` },
+      opts,
+    );
+  }
+
   /** POST …/formulas/check — what a formula gives on this database, without saving it (KA-3). */
   checkFormula(orgId: string, databaseId: string, source: string, opts: RequestOptions = {}): Promise<CheckFormulaResponse> {
     return this.transport.request<CheckFormulaResponse>({ method: "POST", path: `${orgPath(orgId)}/formulas/check`, body: { databaseId, source } }, opts);
@@ -223,6 +266,10 @@ function orgPath(orgId: string): string {
 
 function relPath(orgId: string, rowId: string, propertyId: string): string {
   return `${orgPath(orgId)}/pages/${encodeURIComponent(rowId)}/relations/${encodeURIComponent(propertyId)}`;
+}
+
+function automationPath(orgId: string, databaseId: string, automationId: string): string {
+  return `${dbPath(orgId, databaseId)}/automations/${encodeURIComponent(automationId)}`;
 }
 
 function dbPath(orgId: string, databaseId: string): string {

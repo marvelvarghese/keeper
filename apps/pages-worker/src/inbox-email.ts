@@ -44,6 +44,12 @@ export function emailSnippet(text: string): string {
 }
 
 export async function lookupUsers(env: Env, ids: string[], requestId: string): Promise<Map<string, { email: string; name: string }>> {
+  // No names, no emails: nothing is sent.
+  return (await readUsers(env, ids, requestId)) ?? new Map<string, { email: string; name: string }>();
+}
+
+/** The same, or null when identity could not say (not the same as knowing nobody). */
+export async function readUsers(env: Env, ids: string[], requestId: string): Promise<Map<string, { email: string; name: string }> | null> {
   const out = new Map<string, { email: string; name: string }>();
   if (!env.IDENTITY_WORKER || ids.length === 0) return out;
   try {
@@ -52,13 +58,13 @@ export async function lookupUsers(env: Env, ids: string[], requestId: string): P
       headers: { "content-type": "application/json", "x-internal-caller": INTERNAL_CALLER, "x-request-id": requestId },
       body: JSON.stringify({ userIds: ids.slice(0, 100) }),
     });
-    if (!response.ok) return out;
+    if (!response.ok) return null;
     const parsed = (await response.json()) as { data?: InternalUsersLookupResponse };
     for (const user of parsed.data?.users ?? []) {
       out.set(user.id, { email: user.email, name: user.displayName?.trim() || user.email });
     }
   } catch {
-    // No names, no emails: nothing is sent.
+    return null;
   }
   return out;
 }

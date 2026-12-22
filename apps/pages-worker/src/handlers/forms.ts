@@ -23,11 +23,12 @@ import {
   type PropertyType,
   type PublicForm,
 } from "@saas/contracts/databases";
-import { createSqlExecutor, executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
+import { createSqlExecutor, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
 import { checkValue, createDatabasesRepository, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
 import { requireBindings, type ActorContext } from "../authz.js";
+import { matchAutomations, matchLinked, runsQueued, type LinkChange } from "../automations/match.js";
 import { recomputeAfter } from "../databases/compute.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -36,7 +37,7 @@ import { keyAfter } from "../positions.js";
 import { INTERNAL_CALLER_HEADER, INTERNAL_HOST } from "./agent-connections.js";
 import { requireDatabaseAccess } from "./databases.js";
 import { planLinks, readRelationValue } from "./relations.js";
-import { appendPageEvent, pageNotFound, readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
+import { appendPageEvent, changedValues, pageNotFound, readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
 import type { Env } from "../env.js";
 
 /** Submissions a public form takes in one UTC day. */
@@ -244,6 +245,7 @@ async function submit(
 
   const rowId = crypto.randomUUID() as Uuid;
   const linkStatements: SqlStatement[] = [];
+  const linked: LinkChange[] = [];
   if (!link && read.links.length > 0) {
     const bindings = requireBindings(ctx.env, ctx.requestId);
     if (bindings instanceof Response) return bindings;
@@ -251,6 +253,7 @@ async function submit(
       const plan = await planLinks(ctx, bindings, repo, executor, l.property, rowId, { replace: l.ids });
       if (plan instanceof Response) return plan;
       linkStatements.push(...plan.statements);
+      linked.push(plan.linked);
     }
   }
 
@@ -273,7 +276,18 @@ async function submit(
 
   const last = await repo.lastChildPosition(ctx.orgId, database.id as Uuid);
   if (!last.ok) return unavailable(ctx.requestId);
+  const by = link ? viewPublicId(view.id) : ctx.actor.subjectId;
+  let runs: SqlStatement[];
+  try {
+    const all = await createDatabasesRepository(executor).listProperties(ctx.orgId, database.id);
+    if (!all.ok) return unavailable(ctx.requestId);
+    const event = { databaseId: database.id, rowId, created: true, changes: changedValues(undefined, read.writes), relinked: read.links.map((l) => l.property.id), actor: by };
+    runs = [...(await matchAutomations(executor, ctx, event, all.value)), ...(await matchLinked(executor, ctx, linked, by))];
+  } catch {
+    return unavailable(ctx.requestId);
+  }
   const created = await repo.createPage({
+    with: [...createDatabasesRepository(executor).valueStatements(ctx.orgId, database.id, rowId, read.writes), ...linkStatements, ...runs],
     id: rowId,
     orgId: ctx.orgId,
     parentId: database.id as Uuid,
@@ -282,18 +296,11 @@ async function submit(
     title: read.title.slice(0, 2000),
     icon: null,
     position: keyAfter(last.value),
-    actor: link ? viewPublicId(view.id) : ctx.actor.subjectId,
+    actor: by,
     createdAt: new Date(),
   });
   if (!created.ok) return unavailable(ctx.requestId);
-  const statements = [...createDatabasesRepository(executor).valueStatements(ctx.orgId, database.id, rowId, read.writes), ...linkStatements];
-  if (statements.length > 0) {
-    try {
-      await executeBatch(executor, statements);
-    } catch {
-      return unavailable(ctx.requestId);
-    }
-  }
+  runsQueued(ctx, runs);
   await seedDoc(executor, { orgId: ctx.orgId, pageId: rowId, actor: { subjectId: link ? viewPublicId(view.id) : ctx.actor.subjectId, subjectType: link ? "form" : ctx.actor.subjectType } }, { repo }).catch(() => null);
   await recomputeAfter(executor, ctx.orgId, [{ databaseId: database.id, rowIds: [rowId] }]);
   await appendPageEvent(executor, ctx, "database.row.created", created.value, `${form.title || view.name}: a new answer`, {

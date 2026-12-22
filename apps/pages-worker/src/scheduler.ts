@@ -4,21 +4,27 @@
 // kp_reminders in D1, and its storage keeps only which workspace it is (a
 // Durable Object cannot read the name it was addressed by).
 //
-//   POST /schedule { orgId }  after a merge changed the workspace's reminders:
-//                             set the alarm to the earliest scheduled one
+//   POST /schedule { orgId }  after its reminders or its run queue changed: set
+//                             the alarm to whatever is due first
 //   alarm()                   send the due ones, then set the next alarm
 //
-// keeper-automation (KU) adds its run queue to the same object.
+// keeper-automation KU-4 adds its run queue to the same object: rows of
+// kp_automation_runs, run as they come due after the reminders.
 
 import type { Uuid } from "@saas/db/ids";
 import { createSqlExecutor } from "@saas/db/d1";
+import { createAutomationsRepository, workspacesWithOverdueRuns } from "@saas/db/databases";
 import { createRemindersRepository } from "@saas/db/pages";
 import type { Env } from "./env.js";
+import { metered } from "./automations/meter.js";
+import { runDueAutomations } from "./automations/run.js";
 import { sendDueReminders } from "./reminders.js";
 
 const ORG_KEY = "org";
 /** An alarm set in the past fires at once; never sooner than this from now. */
 const MIN_DELAY_MS = 1000;
+/** After an alarm that failed. */
+const FAILED_DELAY_MS = 60_000;
 
 /** The part of a Durable Object's state this class uses (typed structurally for tests). */
 export interface SchedulerState {
@@ -30,12 +36,12 @@ export interface SchedulerState {
   };
 }
 
-/** The alarm time for the earliest due reminder, or null when none is scheduled. */
-export function alarmFor(nextDue: string | null, now: number): number | null {
+/** The alarm time for the earliest due reminder or run, or null when there is none. */
+export function alarmFor(nextDue: string | null, now: number, minDelay = MIN_DELAY_MS): number | null {
   if (!nextDue) return null;
   const at = Date.parse(nextDue);
   if (!Number.isFinite(at)) return null;
-  return Math.max(at, now + MIN_DELAY_MS);
+  return Math.max(at, now + minDelay);
 }
 
 export class WorkspaceScheduler {
@@ -43,6 +49,9 @@ export class WorkspaceScheduler {
     private readonly state: SchedulerState,
     private readonly env: Env,
   ) {}
+
+  /** Counts wakes, so one that comes while an alarm is being set is not lost to an older answer. */
+  private wakes = 0;
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -55,34 +64,72 @@ export class WorkspaceScheduler {
     }
     if (typeof orgId !== "string" || !/^[0-9a-f-]{36}$/.test(orgId)) return new Response("Bad request", { status: 400 });
     await this.state.storage.put(ORG_KEY, orgId);
-    await this.rearm(orgId as Uuid);
+    try {
+      await this.rearm(orgId as Uuid);
+    } catch (err) {
+      // What is due could not be read. An earlier wake may have left it to this one, so look again in a minute.
+      console.warn(JSON.stringify({ msg: "scheduler wake failed", error: err instanceof Error ? err.message : String(err) }));
+      await this.state.storage.setAlarm(Date.now() + FAILED_DELAY_MS);
+    }
     return new Response(null, { status: 204 });
   }
 
   async alarm(): Promise<void> {
     const orgId = await this.state.storage.get<string>(ORG_KEY);
     if (!orgId) return;
-    const summary = await sendDueReminders(this.env, orgId as Uuid, new Date());
-    const at = alarmFor(summary.next, Date.now());
-    if (at === null) await this.state.storage.deleteAlarm();
-    else await this.state.storage.setAlarm(at);
+    // One kind of work failing must not keep the other from its turn, and a
+    // failure waits a minute: what was due still is, and is tried again then.
+    let failed = false;
+    // Both draw on what one invocation may call.
+    const meter = metered(this.env);
+    const work = {
+      reminders: () => sendDueReminders(meter.env, orgId as Uuid, new Date()),
+      automations: () => runDueAutomations(meter.env, orgId as Uuid, new Date(), meter),
+    };
+    for (const [name, run] of Object.entries(work)) {
+      try {
+        await run();
+      } catch (err) {
+        failed = true;
+        console.warn(JSON.stringify({ msg: "scheduler alarm failed", work: name, error: err instanceof Error ? err.message : String(err) }));
+      }
+    }
+    // This throwing is the platform's to retry.
+    await this.rearm(orgId as Uuid, failed ? FAILED_DELAY_MS : MIN_DELAY_MS);
   }
 
-  private async rearm(orgId: Uuid): Promise<void> {
+  /** Sets the alarm for whatever is due first. */
+  private async rearm(orgId: Uuid, minDelay = MIN_DELAY_MS): Promise<void> {
     if (!this.env.PLATFORM_DB) return;
     const executor = createSqlExecutor(this.env.PLATFORM_DB);
+    const wake = ++this.wakes;
     try {
-      const next = await createRemindersRepository(executor).nextDue(orgId);
-      const at = alarmFor(next.ok ? next.value : null, Date.now());
-      if (at === null) await this.state.storage.deleteAlarm();
-      else await this.state.storage.setAlarm(at);
+      const reminder = await createRemindersRepository(executor).nextDue(orgId);
+      if (!reminder.ok) throw new Error("the next reminder could not be read");
+      const run = await createAutomationsRepository(executor).nextDue(orgId);
+      // A wake since then reads what this one may have missed, and sets the alarm itself.
+      if (wake !== this.wakes) return;
+      const times = [reminder.value, run].map((due) => alarmFor(due, Date.now(), minDelay)).filter((t): t is number => t !== null);
+      if (times.length === 0) await this.state.storage.deleteAlarm();
+      else await this.state.storage.setAlarm(Math.min(...times));
     } finally {
       await executor.dispose();
     }
   }
 }
 
-/** Tell the workspace's scheduler its reminders changed. Never throws. */
+/** A run this long overdue has lost its wake. */
+const OVERDUE_MS = 60 * 60_000;
+
+/** The daily net under the wakes: workspaces whose runs are overdue are woken again. Returns how many. */
+export async function wakeOverdue(env: Env, now: Date): Promise<number> {
+  if (!env.PLATFORM_DB) return 0;
+  const orgs = await workspacesWithOverdueRuns(createSqlExecutor(env.PLATFORM_DB), new Date(now.getTime() - OVERDUE_MS).toISOString(), 200);
+  for (const orgId of orgs) await wakeScheduler(env, orgId as Uuid);
+  return orgs.length;
+}
+
+/** Tell the workspace's scheduler its reminders or its run queue changed. Never throws. */
 export async function wakeScheduler(env: Env, orgId: Uuid): Promise<void> {
   const ns = env.SCHEDULER;
   if (!ns) return;
@@ -94,6 +141,6 @@ export async function wakeScheduler(env: Env, orgId: Uuid): Promise<void> {
       body: JSON.stringify({ orgId }),
     });
   } catch {
-    // The next merge wakes it again.
+    // The next change wakes it again.
   }
 }

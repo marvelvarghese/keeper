@@ -1,3 +1,4 @@
+import type { SqlStatement } from "../d1/executor.js";
 import type { Uuid } from "../ids/index.js";
 
 export type PagesRepositoryError =
@@ -87,6 +88,8 @@ export interface CreatePageInput {
   createdAt: Date;
   /** KD-2: the database a `row` belongs to (its parent). */
   databaseId?: Uuid | null;
+  /** KU-4: written in the same batch, so the page is made with them or not at all. */
+  with?: SqlStatement[];
   /** KT-2: the teamspace of a top-level page; under a parent it is always the parent's. */
   teamspaceId?: Uuid | null;
 }

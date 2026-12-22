@@ -3,6 +3,8 @@
 // wire types the routes, the SDK, the app and the MCP tools share.
 
 /** The fifteen property types (design §1.1). The row's title is not one of them. */
+import type { AutomationSummary } from "./automations.js";
+
 export const PROPERTY_TYPES = [
   "text",
   "number",
@@ -361,6 +363,8 @@ export interface PublicDatabase {
   inline: boolean;
   properties: PublicProperty[];
   views: PublicView[];
+  /** KU-4: what happens by itself when a row is added or changed. */
+  automations?: AutomationSummary[];
 }
 
 /** `POST …/databases/{id}/query` (design §1.2). */

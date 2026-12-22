@@ -24,6 +24,10 @@ export interface RouteContext {
   orgId: Uuid;
   /** The request's execution context, for work that outlives the answer (KC-2's room broadcast). */
   execution?: ExecutionContext | undefined;
+  /** KU-4: an automation makes this write, so it sets no other off. Set in process only, never from a request. */
+  origin?: "automation";
+  /** KU-4: the id of the row to add, so an automation's retry adds it once. In process only. */
+  rowId?: Uuid;
 }
 
 /**

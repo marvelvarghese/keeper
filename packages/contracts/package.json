@@ -8,6 +8,7 @@
     "./actions": "./src/actions.ts",
     "./api-keys": "./src/api-keys.ts",
     "./auth": "./src/auth.ts",
+    "./automations": "./src/automations.ts",
     "./billing": "./src/billing.ts",
     "./calendar": "./src/calendar.ts",
     "./config": "./src/config.ts",

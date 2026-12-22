@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KU1 — the public API and webhooks | Built | #171, #173, #176 |
-| KU2 — database automations | | |
+| KU2 — database automations | KU-4 built; KU-5 next | [KU-4](https://github.com/marvelvarghese/keeper/pull/178) |
 | KU3 — integrations and the web clipper | | |
 
 ## Departures from the design
@@ -100,6 +100,53 @@ connection releases its installation. The App
   for automating exactly this, and the endpoint shows in Settings.
 - **KU-3, an endpoint's events can be changed** in Settings, which the design
   did not list.
+- **KU-4, an automation runs as whoever last said what it does**, not always as
+  who made it. Changing its triggers, conditions or actions, or turning it on,
+  makes the caller its author, and all of it is checked with their access.
+  Otherwise an editor could point someone else's access at pages of their own
+  choosing. Its name, and turning it off, change nothing.
+- **KU-4, the routes** are all under the database
+  (`…/databases/{id}/automations/{aut}`), so one access check covers them.
+  They need edit on the database, and a member or a key of the workspace:
+  agents and guests are refused. Whoever can open the database sees, in
+  `GET …/databases/{id}` and in `get_database` over MCP, that an automation is
+  there, its name and what sets it off, but not what it does.
+- **KU-4, triggers are a list** (`triggers`, at most 5), stored as such.
+- **KU-4, what does not set one off:** an import, a template's copied rows, a
+  restored version, a change to a row's name or its content, and a formula or
+  rollup that comes out differently.
+- **KU-4, conditions can't use a formula or a rollup.** They are checked inside
+  the write's own batch, and those are computed after it.
+- **KU-4, `@today` in an action is today in UTC**: there is no one at the
+  keyboard whose time zone it could be.
+- **KU-4, a retry goes on from the action that failed.** Rows it adds have an
+  id derived from the run, and inbox items, emails and events are keyed by it,
+  so a retry repeats none of them. Editing the actions stops half-done runs.
+- **KU-4, a new row and its values are one batch now.** Before, they were up to
+  three, and a failure between them left a row without its values.
+- **KU-4, deleting a property an automation uses turns it off**, with the
+  reason. Failing to ask membership or policy is a retry, never "lost access".
+- **KU-4, a scheduler alarm that fails waits a minute** instead of throwing, so
+  reminders and automations do not hold each other up.
+- **KU-4, text conditions are not `LIKE`.** D1 refuses a pattern over 50 bytes
+  when it runs, which here would be inside someone's edit. This is the shared
+  query compiler, so it holds for view filters as well. Each automation's
+  conditions are also run once when it is saved.
+- **KU-4, an alarm counts its calls** (550, `automations/meter.ts`; D1 allows
+  1,000) and stops between two actions, or two related rows. The run goes back
+  in the queue where it was, and that is no attempt.
+- **KU-4, a two-way relation sets off both databases' automations**, whichever
+  end the link was changed from.
+- **KU-4, a key's automation is turned off once the key is revoked or
+  expires**, and a person's runs with the email they have now, since a page may
+  be shared with that.
+- **KU-4, an editor of the database sees all an automation does**, ids and
+  values for databases they can't open included. They could change it anyway,
+  and a hidden part would be worse: they would be the author of something they
+  had not seen.
+- **KU-4, a lost wake is made up for daily.** The scheduler is woken after the
+  write; if that never reaches it, the run waits for the next wake in the
+  workspace, or for the daily cron.
 
 ## Pending checks (need a signed-in browser or a real key)
 
@@ -109,6 +156,8 @@ connection releases its installation. The App
 - KU-3 on stage: add an endpoint in Settings, create a page, and see the
   delivery arrive within a minute and pass `webhook-verifier`; then Replay,
   Turn off, Rotate secret and Delete.
+- KU-4 on stage: an automation "Status becomes Done → notify Assignee" fires
+  within seconds of the edit, and its email arrives.
 
 ## Found on the way, not fixed here
 

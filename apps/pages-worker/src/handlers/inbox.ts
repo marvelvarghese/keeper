@@ -128,8 +128,8 @@ export async function writeCommentInbox(
   if (written.ok) {
     emailInboxItems(
       ctx,
-      // Comment items are mentions or replies; a reminder is never written here.
-      kept.map((i) => ({ id: i.id, userId: i.userId, kind: i.kind === "reminder" ? "mention" : i.kind, blockId: i.blockId, snippet: comment.body })),
+      // Comment items are mentions or replies; a reminder or an automation's message is never written here.
+      kept.map((i) => ({ id: i.id, userId: i.userId, kind: i.kind === "reminder" || i.kind === "automation" ? "mention" : i.kind, blockId: i.blockId, snippet: comment.body })),
       { pageId, pageTitle },
     );
   }

@@ -82,3 +82,14 @@ describe("page.shared", () => {
     expect(mail.html).not.toContain("javascript:");
   });
 });
+
+// KU-4: a database automation's message.
+describe("automation.notify", () => {
+  test("names the row, carries the message escaped and links to it", () => {
+    const mail = renderEmailTemplate("automation.notify", { pageTitle: "Ship it", snippet: "Ship it is now <Done>", link: LINK }, { brandName: "Keeper" })!;
+    expect(mail.subject).toBe("Update on Ship it");
+    expect(mail.text).toContain('"Ship it is now <Done>"');
+    expect(mail.html).toContain("Ship it is now &lt;Done&gt;");
+    expect(mail.html).toContain(`href="${LINK}"`);
+  });
+});
