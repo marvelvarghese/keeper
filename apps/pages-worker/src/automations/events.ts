@@ -1,9 +1,9 @@
 import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import type { SqlExecutor } from "@saas/db/d1";
 import type { Automation } from "@saas/db/databases";
-import { createEventsRepository } from "@saas/db/events";
 import { isHiddenFromWorkspace } from "../handlers/shared.js";
 import { orgPublicId, pagePublicId } from "../ids.js";
+import { appendEventAboutPage } from "../unnamed-events.js";
 
 export type AutomationChangeEvent = Exclude<Extract<KeeperEventType, `automation.${string}`>, "automation.fired">;
 
@@ -18,7 +18,7 @@ export async function appendAutomationEvent(
 ): Promise<void> {
   try {
     const hidden = await isHiddenFromWorkspace(executor, automation.orgId, automation.databaseId);
-    await createEventsRepository(executor).appendEventWithAudit({
+    await appendEventAboutPage(executor, { pageId: automation.databaseId }, {
       event: {
         id: crypto.randomUUID(),
         type,

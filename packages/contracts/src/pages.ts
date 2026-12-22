@@ -152,6 +152,11 @@ export interface PublicPage {
   trashedRoot: string | null;
   /** True when the page has at least one child that is not in the trash. */
   hasChildren: boolean;
+  /**
+   * keeper-teams KT-2: the teamspace the page is in (`prj_<32 hex>`), or null
+   * for the workspace section. A page is always in its parent's teamspace.
+   */
+  teamspaceId?: string | null;
 }
 
 /** One step of a breadcrumb: an ancestor, outermost first. */
@@ -191,6 +196,8 @@ export interface CreatePageRequest {
   id?: string;
   /** Omit or null for a top-level page. */
   parentId?: string | null;
+  /** KT-2: the teamspace of a top-level page; omit or null for the workspace section. Refused with a parent. */
+  teamspaceId?: string | null;
   title?: string;
   icon?: string | null;
   /** Place the page right after this sibling; default is the end of the list. */
@@ -219,8 +226,10 @@ export interface UpdatePageRequest {
   title?: string;
   icon?: string | null;
   cover?: string | null;
-  /** Move under this page; null moves to the top level. */
+  /** Move under this page; null moves to the top level, of the page's own section unless `teamspaceId` says otherwise. */
   parentId?: string | null;
+  /** KT-2: move to the top level of this teamspace, or with null of the workspace section. Refused with a parent. */
+  teamspaceId?: string | null;
   /** Place right after this sibling (of the target parent). */
   afterId?: string;
   /** Place right before this sibling (of the target parent). */
@@ -229,6 +238,64 @@ export interface UpdatePageRequest {
 
 export interface UpdatePageResponse {
   page: PublicPage;
+}
+
+// ── Teamspaces (keeper-teams KT-2) ───────────────────────────
+//
+// A teamspace is a project of the baseline (`prj_…`); its people are its
+// project-scoped roles (`@saas/contracts/membership`), and these are its
+// settings.
+
+/** `open`: every member may read it and join. `closed`: listed, by invitation. `private`: only its people know of it. */
+export const TEAMSPACE_ACCESS = ["open", "closed", "private"] as const;
+export type TeamspaceAccessMode = (typeof TEAMSPACE_ACCESS)[number];
+/** What joining an open teamspace gives. */
+export const TEAMSPACE_DEFAULT_ROLES = ["project_builder", "project_viewer"] as const;
+export type TeamspaceJoinRole = (typeof TEAMSPACE_DEFAULT_ROLES)[number];
+export const TEAMSPACE_NAME_MAX = 100;
+
+export interface PublicTeamspace {
+  /** `prj_<32 hex>` */
+  id: string;
+  name: string;
+  icon: string | null;
+  access: TeamspaceAccessMode;
+  defaultRole: TeamspaceJoinRole;
+  /** Fractional index in the sidebar; compare as plain strings. */
+  position: string;
+  createdAt: string;
+  archivedAt: string | null;
+  /** The caller is one of its people. */
+  joined: boolean;
+  /** The caller's access to its pages before anything is shared with them. */
+  level: "none" | "view" | "edit" | "full";
+  /** The caller may change its settings and people. */
+  canManage: boolean;
+}
+
+export interface CreateTeamspaceRequest {
+  name: string;
+  icon?: string | null;
+  /** Default `open`. */
+  access?: TeamspaceAccessMode;
+  /** Default `project_builder`. */
+  defaultRole?: TeamspaceJoinRole;
+}
+
+export interface UpdateTeamspaceRequest {
+  name?: string;
+  icon?: string | null;
+  access?: TeamspaceAccessMode;
+  defaultRole?: TeamspaceJoinRole;
+  position?: string;
+}
+
+export interface TeamspaceResponse {
+  teamspace: PublicTeamspace;
+}
+
+export interface ListTeamspacesResponse {
+  teamspaces: PublicTeamspace[];
 }
 
 export interface TrashPageResponse {

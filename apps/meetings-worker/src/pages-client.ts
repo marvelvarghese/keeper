@@ -105,6 +105,53 @@ export async function canReadPage(
   }
 }
 
+/**
+ * KT-2 review: may the actor edit the page? What writes to a meeting asks
+ * this: everyone in the workspace can open a page of an open teamspace, and
+ * only its people can change it. Null when pages-worker could not say. The
+ * level is asked, not `write`, which is false in the trash: a recording can
+ * still be stopped there.
+ */
+export async function canEditPage(
+  pages: Fetcher,
+  orgPublicId: string,
+  pagePublicId: string,
+  actor: ActorContext,
+  requestId: string,
+): Promise<boolean | null> {
+  try {
+    const response = await pages.fetch(pagesUrl(orgPublicId, `/${encodeURIComponent(pagePublicId)}/access`), {
+      method: "GET",
+      headers: actorHeaders(actor, requestId, false),
+    });
+    if (response.status !== 200) {
+      await response.body?.cancel().catch(() => undefined);
+      return response.status === 404 ? false : null;
+    }
+    const level = ((await response.json()) as { data?: { level?: unknown } }).data?.level;
+    return level === "edit" || level === "full";
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * KT-2: the items whose page the actor may read, in their order. Null when
+ * pages-worker could not say, so a list fails rather than show a meeting in a
+ * page the actor cannot open.
+ */
+export async function filterReadable<T extends { pageId: string }>(
+  pages: Fetcher,
+  orgPublicId: string,
+  items: readonly T[],
+  toPublic: (pageId: string) => string,
+  actor: ActorContext,
+  requestId: string,
+): Promise<T[] | null> {
+  const readable = await readablePageIds(pages, orgPublicId, [...new Set(items.map((item) => toPublic(item.pageId)))], actor, requestId);
+  return readable && items.filter((item) => readable.has(toPublic(item.pageId)));
+}
+
 // ── Enhance (KG-4) ───────────────────────────────────────────
 
 /**

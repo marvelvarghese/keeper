@@ -27,6 +27,15 @@ export function parsePagePublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "pg");
 }
 
+/** KT-2: a teamspace is a project: `prj_<32 hex>`. */
+export function teamspacePublicId(uuid: string): string {
+  return `prj_${uuidToHex(uuid)}`;
+}
+
+export function parseTeamspacePublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "prj");
+}
+
 /** A page version's public id: `ver_<32 hex>`. */
 export function versionPublicId(uuid: string): string {
   return `ver_${uuidToHex(uuid)}`;

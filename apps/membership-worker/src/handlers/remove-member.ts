@@ -7,6 +7,7 @@ import { createMembershipRepository } from "@saas/db/membership";
 import { createEventsRepository } from "@saas/db/events";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { successResponse, errorResponse } from "../http.js";
+import { recheckTeamspaces } from "../teamspace-recheck.js";
 import { recordTeamspacesLeft } from "./project-members.js";
 import { parseOrgPublicId, parseMemberPublicId, memberPublicId } from "../ids.js";
 
@@ -145,7 +146,8 @@ export async function handleRemoveMember(
         }
 
         const teamspacesWithoutOwner = await recordTeamspacesLeft(txExec, requestId, actor, orgUuid, member.subjectId, revokedRoles.value);
-        return { member: removeResult.value, teamspacesWithoutOwner };
+        const left = [...new Set(revokedRoles.value.flatMap((r) => (r.scopeKind === "project" && r.scopeRef ? [r.scopeRef] : [])))];
+        return { member: removeResult.value, teamspacesWithoutOwner, left };
       });
 
       if ("error" in result) {
@@ -157,6 +159,8 @@ export async function handleRemoveMember(
         }
         return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
       }
+
+      await recheckTeamspaces(env, requestId, orgUuid, result.left);
 
       const publicMember = {
         id: memberPublicId(result.member.id),

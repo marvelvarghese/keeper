@@ -167,7 +167,7 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
   }
 
   return withRepository(bindings.db, requestId, async (repo) => {
-    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId);
+    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "write");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
     if (!ENHANCEABLE.has(meeting.state)) {
@@ -434,7 +434,7 @@ export async function handleListEnhanceRuns(ctx: RouteContext, meetingId: Uuid):
   }
 
   return withRepository(bindings.db, requestId, async (repo) => {
-    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId);
+    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "read");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
     const runs = await repo.listEnhanceRuns(orgId, meetingId, ENHANCE_RUNS_LIST_LIMIT);

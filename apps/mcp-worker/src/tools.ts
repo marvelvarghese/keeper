@@ -134,6 +134,11 @@ export const TOOL_INPUT_SCHEMAS = {
       .max(128)
       .optional()
       .describe("Optional parent page id; omit to create at the top level."),
+    teamspaceId: z
+      .string()
+      .regex(/^prj_[0-9a-f]{32}$/)
+      .optional()
+      .describe("Optional teamspace id (prj_…, from whoami) for a top-level page; omit for the workspace section. Not with parentId."),
     markdown: z
       .string()
       .max(MAX_MARKDOWN_CHARS)
@@ -435,7 +440,7 @@ export function registerKeeperTools(
 
   server.tool(
     "whoami",
-    "Show this agent connection's name, member, workspace, access level, and root page scope.",
+    "Show this agent connection's name, member, workspace, access level, root page scope, and the member's teamspaces.",
     TOOL_INPUT_SCHEMAS.whoami,
     async () => {
       try {
@@ -444,6 +449,11 @@ export function registerKeeperTools(
           ? `Confined to page tree rooted at ${conn.rootPageId}`
           : "Whole workspace";
         const workspace = slug ? `${slug} (${conn.orgId})` : conn.orgId;
+        // KT-2: a confined connection knows of nothing outside its page. The
+        // rest of the answer stands when the teamspaces cannot be read.
+        const teamspaces = conn.rootPageId
+          ? []
+          : await client.listTeamspaces().then((r) => r.teamspaces.filter((t) => t.joined), () => []);
         return okText(
           [
             `Connection: ${conn.name} (${conn.id})`,
@@ -451,6 +461,7 @@ export function registerKeeperTools(
             `Workspace: ${workspace}`,
             `Access: ${conn.access}`,
             `Scope: ${scope}`,
+            ...(teamspaces.length > 0 ? ["Teamspaces:", ...teamspaces.map((t) => `- ${sanitizeSingleLine(t.name)} (${t.id}), ${t.level}`)] : []),
           ].join("\n"),
         );
       } catch (err) {
@@ -860,14 +871,14 @@ export function registerKeeperTools(
     "create_page",
     "Create a new page (optionally under a parent page) and append optional Markdown content.",
     TOOL_INPUT_SCHEMAS.create_page,
-    async ({ title, parentId, markdown, idempotencyKey }) => {
+    async ({ title, parentId, teamspaceId, markdown, idempotencyKey }) => {
       try {
         const text = await runIdempotentWrite(
           env,
           conn.id,
           "create_page",
           idempotencyKey,
-          { title, parentId, markdown },
+          { title, parentId, teamspaceId, markdown },
           async () => {
             // Parse Markdown before creating the page so malformed or oversized
             // input never leaves an orphaned empty page.
@@ -875,7 +886,7 @@ export function registerKeeperTools(
               markdown && markdown.trim().length > 0 ? parseSafeMarkdown(markdown) : [];
 
             const created = await client.createPage(
-              parentId !== undefined ? { title, parentId } : { title },
+              { title, ...(parentId !== undefined ? { parentId } : {}), ...(teamspaceId !== undefined ? { teamspaceId } : {}) },
             );
             const page = created.page;
             let blockIds: string[] = [];

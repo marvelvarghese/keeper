@@ -59,7 +59,7 @@ import {
 import { keyAfter, keyBetween } from "../positions.js";
 import { matchAutomations, runsQueued } from "../automations/match.js";
 import { queryPropertiesOf } from "../databases/query-properties.js";
-import { compileQuery, decodeCursor, encodeCursor, fingerprint, InvalidFilter, type Compiled, type QueryProperty } from "../databases/query.js";
+import { compileQuery, decodeCursor, encodeCursor, fingerprint, InvalidFilter, type Compiled } from "../databases/query.js";
 import { toPublicPage } from "../present.js";
 import { normalizeFormConfig } from "./forms.js";
 import { cycleResponse, type Dep, depsStatements, findCycle, prepareFormula, prepareRollup, renameInSource } from "./computed.js";

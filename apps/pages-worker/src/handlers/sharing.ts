@@ -37,6 +37,7 @@ import type { Uuid } from "@saas/db/ids";
 import {
   createPagesRepository,
   createSharingRepository,
+  createTeamspacesRepository,
   type ChainGrant,
   type Page,
 } from "@saas/db/pages";
@@ -44,6 +45,7 @@ import {
   accessTo,
   atLeast,
   resolveAccess,
+  sectionBase,
   workspaceAccess,
   type Level,
 } from "../access.js";
@@ -587,9 +589,26 @@ export async function handleDeleteRestriction(
 
 // ── Orphaned restricted pages ────────────────────────────────
 
+/** KT-2: the caller's base level by section, before any grant; null when the teamspaces cannot be read. */
+async function sectionBases(
+  bindings: PageRouteEnv,
+  actor: ActorContext,
+  orgId: Uuid,
+  requestId: string,
+): Promise<((teamspaceId: string | null) => Level) | null> {
+  const [workspace, listed] = await Promise.all([
+    workspaceAccess(bindings, actor, orgId, requestId),
+    createTeamspacesRepository(createSqlExecutor(bindings.db)).list(orgId),
+  ]);
+  if (!listed.ok) return null;
+  const access = new Map(listed.value.map((t) => [t.projectId, t.access]));
+  return (id) => sectionBase(workspace, id, id === null ? null : (access.get(id) ?? null));
+}
+
 /** Restricted pages whose every member full holder has left the workspace. */
 async function orphanedRestricted(
   bindings: PageRouteEnv,
+  actor: ActorContext,
   orgId: Uuid,
   requestId: string,
   pageId?: Uuid,
@@ -604,8 +623,16 @@ async function orphanedRestricted(
     if (!p) memberCache.set(id, (p = isMember(bindings, id, orgId, requestId)));
     return p;
   };
+  // KT-2: an owner of the workspace does not see into a teamspace they are not
+  // in, so its pages are neither named nor reclaimed by them; joining it (an
+  // audited change) is how they get there.
+  const bases = await sectionBases(bindings, actor, orgId, requestId);
+  if (!bases) return null;
+  const pages = createPagesRepository(createSqlExecutor(bindings.db));
   const out: Array<{ pageId: string; title: string }> = [];
   for (const page of listed.value) {
+    const row = await pages.getPage(orgId, page.pageId as Uuid);
+    if (!row.ok || !atLeast(bases(row.value.teamspaceId), "view")) continue;
     const held = await Promise.all(page.holders.map(member));
     if (!held.some(Boolean))
       out.push({ pageId: page.pageId, title: page.title });
@@ -631,7 +658,7 @@ export async function handleListRestrictedPages(
   const bindings = requireBindings(ctx.env, ctx.requestId);
   if (bindings instanceof Response) return bindings;
   if (!(await requireOwner(ctx, bindings))) return denied(ctx.requestId);
-  const pages = await orphanedRestricted(bindings, ctx.orgId, ctx.requestId);
+  const pages = await orphanedRestricted(bindings, ctx.actor, ctx.orgId, ctx.requestId);
   if (!pages) return unavailable(ctx.requestId);
   const body: RestrictedPagesResponse = {
     pages: pages.map((p) => ({ id: pagePublicId(p.pageId), title: p.title })),
@@ -648,7 +675,7 @@ export async function handleReclaim(
   if (bindings instanceof Response) return bindings;
   if (notAPerson(actor) || !(await requireOwner(ctx, bindings))) return denied(requestId);
   // (review) This page alone, not a place in a list that stops at LIST_MAX.
-  const orphans = await orphanedRestricted(bindings, orgId, requestId, pageId);
+  const orphans = await orphanedRestricted(bindings, actor, orgId, requestId, pageId);
   if (!orphans) return unavailable(requestId);
   if (!orphans.some((p) => p.pageId === pageId)) return pageNotFound(requestId);
   const executor = createSqlExecutor(bindings.db);
@@ -705,20 +732,22 @@ export async function handleListShared(ctx: RouteContext): Promise<Response> {
   );
   if (!granted.ok) return unavailable(requestId);
   // Pages the caller can open whose parent they cannot: the tops of what was
-  // shared. A member sees the top level in their tree already.
+  // shared. A member sees the top level in their tree already, except in a
+  // teamspace they are not in (KT-2).
   const ids = granted.value.map((g) => g.pageId);
   const parents = granted.value
     .map((g) => g.parentId)
     .filter((p): p is string => p !== null);
-  const [levels, workspace] = await Promise.all([
+  const [levels, bases] = await Promise.all([
     resolveAccess(bindings, actor, orgId, [...ids, ...parents], requestId),
-    workspaceAccess(bindings, actor, orgId, requestId),
+    sectionBases(bindings, actor, orgId, requestId),
   ]);
+  if (!bases) return unavailable(requestId);
   const tops = granted.value.filter(
     (g) =>
       atLeast(levels.get(g.pageId) ?? "none", "view") &&
       (g.parentId === null
-        ? !workspace.member
+        ? !atLeast(bases(g.teamspaceId), "view")
         : !atLeast(levels.get(g.parentId) ?? "none", "view")),
   );
   const repo = createPagesRepository(executor);

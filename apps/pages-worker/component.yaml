@@ -27,12 +27,21 @@ spec:
     # advisory: they are runtime calls, not deploy order. A pull request deploys
     # nothing, so nothing on one waits.
     - component: membership-worker
+    # KT-2: a teamspace is a project.
+    - component: projects-worker
     # KC-10: inbox emails go through notifications-worker; addresses from identity-worker.
     - component: notifications-worker
     - component: identity-worker
     # Its tables come from migration 200_pages_core, which db-migrate applies
     # on the same merge. Declared the way notifications-worker declares it.
+    # Enforced since KT-2: every access check reads what 490_pages_teamspaces
+    # adds, so this Worker must not go live before it.
     - component: db-migrate
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     - component: policy-worker
       mode: enforced
       modeRules:
@@ -130,4 +139,4 @@ spec:
     layer: runtime
     surface: pages
     runtime: cloudflare
-# orun: redeploy KU-3 20261223T210000Z
+# orun: redeploy KU-4 20261223T230000Z

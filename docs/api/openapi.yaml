@@ -73,6 +73,7 @@ paths:
         (at most 20); use `/search` for the text of pages.
       parameters:
         - { name: parent, in: query, schema: { type: string, default: root }, description: "A page id, or `root`." }
+        - { name: teamspace, in: query, schema: { type: string }, description: "At the top level, only one section: a teamspace id, or `none` for the workspace's own." }
         - { name: all, in: query, schema: { type: string, enum: ["1"] } }
         - { name: sort, in: query, schema: { type: string, enum: [edited, title], default: edited }, description: "With `all=1`." }
         - { name: root, in: query, schema: { type: string }, description: "With `all=1`: only pages under this top-level page." }
@@ -1093,6 +1094,7 @@ components:
         id: { type: string }
         orgId: { type: string }
         parentId: { type: [string, "null"] }
+        teamspaceId: { type: [string, "null"], description: "The teamspace the page is in; null for the workspace's own section." }
         kind: { type: string, enum: [page, database, row] }
         databaseId: { type: [string, "null"], description: The database a row belongs to. }
         title: { type: string }

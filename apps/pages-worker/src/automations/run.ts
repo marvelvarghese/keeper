@@ -40,6 +40,7 @@ import { relationOf } from "../handlers/relations.js";
 import { isHiddenFromWorkspace, type RouteContext } from "../handlers/shared.js";
 import { orgPublicId, pagePublicId, parsePagePublicId, propertyPublicId } from "../ids.js";
 import { INTERNAL_CALLER, emailSnippet, lookupUsers, workspaceSlugAs } from "../inbox-email.js";
+import { isUnnamed, UNNAMED } from "../unnamed-events.js";
 import { appendAutomationEvent } from "./events.js";
 import { fillMessage, peopleIn, valueText } from "./message.js";
 
@@ -258,7 +259,7 @@ async function emitEvent(r: Running, action: Extract<AutomationAction, { type: "
     orgId: r.automation.orgId,
     subjectKind: "page",
     subjectId: r.row.id,
-    subjectName: r.row.title || "Untitled",
+    subjectName: (await isUnnamed(r.executor, r.automation.orgId, { teamspaceId: r.row.teamspaceId })) ? UNNAMED : r.row.title || "Untitled",
     requestId: r.requestId,
     payload: {
       orgId: orgPublicId(r.automation.orgId),

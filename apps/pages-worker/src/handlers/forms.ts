@@ -23,7 +23,7 @@ import {
   type PropertyType,
   type PublicForm,
 } from "@saas/contracts/databases";
-import { createSqlExecutor, executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
+import { createSqlExecutor, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
 import { checkValue, createDatabasesRepository, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";

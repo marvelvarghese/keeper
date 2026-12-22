@@ -37,7 +37,7 @@ import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } fr
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
 import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
-import { canReadPage } from "../pages-client.js";
+import { canEditPage, canReadPage } from "../pages-client.js";
 import { toPublicMeeting } from "../present.js";
 import { resolveTranscriber } from "../stt/transcriber.js";
 import { transcribePending, transcribeUploadedChunk, type TranscriptionDeps } from "../transcription.js";
@@ -78,7 +78,8 @@ function parseAudioType(header: string | null): string | null {
 }
 
 /**
- * The meeting, if it is the organization's and the actor may open its page.
+ * The meeting, if it is the organization's and the actor may open its page,
+ * or edit it for what writes to the meeting (KT-2 review).
  * The policy check comes before this. Anything else — no such meeting,
  * another organization's, a page the actor cannot open — answers 404.
  */
@@ -87,17 +88,14 @@ export async function accessibleMeeting(
   bindings: MeetingRouteEnv,
   repo: MeetingsRepository,
   meetingId: Uuid,
+  need: "read" | "write",
 ): Promise<Meeting | "not_found" | "unavailable"> {
   const found = await repo.getMeetingById(ctx.orgId, meetingId);
   if (!found.ok) return found.error.kind === "not_found" ? "not_found" : "unavailable";
-  const readable = await canReadPage(
-    bindings.pages,
-    ctx.orgPublicId,
-    pagePublicId(found.value.pageId),
-    ctx.actor,
-    ctx.requestId,
-  );
-  return readable ? found.value : "not_found";
+  const ask = need === "write" ? canEditPage : canReadPage;
+  const allowed = await ask(bindings.pages, ctx.orgPublicId, pagePublicId(found.value.pageId), ctx.actor, ctx.requestId);
+  if (allowed === null) return "unavailable";
+  return allowed ? found.value : "not_found";
 }
 
 /** The body, counted as it arrives: the bytes, or a refusal past the cap. */
@@ -177,7 +175,7 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
   }
 
   return withRepository(bindings.db, requestId, async (repo) => {
-    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId);
+    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "write");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
     if (!TAKES_AUDIO.has(meeting.state)) return meetingClosed(requestId, meeting);
@@ -255,7 +253,7 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
   }
 
   return withRepository(bindings.db, requestId, async (repo) => {
-    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId);
+    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "write");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
 
@@ -334,7 +332,7 @@ export async function handleGetTranscript(ctx: RouteContext, meetingId: Uuid): P
   }
 
   return withRepository(bindings.db, requestId, async (repo) => {
-    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId);
+    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "read");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
 

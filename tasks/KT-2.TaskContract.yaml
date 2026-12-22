@@ -16,6 +16,12 @@ spec:
     - default/keeper/contracts-tests
     - default/keeper/sdk
     - default/keeper/config-worker-tests
+    - default/keeper/membership-worker
+    - default/keeper/membership-worker-tests
+    - default/keeper/meetings-worker
+    - default/keeper/meetings-worker-tests
+    - default/keeper/mcp-worker
+    - default/keeper/mcp-worker-tests
     - tasks/KT-2.TaskContract.yaml
   doneWhen:
     - kp_teamspaces and kp_pages.teamspace_id are migrated, and the sibling index is swapped for one that includes teamspace_id

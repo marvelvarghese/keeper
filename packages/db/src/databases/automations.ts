@@ -1,5 +1,5 @@
 // keeper-automation KU-4: kp_automations and kp_automation_runs, migration
-// 500. Every query is scoped by organization. pages-worker decides what
+// 510. Every query is scoped by organization. pages-worker decides what
 // matches (automations/match.ts) and runs it (automations/run.ts).
 
 import type { AutomationAction, AutomationDisabledReason, AutomationRunStatus, AutomationTrigger } from "@saas/contracts/automations";

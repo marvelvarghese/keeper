@@ -213,16 +213,64 @@ function fetcher(handle: (body: unknown) => Response): Fetcher & { calls: unknow
   } as unknown as Fetcher & { calls: unknown[] };
 }
 
-/** membership-worker's authorization-context seam: the caller's role facts. */
-export function membershipWorker(): Fetcher & { calls: unknown[] } {
+/** KT-2: who is in which teamspace: project UUID → subject id → role. */
+export type TeamspacePeople = Map<string, Map<string, string>>;
+
+/**
+ * membership-worker's two seams: the authorization context (the caller's role
+ * facts, project-scoped ones included) and the internal project-members route
+ * (KT-1's rules for `create` and `join`).
+ */
+export function membershipWorker(people: TeamspacePeople = new Map()): Fetcher & { calls: unknown[] } {
   return fetcher((body) => {
+    if ((body as { mode?: string }).mode !== undefined) {
+      const { projectId, subjectId, role, mode } = body as { projectId: string; subjectId: string; role: string; mode: string };
+      const members = people.get(projectId) ?? new Map<string, string>();
+      people.set(projectId, members);
+      if (mode === "create" && members.size > 0) return jsonResponse({ error: { code: "conflict" } }, 409);
+      const held = members.get(subjectId) ?? role;
+      members.set(subjectId, held);
+      return jsonResponse({ data: { member: { subjectId, role: held } } });
+    }
     const { subject, orgId } = body as { subject: { id: string }; orgId: string };
     const role = MEMBERSHIPS[subject.id]?.[orgId];
-    const memberships = role
+    const memberships: unknown[] = role
       ? [{ kind: "role_assignment", role, scope: { kind: "organization", orgId } }]
       : [];
+    if (role) {
+      for (const [projectId, members] of people) {
+        const held = members.get(subject.id);
+        if (held) memberships.push({ kind: "role_assignment", role: held, scope: { kind: "project", orgId, projectId } });
+      }
+    }
     return jsonResponse({ data: { memberships }, meta: { requestId: "req_test", cursor: null } });
   });
+}
+
+/** projects-worker as pages-worker sees it: makes a project, archives one. */
+export interface ProjectsStub {
+  fetch(input: string, init?: RequestInit): Promise<Response>;
+  created: Array<{ id: string; name: string; slug: string; actor: string | null }>;
+  archived: string[];
+}
+
+export function projectsWorker(): ProjectsStub {
+  const stub: ProjectsStub = {
+    created: [],
+    archived: [],
+    fetch(input, init) {
+      const path = new URL(input).pathname;
+      if (init?.method === "DELETE") {
+        stub.archived.push(path.slice(path.lastIndexOf("/") + 1));
+        return Promise.resolve(jsonResponse({ data: {} }));
+      }
+      const { name, slug } = JSON.parse(String(init?.body)) as { name: string; slug: string };
+      const id = `prj_${crypto.randomUUID().replace(/-/g, "")}`;
+      stub.created.push({ id, name, slug, actor: new Headers(init?.headers).get("x-actor-subject-id") });
+      return Promise.resolve(jsonResponse({ data: { project: { id, name, slug } } }, 201));
+    },
+  };
+  return stub;
 }
 
 /** policy-worker's authorize seam, answered by the real policy engine. */
@@ -302,6 +350,9 @@ export interface World {
   env: Env;
   policy: Fetcher & { calls: unknown[] };
   files: MemoryFileStore;
+  /** KT-2: the teamspaces' people; a test changes who is in one here. */
+  people: TeamspacePeople;
+  projects: ProjectsStub;
   /** Call the worker the way api-edge does: the public path, plus actor headers. */
   call(
     method: string,
@@ -332,9 +383,12 @@ export function createWorld(): World {
   const database = createTestDatabase();
   const policy = policyWorker();
   const files = createMemoryFileStore();
+  const people: TeamspacePeople = new Map();
+  const projects = projectsWorker();
   const env = {
     PLATFORM_DB: database.binding,
-    MEMBERSHIP_WORKER: membershipWorker(),
+    MEMBERSHIP_WORKER: membershipWorker(people),
+    PROJECTS_WORKER: projects,
     POLICY_WORKER: policy,
     FILE_STORE: files,
     FILE_URL_SECRET: "test-file-url-secret-0123456789abcdef",
@@ -347,6 +401,8 @@ export function createWorld(): World {
     env,
     policy,
     files,
+    people,
+    projects,
     async call(method, path, options = {}) {
       const actor = options.actor === undefined ? OWNER : options.actor;
       const headers: Record<string, string> = { "x-request-id": "req_test" };

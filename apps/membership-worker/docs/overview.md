@@ -46,3 +46,8 @@ API keys never change people and never read them through a role in the
 teamspace. Changes are audited as `teamspace.member.added` and
 `teamspace.member.removed`, in the same batch as the change: without its entry
 a change does not happen.
+
+After a change to a teamspace's people, or when someone leaves the workspace,
+it tells pages-worker (`PAGES_WORKER`), which has the live rooms of the
+teamspace's pages check access again. Best effort: every request checks access
+anyway, and a room checks by itself every five minutes.

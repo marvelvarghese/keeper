@@ -37,6 +37,8 @@ export interface Page {
   trashedRoot: string | null;
   /** True when at least one child is not in the trash. */
   hasChildren: boolean;
+  /** KT-2: the teamspace it is in; null for the workspace section. */
+  teamspaceId: string | null;
 }
 
 export interface PageCrumb {
@@ -88,6 +90,8 @@ export interface CreatePageInput {
   databaseId?: Uuid | null;
   /** KU-4: written in the same batch, so the page is made with them or not at all. */
   with?: SqlStatement[];
+  /** KT-2: the teamspace of a top-level page; under a parent it is always the parent's. */
+  teamspaceId?: Uuid | null;
 }
 
 /** `undefined` leaves a column alone; `null` clears a nullable one. */
@@ -97,6 +101,12 @@ export interface UpdatePageInput {
   cover?: string | null;
   /** Present (even as null = top level) only when the page moves. */
   parentId?: Uuid | null;
+  /**
+   * KT-2: with `parentId`, the section the page leaves and the one it lands
+   * in (null = the workspace section), as the caller read and allowed them.
+   * The move is refused (`conflict`) when either is no longer so.
+   */
+  section?: { from: Uuid | null; to: Uuid | null };
   position?: string;
   /** Public subject id of the acting actor. */
   actor: string;
@@ -300,19 +310,24 @@ export interface PagesRepository {
   listChildren(
     orgId: Uuid,
     parentId: Uuid | null,
-    params: { limit: number; cursor: PositionCursor | null },
+    /** `teamspaceId` (KT-2) keeps one section of the top level: a teamspace, or null for the workspace section. */
+    params: { limit: number; cursor: PositionCursor | null; teamspaceId?: Uuid | null },
   ): Promise<PagesResult<PagedResult<Page, PositionCursor>>>;
   /** Ancestors of a page, outermost first. */
   getAncestors(orgId: Uuid, pageId: Uuid): Promise<PagesResult<PageCrumb[]>>;
   /** True when `candidateId` is `pageId` itself or lies anywhere beneath it. */
   isSelfOrDescendant(orgId: Uuid, pageId: Uuid, candidateId: Uuid): Promise<PagesResult<boolean>>;
 
-  /** The greatest sibling position under a parent (trashed siblings included), or null. */
-  lastChildPosition(orgId: Uuid, parentId: Uuid | null): Promise<PagesResult<string | null>>;
+  /**
+   * The greatest sibling position under a parent (trashed siblings included),
+   * or null. At the top level the siblings are those of one section:
+   * `teamspaceId`, or the workspace section without it (KT-2).
+   */
+  lastChildPosition(orgId: Uuid, parentId: Uuid | null, teamspaceId?: Uuid | null): Promise<PagesResult<string | null>>;
   /** The smallest sibling position strictly greater than `position`, or null. */
-  nextSiblingPosition(orgId: Uuid, parentId: Uuid | null, position: string): Promise<PagesResult<string | null>>;
+  nextSiblingPosition(orgId: Uuid, parentId: Uuid | null, position: string, teamspaceId?: Uuid | null): Promise<PagesResult<string | null>>;
   /** The greatest sibling position strictly smaller than `position`, or null. */
-  previousSiblingPosition(orgId: Uuid, parentId: Uuid | null, position: string): Promise<PagesResult<string | null>>;
+  previousSiblingPosition(orgId: Uuid, parentId: Uuid | null, position: string, teamspaceId?: Uuid | null): Promise<PagesResult<string | null>>;
 
   /**
    * Rename, re-decorate, move or reorder a live page in one guarded statement:

@@ -156,4 +156,14 @@ describe("reminders (KB-7)", () => {
     expect(alarmFor(null, 0)).toBeNull();
     expect(alarmFor("2030-01-01T00:00:00Z", 0)).toBe(Date.parse("2030-01-01T00:00:00Z"));
   });
+
+  it("one whose page access cannot be decided is tried again, not cancelled (KT-2 review)", async () => {
+    await pageWith([mention({ userId: OWNER.subjectId, dueAt: "2026-12-24T09:00:00.000Z" })]);
+    world.database.db.exec(`ALTER TABLE kp_teamspaces RENAME TO kp_teamspaces_gone`);
+    const during = await sendDueReminders(world.env, ORG_A, new Date("2026-12-24T09:00:30Z"));
+    expect([during.sent, during.cancelled, during.retried]).toEqual([0, 0, 1]);
+    expect(rows()[0]?.status).toBe("scheduled");
+    world.database.db.exec(`ALTER TABLE kp_teamspaces_gone RENAME TO kp_teamspaces`);
+    expect((await sendDueReminders(world.env, ORG_A, new Date("2026-12-24T10:00:00Z"))).sent).toBe(1);
+  });
 });

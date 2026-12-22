@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KU1 — the public API and webhooks | Built | #171, #173, #176 |
-| KU2 — database automations | | |
+| KU2 — database automations | KU-4 built; KU-5 next | KU-4 |
 | KU3 — integrations and the web clipper | | |
 
 ## Departures from the design
@@ -83,7 +83,7 @@ connection releases its installation. The App
   `now()`, which SQLite does not have, and tests used a mock repository. So
   nothing was retried, "Replay" failed, and deleting always answered 404.
   `tests/webhooks-worker/src/delivery-d1.test.ts` now runs dispatch, retry and
-  replay on the real schema. Migration 490 lets a delivery be replayed, and
+  replay on the real schema. Migration 500 lets a delivery be replayed, and
   marks old rows as failed with "Result not recorded".
 - **KU-3, an endpoint gets events from when it was turned on.** Before, the
   first one in a workspace was sent the whole history, unredacted.
@@ -100,6 +100,34 @@ connection releases its installation. The App
   for automating exactly this, and the endpoint shows in Settings.
 - **KU-3, an endpoint's events can be changed** in Settings, which the design
   did not list.
+- **KU-4, an automation runs as whoever last said what it does**, not always as
+  who made it. Changing its triggers, conditions or actions, or turning it on,
+  makes the caller its author, and all of it is checked with their access.
+  Otherwise an editor could point someone else's access at pages of their own
+  choosing. Its name, and turning it off, change nothing.
+- **KU-4, the routes** are all under the database
+  (`…/databases/{id}/automations/{aut}`), so one access check covers them.
+  They need edit on the database, and a member or a key of the workspace:
+  agents and guests are refused. Whoever can open the database sees, in
+  `GET …/databases/{id}` and in `get_database` over MCP, that an automation is
+  there, its name and what sets it off, but not what it does.
+- **KU-4, triggers are a list** (`triggers`, at most 5), stored as such.
+- **KU-4, what does not set one off:** an import, a template's copied rows, a
+  restored version, a change to a row's name or its content, and a formula or
+  rollup that comes out differently.
+- **KU-4, conditions can't use a formula or a rollup.** They are checked inside
+  the write's own batch, and those are computed after it.
+- **KU-4, `@today` in an action is today in UTC**: there is no one at the
+  keyboard whose time zone it could be.
+- **KU-4, a retry goes on from the action that failed.** Rows it adds have an
+  id derived from the run, and inbox items, emails and events are keyed by it,
+  so a retry repeats none of them. Editing the actions stops half-done runs.
+- **KU-4, a new row and its values are one batch now.** Before, they were up to
+  three, and a failure between them left a row without its values.
+- **KU-4, deleting a property an automation uses turns it off**, with the
+  reason. Failing to ask membership or policy is a retry, never "lost access".
+- **KU-4, a scheduler alarm that fails waits a minute** instead of throwing, so
+  reminders and automations do not hold each other up.
 
 ## Pending checks (need a signed-in browser or a real key)
 
@@ -109,6 +137,8 @@ connection releases its installation. The App
 - KU-3 on stage: add an endpoint in Settings, create a page, and see the
   delivery arrive within a minute and pass `webhook-verifier`; then Replay,
   Turn off, Rotate secret and Delete.
+- KU-4 on stage: an automation "Status becomes Done → notify Assignee" fires
+  within seconds of the edit, and its email arrives.
 
 ## Found on the way, not fixed here
 

@@ -21,7 +21,7 @@ import { renderSafeMarkdown } from "../enhance/markdown-guard.js";
 import { successResponse, validationError } from "../http.js";
 import { meetingPublicId, pagePublicId } from "../ids.js";
 import { resolveNotesModel } from "../llm/model.js";
-import { getPageContent } from "../pages-client.js";
+import { filterReadable, getPageContent } from "../pages-client.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 // KG-28: `POST …/day`, the member's day on Home. The app sends its day, its
@@ -112,7 +112,12 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
     const yesterday: DayMeeting[] = [];
     // The member's own meetings: "your day", not the workspace's.
     const mine = (m: Meeting) => m.createdBy === actor.subjectId;
-    for (const meeting of yesterdayList.value.items.filter((m) => m.state === "ready" && mine(m)).slice(0, 5)) {
+    // KT-2: and only those whose page they can still open.
+    const readable = await filterReadable(
+      bindings.pages, ctx.orgPublicId, yesterdayList.value.items.filter((m) => m.state === "ready" && mine(m)), pagePublicId, actor, requestId,
+    );
+    if (!readable) return unavailable(requestId);
+    for (const meeting of readable.slice(0, 5)) {
       const hasNotes = meeting.notesAt !== null;
       let summary: string | null = null;
       if (hasNotes && reads < PAGE_READS_MAX - 1) {
