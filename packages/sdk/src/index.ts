@@ -25,6 +25,7 @@ import { MeteringClient } from "./metering.js";
 import { NotificationsClient } from "./notifications.js";
 import { OrganizationsClient } from "./organizations.js";
 import { PagesClient } from "./pages.js";
+import { ImportsClient } from "./imports.js";
 import { ProjectsClient } from "./projects.js";
 import { SecurityEventsClient } from "./securityEvents.js";
 import { WebhooksClient } from "./webhooks.js";
@@ -51,6 +52,8 @@ export class Keeper {
   readonly meetings: MeetingsClient;
   /** KD-4: databases, their properties, views, rows and the query. */
   readonly databases: DatabasesClient;
+  /** KR-4: import jobs (a zip of Markdown, or a Notion export). */
+  readonly imports: ImportsClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
 
@@ -75,6 +78,7 @@ export class Keeper {
     this.agentConnect = new AgentConnectClient(this.transport);
     this.meetings = new MeetingsClient(this.transport);
     this.databases = new DatabasesClient(this.transport);
+    this.imports = new ImportsClient(this.transport);
   }
 }
 
@@ -114,6 +118,15 @@ export { ConfigClient, type ConfigScope } from "./config.js";
 export { NotificationsClient } from "./notifications.js";
 export { AuthClient } from "./auth.js";
 export { IntegrationsClient, CalendarClient } from "./integrations.js";
+export { ImportsClient, type CreateImportOptions } from "./imports.js";
+export type {
+  ImportErrorLine,
+  ImportJobResponse,
+  ImportSource,
+  ImportState,
+  ListImportJobsResponse,
+  PublicImportJob,
+} from "@saas/contracts/imports";
 export {
   PagesClient,
   type ListPagesQuery,

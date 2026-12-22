@@ -38,6 +38,7 @@ import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
 import { handleCreateSyncedBlock, handleGetSyncedBlock, handleGetSyncedDoc, handleMergeSyncedDoc } from "./handlers/synced.js";
+import { handleChangeRelations, handleGetRelations, handleReplaceRelations } from "./handlers/relations.js";
 import {
   handleCreateProperty,
   handleCreateRow,
@@ -58,6 +59,7 @@ const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
 /** KD-11: the caller's open tasks, from every database. */
 const MY_TASKS_RE = /^\/v1\/organizations\/([^/]+)\/my-tasks$/;
 import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
+import { handleCancelImport, handleCreateImport, handleGetImport, handleListImports } from "./handlers/imports.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
 import {
@@ -76,6 +78,7 @@ import {
   parseAgentConnectionPublicId,
   parseFilePublicId,
   parseSyncedPublicId,
+  parseImportJobPublicId,
   parseOrgPublicId,
   parsePagePublicId,
 } from "./ids.js";
@@ -198,7 +201,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|synced-blocks)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|synced-blocks|imports)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -207,6 +210,7 @@ type FileHandler = (ctx: RouteContext, fileId: Uuid) => Promise<Response>;
 type AgentConnectionHandler = (ctx: RouteContext, connectionId: Uuid) => Promise<Response>;
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type SyncedHandler = (ctx: RouteContext, syncedId: Uuid) => Promise<Response>;
+type ImportHandler = (ctx: RouteContext, jobId: Uuid) => Promise<Response>;
 
 const PAGES: Partial<Record<Method, CollectionHandler>> = {
   POST: handleCreatePage,
@@ -239,6 +243,8 @@ const DATABASE_VIEW: Partial<Record<Method, PageBlockHandler>> = { PATCH: handle
 const DATABASE_ROWS: Partial<Record<Method, PageHandler>> = { POST: handleCreateRow };
 const DATABASE_QUERY: Partial<Record<Method, PageHandler>> = { POST: handleQueryDatabase };
 const PAGE_VALUES: Partial<Record<Method, PageHandler>> = { PATCH: handleUpdateValues };
+// KA-2: a row's links for one relation property; the block id slot carries the property's public id.
+const PAGE_RELATIONS: Partial<Record<Method, PageBlockHandler>> = { GET: handleGetRelations, PUT: handleReplaceRelations, POST: handleChangeRelations };
 const PAGE_VERSIONS: Partial<Record<Method, PageHandler>> = { GET: handleListVersions };
 // KC-6: comments; the block id slot carries the comment's public id.
 const PAGE_COMMENTS: Partial<Record<Method, PageHandler>> = { GET: handleListComments, POST: handleCreateComment };
@@ -263,6 +269,10 @@ const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBackli
 const SYNCED_BLOCKS: Partial<Record<Method, CollectionHandler>> = { POST: handleCreateSyncedBlock };
 const SYNCED_BLOCK: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSyncedBlock };
 const SYNCED_DOC: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSyncedDoc, POST: handleMergeSyncedDoc };
+// KR-4: import jobs.
+const IMPORTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListImports, POST: handleCreateImport };
+const IMPORT: Partial<Record<Method, ImportHandler>> = { GET: handleGetImport };
+const IMPORT_CANCEL: Partial<Record<Method, ImportHandler>> = { POST: handleCancelImport };
 const AGENT_CONNECTIONS: Partial<Record<Method, CollectionHandler>> = {
   GET: handleListAgentConnections,
   POST: handleCreateAgentConnection,
@@ -278,6 +288,7 @@ interface Matched {
   file?: { handlers: Partial<Record<Method, FileHandler>>; publicId: string };
   agentConnection?: { handlers: Partial<Record<Method, AgentConnectionHandler>>; publicId: string };
   synced?: { handlers: Partial<Record<Method, SyncedHandler>>; publicId: string };
+  importJob?: { handlers: Partial<Record<Method, ImportHandler>>; publicId: string };
 }
 
 function match(resource: string, rest: string | undefined): Matched | null {
@@ -301,6 +312,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
         return null;
       }
       if (more.length > 0) return null;
+      if (second === "relations") return { pageBlock: { handlers: PAGE_RELATIONS, publicId: first, blockId: third } };
       if (second === "blocks") {
         let blockId: string;
         try {
@@ -352,6 +364,13 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (first === undefined) return { collection: SYNCED_BLOCKS };
     if (second === undefined) return { synced: { handlers: SYNCED_BLOCK, publicId: first } };
     if (second === "doc" && third === undefined) return { synced: { handlers: SYNCED_DOC, publicId: first } };
+    return null;
+  }
+  if (resource === "imports") {
+    if (first === undefined) return { collection: IMPORTS };
+    if (third !== undefined) return null;
+    if (second === undefined) return { importJob: { handlers: IMPORT, publicId: first } };
+    if (second === "cancel") return { importJob: { handlers: IMPORT_CANCEL, publicId: first } };
     return null;
   }
   if (resource === "agent-connections") {
@@ -438,6 +457,19 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       const fileId = parseFilePublicId(publicId);
       if (!fileId) return pageNotFound(requestId);
       return await handler({ request, env, requestId, actor, orgId, execution }, fileId);
+    }
+
+    if (matched.importJob) {
+      const { handlers, publicId } = matched.importJob;
+      const handler = handlers[method];
+      if (!handler) return methodNotAllowed(requestId);
+      const baseActor = resolveActor(request);
+      if (!baseActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const actor = await attachAgentContext(request, env, orgId, baseActor, resource, requestId);
+      if (actor instanceof Response) return actor;
+      const jobId = parseImportJobPublicId(publicId);
+      if (!jobId) return pageNotFound(requestId);
+      return await handler({ request, env, requestId, actor, orgId, execution }, jobId);
     }
 
     if (matched.agentConnection) {

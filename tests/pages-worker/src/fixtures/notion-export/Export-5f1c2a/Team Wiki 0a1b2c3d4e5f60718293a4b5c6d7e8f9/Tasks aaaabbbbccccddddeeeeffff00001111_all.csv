@@ -1,0 +1,5 @@
+﻿Name,Status,Estimate,Due,Done,Tags,Notes
+Write docs,In progress,3,"December 10, 2026",No,"docs, writing",First draft
+Ship release,Done,5,2026-12-01,Yes,"release, docs","Has a ""quote"", and a comma"
+Plan Q1,In progress,1.5,"January 5, 2027 → January 9, 2027",No,planning,
+Retro,Done,,,Yes,"planning, release",

@@ -1013,6 +1013,20 @@ describe("database routes (KD-4)", () => {
   });
 });
 
+// KA-2: a row's relation links answer through the edge; nothing else under them.
+describe("relation routes (KA-2)", () => {
+  const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
+  const rel = `${org}/pages/pg_abcdef0123456789abcdef0123456789/relations/prop_0123456789abcdef0123456789abcdef`;
+  it("are pages routes", () => {
+    expect(isPagesRoute(rel)).toBe(true);
+  });
+  it("anchored: other paths under them are not", () => {
+    for (const path of [`${org}/pages/pg_1/relations`, `${rel}/x`, `${org}/pages/pg_1/relations/`]) {
+      expect(isPagesRoute(path)).toBe(false);
+    }
+  });
+});
+
 // KS-2: search and backlinks answer through the edge; nothing else under them.
 describe("search and backlinks routes (KS-2)", () => {
   const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
