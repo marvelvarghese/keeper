@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KA1 — relations, rollups and formulas | KA-1 to KA-3 merged; KA-4 in review (stage and prod checks pending) | #140, #144, #146 |
+| KA1 — relations, rollups and formulas | KA-1 to KA-4 merged (stage and prod checks pending) | #140, #144, #146, #153 |
 | KA2 — timeline, gallery and chart views | KA-5, KA-6 in review (stage checks pending) | |
 | KA3 — forms | | |
 
