@@ -19,7 +19,7 @@ import * as Y from "yjs";
 import {
   PAGE_DOC_FRAGMENT,
   PAGE_DOC_MAX_BYTES,
-  PAGE_VERSION_AUTOSAVE_INTERVAL_MS,
+  PAGE_VERSION_PAUSE_MS,
   PAGE_VERSION_RETENTION,
   type PageBlockInput,
 } from "@saas/contracts/pages";
@@ -136,6 +136,8 @@ export interface MergeOptions {
    * restore can itself be undone.
    */
   versionReason?: "restore" | undefined;
+  /** KC-13: the person asked to save (Cmd-S): write a checkpoint of its own. */
+  checkpoint?: boolean | undefined;
   /**
    * KC-9: given the people this merge newly mentions, answers those who get
    * an inbox item (not the actor; able to read the page). Without it no
@@ -362,14 +364,13 @@ export async function mergeUpdate(
         };
       } else {
         version =
-          input.actor.subjectType === "user"
-            ? {
-                id: crypto.randomUUID() as Uuid,
-                reason: "autosave",
-                unlessNewerThan: new Date(now.getTime() - PAGE_VERSION_AUTOSAVE_INTERVAL_MS),
-                keep,
-              }
-            : { id: crypto.randomUUID() as Uuid, reason: "agent", keep };
+          input.actor.subjectType !== "user"
+            ? { id: crypto.randomUUID() as Uuid, reason: "agent", keep }
+            : options.checkpoint
+              ? // KC-13: a save the person asked for (Cmd-S): its own checkpoint, unless nothing changed.
+                { id: crypto.randomUUID() as Uuid, reason: "manual", unlessSameAsNewest: true, keep }
+              : // KC-13: every autosave counts: it moves the person's current checkpoint forward, or starts one after a pause.
+                { id: crypto.randomUUID() as Uuid, reason: "autosave", continueWithin: new Date(now.getTime() - PAGE_VERSION_PAUSE_MS), keep };
       }
     }
 
@@ -392,7 +393,7 @@ export async function mergeUpdate(
     });
     if (saved.ok) {
       // A version with no `unlessNewerThan` is always inserted with the batch.
-      const versionId = version && !version.unlessNewerThan ? version.id : null;
+      const versionId = version && !version.unlessNewerThan && !version.continueWithin && !version.unlessSameAsNewest ? version.id : null;
       if (options.onApplied) {
         try {
           options.onApplied(Y.encodeStateAsUpdate(doc, beforeVector));

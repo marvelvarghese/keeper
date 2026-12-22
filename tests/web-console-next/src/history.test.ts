@@ -66,3 +66,9 @@ describe("dayLabel", () => {
     expect(dayLabel(new Date(2026, 0, 5), now)).not.toMatch(/2026/);
   });
 });
+
+// KC-13: a checkpoint kept with Cmd-S reads "Saved".
+test("a saved checkpoint is marked Saved", () => {
+  const days = groupVersions([v("ver_s", "2026-12-22T10:00:00Z", { reason: "manual" })], names, new Date("2026-12-22T12:00:00Z"));
+  expect(days[0]!.lines[0]!.note).toBe("Saved");
+});

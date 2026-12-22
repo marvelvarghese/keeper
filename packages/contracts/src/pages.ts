@@ -16,8 +16,16 @@ export const PAGE_DOC_FRAGMENT = "document";
 /** A page's encoded Yjs state may not exceed this many bytes (before base64). */
 export const PAGE_DOC_MAX_BYTES = 1_048_576;
 
-/** A user's edits snapshot a version when the newest one is older than this. */
-export const PAGE_VERSION_AUTOSAVE_INTERVAL_MS = 10 * 60 * 1000;
+/**
+ * KC-13: a person's saves (every second or two while they type) keep moving
+ * their newest autosave checkpoint forward; after this long without a save
+ * from them, the next save starts a new checkpoint. So history holds one
+ * checkpoint per stretch of typing, whatever the clock says.
+ */
+export const PAGE_VERSION_PAUSE_MS = 30 * 1000;
+
+/** Kept for the app's older bundles; no longer decides anything. */
+export const PAGE_VERSION_AUTOSAVE_INTERVAL_MS = PAGE_VERSION_PAUSE_MS;
 
 /**
  * How many versions a page keeps. The write that stores a version also drops
@@ -277,6 +285,8 @@ export interface MergePageDocRequest {
    * before the field). The document's version rises to it.
    */
   schemaVersion?: number;
+  /** KC-13: the person asked to save (Cmd-S): the merge writes a checkpoint of its own. */
+  checkpoint?: boolean;
 }
 
 export interface MergePageDocResponse {
