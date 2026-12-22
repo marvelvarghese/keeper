@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KV1 — who spoke, in which language | KV-1 and KV-2 shipped (KV-2's desktop half is its own pull request); KV-3 shipped | #187, #190, #191, #192 |
-| KV2 — a transcript you can use | KV-4 in review | |
+| KV2 — a transcript you can use | KV-4 shipped; KV-5 in review | #193 |
 | KV3 — speakers by name, and transcripts from elsewhere | KV-8 may be built: see the probe | |
 
 ## KV-1: what Nova-3 accepts (probed on stage, 2026-12-22)
@@ -40,6 +40,12 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   with headphones, 17 of 17 with the call echoing into the microphone, and 17
   of 17 live. The same call as one source has no labels. Not tried: a real
   call between people, and the desktop app.
+- **KV-3 (2026-12-22).** With `Orunbase` and `Zyntriq` in the two
+  vocabularies, Whisper writes both right; without, the same chunk gave
+  "Oran Base" and "Zintric". A Spanish meeting is right with the language set
+  and with it detected. The limits hold. The settings and the transcript
+  panel were looked at in a browser. Not tried: the language menu of one
+  meeting in the browser (its request was).
 
 ## Departures from the design
 
