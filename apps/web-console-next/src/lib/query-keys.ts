@@ -28,6 +28,8 @@ export const qk = {
   library: (orgId: string, sort: string, mine: boolean, section: string) =>
     ["pages", orgId, "library", sort, mine ? "mine" : "all", section] as const,
   agents: (orgId: string) => ["agents", orgId] as const,
+  /** KR-5: the signed-in member's imports in a workspace. */
+  imports: (orgId: string) => ["imports", orgId] as const,
   /** Everything about a workspace's meetings (KG-5). */
   meetings: (orgId: string) => ["meetings", orgId] as const,
   /** The meeting a page holds, or null for an ordinary page. */

@@ -1,4 +1,5 @@
 import type {
+  CreateRelationConfig,
   MyTasksResponse,
   PropertyConfig,
   PropertyType,
@@ -9,6 +10,7 @@ import type {
   PublicView,
   QueryDatabaseRequest,
   QueryDatabaseResponse,
+  RelationRowsResponse,
   ViewConfig,
   ViewType,
 } from "@saas/contracts/databases";
@@ -48,10 +50,10 @@ export class DatabasesClient {
   createProperty(
     orgId: string,
     databaseId: string,
-    body: { name: string; type: PropertyType; config?: PropertyConfig; afterId?: string },
+    body: { name: string; type: PropertyType; config?: PropertyConfig | CreateRelationConfig; afterId?: string },
     opts: RequestOptions = {},
-  ): Promise<{ property: PublicProperty }> {
-    return this.transport.request<{ property: PublicProperty }>(
+  ): Promise<{ property: PublicProperty; reverseProperty?: PublicProperty | null }> {
+    return this.transport.request<{ property: PublicProperty; reverseProperty?: PublicProperty | null }>(
       { method: "POST", path: `${dbPath(orgId, databaseId)}/properties`, body },
       opts,
     );
@@ -144,6 +146,28 @@ export class DatabasesClient {
     return this.transport.request<QueryDatabaseResponse>({ method: "POST", path: `${dbPath(orgId, databaseId)}/query`, body }, opts);
   }
 
+  /** GET …/pages/:rowId/relations/:propertyId — a page of the linked rows the caller can read, and how many are hidden (KA-2). */
+  relations(orgId: string, rowId: string, propertyId: string, query: { cursor?: string } = {}, opts: RequestOptions = {}): Promise<RelationRowsResponse> {
+    const qs = query.cursor ? `?cursor=${encodeURIComponent(query.cursor)}` : "";
+    return this.transport.request<RelationRowsResponse>({ method: "GET", path: `${relPath(orgId, rowId, propertyId)}${qs}` }, opts);
+  }
+
+  /** PUT …/relations/:propertyId — replaces the links the caller can read; rows they cannot read stay linked. */
+  replaceRelations(orgId: string, rowId: string, propertyId: string, targetRowIds: string[], opts: RequestOptions = {}): Promise<RelationRowsResponse> {
+    return this.transport.request<RelationRowsResponse>({ method: "PUT", path: relPath(orgId, rowId, propertyId), body: { targetRowIds } }, opts);
+  }
+
+  /** POST …/relations/:propertyId — adds and removes links; a row of another database is 422 `relation_target_mismatch`. */
+  changeRelations(
+    orgId: string,
+    rowId: string,
+    propertyId: string,
+    body: { add?: string[]; remove?: string[] },
+    opts: RequestOptions = {},
+  ): Promise<RelationRowsResponse> {
+    return this.transport.request<RelationRowsResponse>({ method: "POST", path: relPath(orgId, rowId, propertyId), body }, opts);
+  }
+
   /** GET …/my-tasks — rows naming the caller in a person property that are not done (KD-11). */
   myTasks(orgId: string, opts: RequestOptions = {}): Promise<MyTasksResponse> {
     return this.transport.request<MyTasksResponse>({ method: "GET", path: `${orgPath(orgId)}/my-tasks` }, opts);
@@ -152,6 +176,10 @@ export class DatabasesClient {
 
 function orgPath(orgId: string): string {
   return `/v1/organizations/${encodeURIComponent(orgId)}`;
+}
+
+function relPath(orgId: string, rowId: string, propertyId: string): string {
+  return `${orgPath(orgId)}/pages/${encodeURIComponent(rowId)}/relations/${encodeURIComponent(propertyId)}`;
 }
 
 function dbPath(orgId: string, databaseId: string): string {

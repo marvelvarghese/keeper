@@ -15,6 +15,8 @@ spec:
     - default/keeper/api-edge-tests
     - default/keeper/sdk
     - tasks/KR-4.TaskContract.yaml
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-release/**
     - pnpm-lock.yaml
   doneWhen:
     - a migration creates kp_import_jobs and kp_import_items; POST and GET imports work through the edge and the SDK
