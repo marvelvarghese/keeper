@@ -7,6 +7,7 @@
  * the redirect: a failed one counts as "unknown" and `landingPath` decides.
  */
 
+import { guestLandingPath, type SharedWorkspace } from "./guest";
 import { landingPath } from "./landing";
 import { readLastWorkspaceSlug, readWelcomed } from "./local-state";
 import { safeRedirectTarget } from "./redirect";
@@ -17,6 +18,8 @@ export interface LandingClient {
   organizations: {
     list: () => Promise<{ organizations: { slug: string; createdAt: string; role?: string | null }[] }>;
   };
+  /** KS-8: asked only when the person has no workspace. */
+  sharing?: { sharedWithMe: () => Promise<{ workspaces: SharedWorkspace[] }> };
 }
 
 export async function resolveLanding(
@@ -33,7 +36,16 @@ export async function resolveLanding(
       () => null,
     ),
   ]);
+  // KS-8: somebody with no workspace may be a guest; ask what was shared.
+  const guestPath =
+    list !== null && list.length === 0 && client.sharing
+      ? await client.sharing.sharedWithMe().then(
+          (r) => guestLandingPath(r.workspaces),
+          () => null,
+        )
+      : null;
   return landingPath({
+    guestPath,
     workspaces: list,
     profileLastSlug: profile?.lastOrgSlug ?? null,
     localLastSlug: readLastWorkspaceSlug(),

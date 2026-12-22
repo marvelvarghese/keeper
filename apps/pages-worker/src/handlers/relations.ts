@@ -33,6 +33,7 @@ import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId, parsePagePublicId, parsePropertyPublicId, propertyPublicId } from "../ids.js";
 import { keyAfter } from "../positions.js";
+import { recomputeAfter } from "../databases/compute.js";
 import { requireDatabaseAccess } from "./databases.js";
 import { pageInTrash, pageNotFound, readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
 
@@ -95,7 +96,7 @@ async function readPages(executor: SqlExecutor, orgId: string, ids: readonly str
  * The caller's view of rows on the other end: which they can read. An agent
  * confined to a subtree reads none of them unless their database is in it.
  */
-async function readableRows(
+export async function readableRows(
   ctx: RouteContext,
   bindings: PageRouteEnv,
   repo: PagesRepository,
@@ -247,7 +248,8 @@ export function updateRelationConfig(previous: PropertyConfig, raw: unknown): Pr
 
 // ── Writing links ───────────────────────────────────────────
 
-type Plan = { statements: SqlStatement[] } | Response;
+/** The statements of a link change, and the rows on the other end it touches (whose rollups follow). */
+type Plan = { statements: SqlStatement[]; touched: { databaseId: string; rowIds: string[] } } | Response;
 
 function readIds(raw: unknown, field: string, requestId: string): Uuid[] | Response {
   if (!Array.isArray(raw) || raw.length > RELATION_LIMITS.perRequest || !raw.every((v) => typeof v === "string")) {
@@ -364,7 +366,10 @@ export async function planLinks(
     const lasts = await relations.lastPositions(executor, ctx.orgId, relation.forwardId, add);
     positioned = add.map((id) => ({ id, position: keyAfter(lasts.get(id) ?? null) }));
   }
-  return { statements: relations.linkStatements(ctx.orgId, relation, side, rowId, { add: positioned, remove }, new Date()) };
+  return {
+    statements: relations.linkStatements(ctx.orgId, relation, side, rowId, { add: positioned, remove }, new Date()),
+    touched: { databaseId: other, rowIds: [...new Set([...add, ...remove])] },
+  };
 }
 
 // ── The routes ──────────────────────────────────────────────
@@ -465,6 +470,7 @@ async function writeLinks(ctx: RouteContext, rowId: Uuid, propertyPublic: string
     } catch {
       return unavailable(ctx.requestId);
     }
+    await recomputeAfter(c.executor, ctx.orgId, [{ databaseId: c.property.databaseId, rowIds: [rowId] }, plan.touched]);
     const page = await listPage(ctx, c, rowId, 0);
     return page ? successResponse(page, ctx.requestId) : unavailable(ctx.requestId);
   });

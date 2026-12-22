@@ -368,6 +368,9 @@ importers:
       '@saas/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@saas/formula':
+        specifier: workspace:*
+        version: link:../../packages/formula
       '@saas/notifications-client':
         specifier: workspace:*
         version: link:../../packages/notifications-client
@@ -549,6 +552,9 @@ importers:
       '@saas/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@saas/formula':
+        specifier: workspace:*
+        version: link:../../packages/formula
       '@saas/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

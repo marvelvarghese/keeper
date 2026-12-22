@@ -59,6 +59,9 @@ describe("api-edge import routes (KR-4)", () => {
     expect(isImportUpload(`${BASE}/imports`, "GET")).toBe(false);
     expect(pagesRouteFamily(`${BASE}/imports`, "POST")).toBe("files");
     expect(pagesRouteFamily(`${BASE}/imports`, "GET")).toBe("pages");
+    // KR-6: export.
+    expect(isPagesRoute(`${BASE}/pages/pg_1/export`)).toBe(true);
+    expect(isPagesRoute(`${BASE}/pages/pg_1/export/more`)).toBe(false);
   });
 
   it("streams the zip unread with its query, name and length, and skips idempotency", async () => {

@@ -61,6 +61,25 @@ export const IMAGE_MIMES: Readonly<Record<string, string>> = {
   webp: "image/webp",
   avif: "image/avif",
 };
+/**
+ * Attachments kept from an import (KR-6: what an export writes beside its
+ * pages). Served with these types, as attachments unless the files route
+ * says otherwise, so nothing here runs in a browser.
+ */
+export const FILE_MIMES: Readonly<Record<string, string>> = {
+  pdf: "application/pdf",
+  txt: "text/plain",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  m4a: "audio/mp4",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
+
 /** Page titles are held to the page route's limit. */
 export const IMPORT_TITLE_MAX = 500;
 
@@ -171,6 +190,7 @@ export function planImport(entries: ZipEntry[], source: ImportSource, zipName: s
 
   const pages = new Map<string, Source>();
   const images: Source[] = [];
+  const attachments: Source[] = [];
   /** Notion databases: the CSV's path (without prefix) → its text. */
   const csvByDir = new Map<string, { path: string; text: string }>();
   for (const file of files) {
@@ -188,6 +208,12 @@ export function planImport(entries: ZipEntry[], source: ImportSource, zipName: s
         continue;
       }
       images.push({ path, entry: file.entry });
+    } else if (FILE_MIMES[ext]) {
+      if (file.entry.usize > IMPORT_IMAGE_MAX_BYTES) {
+        errors.push({ path, reason: `Skipped: files can be at most ${IMPORT_IMAGE_MAX_BYTES / (1024 * 1024)} MB` });
+        continue;
+      }
+      attachments.push({ path, entry: file.entry });
     } else if (notion && ext === "csv") {
       const text = options.csv?.get(file.path);
       if (text === undefined) {
@@ -362,11 +388,14 @@ export function planImport(entries: ZipEntry[], source: ImportSource, zipName: s
       ...fromEntry(entry),
     });
   }
-  for (const { path, entry } of images) {
+  for (const { path, entry, kind } of [
+    ...images.map((i) => ({ ...i, kind: "image" as const })),
+    ...attachments.map((a) => ({ ...a, kind: "file" as const })),
+  ]) {
     inflatedBytes += entry.usize;
     items.push({
       path,
-      kind: "image",
+      kind,
       parentPath: owningPage(dirOf(path)),
       depth: depthOf(path),
       title: baseName(path),

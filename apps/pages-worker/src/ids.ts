@@ -86,7 +86,34 @@ export function newOptionId(): string {
   return `opt_${crypto.randomUUID().replace(/-/g, "")}`;
 }
 
+/** A page grant's public id: `grt_<32 hex>` (KS-7). */
+export function grantPublicId(uuid: string): string {
+  return `grt_${uuidToHex(uuid)}`;
+}
+
+export function parseGrantPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "grt");
+}
+
 /** KR-4: an import job's public id, `imp_<32 hex>`. */
 export function parseImportJobPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "imp");
+}
+
+const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+/** 22 base62 characters: 62^22 > 2^128, so a 128-bit value always fits. */
+export const PUBLIC_SLUG_LENGTH = 22;
+export const PUBLIC_SLUG_RE = /^[0-9A-Za-z]{22}$/;
+
+/** KS-9: a public link's slug, 22 base62 characters from 128 random bits. */
+export function newPublicSlug(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  let n = 0n;
+  for (const b of bytes) n = (n << 8n) | BigInt(b);
+  let out = "";
+  for (let i = 0; i < PUBLIC_SLUG_LENGTH; i += 1) {
+    out = BASE62[Number(n % 62n)]! + out;
+    n /= 62n;
+  }
+  return out;
 }

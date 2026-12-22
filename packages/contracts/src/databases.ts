@@ -39,7 +39,7 @@ export const CONFIGURED_PROPERTY_TYPES: ReadonlySet<PropertyType> = new Set(["re
 /** KA-2: a relation's links per row and side, and per request. */
 export const RELATION_LIMITS = { linksPerRow: 1000, perRequest: 100, shownPerCell: 25 } as const;
 
-export const VIEW_TYPES = ["table", "board", "list", "calendar"] as const;
+export const VIEW_TYPES = ["table", "board", "list", "calendar", "timeline", "gallery", "chart", "form"] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
 
 /** The three fixed status groups, in order. */
@@ -74,6 +74,61 @@ export interface PropertyConfig {
   side?: "forward" | "reverse";
   /** relation: how many rows one row may link to (the forward side). */
   limit?: "one" | "many";
+  /** rollup: the relation property on this database it reads through, `prop_…`. */
+  relationPropertyId?: string;
+  /** rollup: the property of the related rows it reads, `prop_…`, or `title`. */
+  targetPropertyId?: string;
+  /** rollup: what it calculates. */
+  fn?: RollupFunction;
+  /** formula: its source text. */
+  source?: string;
+  /** rollup and formula: the type of the value (set by the server). */
+  resultType?: FormulaResultType;
+  /** formula: reads now() or today() (or a formula that does): never stored, never sorted or filtered on. */
+  volatile?: boolean;
+  /** formula: the properties it reads, `prop_…` (or `title`). */
+  dependsOn?: string[];
+}
+
+/** KA-3: what a rollup calculates over the related rows' values (design §1.1). */
+export const ROLLUP_FUNCTIONS = [
+  "count",
+  "count_values",
+  "count_unique",
+  "count_empty",
+  "count_not_empty",
+  "percent_empty",
+  "percent_not_empty",
+  "sum",
+  "average",
+  "median",
+  "min",
+  "max",
+  "range",
+  "earliest",
+  "latest",
+  "date_range",
+  "checked",
+  "unchecked",
+  "percent_checked",
+  "show_original",
+  "show_unique",
+] as const;
+export type RollupFunction = (typeof ROLLUP_FUNCTIONS)[number];
+
+/** KA-3: the stored type of a rollup's or formula's value. */
+export type FormulaResultType = "number" | "text" | "boolean" | "date" | "list";
+
+/** `POST …/formulas/check` (KA-3). */
+export interface CheckFormulaRequest {
+  databaseId: string;
+  source: string;
+}
+export interface CheckFormulaResponse {
+  resultType: FormulaResultType | null;
+  volatile: boolean;
+  dependsOn: string[];
+  error: { code: string; message: string; at: number } | null;
 }
 
 /** KA-2: `POST …/properties` with type relation takes this config. */
@@ -142,6 +197,97 @@ export interface ViewConfig {
   /** Calendar: a date property. */
   dateProperty?: string;
   wrap?: boolean;
+  /** KA-5, timeline: the date property bars start at. */
+  startPropertyId?: string;
+  /** KA-5, timeline: where bars end; null reads the start property's own end. */
+  endPropertyId?: string | null;
+  zoom?: "week" | "month" | "quarter" | "year";
+  /** KA-5, timeline: the table of titles on the left. */
+  showTable?: boolean;
+  /** KA-5, gallery: what tops a card. */
+  cardPreview?: "cover" | "content" | "none";
+  cardSize?: "small" | "medium" | "large";
+  fitImage?: boolean;
+  /** KA-6, chart: its kind. */
+  chartType?: "bar" | "line" | "donut" | "number";
+  /** KA-6, chart: what bars, points and slices are; none for a single number. */
+  groupByPropertyId?: string | null;
+  /** KA-6, chart: for a date group. */
+  dateUnit?: "day" | "week" | "month" | "year";
+  /** KA-6, chart: count rows, or sum/average/min/max a number property. */
+  aggregate?: { fn: AggregateFunction; propertyId?: string | null };
+  orientation?: "vertical" | "horizontal";
+  sortGroups?: "value" | "label";
+  /** KA-7, form: what the form says, asks and answers. */
+  form?: FormConfig;
+}
+
+/** KA-7: a form view's config (design §1.4). */
+export interface FormConfig {
+  title: string;
+  description: string;
+  questions: FormQuestion[];
+  /** Who may submit: workspace members, or anyone with the link. */
+  access: "members" | "public";
+  /** Past this ISO time the form takes no answers. */
+  closedAt: string | null;
+  /** The line shown after a submission. */
+  confirmation: string;
+}
+
+export interface FormQuestion {
+  /** The property it fills, `prop_…`. */
+  propertyId: string;
+  label: string;
+  help: string;
+  required: boolean;
+}
+
+/** KA-7: types a form can ask. Rollups, formulas, created and edited fields are never asked; files need a public upload. */
+export const FORM_TYPES: ReadonlySet<PropertyType> = new Set([
+  "text",
+  "number",
+  "select",
+  "multi_select",
+  "status",
+  "date",
+  "person",
+  "checkbox",
+  "url",
+  "email",
+  "phone",
+  "relation",
+]);
+/** Of those, what a public form may not ask (it would name members or rows to strangers). */
+export const MEMBERS_ONLY_FORM_TYPES: ReadonlySet<PropertyType> = new Set(["person", "relation"]);
+
+/** `PUT …/views/{view}/form-link` */
+export interface FormLinkResponse {
+  slug: string;
+  /** The app's path for it, `/f/<slug>`. */
+  url: string;
+}
+
+/** `GET /v1/public/forms/{slug}`: the form, never its rows. */
+export interface PublicForm {
+  title: string;
+  description: string;
+  questions: Array<{
+    /** The question's id: its property's public id. */
+    id: string;
+    label: string;
+    help: string;
+    required: boolean;
+    type: PropertyType;
+    /** select, multi_select, status: the choices. */
+    options?: Array<{ id: string; name: string }>;
+  }>;
+  confirmation: string;
+}
+
+/** `POST /v1/public/forms/{slug}/submissions` (and the members' route): answers by question id. */
+export interface FormSubmission {
+  answers: Record<string, PropertyValue>;
 }
 
 export interface PublicView {
@@ -167,6 +313,13 @@ export interface PublicRow {
   values: Record<string, PropertyValue>;
   /** KA-2: per relation property, how many links the row has and how many of those shown are hidden from the caller. */
   relations?: Record<string, RelationSummary>;
+  /** KA-3: per rollup or formula property, why its value is empty (a formula error code). */
+  errors?: Record<string, string>;
+  /** KA-3: rollup and formula properties whose value is waiting to be recomputed. */
+  stale?: string[];
+  /** KA-5, with `previews`: the row page's cover (as pages store it) and its body's first image. */
+  cover?: string | null;
+  preview?: { url: string } | null;
 }
 
 export interface RelationSummary {
@@ -220,6 +373,8 @@ export interface QueryDatabaseRequest {
   limit?: number;
   /** Also answer the number of matching rows. */
   count?: boolean;
+  /** KA-5: each row's cover and first image, for a gallery. */
+  previews?: boolean;
 }
 
 export interface QueryDatabaseResponse {
@@ -228,6 +383,42 @@ export interface QueryDatabaseResponse {
   total?: number;
   /** KA-2: titles of the linked rows in the rows' relation values. */
   related?: Record<string, RelatedRow>;
+}
+
+/** `POST …/databases/{id}/aggregate` (KA-4 for agents, KA-6 for charts and footers). */
+export interface AggregateRequest {
+  /** A view's filter, or an explicit one. */
+  viewId?: string;
+  filter?: PropertyFilterGroup;
+  /** Group by a property (`prop_…`, or title, created_time, last_edited_time, created_by); none for one total. */
+  groupByPropertyId?: string | null;
+  /** For a date group: the bucket. Default month. */
+  dateUnit?: "day" | "week" | "month" | "year";
+  aggregate: { fn: AggregateFunction; propertyId?: string | null };
+  /** 1–50, default 50. */
+  limitGroups?: number;
+}
+
+export const AGGREGATE_FUNCTIONS = ["count", "sum", "average", "min", "max"] as const;
+export type AggregateFunction = (typeof AGGREGATE_FUNCTIONS)[number];
+
+export interface AggregateGroup {
+  /** The group's value as filters name it (an option id, a row id, a date bucket, text), or null for rows with none. */
+  key: string | null;
+  label: string;
+  /** The aggregate over the group's rows (null when nothing to aggregate). */
+  value: number | null;
+  /** Rows in the group. */
+  count: number;
+}
+
+export interface AggregateResponse {
+  groups: AggregateGroup[];
+  /** The aggregate over every matching row. */
+  total: number | null;
+  rowCount: number;
+  /** More groups exist than were returned. */
+  truncated: boolean;
 }
 
 /** One of the caller's open tasks, for Home (`GET …/my-tasks`, KD-11). */
@@ -258,4 +449,6 @@ export const DATABASE_ERROR_CODES = {
   RELATION_TARGET_MISMATCH: "relation_target_mismatch",
   /** 422 — KA-3: a formula that does not parse or check. `details.at` is the character offset. */
   FORMULA_INVALID: "formula_invalid",
+  /** 410 — KA-7: the form's link was revoked, or the form is closed. */
+  FORM_CLOSED: "form_closed",
 } as const;

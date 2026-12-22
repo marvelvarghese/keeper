@@ -49,3 +49,19 @@ describe("comment.created", () => {
     expect(reply.text).toContain('"On it"');
   });
 });
+
+// KS-7: a page shared with an email.
+describe("page.shared", () => {
+  test("says who shared which page and how, and links to it", () => {
+    const link = "https://app.example/shared/org_1/pg_1";
+    const mail = renderEmailTemplate("page.shared", { actorName: "Ada", pageTitle: "Roadmap", kind: "comment", link }, { brandName: "Keeper" })!;
+    expect(mail.subject).toBe("Ada shared Roadmap with you (can comment)");
+    expect(mail.html).toContain(`href="${link}"`);
+  });
+  test("names no one when the sharer is unknown, and escapes the title", () => {
+    const mail = renderEmailTemplate("page.shared", { actorName: "", pageTitle: "<b>x</b>", kind: "view", link: "javascript:alert(1)" })!;
+    expect(mail.subject).toBe("Someone shared <b>x</b> with you (can view)");
+    expect(mail.html).not.toContain("<b>x</b>");
+    expect(mail.html).not.toContain("javascript:");
+  });
+});
