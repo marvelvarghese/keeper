@@ -5,7 +5,7 @@
 // stores it, scoped by organization.
 
 import { settingOn } from "./workspace-settings.js";
-import type { SqlExecutor } from "../d1/executor.js";
+import type { SqlExecutor, SqlStatement } from "../d1/executor.js";
 import { executeBatch } from "../d1/executor.js";
 import type { PagesResult } from "./types.js";
 
@@ -118,6 +118,29 @@ const internal = (message: string) => ({ ok: false as const, error: { kind: "int
 /** Chains of ancestors are walked at most this deep (as the access function). */
 const MAX_DEPTH = 64;
 
+/**
+ * Restricts a page to `actor`: the restriction and their full grant, for the
+ * batch that needs it (KE-1 makes a page restricted from its first moment).
+ */
+export function restrictStatements(input: { orgId: string; pageId: string; actor: string; grantId: string; at: Date }): SqlStatement[] {
+  const at = input.at.toISOString();
+  return [
+    {
+      text: `INSERT OR IGNORE INTO kp_page_restrictions (page_id, org_id, created_by, created_at)
+             SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $1 AND kind <> 'row')`,
+      params: [input.pageId, input.orgId, input.actor, at],
+    },
+    {
+      // The restricter keeps full access, so a restricted page always has a holder.
+      text: `INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at)
+             SELECT $1, $2, $3, $4, 'full', $4, $5, $5
+              WHERE EXISTS (SELECT 1 FROM kp_page_restrictions WHERE page_id = $3 AND org_id = $2)
+             ON CONFLICT (page_id, principal) DO UPDATE SET role = 'full', updated_at = excluded.updated_at`,
+      params: [input.grantId, input.orgId, input.pageId, input.actor, at],
+    },
+  ];
+}
+
 export function createSharingRepository(executor: SqlExecutor): SharingRepository {
   return {
     async chain(orgId, pageId) {
@@ -199,22 +222,7 @@ export function createSharingRepository(executor: SqlExecutor): SharingRepositor
 
     async restrict(input) {
       try {
-        const at = input.at.toISOString();
-        await executeBatch(executor, [
-          {
-            text: `INSERT OR IGNORE INTO kp_page_restrictions (page_id, org_id, created_by, created_at)
-                   SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $1 AND kind <> 'row')`,
-            params: [input.pageId, input.orgId, input.actor, at],
-          },
-          {
-            // The restricter keeps full access, so a restricted page always has a holder.
-            text: `INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at)
-                   SELECT $1, $2, $3, $4, 'full', $4, $5, $5
-                    WHERE EXISTS (SELECT 1 FROM kp_page_restrictions WHERE page_id = $3 AND org_id = $2)
-                   ON CONFLICT (page_id, principal) DO UPDATE SET role = 'full', updated_at = excluded.updated_at`,
-            params: [input.grantId, input.orgId, input.pageId, input.actor, at],
-          },
-        ]);
+        await executeBatch(executor, restrictStatements(input));
         return { ok: true, value: undefined };
       } catch {
         return internal("Failed to restrict the page");

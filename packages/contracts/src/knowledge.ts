@@ -1,0 +1,148 @@
+// keeper-knowledge KE-1 (design §1): People, Companies and Tasks are ordinary
+// databases a member owns. Keeper remembers which database plays which role
+// and which of its columns it may fill, by id, so a rename changes nothing.
+
+import type { PropertyType } from "./databases.js";
+
+export const KNOWLEDGE_ROLES = ["people", "companies", "tasks"] as const;
+export type KnowledgeRole = (typeof KNOWLEDGE_ROLES)[number];
+
+export interface KnowledgeColumn {
+  key: string;
+  /** What the column is called in a database Keeper makes. */
+  name: string;
+  /** The type Keeper makes; `accepts` lists what a member's own column may be. */
+  type: PropertyType;
+  accepts: readonly PropertyType[];
+  /** Other names a member's own column may go by. */
+  aliases: readonly string[];
+  /** Without it Keeper cannot tell two rows apart, so the role needs it. */
+  required?: true;
+  /** A relation: the role on the other end. */
+  relatesTo?: KnowledgeRole;
+}
+
+/** The columns Keeper uses, by role. The row's title is its name and is not listed. */
+export const KNOWLEDGE_COLUMNS: Readonly<Record<KnowledgeRole, readonly KnowledgeColumn[]>> = {
+  people: [
+    { key: "email", name: "Email", type: "email", accepts: ["email", "text"], aliases: ["e-mail", "email address", "mail"], required: true },
+    { key: "company", name: "Company", type: "relation", accepts: ["relation"], aliases: [], relatesTo: "companies" },
+    { key: "role", name: "Role", type: "text", accepts: ["text"], aliases: ["title", "job title", "position"] },
+    { key: "lastMet", name: "Last met", type: "date", accepts: ["date"], aliases: ["last meeting", "last contact", "last contacted"] },
+  ],
+  companies: [
+    { key: "domain", name: "Domain", type: "text", accepts: ["text"], aliases: ["email domain", "website"], required: true },
+    { key: "people", name: "People", type: "relation", accepts: ["relation"], aliases: [], relatesTo: "people" },
+    { key: "tasks", name: "Tasks", type: "relation", accepts: ["relation"], aliases: [], relatesTo: "tasks" },
+    { key: "lastMet", name: "Last met", type: "date", accepts: ["date"], aliases: ["last meeting", "last contact", "last contacted"] },
+  ],
+  tasks: [
+    { key: "status", name: "Status", type: "status", accepts: ["status"], aliases: ["state"] },
+    { key: "due", name: "Due", type: "date", accepts: ["date"], aliases: ["due date", "deadline"] },
+    { key: "assignee", name: "Assignee", type: "person", accepts: ["person"], aliases: ["owner", "assigned to"] },
+    { key: "person", name: "Person", type: "relation", accepts: ["relation"], aliases: [], relatesTo: "people" },
+    { key: "company", name: "Company", type: "relation", accepts: ["relation"], aliases: [], relatesTo: "companies" },
+    { key: "from", name: "From", type: "url", accepts: ["url"], aliases: ["source", "link"] },
+  ],
+};
+
+export const KNOWLEDGE_ERROR_CODES = {
+  /** The database can be opened by others: what Keeper fills would be shown to them. */
+  SHARED: "database_shared",
+} as const;
+
+/**
+ * none: never made. on: Keeper may fill it. off: the member stopped it, or
+ * the database is gone or no longer theirs to edit; Keeper makes no other
+ * until asked.
+ */
+export type KnowledgeState = "none" | "on" | "off";
+
+export interface PublicKnowledgeRole {
+  state: KnowledgeState;
+  /** Null when there is no database, or it is in the trash or gone. */
+  databaseId: string | null;
+  title: string;
+  /** Column key → `prop_…`, only the columns that are still there. */
+  columns: Record<string, string>;
+  /** People other than the member can open it. */
+  shared: boolean;
+}
+
+/** `GET …/knowledge`, and what every change answers. */
+export interface KnowledgeResponse {
+  /** The page that holds them, or null. */
+  pageId: string | null;
+  /** Whether the caller may make them: a viewer may not. */
+  canSetUp: boolean;
+  roles: Record<KnowledgeRole, PublicKnowledgeRole>;
+}
+
+/** `POST …/knowledge`: makes, or turns back on, the roles named (all of them without `roles`). */
+export interface SetUpKnowledgeRequest {
+  roles?: KnowledgeRole[];
+}
+
+/** `PUT …/knowledge/{role}`: use a database the member already has. */
+export interface UseDatabaseRequest {
+  databaseId: string;
+  /** Column key → `prop_…`. Left out, the columns are matched by name and type. */
+  columns?: Record<string, string>;
+  /** Yes to filling a database that others can open. */
+  allowShared?: boolean;
+}
+
+interface MatchableProperty {
+  id: string;
+  name: string;
+  type: PropertyType;
+  config?: { targetDatabaseId?: string };
+}
+
+const plain = (name: string) => name.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Types that say what a column is for on their own: the only email column is the email. */
+const TELLING: ReadonlySet<PropertyType> = new Set(["email", "status", "person"]);
+
+/** Whether a property may stand for a column, whatever its name. */
+export function fitsColumn(column: KnowledgeColumn, property: MatchableProperty, databases: Partial<Record<KnowledgeRole, string | null>>): boolean {
+  if (!column.accepts.includes(property.type)) return false;
+  if (!column.relatesTo) return true;
+  const target = databases[column.relatesTo];
+  return Boolean(target) && property.config?.targetDatabaseId === target;
+}
+
+/**
+ * Which of a database's properties are the role's columns: by name, then by
+ * another name for the same thing, then the only one of a telling type. A
+ * relation is matched by the database it leads to. `databases` are the other
+ * roles' databases.
+ */
+export function matchColumns(
+  role: KnowledgeRole,
+  properties: readonly MatchableProperty[],
+  databases: Partial<Record<KnowledgeRole, string | null>> = {},
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const taken = new Set<string>();
+  for (const column of KNOWLEDGE_COLUMNS[role]) {
+    const free = properties.filter((p) => !taken.has(p.id) && fitsColumn(column, p, databases));
+    const names = [column.name, ...column.aliases].map(plain);
+    let found: MatchableProperty | undefined;
+    for (const name of names) found ??= free.find((p) => plain(p.name) === name);
+    if (!found && column.relatesTo) found = free[0];
+    if (!found && TELLING.has(column.type)) {
+      const telling = free.filter((p) => p.type === column.type);
+      if (telling.length === 1) found = telling[0];
+    }
+    if (!found) continue;
+    out[column.key] = found.id;
+    taken.add(found.id);
+  }
+  return out;
+}
+
+/** The names of the columns a role cannot do without that are not in `columns`. */
+export function missingRequired(role: KnowledgeRole, columns: Readonly<Record<string, string>>): string[] {
+  return KNOWLEDGE_COLUMNS[role].filter((c) => c.required && !columns[c.key]).map((c) => c.name);
+}

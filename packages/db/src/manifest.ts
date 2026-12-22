@@ -498,5 +498,14 @@ export const manifest: MigrationManifest = {
       description:
         "What a workspace lets its people do with pages: guests, publishing, export and who makes teamspaces (kp_workspace_settings), and indexes to count and remove its public links (keeper-teams KT-5)",
     },
+    {
+      id: "560_pages_knowledge",
+      context: "pages",
+      path: "560_pages_knowledge/up.sql",
+      checksum:
+        "9f70eb700c7a8385f34855ec94447fad0855d24ff8b7c492b3c07446c8c854b5",
+      description:
+        "Which databases hold a member's people, companies and tasks, and which columns Keeper fills (kp_role_databases) (keeper-knowledge KE-1)",
+    },
   ],
 };

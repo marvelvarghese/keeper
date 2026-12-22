@@ -109,6 +109,7 @@ import {
   INTERNAL_TEAMSPACES_RECHECK_PATH,
 } from "./handlers/teamspaces.js";
 import { GITHUB_PULL_REQUESTS_CHANGED_PATH, handlePullRequestsChanged } from "./github/links.js";
+import { handleGetKnowledge, handleSetUpKnowledge, handleStopKnowledge, handleUseDatabase, knowledgeRole } from "./handlers/knowledge.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleListTemplates, handleMarkTemplate, handleUnmarkTemplate, handleUseTemplate } from "./handlers/templates.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
@@ -252,7 +253,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces|readable-pages|workspace-settings|slack-destinations)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces|readable-pages|workspace-settings|slack-destinations|knowledge)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -364,6 +365,8 @@ const PAGE_TEMPLATE: Partial<Record<Method, PageHandler>> = { PUT: handleMarkTem
 const TEMPLATES: Partial<Record<Method, CollectionHandler>> = { GET: handleListTemplates };
 const TEMPLATE_USE: Partial<Record<Method, PageHandler>> = { POST: handleUseTemplate };
 // KT-2: which of these pages the caller may read, for meetings-worker (the edge has no such route).
+// KE-1: the member's People, Companies and Tasks.
+const KNOWLEDGE: Partial<Record<Method, CollectionHandler>> = { GET: handleGetKnowledge, POST: handleSetUpKnowledge };
 // KT-2: teamspaces.
 const TEAMSPACES: Partial<Record<Method, CollectionHandler>> = { GET: handleListTeamspaces, POST: handleCreateTeamspace };
 const TEAMSPACE: Partial<Record<Method, TeamspaceHandler>> = { PATCH: handleUpdateTeamspace };
@@ -520,6 +523,11 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "workspace-settings") {
     if (first === undefined) return { collection: WORKSPACE_SETTINGS };
     return first === "unpublish-all" && second === undefined ? { collection: UNPUBLISH_ALL } : null;
+  }
+  if (resource === "knowledge") {
+    if (first === undefined) return { collection: KNOWLEDGE };
+    const role = second === undefined ? knowledgeRole(first) : null;
+    return role ? { collection: { PUT: (ctx: RouteContext) => handleUseDatabase(ctx, role), DELETE: (ctx: RouteContext) => handleStopKnowledge(ctx, role) } } : null;
   }
   if (resource === "teamspaces") {
     if (first === undefined) return { collection: TEAMSPACES };
