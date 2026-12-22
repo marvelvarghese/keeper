@@ -73,6 +73,12 @@
         {
           "binding": "PROJECTS_WORKER",
           "service": "keeper-projects-worker-stage"
+        },
+        // KU-7: told which pull requests changed. A cycle with pages-worker,
+        // which asks what they are like (acknowledged in tests/config-worker).
+        {
+          "binding": "PAGES_WORKER",
+          "service": "keeper-pages-worker-stage"
         }
       ]
     },
@@ -110,6 +116,12 @@
         {
           "binding": "PROJECTS_WORKER",
           "service": "keeper-projects-worker-prod"
+        },
+        // KU-7: told which pull requests changed. A cycle with pages-worker,
+        // which asks what they are like (acknowledged in tests/config-worker).
+        {
+          "binding": "PAGES_WORKER",
+          "service": "keeper-pages-worker-prod"
         }
       ]
     }

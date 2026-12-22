@@ -27,6 +27,7 @@ import {
   actionWords,
   canBecome,
   canRetry,
+  hasPullRequests,
   conditionProperties,
   draftOf,
   insertAt,
@@ -50,6 +51,8 @@ import { useSession } from "@/lib/session";
 import { useProfile } from "@/lib/use-account";
 import { FilterBuilder, RemoveButton, selectClass } from "./filter-builder";
 import { useDatabase } from "./use-database";
+import { GITHUB_PR_STATES, GITHUB_STATE_PROPERTY } from "@saas/contracts/github";
+import { GITHUB_STATE_WORDS } from "@/lib/github-links";
 
 type Members = ReadonlyArray<{ id: string; name: string }>;
 type People = ReadonlyMap<string, string>;
@@ -343,23 +346,44 @@ function AddLine({ onClick, children }: { onClick: () => void; children: React.R
 function TriggerLine({ trigger, first, database, members, onChange, onRemove }: Shared & { trigger: AutomationTrigger; first: boolean; onChange: (t: AutomationTrigger) => void; onRemove: (() => void) | undefined }) {
   const properties = triggerProperties(database.properties);
   const property = trigger.type === "property.changed" ? properties.find((p) => p.id === trigger.propertyId) : undefined;
+  const github = trigger.type === "property.changed" && trigger.propertyId === GITHUB_STATE_PROPERTY;
   return (
     <div className="flex flex-wrap items-center gap-1">
       {first ? null : <span className="w-6 text-xs text-faint">or</span>}
       <select
         aria-label="When"
         value={trigger.type === "row.created" ? "row.created" : trigger.propertyId}
-        onChange={(e) => onChange(e.target.value === "row.created" ? { type: "row.created" } : { type: "property.changed", propertyId: e.target.value })}
+        onChange={(e) => onChange(
+            e.target.value === "row.created"
+              ? { type: "row.created" }
+              : { type: "property.changed", propertyId: e.target.value, ...(e.target.value === GITHUB_STATE_PROPERTY ? { to: "merged" } : {}) },
+          )}
         className={cn(selectClass, "max-w-full")}
       >
         <option value="row.created">A row is added</option>
-        {trigger.type === "property.changed" && !property ? <option value={trigger.propertyId}>A deleted property</option> : null}
+        {hasPullRequests(database.properties) || github ? <option value={GITHUB_STATE_PROPERTY}>Its GitHub pull request</option> : null}
+        {trigger.type === "property.changed" && !property && !github ? <option value={trigger.propertyId}>A deleted property</option> : null}
         {properties.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name}
           </option>
         ))}
       </select>
+      {github && trigger.type === "property.changed" ? (
+        <select
+          aria-label="Change"
+          value={(trigger.to as string | undefined) ?? "any"}
+          onChange={(e) => onChange({ type: "property.changed", propertyId: GITHUB_STATE_PROPERTY, ...(e.target.value === "any" ? {} : { to: e.target.value }) })}
+          className={selectClass}
+        >
+          <option value="any">changes</option>
+          {GITHUB_PR_STATES.map((s) => (
+            <option key={s} value={s}>
+              becomes {GITHUB_STATE_WORDS[s].toLowerCase()}
+            </option>
+          ))}
+        </select>
+      ) : null}
       {trigger.type === "property.changed" && property ? (
         <>
           <select

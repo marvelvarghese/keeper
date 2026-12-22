@@ -1,3 +1,4 @@
+import { EVERYTHING, tellPages } from "../pages.js";
 import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
 import type { PolicyResource } from "@saas/contracts/policy";
@@ -357,6 +358,8 @@ export async function handleRevokeIntegration(
       // must still be connectable again: a binding is never replaced (KU-9).
       await repo.unbindGithubInstallation(connectionId);
     }
+    // KU-7: the titles of its pull requests go from the rows that show them.
+    await tellPages(env.PAGES_WORKER, orgId, [EVERYTHING]);
 
     try {
       const events = createEventsRepository(executor);

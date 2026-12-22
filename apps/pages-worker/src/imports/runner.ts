@@ -49,6 +49,8 @@ import { classifyHref, collectHrefs, decodeText, parseMarkdownBounded, rewriteBl
 import { cleanTitle, csvEntries, extensionOf, FILE_MIMES, IMAGE_MIMES, IMPORT_TITLE_MAX, planImport } from "./plan.js";
 import { createImportStore, importJobPublicId, type ImportItemRow, type ImportJobRow, type ImportStore } from "./store.js";
 import { extractEntry, normalizeEntryPath, readCentralDirectory, readEntry, ZipError, type RangeReader, type ZipEntry } from "./zip.js";
+import { githubMode } from "../github/links.js";
+import { wakeScheduler } from "../scheduler.js";
 
 export interface StepOptions {
   /** Entries per step (25, design §3). */
@@ -511,7 +513,10 @@ async function writeRowValues(ctx: StepContext, databaseId: Uuid, rowId: Uuid, i
     const checked = checkValue(property.type, property.config, value);
     if (checked.ok) writes.push({ property, value: checked.value });
   });
-  const written = await dbs.writeValues(ctx.job.orgId, databaseId, rowId, writes);
+  // KU-7: imported pull requests are looked up when it is done, and set nothing off.
+  const importer = { subjectId: ctx.job.createdBy, subjectType: "user" };
+  const github = await githubMode(ctx.env, ctx.bindings, importer, ctx.job.orgId, generateRequestId(), writes, "quiet");
+  const written = await dbs.writeValues(ctx.job.orgId, databaseId, rowId, writes, github);
   if (!written.ok) throw new Error("values");
 }
 
@@ -769,6 +774,7 @@ async function completeJob(ctx: StepContext): Promise<void> {
     await dropZip(ctx.env, ctx.job);
     return;
   }
+  await wakeScheduler(ctx.env, ctx.job.orgId);
   const job = (await ctx.store.getJob(ctx.job.id)) ?? ctx.job;
   await appendImportEvent(ctx.executor, job, "import.finished", `Imported "${job.fileName}"`, {
     state: "done",
