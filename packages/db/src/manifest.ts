@@ -382,6 +382,15 @@ export const manifest: MigrationManifest = {
         "A partial index on kp_row_values for the rows whose rollups and formulas wait to be recomputed (keeper-databases-plus KA-3)",
     },
     {
+      id: "420_blocks_synced",
+      context: "pages",
+      path: "420_blocks_synced/up.sql",
+      checksum:
+        "313224fd906de0ca96fff2974ad6bddd17af8701e1556b18f809cdae8a0b97f4",
+      description:
+        "Synced blocks: one document shown on several pages (kp_synced_blocks) and the pages that show it (kp_synced_refs) (keeper-blocks KB-4)",
+    },
+    {
       id: "450_pages_forms",
       context: "pages",
       path: "450_pages_forms/up.sql",

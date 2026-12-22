@@ -15,6 +15,7 @@ import {
   mergeUpdate,
   readBlocks,
   readPageContent,
+  readSyncedBlocks,
   projectState,
   replaceBlock,
   type MergeErrorCode,
@@ -25,6 +26,9 @@ import { rebuildLinkStatements } from "@saas/db/pages";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { versionPublicId } from "../ids.js";
 import { roomBroadcast } from "../room-broadcast.js";
+import { syncedAccess, syncedReferenceCheck } from "../synced-access.js";
+import { atLeast } from "../access.js";
+import { uuidFromPublicId } from "@saas/db/ids";
 import { emailMentions, mentionRecipients } from "./inbox.js";
 import { toPublicBlock } from "../present.js";
 import {
@@ -38,11 +42,11 @@ import {
 
 // base64 grows bytes by 4/3; anything longer than this cannot decode to an
 // update within the document limit, so it is refused before it is decoded.
-const MAX_UPDATE_BASE64_CHARS = Math.ceil(PAGE_DOC_MAX_BYTES / 3) * 4;
+export const MAX_UPDATE_BASE64_CHARS = Math.ceil(PAGE_DOC_MAX_BYTES / 3) * 4;
 // The JSON body carries the update and a small state vector.
-const MAX_BODY_BYTES = MAX_UPDATE_BASE64_CHARS + 262_144;
+export const MAX_BODY_BYTES = MAX_UPDATE_BASE64_CHARS + 262_144;
 
-function docTooLarge(requestId: string): Response {
+export function docTooLarge(requestId: string): Response {
   return errorResponse(
     PAGE_ERROR_CODES.DOC_TOO_LARGE,
     `The document would exceed ${PAGE_DOC_MAX_BYTES} bytes`,
@@ -230,6 +234,7 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
       {
         repo,
         onApplied: roomBroadcast(ctx),
+        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId),
         mentionRecipients: mentionRecipients(ctx, pageId),
         onMentionItems: emailMentions(ctx, pageId),
         // KC-13: a save the person asked for makes its own checkpoint.
@@ -312,15 +317,23 @@ export async function handleGetContent(ctx: RouteContext, pageId: Uuid): Promise
     if (!allowed || !inScope) return denied(requestId);
     const content = await readPageContent(executor, { orgId, pageId }, { repo });
     if (!content.ok) return mergeErrorResponse(content.error, requestId);
+    // KB-4: a synced block carries its content (`syncedContent`) when the
+    // caller may read it, and `syncedAccess: "none"` when not.
+    await expandSyncedBlocks(content.value.blocks, async (syncedId) => {
+      const access = await syncedAccess(bindings, executor, repo, actor, orgId, syncedId, requestId);
+      if (!access || !atLeast(access.level, "view")) return null;
+      const read = await readSyncedBlocks(executor, { orgId, syncedId });
+      return read.ok ? read.value : null;
+    });
     return successResponse({ blocks: content.value.blocks, seq: content.value.seq }, requestId);
   });
 }
 
-const BLOCK_WRITE_MAX_BYTES = 262_144;
+export const BLOCK_WRITE_MAX_BYTES = 262_144;
 const BLOCK_WRITE_MAX_COUNT = 200;
 const BLOCK_WRITE_MAX_DEPTH = 20;
 
-function validateBlockTree(
+export function validateBlockTree(
   nodes: unknown[],
   depth: number,
   counter: { count: number },
@@ -410,7 +423,8 @@ export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promi
     const res = await appendBlocks(
       executor,
       { orgId, pageId, blocks: body.blocks as PageBlockInput[], afterBlockId, replaceBlockIds, actor: mergeActor },
-      { repo, onApplied: roomBroadcast(ctx), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
+      { repo, onApplied: roomBroadcast(ctx),
+        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     const versionId = res.value.versionId ? versionPublicId(res.value.versionId) : null;
@@ -453,7 +467,8 @@ export async function handleUpdateBlock(
     const res = await replaceBlock(
       executor,
       { orgId, pageId, blockId, block: read.value.block as PageBlockInput, actor: mergeActor },
-      { repo, onApplied: roomBroadcast(ctx), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
+      { repo, onApplied: roomBroadcast(ctx),
+        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     return successResponse({ seq: res.value.seq }, requestId);
@@ -484,9 +499,47 @@ export async function handleDeleteBlock(
     const res = await deleteBlock(
       executor,
       { orgId, pageId, blockId, actor: mergeActor },
-      { repo, onApplied: roomBroadcast(ctx) },
+      { repo, onApplied: roomBroadcast(ctx), syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     return successResponse({ seq: res.value.seq }, requestId);
   });
+}
+
+/** At most this many synced blocks are expanded in one page's content. */
+const SYNCED_EXPAND_MAX = 20;
+
+/**
+ * KB-4: give each `syncedBlock` in `blocks` (top level and nested) its
+ * content as `syncedContent`, or `syncedAccess: "none"` when `load` answers
+ * null. In place; one load per synced id.
+ */
+export async function expandSyncedBlocks(
+  blocks: unknown[],
+  load: (syncedId: Uuid) => Promise<unknown[] | null>,
+): Promise<void> {
+  const found: Array<Record<string, unknown>> = [];
+  const walk = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const b of list) {
+      if (typeof b !== "object" || b === null) continue;
+      const block = b as Record<string, unknown>;
+      if (block.type === "syncedBlock") found.push(block);
+      walk(block.children);
+    }
+  };
+  walk(blocks);
+  const cache = new Map<string, Promise<unknown[] | null>>();
+  for (const block of found.slice(0, SYNCED_EXPAND_MAX)) {
+    const props = (block.props ?? {}) as Record<string, unknown>;
+    const id = typeof props.syncedId === "string" ? (uuidFromPublicId(props.syncedId, "syn") as Uuid | null) : null;
+    if (!id) {
+      block.syncedAccess = "none";
+      continue;
+    }
+    if (!cache.has(id)) cache.set(id, load(id).catch(() => null));
+    const content = await cache.get(id)!;
+    if (content) block.syncedContent = content;
+    else block.syncedAccess = "none";
+  }
 }

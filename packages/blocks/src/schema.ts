@@ -24,12 +24,12 @@
  * stands for (`tests/pages-worker/src/fixtures/schema-shape-v<N>.json`, from
  * `schemaShape`), so a shape change without a bump fails it.
  */
-export const BLOCKS_SCHEMA_VERSION = 5;
+export const BLOCKS_SCHEMA_VERSION = 6;
 
 // Version history: 1 — KB-1's schema. 2 — the `mention` inline type (KC-8).
 // 3 — the `database` block (KD-10). 4 — `columnList`, `column` (xl-multi-column)
 // and `tableOfContents` (KB-2). 5 — the `equation` block and the
-// `inlineEquation` inline type (KB-3).
+// `inlineEquation` inline type (KB-3). 6 — the `syncedBlock` block (KB-4).
 
 /** The language a new code block starts in, in both editors (BlockNote's default is "text"). */
 export const CODE_BLOCK_DEFAULT_LANGUAGE = "javascript";
@@ -111,6 +111,19 @@ export const EQUATION_BLOCK_CONFIG = {
   content: "none",
 } as const;
 
+/**
+ * A synced block (KB-4): a reference to a document of its own
+ * (`syn_<32 hex>`), shown and edited the same on every page that holds it.
+ * The block has no content in the page; its content is that document.
+ */
+export const SYNCED_BLOCK_CONFIG = {
+  type: "syncedBlock",
+  propSchema: {
+    syncedId: { default: "" },
+  },
+  content: "none",
+} as const;
+
 /** An equation inside a line of text (KB-3): `$…$` in Markdown. */
 export const INLINE_EQUATION_INLINE_CONFIG = {
   type: "inlineEquation",
@@ -163,6 +176,7 @@ export const KEEPER_CUSTOM_BLOCK_CONFIGS = {
   callout: CALLOUT_BLOCK_CONFIG,
   database: DATABASE_BLOCK_CONFIG,
   equation: EQUATION_BLOCK_CONFIG,
+  syncedBlock: SYNCED_BLOCK_CONFIG,
   tableOfContents: TABLE_OF_CONTENTS_BLOCK_CONFIG,
 } as const;
 
@@ -200,6 +214,7 @@ export const KEEPER_BLOCK_TYPES = [
   "numberedListItem",
   "paragraph",
   "quote",
+  "syncedBlock",
   "table",
   "tableOfContents",
   "toggleListItem",

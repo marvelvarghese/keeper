@@ -452,6 +452,34 @@ describe("@saas/blocks/markdown", () => {
     });
   });
 
+  describe("synced blocks (KB-4)", () => {
+    const id = "syn_0123456789abcdef0123456789abcdef";
+    it("writes a synced block's content between markers naming it, or says the reader may not see it", () => {
+      const seen: MarkdownBlock = {
+        id: "s",
+        type: "syncedBlock",
+        props: { syncedId: id },
+        syncedContent: [{ id: "x", type: "paragraph", props: {}, content: [text("Shared")], children: [] }],
+      };
+      expect(blocksToMarkdown([seen], { includeBlockIds: false })).toBe(`<!-- synced ${id} -->\n\nShared\n\n<!-- /synced -->`);
+      const hidden: MarkdownBlock = { id: "s", type: "syncedBlock", props: { syncedId: id }, syncedAccess: "none" };
+      expect(blocksToMarkdown([hidden], { includeBlockIds: false })).toBe(`<!-- synced ${id} no-access -->\n\n<!-- /synced -->`);
+      // A malformed id is not echoed.
+      expect(blocksToMarkdown([{ type: "syncedBlock", props: { syncedId: "syn_<x>" } }], { includeBlockIds: false })).toBe(
+        "<!-- keeper:block type=syncedBlock -->",
+      );
+    });
+
+    it("reads a marked region back as a reference only: its content belongs to the synced block", () => {
+      const md = `Before\n\n<!-- synced ${id} -->\n\nShared\n\n# Not mine\n\n<!-- /synced -->\n\nAfter`;
+      expect(stripIds(markdownToBlocks(md))).toEqual([
+        { type: "paragraph", props: {}, content: [text("Before")], children: [] },
+        { type: "syncedBlock", props: { syncedId: id }, children: [] },
+        { type: "paragraph", props: {}, content: [text("After")], children: [] },
+      ]);
+    });
+  });
+
   describe("equations (KB-3)", () => {
     it("writes a block equation in $$ fences and an inline one in $…$, and reads both back", () => {
       const blocks: MarkdownBlock[] = [

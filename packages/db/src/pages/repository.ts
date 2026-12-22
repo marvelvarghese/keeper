@@ -1,6 +1,7 @@
 import type { SqlExecutor, SqlStatement } from "../d1/executor.js";
 import { executeBatch } from "../d1/executor.js";
 import { parseJsonColumn } from "../json.js";
+import { syncedRefStatements } from "./synced.js";
 import { purgeCountStatements } from "../databases/relations.js";
 import type {
   AgentConnection,
@@ -46,7 +47,7 @@ const BLOCK_JSON_CHARS_PER_STATEMENT = 400_000;
 // Block statements that ride in the one atomic batch with the document, the
 // seq check and the version. A projection that needs more is refused
 // (`too_large`): the projection is never written apart from its document.
-const BLOCK_STATEMENTS_PER_BATCH = 24;
+export const BLOCK_STATEMENTS_PER_BATCH = 24;
 
 const SEQ_GUARD_RE = /NOT NULL constraint failed: kp_page_docs\.seq/i;
 // The two unique position indexes of migration 200. SQLite names an index on
@@ -123,7 +124,7 @@ function internal(message: string): PagesResult<never> {
 }
 
 /** Split the projection into json_each statements bounded by rows and bytes. */
-function blockInsertStatements(orgId: string, pageId: string, blocks: BlockRow[]): SqlStatement[] {
+export function blockInsertStatements(orgId: string, pageId: string, blocks: BlockRow[]): SqlStatement[] {
   const statements: SqlStatement[] = [];
   let chunk: string[] = [];
   let chars = 0;
@@ -1086,7 +1087,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
                    state_b64 = excluded.state_b64,
                    updated_at = excluded.updated_at,
                    schema_version = MAX(kp_page_docs.schema_version, COALESCE($6, kp_page_docs.schema_version)),
-                   seq = CASE WHEN kp_page_docs.seq = $5 THEN kp_page_docs.seq + 1 ELSE NULL END
+                   -- Same organization too: a document row is never taken over across workspaces.
+                   seq = CASE WHEN kp_page_docs.seq = $5 AND kp_page_docs.org_id = $2 THEN kp_page_docs.seq + 1 ELSE NULL END
                  RETURNING seq`,
           params: [
             input.pageId,
@@ -1247,6 +1249,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       // KS-1: the full-text row and the links, from the same projection, after
       // the document (whose seq links_seq takes) and the blocks.
       statements.push(...searchRowStatements(input.orgId, input.pageId), ...linkStatements(input.orgId, input.pageId, input.blocks));
+      // KB-4: the synced blocks the page shows, from the same projection.
+      if (input.syncedRefs) statements.push(...syncedRefStatements(input.orgId, input.pageId, input.syncedRefs, input.now));
 
       try {
         const results = await executeBatch(executor, statements);

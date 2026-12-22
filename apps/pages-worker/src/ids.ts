@@ -86,6 +86,15 @@ export function newOptionId(): string {
   return `opt_${crypto.randomUUID().replace(/-/g, "")}`;
 }
 
+/** A synced block's public id: `syn_<32 hex>` (KB-4). */
+export function syncedPublicId(uuid: string): string {
+  return `syn_${uuidToHex(uuid)}`;
+}
+
+export function parseSyncedPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "syn");
+}
+
 /** A page grant's public id: `grt_<32 hex>` (KS-7). */
 export function grantPublicId(uuid: string): string {
   return `grt_${uuidToHex(uuid)}`;

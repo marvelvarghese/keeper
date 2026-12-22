@@ -176,6 +176,7 @@ describe("one editor schema (KB-1)", () => {
       { type: "bookmark", props: { url: "https://example.com", title: "Example", siteName: "Example" } },
       { type: "database", props: { databaseId: "pg_33333333333333333333333333333333", viewId: "view_44444444444444444444444444444444" } },
       { type: "tableOfContents" },
+      { type: "syncedBlock", props: { syncedId: "syn_55555555555555555555555555555555" } },
       { type: "equation", props: { latex: "\\int_0^1 x\\,dx" } },
       {
         type: "columnList",

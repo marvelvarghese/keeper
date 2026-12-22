@@ -191,6 +191,11 @@ describe("the document over HTTP", () => {
       "kp_search_fts",
       "kp_links",
       "kp_search_docs",
+      // KB-4: the synced blocks the page shows, from the same projection.
+      "kp_synced_blocks",
+      "kp_synced_refs",
+      "kp_synced_refs",
+      "kp_synced_blocks",
     ]);
   });
 

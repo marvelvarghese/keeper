@@ -32,6 +32,7 @@ import { useSession } from "@/lib/session";
 import { tableOfContents, tocIndent, type TocEntry } from "@/lib/table-of-contents";
 import { useMembers } from "@/lib/use-members";
 import { EquationBlock, InlineEquation } from "./equation";
+import { SyncedBlock } from "./synced-block";
 import { withMermaidPreview } from "./mermaid-preview";
 
 function safeHost(rawUrl: string): string {
@@ -306,6 +307,7 @@ const customBlockSpecs = {
   bookmark: BookmarkBlock(),
   database: DatabaseBlock(),
   equation: EquationBlock(),
+  syncedBlock: SyncedBlock(),
   tableOfContents: TableOfContentsBlock(),
 } satisfies Record<KeeperCustomBlockType | "codeBlock", unknown>;
 

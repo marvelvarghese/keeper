@@ -36,6 +36,7 @@ import { handleCreateComment, handleDeleteComment, handleListComments, handleUpd
 import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
+import { handleCreateSyncedBlock, handleGetSyncedBlock, handleGetSyncedDoc, handleMergeSyncedDoc } from "./handlers/synced.js";
 import { handleCheckFormula } from "./handlers/computed.js";
 import { handleDeleteFormLink, handleInternalForm, handleMemberSubmission, handlePutFormLink, INTERNAL_FORM_RE, isFromEdge } from "./handlers/forms.js";
 import { handleAggregateDatabase } from "./handlers/aggregate.js";
@@ -94,6 +95,7 @@ import {
   generateRequestId,
   parseAgentConnectionPublicId,
   parseFilePublicId,
+  parseSyncedPublicId,
   parseImportJobPublicId,
   parseOrgPublicId,
   parsePagePublicId,
@@ -217,7 +219,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -225,6 +227,7 @@ type PageBlockHandler = (ctx: RouteContext, pageId: Uuid, blockId: string) => Pr
 type FileHandler = (ctx: RouteContext, fileId: Uuid) => Promise<Response>;
 type AgentConnectionHandler = (ctx: RouteContext, connectionId: Uuid) => Promise<Response>;
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
+type SyncedHandler = (ctx: RouteContext, syncedId: Uuid) => Promise<Response>;
 type ImportHandler = (ctx: RouteContext, jobId: Uuid) => Promise<Response>;
 
 const PAGES: Partial<Record<Method, CollectionHandler>> = {
@@ -299,6 +302,10 @@ const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch }
 // KA-3: a formula checked against a database without saving it.
 const FORMULA_CHECK: Partial<Record<Method, CollectionHandler>> = { POST: handleCheckFormula };
 const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBacklinks };
+// KB-4: synced blocks.
+const SYNCED_BLOCKS: Partial<Record<Method, CollectionHandler>> = { POST: handleCreateSyncedBlock };
+const SYNCED_BLOCK: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSyncedBlock };
+const SYNCED_DOC: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSyncedDoc, POST: handleMergeSyncedDoc };
 // KR-4: import jobs.
 const IMPORTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListImports, POST: handleCreateImport };
 const IMPORT: Partial<Record<Method, ImportHandler>> = { GET: handleGetImport };
@@ -321,6 +328,7 @@ interface Matched {
   pageBlock?: { handlers: Partial<Record<Method, PageBlockHandler>>; publicId: string; blockId: string };
   file?: { handlers: Partial<Record<Method, FileHandler>>; publicId: string };
   agentConnection?: { handlers: Partial<Record<Method, AgentConnectionHandler>>; publicId: string };
+  synced?: { handlers: Partial<Record<Method, SyncedHandler>>; publicId: string };
   importJob?: { handlers: Partial<Record<Method, ImportHandler>>; publicId: string };
 }
 
@@ -405,6 +413,12 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "favorites") {
     if (first === undefined) return { collection: FAVORITES };
     if (second === undefined) return { page: { handlers: FAVORITE, publicId: first } };
+    return null;
+  }
+  if (resource === "synced-blocks") {
+    if (first === undefined) return { collection: SYNCED_BLOCKS };
+    if (second === undefined) return { synced: { handlers: SYNCED_BLOCK, publicId: first } };
+    if (second === "doc" && third === undefined) return { synced: { handlers: SYNCED_DOC, publicId: first } };
     return null;
   }
   if (resource === "guests") {
@@ -562,6 +576,19 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       const connectionId = parseAgentConnectionPublicId(publicId);
       if (!connectionId) return pageNotFound(requestId);
       return await handler({ request, env, requestId, actor, orgId, execution }, connectionId);
+    }
+
+    if (matched.synced) {
+      const { handlers, publicId } = matched.synced;
+      const handler = handlers[method];
+      if (!handler) return methodNotAllowed(requestId);
+      const baseActor = resolveActor(request);
+      if (!baseActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const actor = await attachAgentContext(request, env, orgId, baseActor, resource, requestId);
+      if (actor instanceof Response) return actor;
+      const syncedId = parseSyncedPublicId(publicId);
+      if (!syncedId) return errorResponse("not_found", "Not found", 404, requestId);
+      return await handler({ request, env, requestId, actor, orgId, execution }, syncedId);
     }
 
     if (matched.pageBlock) {

@@ -2,7 +2,7 @@ import { TRASH_RETENTION_DAYS } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
-import { createPagesRepository } from "@saas/db/pages";
+import { SYNCED_ORPHAN_TTL_MS, createPagesRepository, createSyncedRepository } from "@saas/db/pages";
 import type { Env } from "../env.js";
 import { resolveFileStore } from "../handlers/shared.js";
 import { filePublicId, orgPublicId, pagePublicId } from "../ids.js";
@@ -21,6 +21,8 @@ const ROUNDS = 4;
 export interface PurgeSummary {
   purged: number;
   failed: number;
+  /** KB-4: synced blocks shown on no page for 30 days, purged with their documents. */
+  syncedPurged?: number;
   /** The list of expired pages could not be read. */
   listFailed?: boolean;
 }
@@ -89,6 +91,9 @@ export async function purgeExpiredTrash(env: Env, now: Date = new Date()): Promi
       }
       if (expired.value.length < BATCH) break;
     }
+    // KB-4: synced blocks no page has shown for 30 days.
+    const synced = await createSyncedRepository(executor).purgeOrphans(new Date(now.getTime() - SYNCED_ORPHAN_TTL_MS), BATCH, now);
+    if (synced.ok && synced.value > 0) summary.syncedPurged = synced.value;
   } finally {
     await executor.dispose();
   }

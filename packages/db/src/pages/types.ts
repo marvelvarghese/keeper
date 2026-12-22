@@ -271,6 +271,12 @@ export interface SaveDocInput {
    * actor. At most one entry per person.
    */
   mentionInbox?: Array<{ id: string; userId: string; blockId: string }>;
+  /**
+   * KB-4: the synced blocks this page now shows, `{ syncedId, blockId }`,
+   * already checked to be ones the actor may reference. When set, the page's
+   * kp_synced_refs are rebuilt from it in the batch.
+   */
+  syncedRefs?: Array<{ syncedId: Uuid; blockId: string }>;
 }
 
 export interface PagesRepository {
