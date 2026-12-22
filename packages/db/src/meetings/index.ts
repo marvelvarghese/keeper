@@ -47,4 +47,5 @@ export { createMeetingSearch } from "./ask.js";
 export type { LiveSegmentRow, LiveRange, LiveTranscriptRepository } from "./live.js";
 export { createLiveTranscriptRepository } from "./live.js";
 export { createSpeechRepository, type SpeechRepository, type SpeechSettings, type Vocabulary } from "./speech.js";
+export type { FinalPassAudio, FinalPassRepository } from "./final-pass.js";
 export { deleteTranscriptStatements, type SpeakerName, type SpeakerNameSource, type TranscriptRepository } from "./transcripts.js";

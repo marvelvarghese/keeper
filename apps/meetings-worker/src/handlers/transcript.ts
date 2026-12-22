@@ -5,6 +5,8 @@ import {
   type NameSpeakerResponse,
 } from "@saas/contracts/meetings";
 import type { Uuid } from "@saas/db/ids";
+import { resolveAudioStore } from "../audio/store.js";
+import { deleteGivenUpAudio } from "../final-pass.js";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { toPublicMeeting } from "../present.js";
@@ -64,6 +66,9 @@ export async function handleDeleteTranscript(ctx: RouteContext, meetingId: Uuid)
     if (deleted.value === "unfinished") {
       return errorResponse("conflict", "The transcript is not finished", 409, requestId, { state: meeting.state });
     }
+    // KV-8: audio still kept goes with it; what cannot be deleted now, the sweeper does.
+    const store = resolveAudioStore(ctx.env);
+    if (store) await deleteGivenUpAudio(repo, store, { orgId, meetingId });
     const after = await repo.getMeetingById(orgId, meetingId);
     if (!after.ok) return unavailable(requestId);
     const data: DeleteTranscriptResponse = { meeting: toPublicMeeting(after.value, actor.subjectId) };

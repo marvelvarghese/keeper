@@ -1,3 +1,4 @@
+import type { FinalPassRepository } from "./final-pass.js";
 import type { TranscriptRepository } from "./transcripts.js";
 import type { Uuid } from "../ids/index.js";
 
@@ -40,6 +41,8 @@ export interface Meeting {
   transcriptDeletedAt: Date | null;
   /** KV-6: days its transcript is kept: the shorter of its recorder's and the workspace's; null keeps it. */
   transcriptDays: number | null;
+  /** KV-8: its audio is kept until its speakers are told apart. */
+  finalPassWaits: boolean;
   /**
    * The calendar event the meeting was made from (KG-15), parsed from
    * `kg_meetings.calendar_event`; null for other meetings. Its shape is the
@@ -190,7 +193,11 @@ export interface AudioChunk {
    * that the chunk is transcribed.
    */
   deletedAt: Date | null;
+  /** KV-8: `waiting` while the audio is kept for the final pass, `over` once it is to be deleted. */
+  finalPass: FinalPass | null;
 }
+
+export type FinalPass = "waiting" | "over";
 
 /** A pending chunk with what transcribing it needs from its meeting. */
 export interface PendingAudioChunk extends AudioChunk {
@@ -202,6 +209,8 @@ export interface PutAudioChunkInput {
   meetingId: Uuid;
   seq: number;
   r2Key: string;
+  /** KV-8: keep the audio past its transcription, for the final pass. */
+  finalPass?: boolean;
   bytes: number;
   durationMs: number;
   receivedAt: Date;
@@ -408,7 +417,7 @@ export interface UpdateMeetingTemplateInput {
   now: Date;
 }
 
-export interface MeetingsRepository extends TranscriptRepository {
+export interface MeetingsRepository extends TranscriptRepository, FinalPassRepository {
   /**
    * Insert a meeting in state `idle` for a live page of the organization.
    * `conflict/page` when the page is not live in the organization,

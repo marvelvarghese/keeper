@@ -202,7 +202,8 @@ async function finishChunk(
   if (!stored.ok) return "failed";
   if (!stored.value) return "already";
 
-  if (!KEEP_RECORDINGS_DEFAULT) {
+  // KV-8: a recording of one source keeps its audio for the final pass.
+  if (!KEEP_RECORDINGS_DEFAULT && chunk.finalPass !== "waiting") {
     // After the batch, not before: a failed write must leave the audio to
     // retry from. A failed delete leaves an object no row points at as
     // pending; it is logged.

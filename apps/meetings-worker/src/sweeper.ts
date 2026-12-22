@@ -13,7 +13,9 @@
 //   5. finished meetings → their transcripts searchable, for questions across
 //      meetings (KG-17); trashed ones taken out;
 //   6. finished meetings whose notes are due → written (KV-5);
-//   7. transcripts kept as long as was chosen → deleted (KV-6).
+//   7. transcripts kept as long as was chosen → deleted (KV-6);
+//   8. audio kept for telling speakers apart → the pass asked for again, given
+//      up 24 hours after Stop at the latest, and deleted (KV-8).
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
@@ -21,6 +23,7 @@ import { createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepo
 import { AUTO_NOTES_MIN_SPEECH_MS, AUTO_NOTES_WITHIN_MS, requestAutoNotes } from "./auto-notes.js";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
+import { deleteGivenUpAudio, FINAL_PASS_ASK_AFTER_MS, FINAL_PASS_KEEP_MS, speakerPassOn } from "./final-pass.js";
 import { resolveNotesModel } from "./llm/model.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
 import { transcribeChunk, transcribeIfInOrder, type ChunkOutcome, type TranscriptionDeps } from "./transcription.js";
@@ -98,6 +101,14 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
         if (marked.ok && marked.value) summary.purged += 1;
       }
     }
+  }
+
+  // 8. Audio kept for the final pass (KV-8).
+  await repo.expireFinalPasses(new Date(now().getTime() - FINAL_PASS_KEEP_MS));
+  if (store) summary.purged += await deleteGivenUpAudio(repo, store);
+  if (env.MEETING_SESSION && speakerPassOn(env)) {
+    const waiting = await repo.listFinalPassesDue(new Date(now().getTime() - FINAL_PASS_ASK_AFTER_MS), SWEEP_MAX_NOTES);
+    await Promise.all((waiting.ok ? waiting.value : []).map(({ orgId, meetingId }) => requestAutoNotes(env, { orgId, meetingId, run: true })));
   }
 
   // 7. Transcripts kept as long as their member or workspace chose (KV-6).

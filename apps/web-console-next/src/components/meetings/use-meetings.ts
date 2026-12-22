@@ -48,6 +48,8 @@ export function useMeetingByPage(orgId: string, pageId: string) {
       const server = await client.meetings.getByPage(orgId, pageId);
       return overlayMeeting(server, outboxFor(orgId)?.waiting ?? [], pageId, userId);
     },
+    // KV-8: until its speakers are told apart; it does not take long.
+    refetchInterval: (q) => (q.state.data?.separatingSpeakers ? 4_000 : false),
   });
 }
 

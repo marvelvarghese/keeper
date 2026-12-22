@@ -89,6 +89,13 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   30 minutes. The fix is on the recording side (encode a format the model
   documents) or another provider behind `MEETINGS_STT_PROVIDER` — this
   worker has no decoder.
+- **Speakers of a one-source recording (KV-8)**: `MEETINGS_SPEAKER_PASS` is
+  `nova-3` in stage and prod, about $0.31 an hour of such recordings; `off`
+  stops it at the next deploy, and the sweeper deletes what was kept. Each run
+  logs `meetings.final_pass` with its `outcome` (`separated`, `kept`,
+  `failed`) and a `reason`. Audio still kept: `SELECT meeting_id, final_pass,
+  COUNT(*) FROM kg_audio_chunks WHERE final_pass IS NOT NULL GROUP BY 1, 2`;
+  nothing there should be older than 24 hours after its meeting ended.
 - **Nova-3 (KV-1)**: `MEETINGS_STT_PROVIDER=nova-3` transcribes chunks with
   `@cf/deepgram/nova-3` over the same `AI` binding, at about ten times
   Whisper's price; the live windows go the same way. Whisper is the default. What Nova accepts is recorded in

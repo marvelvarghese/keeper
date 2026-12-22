@@ -437,6 +437,10 @@ function ConsentDialog({
         <div className="space-y-1">
           <DialogTitle className="text-sm">Before you record</DialogTitle>
           <DialogDescription>Some places require everyone&apos;s consent to record. Ask before you start.</DialogDescription>
+          <p className="text-xs text-muted-foreground">
+            A recording of one microphone is kept until it has ended and its speakers are told apart, 24 hours at most.
+            The sound of a call is deleted as soon as it is written down.
+          </p>
         </div>
         <DialogFooter>
           <Button variant="secondary" onClick={() => onOpenChange(false)}>
@@ -792,6 +796,17 @@ export function TranscriptPanel({
     seenState.current = meeting.state;
     reload.current();
   }, [meeting.state]);
+  // KV-8: the speakers were told apart, in a transcript written anew: what
+  // this tab heard live would stand beside it.
+  const separating = meeting.separatingSpeakers ?? false;
+  const wasSeparating = React.useRef(separating);
+  React.useEffect(() => {
+    if (wasSeparating.current && !separating) {
+      live.clearSegments();
+      reload.current();
+    }
+    wasSeparating.current = separating;
+  }, [separating, live]);
   // Offline, a failed load is not an error to retry: it says so, and loads
   // again by itself once the browser is back online.
   const online = useBrowserOnline();
@@ -961,6 +976,11 @@ export function TranscriptPanel({
         </div>
       </div>
       {search.open && segments.length > 0 ? <TranscriptSearchBar search={search} /> : null}
+      {separating && segments.length > 0 ? (
+        <p className="px-6 pb-2 text-sm text-muted-foreground" role="status">
+          Telling the speakers apart…
+        </p>
+      ) : null}
       {deletes ? <p className="px-6 pb-2 text-sm text-muted-foreground">{deletes}</p> : null}
       <div ref={scroller} onScroll={onScroll} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-live={capturing ? "polite" : "off"}>
         {body}

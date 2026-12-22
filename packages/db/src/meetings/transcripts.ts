@@ -73,7 +73,7 @@ export const TRANSCRIPT_DAYS = `(SELECT MIN(k.days) FROM (
 /** Rows are sent as JSON. D1 binds no string over 2 MB, and a character is up to 3 bytes. */
 const IMPORT_JSON_CHARS = 300_000;
 
-function jsonParts(rows: readonly unknown[]): string[] {
+export function jsonParts(rows: readonly unknown[]): string[] {
   const parts: string[] = [];
   let part: string[] = [];
   let size = 0;
@@ -117,6 +117,8 @@ export function deleteTranscriptStatements(orgId: string, meetingId: string, at:
     { text: `DELETE FROM kg_search_docs WHERE org_id = $1 AND meeting_id = $2 AND ${marked}`, params },
     { text: `DELETE FROM kg_transcript_segments WHERE org_id = $1 AND meeting_id = $2 AND ${marked}`, params },
     { text: `DELETE FROM kg_meeting_speakers WHERE org_id = $1 AND meeting_id = $2 AND ${marked}`, params },
+    // KV-8: and the audio kept for telling its speakers apart.
+    { text: `UPDATE kg_audio_chunks SET final_pass = 'over' WHERE org_id = $1 AND meeting_id = $2 AND final_pass = 'waiting' AND ${marked}`, params },
   ];
 }
 

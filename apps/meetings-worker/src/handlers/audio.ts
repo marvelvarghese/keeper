@@ -39,6 +39,7 @@ import { audioKey, resolveAudioStore, type AudioStore } from "../audio/store.js"
 import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
+import { speakerPassOn } from "../final-pass.js";
 import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
 import { canEditPage, canReadPage } from "../pages-client.js";
 import { toPublicMeeting } from "../present.js";
@@ -231,6 +232,9 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
       r2Key: key,
       bytes: body.byteLength,
       durationMs,
+      // KV-8: no activity at all: one source, whose speakers only a model can
+      // tell apart, once it can hear the whole recording.
+      finalPass: speakerPassOn(ctx.env) && sentActivity === null && contentType === "audio/webm",
       receivedAt: new Date(),
     });
     if (!put.ok || put.value.kind !== "stored") {

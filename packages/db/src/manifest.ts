@@ -534,5 +534,14 @@ export const manifest: MigrationManifest = {
       description:
         "How many days a workspace keeps its transcripts (kg_workspace_prefs) (keeper-transcripts KV-6)",
     },
+    {
+      id: "620_meetings_final_pass",
+      context: "meetings",
+      path: "620_meetings_final_pass/up.sql",
+      checksum:
+        "cc166945666b0fe6c6376e561f28e75d62a832b8ebb6645080489d6dfa8809fa",
+      description:
+        "Audio of a one-source recording kept until its speakers are told apart (kg_audio_chunks.final_pass) (keeper-transcripts KV-8)",
+    },
   ],
 };

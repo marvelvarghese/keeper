@@ -23,6 +23,7 @@ import type { Env } from "./env.js";
 import { enhanceMeeting } from "./handlers/enhance.js";
 import { generateRequestId, meetingPublicId, orgPublicId } from "./ids.js";
 import { LIVE_SESSION_HOST } from "./live/session.js";
+import { speakerPassOn } from "./final-pass.js";
 import { resolveNotesModel } from "./llm/model.js";
 
 /** Less speech than this is not a meeting: no notes. */
@@ -47,10 +48,10 @@ export interface AutoNotesRequest {
   member?: AutoNotesMember;
 }
 
-/** Ask the meeting's object to write its notes, if they are due. Never throws. */
+/** Ask the meeting's object to tell its speakers apart (KV-8) and then write its notes, whichever are due. Never throws. */
 export async function requestAutoNotes(env: Env, request: AutoNotesRequest): Promise<void> {
   const sessions = env.MEETING_SESSION;
-  if (!sessions || !resolveNotesModel(env)) return;
+  if (!sessions || (!resolveNotesModel(env) && !speakerPassOn(env))) return;
   try {
     const stub = sessions.get(sessions.idFromName(request.meetingId));
     const response = await stub.fetch(

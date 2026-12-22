@@ -142,6 +142,18 @@ no segments, so it cannot hold its meeting in `transcribing`.
 store yet. While it does not exist, `deleted_at` is also the "transcribed"
 marker; turning the setting on needs a `transcribed_at` column.
 
+**One-source recordings are the exception** (keeper-transcripts KV-8). Only a
+model can tell their speakers apart, and only in one request over the whole
+recording. Their chunks are marked `final_pass = 'waiting'` at upload (no
+`activity` came with them) and keep their object past transcription. After
+Stop the meeting's Durable Object runs `src/final-pass.ts`, before the
+automatic notes: the chunks joined into one WebM (`src/audio/webm.ts`), one
+Nova-3 request with `diarize`, and its segments in place of the transcript.
+However it ends the audio is given up (`over`), deleted, and only then
+unmarked. The sweeper retries deletes, asks for a pass that never ran, and
+gives audio up 24 hours after Stop, or after the last chunk when nobody
+stopped. `MEETINGS_SPEAKER_PASS=off` keeps no audio and runs no pass.
+
 **Metering**: one `metering_usage_records` row per transcribed chunk, metric
 `meeting.audio_seconds`, quantity `ceil(duration_ms / 1000)`, resource the
 meeting's public id, idempotency key `meeting.audio_seconds:<mtg>:<seq>`
