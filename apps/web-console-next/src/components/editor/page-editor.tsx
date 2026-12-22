@@ -137,7 +137,7 @@ export const INLINE_DATABASE_IN_SLASH_MENU = true;
  * their slash items off (a tab that does not know a block deletes it on
  * load); the deploy after turns them on.
  */
-export const COLUMNS_AND_CONTENTS_IN_SLASH_MENU = false;
+export const COLUMNS_AND_CONTENTS_IN_SLASH_MENU = true;
 
 /**
  * KB-3: equations ship to both schemas first, with their slash items and
