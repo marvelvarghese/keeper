@@ -20,11 +20,11 @@ const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const icons = Object.fromEntries([16, 32, 48, 128].map((n) => [n, `icon-${n}.png`]));
 const manifest = (browser) => ({
   manifest_version: 3,
-  name: env === "prod" ? "Keeper Web Clipper" : `Keeper Web Clipper (${env})`,
-  description: "Save an article or a selection to Keeper as a page.",
+  name: env === "prod" ? "Memorize Web Clipper" : `Memorize Web Clipper (${env})`,
+  description: "Save an article or a selection to Memorize as a page.",
   version,
   icons,
-  action: { default_popup: "popup.html", default_title: "Save to Keeper", default_icon: icons },
+  action: { default_popup: "popup.html", default_title: "Save to Memorize", default_icon: icons },
   permissions: ["activeTab", "scripting", "storage"],
   // Firefox grants the connect page's script only with its address here too.
   host_permissions: [`${api}/*`, ...(browser === "firefox" ? [`${app}/clipper/connect*`] : [])],

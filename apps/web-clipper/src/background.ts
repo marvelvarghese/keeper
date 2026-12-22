@@ -42,7 +42,7 @@ class Told extends Error {
 
 async function api<T>(method: string, path: string, init: { body?: unknown; key?: string } = {}): Promise<T> {
   const { token } = await read();
-  if (!token) throw new Told("Connect the clipper to Keeper first.", 401, true);
+  if (!token) throw new Told("Connect the clipper to Memorize first.", 401, true);
   let res: Response;
   try {
     res = await fetch(`${API_ORIGIN}${path}`, {
@@ -57,14 +57,14 @@ async function api<T>(method: string, path: string, init: { body?: unknown; key?
       signal: AbortSignal.timeout(30_000),
     });
   } catch {
-    throw new Told("Keeper can't be reached. Check your connection and try again.");
+    throw new Told("Memorize can't be reached. Check your connection and try again.");
   }
   if (res.status === 401) {
     // Only this token: a new one may have been stored meanwhile.
     if ((await read()).token === token) await chrome.storage.local.remove("token");
     throw new Told("The clipper was disconnected. Connect it again.", 401, true);
   }
-  if (!res.ok) throw new Told("Keeper couldn't do that. Try again.", res.status);
+  if (!res.ok) throw new Told("Memorize couldn't do that. Try again.", res.status);
   return ((await res.json()) as { data: T }).data;
 }
 
@@ -125,7 +125,7 @@ async function save(r: Extract<PopupRequest, { type: "save" }>): Promise<Saved> 
       if (!(err instanceof Told) || (err.status !== 422 && err.status !== 413)) throw err;
     }
   }
-  throw new Told("Keeper couldn't take this page. Try saving a selection.");
+  throw new Told("Memorize couldn't take this page. Try saving a selection.");
 }
 
 function fromPopup(r: PopupRequest): Promise<unknown> {

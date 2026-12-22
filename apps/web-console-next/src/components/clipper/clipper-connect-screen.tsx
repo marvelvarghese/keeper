@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CLIPPER_LABEL } from "@saas/contracts/clipper";
 import { CenteredScreen, CenteredSkeleton } from "@/components/auth/centered";
 import { Button } from "@/components/ui/button";
+import { appName } from "@/lib/app-config";
 import { clipperNonce, connectClipper, findClipper } from "@/lib/clipper";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
@@ -64,7 +65,7 @@ export function ClipperConnectScreen() {
   if (step === "missing") {
     return (
       <CenteredScreen heading="Open this from the clipper">
-        <p className="text-sm text-muted-foreground">Click the Keeper Web Clipper in your browser&apos;s toolbar, then Connect.</p>
+        <p className="text-sm text-muted-foreground">Click the {appName()} Web Clipper in your browser&apos;s toolbar, then Connect.</p>
       </CenteredScreen>
     );
   }
@@ -85,7 +86,7 @@ export function ClipperConnectScreen() {
     );
   }
   return (
-    <CenteredScreen heading="Connect Keeper Web Clipper?">
+    <CenteredScreen heading={`Connect ${appName()} Web Clipper?`}>
       <p className="text-sm text-muted-foreground">
         It will see your workspaces and the names of your pages, and save new pages{profile.data?.email ? ` as ${profile.data.email}` : ""}. It can&apos;t read or change what is in
         them.

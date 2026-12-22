@@ -148,7 +148,7 @@ $("connect-button").addEventListener("click", () => {
   // Asked first thing: a browser that has not granted these (Firefox) only asks right after a click.
   chrome.permissions
     .request({ origins: chrome.runtime.getManifest().host_permissions ?? [] })
-    .then((granted) => (granted ? ask({ type: "connect" }).then(() => window.close()) : say("The clipper needs that permission to reach Keeper.")))
+    .then((granted) => (granted ? ask({ type: "connect" }).then(() => window.close()) : say("The clipper needs that permission to reach Memorize.")))
     .catch((err: Error) => say(err.message));
 });
 $("disconnect").addEventListener("click", () => {
@@ -182,7 +182,7 @@ async function start(): Promise<void> {
   show("form");
   if (now.workspaces.length === 0) {
     busy(true);
-    return say("You're not in a workspace yet. Create one in Keeper first.");
+    return say("You're not in a workspace yet. Create one in Memorize first.");
   }
   remembered();
   title.value = page?.title ?? "";
