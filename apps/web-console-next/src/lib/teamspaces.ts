@@ -103,3 +103,49 @@ export function teamspaceErrorMessage(err: unknown, fallback: string): string {
   if (e.status === 429 || e.code === "rate_limited") return "Too many changes at once. Try again in a moment.";
   return fallback;
 }
+
+export interface AddablePerson {
+  /** `usr_…` */
+  subjectId: string;
+  name: string;
+  /** Their email, when the name is not it. */
+  detail: string | null;
+}
+
+interface WorkspacePerson {
+  subjectType: string;
+  subjectId: string;
+  status: string;
+  displayName?: string | null;
+  email?: string | null;
+}
+
+/** At most this many people are offered at once; typing more narrows them. */
+export const ADDABLE_SHOWN = 6;
+
+/** Workspace members not in the teamspace yet whose name or email holds what is typed; nobody until something is. */
+export function addablePeople(typed: string, members: readonly WorkspacePerson[], inside: ReadonlySet<string>): AddablePerson[] {
+  const q = typed.trim().toLowerCase();
+  if (q === "") return [];
+  const out: AddablePerson[] = [];
+  for (const m of members) {
+    if (m.subjectType !== "user" || m.status !== "active" || inside.has(m.subjectId)) continue;
+    const name = (m.displayName ?? "").trim();
+    const email = (m.email ?? "").trim();
+    if (!`${name} ${email}`.toLowerCase().includes(q)) continue;
+    out.push({ subjectId: m.subjectId, name: name || email, detail: name && email ? email : null });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name)).slice(0, ADDABLE_SHOWN);
+}
+
+/** Is the workspace's own section shown? Always while there is no other; else only when it holds pages (or could not be read). */
+export function showWorkspaceSection(teamspaces: number, pages: readonly unknown[] | undefined): boolean {
+  return teamspaces === 0 || pages === undefined || pages.length > 0;
+}
+
+/** Settings → Teamspaces: all of them by name, archived ones last. */
+export function settingsTeamspaces(all: readonly PublicTeamspace[] | undefined): PublicTeamspace[] {
+  return [...(all ?? [])].sort(
+    (a, b) => Number(a.archivedAt !== null) - Number(b.archivedAt !== null) || a.name.localeCompare(b.name) || byPosition(a, b),
+  );
+}

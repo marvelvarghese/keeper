@@ -6,7 +6,7 @@
 
 export const SETTINGS_PARAM = "settings";
 
-export const SETTINGS_SECTIONS = ["account", "meetings", "workspace", "members", "agents", "api", "import"] as const;
+export const SETTINGS_SECTIONS = ["account", "meetings", "workspace", "members", "teamspaces", "agents", "api", "import"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export const SETTINGS_LABELS: Record<SettingsSection, string> = {
@@ -14,13 +14,14 @@ export const SETTINGS_LABELS: Record<SettingsSection, string> = {
   meetings: "Meetings and calendars",
   workspace: "Workspace",
   members: "Members",
+  teamspaces: "Teamspaces",
   agents: "Agents",
   api: "API keys",
   import: "Import",
 };
 
-/** Sections only owners and admins see (KU-2). */
-const MANAGER_SECTIONS: ReadonlySet<SettingsSection> = new Set(["api"]);
+/** Sections only owners and admins see (KU-2, KT-3). */
+const MANAGER_SECTIONS: ReadonlySet<SettingsSection> = new Set(["api", "teamspaces"]);
 
 /** The sections this workspace role sees, in order. */
 export function settingsSectionsFor(role: string | null | undefined): SettingsSection[] {

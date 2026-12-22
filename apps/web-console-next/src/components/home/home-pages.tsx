@@ -5,8 +5,10 @@ import Link from "next/link";
 import { FileText } from "lucide-react";
 import { useFrame } from "@/components/app/frame-context";
 import { useChildren, useRecents } from "@/components/pages/use-pages";
+import { useTeamspaces } from "@/components/teamspaces/use-teamspaces";
 import { Skeleton } from "@/components/ui/skeleton";
 import { pageTitle } from "@/lib/page-tree";
+import { sidebarTeamspaces } from "@/lib/teamspaces";
 import { formatAgo } from "@/lib/relative-time";
 import { pagePath, workspacePagesPath } from "@/lib/routes";
 import { HOME_HEADING } from "./home-view";
@@ -19,8 +21,10 @@ export function useHomePages() {
   const { workspace } = useFrame();
   const recents = useRecents(workspace.id);
   const top = useChildren(workspace.id, null);
+  const teamspaces = useTeamspaces(workspace.id);
   const loading = recents.isLoading || top.loading;
-  const empty = !loading && (top.pages?.length ?? 0) === 0 && (recents.data?.length ?? 0) === 0;
+  // Pages may all be in teamspaces (KT-3): then "nothing here yet" would be wrong.
+  const empty = !loading && sidebarTeamspaces(teamspaces.data).length === 0 && (top.pages?.length ?? 0) === 0 && (recents.data?.length ?? 0) === 0;
   return { recents, loading, empty };
 }
 

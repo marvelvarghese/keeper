@@ -13,6 +13,7 @@ describe("the sections of Settings", () => {
       "Meetings and calendars",
       "Workspace",
       "Members",
+      "Teamspaces",
       "Agents",
       "API keys",
       "Import",
@@ -21,10 +22,12 @@ describe("the sections of Settings", () => {
 });
 
 describe("settingsSectionsFor (KU-2)", () => {
-  it("keeps API keys to owners and admins", () => {
+  it("keeps API keys and Teamspaces (KT-3) to owners and admins", () => {
     expect(settingsSectionsFor("owner")).toEqual([...SETTINGS_SECTIONS]);
-    expect(settingsSectionsFor("admin")).toContain("api");
-    for (const role of ["builder", "viewer", "billing_admin", null, undefined]) expect(settingsSectionsFor(role)).not.toContain("api");
+    for (const section of ["api", "teamspaces"]) {
+      expect(settingsSectionsFor("admin")).toContain(section);
+      for (const role of ["builder", "viewer", "billing_admin", null, undefined]) expect(settingsSectionsFor(role)).not.toContain(section);
+    }
   });
 });
 

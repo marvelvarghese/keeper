@@ -23,6 +23,7 @@ describe("query cache keys (qk)", () => {
   it("holds only what the app reads", () => {
     expect(Object.keys(qk).sort()).toEqual([
       "agents",
+      "allTeamspaces",
       "apiKeys",
       "calendarAccounts",
       "calendarEvents",
@@ -50,6 +51,8 @@ describe("query cache keys (qk)", () => {
       "recents",
       "sharedPages",
       "sharedWithMe",
+      "teamspaceMembers",
+      "teamspaces",
       "templates",
       "todos",
       "transcript",
@@ -79,10 +82,17 @@ describe("query cache keys (qk)", () => {
       qk.library("org_1", "edited", false, "all"),
       qk.pageAccess("org_1", "pg_1"),
       qk.sharedPages("org_1"),
+      qk.pageChildren("org_1", null, "prj_1"),
+      qk.teamspaces("org_1"),
+      qk.allTeamspaces("org_1"),
+      qk.teamspaceMembers("org_1", "prj_1"),
     ]) {
       expect(key.slice(0, prefix.length)).toEqual([...prefix]);
     }
     expect(qk.pageChildren("org_1", null)).toEqual(["pages", "org_1", "children", "root"]);
     expect(qk.pages("org_2")).not.toEqual(prefix);
+    // KT-3: one top level per section; under a parent the section says nothing new.
+    expect(qk.pageChildren("org_1", null, "prj_1")).toEqual(["pages", "org_1", "children", "root:prj_1"]);
+    expect(qk.pageChildren("org_1", "pg_1", "prj_1")).toEqual(qk.pageChildren("org_1", "pg_1"));
   });
 });
