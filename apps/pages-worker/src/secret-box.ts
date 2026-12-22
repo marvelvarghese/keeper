@@ -18,7 +18,7 @@ async function keyOf(env: Env): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
-const context = (iv: Uint8Array<ArrayBuffer>, where: string): AesGcmParams => ({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(where) });
+const context = (iv: Uint8Array<ArrayBuffer>, where: string) => ({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(where) });
 
 export async function sealSecret(env: Env, where: string, plain: string): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));

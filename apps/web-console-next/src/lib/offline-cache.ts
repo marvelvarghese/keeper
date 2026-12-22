@@ -42,7 +42,7 @@ export function isPersistedQueryKey(key: readonly unknown[]): boolean {
   if (head === "workspaces" || head === "profile") return true;
   if (head === "calendar") return kind === "accounts" || kind === "events";
   if (head === "meetings" && kind === "calendar-event") return true;
-  return head === "pages" && (kind === "page" || kind === "children" || kind === "favorites" || kind === "recents");
+  return head === "pages" && (kind === "page" || kind === "children" || kind === "favorites" || kind === "recents" || kind === "teamspaces");
 }
 
 /** A short, non-secret tag of a token: FNV-1a, 32 bits, hex. */

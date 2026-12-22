@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KT1 — teamspaces | KT-1 merged; KT-2 in review | [#170](https://github.com/marvelvarghese/keeper/pull/170) |
+| KT1 — teamspaces | KT-1 and KT-2 merged; KT-3 in review | [#170](https://github.com/marvelvarghese/keeper/pull/170), [#174](https://github.com/marvelvarghese/keeper/pull/174) |
 | KT2 — groups, audit log and admin settings | | |
 | KT3 — single sign-on and provisioning | | |
 
@@ -54,6 +54,24 @@ the code departed from `design.md`.
   section.** They can be moved.
 - **Moderating comments stays the workspace's owners' and admins'**, and only
   on pages they can open.
+
+### KT-3
+
+- **"All pages", "Teamspaces" and "Trash" sit together under the sections.**
+  "All pages" was under the one tree; with several trees it belongs to none.
+- **"Workspace" is called "Pages" until the person is in a teamspace**, so a
+  workspace without teamspaces looks as it did. Once they are in one, it is
+  shown only while it holds pages; a new note, or Move to, brings it back.
+- **Move to is a dialog, not a submenu**, so it is the same on a phone. It
+  offers the tops of sections, not other pages (dragging nests).
+- **What joining gives is shown for an open teamspace only**: nobody joins
+  the others.
+- **Opening a teamspace to everyone, removing someone and archiving ask first.**
+- **"New teamspace" is in the directory and in Settings.** The design put it
+  in Settings only, which members do not see, though they may make them.
+- **Templates make pages in the workspace's own section.** `POST
+  …/templates/{id}/use` takes a parent page, not a teamspace; a teamspace's +
+  makes an empty page.
 
 ## KT-1 — as built
 
@@ -117,3 +135,24 @@ Left as they are, on purpose or for later:
   open; the list does not. It was so before KT-2.
 - An outage of membership-worker or policy-worker still reads as "no access".
   It was so before KT-2.
+
+## KT-3 — as built
+
+- `apps/web-console-next/src/components/teamspaces/`: the hooks, the directory,
+  the settings dialog, "New teamspace" and Move to. The rules they show are in
+  `src/lib/teamspaces.ts`. Settings → Teamspaces (owners and admins) is
+  `components/settings/teamspaces-section.tsx`.
+- **The tree's cache has one top-level list per section** (`"root"`,
+  `"root:prj_…"`). The outbox's create and move carry `teamspaceId`, so both
+  work offline; the cache moves a page's loaded descendants with it, and puts
+  them back when the server refuses.
+- Changes to a teamspace or its people are online only and shown after the
+  server's yes. Each one asks again for everything about pages, because who
+  reads what may have changed.
+- **Checked** in a browser against a local fake of the API (light and dark,
+  1211px and 375px, menus and dialogs by keyboard): the sections, joining,
+  making one, adding a person, the last-owner refusal, Move to, Settings. That
+  found one bug, fixed: a long name pushed Join out of the directory.
+- **Not checked: stage, signed in.** The task's "verified on stage" waits for
+  a person with a stage session. Dragging between sections is covered by the
+  tests of `resolveDrop` and the cache, not by hand.

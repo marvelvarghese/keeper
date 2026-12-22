@@ -4,9 +4,15 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, FileText, Library, Link2, MoreHorizontal, Pencil, Plus, Star, StarOff, Table2, Trash2 } from "lucide-react";
-import type { PublicPage } from "@saas/contracts/pages";
+import { ChevronRight, FileText, FolderInput, Layers, Library, Link2, LogOut, MoreHorizontal, Pencil, Plus, Settings as SettingsIcon, Star, StarOff, Table2, Trash2, Users } from "lucide-react";
+import type { PublicPage, PublicTeamspace } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
+import { MoveToDialog, useMoveTargets } from "@/components/teamspaces/move-to-dialog";
+import { TeamspaceDirectory } from "@/components/teamspaces/teamspace-directory";
+import { TeamspaceIcon } from "@/components/teamspaces/teamspace-icon";
+import { TeamspaceSettingsDialog } from "@/components/teamspaces/teamspace-settings";
+import { useTeamspaceActions, useTeamspaces } from "@/components/teamspaces/use-teamspaces";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,6 +27,7 @@ import { qk } from "@/lib/query-keys";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { dropZoneAt, pageTitle, resolveDrop, type DropZone } from "@/lib/page-tree";
+import { WORKSPACE_SECTION, canAddPages, showWorkspaceSection, sidebarTeamspaces } from "@/lib/teamspaces";
 import { pageIdFromPath, pagePath, workspacePagesPath } from "@/lib/routes";
 import { useHeldOffline } from "@/components/app/use-offline-set";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
@@ -68,8 +75,9 @@ const useTree = () => {
 };
 
 /**
- * The sidebar's pages: "Favorites" and "Shared" (when there are any; KS-8), "Pages" with the
- * page tree, and Trash. Mounted in the sidebar's `pages` slot, docked and in
+ * The sidebar's pages: "Favorites" and "Shared" (when there are any; KS-8), a page
+ * tree for each teamspace they are in (KT-3), the workspace's own pages, and
+ * All pages, Teamspaces and Trash. Mounted in the sidebar's `pages` slot, docked and in
  * the phone's drawer.
  */
 export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
@@ -86,10 +94,12 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
 
   const ctx: TreeCtx = { orgId, slug: workspace.slug, onNavigate, drag, setDrag, renaming, setRenaming, actions, favoriteIds, held };
 
-  const addTopLevel = async () => {
-    const page = await actions.create(null);
-    if (page) onNavigate?.();
-  };
+  // KT-3: the member's teamspaces, the directory, and one teamspace's settings.
+  const teamspaces = useTeamspaces(orgId);
+  const sections = React.useMemo(() => sidebarTeamspaces(teamspaces.data), [teamspaces.data]);
+  const own = useChildren(orgId, null);
+  const [directoryOpen, setDirectoryOpen] = React.useState(false);
+  const [settings, setSettings] = React.useState<{ id: string; members: boolean } | null>(null);
 
   return (
     <Ctx.Provider value={ctx}>
@@ -118,63 +128,199 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
           </ul>
         </section>
       ) : null}
-      <section className="mt-4" aria-label="Pages">
+      {/* KT-3: one section per teamspace the member is in, then the workspace's own pages. */}
+      {sections.map((t) => (
+        <TeamspaceSection key={t.id} teamspace={t} onSettings={() => setSettings({ id: t.id, members: false })} onMembers={() => setSettings({ id: t.id, members: true })} />
+      ))}
+      {showWorkspaceSection(sections.length, own.pages) ? (
+        <TreeSection label={sections.length > 0 ? WORKSPACE_SECTION : "Pages"} teamspaceId={null} canAdd />
+      ) : null}
+      <div className="mt-2 space-y-px">
+        <AllPagesRow slug={workspace.slug} onNavigate={onNavigate} />
+        <button
+          type="button"
+          onClick={() => setDirectoryOpen(true)}
+          className="flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected touch:h-11 touch:gap-3 touch:text-[15px]"
+        >
+          <Layers className="h-[18px] w-[18px] shrink-0" aria-hidden />
+          <span className="truncate">Teamspaces</span>
+        </button>
+        <TrashPopover onNavigate={onNavigate} />
+      </div>
+      <TeamspaceDirectory open={directoryOpen} onOpenChange={setDirectoryOpen} />
+      <TeamspaceSettingsDialog
+        teamspace={sections.find((t) => t.id === settings?.id) ?? null}
+        focusMembers={settings?.members === true}
+        onClose={() => setSettings(null)}
+      />
+    </Ctx.Provider>
+  );
+}
+
+/** Shown while the label is pointed at or focused; always on a touch screen. */
+const LABEL_ACTION =
+  "inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 group-hover/label:opacity-100 data-[state=open]:opacity-100 touch:h-8 touch:w-8 [@media(pointer:coarse)]:opacity-100";
+
+/** One section: its label with +, and the tree of its pages. `teamspaceId` null is the workspace's own. */
+function TreeSection({
+  label,
+  icon,
+  teamspaceId,
+  canAdd,
+  menu,
+}: {
+  label: string;
+  icon?: React.ReactNode;
+  teamspaceId: string | null;
+  /** The member may put a page at its top. */
+  canAdd: boolean;
+  menu?: React.ReactNode;
+}) {
+  const { actions, onNavigate, drag, setDrag } = useTree();
+  const add = async () => {
+    const page = await actions.create(null, { teamspaceId });
+    if (page) onNavigate?.();
+  };
+  // Dropping a page on the label puts it last in the section, so an empty one takes pages too.
+  const key = `section:${teamspaceId ?? ""}`;
+  const over = drag.over?.id === key;
+  const drop = canAdd
+    ? {
+        onDragOver: (e: React.DragEvent) => {
+          if (!drag.dragging) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          if (!over) setDrag((d) => ({ ...d, over: { id: key, zone: "inside" } }));
+        },
+        onDragLeave: () => setDrag((d) => (d.over?.id === key ? { ...d, over: null } : d)),
+        onDrop: (e: React.DragEvent) => {
+          e.preventDefault();
+          const id = drag.dragging;
+          setDrag({ dragging: null, over: null });
+          if (id) void actions.move({ id, parentId: null, teamspaceId });
+        },
+      }
+    : {};
+  return (
+    <section className="mt-4" aria-label={label}>
+      <div {...drop} className={cn("rounded-[10px]", over && "bg-primary/15")}>
         <SectionLabel
           action={
-            <span className="inline-flex items-center">
-              <Tooltip label="Add a page">
-                <button
-                  type="button"
-                  aria-label="Add a page"
-                  onClick={() => void addTopLevel()}
-                  className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground opacity-0 touch:h-8 touch:w-8 transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 group-hover/label:opacity-100 [@media(pointer:coarse)]:opacity-100"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden />
-                </button>
-              </Tooltip>
-              {/* KR-7: "Empty page", then the workspace's templates. */}
-              <NewPageChevron
-                onEmpty={() => void addTopLevel()}
-                onMade={onNavigate}
-                label="Add a page from a template"
-                className="h-5 w-4 opacity-0 touch:h-8 touch:w-6 transition-opacity focus-visible:opacity-100 group-hover/label:opacity-100 data-[state=open]:opacity-100 [@media(pointer:coarse)]:opacity-100"
-              />
+            <span className="inline-flex shrink-0 items-center">
+              {menu}
+              {canAdd ? (
+                <>
+                  <Tooltip label="Add a page">
+                    <button type="button" aria-label={teamspaceId ? `Add a page to ${label}` : "Add a page"} onClick={() => void add()} className={LABEL_ACTION}>
+                      <Plus className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  </Tooltip>
+                  {/* KR-7: "Empty page", then the workspace's templates; a template's page is made in the workspace's own section. */}
+                  {teamspaceId === null ? (
+                    <NewPageChevron onEmpty={() => void add()} onMade={onNavigate} label="Add a page from a template" className={cn(LABEL_ACTION, "w-4 touch:w-6")} />
+                  ) : null}
+                </>
+              ) : null}
             </span>
           }
         >
-          Pages
+          {icon}
+          <span className="truncate" title={label}>
+            {label}
+          </span>
         </SectionLabel>
-        <div
-          role="tree"
-          aria-label="Pages"
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag((d) => ({ ...d, over: null }));
-          }}
-        >
-          <Level parentId={null} depth={0} onAddFirst={() => void addTopLevel()} />
-        </div>
-        <AllPagesRow slug={workspace.slug} onNavigate={onNavigate} />
-      </section>
-      <div className="mt-2 space-y-px">
-        <TrashPopover onNavigate={onNavigate} />
       </div>
-    </Ctx.Provider>
+      <div
+        role="tree"
+        aria-label={label}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag((d) => ({ ...d, over: null }));
+        }}
+      >
+        <Level parentId={null} teamspaceId={teamspaceId} depth={0} {...(canAdd ? { onAddFirst: () => void add() } : {})} />
+      </div>
+    </section>
+  );
+}
+
+/** KT-3: a teamspace's section, with its menu: Settings, Members, Leave. */
+function TeamspaceSection({ teamspace: t, onSettings, onMembers }: { teamspace: PublicTeamspace; onSettings: () => void; onMembers: () => void }) {
+  const { workspace, user } = useFrame();
+  const teamspaces = useTeamspaceActions(workspace.id);
+  const [leaving, setLeaving] = React.useState(false);
+  return (
+    <>
+      <TreeSection
+        label={t.name}
+        icon={t.icon ? <TeamspaceIcon icon={t.icon} className="text-[13px]" /> : null}
+        teamspaceId={t.id}
+        canAdd={canAddPages(t)}
+        menu={
+          <DropdownMenu>
+            <Tooltip label="More">
+              <DropdownMenuTrigger asChild>
+                <button type="button" aria-label={`More for ${t.name}`} className={LABEL_ACTION}>
+                  <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </DropdownMenuTrigger>
+            </Tooltip>
+            <DropdownMenuContent align="start" side="right">
+              <DropdownMenuItem onSelect={onSettings}>
+                <SettingsIcon aria-hidden />
+                Settings
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onMembers}>
+                <Users aria-hidden />
+                Members
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => setLeaving(true)}>
+                <LogOut aria-hidden />
+                Leave
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      />
+      <ConfirmDialog
+        open={leaving}
+        onOpenChange={setLeaving}
+        title={`Leave ${t.name}?`}
+        description={t.access === "open" ? "It leaves your sidebar. You can join again." : "You lose access to its pages. An owner can add you again."}
+        confirmLabel="Leave"
+        onConfirm={async () => {
+          if (user) await teamspaces.removeMember(t.id, user.id, true);
+        }}
+      />
+    </>
   );
 }
 
 function SectionLabel({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="group/label flex h-[30px] items-center justify-between px-2.5 text-xs font-semibold text-muted-foreground touch:h-9">
-      <span>{children}</span>
+      <span className="flex min-w-0 items-center gap-1.5">{children}</span>
       {action}
     </div>
   );
 }
 
 /** One parent's children: loading, empty, the rows, and "Load more". */
-function Level({ parentId, depth, onAddFirst }: { parentId: string | null; depth: number; onAddFirst?: () => void }) {
+function Level({
+  parentId,
+  teamspaceId = null,
+  depth,
+  onAddFirst,
+}: {
+  parentId: string | null;
+  /** At the top level, whose (KT-3). */
+  teamspaceId?: string | null;
+  depth: number;
+  /** Absent at the top level: the member may not add pages there. */
+  onAddFirst?: () => void;
+}) {
   const { orgId } = useTree();
-  const { pages, loading, error, hasMore, loadingMore, loadMore } = useChildren(orgId, parentId);
+  const { pages, loading, error, hasMore, loadingMore, loadMore } = useChildren(orgId, parentId, { teamspaceId });
   const pad = { paddingLeft: INSET + depth * INDENT + (parentId ? 22 : 0) };
 
   if (loading) {
@@ -197,7 +343,7 @@ function Level({ parentId, depth, onAddFirst }: { parentId: string | null; depth
     );
   }
   if (pages && pages.length === 0) {
-    if (parentId === null) {
+    if (parentId === null && onAddFirst) {
       return (
         <button
           type="button"
@@ -211,7 +357,7 @@ function Level({ parentId, depth, onAddFirst }: { parentId: string | null; depth
     }
     return (
       <p role="group" className="flex h-[30px] items-center text-sm text-faint" style={pad}>
-        No pages inside
+        {parentId === null ? "No pages yet" : "No pages inside"}
       </p>
     );
   }
@@ -357,7 +503,7 @@ function PageRow({
             dragged,
             target: page,
             zone,
-            siblings: siblings ?? cachedChildren(qc, tree.orgId, page.parentId) ?? [],
+            siblings: siblings ?? cachedChildren(qc, tree.orgId, page.parentId, page.teamspaceId ?? null) ?? [],
             isDescendant: (a, b) => isCachedDescendant(qc, tree.orgId, a, b),
           });
           if (intent) void tree.actions.move(intent);
@@ -535,7 +681,12 @@ function RowMenu({
   // Rename puts a field in the row: the menu must not take focus back to its
   // trigger when it closes.
   const renaming = React.useRef(false);
+  // KT-3: to the top of another section.
+  const canMove = useMoveTargets(page, !favoriteRow).length > 0;
+  const [moveOpen, setMoveOpen] = React.useState(false);
   return (
+    <>
+    <MoveToDialog page={page} open={moveOpen} onOpenChange={setMoveOpen} />
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <Tooltip label="More">
         <DropdownMenuTrigger asChild>
@@ -587,6 +738,12 @@ function RowMenu({
             New database inside
           </DropdownMenuItem>
         )}
+        {canMove ? (
+          <DropdownMenuItem onSelect={() => setMoveOpen(true)}>
+            <FolderInput aria-hidden />
+            Move to
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem destructive onSelect={() => void tree.actions.trash(page)}>
           <Trash2 aria-hidden />
@@ -594,10 +751,11 @@ function RowMenu({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    </>
   );
 }
 
-/** KG-23: under the tree, the way to every page at once. */
+/** KG-23: under the trees, the way to every page at once. */
 function AllPagesRow({ slug, onNavigate }: { slug: string; onNavigate?: (() => void) | undefined }) {
   const pathname = usePathname() ?? "";
   const href = workspacePagesPath(slug);

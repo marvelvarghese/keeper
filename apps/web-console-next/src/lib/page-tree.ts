@@ -89,6 +89,8 @@ export function dropZoneAt(offsetY: number, height: number, expandedWithChildren
 export interface MoveIntent {
   id: string;
   parentId: string | null;
+  /** KT-3: the section whose top level it goes to (null: the workspace's own); absent when it stays in its section or takes its parent's. */
+  teamspaceId?: string | null;
   afterId?: string;
   beforeId?: string;
 }
@@ -104,8 +106,8 @@ export interface MoveIntent {
  */
 export function resolveDrop(args: {
   draggedId: string;
-  dragged: Pick<PublicPage, "id" | "parentId"> | null;
-  target: Pick<PublicPage, "id" | "parentId">;
+  dragged: Pick<PublicPage, "id" | "parentId" | "teamspaceId"> | null;
+  target: Pick<PublicPage, "id" | "parentId" | "teamspaceId">;
   zone: DropZone;
   siblings: readonly Pick<PublicPage, "id">[];
   isDescendant?: (ancestorId: string, id: string) => boolean;
@@ -120,14 +122,18 @@ export function resolveDrop(args: {
 
   const parentId = target.parentId;
   const index = siblings.findIndex((s) => s.id === target.id);
-  if (dragged && dragged.parentId === parentId && index >= 0) {
+  // At the top level a drop beside a page of another section moves there (KT-3).
+  const section = target.teamspaceId ?? null;
+  const crosses = parentId === null && dragged !== null && (dragged.teamspaceId ?? null) !== section;
+  const to = { id: draggedId, parentId, ...(crosses ? { teamspaceId: section } : {}) };
+  if (dragged && dragged.parentId === parentId && !crosses && index >= 0) {
     // Same level: dropping right next to where it already is changes nothing.
     const neighbour = zone === "before" ? siblings[index - 1] : siblings[index + 1];
     if (neighbour?.id === draggedId) return null;
   }
   return zone === "before"
-    ? { id: draggedId, parentId, beforeId: target.id }
-    : { id: draggedId, parentId, afterId: target.id };
+    ? { ...to, beforeId: target.id }
+    : { ...to, afterId: target.id };
 }
 
 // --- The visible rows, for the keyboard -------------------------------------
