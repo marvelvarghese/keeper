@@ -35,6 +35,7 @@ import {
   usePageActions,
 } from "./use-pages";
 import { NewPageChevron } from "./new-page-menu";
+import { useSharedPages } from "./use-sharing";
 
 /** Indent per level of the tree, and the row's own left inset. */
 const INDENT = 12;
@@ -67,7 +68,7 @@ const useTree = () => {
 };
 
 /**
- * The sidebar's pages: "Favorites" (when there are any), "Pages" with the
+ * The sidebar's pages: "Favorites" and "Shared" (when there are any; KS-8), "Pages" with the
  * page tree, and Trash. Mounted in the sidebar's `pages` slot, docked and in
  * the phone's drawer.
  */
@@ -77,6 +78,8 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
   const actions = usePageActions(orgId, workspace.slug);
   const held = useHeldOffline(orgId, user?.id);
   const favorites = useFavorites(orgId);
+  // KS-8: pages shared with the member whose parent they cannot open.
+  const shared = useSharedPages(orgId);
   const [drag, setDrag] = React.useState<DragState>({ dragging: null, over: null });
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const favoriteIds = React.useMemo(() => new Set((favorites.data ?? []).map((f) => f.page.id)), [favorites.data]);
@@ -97,6 +100,19 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
             {favorites.data.map((f) => (
               <li key={f.page.id}>
                 <PageRow page={f.page} depth={0} favorite />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {shared.data && shared.data.length > 0 ? (
+        <section className="mt-4" aria-label="Shared">
+          <SectionLabel>Shared</SectionLabel>
+          <ul className="space-y-px">
+            {shared.data.map((page) => (
+              <li key={page.id}>
+                {/* A flat link, as a favourite is: no tree, no dragging out of a parent they cannot open. */}
+                <PageRow page={page} depth={0} favorite />
               </li>
             ))}
           </ul>

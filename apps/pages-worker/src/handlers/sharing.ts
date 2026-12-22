@@ -47,6 +47,7 @@ import {
   type Level,
 } from "../access.js";
 import { isPageAllowedForAgent } from "../agent-scope.js";
+import { isInternalMcpRequest } from "./agent-connections.js";
 import {
   denied,
   requireBindings,
@@ -104,6 +105,32 @@ function principalKind(p: GrantPrincipal): "member" | "guest" | "workspace" {
 /** Sharing is a person's act: never an agent connection or an API key. */
 export function notAPerson(actor: ActorContext): boolean {
   return Boolean(actor.agent) || actor.subjectType !== "user";
+}
+
+/** Roles an agent may give through `share_page`: never full, which would let it hand out restriction and publishing. */
+const AGENT_SHARE_ROLES: readonly AccessRole[] = ["view", "comment", "edit"];
+
+/**
+ * KS-8 (design §5): `share_page` is the one share an agent makes. It holds
+ * only for a request that mcp-worker sent over its binding (`x-internal-caller:
+ * mcp-worker` on the internal host; api-edge never forwards that header), on
+ * a write connection, of a person who is a member of the workspace. Whether
+ * that member holds full access on the page is the caller's next check.
+ */
+function isMcpShare(ctx: RouteContext): boolean {
+  const { actor } = ctx;
+  return (
+    actor.agent?.access === "write" &&
+    actor.subjectType === "user" &&
+    isInternalMcpRequest(ctx.request, new URL(ctx.request.url))
+  );
+}
+
+/** The actor without its agent connection: the member the connection acts for. */
+function memberOf(actor: ActorContext): ActorContext {
+  const member: ActorContext = { subjectId: actor.subjectId, subjectType: actor.subjectType };
+  if (actor.email) member.email = actor.email;
+  return member;
 }
 
 function toEntry(grant: ChainGrant): PublicAccessEntry {
@@ -272,7 +299,10 @@ export async function handlePutGrant(
   if (body instanceof Response) return body;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
-  if (notAPerson(actor)) return denied(requestId); // KS-8's share_page goes through its own checks.
+  // KS-8: an agent shares only through mcp-worker's share_page (isMcpShare);
+  // API keys never, and agents never restrict, unshare or publish.
+  const viaMcp = Boolean(actor.agent) && isMcpShare(ctx);
+  if (notAPerson(actor) && !viaMcp) return denied(requestId);
 
   const principal = readPrincipal(body.principal);
   const fields: Record<string, string[]> = {};
@@ -283,8 +313,27 @@ export async function handlePutGrant(
   const p = principal as GrantPrincipal;
   const role = body.role as AccessRole;
 
-  const at = await pageAt(ctx, bindings, pageId, "full");
-  if (at instanceof Response) return at;
+  let at: { page: Page; level: Level } | Response;
+  if (viaMcp) {
+    // share_page names a person (a member or an email), never the workspace:
+    // a workspace grant on a restricted page opens it to everyone.
+    if ("workspace" in p || !AGENT_SHARE_ROLES.includes(role)) return denied(requestId);
+    // The connection's own scope (its root, its write cap) at edit…
+    at = await pageAt(ctx, bindings, pageId, "edit");
+    if (at instanceof Response) return at;
+    // …and its member, as a member, at full on the page: the access function decides.
+    const member = memberOf(actor);
+    if (!(await workspaceAccess(bindings, member, orgId, requestId)).member) return denied(requestId);
+    if ((await accessTo(bindings, member, orgId, pageId, requestId)) !== "full") return denied(requestId);
+    // An agent adds or raises a grant; it never lowers someone who holds full there.
+    const chain = await createSharingRepository(createSqlExecutor(bindings.db)).chain(orgId, pageId);
+    if (!chain.ok) return unavailable(requestId);
+    const stored = storedPrincipal(p);
+    if (chain.value.grants.some((g) => g.depth === 0 && g.principal === stored && g.role === "full")) return denied(requestId);
+  } else {
+    at = await pageAt(ctx, bindings, pageId, "full");
+    if (at instanceof Response) return at;
+  }
   if (at.page.trashedAt)
     return errorResponse(
       "conflict",
