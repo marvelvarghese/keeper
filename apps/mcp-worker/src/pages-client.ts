@@ -6,15 +6,21 @@
 
 import type {
   AppendBlocksResponse,
+  CommentResponse,
+  CreateCommentRequest,
   DeleteBlockResponse,
   GetPageContentResponse,
   GetPageResponse,
+  ListCommentsResponse,
+  ListPageVersionsResponse,
   ListPagesResponse,
   PublicAgentConnection,
   PublicPage,
   ResolveAgentTokenResponse,
+  RestorePageVersionResponse,
   TrashPageResponse,
   UpdateBlockResponse,
+  UpdateCommentResponse,
 } from "@saas/contracts/pages";
 import type { MarkdownBlock } from "@saas/blocks/markdown";
 import type { Env } from "./env.js";
@@ -476,6 +482,49 @@ export class PagesClient {
       "PATCH",
       `${this.orgBase()}/pages/${encodeURIComponent(pageId)}`,
       payload,
+    );
+  }
+
+  // --- KC-11: history and comments (pages-worker enforces scope and access) ---
+
+  async listVersions(pageId: string, cursor?: string): Promise<ListPageVersionsResponse> {
+    assertSafeId(pageId, "pageId");
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+    return this.requestPages<ListPageVersionsResponse>(
+      "GET",
+      `${this.orgBase()}/pages/${encodeURIComponent(pageId)}/versions${query}`,
+    );
+  }
+
+  async restoreVersion(pageId: string, versionId: string): Promise<RestorePageVersionResponse> {
+    assertSafeId(pageId, "pageId");
+    assertSafeId(versionId, "versionId");
+    return this.requestPages<RestorePageVersionResponse>(
+      "POST",
+      `${this.orgBase()}/pages/${encodeURIComponent(pageId)}/versions/${encodeURIComponent(versionId)}/restore`,
+    );
+  }
+
+  async listComments(pageId: string, state: "open" | "resolved" | "all"): Promise<ListCommentsResponse> {
+    assertSafeId(pageId, "pageId");
+    return this.requestPages<ListCommentsResponse>(
+      "GET",
+      `${this.orgBase()}/pages/${encodeURIComponent(pageId)}/comments?state=${state}`,
+    );
+  }
+
+  async addComment(pageId: string, body: CreateCommentRequest): Promise<CommentResponse> {
+    assertSafeId(pageId, "pageId");
+    return this.requestPages<CommentResponse>("POST", `${this.orgBase()}/pages/${encodeURIComponent(pageId)}/comments`, body);
+  }
+
+  async resolveComment(pageId: string, threadId: string, resolved: boolean): Promise<UpdateCommentResponse> {
+    assertSafeId(pageId, "pageId");
+    assertSafeId(threadId, "threadId");
+    return this.requestPages<UpdateCommentResponse>(
+      "PATCH",
+      `${this.orgBase()}/pages/${encodeURIComponent(pageId)}/comments/${encodeURIComponent(threadId)}`,
+      { resolved },
     );
   }
 
