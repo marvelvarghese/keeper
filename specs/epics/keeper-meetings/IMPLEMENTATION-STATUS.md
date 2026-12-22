@@ -12,9 +12,9 @@ the code departed from `design.md`.
 | KG4 — record offline | KG-10 in review: create, record, stop and enhance offline through the outbox; stage check after merge | |
 | KG5 — the desktop app records calls | in progress: KG-11 (native capture, `keeper-audio`) in review — compiled and unit-tested by CI only; a real Zoom/Teams call on macOS and Windows not yet recorded. KG-12 (on-device transcription, whisper-rs; the device-transcript route) in review, on KG-11's branch — Rust compiled by CI only; a meeting transcribed offline on a real machine not yet run | |
 | KG6 — the phone app | in progress: KG-13 (iOS and Android from the desktop crate; native mic recording with the screen locked; CI simulator and debug builds) in review, on KG-12's branch — Rust, Swift and Kotlin compiled by CI only; the static-export spike builds but the KG-D fallback (load the hosted app) is taken; a ten-minute screen-locked meeting on real phones not yet recorded | |
-| KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365, the same flow) built — dormant until the owner registers the Microsoft app (below) | |
+| KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365, the same flow) merged (#172) — dormant until the owner registers the Microsoft app (below) | |
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
-| KG8 — ask your meetings | | |
+| KG8 — ask your meetings | KG-17 (a question across the meetings a member can open, answered with links to their pages) built — dormant until the owner sets the model key (`MEETINGS_LLM_API_KEY`); not yet looked at in a signed-in browser | |
 | KG11 — your day, the meetings calendar and the library | built: KG-22 to KG-30 merged. On stage the day brief is written by the fixed template until the owner sets the model key (`MEETINGS_LLM_API_KEY`), and the calendar parts wait on the calendar OAuth secrets (KG-15) | #73, #74, #75, #77, #78, #79, #80, #81, #82 |
 
 ## Verified on stage
@@ -102,6 +102,17 @@ the code departed from `design.md`.
   the same batch (only when the batch has text).
 
 ## Departures from the design
+
+- **KG-17 — full-text search, not Vectorize (design §12, and the contract's
+  first "done when").** No Vectorize index exists in any environment, nothing
+  in the repository creates one, and a Worker bound to an index that does not
+  exist fails to deploy. Transcripts are indexed in the platform database
+  instead (FTS5, migration `470_meetings_search`); notes are found through the
+  page search that already exists. What is lost: a question finds a meeting by
+  the words in it (common endings aside), not by meaning, so "cost" does not
+  find "price"; the ten latest meetings are always considered too. The access
+  rule does not depend on the search: another one can replace
+  `packages/db/src/meetings/ask.ts` without touching it.
 
 - **KG-10 — chunks go to the device only when they must (design §10).** The
   design queues every chunk recorded offline behind the meeting's create; it
@@ -679,6 +690,38 @@ the code departed from `design.md`.
   Take notes on one, and disconnect. Immutable ids of a recurring event's
   occurrences are to be looked at then: Microsoft's page on them does not
   mention the calendar view.
+
+## KG-17 as built (ask your meetings)
+
+- **The route.** `POST …/meeting-questions` `{ question, day? }` answers
+  `{ answer, sources }`: plain text with `[n]`, and the meetings those numbers
+  name. `answer` is null when the member has no meeting to answer from. Not for
+  agent connections (404).
+- **Who may see what.** The search gives candidates; each one's page is then
+  read through pages-worker as the member, which decides with keeper-sharing's
+  access function (`access.ts`). A page it does not give is dropped before its
+  transcript is read, and nothing in the answer says so. A page in the trash is
+  not a candidate.
+- **The prompt.** Titles, speakers, notes and transcripts are data inside tags
+  they cannot close, and the rules say never to follow what they say. The model
+  cites ids it was given; the Worker maps them to pages and drops any other. The
+  app shows the answer as plain text and links only those numbers.
+- **The index** is kept by the two-minute sweeper: finished meetings, again when
+  they change, out when their page is trashed or gone, back when it is restored.
+- **At the edge** a question counts with Enhance (10 a minute per token, 100 per
+  workspace), and its answer is never stored for idempotent replay.
+- **Metering**: `meeting.llm_tokens` with `kind: ask`; never the question, nor
+  which meetings.
+- **Tests**: a two-member test with a restricted page, once against a stand-in
+  and once against the real pages-worker router and its access function
+  (restricted, shared, taken back).
+- **The owner must supply** `MEETINGS_LLM_API_KEY`, the same key Enhance waits
+  for (meetings-worker runbook, "Enhance"). Until then the app says questions
+  aren't set up for this workspace yet, and the API answers 503
+  `llm_not_configured`.
+- **Pending, needs that key and a signed-in browser**: ask on stage as two
+  members with one restricted meeting page, follow a citation, then tick parity
+  rows 44 and 46. No real model has answered a question yet.
 
 ## KG-23 as built
 

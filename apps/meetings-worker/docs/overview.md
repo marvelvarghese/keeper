@@ -32,9 +32,10 @@ All under `/v1/organizations/{org}`, in the `{ data, meta }` envelope.
 | `DELETE /meeting-templates/{tpl_id}` | KG-8: soft delete; 200 `{ id, deleted: true }` | `meeting.template.manage` |
 | `POST /meetings/{mtg_id}/enhance` | Enhance (KG-4): body `{ confirm? }`; on a `ready` or `idle` meeting, asks the notes model for notes from the page's notes and the transcript, and appends them under a heading "Enhanced notes" through pages-worker (as the member, attributed to meetings-worker). A re-run replaces the last run's blocks; if those were edited, 409 `enhanced_notes_edited` unless `confirm: true`. 200 `{ run, meeting }`; 409 (state, `enhance_in_progress`), 422 `nothing_to_enhance`, 502 `enhance_failed`, 503 `llm_not_configured` | `meeting.enhance` (and pages-worker's `page.read`, `page.write`) |
 | `GET /meetings/{mtg_id}/enhance-runs` | The meeting's last 20 Enhance runs, newest first; `{ runs }` | `meeting.read` (and `page.read`) |
+| `POST /meeting-questions` | KG-17: `{ question, day? }` (1–500 characters); `{ answer, sources }`, answered from at most 8 meetings whose pages pages-worker lets the member open. 503 `llm_not_configured`, 502 `ask_failed`; 404 through an agent connection | `meeting.read` and `page.read` (and pages-worker's `page.read` on each page) |
 | `GET /meetings/{mtg_id}/live[?role=viewer]` | The live transcript (KG-6): a WebSocket upgrade handed to the meeting's `MeetingSession` Durable Object. The writer sends 16 kHz PCM16LE and gets final segments (stored with `source = live`); a viewer only receives. An `idle` meeting moves to `recording`. 101; 426 without `Upgrade`, 409 a stopped meeting (writer), 422 an unknown role. Protocol in architecture.md | writer `meeting.write`, viewer `meeting.read` (and `page.read`) |
 | `GET /health` | Whether the four bindings are configured | none |
-| cron `*/2 * * * *` (stage, prod) | The sweeper: transcribes what is left, finishes and fails meetings, deletes a failed meeting's audio | none |
+| cron `*/2 * * * *` (stage, prod) | The sweeper: transcribes what is left, finishes and fails meetings, deletes a failed meeting's audio; keeps the transcript search up to date (KG-17) | none |
 
 A meeting that does not exist, one the actor may not see, a malformed id and an unknown organization all answer 404 `not_found`, as pages-worker answers for a page. A request made through an agent connection (`x-agent-connection-id`) is accepted only from mcp-worker (KG-9; see architecture.md, "Agent connections"); anything wrong with the connection answers 404. A missing binding answers 503.
 
@@ -43,7 +44,7 @@ A meeting that does not exist, one the actor may not see, a malformed id and an 
 - **pages-worker** — creates, reads and trashes the meeting's page as the actor
 - **membership-worker** — the caller's role facts
 - **policy-worker** — decisions on `meeting.*` and `page.read`
-- **db-migrate** — applies `230_meetings_core`, `250_meetings_enhance_blocks` and `260_meetings_templates`
+- **db-migrate** — applies `230_meetings_core`, `250_meetings_enhance_blocks`, `260_meetings_templates` and `470_meetings_search`
 - **cloudflare-d1** — the platform database
 - **cloudflare-r2** — the files bucket (binding `AUDIO`); audio lives under `meetings/`
 - **Workers AI** — binding `AI`, model `@cf/openai/whisper-large-v3-turbo` (and, off by default, `@cf/deepgram/flux` for `MEETINGS_LIVE_PROVIDER=workers-ai-stream`)
