@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import type * as Y from "yjs";
+import type { Awareness } from "y-protocols/awareness";
 import { useQueryClient } from "@tanstack/react-query";
 import { unsyncedListFor } from "@/lib/offline-runtime";
 import { findCached } from "@/lib/page-cache";
@@ -13,6 +14,10 @@ import type { LocalDoc } from "@/lib/local-doc";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
 import { syncStatus } from "@/lib/sync-status";
+import { RoomSync, type RoomSocket } from "@/lib/room-sync";
+
+/** After the room was given up (no ticket, no open, drops), how long until it is tried again (KC-3). */
+export const ROOM_RETRY_MS = 60_000;
 
 /**
  * Run the autosave loop (lib/doc-sync.ts) for a page's document while the
@@ -26,6 +31,13 @@ import { syncStatus } from "@/lib/sync-status";
  * bar's indicator follows the loop; and while edits wait, the page is listed
  * as unsent on this device, so it is sent after reconnecting even if it was
  * closed meanwhile.
+ *
+ * The live room (KC-3): with an `awareness`, the page joins its room
+ * (lib/room-sync.ts) beside the HTTP loop. While the room is live it carries
+ * every edit both ways and the HTTP loop only backs it up every minute; when
+ * the room cannot be had (no ticket, no open in 5 s, three drops a minute)
+ * saves go over HTTP as before and the room is tried again after a minute.
+ * Both converge by state vector, so switching loses nothing.
  */
 export function useDocSync(args: {
   orgId: string;
@@ -40,11 +52,13 @@ export function useDocSync(args: {
   pending?: Uint8Array | null;
   /** The signed-in person, for the device's list of unsent pages. */
   userId?: string | undefined;
+  /** Presence and cursors; with it the page joins its live room (KC-3). */
+  awareness?: Awareness | null;
 }): { refresh: () => Promise<void> } {
-  const { client } = useSession();
+  const { client, target } = useSession();
   const qc = useQueryClient();
   const current = React.useRef<DocSync | null>(null);
-  const { orgId, pageId, doc, enabled, local = null, pending = null, userId } = args;
+  const { orgId, pageId, doc, enabled, local = null, pending = null, userId, awareness = null } = args;
   // The callbacks change every render; the loop reads the latest.
   const onStatus = React.useRef(args.onStatus);
   const onReadOnly = React.useRef(args.onReadOnly);
@@ -82,7 +96,12 @@ export function useDocSync(args: {
       doc,
       gated,
       {
-        onStatus: (s) => onStatus.current(s),
+        onStatus: (s) => {
+          // While the room is live, its "Saved" stands over the backstop's own words.
+          if (s !== "saving" && s !== "saved" && s !== "retrying") onStatus.current(s);
+          else if (current.current?.isRoomLive) onStatus.current("saved");
+          else onStatus.current(s);
+        },
         onReadOnly: (r) => onReadOnly.current(r),
         onSyncState: (state) => {
           syncStatus.setDoc(pageId, state);
@@ -102,13 +121,64 @@ export function useDocSync(args: {
     onStatus.current(sync.currentStatus);
     current.current = sync;
 
+    // KC-3: the live room, beside the HTTP loop.
+    let room: RoomSync | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const statusWhileLive = () => {
+      // The room stored every edit before relaying it: the page reads Saved.
+      if (sync.isRoomLive && ["saving", "saved", "retrying"].includes(sync.currentStatus)) onStatus.current("saved");
+      else onStatus.current(sync.currentStatus);
+    };
+    if (awareness && typeof WebSocket !== "undefined") {
+      const apiBase = target.url.replace(/\/+$/, "");
+      room = new RoomSync(doc, awareness, {
+        getTicket: async () => {
+          await awaitPageCreated(orgId, pageId, { failOffline: true });
+          return client.pages.createRoomTicket(orgId, pageId, { schemaVersion: APP_SCHEMA_VERSION });
+        },
+        openSocket: (ticket) => {
+          const url = `${apiBase.replace(/^http/, "ws")}${ticket.url}?ticket=${encodeURIComponent(ticket.ticket)}`;
+          return new WebSocket(url) as unknown as RoomSocket;
+        },
+        onLive: () => {
+          sync.setRoomLive(true);
+          statusWhileLive();
+        },
+        onDown: () => {
+          sync.setRoomLive(false);
+          onStatus.current(sync.currentStatus);
+        },
+        onFallback: () => {
+          sync.setRoomLive(false);
+          onStatus.current(sync.currentStatus);
+          if (retryTimer) clearTimeout(retryTimer);
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            room?.start();
+          }, ROOM_RETRY_MS);
+        },
+        onEnd: (reason) => {
+          sync.setRoomLive(false);
+          if (reason === "forbidden") onReadOnly.current("forbidden");
+          else if (reason === "schema") onReadOnly.current("schema");
+          // "refused": the HTTP loop meets the same refusal and says why.
+          onStatus.current(sync.currentStatus);
+        },
+      });
+      room.start();
+    }
+
     const onVisibility = () => {
       const visible = document.visibilityState === "visible";
       sync.setVisible(visible);
       if (!visible) void sync.flush();
     };
     const onPageHide = () => void sync.flush({ keepalive: true });
-    const onOnline = () => sync.retryNow();
+    const onOnline = () => {
+      sync.retryNow();
+      // Back online: try the room now rather than waiting out its minute.
+      if (room && room.state === "fallback") room.start();
+    };
     sync.setVisible(document.visibilityState === "visible");
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
@@ -117,6 +187,9 @@ export function useDocSync(args: {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("online", onOnline);
+      if (retryTimer) clearTimeout(retryTimer);
+      room?.dispose();
+      sync.setRoomLive(false);
       // Leaving the page: what is queued goes now; the request outlives us.
       // Offline it stays on the device, listed as unsent.
       void sync.flush({ keepalive: true });
@@ -125,7 +198,7 @@ export function useDocSync(args: {
       if (current.current === sync) current.current = null;
     };
     // `pending` is read once, when the loop starts for this document.
-  }, [client, qc, orgId, pageId, doc, enabled, local, userId]);
+  }, [client, target, qc, orgId, pageId, doc, enabled, local, userId, awareness]);
 
   // Pull what the server has now (after Enhance wrote to the page).
   const refresh = React.useCallback(() => current.current?.refresh() ?? Promise.resolve(), []);

@@ -5,6 +5,7 @@ import "./editor.css";
 
 import * as React from "react";
 import * as Y from "yjs";
+import { Awareness } from "y-protocols/awareness";
 import { useTheme } from "next-themes";
 import { Bookmark, FileText, GitFork, MessageSquareQuote, Workflow } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
@@ -37,6 +38,7 @@ import {
 } from "@/lib/flowchart";
 import { isDocTooNewForApp } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
+import { presenceColour, presentPeople, type Present } from "@/lib/room-sync";
 import { keeperAppSchema } from "./schema";
 import { useDocSync } from "./use-doc-sync";
 import { FlowchartBuilder } from "./flowchart-builder";
@@ -88,6 +90,8 @@ export interface PageEditorProps {
   handleRef?: React.Ref<PageEditorHandle>;
   /** Told whether the page holds any text, on load and after each change (KG-5: Enhance). */
   onHasText?: (hasText: boolean) => void;
+  /** KC-3: who else is in the page's live room, whenever that changes. */
+  onPresence?: (people: Present[]) => void;
 }
 
 /** Slash menu entries this release does not offer. */
@@ -251,7 +255,30 @@ function LoadedEditor({
   onSubpageLinked,
   handleRef,
   onHasText,
+  onPresence,
 }: PageEditorProps & { doc: Y.Doc; local: LocalDoc | null; pending: Uint8Array | null }) {
+  // KC-3: presence and cursors in the page's live room. One awareness per
+  // document; BlockNote writes `user` (name, colour, cursor) into it, and
+  // `keeper.userId` lets the presence bar show two tabs of one person once.
+  const awareness = React.useMemo(() => new Awareness(doc), [doc]);
+  React.useEffect(() => {
+    if (userId) awareness.setLocalStateField("keeper", { userId });
+  }, [awareness, userId]);
+  React.useEffect(() => () => awareness.destroy(), [awareness]);
+  const onPresenceRef = React.useRef(onPresence);
+  onPresenceRef.current = onPresence;
+  React.useEffect(() => {
+    const report = () =>
+      onPresenceRef.current?.(
+        presentPeople(awareness.getStates() as Map<number, Record<string, unknown>>, doc.clientID, userId ?? null),
+      );
+    awareness.on("change", report);
+    report();
+    return () => {
+      awareness.off("change", report);
+      onPresenceRef.current?.([]);
+    };
+  }, [awareness, doc, userId]);
   const { resolvedTheme } = useTheme();
   const { client } = useSession();
   const { toast } = useToast();
@@ -333,10 +360,12 @@ function LoadedEditor({
       },
       collaboration: {
         fragment: doc.getXmlFragment(PAGE_DOC_FRAGMENT),
-        user: { name: userName || "Someone", color: "#2F6FEB" },
+        user: { name: userName || "Someone", color: presenceColour(userId ?? userName ?? "") },
+        provider: { awareness },
+        showCursorLabels: "activity",
       },
     }),
-    [doc, uploadFile, resolveFileUrl],
+    [doc, awareness, uploadFile, resolveFileUrl],
   );
   // BlockNote's generics do not survive this repo's exactOptionalPropertyTypes
   // (its PartialBlock unions); the editor is used through its untyped face.
@@ -368,7 +397,7 @@ function LoadedEditor({
     [client, editor, orgId, pageId],
   );
 
-  const sync = useDocSync({ orgId, pageId, doc, enabled: editable, onStatus, onReadOnly, local, pending, userId });
+  const sync = useDocSync({ orgId, pageId, doc, enabled: editable, onStatus, onReadOnly, local, pending, userId, awareness });
 
   React.useImperativeHandle(
     handleRef,

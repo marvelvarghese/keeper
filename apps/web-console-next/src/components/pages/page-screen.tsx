@@ -46,6 +46,9 @@ import { IconPicker } from "./icon-picker";
 import { useExpanded, useFavorites, usePage, usePageActions } from "./use-pages";
 
 // The editor (BlockNote, ProseMirror, Mantine, Shiki) is this route's alone.
+import { PresenceBar } from "./presence-bar";
+import type { Present } from "@/lib/room-sync";
+
 const PageEditor = dynamic<PageEditorProps>(() => import("@/components/editor/page-editor"), {
   ssr: false,
   loading: () => (
@@ -165,6 +168,8 @@ function LoadedPage({
   const [schemaTooNew, setSchemaTooNew] = React.useState(false);
   const [status, setStatus] = React.useState<DocSyncStatus | null>(null);
   const editorRef = React.useRef<PageEditorHandle>(null);
+  // KC-3: who else is in the page's live room.
+  const [present, setPresent] = React.useState<Present[]>([]);
   const editable = !trashed && !forbidden && !schemaTooNew;
   const hasCover = parseCover(page.cover).kind !== "none";
 
@@ -263,7 +268,7 @@ function LoadedPage({
         ? createPortal(<Breadcrumb page={page} crumbs={breadcrumb} saveState={meeting ? saveStateWord(status) : null} backOnPhone={meeting !== null} />, topbar.title)
         : null}
       {topbar.actions
-        ? createPortal(<PageActions page={page} />, topbar.actions)
+        ? createPortal(<PageActions page={page} present={present} />, topbar.actions)
         : null}
       <div className="flex min-h-full">
         <div ref={pageColumn} className={cn("min-w-0 flex-1", meeting && "flex flex-col")}>
@@ -304,6 +309,7 @@ function LoadedPage({
               onSubpageLinked={onSubpageLinked}
               handleRef={editorRef}
               onHasText={setHasNotes}
+              onPresence={setPresent}
             />
             </div>
             {notesView.show && notesView.view === "enhanced" ? <NotesViewFootnote /> : null}
@@ -648,7 +654,7 @@ function CrumbIcon({ icon }: { icon: string | null }) {
 
 // Whether changes are on the server is the top bar's sync indicator (KN-2,
 // components/app/sync-indicator.tsx), for every page and the outbox alike.
-function PageActions({ page }: { page: PublicPage }) {
+function PageActions({ page, present }: { page: PublicPage; present: Present[] }) {
   const { workspace } = useFrame();
   const { toast } = useToast();
   const actions = usePageActions(workspace.id, workspace.slug);
@@ -657,6 +663,7 @@ function PageActions({ page }: { page: PublicPage }) {
   const trashed = page.trashedAt !== null;
   return (
     <>
+      <PresenceBar people={present} />
       {trashed ? null : (
         <Tooltip label={isFavorite ? "Remove from favorites" : "Add to favorites"}>
           <button

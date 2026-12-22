@@ -27,6 +27,11 @@
  * vector the server is known to hold all of, so the device's copy can tell
  * later what it still has to send.
  *
+ * The live room (KC-3): while `setRoomLive(true)`, the room carries every edit
+ * and every remote change, so the loop stops pulling and saves only every
+ * ROOM_BACKSTOP_MS — a backstop that also acknowledges the device's copy. A
+ * save of what the room already stored merges to nothing on the server.
+ *
  * Pure TypeScript with Yjs as its only import: the clock and the client are
  * passed in, so tests drive it with a fake of each.
  */
@@ -136,6 +141,9 @@ export interface DocSyncOptions {
   onAcknowledged?: (stateVector: Uint8Array) => void;
 }
 
+/** How long edits gather before an HTTP save while the live room carries them (KC-3). */
+export const ROOM_BACKSTOP_MS = 60_000;
+
 const DEFAULTS = {
   saveDelayMs: 1000,
   pullIntervalMs: 10_000,
@@ -225,6 +233,7 @@ export class DocSync {
   private disposed = false;
   private networkError = false;
   private lastState: DocSyncState = { pending: 0, networkError: false };
+  private roomLive = false;
 
   constructor(
     private readonly doc: Y.Doc,
@@ -316,6 +325,31 @@ export class DocSync {
     return this.pull(true);
   }
 
+  /**
+   * KC-3: whether the live room carries edits now. While it does, no pulls,
+   * and saves wait ROOM_BACKSTOP_MS; when it stops, what is queued goes at
+   * once and pulling resumes.
+   */
+  setRoomLive(live: boolean): void {
+    if (this.roomLive === live || this.disposed) return;
+    this.roomLive = live;
+    if (live) {
+      this.clearPull();
+      if (this.saveTimer !== null && !this.blockedUntilTimer) this.scheduleSave(this.saveDelay(), true);
+      return;
+    }
+    if (this.queue.length > 0 && !this.blockedUntilTimer) this.scheduleSave(0, true);
+    else this.schedulePull();
+  }
+
+  get isRoomLive(): boolean {
+    return this.roomLive;
+  }
+
+  private saveDelay(): number {
+    return this.roomLive ? ROOM_BACKSTOP_MS : this.opts.saveDelayMs;
+  }
+
   /** Stop listening and stop every timer. Anything in flight still lands. */
   dispose(): void {
     if (this.disposed) return;
@@ -333,7 +367,7 @@ export class DocSync {
     if (this.halted) return;
     this.setStatus(this.failures > 0 ? "retrying" : "saving");
     this.clearPull();
-    this.scheduleSave(this.opts.saveDelayMs);
+    this.scheduleSave(this.saveDelay());
   };
 
   private setStatus(next: DocSyncStatus): void {
@@ -376,7 +410,7 @@ export class DocSync {
   }
 
   private schedulePull(): void {
-    if (this.disposed || this.halted || !this.visible || this.opts.pullIntervalMs <= 0) return;
+    if (this.disposed || this.halted || !this.visible || this.roomLive || this.opts.pullIntervalMs <= 0) return;
     if (this.pullTimer !== null) return;
     this.pullTimer = this.clock.setTimeout(() => {
       this.pullTimer = null;
@@ -413,7 +447,7 @@ export class DocSync {
         this.apply(answer.update);
         if (this.queue.length > 0) {
           this.setStatus("saving");
-          this.scheduleSave(this.opts.saveDelayMs);
+          this.scheduleSave(this.saveDelay());
         } else {
           this.setStatus("saved");
           this.acknowledge();
