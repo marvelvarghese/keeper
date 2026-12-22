@@ -24,11 +24,12 @@
  * stands for (`tests/pages-worker/src/fixtures/schema-shape-v<N>.json`, from
  * `schemaShape`), so a shape change without a bump fails it.
  */
-export const BLOCKS_SCHEMA_VERSION = 4;
+export const BLOCKS_SCHEMA_VERSION = 5;
 
 // Version history: 1 — KB-1's schema. 2 — the `mention` inline type (KC-8).
 // 3 — the `database` block (KD-10). 4 — `columnList`, `column` (xl-multi-column)
-// and `tableOfContents` (KB-2).
+// and `tableOfContents` (KB-2). 5 — the `equation` block and the
+// `inlineEquation` inline type (KB-3).
 
 /** The language a new code block starts in, in both editors (BlockNote's default is "text"). */
 export const CODE_BLOCK_DEFAULT_LANGUAGE = "javascript";
@@ -99,6 +100,27 @@ export const TABLE_OF_CONTENTS_BLOCK_CONFIG = {
 } as const;
 
 /**
+ * A block equation (KB-3): LaTeX source, rendered with KaTeX in the app. Its
+ * projection's text is the source, so search finds it.
+ */
+export const EQUATION_BLOCK_CONFIG = {
+  type: "equation",
+  propSchema: {
+    latex: { default: "" },
+  },
+  content: "none",
+} as const;
+
+/** An equation inside a line of text (KB-3): `$…$` in Markdown. */
+export const INLINE_EQUATION_INLINE_CONFIG = {
+  type: "inlineEquation",
+  propSchema: {
+    latex: { default: "" },
+  },
+  content: "none",
+} as const;
+
+/**
  * The layout blocks of `@blocknote/xl-multi-column` (KB-2): a `columnList`
  * holds two or more `column`s, a `column` holds blocks (never another
  * `columnList`) and has a `width` ratio. The app registers that package's
@@ -140,11 +162,13 @@ export const KEEPER_CUSTOM_BLOCK_CONFIGS = {
   bookmark: BOOKMARK_BLOCK_CONFIG,
   callout: CALLOUT_BLOCK_CONFIG,
   database: DATABASE_BLOCK_CONFIG,
+  equation: EQUATION_BLOCK_CONFIG,
   tableOfContents: TABLE_OF_CONTENTS_BLOCK_CONFIG,
 } as const;
 
 /** Keeper's own inline content types, keyed by type. */
 export const KEEPER_CUSTOM_INLINE_CONFIGS = {
+  inlineEquation: INLINE_EQUATION_INLINE_CONFIG,
   mention: MENTION_INLINE_CONFIG,
   pageLink: PAGE_LINK_INLINE_CONFIG,
 } as const;
@@ -169,6 +193,7 @@ export const KEEPER_BLOCK_TYPES = [
   "columnList",
   "database",
   "divider",
+  "equation",
   "file",
   "heading",
   "image",
@@ -184,7 +209,7 @@ export const KEEPER_BLOCK_TYPES = [
 export type KeeperBlockType = (typeof KEEPER_BLOCK_TYPES)[number];
 
 /** Every inline content type a Keeper page may hold (sorted). */
-export const KEEPER_INLINE_TYPES = ["link", "mention", "pageLink", "text"] as const;
+export const KEEPER_INLINE_TYPES = ["inlineEquation", "link", "mention", "pageLink", "text"] as const;
 
 export type KeeperInlineType = (typeof KEEPER_INLINE_TYPES)[number];
 

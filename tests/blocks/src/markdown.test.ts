@@ -452,6 +452,39 @@ describe("@saas/blocks/markdown", () => {
     });
   });
 
+  describe("equations (KB-3)", () => {
+    it("writes a block equation in $$ fences and an inline one in $…$, and reads both back", () => {
+      const blocks: MarkdownBlock[] = [
+        { id: "e", type: "equation", props: { latex: "\\frac{a}{b} = \\{x \\mid x_1\\}" }, children: [] },
+        {
+          id: "p",
+          type: "paragraph",
+          props: {},
+          content: [text("Energy "), { type: "inlineEquation", props: { latex: "E = mc^2" } }, text(" holds.")],
+          children: [],
+        },
+      ];
+      const md = blocksToMarkdown(blocks, { includeBlockIds: false });
+      expect(md).toBe("$$\n\\frac{a}{b} = \\{x \\mid x_1\\}\n$$\n\nEnergy $E = mc^2$ holds.");
+      expect(stripIds(markdownToBlocks(md))).toEqual(stripIds(blocks));
+      expect(stripIds(markdownToBlocks(blocksToMarkdown(blocks)))).toEqual(stripIds(blocks));
+    });
+
+    it("leaves prices as text: $…$ with a space inside its edge is not an equation", () => {
+      const out = markdownToBlocks("It costs $5 and $10 today.");
+      const content = out[0]?.content as MarkdownInlineContent[];
+      expect(content.some((c) => c.type === "inlineEquation")).toBe(false);
+      expect(content.map((c) => (c as { text?: string }).text ?? "").join("")).toBe("It costs $5 and $10 today.");
+    });
+
+    it("keeps a literal dollar in text through a round trip", () => {
+      const blocks: MarkdownBlock[] = [{ id: "p", type: "paragraph", props: {}, content: [text("Pay $5 now")], children: [] }];
+      const back = markdownToBlocks(blocksToMarkdown(blocks));
+      const content = back[0]?.content as MarkdownInlineContent[];
+      expect(content.map((c) => (c as { text?: string }).text ?? "").join("")).toBe("Pay $5 now");
+    });
+  });
+
   describe("block id comments", () => {
     it("precedes every block with its id comment on output and assigns fresh ids on input", () => {
       const original: MarkdownBlock[] = [

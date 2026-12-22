@@ -158,7 +158,8 @@ export interface MergeOptions {
 
 /**
  * The lowest editor schema version that can hold this content without loss:
- * 4 once a page holds columns or a table of contents (KB-2), 3 once it holds
+ * 5 once a page holds a block or inline equation (KB-3), 4 once it holds
+ * columns or a table of contents (KB-2), 3 once it holds
  * an inline database (KD-10), 2 once a block mentions a
  * person (KC-8, the `mention` inline type), else 1. A write that names no version of its own (an agent, Enhance, a restore,
  * the seed) records this, so a page rises to version 2 only when it holds
@@ -166,6 +167,7 @@ export interface MergeOptions {
  * version, as KB-1 decided.
  */
 export function requiredSchemaVersion(blocks: readonly BlockRow[]): number {
+  if (blocks.some((b) => b.type === "equation" || (typeof b.props?.inlineEquations === "number" && b.props.inlineEquations > 0))) return 5;
   if (blocks.some((b) => b.type === "columnList" || b.type === "column" || b.type === "tableOfContents")) return 4;
   if (blocks.some((b) => b.type === "database")) return 3;
   return blocks.some((b) => Array.isArray(b.props?.mentions) && b.props.mentions.length > 0) ? 2 : 1;

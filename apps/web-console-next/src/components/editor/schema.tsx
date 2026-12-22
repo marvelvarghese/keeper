@@ -31,6 +31,7 @@ import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { tableOfContents, tocIndent, type TocEntry } from "@/lib/table-of-contents";
 import { useMembers } from "@/lib/use-members";
+import { EquationBlock, InlineEquation } from "./equation";
 import { withMermaidPreview } from "./mermaid-preview";
 
 function safeHost(rawUrl: string): string {
@@ -304,10 +305,12 @@ const customBlockSpecs = {
   callout: CalloutBlock(),
   bookmark: BookmarkBlock(),
   database: DatabaseBlock(),
+  equation: EquationBlock(),
   tableOfContents: TableOfContentsBlock(),
 } satisfies Record<KeeperCustomBlockType | "codeBlock", unknown>;
 
 const customInlineContentSpecs = {
+  inlineEquation: InlineEquation,
   mention: MentionInline,
   pageLink: PageLinkInline,
 } satisfies Record<KeeperCustomInlineType, unknown>;

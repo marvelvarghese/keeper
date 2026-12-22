@@ -31,6 +31,8 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown, gfmToMarkdown } from "mdast-util-gfm";
 import { toMarkdown } from "mdast-util-to-markdown";
 import { gfm } from "micromark-extension-gfm";
+import { mathFromMarkdown, mathToMarkdown, type InlineMath, type Math as MathBlock } from "mdast-util-math";
+import { math } from "micromark-extension-math";
 
 // ---------------------------------------------------------------------------
 // Public BlockNote-compatible JSON types (plain data, no @blocknote/core)
@@ -148,7 +150,7 @@ function serializeMdast(node: Root | RootContent): string {
   const root: Root =
     node.type === "root" ? node : { type: "root", children: [node] };
   return toMarkdown(root, {
-    extensions: [gfmToMarkdown()],
+    extensions: [gfmToMarkdown(), mathToMarkdown()],
     bullet: "-",
     emphasis: "_",
     strong: "*",
@@ -280,6 +282,11 @@ function inlineContentToMdast(
         url: linkItem.href ?? "",
         children,
       } satisfies Link);
+    } else if (item.type === "inlineEquation") {
+      // KB-3: `$…$`.
+      const props = (item as { props?: { latex?: unknown } }).props;
+      const latex = typeof props?.latex === "string" ? props.latex : "";
+      if (latex.length > 0) result.push({ type: "inlineMath", value: latex } satisfies InlineMath);
     } else if (item.type === "pageLink") {
       const pageLink = item as MarkdownInlinePageLink;
       const pageId =
@@ -537,6 +544,13 @@ function renderSingleBlock(
       break;
     }
 
+    case "equation": {
+      // KB-3: `$$` fences around the LaTeX source.
+      const latex = typeof props.latex === "string" ? props.latex : "";
+      parts.push(serializeMdast({ type: "math", value: latex } satisfies MathBlock));
+      break;
+    }
+
     case "bookmark": {
       const url = typeof props.url === "string" ? props.url : "";
       if (url.length > 0) {
@@ -646,6 +660,16 @@ function phrasingToInline(
 
   for (const node of nodes) {
     switch (node.type) {
+      case "inlineMath": {
+        // KB-3: `$…$` is an equation unless it starts or ends with a space,
+        // as in "$5 and $10" (Pandoc's rule): that stays text.
+        if (node.value.length > 0 && node.value.trim() === node.value) {
+          out.push({ type: "inlineEquation", props: { latex: node.value } });
+        } else {
+          out.push({ type: "text", text: `$${node.value}$`, styles: { ...inheritedStyles } });
+        }
+        break;
+      }
       case "text": {
         if (node.value.length > 0) {
           out.push({
@@ -777,8 +801,8 @@ function parseInlineMarkdown(md: string): MarkdownInlineContent[] {
   const trimmed = md.trim();
   if (trimmed.length === 0) return [];
   const tree = fromMarkdown(trimmed, {
-    extensions: [gfm()],
-    mdastExtensions: [gfmFromMarkdown()],
+    extensions: [gfm(), math()],
+    mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
   });
   const first = tree.children[0];
   if (first && first.type === "paragraph") {
@@ -1193,6 +1217,11 @@ function mdastNodesToBlocks(
         break;
       }
 
+      case "math": {
+        blocks.push({ id: genId(), type: "equation", props: { latex: node.value }, children: [] });
+        break;
+      }
+
       case "code": {
         blocks.push({
           id: genId(),
@@ -1256,8 +1285,8 @@ export function markdownToBlocks(
 ): MarkdownBlock[] {
   const genId = options.idGenerator ?? defaultIdGenerator;
   const tree = fromMarkdown(markdown, {
-    extensions: [gfm()],
-    mdastExtensions: [gfmFromMarkdown()],
+    extensions: [gfm(), math()],
+    mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
   });
   return mdastNodesToBlocks(tree.children, genId);
 }

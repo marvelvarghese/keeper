@@ -43,8 +43,9 @@ function save(tab: Tab, page: string, schemaVersion?: unknown) {
 describe("the document's schema version (KB-1)", () => {
   it("a new page is version 1 (its content needs no more), and a save from the current app raises it to the app's", async () => {
     // 2 since KC-8 (the mention inline type), 3 since KD-10 (the database
-    // block), 4 since KB-2 (columns and the table of contents).
-    expect(BLOCKS_SCHEMA_VERSION).toBe(4);
+    // block), 4 since KB-2 (columns and the table of contents), 5 since KB-3
+    // (equations).
+    expect(BLOCKS_SCHEMA_VERSION).toBe(5);
     const page = await createPage();
     const { tab, schemaVersion } = await open(page);
     expect(schemaVersion).toBe(1);
@@ -132,6 +133,30 @@ describe("the document's schema version (KB-1)", () => {
     const toc = await createPage();
     expect((await world.call("POST", `/pages/${toc}/blocks`, { actor: OWNER, body: { blocks: [{ type: "tableOfContents" }] } })).status).toBe(201);
     expect((await open(toc)).schemaVersion).toBe(4);
+  });
+
+  it("KB-3: a page with a block or inline equation needs 5", async () => {
+    const page = await createPage();
+    const added = await world.call("POST", `/pages/${page}/blocks`, {
+      actor: OWNER,
+      body: { blocks: [{ type: "equation", props: { latex: "a^2+b^2=c^2" } }] },
+    });
+    expect(added.status).toBe(201);
+    expect((await open(page)).schemaVersion).toBe(5);
+    const blocks = await world.call("GET", `/pages/${page}/blocks`);
+    const rows = blocks.body.data.blocks as Array<{ type: string; text: string }>;
+    expect(rows.filter((r) => r.type === "equation").map((r) => r.text)).toEqual(["a^2+b^2=c^2"]);
+    const { tab } = await open(page);
+    tab.type(0, "x");
+    expect((await save(tab, page, 4)).status).toBe(409);
+
+    const inline = await createPage();
+    const added2 = await world.call("POST", `/pages/${inline}/blocks`, {
+      actor: OWNER,
+      body: { blocks: [{ type: "paragraph", content: [{ type: "inlineEquation", props: { latex: "x" } }] }] },
+    });
+    expect(added2.status).toBe(201);
+    expect((await open(inline)).schemaVersion).toBe(5);
   });
 
   it("rises to the writer's version and never goes down", async () => {
