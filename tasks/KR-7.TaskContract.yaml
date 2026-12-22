@@ -19,6 +19,8 @@ spec:
     - default/keeper/mcp-worker
     - default/keeper/mcp-worker-tests
     - tasks/KR-7.TaskContract.yaml
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-release/**
   doneWhen:
     - a migration creates kp_page_templates; pages are marked and unmarked from the page menu
     - using a template copies up to 200 pages with documents as first updates, never on a seed, plus database properties, views and rows

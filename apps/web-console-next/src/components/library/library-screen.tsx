@@ -29,6 +29,7 @@ import { formatAgo } from "@/lib/relative-time";
 import { pagePath } from "@/lib/routes";
 import { useMembers } from "@/lib/use-members";
 import { useSession } from "@/lib/session";
+import { NewPageChevron } from "@/components/pages/new-page-menu";
 
 /**
  * All pages (KG-23): every page the member can open in one table — filter by
@@ -128,10 +129,14 @@ export function LibraryScreen() {
           <p className="text-base text-muted-foreground">Everything you can open in {workspace.name}</p>
           <h1 className="text-[38px] font-bold leading-[1.04] tracking-[-0.025em] sm:text-[50px]">All pages</h1>
         </div>
-        <Button className="h-11 rounded-full px-5 text-[15px] font-bold" onClick={() => void actions.create(null)}>
-          <Plus className="h-[18px] w-[18px]" strokeWidth={2.4} aria-hidden />
-          New page
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button className="h-11 rounded-full px-5 text-[15px] font-bold" onClick={() => void actions.create(null)}>
+            <Plus className="h-[18px] w-[18px]" strokeWidth={2.4} aria-hidden />
+            New page
+          </Button>
+          {/* KR-7: "Empty page", then the workspace's templates. */}
+          <NewPageChevron onEmpty={() => void actions.create(null)} className="h-11 w-8 rounded-full" />
+        </div>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-x-3.5 gap-y-2.5">

@@ -2,6 +2,7 @@
  * Where a signed-in person lands: after sign-in, and at the app's root.
  *
  *   they followed an invitation    → the invitation (it is how they get a workspace)
+ *   no workspace, pages shared     → the first page shared with them (KS-8: a guest)
  *   no workspace at all            → create one
  *   a first sign-in                → the welcome screen, once
  *   they were going somewhere      → there (`next`, already checked by redirect.ts)
@@ -21,6 +22,7 @@
  * Pure: the caller reads the profile, the list and localStorage.
  */
 
+import { SHARED_PATH_PREFIX } from "./guest";
 import { CREATE_WORKSPACE_PATH, WELCOME_PATH, isInvitePath, workspaceHomePath } from "./routes";
 
 export interface LandingWorkspace {
@@ -41,6 +43,11 @@ export interface LandingInput {
   welcomed: boolean;
   /** A checked same-origin path the person was going to, if any. */
   next: string | null;
+  /**
+   * KS-8: for a person with no workspace, the first page shared with them
+   * (src/lib/guest.ts `guestLandingPath`); null or absent when none.
+   */
+  guestPath?: string | null;
 }
 
 /** The oldest workspace: the one sign-in made, for most people. */
@@ -87,7 +94,9 @@ export function landingPath(input: LandingInput): string {
   // An invitation is followed whatever the person has: with no workspace it is
   // how they are about to get one.
   if (next && isInvitePath(next)) return next;
-  if (workspaces.length === 0) return CREATE_WORKSPACE_PATH;
+  // KS-8: so is a share link, and a guest goes to what was shared with them.
+  if (next && next.startsWith(SHARED_PATH_PREFIX)) return next;
+  if (workspaces.length === 0) return input.guestPath ?? CREATE_WORKSPACE_PATH;
   if (next) return next;
   if (isFirstRun(input)) return WELCOME_PATH;
   return workspaceHomePath(landingWorkspace(workspaces, profileLastSlug, localLastSlug)!.slug);

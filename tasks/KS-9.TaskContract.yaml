@@ -12,7 +12,11 @@ spec:
     - default/keeper/sdk
     - default/keeper/contracts
     - default/keeper/blocks
+    - default/keeper/blocks-tests
+    - default/keeper/db
+    - default/keeper/db-tests
     - tasks/KS-9.TaskContract.yaml
+    - specs/epics/keeper-sharing/**
   doneWhen:
     - PUT and DELETE public-link work at full access; the slug is 22 base62 characters from 128 random bits
     - GET public pages answers without a session in its own public_page family; the 61st request a minute from one address gets 429

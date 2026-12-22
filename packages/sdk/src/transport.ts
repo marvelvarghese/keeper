@@ -53,6 +53,8 @@ export interface RequestOptions {
    * last save on `pagehide`). Browsers cap a keepalive body at 64 KB.
    */
   keepalive?: boolean;
+  /** Send no credential even when the client has one (KS-9: public pages). */
+  anonymous?: boolean;
 }
 
 export interface SuccessEnvelope<T> {
@@ -120,6 +122,26 @@ export class Transport {
     return this.performRequest<T>(input, opts);
   }
 
+  /**
+   * KR-6: a request whose answer is not JSON (an exported file). Same auth,
+   * request id and error decoding as `request`; the successful `Response` is
+   * returned unread.
+   */
+  async requestRaw(input: PerformInput, opts: RequestOptions = {}): Promise<Response> {
+    const url = this.buildUrl(input.path, input.query);
+    const requestId = opts.requestId ?? generateRequestId();
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(this.defaultHeaders)) headers.set(k, v);
+    if (this.auth) applyAuth(headers, this.auth);
+    headers.set("x-request-id", requestId);
+    if (opts.headers) for (const [k, v] of Object.entries(opts.headers)) headers.set(k, v);
+    const init: RequestInit = { method: input.method, headers };
+    if (opts.signal !== undefined) init.signal = opts.signal;
+    const response = await this.fetchImpl(url, init);
+    if (!response.ok) throw await decodeError(response, requestId);
+    return response;
+  }
+
   private async performRequest<T>(
     input: PerformInput,
     opts: RequestOptions,
@@ -129,7 +151,7 @@ export class Transport {
 
     const headers = new Headers();
     for (const [k, v] of Object.entries(this.defaultHeaders)) headers.set(k, v);
-    if (this.auth) applyAuth(headers, this.auth);
+    if (this.auth && !opts.anonymous) applyAuth(headers, this.auth);
 
     let body: BodyInit | undefined;
     if (input.rawBody !== undefined) {

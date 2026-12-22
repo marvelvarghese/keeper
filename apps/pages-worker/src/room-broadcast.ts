@@ -58,3 +58,22 @@ export function roomBroadcast(ctx: RouteContext): ((change: Uint8Array) => void)
     if (ctx.execution) ctx.execution.waitUntil(sent);
   };
 }
+
+/**
+ * KS-5: tells the page's room that who may open it changed (a grant, a
+ * restriction), so it asks again for everyone there and closes the sockets of
+ * people who lost access. Fire and forget; the room also re-checks every five
+ * minutes. `orgPublic` and `pagePublic` are public ids.
+ */
+export function roomRecheck(ctx: RouteContext, orgPublic: string, pagePublic: string): void {
+  const sync = ctx.env.SYNC_WORKER;
+  if (!sync) return;
+  const sent = sync
+    .fetch(`${SYNC_ORIGIN}/internal/rooms/${orgPublic}/${pagePublic}/recheck`, {
+      method: "POST",
+      headers: { "x-request-id": ctx.requestId },
+    })
+    .then((response) => response.body?.cancel())
+    .catch(() => undefined);
+  if (ctx.execution) ctx.execution.waitUntil(sent);
+}

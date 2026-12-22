@@ -19,6 +19,7 @@ import {
   verifyAgentTokenSecret,
 } from "../agent-tokens.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
+import { accessTo, atLeast } from "../access.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import {
@@ -202,6 +203,13 @@ export async function handleCreateAgentConnection(ctx: RouteContext): Promise<Re
     if (!(await isAllowed(bindings, ctx.actor, ctx.orgId, "page.update", ctx.requestId))) {
       return denied(ctx.requestId);
     }
+  }
+
+  // KS-6 (review M2): a connection is rooted only at a page its member may
+  // open (edit for a write connection), answered as a missing page otherwise.
+  if (rootPageUuid) {
+    const level = await accessTo(bindings, ctx.actor, ctx.orgId, rootPageUuid, ctx.requestId);
+    if (!atLeast(level, access === "write" ? "edit" : "view")) return pageNotFound(ctx.requestId);
   }
 
   const id = crypto.randomUUID() as Uuid;

@@ -11,7 +11,7 @@ spec:
     - default/keeper/mcp-worker-tests
     - default/keeper/identity-worker
     - default/keeper/identity-worker-tests
-    - specs/epics/keeper-sharing/IMPLEMENTATION-STATUS.md
+    - specs/epics/keeper-sharing/**
     - tasks/KS-6.TaskContract.yaml
   doneWhen:
     - "a reviewer who wrote none of KS-4 or KS-5 reviewed every call site, the FTS query builder, email matching and connection scopes"

@@ -5,7 +5,16 @@
 // back inside a <keeper-database> envelope: people wrote them.
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { PublicDatabase, PublicRow, QueryDatabaseRequest, SelectOption } from "@saas/contracts/databases";
+import type {
+  AggregateRequest,
+  AggregateResponse,
+  CreateRelationConfig,
+  PropertyConfig,
+  PublicDatabase,
+  PublicRow,
+  QueryDatabaseRequest,
+  SelectOption,
+} from "@saas/contracts/databases";
 import type { Env } from "./env.js";
 import { DATABASE_UNTRUSTED_CONTENT_NOTICE, formatUntrustedEnvelope, sanitizeSingleLine } from "./envelope.js";
 import { runIdempotentWrite } from "./idempotency.js";
@@ -15,6 +24,7 @@ import { TOOL_INPUT_SCHEMAS, type ToolResult } from "./tools.js";
 import {
   ValueError,
   cell,
+  propertyByKey,
   resolveFilter,
   resolveSorts,
   resolveValues,
@@ -53,13 +63,23 @@ function describeDatabase(database: PublicDatabase, url: string, rowCount: numbe
       const options = p.config.options?.length
         ? `: ${p.config.options.map((o) => (p.type === "status" ? `${sanitizeSingleLine(o.name)} [${o.group}]` : sanitizeSingleLine(o.name))).join(" | ")}`
         : "";
-      return `- ${sanitizeSingleLine(p.name)} (${p.type}, ${p.id})${options}`;
+      return `- ${sanitizeSingleLine(p.name)} (${p.type}, ${p.id})${options}${describeComputed(database, p)}`;
     }),
     "",
     "## Views",
     ...database.views.map((v) => `- ${sanitizeSingleLine(v.name)} (${v.type}, ${v.id})`),
   ];
   return lines.join("\n");
+}
+
+/** KA-4: what a relation links to, what a rollup calculates, a formula's source and result. */
+function describeComputed(database: PublicDatabase, p: PublicDatabase["properties"][number]): string {
+  const c = p.config;
+  const nameOf = (id: string | undefined) => (id === "title" ? "title" : sanitizeSingleLine(database.properties.find((x) => x.id === id)?.name ?? id ?? ""));
+  if (p.type === "relation") return `: links to database ${c.targetDatabaseId ?? "?"}${c.reversePropertyId ? " (two-way)" : ""}${c.limit === "one" ? ", one row" : ""}`;
+  if (p.type === "rollup") return `: ${c.fn ?? "count"} of ${c.targetPropertyId ?? "?"} through ${nameOf(c.relationPropertyId)} → ${c.resultType ?? "?"}`;
+  if (p.type === "formula") return `: ${sanitizeSingleLine(c.source ?? "")} → ${c.resultType ?? "?"}${c.volatile ? " (uses now(); not stored or filterable)" : ""}`;
+  return "";
 }
 
 function rowsTable(database: PublicDatabase, rows: readonly PublicRow[]): string {
@@ -121,6 +141,55 @@ export function registerDatabaseReadTools(server: McpServer, client: PagesClient
       }
     },
   );
+
+  server.tool(
+    "aggregate_database",
+    `Counts or sums a database's rows, grouped by one property ("how many tasks are open per assignee?"), computed by the server over every row. ${DATABASE_UNTRUSTED_CONTENT_NOTICE}`,
+    TOOL_INPUT_SCHEMAS.aggregate_database,
+    async ({ databaseId, groupBy, calculate, of, dateUnit, filter }) => {
+      try {
+        const { database } = await client.getDatabase(databaseId);
+        const fn = calculate ?? "count";
+        const request: AggregateRequest = { aggregate: { fn } };
+        const group = groupBy ? resolveGroupField(database, groupBy) : null;
+        if (group) request.groupByPropertyId = group.id;
+        if (fn !== "count") {
+          if (!of) throw new ValueError(`${fn} needs "of": the number property to calculate.`);
+          request.aggregate.propertyId = propertyByKey(database, of).id;
+        }
+        if (dateUnit) request.dateUnit = dateUnit;
+        if (filter && Object.keys(filter).length > 0) request.filter = resolveFilter(database, filter);
+        const res = await client.aggregateDatabase(databaseId, request);
+        const valueName = fn === "count" ? "count" : `${fn} of ${sanitizeSingleLine(propertyByKey(database, of!).name)}`;
+        const text = [`Database: ${sanitizeSingleLine(database.title || "Untitled")} (${database.id})`, "", aggregateTable(res, group?.name ?? null, valueName)].join("\n");
+        return okText(formatUntrustedEnvelope("keeper-database", { id: database.id }, text));
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+}
+
+/** A group-by field: a property by name or id, or one of the row's own fields. */
+function resolveGroupField(database: PublicDatabase, key: string): { id: string; name: string } {
+  const own: Record<string, string> = { title: "title", name: "title", created_time: "created_time", "created time": "created_time", created_by: "created_by", "created by": "created_by" };
+  const k = key.trim().toLowerCase();
+  if (own[k] && !database.properties.some((p) => p.name.toLowerCase() === k)) return { id: own[k]!, name: k === "name" ? "Name" : key };
+  const p = propertyByKey(database, key);
+  return { id: p.id, name: p.name };
+}
+
+/** KA-4: aggregate_database's answer as a table. */
+function aggregateTable(res: AggregateResponse, groupName: string | null, valueName: string): string {
+  const lines: string[] = [];
+  if (groupName !== null) {
+    lines.push(`| ${cell(groupName)} | ${cell(valueName)} | Rows |`, "|---|---|---|");
+    for (const g of res.groups) lines.push(`| ${cell(g.label || "(empty)")} | ${g.value ?? ""} | ${g.count} |`);
+    if (res.truncated) lines.push("", "More groups exist than are shown (50 at most).");
+    lines.push("");
+  }
+  lines.push(`Total ${valueName}: ${res.total ?? ""} over ${res.rowCount} rows.`);
+  return lines.join("\n");
 }
 
 export function registerDatabaseWriteTools(server: McpServer, client: PagesClient, env: Env, { okText, formatError }: Helpers): void {
@@ -187,12 +256,13 @@ export function registerDatabaseWriteTools(server: McpServer, client: PagesClien
     "add_property",
     "Add a property to a database, with its options for a select, multi-select or status. A status option's group follows its name: Done/Complete/Closed finish, In progress/Doing/Review are under way, the rest are to do.",
     TOOL_INPUT_SCHEMAS.add_property,
-    async ({ databaseId, name, type, options, idempotencyKey }) => {
+    async ({ databaseId, name, type, options, relatedDatabaseId, twoWay, relation, rollupOf, calculate, formula, idempotencyKey }) => {
       try {
-        const text = await runIdempotentWrite(env, conn.id, "add_property", idempotencyKey, { databaseId, name, type, options }, async () => {
+        const input = { databaseId, name, type, options, relatedDatabaseId, twoWay, relation, rollupOf, calculate, formula };
+        const text = await runIdempotentWrite(env, conn.id, "add_property", idempotencyKey, input, async () => {
           const takesOptions = type === "select" || type === "multi_select" || type === "status";
           if (options?.length && !takesOptions) throw new ValueError(`A ${type} property has no options.`);
-          const config = options?.length
+          let config: PropertyConfig | CreateRelationConfig | undefined = options?.length
             ? {
                 options: options.map(
                   (o) =>
@@ -200,8 +270,33 @@ export function registerDatabaseWriteTools(server: McpServer, client: PagesClien
                 ),
               }
             : undefined;
-          const { property } = await client.createProperty(databaseId, { name, type, ...(config ? { config } : {}) });
-          return [`Added the property ${sanitizeSingleLine(property.name)} (${property.type}).`, `Property ID: ${property.id}`, `Database ID: ${databaseId}`].join("\n");
+          // KA-4: the three that need a config.
+          if (type === "relation") {
+            if (!relatedDatabaseId) throw new ValueError('A relation needs "relatedDatabaseId": the database it links to.');
+            config = { targetDatabaseId: relatedDatabaseId, twoWay: twoWay === true };
+          } else if (type === "rollup") {
+            if (!relation || !rollupOf || !calculate) throw new ValueError('A rollup needs "relation", "rollupOf" and "calculate".');
+            const { database } = await client.getDatabase(databaseId);
+            const rel = propertyByKey(database, relation);
+            if (rel.type !== "relation") throw new ValueError(`${sanitizeSingleLine(rel.name)} is not a relation.`);
+            let target = "title";
+            if (rollupOf.trim().toLowerCase() !== "title") {
+              const { database: related } = await client.getDatabase(rel.config.targetDatabaseId ?? "");
+              target = propertyByKey(related, rollupOf).id;
+            }
+            config = { relationPropertyId: rel.id, targetPropertyId: target, fn: calculate };
+          } else if (type === "formula") {
+            if (!formula) throw new ValueError('A formula needs "formula": its source.');
+            config = { source: formula };
+          }
+          const { property, reverseProperty } = await client.createProperty(databaseId, { name, type, ...(config ? { config } : {}) });
+          return [
+            `Added the property ${sanitizeSingleLine(property.name)} (${property.type}).`,
+            `Property ID: ${property.id}`,
+            `Database ID: ${databaseId}`,
+            ...(reverseProperty ? [`Also on the related database: ${sanitizeSingleLine(reverseProperty.name)} (${reverseProperty.id}).`] : []),
+            ...(property.config.resultType ? [`Result: ${property.config.resultType}${property.config.volatile ? ", uses now(): shown, not stored" : ""}.`] : []),
+          ].join("\n");
         });
         return okText(text);
       } catch (err) {

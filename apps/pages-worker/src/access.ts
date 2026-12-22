@@ -103,6 +103,8 @@ interface ChainRow {
   page_id: string;
   /** The page's own parent: a chain whose deepest row still has one was cut by the depth limit. */
   parent_id?: string | null;
+  /** KS-5: when the page is in the trash (a confined agent's root must not be). */
+  trashed_at?: string | null;
   depth: number;
   restricted: string | null;
   principal: string | null;
@@ -111,14 +113,14 @@ interface ChainRow {
 
 /** Every chain at once: each page, its ancestors with their depth, restriction and grants. */
 export const CHAIN_SQL = `
-WITH RECURSIVE chain(start_id, page_id, parent_id, depth) AS (
-  SELECT id, id, parent_id, 0 FROM kp_pages
+WITH RECURSIVE chain(start_id, page_id, parent_id, trashed_at, depth) AS (
+  SELECT id, id, parent_id, trashed_at, 0 FROM kp_pages
    WHERE org_id = $1 AND id IN (SELECT value FROM json_each($2))
   UNION ALL
-  SELECT c.start_id, p.id, p.parent_id, c.depth + 1
+  SELECT c.start_id, p.id, p.parent_id, p.trashed_at, c.depth + 1
     FROM chain c JOIN kp_pages p ON p.org_id = $1 AND p.id = c.parent_id
    WHERE c.depth < ${MAX_DEPTH})
-SELECT c.start_id, c.page_id, c.parent_id, c.depth, r.page_id AS restricted, g.principal, g.role
+SELECT c.start_id, c.page_id, c.parent_id, c.trashed_at, c.depth, r.page_id AS restricted, g.principal, g.role
   FROM chain c
   LEFT JOIN kp_page_restrictions r ON r.page_id = c.page_id AND r.org_id = $1
   LEFT JOIN kp_page_grants g ON g.page_id = c.page_id AND g.org_id = $1
@@ -137,6 +139,13 @@ export function decideAccess(
   pageIds: readonly string[],
   caller: { subjectId: string; email: string | null; isUser?: boolean },
   workspace: WorkspaceAccess,
+  /**
+   * KS-5: an agent connection acting for the caller: capped at view (read)
+   * or edit (write), and at none for a page whose chain does not hold its
+   * root page, or whose root is in the trash. The member's own access is the
+   * ceiling under that.
+   */
+  agent?: { access: "read" | "write"; rootPageId: string | null },
 ): Map<string, Level> {
   const byStart = new Map<string, ChainRow[]>();
   for (const row of rows) {
@@ -174,6 +183,13 @@ export function decideAccess(
     const truncated = cutAt === null && deepest.depth >= MAX_DEPTH && deepest.parent_id != null;
     if (truncated) level = "none";
     else if (cutAt === null) level = max(level, workspace.level);
+    if (agent) {
+      level = min(level, agent.access === "write" ? "edit" : "view");
+      if (agent.rootPageId) {
+        const root = chain.find((r) => r.page_id === agent.rootPageId);
+        if (!root || root.trashed_at) level = "none";
+      }
+    }
     out.set(id, level);
   }
   return out;
@@ -202,7 +218,7 @@ export async function resolveAccess(
       for (const id of slice) out.set(id, "none");
       continue;
     }
-    for (const [id, level] of decideAccess(rows, slice, { subjectId: actor.subjectId, email: actor.email ?? null, isUser: actor.subjectType === "user" }, workspace)) {
+    for (const [id, level] of decideAccess(rows, slice, { subjectId: actor.subjectId, email: actor.email ?? null, isUser: actor.subjectType === "user" }, workspace, actor.agent ? { access: actor.agent.access, rootPageId: actor.agent.rootPageId } : undefined)) {
       out.set(id, level);
     }
   }

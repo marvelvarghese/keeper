@@ -43,7 +43,7 @@ export function emailSnippet(text: string): string {
   return plain.length > 140 ? `${plain.slice(0, 139)}…` : plain;
 }
 
-async function lookupUsers(env: Env, ids: string[], requestId: string): Promise<Map<string, { email: string; name: string }>> {
+export async function lookupUsers(env: Env, ids: string[], requestId: string): Promise<Map<string, { email: string; name: string }>> {
   const out = new Map<string, { email: string; name: string }>();
   if (!env.IDENTITY_WORKER || ids.length === 0) return out;
   try {

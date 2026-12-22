@@ -34,6 +34,8 @@ import {
   useFavorites,
   usePageActions,
 } from "./use-pages";
+import { NewPageChevron } from "./new-page-menu";
+import { useSharedPages } from "./use-sharing";
 
 /** Indent per level of the tree, and the row's own left inset. */
 const INDENT = 12;
@@ -66,7 +68,7 @@ const useTree = () => {
 };
 
 /**
- * The sidebar's pages: "Favorites" (when there are any), "Pages" with the
+ * The sidebar's pages: "Favorites" and "Shared" (when there are any; KS-8), "Pages" with the
  * page tree, and Trash. Mounted in the sidebar's `pages` slot, docked and in
  * the phone's drawer.
  */
@@ -76,6 +78,8 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
   const actions = usePageActions(orgId, workspace.slug);
   const held = useHeldOffline(orgId, user?.id);
   const favorites = useFavorites(orgId);
+  // KS-8: pages shared with the member whose parent they cannot open.
+  const shared = useSharedPages(orgId);
   const [drag, setDrag] = React.useState<DragState>({ dragging: null, over: null });
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const favoriteIds = React.useMemo(() => new Set((favorites.data ?? []).map((f) => f.page.id)), [favorites.data]);
@@ -101,19 +105,41 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
           </ul>
         </section>
       ) : null}
+      {shared.data && shared.data.length > 0 ? (
+        <section className="mt-4" aria-label="Shared">
+          <SectionLabel>Shared</SectionLabel>
+          <ul className="space-y-px">
+            {shared.data.map((page) => (
+              <li key={page.id}>
+                {/* A flat link, as a favourite is: no tree, no dragging out of a parent they cannot open. */}
+                <PageRow page={page} depth={0} favorite />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <section className="mt-4" aria-label="Pages">
         <SectionLabel
           action={
-            <Tooltip label="Add a page">
-              <button
-                type="button"
-                aria-label="Add a page"
-                onClick={() => void addTopLevel()}
-                className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground opacity-0 touch:h-8 touch:w-8 transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 group-hover/label:opacity-100 [@media(pointer:coarse)]:opacity-100"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden />
-              </button>
-            </Tooltip>
+            <span className="inline-flex items-center">
+              <Tooltip label="Add a page">
+                <button
+                  type="button"
+                  aria-label="Add a page"
+                  onClick={() => void addTopLevel()}
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground opacity-0 touch:h-8 touch:w-8 transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 group-hover/label:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </Tooltip>
+              {/* KR-7: "Empty page", then the workspace's templates. */}
+              <NewPageChevron
+                onEmpty={() => void addTopLevel()}
+                onMade={onNavigate}
+                label="Add a page from a template"
+                className="h-5 w-4 opacity-0 touch:h-8 touch:w-6 transition-opacity focus-visible:opacity-100 group-hover/label:opacity-100 data-[state=open]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+              />
+            </span>
           }
         >
           Pages

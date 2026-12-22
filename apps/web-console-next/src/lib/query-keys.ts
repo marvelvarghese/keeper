@@ -22,8 +22,18 @@ export const qk = {
   /** One page and its breadcrumb. */
   page: (orgId: string, pageId: string) => ["pages", orgId, "page", pageId] as const,
   favorites: (orgId: string) => ["pages", orgId, "favorites"] as const,
+  /** KS-8: who has access to a page and why (the Share dialog). */
+  pageAccess: (orgId: string, pageId: string) => ["pages", orgId, "access", pageId] as const,
+  /** KS-8: pages granted to the member whose parent they cannot open (the sidebar's Shared). */
+  sharedPages: (orgId: string) => ["pages", orgId, "shared"] as const,
+  /** KS-8: what was shared with the signed-in person, across workspaces (a guest's way in). */
+  sharedWithMe: () => ["shared-with-me"] as const,
+  /** KS-8: a workspace's guests (owners and admins). */
+  guests: (orgId: string) => ["guests", orgId] as const,
   recents: (orgId: string) => ["pages", orgId, "recents"] as const,
   trash: (orgId: string) => ["pages", orgId, "trash"] as const,
+  /** KR-7: the workspace's templates the member can open. Under pages: a rename refreshes it. */
+  templates: (orgId: string) => ["pages", orgId, "templates"] as const,
   /** KG-23: the library, one key per sort, "created by me" and section. */
   library: (orgId: string, sort: string, mine: boolean, section: string) =>
     ["pages", orgId, "library", sort, mine ? "mine" : "all", section] as const,

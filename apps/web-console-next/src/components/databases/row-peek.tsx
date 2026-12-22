@@ -95,6 +95,7 @@ export function RowProperties({
                 members={members}
                 onChange={(value) => actions.setValue.mutate({ rowId, propertyId: p.id, value })}
                 onCreateOption={onCreateOption(p.id)}
+                row={row}
               />
             </dd>
           </div>

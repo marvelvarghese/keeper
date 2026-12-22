@@ -35,6 +35,16 @@ describe("client.databases (KD-4)", () => {
     ["updateValues", (k) => k.databases.updateValues(ORG, "pg_row", { prop_1: null }), "PATCH", `${BASE}/pages/pg_row/values`, { prop_1: null }],
     ["query", (k) => k.databases.query(ORG, DB, { viewId: "view_1", limit: 10 }), "POST", `${BASE}/databases/pg_db/query`, { viewId: "view_1", limit: 10 }],
     ["myTasks", (k) => k.databases.myTasks(ORG), "GET", `${BASE}/my-tasks`],
+    // KA-7: forms.
+    ["formLink", (k) => k.databases.formLink(ORG, DB, "view_1"), "PUT", `${BASE}/databases/pg_db/views/view_1/form-link`],
+    ["revokeFormLink", (k) => k.databases.revokeFormLink(ORG, DB, "view_1"), "DELETE", `${BASE}/databases/pg_db/views/view_1/form-link`],
+    ["submitForm", (k) => k.databases.submitForm(ORG, DB, "view_1", { answers: { title: "x" } }), "POST", `${BASE}/databases/pg_db/views/view_1/submissions`, { answers: { title: "x" } }],
+    ["publicForm", (k) => k.databases.publicForm("slug_1"), "GET", "https://api.example.com/v1/public/forms/slug_1"],
+    ["submitPublicForm", (k) => k.databases.submitPublicForm("slug_1", { answers: {} }), "POST", "https://api.example.com/v1/public/forms/slug_1/submissions", { answers: {} }],
+    // KA-4: grouped counts and sums.
+    ["aggregate", (k) => k.databases.aggregate(ORG, DB, { aggregate: { fn: "count" } }), "POST", `${BASE}/databases/pg_db/aggregate`, { aggregate: { fn: "count" } }],
+    // KA-3: a formula checked.
+    ["checkFormula", (k) => k.databases.checkFormula(ORG, DB, "1 + 1"), "POST", `${BASE}/formulas/check`, { databaseId: DB, source: "1 + 1" }],
     // KA-2: relations.
     ["relations", (k) => k.databases.relations(ORG, "pg_row", "prop_1", { cursor: "50" }), "GET", `${BASE}/pages/pg_row/relations/prop_1?cursor=50`],
     ["replaceRelations", (k) => k.databases.replaceRelations(ORG, "pg_row", "prop_1", ["pg_a"]), "PUT", `${BASE}/pages/pg_row/relations/prop_1`, { targetRowIds: ["pg_a"] }],
