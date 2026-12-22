@@ -140,7 +140,7 @@ export async function isMember(
 }
 
 /** Tells the rooms of the page and the pages under it to re-check their sockets. */
-async function recheckRooms(
+export async function recheckRooms(
   ctx: RouteContext,
   bindings: PageRouteEnv,
   pageId: Uuid,
@@ -214,7 +214,11 @@ export async function handleGetPageAccess(
   const sources = [...new Set([...chain.value.grants.map((g) => g.pageId), ...(chain.value.restrictedAt ? [chain.value.restrictedAt.pageId] : [])])];
   const levels = await resolveAccess(bindings, actor, orgId, sources, requestId);
   const opens = (id: string) => id === pageId || atLeast(levels.get(id) ?? "none", "view");
+  // KS-6 (review M3): a guest sees no other guest's address.
+  const own = actor.email ? `email:${actor.email}` : null;
+  const member = (await workspaceAccess(bindings, actor, orgId, requestId)).member;
   const entries = chain.value.grants
+    .filter((g) => member || !g.principal.startsWith("email:") || g.principal === own)
     .filter((g) => opens(g.pageId) || g.principal === "workspace")
     .map((g) => (opens(g.pageId) ? toEntry(g) : { ...toEntry(g), fromTitle: "" }));
   const agentMayWrite = !actor.agent || actor.agent.access === "write";

@@ -168,6 +168,31 @@ the code departed from `design.md`.
   on one outside access and gets not found. Each tool that names none is
   listed with why, and the test fails if a new tool is in neither list.
 
+## KS-6 — as built
+
+- An independent reviewer who wrote none of KS-4 or KS-5 reviewed the access
+  function, every call site, the FTS query builder, how emails are matched
+  and connection scopes:
+  [reviews/KS-6-security-review.md](reviews/KS-6-security-review.md).
+  It found one high, four medium and three low issues. All but one are fixed,
+  and each fix has a test that failed before it. The high one: All pages'
+  cursor named restricted pages' titles. Cursors of All pages, the tree and
+  the trash are now sealed (AES-GCM, bound to the workspace and the list).
+- **Open, the user's decision:** stage's identity-worker returns sign-in
+  codes (`DEBUG_DELIVERY`), so on stage anyone can sign in as any email,
+  including a guest's.
+- Three leak tests run in CI (`tests/pages-worker/src/leak.test.ts`):
+  - **The tree:** a restricted page is absent from another member's tree,
+    All pages, title search, breadcrumbs, recents, favourites, trash and
+    backlinks.
+  - **Search:** a word only in a restricted page is not found by title,
+    body, prefix, case, accents or 13 shapes of FTS syntax.
+  - **MCP:** the requests `list_pages`, `search`, `get_page` and
+    `query_database` send, made with a real agent connection, return
+    nothing outside the member's access or outside the connection's root.
+    These are tested at pages-worker, which decides. mcp-worker's own suite
+    already proves each tool asks pages-worker and says not found.
+
 ## KS-7 — as built
 
 - Routes (`apps/pages-worker/src/handlers/sharing.ts`, design §3): `GET
@@ -236,6 +261,9 @@ the code departed from `design.md`.
   beside the access function, which now decides an agent's scope too; it
   goes once every route reads the scope from the function alone.
 - **KS-4: migration 380.**
+- **KS-6: the MCP leak test runs at pages-worker** with the tools' own
+  requests, not through mcp-worker, whose test package cannot load
+  pages-worker's database harness.
 - **KS-1: migration 370**, the next free number in tens.
 - **KS-1: an inline database block counts as a link** to its database page,
   so the database lists the page that shows it among its backlinks.
