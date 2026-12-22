@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { snippetRuns } from "@/lib/search-snippet";
 import { useRouter } from "next/navigation";
 import { AudioLines, FileText, Search, SquarePen } from "lucide-react";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
@@ -116,7 +117,14 @@ export function SearchDialog({
                 ) : (
                   <FileText aria-hidden />
                 )}
-                <span className="truncate">{r.title}</span>
+                {r.snippet ? (
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate">{r.title}</span>
+                    <SnippetText snippet={r.snippet} />
+                  </span>
+                ) : (
+                  <span className="truncate">{r.title}</span>
+                )}
               </CommandItem>
             ))}
           </CommandList>
@@ -140,4 +148,21 @@ export function SearchDialog({
 
 function Kbd({ children }: { children: React.ReactNode }) {
   return <kbd className="rounded-[5px] bg-selected px-1.5 py-px font-sans text-xs font-semibold">{children}</kbd>;
+}
+
+/** KS-3: a result's snippet, its matched words highlighted; plain text, never HTML. */
+function SnippetText({ snippet }: { snippet: string }) {
+  return (
+    <span className="truncate text-xs text-muted-foreground">
+      {snippetRuns(snippet).map((run, i) =>
+        run.match ? (
+          <mark key={i} className="rounded-[2px] bg-[var(--ink-mark)] px-px text-foreground">
+            {run.text}
+          </mark>
+        ) : (
+          <React.Fragment key={i}>{run.text}</React.Fragment>
+        ),
+      )}
+    </span>
+  );
 }

@@ -216,6 +216,16 @@ function createTestEnv(options?: {
         );
       }
 
+      // KS-3: full-text search answers what the title search did, with a snippet.
+      if (parsed.pathname === `/v1/organizations/${WRITE_CONNECTION.orgId}/search` && method === "GET") {
+        return new Response(
+          JSON.stringify({ data: { results: [{ page: CHILD_PAGE, snippet: "the \uE000onboarding\uE001 guide", blockId: "blk-1" }], nextCursor: null } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (parsed.pathname === `/v1/organizations/${WRITE_CONNECTION.orgId}/pages/${SAMPLE_PAGE.id}/backlinks` && method === "GET") {
+        return new Response(JSON.stringify({ data: { pages: [CHILD_PAGE] } }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       if (parsed.pathname === `/v1/organizations/${WRITE_CONNECTION.orgId}/pages` && method === "GET") {
         const q = parsed.searchParams.get("q");
         if (q) {
@@ -497,7 +507,7 @@ describe("@saas/mcp-worker", () => {
   });
 
   describe("tool manifest & read/write scoping", () => {
-    it("pins all 19 tool names and input schemas for a write token (14, and KC-11's five)", async () => {
+    it("pins all 20 tool names and input schemas for a write token (14, KC-11's five, KS-3's get_backlinks)", async () => {
       const { env } = createTestEnv();
       const { status, json } = await mcpRpc(env, "kpa_write_valid_token", "tools/list");
       expect(status).toBe(200);
@@ -555,6 +565,7 @@ describe("@saas/mcp-worker", () => {
           required: ["idempotencyKey", "meetingId"],
         },
         list_versions: { properties: ["cursor", "pageId"], required: ["pageId"] },
+        get_backlinks: { properties: ["pageId"], required: ["pageId"] },
         list_comments: { properties: ["pageId", "state"], required: ["pageId"] },
         restore_version: {
           properties: ["idempotencyKey", "pageId", "versionId"],
@@ -569,7 +580,7 @@ describe("@saas/mcp-worker", () => {
           required: ["idempotencyKey", "pageId", "threadId"],
         },
       });
-      expect(names).toHaveLength(19);
+      expect(names).toHaveLength(20);
     });
 
     it("lists only read tools for a read token and rejects write tool calls", async () => {
@@ -706,6 +717,27 @@ describe("@saas/mcp-worker", () => {
         });
         expect(Boolean(res.json.error) || Boolean((res.json.result as { isError?: boolean } | undefined)?.isError)).toBe(true);
       }
+    });
+  });
+
+  describe("full-text search and backlinks (KS-3)", () => {
+    const textOf = (res: { json: Record<string, unknown> }) =>
+      ((res.json.result as { content?: Array<{ text: string }> } | undefined)?.content ?? []).map((c) => c.text).join("\n");
+    it("search asks the full-text route and shows the snippet, markers turned to **", async () => {
+      const { env, pagesCalls } = createTestEnv();
+      const res = await mcpRpc(env, "kpa_read_valid_token", "tools/call", { name: "search", arguments: { query: "onboarding" } });
+      const text = textOf(res);
+      expect(text).toContain("> the **onboarding** guide");
+      expect(text).not.toMatch(/\uE000|\uE001/);
+      expect(pagesCalls.some((c) => new URL(c.url).pathname.endsWith("/search") && new URL(c.url).searchParams.get("q") === "onboarding")).toBe(true);
+    });
+    it("get_backlinks lists the linking pages inside the envelope, for a read token", async () => {
+      const { env } = createTestEnv();
+      const res = await mcpRpc(env, "kpa_read_valid_token", "tools/call", { name: "get_backlinks", arguments: { pageId: SAMPLE_PAGE.id } });
+      const text = textOf(res);
+      expect(text).toContain("1 page(s) link to");
+      expect(text).toContain(CHILD_PAGE.id);
+      expect(text).toMatch(/<keeper-page id="backlinks"/);
     });
   });
 

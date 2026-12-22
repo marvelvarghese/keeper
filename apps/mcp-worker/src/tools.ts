@@ -40,6 +40,8 @@ export const READ_TOOL_NAMES = [
   // KC-11: a page's history and comments.
   "list_versions",
   "list_comments",
+  // KS-3: the pages that link to a page.
+  "get_backlinks",
 ] as const;
 
 export const WRITE_TOOL_NAMES = [
@@ -98,6 +100,9 @@ export const TOOL_INPUT_SCHEMAS = {
   },
   get_page: {
     pageId: z.string().min(1).max(128).describe("The page id (pg_…) to read."),
+  },
+  get_backlinks: {
+    pageId: z.string().min(1).max(128).describe("The page id (pg_…) whose backlinks to list."),
   },
   create_page: {
     title: z.string().min(1).max(500).describe("Title of the new page."),
@@ -339,7 +344,7 @@ export function registerKeeperTools(
 
   server.tool(
     "search",
-    `Search page titles containing the query, returning matches with breadcrumbs and URLs. ${UNTRUSTED_CONTENT_NOTICE}`,
+    `Search pages by their words, in titles and bodies, best first, returning matches with a snippet, breadcrumbs and URLs. ${UNTRUSTED_CONTENT_NOTICE}`,
     TOOL_INPUT_SCHEMAS.search,
     async ({ query, limit }) => {
       try {
@@ -347,8 +352,11 @@ export function registerKeeperTools(
           typeof limit === "number" && Number.isFinite(limit)
             ? Math.min(Math.max(Math.round(limit), 1), 20)
             : 20;
-        const res = await client.searchPages(query, effectiveLimit);
-        const matches = res.pages.slice(0, effectiveLimit);
+        // KS-3: the full text, not only titles.
+        const res = await client.fullTextSearch(query);
+        const hits = res.results.slice(0, effectiveLimit);
+        const snippets = new Map(hits.map((h) => [h.page.id, h.snippet]));
+        const matches = hits.map((h) => h.page);
         if (matches.length === 0) {
           return okText(`No pages matched "${sanitizeSingleLine(query)}".`);
         }
@@ -366,7 +374,10 @@ export function registerKeeperTools(
             } catch {
               // Omit breadcrumb if detail fetch fails.
             }
-            return formatPageLine(page, url, crumb);
+            const snippet = snippets.get(page.id);
+            const line = formatPageLine(page, url, crumb);
+            // Matched words between ** **; the markers themselves never go out.
+            return snippet ? `${line}\n  > ${sanitizeSingleLine(snippet.replace(/\uE000|\uE001/g, "**"))}` : line;
           }),
         );
         const envelope = formatKeeperPageEnvelope({
@@ -613,6 +624,27 @@ export function registerKeeperTools(
           })
           .join("\n\n");
         return okText(formatUntrustedEnvelope("keeper-comments", { page: pageId }, body));
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  server.tool(
+    "get_backlinks",
+    `List the pages that link to a page (by a page mention or a link to it). ${UNTRUSTED_CONTENT_NOTICE}`,
+    TOOL_INPUT_SCHEMAS.get_backlinks,
+    async ({ pageId }) => {
+      try {
+        const res = await client.getBacklinks(pageId);
+        if (res.pages.length === 0) return okText(`No pages link to ${pageId}.`);
+        const lines = await Promise.all(res.pages.map(async (page) => formatPageLine(page, await client.pageUrl(page.id))));
+        const envelope = formatKeeperPageEnvelope({
+          id: "backlinks",
+          title: `Pages linking to ${pageId} (${res.pages.length})`,
+          markdown: lines.join("\n"),
+        });
+        return okText(`${res.pages.length} page(s) link to ${pageId}:\n\n${envelope}`);
       } catch (err) {
         return formatError(err);
       }
