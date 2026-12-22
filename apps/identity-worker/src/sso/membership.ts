@@ -1,9 +1,10 @@
 // keeper-teams KT-6: joining a workspace through membership-worker, and what
 // an email's domain says about it.
 
-import type { InternalJoinRequest, InternalJoinResponse } from "@saas/contracts/sso";
+import { SSO_ERROR_CODES, type InternalJoinRequest, type InternalJoinResponse } from "@saas/contracts/sso";
 import type { OrgDomain, SsoRepository } from "@saas/db/identity";
 import type { Env } from "../env.js";
+import { errorResponse } from "../http.js";
 import { domainOf } from "./domains.js";
 
 /** Null when membership-worker gave no usable answer. */
@@ -31,6 +32,10 @@ export async function ssoRequired(sso: SsoRepository, email: string): Promise<bo
   if (!found.ok) throw new Error("Could not read the email's domain");
   return found.value?.domain.requireSso ?? false;
 }
+
+/** What a way of signing in that such an email cannot use answers. */
+export const ssoRequiredResponse = (requestId: string): Response =>
+  errorResponse(SSO_ERROR_CODES.REQUIRED, "Your workspace signs in through its identity provider", 403, requestId);
 
 /**
  * The domain that lets this email into its workspace without an invitation.

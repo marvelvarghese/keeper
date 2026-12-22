@@ -15,10 +15,9 @@
 // it gives, and the account that leads to, must both be at a domain the
 // connection's own workspace has verified. A provider cannot sign anybody else in.
 
-import { SSO_ERROR_CODES, type SsoCallbackError, type SsoStartResponse } from "@saas/contracts/sso";
-import { createSqlExecutor } from "@saas/db/d1";
+import type { SsoCallbackError, SsoStartResponse } from "@saas/contracts/sso";
+import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import { createIdentityRepository, createSsoRepository, type SsoConnection, type SsoProtocol, type SsoRepository } from "@saas/db/identity";
-import type { SqlExecutor } from "@saas/db/d1";
 import type { Env } from "../env.js";
 import { ensureFirstWorkspace, parseSignInIntent } from "../first-workspace.js";
 import { errorResponse, notFound, methodNotAllowed, successResponse, validationError } from "../http.js";
@@ -31,7 +30,6 @@ import { joinWorkspace } from "../sso/membership.js";
 import { authorizeUrl, discover, exchangeCode, randomToken, verifyIdToken } from "../sso/oidc.js";
 import { hasSecretKey, openSecret } from "../sso/secret-box.js";
 import type { SamlSettings } from "../sso/saml.js";
-import { parseUserPublicId } from "../ids.js";
 
 const START = "/v1/auth/sso/start";
 const STEP_RE = /^\/v1\/auth\/sso\/(?:(sso_[0-9a-f]{32})\/(begin)|oidc\/(sso_[0-9a-f]{32})\/(callback)|saml\/(sso_[0-9a-f]{32})\/(acs|metadata))$/;
@@ -269,9 +267,3 @@ function metadata(urls: SsoUrls): Response {
 `;
   return new Response(xml, { headers: { "content-type": "application/samlmetadata+xml; charset=utf-8", "x-content-type-options": "nosniff" } });
 }
-
-// Kept with the sign-in it refuses: what `login/start` and `login/complete` answer for such an email.
-export function ssoRequiredResponse(requestId: string): Response {
-  return errorResponse(SSO_ERROR_CODES.REQUIRED, "Your workspace signs in through its identity provider", 403, requestId);
-}
-void parseUserPublicId;

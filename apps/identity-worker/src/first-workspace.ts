@@ -19,7 +19,9 @@
 
 import type { Env } from "./env.js";
 import { SIGN_IN_INTENTS, type SignInIntent } from "@saas/contracts/auth";
+import type { SsoRepository } from "@saas/db/identity";
 import { ensurePersonalOrg, isSoloMode, type PersonalOrgUser } from "./solo-mode.js";
+import { joinableDomain, joinWorkspace } from "./sso/membership.js";
 
 // Signing in to accept an invitation (KP-6).
 //
@@ -169,6 +171,7 @@ export async function ensureFirstWorkspace(
   requestId: string,
   user: FirstWorkspaceUser,
   intent: SignInIntent | null = null,
+  sso: SsoRepository | null = null,
 ): Promise<void> {
   if (isSoloMode(env)) {
     await ensurePersonalOrg(env, requestId, user);
@@ -200,6 +203,15 @@ export async function ensureFirstWorkspace(
     // answer must not be treated as "none": it would mint an extra workspace
     // for someone who already has one.
     if ((await countOrganizations(membership, headers)) !== 0) return;
+
+    // KT-6: their email's domain may have a workspace that takes them in.
+    // Without an answer nothing is made: a workspace of their own would be the
+    // wrong one, and the next sign-in asks again.
+    const domain = sso ? await joinableDomain(sso, user.email) : null;
+    if (domain) {
+      const joined = await joinWorkspace(env, requestId, { orgId: domain.orgId, subjectId: user.id, role: domain.autoJoinRole, via: "domain" });
+      if (!joined || joined.outcome === "joined" || joined.outcome === "member") return;
+    }
 
     const created = await create(firstWorkspaceSlug(user));
     if (created.status !== 409) return;
