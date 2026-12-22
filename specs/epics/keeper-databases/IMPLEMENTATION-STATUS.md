@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KD1 — the database resource | KD-1 to KD-4 merged | #119, #120, #121, #122 |
 | KD2 — the table view | done: KD-5, KD-6 merged | #123, #124 |
-| KD3 — board, list, calendar and the row page | KD-7 (board and list), KD-8 (calendar), KD-9 (row peek) in review | |
+| KD3 — board, list, calendar and the row page | done: KD-7, KD-8, KD-9 merged | #125, #126, #127 |
 | KD4 — inline databases, My tasks and agents | KD-10 (inline block, first deploy) in review | |
 
 ## KD-1 — as built
