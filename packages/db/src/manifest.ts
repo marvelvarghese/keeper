@@ -499,11 +499,20 @@ export const manifest: MigrationManifest = {
         "What a workspace lets its people do with pages: guests, publishing, export and who makes teamspaces (kp_workspace_settings), and indexes to count and remove its public links (keeper-teams KT-5)",
     },
     {
-      id: "560_meetings_chat",
-      context: "meetings",
-      path: "560_meetings_chat/up.sql",
+      id: "560_identity_sso",
+      context: "identity",
+      path: "560_identity_sso/up.sql",
       checksum:
-        "eab61776eba8576e8f6b3ff56d681b372ccadd4561688c504e7439def6af3d48",
+        "5344a7b5c5ff70c7216812824c68cec0b1d58532279691dff2ae761067874c99",
+      description:
+        "Email domains a workspace has verified, its identity provider connections and one-time sign-in keys (identity_org_domains, identity_sso_connections, identity_sso_once) (keeper-teams KT-6)",
+    },
+    {
+      id: "570_meetings_chat",
+      context: "meetings",
+      path: "570_meetings_chat/up.sql",
+      checksum:
+        "88423db54ea1fc4d746b6321d8d022196b1d64fc11a79b922dd9d5dfd40034e5",
       description:
         "A member's conversations with the chat over their workspace, and their messages (kh_conversations, kh_messages) (keeper-chat KH-1)",
     },

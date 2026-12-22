@@ -12,6 +12,8 @@ import { useToast } from "@/components/ui/toast";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 import { publishedLine } from "@/lib/workspace-settings";
+import { SsoSection } from "./sso-section";
+import { Toggle } from "./toggle";
 
 /** KT-5: what the workspace lets its people do, for its owners and admins. */
 export function SecuritySection() {
@@ -127,47 +129,7 @@ export function SecuritySection() {
         confirmLabel="Unpublish all"
         onConfirm={unpublishAll}
       />
-    </div>
-  );
-}
-
-function Toggle({
-  label,
-  hint,
-  checked,
-  disabled,
-  onChange,
-  children,
-}: {
-  label: string;
-  hint: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (next: boolean) => void;
-  children?: React.ReactNode;
-}) {
-  const hintId = React.useId();
-  return (
-    <div className="border-b py-3">
-      <label className="flex items-start justify-between gap-6">
-        <span className="min-w-0">
-          <span className="block text-sm">{label}</span>
-          <span id={hintId} className="block text-sm text-muted-foreground">
-            {hint}
-          </span>
-        </span>
-        <input
-          type="checkbox"
-          role="switch"
-          aria-label={label}
-          aria-describedby={hintId}
-          checked={checked}
-          disabled={disabled}
-          onChange={(e) => onChange(e.currentTarget.checked)}
-          className="mt-0.5 h-4 w-4 shrink-0 accent-foreground"
-        />
-      </label>
-      {children}
+      <SsoSection />
     </div>
   );
 }

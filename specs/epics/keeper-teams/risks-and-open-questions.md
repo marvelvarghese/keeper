@@ -13,7 +13,7 @@ config the teamspace never uses, and the free plan capped projects at 3 (KT-1
 raises it and backfills the materialized rows). A Keeper-only table would
 have meant a second membership model. Kept.
 
-## KT-B — SAML in a Worker (RISK)
+## KT-B — SAML in a Worker (RISK, resolved in KT-6)
 
 SAML needs XML canonicalisation and signature verification. The maintained
 libraries (`@node-saml/node-saml`, `xml-crypto`, `@xmldom/xmldom`) target
@@ -21,6 +21,12 @@ Node; under `nodejs_compat` they may or may not run, and their bundle adds to
 identity-worker. KT-6 spikes first. If it fails, OIDC ships alone (every major
 IdP speaks it) and SAML becomes a follow-up with a broker as the owner's
 option. Writing a verifier ourselves is ruled out.
+
+**Resolved:** the spike passed. `@node-saml/node-saml` 5.2.0 runs under
+`nodejs_compat` with `xml-encryption` (encrypted assertions, which Keeper
+refuses) replaced by a stub, because it needs `node:fs`. identity-worker grew
+from 165 KiB (33 KiB gzipped) to 1,415 KiB (248 KiB gzipped). In workerd,
+Keeper's own `saml.ts` accepted a good answer and refused 16 bad ones.
 
 ## KT-C — one access function, one more input (RISK, mitigated)
 

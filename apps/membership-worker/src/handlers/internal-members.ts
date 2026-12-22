@@ -1,0 +1,95 @@
+// keeper-teams KT-6 (design §5.2, §5.3): identity-worker adds a person to a
+// workspace that has verified their email's domain, at the role the workspace
+// chose. Internal only: answered over the service binding to a caller that
+// names itself identity-worker, never routed by api-edge.
+//
+// Whether the person may join is identity-worker's to decide (the domain, the
+// connection); that the workspace has room, and that nobody took them out of
+// it before, is checked here. Somebody the workspace invited joins as what they
+// were invited to be, or joining first would take their invitation from them.
+
+import type { Env } from "../env.js";
+import { SSO_ROLES, type InternalJoinResponse } from "@saas/contracts/sso";
+import { createSqlExecutor } from "@saas/db/d1";
+import { EVENT_PARAMS, eventWithAuditStatements } from "@saas/db/events";
+import { asUuid, isUuid } from "@saas/db/ids";
+import { createMembershipRepository, joinOrganization, memberStanding } from "@saas/db/membership";
+import { checkBillingEntitlement, decideMembersLimit } from "../billing-client.js";
+import { errorResponse, successResponse, validationError } from "../http.js";
+import { invitationPublicId, memberPublicId, orgPublicId } from "../ids.js";
+
+export const MEMBER_JOIN_CALLERS: ReadonlySet<string> = new Set(["identity-worker"]);
+const USER_ID_RE = /^usr_[0-9a-f]{32}$/;
+
+export async function handleInternalJoin(request: Request, env: Env, requestId: string): Promise<Response> {
+  if (!MEMBER_JOIN_CALLERS.has(request.headers.get("x-internal-caller") ?? "")) return errorResponse("not_found", "Not found", 404, requestId);
+  const unavailable = () => errorResponse("internal_error", "Service unavailable", 503, requestId);
+  if (!env.PLATFORM_DB) return unavailable();
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const { orgId: org, subjectId, email, via, check, leaveInvitation } = body ?? {};
+  const role = SSO_ROLES.find((r) => r === body?.role);
+  if (typeof org !== "string" || !isUuid(org) || typeof subjectId !== "string" || !USER_ID_RE.test(subjectId) || !role || (via !== "domain" && via !== "sso"))
+    return validationError(requestId, { body: ["orgId, subjectId (usr_…), role and via are required"] });
+
+  const orgId = asUuid(org);
+  const executor = createSqlExecutor(env.PLATFORM_DB);
+  const repo = createMembershipRepository(executor);
+  const now = new Date();
+  const [organization, found] = await Promise.all([repo.getOrganizationById(orgId), memberStanding(executor, orgId, subjectId, typeof email === "string" ? email : null, now)]);
+  if (!organization.ok) return organization.error.kind === "not_found" ? errorResponse("not_found", "Organization not found", 404, requestId) : unavailable();
+  if (!found.ok) return unavailable();
+  const { standing, invitation } = found.value;
+  const { name, slug } = organization.value;
+  const answer = (outcome: InternalJoinResponse["outcome"]) =>
+    successResponse({ outcome, organization: { id: orgPublicId(orgId), name, slug } } satisfies InternalJoinResponse, requestId);
+  if (standing === "active") return answer("member");
+  if (invitation && leaveInvitation === true) return answer("invited");
+  if (standing === "removed" && !invitation) return answer("removed");
+  if (check === true) return answer("can_join");
+
+  // The limit an invitation meets, so this is no way around it. One already
+  // sent has its place counted.
+  if (!invitation) {
+    if (!env.BILLING_WORKER) return unavailable();
+    const entitlement = await checkBillingEntitlement(env.BILLING_WORKER, orgPublicId(orgId), "limit.members", requestId);
+    const count = await repo.countBillableMembers(orgId, now);
+    if (entitlement.kind === "service_error" || !count.ok) return unavailable();
+    const gate = decideMembersLimit(entitlement.decision, count.value);
+    if (gate.kind === "service_error") return unavailable();
+    if (gate.kind === "deny") return answer("full");
+  }
+
+  const memberId = found.value.memberId ?? crypto.randomUUID();
+  const given = invitation?.role ?? role;
+  const event = {
+    id: crypto.randomUUID(),
+    type: "membership.joined",
+    version: 1,
+    source: "membership-worker",
+    occurredAt: now,
+    actorType: "user",
+    actorId: subjectId,
+    orgId,
+    subjectKind: "member",
+    subjectId: memberId,
+    requestId,
+    payload: { memberId: memberPublicId(memberId), role: given, via, ...(invitation ? { invitationId: invitationPublicId(invitation.id) } : {}) },
+  };
+  const audit = {
+    id: crypto.randomUUID(),
+    category: "membership",
+    description: via === "sso" ? "Joined by signing in through the identity provider" : "Joined with an email at a verified domain",
+  };
+  const joined = await joinOrganization(executor, {
+    orgId,
+    subjectId,
+    was: found.value,
+    memberId,
+    roleAssignmentId: crypto.randomUUID(),
+    role: given,
+    at: now,
+    record: (only) => eventWithAuditStatements({ event, audit }, only(EVENT_PARAMS + 1)),
+  });
+  if (!joined.ok) return unavailable();
+  return answer(joined.value ? "joined" : "member");
+}

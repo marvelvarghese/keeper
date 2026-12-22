@@ -1,4 +1,4 @@
--- 560_meetings_chat
+-- 570_meetings_chat
 -- The chat over a workspace (keeper-chat KH-1): a member's conversations and
 -- their messages.
 -- Bounded context: meetings

@@ -29,6 +29,7 @@ import { PagesClient } from "./pages.js";
 import { SharingClient } from "./sharing.js";
 import { ImportsClient } from "./imports.js";
 import { GroupsClient } from "./groups.js";
+import { SsoClient } from "./sso.js";
 import { TeamspacesClient } from "./teamspaces.js";
 import { WorkspaceSettingsClient } from "./workspace-settings.js";
 import { TemplatesClient } from "./templates.js";
@@ -75,6 +76,8 @@ export class Keeper {
   readonly teamspaces: TeamspacesClient;
   /** KT-4: groups — list, create, change, their people, and their roles in teamspaces. */
   readonly groups: GroupsClient;
+  /** KT-6: the workspace's email domains and identity provider. */
+  readonly sso: SsoClient;
   /** KT-5: what the workspace lets its people do. */
   readonly workspaceSettings: WorkspaceSettingsClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
@@ -109,6 +112,7 @@ export class Keeper {
     this.templates = new TemplatesClient(this.transport);
     this.teamspaces = new TeamspacesClient(this.transport);
     this.groups = new GroupsClient(this.transport);
+    this.sso = new SsoClient(this.transport);
     this.workspaceSettings = new WorkspaceSettingsClient(this.transport);
   }
 }
@@ -152,6 +156,7 @@ export { IntegrationsClient, CalendarClient } from "./integrations.js";
 export { ImportsClient, type CreateImportOptions } from "./imports.js";
 export { TemplatesClient } from "./templates.js";
 export { GroupsClient } from "./groups.js";
+export { SsoClient } from "./sso.js";
 export { WorkspaceSettingsClient } from "./workspace-settings.js";
 export { TeamspacesClient, type ListTeamspacesQuery } from "./teamspaces.js";
 export type {
