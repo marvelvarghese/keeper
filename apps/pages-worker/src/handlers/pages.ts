@@ -8,7 +8,7 @@ import {
   trimBreadcrumbForAgent,
 } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
-import { atLeast, filterReadable, nearestRestriction, resolveAccess, subtreeAllowed } from "../access.js";
+import { accessTo, atLeast, filterReadable, nearestRestriction, resolveAccess, subtreeAllowed } from "../access.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId, parseFilePublicId, parsePagePublicId } from "../ids.js";
@@ -23,6 +23,8 @@ import {
 import { keyAfter, keyBetween } from "../positions.js";
 import { createDatabaseFor } from "./databases.js";
 import { toPublicCrumb, toPublicLibraryPage, toPublicPage } from "../present.js";
+import { sealCursor, unsealCursorParam } from "../cursor-seal.js";
+import { recheckRooms } from "./sharing.js";
 import {
   appendFileEvent,
   appendPageEvent,
@@ -266,6 +268,8 @@ async function listLibrary(
 ): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const fields: Fields = {};
+  // KS-6 (review H1): the cursor is sealed; it names no page.
+  if (!(await unsealCursorParam(ctx.env, orgId, "library", url))) return validationError(requestId, { cursor: ["Is not a cursor this list issued"] });
   const sortParam = url.searchParams.get("sort") ?? "edited";
   if (sortParam !== "edited" && sortParam !== "title") fields.sort = ["Must be edited or title"];
   const limit = parseLimit(url);
@@ -298,9 +302,16 @@ async function listLibrary(
     if (!listed.ok) return unavailable(requestId);
     const rows = listed.value.slice(0, limit.value);
     const last = rows[rows.length - 1];
-    const cursor = listed.value.length > limit.value && last ? encodeKeyCursor(last.sortKey, last.id) : null;
+    const cursor = listed.value.length > limit.value && last ? await sealCursor(ctx.env, orgId, "library", encodeKeyCursor(last.sortKey, last.id)) : null;
+    const readable = await filterReadable(bindings, actor, orgId, rows, (p) => p.id, requestId);
+    // KS-6 (review M1): a top-level page the caller cannot open is not named;
+    // the page stands as its own root.
+    const roots = await resolveAccess(bindings, actor, orgId, [...new Set(readable.map((p) => p.rootId))], requestId);
+    const pages = readable.map((p) =>
+      atLeast(roots.get(p.rootId) ?? "none", "view") ? toPublicLibraryPage(p, confinedTo) : { ...toPublicLibraryPage(p, confinedTo), root: { id: pagePublicId(p.id), title: p.title } },
+    );
     return Response.json(
-      { data: { pages: (await filterReadable(bindings, actor, orgId, rows, (p) => p.id, requestId)).map((p) => toPublicLibraryPage(p, confinedTo)) }, meta: { requestId, cursor } },
+      { data: { pages }, meta: { requestId, cursor } },
       { status: 200, headers: { "content-type": "application/json" } },
     );
   });
@@ -363,6 +374,7 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
     });
   }
 
+  if (!(await unsealCursorParam(ctx.env, orgId, "children", url))) return validationError(requestId, { cursor: ["Is not a cursor this list issued"] });
   const paging = parsePageParams(url, decodePositionCursor);
   if (!paging.ok) return validationError(requestId, { [paging.field]: [paging.reason] });
 
@@ -382,8 +394,10 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
       ]);
       if (!allowed) return denied(requestId);
       if (!rootPage.ok && rootPage.error.kind !== "not_found") return unavailable(requestId);
+      // KS-6 (review M2): the root is listed only when the member may open it.
+      const opens = rootPage.ok && atLeast(await accessTo(bindings, actor, orgId, confinedRoot, requestId), "view");
       const items =
-        rootPage.ok && !rootPage.value.trashedAt ? [toPublicPage(rootPage.value, confinedRoot)] : [];
+        rootPage.ok && opens && !rootPage.value.trashedAt ? [toPublicPage(rootPage.value, confinedRoot)] : [];
       return Response.json(
         { data: { pages: items }, meta: { requestId, cursor: null } },
         { status: 200, headers: { "content-type": "application/json" } },
@@ -408,8 +422,9 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
     }
     if (!children.ok) return unavailable(requestId);
 
+    // KS-6 (review L1): sealed, so it does not name the last child read, which may be hidden.
     const cursor = children.value.nextCursor
-      ? encodePositionCursor(children.value.nextCursor.position, children.value.nextCursor.id)
+      ? await sealCursor(ctx.env, orgId, "children", encodePositionCursor(children.value.nextCursor.position, children.value.nextCursor.id))
       : null;
     return Response.json(
       {
@@ -551,6 +566,7 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
     // KS-4 review: a move needs edit on where it lands (the workspace level at
     // the top), the anchor it lands beside readable, and full on the page when
     // it crosses a restriction: leaving or entering one changes who can open it.
+    let crossesRestriction = false;
     if (moving) {
       if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId, targetParent ?? undefined))) return denied(requestId);
       const [from, to] = await Promise.all([
@@ -559,6 +575,7 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
       ]);
       if (from === "unknown" || to === "unknown") return unavailable(requestId);
       if (from !== to && !(await isAllowed(bindings, actor, orgId, "page.purge", requestId, pageId))) return denied(requestId);
+      crossesRestriction = from !== to;
     }
     for (const anchor of [afterId, beforeId]) {
       if (anchor && anchor !== pageId && !(await isAllowed(bindings, actor, orgId, "page.read", requestId, anchor))) {
@@ -663,6 +680,8 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
       if (!audited) return unavailable(requestId);
     }
 
+    // KS-6 (review L2): who may open it changed, so its rooms (and those below) re-check now.
+    if (crossesRestriction) await recheckRooms(ctx, bindings, pageId);
     return successResponse({ page: toPublicPage(updated.value, actor.agent?.rootPageId) }, requestId);
   });
 }
