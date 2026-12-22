@@ -6,6 +6,7 @@ import {
 } from "@blocknote/core";
 import {
   BOOKMARK_BLOCK_CONFIG,
+  BUTTON_BLOCK_CONFIG,
   CALLOUT_BLOCK_CONFIG,
   CODE_BLOCK_DEFAULT_LANGUAGE,
   COLUMN_BLOCK_CONFIG,
@@ -32,6 +33,10 @@ const calloutServerSpec = createBlockSpec(CALLOUT_BLOCK_CONFIG, {
 });
 
 const bookmarkServerSpec = createBlockSpec(BOOKMARK_BLOCK_CONFIG, {
+  render: stubRender,
+});
+
+const buttonServerSpec = createBlockSpec(BUTTON_BLOCK_CONFIG, {
   render: stubRender,
 });
 
@@ -82,6 +87,7 @@ const mentionServerSpec = createInlineContentSpec(MENTION_INLINE_CONFIG, {
 const customBlockSpecs = {
   callout: calloutServerSpec(),
   bookmark: bookmarkServerSpec(),
+  button: buttonServerSpec(),
   database: databaseServerSpec(),
   embed: embedServerSpec(),
   equation: equationServerSpec(),

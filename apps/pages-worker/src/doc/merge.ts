@@ -168,7 +168,7 @@ export interface MergeOptions {
 
 /**
  * The lowest editor schema version that can hold this content without loss:
- * 7 once a page holds an embed (KB-5), 6 once it holds a synced block (KB-4), 5 once a page holds a block or inline equation (KB-3), 4 once it holds
+ * 8 once a page holds a button (KB-6), 7 once it holds an embed (KB-5), 6 once it holds a synced block (KB-4), 5 once a page holds a block or inline equation (KB-3), 4 once it holds
  * columns or a table of contents (KB-2), 3 once it holds
  * an inline database (KD-10), 2 once a block mentions a
  * person (KC-8, the `mention` inline type), else 1. A write that names no version of its own (an agent, Enhance, a restore,
@@ -177,6 +177,7 @@ export interface MergeOptions {
  * version, as KB-1 decided.
  */
 export function requiredSchemaVersion(blocks: readonly BlockRow[]): number {
+  if (blocks.some((b) => b.type === "button")) return 8;
   if (blocks.some((b) => b.type === "embed")) return 7;
   if (blocks.some((b) => b.type === "syncedBlock")) return 6;
   if (blocks.some((b) => b.type === "equation" || (typeof b.props?.inlineEquations === "number" && b.props.inlineEquations > 0))) return 5;

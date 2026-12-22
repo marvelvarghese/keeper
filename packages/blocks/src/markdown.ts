@@ -130,6 +130,8 @@ const COLUMNS_OPEN_RE = /^<!--\s*columns\s*-->$/;
 const COLUMNS_CLOSE_RE = /^<!--\s*\/columns\s*-->$/;
 const COLUMN_RE = /^<!--\s*column(?:\s+width=([0-9]*\.?[0-9]+))?\s*-->$/;
 const TOC_MARKER = "[toc]";
+// KB-6: a button is `[button: label]`; an agent cannot click one.
+const BUTTON_RE = /^\[button:\s*([^\]\n]{0,80})\]$/;
 // KB-5: an embed is its link, after a marker that tells it from a bookmark.
 const EMBED_MARKER_RE = /^<!--\s*embed\s*-->$/;
 // KB-4: a synced block's content between markers naming its id.
@@ -553,6 +555,12 @@ function renderSingleBlock(
 
     case "tableOfContents": {
       parts.push(TOC_MARKER);
+      break;
+    }
+
+    case "button": {
+      const label = typeof props.label === "string" ? props.label.replace(/[\]\r\n]/g, " ").trim().slice(0, 80) : "";
+      parts.push(`[button: ${label || "Button"}]`);
       break;
     }
 
@@ -1197,6 +1205,12 @@ function mdastNodesToBlocks(
       }
 
       case "paragraph": {
+        // KB-6: `[button: label]` makes a button with that label and no actions.
+        const only = node.children.length === 1 && node.children[0]!.type === "text" ? BUTTON_RE.exec((node.children[0] as Text).value.trim()) : null;
+        if (only) {
+          blocks.push({ id: genId(), type: "button", props: { label: only[1]!.trim() || "Button", actions: "" }, children: [] });
+          break;
+        }
         if (isTocParagraph(node)) {
           blocks.push({ id: genId(), type: "tableOfContents", props: {}, children: [] });
           break;

@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KB1 — one schema, columns and equations | KB-1 merged; KB-2 first deploy #138; KB-3 (equations) first deploy in review | KB-1; #138; KB-3: PR pending |
 | KB2 — synced blocks and embeds | KB-4 (synced blocks) first deploy #145; KB-5 (embeds) first deploy in review | #145; KB-5: PR pending |
-| KB3 — buttons and reminders | | |
+| KB3 — buttons and reminders | KB-6 (buttons) first deploy in review | KB-6: PR pending |
 
 ## KB-1 — as built
 
@@ -220,6 +220,36 @@ the code departed from `design.md`.
   tightened (edge host, nonce) before that policy is enforced.
 - Shipped in two deploys: this one with "Embed" in the slash menu and on a
   pasted link off (`EMBEDS_IN_SLASH_MENU`).
+
+## KB-6 — as built
+
+- `button` (props `label` (default "Button"), `actions`: JSON text, content
+  `none`); `BLOCKS_SCHEMA_VERSION` 8 (`schema-shape-v8.json`); a page
+  holding one needs 8. Its row's text is its label.
+- `packages/contracts/src/actions.ts` exports the `Action` union of design
+  2.6 (`insert_blocks`, `add_row`, `set_values`, `open_url`) for
+  keeper-automation, plus `parseActions`, the one validator: at most 8 KB,
+  10 actions and 50 inserted blocks (5 deep). Property ids and the title
+  only, as plain property values. `open_url` takes https with no
+  credentials. A button cannot insert a button or a synced block. It also
+  exports `resolveActionValues`, which fills `@today` (a date), `@now` (a
+  date-time) and `@me` (the clicker, in a person list) at the click.
+- The app parses a button's actions before every click and runs them as the
+  clicker, through the routes they already use: `insert_blocks` as an edit
+  next to the button, `add_row` via `createRow` (optionally opening the
+  row), `set_values` via `updateValues` on a row's own page only, and
+  `open_url` in a new tab with `noopener`. A viewer's `add_row` is refused
+  by the rows route (test). "Edit button" (on hover) opens a dialog: the
+  label, then each action. `insert_blocks` is Markdown. `add_row` picks a
+  database and sets each property (dates `@today`/`@now`, people `@me`,
+  checkboxes, options, text and numbers). `set_values` uses the row's
+  database. `open_url` takes a link.
+- pages-worker refuses (422) a button whose actions do not parse in an
+  append or block update (agents); a button the app writes is checked
+  again at every click.
+- Markdown: `[button: label]`; read back as a button with that label and no
+  actions (an agent cannot click or program one).
+- Shipped in two deploys: this one with "Button" off (`BUTTONS_IN_SLASH_MENU`).
 
 ## Verified on stage
 

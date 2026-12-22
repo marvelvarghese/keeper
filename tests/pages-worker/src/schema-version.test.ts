@@ -44,8 +44,9 @@ describe("the document's schema version (KB-1)", () => {
   it("a new page is version 1 (its content needs no more), and a save from the current app raises it to the app's", async () => {
     // 2 since KC-8 (the mention inline type), 3 since KD-10 (the database
     // block), 4 since KB-2 (columns and the table of contents), 5 since KB-3
-    // (equations), 6 since KB-4 (synced blocks), 7 since KB-5 (embeds).
-    expect(BLOCKS_SCHEMA_VERSION).toBe(7);
+    // (equations), 6 since KB-4 (synced blocks), 7 since KB-5 (embeds), 8
+    // since KB-6 (buttons).
+    expect(BLOCKS_SCHEMA_VERSION).toBe(8);
     const page = await createPage();
     const { tab, schemaVersion } = await open(page);
     expect(schemaVersion).toBe(1);
