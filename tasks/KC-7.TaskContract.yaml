@@ -8,6 +8,7 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KC-7.TaskContract.yaml
+    - specs/epics/keeper-collab/**
   doneWhen:
     - the block menu has Comment; a block with open threads shows a faint count in its right margin
     - a thread popover shows the comments, a reply field, and Resolve; resolved threads leave the margin

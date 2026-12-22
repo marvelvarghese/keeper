@@ -13,8 +13,15 @@ import { withCollaboration } from "@blocknote/core/yjs";
 import { syntaxHighlighter } from "@blocknote/code-block";
 import { BlockNoteView } from "@blocknote/mantine";
 import {
+  BlockColorsItem,
+  DragHandleMenu,
   getDefaultReactSlashMenuItems,
+  RemoveBlockItem,
+  SideMenu,
+  SideMenuController,
   SuggestionMenuController,
+  TableColumnHeaderItem,
+  TableRowHeaderItem,
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
@@ -41,6 +48,10 @@ import { useSession } from "@/lib/session";
 import { presenceColour, presentPeople, type Present } from "@/lib/room-sync";
 import { keeperAppSchema } from "./schema";
 import { useDocSync } from "./use-doc-sync";
+import { CommentMargin, CommentMenuItem, ThreadPopover } from "./block-comments";
+import { openCountsByBlock, OPEN_THREAD_EVENT, type OpenThreadDetail } from "@/lib/comments";
+import { useComments } from "@/lib/use-comments";
+import { useMembers } from "@/lib/use-members";
 import { FlowchartBuilder } from "./flowchart-builder";
 import { EDIT_FLOWCHART_EVENT, type EditFlowchartDetail } from "./mermaid-preview";
 
@@ -92,6 +103,8 @@ export interface PageEditorProps {
   onHasText?: (hasText: boolean) => void;
   /** KC-3: who else is in the page's live room, whenever that changes. */
   onPresence?: (people: Present[]) => void;
+  /** KC-7: the person may comment (every role but billing admin, on a page not in the trash). */
+  canComment?: boolean;
 }
 
 /** Slash menu entries this release does not offer. */
@@ -256,7 +269,32 @@ function LoadedEditor({
   handleRef,
   onHasText,
   onPresence,
+  canComment = false,
 }: PageEditorProps & { doc: Y.Doc; local: LocalDoc | null; pending: Uint8Array | null }) {
+  // KC-7: the page's threads, the counts in the margin, and the open popover.
+  const comments = useComments(orgId, pageId, "all");
+  const threads = React.useMemo(() => comments.data?.threads ?? [], [comments.data]);
+  const commentCounts = React.useMemo(() => openCountsByBlock(threads), [threads]);
+  const memberList = useMembers(orgId);
+  const people = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of memberList.data ?? []) map.set(m.subjectId, m.displayName?.trim() || m.email || "Someone");
+    return map;
+  }, [memberList.data]);
+  const [openThread, setOpenThread] = React.useState<{ blockId: string; startNew: boolean } | null>(null);
+  const [changeVersion, setChangeVersion] = React.useState(0);
+  const [rootEl, setRootEl] = React.useState<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    const onOpen = (event: Event) => {
+      const { blockId } = (event as CustomEvent<OpenThreadDetail>).detail;
+      setOpenThread({ blockId, startNew: false });
+      rootEl
+        ?.querySelector(`[data-node-type="blockContainer"][data-id="${CSS.escape(blockId)}"]`)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    };
+    window.addEventListener(OPEN_THREAD_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_THREAD_EVENT, onOpen);
+  }, [rootEl]);
   // KC-3: presence and cursors in the page's live room. One awareness per
   // document; BlockNote writes `user` (name, colour, cursor) into it, and
   // `keeper.userId` lets the presence bar show two tabs of one person once.
@@ -555,7 +593,7 @@ function LoadedEditor({
   );
 
   // "Edit flowchart" under a builder-made diagram in this editor reopens it.
-  const rootRef = React.useRef<HTMLDivElement>(null);
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -622,7 +660,14 @@ function LoadedEditor({
   }, [insertBookmarkBlock, pastedLink]);
 
   return (
-    <div ref={rootRef} className="keeper-editor -mx-[2px]" onPaste={handlePaste}>
+    <div
+      ref={(el) => {
+        rootRef.current = el;
+        setRootEl(el);
+      }}
+      className="keeper-editor relative -mx-[2px]"
+      onPaste={handlePaste}
+    >
       {bookmarkPrompt ? (
         <form
           onSubmit={(e) => void handleBookmarkSubmit(e)}
@@ -730,9 +775,48 @@ function LoadedEditor({
         editable={editable}
         theme={resolvedTheme === "dark" ? "dark" : "light"}
         slashMenu={false}
+        sideMenu={false}
+        onChange={() => setChangeVersion((n) => n + 1)}
       >
         <SuggestionMenuController triggerCharacter="/" getItems={getItems} />
+        <SideMenuController
+          sideMenu={(props) => (
+            <SideMenu
+              {...props}
+              dragHandleMenu={() => (
+                <DragHandleMenu>
+                  <RemoveBlockItem>Delete</RemoveBlockItem>
+                  <BlockColorsItem>Colors</BlockColorsItem>
+                  <TableRowHeaderItem>Header row</TableRowHeaderItem>
+                  <TableColumnHeaderItem>Header column</TableColumnHeaderItem>
+                  {canComment ? <CommentMenuItem onComment={(blockId) => setOpenThread({ blockId, startNew: true })} /> : null}
+                </DragHandleMenu>
+              )}
+            />
+          )}
+        />
       </BlockNoteView>
+      <CommentMargin
+        root={rootEl}
+        counts={commentCounts}
+        version={changeVersion + threads.length}
+        openBlockId={openThread?.blockId ?? null}
+        onOpen={(blockId) => setOpenThread((cur) => (cur?.blockId === blockId ? null : { blockId, startNew: false }))}
+      />
+      {openThread ? (
+        <ThreadPopover
+          root={rootEl}
+          orgId={orgId}
+          pageId={pageId}
+          blockId={openThread.blockId}
+          threads={threads.filter((t) => t.blockId === openThread.blockId)}
+          startNew={openThread.startNew}
+          people={people}
+          me={userId ?? null}
+          canComment={canComment}
+          onClose={() => setOpenThread(null)}
+        />
+      ) : null}
     </div>
   );
 }

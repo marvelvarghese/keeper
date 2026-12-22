@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, FileText, History, ImagePlus, Link2, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
+import { ChevronLeft, FileText, History, ImagePlus, Link2, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import type { PageEditorHandle, PageEditorProps } from "@/components/editor/page-editor";
@@ -48,6 +48,7 @@ import { useExpanded, useFavorites, usePage, usePageActions } from "./use-pages"
 // The editor (BlockNote, ProseMirror, Mantine, Shiki) is this route's alone.
 import { PresenceBar } from "./presence-bar";
 import { HistoryPanel } from "./history-panel";
+import { CommentsPanel } from "./comments-panel";
 import type { PublicPageVersion } from "@saas/contracts/pages";
 import type { VersionPreviewProps } from "@/components/editor/version-preview";
 import { versionTime } from "@/lib/history";
@@ -181,6 +182,8 @@ function LoadedPage({
   const [present, setPresent] = React.useState<Present[]>([]);
   // KC-5: the history panel, and the version shown read-only in place of the editor.
   const [historyOpen, setHistoryOpen] = React.useState(false);
+  // KC-7: the comments panel; every role but billing admin comments, on a page not in the trash.
+  const [commentsOpen, setCommentsOpen] = React.useState(false);
   const [preview, setPreview] = React.useState<{ version: PublicPageVersion; state: Uint8Array } | null>(null);
   const [confirmRestore, setConfirmRestore] = React.useState(false);
   const historyQc = useQueryClient();
@@ -313,7 +316,20 @@ function LoadedPage({
         : null}
       {topbar.actions
         ? createPortal(
-            <PageActions page={page} present={present} onHistory={() => setHistoryOpen((open) => !open)} historyOpen={historyOpen} />,
+            <PageActions
+              page={page}
+              present={present}
+              onHistory={() => {
+                setCommentsOpen(false);
+                setHistoryOpen((open) => !open);
+              }}
+              historyOpen={historyOpen}
+              onComments={() => {
+                setHistoryOpen(false);
+                setCommentsOpen((open) => !open);
+              }}
+              commentsOpen={commentsOpen}
+            />,
             topbar.actions,
           )
         : null}
@@ -387,6 +403,7 @@ function LoadedPage({
               handleRef={editorRef}
               onHasText={setHasNotes}
               onPresence={setPresent}
+              canComment={!trashed && workspace.role !== "billing_admin"}
             />
             </div>
             {notesView.show && notesView.view === "enhanced" ? <NotesViewFootnote /> : null}
@@ -412,6 +429,15 @@ function LoadedPage({
             ) : null}
           </Column>
         </div>
+        {commentsOpen ? (
+          <CommentsPanel
+            orgId={workspace.id}
+            pageId={page.id}
+            me={user?.id ?? null}
+            canComment={!trashed && workspace.role !== "billing_admin"}
+            onClose={() => setCommentsOpen(false)}
+          />
+        ) : null}
         {historyOpen ? (
           <HistoryPanel
             orgId={workspace.id}
@@ -745,11 +771,15 @@ function PageActions({
   present,
   onHistory,
   historyOpen,
+  onComments,
+  commentsOpen,
 }: {
   page: PublicPage;
   present: Present[];
   onHistory: () => void;
   historyOpen: boolean;
+  onComments: () => void;
+  commentsOpen: boolean;
 }) {
   const { workspace } = useFrame();
   const { toast } = useToast();
@@ -760,6 +790,17 @@ function PageActions({
   return (
     <>
       <PresenceBar people={present} />
+      <Tooltip label="Comments">
+        <button
+          type="button"
+          aria-label="Comments"
+          aria-pressed={commentsOpen}
+          onClick={onComments}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected md:h-7 md:w-7 touch:h-10 touch:w-10"
+        >
+          <MessageSquare className="h-[18px] w-[18px]" aria-hidden />
+        </button>
+      </Tooltip>
       <Tooltip label="History">
         <button
           type="button"
