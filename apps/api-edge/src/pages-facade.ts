@@ -51,6 +51,10 @@ const ORG_RECENTS_RE = new RegExp(`^${ORG}\\/recents$`);
 const ORG_IMPORTS_RE = new RegExp(`^${ORG}\\/imports$`);
 const ORG_IMPORT_ID_RE = new RegExp(`^${ORG}\\/imports\\/[^/]+$`);
 const ORG_IMPORT_CANCEL_RE = new RegExp(`^${ORG}\\/imports\\/[^/]+\\/cancel$`);
+// KR-7: templates. Mark or unmark a page; list them; use one.
+const ORG_PAGE_TEMPLATE_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/template$`);
+const ORG_TEMPLATES_RE = new RegExp(`^${ORG}\\/templates$`);
+const ORG_TEMPLATE_USE_RE = new RegExp(`^${ORG}\\/templates\\/[^/]+\\/use$`);
 const ORG_AGENT_CONNECTIONS_RE = new RegExp(`^${ORG}\\/agent-connections$`);
 const ORG_AGENT_CONNECTION_ID_RE = new RegExp(`^${ORG}\\/agent-connections\\/[^/]+$`);
 
@@ -93,6 +97,9 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_IMPORTS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_IMPORT_ID_RE, methods: new Set(["GET"]) },
   { pattern: ORG_IMPORT_CANCEL_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_PAGE_TEMPLATE_RE, methods: new Set(["PUT", "DELETE"]) },
+  { pattern: ORG_TEMPLATES_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_TEMPLATE_USE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_AGENT_CONNECTIONS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_AGENT_CONNECTION_ID_RE, methods: new Set(["DELETE"]) },
 ];

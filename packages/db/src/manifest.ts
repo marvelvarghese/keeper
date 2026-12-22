@@ -372,5 +372,14 @@ export const manifest: MigrationManifest = {
       description:
         "Import jobs: one row per uploaded zip (kp_import_jobs) and one per entry planned from it (kp_import_items), advanced by the ImportJob Durable Object (keeper-release KR-4)",
     },
+    {
+      id: "430_pages_templates",
+      context: "pages",
+      path: "430_pages_templates/up.sql",
+      checksum:
+        "754a43c65451b5a5ed4dbd424b3e742ba5059d303ea8ed035130bedbeaad11c8",
+      description:
+        "Templates: one row per page marked as a template (kp_page_templates), copied with its sub-pages and databases when used (keeper-release KR-7)",
+    },
   ],
 };

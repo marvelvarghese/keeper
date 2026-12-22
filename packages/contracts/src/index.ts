@@ -20,3 +20,4 @@ export * from "./notifications.js";
 export * from "./integrations.js";
 export * from "./calendar.js";
 export * from "./imports.js";
+export * from "./templates.js";

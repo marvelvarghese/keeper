@@ -34,6 +34,7 @@ import type {
   QueryDatabaseRequest,
   QueryDatabaseResponse,
 } from "@saas/contracts/databases";
+import type { UseTemplateResponse } from "@saas/contracts/templates";
 import type { Env } from "./env.js";
 
 const PAGES_INTERNAL_ORIGIN = "https://pages.internal";
@@ -104,6 +105,9 @@ function mapHttpError(status: number, body: ApiErrorEnvelope | null, retryAfter:
       409,
       code,
     );
+  }
+  if (status === 413 && code === "template_too_large") {
+    return new PagesClientError("This template is too large to copy (more than 200 pages).", 413, code);
   }
   if (status === 413) {
     return new PagesClientError(
@@ -442,6 +446,25 @@ export class PagesClient {
     return this.requestPages<{ page: PublicPage }>(
       "POST",
       `${this.orgBase()}/pages`,
+      payload,
+    );
+  }
+
+  /** KR-7: copy a template (and its sub-pages) under `parentId`, or at the top. */
+  async useTemplate(
+    templateId: string,
+    input: { parentId?: string; title?: string },
+  ): Promise<UseTemplateResponse> {
+    assertSafeId(templateId, "templateId");
+    const payload: Record<string, unknown> = {};
+    if (input.parentId !== undefined) {
+      assertSafeId(input.parentId, "parentId");
+      payload.parentId = input.parentId;
+    }
+    if (input.title !== undefined) payload.title = input.title;
+    return this.requestPages<UseTemplateResponse>(
+      "POST",
+      `${this.orgBase()}/templates/${encodeURIComponent(templateId)}/use`,
       payload,
     );
   }

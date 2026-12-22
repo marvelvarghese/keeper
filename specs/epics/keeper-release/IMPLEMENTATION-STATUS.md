@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KR1 — prod sign-in and the leftovers | **Blocked on the owner** (KR-1, KR-2, KR-3); KR-10 done | #36 (KR-10) |
-| KR2 — import, export and templates | In progress: KR-4 | |
+| KR2 — import, export and templates | In progress: KR-4, KR-7 | |
 | KR3 — the open-source release | | |
 
 ## Tasks
@@ -20,7 +20,7 @@ the code departed from `design.md`.
 | KR-4 import jobs, Markdown folder | In review | |
 | KR-5 Notion import, Settings → Import | Not started | |
 | KR-6 export | Not started | |
-| KR-7 templates | Not started | |
+| KR-7 templates | In review | |
 | KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
 | KR-9 scan, name, public | Not started | The owner: the name (KR-B), approval of identity data, KS-6, and making the repository public |
 
@@ -46,3 +46,23 @@ the code departed from `design.md`.
   are at most 1 MB (a page is at most 1 MB) and are parsed in ~16 KB pieces;
   images at most 20 MB. The independent review showed the Markdown parser's
   tree costing ~1000× hostile input, enough to kill a Durable Object.
+- **KR-7: the chevron is on All pages' "New page", not on Home.** Home has
+  no "New page" button since KP-10 (its first thing is the write field,
+  which opens the composer); the sidebar's + and All pages' "New page" have
+  the chevron. It shows only when the workspace has a template the member
+  can open.
+- **KR-7: only a marked page can be used.** `POST …/templates/{id}/use` on a
+  page that is not marked answers 404, as for a page the caller cannot see.
+  A database row cannot be marked (422).
+- **KR-7: what the copy leaves out.** Sub-pages the caller cannot read, with
+  everything under them; trashed sub-pages; the reverse side of a relation
+  whose forward side is outside the template; links of a relation to a
+  database outside the template (the property is copied one-way, empty);
+  rollup and formula properties (no route makes them yet); files of pages
+  the caller cannot read (the reference stays). Comments, versions, grants,
+  restrictions and favourites are not copied. Copied blocks get new ids.
+- **KR-7: a use is online only and not an outbox op.** It copies on the
+  server; the app sends it with a random idempotency key and opens the copy
+  when it lands. Marking also goes straight to the server.
+- **KR-7: events.** Besides `template.used`, marking and unmarking append
+  `template.marked` and `template.unmarked` (only when something changed).

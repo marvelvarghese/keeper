@@ -143,6 +143,7 @@ describe("every page route goes through the access function", () => {
     const comment = await world.call("POST", `/pages/${secret}/comments`, { body: { blockId, body: "hm" } });
     const commentId = comment.body.data.comment.id as string;
     const versions = (await world.call("GET", `/pages/${secret}/versions`)).body.data.versions as Array<{ id: string }>;
+    expect((await world.call("PUT", `/pages/${secret}/template`)).status).toBe(200);
     restrictToOwner(secret);
 
     const prop = database.properties[0].id as string;
@@ -171,6 +172,9 @@ describe("every page route goes through the access function", () => {
       PAGE_FILES: [["POST", `/pages/${secret}/files`]],
       PAGE_BACKLINKS: [["GET", `/pages/${secret}/backlinks`]],
       FAVORITE: [["PUT", `/favorites/${secret}`], ["DELETE", `/favorites/${secret}`]],
+      // KR-7: marking needs edit on the page, a use read on the template.
+      PAGE_TEMPLATE: [["PUT", `/pages/${secret}/template`], ["DELETE", `/pages/${secret}/template`]],
+      TEMPLATE_USE: [["POST", `/templates/${secret}/use`, {}]],
       DATABASE: [["GET", `/databases/${dbId}`]],
       DATABASE_PROPERTIES: [["GET", `/databases/${dbId}/properties`], ["POST", `/databases/${dbId}/properties`, { name: "X", type: "text" }]],
       DATABASE_PROPERTY: [["PATCH", `/databases/${dbId}/properties/${prop}`, { name: "Y" }], ["DELETE", `/databases/${dbId}/properties/${prop}`]],

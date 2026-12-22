@@ -24,6 +24,8 @@ export const qk = {
   favorites: (orgId: string) => ["pages", orgId, "favorites"] as const,
   recents: (orgId: string) => ["pages", orgId, "recents"] as const,
   trash: (orgId: string) => ["pages", orgId, "trash"] as const,
+  /** KR-7: the workspace's templates the member can open. Under pages: a rename refreshes it. */
+  templates: (orgId: string) => ["pages", orgId, "templates"] as const,
   /** KG-23: the library, one key per sort, "created by me" and section. */
   library: (orgId: string, sort: string, mine: boolean, section: string) =>
     ["pages", orgId, "library", sort, mine ? "mine" : "all", section] as const,

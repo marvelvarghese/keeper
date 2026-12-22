@@ -666,6 +666,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           "kp_page_versions",
           "kp_favorites",
           "kp_recents",
+          // KR-7: a purged template is no longer listed.
+          "kp_page_templates",
         ];
         const statements: SqlStatement[] = dependents.map((table) => ({
           text: `${TRASHED_SUBTREE} DELETE FROM ${table} WHERE page_id IN (SELECT id FROM sub)`,

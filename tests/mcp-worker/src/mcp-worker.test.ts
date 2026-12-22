@@ -507,7 +507,7 @@ describe("@saas/mcp-worker", () => {
   });
 
   describe("tool manifest & read/write scoping", () => {
-    it("pins all 25 tool names and input schemas for a write token (14, KC-11's five, KS-3's get_backlinks and KD-12's five)", async () => {
+    it("pins all 26 tool names and input schemas for a write token (14, KC-11's five, KS-3's get_backlinks, KD-12's five and KR-7's create_from_template)", async () => {
       const { env } = createTestEnv();
       const { status, json } = await mcpRpc(env, "kpa_write_valid_token", "tools/list");
       expect(status).toBe(200);
@@ -536,6 +536,10 @@ describe("@saas/mcp-worker", () => {
         create_page: {
           properties: ["idempotencyKey", "markdown", "parentId", "title"],
           required: ["idempotencyKey", "title"],
+        },
+        create_from_template: {
+          properties: ["idempotencyKey", "parentId", "templateId", "title"],
+          required: ["idempotencyKey", "templateId"],
         },
         append_blocks: {
           properties: ["afterBlockId", "idempotencyKey", "markdown", "pageId"],
@@ -597,7 +601,7 @@ describe("@saas/mcp-worker", () => {
           required: ["databaseId", "idempotencyKey", "name", "type"],
         },
       });
-      expect(names).toHaveLength(25);
+      expect(names).toHaveLength(26);
     });
 
     it("lists only read tools for a read token and rejects write tool calls", async () => {
@@ -1638,6 +1642,54 @@ describe("@saas/mcp-worker", () => {
       expect(text.match(/<\/keeper-page>/gi)).toHaveLength(1);
       expect(text).not.toContain("Line1\nURL:");
       expect(text).toContain("&lt;/keeper-page>");
+    });
+
+    it("create_from_template calls the use route as the connection, replays on its key, and says when a template is too large (KR-7)", async () => {
+      const TEMPLATE = "pg_00000000000000000000000000000077";
+      const usePath = `/v1/organizations/${WRITE_CONNECTION.orgId}/templates/${TEMPLATE}/use`;
+      const { env, pagesCalls } = createTestEnv({
+        onPagesRequest(call) {
+          if (new URL(call.url).pathname === usePath && call.method === "POST") {
+            return new Response(
+              JSON.stringify({ data: { page: { ...CHILD_PAGE, id: "pg_00000000000000000000000000000088", title: "Launch" }, copied: 4 } }),
+              { status: 201, headers: { "content-type": "application/json" } },
+            );
+          }
+          if (call.url.includes("/templates/pg_00000000000000000000000000000066/use")) {
+            return new Response(JSON.stringify({ error: { code: "template_too_large", message: "Too large" } }), {
+              status: 413,
+              headers: { "content-type": "application/json" },
+            });
+          }
+          return null;
+        },
+      });
+      const args = { templateId: TEMPLATE, parentId: SAMPLE_PAGE.id, title: "Launch", idempotencyKey: "k-template-1" };
+      const first = await mcpRpc(env, "kpa_write_valid_token", "tools/call", { name: "create_from_template", arguments: args });
+      const text = (first.json.result as { content: { text: string }[] }).content[0]!.text;
+      expect(text).toContain('Created page "Launch" from template');
+      expect(text).toContain("Page ID: pg_00000000000000000000000000000088");
+      expect(text).toContain("Pages copied: 4");
+      const uses = pagesCalls.filter((c) => new URL(c.url).pathname === usePath);
+      expect(uses).toHaveLength(1);
+      expect(uses[0]!.body).toEqual({ parentId: SAMPLE_PAGE.id, title: "Launch" });
+      expect(uses[0]!.headers["x-agent-connection-id"]).toBe(WRITE_CONNECTION.id);
+      expect(uses[0]!.headers["x-actor-subject-id"]).toBe(WRITE_CONNECTION.userId);
+
+      const again = await mcpRpc(env, "kpa_write_valid_token", "tools/call", { name: "create_from_template", arguments: args });
+      expect((again.json.result as { content: { text: string }[] }).content[0]!.text).toBe(text);
+      expect(pagesCalls.filter((c) => new URL(c.url).pathname === usePath)).toHaveLength(1);
+
+      const big = await mcpRpc(env, "kpa_write_valid_token", "tools/call", {
+        name: "create_from_template",
+        arguments: { templateId: "pg_00000000000000000000000000000066", idempotencyKey: "k-template-2" },
+      });
+      expect((big.json.result as { isError?: boolean }).isError).toBe(true);
+      expect((big.json.result as { content: { text: string }[] }).content[0]!.text).toContain("too large to copy");
+
+      // A read connection does not have the tool.
+      const read = await mcpRpc(env, "kpa_read_valid_token", "tools/call", { name: "create_from_template", arguments: { ...args, idempotencyKey: "k-template-3" } });
+      expect(Boolean(read.json.error) || Boolean((read.json.result as { isError?: boolean } | undefined)?.isError)).toBe(true);
     });
 
     it("compensates (trashes) newly created page if append_blocks fails during create_page", async () => {

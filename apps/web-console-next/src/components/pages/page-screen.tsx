@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, FileText, History, ImagePlus, Link2, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, FileText, History, ImagePlus, LayoutTemplate, Link2, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import type { PageEditorHandle, PageEditorProps } from "@/components/editor/page-editor";
@@ -44,6 +44,8 @@ import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
 import { IconPicker } from "./icon-picker";
 import { useExpanded, useFavorites, usePage, usePageActions } from "./use-pages";
+import { useTemplateActions, useTemplates } from "./use-templates";
+import { isTemplate, USE_AS_TEMPLATE_LABEL } from "@/lib/templates";
 
 // The editor (BlockNote, ProseMirror, Mantine, Shiki) is this route's alone.
 import { PresenceBar } from "./presence-bar";
@@ -823,6 +825,11 @@ function PageActions({
   const favorites = useFavorites(workspace.id);
   const isFavorite = (favorites.data ?? []).some((f) => f.page.id === page.id);
   const trashed = page.trashedAt !== null;
+  // KR-7: any page (not a row) can be marked a template; the check shows it is.
+  const { user } = useFrame();
+  const templates = useTemplates(workspace.id, page.kind !== "row");
+  const templateActions = useTemplateActions(workspace.id, workspace.slug);
+  const marked = isTemplate(templates.data, page.id);
   return (
     <>
       <PresenceBar people={present} />
@@ -886,6 +893,17 @@ function PageActions({
             Copy link
           </DropdownMenuItem>
           <CopyDesktopLinkItem />
+          {trashed || page.kind === "row" ? null : (
+            <DropdownMenuItem
+              aria-checked={marked}
+              role="menuitemcheckbox"
+              onSelect={() => void templateActions.setMarked(page, !marked, user?.id ?? "")}
+            >
+              <LayoutTemplate aria-hidden />
+              <span className="flex-1">{USE_AS_TEMPLATE_LABEL}</span>
+              {marked ? <Check className="!text-foreground" aria-label="On" /> : null}
+            </DropdownMenuItem>
+          )}
           {trashed ? null : (
             <>
               <DropdownMenuSeparator />
