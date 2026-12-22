@@ -90,6 +90,7 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
   if (typeof tz !== "number" || !Number.isInteger(tz) || Math.abs(tz) > 14 * 60) fields.tz = ["Must be minutes east of UTC"];
   const events = readEvents(request.events);
   if (!events) fields.events = [`At most ${EVENTS_MAX} events, each with key, title, startsAt, endsAt and others`];
+  if (request.calendarUnread !== undefined && typeof request.calendarUnread !== "boolean") fields.calendarUnread = ["Must be true or false"];
   if (Object.keys(fields).length > 0 || !events) return validationError(requestId, fields);
   const day = request.day as string;
   const dayStart = new Date(new Date(`${day}T00:00:00Z`).getTime() - (tz as number) * 60_000);
@@ -157,6 +158,7 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
         })),
       yesterday,
       next,
+      ...(request.calendarUnread ? { calendarUnread: true as const } : {}),
     };
 
     let sentences: string[] = [];

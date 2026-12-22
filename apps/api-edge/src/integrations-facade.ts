@@ -1,3 +1,4 @@
+import { CALENDAR_PROVIDERS, calendarCallbackPath } from "@saas/contracts/calendar";
 import type { Env } from "./env.js";
 import { errorResponse } from "./http.js";
 import { replayOrExecute } from "./idempotency.js";
@@ -23,11 +24,11 @@ const GITHUB_SETUP_PATH = "/ingress/github/setup";
 // billing webhook). Allowlist-routed; rate-limited per source.
 const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
 
-// Public OAuth redirect for a member's calendar (keeper-meetings KG-15):
-// Google sends the member's BROWSER here with a code and the signed,
+// Public OAuth redirect for a member's calendar (keeper-meetings KG-15,
+// KG-16): Google or Microsoft sends the member's BROWSER here with a code and the signed,
 // single-use state integrations-worker made. Same posture as the GitHub
 // setup callback: GET only, rate-limited, no bearer, verified downstream.
-const GOOGLE_CALENDAR_CALLBACK_PATH = "/ingress/calendar/google/callback";
+const CALENDAR_CALLBACK_PATHS: readonly string[] = CALENDAR_PROVIDERS.map(calendarCallbackPath);
 
 const FORWARDED_WEBHOOK_HEADERS = [
   "content-type",
@@ -51,7 +52,7 @@ export function isIntegrationsIngressRoute(pathname: string): boolean {
   return (
     pathname === GITHUB_SETUP_PATH ||
     pathname === GITHUB_WEBHOOK_PATH ||
-    pathname === GOOGLE_CALENDAR_CALLBACK_PATH
+    CALENDAR_CALLBACK_PATHS.includes(pathname)
   );
 }
 
