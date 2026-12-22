@@ -11,7 +11,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Copy, KeyRound, Link2 } from "lucide-react";
+import { Check, ChevronDown, Copy, KeyRound, Link2, UsersRound } from "lucide-react";
 import type { PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import { WorkspaceSquare } from "@/components/app/workspace-switcher";
@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { useGroups } from "@/components/groups/use-groups";
 import { useApiKeys } from "@/components/settings/use-api-keys";
 import { connectionsOf, type ShareConnection } from "@/lib/api-keys";
 import { cn } from "@/lib/cn";
@@ -39,17 +40,20 @@ import {
   ACCESS_ROLES,
   accessRows,
   invitee,
+  peopleCount,
   keysAfterSharingChange,
   restrictedHere,
   roleLabel,
   ROLE_LABELS,
   shareErrorMessage,
   suggestConnections,
+  suggestGroups,
   suggestMembers,
   workspaceChange,
   type AccessRole,
   type AccessRow,
   type Principal,
+  type ShareGroup,
   type ShareMember,
   type WorkspaceValue,
 } from "@/lib/sharing";
@@ -145,6 +149,13 @@ function ShareTab({ page }: { page: PublicPage }) {
   const keysQ = useApiKeys(orgId, !guest && canManageMembers(workspace.role));
   const connections = React.useMemo(() => connectionsOf(keysQ.data ?? []), [keysQ.data]);
 
+  // KT-4: groups, by name; not a guest's to read.
+  const groupsQ = useGroups(orgId, !guest);
+  const groups = React.useMemo<ShareGroup[] | null>(
+    () => (groupsQ.data ? groupsQ.data.map((g) => ({ groupId: g.id, name: g.name, memberCount: g.memberCount })) : null),
+    [groupsQ.data],
+  );
+
   const [error, setError] = React.useState<string | null>(null);
   const [inviteLink, setInviteLink] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -179,7 +190,7 @@ function ShareTab({ page }: { page: PublicPage }) {
     });
 
   const data = access.data;
-  const rows = data ? accessRows(data, workspace.name, members, { guest: guest !== null, connections }) : [];
+  const rows = data ? accessRows(data, workspace.name, members, { guest: guest !== null, connections, groups }) : [];
   const canShare = data?.canShare === true;
 
   const onWorkspace = (row: AccessRow, next: WorkspaceValue) => {
@@ -215,6 +226,7 @@ function ShareTab({ page }: { page: PublicPage }) {
         <InviteForm
           members={members}
           connections={connections}
+          groups={groups ?? []}
           access={data ?? null}
           busy={busy}
           onInvite={grant}
@@ -270,6 +282,8 @@ function ShareTab({ page }: { page: PublicPage }) {
                   >
                     {row.kind === "connection" ? (
                       <KeyRound className="h-3.5 w-3.5" />
+                    ) : row.kind === "group" ? (
+                      <UsersRound className="h-3.5 w-3.5" />
                     ) : (
                       (row.label.trim()[0] ?? "?").toUpperCase()
                     )}
@@ -372,6 +386,7 @@ function RoleControl({
 function InviteForm({
   members,
   connections,
+  groups,
   access,
   busy,
   onInvite,
@@ -379,31 +394,41 @@ function InviteForm({
 }: {
   members: ShareMember[];
   connections: ShareConnection[];
+  groups: ShareGroup[];
   access: Parameters<typeof suggestMembers>[2];
   busy: boolean;
-  onInvite: (principal: { userId: string } | { email: string } | { serviceId: string }, role: AccessRole) => Promise<boolean>;
+  onInvite: (principal: { userId: string } | { email: string } | { serviceId: string } | { groupId: string }, role: AccessRole) => Promise<boolean>;
   onError: (message: string | null) => void;
 }) {
   const [text, setText] = React.useState("");
   const [picked, setPicked] = React.useState<ShareMember | null>(null);
   const [pickedKey, setPickedKey] = React.useState<ShareConnection | null>(null);
+  const [pickedGroup, setPickedGroup] = React.useState<ShareGroup | null>(null);
   const [wantedRole, setRole] = React.useState<AccessRole>("edit");
   // A key takes the roles its own access allows; never full.
   const roles = pickedKey ? pickedKey.roles : ACCESS_ROLES;
   const role = roles.includes(wantedRole) ? wantedRole : roles[0]!;
-  const chosen = picked?.name ?? pickedKey?.name ?? null;
+  const chosen = picked?.name ?? pickedKey?.name ?? pickedGroup?.name ?? null;
   const suggestions = chosen ? [] : suggestMembers(text, members, access);
+  const groupSuggestions = chosen ? [] : suggestGroups(text, groups, access);
   const keySuggestions = chosen ? [] : suggestConnections(text, connections, access);
+
+  const placeholder = connections.length > 0 ? "Email, name, group or API key" : groups.length > 0 ? "Email, name or group" : "Email or name";
 
   const clear = () => {
     setText("");
     setPicked(null);
     setPickedKey(null);
+    setPickedGroup(null);
   };
 
   const submit = async () => {
     if (pickedKey) {
       if (await onInvite({ serviceId: pickedKey.serviceId }, role)) clear();
+      return;
+    }
+    if (pickedGroup) {
+      if (await onInvite({ groupId: pickedGroup.groupId }, role)) clear();
       return;
     }
     const who = invitee(text, picked, members);
@@ -425,12 +450,13 @@ function InviteForm({
       >
         <Input
           autoFocus
-          aria-label={connections.length > 0 ? "Email, name or API key" : "Email or name"}
-          placeholder={connections.length > 0 ? "Email, name or API key" : "Email or name"}
+          aria-label={placeholder}
+          placeholder={placeholder}
           value={chosen ?? text}
           onChange={(e) => {
             setPicked(null);
             setPickedKey(null);
+            setPickedGroup(null);
             setText(e.target.value);
             onError(null);
           }}
@@ -457,7 +483,7 @@ function InviteForm({
           Invite
         </Button>
       </form>
-      {suggestions.length > 0 || keySuggestions.length > 0 ? (
+      {suggestions.length + groupSuggestions.length + keySuggestions.length > 0 ? (
         <ul
           aria-label="Suggestions"
           className="absolute inset-x-3 top-full z-10 mt-1 space-y-px rounded-md bg-popover p-1 shadow-float"
@@ -471,6 +497,19 @@ function InviteForm({
               >
                 <span className="min-w-0 flex-1 truncate">{m.name}</span>
                 {m.email && m.email !== m.name ? <span className="truncate text-xs text-faint">{m.email}</span> : null}
+              </button>
+            </li>
+          ))}
+          {groupSuggestions.map((g) => (
+            <li key={g.groupId}>
+              <button
+                type="button"
+                onClick={() => setPickedGroup(g)}
+                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-hover"
+              >
+                <UsersRound className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                <span className="shrink-0 text-xs text-faint">{peopleCount(g.memberCount)}</span>
               </button>
             </li>
           ))}

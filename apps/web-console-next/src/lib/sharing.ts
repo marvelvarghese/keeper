@@ -49,7 +49,7 @@ export function roleLabel(value: WorkspaceValue): string {
   return ROLE_LABELS[value];
 }
 
-export type Principal = { userId: string } | { email: string } | { workspace: true } | { serviceId: string };
+export type Principal = { userId: string } | { email: string } | { workspace: true } | { serviceId: string } | { groupId: string };
 
 /** KU-2: an API key the page can be shared with (src/lib/api-keys.ts makes them). */
 export interface ShareConnectionLike {
@@ -84,6 +84,18 @@ export interface ShareMember {
   email: string | null;
 }
 
+/** KT-4: a group the page can be shared with. */
+export interface ShareGroup {
+  /** `grp_…` */
+  groupId: string;
+  name: string;
+  memberCount: number;
+}
+
+export function peopleCount(n: number): string {
+  return n === 1 ? "1 person" : `${n} people`;
+}
+
 /** The menu a row offers. */
 export type RowMenu =
   | { kind: "change"; options: WorkspaceValue[]; remove: boolean }
@@ -92,7 +104,7 @@ export type RowMenu =
 
 export interface AccessRow {
   key: string;
-  kind: "workspace" | "member" | "email" | "connection";
+  kind: "workspace" | "member" | "email" | "connection" | "group";
   /** The line the row shows: the workspace, a member's name, or an email. */
   label: string;
   /** A quieter second value: a member's email. */
@@ -158,7 +170,7 @@ export function peopleRows(
   const byId = new Map(members.map((m) => [m.userId, m]));
   const rows: AccessRow[] = [];
   for (const e of access.entries) {
-    if ("workspace" in e.principal || "serviceId" in e.principal) continue;
+    if ("workspace" in e.principal || "serviceId" in e.principal || "groupId" in e.principal) continue;
     const member = "userId" in e.principal ? byId.get(e.principal.userId) ?? null : null;
     const label = "userId" in e.principal ? member?.name ?? (opts.guest ? "A workspace member" : "A former member") : e.principal.email;
     const detail = member && member.email && member.email !== member.name ? member.email : null;
@@ -180,6 +192,41 @@ export function peopleRows(
   }
   // The page's own grants first; the order the API gave within each.
   return [...rows.filter((r) => r.from === null), ...rows.filter((r) => r.from !== null)];
+}
+
+/** KT-4: one row per group the page is shared with. A deleted one gives nobody anything and can be removed. */
+export function groupRows(access: AccessLike, groups: ReadonlyArray<ShareGroup> | null): AccessRow[] {
+  const byId = new Map((groups ?? []).map((g) => [g.groupId, g]));
+  const rows: AccessRow[] = [];
+  for (const e of access.entries) {
+    if (!("groupId" in e.principal)) continue;
+    const known = byId.get(e.principal.groupId);
+    rows.push({
+      key: e.grantId,
+      kind: "group",
+      // null: not read (a guest, or still loading), so it is not called deleted.
+      label: known?.name ?? (groups === null ? "A group" : "A deleted group"),
+      detail: known ? peopleCount(known.memberCount) : null,
+      value: e.role,
+      from: e.inherited ? `from ${untitled(e.fromTitle)}` : null,
+      grantId: e.grantId,
+      principal: e.principal,
+      menu: !access.canShare
+        ? { kind: "none" }
+        : e.inherited
+          ? { kind: "inherited", fromPageId: e.from, fromTitle: untitled(e.fromTitle) }
+          : { kind: "change", options: known || groups === null ? [...ACCESS_ROLES] : [], remove: true },
+    });
+  }
+  return [...rows.filter((r) => r.from === null), ...rows.filter((r) => r.from !== null)];
+}
+
+/** Up to `limit` groups matching the query by name, those already on the page left out. */
+export function suggestGroups(query: string, groups: ReadonlyArray<ShareGroup>, access: AccessLike | null, limit = 4): ShareGroup[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const already = new Set((access?.entries ?? []).flatMap((e) => (!e.inherited && "groupId" in e.principal ? [e.principal.groupId] : [])));
+  return groups.filter((g) => !already.has(g.groupId) && g.name.toLowerCase().includes(q)).slice(0, limit);
 }
 
 /**
@@ -231,10 +278,11 @@ export function accessRows(
   access: AccessLike,
   workspaceName: string,
   members: ReadonlyArray<ShareMember>,
-  opts: { guest?: boolean; connections?: ReadonlyArray<ShareConnectionLike> } = {},
+  opts: { guest?: boolean; connections?: ReadonlyArray<ShareConnectionLike>; groups?: ReadonlyArray<ShareGroup> | null } = {},
 ): AccessRow[] {
   return [
     workspaceRow(access, workspaceName, opts),
+    ...groupRows(access, opts.groups ?? null),
     ...peopleRows(access, members, opts),
     ...connectionRows(access, opts.connections ?? []),
   ];

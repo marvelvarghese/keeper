@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { X } from "lucide-react";
+import { UsersRound, X } from "lucide-react";
 import { TEAMSPACE_NAME_MAX, type PublicTeamspace, type TeamspaceAccessMode, type TeamspaceJoinRole } from "@saas/contracts/pages";
-import type { PublicTeamspaceMember, TeamspaceRole } from "@saas/contracts/membership";
+import type { PublicTeamspaceGroup, PublicTeamspaceMember, TeamspaceRole } from "@saas/contracts/membership";
 import { useFrame } from "@/components/app/frame-context";
 import { IconPicker } from "@/components/pages/icon-picker";
 import { Field } from "@/components/settings/field";
@@ -13,9 +13,10 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { JOIN_ROLE_OPTIONS, TEAMSPACE_ROLE_OPTIONS, accessHint, accessLabel, addablePeople, teamspaceRoleLabel } from "@/lib/teamspaces";
-import { useMembers } from "@/lib/use-members";
+import { JOIN_ROLE_OPTIONS, TEAMSPACE_ROLE_OPTIONS, accessHint, accessLabel, teamspaceRoleLabel } from "@/lib/teamspaces";
+import { peopleCount } from "@/lib/sharing";
 import { AccessSelect } from "./access-select";
+import { AddPeople } from "./add-people";
 import { TeamspaceIcon } from "./teamspace-icon";
 import { useTeamspaceActions, useTeamspaceMembers } from "./use-teamspaces";
 
@@ -200,7 +201,13 @@ function People({ teamspace: t, peopleRef }: { teamspace: PublicTeamspace; peopl
   const [busy, setBusy] = React.useState<string | null>(null);
   const [removing, setRemoving] = React.useState<PublicTeamspaceMember | null>(null);
   const leaving = removing?.subjectId === user?.id;
-  const inside = React.useMemo(() => new Set((members.data ?? []).map((m) => m.subjectId)), [members.data]);
+  // Someone here only through a group can still be given a role of their own.
+  const inside = React.useMemo(
+    () => new Set([...(members.data?.members ?? []).filter((m) => m.via === "direct").map((m) => m.subjectId), ...(members.data?.groups ?? []).map((g) => g.groupId)]),
+    [members.data],
+  );
+  const groupNames = new Map((members.data?.groups ?? []).map((g) => [g.groupId, g.name]));
+  const [removingGroup, setRemovingGroup] = React.useState<PublicTeamspaceGroup | null>(null);
 
   const change = async (id: string, run: () => Promise<unknown>) => {
     setBusy(id);
@@ -211,7 +218,7 @@ function People({ teamspace: t, peopleRef }: { teamspace: PublicTeamspace; peopl
   return (
     <div ref={peopleRef} tabIndex={-1} className="focus:outline-none">
       <Field label="Members">
-        {t.canManage ? <AddPeople inside={inside} busy={busy !== null} onAdd={(id) => change(id, () => actions.setMember(t.id, id, t.defaultRole))} /> : null}
+        {t.canManage ? <AddPeople withGroups inside={inside} busy={busy !== null} onAdd={(id) => change(id, () => (id.startsWith("grp_") ? actions.setGroup(t.id, id, t.defaultRole) : actions.setMember(t.id, id, t.defaultRole)))} /> : null}
         {members.isLoading ? (
           <div aria-busy className="space-y-2 pt-2">
             <Skeleton className="h-8 w-full" />
@@ -219,14 +226,25 @@ function People({ teamspace: t, peopleRef }: { teamspace: PublicTeamspace; peopl
           </div>
         ) : members.data === undefined ? (
           <p className="py-2 text-sm text-muted-foreground">Couldn&apos;t load its members.</p>
-        ) : members.data.length === 0 ? (
+        ) : members.data.members.length + (members.data.groups ?? []).length === 0 ? (
           <p className="py-2 text-sm text-faint">Nobody yet.</p>
         ) : (
           <ul className="pt-1">
-            {members.data.map((m) => (
+            {(members.data.groups ?? []).map((g) => (
+              <GroupRow
+                key={g.groupId}
+                group={g}
+                canManage={t.canManage}
+                busy={busy === g.groupId}
+                onRole={(role) => change(g.groupId, () => actions.setGroup(t.id, g.groupId, role))}
+                onRemove={() => setRemovingGroup(g)}
+              />
+            ))}
+            {members.data.members.map((m) => (
               <PersonRow
                 key={`${m.subjectId}:${m.via}`}
                 member={m}
+                through={m.via === "direct" ? null : (groupNames.get(m.via) ?? "a group")}
                 self={m.subjectId === user?.id}
                 canManage={t.canManage}
                 busy={busy === m.subjectId}
@@ -251,7 +269,63 @@ function People({ teamspace: t, peopleRef }: { teamspace: PublicTeamspace; peopl
           if (removing) await change(removing.subjectId, () => actions.removeMember(t.id, removing.subjectId, leaving));
         }}
       />
+      <ConfirmDialog
+        open={removingGroup !== null}
+        onOpenChange={(open) => (open ? undefined : setRemovingGroup(null))}
+        title={`Remove ${removingGroup?.name ?? "this group"}?`}
+        description={
+          t.access === "open"
+            ? "Its people can still read the teamspace's pages, as everyone in the workspace can."
+            : "Its people lose access to the teamspace's pages, unless they have a role of their own."
+        }
+        confirmLabel="Remove"
+        onConfirm={async () => {
+          if (removingGroup) await change(removingGroup.groupId, () => actions.setGroup(t.id, removingGroup.groupId, null));
+        }}
+      />
     </div>
+  );
+}
+
+/** A group's line: its name and how many people it brings. */
+function GroupRow({ group: g, canManage, busy, onRole, onRemove }: { group: PublicTeamspaceGroup; canManage: boolean; busy: boolean; onRole: (role: TeamspaceRole) => Promise<void>; onRemove: () => void }) {
+  return (
+    <li className="flex min-h-11 items-center gap-2">
+      <UsersRound className="h-4 w-4 shrink-0 text-faint" aria-hidden />
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span className="truncate text-sm" title={g.name}>
+          {g.name}
+        </span>
+        <span className="shrink-0 text-xs text-muted-foreground">{peopleCount(g.memberCount)}</span>
+      </span>
+      {canManage ? (
+        <>
+          <RoleSelect role={g.role} busy={busy} label={`Access of the group ${g.name}`} onRole={onRole} />
+          <Button variant="quiet" size="icon" disabled={busy} aria-label={`Remove the group ${g.name}`} onClick={onRemove}>
+            <X aria-hidden />
+          </Button>
+        </>
+      ) : (
+        <span className="shrink-0 px-2 text-sm text-muted-foreground">{teamspaceRoleLabel(g.role)}</span>
+      )}
+    </li>
+  );
+}
+
+function RoleSelect({ role, busy, label, onRole }: { role: TeamspaceRole; busy: boolean; label: string; onRole: (role: TeamspaceRole) => Promise<void> }) {
+  return (
+    <Select value={role} disabled={busy} onValueChange={(next) => void onRole(next as TeamspaceRole)}>
+      <SelectTrigger quiet aria-label={label}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="end">
+        {TEAMSPACE_ROLE_OPTIONS.map((o) => (
+          <SelectItem key={o.value} value={o.value}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -261,6 +335,7 @@ function personName(m: PublicTeamspaceMember): string {
 
 function PersonRow({
   member: m,
+  through,
   self,
   canManage,
   busy,
@@ -268,6 +343,8 @@ function PersonRow({
   onRemove,
 }: {
   member: PublicTeamspaceMember;
+  /** The group they are in it through, or null for a role of their own. */
+  through: string | null;
   self: boolean;
   canManage: boolean;
   busy: boolean;
@@ -275,8 +352,6 @@ function PersonRow({
   onRemove: () => void;
 }) {
   const name = personName(m);
-  // A role that comes from somewhere else than this list is changed there.
-  const direct = m.via === "direct";
   return (
     <li className="flex min-h-11 items-center gap-2">
       <span className="flex min-w-0 flex-1 items-baseline gap-2">
@@ -284,21 +359,11 @@ function PersonRow({
           {name}
           {self ? <span className="text-muted-foreground"> (you)</span> : null}
         </span>
+        {through ? <span className="truncate text-xs text-muted-foreground">from {through}</span> : null}
       </span>
-      {canManage && direct ? (
+      {canManage && through === null ? (
         <>
-          <Select value={m.role} disabled={busy} onValueChange={(role) => void onRole(role as TeamspaceRole)}>
-            <SelectTrigger quiet aria-label={`Access of ${name}`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end">
-              {TEAMSPACE_ROLE_OPTIONS.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <RoleSelect role={m.role} busy={busy} label={`Access of ${name}`} onRole={onRole} />
           <Button variant="quiet" size="icon" disabled={busy} aria-label={self ? "Leave the teamspace" : `Remove ${name}`} onClick={onRemove}>
             <X aria-hidden />
           </Button>
@@ -307,62 +372,5 @@ function PersonRow({
         <span className="shrink-0 px-2 text-sm text-muted-foreground">{teamspaceRoleLabel(m.role)}</span>
       )}
     </li>
-  );
-}
-
-/** Type part of a name or email; pick a member. They get what joining gives, and the list changes it. */
-function AddPeople({ inside, busy, onAdd }: { inside: ReadonlySet<string>; busy: boolean; onAdd: (userId: string) => Promise<void> }) {
-  const { workspace } = useFrame();
-  const members = useMembers(workspace.id);
-  const [typed, setTyped] = React.useState("");
-  const input = React.useRef<HTMLInputElement>(null);
-  const found = addablePeople(typed, members.data ?? [], inside);
-  const add = async (id: string) => {
-    if (busy) return;
-    setTyped("");
-    input.current?.focus();
-    await onAdd(id);
-  };
-  return (
-    <div>
-      <Input
-        ref={input}
-        value={typed}
-        placeholder="Add people by name or email"
-        aria-label="Add people by name or email"
-        autoComplete="off"
-        onChange={(e) => setTyped(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && found[0]) {
-            e.preventDefault();
-            void add(found[0].subjectId);
-          } else if (e.key === "Escape" && typed !== "") {
-            // The first Escape clears the field; the next closes the dialog.
-            e.stopPropagation();
-            setTyped("");
-          }
-        }}
-      />
-      <div aria-live="polite">
-        {found.length > 0 ? (
-          <ul aria-label="People to add" className="mt-1 rounded-md border p-1">
-            {found.map((p) => (
-              <li key={p.subjectId}>
-                <button
-                  type="button"
-                  onClick={() => void add(p.subjectId)}
-                  className="flex h-8 w-full items-baseline gap-2 rounded-sm px-2 text-left text-sm leading-8 hover:bg-hover touch:h-11 touch:leading-[44px]"
-                >
-                  <span className="truncate">{p.name}</span>
-                  {p.detail ? <span className="truncate text-xs text-muted-foreground">{p.detail}</span> : null}
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : typed.trim() !== "" && members.data ? (
-          <p className="mt-1.5 text-xs text-muted-foreground">No other member matches. Invite new people in Settings, Members.</p>
-        ) : null}
-      </div>
-    </div>
   );
 }
