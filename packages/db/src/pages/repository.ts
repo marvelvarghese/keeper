@@ -666,6 +666,9 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           "kp_page_versions",
           "kp_favorites",
           "kp_recents",
+          // KA-3 review: a purged row's values go too (a stale one would wait forever).
+          "kp_row_values",
+          "kp_row_people",
           // KR-7: a purged template is no longer listed.
           "kp_page_templates",
         ];

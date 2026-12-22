@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KR1 — prod sign-in and the leftovers | **Blocked on the owner** (KR-1, KR-2, KR-3); KR-10 done | #36 (KR-10) |
-| KR2 — import, export and templates | In progress: KR-4, KR-7 | |
+| KR2 — import, export and templates | KR-4, KR-5 merged; KR-6, KR-7 in review | #142, #149 |
 | KR3 — the open-source release | | |
 
 ## Tasks
@@ -17,9 +17,9 @@ the code departed from `design.md`.
 | KR-2 custom domain | **Blocked on the owner** | The domain's DNS zone in the Cloudflare account Keeper deploys into. Then one pull request by the "Setting the domain later" procedure. |
 | KR-3 notepool deletion | **Blocked on the owner** | The owner's go-ahead and the deletions themselves (repository, workspace `ws_E6DGPGYZ`, the notepool Workers, D1 `notepool-stage` and `notepool-prod`). An agent may list them read-only first. |
 | KR-10 Memorize name, landing, sign-up | Done | #36 |
-| KR-4 import jobs, Markdown folder | In review | |
-| KR-5 Notion import, Settings → Import | Not started | |
-| KR-6 export | Not started | |
+| KR-4 import jobs, Markdown folder | In review (#142) | |
+| KR-5 Notion import, Settings → Import | In review | The prod run of a 50-page export needs a signed-in prod account, so it waits on KR-1 |
+| KR-6 export | In review (#151) | |
 | KR-7 templates | In review | |
 | KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
 | KR-9 scan, name, public | Not started | The owner: the name (KR-B), approval of identity data, KS-6, and making the repository public |
@@ -46,6 +46,13 @@ the code departed from `design.md`.
   are at most 1 MB (a page is at most 1 MB) and are parsed in ~16 KB pieces;
   images at most 20 MB. The independent review showed the Markdown parser's
   tree costing ~1000× hostile input, enough to kill a Durable Object.
+- **KR-5: databases from CSV get no Status property.** A Notion database
+  arrives with its own columns; the default Status property and its options
+  that a new database gets would be a column Notion never had.
+- **KR-5: a row's content is matched to its CSV row by title.** Notion's CSV
+  carries no page id; rows of the same title take the row pages of that
+  title in name order. Row pages the CSV does not list become rows with no
+  values.
 - **KR-7: the chevron is on All pages' "New page", not on Home.** Home has
   no "New page" button since KP-10 (its first thing is the write field,
   which opens the composer); the sidebar's + and All pages' "New page" have
@@ -58,7 +65,7 @@ the code departed from `design.md`.
   everything under them; trashed sub-pages; the reverse side of a relation
   whose forward side is outside the template; links of a relation to a
   database outside the template (the property is copied one-way, empty);
-  rollup and formula properties (no route makes them yet); files of pages
+  rollup and formula properties (keeper-databases-plus KA-3 landed them after this was built; copying them is a follow-up); files of pages
   the caller cannot read (the reference stays). Comments, versions, grants,
   restrictions and favourites are not copied. Copied blocks get new ids.
 - **KR-7: a use is online only and not an outbox op.** It copies on the
