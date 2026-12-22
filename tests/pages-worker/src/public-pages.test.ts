@@ -183,7 +183,7 @@ describe("the public route", () => {
     const res = await visit(slug);
     const html = JSON.parse(res.text).data.html as string;
     expect(html).toContain("Prices");
-    expect(html).toContain("Not published");
+    expect(html).toMatch(/not published/i);
     expect(res.text).not.toContain("Row secret");
     expect((await visit(`${slug}/${dbId}`)).status).toBe(404);
     expect((await visit(`${slug}/${row}`)).status).toBe(404);
@@ -206,7 +206,7 @@ describe("KS-9 review", () => {
     const res = await visit(slug);
     expect(res.text).not.toContain("Restricted prices");
     expect(res.text).not.toContain("Restricted sibling");
-    expect(JSON.parse(res.text).data.html).toContain("Not published");
+    expect(JSON.parse(res.text).data.html).toMatch(/not published/i);
   });
 
   test("a guest holding full access cannot put a workspace page on the web", async () => {

@@ -190,13 +190,15 @@ the code departed from `design.md`.
     children, the breadcrumb within the tree, and `indexable`. A test
     checks that no org id, actor id, member, comment, or page outside the
     tree appears.
-- `blocksToHtml` (`packages/blocks/src/html.ts`, 16 tests):
-  - It escapes every piece of text and every attribute.
-  - Links keep only http, https and mailto, normalised by the URL parser.
-  - A page link inside the tree becomes `/s/<slug>/<pageId>`. Outside the
-    tree it reads "Page not published".
-  - A mention shows only "@". Files, audio and video render nothing.
-  - An inline database shows its title and "Not published".
+- `blocksToHtml` is keeper-release's renderer (`packages/blocks/src/html.ts`,
+  KR-6), written to this task's spec and landed first. It escapes every
+  text and attribute, and links keep only http, https and mailto. KS-9 adds
+  `anonymousMentions`, so a mention shows "@" without the member's name.
+  Public pages call it with:
+  - links to pages in the tree rewritten to `/s/<slug>/<pageId>`;
+  - "Page not published" in place of a page outside the tree;
+  - an inline database as "<title> (not published)";
+  - no links to Keeper files.
 - The edge (`apps/api-edge/src/public-pages-facade.ts`) answers these routes
   before any session is resolved.
   - Only the request id and traceparent are forwarded, never credentials or
