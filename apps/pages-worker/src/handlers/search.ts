@@ -8,6 +8,7 @@
 import type { BacklinksResponse, PublicSearchResult, SearchPagesResponse } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
 import { isPageAllowedForAgent } from "../agent-scope.js";
+import { atLeast, filterReadable, resolveAccess } from "../access.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
 import { toPublicPage } from "../present.js";
@@ -44,9 +45,12 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
     for (let round = 0; round < SEARCH_ROUNDS && results.length < SEARCH_PAGE_SIZE; round += 1) {
       const found = await repo.searchPages(orgId, match, SEARCH_CANDIDATES, offset);
       if (!found.ok) return unavailable(requestId);
+      // KS-4: only pages the caller may open.
+      const levels = await resolveAccess(bindings, actor, orgId, found.value.map((h) => h.page.id), requestId);
       let used = 0;
       for (const hit of found.value) {
         used += 1;
+        if (!atLeast(levels.get(hit.page.id) ?? "none", "view")) continue;
         if (rootPageId && !(await isPageAllowedForAgent(repo, orgId, actor, hit.page.id as Uuid))) continue;
         const block = await repo.firstBlockContaining(orgId, hit.page.id as Uuid, firstWord);
         results.push({
@@ -82,7 +86,7 @@ export async function handleBacklinks(ctx: RouteContext, pageId: Uuid): Promise<
     if (!listed.ok) return unavailable(requestId);
     const rootPageId = actor.agent?.rootPageId ?? null;
     const pages = [];
-    for (const p of listed.value) {
+    for (const p of await filterReadable(bindings, actor, orgId, listed.value, (x) => x.id, requestId)) {
       if (rootPageId && !(await isPageAllowedForAgent(repo, orgId, actor, p.id as Uuid))) continue;
       pages.push(toPublicPage(p, rootPageId));
     }

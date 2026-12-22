@@ -62,15 +62,21 @@ export interface WorkspaceAccess {
   member: boolean;
 }
 
-// One membership call and the policy decisions per (request, caller, org):
-// a handler that checks several pages pays for them once.
-const workspaceCache = new Map<string, Promise<WorkspaceAccess>>();
-const WORKSPACE_CACHE_MAX = 500;
+// One membership call and the policy decisions per (request, caller, org): a
+// handler that checks several pages pays for them once. Keyed by the bindings
+// object `requireBindings` makes for each request (never by a request id a
+// caller could repeat), so nothing is reused across requests.
+const workspaceCache = new WeakMap<PageRouteEnv, Map<string, Promise<WorkspaceAccess>>>();
 
 /** The caller's level in the workspace by its role, as the policy engine decides it. */
 export function workspaceAccess(bindings: PageRouteEnv, actor: ActorContext, orgId: Uuid, requestId: string): Promise<WorkspaceAccess> {
-  const key = `${requestId}\u0000${actor.subjectType}\u0000${actor.subjectId}\u0000${orgId}`;
-  const cached = workspaceCache.get(key);
+  const key = `${actor.subjectType}\u0000${actor.subjectId}\u0000${orgId}`;
+  let perRequest = workspaceCache.get(bindings);
+  if (!perRequest) {
+    perRequest = new Map();
+    workspaceCache.set(bindings, perRequest);
+  }
+  const cached = perRequest.get(key);
   if (cached) return cached;
   const computed = (async (): Promise<WorkspaceAccess> => {
     const context = await fetchAuthorizationContext(bindings.membership, actor.subjectId, actor.subjectType, orgId, requestId);
@@ -86,10 +92,9 @@ export function workspaceAccess(bindings: PageRouteEnv, actor: ActorContext, org
     const level: Level = allows[0] ? "full" : allows[1] ? "edit" : allows[2] ? "comment" : allows[3] ? "view" : "none";
     return { level, member: level !== "none" };
   })();
-  workspaceCache.set(key, computed);
-  if (workspaceCache.size > WORKSPACE_CACHE_MAX) workspaceCache.delete(workspaceCache.keys().next().value!);
+  perRequest.set(key, computed);
   // A failed call is not remembered.
-  computed.catch(() => workspaceCache.delete(key));
+  computed.catch(() => perRequest.delete(key));
   return computed;
 }
 

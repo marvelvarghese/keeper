@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KS1 — full-text search and backlinks | KS-1 (the index), KS-2 (the routes), KS-3 (app and MCP) in review | |
-| KS2 — one access function | | |
+| KS2 — one access function | KS-4 (the function) in review | |
 | KS3 — share, restrict and guests | | |
 | KS4 — publish to web | | |
 
@@ -70,10 +70,39 @@ the code departed from `design.md`.
 - **Not checked on stage yet:** a word typed a moment ago found by cmd-K
   (needs a signed-in browser).
 
+## KS-4 — as built
+
+- Migration `380_pages_sharing`: `kp_page_grants` (role CHECK view, comment,
+  edit, full; unique per page and principal), `kp_page_restrictions`,
+  `kp_public_links`.
+- `apps/pages-worker/src/access.ts`: `resolveAccess` walks every page's
+  chain in one statement (the ids as one JSON parameter) and decides in
+  `decideAccess`, tested as a table (inherit, restrict, nested restrict,
+  workspace grant capped by the member's level, guest by email, removed
+  member, unknown role). The workspace level comes from the policy engine,
+  asked once per request: purge → full, update → edit, comment → comment,
+  read → view.
+- `isAllowed` sends every page action through it: on a page, the caller's
+  level there; with no page, their workspace level. So every existing route
+  goes through the one function without a rewrite of each.
+- The tree, title search, All pages, favourites, recents, trash, search
+  and backlinks are filtered through it; a breadcrumb stops below the
+  nearest ancestor the caller cannot open.
+- `tests/pages-worker/src/access.test.ts` reads the router's page handler
+  tables and fails unless each table and method is called on a restricted
+  page and answers 404 to members it was not shared with.
+- With no grants every existing test passes; no route writes a grant yet
+  (KS-7). One test changed: it pinned which policy action each route asked,
+  and every route now asks for the caller's workspace level (four actions,
+  once per request).
+
 ## Departures from the design
 
 - **KS-2: access is the workspace role and the agent's page tree** until
   KS-4's one function; results are checked page by page against the tree.
+- **KS-4: GET /my-tasks is filtered** when it and this meet: KD-11 is not
+  on main yet.
+- **KS-4: migration 380.**
 - **KS-1: migration 370**, the next free number in tens.
 - **KS-1: an inline database block counts as a link** to its database page,
   so the database lists the page that shows it among its backlinks.

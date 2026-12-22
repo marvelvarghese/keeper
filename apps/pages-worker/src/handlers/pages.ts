@@ -8,6 +8,7 @@ import {
   trimBreadcrumbForAgent,
 } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
+import { atLeast, filterReadable, resolveAccess } from "../access.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId, parseFilePublicId, parsePagePublicId } from "../ids.js";
@@ -297,7 +298,7 @@ async function listLibrary(
     const last = rows[rows.length - 1];
     const cursor = listed.value.length > limit.value && last ? encodeKeyCursor(last.sortKey, last.id) : null;
     return Response.json(
-      { data: { pages: rows.map((p) => toPublicLibraryPage(p, confinedTo)) }, meta: { requestId, cursor } },
+      { data: { pages: (await filterReadable(bindings, actor, orgId, rows, (p) => p.id, requestId)).map((p) => toPublicLibraryPage(p, confinedTo)) }, meta: { requestId, cursor } },
       { status: 200, headers: { "content-type": "application/json" } },
     );
   });
@@ -348,7 +349,11 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
       if (!results.ok) return unavailable(requestId);
       return Response.json(
         {
-          data: { pages: results.value.map((p) => toPublicPage(p, actor.agent?.rootPageId)) },
+          data: {
+            pages: (await filterReadable(bindings, actor, orgId, results.value, (p) => p.id, requestId)).map((p) =>
+              toPublicPage(p, actor.agent?.rootPageId),
+            ),
+          },
           meta: { requestId, cursor: null },
         },
         { status: 200, headers: { "content-type": "application/json" } },
@@ -385,8 +390,10 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
 
     // The authorization round trip and the reads do not depend on each other;
     // the rows are simply discarded on a deny.
+    // KS-4: a parent's children need the parent readable, and each is kept
+    // only when the caller may open it.
     const [allowed, inScope, parentPage, children] = await Promise.all([
-      isAllowed(bindings, actor, orgId, "page.read", requestId),
+      isAllowed(bindings, actor, orgId, "page.read", requestId, parent ?? undefined),
       parent ? isPageAllowedForAgent(repo, orgId, actor, parent) : true,
       parent ? repo.getPage(orgId, parent) : null,
       repo.listChildren(orgId, parent, paging.value),
@@ -404,7 +411,11 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
       : null;
     return Response.json(
       {
-        data: { pages: children.value.items.map((p) => toPublicPage(p, actor.agent?.rootPageId)) },
+        data: {
+          pages: (await filterReadable(bindings, actor, orgId, children.value.items, (p) => p.id, requestId)).map((p) =>
+            toPublicPage(p, actor.agent?.rootPageId),
+          ),
+        },
         meta: { requestId, cursor },
       },
       { status: 200, headers: { "content-type": "application/json" } },
@@ -436,7 +447,15 @@ export async function handleGetPage(ctx: RouteContext, pageId: Uuid): Promise<Re
       await repo.touchRecent(orgId, actor.subjectId, pageId, new Date());
     }
 
-    const visibleCrumbs = trimBreadcrumbForAgent(actor, ancestors.value);
+    // KS-4: the breadcrumb stops below the nearest ancestor the caller cannot open.
+    const levels = await resolveAccess(bindings, actor, orgId, ancestors.value.map((c) => c.id), requestId);
+    const readable: typeof ancestors.value = [];
+    for (let i = ancestors.value.length - 1; i >= 0; i -= 1) {
+      const crumb = ancestors.value[i]!;
+      if (!atLeast(levels.get(crumb.id) ?? "none", "view")) break;
+      readable.unshift(crumb);
+    }
+    const visibleCrumbs = trimBreadcrumbForAgent(actor, readable);
     return successResponse(
       {
         page: toPublicPage(page.value, actor.agent?.rootPageId),

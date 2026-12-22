@@ -12,6 +12,7 @@ spec:
     - default/keeper/pages-worker-tests
     - default/keeper/contracts
     - tasks/KS-4.TaskContract.yaml
+    - specs/epics/keeper-sharing/**
   doneWhen:
     - a migration creates kp_page_grants, kp_page_restrictions and kp_public_links
     - resolveAccess walks every chain in one statement and passes a table test of inherit, restrict, nested restrict, workspace, guest and removed member

@@ -1,6 +1,7 @@
 import type { Uuid } from "@saas/db/ids";
 import { isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
+import { filterReadable } from "../access.js";
 import { successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
 import { decodeTimeCursor, encodeTimeCursor, parseLimit, parsePageParams } from "../pagination.js";
@@ -46,8 +47,10 @@ export async function handleListTrash(ctx: RouteContext): Promise<Response> {
     const cursor = trash.value.nextCursor
       ? encodeTimeCursor(trash.value.nextCursor.at, trash.value.nextCursor.id)
       : null;
+    // KS-4: only pages the caller may open.
+    const items = await filterReadable(bindings, actor, orgId, trash.value.items, (p) => p.id, requestId);
     return Response.json(
-      { data: { pages: trash.value.items.map((p) => toPublicPage(p, rootPageId)) }, meta: { requestId, cursor } },
+      { data: { pages: items.map((p) => toPublicPage(p, rootPageId)) }, meta: { requestId, cursor } },
       { status: 200, headers: { "content-type": "application/json" } },
     );
   });
@@ -68,8 +71,9 @@ export async function handleListFavorites(ctx: RouteContext): Promise<Response> 
     ]);
     if (!allowed) return denied(requestId);
     if (!favorites.ok) return unavailable(requestId);
+    const kept = await filterReadable(bindings, actor, orgId, favorites.value, (f) => f.page.id, requestId);
     return successResponse(
-      { favorites: favorites.value.map((f) => toPublicFavorite(f, rootPageId)) },
+      { favorites: kept.map((f) => toPublicFavorite(f, rootPageId)) },
       requestId,
     );
   });
@@ -157,8 +161,9 @@ export async function handleListRecents(ctx: RouteContext): Promise<Response> {
     ]);
     if (!allowed) return denied(requestId);
     if (!recents.ok) return unavailable(requestId);
+    const kept = await filterReadable(bindings, actor, orgId, recents.value, (r) => r.page.id, requestId);
     return successResponse(
-      { recents: recents.value.map((r) => toPublicRecent(r, rootPageId)) },
+      { recents: kept.map((r) => toPublicRecent(r, rootPageId)) },
       requestId,
     );
   });
