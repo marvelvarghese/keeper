@@ -165,7 +165,7 @@ export const BUTTONS_IN_SLASH_MENU = true;
  * ("today", "next friday", "2026-12-24") and "Date or reminder" off; the
  * deploy after turns them on.
  */
-export const DATE_MENTIONS_IN_MENUS = false;
+export const DATE_MENTIONS_IN_MENUS = true;
 
 const HIDDEN_SLASH_ITEMS = new Set(["audio", "heading_4", "heading_5", "heading_6"]);
 
