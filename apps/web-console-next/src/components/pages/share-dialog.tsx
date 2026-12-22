@@ -2,7 +2,7 @@
 
 // KS-8: "Share" in the page's top bar (keeper-sharing design §4). A 400px
 // popover with two tabs: Share (invite a member or an email at a role, and
-// the list of who has access and why) and Publish (KS-10 fills it).
+// the list of who has access and why) and Publish (KS-10: publish to web).
 //
 // The list's rows and which menu each one gets are src/lib/sharing.ts; this
 // file draws them and sends the changes (`client.pages.grant`, `revokeGrant`,
@@ -50,6 +50,7 @@ import {
   type WorkspaceValue,
 } from "@/lib/sharing";
 import { usePageAccess } from "./use-sharing";
+import { PublishPanel } from "./publish-panel";
 
 type Tab = "share" | "publish";
 
@@ -94,14 +95,18 @@ function ShareDialog({ page }: { page: PublicPage }) {
           </button>
         ))}
       </div>
-      {tab === "share" ? (
-        <ShareTab page={page} />
-      ) : (
-        // KS-10: Publish to web.
-        <p role="tabpanel" className="px-3 py-8 text-center text-sm text-faint">
-          Publish to web is coming
-        </p>
-      )}
+      {tab === "share" ? <ShareTab page={page} /> : <PublishTab page={page} />}
+    </div>
+  );
+}
+
+/** KS-10: Publish to web; the controls only for someone who may share (full access, a member). */
+function PublishTab({ page }: { page: PublicPage }) {
+  const { workspace, guest } = useFrame();
+  const access = usePageAccess(workspace.id, page.id);
+  return (
+    <div role="tabpanel" className="px-3">
+      <PublishPanel page={page} canPublish={access.data?.canShare === true && guest === null && page.kind === "page"} />
     </div>
   );
 }

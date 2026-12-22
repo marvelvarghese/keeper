@@ -6,9 +6,9 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KS1 — full-text search and backlinks | done: KS-1, KS-2, KS-3 merged (stage check pending) | #128, #132, #134 |
-| KS2 — one access function | KS-4 merged; KS-5 (room, agents, MCP) in review | #135 |
-| KS3 — share, restrict and guests | KS-7 merged; KS-8 in review | #139 |
-| KS4 — publish to web | | |
+| KS2 — one access function | done: KS-4, KS-5, KS-6 merged | #135, #136, #141 |
+| KS3 — share, restrict and guests | done: KS-7, KS-8 merged (stage guest check pending) | #139, #161 |
+| KS4 — publish to web | KS-9 merged; KS-10 in review (stage checks pending) | #160 |
 
 ## KS-1 — as built
 
@@ -167,6 +167,45 @@ the code departed from `design.md`.
 - `tests/mcp-worker` calls every tool that names a page, database or row
   on one outside access and gets not found. Each tool that names none is
   listed with why, and the test fails if a new tool is in neither list.
+
+## KS-10 — as built
+
+- `/s/[slug]` and `/s/[slug]/[pageId]`
+  (`apps/web-console-next/src/app/s/…`) are server components, rendered per
+  request (`force-dynamic`).
+  - They fetch the public route once per request (React `cache`), shared by
+    `generateMetadata` and the page.
+  - `generateMetadata` writes `<meta name="robots" content="noindex,
+    nofollow">` unless the owner allowed search engines, so a crawler reads
+    both the text and the robots choice in the first HTML.
+  - `components/public/public-page.tsx` renders the page: no sidebar; a 44px
+    top bar with the icon, title and breadcrumb within the published tree; a
+    preset cover; the escaped HTML; sub-pages as links.
+- The console reaches api-edge over a service binding and forwards the
+  visitor's `cf-connecting-ip`, never their cookies or token. The edge's
+  per-IP limit therefore counts visitors (`src/lib/public-page-server.ts`).
+- The Share dialog's Publish tab (`components/pages/publish-panel.tsx`):
+  - "Publish to web";
+  - once published, the address with Copy, "Allow search engines" (off by
+    default) and "Unpublish";
+  - read-only below full access.
+- Tests: `tests/web-console-next/src/public-page.test.ts` covers path
+  validation, links within the tree, robots, the headers sent to the edge,
+  the binding choice and the Publish tab's model. `next build` compiles both
+  routes as server-rendered.
+- **Departure: two service bindings, not one.** The console deploys from
+  one `wrangler.jsonc` for every environment (the deploy renames the Worker
+  and passes no `--env`), so it binds `keeper-api-edge-stage` and
+  `keeper-api-edge-prod` and each console picks its own at runtime.
+- **Checked on stage (2026-12-22), through the API only:** full-text search
+  answers with body snippets (keeper-stage MCP `search`).
+- **Not checked on stage yet (needs a signed-in browser, the user's step):**
+  - a published page opens signed out at `/s/<slug>` and answers 404 within
+    60 seconds of unpublishing;
+  - the robots meta follows "Allow search engines";
+  - the edge sees the visitor's address through the binding;
+  - parity rows 28–33 (share, restrict, publish, full-text search,
+    backlinks, cmd-K) in the app.
 
 ## KS-9 — as built
 
