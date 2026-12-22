@@ -1144,6 +1144,10 @@ describe("@saas/mcp-worker", () => {
       move_page: { pageId: HIDDEN, parentId: SAMPLE_PAGE.id },
       trash_page: { pageId: HIDDEN },
       share_page: { pageId: HIDDEN, email: "guest@example.com", role: "view" },
+      // Added since KS-5 by other epics (KA, KR); held to the same rule here.
+      aggregate_database: { databaseId: HIDDEN },
+      export_page: { pageId: HIDDEN, format: "markdown" },
+      create_from_template: { templateId: HIDDEN },
     };
     it("every tool is either called here on a hidden page or named with why it names none", () => {
       for (const name of ALL_TOOL_NAMES) {
