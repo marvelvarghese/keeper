@@ -53,6 +53,7 @@ import type { PublicPageVersion } from "@saas/contracts/pages";
 import type { VersionPreviewProps } from "@/components/editor/version-preview";
 import { versionTime } from "@/lib/history";
 import { DatabaseView } from "@/components/databases/database-view";
+import { RowProperties } from "@/components/databases/row-peek";
 import type { Present } from "@/lib/room-sync";
 
 const VersionPreview = dynamic<VersionPreviewProps>(() => import("@/components/editor/version-preview"), {
@@ -401,6 +402,9 @@ function LoadedPage({
               confirmLabel="Restore"
               onConfirm={restorePreview}
             />
+            {page.kind === "row" && page.databaseId ? (
+              <RowProperties orgId={workspace.id} databaseId={page.databaseId} rowId={page.id} title={page.title} editable={editable} className="mb-6 border-b border-border pb-4" />
+            ) : null}
             {isDatabase ? (
               <DatabaseView orgId={workspace.id} slug={workspace.slug} databaseId={page.id} editable={editable} />
             ) : null}

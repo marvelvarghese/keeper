@@ -105,6 +105,33 @@ export function useQueryRows(
   });
 }
 
+/**
+ * KD-9: one row, for its peek and its own page. Taken from a view already
+ * read when it is there; else found by asking for rows with its title (the
+ * query has no filter by id). Kept under the rows' key, so edits reach it.
+ */
+export function useRow(orgId: string, databaseId: string | null, rowId: string, title: string) {
+  const { client } = useSession();
+  const qc = useQueryClient();
+  return useQuery<RowPages>({
+    queryKey: [...dbKeys.allRows(orgId, databaseId ?? "none"), "row", rowId],
+    enabled: databaseId !== null,
+    staleTime: 10_000,
+    queryFn: async () => {
+      const wrap = (row: PublicRow | undefined): RowPages => ({ pages: [{ rows: row ? [row] : [], nextCursor: null }], pageParams: [undefined] });
+      for (const [, data] of qc.getQueriesData<RowPages>({ queryKey: dbKeys.allRows(orgId, databaseId!) })) {
+        const found = data?.pages?.flatMap((p) => p.rows).find((r) => r.id === rowId);
+        if (found) return wrap(found);
+      }
+      const res = await client.databases.query(orgId, databaseId!, {
+        filter: { and: [{ property: "title", op: "equals", value: title }] },
+        limit: PAGE_SIZE,
+      });
+      return wrap(res.rows.find((r) => r.id === rowId));
+    },
+  });
+}
+
 function message(error: unknown, fallback: string): string {
   return error instanceof KeeperError && error.status === 422 && error.message ? error.message : fallback;
 }

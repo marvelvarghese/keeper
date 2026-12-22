@@ -3,12 +3,14 @@
 // KD-5/KD-6: a database page's body — the view bar, then the view.
 
 import * as React from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMembers } from "@/lib/use-members";
 import { TableView } from "./table-view";
 import { ViewBar } from "./view-bar";
 import { BoardView } from "./board-view";
 import { ListView } from "./list-view";
 import { CalendarView } from "./calendar-view";
+import { RowPeek } from "./row-peek";
 import { useDatabase, useDatabaseActions, useRows } from "./use-database";
 
 export interface DatabaseViewProps {
@@ -39,6 +41,24 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
   const total = rowsQ.data?.pages[0]?.total;
   const loadMore = React.useCallback(() => void rowsQ.fetchNextPage(), [rowsQ]);
 
+  // KD-9: the open row, in the address so it survives a reload and can be shared.
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const peek = search.get("peek");
+  const setPeek = React.useCallback(
+    (rowId: string | null) => {
+      const params = new URLSearchParams(search.toString());
+      if (rowId) params.set("peek", rowId);
+      else params.delete("peek");
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    },
+    [router, pathname, search],
+  );
+  const openRow = React.useCallback((rowId: string) => setPeek(rowId), [setPeek]);
+  const closePeek = React.useCallback(() => setPeek(null), [setPeek]);
+
   if (db.isError) return <p className="text-sm text-faint">Couldn&apos;t load this database.</p>;
   if (!database || !view) return <p className="text-sm text-faint">Loading…</p>;
 
@@ -55,7 +75,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
         actions={actions}
       />
       {view.type === "calendar" ? (
-        <CalendarView orgId={orgId} slug={slug} database={database} view={view} editable={editable} actions={actions} />
+        <CalendarView orgId={orgId} slug={slug} database={database} view={view} editable={editable} actions={actions} onOpenRow={openRow} />
       ) : view.type === "board" ? (
         <BoardView
           slug={slug}
@@ -69,6 +89,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
           editable={editable}
           people={people}
           actions={actions}
+          onOpenRow={openRow}
         />
       ) : view.type === "list" ? (
         <ListView
@@ -83,6 +104,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
           editable={editable}
           people={people}
           actions={actions}
+          onOpenRow={openRow}
         />
       ) : (
         <TableView
@@ -100,8 +122,12 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
           people={people}
           members={members}
           actions={actions}
+          onOpenRow={openRow}
         />
       )}
+      {peek && /^pg_[0-9a-f]{32}$/.test(peek) ? (
+        <RowPeek orgId={orgId} slug={slug} databaseId={databaseId} rowId={peek} editable={editable} onClose={closePeek} />
+      ) : null}
     </section>
   );
 }
