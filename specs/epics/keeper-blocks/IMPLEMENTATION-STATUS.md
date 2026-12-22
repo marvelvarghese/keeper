@@ -168,6 +168,7 @@ the code departed from `design.md`.
 - Shipped in two deploys: this one with "Synced block" and the paste off
   (`SYNCED_BLOCKS_IN_SLASH_MENU`).
 
+- **Second deploy:** "Synced block" and pasting a copied one turned on once #145 was live on stage and prod.
 ## KB-5 — as built
 
 - `embed` (props `url`, `provider`, `embedUrl`, `height` (0 = the

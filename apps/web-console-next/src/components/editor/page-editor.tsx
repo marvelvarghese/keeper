@@ -149,7 +149,7 @@ export const EQUATIONS_IN_SLASH_MENU = false;
  * KB-4: synced blocks ship to both schemas first, with "Synced block" and
  * pasting a copied one off; the deploy after turns them on.
  */
-export const SYNCED_BLOCKS_IN_SLASH_MENU = false;
+export const SYNCED_BLOCKS_IN_SLASH_MENU = true;
 
 /**
  * KB-5: embeds ship to both schemas first, with "Embed" in the slash menu and
