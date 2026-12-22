@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS kp_automation_runs (
   status           TEXT NOT NULL,
   attempts         INTEGER NOT NULL DEFAULT 0,
   done_actions     INTEGER NOT NULL DEFAULT 0,
+  done_rows        TEXT,
   next_attempt_at  TEXT NOT NULL,
   started_at       TEXT,
   trigger_snapshot TEXT NOT NULL,
@@ -50,11 +51,15 @@ CREATE TABLE IF NOT EXISTS kp_automation_runs (
 
 -- column kp_automation_runs.id: arn_ and 32 hex.
 -- column kp_automation_runs.status: queued, running, succeeded, failed or skipped.
--- column kp_automation_runs.done_actions: how many actions finished, so a retry starts at the one that failed.
+-- column kp_automation_runs.done_actions: how many actions finished, so a retry starts at the one that failed. -1 while it runs once its automation has other actions.
+-- column kp_automation_runs.done_rows: JSON list of the rows the action under way has set, when it sets several.
 -- column kp_automation_runs.trigger_snapshot: JSON of who changed what, with old and new values.
 
 CREATE INDEX IF NOT EXISTS kp_automation_runs_due_idx
   ON kp_automation_runs (org_id, status, next_attempt_at);
+
+CREATE INDEX IF NOT EXISTS kp_automation_runs_age_idx
+  ON kp_automation_runs (org_id, created_at);
 
 CREATE INDEX IF NOT EXISTS kp_automation_runs_log_idx
   ON kp_automation_runs (automation_id, created_at DESC, id DESC);

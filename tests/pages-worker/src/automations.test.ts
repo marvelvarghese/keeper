@@ -1,7 +1,11 @@
 import { localDate } from "@saas/contracts/actions";
-import { FAILURES_TO_DISABLE } from "@saas/db/databases";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createAutomationsRepository, FAILURES_TO_DISABLE } from "@saas/db/databases";
+import { becomes } from "@pages-worker/automations/match";
+import { metered } from "@pages-worker/automations/meter";
+import { compileQuery } from "@pages-worker/databases/query";
 import { runDueAutomations } from "@pages-worker/automations/run";
-import { WorkspaceScheduler, type SchedulerState } from "@pages-worker/scheduler";
+import { WorkspaceScheduler, wakeOverdue, type SchedulerState } from "@pages-worker/scheduler";
 import { BUILDER, ORG_A, OWNER, OWNER_KEY, READ_KEY, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness";
 
 // keeper-automation KU-4: automations on the real schema. A change to a row
@@ -422,5 +426,233 @@ describe("routes", () => {
     const other = (await world.call("POST", "/pages", { body: { kind: "database", title: "Other" } })).body.data.page.id as string;
     expect((await world.call("DELETE", `/databases/${other}/automations/${id}`)).status).toBe(404);
     expect((await world.call("GET", `/databases/${other}/automations/${id}/runs`)).status).toBe(404);
+  });
+});
+
+describe("after the review", () => {
+  const changed = (to?: unknown, propertyId = status) => [{ type: "property.changed", propertyId, ...(to === undefined ? {} : { to }) }];
+  const database = async (title: string) => (await world.call("POST", "/pages", { body: { kind: "database", title } })).body.data.page.id as string;
+  const list = async () => (await world.call("GET", `/databases/${db}/automations`)).body.data.automations as Array<{ id: string; enabled: boolean; disabledReason: string | null; author: string }>;
+
+  test("a long text condition is no LIKE pattern, which D1 refuses over 50 bytes, failing everyone's edits", async () => {
+    const long = "A sentence of more than fifty bytes, with 100% of its_odd \\ characters.";
+    for (const op of ["contains", "does_not_contain", "starts_with"]) {
+      for (const p of [{ id: "p", publicId: "p", type: "text" as const }, undefined]) {
+        expect(compileQuery({ and: [{ property: p ? "p" : "title", op, value: long }] }, undefined, p ? [p] : [], 0).where).not.toMatch(/LIKE/);
+      }
+    }
+    const note = (await property("Note", "text")).id;
+    await automation({ name: "has", conditions: { and: [{ property: note, op: "contains", value: long.slice(3).toUpperCase() }] }, actions: [EVENT] });
+    await automation({ name: "starts", conditions: { and: [{ property: "title", op: "starts_with", value: long.toLowerCase() }] }, actions: [EVENT] });
+    await automation({ name: "has not", conditions: { and: [{ property: note, op: "does_not_contain", value: long }] }, actions: [EVENT] });
+    await row(`${long} And more.`, { [note]: `So: ${long}` });
+    expect(runs()).toHaveLength(2);
+    await row("Other", { [note]: "short" });
+    expect(runs()).toHaveLength(3);
+  });
+
+  test("a check or a lookup that fails is a failure, not a success that told nobody", async () => {
+    await automation({ actions: [{ type: "notify", to: { userIds: [VIEWER.subjectId] }, message: "Hi" }] });
+    await row("One");
+    const env = world.env as unknown as Record<string, { fetch: (u: string, i: RequestInit) => Promise<Response> }>;
+    const members = env.MEMBERSHIP_WORKER!;
+    env.MEMBERSHIP_WORKER = { fetch: async (u, i) => (String(i?.body ?? "").includes(VIEWER.subjectId) ? new Response("{}", { status: 503 }) : members.fetch(u, i)) };
+    await drain();
+    expect(runs()[0]).toMatchObject({ status: "queued", error: "Notify: Keeper could not check who may open the row" });
+    env.MEMBERSHIP_WORKER = members;
+    const identity = env.IDENTITY_WORKER!;
+    let asked = 0;
+    // The first question is who the author is; the second, whom to write to.
+    env.IDENTITY_WORKER = { fetch: async (u, i) => ((asked += 1) > 1 ? new Response("{}", { status: 503 }) : identity.fetch(u, i)) };
+    await drain(new Date(Date.now() + 60_000));
+    expect(runs()[0]).toMatchObject({ status: "queued", error: "Notify: the people to tell could not be looked up" });
+    expect([count("kp_inbox_items"), sent.length]).toEqual([0, 0]);
+    env.IDENTITY_WORKER = identity;
+    await drain(new Date(Date.now() + 3_600_000));
+    expect([runs()[0]!.status, count("kp_inbox_items"), sent.length]).toEqual(["succeeded", 1, 1]);
+  });
+
+  test("related rows the author can no longer write to are a failure", async () => {
+    const other = await database("Projects");
+    const flag = (await property("Flag", "checkbox", {}, other)).id;
+    const rel = (await property("Project", "relation", { config: { targetDatabaseId: other } })).id;
+    await automation({ triggers: changed(done), actions: [{ type: "set_values", through: rel, values: { [flag]: true } }] }, BUILDER);
+    const a = await row("A", { [rel]: [await row("P1", {}, OWNER, other)] });
+    expect((await world.call("PUT", `/pages/${other}/restriction`)).status).toBe(200);
+    await finish(a);
+    await drain();
+    expect(runs()[0]).toMatchObject({ status: "queued", error: "Set values: the author can't edit the related database, or it is gone" });
+  });
+
+  test("a key's automation stops when the key expires", async () => {
+    const sp = OWNER_KEY.subjectId.slice(3).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+    world.database.db.exec(`PRAGMA foreign_keys = OFF`);
+    world.database.db
+      .prepare(`INSERT INTO identity_api_keys (id, service_principal_id, org_id, key_prefix, key_hash, expires_at, created_by) VALUES ('k1', ?, ?, 'sk_x', 'h', ?, 'u')`)
+      .run(sp, ORG_A, new Date(Date.now() + 86_400_000).toISOString());
+    // It isn't a person, and may still name whoever sets it off.
+    const by = (await property("By", "person")).id;
+    await automation({ actions: [{ type: "set_values", values: { [by]: "@trigger.actor" } }] }, OWNER_KEY);
+    const one = await row("One");
+    await drain();
+    expect(runs()[0]!.status).toBe("succeeded");
+    expect((await valuesOf(db)).find((r) => r.id === one)!.values[by]).toEqual([OWNER.subjectId]);
+    world.database.db.prepare(`UPDATE identity_api_keys SET expires_at = ?`).run(new Date(Date.now() - 1000).toISOString());
+    await row("Two");
+    await drain();
+    expect(runs().map((r) => r.status).sort()).toEqual(["skipped", "succeeded"]);
+    expect((await list())[0]).toMatchObject({ enabled: false, disabledReason: "author_lost_access" });
+  });
+
+  test("an alarm stops at its calls, between rows, and the next goes on: no attempt used, no row set twice", async () => {
+    const other = await database("Projects");
+    const flag = (await property("Flag", "checkbox", {}, other)).id;
+    const rel = (await property("Project", "relation", { config: { targetDatabaseId: other } })).id;
+    const rows = [];
+    for (let i = 0; i < 6; i += 1) rows.push(await row(`P${i}`, {}, OWNER, other));
+    await automation({ triggers: changed(done), actions: [{ type: "set_values", through: rel, values: { [flag]: true } }, EVENT] });
+    await finish(await row("A", { [rel]: rows }));
+    const updates = () => sql(`SELECT id FROM events_event_log WHERE type = 'database.row.updated' AND subject_id IN (SELECT id FROM kp_pages WHERE database_id = ?)`, pageUuid(other)).length;
+    const before = updates();
+    let alarms = 0;
+    const calls: number[] = [];
+    while (runs()[0]!.status !== "succeeded" && alarms < 20) {
+      const meter = metered(world.env, 90);
+      const { next } = await runDueAutomations(world.env, ORG_A, new Date(), meter);
+      calls.push(meter.used());
+      alarms += 1;
+      if (runs()[0]!.status !== "succeeded") expect(Date.parse(next!)).toBeLessThanOrEqual(Date.now());
+    }
+    expect(alarms).toBeGreaterThan(1);
+    expect(Math.max(...calls)).toBeLessThan(150);
+    expect(runs()[0]).toMatchObject({ status: "succeeded", attempts: 1, done_actions: 2 });
+    expect((await valuesOf(other)).every((r) => r.values[flag] === true)).toBe(true);
+    expect(updates() - before).toBe(6);
+    expect(sql(`SELECT id FROM events_event_log WHERE type = 'automation.fired'`)).toHaveLength(1);
+  });
+
+  test("actions changed while a run is under way stop it; it never skips into the new ones", async () => {
+    const note = (await property("Note", "text")).id;
+    const id = await automation({ actions: [EVENT, { type: "notify", to: { userIds: [VIEWER.subjectId] }, message: "Hi" }] });
+    await row("One");
+    const env = world.env as unknown as Record<string, { fetch: (u: string, i: RequestInit) => Promise<Response> }>;
+    env.NOTIFICATIONS_WORKER = {
+      fetch: async () => {
+        expect((await world.call("PATCH", `/databases/${db}/automations/${id}`, { body: { actions: [{ type: "set_values", values: { [note]: "new" } }] } })).status).toBe(200);
+        return new Response("{}", { status: 503 });
+      },
+    };
+    await drain();
+    expect(runs()[0]).toMatchObject({ status: "skipped", error: "The automation was changed", done_actions: 0 });
+    expect((await world.call("POST", `/databases/${db}/automations/${id}/runs/${runs()[0]!.id}/retry`)).status).toBe(202);
+    await drain();
+    expect(runs()[0]!.status).toBe("succeeded");
+    expect((await valuesOf(db))[0]!.values[note]).toBe("new");
+  });
+
+  test("an author whose access is a share to their email keeps it when it runs", async () => {
+    expect((await world.call("PUT", `/pages/${db}/grants`, { body: { principal: { email: "vi@example.com" }, role: "edit" } })).status).toBeLessThan(300);
+    const made = await world.call("POST", `/databases/${db}/automations`, { actor: VIEWER, headers: { "x-actor-email": "vi@example.com" }, body: { name: "x", triggers: [{ type: "row.created" }], actions: [EVENT] } });
+    expect(made.status).toBe(201);
+    await row("One");
+    await drain();
+    expect(runs().map((r) => [r.status, r.error])).toEqual([["succeeded", null]]);
+  });
+
+  test("a two-way relation changes at both ends", async () => {
+    const other = await database("Projects");
+    const made = await world.call("POST", `/databases/${db}/properties`, { body: { name: "Project", type: "relation", config: { targetDatabaseId: other, twoWay: true, reverseName: "Tasks" } } });
+    const [mine, theirs] = [made.body.data.property.id, made.body.data.reverseProperty.id] as [string, string];
+    await automation({ triggers: changed(undefined, mine), actions: [EVENT] });
+    const [a, b] = [await row("A"), await row("B")];
+    const p = await row("P", {}, OWNER, other);
+    expect((await world.call("POST", `/pages/${p}/relations/${theirs}`, { body: { add: [a, b] } })).status).toBe(200);
+    expect(runs().map((r) => r.row_id).sort()).toEqual([pageUuid(a), pageUuid(b)].sort());
+    // Written again with one more: only that one changed.
+    const c = await row("C");
+    expect((await world.call("PATCH", `/pages/${p}/values`, { body: { [theirs]: [a, b, c] } })).status).toBe(200);
+    expect(runs().filter((r) => r.row_id === pageUuid(c))).toHaveLength(1);
+    expect(runs()).toHaveLength(3);
+    await row("P2", { [theirs]: [a] }, OWNER, other);
+    expect(runs()).toHaveLength(4);
+  });
+
+  test("losing access turns off only what still runs as that author", async () => {
+    const id = await automation({ actions: [EVENT] });
+    const repo = createAutomationsRepository(createSqlExecutor(world.env.PLATFORM_DB!));
+    await row("One");
+    expect(await repo.disable(ORG_A, id, "author_lost_access", new Date().toISOString(), BUILDER.subjectId)).toBe(false);
+    expect([(await list())[0]!.enabled, runs()[0]!.status]).toEqual([true, "queued"]);
+    expect(await repo.disable(ORG_A, id, "author_lost_access", new Date().toISOString(), OWNER.subjectId)).toBe(true);
+    expect(runs()[0]!.status).toBe("skipped");
+  });
+
+  test("runs that only ever kill their worker count too", async () => {
+    await automation({ actions: [EVENT] });
+    for (let i = 0; i < FAILURES_TO_DISABLE; i += 1) await row(`Row ${i}`);
+    world.database.db.exec(`UPDATE kp_automation_runs SET status = 'running', attempts = 4, started_at = '2020-01-01T00:00:00.000Z'`);
+    await drain();
+    expect((await list())[0]).toMatchObject({ enabled: false, disabledReason: "repeated_failures" });
+  });
+
+  test("old runs are found by their age, not by reading every finished one", () => {
+    const plan = sql<{ detail: string }>(
+      `EXPLAIN QUERY PLAN DELETE FROM kp_automation_runs WHERE org_id = 'x' AND created_at < 'y' AND +status IN ('succeeded', 'failed', 'skipped')`,
+    );
+    expect(plan.map((p) => p.detail).join(" ")).toMatch(/kp_automation_runs_age_idx \(org_id=\? AND created_at<\?\)/);
+  });
+
+  test("becoming a value means not having had it", async () => {
+    expect(becomes(null, false, false)).toBe(false);
+    expect(becomes(true, null, false)).toBe(true);
+    expect(becomes({ start: "2026-12-01" }, { start: "2026-12-01", end: "2026-12-05" }, { start: "2026-12-01" })).toBe(false);
+    expect(becomes({ start: "2026-11-01" }, { start: "2026-12-01" }, { start: "2026-12-01" })).toBe(true);
+    const mail = (await property("Mail", "email")).id;
+    await automation({ triggers: changed(" a@b.co ", mail), actions: [EVENT] });
+    await row("One", { [mail]: "a@b.co" });
+    expect(runs()).toHaveLength(1);
+  });
+
+  test("an automation turned off by a deleted property says so in the events", async () => {
+    const points = (await property("Points", "number")).id;
+    await automation({ actions: [{ type: "set_values", values: { [points]: 1 } }] });
+    expect((await world.call("DELETE", `/databases/${db}/properties/${points}`)).status).toBe(200);
+    const events = sql<{ payload: string }>(`SELECT payload FROM events_event_log WHERE type = 'automation.disabled'`);
+    expect(events.map((e) => (JSON.parse(e.payload) as { reason: string }).reason)).toEqual(["property_changed"]);
+  });
+
+  test("conditions are read here as they are compiled, and the whole keeps to its size", async () => {
+    const sum = (await property("Sum", "formula", { config: { source: "1 + 1" } })).id;
+    const make = (conditions: unknown) => world.call("POST", `/databases/${db}/automations`, { body: { name: "x", triggers: [{ type: "row.created" }], conditions, actions: [EVENT] } });
+    expect((await make({ and: [{ property: "title", and: [{ property: sum, op: ">", value: 1 }] }] })).status).toBe(422);
+    expect((await make({ and: [{ property: "title", op: "is_empty" }], or: 5 })).status).toBeLessThan(500);
+
+    const note = (await property("Note", "text")).id;
+    const words = "w".repeat(900);
+    const id = await automation({ actions: Array.from({ length: 10 }, () => ({ type: "notify", to: { userIds: [VIEWER.subjectId] }, message: words })) });
+    const conditions = { and: Array.from({ length: 18 }, () => ({ property: note, op: "contains", value: "x".repeat(480) })) };
+    expect((await world.call("PATCH", `/databases/${db}/automations/${id}`, { body: { conditions } })).status).toBe(422);
+  });
+
+  test("a lost wake is made up for: at once in a minute, and daily", async () => {
+    const store = new Map<string, unknown>();
+    const alarms: number[] = [];
+    const state: SchedulerState = {
+      storage: { get: async <T>(k: string) => store.get(k) as T | undefined, put: async (k, v) => void store.set(k, v), setAlarm: async (when) => void alarms.push(Number(when)), deleteAlarm: async () => undefined },
+    };
+    const scheduler = new WorkspaceScheduler(state, world.env);
+    world.database.db.exec(`ALTER TABLE kp_reminders RENAME TO kp_reminders_away`);
+    const res = await scheduler.fetch(new Request("https://scheduler.internal/schedule", { method: "POST", body: JSON.stringify({ orgId: ORG_A }) }));
+    world.database.db.exec(`ALTER TABLE kp_reminders_away RENAME TO kp_reminders`);
+    expect(res.status).toBe(204);
+    expect(alarms[0]! - Date.now()).toBeGreaterThan(50_000);
+
+    await automation({ actions: [EVENT] });
+    await row("One");
+    const woken: string[] = [];
+    (world.env as unknown as Record<string, unknown>).SCHEDULER = { idFromName: (n: string) => n, get: (n: string) => ({ fetch: async () => (woken.push(n), new Response(null, { status: 204 })) }) };
+    expect(await wakeOverdue(world.env, new Date())).toBe(0);
+    expect(await wakeOverdue(world.env, new Date(Date.now() + 2 * 3_600_000))).toBe(1);
+    expect(woken).toEqual([ORG_A]);
   });
 });

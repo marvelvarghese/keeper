@@ -13,9 +13,10 @@
 
 import type { Uuid } from "@saas/db/ids";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createAutomationsRepository } from "@saas/db/databases";
+import { createAutomationsRepository, workspacesWithOverdueRuns } from "@saas/db/databases";
 import { createRemindersRepository } from "@saas/db/pages";
 import type { Env } from "./env.js";
+import { metered } from "./automations/meter.js";
 import { runDueAutomations } from "./automations/run.js";
 import { sendDueReminders } from "./reminders.js";
 
@@ -63,7 +64,13 @@ export class WorkspaceScheduler {
     }
     if (typeof orgId !== "string" || !/^[0-9a-f-]{36}$/.test(orgId)) return new Response("Bad request", { status: 400 });
     await this.state.storage.put(ORG_KEY, orgId);
-    await this.rearm(orgId as Uuid);
+    try {
+      await this.rearm(orgId as Uuid);
+    } catch (err) {
+      // What is due could not be read. An earlier wake may have left it to this one, so look again in a minute.
+      console.warn(JSON.stringify({ msg: "scheduler wake failed", error: err instanceof Error ? err.message : String(err) }));
+      await this.state.storage.setAlarm(Date.now() + FAILED_DELAY_MS);
+    }
     return new Response(null, { status: 204 });
   }
 
@@ -73,12 +80,18 @@ export class WorkspaceScheduler {
     // One kind of work failing must not keep the other from its turn, and a
     // failure waits a minute: what was due still is, and is tried again then.
     let failed = false;
-    for (const work of [sendDueReminders, runDueAutomations]) {
+    // Both draw on what one invocation may call.
+    const meter = metered(this.env);
+    const work = {
+      reminders: () => sendDueReminders(meter.env, orgId as Uuid, new Date()),
+      automations: () => runDueAutomations(meter.env, orgId as Uuid, new Date(), meter),
+    };
+    for (const [name, run] of Object.entries(work)) {
       try {
-        await work(this.env, orgId as Uuid, new Date());
+        await run();
       } catch (err) {
         failed = true;
-        console.warn(JSON.stringify({ msg: "scheduler alarm failed", work: work.name, error: err instanceof Error ? err.message : String(err) }));
+        console.warn(JSON.stringify({ msg: "scheduler alarm failed", work: name, error: err instanceof Error ? err.message : String(err) }));
       }
     }
     // This throwing is the platform's to retry.
@@ -103,6 +116,17 @@ export class WorkspaceScheduler {
       await executor.dispose();
     }
   }
+}
+
+/** A run this long overdue has lost its wake. */
+const OVERDUE_MS = 60 * 60_000;
+
+/** The daily net under the wakes: workspaces whose runs are overdue are woken again. Returns how many. */
+export async function wakeOverdue(env: Env, now: Date): Promise<number> {
+  if (!env.PLATFORM_DB) return 0;
+  const orgs = await workspacesWithOverdueRuns(createSqlExecutor(env.PLATFORM_DB), new Date(now.getTime() - OVERDUE_MS).toISOString(), 200);
+  for (const orgId of orgs) await wakeScheduler(env, orgId as Uuid);
+  return orgs.length;
 }
 
 /** Tell the workspace's scheduler its reminders or its run queue changed. Never throws. */

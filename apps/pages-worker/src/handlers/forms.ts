@@ -28,7 +28,7 @@ import { checkValue, createDatabasesRepository, type DbProperty, type DbView, ty
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
 import { requireBindings, type ActorContext } from "../authz.js";
-import { matchAutomations, runsQueued } from "../automations/match.js";
+import { matchAutomations, matchLinked, runsQueued, type LinkChange } from "../automations/match.js";
 import { recomputeAfter } from "../databases/compute.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -245,6 +245,7 @@ async function submit(
 
   const rowId = crypto.randomUUID() as Uuid;
   const linkStatements: SqlStatement[] = [];
+  const linked: LinkChange[] = [];
   if (!link && read.links.length > 0) {
     const bindings = requireBindings(ctx.env, ctx.requestId);
     if (bindings instanceof Response) return bindings;
@@ -252,6 +253,7 @@ async function submit(
       const plan = await planLinks(ctx, bindings, repo, executor, l.property, rowId, { replace: l.ids });
       if (plan instanceof Response) return plan;
       linkStatements.push(...plan.statements);
+      linked.push(plan.linked);
     }
   }
 
@@ -280,7 +282,7 @@ async function submit(
     const all = await createDatabasesRepository(executor).listProperties(ctx.orgId, database.id);
     if (!all.ok) return unavailable(ctx.requestId);
     const event = { databaseId: database.id, rowId, created: true, changes: changedValues(undefined, read.writes), relinked: read.links.map((l) => l.property.id), actor: by };
-    runs = await matchAutomations(executor, ctx, event, all.value);
+    runs = [...(await matchAutomations(executor, ctx, event, all.value)), ...(await matchLinked(executor, ctx, linked, by))];
   } catch {
     return unavailable(ctx.requestId);
   }

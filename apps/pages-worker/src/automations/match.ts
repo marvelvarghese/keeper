@@ -7,7 +7,7 @@
 import type { AutomationTrigger } from "@saas/contracts/automations";
 import type { PropertyValue } from "@saas/contracts/databases";
 import type { SqlExecutor, SqlStatement } from "@saas/db/d1";
-import { createAutomationsRepository, QUEUE_RUN_FIXED, queueRunStatement, type DbProperty, type TriggerSnapshot } from "@saas/db/databases";
+import { createAutomationsRepository, createDatabasesRepository, QUEUE_RUN_FIXED, queueRunStatement, type DbProperty, type TriggerSnapshot } from "@saas/db/databases";
 import { effectiveActorId } from "../agent-scope.js";
 import { compileQuery, InvalidFilter } from "../databases/query.js";
 import { queryPropertiesOf } from "../databases/query-properties.js";
@@ -27,22 +27,31 @@ export interface RowEvent {
   actor?: string;
 }
 
+/** Links that changed, seen from the other end: its database, its own property (null when the relation is one-way) and its rows. */
+export interface LinkChange {
+  databaseId: string;
+  propertyId: string | null;
+  rowIds: readonly string[];
+}
+
 const SNAPSHOT_TEXT_MAX = 500;
 
 function short(v: PropertyValue): PropertyValue {
   return typeof v === "string" && v.length > SNAPSHOT_TEXT_MAX ? `${v.slice(0, SNAPSHOT_TEXT_MAX - 1)}…` : v;
 }
 
-/** Whether a change ends at `to`. A list holds what `to` lists, and did not before. */
+/** Whether a value is what a trigger names: nothing, unchecked (which a box never set is too), all a list asks for, a date's start. */
+function is(v: PropertyValue, to: PropertyValue): boolean {
+  if (to === null) return v === null || (Array.isArray(v) && v.length === 0);
+  if (to === false) return v !== true;
+  if (Array.isArray(to)) return Array.isArray(v) && to.every((x) => v.includes(x));
+  if (typeof to === "object") return typeof v === "object" && v !== null && !Array.isArray(v) && v.start === to.start;
+  return v === to;
+}
+
+/** Whether a change ends at `to`, and did not start there. */
 export function becomes(from: PropertyValue, now: PropertyValue, to: PropertyValue): boolean {
-  if (to === null) return now === null || (Array.isArray(now) && now.length === 0);
-  if (to === false) return now !== true;
-  if (Array.isArray(to)) {
-    const holds = (v: PropertyValue) => Array.isArray(v) && to.every((x) => v.includes(x));
-    return holds(now) && !holds(from);
-  }
-  if (typeof to === "object") return typeof now === "object" && now !== null && !Array.isArray(now) && now.start === to.start;
-  return now === to;
+  return is(now, to) && !is(from, to);
 }
 
 export function sets(trigger: AutomationTrigger, event: RowEvent): boolean {
@@ -61,13 +70,38 @@ export function sets(trigger: AutomationTrigger, event: RowEvent): boolean {
 export async function matchAutomations(executor: SqlExecutor, ctx: RouteContext, event: RowEvent, properties: readonly DbProperty[]): Promise<SqlStatement[]> {
   if (ctx.origin === "automation") return [];
   if (!event.created && event.changes.length === 0 && (event.relinked ?? []).length === 0) return [];
+  return queueRuns(executor, ctx, event, [event.rowId], async () => properties);
+}
+
+/**
+ * The same for the rows at the other end of a two-way relation, whose own
+ * relation property a link changes as much as this one's.
+ */
+export async function matchLinked(executor: SqlExecutor, ctx: RouteContext, links: readonly LinkChange[], actor?: string): Promise<SqlStatement[]> {
+  if (ctx.origin === "automation") return [];
+  const out: SqlStatement[] = [];
+  for (const { databaseId, propertyId, rowIds } of links) {
+    if (!propertyId || rowIds.length === 0) continue;
+    const event: RowEvent = { databaseId, rowId: "", created: false, changes: [], relinked: [propertyId], ...(actor ? { actor } : {}) };
+    out.push(
+      ...(await queueRuns(executor, ctx, event, rowIds, async () => {
+        const properties = await createDatabasesRepository(executor).listProperties(ctx.orgId, databaseId);
+        if (!properties.ok) throw new Error("the related database could not be read");
+        return properties.value;
+      })),
+    );
+  }
+  return out;
+}
+
+async function queueRuns(executor: SqlExecutor, ctx: RouteContext, event: RowEvent, rowIds: readonly string[], properties: () => Promise<readonly DbProperty[]>): Promise<SqlStatement[]> {
   const automations = (await createAutomationsRepository(executor).listEnabled(ctx.orgId, event.databaseId)).filter((a) => a.triggers.some((t) => sets(t, event)));
   if (automations.length === 0) return [];
   const snapshot: TriggerSnapshot = {
     actor: event.actor ?? effectiveActorId(ctx.actor),
     changes: event.changes.map((c) => ({ propertyId: propertyPublicId(c.property.id), from: short(c.from), to: short(c.to) })),
   };
-  const queryProperties = queryPropertiesOf(properties);
+  const queryProperties = queryPropertiesOf(await properties());
   const at = new Date().toISOString();
   const out: SqlStatement[] = [];
   for (const a of automations) {
@@ -82,7 +116,7 @@ export async function matchAutomations(executor: SqlExecutor, ctx: RouteContext,
     }
     out.push(
       queueRunStatement(
-        { id: `arn_${crypto.randomUUID().replace(/-/g, "")}`, orgId: ctx.orgId, databaseId: event.databaseId, rowId: event.rowId, automationId: a.id, snapshot, at },
+        { orgId: ctx.orgId, databaseId: event.databaseId, rowIds, automationId: a.id, snapshot, at },
         condition,
       ),
     );
