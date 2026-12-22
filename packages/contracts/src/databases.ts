@@ -39,7 +39,7 @@ export const CONFIGURED_PROPERTY_TYPES: ReadonlySet<PropertyType> = new Set(["re
 /** KA-2: a relation's links per row and side, and per request. */
 export const RELATION_LIMITS = { linksPerRow: 1000, perRequest: 100, shownPerCell: 25 } as const;
 
-export const VIEW_TYPES = ["table", "board", "list", "calendar", "timeline", "gallery"] as const;
+export const VIEW_TYPES = ["table", "board", "list", "calendar", "timeline", "gallery", "chart"] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
 
 /** The three fixed status groups, in order. */
@@ -208,6 +208,16 @@ export interface ViewConfig {
   cardPreview?: "cover" | "content" | "none";
   cardSize?: "small" | "medium" | "large";
   fitImage?: boolean;
+  /** KA-6, chart: its kind. */
+  chartType?: "bar" | "line" | "donut" | "number";
+  /** KA-6, chart: what bars, points and slices are; none for a single number. */
+  groupByPropertyId?: string | null;
+  /** KA-6, chart: for a date group. */
+  dateUnit?: "day" | "week" | "month" | "year";
+  /** KA-6, chart: count rows, or sum/average/min/max a number property. */
+  aggregate?: { fn: AggregateFunction; propertyId?: string | null };
+  orientation?: "vertical" | "horizontal";
+  sortGroups?: "value" | "label";
 }
 
 export interface PublicView {

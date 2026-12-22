@@ -23,6 +23,7 @@ import {
   LayoutList,
   LayoutGrid,
   GanttChart,
+  BarChart3,
   Rows3,
   Table2,
   Trash2,
@@ -80,7 +81,7 @@ import { TYPE_ICONS } from "./table-view";
 import type { useDatabaseActions } from "./use-database";
 
 /** The view types the + offers. */
-export const OFFERED_VIEW_TYPES: ViewType[] = ["table", "board", "list", "calendar", "timeline", "gallery"];
+export const OFFERED_VIEW_TYPES: ViewType[] = ["table", "board", "list", "calendar", "timeline", "gallery", "chart"];
 
 export interface ViewBarProps {
   database: PublicDatabase;
@@ -101,6 +102,7 @@ export const VIEW_ICONS: Record<ViewType, typeof Table2> = {
   calendar: Calendar,
   timeline: GanttChart,
   gallery: LayoutGrid,
+  chart: BarChart3,
 };
 
 const iconButton =
@@ -130,6 +132,7 @@ export function ViewBar(props: ViewBarProps) {
           {view.type === "calendar" ? <DateMenu {...props} onSave={(config) => save(config)} /> : null}
           {view.type === "timeline" ? <TimelineMenu {...props} onSave={(config) => save(config)} /> : null}
           {view.type === "gallery" ? <GalleryMenu {...props} onSave={(config) => save(config)} /> : null}
+          {view.type === "chart" ? <ChartMenu {...props} onSave={(config) => save(config)} /> : null}
           <Popover open={filterOpen} onOpenChange={setFilterOpen}>
             <Tooltip label="Filter">
               <PopoverTrigger asChild>
@@ -357,6 +360,97 @@ function GalleryMenu({ view, editable, onSave }: ViewBarProps & { onSave: (confi
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** KA-6: a chart's type, group, value and order, in one popover. */
+function ChartMenu({ database, view, editable, onSave }: ViewBarProps & { onSave: (config: ViewConfig) => void }) {
+  const type = view.config.chartType ?? "bar";
+  const agg = view.config.aggregate ?? { fn: "count" as const };
+  const numbers = database.properties.filter((p) => p.type === "number" || ((p.type === "rollup" || p.type === "formula") && p.config.resultType === "number" && !p.config.volatile));
+  const groupable = database.properties.filter((p) => !(p.type === "formula" && p.config.volatile) && p.type !== "files");
+  const sel = "h-8 w-full rounded-sm bg-hover px-1.5 text-sm outline-none";
+  const value = agg.fn === "count" ? "count" : `${agg.fn}:${agg.propertyId ?? ""}`;
+  return (
+    <Popover>
+      <Tooltip label="Chart">
+        <PopoverTrigger asChild>
+          <button type="button" aria-label="Chart settings" disabled={!editable} className={iconButton}>
+            <BarChart3 className="h-4 w-4" aria-hidden />
+          </button>
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent align="end" className="grid w-64 gap-2 p-3">
+        <label className="grid gap-1 text-xs text-faint">
+          Type
+          <select value={type} onChange={(e) => onSave({ chartType: e.target.value as "bar" })} className={sel}>
+            <option value="bar">Bar</option>
+            <option value="line">Line</option>
+            <option value="donut">Donut</option>
+            <option value="number">Number</option>
+          </select>
+        </label>
+        {type !== "number" ? (
+          <label className="grid gap-1 text-xs text-faint">
+            Group by
+            <select value={view.config.groupByPropertyId ?? ""} onChange={(e) => onSave({ groupByPropertyId: e.target.value || null })} className={sel}>
+              <option value="">Default</option>
+              <option value="created_time">Created time</option>
+              <option value="created_by">Created by</option>
+              {groupable.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <label className="grid gap-1 text-xs text-faint">
+          Value
+          <select
+            value={value}
+            onChange={(e) => {
+              const [fn, propertyId] = e.target.value.split(":");
+              onSave({ aggregate: fn === "count" ? { fn: "count" } : { fn: fn as "sum", propertyId: propertyId ?? null } });
+            }}
+            className={sel}
+          >
+            <option value="count">Count</option>
+            {numbers.flatMap((p) =>
+              (["sum", "average", "min", "max"] as const).map((fn) => (
+                <option key={`${fn}:${p.id}`} value={`${fn}:${p.id}`}>
+                  {`${fn[0]!.toUpperCase()}${fn.slice(1)} of ${p.name}`}
+                </option>
+              )),
+            )}
+          </select>
+        </label>
+        {type === "bar" || type === "donut" ? (
+          <label className="grid gap-1 text-xs text-faint">
+            Sort
+            <select value={view.config.sortGroups ?? "value"} onChange={(e) => onSave({ sortGroups: e.target.value as "value" })} className={sel}>
+              <option value="value">By value</option>
+              <option value="label">By name</option>
+            </select>
+          </label>
+        ) : null}
+        {type === "bar" ? (
+          <label className="flex items-center justify-between text-sm">
+            Horizontal
+            <input type="checkbox" checked={view.config.orientation === "horizontal"} onChange={(e) => onSave({ orientation: e.target.checked ? "horizontal" : "vertical" })} />
+          </label>
+        ) : null}
+        <label className="grid gap-1 text-xs text-faint">
+          Dates by
+          <select value={view.config.dateUnit ?? "month"} onChange={(e) => onSave({ dateUnit: e.target.value as "month" })} className={sel}>
+            <option value="day">Day</option>
+            <option value="week">Week</option>
+            <option value="month">Month</option>
+            <option value="year">Year</option>
+          </select>
+        </label>
+      </PopoverContent>
+    </Popover>
   );
 }
 

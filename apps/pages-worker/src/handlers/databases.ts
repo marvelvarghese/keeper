@@ -18,6 +18,7 @@
 // write) on the database page, and an agent's scope.
 
 import {
+  AGGREGATE_FUNCTIONS,
   CONFIGURED_PROPERTY_TYPES,
   COMPUTED_PROPERTY_TYPES,
   DATABASE_ERROR_CODES,
@@ -241,6 +242,29 @@ function normalizeViewConfig(raw: unknown, properties: Set<string>): ViewConfig 
   };
   if (!oneOf("zoom", ["week", "month", "quarter", "year"]) || !oneOf("cardPreview", ["cover", "content", "none"]) || !oneOf("cardSize", ["small", "medium", "large"])) {
     return null;
+  }
+  // KA-6: a chart's kind, group, value and order.
+  const chartKeys = [
+    ["chartType", ["bar", "line", "donut", "number"]],
+    ["dateUnit", ["day", "week", "month", "year"]],
+    ["orientation", ["vertical", "horizontal"]],
+    ["sortGroups", ["value", "label"]],
+  ] as const;
+  for (const [key, allowed] of chartKeys) {
+    if (c[key] === undefined) continue;
+    if (!(allowed as readonly string[]).includes(c[key] as string)) return null;
+    (out as Record<string, unknown>)[key] = c[key];
+  }
+  if (c.groupByPropertyId !== undefined) {
+    const ownField = ["title", "created_time", "last_edited_time", "created_by"];
+    if (c.groupByPropertyId !== null && !(isProp(c.groupByPropertyId) || ownField.includes(c.groupByPropertyId as string))) return null;
+    out.groupByPropertyId = c.groupByPropertyId as string | null;
+  }
+  if (c.aggregate !== undefined) {
+    const a = c.aggregate as { fn?: unknown; propertyId?: unknown } | null;
+    if (!a || typeof a !== "object" || !AGGREGATE_FUNCTIONS.includes(a.fn as never)) return null;
+    if (a.propertyId !== undefined && a.propertyId !== null && !isProp(a.propertyId)) return null;
+    out.aggregate = { fn: a.fn as (typeof AGGREGATE_FUNCTIONS)[number], ...(typeof a.propertyId === "string" ? { propertyId: a.propertyId } : {}) };
   }
   for (const key of ["hideEmptyGroups", "wrap", "showTable", "fitImage"] as const) {
     if (c[key] !== undefined) {
