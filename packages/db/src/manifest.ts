@@ -354,5 +354,14 @@ export const manifest: MigrationManifest = {
       description:
         "Page access beyond the workspace rule: grants to members, guests and the workspace (kp_page_grants), restrictions that stop inheritance (kp_page_restrictions), and public links (kp_public_links) (keeper-sharing KS-4)",
     },
+    {
+      id: "390_pages_imports",
+      context: "pages",
+      path: "390_pages_imports/up.sql",
+      checksum:
+        "eac7bd42277297fe6133ace60240836d95ef60b1a516ff3437957ffe7b0424f8",
+      description:
+        "Import jobs: one row per uploaded zip (kp_import_jobs) and one per entry planned from it (kp_import_items), advanced by the ImportJob Durable Object (keeper-release KR-4)",
+    },
   ],
 };

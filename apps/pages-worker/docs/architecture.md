@@ -13,6 +13,8 @@ from `apps/pages-worker`, deployed per environment by its CI lane.
 - **Wired configuration** (resolved at deploy time from job-output
   secrets published by the infrastructure terraform; names only):
   `WIRING_CLOUDFLARE_D1_STAGE`, `WIRING_CLOUDFLARE_D1_PROD`.
+- **Durable Object** → `IMPORT_JOBS`, class `ImportJob` of this Worker
+  (SQLite-backed, migration tag `kr4-import-job`): one per import (KR-4).
 
 ## The document
 
@@ -158,10 +160,48 @@ conversions are used — its Markdown and HTML helpers need a DOM and are not.
   documents, blocks, versions, favorites and recents in one atomic batch. The
   walk follows trashed pages only, so it cannot take a live page.
 
+## Imports (KR-4)
+
+`POST …/imports?source=markdown|notion&parentId=` takes a zip as its raw body
+(at most 100 MB, Cloudflare's request limit), streams it to R2 at
+`imports/<org>/<job>.zip`, records a `kp_import_jobs` row and wakes the
+`ImportJob` Durable Object named by the job id. Its alarm calls
+`runImportStep` (`src/imports/runner.ts`) until the job finishes; each step
+does at most 25 entries or 20 seconds and writes its progress to D1:
+
+1. **plan** — the zip's central directory, read by one range read from the
+   end of the object, becomes `kp_import_items` (`src/imports/plan.ts`).
+   Unsafe names (`..`, absolute, control characters) are skipped as error
+   lines; more than 10,000 entries, ZIP64, or more than 1 GB inflated fails
+   the job.
+2. **create** — every page and folder page, parents first, under a root page
+   (the single top folder's name, else the zip's). No seed.
+3. **images** — each image read by range, inflated under the size its
+   directory declared (`src/imports/zip.ts`), checked against its magic
+   bytes, stored in R2 and `kp_files` on the page of its folder.
+4. **fill** — each Markdown file: front matter `title:`, `markdownToBlocks`,
+   links and images rewritten (`src/imports/content.ts`: relative links to
+   the import's pages become page links, relative images its files; only
+   http, https and mailto stay), then the blocks as the page's first update
+   through `mergeUpdate` (or `appendBlocks` if the page was opened and
+   seeded meanwhile).
+5. **finish** — any page still without a document is seeded; the job is
+   `done`, `import.finished` is appended and the zip deleted.
+
+Page ids, file ids and block ids are derived from the job id and the
+entry's path, so a step that died after a write finds that write and does
+not repeat it: a deploy or an eviction mid-import only delays the next
+alarm. A broken entry is an error line (the first 100 are kept, all are
+counted); losing the right to add pages there, or five failed steps in a
+row, fails the job. Imports are a person's: agents and service principals
+get 404, and a member lists and reads only the jobs they started. At most
+three are queued or running in a workspace.
+
 ## Audit
 
 `page.created`, `page.moved` (a change of parent — not a rename or a reorder),
-`page.trashed`, `page.restored` and `page.purged` are appended with their audit
+`page.trashed`, `page.restored`, `page.purged`, `import.started` and
+`import.finished` are appended with their audit
 entries through `@saas/db/events`, category `pages`. A document merge is not
 audited. The audit write is not atomic with the change it records; a new page
 is seeded before its `page.created` is appended, so a failed audit write

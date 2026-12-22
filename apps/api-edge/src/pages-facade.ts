@@ -45,6 +45,10 @@ const ORG_TRASH_RE = new RegExp(`^${ORG}\\/trash$`);
 const ORG_FAVORITES_RE = new RegExp(`^${ORG}\\/favorites$`);
 const ORG_FAVORITE_ID_RE = new RegExp(`^${ORG}\\/favorites\\/[^/]+$`);
 const ORG_RECENTS_RE = new RegExp(`^${ORG}\\/recents$`);
+// KR-4: import jobs. POST /imports carries the zip as its raw body.
+const ORG_IMPORTS_RE = new RegExp(`^${ORG}\\/imports$`);
+const ORG_IMPORT_ID_RE = new RegExp(`^${ORG}\\/imports\\/[^/]+$`);
+const ORG_IMPORT_CANCEL_RE = new RegExp(`^${ORG}\\/imports\\/[^/]+\\/cancel$`);
 const ORG_AGENT_CONNECTIONS_RE = new RegExp(`^${ORG}\\/agent-connections$`);
 const ORG_AGENT_CONNECTION_ID_RE = new RegExp(`^${ORG}\\/agent-connections\\/[^/]+$`);
 
@@ -83,6 +87,9 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_FAVORITES_RE, methods: new Set(["GET"]) },
   { pattern: ORG_FAVORITE_ID_RE, methods: new Set(["PUT", "DELETE"]) },
   { pattern: ORG_RECENTS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_IMPORTS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_IMPORT_ID_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_IMPORT_CANCEL_RE, methods: new Set(["POST"]) },
   { pattern: ORG_AGENT_CONNECTIONS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_AGENT_CONNECTION_ID_RE, methods: new Set(["DELETE"]) },
 ];
@@ -117,7 +124,15 @@ export function isPageDocSave(pathname: string, method: string): boolean {
  * store (a streamed binary body is not replayable).
  */
 export function isPageFileUpload(pathname: string, method: string): boolean {
-  return method === "POST" && ORG_PAGE_FILES_RE.test(pathname);
+  return (method === "POST" && ORG_PAGE_FILES_RE.test(pathname)) || isImportUpload(pathname, method);
+}
+
+/**
+ * KR-4: starting an import uploads its zip: `POST …/imports`. Streamed and
+ * counted like a file upload (the `files` family), never replayed.
+ */
+export function isImportUpload(pathname: string, method: string): boolean {
+  return method === "POST" && ORG_IMPORTS_RE.test(pathname);
 }
 
 /**
