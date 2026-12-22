@@ -36,6 +36,10 @@ import { handleCreateComment, handleDeleteComment, handleListComments, handleUpd
 import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
+import { handleCheckFormula } from "./handlers/computed.js";
+import { handleDeleteFormLink, handleInternalForm, handleMemberSubmission, handlePutFormLink, INTERNAL_FORM_RE, isFromEdge } from "./handlers/forms.js";
+import { handleAggregateDatabase } from "./handlers/aggregate.js";
+import { handleChangeRelations, handleGetRelations, handleReplaceRelations } from "./handlers/relations.js";
 import {
   handleDeleteGrant,
   handleDeleteRestriction,
@@ -70,7 +74,10 @@ const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
 /** KD-11: the caller's open tasks, from every database. */
 const MY_TASKS_RE = /^\/v1\/organizations\/([^/]+)\/my-tasks$/;
 import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
+import { handleExportPage } from "./handlers/export.js";
+import { handleCancelImport, handleCreateImport, handleGetImport, handleListImports } from "./handlers/imports.js";
 import { handleHealth } from "./handlers/health.js";
+import { handleListTemplates, handleMarkTemplate, handleUnmarkTemplate, handleUseTemplate } from "./handlers/templates.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
 import {
   handleCreatePage,
@@ -87,6 +94,7 @@ import {
   generateRequestId,
   parseAgentConnectionPublicId,
   parseFilePublicId,
+  parseImportJobPublicId,
   parseOrgPublicId,
   parsePagePublicId,
 } from "./ids.js";
@@ -209,7 +217,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -217,6 +225,7 @@ type PageBlockHandler = (ctx: RouteContext, pageId: Uuid, blockId: string) => Pr
 type FileHandler = (ctx: RouteContext, fileId: Uuid) => Promise<Response>;
 type AgentConnectionHandler = (ctx: RouteContext, connectionId: Uuid) => Promise<Response>;
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
+type ImportHandler = (ctx: RouteContext, jobId: Uuid) => Promise<Response>;
 
 const PAGES: Partial<Record<Method, CollectionHandler>> = {
   POST: handleCreatePage,
@@ -250,15 +259,24 @@ const PAGE_PUBLIC_LINK: Partial<Record<Method, PageHandler>> = { GET: handleGetP
 const SHARED: Partial<Record<Method, CollectionHandler>> = { GET: handleListShared };
 const GUESTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListGuests };
 const RESTRICTED_PAGES: Partial<Record<Method, CollectionHandler>> = { GET: handleListRestrictedPages };
+// KR-6: a page, or its subtree, as Markdown or HTML.
+const PAGE_EXPORT: Partial<Record<Method, PageHandler>> = { GET: handleExportPage };
 // KD-2: databases; the block id slot carries a property's or view's public id.
 const DATABASE: Partial<Record<Method, PageHandler>> = { GET: handleGetDatabase };
 const DATABASE_PROPERTIES: Partial<Record<Method, PageHandler>> = { GET: handleListProperties, POST: handleCreateProperty };
 const DATABASE_PROPERTY: Partial<Record<Method, PageBlockHandler>> = { PATCH: handleUpdateProperty, DELETE: handleDeleteProperty };
 const DATABASE_VIEWS: Partial<Record<Method, PageHandler>> = { GET: handleListViews, POST: handleCreateView };
 const DATABASE_VIEW: Partial<Record<Method, PageBlockHandler>> = { PATCH: handleUpdateView, DELETE: handleDeleteView };
+// KA-7: forms; the block id slot carries the form view's public id.
+const FORM_LINK: Partial<Record<Method, PageBlockHandler>> = { PUT: handlePutFormLink, DELETE: handleDeleteFormLink };
+const FORM_SUBMISSIONS: Partial<Record<Method, PageBlockHandler>> = { POST: handleMemberSubmission };
 const DATABASE_ROWS: Partial<Record<Method, PageHandler>> = { POST: handleCreateRow };
 const DATABASE_QUERY: Partial<Record<Method, PageHandler>> = { POST: handleQueryDatabase };
+// KA-4: grouped counts and sums, for agents and charts.
+const DATABASE_AGGREGATE: Partial<Record<Method, PageHandler>> = { POST: handleAggregateDatabase };
 const PAGE_VALUES: Partial<Record<Method, PageHandler>> = { PATCH: handleUpdateValues };
+// KA-2: a row's links for one relation property; the block id slot carries the property's public id.
+const PAGE_RELATIONS: Partial<Record<Method, PageBlockHandler>> = { GET: handleGetRelations, PUT: handleReplaceRelations, POST: handleChangeRelations };
 const PAGE_VERSIONS: Partial<Record<Method, PageHandler>> = { GET: handleListVersions };
 // KC-6: comments; the block id slot carries the comment's public id.
 const PAGE_COMMENTS: Partial<Record<Method, PageHandler>> = { GET: handleListComments, POST: handleCreateComment };
@@ -278,7 +296,17 @@ const FAVORITE: Partial<Record<Method, PageHandler>> = {
 const RECENTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListRecents };
 // KS-2: full-text search, and the pages that link to a page.
 const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch };
+// KA-3: a formula checked against a database without saving it.
+const FORMULA_CHECK: Partial<Record<Method, CollectionHandler>> = { POST: handleCheckFormula };
 const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBacklinks };
+// KR-4: import jobs.
+const IMPORTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListImports, POST: handleCreateImport };
+const IMPORT: Partial<Record<Method, ImportHandler>> = { GET: handleGetImport };
+const IMPORT_CANCEL: Partial<Record<Method, ImportHandler>> = { POST: handleCancelImport };
+// KR-7: templates. Marking needs edit on the page; a use, read on the template.
+const PAGE_TEMPLATE: Partial<Record<Method, PageHandler>> = { PUT: handleMarkTemplate, DELETE: handleUnmarkTemplate };
+const TEMPLATES: Partial<Record<Method, CollectionHandler>> = { GET: handleListTemplates };
+const TEMPLATE_USE: Partial<Record<Method, PageHandler>> = { POST: handleUseTemplate };
 const AGENT_CONNECTIONS: Partial<Record<Method, CollectionHandler>> = {
   GET: handleListAgentConnections,
   POST: handleCreateAgentConnection,
@@ -293,6 +321,7 @@ interface Matched {
   pageBlock?: { handlers: Partial<Record<Method, PageBlockHandler>>; publicId: string; blockId: string };
   file?: { handlers: Partial<Record<Method, FileHandler>>; publicId: string };
   agentConnection?: { handlers: Partial<Record<Method, AgentConnectionHandler>>; publicId: string };
+  importJob?: { handlers: Partial<Record<Method, ImportHandler>>; publicId: string };
 }
 
 function match(resource: string, rest: string | undefined): Matched | null {
@@ -318,6 +347,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
         return null;
       }
       if (more.length > 0) return null;
+      if (second === "relations") return { pageBlock: { handlers: PAGE_RELATIONS, publicId: first, blockId: third } };
       if (second === "blocks") {
         let blockId: string;
         try {
@@ -337,26 +367,35 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "access") return { page: { handlers: PAGE_ACCESS, publicId: first } };
     if (second === "grants") return { page: { handlers: PAGE_GRANTS, publicId: first } };
     if (second === "restriction") return { page: { handlers: PAGE_RESTRICTION, publicId: first } };
+    if (second === "export") return { page: { handlers: PAGE_EXPORT, publicId: first } };
     if (second === "public-link") return { page: { handlers: PAGE_PUBLIC_LINK, publicId: first } };
     if (second === "versions") return { page: { handlers: PAGE_VERSIONS, publicId: first } };
     if (second === "comments") return { page: { handlers: PAGE_COMMENTS, publicId: first } };
     if (second === "values") return { page: { handlers: PAGE_VALUES, publicId: first } };
     if (second === "files") return { page: { handlers: PAGE_FILES, publicId: first } };
     if (second === "backlinks") return { page: { handlers: PAGE_BACKLINKS, publicId: first } };
+    if (second === "template") return { page: { handlers: PAGE_TEMPLATE, publicId: first } };
     return null;
   }
-  if (resource === "databases") {
-    if (first === undefined || more.length > 0) return null;
+  if (resource === "databases" && more.length === 0) {
+    if (first === undefined) return null;
     if (second === undefined) return { page: { handlers: DATABASE, publicId: first } };
     if (third === undefined) {
       if (second === "properties") return { page: { handlers: DATABASE_PROPERTIES, publicId: first } };
       if (second === "views") return { page: { handlers: DATABASE_VIEWS, publicId: first } };
       if (second === "rows") return { page: { handlers: DATABASE_ROWS, publicId: first } };
       if (second === "query") return { page: { handlers: DATABASE_QUERY, publicId: first } };
+      if (second === "aggregate") return { page: { handlers: DATABASE_AGGREGATE, publicId: first } };
       return null;
     }
     if (second === "properties") return { pageBlock: { handlers: DATABASE_PROPERTY, publicId: first, blockId: third } };
     if (second === "views") return { pageBlock: { handlers: DATABASE_VIEW, publicId: first, blockId: third } };
+    return null;
+  }
+  if (resource === "databases" && first !== undefined && second === "views" && third !== undefined && more.length === 1) {
+    // KA-7: a form view's public link, and a member's answers.
+    if (more[0] === "form-link") return { pageBlock: { handlers: FORM_LINK, publicId: first, blockId: third } };
+    if (more[0] === "submissions") return { pageBlock: { handlers: FORM_SUBMISSIONS, publicId: first, blockId: third } };
     return null;
   }
   if (resource === "files") {
@@ -374,11 +413,24 @@ function match(resource: string, rest: string | undefined): Matched | null {
     const email = first;
     return { collection: { DELETE: (ctx: RouteContext) => handleRemoveGuest(ctx, email) } };
   }
+  if (resource === "imports") {
+    if (first === undefined) return { collection: IMPORTS };
+    if (third !== undefined) return null;
+    if (second === undefined) return { importJob: { handlers: IMPORT, publicId: first } };
+    if (second === "cancel") return { importJob: { handlers: IMPORT_CANCEL, publicId: first } };
+    return null;
+  }
+  if (resource === "templates") {
+    if (first === undefined) return { collection: TEMPLATES };
+    if (second === "use" && third === undefined) return { page: { handlers: TEMPLATE_USE, publicId: first } };
+    return null;
+  }
   if (resource === "agent-connections") {
     if (first === undefined) return { collection: AGENT_CONNECTIONS };
     if (second === undefined) return { agentConnection: { handlers: AGENT_CONNECTION, publicId: first } };
     return null;
   }
+  if (resource === "formulas") return first === "check" && second === undefined ? { collection: FORMULA_CHECK } : null;
   if (first !== undefined) return null;
   if (resource === "link-previews") return { collection: LINK_PREVIEWS };
   if (resource === "trash") return { collection: TRASH };
@@ -404,6 +456,13 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
     if (contentMatch) {
       if (request.method !== "GET") return methodNotAllowed(requestId);
       return await handleGetFileContent(request, env, requestId, contentMatch[1]!);
+    }
+
+    // KA-7: the public form, through api-edge only; any other caller finds nothing.
+    const formMatch = url.pathname.match(INTERNAL_FORM_RE);
+    if (formMatch) {
+      if (!isFromEdge(request)) return notFound(requestId, url.pathname);
+      return await handleInternalForm(request, env, requestId, formMatch[1]!, formMatch[2] !== undefined);
     }
 
     if (url.pathname === INTERNAL_AGENT_RESOLVE_PATH) {
@@ -477,6 +536,19 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       const fileId = parseFilePublicId(publicId);
       if (!fileId) return pageNotFound(requestId);
       return await handler({ request, env, requestId, actor, orgId, execution }, fileId);
+    }
+
+    if (matched.importJob) {
+      const { handlers, publicId } = matched.importJob;
+      const handler = handlers[method];
+      if (!handler) return methodNotAllowed(requestId);
+      const baseActor = resolveActor(request);
+      if (!baseActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const actor = await attachAgentContext(request, env, orgId, baseActor, resource, requestId);
+      if (actor instanceof Response) return actor;
+      const jobId = parseImportJobPublicId(publicId);
+      if (!jobId) return pageNotFound(requestId);
+      return await handler({ request, env, requestId, actor, orgId, execution }, jobId);
     }
 
     if (matched.agentConnection) {

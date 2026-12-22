@@ -165,11 +165,14 @@ describe("migration 360", () => {
 });
 
 describe("the fifteen types", () => {
-  test("the contract lists fifteen, and every writable one is tested here", () => {
-    expect(PROPERTY_TYPES).toHaveLength(15);
+  test("the contract lists KD's fifteen and KA's three, and every writable one is tested here", () => {
+    expect(PROPERTY_TYPES).toHaveLength(18);
+    expect(PROPERTY_TYPES.slice(15)).toEqual(["relation", "rollup", "formula"]);
     expect(CASES.map((c) => c.type).sort()).toEqual(
-      PROPERTY_TYPES.filter((t) => !["created_time", "created_by", "last_edited_time"].includes(t)).sort(),
+      PROPERTY_TYPES.filter((t) => !["created_time", "created_by", "last_edited_time", "relation", "rollup", "formula"].includes(t)).sort(),
     );
+    // KA: relations go through their own route; rollups and formulas are computed.
+    for (const t of ["relation", "rollup", "formula"] as const) expect(checkValue(t, OPTIONS, []).ok).toBe(false);
   });
 
   test.each(CASES)("$type: a valid value is written with its typed copies", async ({ type, value, sortText, sortNum }) => {

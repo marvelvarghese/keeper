@@ -24,10 +24,14 @@ export const qk = {
   favorites: (orgId: string) => ["pages", orgId, "favorites"] as const,
   recents: (orgId: string) => ["pages", orgId, "recents"] as const,
   trash: (orgId: string) => ["pages", orgId, "trash"] as const,
+  /** KR-7: the workspace's templates the member can open. Under pages: a rename refreshes it. */
+  templates: (orgId: string) => ["pages", orgId, "templates"] as const,
   /** KG-23: the library, one key per sort, "created by me" and section. */
   library: (orgId: string, sort: string, mine: boolean, section: string) =>
     ["pages", orgId, "library", sort, mine ? "mine" : "all", section] as const,
   agents: (orgId: string) => ["agents", orgId] as const,
+  /** KR-5: the signed-in member's imports in a workspace. */
+  imports: (orgId: string) => ["imports", orgId] as const,
   /** Everything about a workspace's meetings (KG-5). */
   meetings: (orgId: string) => ["meetings", orgId] as const,
   /** The meeting a page holds, or null for an ordinary page. */

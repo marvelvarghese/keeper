@@ -203,8 +203,17 @@ export async function handlePublicPage(env: Env, requestId: string, rest: string
       const id = parsePagePublicId(pageId);
       return id && byId.has(id) ? href(id) : null;
     },
-    pageTitles: titles,
-    databaseTitle: (dbPublic) => dbTitles.get(dbPublic) ?? null,
+    // A page outside the tree is not named; an inline database shows its
+    // title only when it is a live, unrestricted database on the tree.
+    pageTitle: (pageId) => {
+      const db = dbTitles.get(pageId);
+      if (db !== undefined) return `${db || "Untitled"} (not published)`;
+      if (dbPublics.includes(pageId)) return "Database (not published)";
+      return titles.get(pageId) ?? "Page not published";
+    },
+    // Keeper files stay private (no public file route yet); member names too.
+    fileHref: () => null,
+    anonymousMentions: true,
   });
 
   const breadcrumb: PublicTreePage[] = [];

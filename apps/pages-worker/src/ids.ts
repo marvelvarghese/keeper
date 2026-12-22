@@ -95,6 +95,11 @@ export function parseGrantPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "grt");
 }
 
+/** KR-4: an import job's public id, `imp_<32 hex>`. */
+export function parseImportJobPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "imp");
+}
+
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 /** 22 base62 characters: 62^22 > 2^128, so a 128-bit value always fits. */
 export const PUBLIC_SLUG_LENGTH = 22;

@@ -13,6 +13,8 @@ from `apps/pages-worker`, deployed per environment by its CI lane.
 - **Wired configuration** (resolved at deploy time from job-output
   secrets published by the infrastructure terraform; names only):
   `WIRING_CLOUDFLARE_D1_STAGE`, `WIRING_CLOUDFLARE_D1_PROD`.
+- **Durable Object** → `IMPORT_JOBS`, class `ImportJob` of this Worker
+  (SQLite-backed, migration tag `kr4-import-job`): one per import (KR-4).
 
 ## The document
 
@@ -158,10 +160,142 @@ conversions are used — its Markdown and HTML helpers need a DOM and are not.
   documents, blocks, versions, favorites and recents in one atomic batch. The
   walk follows trashed pages only, so it cannot take a live page.
 
+## Imports (KR-4)
+
+`POST …/imports?source=markdown|notion&parentId=` takes a zip as its raw body
+(at most 100 MB, Cloudflare's request limit), streams it to R2 at
+`imports/<org>/<job>.zip`, records a `kp_import_jobs` row and wakes the
+`ImportJob` Durable Object named by the job id. Its alarm calls
+`runImportStep` (`src/imports/runner.ts`) until the job finishes; each step
+does at most 25 entries or 20 seconds and writes its progress to D1:
+
+1. **plan** — the zip's central directory, read by one range read from the
+   end of the object, becomes `kp_import_items` (`src/imports/plan.ts`).
+   Unsafe names (`..`, absolute, control characters) are skipped as error
+   lines; more than 10,000 entries, ZIP64, entries that overlap or claim a
+   compressed size that does not fit what they inflate to, or more than 1 GB
+   inflated fails the job. Markdown over 1 MB and images over 20 MB are
+   skipped.
+2. **create** — every page and folder page, parents first, under a root page
+   (the single top folder's name, else the zip's). No seed.
+3. **images** — each image read by range, inflated under the size its
+   directory declared (`src/imports/zip.ts`), checked against its magic
+   bytes, stored in R2 and `kp_files` on the page of its folder.
+4. **fill** — each Markdown file: front matter `title:`, `markdownToBlocks`,
+   parsed in pieces of about 16 KB cut at blank lines outside code fences
+   (the parser's tree costs about a thousand times hostile input; a piece
+   that cannot be cut is kept as text), links and images rewritten
+   (`src/imports/content.ts`, at most 2,000 per page, resolved against the
+   job's items in memory: relative links to
+   the import's pages become page links, relative images its files; only
+   http, https and mailto stay), then the blocks as the page's first update
+   through `mergeUpdate` (or `appendBlocks` if the page was opened and
+   seeded meanwhile).
+5. **finish** — any page still without a document is seeded; the job is
+   `done`, `import.finished` is appended and the zip deleted.
+
+**A Notion export** (`source=notion`, KR-5) is the same job with Notion's
+shapes: ` <32 hex>` is stripped from every name; part zips at the top of the
+upload (Notion splits large exports) are copied out to
+`imports/<org>/<job>-part-<n>.zip` by a streamed inflate (one level deep,
+at most 20) and read like the upload; each database's CSV (`DB_all.csv`
+over `DB.csv`) becomes a database page whose properties are inferred from
+the column's values (`src/imports/csv.ts`: checkbox, number, date, select,
+multi_select, else text; "Name" is the title), and its rows become row
+pages with their values, matched by title to the row pages in the
+database's folder for their content. Notion's leading title heading and a
+row's `Name: value` lines are not kept as content.
+
+Page ids, file ids and block ids are derived from the job id and the
+entry's path, so a step that died after a write finds that write and does
+not repeat it: a deploy or an eviction mid-import only delays the next
+alarm. A broken entry is an error line (the first 100 are kept, all are
+counted). Every step re-checks that the member may still add pages under
+the root, and images and content check edit access on the page they write
+to. A step is counted in `failures` before it runs and uncounted when it
+returns, so steps that die with their isolate (memory, CPU) still fail the
+job at five. Imports are a person's: agents and service principals get 404,
+and a member lists and reads only the jobs they started. At most three are
+queued or running in a workspace, two of them one member's, reserved in
+one statement before the upload is read; a job that has not moved for an
+hour holds no slot, and the daily cron (the trash purge's) fails it and
+deletes its zip. Cancel deletes the zip at once.
+
+## Export (KR-6)
+
+`GET …/pages/{id}/export?format=markdown|html&subtree=0|1` (`src/handlers/export.ts`,
+`src/export/build.ts`). One page answers as `text/markdown` (its title as
+front matter, which the importer reads back) or a standalone HTML document
+(`blocksToHtml` from `@saas/blocks/html`: escaped text, only http, https and
+mailto links), both with `Content-Security-Policy: sandbox`. With
+`subtree=1` the answer is a zip streamed as it is built (fflate, stored;
+each pull adds one chunk, so memory holds about one chunk): `Title.md` and a
+folder `Title/` with its children and files, a database as `Title.csv`
+(cells a spreadsheet would run as a formula are prefixed with `'`) with its
+rows as pages in `Title/`. Links between exported pages and to exported files
+are relative, so the zip imports back as the same pages (tested for every
+KP1 block type). Only pages the caller can read are exported; a page left
+out takes everything under it, and a link to a page outside the export becomes the
+text "Untitled", so no title from outside it is written. At most 500
+pages and 200 MB of files (413 `export_too_large`). `page.exported` is
+appended. MCP `export_page` asks the same route for one page as the agent.
+
+## Templates (KR-7)
+
+`kp_page_templates` (migration `460_pages_templates`) holds one row per page
+marked as a template; a purge deletes it with the page. The routes are in
+`src/handlers/templates.ts`:
+
+- `PUT` and `DELETE …/pages/{id}/template` mark and unmark a page or a
+  database (not a row). Edit access on the page (`page.update` through the
+  access function); twice is once. `template.marked` and
+  `template.unmarked` are appended only when something changed.
+- `GET …/templates` lists the marked live pages the caller can read (the
+  access function), newest first, at most 200; a confined agent sees only
+  the ones inside its root.
+- `POST …/templates/{id}/use { parentId?, title? }` needs read access on the
+  template (which must be marked) and `page.create` on the parent, or the
+  workspace level at the top; a confined agent needs both inside its root.
+  It copies the template and its live sub-pages the caller can read (a page
+  under one they cannot read is left out with it), at most 200 pages with
+  database rows counted (else 413 `template_too_large`, nothing made),
+  parents first:
+  1. the pages: new ids, titles (the `title` override for the top copy),
+     icons, kinds, sub-pages at their positions under their parent's copy,
+     the top copy last under its parent;
+  2. each database's `kp_databases` row, properties (new ids, option ids
+     kept) and views, their configs moved to the copied properties (visible,
+     sorts, filters, groupBy, dateProperty, widths; a reference to a
+     property not copied is dropped);
+  3. the files the copies show (`keeper://file/<id>` in a document, a file
+     cover, a `files` value): the R2 object and the `kp_files` row are
+     copied, owned by the copy of the page that owned the file, so purging
+     the template never breaks a copy. A file of a page the caller cannot
+     read is not copied and its reference stays;
+  4. covers, then row values (relation, computed and derived types are not
+     copied as values) and relation links whose two rows are both copies,
+     with the link counts recomputed;
+  5. documents: the template page's blocks (`readPageContent`, a copy of the
+     stored state) are rewritten — new block ids; page, database, view and
+     file ids inside the template's subtree moved to the copies' — and
+     written as the copy's FIRST update (`buildAppendBlocksUpdate(null, …)`
+     then `mergeUpdate` at `expectedSeq: 0`), never on a seed. A copy whose
+     template page has no document is seeded at the end (`ensureSeeded`).
+  Links to pages outside the template stay as they are. A relation to a
+  database outside the copy becomes one-way with no links; the reverse side
+  of a relation whose forward side is outside is left out. If anything
+  fails after the top copy exists, the top copy goes to the trash with what
+  was made under it and the answer is 503. `template.used` is appended
+  with the template id, the parent and the number copied.
+
+The use is one request, not a job: 200 pages fit one Worker invocation
+(each copy is a page insert, a merge and a few statements).
+
 ## Audit
 
 `page.created`, `page.moved` (a change of parent — not a rename or a reorder),
-`page.trashed`, `page.restored` and `page.purged` are appended with their audit
+`page.trashed`, `page.restored`, `page.purged`, `import.started` and
+`import.finished` are appended with their audit
 entries through `@saas/db/events`, category `pages`. A document merge is not
 audited. The audit write is not atomic with the change it records; a new page
 is seeded before its `page.created` is appended, so a failed audit write

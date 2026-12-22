@@ -34,6 +34,7 @@ import {
   useFavorites,
   usePageActions,
 } from "./use-pages";
+import { NewPageChevron } from "./new-page-menu";
 
 /** Indent per level of the tree, and the row's own left inset. */
 const INDENT = 12;
@@ -104,16 +105,25 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
       <section className="mt-4" aria-label="Pages">
         <SectionLabel
           action={
-            <Tooltip label="Add a page">
-              <button
-                type="button"
-                aria-label="Add a page"
-                onClick={() => void addTopLevel()}
-                className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground opacity-0 touch:h-8 touch:w-8 transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 group-hover/label:opacity-100 [@media(pointer:coarse)]:opacity-100"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden />
-              </button>
-            </Tooltip>
+            <span className="inline-flex items-center">
+              <Tooltip label="Add a page">
+                <button
+                  type="button"
+                  aria-label="Add a page"
+                  onClick={() => void addTopLevel()}
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground opacity-0 touch:h-8 touch:w-8 transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 group-hover/label:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </Tooltip>
+              {/* KR-7: "Empty page", then the workspace's templates. */}
+              <NewPageChevron
+                onEmpty={() => void addTopLevel()}
+                onMade={onNavigate}
+                label="Add a page from a template"
+                className="h-5 w-4 opacity-0 touch:h-8 touch:w-6 transition-opacity focus-visible:opacity-100 group-hover/label:opacity-100 data-[state=open]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+              />
+            </span>
           }
         >
           Pages

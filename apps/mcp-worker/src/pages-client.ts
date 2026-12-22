@@ -26,6 +26,9 @@ import type {
 } from "@saas/contracts/pages";
 import type { MarkdownBlock } from "@saas/blocks/markdown";
 import type {
+  AggregateRequest,
+  AggregateResponse,
+  CreateRelationConfig,
   PropertyConfig,
   PropertyType,
   PropertyValue,
@@ -34,6 +37,7 @@ import type {
   QueryDatabaseRequest,
   QueryDatabaseResponse,
 } from "@saas/contracts/databases";
+import type { UseTemplateResponse } from "@saas/contracts/templates";
 import type { Env } from "./env.js";
 
 const PAGES_INTERNAL_ORIGIN = "https://pages.internal";
@@ -41,6 +45,9 @@ const MEMBERSHIP_INTERNAL_ORIGIN = "https://membership.internal";
 const INTERNAL_CALLER = "mcp-worker";
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+/** KR-6: an exported page is returned whole up to this many characters. */
+const EXPORT_TEXT_MAX = 524_288;
 
 export class PagesClientError extends Error {
   constructor(
@@ -104,6 +111,9 @@ function mapHttpError(status: number, body: ApiErrorEnvelope | null, retryAfter:
       409,
       code,
     );
+  }
+  if (status === 413 && code === "template_too_large") {
+    return new PagesClientError("This template is too large to copy (more than 200 pages).", 413, code);
   }
   if (status === 413) {
     return new PagesClientError(
@@ -430,6 +440,28 @@ export class PagesClient {
     );
   }
 
+  /** KR-6: the page as the export route writes it (Markdown or HTML), at most `EXPORT_TEXT_MAX` characters. */
+  async exportPage(pageId: string, format: "markdown" | "html"): Promise<string> {
+    assertSafeId(pageId, "pageId");
+    if (!this.env.PAGES_WORKER) throw new PagesClientError("Pages service is not configured.", 503, "unavailable");
+    const res = await this.env.PAGES_WORKER.fetch(
+      `${PAGES_INTERNAL_ORIGIN}${this.orgBase()}/pages/${encodeURIComponent(pageId)}/export?format=${format}`,
+      // With the connection: pages-worker confines the agent as on every route.
+      { method: "GET", headers: this.actorHeaders(true) },
+    );
+    if (!res.ok) {
+      let errBody: ApiErrorEnvelope | null = null;
+      try {
+        errBody = (await res.json()) as ApiErrorEnvelope;
+      } catch {
+        errBody = null;
+      }
+      throw mapHttpError(res.status, errBody, res.headers.get("retry-after"));
+    }
+    const text = await res.text();
+    return text.length > EXPORT_TEXT_MAX ? `${text.slice(0, EXPORT_TEXT_MAX)}\n\n[… cut at ${EXPORT_TEXT_MAX} characters]` : text;
+  }
+
   async createPage(input: {
     title: string;
     parentId?: string;
@@ -442,6 +474,25 @@ export class PagesClient {
     return this.requestPages<{ page: PublicPage }>(
       "POST",
       `${this.orgBase()}/pages`,
+      payload,
+    );
+  }
+
+  /** KR-7: copy a template (and its sub-pages) under `parentId`, or at the top. */
+  async useTemplate(
+    templateId: string,
+    input: { parentId?: string; title?: string },
+  ): Promise<UseTemplateResponse> {
+    assertSafeId(templateId, "templateId");
+    const payload: Record<string, unknown> = {};
+    if (input.parentId !== undefined) {
+      assertSafeId(input.parentId, "parentId");
+      payload.parentId = input.parentId;
+    }
+    if (input.title !== undefined) payload.title = input.title;
+    return this.requestPages<UseTemplateResponse>(
+      "POST",
+      `${this.orgBase()}/templates/${encodeURIComponent(templateId)}/use`,
       payload,
     );
   }
@@ -563,6 +614,12 @@ export class PagesClient {
     return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/query`, body);
   }
 
+  /** KA-4: grouped counts and sums. */
+  async aggregateDatabase(databaseId: string, body: AggregateRequest): Promise<AggregateResponse> {
+    assertSafeId(databaseId, "databaseId");
+    return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/aggregate`, body);
+  }
+
   async createRow(
     databaseId: string,
     body: { title?: string; values?: Record<string, PropertyValue> },
@@ -578,8 +635,8 @@ export class PagesClient {
 
   async createProperty(
     databaseId: string,
-    body: { name: string; type: PropertyType; config?: PropertyConfig },
-  ): Promise<{ property: PublicProperty }> {
+    body: { name: string; type: PropertyType; config?: PropertyConfig | CreateRelationConfig },
+  ): Promise<{ property: PublicProperty; reverseProperty?: PublicProperty | null }> {
     assertSafeId(databaseId, "databaseId");
     return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/properties`, body);
   }

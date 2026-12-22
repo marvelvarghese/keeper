@@ -1,3 +1,4 @@
+import { recomputeAfter } from "../databases/compute.js";
 import { COVER_PRESETS, PAGE_ERROR_CODES, isClientPageId } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
 import type { Page, PagesResult, UpdatePageInput } from "@saas/db/pages";
@@ -680,6 +681,10 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
       if (!audited) return unavailable(requestId);
     }
 
+    if (title !== undefined) {
+      // KA-3: a row's title, or the row going or coming back, reaches the rollups and formulas that read it.
+      if (updated.value.kind === "row" && updated.value.databaseId) await recomputeAfter(executor, orgId, [{ databaseId: updated.value.databaseId, rowIds: [pageId] }]);
+    }
     // KS-6 (review L2): who may open it changed, so its rooms (and those below) re-check now.
     if (crossesRestriction) await recheckRooms(ctx, bindings, pageId);
     return successResponse({ page: toPublicPage(updated.value, actor.agent?.rootPageId) }, requestId);
@@ -729,6 +734,8 @@ async function trashPage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
     );
     if (!audited) return unavailable(requestId);
 
+    // KA-3: a row's title, or the row going or coming back, reaches the rollups and formulas that read it.
+    if (page.value.kind === "row" && page.value.databaseId) await recomputeAfter(executor, orgId, [{ databaseId: page.value.databaseId, rowIds: [pageId] }]);
     return successResponse({ page: toPublicPage(page.value), trashedCount: trashed.value }, requestId);
   });
 }
@@ -874,6 +881,8 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
     );
     if (!audited) return unavailable(requestId);
 
+    // KA-3: a row's title, or the row going or coming back, reaches the rollups and formulas that read it.
+    if (page.value.kind === "row" && page.value.databaseId) await recomputeAfter(executor, orgId, [{ databaseId: page.value.databaseId, rowIds: [pageId] }]);
     return successResponse({ page: toPublicPage(page.value), restoredCount }, requestId);
   });
 }

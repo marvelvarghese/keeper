@@ -48,9 +48,12 @@ use, if people ask for them, with a per-list step budget.
 
 Rate limits by IP and per form per day stop a simple flood, not a distributed
 one. Cloudflare Turnstile would stop most bots, is free, and needs a site key
-and a secret (`TURNSTILE_SECRET_KEY`) per environment. KA-7 builds the check
-behind a setting that is off unless both are set. The owner decides whether to
-create the Turnstile widget; until then forms rely on the limits.
+and a secret (`TURNSTILE_SECRET_KEY`) per environment. The owner decides
+whether to create the Turnstile widget; until then forms rely on the limits.
+As built (KA-7), no Turnstile check exists yet: it waits for that decision.
+Known cost meanwhile: someone holding a form's link can use up its 120 a
+minute and 1,000 a day from a handful of addresses, holding off real answers
+until the next UTC day; revoking the link and sharing a new one stops it.
 
 ## KA-F — rollups can show aggregates over rows the viewer cannot open (ACCEPTED)
 

@@ -1,202 +1,199 @@
-// keeper-sharing KS-9 (design §2.3): a page's blocks as HTML for a public
-// page. Everything that reaches the output is escaped; a link keeps only an
-// http, https or mailto address; a link to another Keeper page becomes the
-// caller's public URL for it when it is inside the published tree, and plain
-// text otherwise. Nothing here knows about the workspace: the caller says
-// which pages are in the tree.
+// BlockNote JSON blocks → HTML, without a DOM (keeper-release KR-6 export;
+// written to keeper-sharing KS-9's spec so its public pages can use it too).
+//
+// Everything that reaches the output is escaped. Links keep only http, https
+// and mailto (and, for files and pages, whatever the caller's resolvers
+// return, escaped); anything else is text. Nothing here renders markup that
+// came from the content: raw HTML in a block is text.
 
 import type { MarkdownBlock, MarkdownInlineContent, MarkdownTableCell, MarkdownTableContent } from "./markdown.js";
 
 export interface BlocksToHtmlOptions {
-  /**
-   * The public URL of a Keeper page inside the published tree, or null when
-   * it is outside it (the link is then dropped and its text kept).
-   */
-  pageHref: (pageId: string) => string | null;
-  /** Titles of pages a page link names, to show for the link. */
-  pageTitles?: ReadonlyMap<string, string>;
-  /** An inline database's title (it renders as the title and "Not published"). */
-  databaseTitle?: (databaseId: string) => string | null;
+  /** Where a page link points (the exported file, a public URL), or null to show its title as text. */
+  pageHref?: (pageId: string) => string | null;
+  /** A page's title, for page links and inline databases. */
+  pageTitle?: (pageId: string) => string;
+  /** Where a `keeper://file/<id>` image or file points, or null to leave it out. */
+  fileHref?: (fileId: string) => string | null;
+  /** KS-9: a mention shows only "@", never the person's name (a public page). */
+  anonymousMentions?: boolean;
 }
 
-const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const FILE_PREFIX = "keeper://file/";
 
-/** Escapes text for an HTML text node or a double- or single-quoted attribute. */
-export function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-/** `/p/pg_…` (an app page URL) or a bare `pg_…`: the page it names. */
-const PAGE_HREF_RE = /^(?:https?:\/\/[^/]+)?\/p\/(pg_[A-Za-z0-9]+)(?:[?#].*)?$/;
-
-/**
- * The address a link may keep: an absolute http, https or mailto URL,
- * normalised by the URL parser, or null. Relative URLs, `javascript:`,
- * `data:`, `vbscript:`, protocol-relative `//host` and anything that does not
- * parse are dropped.
- */
-export function safeHref(raw: string): string | null {
-  const value = raw.trim();
-  if (value.length === 0 || value.length > 2048) return null;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:" && url.protocol !== "mailto:") return null;
-  // The parsed form: no raw control characters or quotes survive into it.
-  return url.href;
+/** An href with a safe scheme, or null. */
+export function safeHref(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const href = raw.trim();
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(href);
+  if (!scheme) return null;
+  return ["http", "https", "mailto"].includes(scheme[1]!.toLowerCase()) ? href : null;
 }
 
-function str(value: unknown): string {
-  return typeof value === "string" ? value : "";
+function mediaHref(raw: unknown, options: BlocksToHtmlOptions): string | null {
+  if (typeof raw !== "string") return null;
+  if (raw.startsWith(FILE_PREFIX)) return options.fileHref?.(raw.slice(FILE_PREFIX.length)) ?? null;
+  const href = safeHref(raw);
+  return href && /^https?:/i.test(href) ? href : null;
 }
 
 function styled(text: string, styles: Record<string, unknown> | undefined): string {
   let out = escapeHtml(text).replace(/\n/g, "<br>");
   if (!styles) return out;
-  if (styles.code === true) out = `<code>${out}</code>`;
-  if (styles.bold === true) out = `<strong>${out}</strong>`;
-  if (styles.italic === true) out = `<em>${out}</em>`;
-  if (styles.underline === true) out = `<u>${out}</u>`;
-  if (styles.strike === true) out = `<s>${out}</s>`;
+  if (styles.code) out = `<code>${out}</code>`;
+  if (styles.bold) out = `<strong>${out}</strong>`;
+  if (styles.italic) out = `<em>${out}</em>`;
+  if (styles.underline) out = `<u>${out}</u>`;
+  if (styles.strike) out = `<s>${out}</s>`;
   return out;
 }
 
-function linkTo(href: string | null, inner: string): string {
-  if (!href) return inner;
-  return `<a href="${escapeHtml(href)}" rel="noopener noreferrer nofollow">${inner}</a>`;
-}
-
-function inline(nodes: readonly MarkdownInlineContent[] | undefined, opts: BlocksToHtmlOptions): string {
-  if (!Array.isArray(nodes)) return "";
+function inlineHtml(items: readonly MarkdownInlineContent[] | undefined, options: BlocksToHtmlOptions): string {
+  if (!Array.isArray(items)) return "";
   let out = "";
-  for (const node of nodes) {
-    if (!node || typeof node !== "object") continue;
-    switch (node.type) {
-      case "text": {
-        const n = node as { text?: unknown; styles?: Record<string, unknown> };
-        out += styled(str(n.text), n.styles);
-        break;
-      }
-      case "link": {
-        const n = node as { href?: unknown; content?: MarkdownInlineContent[] };
-        const inner = inline(n.content, opts);
-        const page = PAGE_HREF_RE.exec(str(n.href).trim());
-        out += page ? linkTo(opts.pageHref(page[1]!), inner) : linkTo(safeHref(str(n.href)), inner);
-        break;
-      }
-      case "pageLink": {
-        const pageId = str((node as { props?: { pageId?: unknown } }).props?.pageId);
-        const href = pageId ? opts.pageHref(pageId) : null;
-        // Outside the tree the title is not shown either: it would say what is there.
-        const title = href ? (opts.pageTitles?.get(pageId) ?? "Untitled") : "Page not published";
-        out += linkTo(href, escapeHtml(title));
-        break;
-      }
-      case "mention": {
-        // A member's name is not public: the mention keeps only its sign.
-        out += "@";
-        break;
-      }
-      default:
-        break;
+  for (const item of items) {
+    if (item.type === "text") {
+      out += styled(String(item.text ?? ""), item.styles as Record<string, unknown>);
+    } else if (item.type === "link") {
+      const inner = inlineHtml(item.content as MarkdownInlineContent[], options);
+      const href = safeHref(item.href);
+      out += href ? `<a href="${escapeHtml(href)}" rel="noopener noreferrer">${inner}</a>` : inner;
+    } else if (item.type === "pageLink") {
+      const pageId = String((item.props as { pageId?: unknown } | undefined)?.pageId ?? "");
+      const title = escapeHtml(options.pageTitle?.(pageId) ?? "Untitled");
+      const href = options.pageHref?.(pageId) ?? null;
+      out += href ? `<a href="${escapeHtml(href)}">${title}</a>` : title;
+    } else if (item.type === "mention") {
+      out += options.anonymousMentions
+        ? `<span class="mention">@</span>`
+        : `<span class="mention">@${escapeHtml(String((item.props as { name?: unknown } | undefined)?.name ?? "someone"))}</span>`;
     }
   }
   return out;
 }
 
-function tableHtml(content: MarkdownTableContent, opts: BlocksToHtmlOptions): string {
-  const rows = Array.isArray(content.rows) ? content.rows : [];
-  const headerRows = typeof content.headerRows === "number" ? content.headerRows : 0;
-  let out = "<table><tbody>";
-  rows.forEach((row, r) => {
-    out += "<tr>";
-    for (const cell of Array.isArray(row?.cells) ? row.cells : []) {
-      const nodes = Array.isArray(cell) ? cell : (cell as MarkdownTableCell)?.content;
-      const tag = r < headerRows ? "th" : "td";
-      out += `<${tag}>${inline(nodes, opts)}</${tag}>`;
-    }
-    out += "</tr>";
-  });
-  return `${out}</tbody></table>`;
+function cellHtml(cell: MarkdownInlineContent[] | MarkdownTableCell, options: BlocksToHtmlOptions): string {
+  return inlineHtml(Array.isArray(cell) ? cell : cell.content, options);
 }
 
-const LIST_TAG: Record<string, "ul" | "ol"> = { bulletListItem: "ul", checkListItem: "ul", numberedListItem: "ol", toggleListItem: "ul" };
+const LIST_TAGS: Record<string, "ul" | "ol"> = {
+  bulletListItem: "ul",
+  numberedListItem: "ol",
+  checkListItem: "ul",
+  toggleListItem: "ul",
+};
 
-function blockHtml(block: MarkdownBlock, opts: BlocksToHtmlOptions): string {
-  const props = block.props ?? {};
-  const content = Array.isArray(block.content) ? block.content : undefined;
-  const text = inline(content, opts);
-  const children = block.children && block.children.length > 0 ? blocksToHtml(block.children, opts) : "";
+function blockHtml(block: MarkdownBlock, options: BlocksToHtmlOptions): string {
+  const props = (block.props ?? {}) as Record<string, unknown>;
+  const content = Array.isArray(block.content) ? (block.content as MarkdownInlineContent[]) : undefined;
+  const children = block.children && block.children.length > 0 ? blocksToHtml(block.children, options) : "";
   switch (block.type) {
-    case "paragraph":
-      return `<p>${text}</p>${children}`;
     case "heading": {
-      const level = Math.min(Math.max(Number(props.level) || 1, 1), 3);
-      return `<h${level}>${text}</h${level}>${children}`;
+      const level = Math.min(Math.max(Number(props.level) || 1, 1), 3) + 1; // the page title is the h1
+      return `<h${level}>${inlineHtml(content, options)}</h${level}>${children}`;
     }
-    case "bulletListItem":
-    case "numberedListItem":
-    case "toggleListItem":
-      return `<li>${text}${children}</li>`;
-    case "checkListItem":
-      return `<li><input type="checkbox" disabled${props.checked === true ? " checked" : ""}> ${text}${children}</li>`;
     case "quote":
-      return `<blockquote>${text}${children}</blockquote>`;
+      return `<blockquote>${inlineHtml(content, options)}${children}</blockquote>`;
     case "callout":
-      return `<aside class="callout"><span aria-hidden="true">${escapeHtml(str(props.emoji))}</span> ${text}${children}</aside>`;
+      return `<aside class="callout"><span aria-hidden="true">${escapeHtml(String(props.emoji ?? "💡"))}</span> ${inlineHtml(content, options)}${children}</aside>`;
     case "codeBlock": {
-      const code = typeof block.content === "string" ? block.content : (content ?? []).map((n) => str((n as { text?: unknown }).text)).join("");
-      return `<pre><code>${escapeHtml(code)}</code></pre>${children}`;
+      const text = typeof block.content === "string" ? block.content : (content ?? []).map((c) => String((c as { text?: unknown }).text ?? "")).join("");
+      const language = typeof props.language === "string" ? props.language.replace(/[^a-z0-9+#-]/gi, "") : "";
+      return `<pre><code${language ? ` class="language-${language}"` : ""}>${escapeHtml(text)}</code></pre>`;
     }
     case "divider":
-      return `<hr>`;
-    case "table":
-      return block.content && !Array.isArray(block.content) && typeof block.content === "object"
-        ? tableHtml(block.content as MarkdownTableContent, opts)
-        : "";
-    case "bookmark": {
-      const href = safeHref(str(props.url));
-      if (!href) return "";
-      const title = str(props.title) || href;
-      return `<p class="bookmark">${linkTo(href, escapeHtml(title))}</p>`;
+      return "<hr>";
+    case "table": {
+      const table = block.content as MarkdownTableContent | undefined;
+      if (!table || !Array.isArray(table.rows)) return "";
+      const header = table.headerRows ?? 0;
+      const rows = table.rows
+        .map((row, r) => {
+          const tag = r < header ? "th" : "td";
+          return `<tr>${row.cells.map((cell) => `<${tag}>${cellHtml(cell, options)}</${tag}>`).join("")}</tr>`;
+        })
+        .join("");
+      return `<table>${rows}</table>`;
     }
     case "image": {
-      // Only an outside http(s) picture; a Keeper file stays private (see the status file).
-      const src = safeHref(str(props.url));
-      if (!src || src.startsWith("mailto:") || PAGE_HREF_RE.test(src) || /\/v1\/organizations\//.test(src)) return "";
-      const alt = escapeHtml(str(props.caption) || str(props.name));
-      return `<figure><img src="${escapeHtml(src)}" alt="${alt}" loading="lazy" referrerpolicy="no-referrer">${alt ? `<figcaption>${alt}</figcaption>` : ""}</figure>`;
+      const src = mediaHref(props.url, options);
+      const alt = escapeHtml(String(props.name ?? props.caption ?? ""));
+      const caption = typeof props.caption === "string" && props.caption ? `<figcaption>${escapeHtml(props.caption)}</figcaption>` : "";
+      return src ? `<figure><img src="${escapeHtml(src)}" alt="${alt}">${caption}</figure>` : alt ? `<p>[${alt}]</p>` : "";
+    }
+    case "video":
+    case "audio":
+    case "file": {
+      const href = mediaHref(props.url, options);
+      const name = escapeHtml(String(props.name || block.type));
+      return href ? `<p><a href="${escapeHtml(href)}">${name}</a></p>` : `<p>[${name}]</p>`;
+    }
+    case "bookmark": {
+      const href = safeHref(props.url);
+      if (!href) return "";
+      const title = escapeHtml(String(props.title || href));
+      return `<p><a class="bookmark" href="${escapeHtml(href)}" rel="noopener noreferrer">${title}</a></p>`;
     }
     case "database": {
-      const title = opts.databaseTitle?.(str(props.databaseId)) ?? "Database";
-      return `<p class="database">${escapeHtml(title)} <span>Not published</span></p>`;
+      const id = String(props.databaseId ?? "");
+      if (!id) return "";
+      const title = escapeHtml(options.pageTitle?.(id) ?? "Database");
+      const href = options.pageHref?.(id) ?? null;
+      return `<p>${href ? `<a href="${escapeHtml(href)}">${title}</a>` : title}</p>`;
     }
+    case "paragraph":
     default:
-      // Files, audio, video and anything unknown: nothing (they may name private files).
-      return content ? `<p>${text}</p>${children}` : children;
+      return content ? `<p>${inlineHtml(content, options)}</p>${children}` : children;
   }
 }
 
-/**
- * The blocks as HTML. Consecutive list items of one kind share a list.
- * Safe to put inside a page as it is: every text and attribute is escaped.
- */
-export function blocksToHtml(blocks: readonly MarkdownBlock[], opts: BlocksToHtmlOptions): string {
-  let out = "";
-  let openList: "ul" | "ol" | null = null;
-  for (const block of blocks) {
-    if (!block || typeof block !== "object") continue;
-    const list = LIST_TAG[block.type] ?? null;
-    if (list !== openList) {
-      if (openList) out += `</${openList}>`;
-      if (list) out += `<${list}>`;
-      openList = list;
-    }
-    out += blockHtml(block, opts);
+function listItemHtml(block: MarkdownBlock, options: BlocksToHtmlOptions): string {
+  const props = (block.props ?? {}) as Record<string, unknown>;
+  const content = inlineHtml(Array.isArray(block.content) ? (block.content as MarkdownInlineContent[]) : [], options);
+  const children = block.children && block.children.length > 0 ? blocksToHtml(block.children, options) : "";
+  if (block.type === "checkListItem") {
+    return `<li class="check"><input type="checkbox" disabled${props.checked ? " checked" : ""}> ${content}${children}</li>`;
   }
-  if (openList) out += `</${openList}>`;
+  if (block.type === "toggleListItem") return `<li><details><summary>${content}</summary>${children}</details></li>`;
+  return `<li>${content}${children}</li>`;
+}
+
+/** The blocks as HTML: consecutive list items of one kind become one list. */
+export function blocksToHtml(blocks: readonly MarkdownBlock[], options: BlocksToHtmlOptions = {}): string {
+  let out = "";
+  let i = 0;
+  while (i < blocks.length) {
+    const block = blocks[i]!;
+    const tag = LIST_TAGS[block.type];
+    if (tag) {
+      let items = "";
+      while (i < blocks.length && blocks[i]!.type === block.type) items += listItemHtml(blocks[i++]!, options);
+      out += `<${tag}>${items}</${tag}>`;
+      continue;
+    }
+    out += blockHtml(block, options);
+    i++;
+  }
   return out;
+}
+
+/** A standalone HTML document: the title as the h1, the blocks, and a small inline style. */
+export function htmlDocument(title: string, body: string): string {
+  const t = escapeHtml(title || "Untitled");
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t}</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;color:#1f1f1f}img{max-width:100%}pre{background:#f5f5f4;padding:12px;overflow:auto;border-radius:6px}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}aside.callout{background:#f5f5f4;padding:12px;border-radius:6px}li.check{list-style:none}blockquote{border-left:3px solid #ddd;margin:0;padding-left:12px;color:#555}</style>
+</head><body><h1>${t}</h1>
+${body}
+</body></html>
+`;
 }

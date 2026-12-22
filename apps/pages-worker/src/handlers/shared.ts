@@ -147,6 +147,14 @@ export type PageEventType =
   | "page.restricted"
   | "page.unrestricted"
   | "page.access.reclaimed"
+  // KA-3 (design §5): a database's schema changing.
+  | "database.property.created"
+  | "database.property.updated"
+  | "database.property.deleted"
+  // KA-7: forms.
+  | "database.form.published"
+  | "database.form.unpublished"
+  | "database.row.created"
   // KS-9: published to the web, and taken down.
   | "page.published"
   | "page.unpublished";

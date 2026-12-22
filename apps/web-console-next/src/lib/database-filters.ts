@@ -121,6 +121,11 @@ export function operatorsFor(type: PropertyType, field?: string): Operator[] {
         { op: "is", label: "is", value: "person" },
         { op: "is_not", label: "is not", value: "person" },
       ];
+    // KA: the relation picker and computed filters come with KA-4.
+    case "relation":
+    case "rollup":
+    case "formula":
+      return EMPTY;
   }
 }
 
@@ -324,6 +329,10 @@ export const VIEW_TYPE_LABELS: Record<ViewType, string> = {
   board: "Board",
   list: "List",
   calendar: "Calendar",
+  timeline: "Timeline",
+  gallery: "Gallery",
+  chart: "Chart",
+  form: "Form",
 };
 
 /** "Table", then "Table 2"… for a new view of a type. */

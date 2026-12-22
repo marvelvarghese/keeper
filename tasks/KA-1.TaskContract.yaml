@@ -9,6 +9,7 @@ spec:
     - packages/formula/**
     - tasks/KA-1.TaskContract.yaml
     - pnpm-lock.yaml
+    - specs/epics/keeper-databases-plus/**
   doneWhen:
     - packages/formula exports parse, check and evaluate, and its component.yaml uses the verify profile so its vitest suite gates the PR
     - every function in keeper-databases-plus design 1.5 has a test, and every out-of-scope construct (map, let, regex) is a parse error
