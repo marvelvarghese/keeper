@@ -10,6 +10,7 @@ spec:
     - default/keeper/mcp-worker
     - default/keeper/mcp-worker-tests
     - tasks/KS-3.TaskContract.yaml
+    - specs/epics/keeper-sharing/**
   doneWhen:
     - search-source.ts asks the search route for a typed query; results show the snippet with the match highlighted from markers, never HTML
     - Enter opens the page scrolled to the matching block; an empty query still shows recent pages

@@ -1,18 +1,15 @@
 "use client";
 
 /**
- * What quick find (cmd-K) searches: page titles.
+ * What quick find (cmd-K) searches.
  *
  *   empty query   the pages recently visited
- *   typed query   title matches, recent pages first, then pages already
- *                 loaded in the sidebar's tree, then the top level from the
- *                 server, then favourites and cached page records. All of
- *                 it is in the persisted query cache, so offline it finds
- *                 what this device knows (KN-4).
- *
- * This is a title match on the client. Full-text search over page content
- * (FTS over kp_blocks) is a later milestone (KP5); when it lands, the typed
- * branch asks the server instead and this file is the only one that changes.
+ *   typed query   KS-3: the server's full-text search first (titles and
+ *                 bodies, ranked, each with a snippet and the block to open
+ *                 at), then title matches this device knows: recent pages,
+ *                 the sidebar's tree, the top level, favourites and cached
+ *                 page records. Those are in the persisted query cache, so
+ *                 offline it still finds what this device knows (KN-4).
  */
 
 import * as React from "react";
@@ -22,6 +19,7 @@ import { qk } from "@/lib/query-keys";
 import { cachedTreePages, useChildren, useRecents } from "@/components/pages/use-pages";
 import { pageTitle } from "@/lib/page-tree";
 import { pagePath } from "@/lib/routes";
+import { resultHref } from "@/lib/search-snippet";
 import type { SearchKind } from "@/lib/search-kinds";
 import { useSession } from "@/lib/session";
 import { useFrame } from "./frame-context";
@@ -35,6 +33,8 @@ export interface SearchResult {
   href: string;
   /** KG-30: a meeting's page, or any other page. */
   kind: "page" | "meeting";
+  /** KS-3: text around the match, marked (lib/search-snippet.ts); absent for a title match. */
+  snippet?: string;
 }
 
 export interface SearchState {
@@ -57,6 +57,21 @@ export function useSearchResults(query: string, workspaceId: string, kind: Searc
     queryKey: [...qk.meetings(workspaceId), "search"],
     queryFn: () => client.meetings.list(workspaceId, { limit: 100 }),
     staleTime: 60_000,
+  });
+
+  // KS-3: the full text, asked once the typing pauses.
+  const typed = query.trim();
+  const [asked, setAsked] = React.useState(typed);
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setAsked(typed), typed ? 150 : 0);
+    return () => window.clearTimeout(t);
+  }, [typed]);
+  const fullText = useQuery({
+    queryKey: [...qk.pages(workspaceId), "search", asked],
+    queryFn: () => client.pages.search(workspaceId, asked),
+    enabled: asked.length > 0,
+    staleTime: 10_000,
+    retry: false,
   });
 
   return React.useMemo(() => {
@@ -82,6 +97,24 @@ export function useSearchResults(query: string, workspaceId: string, kind: Searc
         kind: pageKind,
       });
     };
+    // KS-3: what the server found by its text, when it answers for this query.
+    if (q && asked.toLowerCase() === q) {
+      for (const hit of fullText.data?.results ?? []) {
+        if (seen.has(hit.page.id) || hit.page.trashedAt || results.length >= MAX_RESULTS) continue;
+        const pageKind = meetingPages.has(hit.page.id) ? "meeting" : "page";
+        if (kind === "pages" && pageKind !== "page") continue;
+        if (kind === "meetings" && pageKind !== "meeting") continue;
+        seen.add(hit.page.id);
+        results.push({
+          id: hit.page.id,
+          title: pageTitle(hit.page),
+          icon: hit.page.icon,
+          href: resultHref(pagePath(workspace.slug, hit.page.id), hit.blockId),
+          kind: pageKind,
+          ...(hit.snippet ? { snippet: hit.snippet } : {}),
+        });
+      }
+    }
     (recents.data ?? []).forEach((r) => add(r.page));
     if (q) {
       // The tree's cache is read on each new query.
@@ -103,6 +136,6 @@ export function useSearchResults(query: string, workspaceId: string, kind: Searc
       seen.add(m.pageId);
       results.push({ id: m.pageId, title, icon: null, href: pagePath(workspace.slug, m.pageId), kind: "meeting" });
     }
-    return { results, searching: recents.isLoading || (q !== "" && top.loading) };
-  }, [query, recents.data, recents.isLoading, top.pages, top.loading, meetings.data, kind, qc, workspaceId, workspace.slug]);
+    return { results, searching: recents.isLoading || (q !== "" && (top.loading || fullText.isFetching || asked.toLowerCase() !== q)) };
+  }, [query, asked, fullText.data, fullText.isFetching, recents.data, recents.isLoading, top.pages, top.loading, meetings.data, kind, qc, workspaceId, workspace.slug]);
 }

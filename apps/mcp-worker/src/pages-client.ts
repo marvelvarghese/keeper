@@ -5,6 +5,8 @@
 // rootPageId tree confinement, and agent attribution on every operation.
 
 import type {
+  BacklinksResponse,
+  SearchPagesResponse,
   AppendBlocksResponse,
   CommentResponse,
   CreateCommentRequest,
@@ -374,6 +376,18 @@ export class PagesClient {
     const origin = (this.env.APP_ORIGIN ?? "https://keeper.example.com").replace(/\/+$/, "");
     const slug = (await this.getWorkspaceSlug()) ?? this.connection.orgId;
     return `${origin}/w/${encodeURIComponent(slug)}/p/${encodeURIComponent(pageId)}`;
+  }
+
+  /** KS-3: the workspace's pages by their full text (title and body), best first, 20 a page. */
+  async fullTextSearch(query: string): Promise<SearchPagesResponse> {
+    const params = new URLSearchParams({ q: query });
+    return this.requestPages<SearchPagesResponse>("GET", `${this.orgBase()}/search?${params.toString()}`);
+  }
+
+  /** KS-3: the live pages that link to a page. */
+  async getBacklinks(pageId: string): Promise<BacklinksResponse> {
+    assertSafeId(pageId, "pageId");
+    return this.requestPages<BacklinksResponse>("GET", `${this.orgBase()}/pages/${encodeURIComponent(pageId)}/backlinks`);
   }
 
   async searchPages(query: string, limit = 20): Promise<ListPagesResponse> {

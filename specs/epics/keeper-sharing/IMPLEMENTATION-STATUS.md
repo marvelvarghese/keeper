@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KS1 — full-text search and backlinks | KS-1 merged; KS-2 (the routes) in review | #128 |
+| KS1 — full-text search and backlinks | KS-1, KS-2 merged; KS-3 (app and MCP) in review | #128, #132 |
 | KS2 — one access function | | |
 | KS3 — share, restrict and guests | | |
 | KS4 — publish to web | | |
@@ -53,6 +53,22 @@ the code departed from `design.md`.
   `client.pages.search` and `client.pages.backlinks`, with tests. A query
   trying `x OR org:o<other>` finds nothing outside the caller's workspace
   (tested, with several shapes of it).
+
+## KS-3 — as built
+
+- cmd-K (`components/app/search-source.ts`) asks the search route once the
+  typing pauses (150 ms) and lists its results first, each with its snippet,
+  the matched words highlighted from the markers (`lib/search-snippet.ts`,
+  plain text, never HTML); then the title matches this device knows, so it
+  still works offline. Enter opens the page at `#block-<id>`. An empty query
+  still shows recent pages.
+- A page with backlinks shows a faint count under its title that opens to
+  the list (`components/pages/backlinks.tsx`); meeting pages leave it out.
+- MCP `search` matches body text through the search route and shows each
+  page's snippet with the matches in `**`; `get_backlinks` lists linking
+  pages, inside the page envelope. The manifest test pins it.
+- **Not checked on stage yet:** a word typed a moment ago found by cmd-K
+  (needs a signed-in browser).
 
 ## Departures from the design
 
