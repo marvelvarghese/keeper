@@ -28,9 +28,14 @@ import { errorResponse, successResponse, validationError } from "../http.js";
 import { commentPublicId, orgPublicId, pagePublicId, parseCommentPublicId } from "../ids.js";
 import { pageInTrash, pageNotFound, readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
 
-/** At most this many comments come back in one list (a page's open threads). */
-export const COMMENTS_LIST_MAX = 2000;
-const BLOCK_ID_MAX = 128;
+/** At most this many threads in one list, oldest first; the answer says how many there are in all. */
+export const THREADS_LIST_MAX = 200;
+/** Of each thread, at most this many comments in a list; `commentCount` says how many it holds. */
+export const COMMENTS_PER_THREAD_LISTED = 100;
+/** A thread takes at most this many comments, so no one can flood a page's list (KC-6 review). */
+export const COMMENTS_PER_THREAD_MAX = 500;
+/** The editor's block ids: UUIDs and `seed-<hex>`; nothing else is a block. */
+const BLOCK_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 function commentNotFound(requestId: string): Response {
   return errorResponse(PAGE_ERROR_CODES.COMMENT_NOT_FOUND, "Comment not found", 404, requestId);
@@ -50,13 +55,20 @@ export function toPublicComment(c: Comment): PublicComment {
   };
 }
 
-function toThreads(comments: Comment[]): PublicCommentThread[] {
+function toThreads(comments: Comment[], counts: Map<string, number>): PublicCommentThread[] {
   const threads = new Map<string, PublicCommentThread>();
   for (const c of comments) {
     let thread = threads.get(c.threadId);
     if (!thread) {
       // The list is ordered thread by thread, first comment first.
-      thread = { id: commentPublicId(c.threadId), blockId: c.blockId, resolvedAt: null, resolvedBy: null, comments: [] };
+      thread = {
+        id: commentPublicId(c.threadId),
+        blockId: c.blockId,
+        resolvedAt: null,
+        resolvedBy: null,
+        commentCount: counts.get(c.threadId) ?? 0,
+        comments: [],
+      };
       threads.set(c.threadId, thread);
     }
     if (c.id === c.threadId) {
@@ -77,7 +89,7 @@ function parseBody(value: unknown): string | null {
   return body;
 }
 
-type CommentEventType = "comment.created" | "comment.resolved" | "comment.reopened";
+type CommentEventType = "comment.created" | "comment.resolved" | "comment.reopened" | "comment.deleted";
 
 async function appendCommentEvent(
   executor: SqlExecutor,
@@ -135,9 +147,19 @@ export async function handleListComments(ctx: RouteContext, pageId: Uuid): Promi
     ]);
     if (!allowed || !inScope) return denied(requestId);
     if (!page.ok) return page.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
-    const listed = await createCommentsRepository(executor).listThreads(orgId, pageId, state, COMMENTS_LIST_MAX);
+    const listed = await createCommentsRepository(executor).listThreads(
+      orgId,
+      pageId,
+      state,
+      THREADS_LIST_MAX,
+      COMMENTS_PER_THREAD_LISTED,
+    );
     if (!listed.ok) return unavailable(requestId);
-    return successResponse({ threads: toThreads(listed.value) }, requestId);
+    const threads = toThreads(listed.value.comments, listed.value.counts);
+    return successResponse(
+      { threads, threadCount: listed.value.threadCount, truncated: listed.value.threadCount > threads.length },
+      requestId,
+    );
   });
 }
 
@@ -157,7 +179,7 @@ export async function handleCreateComment(ctx: RouteContext, pageId: Uuid): Prom
   if (input.threadId !== undefined && input.threadId !== null) {
     threadUuid = typeof input.threadId === "string" ? parseCommentPublicId(input.threadId) : null;
     if (!threadUuid) fields.threadId = ["Must be a comment id"];
-  } else if (typeof input.blockId !== "string" || input.blockId.length === 0 || input.blockId.length > BLOCK_ID_MAX) {
+  } else if (typeof input.blockId !== "string" || !BLOCK_ID_RE.test(input.blockId)) {
     fields.blockId = ["Must be a block id"];
   }
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
@@ -180,6 +202,11 @@ export async function handleCreateComment(ctx: RouteContext, pageId: Uuid): Prom
       if (!thread.ok) return thread.error.kind === "not_found" ? commentNotFound(requestId) : unavailable(requestId);
       if (thread.value.threadId !== thread.value.id) {
         return validationError(requestId, { threadId: ["Must be a thread's first comment"] });
+      }
+      const held = await comments.countInThread(orgId, pageId, thread.value.id);
+      if (!held.ok) return unavailable(requestId);
+      if (held.value >= COMMENTS_PER_THREAD_MAX) {
+        return errorResponse("thread_full", `A thread holds at most ${COMMENTS_PER_THREAD_MAX} comments`, 409, requestId);
       }
       blockId = thread.value.blockId;
       threadId = thread.value.id;
@@ -296,12 +323,29 @@ export async function handleDeleteComment(ctx: RouteContext, pageId: Uuid, comme
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
     if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
     if (!commentId) return commentNotFound(requestId);
+    const page = await repo.getPage(orgId, pageId);
+    if (!page.ok) return page.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
+    if (page.value.trashedAt) return pageInTrash(requestId);
     const comments = createCommentsRepository(executor);
     const current = await comments.getComment(orgId, pageId, commentId);
     if (!current.ok) return current.error.kind === "not_found" ? commentNotFound(requestId) : unavailable(requestId);
     if (current.value.author !== effectiveActorId(actor) && !isOwnerOrAdmin) return commentNotFound(requestId);
+    const alreadyDeleted = current.value.deletedAt !== null;
     const deleted = await comments.deleteComment(orgId, pageId, commentId, new Date());
     if (!deleted.ok) return unavailable(requestId);
+    if (!alreadyDeleted) {
+      const own = current.value.author === effectiveActorId(actor);
+      await appendCommentEvent(
+        executor,
+        ctx,
+        "comment.deleted",
+        deleted.value,
+        page.value.title,
+        own
+          ? `Deleted a comment on "${page.value.title || "Untitled"}"`
+          : `Deleted a comment by ${current.value.author} on "${page.value.title || "Untitled"}"`,
+      );
+    }
     return successResponse({ comment: toPublicComment(deleted.value) }, requestId);
   });
 }

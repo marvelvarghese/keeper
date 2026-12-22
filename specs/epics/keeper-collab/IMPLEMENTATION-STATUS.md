@@ -99,6 +99,22 @@ them.
   `deleteComment`; contracts `PublicComment`, `PublicCommentThread`, error
   `comment_not_found`.
 
+### KC-6 — the independent review
+
+Nothing high. Fixed in #113, each with a test:
+1. (medium) The list was capped at 2000 comments oldest thread first, so one
+   person posting replies to the oldest thread hid every newer thread from
+   everyone. Lists now take up to 200 threads and the first 100 comments of
+   each, with `commentCount`, `threadCount` and `truncated`; a thread takes
+   at most 500 comments (409 `thread_full`).
+2. Deleting someone's comment left no record: `comment.deleted` and an
+   audit entry are written, ids only.
+3. Comments on a page in the trash could still be deleted; now 409.
+4. A block id was any 1–128 characters; it is now the editor's kind
+   (`[A-Za-z0-9_-]`).
+Noted, not changed: any commenter can resolve or reopen any thread (design
+§5), and mentions in bodies are checked against membership in KC-9.
+
 ## Departures from the design
 
 - **KC-1: pending updates are storage keys, not a SQL table.** Each is a

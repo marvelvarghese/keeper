@@ -388,12 +388,19 @@ export interface PublicCommentThread {
   blockId: string;
   resolvedAt: string | null;
   resolvedBy: string | null;
+  /** How many comments the thread holds; `comments` lists at most the first 100. */
+  commentCount: number;
   comments: PublicComment[];
 }
 
 /** `GET …/pages/{id}/comments?state=open|resolved|all` (default open). */
 export interface ListCommentsResponse {
+  /** At most 200 threads, oldest first. */
   threads: PublicCommentThread[];
+  /** How many threads are in that state in all. */
+  threadCount: number;
+  /** More threads exist than were listed. */
+  truncated: boolean;
 }
 
 /** `POST …/pages/{id}/comments`: a new thread on `blockId`, or a reply in `threadId`. */

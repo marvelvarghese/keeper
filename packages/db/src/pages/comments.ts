@@ -42,8 +42,20 @@ export interface NewComment {
 }
 
 export interface CommentsRepository {
-  /** Every comment of the threads in that state, thread by thread (oldest thread first), oldest comment first. */
-  listThreads(orgId: string, pageId: string, state: CommentThreadState, limit: number): Promise<PagesResult<Comment[]>>;
+  /**
+   * Up to `threadLimit` threads in that state (oldest first) and, of each, its
+   * first `perThread` comments, oldest first — so no one thread can crowd the
+   * others out. `threadCount` is how many threads matched in all.
+   */
+  listThreads(
+    orgId: string,
+    pageId: string,
+    state: CommentThreadState,
+    threadLimit: number,
+    perThread: number,
+  ): Promise<PagesResult<{ comments: Comment[]; counts: Map<string, number>; threadCount: number }>>;
+  /** How many comments a thread holds, deleted ones included. */
+  countInThread(orgId: string, pageId: string, threadId: string): Promise<PagesResult<number>>;
   getComment(orgId: string, pageId: string, id: string): Promise<PagesResult<Comment>>;
   insertComment(input: NewComment): Promise<PagesResult<Comment>>;
   /** A comment's new text; not_found when it is gone or deleted. */
@@ -98,22 +110,54 @@ export function createCommentsRepository(executor: SqlExecutor): CommentsReposit
   }
 
   return {
-    async listThreads(orgId, pageId, state, limit) {
-      const filter =
-        state === "open" ? "AND t.resolved_at IS NULL" : state === "resolved" ? "AND t.resolved_at IS NOT NULL" : "";
+    async listThreads(orgId, pageId, state, threadLimit, perThread) {
+      // Fixed SQL only: `state` picks one of three constant filters.
+      const filter = state === "open" ? "AND resolved_at IS NULL" : state === "resolved" ? "AND resolved_at IS NOT NULL" : "";
+      const cols = COLUMNS.split(", ").map((c) => `c.${c}`).join(", ");
       try {
         const result = await executor.execute<Row>(
-          `SELECT ${COLUMNS.split(", ").map((c) => `c.${c}`).join(", ")}
-           FROM kp_comments c
-           JOIN kp_comments t ON t.id = c.thread_id AND t.org_id = c.org_id AND t.page_id = c.page_id
-           WHERE c.org_id = $1 AND c.page_id = $2 ${filter}
-           ORDER BY t.created_at ASC, t.id ASC, c.created_at ASC, c.id ASC
-           LIMIT $3`,
-          [orgId, pageId, Math.max(1, Math.floor(limit))],
+          `WITH threads AS (
+             SELECT id, created_at FROM kp_comments
+             WHERE org_id = $1 AND page_id = $2 AND id = thread_id ${filter}
+             ORDER BY created_at ASC, id ASC
+             LIMIT $3
+           ),
+           ranked AS (
+             SELECT ${cols},
+                    ROW_NUMBER() OVER (PARTITION BY c.thread_id ORDER BY c.created_at ASC, c.id ASC) AS n,
+                    COUNT(*) OVER (PARTITION BY c.thread_id) AS total,
+                    t.created_at AS thread_created_at
+             FROM kp_comments c JOIN threads t ON t.id = c.thread_id
+             WHERE c.org_id = $1 AND c.page_id = $2
+           )
+           SELECT * FROM ranked WHERE n <= $4
+           ORDER BY thread_created_at ASC, thread_id ASC, n ASC`,
+          [orgId, pageId, Math.max(1, Math.floor(threadLimit)), Math.max(1, Math.floor(perThread))],
         );
-        return { ok: true, value: result.rows.map(mapComment) };
+        const counted = await executor.execute<Row>(
+          `SELECT COUNT(*) AS n FROM kp_comments WHERE org_id = $1 AND page_id = $2 AND id = thread_id ${filter}`,
+          [orgId, pageId],
+        );
+        const counts = new Map<string, number>();
+        for (const row of result.rows) counts.set(String(row.thread_id), Number(row.total));
+        return {
+          ok: true,
+          value: { comments: result.rows.map(mapComment), counts, threadCount: Number(counted.rows[0]?.n ?? 0) },
+        };
       } catch {
         return internal("Failed to list comments");
+      }
+    },
+
+    async countInThread(orgId, pageId, threadId) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT COUNT(*) AS n FROM kp_comments WHERE org_id = $1 AND page_id = $2 AND thread_id = $3`,
+          [orgId, pageId, threadId],
+        );
+        return { ok: true, value: Number(result.rows[0]?.n ?? 0) };
+      } catch {
+        return internal("Failed to count comments");
       }
     },
 

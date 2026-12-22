@@ -189,3 +189,59 @@ describe("who may comment", () => {
     expect((await threads(page)).length).toBe(1);
   });
 });
+
+describe("the review's findings (KC-6)", () => {
+  test("a flooded thread cannot crowd the others out: a thread takes 500 comments, and lists show 100 of each", async () => {
+    const page = await createPage();
+    const flooded = (await comment(page, { blockId: "b1", body: "first" }, VIEWER)).body.data.comment;
+    const other = (await comment(page, { blockId: "b2", body: "other" })).body.data.comment;
+    const insert = world.database.db.prepare(
+      `INSERT INTO kp_comments (id, org_id, page_id, block_id, thread_id, author, author_type, body, created_at)
+       SELECT lower(hex(randomblob(16))), org_id, page_id, block_id, thread_id, author, author_type, 'spam', created_at
+       FROM kp_comments WHERE thread_id = id AND block_id = 'b1'`,
+    );
+    for (let i = 0; i < 498; i++) insert.run();
+    expect((await comment(page, { threadId: flooded.id, body: "499th" }, VIEWER)).status).toBe(201);
+    const full = await comment(page, { threadId: flooded.id, body: "501st" }, VIEWER);
+    expect(full.status).toBe(409);
+    expect(full.body.error?.code).toBe("thread_full");
+
+    const res = await world.call("GET", `/pages/${page}/comments`);
+    const listed = res.body.data.threads as Array<{ id: string; commentCount: number; comments: unknown[] }>;
+    expect(listed.map((t) => t.id)).toEqual([flooded.id, other.id]);
+    expect(listed[0]!.commentCount).toBe(500);
+    expect(listed[0]!.comments).toHaveLength(100);
+    expect(res.body.data).toMatchObject({ threadCount: 2, truncated: false });
+  });
+
+  test("a block id is the editor's kind of id", async () => {
+    const page = await createPage();
+    for (const blockId of ["has space", "<script>", "a".repeat(129), "x/y"]) {
+      expect((await comment(page, { blockId, body: "x" })).status).toBe(422);
+    }
+    expect((await comment(page, { blockId: "seed-0123456789ab", body: "x" })).status).toBe(201);
+    expect((await comment(page, { blockId: "4f1b2c3d-1111-4222-8333-944455556666", body: "x" })).status).toBe(201);
+  });
+
+  test("a delete is recorded, ids only, once", async () => {
+    const page = await createPage();
+    const c1 = (await comment(page, { blockId: "b", body: "secret words" }, BUILDER)).body.data.comment;
+    await world.call("DELETE", `/pages/${page}/comments/${c1.id}`, { actor: OWNER });
+    await world.call("DELETE", `/pages/${page}/comments/${c1.id}`, { actor: OWNER });
+    const deletes = events().filter((e) => e.type === "comment.deleted");
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]!.payload).not.toContain("secret words");
+    const audit = world.database.db
+      .prepare("SELECT description FROM events_audit_entries WHERE description LIKE 'Deleted a comment%'")
+      .all() as Array<{ description: string }>;
+    expect(audit.map((a) => a.description)).toEqual([`Deleted a comment by ${BUILDER.subjectId} on "Trip plan"`]);
+  });
+
+  test("a trashed page's comments cannot be deleted", async () => {
+    const page = await createPage();
+    const c1 = (await comment(page, { blockId: "b", body: "x" })).body.data.comment;
+    await world.call("DELETE", `/pages/${page}`);
+    const res = await world.call("DELETE", `/pages/${page}/comments/${c1.id}`);
+    expect(res.status).toBe(409);
+  });
+});
