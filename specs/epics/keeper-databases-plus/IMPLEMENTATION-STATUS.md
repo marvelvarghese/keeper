@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KA1 — relations, rollups and formulas | KA-1, KA-2 merged; KA-3 in review | #140, #144 |
+| KA1 — relations, rollups and formulas | KA-1 to KA-3 merged; KA-4 in review (stage and prod checks pending) | #140, #144, #146 |
 | KA2 — timeline, gallery and chart views | | |
 | KA3 — forms | | |
 
@@ -134,6 +134,47 @@ the code departed from `design.md`.
   a deleted relation or target answers `unknown_property`; a purge deletes
   the row's values; a dependency chain too long to follow is refused.
 
+## KA-4 — as built
+
+- The "+" menu offers Relation, Rollup and Formula, each opening its dialog
+  (`components/databases/property-dialogs.tsx`): a relation picks a
+  database by search (or this one), "1 page / No limit" and "Show on <db>";
+  a rollup is three selects (relation, property, calculate), offering only
+  the calculations that fit; a formula is a monospace editor coloured by
+  `@saas/formula`'s tokenizer over a transparent textarea, the properties on
+  the left (click inserts `prop("Name")`), the functions with one-line
+  signatures, and the first row's result under it as you type; an error
+  shows with its column underlined and blocks Done. A rollup's or formula's
+  column menu has "Edit rollup" / "Edit formula".
+- Cells (`components/databases/computed-cells.tsx`): a relation shows its
+  linked rows as quiet chips (three, "+N", "N without access" in faint
+  text, from the query's `relations` and `related`) and edits in a picker
+  over the related database (search, recent rows, "New page in <db>"); a
+  rollup or formula is read-only text in its result's format, faint while
+  stale, with a small warning icon whose title says why it is empty. A
+  formula using now() is evaluated in the browser with the same package.
+  The logic is `lib/database-computed.ts`, tested in jest (15 cases).
+- `POST /databases/{id}/aggregate` (`handlers/aggregate.ts`): `{ viewId |
+  filter, groupByPropertyId, dateUnit, aggregate: { fn, propertyId },
+  limitGroups ≤ 50 }` → `{ groups: [{ key, label, value, count }], total,
+  rowCount, truncated }`, one grouped SQL statement plus one for the total,
+  on the query's filter compiler and index. Grouping by a relation names
+  only rows the caller can read; the rest are one "Without access" group.
+  Read connections may call it. SDK `client.databases.aggregate`.
+- MCP: `add_property` takes relation (`relatedDatabaseId`, `twoWay`),
+  rollup (`relation`, `rollupOf`, `calculate`) and formula (`formula`);
+  `update_row` takes relation values as row ids; computed ones are refused;
+  `get_database` says what each relation links to, each rollup's
+  calculation and each formula's source and result; `query_database`'s
+  filter help names the relation and computed operators; new
+  `aggregate_database` ("how many tasks are open per assignee?"). The
+  manifest test pins 26 tools.
+- **Not checked on stage yet** (needs a signed-in browser): making a two-way
+  relation and linking rows with the picker, seeing the links on both
+  databases' row pages; the formula editor's preview and error underline;
+  stale values showing faint. Parity row 38 stays unticked until it is
+  verified on prod.
+
 ## Departures from the design
 
 - **KA-2: a relation's config also holds `side`** (`forward` owns the
@@ -172,6 +213,13 @@ the code departed from `design.md`.
   language's text limit, rather than failing the formula.
 - **KA-3: percent rollups store a fraction** (0.5 for half); the app formats
   it.
+- **KA-4: the aggregate route lands with KA-4**, not KA-6, because
+  `aggregate_database` needs it; KA-6 adds the chart view on it. It also
+  takes `dateUnit` (day, week, month, year) for a date group, and answers
+  `count` per group beside the value.
+- **KA-4: the formula editor is a dialog from the column menu**, and the
+  relation picker searches databases through the workspace search (so a
+  database shows once indexed).
 - **KA-1: `empty(x)` is true for empty, `""` and `[]` only**, not for 0 or
   false as in Notion: a zero budget or an unchecked box is a value.
 - **KA-1: `day(d)` is the day of the month** (1–31), and `month(d)` is 1–12.
