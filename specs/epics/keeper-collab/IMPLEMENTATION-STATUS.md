@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KC1 — the live room | KC-1, KC-2, KC-3 merged; the two-browser check on stage is still to do | #108, #109, #110 |
 | KC2 — history | KC-4, KC-5 merged; the restore-and-back check on stage is still to do | #111, #112 |
 | KC3 — comments and mentions | KC-6, KC-7, KC-8 merged; the two-member check on stage is still to do | #113, #114, #115 |
-| KC4 — inbox, email and agent tools | KC-9 merged; KC-10 (email) in review | #116 |
+| KC4 — inbox, email and agent tools | KC-9, KC-10 merged; KC-11 (MCP tools) in review; KC-12 waits on the stage checks and prod sign-in | #116, #117 |
 
 ## KC-1 — as built
 
@@ -190,6 +190,14 @@ count; an agent no longer notifies the person it acts for. Noted, unchanged:
 each comment that mentions someone is an item (as notifications go); editing
 a comment to add a mention does not notify; a restore that brings mentions
 back notifies after the day's window.
+
+## KC-11 — as built
+
+- mcp-worker tools `list_versions`, `list_comments` (read) and
+  `restore_version`, `add_comment`, `resolve_comment` (write, idempotency
+  keys) over pages-worker's routes, so scope, access and confinement are
+  pages-worker's; comment threads come back inside a `keeper-comments`
+  envelope, whose tag is escaped inside every envelope.
 
 ## KC-10 — as built
 
