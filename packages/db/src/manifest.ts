@@ -480,5 +480,14 @@ export const manifest: MigrationManifest = {
       description:
         "Slack channels an automation can post to, their URLs encrypted (kp_slack_destinations) (keeper-automation KU-6)",
     },
+    {
+      id: "540_pages_github",
+      context: "pages",
+      path: "540_pages_github/up.sql",
+      checksum:
+        "c4cd3348fa856f7a8b36b4f62d111b4abe99597651679df31bc0314d6ff63534",
+      description:
+        "The GitHub pull request a row's URL property points at (kp_github_links) (keeper-automation KU-7)",
+    },
   ],
 };

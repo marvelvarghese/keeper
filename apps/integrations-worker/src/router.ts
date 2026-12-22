@@ -8,6 +8,7 @@ import {
 import { handleGithubWebhookIngest } from "./handlers/ingest.js";
 import { handleListDeliveries, handleReplayDelivery } from "./handlers/deliveries.js";
 import { handleListRepositories } from "./handlers/repositories.js";
+import { handleReadPullRequest } from "./handlers/pull-request.js";
 import { handleIssueGithubToken } from "./handlers/token-broker.js";
 import {
   handleCreateRepoLink,
@@ -38,6 +39,7 @@ import {
   parseProjectPublicId,
   parseRepoLinkPublicId,
 } from "./ids.js";
+import { GITHUB_PULL_REQUEST_PATH } from "@saas/contracts/github";
 import { asUuid } from "@saas/db/ids";
 import { errorResponse, methodNotAllowed, notFound } from "./http.js";
 
@@ -115,6 +117,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
   if (callbackProvider) {
     if (request.method !== "GET") return methodNotAllowed(requestId);
     return handleCalendarCallback(request, env, callbackProvider);
+  }
+
+  // KU-7: pages-worker, over its binding, for the rows that hold a pull request's URL.
+  if (pathname === GITHUB_PULL_REQUEST_PATH) {
+    if (request.method !== "POST") return methodNotAllowed(requestId);
+    return handleReadPullRequest(request, env, requestId);
   }
 
   // Everything below is the authenticated org surface.

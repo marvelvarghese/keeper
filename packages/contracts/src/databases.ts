@@ -3,6 +3,7 @@
 // wire types the routes, the SDK, the app and the MCP tools share.
 
 /** The fifteen property types (design §1.1). The row's title is not one of them. */
+import type { PublicGithubLink } from "./github.js";
 import type { AutomationSummary } from "./automations.js";
 
 export const PROPERTY_TYPES = [
@@ -315,6 +316,8 @@ export interface PublicRow {
   values: Record<string, PropertyValue>;
   /** KA-2: per relation property, how many links the row has and how many of those shown are hidden from the caller. */
   relations?: Record<string, RelationSummary>;
+  /** KU-7: per URL property that points at a pull request the workspace's GitHub App can see, what it is like. */
+  github?: Record<string, PublicGithubLink>;
   /** KA-3: per rollup or formula property, why its value is empty (a formula error code). */
   errors?: Record<string, string>;
   /** KA-3: rollup and formula properties whose value is waiting to be recomputed. */

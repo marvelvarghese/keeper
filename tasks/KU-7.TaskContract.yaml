@@ -17,6 +17,10 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - default/keeper/config-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/mcp-worker
+    - docs/api/**
+    - specs/epics/keeper-automation/**
     - tasks/KU-7.TaskContract.yaml
   doneWhen:
     - kp_github_links is migrated; writing a PR URL of an installed repo stores its title, state and checks
