@@ -72,6 +72,8 @@ export const WRITE_TOOL_NAMES = [
   "move_page",
   "trash_page",
   "enhance_meeting",
+  // KS-8: share a page with a member or an email (never publish).
+  "share_page",
 ] as const;
 
 export const ALL_TOOL_NAMES = [...READ_TOOL_NAMES, ...WRITE_TOOL_NAMES] as const;
@@ -194,6 +196,25 @@ export const TOOL_INPUT_SCHEMAS = {
       .max(128)
       .optional()
       .describe("Optional sibling page id to place this page after."),
+    idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
+  share_page: {
+    pageId: z.string().min(1).max(128).describe("The page id (pg_…) to share."),
+    email: z
+      .string()
+      .min(3)
+      .max(254)
+      .optional()
+      .describe("Share with this email address (a guest when they are not a member). Give email or userId."),
+    userId: z
+      .string()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe("Share with this workspace member (usr_…). Give email or userId."),
+    role: z
+      .enum(["view", "comment", "edit"])
+      .describe("What they may do: view, comment or edit. Full access is given only by a person."),
     idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
   },
   trash_page: {
@@ -1112,6 +1133,45 @@ export function registerKeeperTools(
         );
         return okText(text);
       } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  server.tool(
+    "share_page",
+    "Share a page with a workspace member (userId) or anyone by email, at view, comment or edit. Works only when the member this connection acts for holds full access to the page; it cannot restrict, unshare or publish a page (a person does that in Keeper). With an email, Keeper emails them a link.",
+    TOOL_INPUT_SCHEMAS.share_page,
+    async ({ pageId, email, userId, role, idempotencyKey }) => {
+      try {
+        if ((email === undefined) === (userId === undefined)) {
+          return errText("Give exactly one of email or userId.");
+        }
+        const principal = email !== undefined ? { email } : { userId: userId! };
+        const text = await runIdempotentWrite(
+          env,
+          conn.id,
+          "share_page",
+          idempotencyKey,
+          { pageId, principal, role },
+          async () => {
+            const res = await client.sharePage(pageId, principal, role);
+            const url = await client.pageUrl(pageId);
+            const who = email !== undefined ? sanitizeSingleLine(email.trim().toLowerCase()) : userId!;
+            return [
+              `Shared page ${pageId} with ${who} (${res.grant.role}).`,
+              `Grant ID: ${res.grant.grantId}`,
+              `URL: ${url}`,
+            ].join("\n");
+          },
+        );
+        return okText(text);
+      } catch (err) {
+        if (err instanceof PagesClientError && err.status === 404) {
+          return errText(
+            "Not shared: the page was not found, or the member this connection acts for does not hold full access to it.",
+          );
+        }
         return formatError(err);
       }
     },

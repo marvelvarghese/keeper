@@ -18,6 +18,7 @@ import type {
   ListPagesResponse,
   PublicAgentConnection,
   PublicPage,
+  PutGrantResponse,
   ResolveAgentTokenResponse,
   RestorePageVersionResponse,
   TrashPageResponse,
@@ -556,6 +557,23 @@ export class PagesClient {
       "PATCH",
       `${this.orgBase()}/pages/${encodeURIComponent(pageId)}`,
       payload,
+    );
+  }
+
+  // --- KS-8: share_page (pages-worker allows it only for mcp-worker, on a
+  // write connection whose member holds full access to the page) ---
+
+  async sharePage(
+    pageId: string,
+    principal: { email: string } | { userId: string },
+    role: "view" | "comment" | "edit",
+  ): Promise<PutGrantResponse> {
+    assertSafeId(pageId, "pageId");
+    if ("userId" in principal) assertSafeId(principal.userId, "userId");
+    return this.requestPages<PutGrantResponse>(
+      "PUT",
+      `${this.orgBase()}/pages/${encodeURIComponent(pageId)}/grants`,
+      { principal, role },
     );
   }
 
