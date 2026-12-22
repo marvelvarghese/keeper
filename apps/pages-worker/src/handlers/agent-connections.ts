@@ -51,6 +51,9 @@ export function isInternalMcpRequest(request: Request, url: URL): boolean {
   return caller !== null && ALLOWED_INTERNAL_CALLERS.has(caller);
 }
 
+/** KU-2 review: connections API keys made before they were refused do not work either. */
+const isPersonsConnection = (conn: AgentConnection): boolean => conn.userId.startsWith("usr_");
+
 const ACCESS_SET: ReadonlySet<string> = new Set(AGENT_CONNECTION_ACCESS);
 const VIA_SET: ReadonlySet<string> = new Set(AGENT_CONNECTION_VIA);
 
@@ -141,6 +144,9 @@ export async function handleCreateAgentConnection(ctx: RouteContext): Promise<Re
   const bindings = requireBindings(ctx.env, ctx.requestId);
   if (bindings instanceof Response) return bindings;
 
+  // KU-2 review: a connection acts for a person. One an API key made would keep
+  // working after the key was revoked or expired.
+  if (ctx.actor.subjectType !== "user") return denied(ctx.requestId);
   if (!(await isAllowed(bindings, ctx.actor, ctx.orgId, "agent_connection.create", ctx.requestId))) {
     return denied(ctx.requestId);
   }
@@ -352,7 +358,7 @@ export async function handleResolveAgentToken(
       const conn = found.value;
       // Only OAuth connections may be resolved by connectionId (bearer token
       // connections must always pass their secret token for hash verification).
-      if (conn.revokedAt !== null || conn.via !== "oauth") {
+      if (conn.revokedAt !== null || conn.via !== "oauth" || !isPersonsConnection(conn)) {
         return errorResponse("not_found", "Not found", 404, requestId);
       }
 
@@ -376,7 +382,7 @@ export async function handleResolveAgentToken(
     }
 
     const conn = found.value;
-    if (conn.revokedAt !== null || conn.via !== "token" || !conn.tokenHash) {
+    if (conn.revokedAt !== null || conn.via !== "token" || !conn.tokenHash || !isPersonsConnection(conn)) {
       return errorResponse("not_found", "Not found", 404, requestId);
     }
 

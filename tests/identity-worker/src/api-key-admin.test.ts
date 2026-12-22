@@ -756,4 +756,24 @@ describe("handleRevokeApiKey", () => {
     expect(json.data.apiKey.label).toBe("active-key");
     expect(json.data.apiKey.revokedAt).toBeDefined();
   });
+
+  it("KU-2 review: takes the key's role away with it", async () => {
+    const { policyFetcher } = createApprovingFetchers();
+    const { fetcher: membership, calls } = createMockFetcher(async (url, init) => {
+      if (url.includes("/authorization-context")) {
+        return Response.json({ data: { memberships: [{ kind: "role_assignment", role: "owner", scope: { kind: "organization", orgId: ORG_UUID } }] } });
+      }
+      return Response.json({ data: init.method === "DELETE" ? {} : [{ id: "bind_9", role: "builder", scopeKind: "organization", scopeRef: null }] });
+    });
+    const repo = createFakeRepository();
+    await repo.createApiKey({
+      id: "key_role", servicePrincipalId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", orgId: ORG_UUID, keyPrefix: "***", keyHash: "h",
+      label: "k", expiresAt: null, createdBy: ACTOR_UUID, createdAt: new Date(),
+    });
+    const res = await handleRevokeApiKey(makeRevokeRequest(ORG_PUB, "key_role"), makeEnv(membership, policyFetcher), "req", {
+      identityRepo: repo, eventsRepo: createFakeEventsRepo(),
+    });
+    expect(res.status).toBe(200);
+    expect(calls.filter((c) => c.init.method === "DELETE").map((c) => c.url)).toEqual([expect.stringContaining("/bind_9?")]);
+  });
 });

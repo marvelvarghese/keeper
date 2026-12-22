@@ -43,7 +43,7 @@ workspace, with a role of its own, and does not depend on the person who made
 it. A Read key (`viewer`) reads; a Read and write key (`builder`) also writes.
 Neither sees a restricted page until someone with full access shares the page
 with the key, from the page's Share menu. A page's share never gives a key
-more than its own access. Revoking a key ends it for good, within 30 seconds.
+more than its own access, and a key cannot connect an agent. Revoking a key ends it for good, within 30 seconds.
 
 A key can do whatever its role allows, so treat it as a password: keep it on a
 server, out of a repository and out of a browser.

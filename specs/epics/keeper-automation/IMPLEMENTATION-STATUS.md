@@ -56,6 +56,14 @@ connection releases its installation. The App
   would replay it to anyone sending the same key, before the caller was
   checked; it is out of the store. And an admin could create an `owner` key;
   only an owner can now.
+- **KU-2, keys and agents.** A key could create an agent connection, whose
+  token kept working after the key was revoked or expired. A key makes no
+  connection now, and one made earlier does not resolve. Revoking a key also
+  removes its role. A Read key does not comment, though a viewer does.
+- **KU-2, "last used"** was never written. It is, at most once a minute.
+- **KU-2, still open.** An admin can still make a *person* an owner through
+  the members and invitations routes, so the owner-key rule alone does not
+  keep an admin from becoming one. Those routes belong to membership-worker.
 - **KU-2, "Limit to a teamspace"** waits for keeper-teams.
 
 ## Pending checks (need a signed-in browser or a real key)

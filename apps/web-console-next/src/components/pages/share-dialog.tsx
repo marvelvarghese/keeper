@@ -486,6 +486,7 @@ function InviteForm({
               >
                 <KeyRound className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                <span className="shrink-0 text-xs text-faint">{c.detail}</span>
               </button>
             </li>
           ))}

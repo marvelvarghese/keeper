@@ -55,6 +55,8 @@ export type Principal = { userId: string } | { email: string } | { workspace: tr
 export interface ShareConnectionLike {
   serviceId: string;
   name: string;
+  detail: string;
+  works: boolean;
   roles: AccessRole[];
 }
 
@@ -194,7 +196,7 @@ export function connectionRows(access: AccessLike, connections: ReadonlyArray<Sh
       key: e.grantId,
       kind: "connection",
       label: known?.name ?? "A connection",
-      detail: "API key",
+      detail: known?.detail ?? "API key",
       value: e.role,
       from: e.inherited ? `from ${untitled(e.fromTitle)}` : null,
       grantId: e.grantId,
@@ -221,7 +223,7 @@ export function suggestConnections<T extends ShareConnectionLike>(
   const already = new Set(
     (access?.entries ?? []).flatMap((e) => (!e.inherited && "serviceId" in e.principal ? [e.principal.serviceId] : [])),
   );
-  return connections.filter((c) => !already.has(c.serviceId) && c.name.toLowerCase().includes(q)).slice(0, limit);
+  return connections.filter((c) => c.works && !already.has(c.serviceId) && c.name.toLowerCase().includes(q)).slice(0, limit);
 }
 
 /** Every row of the list, the workspace's first. */

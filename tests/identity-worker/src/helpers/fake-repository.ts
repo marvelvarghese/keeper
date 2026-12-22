@@ -321,6 +321,12 @@ export function createFakeRepository(): IdentityRepository & {
       return { ok: true, value: { items: orgKeys, nextCursor: null } };
     },
 
+    async touchApiKeyLastUsed(id: string, at: Date): Promise<IdentityResult<void>> {
+      const k = apiKeys.get(id);
+      if (k) k.lastUsedAt = at;
+      return { ok: true, value: undefined };
+    },
+
     async revokeApiKey(id: string, revokedBy: string, revokedAt: Date): Promise<IdentityResult<ApiKey>> {
       const k = apiKeys.get(id);
       if (!k) return { ok: false, error: { kind: "not_found" } };

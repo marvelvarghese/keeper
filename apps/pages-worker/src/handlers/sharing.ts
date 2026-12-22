@@ -148,18 +148,17 @@ function toEntry(grant: ChainGrant): PublicAccessEntry {
   };
 }
 
-/** True when the subject (a person, or an API key's service principal) is a member of the workspace (membership-worker says so). */
+/** True when `userId` is a member of the workspace (membership-worker says so). */
 export async function isMember(
   bindings: PageRouteEnv,
-  subjectId: string,
+  userId: string,
   orgId: Uuid,
   requestId: string,
-  subjectType: "user" | "service_principal" = "user",
 ): Promise<boolean> {
   const context = await fetchAuthorizationContext(
     bindings.membership,
-    subjectId,
-    subjectType,
+    userId,
+    "user",
     orgId,
     requestId,
   );
@@ -364,9 +363,10 @@ export async function handlePutGrant(
       principal: ["Is not a member of this workspace; share by email instead"],
     });
   }
+  // A revoked key has no role left; a project's key has none on pages.
   if (
     "serviceId" in p &&
-    !(await isMember(bindings, p.serviceId, orgId, requestId, "service_principal"))
+    !(await workspaceAccess(bindings, { subjectId: p.serviceId, subjectType: "service_principal" }, orgId, requestId)).member
   ) {
     return validationError(requestId, { principal: ["Is not an API key of this workspace"] });
   }
@@ -646,7 +646,7 @@ export async function handleReclaim(
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
-  if (!(await requireOwner(ctx, bindings))) return denied(requestId);
+  if (notAPerson(actor) || !(await requireOwner(ctx, bindings))) return denied(requestId);
   // (review) This page alone, not a place in a list that stops at LIST_MAX.
   const orphans = await orphanedRestricted(bindings, orgId, requestId, pageId);
   if (!orphans) return unavailable(requestId);

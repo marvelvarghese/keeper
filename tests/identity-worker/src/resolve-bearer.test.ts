@@ -128,6 +128,15 @@ describe("resolveBearer", () => {
       expect(result.user).toBeUndefined();
     });
 
+    it("KU-2 review: records when the key was used", async () => {
+      const repo = createFakeRepository();
+      const auth = createAuthService({ repo, now: () => fixedNow });
+      const { rawKey } = await seedApiKey(repo);
+      await auth.resolveBearer(rawKey);
+      const keys = [...repo._apiKeys.values()];
+      expect(keys[0]!.lastUsedAt).toEqual(fixedNow);
+    });
+
     it("returns error for unknown API key", async () => {
       const repo = createFakeRepository();
       const auth = createAuthService({ repo, now: () => fixedNow });

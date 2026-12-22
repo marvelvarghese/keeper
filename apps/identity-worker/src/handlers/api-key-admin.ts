@@ -663,6 +663,13 @@ export async function handleRevokeApiKey(
       });
     }
 
+    // KU-2 review: the key's role goes with it, so nothing left acting as it
+    // (an automation it made, a page shared with it) has access. The key is
+    // already dead, so a failure here does not fail the revocation.
+    const spSubjectId = servicePrincipalSubjectId(apiKey.servicePrincipalId);
+    const bound = await listSpBindings(env.MEMBERSHIP_WORKER, orgUuid, spSubjectId, requestId);
+    for (const binding of bound.bindings ?? []) await revokeSpBinding(env.MEMBERSHIP_WORKER, orgUuid, binding.id, requestId);
+
     return successResponse({
       apiKey: {
         id: revokedKey.id,

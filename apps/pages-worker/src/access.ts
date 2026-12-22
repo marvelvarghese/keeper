@@ -92,6 +92,9 @@ export function workspaceAccess(bindings: PageRouteEnv, actor: ActorContext, org
       ),
     );
     const level: Level = allows[0] ? "full" : allows[1] ? "edit" : allows[2] ? "comment" : allows[3] ? "view" : "none";
+    // KU-2 review: a viewer may comment, but the app sells a viewer's key as
+    // "Read", so it only reads.
+    if (level === "comment" && actor.subjectType === "service_principal") return { level: "view", member: true };
     return { level, member: level !== "none" };
   })();
   perRequest.set(key, computed);
