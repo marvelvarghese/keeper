@@ -1,0 +1,32 @@
+apiVersion: sourceplane.io/v1
+kind: Component
+metadata:
+  name: sync-worker-tests
+  description: sync-worker's tests — the PageRoom Durable Object driven in Node with fake sockets and storage, against a stand-in pages-worker — run on dev
+spec:
+  type: turbo-package
+  lifecycle: production
+  owner: platform
+  docs:
+    overview: docs/overview.md
+    pages:
+      - { path: docs/architecture.md, role: architecture, title: Architecture }
+      - { path: docs/runbook.md, role: runbook, title: Runbook }
+  domain: starter-tests
+  path: tests/sync-worker
+  subscribe:
+    environments:
+      - name: dev
+        # `verify`, not the `quick-check` the baseline's test components use:
+        # quick-check only installs. verify runs preBuildCommand — the jest
+        # suite — then build and typecheck, so this suite is a real CI check.
+        profile: verify
+  parameters:
+    nodeVersion: "22"
+    pnpmVersion: "10.12.1"
+    buildCommand: pnpm exec turbo run build --filter=./
+    typecheckCommand: pnpm exec turbo run typecheck --filter=./
+    preBuildCommand: pnpm exec turbo run test --filter=./
+  labels:
+    team: platform
+    layer: test

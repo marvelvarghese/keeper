@@ -11,6 +11,7 @@ spec:
     - default/keeper/config-worker-tests
     - .gitignore
     - tasks/KC-1.TaskContract.yaml
+    - specs/epics/keeper-collab/**
     - pnpm-lock.yaml
   doneWhen:
     - sync-worker deploys with workers_dev false, a SQLite PageRoom namespace in every env, and a binding to pages-worker
