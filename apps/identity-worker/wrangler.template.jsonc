@@ -8,6 +8,10 @@
   "compatibility_flags": ["nodejs_compat"],
   "main": "src/index.ts",
   "minify": false,
+  // KT-6: @node-saml/node-saml loads xml-encryption for encrypted assertions,
+  // which Keeper refuses, and xml-encryption needs node:fs, which this
+  // compatibility date does not have.
+  "alias": { "xml-encryption": "./src/sso/no-xml-encryption.ts" },
   // OAuth (B1) configuration:
   //   - Non-secret vars are declared per-env below. Replace the empty
   //     {GITHUB,GOOGLE}_OAUTH_CLIENT_ID placeholders with the client id of the
@@ -16,6 +20,7 @@
   //       wrangler secret put GITHUB_OAUTH_CLIENT_SECRET --env <env>
   //       wrangler secret put GOOGLE_OAUTH_CLIENT_SECRET --env <env>
   //       wrangler secret put OAUTH_STATE_SECRET         --env <env>
+  //       wrangler secret put SSO_ENCRYPTION_KEY         --env <env>   (KT-6: 64 hex characters)
   //   - Each OAuth app's authorized redirect/callback URL must be:
   //       {OAUTH_REDIRECT_BASE_URL}/v1/auth/oauth/{github|google}/callback
   //

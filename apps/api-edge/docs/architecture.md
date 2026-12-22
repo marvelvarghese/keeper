@@ -69,6 +69,16 @@ the token past the actor cache, and on 401/403 sends `{"type":"closed",
 close it. `index.ts` returns a 101 as it is (no CORS headers: rebuilding the
 response would drop its socket). Nothing logs the token.
 
+## Single sign-on routes
+
+`src/auth-facade.ts` forwards the sign-in steps under `/v1/auth/sso/…` and
+`/v1/auth/joinable-workspaces` to identity-worker, in the family `sso` (60 a
+minute per caller, 300 per organization). A provider's form post
+(`…/saml/{sso}/acs`) passes through as it came, with the browser's cookie, and
+a redirect is given to the browser rather than followed. `src/org-facade.ts`
+forwards `/v1/organizations/{org}/domains…` and `…/sso/connections…` to
+identity-worker with the actor headers. Solo mode answers all of them 404.
+
 ## Boundaries
 
 This Worker owns its bounded context: its data, its invariants, its

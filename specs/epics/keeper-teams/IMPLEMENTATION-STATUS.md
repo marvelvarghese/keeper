@@ -6,8 +6,8 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KT1 — teamspaces | KT-1, KT-2 and KT-3 merged | [#170](https://github.com/marvelvarghese/keeper/pull/170), [#174](https://github.com/marvelvarghese/keeper/pull/174), [#177](https://github.com/marvelvarghese/keeper/pull/177) |
-| KT2 — groups, audit log and admin settings | KT-4 merged, KT-5 in review | [#179](https://github.com/marvelvarghese/keeper/pull/179), [#183](https://github.com/marvelvarghese/keeper/pull/183) |
-| KT3 — single sign-on and provisioning | | |
+| KT2 — groups, audit log and admin settings | KT-4 and KT-5 merged | [#179](https://github.com/marvelvarghese/keeper/pull/179), [#183](https://github.com/marvelvarghese/keeper/pull/183) |
+| KT3 — single sign-on and provisioning | KT-6 in review | @@PR@@ |
 
 ## Departures from the design
 
@@ -122,6 +122,39 @@ the code departed from `design.md`.
   `iterAuditEntries` cannot go on after a 429, which a long export meets at
   120 requests a minute.
 - **Webhook deliveries are not under Security**; they have their own log.
+
+### KT-6
+
+- **Owners change connections; admins see them.** The design let both. Whoever
+  sets the provider can sign in as anyone at the workspace's domains, owners
+  included, so an admin could have made themselves an owner. Domains stay with
+  both.
+- **There is a step on the API's host between `start` and the provider**
+  (`GET /v1/auth/sso/{sso}/begin?ticket=…`). The app and the API are on
+  different sites, so `start` cannot set the cookie that ties a sign-in to the
+  browser that began it. Without one, a link could sign somebody in as someone
+  else.
+- **One-time keys are in D1, not KV.** KV can answer the same key twice.
+- **A connection is made as a draft**, with a name and a protocol, so that it
+  has an address to enter at the provider before the provider's details exist.
+- **One connection is active at a time**, for all the workspace's domains.
+- **Requiring single sign-on needs a connection somebody has signed in
+  through** since its settings last changed, so a workspace cannot lock itself
+  out with settings that never worked.
+- **An OpenID provider must say `email_verified`**, or an owner must turn on
+  "Trust emails it doesn't confirm" (Entra ID needs it).
+- **A verified domain can stop being verified** when its record is gone; the
+  design verified once.
+- **`SSO_ENCRYPTION_KEY` is the owner's to store.** Until then OpenID Connect
+  connections cannot be made (`oidcAvailable: false`); SAML ones can.
+- **After a failed provider sign-in the app offers an email code**, unless the
+  workspace requires its provider.
+- **Joining by domain** is not offered where the workspace requires single
+  sign-on (the provider lets people in), does not bring back a removed member,
+  and stops at the plan's member limit. A new person joins at sign-up; someone
+  who already has a workspace gets "Join …" in the switcher.
+- **A subdomain is a domain of its own**: verifying `acme.com` says nothing of
+  `eu.acme.com`.
 
 ## KT-1 — as built
 
@@ -284,3 +317,60 @@ off. Not KT-5's, and listed as a follow-up: webhooks-worker's check at sending
 time looks for `page_` ids where Keeper's are `pg_`
 (`apps/webhooks-worker/src/delivery.ts`), so it does not cover file, comment
 and import events.
+
+## KT-6 — as built
+
+- Migration `560_identity_sso`: `identity_org_domains` (a verified domain
+  belongs to one workspace), `identity_sso_connections`, `identity_sso_once`.
+- identity-worker waits for `db-migrate` before it deploys: every sign-in asks
+  whether the email's domain requires single sign-on, and does not let anyone
+  in when it cannot tell.
+- Sizes and the SAML spike: risk KT-B.
+- App: Email domains and Single sign-on in Settings → Security; `/login` goes
+  to the provider after Continue; `/auth/callback` explains what went wrong;
+  "Join …" in the workspace switcher.
+- **Checked** against a fake provider that signs for real, over OpenID Connect
+  and SAML: unsigned, one signature only, wrong key, tampered, wrapped,
+  replayed, IdP-initiated, wrong audience, recipient and destination are each
+  refused by a test. The SAML code was also run in workerd. The screens were
+  checked in a browser against a local fake of the API (1211px and 375px, dark
+  and light).
+- **Not checked:** a real provider (Okta, Entra ID, Google Workspace), and
+  anything on stage. That needs a domain with DNS, a provider account and
+  `SSO_ENCRYPTION_KEY`, all the owner's; the contract's stage check waits for
+  prod sign-in (KR-1).
+- Left as it is: whoever is signed in when single sign-on becomes required
+  stays signed in, up to 30 days. If the provider breaks after that, only
+  someone still signed in, or an operator, can turn it off (the runbook).
+
+### Independent review of KT-6
+
+2 high, 4 medium, 7 low. Each one fixed has a test that failed before.
+
+| Finding | What was done |
+|---|---|
+| High: a domain proved once was trusted for ever, and its real owner could not take it back | The record is looked up again about daily and lapses after three days; another workspace that proves the domain while the record is gone has it at once |
+| High: joining through the provider or the domain took an invited person's role from them, and their invitation then failed | Joining uses the invitation and its role; somebody on their way to accept one is left to |
+| Medium: an email the provider did not say it checked was taken, and Google personal accounts with a company address got in | `email_verified` must be true, or an owner says the provider can be trusted without it; Google must give `hd` at one of the workspace's domains |
+| Medium: a link could sign somebody in to another person's account | The app takes a session only for a sign-in its own tab began; for Google and GitHub sign-in too |
+| Medium: no way to an email code when the provider's own page was a dead end | "Use an email code instead" on the login screen, once this browser has been sent to a provider and not come back |
+| Medium: changing a required connection could lock a domain out | Refused while a domain requires it; a further certificate is allowed |
+| Low: a join that failed, or a full workspace, was silent | No session when it could not be joined; a full one is explained before the app opens |
+| Low: two tabs shared one cookie | One cookie for each sign-in |
+| Low: a removed member could not accept a new invitation | They can, and come back on the row they had |
+| Low: the rate limit of the sign-in steps could be avoided with made-up tokens | Counted by address alone |
+| Low: refused sign-ins left no trace | `sso.sign_in.failed` security events |
+
+Kept as they are:
+
+- A removed member can join again with another address at the domain
+  (`name+x@…`) where the domain lets people join: an address is all Keeper
+  knows of a person there. Turning joining off, or requiring single sign-on,
+  closes it.
+- Admins can stop requiring single sign-on, and remove a domain. The policy
+  gives them `organization.sso.manage`, it is in the audit log, and it is the way
+  out when a provider is down. Neither lets them sign in as somebody else.
+- An account that exists is found by its email when its owner first comes
+  through the provider. Whoever controls the domain could have an email code
+  sent there just as well, and the domain is checked again each day.
+- A member who accepts an invitation keeps the role they have (409).

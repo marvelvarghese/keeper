@@ -1,10 +1,11 @@
 import type { Env } from "../env.js";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createIdentityRepository } from "@saas/db/identity";
+import { createIdentityRepository, createSsoRepository } from "@saas/db/identity";
 import { createAuthService } from "../services/auth.js";
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { extractRequestContext } from "../request-context.js";
 import { ensureFirstWorkspace, parseSignInIntent } from "../first-workspace.js";
+import { ssoRequired, ssoRequiredResponse } from "../sso/membership.js";
 
 const CODE_RE = /^\d{6}$/;
 
@@ -49,10 +50,13 @@ export async function handleLoginComplete(request: Request, env: Env, requestId:
   try {
     const repo = createIdentityRepository(executor);
     const ctx = extractRequestContext(request, requestId);
-    const auth = createAuthService({ repo, now: () => new Date(), ctx });
+    // KT-6: a code sent before the workspace began to require SSO is no way around it.
+    const sso = createSsoRepository(executor);
+    const auth = createAuthService({ repo, now: () => new Date(), ctx, permit: async (email) => !(await ssoRequired(sso, email)) });
     const result = await auth.completeLogin(challengeId as string, code as string);
 
     if ("error" in result) {
+      if (result.error === "email_not_permitted") return ssoRequiredResponse(requestId);
       const statusMap: Record<string, number> = {
         not_found: 404,
         precondition_failed: 422,
@@ -65,7 +69,7 @@ export async function handleLoginComplete(request: Request, env: Env, requestId:
     // console loads (FIRST_WORKSPACE; the Solo personal org under SOLO_MODE).
     // Best-effort, and no requests at all when both switches are off. A
     // sign-in to accept an invitation skips the FIRST_WORKSPACE step only.
-    await ensureFirstWorkspace(env, requestId, result.user, intent.ok ? intent.intent : null);
+    await ensureFirstWorkspace(env, requestId, result.user, intent.ok ? intent.intent : null, sso);
 
     return successResponse(
       {
