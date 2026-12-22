@@ -217,7 +217,8 @@ function pageUuidOf(publicId: string): string | null {
 export function searchRowStatements(orgId: string, pageId: string): SqlStatement[] {
   return [
     {
-      text: `INSERT OR IGNORE INTO kp_search_docs (page_id, org_id, links_seq) VALUES ($1, $2, 0)`,
+      text: `INSERT OR IGNORE INTO kp_search_docs (page_id, org_id, links_seq)
+             SELECT $1, $2, 0 WHERE EXISTS (SELECT 1 FROM kp_pages WHERE id = $1 AND org_id = $2)`,
       params: [pageId, orgId],
     },
     {
@@ -243,7 +244,7 @@ export function searchRowStatements(orgId: string, pageId: string): SqlStatement
  * inline database, `databaseId`), once per block. Then `links_seq` follows
  * the document's seq.
  */
-export function linkStatements(orgId: string, pageId: string, blocks: BlockRow[]): SqlStatement[] {
+export function linkStatements(orgId: string, pageId: string, blocks: BlockRow[], fromSeq?: number): SqlStatement[] {
   const rows: string[] = [];
   const seen = new Set<string>();
   for (const block of blocks) {
@@ -270,11 +271,36 @@ export function linkStatements(orgId: string, pageId: string, blocks: BlockRow[]
       params: [orgId, pageId, `[${rows.slice(i, i + BLOCKS_PER_STATEMENT).join(",")}]`],
     });
   }
-  statements.push({
-    text: `UPDATE kp_search_docs SET links_seq = COALESCE((SELECT seq FROM kp_page_docs WHERE page_id = $1), links_seq) WHERE page_id = $1`,
-    params: [pageId],
-  });
+  statements.push(
+    fromSeq === undefined
+      ? {
+          text: `UPDATE kp_search_docs SET links_seq = COALESCE((SELECT seq FROM kp_page_docs WHERE page_id = $1), links_seq) WHERE page_id = $1`,
+          params: [pageId],
+        }
+      : { text: `UPDATE kp_search_docs SET links_seq = $2 WHERE page_id = $1`, params: [pageId, fromSeq] },
+  );
   return statements;
+}
+
+/**
+ * KS-1 review: the links rebuilt from the document at `seq`, outside a merge.
+ * The batch aborts (a NOT NULL failure, as saveDoc's guard) when the document
+ * moved on since it was read, so links from an older document are never
+ * marked current over a newer merge's.
+ */
+export function rebuildLinkStatements(orgId: string, pageId: string, blocks: BlockRow[], seq: number): SqlStatement[] {
+  const [ensureRow, ...rewriteRow] = searchRowStatements(orgId, pageId);
+  return [
+    ensureRow!,
+    {
+      text: `UPDATE kp_search_docs
+             SET links_seq = CASE WHEN (SELECT seq FROM kp_page_docs WHERE page_id = $1) = $2 THEN links_seq ELSE NULL END
+             WHERE page_id = $1`,
+      params: [pageId, seq],
+    },
+    ...rewriteRow,
+    ...linkStatements(orgId, pageId, blocks, seq),
+  ];
 }
 
 // The TRASHED subtree of a trashed page. The seed refuses a live page, so a
@@ -337,14 +363,17 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       try {
         // The parent check rides in the insert, so a parent trashed or purged
         // between the handler's read and this write leaves no orphan.
-        const result = await executor.execute<Row>(
-          `INSERT INTO kp_pages (id, org_id, parent_id, kind, title, icon, position, created_by, updated_by, created_at, updated_at, database_id)
+        // KS-1: and its full-text row in the same batch, so a page made with
+        // a title and never edited is found by it. The row's statements
+        // write nothing when the insert did not happen.
+        const insert: SqlStatement = {
+          text: `INSERT INTO kp_pages (id, org_id, parent_id, kind, title, icon, position, created_by, updated_by, created_at, updated_at, database_id)
            SELECT $1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $9, $10
            WHERE $3 IS NULL OR EXISTS (
              SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3 AND trashed_at IS NULL
            )
            RETURNING *`,
-          [
+          params: [
             input.id,
             input.orgId,
             input.parentId,
@@ -356,7 +385,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             input.createdAt.toISOString(),
             input.databaseId ?? null,
           ],
-        );
+        };
+        const result = (await executeBatch(executor, [insert, ...searchRowStatements(input.orgId, input.id)]))[0]!;
         if (result.rowCount === 0) {
           return { ok: false, error: { kind: "conflict", entity: "parent" } };
         }
