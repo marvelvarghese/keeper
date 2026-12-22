@@ -1,7 +1,7 @@
 import type { AuthorizationRequest, AuthorizationResponse, PolicySubject } from "@saas/contracts/policy";
-import type { RoleAssignment } from "@saas/db/membership";
+import type { RoleAssignment, SubjectGroups } from "@saas/db/membership";
 import type { ActorContext } from "./router.js";
-import { mapRoleAssignmentsToFacts } from "./membership-facts.js";
+import { groupRolesToFacts, mapRoleAssignmentsToFacts } from "./membership-facts.js";
 
 export interface AuthorizeParams {
   actor: ActorContext;
@@ -9,6 +9,8 @@ export interface AuthorizeParams {
   resource: { kind: string; id?: string; orgId: string; projectId?: string };
   orgId: string;
   roleAssignments: RoleAssignment[];
+  /** KT-4: what the actor's groups give them, where the action is one a teamspace role may allow. */
+  groups?: SubjectGroups;
   requestId: string;
 }
 
@@ -34,7 +36,7 @@ export async function authorizeViaPolicy(
     action: params.action,
     resource: params.resource,
     context: {
-      memberships: mapRoleAssignments(params.orgId, params.roleAssignments),
+      memberships: [...mapRoleAssignments(params.orgId, params.roleAssignments), ...(params.groups ? groupRolesToFacts(params.orgId, params.groups) : [])],
     },
   };
 

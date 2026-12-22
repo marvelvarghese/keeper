@@ -32,7 +32,7 @@ import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page } from "@saas/db/pages";
 import { buildIdempotencyKey, enqueueNotification } from "@saas/notifications-client";
-import { accessTo, atLeast, filterReadable } from "../access.js";
+import { AccessUnavailableError, accessTo, atLeast, filterReadable } from "../access.js";
 import type { ActorContext, PageRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { handleCreateRow, handleUpdateValues } from "../handlers/databases.js";
@@ -322,10 +322,14 @@ async function slack(r: Running, action: Extract<AutomationAction, { type: "slac
   const { orgId } = r.automation;
   const repo = createSlackRepository(r.executor);
   const destination = await repo.get(orgId, action.destinationId);
-  if (!destination) throw new ActionFailed("Slack: the channel was removed from Settings", true);
-  if (destination.disabledAt) throw new ActionFailed(`Slack: ${destination.name} is turned off in Settings`, true);
+  // Skipped, not failed: twenty new rows would turn the automation off as well, and mending the channel would not bring it back.
+  if (!destination) throw new Skip("Slack: the channel was removed from Settings");
+  if (destination.disabledAt) throw new Skip(`Slack: ${destination.name} is turned off in Settings`);
+  // Before the row is read: a run behind a long wait costs little, and comes back when it is over.
+  const wait = destination.nextSendMs - Date.now();
+  if (wait > SLACK_WAIT_MS) throw new Pause(wait);
   const { message, title, url } = await wordsFor(r, action.message, await readRow(r));
-  const result = await sendToSlack(r.env, repo, destination, { text: message, ...(url ? { link: { url, title } } : {}) }, SLACK_WAIT_MS);
+  const result = await sendToSlack(r.env, repo, destination, { text: message.trim() || title, ...(url ? { link: { url, title } } : {}) }, SLACK_WAIT_MS);
   if (result.ok) return;
   if ("busy" in result) throw new Pause(SLACK_WAIT_MS);
   if (result.turnedOff) {
@@ -450,7 +454,9 @@ async function runOne(meter: Meter, executor: SqlExecutor, repo: AutomationsRepo
       if (again.ok) running.row = again.value;
     }
     await repo.finish(orgId, run.id, "succeeded", null, at());
-  } catch (err) {
+  } catch (thrown) {
+    // Membership or policy gave no answer (KT-4: access throws then).
+    const err = thrown instanceof AccessUnavailableError ? new ActionFailed("Keeper could not check access") : thrown;
     // Whatever stopped it, a place in the old list of actions is no place in the new one.
     if (await repo.stopChanged(orgId, run.id, at())) return;
     // Changed, and yet not by that: another alarm has taken the run over. It is that one's to finish.

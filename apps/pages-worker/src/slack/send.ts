@@ -57,19 +57,28 @@ export const slackPlace = (d: Pick<SlackDestination, "id" | "orgId">) => `slack:
 
 const failed = (problem: string, final = false, turnedOff = false): SlackResult => ({ ok: false, problem, final, turnedOff });
 
-/** Posts to `d` at its pace, waiting at most `maxWait` ms for its turn. Turns it off when Slack says it is gone. */
-export async function sendToSlack(env: Env, repo: SlackRepository, d: SlackDestination, message: SlackMessage, maxWait: number): Promise<SlackResult> {
-  let url: string | null = null;
+const urlOf = async (env: Env, d: SlackDestination): Promise<string | null> => {
   try {
-    url = slackWebhookUrl(await openSecret(env, slackPlace(d), d.urlEnc));
+    return slackWebhookUrl(await openSecret(env, slackPlace(d), d.urlEnc));
   } catch {
-    // Said below.
+    return null;
   }
-  if (!url) return failed("Its URL could not be read");
+};
 
+/** Posts to `given` at its pace, waiting at most `maxWait` ms for its turn. Turns it off when Slack says it is gone. */
+export async function sendToSlack(env: Env, repo: SlackRepository, given: SlackDestination, message: SlackMessage, maxWait: number): Promise<SlackResult> {
+  let d = given;
   const wait = await repo.book(d.orgId, d.id, Date.now(), maxWait);
   if (wait === null) return { ok: false, busy: true };
-  if (wait > 0) await (env.SLEEP ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms))))(wait);
+  if (wait > 0) {
+    await (env.SLEEP ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms))))(wait);
+    // Removed, or given another URL, while this one waited.
+    const now = await repo.get(d.orgId, d.id);
+    if (!now) return failed("The channel was removed from Settings", true);
+    d = now;
+  }
+  const url = await urlOf(env, d);
+  if (!url) return failed("Its URL could not be read");
 
   let response: Response;
   try {
@@ -86,7 +95,8 @@ export async function sendToSlack(env: Env, repo: SlackRepository, d: SlackDesti
   }
   const at = new Date().toISOString();
   if (response.ok) {
-    await repo.used(d.orgId, d.id, d.urlEnc, at);
+    // Only its record: failing here would post the message again.
+    await repo.used(d.orgId, d.id, d.urlEnc, at).catch(() => undefined);
     return { ok: true };
   }
   if (response.status === 404 || response.status === 410) {
@@ -96,9 +106,10 @@ export async function sendToSlack(env: Env, repo: SlackRepository, d: SlackDesti
   }
   if (response.status === 429) {
     const seconds = Number(response.headers.get("retry-after"));
-    await repo.holdUntil(d.orgId, d.id, Date.now() + Math.min(seconds > 0 ? seconds : 30, HOLD_MAX_S) * 1000);
+    await repo.holdUntil(d.orgId, d.id, d.urlEnc, Date.now() + Math.min(seconds > 0 ? seconds : 30, HOLD_MAX_S) * 1000);
     return failed("Slack asked to wait");
   }
   if (response.status === 403) return failed("Slack does not let this webhook post", true);
-  return failed(`Slack answered ${response.status}`);
+  // Said of the message itself, which will be no different next time.
+  return failed(`Slack answered ${response.status}`, response.status >= 400 && response.status < 500 && response.status !== 408);
 }

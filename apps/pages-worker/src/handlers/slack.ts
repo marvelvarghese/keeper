@@ -23,7 +23,7 @@ import { pageNotFound, readSmallJsonObject, unavailable, type RouteContext } fro
 /** A test waits this long for its turn behind automations' messages. */
 const TEST_WAIT_MS = 2_000;
 const BAD_URL = "Must be a Slack incoming-webhook URL: https://hooks.slack.com/services/…";
-const BAD_NAME = `Give it a name of at most ${SLACK_LIMITS.name} characters`;
+const BAD_NAME = `Give it a name of at most ${SLACK_LIMITS.name} characters, not its URL`;
 
 export function toPublicSlackDestination(d: SlackDestination): PublicSlackDestination {
   return { id: d.id, name: d.name, enabled: d.disabledAt === null, disabledReason: d.disabledReason, createdAt: d.createdAt, lastUsedAt: d.lastUsedAt };

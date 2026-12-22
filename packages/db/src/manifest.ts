@@ -454,18 +454,27 @@ export const manifest: MigrationManifest = {
         "When an endpoint and a subscription were turned on, replays of a delivery that worked, and rows whose outcome was never written (keeper-automation KU-3)",
     },
     {
-      id: "510_pages_automations",
+      id: "510_membership_groups",
+      context: "membership",
+      path: "510_membership_groups/up.sql",
+      checksum:
+        "a21b7b52438fea0dfd75309473cbf35d76c547197818323d37fc10eba9fd0d8e",
+      description:
+        "Groups: named sets of a workspace's members (membership_groups, membership_group_members) and a group's role in a teamspace (membership_group_project_roles) (keeper-teams KT-4)",
+    },
+    {
+      id: "520_pages_automations",
       context: "pages",
-      path: "510_pages_automations/up.sql",
+      path: "520_pages_automations/up.sql",
       checksum:
         "4ab6d3df5f76f6c9afc783c361cb30af5eadbdcc495bbc7acaa3385b1e618b3d",
       description:
         "Database automations and their runs (kp_automations, kp_automation_runs), and an inbox item's own words (keeper-automation KU-4)",
     },
     {
-      id: "520_pages_slack",
+      id: "530_pages_slack",
       context: "pages",
-      path: "520_pages_slack/up.sql",
+      path: "530_pages_slack/up.sql",
       checksum:
         "8eb8ebd519e8e6e2bb7e627cac281b7003e6a1123bacc9527cb596d46b00abb2",
       description:

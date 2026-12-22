@@ -2,7 +2,7 @@
 // routes that change it.
 //
 //   GET    /pages/{id}/access              who has access and why (view; read and write as since KC-2)
-//   PUT    /pages/{id}/grants              share with a member, an email, the workspace or an API key (full)
+//   PUT    /pages/{id}/grants              share with a member, an email, the workspace, an API key or a group (full)
 //   DELETE /pages/{id}/grants/{grt}        unshare (full)
 //   PUT    /pages/{id}/restriction         restrict: the restriction and a full grant to the caller (full)
 //   DELETE /pages/{id}/restriction         inherit again (full)
@@ -65,7 +65,7 @@ import {
   parseGrantPublicId,
 } from "../ids.js";
 import { INTERNAL_CALLER, lookupUsers } from "../inbox-email.js";
-import { fetchAuthorizationContext } from "../membership-client.js";
+import { fetchAuthorizationContext, lookupGroups } from "../membership-client.js";
 import { toPublicPage } from "../present.js";
 import { roomRecheck } from "../room-broadcast.js";
 import {
@@ -79,6 +79,7 @@ import {
 const EMAIL_RE =
   /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/;
 const USER_ID_RE = /^usr_[0-9a-f]{32}$/;
+const GROUP_ID_RE = /^grp_[0-9a-f]{32}$/;
 /** Rooms re-checked after a change: the page and at most this many pages under it. */
 const RECHECK_SUBTREE_MAX = 200;
 const LIST_MAX = 200;
@@ -87,23 +88,26 @@ function isRole(value: unknown): value is AccessRole {
   return ACCESS_ROLES.includes(value as AccessRole);
 }
 
-/** The principal as stored: `usr_…`, `email:<lowercased>`, `workspace`, or an API key's `sp_…`. */
+/** The principal as stored: `usr_…`, `email:<lowercased>`, `workspace`, an API key's `sp_…`, or a group's `grp_…`. */
 function storedPrincipal(p: GrantPrincipal): string {
   if ("userId" in p) return p.userId;
   if ("email" in p) return `email:${p.email}`;
   if ("serviceId" in p) return p.serviceId;
+  if ("groupId" in p) return p.groupId;
   return "workspace";
 }
 
 function publicPrincipal(stored: string): GrantPrincipal {
   if (stored === "workspace") return { workspace: true };
   if (stored.startsWith("email:")) return { email: stored.slice(6) };
+  if (stored.startsWith("grp_")) return { groupId: stored };
   if (isServicePrincipalSubjectId(stored)) return { serviceId: stored };
   return { userId: stored };
 }
 
 /** The principal's kind for an event: never a guest's address (design §6). */
-function principalKind(p: GrantPrincipal): "member" | "guest" | "workspace" | "api_key" {
+function principalKind(p: GrantPrincipal): "member" | "guest" | "workspace" | "api_key" | "group" {
+  if ("groupId" in p) return "group";
   if ("serviceId" in p) return "api_key";
   return "userId" in p ? "member" : "email" in p ? "guest" : "workspace";
 }
@@ -275,7 +279,7 @@ export async function handleGetPageAccess(
 
 // ── PUT /pages/{id}/grants ───────────────────────────────────
 
-const PRINCIPAL_SHAPES = "Must be { userId }, { email }, { workspace: true } or { serviceId }";
+const PRINCIPAL_SHAPES = "Must be { userId }, { email }, { workspace: true }, { serviceId } or { groupId }";
 
 function readPrincipal(raw: unknown): GrantPrincipal | string {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
@@ -283,7 +287,7 @@ function readPrincipal(raw: unknown): GrantPrincipal | string {
   const p = raw as Record<string, unknown>;
   const keys = Object.keys(p);
   if (keys.length !== 1)
-    return "Must name exactly one of userId, email, workspace, serviceId";
+    return "Must name exactly one of userId, email, workspace, serviceId, groupId";
   if (typeof p.userId === "string")
     return USER_ID_RE.test(p.userId)
       ? { userId: p.userId }
@@ -299,6 +303,10 @@ function readPrincipal(raw: unknown): GrantPrincipal | string {
     return isServicePrincipalSubjectId(p.serviceId)
       ? { serviceId: p.serviceId }
       : "serviceId must be sp_<32 hex>";
+  if (typeof p.groupId === "string")
+    return GROUP_ID_RE.test(p.groupId)
+      ? { groupId: p.groupId }
+      : "groupId must be grp_<32 hex>";
   return PRINCIPAL_SHAPES;
 }
 
@@ -330,9 +338,9 @@ export async function handlePutGrant(
 
   let at: { page: Page; level: Level } | Response;
   if (viaMcp) {
-    // share_page names a person (a member or an email), never the workspace:
-    // a workspace grant on a restricted page opens it to everyone.
-    if ("workspace" in p || "serviceId" in p || !AGENT_SHARE_ROLES.includes(role)) return denied(requestId);
+    // share_page names a person (a member or an email), never the workspace
+    // or a group: a workspace grant on a restricted page opens it to everyone.
+    if ("workspace" in p || "serviceId" in p || "groupId" in p || !AGENT_SHARE_ROLES.includes(role)) return denied(requestId);
     // The connection's own scope (its root, its write cap) at edit…
     at = await pageAt(ctx, bindings, pageId, "edit");
     if (at instanceof Response) return at;
@@ -371,6 +379,11 @@ export async function handlePutGrant(
     !(await workspaceAccess(bindings, { subjectId: p.serviceId, subjectType: "service_principal" }, orgId, requestId)).member
   ) {
     return validationError(requestId, { principal: ["Is not an API key of this workspace"] });
+  }
+  if ("groupId" in p) {
+    const found = await lookupGroups(bindings.membership, orgId, [p.groupId], requestId);
+    if (!found) return unavailable(requestId);
+    if (!found.some((g) => g.id === p.groupId)) return validationError(requestId, { principal: ["Is not a group of this workspace"] });
   }
 
   const executor = createSqlExecutor(bindings.db);
@@ -605,7 +618,7 @@ async function sectionBases(
   return (id) => sectionBase(workspace, id, id === null ? null : (access.get(id) ?? null));
 }
 
-/** Restricted pages whose every member full holder has left the workspace. */
+/** Restricted pages whose every full holder has left the workspace, and no group with people in it holds full (KT-4). */
 async function orphanedRestricted(
   bindings: PageRouteEnv,
   actor: ActorContext,
@@ -628,12 +641,16 @@ async function orphanedRestricted(
   // audited change) is how they get there.
   const bases = await sectionBases(bindings, actor, orgId, requestId);
   if (!bases) return null;
+  const isGroup = (id: string) => id.startsWith("grp_");
+  const groups = await lookupGroups(bindings.membership, orgId, [...new Set(listed.value.flatMap((p) => p.holders.filter(isGroup)))], requestId);
+  if (!groups) return null;
+  const peopled = new Set(groups.filter((g) => g.memberCount > 0).map((g) => g.id));
   const pages = createPagesRepository(createSqlExecutor(bindings.db));
   const out: Array<{ pageId: string; title: string }> = [];
   for (const page of listed.value) {
     const row = await pages.getPage(orgId, page.pageId as Uuid);
     if (!row.ok || !atLeast(bases(row.value.teamspaceId), "view")) continue;
-    const held = await Promise.all(page.holders.map(member));
+    const held = await Promise.all(page.holders.map((id) => (isGroup(id) ? peopled.has(id) : member(id))));
     if (!held.some(Boolean))
       out.push({ pageId: page.pageId, title: page.title });
   }
@@ -711,9 +728,9 @@ export async function handleReclaim(
 
 // ── GET /shared ──────────────────────────────────────────────
 
-/** The caller's own principals: their member id, and their email as a guest. */
-function principalsOf(actor: ActorContext): string[] {
-  const out = [actor.subjectId];
+/** The caller's own principals: their member id, their groups (KT-4), and their email as a guest. */
+function principalsOf(actor: ActorContext, groups: ReadonlySet<string> | undefined): string[] {
+  const out = [actor.subjectId, ...(groups ?? [])];
   if (actor.email && actor.subjectType === "user")
     out.push(`email:${actor.email}`);
   return out;
@@ -727,7 +744,7 @@ export async function handleListShared(ctx: RouteContext): Promise<Response> {
   const executor = createSqlExecutor(bindings.db);
   const granted = await createSharingRepository(executor).grantedPages(
     orgId,
-    principalsOf(actor),
+    principalsOf(actor, (await workspaceAccess(bindings, actor, orgId, requestId)).groups),
     LIST_MAX,
   );
   if (!granted.ok) return unavailable(requestId);

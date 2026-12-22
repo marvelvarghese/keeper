@@ -168,10 +168,12 @@ connection releases its installation. The App
   sent again.
 - **KU-6, a Slack 429 is kept to** (`Retry-After`, up to 5 minutes), and a run
   waiting behind it uses no attempt.
-- **KU-6, `KEEPER_SECRET_KEY` is made by the deploy and never replaced.** Unlike
-  the pattern it follows, the deploy stops when the secrets can't be listed,
-  since a new key would make every stored URL unreadable. Seed it in orun
-  (`orun secrets set KEEPER_SECRET_KEY …`) only with the value in use.
+- **KU-6, `KEEPER_SECRET_KEY` is made by the deploy and never replaced**, as
+  sync-worker's ticket secret is: a new key would make every stored URL
+  unreadable. It is left out of `runtimeSecrets`, so nothing seeded in orun
+  can overwrite it.
+- **KU-6, a run whose channel is off or removed is skipped, not failed**, so a
+  broken channel does not turn the automation off too.
 
 ## Pending checks (need a signed-in browser or a real key)
 

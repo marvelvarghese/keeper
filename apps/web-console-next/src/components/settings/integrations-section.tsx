@@ -12,6 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { KeeperError } from "@saas/sdk";
 import { formatLastUsed } from "@/lib/agents";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
@@ -19,6 +20,11 @@ import { slackFormErrors, slackStatusText } from "@/lib/slack";
 import { Field } from "./field";
 
 const SLACK_HELP_URL = "https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/";
+
+/** The server's words when it has some for the person ("at most 50 channels"), else ours. */
+function reason(error: unknown, fallback: string): string {
+  return error instanceof KeeperError && (error.status === 409 || error.status === 429) && error.message ? error.message : fallback;
+}
 
 /** Settings → Integrations (KU-6): shown to owners and admins. */
 export function IntegrationsSection() {
@@ -44,8 +50,9 @@ export function IntegrationsSection() {
       const { sent, problem } = await client.slack.test(orgId, channel.id);
       toast(sent ? `Posted to ${channel.name}` : `Not posted: ${problem ?? "Slack refused it"}`);
       await refresh();
-    } catch {
-      toast("Couldn't send the test");
+    } catch (error) {
+      toast(reason(error, "Couldn't send the test"));
+      await refresh();
     } finally {
       setTesting(null);
     }
@@ -59,6 +66,7 @@ export function IntegrationsSection() {
       toast("Channel removed");
     } catch {
       toast("Couldn't remove the channel");
+      await refresh();
     }
     setRemoving(null);
   };
@@ -151,8 +159,8 @@ function ChannelDialog({ orgId, channel, onClose, onSaved }: { orgId: string; ch
       await onSaved();
       toast(channel ? "Channel saved" : "Channel added");
       onClose();
-    } catch {
-      setErrors({ form: "Couldn't save the channel. Try again." });
+    } catch (error) {
+      setErrors({ form: reason(error, "Couldn't save the channel. Try again.") });
       setSaving(false);
     }
   };

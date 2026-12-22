@@ -27,6 +27,7 @@ import { OrganizationsClient } from "./organizations.js";
 import { PagesClient } from "./pages.js";
 import { SharingClient } from "./sharing.js";
 import { ImportsClient } from "./imports.js";
+import { GroupsClient } from "./groups.js";
 import { TeamspacesClient } from "./teamspaces.js";
 import { TemplatesClient } from "./templates.js";
 import { PublicPagesClient } from "./public-pages.js";
@@ -69,6 +70,8 @@ export class Keeper {
   readonly templates: TemplatesClient;
   /** KT-2: teamspaces — list, create, change, archive, join. */
   readonly teamspaces: TeamspacesClient;
+  /** KT-4: groups — list, create, change, their people, and their roles in teamspaces. */
+  readonly groups: GroupsClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
 
@@ -99,6 +102,7 @@ export class Keeper {
     this.imports = new ImportsClient(this.transport);
     this.templates = new TemplatesClient(this.transport);
     this.teamspaces = new TeamspacesClient(this.transport);
+    this.groups = new GroupsClient(this.transport);
   }
 }
 
@@ -140,6 +144,7 @@ export { AuthClient } from "./auth.js";
 export { IntegrationsClient, CalendarClient } from "./integrations.js";
 export { ImportsClient, type CreateImportOptions } from "./imports.js";
 export { TemplatesClient } from "./templates.js";
+export { GroupsClient } from "./groups.js";
 export { TeamspacesClient, type ListTeamspacesQuery } from "./teamspaces.js";
 export type {
   ListTemplatesResponse,
@@ -239,6 +244,8 @@ export type {
   AcceptInvitationRequest,
   AcceptInvitationResponse,
   ListTeamspaceMembersResponse,
+  PublicGroup,
+  PublicTeamspaceGroup,
   PublicTeamspaceMember,
   RemoveTeamspaceMemberResponse,
   SetTeamspaceMemberRequest,

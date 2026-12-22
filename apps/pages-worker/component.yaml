@@ -110,7 +110,7 @@ spec:
     owner: sourceplane
     repo: keeper
 
-    runtimeSecrets: "FILE_URL_SECRET,KEEPER_SECRET_KEY"
+    runtimeSecrets: "FILE_URL_SECRET"
     turboFilter: "@saas/pages-worker"
     wranglerConfig: wrangler.jsonc
     wranglerTemplate: wrangler.template.jsonc
@@ -133,10 +133,20 @@ spec:
         fi
       done
       # KU-6: made once and never replaced, since what it encrypted could not
-      # be read again. So a list that failed stops the deploy; it is not "absent".
-      for e in stage prod; do
-        names="$(pnpm exec wrangler secret list --config wrangler.jsonc --env "$e")" || { echo "Could not list the secrets of env $e"; exit 1; }
-        if printf '%s' "$names" | grep -q '"KEEPER_SECRET_KEY"'; then
+      # be read again. So a list that failed stops the deploy (it is not
+      # "absent"), each lane sets only its own environment's, and it is not
+      # among runtimeSecrets, which push whatever is seeded over what is there.
+      set -eu
+      case "${ORUN_ENVIRONMENT:-}" in
+        stage|prod) envs="$ORUN_ENVIRONMENT" ;;
+        *) envs="stage prod" ;;
+      esac
+      for e in $envs; do
+        if ! list=$(pnpm exec wrangler secret list --config wrangler.jsonc --env "$e"); then
+          echo "Could not list pages-worker secrets for env $e; not touching KEEPER_SECRET_KEY" >&2
+          exit 1
+        fi
+        if printf '%s' "$list" | grep -q '"KEEPER_SECRET_KEY"'; then
           echo "KEEPER_SECRET_KEY already present for env $e"
         else
           echo "Provisioning KEEPER_SECRET_KEY for env $e"
@@ -150,4 +160,4 @@ spec:
     layer: runtime
     surface: pages
     runtime: cloudflare
-# orun: redeploy KU-6 20261224T060000Z
+# orun: redeploy KU-6 20261224T120000Z
