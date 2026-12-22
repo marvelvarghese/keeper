@@ -4,7 +4,7 @@
  * steps so every run ends. A fault yields empty with its error code.
  */
 import { FUNCTIONS, type Ctx } from "./functions.js";
-import { EMPTY, asBool, asNum, bool, compare, equals, format, isEmpty, num, text } from "./values.js";
+import { EMPTY, admit, asBool, asNum, bool, compare, equals, format, isEmpty, num, text, weight } from "./values.js";
 import { FormulaFault, LIMITS, type FormulaErrorCode, type Node, type TypedFormula, type Value } from "./types.js";
 
 export interface EvaluateOptions {
@@ -23,6 +23,7 @@ export type Row = Readonly<Record<string, Value | undefined>>;
 
 class Interpreter implements Ctx {
   private steps = 0;
+  private readonly read = new Map<string, Value>();
 
   constructor(
     private readonly row: Row,
@@ -36,7 +37,7 @@ class Interpreter implements Ctx {
 
   walk(n: Node, depth: number): Value {
     this.tick(1);
-    if (depth > LIMITS.depth * 2) throw new FormulaFault("too_deep", "The formula nests too deeply");
+    if (depth > LIMITS.nodes) throw new FormulaFault("too_deep", "The formula nests too deeply");
     switch (n.k) {
       case "num":
         return num(n.v);
@@ -48,8 +49,14 @@ class Interpreter implements Ctx {
         return EMPTY;
       case "prop": {
         if (n.id === undefined) throw new FormulaFault("unknown_property", "The formula was not checked");
-        const v = Object.prototype.hasOwnProperty.call(this.row, n.id) ? this.row[n.id] : undefined;
-        return v ?? EMPTY;
+        const cached = this.read.get(n.id);
+        if (cached !== undefined) return cached;
+        const raw = Object.prototype.hasOwnProperty.call(this.row, n.id) ? this.row[n.id] : undefined;
+        const budget = { n: LIMITS.listItems + 1 };
+        const v = raw === undefined ? EMPTY : admit(raw, budget);
+        this.tick(LIMITS.listItems + 1 - budget.n);
+        this.read.set(n.id, v);
+        return v;
       }
       case "list": {
         if (n.items.length > LIMITS.listItems) throw new FormulaFault("list_too_long", `A list holds at most ${LIMITS.listItems} items`);
@@ -73,6 +80,7 @@ class Interpreter implements Ctx {
     if (n.op === "or") return bool(asBool(this.walk(n.l, depth + 1)) || asBool(this.walk(n.r, depth + 1)));
     const l = this.walk(n.l, depth + 1);
     const r = this.walk(n.r, depth + 1);
+    if (n.op === "==" || n.op === "!=" || n.op === "<" || n.op === "<=" || n.op === ">" || n.op === ">=") this.tick(weight(l) + weight(r));
     switch (n.op) {
       case "==":
         return bool(equals(l, r));
@@ -143,10 +151,17 @@ class Interpreter implements Ctx {
 /** Runs a checked formula over one row. Never throws for any input or row. */
 export function evaluate(formula: TypedFormula, row: Row, opts: EvaluateOptions = {}): Evaluation {
   try {
-    return { value: new Interpreter(row, opts.now ?? Date.now()).walk(formula.ast, 0), error: null };
+    return conform(new Interpreter(row, opts.now ?? Date.now()).walk(formula.ast, 0), formula.resultType);
   } catch (e) {
     if (e instanceof FormulaFault) return { value: EMPTY, error: e.code };
-    if (e instanceof RangeError) return { value: EMPTY, error: "step_limit" };
-    throw e;
+    // A safety net only: whatever else goes wrong is an empty value, never a throw.
+    return { value: EMPTY, error: e instanceof RangeError ? "step_limit" : "type_mismatch" };
   }
+}
+
+/** The value as its stored result type: a person, page or list where text is stored is written as text. */
+function conform(value: Value, resultType: TypedFormula["resultType"]): Evaluation {
+  if (value.t === "empty" || value.t === resultType) return { value, error: null };
+  if (resultType === "text") return { value: text(format(value)), error: null };
+  return { value: EMPTY, error: "type_mismatch" };
 }

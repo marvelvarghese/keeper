@@ -20,7 +20,8 @@ describe("limits", () => {
 
   it("refuses more than 500 nodes", () => {
     // n ones joined by + make 2n - 1 nodes.
-    expect(parseCode(Array(250).fill("1").join("+"))).toBe("too_deep");
+    expect(parseCode(Array(250).fill("1").join("+"))).toBeNull(); // 499 nodes, a chain is one level
+    expect(parseCode(Array(251).fill("1").join("+"))).toBe("too_complex");
     const flat = (n: number) => `[${Array(n).fill("1").join(",")}]`;
     expect(parseCode(flat(499))).toBeNull();
     expect(parseCode(flat(500))).toBe("too_complex");
@@ -34,18 +35,20 @@ describe("limits", () => {
     expect(parseCode(`${"not ".repeat(400)}true`)).toBe("too_deep");
     expect(parseCode(`${"[".repeat(500)}${"]".repeat(500)}`)).toBe("too_deep");
     expect(parseCode(`${"abs(".repeat(300)}1${")".repeat(300)}`)).toBe("too_deep");
-    expect(parseCode(Array(40).fill("1").join("+"))).toBe("too_deep");
+    expect(parseCode(Array(40).fill("2").join("^"))).toBe("too_deep"); // ^ nests to the right
+    expect(parseCode(`${"1 - (".repeat(40)}1${")".repeat(40)}`)).toBe("too_deep");
+    expect(parseCode(Array(100).fill("1").join(" + ") + " * 2")).toBeNull();
   });
 
   it("stops a run past 10,000 steps with step_limit, quickly", () => {
-    // Sorting a 1,000-item list costs ~10,000 steps; two sorts pass the budget.
-    const c = compile('count(sort(prop("Scores"))) + count(sort(prop("Scores")))', SCHEMA);
+    // Sorting a 1,000-item list costs ~2,500 steps; five sorts pass the budget.
+    const c = compile(Array(5).fill('count(sort(prop("Scores")))').join(" + "), SCHEMA);
     expect(c.ok).toBe(true);
     if (!c.ok) return;
     const started = Date.now();
     expect(evaluate(c.value, { p_scores: thousand }).error).toBe("step_limit");
     expect(Date.now() - started).toBeLessThan(500);
-    expect(evaluate(c.value, { p_scores: { t: "list", items: [{ t: "number", v: 1 }] } }).value).toEqual({ t: "number", v: 2 });
+    expect(evaluate(c.value, { p_scores: { t: "list", items: [{ t: "number", v: 1 }] } }).value).toEqual({ t: "number", v: 5 });
   });
 
   it("counts steps over list arguments from the row", () => {

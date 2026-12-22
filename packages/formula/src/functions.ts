@@ -29,6 +29,7 @@ import {
   parts,
   startOfDay,
   text,
+  weight,
 } from "./values.js";
 
 export interface Ctx {
@@ -153,7 +154,7 @@ function median(xs: number[]): Value {
 }
 
 type Unit = "years" | "quarters" | "months" | "weeks" | "days" | "hours" | "minutes";
-const UNITS: Record<string, Unit> = {
+const UNITS: ReadonlyMap<string, Unit> = new Map(Object.entries({
   year: "years",
   years: "years",
   quarter: "quarters",
@@ -168,11 +169,11 @@ const UNITS: Record<string, Unit> = {
   hours: "hours",
   minute: "minutes",
   minutes: "minutes",
-};
+}) as Array<[string, Unit]>);
 const UNIT_MS: Partial<Record<Unit, number>> = { weeks: 7 * DAY_MS, days: DAY_MS, hours: 3_600_000, minutes: 60_000 };
 
 function unit(v: Value): Unit {
-  const u = UNITS[asText(v)];
+  const u = UNITS.get(asText(v));
   if (u === undefined) throw new FormulaFault("invalid_argument", `Unknown unit “${asText(v).slice(0, 20)}”: use years, quarters, months, weeks, days, hours or minutes`);
   return u;
 }
@@ -189,9 +190,20 @@ function dateAdd(args: Value[], sign: number): Value {
   const n = asNum(args[1] as Value);
   const u = unit(args[2] as Value);
   if (dv === null || n === null) return EMPTY;
-  const time = dv.time || u === "hours" || u === "minutes";
+  const time = dv.time || u === "hours" || u === "minutes" || ((u === "days" || u === "weeks") && !Number.isInteger(n));
   return date(shift(dv.start, sign * n, u), dv.end === null ? null : shift(dv.end, sign * n, u), time);
 }
+
+/** Rounds half away from zero, in decimal (1.005 → 1.01); past 2^53 a number is already whole. */
+function roundHalfAway(x: number, places: number): number {
+  const a = Math.abs(x);
+  if (a * 10 ** places >= 2 ** 53) return x;
+  const s = String(a);
+  const r = s.includes("e") ? Math.round(a * 10 ** places) / 10 ** places : Number(`${Math.round(Number(`${s}e${places}`))}e-${places}`);
+  return Math.sign(x) * r;
+}
+
+const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 
 function clampIndex(i: number, len: number): number {
   const n = Math.trunc(i);
@@ -326,7 +338,7 @@ const defs: FnDef[] = [
     run: ([h, n], ctx) => {
       if ((h as Value).t === "list") {
         const items = asList(h as Value);
-        ctx.tick(items.length);
+        ctx.tick(weight(h as Value) + weight(n as Value));
         return bool(items.some((x) => equals(x, n as Value)));
       }
       return bool(asText(h as Value).includes(asText(n as Value)));
@@ -407,7 +419,7 @@ const defs: FnDef[] = [
       if (x.t === "boolean") return num(x.v ? 1 : 0);
       if (x.t === "date") return num(x.start);
       const s = asText(x).trim();
-      return s === "" ? EMPTY : num(Number(s));
+      return s.length > 400 || !DECIMAL.test(s) ? EMPTY : num(Number(s));
     },
   },
 
@@ -447,8 +459,7 @@ const defs: FnDef[] = [
       const x = asNum(a as Value);
       if (x === null) return EMPTY;
       const places = Math.max(0, Math.min(10, Math.trunc(p === undefined ? 0 : (asNum(p) ?? 0))));
-      const f = 10 ** places;
-      return num(Math.round(x * f) / f);
+      return num(roundHalfAway(x, places));
     },
   },
   ...(
@@ -551,7 +562,8 @@ const defs: FnDef[] = [
       const x = d(a as Value);
       const y = d(b as Value);
       if (x === null || y === null) return EMPTY;
-      return date(x.start, y.end ?? y.start, x.time || y.time);
+      const end = y.end ?? y.start;
+      return date(Math.min(x.start, end), Math.max(x.start, end), x.time || y.time);
     },
   },
   {
@@ -674,7 +686,7 @@ const defs: FnDef[] = [
     type: (a, at) => (need("unique", a[0], "list", at[0]), a[0] as FType),
     run: ([l], ctx) => {
       const items = asList(l as Value);
-      ctx.tick(items.length);
+      ctx.tick(weight(l as Value));
       const seen = new Set<string>();
       return list(
         items.filter((v) => {
@@ -695,7 +707,7 @@ const defs: FnDef[] = [
     type: (a, at) => (need("includes", a[0], "list", at[0]), T.boolean),
     run: ([l, v], ctx) => {
       const items = asList(l as Value);
-      ctx.tick(items.length);
+      ctx.tick(weight(l as Value) + weight(v as Value));
       return bool(items.some((x) => equals(x, v as Value)));
     },
   },
@@ -709,7 +721,8 @@ const defs: FnDef[] = [
     type: (a, at) => (need("sort", a[0], "list", at[0]), a[0] as FType),
     run: ([l], ctx) => {
       const items = asList(l as Value);
-      ctx.tick(Math.ceil(items.length * Math.log2(items.length + 1)));
+      // A comparison is far lighter than a node visit: a quarter of a step per comparison.
+      ctx.tick(Math.ceil((weight(l as Value) * Math.log2(items.length + 1)) / 4));
       return list([...items].sort(compare));
     },
   },

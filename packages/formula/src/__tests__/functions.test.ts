@@ -110,7 +110,10 @@ const CASES: Record<string, Array<[string, unknown]>> = {
   round: [
     ["round(2.5)", 3],
     ["round(3.14159, 2)", 3.14],
-    ["round(-1.5)", -1],
+    ["round(-1.5)", -2],
+    ["round(1.005, 2)", 1.01],
+    ["round(123456789012, 10)", 123456789012],
+    ["round(1e300, 10)", 1e300],
   ],
   floor: [["floor(2.7)", 2]],
   ceil: [["ceil(2.1)", 3]],

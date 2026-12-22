@@ -71,6 +71,56 @@ export function asList(v: Value): Value[] {
   throw mismatch("a list", v);
 }
 
+const bad = (): FormulaFault => new FormulaFault("type_mismatch", "A property value is not a formula value");
+
+function str(x: unknown): string {
+  if (typeof x !== "string") throw bad();
+  if (x.length > LIMITS.textChars) throw new FormulaFault("text_too_long", `Text is longer than ${LIMITS.textChars} characters`);
+  return x;
+}
+
+/**
+ * A row value from outside, checked: its shape, and the text and list limits.
+ * `budget.n` counts values visited, nested ones included, so one cell holds
+ * at most LIMITS.listItems + 1 of them.
+ */
+export function admit(raw: unknown, budget: { n: number }): Value {
+  if (--budget.n < 0) throw new FormulaFault("list_too_long", `A value holds at most ${LIMITS.listItems} items`);
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw bad();
+  const o = raw as Record<string, unknown>;
+  switch (o.t) {
+    case "empty":
+      return EMPTY;
+    case "number":
+      if (typeof o.v !== "number") throw bad();
+      return num(o.v);
+    case "text":
+      return text(str(o.v));
+    case "boolean":
+      if (typeof o.v !== "boolean") throw bad();
+      return bool(o.v);
+    case "date":
+      if (typeof o.start !== "number" || (o.end !== null && typeof o.end !== "number") || typeof o.time !== "boolean") throw bad();
+      return date(o.start, o.end, o.time);
+    case "person":
+      return { t: "person", id: str(o.id), name: str(o.name), email: str(o.email) };
+    case "page":
+      return { t: "page", id: str(o.id), title: str(o.title) };
+    case "list": {
+      if (!Array.isArray(o.items)) throw bad();
+      if (o.items.length > LIMITS.listItems) throw new FormulaFault("list_too_long", `A list holds at most ${LIMITS.listItems} items`);
+      return { t: "list", items: o.items.map((x: unknown) => admit(x, budget)) };
+    }
+    default:
+      throw bad();
+  }
+}
+
+/** How many values a value holds, itself included: what comparing or copying it costs. */
+export function weight(v: Value): number {
+  return v.t === "list" ? v.items.reduce((n, x) => n + weight(x), 1) : 1;
+}
+
 /** Empty, "" and [] are empty (0 and false are values). */
 export function isEmpty(v: Value): boolean {
   return v.t === "empty" || (v.t === "text" && v.v === "") || (v.t === "list" && v.items.length === 0);
@@ -276,6 +326,8 @@ export function parseIso(s: string): DateValue | null {
   if (m[4] === undefined) return { t: "date", start: utcDay(y, mo, d), end: null, time: false };
   const [h, mi, sec] = [Number(m[4]), Number(m[5]), Number(m[6] ?? "0")];
   if (h > 23 || mi > 59 || sec > 59) return null;
+  const zone = m[8];
+  if (zone !== undefined && zone !== "Z" && (Number(zone.slice(1, 3)) > 14 || Number(zone.slice(4, 6)) > 59)) return null;
   const frac = m[7] === undefined ? 0 : Number(m[7].padEnd(3, "0"));
   let offset = 0;
   const z = m[8];

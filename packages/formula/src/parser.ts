@@ -9,6 +9,14 @@ import { FormulaFault, LIMITS, type BinOp, type Node, type Result } from "./type
 
 const COMPARE = new Set(["==", "!=", "<", "<=", ">", ">="]);
 
+/** Binary operators of one precedence level share a number. */
+const LEVEL: Record<BinOp, number> = { or: 0, and: 1, "==": 2, "!=": 2, "<": 2, "<=": 2, ">": 2, ">=": 2, "+": 3, "-": 3, "*": 4, "/": 4, "%": 4, "^": 5 };
+
+/** A token as an error message quotes it: short. */
+function quote(t: Token): string {
+  return t.text.length > 24 ? `${t.text.slice(0, 24)}…` : t.text;
+}
+
 class Parser {
   private i = 0;
   private nodes = 0;
@@ -41,14 +49,17 @@ class Parser {
     const t = this.peek();
     if (t.kind === "error") this.next();
     if (t.text !== text || t.kind === "string") {
-      throw new FormulaFault("syntax", t.kind === "eof" ? `Expected “${text}” at the end` : `Expected “${text}”, found “${t.text}”`, t.start);
+      throw new FormulaFault("syntax", t.kind === "eof" ? `Expected “${text}” at the end` : `Expected “${text}”, found “${quote(t)}”`, t.start);
     }
     return this.next();
   }
 
   private make<N extends Node>(n: N, children: Node[]): N {
     if (++this.nodes > LIMITS.nodes) throw new FormulaFault("too_complex", `A formula has at most ${LIMITS.nodes} parts`, n.at);
-    const d = 1 + children.reduce((m, c) => Math.max(m, this.depth.get(c) ?? 1), 0);
+    // A left-leaning chain of one level (a + b + c …) counts as one level deep:
+    // it is a list written with operators, and nothing recurses into it unbounded.
+    const chained = (c: Node) => n.k === "bin" && c === n.l && c.k === "bin" && LEVEL[c.op] === LEVEL[n.op];
+    const d = children.reduce((m, c) => Math.max(m, (this.depth.get(c) ?? 1) + (chained(c) ? 0 : 1)), 1);
     if (d > LIMITS.depth) throw new FormulaFault("too_deep", `A formula nests at most ${LIMITS.depth} levels`, n.at);
     this.depth.set(n, d);
     return n;
@@ -68,7 +79,7 @@ class Parser {
     const t = this.peek();
     if (t.kind !== "eof") {
       if (t.kind === "error") this.next();
-      throw new FormulaFault("syntax", `Unexpected “${t.text}”`, t.start);
+      throw new FormulaFault("syntax", `Unexpected “${quote(t)}”`, t.start);
     }
     return e;
   }
@@ -182,7 +193,7 @@ class Parser {
   private checkFunction(name: Token): void {
     const why = UNSUPPORTED.get(name.text);
     if (why !== undefined) throw new FormulaFault("unsupported", why, name.start);
-    if (!FUNCTIONS.has(name.text)) throw new FormulaFault("unknown_function", `There is no function “${name.text}”`, name.start);
+    if (!FUNCTIONS.has(name.text)) throw new FormulaFault("unknown_function", `There is no function “${quote(name)}”`, name.start);
   }
 
   private args(close: string, at: number): Node[] {
@@ -234,7 +245,7 @@ class Parser {
       default:
         break;
     }
-    throw new FormulaFault("syntax", `Unexpected “${t.text}”`, t.start);
+    throw new FormulaFault("syntax", `Unexpected “${quote(t)}”`, t.start);
   }
 
   private name(t: Token): Node {
@@ -260,7 +271,7 @@ class Parser {
     if (why !== undefined) throw new FormulaFault("unsupported", why, t.start);
     if (!callNext) {
       if (t.text === "and" || t.text === "or") throw new FormulaFault("syntax", `“${t.text}” needs a value before it`, t.start);
-      throw new FormulaFault("syntax", `Unknown name “${t.text}”: read a property with prop("${t.text}")`, t.start);
+      throw new FormulaFault("syntax", `Unknown name “${quote(t)}”: read a property with prop("${quote(t)}")`, t.start);
     }
     this.checkFunction(t);
     this.next();
