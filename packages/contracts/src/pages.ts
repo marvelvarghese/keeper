@@ -90,6 +90,8 @@ export const PAGE_ERROR_CODES = {
   UNSUPPORTED_MEDIA: "unsupported_media",
   /** 404 — a block id that does not exist in the page's document. */
   BLOCK_NOT_FOUND: "block_not_found",
+  /** 404 — a version id that is not one of this page's (KC-4). */
+  VERSION_NOT_FOUND: "version_not_found",
   /**
    * 409 — a document save from an app whose editor schema version is lower
    * than the one that last wrote the page (KB-1). Nothing was merged; the
@@ -316,6 +318,45 @@ export const ROOM_CLOSE_CODES = {
   /** A frame the room could not read. */
   BAD_FRAME: 4400,
 } as const;
+
+// ── History (keeper-collab KC-4) ─────────────────────────────
+
+/** One saved state of a page. */
+export interface PublicPageVersion {
+  /** `ver_<32 hex>`. */
+  id: string;
+  /** Who wrote it: `usr_…`, or an agent connection `agc_…`. */
+  actor: string;
+  actorType: "user" | "agent" | "service";
+  /**
+   * `autosave` (a person's edits, at most one per ten minutes), `agent` (an
+   * agent's write, or the state kept before one), `restore`, or `manual`.
+   */
+  reason: "autosave" | "agent" | "restore" | "manual";
+  /** The internal worker a write came through (`meetings-worker` for Enhance), or null. */
+  via: string | null;
+  createdAt: string;
+}
+
+/** `GET …/pages/{id}/versions?cursor=&limit=`: newest first, 50 a page by default. */
+export interface ListPageVersionsResponse {
+  versions: PublicPageVersion[];
+  nextCursor: string | null;
+}
+
+/** `GET …/pages/{id}/versions/{ver}`. */
+export interface GetPageVersionResponse {
+  version: PublicPageVersion;
+  /** The version's whole Yjs document, base64: open it read-only to preview. */
+  state: string;
+}
+
+/** `POST …/pages/{id}/versions/{ver}/restore`. */
+export interface RestorePageVersionResponse {
+  seq: number;
+  /** The restore's own version, or null when the page already held that content. */
+  versionId: string | null;
+}
 
 // ── The block projection ─────────────────────────────────────
 

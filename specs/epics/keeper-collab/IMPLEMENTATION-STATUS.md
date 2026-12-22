@@ -5,8 +5,8 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KC1 — the live room | KC-1, KC-2 merged; KC-3 in review (the app on the room) | #108, #109 |
-| KC2 — history | | |
+| KC1 — the live room | KC-1, KC-2, KC-3 merged; the two-browser check on stage is still to do | #108, #109, #110 |
+| KC2 — history | KC-4 in review (list, read, restore through the edge and the SDK) | |
 | KC3 — comments and mentions | | |
 | KC4 — inbox, email and agent tools | | |
 
@@ -76,6 +76,19 @@ them.
   (`collaboration.provider`), the person's colour, `keeper.userId` in
   awareness; `presence-bar.tsx` in the top bar's actions: up to five circles
   and "+n", an agent with a bot glyph.
+
+## KC-4 — as built
+
+- pages-worker `GET …/versions`, `GET …/versions/{ver}`, `POST
+  …/versions/{ver}/restore` (`src/handlers/versions.ts`); `restoreVersion` in
+  `doc/merge.ts`; `MergeOptions.versionReason: "restore"`. The repository's
+  `listPageVersions` takes a `(created_at, id)` cursor; `getPageVersion` is new.
+- api-edge forwards the three routes (family `pages`); SDK
+  `pages.listVersions`, `getVersion`, `restoreVersion`; contracts
+  `PublicPageVersion` and the three responses, error `version_not_found`.
+- The state kept before a restore is stored with reason `autosave` and the
+  actor who last wrote the page (the agent rule's before-state), and is
+  skipped when it equals the newest version.
 
 ## Departures from the design
 

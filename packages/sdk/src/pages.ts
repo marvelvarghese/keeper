@@ -14,7 +14,11 @@ import type {
   ListRecentsResponse,
   ListTrashResponse,
   CreateRoomTicketRequest,
+  GetPageVersionResponse,
+  ListPageVersionsResponse,
   MergePageDocRequest,
+  PublicPageVersion,
+  RestorePageVersionResponse,
   MergePageDocResponse,
   PublicLibraryPage,
   PublicPage,
@@ -49,6 +53,20 @@ export interface ListPagesQuery {
 export interface ListTrashQuery {
   limit?: number;
   cursor?: string;
+}
+
+/** Query for {@link PagesClient.listVersions} (KC-4). */
+export interface ListVersionsQuery {
+  /** 1–100; the server's default is 50. */
+  limit?: number;
+  cursor?: string;
+}
+
+/** A version with its document, as {@link PagesClient.getVersion} returns it. */
+export interface PageVersionWithState {
+  version: PublicPageVersion;
+  /** The version's whole Yjs document: `Y.applyUpdate(doc, state)` into a fresh doc to preview it. */
+  state: Uint8Array;
 }
 
 /** Query for {@link PagesClient.listRecents}. */
@@ -334,6 +352,60 @@ export class PagesClient {
   ): Promise<RoomTicketResponse> {
     return this.transport.request<RoomTicketResponse>(
       { method: "POST", path: `${pagePath(orgId, pageId)}/room-ticket`, body },
+      opts,
+    );
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/pages/:pageId/versions (KC-4)
+   *
+   * The page's versions, newest first, with who wrote each and why. Pass
+   * `nextCursor` back as `cursor` for older ones.
+   */
+  listVersions(
+    orgId: string,
+    pageId: string,
+    query: ListVersionsQuery = {},
+    opts: RequestOptions = {},
+  ): Promise<ListPageVersionsResponse> {
+    const params: Record<string, string | number | undefined> = {};
+    if (query.limit !== undefined) params.limit = query.limit;
+    if (query.cursor !== undefined) params.cursor = query.cursor;
+    return this.transport.request<ListPageVersionsResponse>(
+      { method: "GET", path: `${pagePath(orgId, pageId)}/versions`, query: params },
+      opts,
+    );
+  }
+
+  /** GET /v1/organizations/:orgId/pages/:pageId/versions/:versionId (KC-4): one version and its document. */
+  async getVersion(
+    orgId: string,
+    pageId: string,
+    versionId: string,
+    opts: RequestOptions = {},
+  ): Promise<PageVersionWithState> {
+    const raw = await this.transport.request<GetPageVersionResponse>(
+      { method: "GET", path: `${pagePath(orgId, pageId)}/versions/${encodeURIComponent(versionId)}` },
+      opts,
+    );
+    return { version: raw.version, state: base64ToBytes(raw.state) };
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/pages/:pageId/versions/:versionId/restore (KC-4)
+   *
+   * Make the page that version's content. The restore is a version itself,
+   * and the state just before it is kept, so it can be undone. Open editors
+   * receive it through the live room or their next pull.
+   */
+  restoreVersion(
+    orgId: string,
+    pageId: string,
+    versionId: string,
+    opts: RequestOptions = {},
+  ): Promise<RestorePageVersionResponse> {
+    return this.transport.request<RestorePageVersionResponse>(
+      { method: "POST", path: `${pagePath(orgId, pageId)}/versions/${encodeURIComponent(versionId)}/restore` },
       opts,
     );
   }
