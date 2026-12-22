@@ -14,6 +14,10 @@ spec:
     - default/keeper/contracts
     - default/keeper/config-worker-tests
     - tasks/KC-10.TaskContract.yaml
+    - default/keeper/db
+    - default/keeper/db-tests
+    - specs/epics/keeper-collab/**
+    - pnpm-lock.yaml
   doneWhen:
     - notifications-worker renders page.mentioned and comment.created with who, page, snippet and a link to the block
     - pages-worker is an allowed notifications actor and identity lookup caller, and binds both workers

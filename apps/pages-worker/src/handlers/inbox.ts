@@ -22,6 +22,7 @@ import { errorResponse, successResponse, validationError } from "../http.js";
 import { commentPublicId, pagePublicId, parseOrgPublicId } from "../ids.js";
 import { decodeTimeCursor, encodeTimeCursor } from "../pagination.js";
 import { readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
+import { emailInboxItems } from "../inbox-email.js";
 
 const INBOX_PAGE_SIZE = 50;
 const USER_ID_RE = /^usr_[0-9a-f]{32}$/;
@@ -62,6 +63,16 @@ async function readers(
   return checks.filter((u): u is string => u !== null);
 }
 
+/** The merge option that emails the mention items a merge wrote (KC-10). */
+export function emailMentions(ctx: RouteContext, pageId: Uuid) {
+  return (written: { items: Array<{ id: string; userId: string; blockId: string }>; blockText: Map<string, string> }): void =>
+    emailInboxItems(
+      ctx,
+      written.items.map((item) => ({ ...item, kind: "mention" as const, snippet: written.blockText.get(item.blockId) ?? "" })),
+      { pageId },
+    );
+}
+
 /** The merge option that turns new page mentions into inbox items (doc routes). */
 export function mentionRecipients(ctx: RouteContext, pageId: Uuid): ((userIds: string[]) => Promise<string[]>) | undefined {
   const bindings = requireBindings(ctx.env, ctx.requestId);
@@ -80,6 +91,7 @@ export async function writeCommentInbox(
   pageId: Uuid,
   comment: { id: string; threadId: string; blockId: string; body: string },
   isReply: boolean,
+  pageTitle: string,
 ): Promise<void> {
   const mentioned = [...comment.body.matchAll(MENTION_IN_BODY_RE)].map((m) => m[1]!);
   let participants: string[] = [];
@@ -102,14 +114,23 @@ export async function writeCommentInbox(
     told.add(userId);
     items.push({ id: crypto.randomUUID(), userId, kind: "reply", blockId: comment.blockId, commentId: comment.id });
   }
-  await createInboxRepository(executor).insert(
+  const kept = items.slice(0, MAX_COMMENT_RECIPIENTS);
+  const written = await createInboxRepository(executor).insert(
     ctx.orgId,
     pageId,
     effectiveActorId(ctx.actor),
     effectiveActorType(ctx.actor),
     new Date(),
-    items.slice(0, MAX_COMMENT_RECIPIENTS),
+    kept,
   );
+  // KC-10: one email per item, after the answer.
+  if (written.ok) {
+    emailInboxItems(
+      ctx,
+      kept.map((i) => ({ id: i.id, userId: i.userId, kind: i.kind, blockId: i.blockId, snippet: comment.body })),
+      { pageId, pageTitle },
+    );
+  }
 }
 
 function toPublic(item: InboxItem): PublicInboxItem {

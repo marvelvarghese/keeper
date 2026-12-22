@@ -25,6 +25,7 @@
     "@saas/blocks": "workspace:*",
     "@saas/contracts": "workspace:*",
     "@saas/db": "workspace:*",
+    "@saas/notifications-client": "workspace:*",
     "fractional-indexing": "^3.2.0",
     "react": "19.0.0-rc-66855b96-20241106",
     "react-dom": "19.0.0-rc-66855b96-20241106",

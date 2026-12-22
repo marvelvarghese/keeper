@@ -212,10 +212,55 @@ const renderInvitationAccepted: TemplateRenderer = (data, opts) => {
   return { subject, html, text };
 };
 
+/**
+ * KC-10: "Ada mentioned you in Trip plan", with what was said and a link to
+ * the block. `kind` tells a page mention (`page.mentioned`) from a mention in a
+ * comment or a reply (`comment.created`). The words are someone's writing:
+ * escaped like every substitution, and the link is http(s) or nothing.
+ */
+function pageNoticeRenderer(heading: (who: string, page: string, kind: string) => string): TemplateRenderer {
+  return (data, opts) => {
+    const who = headerSafe(str(data, "actorName")) || "Someone";
+    const page = headerSafe(str(data, "pageTitle")) || "Untitled";
+    const kind = str(data, "kind");
+    const snippet = str(data, "snippet").slice(0, 280);
+    const link = httpUrl(str(data, "link"));
+    const brand = opts.brandName ?? "";
+    const title = heading(who, page, kind);
+    const subject = title;
+    const openLine = link ? "Open it:" : `Open ${page} in ${brand || "the app"} to see it.`;
+    const text = [title, snippet ? `"${snippet}"` : "", openLine, link]
+      .filter((line) => line.length > 0)
+      .join("\n\n");
+    const html = htmlShell(
+      escapeHtml(title),
+      [
+        snippet
+          ? `<blockquote style="margin:0 0 16px;padding:8px 12px;border-left:3px solid #d0d0dc;font-size:14px;color:#33334d;">${escapeHtml(snippet)}</blockquote>`
+          : "",
+        link
+          ? `<p style="margin:0 0 16px;"><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 16px;border-radius:6px;background:#2f6feb;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;">Open ${escapeHtml(page)}</a></p>`
+          : `<p style="margin:0 0 16px;font-size:14px;">${escapeHtml(openLine)}</p>`,
+        '<p style="margin:0;font-size:13px;color:#6b6b80;">You can turn these emails off in your notification settings.</p>',
+      ].join(""),
+      escapeHtml(brand ? `Sent by ${brand}` : "This is an automated email."),
+    );
+    return { subject, html, text };
+  };
+}
+
+const renderPageMentioned = pageNoticeRenderer((who, page) => `${who} mentioned you in ${page}`);
+const renderCommentCreated = pageNoticeRenderer((who, page, kind) =>
+  kind === "reply" ? `${who} replied in ${page}` : `${who} mentioned you in a comment on ${page}`,
+);
+
 const TEMPLATES: Record<string, TemplateRenderer> = {
   "auth.magic_link": renderMagicLink,
   "invitation.created": renderInvitationCreated,
   "invitation.accepted": renderInvitationAccepted,
+  // KC-10: Keeper's inbox items by email (pages-worker).
+  "page.mentioned": renderPageMentioned,
+  "comment.created": renderCommentCreated,
 };
 
 /**
