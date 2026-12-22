@@ -261,6 +261,44 @@ const HAS_MCP_MEETINGS =
   });
 });
 
+// ── sync-worker: the live room (KC-1) ──────────────────────────
+//
+// One SQLite-backed PageRoom namespace in every environment, each with the
+// migration that creates it, and a binding to pages-worker, through which
+// the room loads documents and saves each person's edits.
+
+const HAS_SYNC_WORKER = fs.existsSync(path.join(ROOT, "apps", "sync-worker", "component.yaml"));
+
+(HAS_SYNC_WORKER ? describe : describe.skip)("sync-worker PageRoom (KC-1)", () => {
+  type SyncEnv = {
+    durable_objects?: { bindings?: Array<{ name: string; class_name: string }> };
+    migrations?: Array<{ tag: string; new_sqlite_classes?: string[] }>;
+    services?: Array<{ binding: string; service: string }>;
+  };
+  const template = (
+    HAS_SYNC_WORKER ? parseJsonc(fs.readFileSync(path.join(ROOT, "apps/sync-worker/wrangler.template.jsonc"), "utf-8")) : { env: {} }
+  ) as unknown as { env: Record<string, SyncEnv> };
+
+  for (const envName of ["dev", "stage", "prod"] as const) {
+    test(`${envName} has the SQLite PageRoom namespace`, () => {
+      const env = template.env[envName];
+      expect(env?.durable_objects?.bindings).toEqual([{ name: "PAGE_ROOM", class_name: "PageRoom" }]);
+      expect(env?.migrations).toEqual([{ tag: "v1", new_sqlite_classes: ["PageRoom"] }]);
+    });
+  }
+
+  for (const envName of ["stage", "prod"] as const) {
+    test(`${envName} binds PAGES_WORKER to keeper-pages-worker-${envName}`, () => {
+      const svc = (template.env[envName]?.services ?? []).find((s) => s.binding === "PAGES_WORKER");
+      expect(svc?.service).toBe(`keeper-pages-worker-${envName}`);
+    });
+  }
+
+  test("sync-worker declares pages-worker", () => {
+    expect(readYaml("apps/sync-worker/component.yaml")).toContain("component: pages-worker");
+  });
+});
+
 // ── service bindings must be declared dependsOn edges ──────────
 //
 // A wrangler service binding is a deploy-time prerequisite (Cloudflare

@@ -1,0 +1,58 @@
+// Rendered to wrangler.jsonc by tooling/wire/render.mjs (BF6 deploy-time wiring).
+// sync-worker holds no D1, KV or R2 resource: it carries no wiring token, and
+// its every write goes through pages-worker (keeper-collab design §1).
+{
+  "name": "keeper-sync-worker",
+  "compatibility_date": "2025-05-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "src/index.ts",
+  "minify": false,
+  "vars": {
+    "ENVIRONMENT": "local"
+  },
+  "env": {
+    "dev": {
+      "vars": {
+        "ENVIRONMENT": "dev"
+      },
+      "durable_objects": {
+        "bindings": [{ "name": "PAGE_ROOM", "class_name": "PageRoom" }]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PageRoom"] }]
+    },
+    "stage": {
+      "workers_dev": false,
+      "vars": {
+        "ENVIRONMENT": "stage"
+      },
+      // KC-1: the live room, one PageRoom per page (src/room.ts). SQLite-backed,
+      // as api-edge's RateLimiterDO and meetings-worker's MeetingSession.
+      "durable_objects": {
+        "bindings": [{ "name": "PAGE_ROOM", "class_name": "PageRoom" }]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PageRoom"] }],
+      "services": [
+        {
+          "binding": "PAGES_WORKER",
+          "service": "keeper-pages-worker-stage"
+        }
+      ]
+    },
+    "prod": {
+      "workers_dev": false,
+      "vars": {
+        "ENVIRONMENT": "prod"
+      },
+      "durable_objects": {
+        "bindings": [{ "name": "PAGE_ROOM", "class_name": "PageRoom" }]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PageRoom"] }],
+      "services": [
+        {
+          "binding": "PAGES_WORKER",
+          "service": "keeper-pages-worker-prod"
+        }
+      ]
+    }
+  }
+}

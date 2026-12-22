@@ -1,0 +1,503 @@
+// The `PageRoom` Durable Object (keeper-collab KC-1, design §1): one per page,
+// named `roomName(org, page)`. It holds the page's live sockets, relays Yjs
+// sync and awareness between them, and saves each person's edits through
+// pages-worker as that person.
+//
+// Hibernation. Sockets are accepted with `ctx.acceptWebSocket` and everything
+// a socket needs after a wake is in its attachment. The object runs no timer:
+// the storage alarm is its only clock. What survives eviction is in storage —
+// the page it is for, who has written, and every update not yet saved. The
+// `Y.Doc` in memory is a cache rebuilt on the next message (`room.loaded`).
+//
+// Persistence. An update from a writer is applied, appended to storage, and
+// only then relayed. An alarm two seconds out merges each person's pending
+// updates and posts them to pages-worker's merge route with that person's
+// actor headers, so every edit is authorized at flush time, attributed to who
+// typed it, and versioned by pages-worker's rules. A 404 drops that person's
+// edits and closes their sockets (4403); a failure re-arms the alarm with
+// backoff. The last socket's close flushes at once.
+
+import * as decoding from "lib0/decoding";
+import * as encoding from "lib0/encoding";
+import * as syncProtocol from "y-protocols/sync";
+import * as Y from "yjs";
+import type { Env } from "./env.js";
+import { loadDoc, mergeDoc, type RoomActor } from "./pages-client.js";
+import {
+  awarenessMessage,
+  base64ToBytes,
+  bytesToBase64,
+  MAX_FRAME_BYTES,
+  MESSAGE_AWARENESS,
+  MESSAGE_SYNC,
+  readAwarenessUpdate,
+  readOnlyMessage,
+  ROOM_CLOSE_CODES,
+  SYNC_STEP_1,
+  syncMessage,
+  updateMessage,
+  type AwarenessEntry,
+} from "./protocol.js";
+
+/**
+ * Headers sync-worker sets on the upgrade it forwards to the room, after it
+ * checked the ticket (KC-2). Nothing else reaches the object.
+ */
+export const ROOM_HEADERS = {
+  org: "x-room-org",
+  page: "x-room-page",
+  user: "x-room-user",
+  email: "x-room-email",
+  name: "x-room-name",
+  /** "1" when the person may edit the page, else the socket is read-only. */
+  write: "x-room-write",
+  /** The app's editor schema version (KB-1). */
+  schemaVersion: "x-room-schema-version",
+} as const;
+
+/** The host of the worker's calls to the object. */
+export const ROOM_HOST = "https://page-room.internal";
+
+/** Pending updates wait this long before a flush. */
+export const FLUSH_DELAY_MS = 2_000;
+/** The longest wait between flush attempts while pages-worker is failing. */
+export const MAX_BACKOFF_MS = 60_000;
+
+/** A room's Durable Object name: the organization and page, as the public ids the routes carry. */
+export function roomName(orgPublicId: string, pagePublicId: string): string {
+  return `${orgPublicId}:${pagePublicId}`;
+}
+
+/** What the runtime gives the object; a seam so tests can run it in Node. */
+export interface RoomRuntime {
+  pair(): { client: WebSocket; server: WebSocket };
+  /** The 101 answer carrying the client end. */
+  upgrade(client: WebSocket): Response;
+  now(): number;
+}
+
+export const workersRuntime: RoomRuntime = {
+  pair() {
+    const pair = new WebSocketPair();
+    return { client: pair[0], server: pair[1] };
+  },
+  upgrade(client) {
+    return new Response(null, { status: 101, webSocket: client });
+  },
+  now: () => Date.now(),
+};
+
+interface Meta {
+  org: string;
+  page: string;
+}
+
+/** Kept on each socket, so it survives hibernation. */
+interface Attachment {
+  userId: string;
+  name: string;
+  canWrite: boolean;
+  /** Told once that its updates are dropped. */
+  toldReadOnly: boolean;
+  /** The awareness client ids this socket announced, with their last clock. */
+  clients: Record<string, number>;
+}
+
+interface PendingRow {
+  userId: string;
+  /** A Yjs update, base64. */
+  update: string;
+  at: number;
+}
+
+const META_KEY = "meta";
+const SEQ_KEY = "seq";
+const BACKOFF_KEY = "backoff";
+const PENDING_PREFIX = "p:";
+const ACTOR_PREFIX = "actor:";
+
+function pendingKey(seq: number): string {
+  return `${PENDING_PREFIX}${String(seq).padStart(12, "0")}`;
+}
+
+function log(level: "info" | "warn" | "error", msg: string, fields: Record<string, unknown>): void {
+  // eslint-disable-next-line no-console -- structured operational line; ids only, never page content
+  console[level](JSON.stringify({ level, msg, ...fields }));
+}
+
+function attachmentOf(ws: WebSocket): Attachment | null {
+  const raw = ws.deserializeAttachment() as Partial<Attachment> | null;
+  if (!raw || typeof raw.userId !== "string") return null;
+  return {
+    userId: raw.userId,
+    name: typeof raw.name === "string" ? raw.name : "",
+    canWrite: raw.canWrite === true,
+    toldReadOnly: raw.toldReadOnly === true,
+    clients: raw.clients && typeof raw.clients === "object" ? { ...raw.clients } : {},
+  };
+}
+
+function send(ws: WebSocket, message: Uint8Array): void {
+  try {
+    ws.send(message);
+  } catch {
+    // The socket is closing; its close handler tidies up.
+  }
+}
+
+function toBytes(message: string | ArrayBuffer | Uint8Array): Uint8Array | null {
+  if (typeof message === "string") return null;
+  return message instanceof Uint8Array ? message : new Uint8Array(message);
+}
+
+type LoadState = "loaded" | "forbidden" | "unavailable";
+
+export class PageRoom {
+  private readonly rt: RoomRuntime;
+  private doc: Y.Doc | null = null;
+  private loading: Promise<LoadState> | null = null;
+  /** Updates the document emitted while a frame was applied; null when nothing is listening. */
+  private captured: Uint8Array[] | null = null;
+  /** The last awareness entry per client id, for sockets that join later. Lost on eviction; clients renew theirs. */
+  private readonly awareness = new Map<number, AwarenessEntry>();
+  private flushing: Promise<void> | null = null;
+
+  constructor(
+    private readonly ctx: DurableObjectState,
+    private readonly env: Env,
+  ) {
+    this.rt = env.ROOM_RUNTIME ?? workersRuntime;
+  }
+
+  // ── Entry points ──
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/socket" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+      return this.accept(request);
+    }
+    return new Response("not found", { status: 404 });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const attachment = attachmentOf(ws);
+    const bytes = toBytes(message);
+    if (!attachment || !bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_FRAME_BYTES) {
+      ws.close(ROOM_CLOSE_CODES.BAD_FRAME, "bad frame");
+      return;
+    }
+    const actor = await this.actorFor(attachment.userId);
+    const loaded = actor ? await this.load(actor) : "forbidden";
+    if (loaded === "forbidden") return this.closeUser(attachment.userId, ROOM_CLOSE_CODES.FORBIDDEN, "forbidden");
+    if (loaded === "unavailable") {
+      // The frame is lost; the client's next sync step 1 (on reconnect) repairs it.
+      ws.close(1011, "unavailable");
+      return;
+    }
+
+    try {
+      const decoder = decoding.createDecoder(bytes);
+      const type = decoding.readVarUint(decoder);
+      if (type === MESSAGE_SYNC) await this.onSync(ws, attachment, decoder);
+      else if (type === MESSAGE_AWARENESS) this.onAwareness(ws, attachment, decoding.readVarUint8Array(decoder));
+      // Any other type (auth, query awareness) is ignored.
+    } catch (error) {
+      log("warn", "room.bad_frame", { error: error instanceof Error ? error.message : String(error) });
+      ws.close(ROOM_CLOSE_CODES.BAD_FRAME, "bad frame");
+    }
+  }
+
+  async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+    try {
+      ws.close(code === 1005 || code === 1006 ? 1000 : code, "closed");
+    } catch {
+      // Already closed.
+    }
+    await this.leave(ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    await this.leave(ws);
+  }
+
+  async alarm(): Promise<void> {
+    await this.flush();
+  }
+
+  // ── Joining ──
+
+  private async accept(request: Request): Promise<Response> {
+    const h = request.headers;
+    const org = h.get(ROOM_HEADERS.org);
+    const page = h.get(ROOM_HEADERS.page);
+    const userId = h.get(ROOM_HEADERS.user);
+    if (!org || !page || !userId) return new Response("missing room headers", { status: 400 });
+    const schema = Number(h.get(ROOM_HEADERS.schemaVersion) ?? "1");
+    const actor: RoomActor = {
+      userId,
+      email: h.get(ROOM_HEADERS.email) || null,
+      schemaVersion: Number.isInteger(schema) && schema >= 1 ? schema : 1,
+    };
+
+    const meta = await this.ctx.storage.get<Meta>(META_KEY);
+    if (!meta) await this.ctx.storage.put(META_KEY, { org, page } satisfies Meta);
+    else if (meta.org !== org || meta.page !== page) return new Response("wrong room", { status: 409 });
+    await this.ctx.storage.put(`${ACTOR_PREFIX}${userId}`, actor);
+
+    const loaded = await this.load(actor);
+    if (loaded === "forbidden") return new Response("not found", { status: 404 });
+    if (loaded === "unavailable") return new Response("unavailable", { status: 503 });
+
+    const { client, server } = this.rt.pair();
+    this.ctx.acceptWebSocket(server, [userId]);
+    server.serializeAttachment({
+      userId,
+      name: h.get(ROOM_HEADERS.name) ?? "",
+      canWrite: h.get(ROOM_HEADERS.write) === "1",
+      toldReadOnly: false,
+      clients: {},
+    } satisfies Attachment);
+
+    // Sync step 1: the room's state vector, so the client sends what the room lacks.
+    send(server, syncMessage((encoder) => syncProtocol.writeSyncStep1(encoder, this.doc!)));
+    if (this.awareness.size > 0) send(server, awarenessMessage([...this.awareness.values()]));
+    return this.rt.upgrade(client);
+  }
+
+  // ── Frames ──
+
+  private async onSync(ws: WebSocket, attachment: Attachment, decoder: decoding.Decoder): Promise<void> {
+    const doc = this.doc!;
+    const subtype = decoding.peekVarUint(decoder);
+    if (subtype === SYNC_STEP_1) {
+      decoding.readVarUint(decoder);
+      const stateVector = decoding.readVarUint8Array(decoder);
+      send(ws, syncMessage((encoder) => syncProtocol.writeSyncStep2(encoder, doc, stateVector)));
+      return;
+    }
+    decoding.readVarUint(decoder);
+    const update = decoding.readVarUint8Array(decoder);
+    if (!attachment.canWrite) {
+      if (!attachment.toldReadOnly) {
+        send(ws, readOnlyMessage());
+        ws.serializeAttachment({ ...attachment, toldReadOnly: true } satisfies Attachment);
+      }
+      return;
+    }
+
+    const changes = this.applyCapturing(update, ws);
+    if (!changes) return;
+    // Stored before it is relayed: an update someone has seen is never lost.
+    await this.storePending(attachment.userId, changes);
+    this.broadcast(updateMessage(changes), ws);
+  }
+
+  private onAwareness(ws: WebSocket, attachment: Attachment, payload: Uint8Array): void {
+    const entries = readAwarenessUpdate(payload);
+    const clients = { ...attachment.clients };
+    for (const entry of entries) {
+      if (entry.state === "null") {
+        this.awareness.delete(entry.clientId);
+        delete clients[String(entry.clientId)];
+      } else {
+        this.awareness.set(entry.clientId, entry);
+        clients[String(entry.clientId)] = entry.clock;
+      }
+    }
+    ws.serializeAttachment({ ...attachment, clients } satisfies Attachment);
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
+    encoding.writeVarUint8Array(encoder, payload);
+    this.broadcast(encoding.toUint8Array(encoder), ws);
+  }
+
+  /** Applies an update and answers what it changed, merged; null when it changed nothing. */
+  private applyCapturing(update: Uint8Array, origin: unknown): Uint8Array | null {
+    this.captured = [];
+    try {
+      Y.applyUpdate(this.doc!, update, origin);
+      const got = this.captured;
+      if (got.length === 0) return null;
+      return got.length === 1 ? got[0]! : Y.mergeUpdates(got);
+    } finally {
+      this.captured = null;
+    }
+  }
+
+  private broadcast(message: Uint8Array, except: WebSocket | null): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws !== except) send(ws, message);
+    }
+  }
+
+  // ── Leaving ──
+
+  private async leave(ws: WebSocket): Promise<void> {
+    const attachment = attachmentOf(ws);
+    if (attachment) {
+      const gone: AwarenessEntry[] = Object.entries(attachment.clients).map(([id, clock]) => ({
+        clientId: Number(id),
+        clock: clock + 1,
+        state: "null",
+      }));
+      for (const entry of gone) this.awareness.delete(entry.clientId);
+      if (gone.length > 0) this.broadcast(awarenessMessage(gone), ws);
+    }
+    const others = this.ctx.getWebSockets().filter((s) => s !== ws);
+    if (others.length === 0) await this.flush();
+  }
+
+  private closeUser(userId: string, code: number, reason: string): void {
+    for (const ws of this.ctx.getWebSockets(userId)) {
+      try {
+        ws.close(code, reason);
+      } catch {
+        // Already closing.
+      }
+    }
+  }
+
+  // ── The document ──
+
+  private async actorFor(userId: string): Promise<RoomActor | null> {
+    return (await this.ctx.storage.get<RoomActor>(`${ACTOR_PREFIX}${userId}`)) ?? null;
+  }
+
+  /** Loads the document as `actor`, once, then applies the pending updates over it. */
+  private load(actor: RoomActor): Promise<LoadState> {
+    if (this.doc) return Promise.resolve("loaded");
+    this.loading ??= this.loadOnce(actor).finally(() => {
+      this.loading = null;
+    });
+    return this.loading;
+  }
+
+  private async loadOnce(actor: RoomActor): Promise<LoadState> {
+    const meta = await this.ctx.storage.get<Meta>(META_KEY);
+    if (!meta || !this.env.PAGES_WORKER) return "unavailable";
+    const result = await loadDoc(this.env.PAGES_WORKER, meta.org, meta.page, actor);
+    if (!result.ok) return result.forbidden ? "forbidden" : "unavailable";
+
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, base64ToBytes(result.state));
+      const pending = await this.ctx.storage.list<PendingRow>({ prefix: PENDING_PREFIX });
+      for (const row of pending.values()) Y.applyUpdate(doc, base64ToBytes(row.update));
+    } catch (error) {
+      log("error", "room.load_failed", { org: meta.org, page: meta.page, error: error instanceof Error ? error.message : String(error) });
+      return "unavailable";
+    }
+    doc.on("update", (update: Uint8Array) => {
+      this.captured?.push(update);
+    });
+    this.doc = doc;
+    log("info", "room.loaded", { org: meta.org, page: meta.page });
+    return "loaded";
+  }
+
+  // ── Persistence ──
+
+  private async storePending(userId: string, update: Uint8Array): Promise<void> {
+    const seq = ((await this.ctx.storage.get<number>(SEQ_KEY)) ?? 0) + 1;
+    const row: PendingRow = { userId, update: bytesToBase64(update), at: this.rt.now() };
+    await this.ctx.storage.put({ [SEQ_KEY]: seq, [pendingKey(seq)]: row });
+    if ((await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(this.rt.now() + FLUSH_DELAY_MS);
+    }
+  }
+
+  /** Saves every pending update, each person's merged into one write made as them. */
+  private flush(): Promise<void> {
+    this.flushing ??= this.flushOnce().finally(() => {
+      this.flushing = null;
+    });
+    return this.flushing;
+  }
+
+  private async flushOnce(): Promise<void> {
+    const rows = await this.ctx.storage.list<PendingRow>({ prefix: PENDING_PREFIX });
+    if (rows.size === 0) {
+      await this.ctx.storage.delete(BACKOFF_KEY);
+      return;
+    }
+    const meta = await this.ctx.storage.get<Meta>(META_KEY);
+    const pages = this.env.PAGES_WORKER;
+
+    const byUser = new Map<string, { keys: string[]; updates: Uint8Array[] }>();
+    for (const [key, row] of rows) {
+      const entry = byUser.get(row.userId) ?? { keys: [], updates: [] };
+      entry.keys.push(key);
+      entry.updates.push(base64ToBytes(row.update));
+      byUser.set(row.userId, entry);
+    }
+
+    let retry = !meta || !pages;
+    if (meta && pages) {
+      for (const [userId, { keys, updates }] of byUser) {
+        const actor = await this.actorFor(userId);
+        if (!actor) {
+          // No record of who this is: nothing can be saved as them.
+          await this.ctx.storage.delete(keys);
+          continue;
+        }
+        const merged = updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates);
+        const stateVector = this.doc ? bytesToBase64(Y.encodeStateVector(this.doc)) : null;
+        const outcome = await mergeDoc(pages, meta.org, meta.page, actor, bytesToBase64(merged), stateVector);
+        switch (outcome.kind) {
+          case "saved":
+            await this.ctx.storage.delete(keys);
+            if (outcome.update && this.doc) this.applyFromServer(base64ToBytes(outcome.update));
+            if (this.ctx.getWebSockets(userId).length === 0) await this.ctx.storage.delete(`${ACTOR_PREFIX}${userId}`);
+            break;
+          case "forbidden":
+            await this.dropUser(userId, keys, ROOM_CLOSE_CODES.FORBIDDEN, "forbidden", meta);
+            break;
+          case "schema_too_new":
+            await this.dropUser(userId, keys, ROOM_CLOSE_CODES.SCHEMA_TOO_NEW, "schema_too_new", meta);
+            break;
+          case "refused":
+            log("warn", "room.flush_refused", { org: meta.org, page: meta.page, status: outcome.status });
+            await this.dropUser(userId, keys, ROOM_CLOSE_CODES.REFUSED, "refused", meta);
+            break;
+          case "retry":
+            retry = true;
+            break;
+        }
+      }
+    }
+
+    if (retry) {
+      const attempt = ((await this.ctx.storage.get<number>(BACKOFF_KEY)) ?? 0) + 1;
+      await this.ctx.storage.put(BACKOFF_KEY, attempt);
+      const delay = Math.min(FLUSH_DELAY_MS * 2 ** attempt, MAX_BACKOFF_MS);
+      log("warn", "room.flush_retry", { attempt, delayMs: delay });
+      await this.ctx.storage.setAlarm(this.rt.now() + delay);
+      return;
+    }
+    await this.ctx.storage.delete(BACKOFF_KEY);
+    // Updates that arrived while this flush ran wait for the next one.
+    const left = await this.ctx.storage.list({ prefix: PENDING_PREFIX, limit: 1 });
+    if (left.size > 0 && (await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(this.rt.now() + FLUSH_DELAY_MS);
+    }
+  }
+
+  /**
+   * Drops a person's pending edits and closes their sockets. The room's copy
+   * of the document keeps them (others may already build on them), but they
+   * are never saved as anyone: a later flush carries only each person's own
+   * new changes.
+   */
+  private async dropUser(userId: string, keys: string[], code: number, reason: string, meta: Meta): Promise<void> {
+    await this.ctx.storage.delete(keys);
+    await this.ctx.storage.delete(`${ACTOR_PREFIX}${userId}`);
+    log("warn", "room.dropped", { org: meta.org, page: meta.page, reason });
+    this.closeUser(userId, code, reason);
+  }
+
+  /** What pages-worker had that the room lacked (another writer's edits): applied and sent to every socket. */
+  private applyFromServer(update: Uint8Array): void {
+    const changes = this.applyCapturing(update, "pages-worker");
+    if (changes) this.broadcast(updateMessage(changes), null);
+  }
+}
