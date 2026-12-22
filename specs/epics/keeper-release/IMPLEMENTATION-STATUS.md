@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KR1 — prod sign-in and the leftovers | **Blocked on the owner** (KR-1, KR-2, KR-3); KR-10 done | #36 (KR-10) |
-| KR2 — import, export and templates | KR-4, KR-5, KR-6 merged; KR-7 in review | #142, #149, #151, #154 |
+| KR2 — import, export and templates | KR-4 to KR-7 merged and verified on stage; the prod Notion run waits on KR-1 | #142, #149, #151, #154 |
 | KR3 — the open-source release | | |
 
 ## Tasks
@@ -19,8 +19,8 @@ the code departed from `design.md`.
 | KR-10 Memorize name, landing, sign-up | Done | #36 |
 | KR-4 import jobs, Markdown folder | Done (#142) | Verified on stage 2026-12-22: a zip of 20 Markdown files in three folders with front matter, links and an image imported through Settings → Import with its tree (23 items, no problems), page links, backlinks and the image |
 | KR-5 Notion import, Settings → Import | Merged (#149); verified on stage | Stage 2026-12-22: the committed Notion fixture (wiki, sub-page with image, a database of 4 rows) imported with its tree and a table typed select, number, date (with a range), checkbox, multi_select, text. **The prod run of a 50-page export waits on KR-1** (nobody can sign in on prod) |
-| KR-6 export | Merged (#151) | |
-| KR-7 templates | In review (#154) | |
+| KR-6 export | Merged (#151); verified on stage | Stage 2026-12-22: the page menu's Export of a page with its sub-pages as Markdown answered a zip (200, 3.7 s) and downloaded |
+| KR-7 templates | Merged (#154); verified on stage, **slow** | Stage 2026-12-22: "Use as template" on the imported Team Wiki, then New page → Team Wiki made a copy with its sub-page and its database (4 rows, every value), links pointing at the copies. **The use took 13.9 s for 7 pages (~2 s a page)**: a 200-page template would not finish in one request. Follow-up: run a use as a job (like imports) and show progress, or lower the cap |
 | KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
 | KR-9 scan, name, public | Not started | The owner: the name (KR-B), approval of identity data, KS-6, and making the repository public |
 
