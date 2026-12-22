@@ -140,6 +140,33 @@ describe("agent actor resolution (KM-2)", () => {
 });
 
 describe("read-only agent connection", () => {
+  it("KD-12: may run a database query (a POST that only reads), but not write rows or values", async () => {
+    const db = await world.call("POST", "/pages", { body: { kind: "database", title: "Tasks" } });
+    expect(db.status).toBe(201);
+    const dbId = db.body.data.page.id as string;
+    const row = await world.call("POST", `/databases/${dbId}/rows`, { body: { title: "One" } });
+    expect(row.status).toBe(201);
+    const readConn = await createConn({ name: "Reader", access: "read" }, OWNER);
+    const headers = { "x-agent-connection-id": readConn };
+    const queried = await world.call("POST", `/databases/${dbId}/query`, { body: { limit: 10 }, headers });
+    expect(queried.status).toBe(200);
+    expect(queried.body.data.rows).toHaveLength(1);
+    expect((await world.call("POST", `/databases/${dbId}/rows`, { body: { title: "Two" }, headers })).status).toBe(404);
+    expect((await world.call("POST", `/databases/${dbId}/properties`, { body: { name: "X", type: "text" }, headers })).status).toBe(404);
+    expect((await world.call("POST", `/databases/${dbId}/views`, { body: { name: "V", type: "table" }, headers })).status).toBe(404);
+    const rowId = row.body.data.page.id as string;
+    expect((await world.call("PATCH", `/pages/${rowId}/values`, { body: {}, headers })).status).toBe(404);
+  });
+
+  it("KD-12: a read connection confined to another page tree cannot query a database outside it", async () => {
+    const elsewhere = await createPage({ title: "Elsewhere" });
+    const db = await world.call("POST", "/pages", { body: { kind: "database", title: "Tasks" } });
+    const dbId = db.body.data.page.id as string;
+    const scoped = await createConn({ name: "Scoped", access: "read", rootPageId: elsewhere }, OWNER);
+    const res = await world.call("POST", `/databases/${dbId}/query`, { body: {}, headers: { "x-agent-connection-id": scoped } });
+    expect(res.status).toBe(404);
+  });
+
   it("refuses every non-GET route with 404 while allowing GET routes", async () => {
     const pageId = await createPage({ title: "Doc" });
     const readConn = await createConn({ name: "Reader", access: "read" }, OWNER);

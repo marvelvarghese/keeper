@@ -36,6 +36,7 @@ import { handleGetVersion, handleListVersions, handleRestoreVersion } from "./ha
 import { handleCreateComment, handleDeleteComment, handleListComments, handleUpdateComment } from "./handlers/comments.js";
 import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
+import { handleMyTasks } from "./handlers/my-tasks.js";
 import {
   handleCreateProperty,
   handleCreateRow,
@@ -53,6 +54,8 @@ import {
 
 /** KC-9: a member's own inbox. */
 const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
+/** KD-11: the caller's open tasks, from every database. */
+const MY_TASKS_RE = /^\/v1\/organizations\/([^/]+)\/my-tasks$/;
 import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
@@ -169,7 +172,7 @@ async function attachAgentContext(
       },
     };
 
-    if (!isMethodAllowedForAgent(withAgent, request.method)) {
+    if (!isMethodAllowedForAgent(withAgent, request.method, new URL(request.url).pathname)) {
       return errorResponse("not_found", "Not found", 404, requestId);
     }
 
@@ -375,6 +378,14 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       // An agent has no inbox: a request through a connection reads as not found.
       if (request.headers.get("x-agent-connection-id")) return errorResponse("not_found", "Not found", 404, requestId);
       return await handleInbox({ request, env, requestId, actor, execution }, inboxMatch[1]!, inboxMatch[2] ?? "");
+    }
+
+    const myTasksMatch = url.pathname.match(MY_TASKS_RE);
+    if (myTasksMatch) {
+      const actor = resolveActor(request);
+      if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      if (request.headers.get("x-agent-connection-id")) return errorResponse("not_found", "Not found", 404, requestId);
+      return await handleMyTasks({ request, env, requestId, actor, execution }, myTasksMatch[1]!);
     }
 
     const scoped = url.pathname.match(ORG_SCOPED_RE);

@@ -10,6 +10,7 @@ import {
   BOOKMARK_BLOCK_CONFIG,
   CALLOUT_BLOCK_CONFIG,
   CODE_BLOCK_DEFAULT_LANGUAGE,
+  DATABASE_BLOCK_CONFIG,
   MENTION_INLINE_CONFIG,
   PAGE_LINK_INLINE_CONFIG,
   assertKeeperSchema,
@@ -237,6 +238,19 @@ const MentionInline = createReactInlineContentSpec(MENTION_INLINE_CONFIG, {
 // editor and not the other cannot ship: `tests/pages-worker`'s parity test
 // loads this module and the server's and compares them. Never `.extend()` the
 // result elsewhere; add the block to `@saas/blocks` and here.
+// KD-10: an inline database. Loaded only when a page holds one.
+const InlineDatabase = React.lazy(() => import("@/components/databases/inline-database"));
+
+const DatabaseBlock = createReactBlockSpec(DATABASE_BLOCK_CONFIG, {
+  render: function DatabaseRender({ block, editor }) {
+    return (
+      <React.Suspense fallback={<p className="text-sm text-faint">Loading the database…</p>}>
+        <InlineDatabase databaseId={block.props.databaseId} viewId={block.props.viewId} editable={editor.isEditable} />
+      </React.Suspense>
+    );
+  },
+});
+
 const customBlockSpecs = {
   // A code block in `mermaid` also draws its diagram (lib/mermaid.ts).
   codeBlock: withMermaidPreview(
@@ -244,6 +258,7 @@ const customBlockSpecs = {
   ),
   callout: CalloutBlock(),
   bookmark: BookmarkBlock(),
+  database: DatabaseBlock(),
 } satisfies Record<KeeperCustomBlockType | "codeBlock", unknown>;
 
 const customInlineContentSpecs = {

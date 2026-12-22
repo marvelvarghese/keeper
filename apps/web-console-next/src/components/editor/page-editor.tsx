@@ -101,6 +101,8 @@ export interface PageEditorProps {
   onSubpageLinked: (href: string) => void;
   /** KD-5: the slash menu's "Database": make a child database; the editor links to it. */
   onCreateDatabase?: () => Promise<{ id: string; href: string } | null>;
+  /** KD-10: the slash menu's "Database – inline": make an inline child database; the editor holds it as a block. */
+  onCreateInlineDatabase?: () => Promise<{ databaseId: string; viewId: string } | null>;
   handleRef?: React.Ref<PageEditorHandle>;
   /** Told whether the page holds any text, on load and after each change (KG-5: Enhance). */
   onHasText?: (hasText: boolean) => void;
@@ -111,6 +113,13 @@ export interface PageEditorProps {
 }
 
 /** Slash menu entries this release does not offer. */
+/**
+ * KD-10: the inline database block shipped to both schemas first, with this
+ * off (KD-D: a tab that does not know the block would delete it on load).
+ * The next deploy turns it on.
+ */
+export const INLINE_DATABASE_IN_SLASH_MENU = false;
+
 const HIDDEN_SLASH_ITEMS = new Set(["audio", "heading_4", "heading_5", "heading_6"]);
 
 const schema = keeperAppSchema;
@@ -270,6 +279,7 @@ function LoadedEditor({
   onCreateSubpage,
   onSubpageLinked,
   onCreateDatabase,
+  onCreateInlineDatabase,
   handleRef,
   onHasText,
   onPresence,
@@ -617,13 +627,32 @@ function LoadedEditor({
             },
           }
         : null;
+      // KD-10: "Database – inline" puts a database in the page as a block. It
+      // appears one deploy after the block reached both schemas (INLINE_DATABASE_IN_SLASH_MENU).
+      const inlineDatabase: DefaultReactSuggestionItem | null =
+        INLINE_DATABASE_IN_SLASH_MENU && onCreateInlineDatabase
+          ? {
+              title: "Database – inline",
+              subtext: "A table in this page",
+              aliases: ["database", "inline", "table", "db"],
+              group: "Basic blocks",
+              icon: <Table2 size={18} />,
+              onItemClick: () => {
+                const current = editor.getTextCursorPosition().block;
+                void onCreateInlineDatabase().then((made) => {
+                  if (!made) return;
+                  editor.insertBlocks([{ type: "database", props: made }], current, "after");
+                });
+              },
+            }
+          : null;
       // "Page", "Database", "Callout", "Bookmark", "Diagram" and "Flowchart" join Basic blocks.
-      const ours = [page, ...(database ? [database] : []), callout, bookmark, diagram, flowchart];
+      const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart];
       const at = items.findIndex((i) => i.group !== items[0]?.group);
       const all = at < 0 ? [...items, ...ours] : [...items.slice(0, at), ...ours, ...items.slice(at)];
       return filterSuggestionItems(all, query);
     },
-    [editor, onCreateSubpage, onSubpageLinked, onCreateDatabase],
+    [editor, onCreateSubpage, onSubpageLinked, onCreateDatabase, onCreateInlineDatabase],
   );
 
   const insertBookmarkBlock = React.useCallback(
