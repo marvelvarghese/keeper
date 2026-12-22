@@ -355,8 +355,11 @@ export async function handleGetTranscript(ctx: RouteContext, meetingId: Uuid): P
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
 
-    const page = await repo.listTranscript(orgId, meetingId, { limit, afterSeq });
-    if (!page.ok) return unavailable(requestId);
+    const [page, names] = await Promise.all([
+      repo.listTranscript(orgId, meetingId, { limit, afterSeq }),
+      repo.listSpeakerNames(orgId, meetingId),
+    ]);
+    if (!page.ok || !names.ok) return unavailable(requestId);
     const segments: TranscriptSegment[] = page.value.items.map((row) => ({
       seq: row.seq,
       startMs: row.startMs,
@@ -368,6 +371,7 @@ export async function handleGetTranscript(ctx: RouteContext, meetingId: Uuid): P
     const data: GetTranscriptResponse = {
       segments,
       nextCursor: page.value.nextAfterSeq !== null ? encodeSegmentCursor(page.value.nextAfterSeq) : null,
+      speakers: names.value.map(({ key, name }) => ({ key, name })),
     };
     return successResponse(data, requestId);
   });

@@ -1,3 +1,4 @@
+import type { TranscriptRepository } from "./transcripts.js";
 import type { Uuid } from "../ids/index.js";
 
 export type MeetingsRepositoryError =
@@ -35,6 +36,8 @@ export interface Meeting {
   createdBy: string;
   /** KV-3: who first recorded it (a public subject id); null before that. */
   recordedBy: string | null;
+  /** KV-4: when its transcript was deleted; null while it is kept. */
+  transcriptDeletedAt: Date | null;
   /**
    * The calendar event the meeting was made from (KG-15), parsed from
    * `kg_meetings.calendar_event`; null for other meetings. Its shape is the
@@ -397,7 +400,7 @@ export interface UpdateMeetingTemplateInput {
   now: Date;
 }
 
-export interface MeetingsRepository {
+export interface MeetingsRepository extends TranscriptRepository {
   /**
    * Insert a meeting in state `idle` for a live page of the organization.
    * `conflict/page` when the page is not live in the organization,

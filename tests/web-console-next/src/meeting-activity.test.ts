@@ -116,6 +116,6 @@ describe("a speaker, written for the reader", () => {
     expect(transcriptSpeaker("me", true)).toBe("Me");
     expect(transcriptSpeaker("me", false)).toBe("The recorder");
     expect(transcriptSpeaker("them", false)).toBe("Them");
-    expect(transcriptSpeaker("s2", true)).toBe("s2");
+    expect(transcriptSpeaker("s2", true)).toBe("Speaker 2");
   });
 });

@@ -26,6 +26,8 @@ import {
   type PutEventPrefsRequest,
   type PutEventPrefsResponse,
   type UpdateMeetingPrefsRequest,
+  type DeleteTranscriptResponse,
+  type NameSpeakerResponse,
   type VocabularyResponse,
   type CreateTodoRequest,
   type DayRequest,
@@ -216,6 +218,19 @@ export class MeetingsClient {
     return this.transport.request<UploadAudioChunkResponse>(
       { method: "PUT", path: `${meetingPath(orgId, meetingId)}/audio/${encodeURIComponent(String(seq))}${query}`, rawBody },
       { ...opts, headers },
+    );
+  }
+
+  /** DELETE …/meetings/:meetingId/transcript — for good (KV-4); the page and its notes stay. 409 until it is finished. */
+  deleteTranscript(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<DeleteTranscriptResponse> {
+    return this.transport.request<DeleteTranscriptResponse>({ method: "DELETE", path: `${meetingPath(orgId, meetingId)}/transcript` }, opts);
+  }
+
+  /** PUT …/meetings/:meetingId/speakers/:key — name a speaker in the whole transcript (KV-4); null takes the name away. */
+  nameSpeaker(orgId: string, meetingId: string, key: string, name: string | null, opts: RequestOptions = {}): Promise<NameSpeakerResponse> {
+    return this.transport.request<NameSpeakerResponse>(
+      { method: "PUT", path: `${meetingPath(orgId, meetingId)}/speakers/${encodeURIComponent(key)}`, body: { name } },
+      opts,
     );
   }
 

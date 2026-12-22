@@ -8,6 +8,7 @@ import { createSqlExecutor } from "@saas/db/d1";
 import { createSpeechRepository } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
+import { cleanLine } from "../text.js";
 import { readJsonObject, unavailable, type RouteContext } from "./meetings.js";
 
 // KV-3: names and terms to spell as given. A member reads both lists and
@@ -17,11 +18,6 @@ import { readJsonObject, unavailable, type RouteContext } from "./meetings.js";
 
 const VOCABULARY_MAX_BYTES = 64 * 1024;
 
-/** One line, single spaces, nothing that is not text (controls, invisible and direction marks). */
-function cleanTerm(raw: string): string {
-  return raw.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
-}
-
 /** The terms, cleaned, without blanks or repeats; or what is wrong with them. */
 export function readTerms(raw: unknown, max: number): { ok: true; terms: string[] } | { ok: false; error: string } {
   if (!Array.isArray(raw) || !raw.every((term): term is string => typeof term === "string")) {
@@ -29,7 +25,7 @@ export function readTerms(raw: unknown, max: number): { ok: true; terms: string[
   }
   const terms: string[] = [];
   const seen = new Set<string>();
-  for (const term of raw.map(cleanTerm)) {
+  for (const term of raw.map(cleanLine)) {
     if (term.length === 0 || seen.has(term.toLowerCase())) continue;
     if (term.length > VOCABULARY_TERM_MAX_LENGTH) {
       return { ok: false, error: `Each must be at most ${VOCABULARY_TERM_MAX_LENGTH} characters` };

@@ -38,6 +38,7 @@ export function toPublicMeeting(meeting: Meeting, viewer?: string): PublicMeetin
     language: meeting.language,
     createdBy: meeting.createdBy,
     recordedBy: meeting.recordedBy,
+    transcriptDeletedAt: meeting.transcriptDeletedAt?.toISOString() ?? null,
     calendarEvent: viewer !== undefined && viewer === meeting.createdBy ? storedCalendarEvent(meeting.calendarEvent) : null,
     notesAt: meeting.notesAt ? meeting.notesAt.toISOString() : null,
     createdAt: meeting.createdAt.toISOString(),

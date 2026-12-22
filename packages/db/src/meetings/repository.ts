@@ -34,6 +34,7 @@ import type {
   MeetingsResult,
   MeetingTimeCursor,
 } from "./types.js";
+import { createTranscriptRepository } from "./transcripts.js";
 
 type Row = Record<string, unknown>;
 
@@ -68,6 +69,7 @@ function mapMeeting(row: Row): Meeting {
     language: text(row.language),
     createdBy: String(row.created_by),
     recordedBy: text(row.recorded_by),
+    transcriptDeletedAt: date(row.transcript_deleted_at),
     calendarEvent: parseCalendarEvent(row.calendar_event),
     calendarEventKey: text(row.calendar_event_key),
     notesAt: date(row.notes_at),
@@ -214,6 +216,9 @@ const CHUNK_PENDING = `EXISTS (
   WHERE org_id = $1 AND meeting_id = $2 AND seq = $3 AND deleted_at IS NULL
 )`;
 
+/** KV-4: text that arrives after its transcript was deleted is not written. */
+const TRANSCRIPT_KEPT = `EXISTS (SELECT 1 FROM kg_meetings WHERE org_id = $1 AND id = $2 AND transcript_deleted_at IS NULL)`;
+
 function internal(message: string): MeetingsResult<never> {
   return { ok: false, error: { kind: "internal", message } };
 }
@@ -242,6 +247,8 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
   }
 
   return {
+    ...createTranscriptRepository(executor),
+
     async createMeeting(input: CreateMeetingInput): Promise<MeetingsResult<Meeting>> {
       try {
         // The page check rides in the insert: a page trashed or purged, or one
@@ -706,7 +713,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         text: `INSERT INTO kg_transcript_segments
                  (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source, created_at)
                SELECT $2, $4, $1, $5, $6, $7, $8, $9, $10
-               WHERE ${CHUNK_PENDING}
+               WHERE ${CHUNK_PENDING} AND ${TRANSCRIPT_KEPT}
                ON CONFLICT (meeting_id, seq) DO NOTHING`,
         params: [
           ...key,
@@ -789,7 +796,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         text: `INSERT INTO kg_transcript_segments
                  (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source, created_at)
                SELECT $2, $4, $1, $5, $6, $7, $8, $9, $10
-               WHERE ${CHUNK_PENDING}
+               WHERE ${CHUNK_PENDING} AND ${TRANSCRIPT_KEPT}
                ON CONFLICT (meeting_id, seq) DO NOTHING`,
         params: [...key, segment.seq, segment.startMs, segment.endMs, segment.speaker, segment.text, segment.source, at],
       })));

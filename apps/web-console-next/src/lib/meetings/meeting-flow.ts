@@ -113,6 +113,8 @@ export function enhanceOutcome(err: unknown): EnhanceOutcome {
   switch (e.code) {
     case "enhanced_notes_edited":
       return { kind: "confirm" };
+    case "transcript_deleted":
+      return { kind: "message", text: "The transcript was deleted, so its notes are kept. Delete them from the page to enhance your own.", retry: false };
     case "llm_not_configured":
       return { kind: "message", text: "Enhance isn't set up for this workspace yet.", retry: false };
     case "enhance_in_progress":
