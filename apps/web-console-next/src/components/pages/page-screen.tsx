@@ -53,6 +53,7 @@ import type { PublicPageVersion } from "@saas/contracts/pages";
 import type { VersionPreviewProps } from "@/components/editor/version-preview";
 import { versionTime } from "@/lib/history";
 import { DatabaseView } from "@/components/databases/database-view";
+import { RowProperties } from "@/components/databases/row-peek";
 import type { Present } from "@/lib/room-sync";
 
 const VersionPreview = dynamic<VersionPreviewProps>(() => import("@/components/editor/version-preview"), {
@@ -247,6 +248,18 @@ function LoadedPage({
       return null;
     }
   }, [historyClient, qc, historyToast, workspace.id, workspace.slug, page.id]);
+  // KD-10: "Database – inline" makes an inline database inside this page.
+  const onCreateInlineDatabase = React.useCallback(async () => {
+    try {
+      const { page: created } = await historyClient.databases.create(workspace.id, { parentId: page.id, inline: true });
+      const { database } = await historyClient.databases.get(workspace.id, created.id);
+      void qc.invalidateQueries({ queryKey: qk.pages(workspace.id) });
+      return { databaseId: created.id, viewId: database.views[0]?.id ?? "" };
+    } catch {
+      historyToast("Couldn't make a database");
+      return null;
+    }
+  }, [historyClient, qc, historyToast, workspace.id, page.id]);
   const isDatabase = page.kind === "database";
 
   // KG-5: a page that holds a meeting shows the meeting bar and the transcript.
@@ -401,6 +414,9 @@ function LoadedPage({
               confirmLabel="Restore"
               onConfirm={restorePreview}
             />
+            {page.kind === "row" && page.databaseId ? (
+              <RowProperties orgId={workspace.id} databaseId={page.databaseId} rowId={page.id} title={page.title} editable={editable} className="mb-6 border-b border-border pb-4" />
+            ) : null}
             {isDatabase ? (
               <DatabaseView orgId={workspace.id} slug={workspace.slug} databaseId={page.id} editable={editable} />
             ) : null}
@@ -417,6 +433,7 @@ function LoadedPage({
               onCreateSubpage={onCreateSubpage}
               onSubpageLinked={onSubpageLinked}
               onCreateDatabase={onCreateDatabase}
+              onCreateInlineDatabase={onCreateInlineDatabase}
               handleRef={editorRef}
               onHasText={setHasNotes}
               onPresence={setPresent}

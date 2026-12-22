@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KS1 — full-text search and backlinks | KS-1 (the index), KS-2 (the routes) in review | |
+| KS1 — full-text search and backlinks | KS-1 merged; KS-2 (the routes) in review | #128 |
 | KS2 — one access function | | |
 | KS3 — share, restrict and guests | | |
 | KS4 — publish to web | | |

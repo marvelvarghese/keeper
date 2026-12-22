@@ -8,6 +8,7 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KD-9.TaskContract.yaml
+    - specs/epics/keeper-databases/**
   doneWhen:
     - clicking a row in any view opens the side peek with title, properties and the row's body in the page editor
     - expand opens the row full page with the properties between the title and the body
