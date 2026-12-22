@@ -417,5 +417,14 @@ export const manifest: MigrationManifest = {
       description:
         "Templates: one row per page marked as a template (kp_page_templates), copied with its sub-pages and databases when used (keeper-release KR-7)",
     },
+    {
+      id: "480_pages_automations",
+      context: "pages",
+      path: "480_pages_automations/up.sql",
+      checksum:
+        "a4fa888a6f8108ea9f4ae0dbd384aa5ff9d0c8b79a02085fed7c60a2146a3e14",
+      description:
+        "Database automations and their runs (kp_automations, kp_automation_runs), and an inbox item's own words (keeper-automation KU-4)",
+    },
   ],
 };
