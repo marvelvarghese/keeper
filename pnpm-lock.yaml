@@ -745,6 +745,10 @@ importers:
         version: 5.9.3
 
   packages/db:
+    dependencies:
+      '@saas/contracts':
+        specifier: workspace:*
+        version: link:../contracts
     devDependencies:
       '@saas/eslint-config':
         specifier: workspace:*
@@ -1053,6 +1057,9 @@ importers:
 
   tests/db:
     dependencies:
+      '@saas/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@saas/db':
         specifier: workspace:*
         version: link:../../packages/db

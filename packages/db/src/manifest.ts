@@ -327,5 +327,14 @@ export const manifest: MigrationManifest = {
       description:
         "Keeper's own inbox (kp_inbox_items: mentions in pages and comments, replies in threads; once per person, block and day for page mentions) (keeper-collab KC-9)",
     },
+    {
+      id: "360_pages_databases",
+      context: "pages",
+      path: "360_pages_databases/up.sql",
+      checksum:
+        "3671910628db87bbe2da74eefea3ed0f4096de7fe3a131ed934b2298d3280ed9",
+      description:
+        "Databases whose rows are pages (kp_databases, kp_db_properties, kp_row_values with typed sort copies, kp_row_people, kp_db_views, and the rows index on kp_pages) (keeper-databases KD-1)",
+    },
   ],
 };

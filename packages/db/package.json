@@ -23,7 +23,8 @@
     "./integrations": "./src/integrations/index.ts",
     "./runner": "./src/runner/index.ts",
     "./d1": "./src/d1/index.ts",
-    "./json": "./src/json.ts"
+    "./json": "./src/json.ts",
+    "./databases": "./src/databases/index.ts"
   },
   "bin": {
     "db-migrate": "./dist/runner/cli.js"
@@ -35,7 +36,9 @@
     "migrate:plan": "pnpm run build && node dist/runner/cli.js plan",
     "migrate:apply": "pnpm run build && node dist/runner/cli.js apply"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@saas/contracts": "workspace:*"
+  },
   "devDependencies": {
     "@saas/eslint-config": "workspace:*",
     "@saas/tsconfig": "workspace:*",
