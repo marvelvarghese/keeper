@@ -19,6 +19,7 @@ spec:
     - default/keeper/api-edge-tests
     - default/keeper/sdk
     - tasks/KC-6.TaskContract.yaml
+    - specs/epics/keeper-collab/**
   doneWhen:
     - a new migration creates kp_comments, registered with its checksum; page.comment is in the engine for owner to viewer
     - comments list open or resolved threads; a reply joins a thread; resolving sets resolved_at on the first comment

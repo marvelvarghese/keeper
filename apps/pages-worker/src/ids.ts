@@ -53,3 +53,12 @@ export function agentConnectionPublicId(uuid: string): string {
 export function parseAgentConnectionPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "agc");
 }
+
+/** A comment's public id: `cmt_<32 hex>` (KC-6). */
+export function commentPublicId(uuid: string): string {
+  return `cmt_${uuidToHex(uuid)}`;
+}
+
+export function parseCommentPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "cmt");
+}

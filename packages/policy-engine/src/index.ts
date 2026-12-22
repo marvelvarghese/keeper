@@ -62,6 +62,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "page.update",
     "page.delete",
     "page.purge",
+    "page.comment",
     "agent_connection.read",
     "agent_connection.create",
     "agent_connection.revoke",
@@ -116,6 +117,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "page.update",
     "page.delete",
     "page.purge",
+    "page.comment",
     "agent_connection.read",
     "agent_connection.create",
     "agent_connection.revoke",
@@ -150,6 +152,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "page.create",
     "page.update",
     "page.delete",
+    "page.comment",
     "agent_connection.read",
     "agent_connection.create",
     "agent_connection.revoke",
@@ -170,6 +173,8 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "organization.metering.read",
     "organization.integration.read",
     "page.read",
+    // KC-6: a viewer can comment but not edit (Notion's "can comment").
+    "page.comment",
     "agent_connection.read",
     "agent_connection.create",
     "agent_connection.revoke",
@@ -308,6 +313,8 @@ const ALL_KNOWN_ACTIONS: ReadonlySet<string> = new Set([
   "page.update",
   "page.delete",
   "page.purge",
+  // KC-6: comment on a page's blocks; owner, admin, builder and viewer.
+  "page.comment",
   // Agent connections (KM-1): every role with page.read may create/read/revoke
   // its own connections; owner and admin may manage everyone's.
   "agent_connection.read",

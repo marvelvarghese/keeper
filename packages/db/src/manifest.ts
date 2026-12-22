@@ -300,5 +300,14 @@ export const manifest: MigrationManifest = {
       description:
         "A member's day on Home (kg_day_briefs: the brief last written and a hash of what it was written from; kg_day_changes: what changed since) (keeper-meetings KG-28)",
     },
+    {
+      id: "330_pages_comments",
+      context: "pages",
+      path: "330_pages_comments/up.sql",
+      checksum:
+        "c951c1d1111d22de55a584e39d74f24f195f27b3406ec8a079e68d7450ce139b",
+      description:
+        "Comments on a page's blocks, in threads (kp_comments: the thread's first comment carries resolved_at; a deleted comment keeps its row) (keeper-collab KC-6)",
+    },
   ],
 };

@@ -705,7 +705,8 @@ describe("listEffectivePermissions", () => {
     expect(result.derivedScope.orgId).toBe("org_1");
 
     const allowed = result.permissions.filter((p) => p.allow);
-    expect(allowed.length).toBe(44);
+    // 44, and page.comment (KC-6).
+    expect(allowed.length).toBe(45);
   });
 
   it("returns limited permissions for viewer", () => {
@@ -727,6 +728,7 @@ describe("listEffectivePermissions", () => {
       "organization.metering.read",
       "organization.read",
       "organization.webhook.read",
+      "page.comment",
       "page.read",
       "project.list",
       "project.webhook.read",
@@ -1050,15 +1052,16 @@ describe("project.repo_link.write (saas-integrations IG3)", () => {
 
 // ── Pages (apps/pages-worker) ────────────────────────────────
 //
-// Organization-level actions. Owner and admin hold all five; a builder writes
-// and trashes but cannot delete for good; a viewer and a billing admin read.
+// Organization-level actions. Owner and admin hold all six; a builder writes,
+// trashes and comments but cannot delete for good; a viewer reads and
+// comments (KC-6); a billing admin only reads.
 describe("page actions", () => {
-  const PAGE_ACTIONS = ["page.read", "page.create", "page.update", "page.delete", "page.purge"];
+  const PAGE_ACTIONS = ["page.read", "page.create", "page.update", "page.delete", "page.purge", "page.comment"];
   const expected: Record<string, string[]> = {
     owner: PAGE_ACTIONS,
     admin: PAGE_ACTIONS,
-    builder: ["page.read", "page.create", "page.update", "page.delete"],
-    viewer: ["page.read"],
+    builder: ["page.read", "page.create", "page.update", "page.delete", "page.comment"],
+    viewer: ["page.read", "page.comment"],
     billing_admin: ["page.read"],
   };
 

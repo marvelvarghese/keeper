@@ -30,3 +30,6 @@ export type {
 } from "./types.js";
 
 export { createPagesRepository } from "./repository.js";
+
+export type { Comment, CommentThreadState, CommentsRepository, NewComment } from "./comments.js";
+export { createCommentsRepository } from "./comments.js";

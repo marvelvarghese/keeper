@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KC1 — the live room | KC-1, KC-2, KC-3 merged; the two-browser check on stage is still to do | #108, #109, #110 |
 | KC2 — history | KC-4 in review (list, read, restore through the edge and the SDK) | |
-| KC3 — comments and mentions | | |
+| KC3 — comments and mentions | KC-6 in review (kp_comments and the routes) | |
 | KC4 — inbox, email and agent tools | | |
 
 ## KC-1 — as built
@@ -89,6 +89,15 @@ them.
 - The state kept before a restore is stored with reason `autosave` and the
   actor who last wrote the page (the agent rule's before-state), and is
   skipped when it equals the newest version.
+
+## KC-6 — as built
+
+- Migration `330_pages_comments` (`kp_comments`), `@saas/db/pages`
+  `createCommentsRepository`; policy action `page.comment` for owner, admin,
+  builder and viewer; pages-worker `src/handlers/comments.ts`; edge routes;
+  SDK `listComments`, `addComment`, `editComment`, `resolveComment`,
+  `deleteComment`; contracts `PublicComment`, `PublicCommentThread`, error
+  `comment_not_found`.
 
 ## Departures from the design
 
