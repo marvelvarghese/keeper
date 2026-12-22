@@ -256,7 +256,15 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         throw Object.assign(new Error("The device would not keep the recording"), { code: "device_unavailable" });
       }
       await outbox.enqueue(
-        { kind: "audio.upload", id: meetingId, pageId, seq, durationMs: chunk.durationMs, contentType: chunk.contentType },
+        {
+          kind: "audio.upload",
+          id: meetingId,
+          pageId,
+          seq,
+          durationMs: chunk.durationMs,
+          contentType: chunk.contentType,
+          ...(chunk.activity ? { activity: chunk.activity } : {}),
+        },
         { label: title },
         { idempotencyKey: key },
       );
@@ -324,7 +332,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
               orgId,
               meetingId,
               seq,
-              deviceTranscriptBody(chunk.durationMs, chunk.device.segments),
+              deviceTranscriptBody(chunk.durationMs, chunk.device.segments, chunk.activity),
               { idempotencyKey: key },
             );
             showMeeting(res.meeting);
@@ -341,7 +349,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         const outbox = outboxFor(orgId);
         if (!outbox) throw Object.assign(new Error("No outbox"), { code: "device_unavailable" });
         await outbox.enqueue(
-          deviceTranscriptOp(meetingId, pageId, seq, chunk.durationMs, chunk.device.segments),
+          deviceTranscriptOp(meetingId, pageId, seq, chunk.durationMs, chunk.device.segments, chunk.activity),
           { label: title },
           { idempotencyKey: key },
         );
@@ -381,7 +389,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
                 meetingId,
                 seq,
                 chunk.body,
-                { durationMs: chunk.durationMs, contentType: chunk.contentType },
+                { durationMs: chunk.durationMs, contentType: chunk.contentType, ...(chunk.activity ? { activity: chunk.activity } : {}) },
                 { idempotencyKey: key },
               );
               showMeeting(res.meeting);
@@ -423,6 +431,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
                 durationMs: c.durationMs,
                 contentType: c.contentType,
                 ...(c.device ? { device: c.device } : {}),
+                ...(c.activity ? { activity: c.activity } : {}),
               }),
             onError: () => toast("A part of the recording couldn't be read. It stays on this computer."),
             // KG-12: the shell transcribes each chunk; its segments show at once.
@@ -465,7 +474,13 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           contentType: browserCapture.contentType,
           chunkMs: CHUNK_MS,
           onChunk: (c) =>
-            queue.add(firstSeq + c.index, { body: c.body, durationMs: c.durationMs, contentType: c.contentType }),
+            queue.add(firstSeq + c.index, {
+              body: c.body,
+              durationMs: c.durationMs,
+              contentType: c.contentType,
+              // KV-2: who was loud while this chunk ran.
+              ...(browserCapture.activity ? { activity: browserCapture.activity.between(c.startedAt, c.startedAt + c.durationMs) } : {}),
+            }),
           onError: () => toast("A part of the recording failed. Recording goes on."),
         });
         browserCapture.onTabEnded(() => toast("Tab audio stopped. Recording the microphone."));
@@ -491,7 +506,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           onState: (state, reason) => live.setConnection("writer", state, reason),
           onSegment: (m) => live.addSegment(liveToSegment(m)),
         });
-        stopTap = await capture.tapPcm((bytes) => socket.send(bytes)).catch(() => null);
+        stopTap = await capture.tapPcm((bytes, source) => socket.send(bytes, source)).catch(() => null);
         if (stopTap) {
           liveSocket = socket;
           live.setConnection("writer", "connecting", null);

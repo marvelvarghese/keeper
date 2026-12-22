@@ -3,6 +3,8 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Mic, PanelRight, RotateCw, Sparkles, Square, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { AuthUser } from "@saas/contracts/auth";
 import type { PublicMeeting } from "@saas/contracts/meetings";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -21,6 +23,7 @@ import {
   isNearBottom,
   liveStatusLine,
   mergeTranscript,
+  transcriptSpeaker,
   type LiveTranscriptStore,
 } from "@/lib/meetings/live-transcript";
 import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } from "@/lib/meetings/meeting-flow";
@@ -28,6 +31,7 @@ import { hasPendingEnhance, onMeetingOpApplied, overlayMeeting } from "@/lib/mee
 import { needsScreenRecordingExplainer, SCREEN_RECORDING_EXPLAINER } from "@/lib/meetings/native-capture";
 import { pickerValue } from "@/lib/meetings/templates";
 import { outboxFor } from "@/lib/outbox-runtime";
+import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 import { useLiveSnapshot, useLiveViewer } from "./use-live-transcript";
 import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } from "./use-meetings";
@@ -696,6 +700,10 @@ export function TranscriptPanel({
     wasOnline.current = online;
   }, [online, t.error]);
 
+  // KV-2: "Me" is whoever recorded. The server does not say who that was
+  // yet; it is taken to be who made the meeting, and named to no one else.
+  const mine = useQueryClient().getQueryData<AuthUser>(qk.profile())?.id === meeting.createdBy;
+
   // The stored transcript and the live segments, one per seq, in time order.
   const segments = React.useMemo(() => mergeTranscript(t.segments, snap.segments), [t.segments, snap.segments]);
   const capturing = snap.recordingHere || meeting.state === "recording";
@@ -768,7 +776,7 @@ export function TranscriptPanel({
             className={cn("-mx-2 rounded-lg px-2 transition-colors duration-700", marked === s.seq && "bg-[var(--ink-mark)]")}
           >
             <div className="mb-0.5 flex items-baseline gap-2.5 text-sm">
-              {s.speaker ? <span className="font-bold text-foreground">{s.speaker}</span> : null}
+              {s.speaker ? <span className="font-bold text-foreground">{transcriptSpeaker(s.speaker, mine)}</span> : null}
               <span className="tabular-nums text-muted-foreground">{formatStamp(s.startMs)}</span>
             </div>
             <p className="text-foreground">{s.text}</p>

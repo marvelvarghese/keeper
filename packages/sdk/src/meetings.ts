@@ -33,6 +33,7 @@ import {
   type TodoResponse,
   type UpdateTodoRequest,
 } from "@saas/contracts/meetings";
+import { AUDIO_ACTIVITY_PARAM, encodeActivity, type AudioActivity } from "@saas/contracts/meetings-activity";
 import type { RequestOptions, Transport } from "./transport.js";
 
 /** Query for {@link MeetingsClient.list}. */
@@ -210,8 +211,9 @@ export class MeetingsClient {
     // Copy bytes into a fresh ArrayBuffer-backed view so TS DOM BodyInit accepts it.
     const rawBody: BodyInit =
       body instanceof Uint8Array ? new Uint8Array(body) : body instanceof ArrayBuffer ? new Uint8Array(body) : body;
+    const query = audio.activity ? `?${AUDIO_ACTIVITY_PARAM}=${encodeURIComponent(encodeActivity(audio.activity))}` : "";
     return this.transport.request<UploadAudioChunkResponse>(
-      { method: "PUT", path: `${meetingPath(orgId, meetingId)}/audio/${encodeURIComponent(String(seq))}`, rawBody },
+      { method: "PUT", path: `${meetingPath(orgId, meetingId)}/audio/${encodeURIComponent(String(seq))}${query}`, rawBody },
       { ...opts, headers },
     );
   }
@@ -373,6 +375,11 @@ export interface UploadAudioOptions {
   durationMs: number;
   /** `audio/webm` (default) or `audio/ogg`, with parameters such as `codecs` if wanted. */
   contentType?: string;
+  /**
+   * Which source was loud when (KV-2), relative to the chunk: for a recording
+   * of the microphone and a call, so its transcript says Me and Them.
+   */
+  activity?: readonly AudioActivity[];
 }
 
 /** Query for {@link MeetingsClient.getTranscript}. */

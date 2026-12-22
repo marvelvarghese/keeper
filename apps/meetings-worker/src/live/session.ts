@@ -15,7 +15,7 @@
 //
 // Limits: a session (from its first socket until its last closes) is closed
 // after 4 hours, and after 2 minutes with no audio; an alarm checks both. One
-// window is transcribed at a time; the next waits, and past MAX_QUEUED_WINDOWS
+// window is transcribed at a time; the next waits, and past MAX_QUEUED_MS
 // the oldest is dropped (`behind`) — a gap the batch chunks fill.
 
 import {
@@ -30,6 +30,7 @@ import {
   type MeetingLiveRole,
   type MeetingLiveServerMessage,
 } from "@saas/contracts/meetings-live";
+import { speakerOf, type AudioActivity, type AudioSource } from "@saas/contracts/meetings-activity";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createLiveTranscriptRepository, type LiveSegmentRow } from "@saas/db/meetings";
@@ -38,7 +39,7 @@ import { meetingPublicId } from "../ids.js";
 import { resolveLiveProvider, type LiveProvider, type StreamSegment, type TranscriberStream } from "../stt/stream.js";
 import type { Transcriber } from "../stt/transcriber.js";
 import { nextLiveSeq, type LiveSeqState } from "./coverage.js";
-import { encodeWav, msToSamples, pcmFromBytes, PcmWindower, samplesToMs, type PcmWindow } from "./pcm.js";
+import { encodeWav, msToSamples, pcmFromBytes, PcmWindower, samplesToMs, WINDOW_MAX_MS, type PcmWindow } from "./pcm.js";
 
 /** Headers the worker sets on the forwarded upgrade. */
 export const LIVE_ORG_HEADER = "x-live-org-id";
@@ -50,8 +51,16 @@ export const LIVE_SESSION_HOST = "https://meeting-session.internal";
 
 /** A pause in the audio this long cuts the partial window. */
 export const PARTIAL_FLUSH_MS = 2_000;
-/** Windows waiting behind the one in flight before the oldest is dropped (~30 s of audio). */
-export const MAX_QUEUED_WINDOWS = 6;
+/**
+ * Audio waiting behind the window in flight before the oldest is dropped: six
+ * of the longest windows. By length, not by count: a quick exchange between
+ * two people is cut into many short ones (KV-2).
+ */
+export const MAX_QUEUED_MS = 6 * WINDOW_MAX_MS;
+/** KV-2: a change of speaker cuts the window once it holds this much. */
+export const SPEAKER_CUT_MIN_MS = 1_500;
+/** KV-2: how far back intervals are kept: longer than any audio waits for its text. */
+const ACTIVITY_KEPT_MS = 5 * 60_000;
 /** KG-7: at most 30 s of a stream's unfinalised audio is kept for the fallback (16 kHz × 2 bytes × 30 s). */
 export const MAX_STREAM_PENDING_BYTES = 16_000 * 2 * 30;
 /** How long a stop waits for the last windows to be transcribed. */
@@ -105,6 +114,8 @@ interface Attachment {
   role: MeetingLiveRole;
   /** This socket has sent audio (a `resume` after that is refused). */
   heardAudio: boolean;
+  /** KV-2: the source the writer last said its audio comes from; absent until it says one. */
+  source?: AudioSource | null;
 }
 
 function log(level: "warn" | "error", msg: string, fields: Record<string, unknown>): void {
@@ -114,7 +125,11 @@ function log(level: "warn" | "error", msg: string, fields: Record<string, unknow
 
 function attachmentOf(ws: WebSocket): Attachment {
   const raw = ws.deserializeAttachment() as Partial<Attachment> | null;
-  return { role: raw?.role === "writer" ? "writer" : "viewer", heardAudio: raw?.heardAudio === true };
+  return {
+    role: raw?.role === "writer" ? "writer" : "viewer",
+    heardAudio: raw?.heardAudio === true,
+    ...(raw?.source !== undefined ? { source: raw.source } : {}),
+  };
 }
 
 function send(ws: WebSocket, message: MeetingLiveServerMessage): void {
@@ -136,6 +151,10 @@ export class MeetingSession {
   private readonly queue: PcmWindow[] = [];
   private draining: Promise<void> | null = null;
   private cancelPartialFlush: (() => void) | null = null;
+
+  /** KV-2: which source was active when, on the meeting's clock; and the last one that was. */
+  private activity: AudioActivity[] = [];
+  private lastSource: AudioSource | null = null;
 
   private stream: TranscriberStream | null = null;
   /** Where the open stream's offsets start on the meeting clock, and the end of its last final. */
@@ -187,9 +206,10 @@ export class MeetingSession {
         parsed = null;
       }
       const type = parsed && typeof parsed === "object" ? (parsed as { type?: unknown }).type : undefined;
-      if (type !== "stop" && type !== "resume") return this.error(ws, "bad_message");
+      if (type !== "stop" && type !== "resume" && type !== "source") return this.error(ws, "bad_message");
       if (attachment.role !== "writer") return this.error(ws, "read_only");
       if (type === "stop") return this.stop("stopped");
+      if (type === "source") return this.source(ws, attachment, (parsed as { source?: unknown }).source);
       return this.resume(ws, attachment, (parsed as { offsetMs?: unknown }).offsetMs);
     }
 
@@ -201,7 +221,7 @@ export class MeetingSession {
       attachment.heardAudio = true;
       ws.serializeAttachment(attachment);
     }
-    await this.audio(message);
+    await this.audio(message, attachment.source);
   }
 
   async webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean): Promise<void> {
@@ -333,7 +353,40 @@ export class MeetingSession {
     await this.state.storage.put("clock", this.clock);
   }
 
-  private async audio(bytes: ArrayBuffer): Promise<void> {
+  /**
+   * KV-2: the audio that follows comes from this source. When the other person
+   * starts, the window buffered so far is cut there, so a window (and the one
+   * segment it makes) holds one speaker, unless it would be too short to
+   * transcribe well.
+   */
+  private source(ws: WebSocket, attachment: Attachment, source: unknown): void {
+    if (source !== null && source !== "mic" && source !== "call") return this.error(ws, "bad_message");
+    attachment.source = source;
+    ws.serializeAttachment(attachment);
+    if (source === null || !this.windower) return;
+    const previous = this.lastSource;
+    this.lastSource = source;
+    if (previous === null || previous === source) return;
+    if (samplesToMs(this.windower.bufferedSamples) < SPEAKER_CUT_MIN_MS) return;
+    const window = this.windower.flush();
+    if (window) this.enqueue(window);
+  }
+
+  /** Remember which source the next `samples` samples come from. */
+  private noteSource(source: AudioSource | null, startSamples: number, samples: number): void {
+    const fromMs = samplesToMs(startSamples);
+    const toMs = samplesToMs(startSamples + samples);
+    if (source !== null) {
+      this.lastSource = source;
+      const last = this.activity[this.activity.length - 1];
+      if (last && last.source === source && last.toMs === fromMs) last.toMs = toMs;
+      else this.activity.push({ fromMs, toMs, source });
+    }
+    // Nothing waits longer than the queue: older intervals label no one.
+    while (this.activity.length > 0 && this.activity[0]!.toMs < fromMs - ACTIVITY_KEPT_MS) this.activity.shift();
+  }
+
+  private async audio(bytes: ArrayBuffer, source: AudioSource | null | undefined): Promise<void> {
     const now = this.rt.now();
     if (this.times) this.times.lastAudioAt = now;
     this.cancelPartialFlush?.();
@@ -343,6 +396,7 @@ export class MeetingSession {
     }, PARTIAL_FLUSH_MS);
 
     const provider = this.liveProvider();
+    if (source !== undefined) this.noteSource(source, this.windower?.endSamples ?? this.clock.samples, bytes.byteLength >> 1);
     if (provider?.kind === "stream" && !this.streamFailed) {
       await this.streamAudio(provider, bytes);
       return;
@@ -384,8 +438,10 @@ export class MeetingSession {
     // even if this one is dropped or fails.
     this.clock = { ...this.clock, samples: msToSamples(window.endMs) };
     this.queue.push(window);
-    if (this.queue.length > MAX_QUEUED_WINDOWS) {
-      this.queue.shift();
+    let waiting = this.queue.reduce((ms, queued) => ms + queued.endMs - queued.startMs, 0);
+    while (waiting > MAX_QUEUED_MS) {
+      const dropped = this.queue.shift()!;
+      waiting -= dropped.endMs - dropped.startMs;
       this.broadcast({ type: "error", code: "behind" });
     }
     this.draining ??= this.drain().finally(() => {
@@ -532,7 +588,7 @@ export class MeetingSession {
     const next = nextLiveSeq(this.clock.seq, startMs);
     this.clock = { ...this.clock, seq: next.state };
     await this.state.storage.put("clock", this.clock);
-    const row: LiveSegmentRow = { seq: next.seq, startMs, endMs, speaker: null, text };
+    const row: LiveSegmentRow = { seq: next.seq, startMs, endMs, speaker: speakerOf(this.activity, startMs, endMs), text };
     const executor = createSqlExecutor(this.env.PLATFORM_DB);
     let stored;
     try {
@@ -550,7 +606,7 @@ export class MeetingSession {
       return;
     }
     if (text.length > 0 && stored.value > 0) {
-      this.broadcast({ type: "segment", seq: row.seq, startMs, endMs, text, source: "live" });
+      this.broadcast({ type: "segment", seq: row.seq, startMs, endMs, text, speaker: row.speaker, source: "live" });
     }
   }
 

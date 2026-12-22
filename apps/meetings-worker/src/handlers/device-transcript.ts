@@ -1,7 +1,7 @@
 // A chunk transcribed on the device (KG-12, design §8).
 //
 //   PUT …/meetings/{id}/transcript/device/{chunkSeq}
-//       { durationMs, segments: [{ startMs, endMs, text }] }
+//       { durationMs, segments: [{ startMs, endMs, text }], activity?: [{ fromMs, toMs, source }] }
 //
 // The desktop app transcribes each chunk itself (whisper.cpp) when the member
 // turned that on, and then sends this INSTEAD of the chunk's audio: the audio
@@ -33,6 +33,14 @@ import {
   type PublicAudioChunk,
   type PutDeviceTranscriptResponse,
 } from "@saas/contracts/meetings";
+import {
+  AUDIO_ACTIVITY_MAX_LENGTH,
+  AUDIO_SOURCES,
+  encodeActivity,
+  parseActivity,
+  speakerOf,
+  type AudioActivity,
+} from "@saas/contracts/meetings-activity";
 import type { Uuid } from "@saas/db/ids";
 import type { AudioChunk, TranscriptSegmentRow } from "@saas/db/meetings";
 import { resolveAudioStore } from "../audio/store.js";
@@ -59,11 +67,21 @@ function isMs(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
+function readActivity(raw: unknown, durationMs: number): AudioActivity[] | null {
+  if (!Array.isArray(raw) || raw.length > AUDIO_ACTIVITY_MAX_LENGTH) return null;
+  for (const item of raw as unknown[]) {
+    const interval = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    if (!isMs(interval.fromMs) || !isMs(interval.toMs)) return null;
+    if (!(AUDIO_SOURCES as readonly unknown[]).includes(interval.source)) return null;
+  }
+  return parseActivity(encodeActivity(raw as AudioActivity[]), durationMs);
+}
+
 /** The body, checked: the chunk's duration and its segments; or the fields that are wrong. */
 export function parseDeviceTranscript(
   body: Record<string, unknown>,
 ):
-  | { ok: true; durationMs: number; segments: DeviceTranscriptSegment[] }
+  | { ok: true; durationMs: number; segments: DeviceTranscriptSegment[]; activity: AudioActivity[] | null }
   | { ok: false; fields: Record<string, string[]> } {
   const fields: Record<string, string[]> = {};
   const durationMs = body.durationMs;
@@ -104,8 +122,11 @@ export function parseDeviceTranscript(
       });
     });
   }
+  // KV-2: read through the same codec as an uploaded chunk's, so the same limits
+  // hold; and, as there, one that cannot be read costs the labels, not the text.
+  const activity = readActivity(body.activity, isMs(durationMs) ? durationMs : MEETING_AUDIO_MAX_DURATION_MS);
   if (Object.keys(fields).length > 0) return { ok: false, fields };
-  return { ok: true, durationMs: durationMs as number, segments };
+  return { ok: true, durationMs: durationMs as number, segments, activity };
 }
 
 /** The chunk's segments as rows on the meeting's clock: `chunkSeq × 1000 + index`, shifted by `offsetMs`. */
@@ -113,6 +134,7 @@ export function deviceSegmentRows(
   chunkSeq: number,
   offsetMs: number,
   segments: readonly DeviceTranscriptSegment[],
+  activity: readonly AudioActivity[] | null = null,
 ): TranscriptSegmentRow[] {
   return segments
     .filter((s) => s.text.length > 0)
@@ -121,7 +143,7 @@ export function deviceSegmentRows(
       seq: chunkSeq * SEGMENTS_PER_CHUNK + index,
       startMs: offsetMs + s.startMs,
       endMs: offsetMs + Math.max(s.startMs, s.endMs),
-      speaker: null,
+      speaker: activity ? speakerOf(activity, s.startMs, Math.max(s.startMs, s.endMs)) : null,
       text: s.text,
       source: "device",
     }));
@@ -145,7 +167,7 @@ export async function handlePutDeviceTranscript(ctx: RouteContext, meetingId: Uu
   if (body instanceof Response) return body;
   const parsed = parseDeviceTranscript(body);
   if (!parsed.ok) return validationError(requestId, parsed.fields);
-  const { durationMs, segments } = parsed;
+  const { durationMs, segments, activity } = parsed;
 
   return withRepository(bindings.db, requestId, async (repo) => {
     const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "write");
@@ -164,7 +186,7 @@ export async function handlePutDeviceTranscript(ctx: RouteContext, meetingId: Uu
     // server's own pass computes it.
     const offset = await repo.chunkOffset(orgId, meetingId, chunkSeq);
     if (!offset.ok) return unavailable(requestId);
-    const rows = deviceSegmentRows(chunkSeq, offset.value.offsetMs, segments);
+    const rows = deviceSegmentRows(chunkSeq, offset.value.offsetMs, segments, activity);
     const length = existing.value?.durationMs ?? durationMs;
 
     const stored = await repo.storeDeviceTranscript({

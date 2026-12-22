@@ -6,6 +6,7 @@
 // exist, answer with the same 404 `not_found`.
 
 import type { MeetingCalendarEvent } from "./calendar.js";
+import type { AudioActivity } from "./meetings-activity.js";
 
 /** Where a meeting is in its life: recorded, then transcribed, then ready. */
 export const MEETING_STATES = ["idle", "recording", "transcribing", "ready", "failed"] as const;
@@ -173,7 +174,11 @@ export interface TranscriptSegment {
   /** Milliseconds from the start of the recording. */
   startMs: number;
   endMs: number;
-  /** A label such as `speaker 1`, or null when the provider gives none. */
+  /**
+   * Who spoke: `me` (the member who recorded) or `them` (the call), from
+   * which source was loud (KV-2, meetings-activity.ts), or null when nothing
+   * tells: a recording of one source, or both at once.
+   */
   speaker: string | null;
   text: string;
   source: TranscriptSource;
@@ -242,6 +247,11 @@ export interface PutDeviceTranscriptRequest {
    * recording, exactly as it does for a chunk it transcribed itself.
    */
   segments: DeviceTranscriptSegment[];
+  /**
+   * KV-2: which source was active when, relative to the chunk. Only for a
+   * recording of two sources; without it the segments get no speaker.
+   */
+  activity?: AudioActivity[];
 }
 
 export interface PutDeviceTranscriptResponse {

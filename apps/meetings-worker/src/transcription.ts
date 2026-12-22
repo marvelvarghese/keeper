@@ -20,6 +20,7 @@
 // caught up.
 
 import { MEETING_AUDIO_SECONDS_METRIC } from "@saas/contracts/meetings";
+import { labelSegments, parseActivity } from "@saas/contracts/meetings-activity";
 import type { Uuid } from "@saas/db/ids";
 import type { AudioChunk, LiveTranscriptRepository, MeetingsRepository, TranscriptSegmentRow } from "@saas/db/meetings";
 import type { AudioStore } from "./audio/store.js";
@@ -118,7 +119,10 @@ export async function transcribeChunk(
   const offset = await deps.repo.chunkOffset(orgId, meetingId, chunk.seq);
   if (!offset.ok) return "failed";
 
-  const segments: TranscriptSegmentRow[] = result.segments.slice(0, SEGMENTS_PER_CHUNK).map((segment, index) => ({
+  // KV-2: Me and Them, for a recording of two sources.
+  const activity = object.activity === null ? null : parseActivity(object.activity, chunk.durationMs);
+  const heard = activity ? labelSegments(result.segments, activity) : result.segments;
+  const segments: TranscriptSegmentRow[] = heard.slice(0, SEGMENTS_PER_CHUNK).map((segment, index) => ({
     seq: chunk.seq * SEGMENTS_PER_CHUNK + index,
     startMs: offset.value.offsetMs + segment.startMs,
     endMs: offset.value.offsetMs + Math.max(segment.startMs, segment.endMs),
