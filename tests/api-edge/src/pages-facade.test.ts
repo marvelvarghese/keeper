@@ -355,11 +355,24 @@ describe("handlePagesRoute forwarding", () => {
     expect(forwarded.get("x-actor-subject-id")).toBe("usr_abc123");
   });
 
+  it("KS-7 review: forwards the body of a PUT that carries one (a grant)", async () => {
+    const path = `${BASE}/pages/${PAGE}/grants`;
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: pages, calls } = createFakeFetcher();
+    const body = JSON.stringify({ principal: { email: "g@example.com" }, role: "view" });
+    await handlePagesRoute(makeRequest("PUT", path, { body }), { IDENTITY_WORKER: identity, PAGES_WORKER: pages, ENVIRONMENT: "test" }, "req_edge_1", path);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.init.body).toBeDefined();
+    expect(await new Response(calls[0]!.init.body as BodyInit).text()).toBe(body);
+  });
+
   it("sends no body on PUT or DELETE even when the caller supplies one", async () => {
     for (const [method, path] of [
       ["PUT", `${BASE}/favorites/${PAGE}`],
       ["DELETE", `${BASE}/favorites/${PAGE}`],
       ["DELETE", `${BASE}/pages/${PAGE}?permanent=1`],
+      ["PUT", `${BASE}/pages/${PAGE}/restriction`],
+      ["DELETE", `${BASE}/pages/${PAGE}/grants/grt_0123456789abcdef0123456789abcdef`],
     ] as const) {
       const { fetcher: identity } = createIdentityFetcher();
       const { fetcher: pages, calls } = createFakeFetcher();

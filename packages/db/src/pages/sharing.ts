@@ -10,6 +10,20 @@ import type { PagesResult } from "./types.js";
 
 type Row = Record<string, unknown>;
 
+/**
+ * True for the grant row `g` when it is the last member's full grant on a
+ * restricted page: removing or lowering it would leave the page with no one
+ * who can share it (design §2). Checked inside the statement that writes, so
+ * two concurrent changes cannot both pass it.
+ */
+function lastFullHolder(g: string): string {
+  return `(${g}.role = 'full' AND substr(${g}.principal, 1, 4) = 'usr_'
+    AND EXISTS (SELECT 1 FROM kp_page_restrictions r WHERE r.org_id = ${g}.org_id AND r.page_id = ${g}.page_id)
+    AND NOT EXISTS (SELECT 1 FROM kp_page_grants o
+                     WHERE o.org_id = ${g}.org_id AND o.page_id = ${g}.page_id AND o.id <> ${g}.id
+                       AND o.role = 'full' AND substr(o.principal, 1, 4) = 'usr_'))`;
+}
+
 export type GrantRole = "view" | "comment" | "edit" | "full";
 
 export interface PageGrant {
@@ -54,9 +68,14 @@ export interface GuestSummary {
 export interface SharingRepository {
   /** The page's grants and restriction chain, for the access list (design §4). */
   chain(orgId: string, pageId: string): Promise<PagesResult<ChainEntry>>;
-  /** Writes or changes the principal's grant on the page; answers the grant. */
+  /**
+   * Writes or changes the principal's grant on the page; answers the grant.
+   * `conflict` when it would lower the last member's full grant on a
+   * restricted page.
+   */
   putGrant(input: { id: string; orgId: string; pageId: string; principal: string; role: GrantRole; actor: string; at: Date }): Promise<PagesResult<PageGrant>>;
   getGrant(orgId: string, grantId: string): Promise<PagesResult<PageGrant | null>>;
+  /** False when there was no such grant; `conflict` when it is the last member's full grant on a restricted page. */
   deleteGrant(orgId: string, grantId: string): Promise<PagesResult<boolean>>;
   /** The restriction and a full grant to the restricter, in one batch (design §2). */
   restrict(input: { orgId: string; pageId: string; actor: string; grantId: string; at: Date }): Promise<PagesResult<void>>;
@@ -67,9 +86,10 @@ export interface SharingRepository {
   /** The workspace's guests: each `email:` principal with how many pages it holds. */
   guests(orgId: string): Promise<PagesResult<GuestSummary[]>>;
   /** Deletes every grant of one guest email in the workspace; answers how many. */
-  removeGuest(orgId: string, email: string): Promise<PagesResult<number>>;
+  /** Removes every grant of the email in the workspace; answers the pages they were on. */
+  removeGuest(orgId: string, email: string): Promise<PagesResult<string[]>>;
   /** Restricted live pages of the workspace with their `usr_` full holders (empty when none). */
-  restrictedPagesWithFullHolders(orgId: string, limit: number): Promise<PagesResult<Array<{ pageId: string; title: string; holders: string[] }>>>;
+  restrictedPagesWithFullHolders(orgId: string, limit: number, pageId?: string): Promise<PagesResult<Array<{ pageId: string; title: string; holders: string[] }>>>;
 }
 
 function mapGrant(row: Row): PageGrant {
@@ -129,11 +149,15 @@ export function createSharingRepository(executor: SqlExecutor): SharingRepositor
            SELECT $1, $2, $3, $4, $5, $6, $7, $7
             WHERE EXISTS (SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3)
            ON CONFLICT (page_id, principal) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at
+            WHERE excluded.role = 'full' OR NOT ${lastFullHolder("kp_page_grants")}
            RETURNING *`,
           [input.id, input.orgId, input.pageId, input.principal, input.role, input.actor, at],
         );
         const row = result.rows[0];
-        if (!row) return { ok: false, error: { kind: "not_found" } };
+        if (!row) {
+          const page = await executor.execute<Row>(`SELECT 1 FROM kp_pages WHERE org_id = $1 AND id = $2`, [input.orgId, input.pageId]);
+          return { ok: false, error: page.rows.length > 0 ? { kind: "conflict", entity: "grant" } : { kind: "not_found" } };
+        }
         return { ok: true, value: mapGrant(row) };
       } catch {
         return internal("Failed to write the grant");
@@ -151,8 +175,13 @@ export function createSharingRepository(executor: SqlExecutor): SharingRepositor
 
     async deleteGrant(orgId, grantId) {
       try {
-        const result = await executor.execute<Row>(`DELETE FROM kp_page_grants WHERE org_id = $1 AND id = $2 RETURNING id`, [orgId, grantId]);
-        return { ok: true, value: result.rows.length > 0 };
+        const result = await executor.execute<Row>(
+          `DELETE FROM kp_page_grants WHERE org_id = $1 AND id = $2 AND NOT ${lastFullHolder("kp_page_grants")} RETURNING id`,
+          [orgId, grantId],
+        );
+        if (result.rows.length > 0) return { ok: true, value: true };
+        const left = await executor.execute<Row>(`SELECT 1 FROM kp_page_grants WHERE org_id = $1 AND id = $2`, [orgId, grantId]);
+        return left.rows.length > 0 ? { ok: false, error: { kind: "conflict", entity: "grant" } } : { ok: true, value: false };
       } catch {
         return internal("Failed to delete the grant");
       }
@@ -258,23 +287,23 @@ export function createSharingRepository(executor: SqlExecutor): SharingRepositor
           `DELETE FROM kp_page_grants WHERE org_id = $1 AND principal = $2 RETURNING page_id`,
           [orgId, `email:${email}`],
         );
-        return { ok: true, value: result.rows.length };
+        return { ok: true, value: result.rows.map((r) => String(r.page_id)) };
       } catch {
         return internal("Failed to remove the guest");
       }
     },
 
-    async restrictedPagesWithFullHolders(orgId, limit) {
+    async restrictedPagesWithFullHolders(orgId, limit, pageId) {
       try {
         const result = await executor.execute<Row>(
           `SELECT p.id, p.title,
                   (SELECT json_group_array(g.principal) FROM kp_page_grants g
                     WHERE g.page_id = p.id AND g.org_id = $1 AND g.role = 'full' AND g.principal LIKE 'usr_%') AS holders
              FROM kp_page_restrictions r JOIN kp_pages p ON p.id = r.page_id AND p.org_id = $1 AND p.trashed_at IS NULL
-            WHERE r.org_id = $1
+            WHERE r.org_id = $1 AND ($3 IS NULL OR p.id = $3)
             ORDER BY p.title COLLATE NOCASE, p.id
             LIMIT $2`,
-          [orgId, limit],
+          [orgId, limit, pageId ?? null],
         );
         return {
           ok: true,

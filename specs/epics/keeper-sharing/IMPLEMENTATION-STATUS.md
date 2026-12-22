@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KS1 — full-text search and backlinks | done: KS-1, KS-2, KS-3 merged (stage check pending) | #128, #132, #134 |
 | KS2 — one access function | KS-4 merged; KS-5 (room, agents, MCP) in review | #135 |
-| KS3 — share, restrict and guests | | |
+| KS3 — share, restrict and guests | KS-7 in review | |
 | KS4 — publish to web | | |
 
 ## KS-1 — as built
@@ -167,6 +167,66 @@ the code departed from `design.md`.
 - `tests/mcp-worker` calls every tool that names a page, database or row
   on one outside access and gets not found. Each tool that names none is
   listed with why, and the test fails if a new tool is in neither list.
+
+## KS-7 — as built
+
+- Routes (`apps/pages-worker/src/handlers/sharing.ts`, design §3): `GET
+  …/pages/{id}/access` lists every grant on the page and above it with where
+  it comes from, the caller's level, `canShare` and the nearest restriction;
+  `PUT …/grants` and `DELETE …/grants/{grt}`, `PUT`/`DELETE …/restriction`,
+  `POST …/access/reclaim`, `GET /restricted-pages`, `GET /shared`, `GET
+  /guests`, `DELETE /guests/{email}` and `GET /v1/shared-with-me`. Every
+  change needs full access on the page (owners and admins for guests,
+  owners for reclaim) and tells the rooms of the page and the pages under it
+  to re-check their sockets (KS-5).
+- Restricting writes the restriction and a full grant to the caller in one
+  D1 batch (`packages/db/src/pages/sharing.ts`, `restrict`).
+- An email grant sends `page.shared` through notifications-worker; with
+  `DEBUG_DELIVERY` on (stage only, in `wrangler.template.jsonc`) it answers
+  the link instead, as `inviteLink`.
+- Shared-with-me names each workspace through membership-worker's new
+  internal route `GET /v1/internal/membership/organizations/{org}/summary`,
+  which answers only pages-worker over its binding.
+- The edge passes each route through anchored patterns in
+  `apps/api-edge/src/pages-facade.ts`; the SDK has `client.pages.access`,
+  `grant`, `revokeGrant`, `restrict`, `unrestrict`, `reclaim`,
+  `restrictedPages`, and a new `client.sharing` with `sharedWithMe`,
+  `shared`, `guests` and `removeGuest` (vitest).
+- Two stale expectations in `tests/contracts` (the comment and version
+  error codes, the `page.comment` action) were brought up to date so the
+  contracts suite passes.
+- `tests/api-edge`: the facade suites read the rendered `wrangler.jsonc`, so
+  run each Worker's `pnpm wire:fixture` first. Four older suites
+  (org, auth, projects, mcp) still fail locally on their comment stripper,
+  which takes the `//` in `https://stage.memorize.work` for a comment;
+  untouched here.
+
+- **Independent review (required before merge).** Every finding is fixed
+  with a test that failed before (`tests/pages-worker/src/sharing.test.ts`,
+  "KS-7 review"; `tests/api-edge/src/pages-facade.test.ts`):
+  - **High: sharing failed through the edge.** The edge forwarded a body
+    only on POST and PATCH, so `PUT …/grants` reached pages-worker empty
+    (400). It now forwards the body of that PUT; favourites and the
+    restriction still send none.
+  - **Medium: a grant could lower the last full holder** of a restricted
+    page to view. The rule that a restricted page keeps a member at full
+    now sits inside the SQL of both the upsert and the delete (409), which
+    also closes the race of two unshares at once (low).
+  - **Medium: `GET …/access` named pages above** that the caller cannot
+    open, and who held them. Grants on such pages are left out (the
+    workspace's own entry stays, untitled), and so is the title of a
+    restriction there.
+  - **Low:** API keys can no longer share, unshare or lift a restriction
+    (sharing is a person's act); a guest with full access cannot restrict
+    (403: the restricter's grant is a member's, so it would lock the
+    workspace out); events are design §6's `page.shared`, `page.unshared`,
+    `page.restricted`, `page.unrestricted` with the principal's kind, never
+    an address, and removing a guest writes one per page; reclaim checks
+    the page itself instead of its place in a list that stopped at 200.
+  - **Accepted:** shared-with-me and `/shared` still list at most 200 pages
+    per workspace; a member at view sees the emails of other guests on the
+    same page in its access list (the Share dialog shows the list
+    read-only, as designed).
 
 ## Departures from the design
 

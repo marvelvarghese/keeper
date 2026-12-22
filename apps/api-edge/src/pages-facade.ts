@@ -116,8 +116,15 @@ const FORWARDED_HEADERS = [
   "idempotency-key",
 ];
 
-// The methods whose body pages-worker reads. PUT /favorites/{id} carries none.
+// The methods whose body pages-worker reads. PUT /favorites/{id} and PUT
+// …/restriction carry none; PUT …/grants (KS-7) does.
 const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH"]);
+const PUT_WITH_BODY: readonly RegExp[] = [ORG_PAGE_GRANTS_RE];
+
+function forwardsBody(method: string, pathname: string): boolean {
+  if (BODY_METHODS.has(method)) return true;
+  return method === "PUT" && PUT_WITH_BODY.some((re) => re.test(pathname));
+}
 
 export function isPagesRoute(pathname: string): boolean {
   return ROUTES.some((route) => route.pattern.test(pathname));
@@ -216,7 +223,7 @@ export async function handlePagesRoute(
       // The body is handed on as the stream it arrived as — never read here,
       // so a document save or file upload costs the edge no memory and meets
       // no size limit before pages-worker's own.
-      if (BODY_METHODS.has(request.method)) {
+      if (forwardsBody(request.method, pathname)) {
         init.body = request.body;
       }
 

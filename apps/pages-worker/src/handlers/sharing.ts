@@ -96,6 +96,16 @@ function publicPrincipal(stored: string): GrantPrincipal {
   return { userId: stored };
 }
 
+/** The principal's kind for an event: never a guest's address (design §6). */
+function principalKind(p: GrantPrincipal): "member" | "guest" | "workspace" {
+  return "userId" in p ? "member" : "email" in p ? "guest" : "workspace";
+}
+
+/** Sharing is a person's act: never an agent connection or an API key. */
+function notAPerson(actor: ActorContext): boolean {
+  return Boolean(actor.agent) || actor.subjectType !== "user";
+}
+
 function toEntry(grant: ChainGrant): PublicAccessEntry {
   return {
     grantId: grantPublicId(grant.id),
@@ -179,6 +189,10 @@ async function pageAt(
   return { page: page.value, level };
 }
 
+function keepsHolder(requestId: string): Response {
+  return errorResponse("conflict", "A restricted page keeps someone with full access", 409, requestId);
+}
+
 // ── GET /pages/{id}/access ───────────────────────────────────
 
 export async function handleGetPageAccess(
@@ -194,6 +208,15 @@ export async function handleGetPageAccess(
     createSqlExecutor(bindings.db),
   ).chain(orgId, pageId);
   if (!chain.ok) return unavailable(requestId);
+  // (review) Grants on an ancestor the caller cannot open stay unnamed: a
+  // guest of a sub-page learns neither the page above nor who holds it. Only
+  // the workspace's own entry is kept, without the page's title.
+  const sources = [...new Set([...chain.value.grants.map((g) => g.pageId), ...(chain.value.restrictedAt ? [chain.value.restrictedAt.pageId] : [])])];
+  const levels = await resolveAccess(bindings, actor, orgId, sources, requestId);
+  const opens = (id: string) => id === pageId || atLeast(levels.get(id) ?? "none", "view");
+  const entries = chain.value.grants
+    .filter((g) => opens(g.pageId) || g.principal === "workspace")
+    .map((g) => (opens(g.pageId) ? toEntry(g) : { ...toEntry(g), fromTitle: "" }));
   const agentMayWrite = !actor.agent || actor.agent.access === "write";
   const body: GetPageAccessResponse = {
     read: true,
@@ -204,11 +227,11 @@ export async function handleGetPageAccess(
     restricted: chain.value.restrictedAt
       ? {
           pageId: pagePublicId(chain.value.restrictedAt.pageId),
-          title: chain.value.restrictedAt.title,
+          title: opens(chain.value.restrictedAt.pageId) ? chain.value.restrictedAt.title : "",
           inherited: chain.value.restrictedAt.depth > 0,
         }
       : null,
-    entries: chain.value.grants.map(toEntry),
+    entries,
   };
   return successResponse(body, requestId);
 }
@@ -245,7 +268,7 @@ export async function handlePutGrant(
   if (body instanceof Response) return body;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
-  if (actor.agent) return denied(requestId); // KS-8's share_page goes through its own checks.
+  if (notAPerson(actor)) return denied(requestId); // KS-8's share_page goes through its own checks.
 
   const principal = readPrincipal(body.principal);
   const fields: Record<string, string[]> = {};
@@ -288,19 +311,16 @@ export async function handlePutGrant(
   if (!written.ok)
     return written.error.kind === "not_found"
       ? pageNotFound(requestId)
-      : unavailable(requestId);
+      : written.error.kind === "conflict"
+        ? keepsHolder(requestId)
+        : unavailable(requestId);
   await appendPageEvent(
     executor,
     ctx,
-    "page.access.changed",
+    "page.shared",
     at.page,
     `Shared ${at.page.title || "Untitled"}`,
-    {
-      change: "grant",
-      principal:
-        "email" in p ? "email" : "userId" in p ? p.userId : "workspace",
-      role,
-    },
+    { principal: principalKind(p), role },
   );
   await recheckRooms(ctx, bindings, pageId);
 
@@ -379,7 +399,7 @@ export async function handleDeleteGrant(
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
-  if (actor.agent) return denied(requestId);
+  if (notAPerson(actor)) return denied(requestId);
   const at = await pageAt(ctx, bindings, pageId, "full");
   if (at instanceof Response) return at;
   const grantId = parseGrantPublicId(grantPublic);
@@ -390,38 +410,18 @@ export async function handleDeleteGrant(
   if (!grant.ok) return unavailable(requestId);
   if (!grant.value || grant.value.pageId !== pageId)
     return pageNotFound(requestId);
-  // A restricted page keeps a member holding full access.
-  if (grant.value.role === "full" && grant.value.principal.startsWith("usr_")) {
-    const restricted = await sharing.isRestricted(orgId, pageId);
-    if (!restricted.ok) return unavailable(requestId);
-    if (restricted.value) {
-      const chain = await sharing.chain(orgId, pageId);
-      if (!chain.ok) return unavailable(requestId);
-      const others = chain.value.grants.filter(
-        (g) =>
-          g.depth === 0 &&
-          g.role === "full" &&
-          g.principal.startsWith("usr_") &&
-          g.id !== grantId,
-      );
-      if (others.length === 0)
-        return errorResponse(
-          "conflict",
-          "A restricted page keeps someone with full access",
-          409,
-          requestId,
-        );
-    }
-  }
+  // A restricted page keeps a member holding full access: the statement
+  // itself refuses to remove the last one (so two at once cannot both pass).
   const removed = await sharing.deleteGrant(orgId, grantId);
-  if (!removed.ok) return unavailable(requestId);
+  if (!removed.ok)
+    return removed.error.kind === "conflict" ? keepsHolder(requestId) : unavailable(requestId);
   await appendPageEvent(
     executor,
     ctx,
-    "page.access.changed",
+    "page.unshared",
     at.page,
     `Unshared ${at.page.title || "Untitled"}`,
-    { change: "revoke" },
+    { principal: principalKind(publicPrincipal(grant.value.principal)), role: grant.value.role },
   );
   await recheckRooms(ctx, bindings, pageId);
   return successResponse(
@@ -439,9 +439,13 @@ export async function handlePutRestriction(
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
-  if (actor.agent || actor.subjectType !== "user") return denied(requestId);
+  if (notAPerson(actor)) return denied(requestId);
   const at = await pageAt(ctx, bindings, pageId, "full");
   if (at instanceof Response) return at;
+  // (review) A guest's full grant there is by email; the restricter's grant is
+  // a member's, so a guest restricting would lock the workspace out.
+  if (!(await workspaceAccess(bindings, actor, orgId, requestId)).member)
+    return errorResponse("forbidden", "Only members of the workspace can restrict a page", 403, requestId);
   if (at.page.kind === "row")
     return validationError(requestId, {
       page: ["A database row cannot be restricted; restrict its database"],
@@ -465,10 +469,10 @@ export async function handlePutRestriction(
   await appendPageEvent(
     executor,
     ctx,
-    "page.access.changed",
+    "page.restricted",
     at.page,
     `Restricted ${at.page.title || "Untitled"}`,
-    { change: "restrict" },
+    {},
   );
   await recheckRooms(ctx, bindings, pageId);
   return successResponse(
@@ -484,7 +488,7 @@ export async function handleDeleteRestriction(
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
-  if (actor.agent) return denied(requestId);
+  if (notAPerson(actor)) return denied(requestId);
   const at = await pageAt(ctx, bindings, pageId, "full");
   if (at instanceof Response) return at;
   const executor = createSqlExecutor(bindings.db);
@@ -496,10 +500,10 @@ export async function handleDeleteRestriction(
   await appendPageEvent(
     executor,
     ctx,
-    "page.access.changed",
+    "page.unrestricted",
     at.page,
     `Opened ${at.page.title || "Untitled"} to the workspace`,
-    { change: "unrestrict" },
+    {},
   );
   await recheckRooms(ctx, bindings, pageId);
   return successResponse(
@@ -515,10 +519,11 @@ async function orphanedRestricted(
   bindings: PageRouteEnv,
   orgId: Uuid,
   requestId: string,
+  pageId?: Uuid,
 ) {
   const listed = await createSharingRepository(
     createSqlExecutor(bindings.db),
-  ).restrictedPagesWithFullHolders(orgId, LIST_MAX);
+  ).restrictedPagesWithFullHolders(orgId, pageId ? 1 : LIST_MAX, pageId);
   if (!listed.ok) return null;
   const memberCache = new Map<string, Promise<boolean>>();
   const member = (id: string) => {
@@ -569,7 +574,8 @@ export async function handleReclaim(
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
   if (!(await requireOwner(ctx, bindings))) return denied(requestId);
-  const orphans = await orphanedRestricted(bindings, orgId, requestId);
+  // (review) This page alone, not a place in a list that stops at LIST_MAX.
+  const orphans = await orphanedRestricted(bindings, orgId, requestId, pageId);
   if (!orphans) return unavailable(requestId);
   if (!orphans.some((p) => p.pageId === pageId)) return pageNotFound(requestId);
   const executor = createSqlExecutor(bindings.db);
@@ -684,13 +690,17 @@ export async function handleRemoveGuest(
     return validationError(requestId, { email: ["Must be an email address"] });
   const executor = createSqlExecutor(bindings.db);
   const sharing = createSharingRepository(executor);
-  const pages = await sharing.grantedPages(orgId, [`email:${email}`], LIST_MAX);
   const removed = await sharing.removeGuest(orgId, email);
   if (!removed.ok) return unavailable(requestId);
-  if (pages.ok)
-    for (const p of pages.value)
-      await recheckRooms(ctx, bindings, p.pageId as Uuid);
-  return successResponse({ email, removedGrants: removed.value }, requestId);
+  // Every page they lost: its event (the kind, never the address) and its rooms.
+  const repo = createPagesRepository(executor);
+  for (const id of new Set(removed.value)) {
+    const page = await repo.getPage(orgId, id as Uuid);
+    if (page.ok)
+      await appendPageEvent(executor, ctx, "page.unshared", page.value, `Removed a guest from ${page.value.title || "Untitled"}`, { principal: "guest" });
+    await recheckRooms(ctx, bindings, id as Uuid);
+  }
+  return successResponse({ email, removedGrants: removed.value.length }, requestId);
 }
 
 // ── GET /v1/shared-with-me ───────────────────────────────────

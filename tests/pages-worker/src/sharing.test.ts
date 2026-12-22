@@ -4,7 +4,7 @@
 // their reclaim, and the rooms told to re-check.
 
 import { route } from "@pages-worker/router";
-import { BUILDER, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
+import { BUILDER, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, OWNER_KEY, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
 
 let world: World;
 let rechecks: string[];
@@ -182,4 +182,94 @@ describe("what was shared with me, and orphaned pages", () => {
     expect((await world.call("GET", `/pages/${page}`)).status).toBe(200);
     expect((await world.call("GET", "/restricted-pages")).body.data.pages).toEqual([]);
   });
+});
+
+// ── The independent review of KS-7 ───────────────────────────
+
+describe("KS-7 review", () => {
+  const events = (type: string) =>
+    world.database.db.prepare("SELECT payload FROM events_event_log WHERE type = ? ORDER BY rowid").all(type) as Array<{ payload: string }>;
+
+  test("the last full holder of a restricted page cannot be lowered by a grant either", async () => {
+    const page = await createPage("Secret");
+    await world.call("PUT", `/pages/${page}/restriction`);
+    expect((await share(page, { userId: OWNER.subjectId }, "view")).status).toBe(409);
+    expect((await world.call("GET", `/pages/${page}/access`)).body.data.level).toBe("full");
+    // With a second full holder, lowering one is fine.
+    await share(page, { userId: BUILDER.subjectId }, "full");
+    expect((await share(page, { userId: OWNER.subjectId }, "view")).status).toBe(200);
+  });
+
+  test("two unshares at once cannot remove both of the last two full holders", async () => {
+    const page = await createPage("Secret");
+    await world.call("PUT", `/pages/${page}/restriction`);
+    await share(page, { userId: BUILDER.subjectId }, "full");
+    const entries = (await world.call("GET", `/pages/${page}/access`)).body.data.entries as Array<{ grantId: string }>;
+    expect(entries).toHaveLength(2);
+    const results = await Promise.all(entries.map((e) => world.call("DELETE", `/pages/${page}/grants/${e.grantId}`)));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    const left = world.database.db.prepare("SELECT COUNT(*) AS n FROM kp_page_grants WHERE page_id = ? AND role = 'full'").get(pageUuid(page)) as { n: number };
+    expect(left.n).toBe(1);
+  });
+
+  test("a guest of a sub-page learns neither the pages above it nor who holds them", async () => {
+    const top = await createPage("Top secret plans");
+    const child = await createPage("Child", { parentId: top });
+    await world.call("PUT", `/pages/${top}/restriction`);
+    await share(top, { email: "other-guest@example.com" }, "view");
+    await share(child, { email: GUEST_EMAIL }, "view");
+    const res = await world.call("GET", `/pages/${child}/access`, asGuest);
+    expect(res.status).toBe(200);
+    const text = JSON.stringify(res.body.data);
+    expect(text).not.toContain("Top secret plans");
+    expect(text).not.toContain("other-guest@example.com");
+    expect(text).not.toContain(OWNER.subjectId);
+    expect(res.body.data.level).toBe("view");
+  });
+
+  test("an API key cannot share, unshare or open a page again, even at the owner's level", async () => {
+    const page = await createPage("Plans");
+    expect((await share(page, { email: "x@example.com" }, "view", OWNER_KEY)).status).toBe(404);
+    await world.call("PUT", `/pages/${page}/restriction`);
+    const grant = (await world.call("GET", `/pages/${page}/access`)).body.data.entries[0].grantId as string;
+    expect((await world.call("DELETE", `/pages/${page}/grants/${grant}`, { actor: OWNER_KEY })).status).toBe(404);
+    expect((await world.call("DELETE", `/pages/${page}/restriction`, { actor: OWNER_KEY })).status).toBe(404);
+  });
+
+  test("a guest with full access cannot restrict the page and lock the workspace out", async () => {
+    const page = await createPage("Shared");
+    await share(page, { email: GUEST_EMAIL }, "full");
+    expect((await world.call("PUT", `/pages/${page}/restriction`, asGuest)).status).toBe(403);
+    expect((await world.call("GET", `/pages/${page}`, { actor: BUILDER })).status).toBe(200);
+  });
+
+  test("events are design §6's, with the principal's kind and never a guest's address", async () => {
+    const page = await createPage("Plans");
+    await share(page, { email: GUEST_EMAIL }, "view");
+    await share(page, { userId: BUILDER.subjectId }, "edit");
+    await world.call("PUT", `/pages/${page}/restriction`);
+    await world.call("DELETE", `/pages/${page}/restriction`);
+    await world.call("DELETE", `/guests/${encodeURIComponent(GUEST_EMAIL)}`);
+    expect(events("page.shared").map((e) => JSON.parse(e.payload).principal)).toEqual(["guest", "member"]);
+    expect(events("page.restricted")).toHaveLength(1);
+    expect(events("page.unrestricted")).toHaveLength(1);
+    expect(events("page.unshared").map((e) => JSON.parse(e.payload).principal)).toEqual(["guest"]);
+    const all = JSON.stringify(world.database.db.prepare("SELECT payload FROM events_event_log").all());
+    expect(all).not.toContain(GUEST_EMAIL);
+  });
+
+  test("reclaim finds an orphaned page however many restricted pages sort before it", async () => {
+    for (let i = 0; i < 201; i += 1) {
+      const p = await createPage(`aaa ${String(i).padStart(3, "0")}`);
+      expect((await world.call("PUT", `/pages/${p}/restriction`)).status).toBe(200);
+    }
+    const page = await createPage("zzz left behind");
+    const id = pageUuid(page);
+    const gone = "usr_0000000000000000000000000000dead";
+    world.database.db.prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, ?, ?, '2026-12-22')`).run(id, ORG_A, gone);
+    world.database.db
+      .prepare(`INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'full', ?, '2026-12-22', '2026-12-22')`)
+      .run(crypto.randomUUID(), ORG_A, id, gone, gone);
+    expect((await world.call("POST", `/pages/${page}/access/reclaim`)).status).toBe(200);
+  }, 60_000);
 });
