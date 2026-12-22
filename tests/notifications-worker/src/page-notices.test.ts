@@ -63,7 +63,9 @@ describe("page.reminder", () => {
     const mail = renderEmailTemplate("page.reminder", { pageTitle: "A\r\nBcc: x@evil.example", snippet: "<script>x</script>", link: "javascript:alert(1)" })!;
     expect(mail.subject).not.toMatch(/[\r\n]/);
     expect(mail.html).not.toContain("<script>");
-}
+    expect(mail.html).not.toContain("javascript:");
+  });
+});
 
 // KS-7: a page shared with an email.
 describe("page.shared", () => {
