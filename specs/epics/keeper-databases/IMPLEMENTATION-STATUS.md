@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KD1 — the database resource | KD-1 to KD-4 merged | #119, #120, #121, #122 |
-| KD2 — the table view | KD-5 (the table), KD-6 (views) in review | |
+| KD2 — the table view | KD-5 merged; KD-6 (views) in review | #123 |
 | KD3 — board, list, calendar and the row page | | |
 | KD4 — inline databases, My tasks and agents | | |
 
