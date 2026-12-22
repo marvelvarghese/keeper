@@ -39,7 +39,7 @@ export const CONFIGURED_PROPERTY_TYPES: ReadonlySet<PropertyType> = new Set(["re
 /** KA-2: a relation's links per row and side, and per request. */
 export const RELATION_LIMITS = { linksPerRow: 1000, perRequest: 100, shownPerCell: 25 } as const;
 
-export const VIEW_TYPES = ["table", "board", "list", "calendar"] as const;
+export const VIEW_TYPES = ["table", "board", "list", "calendar", "timeline", "gallery"] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
 
 /** The three fixed status groups, in order. */
@@ -197,6 +197,17 @@ export interface ViewConfig {
   /** Calendar: a date property. */
   dateProperty?: string;
   wrap?: boolean;
+  /** KA-5, timeline: the date property bars start at. */
+  startPropertyId?: string;
+  /** KA-5, timeline: where bars end; null reads the start property's own end. */
+  endPropertyId?: string | null;
+  zoom?: "week" | "month" | "quarter" | "year";
+  /** KA-5, timeline: the table of titles on the left. */
+  showTable?: boolean;
+  /** KA-5, gallery: what tops a card. */
+  cardPreview?: "cover" | "content" | "none";
+  cardSize?: "small" | "medium" | "large";
+  fitImage?: boolean;
 }
 
 export interface PublicView {
@@ -226,6 +237,9 @@ export interface PublicRow {
   errors?: Record<string, string>;
   /** KA-3: rollup and formula properties whose value is waiting to be recomputed. */
   stale?: string[];
+  /** KA-5, with `previews`: the row page's cover (as pages store it) and its body's first image. */
+  cover?: string | null;
+  preview?: { url: string } | null;
 }
 
 export interface RelationSummary {
@@ -279,6 +293,8 @@ export interface QueryDatabaseRequest {
   limit?: number;
   /** Also answer the number of matching rows. */
   count?: boolean;
+  /** KA-5: each row's cover and first image, for a gallery. */
+  previews?: boolean;
 }
 
 export interface QueryDatabaseResponse {
