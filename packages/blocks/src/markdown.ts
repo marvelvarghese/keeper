@@ -33,7 +33,7 @@ import { toMarkdown } from "mdast-util-to-markdown";
 import { gfm } from "micromark-extension-gfm";
 import { mathFromMarkdown, mathToMarkdown, type InlineMath, type Math as MathBlock } from "mdast-util-math";
 import { math } from "micromark-extension-math";
-import { embedFor } from "./embeds.js";
+import { canonicalLink, embedFor } from "./embeds.js";
 
 // ---------------------------------------------------------------------------
 // Public BlockNote-compatible JSON types (plain data, no @blocknote/core)
@@ -559,7 +559,10 @@ function renderSingleBlock(
     case "embed": {
       // KB-5: its link on its own line, marked; an unembeddable link is not echoed as one.
       const url = typeof props.url === "string" ? props.url : "";
-      parts.push(url.length > 0 && embedFor(url) ? `<!-- embed -->\n<${url}>` : `<!-- keeper:block type=embed -->`);
+      // The parser's own writing of the link: nothing in it can end the
+      // autolink or the line (KB-5 review).
+      const link = url.length > 0 && embedFor(url) ? canonicalLink(url) : null;
+      parts.push(link ? `<!-- embed -->\n<${link}>` : `<!-- keeper:block type=embed -->`);
       break;
     }
 
@@ -584,7 +587,10 @@ function renderSingleBlock(
     }
 
     case "bookmark": {
-      const url = typeof props.url === "string" ? props.url : "";
+      const raw = typeof props.url === "string" ? props.url : "";
+      // As for an embed: a link whose raw text could end the autolink or the
+      // line is not written as one (KB-5 review).
+      const url = /^https?:\/\//i.test(raw) ? (canonicalLink(raw) ?? "") : "";
       if (url.length > 0) {
         parts.push(`<${url}>`);
       } else {

@@ -466,6 +466,17 @@ describe("@saas/blocks/markdown", () => {
       expect(markdownToBlocks("<https://youtu.be/dQw4w9WgXcQ>")[0]?.type).toBe("bookmark");
     });
 
+    it("a link carrying line breaks or angle brackets cannot write blocks into the Markdown (KB-5 review)", () => {
+      const url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&x=>\n\n# Injected\n\n<!-- embed -->\n<https://evil.example/>";
+      for (const type of ["embed", "bookmark"]) {
+        const md = blocksToMarkdown([{ type, props: { url } }], { includeBlockIds: false });
+        expect(md).not.toContain("# Injected");
+        expect(markdownToBlocks(md).filter((b) => b.type === "heading")).toEqual([]);
+      }
+      // A clean bookmark is unchanged.
+      expect(blocksToMarkdown([{ type: "bookmark", props: { url: "https://example.com/a" } }], { includeBlockIds: false })).toBe("<https://example.com/a>");
+    });
+
     it("an agent cannot embed a link off the allow-list, nor smuggle a frame URL", () => {
       expect(markdownToBlocks("<!-- embed -->\n<https://evil.test/x>")[0]?.type).toBe("bookmark");
       const forged: MarkdownBlock = { type: "embed", props: { url: "https://evil.test/", embedUrl: "https://evil.test/" } };

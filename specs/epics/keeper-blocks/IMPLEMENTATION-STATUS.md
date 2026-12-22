@@ -176,7 +176,7 @@ the code departed from `design.md`.
   its title and link, so search finds it.
 - The allow-list is `packages/blocks/src/embeds.ts`: YouTube (to
   `youtube-nocookie.com`), Vimeo, Loom, Figma, Google Maps (embed URLs
-  only), CodePen, GitHub Gist (`.pibb`), Spotify, Excalidraw and Miro. Each
+  only), GitHub Gist (`.pibb`), Spotify, Excalidraw and Miro. Each
   rule checks the host exactly, refuses credentials and ports, checks every
   captured id against a narrow character class, and builds the frame's URL
   from those parts alone (a link's own query never reaches the frame).
@@ -204,6 +204,20 @@ the code departed from `design.md`.
   2.5 (`default-src 'self'`, scripts and styles `'self' 'unsafe-inline'`,
   `connect-src` the edge on workers.dev over https and wss, images `'self'
   data: blob: https:`, and so on).
+- **Independent review (a fresh agent, given the diff, for XSS, framing and
+  SSRF).** It could not get a frame off the allow-list: it tried `\@`,
+  trailing dots, IDN, encoded ids, redirectors and Figma's `url=`. It found
+  one medium and some low problems, fixed here. (1) Medium: the URL parser
+  drops line breaks silently, so an embed or bookmark `url` holding `>\n\n#
+  …` still parsed and wrote forged blocks into the Markdown agents read.
+  Fixed: links with whitespace, `<`, `>`, `"` or control characters are
+  refused, and both are written as the parser's own `href`. (2) Low:
+  CodePen runs its author's scripts with forms allowed, so a fake sign-in
+  form could appear inside a page. Fixed: CodePen is off the list. (3) Low:
+  the resolve route now sends the canonical link and strips bidi
+  characters from titles. Left: the report-only CSP's `connect-src` names
+  all of workers.dev and `script-src` keeps 'unsafe-inline'; both are to be
+  tightened (edge host, nonce) before that policy is enforced.
 - Shipped in two deploys: this one with "Embed" in the slash menu and on a
   pasted link off (`EMBEDS_IN_SLASH_MENU`).
 
@@ -224,6 +238,8 @@ the code departed from `design.md`.
   report-only until it is done (pending). `frame-src`, `object-src`,
   `base-uri` and `frame-ancestors` cannot affect anything the app loads
   today (it has no frames or objects), so they are enforced now.
+- **KB-5: CodePen is not on the allow-list** (design 2.5 had it): see the
+  review above.
 - **KB-5: an embed in Markdown is marked** (`<!-- embed -->` before the link):
   a bare link on its own line was already a bookmark.
 

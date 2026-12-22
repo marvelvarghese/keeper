@@ -8,7 +8,7 @@
 // returned or used: the frame's URL comes from the allow-list alone.
 
 import { PAGE_ERROR_CODES } from "@saas/contracts/pages";
-import { embedFor, type EmbedProvider } from "@saas/blocks/embeds";
+import { canonicalLink, embedFor, type EmbedProvider } from "@saas/blocks/embeds";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import type { RouteContext } from "./shared.js";
@@ -74,7 +74,7 @@ export async function oembedDetails(
     const text = await readCapped(res, OEMBED_MAX_BYTES);
     if (text === null) return { title: "", height: null };
     const data = JSON.parse(text) as { title?: unknown; width?: unknown; height?: unknown };
-    const title = typeof data.title === "string" ? data.title.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200) : "";
+    const title = typeof data.title === "string" ? data.title.replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, 200) : "";
     const w = Number(data.width);
     const h = Number(data.height);
     const height = Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 ? Math.min(1200, Math.max(120, Math.round((h / w) * FRAME_WIDTH))) : null;
@@ -96,7 +96,8 @@ export async function handleResolveEmbed(ctx: RouteContext): Promise<Response> {
 
   const target = embedFor(raw);
   if (!target) return errorResponse(PAGE_ERROR_CODES.NOT_EMBEDDABLE, "This link cannot be embedded", 422, requestId);
-  const details = await oembedDetails(target.provider, raw.trim(), ctx.env.EMBED_FETCH ?? fetch);
+  // The provider is asked about the link as the URL parser writes it.
+  const details = await oembedDetails(target.provider, canonicalLink(raw) ?? raw.trim(), ctx.env.EMBED_FETCH ?? fetch);
   return successResponse(
     {
       provider: target.provider,

@@ -14,7 +14,6 @@ describe("@saas/blocks/embeds (KB-5)", () => {
       "https://www.figma.com/embed?embed_host=keeper&url=" + encodeURIComponent("https://www.figma.com/design/AbCdEf1234567890/My-file?node-id=1-2"),
     ],
     ["https://www.google.com/maps/embed?pb=!1m18!1m12", "google_maps", "https://www.google.com/maps/embed?pb=!1m18!1m12"],
-    ["https://codepen.io/someone/pen/abcXYZ", "codepen", "https://codepen.io/someone/embed/abcXYZ?default-tab=result"],
     ["https://gist.github.com/someone/0123456789abcdef", "gist", "https://gist.github.com/someone/0123456789abcdef.pibb"],
     ["https://open.spotify.com/intl-de/track/4uLU6hMCjMI75M1A2tKUQC", "spotify", "https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC"],
     ["https://excalidraw.com/#json=abcdef123,KEY_xyz-12", "excalidraw", "https://excalidraw.com/#json=abcdef123,KEY_xyz-12"],
@@ -39,7 +38,12 @@ describe("@saas/blocks/embeds (KB-5)", () => {
     "https://www.google.com/maps/place/Somewhere",
     "https://www.google.com/maps/embed?pb=<script>",
     "https://gist.github.com/someone/../../evil",
-    "https://codepen.io/a/pen/x%22y",
+    // CodePen runs its author's scripts with forms allowed: never framed (KB-5 review).
+    "https://codepen.io/someone/pen/abcXYZ",
+    // Whitespace and angle brackets the URL parser would drop or keep (KB-5 review).
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ&x=>\n\n# Injected",
+    "https://youtu.be/dQw4w9WgXcQ\tx",
+    "https://youtu.be/dQw4w9WgXcQ?a=<b>",
     "https://www.figma.com/file/../../evil",
     "https://example.com",
     "",
@@ -48,7 +52,9 @@ describe("@saas/blocks/embeds (KB-5)", () => {
   });
 
   it("rebuilds the frame's URL from checked parts: a link's own query never reaches the frame", () => {
-    expect(embedFor('https://codepen.io/a/pen/x?y="><script>')?.embedUrl).toBe("https://codepen.io/a/embed/x?default-tab=result");
+    expect(embedFor("https://www.loom.com/share/0123456789abcdef0123456789abcdef?t=evil&x=y")?.embedUrl).toBe(
+      "https://www.loom.com/embed/0123456789abcdef0123456789abcdef",
+    );
   });
 
   it("frames only what the allow-list derives from the block's url, never a stored embedUrl", () => {

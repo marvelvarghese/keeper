@@ -19,7 +19,6 @@ export const CSP_FRAME_ORIGINS = [
   "https://www.loom.com",
   "https://www.figma.com",
   "https://www.google.com",
-  "https://codepen.io",
   "https://gist.github.com",
   "https://open.spotify.com",
   "https://excalidraw.com",

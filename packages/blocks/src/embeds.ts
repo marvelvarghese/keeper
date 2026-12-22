@@ -31,7 +31,6 @@ export type EmbedProvider =
   | "loom"
   | "figma"
   | "google_maps"
-  | "codepen"
   | "gist"
   | "spotify"
   | "excalidraw"
@@ -54,7 +53,6 @@ export const EMBED_FRAME_ORIGINS = [
   "https://www.loom.com",
   "https://www.figma.com",
   "https://www.google.com",
-  "https://codepen.io",
   "https://gist.github.com",
   "https://open.spotify.com",
   "https://excalidraw.com",
@@ -66,11 +64,21 @@ export const EMBED_SANDBOX = "allow-scripts allow-same-origin allow-popups allow
 export const EMBED_ALLOW = "fullscreen; picture-in-picture; encrypted-media";
 export const EMBED_REFERRER_POLICY = "strict-origin-when-cross-origin";
 
+/**
+ * Not on the list: CodePen. A pen runs its author's scripts with forms
+ * allowed, so an editor of a page could show every reader a convincing fake
+ * sign-in form inside the page (KB-5 review). Its links stay bookmarks.
+ */
+
 /** The longest link considered. */
 const MAX_URL = 2048;
 
 function parse(raw: string): URL | null {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_URL) return null;
+  // The URL parser drops tabs and line breaks silently, so a link carrying
+  // them (or <, >, spaces) would still embed while its raw text could break
+  // the Markdown it is written into (KB-5 review): such a link is refused.
+  if (/[\s<>"\u0000-\u001f\u007f]/.test(raw.trim())) return null;
   let url: URL;
   try {
     url = new URL(raw.trim());
@@ -171,12 +179,6 @@ const RULES: Rule[] = [
     if (!pb || !MAPS_PB.test(pb)) return null;
     return { provider: "google_maps", providerName: "Google Maps", embedUrl: `https://www.google.com/maps/embed?pb=${pb}`, height: 450 };
   },
-  // CodePen: codepen.io/<user>/pen/<id> → the result tab.
-  (url) => {
-    const seg = segments(url);
-    if (!isHost(url, "codepen.io") || (seg[1] !== "pen" && seg[1] !== "embed") || !seg[0] || !SLUG.test(seg[0]) || !seg[2] || !SLUG.test(seg[2])) return null;
-    return { provider: "codepen", providerName: "CodePen", embedUrl: `https://codepen.io/${seg[0]}/embed/${seg[2]}?default-tab=result`, height: 400 };
-  },
   // GitHub Gist: gist.github.com/<user>/<id> → its .pibb page.
   (url) => {
     const seg = segments(url);
@@ -219,6 +221,12 @@ export function embedFor(rawUrl: string): EmbedTarget | null {
     if (target) return target;
   }
   return null;
+}
+
+/** The link as the URL parser writes it (what Markdown and oEmbed are given), or null when it is not one. */
+export function canonicalLink(rawUrl: string): string | null {
+  const url = parse(rawUrl);
+  return url ? url.toString() : null;
 }
 
 /** Whether `embedUrl` is on an allowed frame origin (the CSP's check, done again in code). */
