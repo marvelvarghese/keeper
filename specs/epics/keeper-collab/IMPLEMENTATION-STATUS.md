@@ -35,6 +35,31 @@ the code departed from `design.md`.
 - contracts `PageAccessResponse`, `CreateRoomTicketRequest`,
   `RoomTicketResponse`, `ROOM_CLOSE_CODES`; SDK `pages.createRoomTicket`.
 
+### KC-2 — the independent review
+
+Asked of a fresh reviewer with the diff (not the reasoning), as the contract
+requires. Nothing high or medium; four low findings, each fixed in #109 with a
+test that fails without the fix:
+
+1. Anyone who knew an org's public id could fill the upgrade route's org
+   bucket from a few dozen IPs before any ticket was checked, starving the
+   org's members. `pages_room_socket` now has no org bucket
+   (`NO_ORG_BUCKET_FAMILIES`), only the per-IP one.
+2. The secret's pre-deploy step treated a failed `wrangler secret list` as
+   "absent" and overwrote the key, wrote prod's secret during a stage deploy,
+   and shared the key with `runtimeSecrets`. It now stops on a failed list,
+   touches only `ORUN_ENVIRONMENT`, and is the key's one owner.
+3. The edge read the ticket body unbounded; it now reads at most 4 KiB, as a
+   stream, and answers 413.
+4. An agent's awareness entry showed its connection id, and any socket could
+   send entries for the agent's client id to hide or rename it. The id is
+   gone from the state, and such entries are dropped.
+
+The reviewer's unconfirmed note (could an agent token get a write ticket?) does
+not apply: agent tokens (`kpa_…`) are resolved by mcp-worker through
+pages-worker, never by identity-worker, so the edge's `resolveActor` refuses
+them.
+
 ## Departures from the design
 
 - **KC-1: pending updates are storage keys, not a SQL table.** Each is a

@@ -27,6 +27,35 @@ const ORG_PAGE_ROOM_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/room$`);
 const ORG_PAGE_ROOM_TICKET_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/room-ticket$`);
 
 const SYNC_ORIGIN = "https://sync.internal";
+/** The ticket body is at most `{ "schemaVersion": n }`; sync-worker refuses past 4096 characters too. */
+export const MAX_TICKET_BODY_BYTES = 4096;
+
+/** The body as text, or null past `max` bytes: read as a stream and stopped at the cap, never buffered whole. */
+async function readCapped(request: Request, max: number): Promise<string | null> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null && Number(declared) > max) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
 
 /** The upgrade route. Matched on the path alone, so a wrong method is answered here, not by another facade. */
 export function isRoomSocketRoute(pathname: string): boolean {
@@ -98,8 +127,8 @@ export async function handleRoomTicket(
       });
       const traceparent = request.headers.get("traceparent");
       if (traceparent) headers.set("traceparent", traceparent);
-      // The body is at most `{ "schemaVersion": n }`; sync-worker refuses more.
-      const body = await request.text();
+      const body = await readCapped(request, MAX_TICKET_BODY_BYTES);
+      if (body === null) return errorResponse("payload_too_large", "Request body too large", 413, requestId);
       try {
         const downstream = await env.SYNC_WORKER.fetch(new URL(pathname, SYNC_ORIGIN).toString(), {
           method: "POST",

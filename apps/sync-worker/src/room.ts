@@ -193,6 +193,8 @@ export class PageRoom {
   /** The last awareness entry per client id, for sockets that join later. Lost on eviction; clients renew theirs. */
   private readonly awareness = new Map<number, AwarenessEntry>();
   private flushing: Promise<void> | null = null;
+  /** Awareness client ids this room gave agents: a socket may not announce them (KC-2 review). */
+  private readonly agentClients = new Set<number>();
 
   constructor(
     private readonly ctx: DurableObjectState,
@@ -381,8 +383,9 @@ export class PageRoom {
     const entry: AwarenessEntry = {
       clientId,
       clock,
-      state: JSON.stringify({ user: { name, color: AGENT_COLOUR, agent: true, id: connectionId } }),
+      state: JSON.stringify({ user: { name, color: AGENT_COLOUR, agent: true } }),
     };
+    this.agentClients.add(clientId);
     this.awareness.set(clientId, entry);
     this.broadcast(awarenessMessage([entry]), null);
     const presence: Presence = { clientId, clock, until: now + AGENT_PRESENCE_MS };
@@ -401,6 +404,7 @@ export class PageRoom {
       keys.push(key);
       gone.push({ clientId: presence.clientId, clock: presence.clock + 1, state: "null" });
       this.awareness.delete(presence.clientId);
+      this.agentClients.delete(presence.clientId);
     }
     if (keys.length > 0) await this.ctx.storage.delete(keys);
     if (gone.length > 0) this.broadcast(awarenessMessage(gone), null);
@@ -447,7 +451,10 @@ export class PageRoom {
   }
 
   private onAwareness(ws: WebSocket, attachment: Attachment, payload: Uint8Array): void {
-    const entries = readAwarenessUpdate(payload);
+    const all = readAwarenessUpdate(payload);
+    // An agent's entry is the room's to set: a socket cannot hide or impersonate it.
+    const entries = all.filter((entry) => !this.agentClients.has(entry.clientId));
+    if (entries.length === 0) return;
     const clients = { ...attachment.clients };
     for (const entry of entries) {
       if (entry.state === "null") {
@@ -459,10 +466,14 @@ export class PageRoom {
       }
     }
     ws.serializeAttachment({ ...attachment, clients } satisfies Attachment);
+    this.broadcast(entries.length === all.length ? this.rawAwareness(payload) : awarenessMessage(entries), ws);
+  }
+
+  private rawAwareness(payload: Uint8Array): Uint8Array {
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
     encoding.writeVarUint8Array(encoder, payload);
-    this.broadcast(encoding.toUint8Array(encoder), ws);
+    return encoding.toUint8Array(encoder);
   }
 
   /** Applies an update and answers what it changed, merged; null when it changed nothing. */

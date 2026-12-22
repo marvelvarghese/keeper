@@ -316,8 +316,11 @@ const HAS_SYNC_WORKER = fs.existsSync(path.join(ROOT, "apps", "sync-worker", "co
   test("api-edge declares sync-worker; sync-worker's ticket secret is generated before it deploys", () => {
     expect(readYaml("apps/api-edge/component.yaml")).toContain("component: sync-worker");
     const component = readYaml("apps/sync-worker/component.yaml");
-    expect(component).toContain('runtimeSecrets: "ROOM_TICKET_SECRET"');
+    // One owner: the pre-deploy step, which stops on a failed list rather than overwrite.
+    expect(component).not.toContain("runtimeSecrets");
+    expect(component).not.toContain("optionalSecretEnv");
     expect(component).toContain("wrangler secret put ROOM_TICKET_SECRET");
+    expect(component).toContain("if ! list=$(pnpm exec wrangler secret list");
   });
 });
 

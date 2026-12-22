@@ -239,12 +239,35 @@ describe("writes made outside the room", () => {
     const id = agentClientId("agc_1");
     const shown = ada.awarenessSeen.find((e) => e.clientId === id);
     expect(JSON.parse(shown!.state)).toMatchObject({ user: { name: "Claude", agent: true } });
+    // The connection's id is not shown to the room.
+    expect(shown!.state).not.toContain("agc_1");
     expect(world.state.storage.alarm).toBe(world.time.now + AGENT_PRESENCE_MS);
 
     await runAlarm(world);
     await ada.pump();
     expect(ada.awarenessSeen.at(-1)).toEqual({ clientId: id, state: "null" });
     expect([...world.state.storage.data.keys()].some((k) => k.startsWith("presence:"))).toBe(false);
+  });
+
+  test("a socket cannot hide or impersonate an agent's presence", async () => {
+    const world = createWorld();
+    const ada = new Client(world, ADA);
+    const ben = new Client(world, BEN);
+    await ada.join();
+    await ben.join();
+    await route(applyRequest(outsideEdit(world, "[agent] "), { type: "agent", id: "agc_1", name: "Claude" }), world.env);
+    await ben.pump();
+    const id = agentClientId("agc_1");
+    const seen = ben.awarenessSeen.length;
+    // Ada claims the agent's client id: to say it left, and to rename it.
+    await ada.awareness(id, 9_999_999_999, null);
+    await ada.awareness(id, 9_999_999_999, { user: { name: "Not Claude", agent: true } });
+    await ben.pump();
+    expect(ben.awarenessSeen.slice(seen)).toEqual([]);
+    // Ada's own entries still go through.
+    await ada.awareness(424242, 1, { user: { name: "Ada" } });
+    await ben.pump();
+    expect(ben.awarenessSeen.at(-1)?.clientId).toBe(424242);
   });
 
   test("an empty room ignores them: the next load reads the stored document", async () => {

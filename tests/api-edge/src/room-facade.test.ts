@@ -170,6 +170,28 @@ describe("the WebSocket upgrade", () => {
     }
     const identityKeys = [...kv.store.keys()].filter((k) => k.startsWith("rl:v1:identity:pages_room_socket:"));
     expect(identityKeys).toEqual(["rl:v1:identity:pages_room_socket:anon:pages_room_socket:203.0.113.7"]);
+    // No org bucket: the org in the path is not checked yet, so strangers must not fill an org's share.
+    expect([...kv.store.keys()].filter((k) => k.startsWith("rl:v1:org:"))).toEqual([]);
+  });
+
+  it("strangers upgrading from many IPs do not use up an org's upgrades", async () => {
+    const kv = fakeKv();
+    const sync = syncWorker();
+    const env = { SYNC_WORKER: sync.fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" } as Env;
+    const realNow = Date.now;
+    const frozen = realNow();
+    Date.now = () => frozen;
+    try {
+      for (let ip = 0; ip < 30; ip++) {
+        for (let i = 0; i < 120; i++) {
+          await worker.fetch(upgrade(APP_ORIGIN, { "cf-connecting-ip": `198.51.100.${ip}` }), env);
+        }
+      }
+      const member = await worker.fetch(upgrade(APP_ORIGIN, { "cf-connecting-ip": "203.0.113.50" }), env);
+      expect(member.status).toBe(101);
+    } finally {
+      Date.now = realNow;
+    }
   });
 
   it("answers 503 when sync-worker is not bound", async () => {
@@ -226,6 +248,38 @@ describe("the ticket route", () => {
     expect(first.data.ticket).toBe("t1");
     expect(second.data.ticket).toBe("t2");
     expect([...kv.store.keys()].filter((k) => k.startsWith("idem:"))).toEqual([]);
+  });
+
+  it("refuses a body past 4 KiB, declared or streamed, before sync-worker is asked", async () => {
+    const sync = syncWorker();
+    const env = { IDENTITY_WORKER: identityWorker(), SYNC_WORKER: sync.fetcher, ENVIRONMENT: "test" } as Env;
+    const big = JSON.stringify({ schemaVersion: 1, pad: "x".repeat(5000) });
+    const declared = await worker.fetch(
+      new Request(`https://edge.test${TICKET_PATH}`, {
+        method: "POST",
+        headers: { authorization: "Bearer sps_ses_room.secret", "content-type": "application/json", origin: APP_ORIGIN },
+        body: big,
+      }),
+      env,
+    );
+    expect(declared.status).toBe(413);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let i = 0; i < 10; i++) controller.enqueue(new TextEncoder().encode("x".repeat(1000)));
+        controller.close();
+      },
+    });
+    const streamed = await worker.fetch(
+      new Request(`https://edge.test${TICKET_PATH}`, {
+        method: "POST",
+        headers: { authorization: "Bearer sps_ses_room.secret", origin: APP_ORIGIN },
+        body: stream,
+        duplex: "half",
+      } as RequestInit),
+      env,
+    );
+    expect(streamed.status).toBe(413);
+    expect(sync.calls).toHaveLength(0);
   });
 
   it("is 401 without a session, and sync-worker is not asked", async () => {

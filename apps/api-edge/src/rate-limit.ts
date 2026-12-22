@@ -207,7 +207,9 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   // upgrade carries no bearer (the ticket is the credential), so it is keyed
   // on the client IP, counted once per upgrade, never per frame, in the
   // durable limiter (DURABLE_FAMILIES): each upgrade holds a room's socket.
-  // 120 a minute per IP: an office behind one address opening pages.
+  // 120 a minute per IP: an office behind one address opening pages. No org
+  // bucket (NO_ORG_BUCKET_FAMILIES): the org in the path is not yet checked,
+  // so anyone could otherwise fill an org's bucket; `org` keeps the table uniform.
   pages_room_socket: {
     identity: { limit: 120, windowSec: 60 },
     org: { limit: 3000, windowSec: 60 },
@@ -254,6 +256,9 @@ const ORG_PATH_RE = /^\/v1\/organizations\/([^/]+)/;
 
 // Families counted in the durable limiter whatever their method: the OAuth
 // endpoints, and the live socket's upgrade (a GET that starts a session).
+/** Families counted on the client IP alone, with no per-organization bucket (the org in their path is unauthenticated). */
+const NO_ORG_BUCKET_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["pages_room_socket"]);
+
 const DURABLE_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["oauth", "meetings_live", "pages_room_socket"]);
 
 // PERF5 Stage A: only mutating methods pay the durable cross-isolate KV
@@ -364,7 +369,10 @@ export async function enforceRateLimit(
     key: string;
     limits: BucketLimits;
   }> = [];
-  if (orgId) {
+  // KC-2 review: an unauthenticated family keyed on a path segment anyone can
+  // write must not have an org bucket, or a few IPs could use up an org's
+  // share for every member. Its IP bucket is the only one.
+  if (orgId && !NO_ORG_BUCKET_FAMILIES.has(routeFamily)) {
     buckets.push({
       scope: "org",
       key: `${KV_PREFIX}:org:${routeFamily}:${orgId}`,

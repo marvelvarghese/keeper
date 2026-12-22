@@ -84,9 +84,10 @@ fire and forget, with the writer. If no socket is open the room ignores it.
 Otherwise it loads its document if it must (as someone in the room), applies
 the update, and relays it whole to every socket (a woken room loaded it
 already, but its sockets have not seen it). An agent writer gets an
-awareness entry — `{ user: { name, color: "#6b7280", agent: true, id } }`,
-client id a hash of the connection id — removed by the alarm five seconds
-later.
+awareness entry — `{ user: { name, color: "#6b7280", agent: true } }`,
+client id a hash of the connection id (the id itself is not shown) — removed
+by the alarm five seconds later. A socket's awareness frames naming that
+client id are dropped, so nobody in the room can hide or rename the agent.
 
 ## Known limits
 
