@@ -1,13 +1,11 @@
 "use client";
 
-// KD-5: a database page's body — the view bar, then the view. KD-6 adds the
-// view bar's controls; this shows a tab per view and the table.
+// KD-5/KD-6: a database page's body — the view bar, then the view.
 
 import * as React from "react";
-import { Table2 } from "lucide-react";
 import { useMembers } from "@/lib/use-members";
-import { cn } from "@/lib/cn";
 import { TableView } from "./table-view";
+import { ViewBar } from "./view-bar";
 import { useDatabase, useDatabaseActions, useRows } from "./use-database";
 
 export interface DatabaseViewProps {
@@ -42,25 +40,16 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
 
   return (
     <section aria-label="Database" className="mb-8">
-      <div role="tablist" aria-label="Views" className="mb-1 flex items-center gap-1 overflow-x-auto">
-        {database.views.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            role="tab"
-            aria-selected={v.id === view.id}
-            onClick={() => setViewId(v.id)}
-            className={cn(
-              "flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-2 text-sm text-muted-foreground hover:bg-hover",
-              v.id === view.id && "text-foreground underline decoration-2 underline-offset-[10px]",
-            )}
-          >
-            <Table2 className="h-3.5 w-3.5" aria-hidden />
-            {v.name}
-          </button>
-        ))}
-        {total !== undefined ? <span className="ml-auto shrink-0 text-xs text-faint">{total} rows</span> : null}
-      </div>
+      <ViewBar
+        database={database}
+        view={view}
+        onSelect={setViewId}
+        editable={editable}
+        total={total}
+        people={people}
+        members={members}
+        actions={actions}
+      />
       <TableView
         orgId={orgId}
         slug={slug}

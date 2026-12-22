@@ -8,6 +8,8 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KD-6.TaskContract.yaml
+    - specs/epics/keeper-databases/**
+    - pnpm-lock.yaml
   doneWhen:
     - the view bar shows a tab per view; views can be added, renamed, reordered and deleted, but not the last one
     - Filter builds and/or conditions per property type; Sort takes up to three keys; Properties hides and reorders columns

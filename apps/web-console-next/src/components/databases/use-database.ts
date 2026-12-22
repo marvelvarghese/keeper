@@ -21,6 +21,7 @@ import type {
   PublicRow,
   QueryDatabaseResponse,
   ViewConfig,
+  ViewType,
 } from "@saas/contracts/databases";
 import { KeeperError } from "@saas/sdk";
 import { useSession } from "@/lib/session";
@@ -160,17 +161,49 @@ export function useDatabaseActions(orgId: string, databaseId: string) {
   });
 
   const updateView = useMutation({
-    mutationFn: ({ viewId, name, config }: { viewId: string; name?: string; config?: ViewConfig }) =>
+    mutationFn: ({ viewId, name, config, position }: { viewId: string; name?: string; config?: ViewConfig; position?: string }) =>
       client.databases.updateView(orgId, databaseId, viewId, {
         ...(name !== undefined ? { name } : {}),
         ...(config !== undefined ? { config } : {}),
+        ...(position !== undefined ? { position } : {}),
       }),
+    // The bar shows the change at once; the rows follow from the server.
+    onMutate: ({ viewId, name, config }) => {
+      const before = qc.getQueryData<PublicDatabase>(dbKey);
+      if (before) {
+        qc.setQueryData<PublicDatabase>(dbKey, {
+          ...before,
+          views: before.views.map((v) =>
+            v.id === viewId ? { ...v, ...(name !== undefined ? { name } : {}), ...(config !== undefined ? { config } : {}) } : v,
+          ),
+        });
+      }
+      return () => {
+        if (before) qc.setQueryData(dbKey, before);
+      };
+    },
+    onError: (error, _v, undo) => {
+      undo?.();
+      toast(message(error, "Couldn't save the view"));
+    },
     onSuccess: async () => {
       await refreshDatabase();
       await refreshRows();
     },
-    onError: (error) => toast(message(error, "Couldn't save the view")),
   });
 
-  return { setValue, setTitle, addRow, addProperty, updateProperty, deleteProperty, updateView };
+  const addView = useMutation({
+    mutationFn: async ({ name, type, config }: { name: string; type: ViewType; config?: ViewConfig }) =>
+      (await client.databases.createView(orgId, databaseId, { name, type, ...(config ? { config } : {}) })).view,
+    onSuccess: refreshDatabase,
+    onError: (error) => toast(message(error, "Couldn't add the view")),
+  });
+
+  const deleteView = useMutation({
+    mutationFn: (viewId: string) => client.databases.deleteView(orgId, databaseId, viewId),
+    onSuccess: refreshDatabase,
+    onError: (error) => toast(message(error, "Couldn't delete the view")),
+  });
+
+  return { setValue, setTitle, addRow, addProperty, updateProperty, deleteProperty, updateView, addView, deleteView };
 }

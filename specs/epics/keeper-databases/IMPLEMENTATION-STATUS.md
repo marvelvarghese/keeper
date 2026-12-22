@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KD1 — the database resource | KD-1 to KD-4 merged | #119, #120, #121, #122 |
-| KD2 — the table view | KD-5 (the table) in review | |
+| KD2 — the table view | KD-5 (the table), KD-6 (views) in review | |
 | KD3 — board, list, calendar and the row page | | |
 | KD4 — inline databases, My tasks and agents | | |
 
@@ -84,6 +84,20 @@ the code departed from `design.md`.
 - **Not checked on stage yet:** the 5,000-row open time, 375px and dark mode
   need a signed-in browser.
 
+## KD-6 — as built
+
+- The view bar (`components/databases/view-bar.tsx`): a tab per view; the
+  open tab's menu renames it, moves it left or right and deletes it (not the
+  last). Filter, Sort and Properties on the right, then New.
+- Filter builds conditions per property type, joined by and or or, with the
+  operators the query accepts; a condition saves once it can run. Sort takes
+  up to three keys. Properties hides, shows and reorders columns. Active
+  filters and sorts show as pills under the bar and open their editor.
+- The logic is `lib/database-filters.ts`, tested in jest
+  (`database-filters.test.ts`).
+- **Not checked on stage yet:** two views keeping different filters and
+  columns after reload needs a signed-in browser.
+
 ## Departures from the design
 
 - **KD-1: no CHECK on `kp_db_properties.type` or `kp_db_views.type`**, though
@@ -107,4 +121,9 @@ the code departed from `design.md`.
   its viewport.
 - **KD-5: "New database" sits in a sidebar page's ⋯ menu**, beside the
   existing + that makes a page, rather than turning the + into a menu.
+- **KD-6: the + offers Table only** until the board, list and calendar
+  views arrive (KD-7, KD-8); a view of another type made over the API shows
+  as a table until then.
+- **KD-6: the builder edits one level** (conditions joined by and or or);
+  a nested group saved over the API keeps working and shows as one pill.
 - **KD-1: migration 360**, the next free number in tens.
