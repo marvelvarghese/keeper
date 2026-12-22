@@ -46,3 +46,7 @@ export { createMeetingSearch } from "./ask.js";
 // KG-6: the live transcript's rows.
 export type { LiveSegmentRow, LiveRange, LiveTranscriptRepository } from "./live.js";
 export { createLiveTranscriptRepository } from "./live.js";
+
+// KH-1: the chat's conversations.
+export type { ChatRepository, Conversation, ConversationMessage, ConversationOwner, FinishMessageInput } from "./chat.js";
+export { createChatRepository } from "./chat.js";

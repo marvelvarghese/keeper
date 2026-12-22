@@ -498,5 +498,14 @@ export const manifest: MigrationManifest = {
       description:
         "What a workspace lets its people do with pages: guests, publishing, export and who makes teamspaces (kp_workspace_settings), and indexes to count and remove its public links (keeper-teams KT-5)",
     },
+    {
+      id: "560_meetings_chat",
+      context: "meetings",
+      path: "560_meetings_chat/up.sql",
+      checksum:
+        "eab61776eba8576e8f6b3ff56d681b372ccadd4561688c504e7439def6af3d48",
+      description:
+        "A member's conversations with the chat over their workspace, and their messages (kh_conversations, kh_messages) (keeper-chat KH-1)",
+    },
   ],
 };

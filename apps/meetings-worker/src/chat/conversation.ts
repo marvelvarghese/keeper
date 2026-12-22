@@ -1,0 +1,438 @@
+// The `Conversation` Durable Object (keeper-chat KH-1, design §1): one per
+// conversation, named by its UUID. It runs the answer in progress and holds
+// the member's sockets. The worker authorizes every request and hands it on
+// (src/handlers/chat.ts); nothing reaches this object any other way.
+//
+// One request may make 32 Worker invocations, and a page read costs six. So
+// each step — one model turn and the tools it asks for, at most three — runs
+// in an alarm of its own, which starts a count of its own, and everything the
+// next step needs is in storage before it is scheduled. An alarm that dies is
+// run again by the platform: its step starts over, and after MAX_ATTEMPTS the
+// answer fails as `interrupted`.
+//
+// Storage holds the run and nothing else; when it ends, the answer is in
+// kh_messages and storage is empty. Text is not stored as it streams: a socket
+// that reconnects gets the answer so far from memory, and one that finds the
+// step starting over gets it again from its start.
+//
+// Stop, a delete and a new socket arrive while an alarm waits for the model:
+// they run in between, and Stop aborts the turn it is waiting for.
+
+import {
+  appendChatText,
+  CHAT_LIVE_CLOSE_DONE,
+  CHAT_LIVE_PROTOCOL,
+  CHAT_MAX_CALLS_PER_STEP,
+  CHAT_MAX_STEPS,
+  type ChatLiveServerMessage,
+  type ChatPart,
+  type ChatRunError,
+  type ChatScope,
+  type ChatScript,
+  type ChatToolPart,
+  type ChatTraceStep,
+  type PublicChatMessage,
+} from "@saas/contracts/chat";
+import { MEETING_LLM_TOKENS_METRIC } from "@saas/contracts/meetings";
+import { createSqlExecutor } from "@saas/db/d1";
+import type { Uuid } from "@saas/db/ids";
+import { createChatRepository, createMeetingsRepository, type ConversationMessage } from "@saas/db/meetings";
+import type { ActorContext } from "../authz.js";
+import type { Env } from "../env.js";
+import { chatMessagePublicId } from "../ids.js";
+import { workersRuntime, type LiveRuntime } from "../live/session.js";
+import { ChatModelError, resolveChatModel, type ChatModel, type ChatModelMessage, type ChatTurnOutput, type ChatUsage } from "./model.js";
+import { CHAT_SYSTEM, chatContext } from "./prompt.js";
+import { createScriptedModel } from "./script.js";
+import { CHAT_TOOLS, runTool, toolLabel } from "./tools.js";
+
+/** The host of the worker's calls to the object. */
+export const CONVERSATION_HOST = "https://conversation.internal";
+/** Tries a step gets before the answer is given up. */
+export const MAX_ATTEMPTS = 3;
+/** The longest one turn of the model may take. */
+export const TURN_TIMEOUT_MS = 5 * 60_000;
+/** Earlier messages the model is given: the latest, up to this many and this much. */
+export const HISTORY_MESSAGES = 20;
+export const HISTORY_CHARS = 60_000;
+
+/** What the worker sends to start an answer; the rows are already in D1. */
+export interface StartRun {
+  orgId: Uuid;
+  orgPublicId: string;
+  conversationId: Uuid;
+  actor: ActorContext;
+  requestId: string;
+  answer: PublicChatMessage;
+  /** The answer's own UUID. */
+  answerId: Uuid;
+  history: ChatModelMessage[];
+  /** The member's day, YYYY-MM-DD. */
+  day: string;
+  scope: ChatScope;
+  script?: ChatScript;
+}
+
+interface Run extends Omit<StartRun, "history"> {
+  step: number;
+  attempt: number;
+  /** Model messages in storage, one key each. */
+  messages: number;
+  /** The answer's parts from the steps that are over. */
+  parts: ChatPart[];
+  tokens: number;
+  trace: ChatTraceStep[];
+}
+
+const messageKey = (index: number): string => `message:${String(index).padStart(4, "0")}`;
+
+/** The conversation so far as the model reads it: text only, whole messages, the oldest left out first. */
+export function historyMessages(messages: readonly ConversationMessage[]): ChatModelMessage[] {
+  const out: ChatModelMessage[] = [];
+  let room = HISTORY_CHARS;
+  for (const message of [...messages].reverse()) {
+    const text = (message.parts as ChatPart[])
+      .flatMap((part) => (part.type === "text" ? [part.text] : []))
+      .join("\n\n")
+      .trim();
+    if (text.length === 0) continue;
+    // The question itself always fits: it is shorter than the room.
+    if (text.length > room) break;
+    room -= text.length;
+    out.unshift({ role: message.role, content: text });
+  }
+  // The first message must be the member's.
+  while (out[0]?.role === "assistant") out.shift();
+  return out;
+}
+
+export class Conversation {
+  private readonly rt: LiveRuntime;
+  private run: Run | null | undefined;
+  /** The answer as the member sees it now: `run.parts` and the step under way. */
+  private parts: ChatPart[] = [];
+  private abort: AbortController | null = null;
+  private stopping = false;
+  /** The step under way, if an alarm is running: it ends the answer, not the request that asked it to. */
+  private stepping: Promise<void> | null = null;
+
+  constructor(
+    private readonly state: DurableObjectState,
+    private readonly env: Env,
+  ) {
+    this.rt = env.LIVE_RUNTIME ?? workersRuntime;
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    await this.load();
+    if (pathname === "/live" && request.headers.get("upgrade")?.toLowerCase() === "websocket") return this.accept(request);
+    if (request.method !== "POST") return new Response("not found", { status: 404 });
+    if (pathname === "/start") return this.start((await request.json()) as StartRun);
+    if (pathname === "/stop") return Response.json({ stopped: await this.stop() });
+    if (pathname === "/forget") return this.forget();
+    return new Response("not found", { status: 404 });
+  }
+
+  // ── The run ──
+
+  private async start(input: StartRun): Promise<Response> {
+    // D1 lets one answer run at a time. One still here is over for D1: its end
+    // was just written and its alarm is about to return, or it was given up on.
+    this.abort?.abort();
+    await this.stepping?.catch(() => undefined);
+    const { history, ...rest } = input;
+    const run: Run = { ...rest, step: 0, attempt: 0, messages: history.length, parts: [], tokens: 0, trace: [] };
+    await this.state.storage.deleteAll();
+    const entries: Record<string, unknown> = { run };
+    history.forEach((message, i) => (entries[messageKey(i)] = message));
+    await this.state.storage.put(entries);
+    this.run = run;
+    this.parts = [];
+    this.stopping = false;
+    this.broadcast({ type: "message", message: this.message() });
+    await this.state.storage.setAlarm(this.rt.now());
+    return new Response(null, { status: 204 });
+  }
+
+  /** End the answer where it is. True when one was running. */
+  private async stop(): Promise<boolean> {
+    if (!this.run) return false;
+    this.stopping = true;
+    this.abort?.abort();
+    // Between two steps nothing is waiting: it ends here.
+    if (!this.stepping) await this.finish("stopped", null);
+    return true;
+  }
+
+  /** The conversation was deleted. */
+  private async forget(): Promise<Response> {
+    this.run = null;
+    this.abort?.abort();
+    for (const ws of this.state.getWebSockets()) this.close(ws);
+    await this.state.storage.deleteAlarm();
+    await this.state.storage.deleteAll();
+    return new Response(null, { status: 204 });
+  }
+
+  async alarm(): Promise<void> {
+    await this.load();
+    if (!this.run || this.stepping) return;
+    this.stepping = this.step(this.run);
+    try {
+      await this.stepping;
+    } finally {
+      this.stepping = null;
+      this.abort = null;
+    }
+  }
+
+  private async step(run: Run): Promise<void> {
+    if (this.stopping) return this.finish("stopped", null);
+    run.attempt += 1;
+    if (run.attempt > MAX_ATTEMPTS) return this.finish("failed", "interrupted");
+    await this.state.storage.put("run", run);
+    // A step that starts over takes back what it had shown.
+    if (run.attempt > 1) {
+      this.parts = run.parts;
+      this.broadcast({ type: "message", message: this.message() });
+    }
+
+    const model: ChatModel | null = run.script ? createScriptedModel(run.script, run.step) : resolveChatModel(this.env);
+    const { PAGES_WORKER: pages, PLATFORM_DB: db } = this.env;
+    if (!model || !pages || !db) return this.finish("failed", "provider_error");
+
+    const started = this.rt.now();
+    const messages = await this.messages(run);
+    const abort = new AbortController();
+    this.abort = abort;
+    // Stopped, or deleted, while the storage was read.
+    if (this.stopping) abort.abort();
+    const cancelTimeout = this.rt.setTimer(() => abort.abort(), TURN_TIMEOUT_MS);
+    let turn: ChatTurnOutput;
+    try {
+      turn = await model.turn({
+        system: CHAT_SYSTEM,
+        context: chatContext(run.day, run.scope),
+        tools: CHAT_TOOLS,
+        messages,
+        mayUseTools: run.step < CHAT_MAX_STEPS,
+        signal: abort.signal,
+        onText: (text) => {
+          if (this.run !== run || abort.signal.aborted) return;
+          this.parts = appendChatText(this.parts, text);
+          this.broadcast({ type: "text", messageId: run.answer.id, text });
+        },
+      });
+    } catch (err) {
+      const failure = err instanceof ChatModelError ? err : null;
+      await this.meter(run, failure?.usage ?? null);
+      if (this.run !== run) return;
+      if (this.stopping) return this.finish("stopped", null);
+      const code = failure?.code ?? "provider_error";
+      return this.finish("failed", code === "aborted" ? "provider_error" : code);
+    } finally {
+      cancelTimeout();
+    }
+    await this.meter(run, turn.usage);
+    if (this.run !== run) return;
+    if (this.stopping) return this.finish("stopped", null);
+
+    const calls = turn.wantsTools ? turn.content.flatMap((block) => (block.type === "tool_use" ? [block] : [])) : [];
+    if (calls.length === 0) {
+      const answered = this.parts.slice(run.parts.length).some((part) => part.type === "text" && part.text.trim().length > 0);
+      return answered ? this.finish("done", null) : this.finish("failed", "empty_output");
+    }
+
+    const allowed = run.script?.uncapped ? calls.length : CHAT_MAX_CALLS_PER_STEP;
+    const base = this.parts;
+    const shown: ChatToolPart[] = calls.slice(0, allowed).map((call) => ({
+      type: "tool",
+      id: call.id,
+      name: call.name,
+      label: toolLabel(call.name, call.input),
+      status: "running",
+    }));
+    this.show([...base, ...shown]);
+
+    const counted = countingFetcher(pages);
+    const results = await Promise.all(
+      calls.map(async (call, i) => {
+        if (i >= allowed) return { ok: false, content: `Only ${CHAT_MAX_CALLS_PER_STEP} at once. Ask for this one again.` };
+        const result = await runTool({ pages: counted.fetcher, db, orgPublicId: run.orgPublicId, actor: run.actor, requestId: run.requestId }, call.name, call.input);
+        shown[i] = { ...shown[i]!, status: result.ok ? "done" : "failed" };
+        if (this.run === run && !this.stopping) this.show([...base, ...shown]);
+        return result;
+      }),
+    );
+    if (this.run !== run) return;
+    if (this.stopping) return this.finish("stopped", null);
+
+    // The step is over: what the next one needs is stored in one write.
+    const next: Run = {
+      ...run,
+      step: run.step + 1,
+      attempt: 0,
+      messages: run.messages + 2,
+      parts: this.parts,
+      trace: run.script
+        ? [...run.trace, { step: run.step, ms: this.rt.now() - started, calls: Math.min(calls.length, allowed), bindingCalls: counted.results.length, results: counted.results }]
+        : run.trace,
+    };
+    await this.state.storage.put({
+      run: next,
+      [messageKey(run.messages)]: { role: "assistant", content: turn.content },
+      [messageKey(run.messages + 1)]: {
+        role: "user",
+        content: calls.map((call, i) => ({
+          type: "tool_result",
+          tool_use_id: call.id,
+          content: results[i]!.content,
+          ...(results[i]!.ok ? {} : { is_error: true }),
+        })),
+      },
+    });
+    this.run = next;
+    // Stop may have come during the write: this alarm is the one that must see it.
+    if (this.stopping) return this.finish("stopped", null);
+    await this.state.storage.setAlarm(this.rt.now());
+  }
+
+  private async messages(run: Run): Promise<ChatModelMessage[]> {
+    const stored = await this.state.storage.list<ChatModelMessage>({ prefix: "message:" });
+    return [...stored.values()].slice(0, run.messages);
+  }
+
+  /** Every turn is counted, a stopped or failed one too; one that did not reach the provider has no usage. */
+  private async meter(run: Run, usage: ChatUsage | null): Promise<void> {
+    const quantity = usage ? usage.inputTokens + usage.outputTokens : 0;
+    if (!usage || quantity === 0 || !this.env.PLATFORM_DB) return;
+    run.tokens += quantity;
+    const executor = createSqlExecutor(this.env.PLATFORM_DB);
+    const recorded = await createMeetingsRepository(executor).recordUsage(run.orgId, {
+      id: crypto.randomUUID(),
+      resourceId: "chat",
+      metric: MEETING_LLM_TOKENS_METRIC,
+      quantity,
+      idempotencyKey: `${MEETING_LLM_TOKENS_METRIC}:chat:${run.answer.id}:${run.step}:${run.attempt}`,
+      // Never the question, nor what was read: usage is read by admins.
+      metadata: { kind: "chat", model: usage.model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
+      at: new Date(this.rt.now()),
+    });
+    if (!recorded.ok) this.log("chat.meter_failed", run);
+  }
+
+  /** The answer's end: kept in D1, shown, and the run forgotten. When D1 does not take it, an alarm tries again. */
+  private async finish(status: "done" | "stopped" | "failed", error: ChatRunError | null): Promise<void> {
+    const run = this.run;
+    if (!run || !this.env.PLATFORM_DB) return;
+    // Nothing is still being read once the answer is over.
+    let parts = this.parts.map((part): ChatPart => (part.type === "tool" && part.status === "running" ? { ...part, status: "failed" } : part));
+    if (run.script) parts = [...parts, { type: "trace", steps: run.trace }];
+    const executor = createSqlExecutor(this.env.PLATFORM_DB);
+    const saved = await createChatRepository(executor).finish(run.orgId, run.answerId, { parts, status, error, tokens: run.tokens }, new Date(this.rt.now()));
+    if (!saved.ok) {
+      // Stop is a request, not an alarm: the alarm it leaves behind finishes.
+      this.stopping ||= status === "stopped";
+      await this.state.storage.setAlarm(this.rt.now() + 5_000);
+      this.log("chat.finish_failed", run);
+      return;
+    }
+    if (error) this.log("chat.failed", run, error);
+    if (this.run !== run) return;
+    this.parts = parts;
+    this.broadcast({ type: "message", message: { ...this.message(), status, error, tokens: run.tokens } });
+    this.run = null;
+    this.stopping = false;
+    for (const ws of this.state.getWebSockets()) this.close(ws);
+    // Both asked for before anything else runs: a question that is waiting for
+    // this one to end must not have its own run cleared.
+    await Promise.all([this.state.storage.deleteAlarm(), this.state.storage.deleteAll()]);
+  }
+
+  // ── Sockets ──
+
+  private accept(request: Request): Response {
+    const { client, server } = this.rt.pair();
+    this.state.acceptWebSocket(server, ["member"]);
+    if (this.run) this.send(server, { type: "message", message: this.message() });
+    else {
+      this.send(server, { type: "idle" });
+      this.close(server);
+    }
+    const offered = (request.headers.get("sec-websocket-protocol") ?? "").split(",").map((p) => p.trim());
+    return this.rt.upgrade(client, offered.includes(CHAT_LIVE_PROTOCOL) ? CHAT_LIVE_PROTOCOL : null);
+  }
+
+  /** The client has nothing to say on this socket. */
+  webSocketMessage(_ws: WebSocket, _message: string | ArrayBuffer): void {}
+
+  webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean): void {
+    this.close(ws, code === 1005 || code === 1006 ? 1000 : code);
+  }
+
+  webSocketError(ws: WebSocket, _error: unknown): void {
+    this.close(ws, 1011);
+  }
+
+  private message(): PublicChatMessage {
+    return { ...this.run!.answer, parts: this.parts, tokens: this.run!.tokens };
+  }
+
+  private show(parts: ChatPart[]): void {
+    this.parts = parts;
+    this.broadcast({ type: "message", message: this.message() });
+  }
+
+  private broadcast(message: ChatLiveServerMessage): void {
+    for (const ws of this.state.getWebSockets()) this.send(ws, message);
+  }
+
+  private send(ws: WebSocket, message: ChatLiveServerMessage): void {
+    try {
+      ws.send(JSON.stringify(message));
+    } catch {
+      // Closing; its close handler tidies up.
+    }
+  }
+
+  private close(ws: WebSocket, code = CHAT_LIVE_CLOSE_DONE): void {
+    try {
+      ws.close(code, "done");
+    } catch {
+      // Already closed.
+    }
+  }
+
+  private async load(): Promise<void> {
+    if (this.run !== undefined) return;
+    const run = (await this.state.storage.get<Run>("run")) ?? null;
+    if (this.run !== undefined) return;
+    this.run = run;
+    this.parts = run?.parts ?? [];
+  }
+
+  private log(msg: string, run: Run, error?: string): void {
+    // eslint-disable-next-line no-console -- structured operational line; ids and codes only, never text
+    console.warn(JSON.stringify({ level: "warn", msg, requestId: run.requestId, messageId: chatMessagePublicId(run.answerId), step: run.step, ...(error ? { error } : {}) }));
+  }
+}
+
+/** A Worker's binding that remembers what each request answered: a step's invocations, for the trace. */
+function countingFetcher(target: Fetcher): { fetcher: Fetcher; results: string[] } {
+  const results: string[] = [];
+  const fetcher = {
+    async fetch(input: RequestInfo, init?: RequestInit): Promise<Response> {
+      const at = results.push("pending") - 1;
+      try {
+        const response = await target.fetch(input, init);
+        results[at] = String(response.status);
+        return response;
+      } catch (err) {
+        results[at] = `threw: ${String(err).slice(0, 200)}`;
+        throw err;
+      }
+    },
+  };
+  return { fetcher: fetcher as unknown as Fetcher, results };
+}

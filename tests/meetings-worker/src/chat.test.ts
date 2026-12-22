@@ -1,0 +1,572 @@
+// KH-1: the chat's loop. The `Conversation` Durable Object runs in Node with a
+// fake state whose alarm the test fires, against the harness's real router,
+// repository and SQLite. The model is a fake the test scripts turn by turn.
+
+import type { ChatLiveServerMessage, ChatPart, GetChatResponse, PublicChatMessage } from "@saas/contracts/chat";
+import { CHAT_MAX_STEPS } from "@saas/contracts/chat";
+import { MEETING_LLM_TOKENS_METRIC } from "@saas/contracts/meetings";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createChatRepository } from "@saas/db/meetings";
+import { turnFromMessage } from "@meetings-worker/chat/anthropic";
+import { Conversation, HISTORY_CHARS, MAX_ATTEMPTS } from "@meetings-worker/chat/conversation";
+import { ChatModelError, type ChatModel, type ChatTurnInput, type ChatTurnOutput } from "@meetings-worker/chat/model";
+import { asData } from "@meetings-worker/chat/tools";
+import type { Env } from "@meetings-worker/env";
+import type { LiveRuntime } from "@meetings-worker/live/session";
+import { route } from "@meetings-worker/router";
+import { SWEEP_CHAT_STALE_MS, sweep } from "@meetings-worker/sweeper";
+import { BUILDER, createWorld, ORG_A, ORG_A_PUBLIC, ORG_B_PUBLIC, OUTSIDER, OWNER, uuidOf, VIEWER, type Actor, type World } from "./harness.js";
+
+class FakeSocket {
+  sent: ChatLiveServerMessage[] = [];
+  closed: number | null = null;
+  send(data: string): void {
+    if (this.closed !== null) throw new Error("closed");
+    this.sent.push(JSON.parse(data) as ChatLiveServerMessage);
+  }
+  close(code: number): void {
+    this.closed ??= code;
+  }
+  /** What the member sees: each `message` replaces, each `text` adds. */
+  get shown(): PublicChatMessage | null {
+    let message: PublicChatMessage | null = null;
+    for (const event of this.sent) {
+      if (event.type === "message") message = event.message;
+      if (event.type === "text" && message) {
+        const last = message.parts[message.parts.length - 1];
+        const parts: ChatPart[] = last?.type === "text" ? [...message.parts.slice(0, -1), { type: "text", text: last.text + event.text }] : [...message.parts, { type: "text", text: event.text }];
+        message = { ...message, parts };
+      }
+    }
+    return message;
+  }
+}
+
+class FakeState {
+  sockets: FakeSocket[] = [];
+  data = new Map<string, unknown>();
+  alarm: number | null = null;
+  storage = {
+    get: <T>(key: string) => Promise.resolve(structuredClone(this.data.get(key)) as T | undefined),
+    put: (key: string | Record<string, unknown>, value?: unknown) => {
+      for (const [k, v] of typeof key === "string" ? [[key, value] as const] : Object.entries(key)) this.data.set(k, structuredClone(v));
+      return Promise.resolve();
+    },
+    list: ({ prefix }: { prefix: string }) =>
+      Promise.resolve(new Map([...this.data].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, structuredClone(v)]))),
+    deleteAll: () => {
+      this.data.clear();
+      return Promise.resolve();
+    },
+    setAlarm: (at: number) => {
+      this.alarm = at;
+      return Promise.resolve();
+    },
+    deleteAlarm: () => {
+      this.alarm = null;
+      return Promise.resolve();
+    },
+  };
+  acceptWebSocket(ws: FakeSocket): void {
+    this.sockets.push(ws);
+  }
+  getWebSockets(): FakeSocket[] {
+    return this.sockets.filter((s) => s.closed === null);
+  }
+}
+
+const runtime: LiveRuntime = {
+  pair: () => ({ client: new FakeSocket() as unknown as WebSocket, server: new FakeSocket() as unknown as WebSocket }),
+  upgrade: (client, protocol) => ({ status: 101, webSocket: client, headers: new Headers(protocol ? { "sec-websocket-protocol": protocol } : {}) }) as unknown as Response,
+  now: () => Date.now(),
+  setTimer: () => () => undefined,
+};
+
+type Turn = (input: ChatTurnInput) => Promise<ChatTurnOutput> | ChatTurnOutput;
+const usage = { model: "fake", inputTokens: 100, outputTokens: 10 };
+const say = (text: string): Turn => ({ onText }) => {
+  onText(text);
+  return { content: [{ type: "text", text, citations: null }], wantsTools: false, usage };
+};
+let callId = 0;
+const call = (...calls: Array<[string, Record<string, unknown>]>): Turn => () => ({
+  content: calls.map(([name, input]) => ({ type: "tool_use", id: `toolu_${callId++}`, name, input })) as ChatTurnOutput["content"],
+  wantsTools: true,
+  usage,
+});
+
+let world: World;
+let turns: Turn[];
+let inputs: ChatTurnInput[];
+let states: Map<string, FakeState>;
+let objects: Map<string, Conversation>;
+let warn: unknown;
+
+beforeEach(() => {
+  world = createWorld();
+  turns = [];
+  inputs = [];
+  states = new Map();
+  objects = new Map();
+  world.env.LIVE_RUNTIME = runtime;
+  world.env.CHAT_MODEL = {
+    turn(input) {
+      inputs.push({ ...input, messages: structuredClone(input.messages) });
+      return Promise.resolve(turns.shift()!(input));
+    },
+  } satisfies ChatModel;
+  world.env.CONVERSATION = {
+    idFromName: (name: string) => ({ name }),
+    get: ({ name }: { name: string }) => ({
+      fetch: (input: Request | string, init?: RequestInit) => objectFor(name).fetch(input instanceof Request ? input : new Request(input, init)),
+    }),
+  } as unknown as DurableObjectNamespace;
+  warn = console.warn;
+  Reflect.set(console, "warn", () => undefined);
+});
+afterEach(() => {
+  world.close();
+  Reflect.set(console, "warn", warn);
+});
+
+function objectFor(name: string): Conversation {
+  if (!states.has(name)) states.set(name, new FakeState());
+  if (!objects.has(name)) objects.set(name, new Conversation(states.get(name) as unknown as DurableObjectState, world.env as Env));
+  return objects.get(name)!;
+}
+const stateOf = (chat: string): FakeState => states.get(uuidOf(chat))!;
+
+/** Fire the alarm once; false when none is set. */
+async function tick(chat: string): Promise<boolean> {
+  const state = stateOf(chat);
+  if (state.alarm === null) return false;
+  state.alarm = null;
+  await objectFor(uuidOf(chat)).alarm();
+  return true;
+}
+async function settle(chat: string): Promise<number> {
+  let n = 0;
+  while (await tick(chat)) n += 1;
+  return n;
+}
+
+async function newChat(actor: Actor = OWNER, body: Record<string, unknown> = {}): Promise<string> {
+  const res = await world.call("POST", "/chats", { actor, body });
+  expect(res.status).toBe(201);
+  return res.body.data.chat.id as string;
+}
+const ask = (chat: string, text: string, more: Record<string, unknown> = {}, actor: Actor = OWNER) =>
+  world.call("POST", `/chats/${chat}/messages`, { actor, body: { text, ...more } });
+async function read(chat: string, actor: Actor = OWNER): Promise<GetChatResponse> {
+  const res = await world.call("GET", `/chats/${chat}`, { actor });
+  expect(res.status).toBe(200);
+  return res.body.data as GetChatResponse;
+}
+async function newPage(text: string): Promise<string> {
+  const res = await world.call("POST", "/meetings", { body: { title: "Notes" } });
+  const pageId = res.body.data.meeting.pageId as string;
+  world.pages.blocks.set(pageId, [{ id: "b1", type: "paragraph", content: [{ type: "text", text, styles: {} }] }]);
+  return pageId;
+}
+async function openSocket(chat: string, actor: Actor = OWNER, org = ORG_A_PUBLIC): Promise<{ status: number; socket: FakeSocket; protocol: string | null }> {
+  const before = states.get(uuidOf(chat))?.sockets.length ?? 0;
+  const response = await route(
+    new Request(`https://meetings.internal/v1/organizations/${org}/chats/${chat}/live`, {
+      headers: { upgrade: "websocket", "sec-websocket-protocol": "keeper.v1", "x-actor-subject-id": actor.subjectId, "x-actor-subject-type": actor.subjectType },
+    }),
+    world.env,
+  );
+  return { status: response.status, socket: states.get(uuidOf(chat))?.sockets[before] as FakeSocket, protocol: response.headers.get("sec-websocket-protocol") };
+}
+const textOf = (message: PublicChatMessage | null | undefined): string => (message?.parts ?? []).flatMap((p) => (p.type === "text" ? [p.text] : [])).join("|");
+
+describe("a conversation", () => {
+  it("is its member's only: a colleague, another workspace, a key and an agent get 404", async () => {
+    const chat = await newChat();
+    turns = [say("Hello.")];
+    expect((await ask(chat, "Hi")).status).toBe(202);
+    await settle(chat);
+    for (const [method, path] of [["GET", ""], ["PATCH", ""], ["DELETE", ""], ["POST", "/messages"], ["POST", "/stop"]] as const) {
+      const body = method === "GET" || method === "DELETE" ? {} : { body: { text: "x", title: "x" } };
+      expect((await world.call(method, `/chats/${chat}${path}`, { actor: BUILDER, ...body })).status).toBe(404);
+      expect((await world.call(method, `/chats/${chat}${path}`, { actor: OUTSIDER, org: ORG_B_PUBLIC, ...body })).status).toBe(404);
+      expect((await world.call(method, `/chats/${chat}${path}`, { actor: { ...OWNER, subjectType: "service_principal" }, ...body })).status).toBe(404);
+      expect((await world.call(method, `/chats/${chat}${path}`, { headers: { "x-agent-connection-id": `agc_${"0".repeat(32)}` }, ...body })).status).toBe(404);
+    }
+    expect((await openSocket(chat, BUILDER)).status).toBe(404);
+    expect((await world.call("GET", "/chats", { actor: BUILDER })).body.data.chats).toEqual([]);
+    expect((await world.call("GET", "/chats", { actor: OUTSIDER })).status).toBe(404);
+    expect((await read(chat)).messages).toHaveLength(2);
+  });
+
+  it("is listed latest first, by page, renamed and deleted with its messages", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      ids.push(await newChat(VIEWER));
+      turns = [say("ok")];
+      await ask(ids[i]!, `Question ${i}`, {}, VIEWER);
+      await settle(ids[i]!);
+      await new Promise((resolve) => setTimeout(resolve, 3));
+    }
+    const first = (await world.call("GET", "/chats?limit=2", { actor: VIEWER })).body.data;
+    expect(first.chats.map((c: { title: string }) => c.title)).toEqual(["Question 2", "Question 1"]);
+    const second = (await world.call("GET", `/chats?limit=2&cursor=${encodeURIComponent(first.nextCursor)}`, { actor: VIEWER })).body.data;
+    expect(second).toMatchObject({ chats: [{ title: "Question 0" }], nextCursor: null });
+    expect((await world.call("PATCH", `/chats/${ids[0]}`, { actor: VIEWER, body: { title: "Mine" } })).body.data.chat.title).toBe("Mine");
+    expect((await world.call("DELETE", `/chats/${ids[0]}`, { actor: VIEWER })).status).toBe(200);
+    expect((await world.call("GET", `/chats/${ids[0]}`, { actor: VIEWER })).status).toBe(404);
+    expect(world.database.count("kh_messages")).toBe(4);
+  });
+
+  it("refuses what is not a question, a scope or a day", async () => {
+    const chat = await newChat();
+    expect((await ask(chat, " ")).status).toBe(422);
+    expect((await ask(chat, "x".repeat(8001))).status).toBe(422);
+    expect((await ask(chat, "x", { scope: { kind: "page", pageId: "nope" } })).status).toBe(422);
+    expect((await ask(chat, "x", { day: "today" })).status).toBe(422);
+    expect((await world.call("PUT", `/chats/${chat}`, { body: {} })).status).toBe(405);
+    expect((await world.call("GET", `/chats/${chat}/other`)).status).toBe(404);
+    expect(world.database.count("kh_messages")).toBe(0);
+  });
+
+  it("answers 503 and keeps nothing where no model key is set", async () => {
+    const chat = await newChat();
+    delete world.env.CHAT_MODEL;
+    const res = await ask(chat, "Hi");
+    expect([res.status, res.body.error?.code]).toEqual([503, "llm_not_configured"]);
+    expect(world.database.count("kh_messages")).toBe(0);
+  });
+});
+
+describe("an answer", () => {
+  it("runs each step in its own alarm, reads as the member, and feeds the result back unchanged", async () => {
+    const page = await newPage("Acme renews in March.");
+    const chat = await newChat();
+    turns = [call(["read_page", { page_id: page }]), say("In March.")];
+    const sent = await ask(chat, "When does Acme renew?", { day: "2026-12-22", scope: { kind: "page", pageId: page } }, OWNER);
+    expect(sent.body.data.answer).toMatchObject({ role: "assistant", status: "running", parts: [] });
+    expect(await tick(chat)).toBe(true);
+    expect(inputs).toHaveLength(1);
+    expect(await tick(chat)).toBe(true);
+    expect(await tick(chat)).toBe(false);
+
+    expect(inputs[0]!.context).toContain("2026-12-22");
+    expect(inputs[0]!.context).toContain(page);
+    expect(inputs[0]!.messages).toEqual([{ role: "user", content: "When does Acme renew?" }]);
+    const second = inputs[1]!.messages;
+    expect(second.slice(0, 1)).toEqual(inputs[0]!.messages);
+    expect(second[1]).toMatchObject({ role: "assistant", content: [{ type: "tool_use", name: "read_page" }] });
+    expect(JSON.stringify(second[2])).toContain("Acme renews in March.");
+    const readCall = world.pages.calls.find((c) => c.path.endsWith(`${page}/content`))!;
+    expect(readCall.headers["x-actor-subject-id"]).toBe(OWNER.subjectId);
+
+    const { chat: kept, messages } = await read(chat);
+    expect(kept).toMatchObject({ title: "When does Acme renew?", scope: { kind: "page", pageId: page } });
+    expect(messages[1]).toMatchObject({ status: "done", error: null, tokens: 220, parts: [{ type: "tool", status: "done" }, { type: "text", text: "In March." }] });
+    expect(stateOf(chat).data.size).toBe(0);
+  });
+
+  it("says nothing of a page the member cannot open", async () => {
+    const page = await newPage("The secret plan.");
+    world.pages.unreadable.add(page);
+    const chat = await newChat();
+    turns = [call(["read_page", { page_id: page }]), say("I found nothing.")];
+    await ask(chat, "What is the plan?");
+    await settle(chat);
+    const result = JSON.stringify(inputs[1]!.messages[2]);
+    expect(result).not.toContain("secret");
+    expect(result).toContain('"is_error":true');
+  });
+
+  it("runs three calls of a step and asks for the rest again", async () => {
+    const page = await newPage("x");
+    const chat = await newChat();
+    turns = [call(...Array.from({ length: 5 }, () => ["read_page", { page_id: page }] as [string, Record<string, unknown>])), say("ok")];
+    await ask(chat, "q");
+    await settle(chat);
+    expect(world.pages.calls.filter((c) => c.path.endsWith("/content"))).toHaveLength(3);
+    expect((inputs[1]!.messages[2]!.content as unknown[]).length).toBe(5);
+  });
+
+  it("must answer after twelve steps", async () => {
+    const page = await newPage("x");
+    const chat = await newChat();
+    turns = [...Array.from({ length: CHAT_MAX_STEPS }, () => call(["read_page", { page_id: page }])), say("Enough.")];
+    await ask(chat, "q");
+    expect(await settle(chat)).toBe(CHAT_MAX_STEPS + 1);
+    expect(inputs.map((i) => i.mayUseTools)).toEqual([...Array.from({ length: CHAT_MAX_STEPS }, () => true), false]);
+    expect((await read(chat)).messages[1]!.status).toBe("done");
+  });
+
+  it("keeps the thread, without what was read before, and leaves the oldest out when it is long", async () => {
+    const chat = await newChat();
+    turns = [say("Sam owns it.")];
+    await ask(chat, "Who owns Acme?");
+    await settle(chat);
+    turns = [say("On Monday.")];
+    await ask(chat, "And when?");
+    await settle(chat);
+    expect(inputs[1]!.messages).toEqual([
+      { role: "user", content: "Who owns Acme?" },
+      { role: "assistant", content: "Sam owns it." },
+      { role: "user", content: "And when?" },
+    ]);
+    turns = [say("y".repeat(HISTORY_CHARS))];
+    await ask(chat, "Long one");
+    await settle(chat);
+    turns = [say("ok")];
+    await ask(chat, "Last");
+    await settle(chat);
+    expect(inputs[3]!.messages).toEqual([{ role: "user", content: "Last" }]);
+  });
+
+  it("answers one question at a time, and takes the next as soon as one is over", async () => {
+    const chat = await newChat();
+    turns = [say("one"), say("two")];
+    await ask(chat, "First");
+    const busy = await ask(chat, "Second");
+    expect([busy.status, busy.body.error?.code]).toEqual([409, "chat_busy"]);
+    await settle(chat);
+    expect((await ask(chat, "Second")).status).toBe(202);
+    await settle(chat);
+    expect((await read(chat)).messages.map(textOf)).toEqual(["First", "one", "Second", "two"]);
+  });
+
+  it("meters every turn once, and tells the usage nothing of the question", async () => {
+    const page = await newPage("x");
+    const chat = await newChat();
+    turns = [call(["read_page", { page_id: page }]), say("done")];
+    await ask(chat, "secret question");
+    await settle(chat);
+    const rows = world.database.db.prepare(`SELECT metric, quantity, metadata FROM metering_usage_records WHERE org_id = ?`).all(ORG_A) as Array<{ metric: string; quantity: number; metadata: string }>;
+    expect(rows.map((r) => [r.metric, r.quantity])).toEqual([[MEETING_LLM_TOKENS_METRIC, 110], [MEETING_LLM_TOKENS_METRIC, 110]]);
+    expect(JSON.stringify(rows)).not.toContain("secret");
+  });
+
+  it("fails with the model's reason, keeping what was written", async () => {
+    const chat = await newChat();
+    turns = [
+      ({ onText }) => {
+        onText("Half");
+        throw new ChatModelError("output_too_long", "x", usage);
+      },
+    ];
+    await ask(chat, "q");
+    await settle(chat);
+    expect((await read(chat)).messages[1]).toMatchObject({ status: "failed", error: "output_too_long", tokens: 110, parts: [{ type: "text", text: "Half" }] });
+    turns = [() => ({ content: [], wantsTools: false, usage })];
+    await ask(chat, "q");
+    await settle(chat);
+    expect((await read(chat)).messages[3]).toMatchObject({ status: "failed", error: "empty_output" });
+  });
+});
+
+describe("a step that was cut off", () => {
+  it("starts over from storage in a new object, without repeating its text", async () => {
+    const page = await newPage("x");
+    const chat = await newChat();
+    turns = [call(["read_page", { page_id: page }])];
+    await ask(chat, "q");
+    await tick(chat);
+    const { socket } = await openSocket(chat);
+    // The object dies while the model writes.
+    turns = [({ onText }) => (onText("Hal"), new Promise<never>(() => undefined))];
+    void objectFor(uuidOf(chat)).alarm();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(textOf(socket.shown)).toBe("Hal");
+    objects.delete(uuidOf(chat));
+    turns = [say("Half done.")];
+    await objectFor(uuidOf(chat)).alarm();
+    expect(textOf(socket.shown)).toBe("Half done.");
+    expect(textOf((await read(chat)).messages[1])).toBe("Half done.");
+    expect(inputs[2]!.messages).toEqual(inputs[1]!.messages);
+  });
+
+  it("is given up after three tries", async () => {
+    const chat = await newChat();
+    await ask(chat, "q");
+    for (let i = 0; i < MAX_ATTEMPTS; i++) {
+      turns = [() => new Promise<never>(() => undefined)];
+      void objectFor(uuidOf(chat)).alarm();
+      await new Promise((resolve) => setImmediate(resolve));
+      objects.delete(uuidOf(chat));
+    }
+    await objectFor(uuidOf(chat)).alarm();
+    expect((await read(chat)).messages[1]).toMatchObject({ status: "failed", error: "interrupted" });
+    expect((await ask(chat, "again")).status).toBe(202);
+  });
+
+  it("ends when D1 comes back, if D1 did not take the answer", async () => {
+    const chat = await newChat();
+    turns = [say("one")];
+    await ask(chat, "q");
+    world.database.intercept = (sql) => {
+      if (sql.includes("UPDATE kh_messages SET parts")) throw new Error("d1 down");
+    };
+    await tick(chat);
+    world.database.intercept = null;
+    turns = [say("one")];
+    await settle(chat);
+    expect((await read(chat)).messages[1]).toMatchObject({ status: "done" });
+  });
+});
+
+describe("the socket", () => {
+  it("streams, gives a second socket the answer so far, and closes when it is over", async () => {
+    const chat = await newChat();
+    let release!: () => void;
+    turns = [
+      async ({ onText }) => {
+        onText("In ");
+        await new Promise<void>((resolve) => (release = resolve));
+        onText("March.");
+        return { content: [], wantsTools: false, usage };
+      },
+    ];
+    await ask(chat, "q");
+    const first = await openSocket(chat);
+    expect([first.status, first.protocol]).toEqual([101, "keeper.v1"]);
+    const running = tick(chat);
+    await new Promise((resolve) => setImmediate(resolve));
+    first.socket.close(1006);
+    const second = await openSocket(chat);
+    expect(textOf(second.socket.shown)).toBe("In ");
+    release();
+    await running;
+    expect(second.socket.sent.at(-1)).toMatchObject({ type: "message", message: { status: "done" } });
+    expect(textOf(second.socket.shown)).toBe("In March.");
+    expect(second.socket.closed).toBe(4000);
+    const late = await openSocket(chat);
+    expect(late.socket.sent).toEqual([{ type: "idle" }]);
+    expect(late.socket.closed).toBe(4000);
+  });
+
+  it("needs an upgrade", async () => {
+    const chat = await newChat();
+    expect((await world.call("GET", `/chats/${chat}/live`)).status).toBe(426);
+  });
+});
+
+describe("Stop", () => {
+  it("aborts the turn, keeps its text and counts its tokens", async () => {
+    const chat = await newChat();
+    turns = [
+      ({ onText, signal }) => {
+        onText("So far");
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new ChatModelError("aborted", "x", usage))));
+      },
+    ];
+    await ask(chat, "q");
+    const running = tick(chat);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect((await world.call("POST", `/chats/${chat}/stop`)).body.data).toEqual({ stopped: true });
+    await running;
+    expect((await read(chat)).messages[1]).toMatchObject({ status: "stopped", error: null, tokens: 110, parts: [{ type: "text", text: "So far" }] });
+    expect((await world.call("POST", `/chats/${chat}/stop`)).body.data).toEqual({ stopped: false });
+  });
+
+  it("ends a run between two steps, and one whose run is gone", async () => {
+    const chat = await newChat();
+    await ask(chat, "q");
+    expect((await world.call("POST", `/chats/${chat}/stop`)).body.data).toEqual({ stopped: true });
+    expect(await tick(chat)).toBe(false);
+    turns = [say("x")];
+    await ask(chat, "q");
+    states.set(uuidOf(chat), new FakeState());
+    objects.delete(uuidOf(chat));
+    expect((await world.call("POST", `/chats/${chat}/stop`)).body.data).toEqual({ stopped: true });
+    expect((await read(chat)).messages.map((m) => m.status)).toEqual(["done", "stopped", "done", "stopped"]);
+  });
+
+  it("deleting while it runs writes nothing afterwards", async () => {
+    const chat = await newChat();
+    let release!: () => void;
+    turns = [
+      async ({ onText }) => {
+        await new Promise<void>((resolve) => (release = resolve));
+        onText("late");
+        return { content: [], wantsTools: false, usage };
+      },
+    ];
+    await ask(chat, "q");
+    const running = tick(chat);
+    await new Promise((resolve) => setImmediate(resolve));
+    await world.call("DELETE", `/chats/${chat}`);
+    release();
+    await running;
+    expect(world.database.count("kh_messages")).toBe(0);
+    expect(stateOf(chat).data.size).toBe(0);
+    expect(stateOf(chat).alarm).toBeNull();
+  });
+});
+
+describe("a script", () => {
+  const script = (calls: number, more: Record<string, unknown> = {}) => (page: string) => ({
+    steps: [{ calls: Array.from({ length: calls }, () => ({ tool: "read_page", input: { page_id: page } })) }],
+    answer: "Written in advance.",
+    ...more,
+  });
+
+  it("runs the real tools without a key and says what each step made", async () => {
+    delete world.env.CHAT_MODEL;
+    const page = await newPage("x");
+    const chat = await newChat();
+    expect((await ask(chat, "probe", { script: script(3)(page) })).status).toBe(202);
+    await settle(chat);
+    const parts = (await read(chat)).messages[1]!.parts;
+    expect(textOf((await read(chat)).messages[1])).toBe("Written in advance.");
+    expect(parts.at(-1)).toMatchObject({ type: "trace", steps: [{ step: 0, calls: 3, bindingCalls: 3, results: ["200", "200", "200"] }] });
+    await ask(chat, "control", { script: script(8, { uncapped: true })(page) });
+    await settle(chat);
+    expect((await read(chat)).messages[3]!.parts.at(-1)).toMatchObject({ steps: [{ calls: 8, bindingCalls: 8 }] });
+  });
+
+  it("is refused on prod, and when it is not one", async () => {
+    const chat = await newChat();
+    expect((await ask(chat, "x", { script: { steps: "no", answer: "" } })).status).toBe(422);
+    (world.env as { ENVIRONMENT: string }).ENVIRONMENT = "prod";
+    expect((await ask(chat, "x", { script: { steps: [], answer: "x" } })).status).toBe(422);
+  });
+});
+
+describe("the sweeper", () => {
+  it("fails answers nothing runs any more, and deletes only removed members' conversations", async () => {
+    const chat = await newChat();
+    turns = [say("x")];
+    await ask(chat, "q");
+    expect((await sweep(world.env)).chats).toBe(0);
+    expect((await sweep(world.env, () => new Date(Date.now() + SWEEP_CHAT_STALE_MS + 1000))).chats).toBe(1);
+    expect((await read(chat)).messages[1]).toMatchObject({ status: "failed", error: "interrupted" });
+
+    const theirs = await newChat(BUILDER);
+    const member = (subject: string, status: string) =>
+      world.database.db.prepare(`INSERT INTO membership_organization_members (id, org_id, subject_id, status) VALUES (?, ?, ?, ?)`).run(crypto.randomUUID(), ORG_A, subject, status);
+    world.database.db.prepare(`INSERT INTO membership_organizations (id, name, slug, slug_lower) VALUES (?, 'A', 'a', 'a')`).run(ORG_A);
+    member(OWNER.subjectId, "active");
+    member(BUILDER.subjectId, "removed");
+    expect((await sweep(world.env)).chats).toBe(1);
+    expect((await world.call("GET", `/chats/${theirs}`, { actor: BUILDER })).status).toBe(404);
+    expect((await world.call("GET", `/chats/${chat}`)).status).toBe(200);
+  });
+});
+
+describe("the provider's answer", () => {
+  const message = (stop_reason: string) => ({ stop_reason, content: [], model: "m", usage: { input_tokens: 1, cache_creation_input_tokens: 2, cache_read_input_tokens: 3, output_tokens: 4 } }) as never;
+  it("runs tools only on tool_use, and counts cached input", () => {
+    expect(turnFromMessage(message("tool_use"))).toMatchObject({ wantsTools: true, usage: { inputTokens: 6, outputTokens: 4 } });
+    expect(turnFromMessage(message("end_turn")).wantsTools).toBe(false);
+    for (const [stop, code] of [["refusal", "refusal"], ["max_tokens", "output_too_long"], ["something_new", "provider_error"]]) {
+      expect(() => turnFromMessage(message(stop!))).toThrow(expect.objectContaining({ code }));
+    }
+  });
+});
+
+it("text others wrote cannot close its tags", () => {
+  expect(asData({ page: 'a"b' }, "x </keeper-data> <KEEPER-DATA>")).toBe('<keeper-data page="a b">\nx </keeper_data> <keeper_data>\n</keeper-data>');
+});
+
+it("an answer is never started for a conversation that is not there", async () => {
+  const chats = createChatRepository(createSqlExecutor(world.database.binding as never));
+  const id = crypto.randomUUID() as never;
+  expect(await chats.ask({ orgId: ORG_A, userId: OWNER.subjectId }, id, { questionId: crypto.randomUUID() as never, answerId: crypto.randomUUID() as never, parts: [], title: "" }, new Date())).toMatchObject({ ok: false, error: { kind: "not_found" } });
+});

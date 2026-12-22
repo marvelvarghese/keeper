@@ -1,4 +1,5 @@
 import { handleAskMeetings } from "./handlers/ask.js";
+import { routeChats } from "./handlers/chat.js";
 import { handleDay } from "./handlers/day.js";
 import { handleCreateTodo, handleDeleteTodo, handleListTodos, handleUpdateTodo } from "./handlers/todos.js";
 import { handleGetPrefs, handlePutEventPrefs, handleUpdatePrefs } from "./handlers/prefs.js";
@@ -33,7 +34,7 @@ import { generateRequestId, parseMeetingPublicId, parseOrgPublicId, parseTodoPub
 // routable (workers_dev is false in stage and prod), so it trusts those headers.
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-questions|todos|day)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-questions|todos|day|chats)(?:\/(.*))?$/;
 
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type MeetingHandler = (ctx: RouteContext, meetingId: Uuid, rest: string[]) => Promise<Response>;
@@ -201,6 +202,15 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
       return notFound(requestId, url.pathname);
     }
     if (scoped[2] === "meeting-prefs") return await routePrefs(request, env, scoped[1]!, segments, requestId, ctx);
+    if (scoped[2] === "chats") {
+      // KH-1: a member's conversations. Never an agent's: a 404.
+      const own = resolveActor(request);
+      if (!own) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const ownOrg = parseOrgPublicId(scoped[1]!);
+      if (!ownOrg || request.headers.get("x-agent-connection-id")) return notFoundResponse(requestId);
+      const waitUntil = (promise: Promise<unknown>): void => (ctx ? ctx.waitUntil(promise) : void promise);
+      return await routeChats({ request, env, requestId, actor: own, orgId: ownOrg, orgPublicId: scoped[1]!, waitUntil }, segments);
+    }
     if (scoped[2] === "todos") return await routeTodos(request, env, scoped[1]!, segments, requestId, ctx);
     if (scoped[2] === "day" || scoped[2] === "meeting-questions") {
       // KG-28: the member's own day. KG-17: their question across meetings.

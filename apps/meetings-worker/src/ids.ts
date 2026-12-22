@@ -40,6 +40,23 @@ export function parseTodoPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "todo");
 }
 
+/** KH-1: a conversation's public id: `chat_<32 hex>`. */
+export function chatPublicId(uuid: string): string {
+  return `chat_${uuidToHex(uuid)}`;
+}
+
+const CHAT_PUBLIC_ID_RE = /^chat_[0-9a-f]{32}$/;
+
+export function parseChatPublicId(publicId: string): Uuid | null {
+  if (!CHAT_PUBLIC_ID_RE.test(publicId)) return null;
+  return uuidFromPublicId(publicId, "chat");
+}
+
+/** KH-1: a chat message's public id: `msg_<32 hex>`. */
+export function chatMessagePublicId(uuid: string): string {
+  return `msg_${uuidToHex(uuid)}`;
+}
+
 /** An Enhance run's public id: `enh_<32 hex>`. */
 export function enhanceRunPublicId(uuid: string): string {
   return `enh_${uuidToHex(uuid)}`;
