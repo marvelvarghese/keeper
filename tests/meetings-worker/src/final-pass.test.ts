@@ -144,7 +144,7 @@ describe("the final pass", () => {
 
     expect(await pass(meeting)).toBe("separated");
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ diarize: true, detect_language: true });
+    expect(asked[0]).toMatchObject({ diarize: true });
     expect(readPackets(asked[0]!.bytes as Uint8Array, 60_000).packets.map((p) => p.atMs)).toEqual([0, 20, 30_000, 30_020]);
     const { segments, speakers } = await read(meeting);
     expect(segments.map((s) => `${s.speaker} ${s.text}`)).toEqual(["s1 Hello all.", "s2 Good morning.", "s1 Shall we?"]);
@@ -190,6 +190,27 @@ describe("the final pass", () => {
     expect(asked).toHaveLength(times);
     expect(await read(meeting)).toEqual(before);
     expect([world.audio.objects.size, waiting()]).toEqual([0, 0]);
+  });
+
+  it("asks the English model when all that is sampled is English, and only then", async () => {
+    const transcribe = world.transcriber.transcribe.bind(world.transcriber);
+    const speak = (languages: Array<string | null>) => {
+      let n = 0;
+      world.transcriber.transcribe = async (audio, opts) => {
+        const language = languages[n++ % languages.length]!;
+        return language === null ? { segments: [], language: "nn" } : { ...(await transcribe(audio, opts)), language };
+      };
+    };
+    for (const [languages, english] of [[["en"], true], [["en", null], true], [["en", "es"], false], [[null], false]] as const) {
+      const meeting = await record();
+      speak([...languages]);
+      asked = [];
+      await pass(meeting);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]!.detect_language).toBe(english ? undefined : true);
+      expect(asked[0]).not.toHaveProperty("language");
+      world.transcriber.transcribe = transcribe;
+    }
   });
 
   it("does not take a transcript that stops long before the recording does", async () => {
