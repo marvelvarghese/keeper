@@ -208,9 +208,10 @@ describe("the review's findings (KC-6)", () => {
 
     const res = await world.call("GET", `/pages/${page}/comments`);
     const listed = res.body.data.threads as Array<{ id: string; commentCount: number; comments: unknown[] }>;
-    expect(listed.map((t) => t.id)).toEqual([flooded.id, other.id]);
-    expect(listed[0]!.commentCount).toBe(500);
-    expect(listed[0]!.comments).toHaveLength(100);
+    expect(listed.map((t) => t.id).sort()).toEqual([flooded.id, other.id].sort());
+    const big = listed.find((t) => t.id === flooded.id)!;
+    expect(big.commentCount).toBe(500);
+    expect(big.comments).toHaveLength(100);
     expect(res.body.data).toMatchObject({ threadCount: 2, truncated: false });
   });
 

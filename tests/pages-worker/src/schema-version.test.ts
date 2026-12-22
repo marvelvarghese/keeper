@@ -41,15 +41,34 @@ function save(tab: Tab, page: string, schemaVersion?: unknown) {
 }
 
 describe("the document's schema version (KB-1)", () => {
-  it("a new page is version 1, and a save from the current app keeps it there", async () => {
-    expect(BLOCKS_SCHEMA_VERSION).toBe(1);
+  it("a new page is version 1 (its content needs no more), and a save from the current app raises it to the app's", async () => {
+    // 2 since KC-8 (the mention inline type).
+    expect(BLOCKS_SCHEMA_VERSION).toBe(2);
     const page = await createPage();
     const { tab, schemaVersion } = await open(page);
     expect(schemaVersion).toBe(1);
 
     tab.type(0, "hello");
     expect((await save(tab, page, BLOCKS_SCHEMA_VERSION)).status).toBe(200);
+    expect((await open(page)).schemaVersion).toBe(BLOCKS_SCHEMA_VERSION);
+  });
+
+  it("KC-8: a server write records only what its content needs: 1, or 2 once a block mentions someone", async () => {
+    const page = await createPage();
+    const plain = await world.call("POST", `/pages/${page}/blocks`, {
+      actor: OWNER,
+      body: { blocks: [{ type: "paragraph", content: "plain" }] },
+    });
+    expect(plain.status).toBe(201);
     expect((await open(page)).schemaVersion).toBe(1);
+    const { tab } = await open(page);
+    await tab.append({ type: "paragraph", content: [{ type: "mention", props: { userId: "usr_22222222222222222222222222222222" } }] } as never);
+    expect((await save(tab, page, 1)).status).toBe(200);
+    // A version-1 app could not have made it, but whoever did: the page now needs 2.
+    expect((await open(page)).schemaVersion).toBe(2);
+    const { tab: old } = await open(page);
+    old.type(0, "x");
+    expect((await save(old, page, 1)).status).toBe(409);
   });
 
   it("rises to the writer's version and never goes down", async () => {
@@ -60,8 +79,8 @@ describe("the document's schema version (KB-1)", () => {
     expect((await save(tab, page, 3)).status).toBe(200);
     expect((await open(page)).schemaVersion).toBe(3);
 
-    // A server-built write (an agent's append) stamps pages-worker's own
-    // version, 1 here, which does not lower the page's.
+    // A server-built write (an agent's append) stamps what its content needs,
+    // 1 here, which does not lower the page's.
     const appended = await world.call("POST", `/pages/${page}/blocks`, {
       actor: OWNER,
       body: { blocks: [{ type: "paragraph", content: "from an agent" }] },

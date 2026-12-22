@@ -10,6 +10,7 @@ import {
   BOOKMARK_BLOCK_CONFIG,
   CALLOUT_BLOCK_CONFIG,
   CODE_BLOCK_DEFAULT_LANGUAGE,
+  MENTION_INLINE_CONFIG,
   PAGE_LINK_INLINE_CONFIG,
   assertKeeperSchema,
   type KeeperCustomBlockType,
@@ -25,6 +26,7 @@ import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
+import { useMembers } from "@/lib/use-members";
 import { withMermaidPreview } from "./mermaid-preview";
 
 function safeHost(rawUrl: string): string {
@@ -204,6 +206,29 @@ const PageLinkInline = createReactInlineContentSpec(PAGE_LINK_INLINE_CONFIG, {
   },
 });
 
+/**
+ * A person mentioned in the page (KC-8): "@Name" in the accent colour, named
+ * from the workspace's members; someone no longer in it reads "@someone".
+ */
+const MentionInline = createReactInlineContentSpec(MENTION_INLINE_CONFIG, {
+  render: function MentionRender({ inlineContent }) {
+    const userId = inlineContent.props.userId;
+    const { workspace } = useFrame();
+    const members = useMembers(workspace.id);
+    const member = (members.data ?? []).find((m) => m.subjectId === userId);
+    const name = member ? member.displayName?.trim() || member.email || "someone" : "someone";
+    return (
+      <span
+        contentEditable={false}
+        data-mention-user-id={userId}
+        className="rounded-[4px] px-0.5 font-medium text-accent-foreground"
+      >
+        @{name}
+      </span>
+    );
+  },
+});
+
 // The browser editor's schema: BlockNote's defaults plus the types declared
 // in `@saas/blocks/schema`, built from the same configs as pages-worker's
 // server editor (`@saas/blocks/server`). One spec per declared custom type (a
@@ -222,6 +247,7 @@ const customBlockSpecs = {
 } satisfies Record<KeeperCustomBlockType | "codeBlock", unknown>;
 
 const customInlineContentSpecs = {
+  mention: MentionInline,
   pageLink: PageLinkInline,
 } satisfies Record<KeeperCustomInlineType, unknown>;
 

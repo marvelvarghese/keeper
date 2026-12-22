@@ -40,6 +40,16 @@ export function inlineText(content: unknown): string {
 
 /** Collect `pageLink` inline node pageIds referenced inside a block's content. */
 export function extractPageLinks(content: unknown): string[] {
+  return extractInlineProps(content, "pageLink", "pageId");
+}
+
+/** Collect the people a block's content mentions (`mention` inline nodes' userIds, KC-8). */
+export function extractMentions(content: unknown): string[] {
+  return extractInlineProps(content, "mention", "userId");
+}
+
+/** The distinct, non-empty `prop` of every `type` inline node in a block's content, in order. */
+function extractInlineProps(content: unknown, type: string, prop: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
 
@@ -50,11 +60,11 @@ export function extractPageLinks(content: unknown): string[] {
     }
     if (!isRecord(node)) return;
 
-    if (node.type === "pageLink" && isRecord(node.props)) {
-      const pageId = node.props.pageId;
-      if (typeof pageId === "string" && pageId.length > 0 && !seen.has(pageId)) {
-        seen.add(pageId);
-        out.push(pageId);
+    if (node.type === type && isRecord(node.props)) {
+      const value = node.props[prop];
+      if (typeof value === "string" && value.length > 0 && !seen.has(value)) {
+        seen.add(value);
+        out.push(value);
       }
       return;
     }
@@ -106,6 +116,10 @@ export function projectBlocks(document: unknown): BlockRow[] {
       const pageLinks = extractPageLinks(block.content);
       if (pageLinks.length > 0) {
         baseProps.pageLinks = pageLinks;
+      }
+      const mentions = extractMentions(block.content);
+      if (mentions.length > 0) {
+        baseProps.mentions = mentions;
       }
 
       rows.push({

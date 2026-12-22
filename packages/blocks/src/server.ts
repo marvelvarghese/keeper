@@ -8,6 +8,7 @@ import {
   BOOKMARK_BLOCK_CONFIG,
   CALLOUT_BLOCK_CONFIG,
   CODE_BLOCK_DEFAULT_LANGUAGE,
+  MENTION_INLINE_CONFIG,
   PAGE_LINK_INLINE_CONFIG,
   assertKeeperSchema,
   type KeeperCustomBlockType,
@@ -30,6 +31,10 @@ const pageLinkServerSpec = createInlineContentSpec(PAGE_LINK_INLINE_CONFIG, {
   render: stubRender,
 });
 
+const mentionServerSpec = createInlineContentSpec(MENTION_INLINE_CONFIG, {
+  render: stubRender,
+});
+
 // One spec per declared custom type: a missing or extra key fails typecheck.
 const customBlockSpecs = {
   callout: calloutServerSpec(),
@@ -37,6 +42,7 @@ const customBlockSpecs = {
 } satisfies Record<KeeperCustomBlockType, unknown>;
 
 const customInlineSpecs = {
+  mention: mentionServerSpec,
   pageLink: pageLinkServerSpec,
 } satisfies Record<KeeperCustomInlineType, unknown>;
 

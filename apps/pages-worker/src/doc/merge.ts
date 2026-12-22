@@ -139,6 +139,18 @@ export interface MergeOptions {
   versionReason?: "restore" | undefined;
 }
 
+/**
+ * The lowest editor schema version that can hold this content without loss
+ * (KC-8): 2 once a block mentions a person (the `mention` inline type), else
+ * 1. A write that names no version of its own (an agent, Enhance, a restore,
+ * the seed) records this, so a page rises to version 2 only when it holds
+ * something a version-1 app would delete; an app's own save records the app's
+ * version, as KB-1 decided.
+ */
+export function requiredSchemaVersion(blocks: readonly BlockRow[]): number {
+  return blocks.some((b) => Array.isArray(b.props?.mentions) && b.props.mentions.length > 0) ? 2 : 1;
+}
+
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -307,7 +319,7 @@ export async function mergeUpdate(
       actorType: effectiveType,
       now,
       version,
-      schemaVersion: input.clientSchemaVersion ?? BLOCKS_SCHEMA_VERSION,
+      schemaVersion: Math.max(input.clientSchemaVersion ?? 1, requiredSchemaVersion(blocks)),
     });
     if (saved.ok) {
       // A version with no `unlessNewerThan` is always inserted with the batch.
@@ -428,7 +440,8 @@ export async function ensureSeeded(
       actorType: input.actor.agentConnectionId ? "agent" : input.actor.subjectType,
       now: clock(),
       version: null,
-      schemaVersion: BLOCKS_SCHEMA_VERSION,
+      // The seed is one empty paragraph: any version reads it.
+      schemaVersion: requiredSchemaVersion(blocks),
     });
     if (saved.ok) return { ok: true, value: { seq: saved.value.seq } };
     if (saved.error.kind !== "conflict") return { ok: false, error: "internal" };

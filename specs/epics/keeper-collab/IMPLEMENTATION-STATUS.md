@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KC1 — the live room | KC-1, KC-2, KC-3 merged; the two-browser check on stage is still to do | #108, #109, #110 |
 | KC2 — history | KC-4, KC-5 merged; the restore-and-back check on stage is still to do | #111, #112 |
-| KC3 — comments and mentions | KC-6 merged; KC-7 in review (comments in the page) | #113 |
+| KC3 — comments and mentions | KC-6, KC-7 merged; KC-8 (mentions) in review; the two-member check on stage is still to do | #113, #114 |
 | KC4 — inbox, email and agent tools | | |
 
 ## KC-1 — as built
@@ -143,6 +143,19 @@ Noted, not changed: any commenter can resolve or reopen any thread (design
   "Show in page" scrolls to the block and opens its popover.
 - `lib/comments.ts` (counts, order, mention rendering), `lib/use-comments.ts`
   (one query per page, refreshed every 30 s and on focus).
+
+## KC-8 — as built
+
+- `@saas/blocks`: the `mention` inline type (`{ userId }`, no content) in
+  the declaration and both editors; `BLOCKS_SCHEMA_VERSION` 2, pinned by
+  `fixtures/schema-shape-v2.json`.
+- The projection records each block's mentioned people (`props.mentions`)
+  beside its page links; migration `340_pages_mentions` (`kp_mentions`) is
+  rebuilt from them in the merge's batch, and a purge deletes a page's
+  mentions and comments with it.
+- `@` in the editor offers members, then pages by title (SDK
+  `pages.searchTitles`); a person is "@Name" in the accent colour. `@` in a
+  comment field (`MentionTextarea`) writes `@[usr_…]` / `@[pg_…]`.
 
 ## Departures from the design
 

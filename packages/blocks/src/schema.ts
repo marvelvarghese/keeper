@@ -24,7 +24,9 @@
  * stands for (`tests/pages-worker/src/fixtures/schema-shape-v<N>.json`, from
  * `schemaShape`), so a shape change without a bump fails it.
  */
-export const BLOCKS_SCHEMA_VERSION = 1;
+export const BLOCKS_SCHEMA_VERSION = 2;
+
+// Version history: 1 — KB-1's schema. 2 — the `mention` inline type (KC-8).
 
 /** The language a new code block starts in, in both editors (BlockNote's default is "text"). */
 export const CODE_BLOCK_DEFAULT_LANGUAGE = "javascript";
@@ -59,6 +61,18 @@ export const PAGE_LINK_INLINE_CONFIG = {
 } as const;
 
 /**
+ * A person mentioned in a page (keeper-collab KC-8): `@Name` in the text, the
+ * member's public id in `userId`. A page mention is a `pageLink`.
+ */
+export const MENTION_INLINE_CONFIG = {
+  type: "mention",
+  propSchema: {
+    userId: { default: "" },
+  },
+  content: "none",
+} as const;
+
+/**
  * Keeper's own block types, keyed by type. Each editor registers exactly
  * these on top of BlockNote's defaults (with its own render).
  */
@@ -69,6 +83,7 @@ export const KEEPER_CUSTOM_BLOCK_CONFIGS = {
 
 /** Keeper's own inline content types, keyed by type. */
 export const KEEPER_CUSTOM_INLINE_CONFIGS = {
+  mention: MENTION_INLINE_CONFIG,
   pageLink: PAGE_LINK_INLINE_CONFIG,
 } as const;
 
@@ -103,7 +118,7 @@ export const KEEPER_BLOCK_TYPES = [
 export type KeeperBlockType = (typeof KEEPER_BLOCK_TYPES)[number];
 
 /** Every inline content type a Keeper page may hold (sorted). */
-export const KEEPER_INLINE_TYPES = ["link", "pageLink", "text"] as const;
+export const KEEPER_INLINE_TYPES = ["link", "mention", "pageLink", "text"] as const;
 
 export type KeeperInlineType = (typeof KEEPER_INLINE_TYPES)[number];
 

@@ -309,5 +309,14 @@ export const manifest: MigrationManifest = {
       description:
         "Comments on a page's blocks, in threads (kp_comments: the thread's first comment carries resolved_at; a deleted comment keeps its row) (keeper-collab KC-6)",
     },
+    {
+      id: "340_pages_mentions",
+      context: "pages",
+      path: "340_pages_mentions/up.sql",
+      checksum:
+        "7089f566ead90f6f9301f0d1a59f58cee785427cacbc04b94c99f7eb1ac4ee70",
+      description:
+        "Who and what each block mentions (kp_mentions: people from the mention inline type, pages from pageLink), rebuilt with kp_blocks on every merge (keeper-collab KC-8)",
+    },
   ],
 };

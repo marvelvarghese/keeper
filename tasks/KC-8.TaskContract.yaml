@@ -16,6 +16,8 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KC-8.TaskContract.yaml
+    - default/keeper/sdk
+    - specs/epics/keeper-collab/**
   doneWhen:
     - a mention inline type is in packages/blocks and both schemas; a projection test keeps it and the schema test passes
     - a new migration creates kp_mentions, rebuilt in the merge batch for user mentions and page links

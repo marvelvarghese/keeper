@@ -476,6 +476,20 @@ export class PagesClient {
     );
   }
 
+  /**
+   * GET /v1/organizations/:orgId/pages?q= (KM-3, used by KC-8's `@` menu)
+   *
+   * Pages whose title holds `q`, case-insensitive, at most `limit` (1–20,
+   * default 20). An empty `q` answers none.
+   */
+  async searchTitles(orgId: string, q: string, limit = 20, opts: RequestOptions = {}): Promise<PublicPage[]> {
+    const res = await this.transport.request<{ pages: PublicPage[] }>(
+      { method: "GET", path: `${orgPath(orgId)}/pages`, query: { q, limit } },
+      opts,
+    );
+    return res.pages;
+  }
+
   /** {@link getDoc} with the wire shape: `state` stays base64. */
   getDocRaw(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<GetPageDocResponse> {
     return this.transport.request<GetPageDocResponse>(

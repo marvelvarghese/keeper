@@ -102,10 +102,10 @@ describe("one editor schema (KB-1)", () => {
     it("an inline content type on one side only", () => {
       const s = base();
       delete s.inlineContentSchema["pageLink"];
-      s.inlineContentSchema["mention"] = { type: "mention", propSchema: {}, content: "none" };
+      s.inlineContentSchema["emoji"] = { type: "emoji", propSchema: {}, content: "none" };
       expect(keeperSchemaMismatches(s)).toEqual([
         'inline content type "pageLink" is declared in @saas/blocks but missing from the schema',
-        'inline content type "mention" is in the schema but not declared in @saas/blocks',
+        'inline content type "emoji" is in the schema but not declared in @saas/blocks',
       ]);
     });
 
@@ -143,6 +143,7 @@ describe("one editor schema (KB-1)", () => {
           text("yellow", { backgroundColor: "yellow" }),
           { type: "link", href: "https://example.com", content: [text("a link")] },
           { type: "pageLink", props: { pageId: "pg_11111111111111111111111111111111" } },
+          { type: "mention", props: { userId: "usr_22222222222222222222222222222222" } },
         ],
       },
       { type: "heading", props: { level: 2 }, content: "Heading" },
@@ -199,5 +200,29 @@ describe("one editor schema (KB-1)", () => {
     expect(bookmark.props).toMatchObject({ url: "https://example.com", title: "Example" });
     const code = out.find((b) => b.type === "codeBlock")!;
     expect(code.props.language).toBe("mermaid");
+  });
+});
+
+// KC-8: the projection keeps who a block mentions, beside the pages it links.
+describe("mentions in the projection (KC-8)", () => {
+  it("a block's person mentions and page links reach its row's props", async () => {
+    const { projectBlocks } = await import("@pages-worker/doc/project");
+    const rows = projectBlocks([
+      {
+        id: "b1",
+        type: "paragraph",
+        content: [
+          { type: "text", text: "Ask " },
+          { type: "mention", props: { userId: "usr_22222222222222222222222222222222" } },
+          { type: "text", text: " about " },
+          { type: "pageLink", props: { pageId: "pg_11111111111111111111111111111111" } },
+          { type: "mention", props: { userId: "usr_22222222222222222222222222222222" } },
+        ],
+      },
+    ]);
+    expect(rows[0]!.props).toEqual({
+      mentions: ["usr_22222222222222222222222222222222"],
+      pageLinks: ["pg_11111111111111111111111111111111"],
+    });
   });
 });

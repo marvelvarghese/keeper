@@ -167,6 +167,8 @@ describe("the document over HTTP", () => {
       "kp_page_versions",
       "kp_blocks",
       "kp_blocks",
+      // KC-8: kp_mentions is rebuilt with the projection.
+      "kp_mentions",
     ]);
   });
 
