@@ -13,7 +13,9 @@
 //   5. finished meetings → their transcripts searchable, for questions across
 //      meetings (KG-17); trashed ones taken out;
 //   6. finished meetings whose notes are due → written (KV-5);
-//   7. transcripts kept as long as was chosen → deleted (KV-6).
+//   7. transcripts kept as long as was chosen → deleted (KV-6);
+//   8. audio kept for telling speakers apart → the pass asked for again, given
+//      up 24 hours after Stop at the latest, and deleted (KV-8).
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
@@ -21,12 +23,15 @@ import { createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepo
 import { AUTO_NOTES_MIN_SPEECH_MS, AUTO_NOTES_WITHIN_MS, requestAutoNotes } from "./auto-notes.js";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
+import { deleteGivenUpAudio, FINAL_PASS_ASK_AFTER_MS, FINAL_PASS_KEEP_MS, speakerPassOn } from "./final-pass.js";
 import { resolveNotesModel } from "./llm/model.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
 import { transcribeChunk, transcribeIfInOrder, type ChunkOutcome, type TranscriptionDeps } from "./transcription.js";
 
 export const SWEEP_CHUNK_MIN_AGE_MS = 60_000;
 export const SWEEP_STUCK_AFTER_MS = 30 * 60_000;
+/** How long a chunk waits for one missing before it: under FINAL_PASS_KEEP_MS. */
+export const SWEEP_GAP_AFTER_MS = 22 * 60 * 60_000;
 export const SWEEP_MAX_CHUNKS = 25;
 export const SWEEP_MAX_MEETINGS = 100;
 export const SWEEP_MAX_INDEXED = 20;
@@ -66,7 +71,9 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
       for (const chunk of stale.value) {
         if (Date.now() - started >= SWEEP_BUDGET_MS) break;
         const outcome: ChunkOutcome | "deferred" =
-          chunk.meetingState === "recording"
+          // A gap before it that a day has not filled is not going to be: it is
+          // written down where it stands, while its audio may still be kept.
+          chunk.meetingState === "recording" && now().getTime() - chunk.receivedAt.getTime() < SWEEP_GAP_AFTER_MS
             ? await transcribeIfInOrder(deps, chunk)
             : await transcribeChunk(deps, chunk);
         if (outcome === "deferred") summary.deferred += 1;
@@ -98,6 +105,19 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
         if (marked.ok && marked.value) summary.purged += 1;
       }
     }
+  }
+
+  // 8. Audio kept for the final pass (KV-8).
+  // With the pass switched off nothing waits for it.
+  const given = await repo.expireFinalPasses(new Date(now().getTime() - (speakerPassOn(env) ? FINAL_PASS_KEEP_MS : 0)));
+  if (!given.ok) {
+    // eslint-disable-next-line no-console -- structured operational line: the 24-hour promise depends on it
+    console.error(JSON.stringify({ level: "error", msg: "meetings.final_pass.expire_failed" }));
+  }
+  if (store) summary.purged += await deleteGivenUpAudio(repo, store, now());
+  if (env.MEETING_SESSION && speakerPassOn(env)) {
+    const waiting = await repo.listFinalPassesDue(new Date(now().getTime() - FINAL_PASS_ASK_AFTER_MS), SWEEP_MAX_NOTES);
+    await Promise.all((waiting.ok ? waiting.value : []).map(({ orgId, meetingId }) => requestAutoNotes(env, { orgId, meetingId, run: true })));
   }
 
   // 7. Transcripts kept as long as their member or workspace chose (KV-6).

@@ -61,6 +61,8 @@ export interface PublicMeeting {
   transcriptDeletedAt?: string | null;
   /** KV-6: when its transcript will be deleted; null when it is kept, not finished, or gone. Absent from older servers. */
   transcriptDeletesAt?: string | null;
+  /** KV-8: the transcript is there, and its speakers are still being told apart. Absent from older servers. */
+  separatingSpeakers?: boolean;
   /** The calendar event the meeting was made from (KG-15), else null. */
   calendarEvent: MeetingCalendarEvent | null;
   createdAt: string;
@@ -172,6 +174,16 @@ export const MEETING_AUDIO_DURATION_HEADER = "x-audio-duration-ms";
 
 /** The usage metric recorded per transcribed chunk, in whole seconds, per workspace. */
 export const MEETING_AUDIO_SECONDS_METRIC = "meeting.audio_seconds";
+
+/**
+ * KV-8: `?sources=1` on a chunk's upload: the recording has one source, the
+ * microphone, so its speakers can only be told apart from the whole of it,
+ * and its audio is kept until then. Absent: it is deleted once transcribed.
+ */
+export const MEETING_AUDIO_SOURCES_PARAM = "sources";
+
+/** KV-8: seconds of audio whose speakers were told apart, on top of `meeting.audio_seconds`. */
+export const MEETING_SPEAKER_SECONDS_METRIC = "meeting.speaker_seconds";
 
 /** `GET …/transcript` page size: default and maximum. */
 export const TRANSCRIPT_DEFAULT_LIMIT = 500;

@@ -14,7 +14,8 @@ whatever it finds; the loss would be KV-8.
 
 A room recording cannot be split into speakers from 30-second pieces. Audio is
 kept until the pass ends, 24 hours at most, only for one-source recordings.
-Revisit if a provider can carry speakers from one request to the next.
+Revisit if a provider can carry speakers from one request to the next. As
+built, a recording nobody stops is held 24 hours from its last chunk.
 
 ## KV-C — echo makes the mic hear the call (RISK)
 

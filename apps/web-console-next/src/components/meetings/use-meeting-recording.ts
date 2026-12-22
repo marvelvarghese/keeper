@@ -268,6 +268,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           durationMs: chunk.durationMs,
           contentType: chunk.contentType,
           ...(chunk.activity ? { activity: chunk.activity } : {}),
+          ...(chunk.oneSource ? { oneSource: true as const } : {}),
         },
         { label: title },
         { idempotencyKey: key },
@@ -393,7 +394,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
                 meetingId,
                 seq,
                 chunk.body,
-                { durationMs: chunk.durationMs, contentType: chunk.contentType, ...(chunk.activity ? { activity: chunk.activity } : {}) },
+                { durationMs: chunk.durationMs, contentType: chunk.contentType, ...(chunk.activity ? { activity: chunk.activity } : {}), ...(chunk.oneSource ? { oneSource: true } : {}) },
                 { idempotencyKey: key },
               );
               showMeeting(res.meeting);
@@ -419,6 +420,9 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       let capture: SessionCapture;
       let recorder: Pick<ChunkRecorder, "start" | "stop">;
       let tabAudio = false;
+      // KV-8: said only once it is known that no call is in the recording.
+      let oneSource = false;
+      const sources = () => (oneSource ? { oneSource: true as const } : {});
       if (nativeNow && bridge) {
         // Native (KG-11): the shell captures and chunks; its chunks join the queue.
         let started: NativeSession;
@@ -436,6 +440,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
                 contentType: c.contentType,
                 ...(c.device ? { device: c.device } : {}),
                 ...(c.activity ? { activity: c.activity } : {}),
+                ...sources(),
               }),
             onError: () => toast("A part of the recording couldn't be read. It stays on this computer."),
             // KG-12: the shell transcribes each chunk; its segments show at once.
@@ -457,6 +462,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         capture = started;
         recorder = { start: () => undefined, stop: () => started.stop() };
         tabAudio = started.hasSystemAudio;
+        oneSource = !tabAudio;
         // Screen Recording may have been granted (or refused) just now.
         void nativeAudioStatus(bridge).then((fresh) => {
           if (fresh) setNativeStatus(fresh);
@@ -484,11 +490,13 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
               contentType: c.contentType,
               // KV-2: who was loud while this chunk ran.
               ...(browserCapture.activity ? { activity: browserCapture.activity.between(c.startedAt, c.startedAt + c.durationMs) } : {}),
+              ...sources(),
             }),
           onError: () => toast("A part of the recording failed. Recording goes on."),
         });
         browserCapture.onTabEnded(() => toast("Tab audio stopped. Recording the microphone."));
         tabAudio = browserCapture.hasTabAudio;
+        oneSource = !tabAudio;
       }
 
       // The live transcript (KG-7): this tab is the writer. Its segments go

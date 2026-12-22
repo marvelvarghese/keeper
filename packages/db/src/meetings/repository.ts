@@ -12,6 +12,7 @@ import type {
   MeetingTemplate,
   UpdateMeetingTemplateInput,
   EnhanceRun,
+  FinalPass,
   FailEnhanceRunInput,
   StartEnhanceRunInput,
   StartEnhanceRunOutcome,
@@ -34,6 +35,7 @@ import type {
   MeetingsResult,
   MeetingTimeCursor,
 } from "./types.js";
+import { createFinalPassRepository } from "./final-pass.js";
 import { createTranscriptRepository, TRANSCRIPT_DAYS } from "./transcripts.js";
 
 type Row = Record<string, unknown>;
@@ -44,7 +46,8 @@ type Row = Record<string, unknown>;
 const MEETING_SELECT = `SELECT m.*, p.title AS page_title, p.trashed_at AS page_trashed_at,
   (SELECT MAX(r.updated_at) FROM kg_enhance_runs r
     WHERE r.org_id = m.org_id AND r.meeting_id = m.id AND r.state = 'succeeded') AS notes_at,
-  ${TRANSCRIPT_DAYS} AS transcript_days
+  ${TRANSCRIPT_DAYS} AS transcript_days,
+  EXISTS (SELECT 1 FROM kg_audio_chunks c WHERE c.org_id = m.org_id AND c.meeting_id = m.id AND c.final_pass = 'waiting') AS final_pass_waits
   FROM kg_meetings m
   JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id`;
 
@@ -76,6 +79,7 @@ function mapMeeting(row: Row): Meeting {
     recordedBy: text(row.recorded_by),
     transcriptDeletedAt: date(row.transcript_deleted_at),
     transcriptDays: days(row.transcript_days),
+    finalPassWaits: Number(row.final_pass_waits ?? 0) === 1,
     calendarEvent: parseCalendarEvent(row.calendar_event),
     calendarEventKey: text(row.calendar_event_key),
     notesAt: date(row.notes_at),
@@ -158,6 +162,7 @@ function mapChunk(row: Row): AudioChunk {
     durationMs: Number(row.duration_ms),
     receivedAt: new Date(String(row.received_at)),
     deletedAt: date(row.deleted_at),
+    finalPass: (row.final_pass as FinalPass | null) ?? null,
   };
 }
 
@@ -256,6 +261,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
 
   return {
     ...createTranscriptRepository(executor),
+    ...createFinalPassRepository(executor),
 
     async createMeeting(input: CreateMeetingInput): Promise<MeetingsResult<Meeting>> {
       try {
@@ -638,8 +644,8 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         // over a chunk already transcribed), then idle → recording.
         const [chunkResult] = await executeBatch(executor, [
           {
-            text: `INSERT INTO kg_audio_chunks (meeting_id, seq, org_id, r2_key, bytes, duration_ms, received_at)
-                   SELECT $1, $2, $3, $4, $5, $6, $7
+            text: `INSERT INTO kg_audio_chunks (meeting_id, seq, org_id, r2_key, bytes, duration_ms, received_at, final_pass)
+                   SELECT $1, $2, $3, $4, $5, $6, $7, $8
                    WHERE EXISTS (
                      SELECT 1 FROM kg_meetings
                      WHERE org_id = $3 AND id = $1 AND state IN ('idle', 'recording')
@@ -648,10 +654,11 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
                      r2_key = excluded.r2_key,
                      bytes = excluded.bytes,
                      duration_ms = excluded.duration_ms,
-                     received_at = excluded.received_at
+                     received_at = excluded.received_at,
+                     final_pass = excluded.final_pass
                    WHERE kg_audio_chunks.deleted_at IS NULL AND kg_audio_chunks.org_id = excluded.org_id
                    RETURNING seq`,
-            params: [input.meetingId, input.seq, input.orgId, input.r2Key, input.bytes, input.durationMs, at],
+            params: [input.meetingId, input.seq, input.orgId, input.r2Key, input.bytes, input.durationMs, at, input.finalPass ? "waiting" : null],
           },
           {
             text: `UPDATE kg_meetings
@@ -820,7 +827,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           params: [...key, at],
         },
         {
-          text: `UPDATE kg_audio_chunks SET deleted_at = $4
+          text: `UPDATE kg_audio_chunks SET deleted_at = $4, final_pass = NULL
                  WHERE org_id = $1 AND meeting_id = $2 AND seq = $3 AND deleted_at IS NULL
                  RETURNING seq`,
           params: [...key, at],
@@ -1043,6 +1050,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           `SELECT m.id, m.org_id, m.recorded_by FROM kg_meetings m
            LEFT JOIN kg_member_prefs p ON p.org_id = m.org_id AND p.user_id = m.recorded_by
            WHERE m.state = 'ready' AND m.ended_at >= $1 AND m.recorded_by LIKE 'usr_%' AND m.transcript_deleted_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM kg_audio_chunks c WHERE c.org_id = m.org_id AND c.meeting_id = m.id AND c.final_pass = 'waiting')
              AND COALESCE(p.auto_enhance, 1) = 1
              ${only ? "AND m.org_id = $4 AND m.id = $5" : ""}
              AND NOT EXISTS (SELECT 1 FROM kg_enhance_runs r WHERE r.org_id = m.org_id AND r.meeting_id = m.id)

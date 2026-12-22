@@ -89,7 +89,7 @@ export type PageOutboxOp =
 export type MeetingOutboxOp =
   /** KG-15: `calendarEvent` when the meeting was made from a calendar event. */
   | { kind: "meeting.create"; id: string; pageId: string; calendarEvent?: MeetingCalendarEvent }
-  | { kind: "audio.upload"; id: string; pageId: string; seq: number; durationMs: number; contentType: string; activity?: AudioActivity[] }
+  | { kind: "audio.upload"; id: string; pageId: string; seq: number; durationMs: number; contentType: string; activity?: AudioActivity[]; oneSource?: true }
   /**
    * KG-12: a chunk transcribed on the device (the desktop app's whisper.cpp),
    * sent instead of its audio. The segments ride in the op itself (a few KB);
@@ -491,7 +491,7 @@ export interface OutboxMeetingsClient {
     meetingId: string,
     seq: number,
     body: Blob | Uint8Array | ArrayBuffer,
-    audio: { durationMs: number; contentType: string; activity?: readonly AudioActivity[] },
+    audio: { durationMs: number; contentType: string; activity?: readonly AudioActivity[]; oneSource?: boolean },
     opts: OutboxRequestOptions,
   ): Promise<UploadAudioChunkResponse>;
   stop(orgId: string, meetingId: string, opts: OutboxRequestOptions, body?: StopMeetingRequest): Promise<StopMeetingResponse>;
@@ -594,7 +594,7 @@ async function sendMeetingOp(
         op.id,
         op.seq,
         new Uint8Array(stored.bytes),
-        { durationMs: op.durationMs, contentType: op.contentType || stored.contentType, ...(op.activity ? { activity: op.activity } : {}) },
+        { durationMs: op.durationMs, contentType: op.contentType || stored.contentType, ...(op.activity ? { activity: op.activity } : {}), ...(op.oneSource ? { oneSource: true } : {}) },
         opts,
       );
       // The server has it: the device need not keep it. A failed delete

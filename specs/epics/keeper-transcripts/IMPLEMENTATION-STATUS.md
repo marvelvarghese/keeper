@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KV1 — who spoke, in which language | KV-1 and KV-2 shipped (KV-2's desktop half is its own pull request); KV-3 shipped | #187, #190, #191, #192 |
 | KV2 — a transcript you can use | Shipped; KV-5 is dormant without the LLM key | #193, #194, #195 |
-| KV3 — speakers by name, and transcripts from elsewhere | KV-7 in review | |
+| KV3 — speakers by name, and transcripts from elsewhere | KV-7 shipped; KV-8 in review; KV-9 waits for KU-8's extension, KV-10 for signed desktop builds | #196 |
 
 ## KV-1: what Nova-3 accepts (probed on stage, 2026-12-22)
 
@@ -56,6 +56,10 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   notes can be written there, automatic or not. What was seen: the setting,
   and that a recording of over a minute then ends ready, with no run and no
   error.
+- **KV-6 (2026-12-22).** A member's 30 days and then the workspace's 7 move
+  the date a transcript will go, a value not offered is refused, and the
+  settings and the panel's line were looked at in a browser. Not tried: an
+  actual expiry on stage, which takes a day at least (tests only).
 
 ## Departures from the design
 
@@ -80,3 +84,12 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   which day it was; lists show when it was brought in, and retention counts
   from then. It gets no automatic notes. `source = import` is on its segments,
   not on the meeting.
+- **KV-8: the pass replaces the transcript, not only its labels.** The live
+  and batch segments are cut every few seconds, across speakers; labels laid
+  over them would name the wrong person at each change. The new text stands
+  only if it is at least 70 % as long and reaches the end.
+- **KV-8: the app says a recording has one source** (`?sources=1`). The design
+  took it from the absence of activity, but an older desktop build recording a
+  call sends none either.
+- **KV-8: recordings of more than 32 MB**, about two hours and twenty minutes,
+  get no pass: the Worker holds the whole of it in memory.

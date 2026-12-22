@@ -13,6 +13,7 @@ import {
   MEETING_AUDIO_MAX_BYTES,
   MEETING_AUDIO_MAX_DURATION_MS,
   MEETING_AUDIO_MAX_SEQ,
+  MEETING_AUDIO_SOURCES_PARAM,
   TRANSCRIPT_DEFAULT_LIMIT,
   TRANSCRIPT_MAX_LIMIT,
   type GetTranscriptResponse,
@@ -39,6 +40,7 @@ import { audioKey, resolveAudioStore, type AudioStore } from "../audio/store.js"
 import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
+import { speakerPassOn } from "../final-pass.js";
 import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
 import { canEditPage, canReadPage } from "../pages-client.js";
 import { toPublicMeeting } from "../present.js";
@@ -185,7 +187,9 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
   // KV-2: which source was loud when. Absent: one source, so no labels. One
   // that cannot be read costs the labels, never the audio: the app drops a
   // chunk the server refuses.
-  const sentActivity = new URL(request.url).searchParams.get(AUDIO_ACTIVITY_PARAM);
+  const query = new URL(request.url).searchParams;
+  const sentActivity = query.get(AUDIO_ACTIVITY_PARAM);
+  const oneSource = query.get(MEETING_AUDIO_SOURCES_PARAM) === "1" && sentActivity === null;
   const activity = sentActivity !== null && parseActivity(sentActivity, durationMs) ? sentActivity : null;
   const declared = request.headers.get("content-length");
   if (declared !== null && Number(declared) > MEETING_AUDIO_MAX_BYTES) return tooLarge(requestId);
@@ -231,11 +235,20 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
       r2Key: key,
       bytes: body.byteLength,
       durationMs,
+      // KV-8: one source, whose speakers only a model can tell apart, once it
+      // can hear the whole recording. Only when the app says so: an app that
+      // says nothing may have recorded a call, whose audio is not kept.
+      finalPass: speakerPassOn(ctx.env) && oneSource && contentType === "audio/webm",
       receivedAt: new Date(),
     });
     if (!put.ok || put.value.kind !== "stored") {
-      // Nothing points at the object just written: take it back.
-      await store.delete([key]).catch(() => undefined);
+      // Take back the object just written, unless a row points at its key: an
+      // earlier copy of this chunk, whose audio waits to be transcribed or
+      // (KV-8) for its speakers.
+      const row = await repo.getAudioChunk(orgId, meetingId, seq);
+      const known = row.ok ? row.value : existing.value;
+      const needed = known?.r2Key === key && (known.deletedAt === null || known.finalPass === "waiting");
+      if (!needed) await store.delete([key]).catch(() => undefined);
       if (!put.ok) return unavailable(requestId);
       if (put.value.kind === "not_found") return notFoundResponse(requestId);
       if (put.value.kind === "closed") return meetingClosed(requestId, put.value.meeting);

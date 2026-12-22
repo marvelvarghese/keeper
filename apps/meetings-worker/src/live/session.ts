@@ -34,6 +34,7 @@ import { speakerOf, type AudioActivity, type AudioSource } from "@saas/contracts
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createLiveTranscriptRepository, createSpeechRepository, type LiveSegmentRow } from "@saas/db/meetings";
+import { runFinalPass } from "../final-pass.js";
 import { writeAutoNotes, type AutoNotesMember, type AutoNotesRequest } from "../auto-notes.js";
 import type { Env } from "../env.js";
 import { meetingPublicId } from "../ids.js";
@@ -220,6 +221,8 @@ export class MeetingSession {
     await this.state.storage.delete("notesDue");
     const member = await this.state.storage.get<AutoNotesMember>("notesMember");
     try {
+      // KV-8: first who said what, so the notes can say it.
+      await runFinalPass(this.env, { orgId: due.orgId as Uuid, meetingId: due.meetingId as Uuid }, () => new Date(this.rt.now()));
       if (await writeAutoNotes(this.env, due, member ?? null, new Date(this.rt.now()))) await this.state.storage.delete("notesMember");
     } catch {
       log("warn", "meetings.auto_notes.failed", { meetingId: meetingPublicId(due.meetingId as Uuid) });
