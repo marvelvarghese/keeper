@@ -7,7 +7,7 @@ import { Plugin, PluginKey } from "prosemirror-state";
 import { EQUATION_BLOCK_CONFIG, INLINE_EQUATION_INLINE_CONFIG } from "@saas/blocks/schema";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/cn";
-import { inlineEquationBeforeCaret, renderEquation } from "@/lib/katex";
+import { inlineEquationBeforeCaret, inlineLatex, renderEquation } from "@/lib/katex";
 
 // Equations (KB-3): a block (`equation`) and an inline one (`inlineEquation`),
 // each holding LaTeX in its `latex` prop, drawn with KaTeX (lib/katex.ts runs
@@ -105,7 +105,8 @@ export const EquationBlock = createReactBlockSpec(EQUATION_BLOCK_CONFIG, {
               }
             }}
             className={cn(
-              "keeper-equation w-full overflow-x-auto rounded-[4px] px-2 py-3 text-center",
+              // Clipped to its box (contain: paint): negative kerns and boxes may not draw over the page.
+              "keeper-equation w-full overflow-x-auto overflow-y-hidden rounded-[4px] px-2 py-3 text-center [contain:paint]",
               editable && "cursor-pointer hover:bg-hover",
             )}
           >
@@ -127,8 +128,10 @@ export const InlineEquation = createReactInlineContentSpec(INLINE_EQUATION_INLIN
     const [open, setOpen] = React.useState(() => editable && latex === "");
     const done = (next: string | null) => {
       setOpen(false);
-      if (next !== null && next !== latex) {
-        updateInlineContent({ type: "inlineEquation", props: { latex: next } });
+      // One line: a line break in inline LaTeX would break the paragraph's Markdown.
+      const line = next === null ? null : inlineLatex(next);
+      if (line !== null && line !== latex) {
+        updateInlineContent({ type: "inlineEquation", props: { latex: line } });
       }
     };
     return (
@@ -138,7 +141,12 @@ export const InlineEquation = createReactInlineContentSpec(INLINE_EQUATION_INLIN
             contentEditable={false}
             data-inline-equation=""
             onClick={() => editable && setOpen(true)}
-            className={cn("keeper-inline-equation rounded-[3px] px-0.5", editable && "cursor-pointer hover:bg-hover")}
+            // Clipped to its own box (KB-3 review): a negative \\kern or \\raisebox
+            // may not draw over the words around it.
+            className={cn(
+              "keeper-inline-equation inline-block max-h-[4em] max-w-full overflow-hidden rounded-[3px] px-0.5 align-middle [contain:paint]",
+              editable && "cursor-pointer hover:bg-hover",
+            )}
           >
             <Rendered latex={latex} display={false} placeholder="equation" />
           </span>

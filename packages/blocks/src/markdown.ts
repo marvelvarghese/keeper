@@ -285,7 +285,9 @@ function inlineContentToMdast(
     } else if (item.type === "inlineEquation") {
       // KB-3: `$…$`.
       const props = (item as { props?: { latex?: unknown } }).props;
-      const latex = typeof props?.latex === "string" ? props.latex : "";
+      // One line, trimmed: a line break would end the paragraph, and an edge
+      // space would read back as text.
+      const latex = typeof props?.latex === "string" ? props.latex.replace(/\s*[\r\n]+\s*/g, " ").trim() : "";
       if (latex.length > 0) result.push({ type: "inlineMath", value: latex } satisfies InlineMath);
     } else if (item.type === "pageLink") {
       const pageLink = item as MarkdownInlinePageLink;

@@ -66,7 +66,7 @@ the code departed from `design.md`.
 - Projection text: a block equation's row text is its LaTeX; `inlineText`
   returns an inline equation's LaTeX, so search finds both by source.
 - KaTeX 0.16 in the app only (`lib/katex.ts`): `trust: false`,
-  `throwOnError: false`, `strict: "ignore"`, `maxSize: 20`, `maxExpand: 500`,
+  `throwOnError: false`, `strict: "ignore"`, `maxSize: 20`, `maxExpand: 100`,
   a fresh `macros` object per render (KaTeX's `\gdef` writes into it), and
   sources over 4,000 characters not rendered. A test feeds it `\href`,
   `\url`, `\htmlData`/`Class`/`Style`/`Id`, `\includegraphics`, raw HTML,
@@ -74,6 +74,20 @@ the code departed from `design.md`.
   handler, `href`/`src` or foreign id; the source shows only as the escaped
   MathML annotation. The stylesheet is imported by `page-editor.tsx` (the
   editor chunk).
+- **Independent review (a fresh agent given the diff) found no script,
+  remote load, link or id injection, and four other problems, all fixed
+  here.** (1) A 3.7 KB `\def` expanded to 16.5 MB of HTML, and another took
+  46 s, in every viewer's tab: macro definitions (`\def`, `\gdef`,
+  `\newcommand`, `\let`, `\global`, …) are refused, `maxExpand` is 100, and
+  markup over 200,000 characters is not put in the page. (2) Negative
+  `\kern`, `\mskip`, `\raisebox` and `\rule` could draw an inline equation
+  over the words before it: both renders are clipped to their own box
+  (`contain: paint`, the inline one `inline-block`, `overflow: hidden`, at
+  most 4em tall). (3) A line break in inline LaTeX turned the paragraph into
+  a heading on a Markdown round trip: inline LaTeX is one trimmed line, in
+  the editor and in the Markdown writer. (4) The `$…$` shortcut could swallow
+  a mention or page link: the pattern refuses U+FFFC. Left as is: an
+  unclosed `$$` takes what follows into the equation, as Markdown math does.
 - Editing: clicking an equation opens a popover with a monospace field and a
   live preview; Enter or Done saves, Escape or Cancel leaves it. A new empty
   equation opens for typing. Typing shortcuts (`equationInputRules`): `$$`
