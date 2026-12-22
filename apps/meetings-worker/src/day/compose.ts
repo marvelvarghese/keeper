@@ -48,6 +48,8 @@ export interface DayInputs {
   todos: DayTodo[];
   yesterday: DayMeeting[];
   next: DayNext | null;
+  /** Set when a connected calendar could not be read: `events` may be missing some. */
+  calendarUnread?: true;
 }
 
 /** One piece of a sentence: plain text, or text that links to a page (at a moment). */
@@ -65,6 +67,8 @@ export function canonicalInputs(inputs: DayInputs): string {
     todos: [...inputs.todos].map((t) => [t.id, t.text, t.late]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     yesterday: [...inputs.yesterday].map((m) => [m.meetingId, m.title, m.hasNotes]).sort(),
     next: inputs.next ? [inputs.next.key, inputs.next.title, inputs.next.startsAt, inputs.next.lastTime?.decisions ?? []] : null,
+    // Left out when not set, so briefs already stored keep their hash.
+    calendarUnread: inputs.calendarUnread,
   });
 }
 
@@ -88,7 +92,10 @@ export function templateBrief(inputs: DayInputs, now: Date, tzOffsetMinutes: num
   const out: string[] = [];
   const upcoming = inputs.events.filter((e) => new Date(e.endsAt).getTime() > now.getTime() && e.others > 0);
   const meetings = inputs.events.filter((e) => e.others > 0);
-  if (meetings.length === 0) out.push("No meetings on your calendar today.");
+  if (inputs.calendarUnread) out.push("Keeper can't read all of your calendar right now.");
+  if (meetings.length === 0 && inputs.calendarUnread) {
+    // Nothing to say of meetings that may be there.
+  } else if (meetings.length === 0) out.push("No meetings on your calendar today.");
   else if (upcoming.length === 0) out.push(`Your ${plural(meetings.length, "meeting", "meetings")} for today are done.`);
   else if (inputs.next) out.push(`${plural(upcoming.length, "meeting", "meetings")} left today; next is ${inputs.next.title} at ${clock(inputs.next.startsAt, tzOffsetMinutes)}.`);
   else out.push(`${plural(upcoming.length, "meeting", "meetings")} left today.`);
@@ -125,6 +132,7 @@ export function briefUserMessage(inputs: DayInputs, now: Date, tzOffsetMinutes: 
     `Today: ${inputs.day}, now ${clock(now.toISOString(), tzOffsetMinutes)}`,
     "Meetings today:",
     ...inputs.events.map((e) => `- ${clock(e.startsAt, tzOffsetMinutes)}–${clock(e.endsAt, tzOffsetMinutes)} ${strip(e.title)} (${e.others} others)`),
+    ...(inputs.calendarUnread ? ["(Some of the calendar could not be read: there may be more meetings. Say so; do not say the day has none.)"] : []),
     "Open to-dos:",
     ...inputs.todos.map((t) => `- ${strip(t.text)}${t.late ? " (late)" : ""}${t.sourceTitle ? ` (from ${strip(t.sourceTitle)})` : ""}`),
     "Yesterday's meetings:",
@@ -191,12 +199,15 @@ export function describeChanges(before: DayInputs | null, after: DayInputs, tzOf
   const out: string[] = [];
   const beforeEvents = new Map(before.events.map((e) => [e.key, e]));
   const afterEvents = new Map(after.events.map((e) => [e.key, e]));
+  // Events that come and go with a calendar that could not be read did not change.
+  const comparable = !before.calendarUnread && !after.calendarUnread;
   for (const [key, e] of afterEvents) {
     const was = beforeEvents.get(key);
-    if (!was) out.push(`New on your calendar: ${e.title} at ${clock(e.startsAt, tzOffsetMinutes)}.`);
-    else if (was.startsAt !== e.startsAt) out.push(`${e.title} moved from ${clock(was.startsAt, tzOffsetMinutes)} to ${clock(e.startsAt, tzOffsetMinutes)}.`);
+    if (!was) {
+      if (comparable) out.push(`New on your calendar: ${e.title} at ${clock(e.startsAt, tzOffsetMinutes)}.`);
+    } else if (was.startsAt !== e.startsAt) out.push(`${e.title} moved from ${clock(was.startsAt, tzOffsetMinutes)} to ${clock(e.startsAt, tzOffsetMinutes)}.`);
   }
-  for (const [key, e] of beforeEvents) if (!afterEvents.has(key)) out.push(`${e.title} is no longer on your calendar.`);
+  if (comparable) for (const [key, e] of beforeEvents) if (!afterEvents.has(key)) out.push(`${e.title} is no longer on your calendar.`);
   const beforeTodos = new Map(before.todos.map((t) => [t.id, t]));
   const afterTodos = new Set(after.todos.map((t) => t.id));
   for (const t of after.todos) if (!beforeTodos.has(t.id)) out.push(`New to-do: ${t.text}.`);

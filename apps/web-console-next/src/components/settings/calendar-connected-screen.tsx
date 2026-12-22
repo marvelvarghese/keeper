@@ -4,14 +4,14 @@ import * as React from "react";
 import { isCalendarProvider } from "@saas/contracts/calendar";
 import { CenteredScreen, CenteredSkeleton } from "@/components/auth/centered";
 import { Button } from "@/components/ui/button";
-import { readConnectedFragment, takeConnect } from "@/lib/calendar";
+import { readConnectedFragment, refusalMessage, takeConnect } from "@/lib/calendar";
 import { useSession } from "@/lib/session";
 import { useRequireAuth } from "@/lib/use-require-auth";
 
 type Outcome = { kind: "working" } | { kind: "done"; email: string | null } | { kind: "failed"; message: string };
 
 /**
- * Where Google sends the connect popup back to (keeper-meetings KG-15). The
+ * Where Google or Microsoft sends the connect popup back to (keeper-meetings KG-15). The
  * code and state are in the URL fragment; this page — signed in as the
  * member who started the connect in this browser — completes it with the
  * PKCE verifier kept at the start, then closes itself. A consent link that
@@ -33,7 +33,7 @@ export function CalendarConnectedScreen() {
     const pending = takeConnect(new Date());
     const fail = (message: string) => setOutcome({ kind: "failed", message });
     if (!fragment || !isCalendarProvider(fragment.provider)) return fail("This link is incomplete. Start again from Settings.");
-    if (fragment.error || !fragment.code) return fail("Keeper was not given access to your calendar.");
+    if (fragment.error || !fragment.code) return fail(refusalMessage(fragment.provider));
     if (!pending || pending.provider !== fragment.provider) {
       return fail("Start connecting from Settings in this browser, then try again.");
     }
