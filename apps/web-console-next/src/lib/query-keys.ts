@@ -56,6 +56,8 @@ export const qk = {
   /** KT-5: Settings → Security. */
   workspaceSettings: (orgId: string) => ["workspace-settings", orgId] as const,
   webhooks: (orgId: string) => ["webhooks", orgId] as const,
+  /** KU-6: the Slack channels automations can post to. */
+  slackDestinations: (orgId: string) => ["slack-destinations", orgId] as const,
   webhookSubscriptions: (orgId: string, endpointId: string) => ["webhooks", orgId, endpointId, "subscriptions"] as const,
   webhookDeliveries: (orgId: string, endpointId: string) => ["webhooks", orgId, endpointId, "deliveries"] as const,
   /** KU-5: a database's automations, and one automation's runs. */

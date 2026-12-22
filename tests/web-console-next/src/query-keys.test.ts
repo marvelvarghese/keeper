@@ -58,6 +58,7 @@ describe("query cache keys (qk)", () => {
       "recents",
       "sharedPages",
       "sharedWithMe",
+      "slackDestinations",
       "teamspaceMembers",
       "teamspaces",
       "templates",
