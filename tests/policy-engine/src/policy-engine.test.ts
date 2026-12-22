@@ -705,8 +705,9 @@ describe("listEffectivePermissions", () => {
     expect(result.derivedScope.orgId).toBe("org_1");
 
     const allowed = result.permissions.filter((p) => p.allow);
-    // 44, and page.comment (KC-6).
-    expect(allowed.length).toBe(45);
+    // 44, page.comment (KC-6), and KT-1's seven without a project
+    // (teamspace.manage needs one).
+    expect(allowed.length).toBe(52);
   });
 
   it("returns limited permissions for viewer", () => {
@@ -723,6 +724,7 @@ describe("listEffectivePermissions", () => {
       "agent_connection.revoke",
       "meeting.read",
       "organization.config.read",
+      "organization.group.read",
       "organization.integration.read",
       "organization.member.list",
       "organization.metering.read",
@@ -750,6 +752,7 @@ describe("listEffectivePermissions", () => {
       "billing.manage",
       "billing.read",
       "meeting.read",
+      "organization.group.read",
       "organization.member.list",
       "organization.read",
       "page.read",
@@ -1159,6 +1162,57 @@ describe("meeting actions", () => {
       for (const action of [...MEETING_ACTIONS, "meeting.template.manage"]) {
         const result = authorize(authReq(action, "org_1", [projectFact(role, "org_1", "prj_1")], "prj_1"));
         expect(result.allow).toBe(false);
+      }
+    }
+  });
+});
+
+// ── Teamspaces, groups and workspace administration (keeper-teams KT-1) ──
+describe("teamspace, group and administration actions", () => {
+  const ORG_ACTIONS = [
+    "teamspace.create",
+    "teamspace.join",
+    "organization.group.read",
+    "organization.group.write",
+    "organization.sso.manage",
+    "organization.scim.manage",
+    "organization.security.manage",
+  ];
+  const expected: Record<string, string[]> = {
+    owner: ORG_ACTIONS,
+    admin: ORG_ACTIONS,
+    builder: ["teamspace.create", "teamspace.join", "organization.group.read"],
+    viewer: ["organization.group.read"],
+    billing_admin: ["organization.group.read"],
+  };
+
+  for (const [role, allowedActions] of Object.entries(expected)) {
+    for (const action of ORG_ACTIONS) {
+      const shouldAllow = allowedActions.includes(action);
+      it(`${role} ${shouldAllow ? "can" : "cannot"} ${action}`, () => {
+        expect(authorize(authReq(action, "org_1", [orgFact(role, "org_1")])).allow).toBe(shouldAllow);
+        expect(authorize(authReq(action, "org_1", [orgFact(role, "org_2")])).allow).toBe(false);
+      });
+    }
+  }
+
+  it("teamspace.manage is an owner's or admin's anywhere, and a project_admin's in their own", () => {
+    const manage = (facts: Parameters<typeof authReq>[2], projectId?: string) => authorize(authReq("teamspace.manage", "org_1", facts, projectId)).allow;
+    expect(manage([orgFact("owner", "org_1")], "prj_1")).toBe(true);
+    expect(manage([orgFact("admin", "org_1")], "prj_1")).toBe(true);
+    expect(manage([orgFact("builder", "org_1")], "prj_1")).toBe(false);
+    expect(manage([projectFact("project_admin", "org_1", "prj_1")], "prj_1")).toBe(true);
+    expect(manage([projectFact("project_admin", "org_1", "prj_1")], "prj_2")).toBe(false);
+    expect(manage([projectFact("project_admin", "org_2", "prj_1")], "prj_1")).toBe(false);
+    expect(manage([projectFact("project_builder", "org_1", "prj_1")], "prj_1")).toBe(false);
+    // It always names the teamspace.
+    expect(manage([orgFact("owner", "org_1")])).toBe(false);
+  });
+
+  it("no project role gives any of the workspace's own actions", () => {
+    for (const role of ["project_admin", "project_builder", "project_viewer"]) {
+      for (const action of ORG_ACTIONS) {
+        expect(authorize(authReq(action, "org_1", [projectFact(role, "org_1", "prj_1")], "prj_1")).allow).toBe(false);
       }
     }
   });

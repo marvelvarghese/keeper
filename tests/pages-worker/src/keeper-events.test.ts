@@ -87,6 +87,16 @@ describe("events as webhooks see them", () => {
     expect(payloads("database.row.updated")).toHaveLength(before);
   });
 
+  test("when the values before could not be read, no value is said to have changed", async () => {
+    const { done, set } = await database();
+    world.database.intercept = (query) => {
+      if (/SELECT[^;]*FROM kp_row_values/i.test(query) && /json_each|IN \(/i.test(query)) throw new Error("D1 is away");
+    };
+    await set({ [done]: true });
+    world.database.intercept = null;
+    expect(JSON.stringify(payloads("database.row.updated"))).not.toContain('"from":null');
+  });
+
   test("under a restricted page an event names no title and no value", async () => {
     const { page, done, set } = await database();
     expect((await world.call("PUT", `/pages/${page}/restriction`, { actor: OWNER })).status).toBe(200);

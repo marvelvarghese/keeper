@@ -207,6 +207,13 @@ export interface DispatchCursor {
   updatedAt: Date;
 }
 
+/** What a workspace's active subscriptions ask for, and since when. */
+export interface DispatchScope {
+  eventTypes: string[];
+  /** ISO time: no subscription wants an event from before it. */
+  since: string;
+}
+
 // ── Repository interface ────────────────────────────────────
 
 export interface WebhookRepository {
@@ -242,8 +249,12 @@ export interface WebhookRepository {
 
   // Delivery runtime
   getEndpointForDelivery(orgId: string, endpointId: string): Promise<WebhookResult<EndpointForDelivery>>;
-  findMatchingSubscriptions(orgId: string, eventType: string, projectId?: string | null): Promise<WebhookResult<MatchedSubscription[]>>;
+  findMatchingSubscriptions(orgId: string, eventType: string, projectId?: string | null, occurredAt?: string | null): Promise<WebhookResult<MatchedSubscription[]>>;
+  /** Due retries, and deliveries whose worker stopped before it wrote an outcome. */
   listRetryableDeliveries(limit: number): Promise<WebhookResult<WebhookDeliveryAttempt[]>>;
+  /** Takes a delivery that `listRetryableDeliveries` answered; false when another run has it. */
+  claimDelivery(attempt: WebhookDeliveryAttempt): Promise<WebhookResult<boolean>>;
+  getDispatchScope(orgId: string): Promise<WebhookResult<DispatchScope>>;
 
   // Dispatch cursor
   getDispatchCursor(orgId: string, lane?: string): Promise<WebhookResult<DispatchCursor>>;

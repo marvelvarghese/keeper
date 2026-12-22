@@ -8,6 +8,7 @@ import {
   eventsOf,
   isSelected,
   normalizeSelection,
+  selectionOf,
   subscriptionChanges,
   toggleArea,
   toggleEvent,
@@ -41,8 +42,21 @@ describe("the event picker", () => {
   it("writes only the difference", () => {
     expect(subscriptionChanges([sub("page.*"), sub("comment.created")], new Set(["page.*", "file.*"]))).toEqual({
       add: ["file.*"],
+      enable: [],
       remove: ["whs_comment.created"],
     });
+  });
+
+  it("writes nothing for a selection nobody changed, so `*` keeps what the picker does not show", () => {
+    const current = [sub("*")];
+    expect(subscriptionChanges(current, selectionOf(current))).toEqual({ add: [], enable: [], remove: [] });
+  });
+
+  it("shows a subscription that is off as unticked, and turns it on when ticked", () => {
+    const current = [sub("page.*"), sub("comment.*", false)];
+    expect([...selectionOf(current)]).toEqual(["page.*"]);
+    expect(subscriptionChanges(current, new Set(["page.*", "comment.*"]))).toEqual({ add: [], enable: ["whs_comment.*"], remove: [] });
+    expect(subscriptionChanges(current, new Set(["page.*", "file.*"]))).toEqual({ add: ["file.*"], enable: [], remove: [] });
   });
 
   it("counts what is on", () => {

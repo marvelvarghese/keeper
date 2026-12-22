@@ -192,6 +192,25 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   `meeting.llm_tokens:<run id>`, in the same batch that marks the run
   `succeeded`.
 
+## Ask your meetings (KG-17)
+
+- **Needs the same key as Enhance**, `MEETINGS_LLM_API_KEY`; without it
+  `POST …/meeting-questions` answers 503 `llm_not_configured`.
+- **The index**: `kg_search_docs` and `kg_search_fts`, migration
+  `480_meetings_search`. The sweeper indexes 20 meetings a run, so older
+  meetings appear over the first runs after the deploy; until then they are
+  found by their notes. To rebuild, delete the rows of both tables: the sweeper
+  fills them again.
+- **`meetings.index.failed`**: that meeting's transcript could not be indexed
+  and is skipped until it changes (delete its `kg_search_docs` row to retry);
+  `*` means the indexing step itself failed and runs again in two minutes.
+- **"It did not find my meeting"**: the member cannot open the page, the page is
+  in the trash, the meeting is not finished (its transcript is indexed once it
+  is `ready` or `failed`), or it uses other words than the question.
+- **"ask_failed"** (502): the model refused, failed or was cut off;
+  `details.reason` and the `meetings.ask.failed` log line carry the code. The
+  question and the meetings are never logged.
+
 ## Templates (KG-8)
 
 - **The table**: `kg_templates`, migration `260_meetings_templates`, applied

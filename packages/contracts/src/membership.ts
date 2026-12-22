@@ -129,6 +129,8 @@ export interface UpdateMemberRoleResponse {
 
 export interface RemoveMemberResponse {
   member: PublicMember;
+  /** keeper-teams KT-1: teamspaces they were the only owner of (`prj_…`); an owner or admin can name a new one. */
+  teamspacesWithoutOwner?: string[];
 }
 
 export interface AcceptInvitationRequest {
@@ -174,4 +176,43 @@ export interface AcceptInvitationResponse {
     joinedAt: string;
     status: string;
   };
+}
+
+// ── Teamspace members (keeper-teams KT-1) ────────────────────
+// A teamspace is a project (`prj_…`); its people hold project-scoped roles.
+
+export const TEAMSPACE_ROLES = ["project_admin", "project_builder", "project_viewer"] as const;
+/** `project_admin` owns the teamspace, `project_builder` edits in it, `project_viewer` reads it. */
+export type TeamspaceRole = (typeof TEAMSPACE_ROLES)[number];
+
+export interface PublicTeamspaceMember {
+  subjectType: "user";
+  /** `usr_…` */
+  subjectId: string;
+  role: TeamspaceRole;
+  /** `direct`, or the group (`grp_…`) that gives the role. */
+  via: string;
+  joinedAt: string;
+  /** Composed by api-edge from identity-worker, as on `GET …/members`. */
+  displayName?: string | null;
+  email?: string | null;
+}
+
+/** GET /v1/organizations/{org}/projects/{prj}/members */
+export interface ListTeamspaceMembersResponse {
+  members: PublicTeamspaceMember[];
+}
+
+/** PUT /v1/organizations/{org}/projects/{prj}/members/{usr} */
+export interface SetTeamspaceMemberRequest {
+  role: TeamspaceRole;
+}
+
+export interface SetTeamspaceMemberResponse {
+  member: { subjectId: string; role: TeamspaceRole };
+}
+
+/** DELETE /v1/organizations/{org}/projects/{prj}/members/{usr} */
+export interface RemoveTeamspaceMemberResponse {
+  removed: true;
 }

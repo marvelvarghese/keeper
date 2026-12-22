@@ -6,6 +6,8 @@ import type {
   CreatePageResponse,
   GetPageContentResponse,
   PublicPage,
+  ReadablePageContentsResponse,
+  ReadablePagesResponse,
 } from "@saas/contracts/pages";
 import type { ActorContext } from "./authz.js";
 
@@ -214,4 +216,51 @@ export async function trashPage(
   } catch {
     return false;
   }
+}
+
+// ── Ask your meetings (KG-17) ────────────────────────────────
+
+async function readablePages<T>(
+  pages: Fetcher,
+  orgPublicId: string,
+  actor: ActorContext,
+  requestId: string,
+  body: { pageIds: readonly string[]; content?: true },
+): Promise<PagesCallResult<T>> {
+  try {
+    const response = await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/readable-pages`, {
+      method: "POST",
+      headers: actorHeaders(actor, requestId, true),
+      body: JSON.stringify(body),
+    });
+    return await readEnvelope<T>(response);
+  } catch {
+    return { ok: false, status: null, code: null };
+  }
+}
+
+/** Which of these pages the actor can open; null when that could not be told. */
+export async function readablePageIds(
+  pages: Fetcher,
+  orgPublicId: string,
+  pageIds: readonly string[],
+  actor: ActorContext,
+  requestId: string,
+): Promise<Set<string> | null> {
+  if (pageIds.length === 0) return new Set();
+  const result = await readablePages<ReadablePagesResponse>(pages, orgPublicId, actor, requestId, { pageIds });
+  return result.ok && Array.isArray(result.value.pageIds) ? new Set(result.value.pageIds) : null;
+}
+
+/** The blocks of those of these pages the actor can open, by page id; null when pages-worker failed. */
+export async function readablePageContents(
+  pages: Fetcher,
+  orgPublicId: string,
+  pageIds: readonly string[],
+  actor: ActorContext,
+  requestId: string,
+): Promise<{ blocks: Map<string, MarkdownBlock[]>; failed: number } | null> {
+  const result = await readablePages<ReadablePageContentsResponse>(pages, orgPublicId, actor, requestId, { pageIds, content: true });
+  if (!result.ok || !Array.isArray(result.value.pages)) return null;
+  return { blocks: new Map(result.value.pages.map((p) => [p.pageId, p.blocks as MarkdownBlock[]])), failed: result.value.failed };
 }

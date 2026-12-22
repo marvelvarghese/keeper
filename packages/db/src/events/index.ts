@@ -4,6 +4,7 @@ export type {
   AppendEventInput,
   AppendAuditInput,
   AppendEventWithAuditInput,
+  EventsOnly,
   EventsRepository,
   EventsResult,
   EventsRepositoryError,
@@ -13,4 +14,4 @@ export type {
   AuditOrgFilters,
 } from "./types.js";
 
-export { createEventsRepository } from "./repository.js";
+export { EVENT_PARAMS, createEventsRepository, eventWithAuditStatements } from "./repository.js";

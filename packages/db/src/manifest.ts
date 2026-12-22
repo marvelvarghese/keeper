@@ -418,9 +418,36 @@ export const manifest: MigrationManifest = {
         "Templates: one row per page marked as a template (kp_page_templates), copied with its sub-pages and databases when used (keeper-release KR-7)",
     },
     {
-      id: "480_pages_automations",
+      id: "470_billing_teamspaces",
+      context: "billing",
+      path: "470_billing_teamspaces/up.sql",
+      checksum:
+        "914099c1fedfb10a4f4df3110f5cace88eb651b558bb8deb4fd5d651f254d820",
+      description:
+        "Teamspaces are projects and every plan allows any number of them: the plan-derived limit.projects rows become unlimited (keeper-teams KT-1)",
+    },
+    {
+      id: "480_meetings_search",
+      context: "meetings",
+      path: "480_meetings_search/up.sql",
+      checksum:
+        "ce2450bae6a99a64d97a5a4cc4efe0997ce1e1ce5eab64432dfd68c2cefff4a7",
+      description:
+        "Full-text search over finished meetings' transcripts (kg_search_docs, kg_search_fts), for questions across meetings (keeper-meetings KG-17)",
+    },
+    {
+      id: "490_webhooks_delivery_repair",
+      context: "webhooks",
+      path: "490_webhooks_delivery_repair/up.sql",
+      checksum:
+        "4bf1e8af2b61f323ed6070b7c867926618b3add2117a96c9a39180fae9b9f446",
+      description:
+        "When an endpoint and a subscription were turned on, replays of a delivery that worked, and rows whose outcome was never written (keeper-automation KU-3)",
+    },
+    {
+      id: "500_pages_automations",
       context: "pages",
-      path: "480_pages_automations/up.sql",
+      path: "500_pages_automations/up.sql",
       checksum:
         "a4fa888a6f8108ea9f4ae0dbd384aa5ff9d0c8b79a02085fed7c60a2146a3e14",
       description:

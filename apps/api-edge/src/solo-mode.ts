@@ -34,6 +34,8 @@ export function isSoloMode(env: Env): boolean {
 // suppressed. Patterns mirror org-facade's own matchers (members/invitations/
 // api-keys, with or without a trailing id segment).
 const ORG_MEMBERS_RE = /^\/v1\/organizations\/[^/]+\/members(?:\/[^/]+)?$/;
+// A teamspace's people (keeper-teams KT-1): under /projects, but org-facade's.
+const PROJECT_MEMBERS_RE = /^\/v1\/organizations\/[^/]+\/projects\/[^/]+\/members(?:\/[^/]+)?$/;
 const ORG_INVITATIONS_RE = /^\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+)?$/;
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys(?:\/[^/]+)?$/;
 
@@ -81,6 +83,7 @@ export function isSoloSuppressed(pathname: string, _method: string): boolean {
 
   // Org collaboration + credential sub-resources.
   if (ORG_MEMBERS_RE.test(pathname)) return true;
+  if (PROJECT_MEMBERS_RE.test(pathname)) return true;
   if (ORG_INVITATIONS_RE.test(pathname)) return true;
   // The invitation-link preview is part of the same surface.
   if (pathname === "/v1/invitations/preview") return true;

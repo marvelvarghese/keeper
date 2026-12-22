@@ -44,7 +44,7 @@ import type { FileStore } from "../files/store.js";
 import { filePublicId, generateRequestId, newOptionId, orgPublicId, pagePublicId, propertyPublicId } from "../ids.js";
 import { cellValue, type InferredColumn } from "./csv.js";
 import { keyAfter } from "../positions.js";
-import { resolveFileStore } from "../handlers/shared.js";
+import { isHiddenFromWorkspace, resolveFileStore } from "../handlers/shared.js";
 import { classifyHref, collectHrefs, decodeText, parseMarkdownBounded, rewriteBlocks, splitFrontMatter, stripNotionPreamble, type LinkTarget } from "./content.js";
 import { cleanTitle, csvEntries, extensionOf, FILE_MIMES, IMAGE_MIMES, IMPORT_TITLE_MAX, planImport } from "./plan.js";
 import { createImportStore, importJobPublicId, type ImportItemRow, type ImportJobRow, type ImportStore } from "./store.js";
@@ -842,6 +842,8 @@ export async function appendImportEvent(
   payload: Record<string, unknown>,
   requestId = generateRequestId(),
 ): Promise<boolean> {
+  // An archive is named for what is in it: under a restricted page that stays there.
+  const hidden = job.parentId !== null && (await isHiddenFromWorkspace(executor, job.orgId, job.parentId));
   const result = await createEventsRepository(executor).appendEventWithAudit({
     event: {
       id: crypto.randomUUID(),
@@ -860,7 +862,8 @@ export async function appendImportEvent(
         importId: importJobPublicId(job.id),
         orgId: orgPublicId(job.orgId),
         source: job.source,
-        fileName: job.fileName,
+        parentId: job.parentId ? pagePublicId(job.parentId) : null,
+        fileName: hidden ? null : job.fileName,
         ...payload,
       },
     },

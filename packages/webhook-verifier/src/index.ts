@@ -11,6 +11,7 @@
  *   signature = `sha256=` + lowercase-hex( HMAC-SHA256(secret, message) )
  *
  *   X-Webhook-Signature: sha256=<hex>
+ *   X-Webhook-Signature-Previous: sha256=<hex>  (for a day after a rotation)
  *   X-Webhook-Timestamp: <unix-seconds>
  *   X-Webhook-ID:        <delivery uuid>
  *
@@ -19,6 +20,8 @@
  */
 
 export const SIGNATURE_HEADER = "X-Webhook-Signature";
+/** Signed with the secret before the last rotation, for as long as that one is still good. */
+export const PREVIOUS_SIGNATURE_HEADER = "X-Webhook-Signature-Previous";
 export const TIMESTAMP_HEADER = "X-Webhook-Timestamp";
 export const WEBHOOK_ID_HEADER = "X-Webhook-ID";
 export const SIGNATURE_PREFIX = "sha256=";
@@ -192,13 +195,12 @@ export async function verifyWebhookSignature(
     return { ok: false, reason: "malformed_signature" };
   }
 
-  if (providedBytes.length !== expectedBytes.length) {
-    return { ok: false, reason: "signature_mismatch" };
-  }
+  if (constantTimeEqual(providedBytes, expectedBytes)) return { ok: true };
 
-  if (!constantTimeEqual(providedBytes, expectedBytes)) {
-    return { ok: false, reason: "signature_mismatch" };
-  }
+  // A receiver that still holds the secret from before a rotation.
+  const previous = lookupHeader(input.headers, PREVIOUS_SIGNATURE_HEADER);
+  const previousBytes = previous?.startsWith(SIGNATURE_PREFIX) ? hexToBytes(previous.slice(SIGNATURE_PREFIX.length)) : null;
+  if (previousBytes && constantTimeEqual(previousBytes, expectedBytes)) return { ok: true };
 
-  return { ok: true };
+  return { ok: false, reason: "signature_mismatch" };
 }

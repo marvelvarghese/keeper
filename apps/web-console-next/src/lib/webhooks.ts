@@ -57,12 +57,24 @@ export interface SubscriptionLike {
   enabled: boolean;
 }
 
-/** The writes that turn an endpoint's subscriptions into the selection. */
-export function subscriptionChanges(current: ReadonlyArray<SubscriptionLike>, selected: ReadonlySet<string>): { add: string[]; remove: string[] } {
+/** What the picker shows ticked: a subscription that is off is not. */
+export function selectionOf(current: ReadonlyArray<SubscriptionLike>): Set<string> {
+  return normalizeSelection(current.filter((s) => s.enabled).map((s) => s.eventType));
+}
+
+/**
+ * The writes that turn an endpoint's subscriptions into the selection. A
+ * selection nobody changed writes nothing: `*` covers more than the picker
+ * shows. One that is off is turned on when picked, and otherwise left.
+ */
+export function subscriptionChanges(current: ReadonlyArray<SubscriptionLike>, selected: ReadonlySet<string>): { add: string[]; enable: string[]; remove: string[] } {
+  const was = selectionOf(current);
+  if (was.size === selected.size && [...was].every((t) => selected.has(t))) return { add: [], enable: [], remove: [] };
   const have = new Set(current.map((s) => s.eventType));
   return {
     add: [...selected].filter((t) => !have.has(t)),
-    remove: current.filter((s) => !selected.has(s.eventType)).map((s) => s.id),
+    enable: current.filter((s) => !s.enabled && selected.has(s.eventType)).map((s) => s.id),
+    remove: current.filter((s) => s.enabled && !selected.has(s.eventType)).map((s) => s.id),
   };
 }
 
@@ -93,6 +105,8 @@ const REASONS: Record<string, string> = {
   endpoint_disabled: "Endpoint was off",
   endpoint_not_found: "Endpoint was deleted",
   url_not_allowed: "URL not allowed",
+  signing_unavailable: "Couldn't sign it",
+  outcome_unknown: "Result not recorded",
 };
 
 /** A delivery's result: "200", "500, trying again", "No answer in 10 seconds". */

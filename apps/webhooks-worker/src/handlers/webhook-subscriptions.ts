@@ -130,6 +130,18 @@ export async function handleCreateWebhookSubscription(
     const repo = createWebhookRepository(executor);
     const eventsRepo = createEventsRepository(executor);
 
+    // The endpoint must be this workspace's, and one the caller may change: a
+    // project's subscription goes to an endpoint of the same project.
+    const endpoint = await repo.getEndpoint(orgId, endpointUuid);
+    if (!endpoint.ok) {
+      return endpoint.error.kind === "not_found"
+        ? validationError(requestId, { endpointId: ["No such endpoint"] })
+        : errorResponse("internal_error", "Service unavailable", 503, requestId);
+    }
+    if (resolvedProjectId && endpoint.value.projectId !== resolvedProjectId) {
+      return validationError(requestId, { endpointId: ["The endpoint is not this project's"] });
+    }
+
     const result = await repo.createSubscription({
       id: subscriptionId,
       orgId,

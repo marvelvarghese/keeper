@@ -5,12 +5,16 @@ import type {
   CreateInvitationResponse,
   ListInvitationsResponse,
   ListMembersResponse,
+  ListTeamspaceMembersResponse,
   PreviewInvitationRequest,
   PreviewInvitationResponse,
   PublicInvitation,
   PublicMember,
   RemoveMemberResponse,
+  RemoveTeamspaceMemberResponse,
   RevokeInvitationResponse,
+  SetTeamspaceMemberRequest,
+  SetTeamspaceMemberResponse,
   UpdateMemberRoleRequest,
   UpdateMemberRoleResponse,
 } from "@saas/contracts/membership";
@@ -121,6 +125,48 @@ export class MembershipsClient {
       {
         method: "DELETE",
         path: `/v1/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}`,
+      },
+      opts,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Teamspace members (keeper-teams KT-1): a teamspace is a project (`prj_…`)
+  // -------------------------------------------------------------------------
+
+  /**
+   * GET /v1/organizations/:orgId/projects/:projectId/members — the people of a
+   * teamspace, named. For its members and the workspace's owners and admins.
+   */
+  listTeamspaceMembers(orgId: string, projectId: string, opts: RequestOptions = {}): Promise<ListTeamspaceMembersResponse> {
+    return this.transport.request<ListTeamspaceMembersResponse>(
+      { method: "GET", path: `/v1/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/members` },
+      opts,
+    );
+  }
+
+  /**
+   * PUT /v1/organizations/:orgId/projects/:projectId/members/:userId — add a
+   * workspace member (`usr_…`) or change their role. `ConflictError` when it
+   * would leave the teamspace without an owner.
+   */
+  setTeamspaceMember(orgId: string, projectId: string, userId: string, body: SetTeamspaceMemberRequest, opts: RequestOptions = {}): Promise<SetTeamspaceMemberResponse> {
+    return this.transport.request<SetTeamspaceMemberResponse>(
+      {
+        method: "PUT",
+        path: `/v1/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`,
+        body,
+      },
+      opts,
+    );
+  }
+
+  /** DELETE …/projects/:projectId/members/:userId — remove someone, or leave with your own id. */
+  removeTeamspaceMember(orgId: string, projectId: string, userId: string, opts: RequestOptions = {}): Promise<RemoveTeamspaceMemberResponse> {
+    return this.transport.request<RemoveTeamspaceMemberResponse>(
+      {
+        method: "DELETE",
+        path: `/v1/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`,
       },
       opts,
     );

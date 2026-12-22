@@ -190,6 +190,12 @@ function createMockWebhookRepo(overrides?: {
     async listRetryableDeliveries() {
       return { ok: true, value: overrides?.retryable ?? [] };
     },
+    async claimDelivery() {
+      return { ok: true, value: true };
+    },
+    async getDispatchScope() {
+      return { ok: true, value: { eventTypes: ["*"], since: "2026-01-01T00:00:00.000Z" } };
+    },
 
     // Stubs for non-delivery methods (not exercised in delivery tests)
     async createEndpoint() { throw new Error("not called"); },
@@ -375,7 +381,8 @@ describe("dispatchNewEvents", () => {
     });
 
     expect(result.dispatched).toBe(0);
-    expect(webhookRepo._advancedCursors).toHaveLength(0);
+    // Nothing before the settled time is left to read: only that is noted.
+    expect(webhookRepo._advancedCursors).toMatchObject([{ lastEventId: "~" }]);
   });
 
   it("skips when no matching subscriptions", async () => {

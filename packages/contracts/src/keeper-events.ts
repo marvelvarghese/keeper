@@ -33,7 +33,7 @@ export const KEEPER_EVENT_AREA_DATA: Record<KeeperEventArea, readonly string[]> 
   comment: ["commentId", "threadId", "pageId", "blockId"],
   file: ["fileId", "pageId", "name", "mime", "size", "kind"],
   template: ["pageId", "title"],
-  import: ["importId", "source", "fileName"],
+  import: ["importId", "source", "parentId", "fileName"],
   automation: ["automationId", "databaseId", "name"],
   agent: ["connectionId", "userId", "name", "access", "rootPageId", "via"],
 };

@@ -20,3 +20,29 @@ Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage
 - **metering-worker** — Cloudflare Worker for the Metering API surface (usage recording, quota checks)
 - **projects-worker** — Cloudflare Worker for the Projects runtime
 - **webhooks-worker** — Cloudflare Worker for webhook endpoint, subscription, and delivery-attempt management
+
+## Teamspaces (keeper-teams)
+
+A teamspace is a project, and its people are project-scoped rows of
+`membership_role_assignments`: `project_admin` owns it, `project_builder`
+edits in it, `project_viewer` reads it.
+
+| Route | What it does | Who |
+|---|---|---|
+| `GET /v1/organizations/{org}/projects/{prj}/members` | the teamspace's people, one role each (the edge adds names) | its members; `teamspace.manage` |
+| `PUT …/projects/{prj}/members/{usr}` | `{ role }`: add a workspace member or change their role | `teamspace.manage` (owners, admins, the teamspace's owners) |
+| `DELETE …/projects/{prj}/members/{usr}` | remove someone, or leave | `teamspace.manage`, or oneself |
+| `PUT /v1/internal/membership/project-members` | pages-worker only. `mode: "create"`: the owner of a project nobody has ever held (409 otherwise); `mode: "join"`: a role below owner for someone who has none, and no change to anyone who has one | internal |
+
+A teamspace keeps an owner: a change that would leave none answers 409
+(`details.reason = "last_owner"`), decided inside the SQL. The one exception is
+removing its only owner from the workspace, which nothing holds up: the
+answer's `teamspacesWithoutOwner` and the audit entry (`ownerless: true`) name
+the teamspace, and a workspace owner or admin gives it a new one with the
+`PUT`. A person's teamspace role does not follow their workspace role: someone
+made a workspace viewer keeps the teamspaces they own or edit.
+
+API keys never change people and never read them through a role in the
+teamspace. Changes are audited as `teamspace.member.added` and
+`teamspace.member.removed`, in the same batch as the change: without its entry
+a change does not happen.

@@ -93,6 +93,8 @@ describe("isSoloSuppressed — suppressed surfaces", () => {
     ["/v1/organizations/org_x/projects", "GET"],
     ["/v1/organizations/org_x/projects/prj_y", "GET"],
     ["/v1/organizations/org_x/projects/prj_y/environments", "GET"],
+    ["/v1/organizations/org_x/projects/prj_y/members", "GET"],
+    ["/v1/organizations/org_x/projects/prj_y/members/usr_z", "PUT"],
     ["/v1/organizations/org_x/usage", "GET"],
     ["/v1/organizations/org_x/usage/summary", "GET"],
     ["/v1/organizations/org_x/quotas/check", "POST"],
