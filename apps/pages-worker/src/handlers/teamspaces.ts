@@ -5,7 +5,7 @@
 //   PATCH /v1/organizations/{org}/teamspaces/{prj}           teamspace.manage
 //   POST  /v1/organizations/{org}/teamspaces/{prj}/archive · /unarchive
 //   POST  /v1/organizations/{org}/teamspaces/{prj}/join      an open one, teamspace.join
-//   POST  /v1/internal/pages/teamspaces/recheck              membership-worker, when a teamspace's people changed
+//   POST  /v1/internal/pages/teamspaces/recheck              membership-worker, when a teamspace's or a group's people changed
 //
 // A teamspace is a project (projects-worker) with people (membership-worker)
 // and settings (kp_teamspaces, here). Creating one goes through all three, so
@@ -21,7 +21,7 @@ import { TEAMSPACE_ACCESS, TEAMSPACE_DEFAULT_ROLES, TEAMSPACE_NAME_MAX } from "@
 import { createSqlExecutor } from "@saas/db/d1";
 import { eventWithAuditStatements, type AppendEventWithAuditInput } from "@saas/db/events";
 import { asUuid, isUuid, type Uuid } from "@saas/db/ids";
-import { createTeamspacesRepository, type Teamspace, type TeamspaceChanges } from "@saas/db/pages";
+import { createSharingRepository, createTeamspacesRepository, type Teamspace, type TeamspaceChanges } from "@saas/db/pages";
 import { atLeast, sectionBase, workspaceAccess, type Level, type WorkspaceAccess } from "../access.js";
 import { effectiveActorId } from "../agent-scope.js";
 import { denied, requireBindings, type PageRouteEnv } from "../authz.js";
@@ -370,9 +370,16 @@ export async function handleRecheckTeamspaces(request: Request, env: Env, reques
   const body = await readSmallJsonObject(request, requestId);
   if (body instanceof Response) return body;
   const { orgId, projectIds } = body;
+  // KT-4: the groups whose people changed, for the pages shared with them.
+  const groupIds = body.groupIds ?? [];
   if (typeof orgId !== "string" || !isUuid(orgId) || !Array.isArray(projectIds) || projectIds.length > 100 || !projectIds.every((id) => typeof id === "string" && isUuid(id))) {
     return validationError(requestId, { body: ["orgId and at most 100 projectIds are required"] });
   }
+  if (!Array.isArray(groupIds) || groupIds.length > 100 || !groupIds.every((id) => typeof id === "string" && /^grp_[0-9a-f]{32}$/.test(id))) {
+    return validationError(requestId, { groupIds: ["At most 100 grp_ ids"] });
+  }
+  const shared = await createSharingRepository(createSqlExecutor(env.PLATFORM_DB)).pagesUnderGrants(orgId, groupIds as string[], RECHECK_MAX);
+  if (shared.ok) for (const id of shared.value) roomRecheck({ env, requestId, execution }, orgPublicId(asUuid(orgId)), pagePublicId(id));
   for (const projectId of projectIds as string[]) await recheckTeamspace({ env, requestId, execution }, env.PLATFORM_DB, asUuid(orgId), projectId, recheckBudget(projectIds.length));
   return successResponse({ ok: true }, requestId);
 }

@@ -215,14 +215,21 @@ function fetcher(handle: (body: unknown) => Response): Fetcher & { calls: unknow
 
 /** KT-2: who is in which teamspace: project UUID → subject id → role. */
 export type TeamspacePeople = Map<string, Map<string, string>>;
+/** KT-4: the workspaces' groups: `grp_…` → its workspace and who is in it. */
+export type Groups = Map<string, { orgId: string; people: Set<string> }>;
 
 /**
  * membership-worker's two seams: the authorization context (the caller's role
  * facts, project-scoped ones included) and the internal project-members route
  * (KT-1's rules for `create` and `join`).
  */
-export function membershipWorker(people: TeamspacePeople = new Map()): Fetcher & { calls: unknown[] } {
+export function membershipWorker(people: TeamspacePeople = new Map(), groups: Groups = new Map()): Fetcher & { calls: unknown[] } {
   return fetcher((body) => {
+    // KT-4: the lookup of the groups a page is shared with.
+    if (Array.isArray((body as { groupIds?: unknown }).groupIds)) {
+      const { orgId, groupIds } = body as { orgId: string; groupIds: string[] };
+      return jsonResponse({ data: { groups: groupIds.filter((id) => groups.get(id)?.orgId === orgId).map((id) => ({ id, name: id, memberCount: groups.get(id)!.people.size })) } });
+    }
     if ((body as { mode?: string }).mode !== undefined) {
       const { projectId, subjectId, role, mode } = body as { projectId: string; subjectId: string; role: string; mode: string };
       const members = people.get(projectId) ?? new Map<string, string>();
@@ -243,7 +250,8 @@ export function membershipWorker(people: TeamspacePeople = new Map()): Fetcher &
         if (held) memberships.push({ kind: "role_assignment", role: held, scope: { kind: "project", orgId, projectId } });
       }
     }
-    return jsonResponse({ data: { memberships }, meta: { requestId: "req_test", cursor: null } });
+    const inGroups = role ? [...groups].filter(([, g]) => g.orgId === orgId && g.people.has(subject.id)).map(([id]) => id) : [];
+    return jsonResponse({ data: { memberships, groups: inGroups }, meta: { requestId: "req_test", cursor: null } });
   });
 }
 
@@ -352,6 +360,8 @@ export interface World {
   files: MemoryFileStore;
   /** KT-2: the teamspaces' people; a test changes who is in one here. */
   people: TeamspacePeople;
+  /** KT-4: the groups; a test makes one and changes who is in it here. */
+  groups: Groups;
   projects: ProjectsStub;
   /** Call the worker the way api-edge does: the public path, plus actor headers. */
   call(
@@ -384,10 +394,11 @@ export function createWorld(): World {
   const policy = policyWorker();
   const files = createMemoryFileStore();
   const people: TeamspacePeople = new Map();
+  const groups: Groups = new Map();
   const projects = projectsWorker();
   const env = {
     PLATFORM_DB: database.binding,
-    MEMBERSHIP_WORKER: membershipWorker(people),
+    MEMBERSHIP_WORKER: membershipWorker(people, groups),
     PROJECTS_WORKER: projects,
     POLICY_WORKER: policy,
     FILE_STORE: files,
@@ -402,6 +413,7 @@ export function createWorld(): World {
     policy,
     files,
     people,
+    groups,
     projects,
     async call(method, path, options = {}) {
       const actor = options.actor === undefined ? OWNER : options.actor;

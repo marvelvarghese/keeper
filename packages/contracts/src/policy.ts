@@ -132,7 +132,10 @@ export interface AuthorizationContextRequest {
 }
 
 export interface AuthorizationContextResponse {
+  /** A group's teamspace role is here too, as if the person had it directly (keeper-teams KT-4). */
   memberships: MembershipFact[];
+  /** KT-4: the groups (`grp_…`) the subject is in; empty for anyone but an active member. */
+  groups?: string[];
 }
 
 export type { OrganizationRole, ProjectRole, TenancyRole, RoleScopeKind };

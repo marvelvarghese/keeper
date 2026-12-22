@@ -146,3 +146,26 @@ describe("teamspace members (KT-1)", () => {
     ]);
   });
 });
+
+describe("groups (KT-4)", () => {
+  it("reads and changes groups, their people and their teamspace roles", async () => {
+    const { fetch, calls } = sequence(Array.from({ length: 9 }, () => page({ groups: [] })));
+    const c = client(fetch).groups;
+    await c.list("org_1");
+    await c.get("org_1", "grp_1");
+    await c.create("org_1", { name: "Design" });
+    await c.update("org_1", "grp_1", { name: "Product" });
+    await c.delete("org_1", "grp_1");
+    await c.addMember("org_1", "grp_1", "usr_a");
+    await c.removeMember("org_1", "grp_1", "usr_a");
+    await c.setInTeamspace("org_1", "prj_1", "grp_1", { role: "project_viewer" });
+    await c.removeFromTeamspace("org_1", "prj_1", "grp_1");
+    const base = "https://api.test/v1/organizations/org_1";
+    expect(calls.map((x) => x.url)).toEqual([
+      `${base}/groups`, `${base}/groups/grp_1`, `${base}/groups`, `${base}/groups/grp_1`, `${base}/groups/grp_1`,
+      `${base}/groups/grp_1/members/usr_a`, `${base}/groups/grp_1/members/usr_a`,
+      `${base}/projects/prj_1/groups/grp_1`, `${base}/projects/prj_1/groups/grp_1`,
+    ]);
+    expect(calls[7]!.body).toEqual({ role: "project_viewer" });
+  });
+});

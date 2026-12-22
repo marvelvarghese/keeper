@@ -18,6 +18,7 @@ import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
 import type {
   ListTeamspaceMembersResponse,
+  PublicTeamspaceMember,
   RemoveTeamspaceMemberResponse,
   SetTeamspaceMemberResponse,
 } from "@saas/contracts/membership";
@@ -25,7 +26,7 @@ import { TEAMSPACE_ROLES, type TeamspaceRole } from "@saas/contracts/membership"
 import { createSqlExecutor, executeBatch, type SqlExecutor } from "@saas/db/d1";
 import { EVENT_PARAMS, eventWithAuditStatements, type AppendEventWithAuditInput } from "@saas/db/events";
 import {
-  createMembershipRepository, createProjectMembersRepository,
+  createGroupsRepository, createMembershipRepository, createProjectMembersRepository, higherRole,
   type RecordChange, type RoleAssignment, type SetProjectMemberMode,
 } from "@saas/db/membership";
 import { asUuid, isUuid, type Uuid } from "@saas/db/ids";
@@ -37,46 +38,52 @@ import { recheckTeamspaces } from "../teamspace-recheck.js";
 const USER_ID_RE = /^usr_[0-9a-f]{32}$/;
 export const PROJECT_MEMBER_CALLERS: ReadonlySet<string> = new Set(["pages-worker"]);
 
-function denied(requestId: string): Response {
+export function denied(requestId: string): Response {
   return errorResponse("not_found", "Teamspace not found", 404, requestId);
 }
 
-function unavailable(requestId: string): Response {
+export function unavailable(requestId: string): Response {
   return errorResponse("internal_error", "Service unavailable", 503, requestId);
 }
 
-function isRole(value: unknown): value is TeamspaceRole {
+export function isRole(value: unknown): value is TeamspaceRole {
   return typeof value === "string" && (TEAMSPACE_ROLES as readonly string[]).includes(value);
 }
 
-interface Scope {
+export interface Scope {
   executor: SqlExecutor;
   orgId: Uuid;
   projectId: Uuid;
   manages: boolean;
-  /** The caller holds a role in this teamspace. */
+  /** The caller holds a role in this teamspace, their own or a group's. */
   member: boolean;
 }
 
 /** The caller's standing in the teamspace, or the response that refuses them. */
-async function scopeOf(env: Env, requestId: string, actor: ActorContext, orgParam: string, projectParam: string): Promise<Scope | Response> {
+export async function scopeOf(env: Env, requestId: string, actor: ActorContext, orgParam: string, projectParam: string): Promise<Scope | Response> {
   const orgId = parseOrgPublicId(orgParam);
   const projectId = parseProjectPublicId(projectParam);
   if (!orgId || !projectId) return denied(requestId);
   if (!env.PLATFORM_DB || !env.POLICY_WORKER) return unavailable(requestId);
   const executor = createSqlExecutor(env.PLATFORM_DB);
-  const roles = await createMembershipRepository(executor).listRoleAssignments(orgId, actor.subjectId);
-  if (!roles.ok) return unavailable(requestId);
+  const [roles, groups] = await Promise.all([
+    createMembershipRepository(executor).listRoleAssignments(orgId, actor.subjectId),
+    actor.subjectType === "user" ? createGroupsRepository(executor).ofSubject(orgId, actor.subjectId) : { ok: true as const, value: { groupIds: [], projectRoles: [] } },
+  ]);
+  if (!roles.ok || !groups.ok) return unavailable(requestId);
   const { allow: manages } = await authorizeViaPolicy(env.POLICY_WORKER, {
     actor,
     action: "teamspace.manage",
     resource: { kind: "teamspace", id: projectId, orgId, projectId },
     orgId,
     roleAssignments: roles.value,
+    groups: groups.value,
     requestId,
   });
   // A project-scoped API key holds a role here too; it is not one of the people.
-  const member = actor.subjectType === "user" && roles.value.some((r: RoleAssignment) => r.scopeKind === "project" && r.scopeRef === projectId);
+  const member =
+    actor.subjectType === "user" &&
+    (roles.value.some((r: RoleAssignment) => r.scopeKind === "project" && r.scopeRef === projectId) || groups.value.projectRoles.some((r) => r.projectId === projectId));
   if (!manages && !member) return denied(requestId);
   const known = await createProjectMembersRepository(executor).isTeamspace(orgId, projectId);
   if (!known.ok) return unavailable(requestId);
@@ -84,14 +91,14 @@ async function scopeOf(env: Env, requestId: string, actor: ActorContext, orgPara
   return { executor, orgId, projectId, manages, member };
 }
 
-interface Change {
+export interface Change {
   type: "teamspace.member.added" | "teamspace.member.removed";
   payload: Record<string, unknown>;
   description: string;
 }
 
 /** The event and audit entry of one change to who is in a teamspace. */
-function changeEvent(requestId: string, actor: ActorContext, orgId: Uuid, projectId: Uuid, { type, payload, description }: Change): AppendEventWithAuditInput {
+export function changeEvent(requestId: string, actor: ActorContext, orgId: Uuid, projectId: Uuid, { type, payload, description }: Change): AppendEventWithAuditInput {
   return {
     event: {
       id: crypto.randomUUID(),
@@ -161,10 +168,35 @@ export async function recordTeamspacesLeft(
 export async function handleListProjectMembers(env: Env, requestId: string, actor: ActorContext, orgParam: string, projectParam: string): Promise<Response> {
   const scope = await scopeOf(env, requestId, actor, orgParam, projectParam);
   if (scope instanceof Response) return scope;
-  const members = await createProjectMembersRepository(scope.executor).list(scope.orgId, scope.projectId);
-  if (!members.ok) return unavailable(requestId);
+  const [members, groups] = await Promise.all([
+    createProjectMembersRepository(scope.executor).list(scope.orgId, scope.projectId),
+    createGroupsRepository(scope.executor).groupsOfProject(scope.orgId, scope.projectId),
+  ]);
+  if (!members.ok || !groups.ok) return unavailable(requestId);
+  // A person's own role is the line that can be changed here, with the group
+  // that also lets them in; whoever is in the teamspace only through groups is
+  // listed at the highest of those.
+  const direct = new Set(members.value.map((m) => m.subjectId));
+  const throughGroups = new Map<string, PublicTeamspaceMember>();
+  for (const group of groups.value) {
+    for (const subjectId of group.userIds) {
+      const held = throughGroups.get(subjectId);
+      if (held && higherRole(held.role, group.role) === held.role) continue;
+      throughGroups.set(subjectId, { subjectType: "user", subjectId, role: group.role, via: group.groupId, joinedAt: group.addedAt.toISOString() });
+    }
+  }
   const body: ListTeamspaceMembersResponse = {
-    members: members.value.map((m) => ({ subjectType: "user", subjectId: m.subjectId, role: m.role, via: "direct", joinedAt: m.since.toISOString() })),
+    members: [
+      ...members.value.map((m) => {
+        const also = throughGroups.get(m.subjectId);
+        return {
+          subjectType: "user" as const, subjectId: m.subjectId, role: m.role, via: "direct", joinedAt: m.since.toISOString(),
+          ...(also ? { alsoVia: { groupId: also.via, role: also.role } } : {}),
+        };
+      }),
+      ...[...throughGroups.values()].filter((m) => !direct.has(m.subjectId)),
+    ],
+    groups: groups.value.map((g) => ({ groupId: g.groupId, name: g.name, role: g.role, memberCount: g.userIds.length })),
   };
   return successResponse(body, requestId);
 }
@@ -205,7 +237,7 @@ async function setRole(
   return successResponse(body, requestId);
 }
 
-async function readBody(request: Request): Promise<Record<string, unknown> | null> {
+export async function readBody(request: Request): Promise<Record<string, unknown> | null> {
   try {
     const body: unknown = await request.json();
     return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
@@ -260,7 +292,15 @@ export async function handleRemoveProjectMember(
   if (result.value.kind === "last_owner") {
     return errorResponse("conflict", "A teamspace needs at least one owner", 409, requestId, { reason: "last_owner" });
   }
-  if (result.value.kind === "not_found") return errorResponse("not_found", "Member not found", 404, requestId);
+  if (result.value.kind === "not_found") {
+    // KT-4: someone who is in only through a group leaves by leaving the group.
+    const groups = await createGroupsRepository(executor).ofSubject(orgId, subjectId);
+    if (!groups.ok) return unavailable(requestId);
+    if (groups.value.projectRoles.some((r) => r.projectId === projectId)) {
+      return errorResponse("conflict", self ? "You are in this teamspace through a group" : "They are in this teamspace through a group", 409, requestId, { reason: "through_group" });
+    }
+    return errorResponse("not_found", "Member not found", 404, requestId);
+  }
   await recheckTeamspaces(env, requestId, orgId, [projectId]);
   const body: RemoveTeamspaceMemberResponse = { removed: true };
   return successResponse(body, requestId);

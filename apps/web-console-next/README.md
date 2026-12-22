@@ -52,6 +52,9 @@ New note and Settings (cmd-,).
   teamspace the person is in, then the workspace's own pages; the directory,
   a teamspace's settings and "Move to" are dialogs. What each one offers is
   decided in `src/lib/teamspaces.ts`, and the API enforces it.
+- `src/components/groups` (KT-4) — the hooks for groups. They are made in
+  Settings → Groups and offered by name in the share dialog and in a
+  teamspace's settings.
 - `src/components/editor` — BlockNote 0.57 (Mantine UI) bound to the page's
   Yjs document (`PAGE_DOC_FRAGMENT`), loaded with `next/dynamic` by the page
   route only. Its schema is BlockNote's default, the one pages-worker reads.

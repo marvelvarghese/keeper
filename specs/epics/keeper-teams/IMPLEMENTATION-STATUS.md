@@ -5,8 +5,8 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KT1 — teamspaces | KT-1 and KT-2 merged; KT-3 in review | [#170](https://github.com/marvelvarghese/keeper/pull/170), [#174](https://github.com/marvelvarghese/keeper/pull/174) |
-| KT2 — groups, audit log and admin settings | | |
+| KT1 — teamspaces | KT-1, KT-2 and KT-3 merged | [#170](https://github.com/marvelvarghese/keeper/pull/170), [#174](https://github.com/marvelvarghese/keeper/pull/174), [#177](https://github.com/marvelvarghese/keeper/pull/177) |
+| KT2 — groups, audit log and admin settings | KT-4 in review | |
 | KT3 — single sign-on and provisioning | | |
 
 ## Departures from the design
@@ -73,6 +73,30 @@ the code departed from `design.md`.
   …/templates/{id}/use` takes a parent page, not a teamspace; a teamspace's +
   makes an empty page.
 
+### KT-4
+
+- **A group's role in a teamspace has routes of its own**
+  (`PUT`/`DELETE …/projects/{prj}/groups/{grp}`), for whoever manages the
+  teamspace, as with its people. The list of a teamspace's people names the
+  groups, whoever is in through one (`via: grp_…`), and what a group adds to
+  someone's own role (`alsoVia`).
+- **A group is never a teamspace's last owner**, and a group with full access
+  does not free a restricted page of its last person: anyone who edits the
+  group could empty it. A page such a group can still open is not reclaimable.
+- **Someone in a teamspace only through a group cannot be removed there, or
+  leave** (409 `through_group`): that is a change to the group.
+- **Group answers and `group.*` events never name the teamspaces or pages a
+  group was given.** Every member reads groups; not every member may know that
+  a private teamspace exists. Each teamspace's own history says when a group
+  joined, changed or left it, a group's deletion included.
+- **An owner or admin of the workspace can add themselves to a group and so
+  open what it was given.** It follows from who edits groups. The audit entry
+  is `group.member.added`; it does not say which teamspace that opened.
+- **Agents do not share with groups** (`share_page` refuses one), and API keys
+  are in none and change none.
+- **Limits**: 500 groups a workspace, 2,000 people a group. Names are unique
+  whatever their case, in any script (`name_key`).
+
 ## KT-1 — as built
 
 - `packages/db/src/membership/project-members.ts` keeps one role a person and
@@ -134,7 +158,7 @@ Left as they are, on purpose or for later:
 - The inbox's unread count includes items on pages the person can no longer
   open; the list does not. It was so before KT-2.
 - An outage of membership-worker or policy-worker still reads as "no access".
-  It was so before KT-2.
+  It was so before KT-2. (KT-4: an outage of membership-worker is 503 now.)
 
 ## KT-3 — as built
 
@@ -156,3 +180,42 @@ Left as they are, on purpose or for later:
 - **Not checked: stage, signed in.** The task's "verified on stage" waits for
   a person with a stage session. Dragging between sections is covered by the
   tests of `resolveDrop` and the cache, not by hand.
+
+## KT-4 — as built
+
+- Migration `510_membership_groups`: `membership_groups`,
+  `membership_group_members`, `membership_group_project_roles`.
+  `packages/db/src/membership/groups.ts` reads and changes them; every change
+  is one batch with its audit entry, and is written over what its caller read.
+- **What a group gives is computed, never copied.** The authorization context
+  carries the person's groups and adds the groups' teamspace roles to their
+  own, so every Worker follows a change on the next request. In pages-worker a
+  grant's principal may be `grp_…`, matched in `access.ts` and nowhere else.
+- Leaving the workspace takes a person out of every group, each recorded, and
+  before the membership row goes: a failure there can be tried again.
+- Changes ask the live rooms of what the group was given to check again: its
+  teamspaces' and the 200 last edited pages shared with it, the rest within
+  five minutes.
+- App: Settings → Groups (owners and admins), groups in the share dialog and
+  in a teamspace's settings.
+- **Checked** in a browser against a local fake of the API: the list, a
+  group's settings, a teamspace's people with a group, sharing with a group.
+  **Not checked: stage, signed in.**
+
+### Independent review of KT-4
+
+No leak between workspaces, no way in for an API key or an agent, no SQL
+defect. Each finding was shown on the code before its fix and has a test,
+except the deploy order, which was checked in the plan of a push to main.
+
+| Finding | What was done |
+|---|---|
+| High: membership-worker could go live before its migration, and then nobody would have access to anything | `db-migrate` is an enforced dependency of membership-worker |
+| Medium: a failed authorization context read as "no access", a 404 on which a live room drops unsaved edits | 503 in pages-worker |
+| Medium: leaving the workspace took a person out of their groups without an audit entry | One `group.member.removed` a group, in the batch that removes them |
+| Medium: deleting a group took it out of its teamspaces and no teamspace's history said so | One `teamspace.member.removed` a teamspace, in the same batch |
+| Low: of two changes at once to a group, one was lost | A change is written only over what was read, and tried again |
+| Low: a person's own lower role hid what a group gave them; removing them seemed to work and changed nothing | `alsoVia` in the list; the app says so on the line and before removing |
+| Low: a removal that failed half way left group rows that could not be cleared | Groups go first |
+| Low: names were case-insensitive in ASCII only | `name_key` |
+| Low: checking one group read every group | The groups asked about only, however many |
