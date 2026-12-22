@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KV-10
+spec:
+  goal: "Names from the Zoom and Teams desktop apps reach the transcript."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "apps/desktop/**"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-transcripts/IMPLEMENTATION-STATUS.md"
+    - "tasks/KV-10.TaskContract.yaml"
+  doneWhen:
+    - "the desktop app reads the active speaker's name through the system's accessibility interface, on macOS and Windows"
+    - "it asks for the permission with a reason, works without it, and can be turned off"
+    - "a kill switch per meeting app exists on the server, for the day an update breaks it"
+  gates: []

@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KY-3
+spec:
+  goal: "The desktop app keeps the slides of a meeting window."
+  affects:
+    - "apps/desktop/**"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-capture/IMPLEMENTATION-STATUS.md"
+    - "tasks/KY-3.TaskContract.yaml"
+  doneWhen:
+    - "macOS uses the ScreenCaptureKit session it has; Windows uses Graphics Capture; Linux is not offered it"
+    - "only the detected call app's window; none if it cannot be found; Keeper's own window is left out"
+    - "checked in one real call each in Zoom, Teams and Meet, and written in the status file"
+  gates: []

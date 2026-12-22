@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KV-4
+spec:
+  goal: "The transcript panel searches, copies, names speakers and deletes."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-transcripts/IMPLEMENTATION-STATUS.md"
+    - "tasks/KV-4.TaskContract.yaml"
+  doneWhen:
+    - "search highlights and steps through matches; copy gives speaker, time and text"
+    - "renaming a speaker changes the whole transcript; suggestions come from the event's attendees the member can already see"
+    - "delete asks first, removes segments and their search index in one batch, and needs edit on the page"
+  gates: []

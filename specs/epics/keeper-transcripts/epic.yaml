@@ -1,0 +1,28 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-transcripts
+  key: KV
+spec:
+  title: "Keeper transcripts: who said it, in which language, and what is kept"
+  summary: "A transcript you can trust and use: Me and Them told apart, speakers named, the right language and vocabulary, search, copy and delete, notes that write themselves when a recording stops, and transcripts brought in from elsewhere."
+  state: backlog
+  milestones:
+    - name: "KV1 — who spoke, in which language"
+      exitCriteria:
+        - "on stage, a recorded call labels at least 95% of segments Me or Them correctly in a scripted two-person test with headphones"
+        - "a member sets Spanish for one meeting and gets a Spanish transcript; a vocabulary term is spelled as they wrote it"
+        - "the Nova-3 probe's results (WebM, diarization, languages, cost) are written in the status file"
+      tasks: [KV-1, KV-2, KV-3]
+    - name: "KV2 — a transcript you can use"
+      exitCriteria:
+        - "a member finds a word in a two-hour transcript, copies it with speakers, and deletes the transcript; search and chat no longer find it"
+        - "with automatic notes on, notes appear within two minutes of Stop without a click"
+        - "a photo of a whiteboard dropped on the page is reflected in the notes"
+      tasks: [KV-4, KV-5, KV-6]
+    - name: "KV3 — speakers by name, and transcripts from elsewhere"
+      exitCriteria:
+        - "a pasted or uploaded .vtt becomes a meeting page with a transcript and notes"
+        - "an in-person recording with three people has three speakers, stable from start to end"
+        - "a Google Meet call shows participants' names against their words"
+      tasks: [KV-7, KV-8, KV-9, KV-10]

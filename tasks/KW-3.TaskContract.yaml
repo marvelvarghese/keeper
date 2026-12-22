@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KW-3
+spec:
+  goal: "Admins say which meetings may be recorded."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-consent/IMPLEMENTATION-STATUS.md"
+    - "tasks/KW-3.TaskContract.yaml"
+  doneWhen:
+    - "rules by outside attendees, domain, title words or no calendar event: warn, ask for confirmation, or block; the strictest wins"
+    - "checked at start and on chunks; a recording made offline is checked when it arrives, and refused audio is deleted"
+    - "who changed a rule is in the audit log; the app shows the admin's own message"
+  gates: []

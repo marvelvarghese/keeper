@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KW-2
+spec:
+  goal: "Participants see that a meeting is recorded, and can stop it."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-consent/IMPLEMENTATION-STATUS.md"
+    - "tasks/KW-2.TaskContract.yaml"
+  doneWhen:
+    - "an unguessable link shows the recorder's name, since when, and what Keeper keeps; no title, notes or attendees"
+    - "Stop recording ends the session and later chunks answer 409; the recorder is told, not by whom"
+    - "the link dies with the session, is rate-limited, not indexed, and the route is reviewed independently"
+  gates: []

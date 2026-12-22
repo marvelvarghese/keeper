@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KV-1
+spec:
+  goal: "A Nova-3 transcriber exists behind MEETINGS_STT_PROVIDER, and a probe records what it accepts from Keeper's recorders."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "specs/epics/keeper-transcripts/IMPLEMENTATION-STATUS.md"
+    - "tasks/KV-1.TaskContract.yaml"
+  doneWhen:
+    - "the provider passes language and key terms and maps speaker numbers to segments; unit tests cover its answers and errors"
+    - "a stage probe records whether browser WebM/Opus and the desktop's chunks are accepted, and the cost of an hour"
+    - "the probe says whether one request can cover a whole recording; whisper stays the default"
+  gates: []

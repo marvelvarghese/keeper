@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KX-4
+spec:
+  goal: "A member shares notes with the people who were there."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-followup/IMPLEMENTATION-STATUS.md"
+    - "tasks/KX-4.TaskContract.yaml"
+  doneWhen:
+    - "Share with attendees lists them, all unticked, and gives the ticked ones view through the ordinary Share path"
+    - "a guest sees the page and its notes, and the transcript only if ticked; the dialog says members can open it"
+    - "the workspace's guest setting (KT-5) is obeyed"
+  gates: []

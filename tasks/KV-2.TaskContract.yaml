@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KV-2
+spec:
+  goal: "Every segment of a two-source recording says Me or Them."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "apps/desktop/**"
+    - "specs/epics/keeper-transcripts/IMPLEMENTATION-STATUS.md"
+    - "tasks/KV-2.TaskContract.yaml"
+  doneWhen:
+    - "web and desktop send, with each chunk, the intervals in which the mic and the call were loud, measured before the mix"
+    - "the server labels segments me, them or null when both or neither were; one-source recordings stay unlabelled"
+    - "the panel, the copied transcript and Enhance's prompt show the labels; overlap and echo have tests"
+  gates: []

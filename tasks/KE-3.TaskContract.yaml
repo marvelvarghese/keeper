@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KE-3
+spec:
+  goal: "A person's or company's page shows their meetings and the notes that mention them."
+  affects:
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-knowledge/IMPLEMENTATION-STATUS.md"
+    - "tasks/KE-3.TaskContract.yaml"
+  doneWhen:
+    - "a Linked section lists meetings and pages by date, only those the reader can open"
+    - "Last met is filled and stays the member's once they change it"
+    - "mentioning a person or company in any page links it; a link can be removed and is not put back"
+  gates: []

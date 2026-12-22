@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KX-1
+spec:
+  goal: "Meetings emit events that webhooks and automations can use."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/webhooks-worker"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-followup/IMPLEMENTATION-STATUS.md"
+    - "tasks/KX-1.TaskContract.yaml"
+  doneWhen:
+    - "meeting.created, meeting.recording_stopped, meeting.notes_ready and meeting.shared are in the catalogue and docs/api/events.md"
+    - "no event carries transcript text or attendee addresses; restricted pages follow KU-3's rule on names"
+    - "each is sent once per run, on the real schema in tests"
+  gates: []
