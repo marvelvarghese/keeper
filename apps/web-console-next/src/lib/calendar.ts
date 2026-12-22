@@ -5,9 +5,34 @@
 // the event with an Attendees line; and a meeting that is starting is offered
 // once: "Weekly sync is starting. Take notes and record?"
 
-import type { CalendarEvent, MeetingCalendarEvent } from "@saas/contracts/calendar";
+import type { CalendarEvent, CalendarProviderId, ListCalendarEventsResponse, MeetingCalendarEvent } from "@saas/contracts/calendar";
 import { MEETING_CALENDAR_ATTENDEES_MAX } from "@saas/contracts/calendar";
 import { MEETING_TITLE_MAX_LENGTH } from "@saas/contracts/meetings";
+
+export const CALENDAR_NAMES: Record<CalendarProviderId, string> = { google: "Google Calendar", microsoft: "Microsoft 365" };
+
+/** What to tell the member about a calendar Keeper could not read, or not to the end. */
+export function problemMessage(problem: ListCalendarEventsResponse["problems"][number]): string {
+  const name = CALENDAR_NAMES[problem.provider];
+  if (problem.reason === "reconnect") return `Keeper can't read ${name} any more.`;
+  if (problem.reason === "partial") return `${name} has more events than Keeper can show here.`;
+  return `Keeper can't read ${name} right now. It will try again.`;
+}
+
+/** What disconnecting does, provider by provider: Google is told; Microsoft has no way to be. */
+export function disconnectNote(provider: CalendarProviderId): string {
+  const base = "Keeper deletes its access to your calendar. Meetings you already made from events stay as they are.";
+  return provider === "microsoft"
+    ? `${base} To also remove Keeper from your Microsoft account's list of apps, do that in your Microsoft account.`
+    : base;
+}
+
+/** Why the provider sent the member back without a code. */
+export function refusalMessage(provider: CalendarProviderId): string {
+  return provider === "microsoft"
+    ? "Keeper was not given access to your calendar. If Microsoft asked for an administrator's approval, your organization has to allow Keeper first."
+    : "Keeper was not given access to your calendar.";
+}
 
 /** Local midnight to local midnight of `now`'s day. */
 export function dayWindow(now: Date): { from: Date; to: Date } {

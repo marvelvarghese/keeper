@@ -12,7 +12,7 @@ the code departed from `design.md`.
 | KG4 — record offline | KG-10 in review: create, record, stop and enhance offline through the outbox; stage check after merge | |
 | KG5 — the desktop app records calls | in progress: KG-11 (native capture, `keeper-audio`) in review — compiled and unit-tested by CI only; a real Zoom/Teams call on macOS and Windows not yet recorded. KG-12 (on-device transcription, whisper-rs; the device-transcript route) in review, on KG-11's branch — Rust compiled by CI only; a meeting transcribed offline on a real machine not yet run | |
 | KG6 — the phone app | in progress: KG-13 (iOS and Android from the desktop crate; native mic recording with the screen locked; CI simulator and debug builds) in review, on KG-12's branch — Rust, Swift and Kotlin compiled by CI only; the static-export spike builds but the KG-D fallback (load the hosted app) is taken; a ten-minute screen-locked meeting on real phones not yet recorded | |
-| KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365) not started | |
+| KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365, the same flow) built — dormant until the owner registers the Microsoft app (below) | |
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | | |
 | KG11 — your day, the meetings calendar and the library | built: KG-22 to KG-30 merged. On stage the day brief is written by the fixed template until the owner sets the model key (`MEETINGS_LLM_API_KEY`), and the calendar parts wait on the calendar OAuth secrets (KG-15) | #73, #74, #75, #77, #78, #79, #80, #81, #82 |
@@ -623,6 +623,62 @@ the code departed from `design.md`.
   meetings-worker 9 new, app 16 new, SDK 4 new, edge allowlist cases.
 - **Known not done:** removing a member's calendar rows when they leave the
   workspace; a separate Google OAuth client per environment.
+
+## KG-16 as built (Microsoft 365)
+
+- **One flow, two providers.** The connect, callback, complete, disconnect and
+  events handlers are KG-15's, now written against a small `CalendarProvider`
+  interface (`src/calendar/provider.ts`); `google.ts` and `microsoft.ts` hold
+  only what each side's endpoints need. The signed state carries the
+  provider, so a state from one completes nothing at the other.
+- **Permission.** `Calendars.Read`, plus `offline_access`, which grants no
+  data: without it Microsoft issues no refresh token. The connected address
+  comes from the default calendar's owner, because `/me` would need
+  `User.Read`.
+- **Tokens.** Stored as Google's are. Microsoft replaces the refresh token at
+  every refresh; the new one is stored only while the row still holds the one
+  it was made from, so a refresh that ends after a reconnect cannot put the
+  old account's tokens back. The same guard now covers Google's cached access
+  token. No migration: 280 already had the provider column.
+- **Disconnect deletes the row.** Microsoft has no endpoint with which an app
+  holding only this permission ends its grant; the dialog says where the
+  member can remove Keeper.
+- **Events.** Graph's calendar view of the default calendar, in UTC, with
+  immutable ids (a meeting remembers its event by id), at most three pages of
+  100 in a window. The member's token goes only to `graph.microsoft.com`. Outlook leaves the organizer out of the attendees; Keeper adds them
+  as Google lists them. The member is found by the calendar owner's address,
+  so one invited under another address counts as another person. A meeting
+  that is in both calendars shows twice.
+- The Meetings page and first-run setup offer every provider that is set up;
+  Reconnect names the one that needs it.
+- **A calendar that cannot be read is not an empty day** (either provider):
+  Meetings and Home say which one failed, or that it has more events than were
+  read, and Home's brief no longer says there are no meetings. A failed token
+  request logs the provider and the OAuth error code, nothing more: an expired
+  client secret shows as `invalid_client`.
+- **Refused at connect:** a Microsoft account with no mailbox Graph can read
+  gets a message and nothing is stored.
+- **Disconnecting Google revokes the grant even when its client is no longer
+  configured.**
+- **Affects widened** to api-edge (the callback's allowlist), contracts, db
+  and meetings-worker's tests.
+- **Reviewed** by a fresh reviewer for OAuth and token handling: no critical
+  or high finding; all six it did report are fixed, each with a test.
+- **The owner must supply** (integrations-worker runbook, "Microsoft 365"):
+  1. an Entra app registration per environment: any organization and personal
+     accounts; the Web redirect
+     `{edge}/ingress/calendar/microsoft/callback`; delegated `Calendars.Read`
+     and `offline_access`;
+  2. its client id in `MICROSOFT_CALENDAR_CLIENT_ID`
+     (`apps/integrations-worker/wrangler.template.jsonc`, stage and prod);
+  3. the runtime secret `MICROSOFT_CALENDAR_CLIENT_SECRET`, and
+     `SECRET_ENCRYPTION_KEY` and `INTEGRATIONS_STATE_SECRET` if KG-15's setup
+     has not set them.
+- **Pending, needs a signed-in browser and a Microsoft account**: connect a
+  work and a personal account on stage, see their events on Home and Meetings,
+  Take notes on one, and disconnect. Immutable ids of a recurring event's
+  occurrences are to be looked at then: Microsoft's page on them does not
+  mention the calendar view.
 
 ## KG-23 as built
 

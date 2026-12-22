@@ -525,6 +525,8 @@ export interface DayRequest {
   /** Minutes east of UTC where the member is. */
   tz: number;
   events: Array<{ key: string; title: string; startsAt: string; endsAt: string; others: number }>;
+  /** A connected calendar could not be read, or not all of it: `events` may be missing some. */
+  calendarUnread?: boolean;
 }
 
 /** A piece of a brief's sentence: text, or text that links to a page. */
