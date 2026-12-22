@@ -7,6 +7,7 @@ spec:
   affects:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
+    - default/keeper/sdk
     - tasks/KT-3.TaskContract.yaml
   doneWhen:
     - the sidebar shows one section per teamspace with its tree, then Workspace, with + and a menu on hover
