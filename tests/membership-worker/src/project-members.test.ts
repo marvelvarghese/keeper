@@ -146,7 +146,7 @@ describe("a teamspace keeps an owner", () => {
 
 describe("PUT /v1/internal/membership/project-members", () => {
   const NEW = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-  const body = (subjectId: string, role = "project_admin", projectId = NEW) => ({ orgId: ORG, projectId, subjectId, role });
+  const body = (subjectId: string, role = "project_admin", projectId = NEW, mode = role === "project_admin" ? "create" : "join") => ({ orgId: ORG, projectId, subjectId, role, mode });
 
   it("gives a new teamspace its owner, and lets a person join, for pages-worker only", async () => {
     expect((await world.internal("project-members", body(OTHER))).status).toBe(200);
@@ -163,5 +163,79 @@ describe("PUT /v1/internal/membership/project-members", () => {
     expect((await world.internal("project-members", body(OTHER, "admin"))).status).toBe(422);
     expect((await world.internal("project-members", { ...body(OTHER), orgId: ORG_PUBLIC })).status).toBe(422);
     expect((await world.internal("project-members", body(usr(3)), "pages-worker", "POST")).status).toBe(405);
+  });
+
+  // Review of KT-1, M2.
+  it("joining never changes a role someone already has, and answers with it", async () => {
+    await put(OTHER, "project_admin");
+    const res = await world.internal("project-members", body(OTHER, "project_viewer", TEAM));
+    expect(res.status).toBe(200);
+    expect(res.body.data.member).toEqual({ subjectId: OTHER, role: "project_admin" });
+    expect(await roles()).toEqual({ [BUILDER]: "project_admin", [OTHER]: "project_admin" });
+    expect(events()).toHaveLength(1);
+  });
+
+  it("nobody becomes an owner by joining, and a teamspace is created once", async () => {
+    expect((await world.internal("project-members", body(OTHER, "project_admin", TEAM, "join"))).status).toBe(422);
+    expect((await world.internal("project-members", body(OTHER, "project_viewer", NEW, "create"))).status).toBe(422);
+    expect((await world.internal("project-members", { ...body(OTHER), mode: undefined })).status).toBe(422);
+    expect((await world.internal("project-members", body(OTHER, "project_admin", TEAM))).status).toBe(409);
+    // Not even after everyone has gone: the project was a teamspace already.
+    world.rows(`UPDATE membership_role_assignments SET revoked_at = '2026-01-01' WHERE scope_ref = ?`, TEAM);
+    expect((await world.internal("project-members", body(OTHER, "project_admin", TEAM))).status).toBe(409);
+  });
+});
+
+// Review of KT-1, M4: the audit entry is the control on who enters a private
+// teamspace, so a change without one does not happen.
+describe("a change and its audit entry land together", () => {
+  it("when the entry cannot be written, neither is the change", async () => {
+    await put(OTHER, "project_viewer");
+    world.db.exec(`CREATE TRIGGER no_audit BEFORE INSERT ON events_audit_entries BEGIN SELECT RAISE(ABORT, 'audit down'); END`);
+    expect((await put(ADMIN, "project_admin", ADMIN)).status).toBe(503);
+    expect((await put(OTHER, "project_builder")).status).toBe(503);
+    expect((await del(OTHER)).status).toBe(503);
+    world.db.exec(`DROP TRIGGER no_audit`);
+    expect(await roles()).toEqual({ [BUILDER]: "project_admin", [OTHER]: "project_viewer" });
+  });
+
+  it("a refused change leaves no entry", async () => {
+    expect((await put(BUILDER, "project_viewer")).status).toBe(409);
+    expect((await del(BUILDER)).status).toBe(409);
+    expect((await put(OUTSIDER, "project_viewer")).status).toBe(422);
+    expect(events()).toEqual([]);
+  });
+});
+
+// Review of KT-1, M3: a project-scoped API key is not one of its people.
+it("an API key with a role in the teamspace does not read its people", async () => {
+  world.give(sp(7), "project_viewer");
+  expect((await world.call("GET", MEMBERS, { actor: sp(7) })).status).toBe(404);
+});
+
+// Review of KT-1, M1: leaving the workspace ends teamspace roles too.
+describe("removing someone from the workspace", () => {
+  const remove = (subject: string) => {
+    const id = String(world.rows(`SELECT id FROM membership_organization_members WHERE subject_id = ? AND org_id = ?`, subject, ORG)[0]!.id);
+    return world.call("DELETE", `/members/mem_${id.replace(/-/g, "")}`, { actor: ADMIN });
+  };
+
+  it("audits each teamspace they leave, and names the ones left without an owner", async () => {
+    await put(OTHER, "project_builder");
+    const res = await remove(BUILDER);
+    expect(res.status).toBe(200);
+    expect(res.body.data.teamspacesWithoutOwner).toEqual([TEAM_PUBLIC]);
+    const left = events().filter((e) => e.event_type === "teamspace.member.removed");
+    expect(left).toMatchObject([{ category: "teamspaces", actor_id: ADMIN, project_id: TEAM }]);
+    expect(JSON.parse(String(left[0]!.payload))).toMatchObject({ projectId: TEAM_PUBLIC, subjectId: BUILDER, previousRole: "project_admin", ownerless: true, reason: "left_workspace" });
+    // An admin can give it an owner again.
+    expect((await put(OTHER, "project_admin", ADMIN)).status).toBe(200);
+  });
+
+  it("names none when another owner stays", async () => {
+    await put(OTHER, "project_admin");
+    const res = await remove(BUILDER);
+    expect(res.body.data.teamspacesWithoutOwner).toEqual([]);
+    expect(await world.call("GET", MEMBERS, { actor: OTHER }).then((r) => r.body.data.members.map((m: { subjectId: string }) => m.subjectId))).toEqual([OTHER]);
   });
 });

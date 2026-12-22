@@ -215,6 +215,8 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
 };
 
 const PROJECT_ROLE_PERMISSIONS: Record<ProjectRole, readonly string[]> = {
+  // keeper-teams KT-1: this is a teamspace's owner, which any builder becomes
+  // by making one. No API keys: a key outlives the person who made it.
   project_admin: [
     "teamspace.manage",
     "project.repo_link.write",
@@ -225,9 +227,6 @@ const PROJECT_ROLE_PERMISSIONS: Record<ProjectRole, readonly string[]> = {
     "environment.read",
     "environment.update",
     "environment.delete",
-    "organization.api_key.create",
-    "organization.api_key.list",
-    "organization.api_key.revoke",
     "project.config.read",
     "project.config.write",
     "project.webhook.read",
@@ -277,15 +276,6 @@ const PROJECT_SCOPED_ACTIONS: ReadonlySet<string> = new Set([
   "environment.delete",
   "project.config.read",
   "project.config.write",
-]);
-
-// Actions that project roles can authorize when a projectId narrows the request.
-// Unlike PROJECT_SCOPED_ACTIONS, these do NOT require projectId — they are org-level
-// actions that project-admin can perform only when explicitly scoped to their project.
-const PROJECT_GRANTABLE_ACTIONS: ReadonlySet<string> = new Set([
-  "organization.api_key.create",
-  "organization.api_key.list",
-  "organization.api_key.revoke",
 ]);
 
 const ALL_KNOWN_ACTIONS: ReadonlySet<string> = new Set([
@@ -443,7 +433,7 @@ export function authorize(input: AuthorizationRequest): AuthorizationResponse {
     if (
       fact.scope.kind === "project" &&
       isProjectRole(fact.role) &&
-      (PROJECT_SCOPED_ACTIONS.has(action) || PROJECT_GRANTABLE_ACTIONS.has(action))
+      PROJECT_SCOPED_ACTIONS.has(action)
     ) {
       if (!projectId || fact.scope.projectId !== projectId) {
         continue;

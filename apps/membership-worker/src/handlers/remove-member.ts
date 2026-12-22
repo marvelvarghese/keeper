@@ -7,6 +7,7 @@ import { createMembershipRepository } from "@saas/db/membership";
 import { createEventsRepository } from "@saas/db/events";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { successResponse, errorResponse } from "../http.js";
+import { recordTeamspacesLeft } from "./project-members.js";
 import { parseOrgPublicId, parseMemberPublicId, memberPublicId } from "../ids.js";
 
 export interface RemoveMemberDeps {
@@ -143,7 +144,8 @@ export async function handleRemoveMember(
           throw new Error("event_append_failed");
         }
 
-        return { member: removeResult.value };
+        const teamspacesWithoutOwner = await recordTeamspacesLeft(txExec, requestId, actor, orgUuid, member.subjectId, revokedRoles.value);
+        return { member: removeResult.value, teamspacesWithoutOwner };
       });
 
       if ("error" in result) {
@@ -164,7 +166,7 @@ export async function handleRemoveMember(
         joinedAt: result.member.createdAt.toISOString(),
         roles: [],
       };
-      return successResponse({ member: publicMember }, requestId, 200);
+      return successResponse({ member: publicMember, teamspacesWithoutOwner: result.teamspacesWithoutOwner }, requestId, 200);
     }
 
     // Non-transactional path (unit tests with injected deps)
