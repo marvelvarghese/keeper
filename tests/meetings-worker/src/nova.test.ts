@@ -1,7 +1,7 @@
 // KV-1: the Nova-3 transcriber — what it sends, how it reads the answer, and
 // what it does with an answer that is not a transcript.
 
-import { createNovaTranscriber, NOVA_MODEL, parseNovaOutput } from "@meetings-worker/stt/nova";
+import { createNovaTranscriber, NOVA_MODEL, parseNovaOutput, snapTurns } from "@meetings-worker/stt/nova";
 import { resolveTranscriber, type AiBinding } from "@meetings-worker/stt/transcriber";
 import type { Env } from "@meetings-worker/env";
 
@@ -148,5 +148,34 @@ describe("which provider runs", () => {
     await resolveTranscriber({ ENVIRONMENT: "prod", AI: ai } as Env)!.transcribe(AUDIO, { contentType: "audio/webm" });
     expect(ai.calls.map((c) => c.model)).toEqual([NOVA_MODEL, "@cf/openai/whisper-large-v3-turbo"]);
     expect(resolveTranscriber({ ENVIRONMENT: "prod", MEETINGS_STT_PROVIDER: "nova-3" } as Env)).toBeNull();
+  });
+});
+
+describe("snapTurns (KV-8)", () => {
+  /** `0:Shall 0:we 1:start?` a word every 0.3 s; back as the text of each turn. */
+  const turns = (line: string) => {
+    const words = line.split(" ").map((part, i) => ({ start: i * 0.3, speaker: Number(part.split(":")[0]), text: part.slice(part.indexOf(":") + 1) }));
+    const out: string[] = [];
+    let last: number | undefined;
+    for (const { speaker, text } of snapTurns(words)) {
+      if (speaker === last) out[out.length - 1] += ` ${text}`;
+      else out.push(`${speaker}: ${text}`);
+      last = speaker!;
+    }
+    return out;
+  };
+
+  it("gives the end of a sentence back to who began it", () => {
+    expect(turns("0:the 0:page 0:for 1:Orin 1:Base? 1:Yeah. 1:I 1:finished 2:it. 2:Fine, 2:good.")).toEqual(["0: the page for Orin Base?", "1: Yeah. I finished it.", "2: Fine, good."]);
+  });
+
+  it("and its beginning to who goes on with it", () => {
+    expect(turns("0:All 0:done. 0:I 1:still 1:have 1:a 1:question.")).toEqual(["0: All done.", "1: I still have a question."]);
+  });
+
+  it("leaves a change at a sentence's end, an interruption, and a turn of one sentence", () => {
+    expect(turns("0:Ready? 1:Yes. 0:Then 0:go.")).toEqual(["0: Ready?", "1: Yes.", "0: Then go."]);
+    expect(turns("0:so 0:what 0:we 0:need 0:is 0:more 1:no 1:wait 1:that 1:is 1:not 1:what 1:they 1:said")).toHaveLength(2);
+    expect(turns("0:and 0:then 1:Yes. 0:we 0:go")).toEqual(["0: and then", "1: Yes.", "0: we go"]);
   });
 });
