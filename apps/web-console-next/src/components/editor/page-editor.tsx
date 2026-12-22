@@ -115,10 +115,10 @@ export interface PageEditorProps {
 /** Slash menu entries this release does not offer. */
 /**
  * KD-10: the inline database block shipped to both schemas first, with this
- * off (KD-D: a tab that does not know the block would delete it on load).
- * The next deploy turns it on.
+ * off (KD-D: a tab that does not know the block would delete it on load);
+ * it is on from the deploy after (#129 first, this second).
  */
-export const INLINE_DATABASE_IN_SLASH_MENU = false;
+export const INLINE_DATABASE_IN_SLASH_MENU = true;
 
 const HIDDEN_SLASH_ITEMS = new Set(["audio", "heading_4", "heading_5", "heading_6"]);
 
