@@ -143,7 +143,7 @@ export const COLUMNS_AND_CONTENTS_IN_SLASH_MENU = true;
  * KB-3: equations ship to both schemas first, with their slash items and
  * typing shortcuts ($$, $…$) off; the deploy after turns them on.
  */
-export const EQUATIONS_IN_SLASH_MENU = false;
+export const EQUATIONS_IN_SLASH_MENU = true;
 
 /**
  * KB-4: synced blocks ship to both schemas first, with "Synced block" and
