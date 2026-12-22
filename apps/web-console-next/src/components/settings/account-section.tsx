@@ -14,6 +14,7 @@ import { buildProfilePatch, DISPLAY_NAME_MAX, isDisplayNameValid } from "@/lib/p
 import { qk } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { useSignOut } from "@/lib/use-account";
+import { ConnectedApps } from "./connected-apps";
 import { Field } from "./field";
 import { UnsyncedChanges } from "./unsynced-changes";
 
@@ -112,6 +113,10 @@ export function AccountSection() {
             ))}
           </SelectContent>
         </Select>
+      </Field>
+
+      <Field label="Connected apps">
+        <ConnectedApps />
       </Field>
 
       <UnsyncedChanges />
