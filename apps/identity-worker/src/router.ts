@@ -5,6 +5,7 @@ import { handleLoginComplete } from "./handlers/login-complete.js";
 import { handleSession } from "./handlers/session.js";
 import { handleResolveBearer } from "./handlers/resolve-bearer.js";
 import { handleLogout } from "./handlers/logout.js";
+import { handleDelegateSession, handleListDelegated, handleRevokeDelegated } from "./handlers/delegated-sessions.js";
 import { handleSecurityEvents } from "./handlers/security-events.js";
 import { handleProfile } from "./handlers/profile.js";
 import { handleOAuthProviders } from "./handlers/oauth-providers.js";
@@ -18,6 +19,7 @@ const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys$/;
 const ORG_API_KEY_ID_RE = /^\/v1\/organizations\/[^/]+\/api-keys\/[^/]+$/;
 const OAUTH_START_RE = /^\/v1\/auth\/oauth\/[^/]+\/start$/;
 const OAUTH_CALLBACK_RE = /^\/v1\/auth\/oauth\/[^/]+\/callback$/;
+const SESSION_ID_RE = /^\/v1\/auth\/sessions\/([^/]+)$/;
 const INTERNAL_USERS_LOOKUP_PATH = "/v1/internal/identity/users/lookup";
 import { generateRequestId } from "./ids.js";
 
@@ -60,6 +62,23 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (url.pathname === "/v1/auth/session") {
       if (request.method !== "GET") return methodNotAllowed(requestId);
       return handleSession(request, env, requestId);
+    }
+
+    // KU-8: sessions a person makes for their apps.
+    if (url.pathname === "/v1/auth/sessions/delegate") {
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return handleDelegateSession(request, env, requestId);
+    }
+
+    if (url.pathname === "/v1/auth/sessions") {
+      if (request.method !== "GET") return methodNotAllowed(requestId);
+      return handleListDelegated(request, env, requestId);
+    }
+
+    const sessionId = SESSION_ID_RE.exec(url.pathname)?.[1];
+    if (sessionId) {
+      if (request.method !== "DELETE") return methodNotAllowed(requestId);
+      return handleRevokeDelegated(request, env, requestId, sessionId);
     }
 
     if (url.pathname === "/v1/auth/resolve") {

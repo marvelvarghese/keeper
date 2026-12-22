@@ -489,5 +489,14 @@ export const manifest: MigrationManifest = {
       description:
         "The GitHub pull request a row's URL property points at (kp_github_links) (keeper-automation KU-7)",
     },
+    {
+      id: "550_identity_delegated_sessions",
+      context: "identity",
+      path: "550_identity_delegated_sessions/up.sql",
+      checksum:
+        "2a5a5a587afd199e237a20e316cc0694ed454a092650fd6895445c2eca2c717a",
+      description:
+        "A session made for an app of the person's, such as the web clipper: its label (keeper-automation KU-8)",
+    },
   ],
 };

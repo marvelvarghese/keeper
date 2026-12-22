@@ -1,9 +1,13 @@
 import type { Env } from "./env";
+import { isAllowedOrigin } from "./cors";
 import { errorResponse } from "./http";
 import { replayOrExecute } from "./idempotency";
 import { cacheApiStore, bearerToken } from "./actor-cache";
 
 const LOGOUT_PATH = "/v1/auth/logout";
+const DELEGATE_PATH = "/v1/auth/sessions/delegate";
+// KU-8: end a session made for an app.
+const SESSION_RE = /^\/v1\/auth\/sessions\/(?!delegate$)[^/]+$/;
 
 const AUTH_ROUTES: Record<string, string> = {
   "/v1/auth/login/start": "POST",
@@ -12,6 +16,8 @@ const AUTH_ROUTES: Record<string, string> = {
   "/v1/auth/resolve": "GET",
   "/v1/auth/logout": "POST",
   "/v1/auth/security-events": "GET",
+  "/v1/auth/sessions": "GET",
+  [DELEGATE_PATH]: "POST",
 };
 
 const AUTH_MULTI_METHOD_ROUTES: Record<string, Set<string>> = {
@@ -45,7 +51,7 @@ const FORWARDED_HEADERS = [
 ];
 
 export function isAuthRoute(pathname: string): boolean {
-  return pathname in AUTH_ROUTES || pathname in AUTH_MULTI_METHOD_ROUTES || isOAuthRoute(pathname);
+  return pathname in AUTH_ROUTES || pathname in AUTH_MULTI_METHOD_ROUTES || SESSION_RE.test(pathname) || isOAuthRoute(pathname);
 }
 
 export async function handleAuthRoute(
@@ -54,7 +60,7 @@ export async function handleAuthRoute(
   requestId: string,
   pathname: string,
 ): Promise<Response> {
-  const expectedMethod = AUTH_ROUTES[pathname];
+  const expectedMethod = SESSION_RE.test(pathname) ? "DELETE" : AUTH_ROUTES[pathname];
   const allowedMethods = AUTH_MULTI_METHOD_ROUTES[pathname];
   const oauth = isOAuthRoute(pathname);
 
@@ -70,6 +76,18 @@ export async function handleAuthRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   } else if (allowedMethods && !allowedMethods.has(request.method)) {
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  }
+
+  if (pathname === DELEGATE_PATH) {
+    // A person makes one from the app, never a script of another site's.
+    if (!isAllowedOrigin(request.headers.get("origin"), env)) {
+      return errorResponse("forbidden", "Connect an app from Keeper", 403, requestId);
+    }
+    // The answer holds a token, and the replay store keeps answers by key
+    // alone, whoever asks: this one is never stored.
+    const headers = new Headers(request.headers);
+    headers.delete("idempotency-key");
+    request = new Request(request, { headers });
   }
 
   return replayOrExecute(request, requestId, env, "auth", async () => {
