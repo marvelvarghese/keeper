@@ -37,6 +37,7 @@ import { handleCreateComment, handleDeleteComment, handleListComments, handleUpd
 import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
+import { handleChangeRelations, handleGetRelations, handleReplaceRelations } from "./handlers/relations.js";
 import {
   handleCreateProperty,
   handleCreateRow,
@@ -236,6 +237,8 @@ const DATABASE_VIEW: Partial<Record<Method, PageBlockHandler>> = { PATCH: handle
 const DATABASE_ROWS: Partial<Record<Method, PageHandler>> = { POST: handleCreateRow };
 const DATABASE_QUERY: Partial<Record<Method, PageHandler>> = { POST: handleQueryDatabase };
 const PAGE_VALUES: Partial<Record<Method, PageHandler>> = { PATCH: handleUpdateValues };
+// KA-2: a row's links for one relation property; the block id slot carries the property's public id.
+const PAGE_RELATIONS: Partial<Record<Method, PageBlockHandler>> = { GET: handleGetRelations, PUT: handleReplaceRelations, POST: handleChangeRelations };
 const PAGE_VERSIONS: Partial<Record<Method, PageHandler>> = { GET: handleListVersions };
 // KC-6: comments; the block id slot carries the comment's public id.
 const PAGE_COMMENTS: Partial<Record<Method, PageHandler>> = { GET: handleListComments, POST: handleCreateComment };
@@ -293,6 +296,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
         return null;
       }
       if (more.length > 0) return null;
+      if (second === "relations") return { pageBlock: { handlers: PAGE_RELATIONS, publicId: first, blockId: third } };
       if (second === "blocks") {
         let blockId: string;
         try {

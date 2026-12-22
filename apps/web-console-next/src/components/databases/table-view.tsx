@@ -19,6 +19,9 @@ import {
   Loader,
   Maximize2,
   Paperclip,
+  ArrowUpRight,
+  Sigma,
+  SquareFunction,
   Pencil,
   Phone,
   Plus,
@@ -31,6 +34,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
+  CONFIGURED_PROPERTY_TYPES,
   PROPERTY_TYPES,
   type PropertyType,
   type PropertyValue,
@@ -79,6 +83,9 @@ export const TYPE_ICONS: Record<PropertyType, LucideIcon> = {
   created_time: Clock,
   created_by: UserCircle,
   last_edited_time: Clock,
+  relation: ArrowUpRight,
+  rollup: Sigma,
+  formula: SquareFunction,
 };
 
 const TITLE_WIDTH = 280;
@@ -493,7 +500,7 @@ function AddProperty({ database, view, actions }: TableViewProps) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-[60vh] w-56 overflow-y-auto">
         <DropdownMenuLabel className="text-xs font-normal text-faint">Type</DropdownMenuLabel>
-        {PROPERTY_TYPES.map((type) => {
+        {PROPERTY_TYPES.filter((type) => !CONFIGURED_PROPERTY_TYPES.has(type)).map((type) => {
           const Icon = TYPE_ICONS[type];
           return (
             <DropdownMenuItem key={type} onSelect={() => add(type)}>

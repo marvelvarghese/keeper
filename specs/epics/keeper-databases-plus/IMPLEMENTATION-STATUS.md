@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KA1 — relations, rollups and formulas | KA-1 in review | |
+| KA1 — relations, rollups and formulas | KA-1 merged, KA-2 in review | #140 |
 | KA2 — timeline, gallery and chart views | | |
 | KA3 — forms | | |
 
@@ -40,8 +40,56 @@ the code departed from `design.md`.
   package's sources and fails on `eval(`, `Function(`, `RegExp`, `fetch`,
   dynamic `import()`, `globalThis` or an import from outside the package.
 
+## KA-2 — as built
+
+- Migration `390_pages_relations`: `kp_row_relations` (key `property_id,
+  row_id, target_row_id`; index `org_id, target_row_id, property_id`),
+  `kp_formula_deps`, and `computed`, `stale`, `error` on `kp_row_values`.
+- `POST …/properties` with `type: "relation"` and `config: {
+  targetDatabaseId, twoWay?, reverseName?, limit? }` answers `{ property,
+  reverseProperty }`. Two-way needs edit on the target database (one-way,
+  read) and writes both properties in one batch; the reverse is named after
+  the source database unless `reverseName` says otherwise. A self-relation is
+  one-way only. Rollup and formula are refused until KA-3.
+- Links: `GET|PUT|POST /pages/{row}/relations/{prop}` (and a relation value
+  in `PATCH …/values` or `POST …/rows`, a list of row ids meaning PUT) from
+  either side. Every target must be a live row of the other database that the
+  caller can read, or the request is 422 `relation_target_mismatch` with
+  `details.ids`. A PUT replaces only the links the caller can read; links to
+  rows they cannot read stay. `limit: "one"` holds one link; a row links to at
+  most 1,000.
+- Each side keeps a `kp_row_values` row per row whose value and `sort_num`
+  are its number of links (none at zero), refreshed in the same batch as the
+  link change by two set-based statements per side. "is empty" and a sort by
+  count use KD's indexed path; `contains`, `does_not_contain` and
+  `contains_any` are an `EXISTS` on `kp_row_relations` by its key (a test
+  reads the query plan).
+- The query shows a relation's value as the first 25 linked rows the caller
+  can read, adds `relations[prop] = { total, hidden }` to the row and the
+  titles in `related`; a trashed target is skipped (risk KA-I) and an
+  unreadable one counted, never named.
+- Deleting the forward property deletes its links and the reverse property;
+  deleting the reverse leaves the forward one-way. Purging a row deletes its
+  links both ways in the purge batch; trashing keeps them.
+- The edge forwards `/pages/{id}/relations/{prop}` (GET, PUT, POST);
+  `client.databases.relations`, `replaceRelations`, `changeRelations` in the
+  SDK. The app knows the three new types by name and icon and leaves them out
+  of the "+" menu until KA-4.
+
 ## Departures from the design
 
+- **KA-2: a relation's config also holds `side`** (`forward` owns the
+  links, `reverse` reads them), and its ids are public (`pg_…`, `prop_…`).
+- **KA-2: the stored count includes links to trashed rows** until they are
+  purged, and a purge does not refresh the other side's counts: the cell and
+  the relations route read the links themselves and skip trashed rows, so
+  only "is empty" and a sort by count can be off for a trashed target. The
+  next link change on that row refreshes it.
+- **KA-2: deleting a forward relation property also deletes its reverse** on
+  the other database, whoever deletes it.
+- **KA-2: no `database.property.created` event**: KD's property routes write
+  none, and the relation follows them; KA-3 adds the events for all property
+  changes.
 - **KA-1: `empty(x)` is true for empty, `""` and `[]` only**, not for 0 or
   false as in Notion: a zero budget or an unchecked box is a value.
 - **KA-1: `day(d)` is the day of the month** (1–31), and `month(d)` is 1–12.
