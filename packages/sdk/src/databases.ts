@@ -1,0 +1,158 @@
+import type {
+  PropertyConfig,
+  PropertyType,
+  PropertyValue,
+  PublicDatabase,
+  PublicProperty,
+  PublicRow,
+  PublicView,
+  QueryDatabaseRequest,
+  QueryDatabaseResponse,
+  ViewConfig,
+  ViewType,
+} from "@saas/contracts/databases";
+import type { PublicPage } from "@saas/contracts/pages";
+import type { RequestOptions, Transport } from "./transport.js";
+
+/**
+ * Databases resource client (`client.databases`, keeper-databases KD-4). A
+ * database is a page of kind `database`; its rows are pages of kind `row`
+ * under it. Every call goes through the edge to pages-worker; 404 means the
+ * database is not there or not the caller's to see.
+ */
+export class DatabasesClient {
+  constructor(private readonly transport: Transport) {}
+
+  /** POST /v1/organizations/:orgId/pages with `kind: "database"`: the page, a Status property and a Table view. */
+  create(
+    orgId: string,
+    body: { title?: string; parentId?: string | null; inline?: boolean; afterId?: string } = {},
+    opts: RequestOptions = {},
+  ): Promise<{ page: PublicPage }> {
+    return this.transport.request<{ page: PublicPage }>(
+      { method: "POST", path: `${orgPath(orgId)}/pages`, body: { ...body, kind: "database" } },
+      opts,
+    );
+  }
+
+  /** GET …/databases/:id — the database with its properties and views. */
+  get(orgId: string, databaseId: string, opts: RequestOptions = {}): Promise<{ database: PublicDatabase }> {
+    return this.transport.request<{ database: PublicDatabase }>({ method: "GET", path: dbPath(orgId, databaseId) }, opts);
+  }
+
+  listProperties(orgId: string, databaseId: string, opts: RequestOptions = {}): Promise<{ properties: PublicProperty[] }> {
+    return this.transport.request<{ properties: PublicProperty[] }>({ method: "GET", path: `${dbPath(orgId, databaseId)}/properties` }, opts);
+  }
+
+  createProperty(
+    orgId: string,
+    databaseId: string,
+    body: { name: string; type: PropertyType; config?: PropertyConfig; afterId?: string },
+    opts: RequestOptions = {},
+  ): Promise<{ property: PublicProperty }> {
+    return this.transport.request<{ property: PublicProperty }>(
+      { method: "POST", path: `${dbPath(orgId, databaseId)}/properties`, body },
+      opts,
+    );
+  }
+
+  /** The type cannot change; changing options rewrites the values that name them. */
+  updateProperty(
+    orgId: string,
+    databaseId: string,
+    propertyId: string,
+    body: { name?: string; config?: PropertyConfig; position?: string },
+    opts: RequestOptions = {},
+  ): Promise<{ property: PublicProperty }> {
+    return this.transport.request<{ property: PublicProperty }>(
+      { method: "PATCH", path: `${dbPath(orgId, databaseId)}/properties/${encodeURIComponent(propertyId)}`, body },
+      opts,
+    );
+  }
+
+  /** Deletes the property and its values. */
+  deleteProperty(orgId: string, databaseId: string, propertyId: string, opts: RequestOptions = {}): Promise<{ id: string; deleted: true }> {
+    return this.transport.request<{ id: string; deleted: true }>(
+      { method: "DELETE", path: `${dbPath(orgId, databaseId)}/properties/${encodeURIComponent(propertyId)}` },
+      opts,
+    );
+  }
+
+  listViews(orgId: string, databaseId: string, opts: RequestOptions = {}): Promise<{ views: PublicView[] }> {
+    return this.transport.request<{ views: PublicView[] }>({ method: "GET", path: `${dbPath(orgId, databaseId)}/views` }, opts);
+  }
+
+  createView(
+    orgId: string,
+    databaseId: string,
+    body: { name: string; type: ViewType; config?: ViewConfig },
+    opts: RequestOptions = {},
+  ): Promise<{ view: PublicView }> {
+    return this.transport.request<{ view: PublicView }>({ method: "POST", path: `${dbPath(orgId, databaseId)}/views`, body }, opts);
+  }
+
+  updateView(
+    orgId: string,
+    databaseId: string,
+    viewId: string,
+    body: { name?: string; config?: ViewConfig; position?: string },
+    opts: RequestOptions = {},
+  ): Promise<{ view: PublicView }> {
+    return this.transport.request<{ view: PublicView }>(
+      { method: "PATCH", path: `${dbPath(orgId, databaseId)}/views/${encodeURIComponent(viewId)}`, body },
+      opts,
+    );
+  }
+
+  /** The last view of a database cannot be deleted (409). */
+  deleteView(orgId: string, databaseId: string, viewId: string, opts: RequestOptions = {}): Promise<{ id: string; deleted: true }> {
+    return this.transport.request<{ id: string; deleted: true }>(
+      { method: "DELETE", path: `${dbPath(orgId, databaseId)}/views/${encodeURIComponent(viewId)}` },
+      opts,
+    );
+  }
+
+  /** POST …/databases/:id/rows — a row page, with values keyed by property id. */
+  createRow(
+    orgId: string,
+    databaseId: string,
+    body: { title?: string; values?: Record<string, PropertyValue>; afterId?: string } = {},
+    opts: RequestOptions = {},
+  ): Promise<{ page: PublicPage; values: Record<string, PropertyValue> }> {
+    return this.transport.request<{ page: PublicPage; values: Record<string, PropertyValue> }>(
+      { method: "POST", path: `${dbPath(orgId, databaseId)}/rows`, body },
+      opts,
+    );
+  }
+
+  /** PATCH …/pages/:rowId/values — `null` clears a value; a wrong one is 422 `property_type_mismatch`. */
+  updateValues(
+    orgId: string,
+    rowId: string,
+    values: Record<string, PropertyValue>,
+    opts: RequestOptions = {},
+  ): Promise<{ id: string; values: Record<string, PropertyValue> }> {
+    return this.transport.request<{ id: string; values: Record<string, PropertyValue> }>(
+      { method: "PATCH", path: `${orgPath(orgId)}/pages/${encodeURIComponent(rowId)}/values`, body: values },
+      opts,
+    );
+  }
+
+  /** POST …/databases/:id/query — a view's rows, or an explicit filter and sorts; page with `nextCursor`. */
+  query(orgId: string, databaseId: string, body: QueryDatabaseRequest = {}, opts: RequestOptions = {}): Promise<QueryDatabaseResponse> {
+    return this.transport.request<QueryDatabaseResponse>({ method: "POST", path: `${dbPath(orgId, databaseId)}/query`, body }, opts);
+  }
+
+  /** GET …/my-tasks — rows naming the caller in a person property that are not done (KD-11). */
+  myTasks(orgId: string, opts: RequestOptions = {}): Promise<{ rows: Array<PublicRow & { databaseId: string }> }> {
+    return this.transport.request<{ rows: Array<PublicRow & { databaseId: string }> }>({ method: "GET", path: `${orgPath(orgId)}/my-tasks` }, opts);
+  }
+}
+
+function orgPath(orgId: string): string {
+  return `/v1/organizations/${encodeURIComponent(orgId)}`;
+}
+
+function dbPath(orgId: string, databaseId: string): string {
+  return `${orgPath(orgId)}/databases/${encodeURIComponent(databaseId)}`;
+}

@@ -28,6 +28,14 @@ const ORG_PAGE_COMMENT_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/comments\\/[^/
 const ORG_INBOX_RE = new RegExp(`^${ORG}\\/inbox$`);
 const ORG_INBOX_READ_ALL_RE = new RegExp(`^${ORG}\\/inbox\\/read-all$`);
 const ORG_INBOX_ITEM_RE = new RegExp(`^${ORG}\\/inbox\\/[^/]+$`);
+// KD-4: databases, a row's values, and My tasks.
+const ORG_DATABASE_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+$`);
+const ORG_DATABASE_COLLECTION_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/(properties|views)$`);
+const ORG_DATABASE_ITEM_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/(properties|views)\\/[^/]+$`);
+const ORG_DATABASE_ROWS_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/rows$`);
+const ORG_DATABASE_QUERY_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/query$`);
+const ORG_PAGE_VALUES_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/values$`);
+const ORG_MY_TASKS_RE = new RegExp(`^${ORG}\\/my-tasks$`);
 const ORG_FILE_ID_RE = new RegExp(`^${ORG}\\/files\\/[^/]+$`);
 const ORG_LINK_PREVIEWS_RE = new RegExp(`^${ORG}\\/link-previews$`);
 const ORG_TRASH_RE = new RegExp(`^${ORG}\\/trash$`);
@@ -57,6 +65,13 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_INBOX_RE, methods: new Set(["GET"]) },
   { pattern: ORG_INBOX_READ_ALL_RE, methods: new Set(["POST"]) },
   { pattern: ORG_INBOX_ITEM_RE, methods: new Set(["PATCH"]) },
+  { pattern: ORG_DATABASE_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_DATABASE_COLLECTION_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_DATABASE_ITEM_RE, methods: new Set(["PATCH", "DELETE"]) },
+  { pattern: ORG_DATABASE_ROWS_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_DATABASE_QUERY_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_PAGE_VALUES_RE, methods: new Set(["PATCH"]) },
+  { pattern: ORG_MY_TASKS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_FILE_ID_RE, methods: new Set(["GET"]) },
   { pattern: ORG_LINK_PREVIEWS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_TRASH_RE, methods: new Set(["GET"]) },

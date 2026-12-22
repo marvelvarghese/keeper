@@ -15,6 +15,7 @@ import { ApiKeysClient } from "./apiKeys.js";
 import { AuthClient } from "./auth.js";
 import { IntegrationsClient } from "./integrations.js";
 import { MeetingsClient } from "./meetings.js";
+import { DatabasesClient } from "./databases.js";
 import { BillingClient } from "./billing.js";
 import { ConfigClient } from "./config.js";
 import { EnvironmentsClient } from "./environments.js";
@@ -48,6 +49,8 @@ export class Keeper {
   readonly agents: AgentsClient;
   readonly agentConnect: AgentConnectClient;
   readonly meetings: MeetingsClient;
+  /** KD-4: databases, their properties, views, rows and the query. */
+  readonly databases: DatabasesClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
 
@@ -71,6 +74,7 @@ export class Keeper {
     this.agents = new AgentsClient(this.transport);
     this.agentConnect = new AgentConnectClient(this.transport);
     this.meetings = new MeetingsClient(this.transport);
+    this.databases = new DatabasesClient(this.transport);
   }
 }
 
@@ -496,3 +500,19 @@ export type {
   UpdateProfileRequest,
   AuthUser,
 } from "@saas/contracts/auth";
+
+// KD-4: databases.
+export { DatabasesClient } from "./databases.js";
+export type {
+  PropertyConfig,
+  PropertyType,
+  PropertyValue,
+  PublicDatabase,
+  PublicProperty,
+  PublicRow,
+  PublicView,
+  QueryDatabaseRequest,
+  QueryDatabaseResponse,
+  ViewConfig,
+  ViewType,
+} from "@saas/contracts/databases";
