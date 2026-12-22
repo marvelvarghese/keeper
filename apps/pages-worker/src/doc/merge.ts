@@ -289,9 +289,15 @@ export function syncedIdOf(block: BlockRow): Uuid | null {
 }
 
 /**
- * The references a page's projection makes to synced blocks: those it held
- * already, and new ones the actor may reference. Null when the stored
- * references cannot be read.
+ * The references a page's projection makes to synced blocks, for
+ * kp_synced_refs. A reference the page already holds is kept. A NEW one is
+ * recorded only when its syncedBlock is new in this merge (its block id and
+ * synced id were not in the stored projection) and the merging actor may
+ * read the synced block. A syncedBlock that was already in the page without
+ * a reference was refused before, when whoever added it could not read it:
+ * it stays refused, so a later save by someone who can read it does not
+ * launder it into access for the page's readers (KB-4 review). Null when
+ * the stored state cannot be read.
  */
 async function pageSyncedRefs(
   db: SqlExecutor,
@@ -300,19 +306,22 @@ async function pageSyncedRefs(
   blocks: readonly BlockRow[],
   allowNew: MergeOptions["syncedReferences"],
 ): Promise<SyncedRef[] | null> {
-  const wanted: SyncedRef[] = [];
+  const wanted: Array<SyncedRef & { pair: string }> = [];
   for (const b of blocks) {
     if (b.type !== "syncedBlock") continue;
     const syncedId = syncedIdOf(b);
-    if (syncedId) wanted.push({ syncedId, blockId: b.id });
+    if (syncedId) wanted.push({ syncedId, blockId: b.id, pair: `${b.id}|${String(b.props?.syncedId ?? "")}` });
   }
   if (wanted.length === 0) return [];
-  const held = await createSyncedRepository(db).refsOfPage(orgId, pageId);
-  if (!held.ok) return null;
+  const repo = createSyncedRepository(db);
+  const [held, before] = await Promise.all([repo.refsOfPage(orgId, pageId), repo.syncedBlocksInProjection(orgId, pageId)]);
+  if (!held.ok || !before.ok) return null;
   const known = new Set<string>(held.value);
-  const fresh = [...new Set(wanted.map((r) => r.syncedId).filter((id) => !known.has(id)))];
+  const fresh = [...new Set(wanted.filter((r) => !known.has(r.syncedId) && !before.value.has(r.pair)).map((r) => r.syncedId))];
   const allowed = fresh.length > 0 && allowNew ? await allowNew(fresh) : new Set<string>();
-  return wanted.filter((r) => known.has(r.syncedId) || allowed.has(r.syncedId));
+  return wanted
+    .filter((r) => known.has(r.syncedId) || (!before.value.has(r.pair) && allowed.has(r.syncedId)))
+    .map(({ syncedId, blockId }) => ({ syncedId, blockId }));
 }
 
 export async function mergeUpdate(

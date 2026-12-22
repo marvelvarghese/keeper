@@ -1072,7 +1072,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
                    state_b64 = excluded.state_b64,
                    updated_at = excluded.updated_at,
                    schema_version = MAX(kp_page_docs.schema_version, COALESCE($6, kp_page_docs.schema_version)),
-                   seq = CASE WHEN kp_page_docs.seq = $5 THEN kp_page_docs.seq + 1 ELSE NULL END
+                   -- Same organization too: a document row is never taken over across workspaces.
+                   seq = CASE WHEN kp_page_docs.seq = $5 AND kp_page_docs.org_id = $2 THEN kp_page_docs.seq + 1 ELSE NULL END
                  RETURNING seq`,
           params: [
             input.pageId,

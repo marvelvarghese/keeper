@@ -1,9 +1,12 @@
 // keeper-blocks KB-4: synced blocks (design 2.4).
 //
 // A synced block is one document shown on several pages. Its document is a
-// kp_page_docs row keyed by its id, its projection kp_blocks rows under the
-// same key, and its versions kp_page_versions rows under it: none of those
-// tables has a foreign key to kp_pages. kp_synced_refs lists the pages that
+// kp_page_docs row keyed by `syncedDocKey(id)` (`syn:<uuid>`), its projection
+// kp_blocks rows under the same key, and its versions kp_page_versions rows
+// under it: none of those tables has a foreign key to kp_pages. The key is
+// NOT the bare UUID: page ids are UUIDs a client may choose (KN-1), and a
+// page created with a synced block's id would otherwise open, overwrite and
+// purge that block's document through the page routes (KB-4 review). kp_synced_refs lists the pages that
 // show it and is derived from those pages' documents on every merge
 // (`syncedRefStatements`, in the page's own batch), so it never disagrees
 // with them.
@@ -22,6 +25,11 @@ export const SYNCED_VERSION_INTERVAL_MS = 10 * 60 * 1000;
 export const SYNCED_VERSION_RETENTION = 50;
 
 const SEQ_GUARD_RE = /NOT NULL constraint failed: kp_page_docs\.seq/i;
+
+/** The key of a synced block's document, projection and versions: never a page id (those are bare UUIDs). */
+export function syncedDocKey(syncedId: string): string {
+  return `syn:${syncedId}`;
+}
 
 export interface SyncedBlock {
   id: Uuid;
@@ -123,10 +131,16 @@ export interface SyncedRepository {
   get(orgId: Uuid, id: Uuid): Promise<PagesResult<SyncedBlock>>;
   getDoc(orgId: Uuid, id: Uuid): Promise<PagesResult<StoredSyncedDoc>>;
   saveDoc(input: SaveSyncedDocInput): Promise<PagesResult<{ seq: number }>>;
-  /** The live pages that show it, and the page it was made on if live: the pages its access comes from. */
+  /**
+   * The live pages that show it: the pages its access comes from. The page it
+   * was made on counts only until some page shows it (so its maker can put
+   * it in that page); after that only the pages showing it do (KB-4 review).
+   */
   accessPages(orgId: Uuid, id: Uuid): Promise<PagesResult<{ block: SyncedBlock; pageIds: Uuid[] }>>;
-  /** The synced ids, among `ids`, that the page already shows (a reference kept needs no new check). */
+  /** The synced ids the page already shows (a reference kept needs no new check). */
   refsOfPage(orgId: Uuid, pageId: Uuid): Promise<PagesResult<Uuid[]>>;
+  /** The `blockId|syn_…` pairs of the syncedBlock rows in the page's stored projection. */
+  syncedBlocksInProjection(orgId: Uuid, pageId: Uuid): Promise<PagesResult<Set<string>>>;
   /** Purge synced blocks orphaned before `before`, with their documents, projections and versions. */
   purgeOrphans(before: Date, limit: number, now?: Date): Promise<PagesResult<number>>;
 }
@@ -166,7 +180,7 @@ export function createSyncedRepository(executor: SqlExecutor): SyncedRepository 
       try {
         const res = await executor.execute<Row>(
           `SELECT s.*, d.state_b64, d.seq, d.schema_version
-           FROM kp_synced_blocks s LEFT JOIN kp_page_docs d ON d.page_id = s.id AND d.org_id = s.org_id
+           FROM kp_synced_blocks s LEFT JOIN kp_page_docs d ON d.page_id = 'syn:' || s.id AND d.org_id = s.org_id
            WHERE s.org_id = $1 AND s.id = $2`,
           [orgId, id],
         );
@@ -187,7 +201,8 @@ export function createSyncedRepository(executor: SqlExecutor): SyncedRepository 
     },
 
     async saveDoc(input) {
-      const inserts = blockInsertStatements(input.orgId, input.syncedId, input.blocks);
+      const key = syncedDocKey(input.syncedId);
+      const inserts = blockInsertStatements(input.orgId, key, input.blocks);
       if (inserts.length > BLOCK_STATEMENTS_PER_BATCH) return { ok: false, error: { kind: "too_large" } };
       const now = input.now.toISOString();
       const cutoff = new Date(input.now.getTime() - SYNCED_VERSION_INTERVAL_MS).toISOString();
@@ -196,30 +211,30 @@ export function createSyncedRepository(executor: SqlExecutor): SyncedRepository 
         // race or a purged synced block makes seq NULL and aborts the batch.
         {
           text: `INSERT INTO kp_page_docs (page_id, org_id, state_b64, seq, updated_at, schema_version)
-                 VALUES ($1, $2, $3, (SELECT 1 FROM kp_synced_blocks WHERE org_id = $2 AND id = $1), $4, $6)
+                 VALUES ($1, $2, $3, (SELECT 1 FROM kp_synced_blocks WHERE org_id = $2 AND id = $7), $4, $6)
                  ON CONFLICT (page_id) DO UPDATE SET
                    state_b64 = excluded.state_b64,
                    updated_at = excluded.updated_at,
                    schema_version = MAX(kp_page_docs.schema_version, $6),
                    seq = CASE WHEN kp_page_docs.seq = $5 AND kp_page_docs.org_id = $2 THEN kp_page_docs.seq + 1 ELSE NULL END
                  RETURNING seq`,
-          params: [input.syncedId, input.orgId, input.stateB64, now, input.expectedSeq, input.schemaVersion],
+          params: [key, input.orgId, input.stateB64, now, input.expectedSeq, input.schemaVersion, input.syncedId],
         },
         // A version at most every ten minutes, the newest fifty kept.
         {
           text: `INSERT INTO kp_page_versions (id, page_id, org_id, actor, actor_type, reason, state_b64, created_at)
                  SELECT $1, $2, $3, $4, $5, 'autosave', $6, $7
                  WHERE NOT EXISTS (SELECT 1 FROM kp_page_versions WHERE page_id = $2 AND created_at >= $8)`,
-          params: [crypto.randomUUID(), input.syncedId, input.orgId, input.actor, input.actorType, input.stateB64, now, cutoff],
+          params: [crypto.randomUUID(), key, input.orgId, input.actor, input.actorType, input.stateB64, now, cutoff],
         },
         {
           text: `DELETE FROM kp_page_versions
                  WHERE org_id = $2 AND id IN (
                    SELECT id FROM kp_page_versions WHERE page_id = $1
                    ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET $3)`,
-          params: [input.syncedId, input.orgId, SYNCED_VERSION_RETENTION],
+          params: [key, input.orgId, SYNCED_VERSION_RETENTION],
         },
-        { text: `DELETE FROM kp_blocks WHERE page_id = $1`, params: [input.syncedId] },
+        { text: `DELETE FROM kp_blocks WHERE page_id = $1`, params: [key] },
         ...inserts,
       ];
       try {
@@ -240,7 +255,8 @@ export function createSyncedRepository(executor: SqlExecutor): SyncedRepository 
           `SELECT s.*,
              (SELECT json_group_array(DISTINCT p.id) FROM kp_pages p
                WHERE p.org_id = s.org_id AND p.trashed_at IS NULL
-                 AND (p.id = s.origin_page_id
+                 AND ((p.id = s.origin_page_id
+                       AND NOT EXISTS (SELECT 1 FROM kp_synced_refs r0 WHERE r0.synced_id = s.id AND r0.org_id = s.org_id))
                       OR p.id IN (SELECT r.page_id FROM kp_synced_refs r WHERE r.synced_id = s.id AND r.org_id = s.org_id))) AS live_pages
            FROM kp_synced_blocks s WHERE s.org_id = $1 AND s.id = $2`,
           [orgId, id],
@@ -263,6 +279,19 @@ export function createSyncedRepository(executor: SqlExecutor): SyncedRepository 
         return { ok: true, value: res.rows.map((r) => String(r.synced_id) as Uuid) };
       } catch {
         return internal("Failed to read synced references");
+      }
+    },
+
+    async syncedBlocksInProjection(orgId, pageId) {
+      try {
+        const res = await executor.execute<Row>(
+          `SELECT id, json_extract(props, '$.syncedId') AS synced_id FROM kp_blocks
+           WHERE page_id = $1 AND org_id = $2 AND type = 'syncedBlock'`,
+          [pageId, orgId],
+        );
+        return { ok: true, value: new Set(res.rows.map((r) => `${String(r.id)}|${String(r.synced_id ?? "")}`)) };
+      } catch {
+        return internal("Failed to read the projection");
       }
     },
 
@@ -292,9 +321,9 @@ export function createSyncedRepository(executor: SqlExecutor): SyncedRepository 
         const still = `SELECT id FROM kp_synced_blocks WHERE id IN (SELECT value FROM json_each($1))
                          AND orphaned_at IS NOT NULL AND orphaned_at < $2 AND ${unshown}`;
         await executeBatch(executor, [
-          { text: `DELETE FROM kp_blocks WHERE page_id IN (${still})`, params: [list, cutoff] },
-          { text: `DELETE FROM kp_page_versions WHERE page_id IN (${still})`, params: [list, cutoff] },
-          { text: `DELETE FROM kp_page_docs WHERE page_id IN (${still})`, params: [list, cutoff] },
+          { text: `DELETE FROM kp_blocks WHERE page_id IN (SELECT 'syn:' || id FROM (${still}))`, params: [list, cutoff] },
+          { text: `DELETE FROM kp_page_versions WHERE page_id IN (SELECT 'syn:' || id FROM (${still}))`, params: [list, cutoff] },
+          { text: `DELETE FROM kp_page_docs WHERE page_id IN (SELECT 'syn:' || id FROM (${still}))`, params: [list, cutoff] },
           { text: `DELETE FROM kp_synced_refs WHERE synced_id IN (${still})`, params: [list, cutoff] },
           { text: `DELETE FROM kp_synced_blocks WHERE id IN (${still})`, params: [list, cutoff] },
         ]);

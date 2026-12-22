@@ -43,5 +43,6 @@ export {
   SYNCED_VERSION_INTERVAL_MS,
   SYNCED_VERSION_RETENTION,
   createSyncedRepository,
+  syncedDocKey,
   syncedRefStatements,
 } from "./synced.js";
