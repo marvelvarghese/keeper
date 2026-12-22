@@ -19,7 +19,7 @@ the code departed from `design.md`.
 | KR-10 Memorize name, landing, sign-up | Done | #36 |
 | KR-4 import jobs, Markdown folder | In review (#142) | |
 | KR-5 Notion import, Settings → Import | In review | The prod run of a 50-page export needs a signed-in prod account, so it waits on KR-1 |
-| KR-6 export | Not started | |
+| KR-6 export | In review | |
 | KR-7 templates | Not started | |
 | KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
 | KR-9 scan, name, public | Not started | The owner: the name (KR-B), approval of identity data, KS-6, and making the repository public |
@@ -53,3 +53,15 @@ the code departed from `design.md`.
   carries no page id; rows of the same title take the row pages of that
   title in name order. Row pages the CSV does not list become rows with no
   values.
+- **KR-6: `blocksToHtml` is written here, in `packages/blocks/src/html.ts`.**
+  The design takes it from keeper-sharing KS-9, which has not started; it is
+  written to KS-9's done-when (escaping, http/https/mailto only, page links
+  rewritten by the caller) so the public pages can use it.
+- **KR-6: imports keep attachments.** For a subtree exported to Markdown to
+  import back as the same blocks, imports now keep PDFs, video, audio, text
+  and Office files as files (`FILE_MIMES`), and a paragraph that is only a
+  link to one becomes its file, video or audio block. Import items gained a
+  `file` kind.
+- **KR-6: a database's own document is not exported** in a subtree (it is a
+  table: `Title.csv` and its rows), and a single page exported alone keeps
+  `keeper://` file links, since its files are not in the download.
