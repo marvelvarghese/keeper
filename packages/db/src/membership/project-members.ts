@@ -7,7 +7,7 @@
 // They are never teamspace members: every statement here reads and writes
 // `subject_type = 'user'` rows only, so a key never counts as an owner.
 
-import { executeBatch, type SqlExecutor } from "../d1/executor.js";
+import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executor.js";
 import type { Uuid } from "../ids/index.js";
 import type { MembershipResult } from "./types.js";
 
@@ -23,11 +23,31 @@ export interface ProjectMember {
 export type SetProjectMemberResult =
   | { kind: "set"; previousRole: ProjectMemberRole | null }
   /** The person already has exactly this role; nothing was written. */
-  | { kind: "unchanged" }
+  | { kind: "unchanged"; role: ProjectMemberRole }
   /** They are not an active member of the workspace. */
   | { kind: "not_a_member" }
   /** They are the teamspace's only owner, and the change would leave none. */
-  | { kind: "last_owner" };
+  | { kind: "last_owner" }
+  /** `create` on a project that already had people. */
+  | { kind: "exists" };
+
+/**
+ * What a write is for, decided inside its SQL:
+ * - `set`: give this role, whatever they had;
+ * - `join`: only when they have none, so a role someone gave them stays;
+ * - `create`: only when nobody has ever held a role in the project.
+ */
+export type SetProjectMemberMode = "set" | "join" | "create";
+
+/**
+ * Statements added to the batch that makes the change (its audit entry), so
+ * neither lands alone. `where` holds only when the change was written; its
+ * placeholders start at `$${firstParam}`.
+ */
+export type RecordChange = (
+  previousRole: ProjectMemberRole | null,
+  only: (firstParam: number) => { where: string; params: unknown[] },
+) => SqlStatement[];
 
 export type RemoveProjectMemberResult =
   | { kind: "removed"; previousRole: ProjectMemberRole }
@@ -43,8 +63,10 @@ export interface ProjectMembersRepository {
   isTeamspace(orgId: Uuid, projectId: Uuid): Promise<MembershipResult<boolean>>;
   /** Active members of the project who are active members of the workspace, oldest first. */
   list(orgId: Uuid, projectId: Uuid): Promise<MembershipResult<ProjectMember[]>>;
-  set(input: { id: string; orgId: Uuid; projectId: Uuid; subjectId: string; role: ProjectMemberRole; at: Date }): Promise<MembershipResult<SetProjectMemberResult>>;
-  remove(input: { orgId: Uuid; projectId: Uuid; subjectId: string; at: Date }): Promise<MembershipResult<RemoveProjectMemberResult>>;
+  set(input: { id: string; orgId: Uuid; projectId: Uuid; subjectId: string; role: ProjectMemberRole; at: Date; mode?: SetProjectMemberMode; record?: RecordChange }): Promise<MembershipResult<SetProjectMemberResult>>;
+  remove(input: { orgId: Uuid; projectId: Uuid; subjectId: string; at: Date; record?: RecordChange }): Promise<MembershipResult<RemoveProjectMemberResult>>;
+  /** Of these projects, the ones no active member of the workspace owns. */
+  withoutOwner(orgId: Uuid, projectIds: readonly string[]): Promise<MembershipResult<string[]>>;
 }
 
 const RANK: readonly string[] = PROJECT_MEMBER_ROLES;
@@ -121,20 +143,24 @@ export function createProjectMembersRepository(executor: SqlExecutor): ProjectMe
       }
     },
 
-    async set({ id, orgId, projectId, subjectId, role, at }) {
+    async set({ id, orgId, projectId, subjectId, role, at, mode = "set", record }) {
       try {
         const before = await roleOf(orgId, projectId, subjectId);
-        if (before.role === role && before.rows === 1) return { ok: true, value: { kind: "unchanged" } };
+        if (before.role !== null && (mode === "join" || (before.role === role && before.rows === 1))) {
+          return { ok: true, value: { kind: "unchanged", role: before.role } };
+        }
         // One atomic batch. The first statement ends the old role unless that
         // would leave the teamspace without an owner; the second gives the new
         // one only when no role is left standing, so a refusal writes nothing
         // and two changes at once cannot both pass the check.
         const isMember = `EXISTS (SELECT 1 FROM membership_organization_members m
             WHERE m.org_id = $1 AND m.subject_id = $3 AND m.subject_type = 'user' AND m.status = 'active')`;
+        // Only `set` ends a role, so for the other two the second statement
+        // writes nothing when a role arrived since the read above.
         const [, inserted] = await executeBatch(executor, [
           {
             text: `UPDATE membership_role_assignments SET revoked_at = $4
-                    WHERE ${OWN} AND ${isMember}
+                    WHERE ${mode === "set" ? "1 = 1" : "1 = 0"} AND ${OWN} AND ${isMember}
                       AND (role <> 'project_admin' OR $5 = 'project_admin' OR ${ANOTHER_OWNER})
                     RETURNING id`,
             params: [orgId, projectId, subjectId, at.toISOString(), role],
@@ -144,36 +170,70 @@ export function createProjectMembersRepository(executor: SqlExecutor): ProjectMe
                    SELECT $5, $1, $3, 'user', $6, 'project', $2, $4
                     WHERE ${isMember}
                       AND NOT EXISTS (SELECT 1 FROM membership_role_assignments WHERE ${OWN})
+                      ${mode === "create" ? `AND NOT EXISTS (SELECT 1 FROM membership_role_assignments
+                            WHERE org_id = $1 AND scope_kind = 'project' AND scope_ref = $2 AND subject_type = 'user')` : ""}
                    RETURNING id`,
             params: [orgId, projectId, subjectId, at.toISOString(), id, role],
           },
+          ...(record?.(before.role, (n) => ({ where: `EXISTS (SELECT 1 FROM membership_role_assignments WHERE id = $${n})`, params: [id] })) ?? []),
         ]);
         if ((inserted?.rows.length ?? 0) > 0) return { ok: true, value: { kind: "set", previousRole: before.role } };
         const member = await executor.execute(
           `SELECT 1 AS one FROM membership_organization_members WHERE org_id = $1 AND subject_id = $2 AND subject_type = 'user' AND status = 'active'`,
           [orgId, subjectId],
         );
-        return { ok: true, value: member.rows.length > 0 ? { kind: "last_owner" } : { kind: "not_a_member" } };
+        if (member.rows.length === 0) return { ok: true, value: { kind: "not_a_member" } };
+        if (mode === "create") return { ok: true, value: { kind: "exists" } };
+        const now = mode === "join" ? (await roleOf(orgId, projectId, subjectId)).role : null;
+        return { ok: true, value: now ? { kind: "unchanged", role: now } : { kind: "last_owner" } };
       } catch (err) {
         return failure("Failed to set a teamspace role", err);
       }
     },
 
-    async remove({ orgId, projectId, subjectId, at }) {
+    async remove({ orgId, projectId, subjectId, at, record }) {
       try {
-        const { rows } = await executor.execute<Record<string, unknown>>(
-          `UPDATE membership_role_assignments SET revoked_at = $4
-            WHERE ${OWN} AND (role <> 'project_admin' OR ${ANOTHER_OWNER})
-            RETURNING role`,
-          [orgId, projectId, subjectId, at.toISOString()],
-        );
+        const before = await roleOf(orgId, projectId, subjectId);
+        if (before.role === null) return { ok: true, value: { kind: "not_found" } };
+        // All of the person's rows or none: two standing rows are one role.
+        const [ended] = await executeBatch(executor, [
+          {
+            text: `UPDATE membership_role_assignments SET revoked_at = $4
+                    WHERE ${OWN}
+                      AND (NOT EXISTS (SELECT 1 FROM membership_role_assignments WHERE ${OWN} AND role = 'project_admin') OR ${ANOTHER_OWNER})
+                    RETURNING role`,
+            params: [orgId, projectId, subjectId, at.toISOString()],
+          },
+          ...(record?.(before.role, (n) => ({
+            where: `EXISTS (SELECT 1 FROM membership_role_assignments
+                     WHERE org_id = $${n} AND scope_kind = 'project' AND scope_ref = $${n + 1} AND subject_id = $${n + 2} AND revoked_at = $${n + 3})`,
+            params: [orgId, projectId, subjectId, at.toISOString()],
+          })) ?? []),
+        ]);
+        if ((ended?.rows.length ?? 0) > 0) return { ok: true, value: { kind: "removed", previousRole: before.role } };
         const left = await roleOf(orgId, projectId, subjectId);
-        if (left.role !== null) return { ok: true, value: { kind: "last_owner" } };
-        if (rows.length === 0) return { ok: true, value: { kind: "not_found" } };
-        const held = rows.map((r) => String(r.role)).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b));
-        return { ok: true, value: { kind: "removed", previousRole: held[0] as ProjectMemberRole } };
+        return { ok: true, value: left.role === null ? { kind: "not_found" } : { kind: "last_owner" } };
       } catch (err) {
         return failure("Failed to remove a teamspace member", err);
+      }
+    },
+
+    async withoutOwner(orgId, projectIds) {
+      if (projectIds.length === 0) return { ok: true, value: [] };
+      try {
+        const { rows } = await executor.execute<Record<string, unknown>>(
+          `SELECT j.value AS id FROM json_each($2) j
+            WHERE NOT EXISTS (
+              SELECT 1 FROM membership_role_assignments o
+                JOIN membership_organization_members om
+                  ON om.org_id = o.org_id AND om.subject_id = o.subject_id AND om.status = 'active'
+               WHERE o.org_id = $1 AND o.scope_kind = 'project' AND o.scope_ref = j.value
+                 AND o.subject_type = 'user' AND o.role = 'project_admin' AND o.revoked_at IS NULL)`,
+          [orgId, JSON.stringify(projectIds)],
+        );
+        return { ok: true, value: rows.map((r) => String(r.id)) };
+      } catch (err) {
+        return failure("Failed to look up teamspace owners", err);
       }
     },
   };

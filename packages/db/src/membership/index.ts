@@ -25,6 +25,8 @@ export {
   type ProjectMember,
   type ProjectMemberRole,
   type ProjectMembersRepository,
+  type RecordChange,
   type RemoveProjectMemberResult,
+  type SetProjectMemberMode,
   type SetProjectMemberResult,
 } from "./project-members.js";

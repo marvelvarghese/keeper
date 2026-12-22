@@ -129,6 +129,8 @@ export interface UpdateMemberRoleResponse {
 
 export interface RemoveMemberResponse {
   member: PublicMember;
+  /** keeper-teams KT-1: teamspaces they were the only owner of (`prj_…`); an owner or admin can name a new one. */
+  teamspacesWithoutOwner?: string[];
 }
 
 export interface AcceptInvitationRequest {
