@@ -188,3 +188,15 @@ test("a member answers a members' form; a viewer may; an agent may not", async (
   expect(rows[0]!.createdBy).toBe(VIEWER.subjectId);
   expect(OWNER).toBeTruthy();
 });
+
+test("a form made members-only loses its link; made public again it gets a new one (review of KA-7)", async () => {
+  const s = await setup();
+  const old = (await world.call("PUT", `/databases/${s.db}/views/${s.viewId}/form-link`)).body.data.slug as string;
+  await world.call("PATCH", `/databases/${s.db}/views/${s.viewId}`, { body: { config: { form: { ...s.form, access: "members" } } } });
+  expect((await publicCall("GET", `/v1/internal/pages/forms/${old}`)).status).toBe(410);
+  await world.call("PATCH", `/databases/${s.db}/views/${s.viewId}`, { body: { config: { form: s.form } } });
+  const fresh = (await world.call("PUT", `/databases/${s.db}/views/${s.viewId}/form-link`)).body.data.slug as string;
+  expect(fresh).not.toBe(old);
+  expect((await publicCall("GET", `/v1/internal/pages/forms/${old}`)).status).toBe(410);
+  expect((await publicCall("GET", `/v1/internal/pages/forms/${fresh}`)).status).toBe(200);
+});

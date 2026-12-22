@@ -261,7 +261,7 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
 const KV_PREFIX = "rl:v1";
 const KV_TTL_SECONDS = 600;
 const ORG_PATH_RE = /^\/v1\/organizations\/([^/]+)/;
-const PUBLIC_FORM_SLUG_RE = /^\/v1\/public\/forms\/([A-Za-z0-9_-]{1,64})/;
+const PUBLIC_FORM_SLUG_RE = /^\/v1\/public\/forms\/([A-Za-z0-9_-]{24})(?:\/|$)/;
 
 // Families counted in the durable limiter whatever their method: the OAuth
 // endpoints, and the live socket's upgrade (a GET that starts a session).

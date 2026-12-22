@@ -271,6 +271,16 @@ the code departed from `design.md`.
   logic `lib/database-forms.ts` (5 jest tests).
 - Turnstile (risk KA-E) is not built: the owner has not decided on it, and
   forms rely on the limits.
+- An independent review of the public route and the internal caller check
+  passed with no blockers (recorded in the PR). Fixed from it, with a test:
+  a form made members-only revokes its link, so making it public again
+  gives a new address and a leaked one never returns; the limiter keys only
+  a 24-character slug. Accepted: a member who can only read a database can
+  add a row through its form (that is what a form is for), and on a
+  members' form can name any `usr_…` id in a person answer, as an editor
+  can; the daily count is taken just before the row is written, so a failed
+  write can use a slot; Turnstile waits for the owner (risk KA-E, now saying
+  so).
 - **Not checked on stage yet** (needs a browser): building a form, opening
   `/f/<slug>` signed out, submitting it, the row "Created by Form", a burst
   answered 429, 375px.
