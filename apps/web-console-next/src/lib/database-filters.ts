@@ -121,6 +121,11 @@ export function operatorsFor(type: PropertyType, field?: string): Operator[] {
         { op: "is", label: "is", value: "person" },
         { op: "is_not", label: "is not", value: "person" },
       ];
+    // KA: the relation picker and computed filters come with KA-4.
+    case "relation":
+    case "rollup":
+    case "formula":
+      return EMPTY;
   }
 }
 
