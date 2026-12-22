@@ -539,9 +539,9 @@ export const manifest: MigrationManifest = {
       context: "meetings",
       path: "620_meetings_final_pass/up.sql",
       checksum:
-        "cc166945666b0fe6c6376e561f28e75d62a832b8ebb6645080489d6dfa8809fa",
+        "2a15833d5989944ba6a94c95f0959978834e6393ae41c7eb827b739837b5c1f3",
       description:
-        "Audio of a one-source recording kept until its speakers are told apart (kg_audio_chunks.final_pass) (keeper-transcripts KV-8)",
+        "Audio of a one-source recording kept until its speakers are told apart (kg_audio_chunks.final_pass, kg_meetings.final_pass_tries) (keeper-transcripts KV-8)",
     },
   ],
 };

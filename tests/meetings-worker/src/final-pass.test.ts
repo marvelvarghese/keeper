@@ -2,7 +2,7 @@
 
 import type { PublicMeeting, TranscriptSegment, TranscriptSpeaker } from "@saas/contracts/meetings";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createMeetingsRepository } from "@saas/db/meetings";
+import { createLiveTranscriptRepository, createMeetingsRepository } from "@saas/db/meetings";
 import { joinWebm, readPackets } from "@meetings-worker/audio/webm";
 import { FINAL_PASS_KEEP_MS, runFinalPass } from "@meetings-worker/final-pass";
 import { sweep } from "@meetings-worker/sweeper";
@@ -32,7 +32,7 @@ function recorded(packets: ReadonlyArray<{ atMs: number; data: number[] }>, { co
 
 describe("joinWebm", () => {
   const join = async (chunks: Array<{ durationMs: number; file: Uint8Array }>) =>
-    readPackets(new Uint8Array(await (await joinWebm(chunks, (chunk) => Promise.resolve(chunk.file))).arrayBuffer()));
+    readPackets(new Uint8Array(await (await joinWebm(chunks, (chunk) => Promise.resolve(chunk.file))).arrayBuffer()), 3_600_000);
 
   it("puts every packet of every chunk at its place in the recording", async () => {
     const { packets, header } = await join([
@@ -54,10 +54,26 @@ describe("joinWebm", () => {
 
   it("leaves out a last block that was cut, and refuses what it cannot read", () => {
     const whole = recorded([{ atMs: 0, data: [1] }, { atMs: 20, data: [2, 2, 2] }]);
-    expect(readPackets(whole.subarray(0, whole.length - 1)).packets).toHaveLength(1);
+    expect(readPackets(whole.subarray(0, whole.length - 1), 1_000).packets).toHaveLength(1);
     for (const bad of [new Uint8Array(0), new Uint8Array([0, 0, 0]), new TextEncoder().encode("not a webm file"), recorded([], { codec: "A_VORBIS" }), recorded([{ atMs: 0, data: [1] }], { flags: 0x82 })]) {
-      expect(() => readPackets(bad)).toThrow();
+      expect(() => readPackets(bad, 1_000)).toThrow();
     }
+  });
+
+  it("ends on a time no recording has, and leaves out packets that are not in their chunk", async () => {
+    const endless = bytesOf(recorded([]), [0x1f, 0x43, 0xb6, 0x75], UNKNOWN, [0xe7, 0x40, 200], new Array<number>(200).fill(0xff));
+    expect(() => readPackets(endless, 1_000)).toThrow("out of range");
+    const { packets } = await join([
+      { durationMs: 1_000, file: recorded([{ atMs: 0, data: [1] }, { atMs: 20, data: [2] }, { atMs: 900_000_000, data: [9] }]) },
+      { durationMs: 1_000, file: recorded([{ atMs: 0, data: [3] }]) },
+    ]);
+    expect(packets.map((p) => p.atMs)).toEqual([0, 20, 1_000]);
+  });
+
+  it("refuses more packets than a chunk of its length can hold", () => {
+    const many = Array.from({ length: 1_300 }, () => ({ atMs: 0, data: [1] }));
+    expect(() => readPackets(recorded(many), 1_000)).toThrow("Too many");
+    expect(readPackets(recorded(many), 2_000).packets).toHaveLength(1_300);
   });
 });
 
@@ -99,7 +115,7 @@ describe("the final pass", () => {
   const say = (text: string) => createSqlExecutor(world.database.binding).execute("UPDATE kg_transcript_segments SET text = $2 WHERE org_id = $1", [ORG_A, text]);
 
   /** Two chunks of 30 s, and Stop. */
-  async function record({ query = ["", ""], stop = true } = {}): Promise<PublicMeeting> {
+  async function record({ query = ["?sources=1", "?sources=1"], stop = true } = {}): Promise<PublicMeeting> {
     const meeting = (await world.call("POST", "/meetings", { body: { title: "Room" } })).body.data.meeting as PublicMeeting;
     for (const [seq, q] of query.entries()) {
       const put = await world.call("PUT", `/meetings/${meeting.id}/audio/${seq}${q}`, {
@@ -129,7 +145,7 @@ describe("the final pass", () => {
     expect(await pass(meeting)).toBe("separated");
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ diarize: true, detect_language: true });
-    expect(readPackets(asked[0]!.bytes as Uint8Array).packets.map((p) => p.atMs)).toEqual([0, 20, 30_000, 30_020]);
+    expect(readPackets(asked[0]!.bytes as Uint8Array, 60_000).packets.map((p) => p.atMs)).toEqual([0, 20, 30_000, 30_020]);
     const { segments, speakers } = await read(meeting);
     expect(segments.map((s) => `${s.speaker} ${s.text}`)).toEqual(["s1 Hello all.", "s2 Good morning.", "s1 Shall we?"]);
     expect(speakers).toEqual([{ key: "s2", name: "Priya" }]);
@@ -142,7 +158,9 @@ describe("the final pass", () => {
     expect(asked).toHaveLength(1);
   });
 
-  it("keeps nothing of a call, whose sources are known, nor when it is off", async () => {
+  it("keeps nothing of a call, nor of what does not say it has one source, nor when it is off", async () => {
+    await record({ query: ["", ""] });
+    expect([world.audio.objects.size, waiting()]).toEqual([0, 0]);
     await record({ query: ["?activity=m0-900", "?activity="] });
     expect([world.audio.objects.size, waiting()]).toEqual([0, 0]);
     world.env.MEETINGS_SPEAKER_PASS = "off";
@@ -151,7 +169,7 @@ describe("the final pass", () => {
   });
 
   it("does not run on a recording that was partly a call, and deletes what it kept", async () => {
-    const meeting = await record({ query: ["", "?activity=c0-900"] });
+    const meeting = await record({ query: ["?sources=1", "?activity=c0-900"] });
     const before = await read(meeting);
     expect(await pass(meeting)).toBe("kept");
     expect(asked).toHaveLength(0);
@@ -172,6 +190,54 @@ describe("the final pass", () => {
     expect(asked).toHaveLength(times);
     expect(await read(meeting)).toEqual(before);
     expect([world.audio.objects.size, waiting()]).toEqual([0, 0]);
+  });
+
+  it("does not take a transcript that stops long before the recording does", async () => {
+    const meeting = await record();
+    await createSqlExecutor(world.database.binding).execute("UPDATE kg_transcript_segments SET end_ms = 600000 WHERE org_id = $1 AND seq >= 1000", [ORG_A]);
+    expect(await pass(meeting)).toBe("kept");
+  });
+
+  it("a pass that dies midway is begun once more, then given up", async () => {
+    const meeting = await record();
+    const get = world.audio.get.bind(world.audio);
+    // As when the worker is killed: nothing after it runs.
+    const die = async () => {
+      let died = () => {};
+      const reached = new Promise<void>((resolve) => (died = resolve));
+      world.audio.get = () => (died(), new Promise(() => undefined));
+      void pass(meeting);
+      await reached;
+    };
+    await die();
+    await die();
+    world.audio.get = get;
+    expect(await pass(meeting)).toBe("kept");
+    expect(asked).toHaveLength(0);
+    expect([world.audio.objects.size, waiting()]).toEqual([0, 0]);
+  });
+
+  it("a retried upload does not delete the audio the first one left", async () => {
+    const meeting = await record({ stop: false });
+    const repo = createMeetingsRepository(createSqlExecutor(world.database.binding));
+    const key = (await repo.getAudioChunk(ORG_A, uuidOf(meeting.id), 0));
+    // The first copy is transcribed while the second one's body is read.
+    await createSqlExecutor(world.database.binding).execute("UPDATE kg_audio_chunks SET deleted_at = NULL WHERE seq = 0");
+    const put = world.audio.put.bind(world.audio);
+    world.audio.put = async (...args) => {
+      await put(...args);
+      await createSqlExecutor(world.database.binding).execute("UPDATE kg_audio_chunks SET deleted_at = $1 WHERE seq = 0", [new Date().toISOString()]);
+    };
+    const again = await world.call("PUT", `/meetings/${meeting.id}/audio/0?sources=1`, { bytes: chunkFile(1), headers: { "content-type": "audio/webm", "x-audio-duration-ms": "30000" } });
+    expect(again.status).toBe(200);
+    expect(key.ok && world.audio.objects.has(key.value!.r2Key)).toBe(true);
+  });
+
+  it("text the live session was still writing does not land beside the new transcript", async () => {
+    const meeting = await record();
+    await pass(meeting);
+    const late = [{ seq: 900_500, startMs: 0, endMs: 900, speaker: null, text: "late" }];
+    expect(await createLiveTranscriptRepository(createSqlExecutor(world.database.binding)).storeLiveSegments(ORG_A, uuidOf(meeting.id), late, new Date())).toEqual({ ok: true, value: 0 });
   });
 
   it("tries once more after one error", async () => {
@@ -228,6 +294,44 @@ describe("the final pass", () => {
       await sweep(world.env, later(FINAL_PASS_KEEP_MS - 60_000));
       expect(world.audio.objects.size).toBe(2);
       await sweep(world.env, later(FINAL_PASS_KEEP_MS + 60_000));
+      expect([world.audio.objects.size, waiting()]).toEqual([0, 0]);
+    });
+
+    it("also when a chunk before it never came: written down first, then deleted", async () => {
+      const meeting = (await world.call("POST", "/meetings", { body: {} })).body.data.meeting as PublicMeeting;
+      await world.call("PUT", `/meetings/${meeting.id}/audio/1?sources=1`, { bytes: chunkFile(1), headers: { "content-type": "audio/webm", "x-audio-duration-ms": "30000" } });
+      await world.settle();
+      await sweep(world.env, later(20 * 60 * 60_000));
+      expect((await read(meeting)).segments).toHaveLength(0);
+      await sweep(world.env, later(23 * 60 * 60_000));
+      expect((await read(meeting)).segments).toHaveLength(1);
+      await sweep(world.env, later(FINAL_PASS_KEEP_MS + 60_000));
+      expect([world.audio.objects.size, waiting()]).toEqual([0, 0]);
+    });
+
+    it("also when it could never be transcribed", async () => {
+      world.transcriber.transcribe = () => Promise.reject(new Error("no"));
+      const meeting = (await world.call("POST", "/meetings", { body: {} })).body.data.meeting as PublicMeeting;
+      await world.call("PUT", `/meetings/${meeting.id}/audio/0?sources=1`, { bytes: chunkFile(1), headers: { "content-type": "audio/webm", "x-audio-duration-ms": "30000" } });
+      await world.settle();
+      await sweep(world.env, later(FINAL_PASS_KEEP_MS + 60_000));
+      expect([world.audio.objects.size, waiting()]).toEqual([0, 0]);
+    });
+
+    it("gives everything up when the pass is switched off, but not what is still to be transcribed", async () => {
+      await record();
+      const open = await record({ stop: false });
+      await createSqlExecutor(world.database.binding).execute("UPDATE kg_audio_chunks SET deleted_at = NULL WHERE meeting_id = $1 AND seq = 1", [uuidOf(open.id)]);
+      world.env.MEETINGS_SPEAKER_PASS = "off";
+      await sweep(world.env, later(1_000));
+      expect(world.audio.objects.size).toBe(1);
+    });
+
+    it("gives the audio up when its page is purged", async () => {
+      const meeting = await record();
+      await createSqlExecutor(world.database.binding).execute("DELETE FROM kp_pages WHERE org_id = $1", [ORG_A]);
+      expect(await pass(meeting)).toBe("not_due");
+      await sweep(world.env, later(1_000));
       expect([world.audio.objects.size, waiting()]).toEqual([0, 0]);
     });
 

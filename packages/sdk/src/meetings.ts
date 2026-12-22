@@ -1,5 +1,6 @@
 import {
   MEETING_AUDIO_DURATION_HEADER,
+  MEETING_AUDIO_SOURCES_PARAM,
   type AskMeetingsRequest,
   type AskMeetingsResponse,
   type CreateMeetingRequest,
@@ -228,7 +229,11 @@ export class MeetingsClient {
     // Copy bytes into a fresh ArrayBuffer-backed view so TS DOM BodyInit accepts it.
     const rawBody: BodyInit =
       body instanceof Uint8Array ? new Uint8Array(body) : body instanceof ArrayBuffer ? new Uint8Array(body) : body;
-    const query = audio.activity ? `?${AUDIO_ACTIVITY_PARAM}=${encodeURIComponent(encodeActivity(audio.activity))}` : "";
+    const query = audio.activity
+      ? `?${AUDIO_ACTIVITY_PARAM}=${encodeURIComponent(encodeActivity(audio.activity))}`
+      : audio.oneSource
+        ? `?${MEETING_AUDIO_SOURCES_PARAM}=1`
+        : "";
     return this.transport.request<UploadAudioChunkResponse>(
       { method: "PUT", path: `${meetingPath(orgId, meetingId)}/audio/${encodeURIComponent(String(seq))}${query}`, rawBody },
       { ...opts, headers },
@@ -410,6 +415,11 @@ export interface UploadAudioOptions {
    * of the microphone and a call, so its transcript says Me and Them.
    */
   activity?: readonly AudioActivity[];
+  /**
+   * The recording is the microphone alone (KV-8): the server keeps its audio
+   * until its speakers are told apart, 24 hours at most.
+   */
+  oneSource?: boolean;
 }
 
 /** Query for {@link MeetingsClient.getTranscript}. */

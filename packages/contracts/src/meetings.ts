@@ -175,6 +175,13 @@ export const MEETING_AUDIO_DURATION_HEADER = "x-audio-duration-ms";
 /** The usage metric recorded per transcribed chunk, in whole seconds, per workspace. */
 export const MEETING_AUDIO_SECONDS_METRIC = "meeting.audio_seconds";
 
+/**
+ * KV-8: `?sources=1` on a chunk's upload: the recording has one source, the
+ * microphone, so its speakers can only be told apart from the whole of it,
+ * and its audio is kept until then. Absent: it is deleted once transcribed.
+ */
+export const MEETING_AUDIO_SOURCES_PARAM = "sources";
+
 /** KV-8: seconds of audio whose speakers were told apart, on top of `meeting.audio_seconds`. */
 export const MEETING_SPEAKER_SECONDS_METRIC = "meeting.speaker_seconds";
 

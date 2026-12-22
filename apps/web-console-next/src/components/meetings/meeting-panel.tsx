@@ -439,7 +439,7 @@ function ConsentDialog({
           <DialogDescription>Some places require everyone&apos;s consent to record. Ask before you start.</DialogDescription>
           <p className="text-xs text-muted-foreground">
             A recording of one microphone is kept until it has ended and its speakers are told apart, 24 hours at most.
-            The sound of a call is deleted as soon as it is written down.
+            The sound of a call is deleted once it is written down.
           </p>
         </div>
         <DialogFooter>
@@ -796,17 +796,19 @@ export function TranscriptPanel({
     seenState.current = meeting.state;
     reload.current();
   }, [meeting.state]);
-  // KV-8: the speakers were told apart, in a transcript written anew: what
-  // this tab heard live would stand beside it.
+  // KV-8: once the speakers are told apart the transcript is a new one: ask for it.
   const separating = meeting.separatingSpeakers ?? false;
   const wasSeparating = React.useRef(separating);
   React.useEffect(() => {
-    if (wasSeparating.current && !separating) {
-      live.clearSegments();
-      reload.current();
-    }
+    if (wasSeparating.current && !separating) reload.current();
     wasSeparating.current = separating;
-  }, [separating, live]);
+  }, [separating]);
+  // A finished meeting's stored transcript has all that was heard live, and may
+  // be written anew: what this tab heard would stand beside it.
+  const stored = meeting.state === "ready" && !snap.recordingHere && t.segments.length > 0;
+  React.useEffect(() => {
+    if (stored) live.clearSegments();
+  }, [stored, live]);
   // Offline, a failed load is not an error to retry: it says so, and loads
   // again by itself once the browser is back online.
   const online = useBrowserOnline();

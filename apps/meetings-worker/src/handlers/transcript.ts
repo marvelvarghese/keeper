@@ -68,7 +68,7 @@ export async function handleDeleteTranscript(ctx: RouteContext, meetingId: Uuid)
     }
     // KV-8: audio still kept goes with it; what cannot be deleted now, the sweeper does.
     const store = resolveAudioStore(ctx.env);
-    if (store) await deleteGivenUpAudio(repo, store, { orgId, meetingId });
+    if (store) await deleteGivenUpAudio(repo, store, new Date(), { orgId, meetingId });
     const after = await repo.getMeetingById(orgId, meetingId);
     if (!after.ok) return unavailable(requestId);
     const data: DeleteTranscriptResponse = { meeting: toPublicMeeting(after.value, actor.subjectId) };

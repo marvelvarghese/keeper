@@ -144,8 +144,8 @@ marker; turning the setting on needs a `transcribed_at` column.
 
 **One-source recordings are the exception** (keeper-transcripts KV-8). Only a
 model can tell their speakers apart, and only in one request over the whole
-recording. Their chunks are marked `final_pass = 'waiting'` at upload (no
-`activity` came with them) and keep their object past transcription. After
+recording. The app says so with `?sources=1`, and those chunks are marked
+`final_pass = 'waiting'` at upload and keep their object past transcription. After
 Stop the meeting's Durable Object runs `src/final-pass.ts`, before the
 automatic notes: the chunks joined into one WebM (`src/audio/webm.ts`), one
 Nova-3 request with `diarize`, and its segments in place of the transcript.

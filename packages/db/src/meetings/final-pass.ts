@@ -32,20 +32,26 @@ export interface FinalPassRepository {
     usage: ChunkUsage;
     at: Date;
   }): Promise<MeetingsResult<boolean>>;
-  /** How many characters the transcript has. */
-  transcriptLength(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<number>>;
+  /** How many characters the transcript has, and where its last line ends. */
+  measureTranscript(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<{ chars: number; endMs: number }>>;
+  /** Count a pass before it begins; false when `limit` have begun, or the meeting is not ready. */
+  beginFinalPass(orgId: Uuid, meetingId: Uuid, limit: number): Promise<MeetingsResult<boolean>>;
   /** Give the meeting's kept audio up; it is then listed by `listAudioToDelete`. */
   endFinalPass(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<void>>;
   /**
    * All organizations: give up audio whose recording ended before
    * `endedBefore`, or was never stopped and got nothing since, or whose
-   * meeting failed or is gone.
+   * meeting failed or is gone, its page too.
    */
   expireFinalPasses(endedBefore: Date): Promise<MeetingsResult<number>>;
-  /** Transcribed audio given up and not yet deleted: a meeting's, or anyone's. */
-  listAudioToDelete(limit: number, only?: { orgId: Uuid; meetingId: Uuid }): Promise<MeetingsResult<Array<{ orgId: Uuid; meetingId: Uuid; seq: number; r2Key: string }>>>;
+  /**
+   * Audio given up and not yet deleted: a meeting's, or anyone's. What is not
+   * transcribed yet is left to the transcriber, but for a recording nobody
+   * stopped, received before `untranscribedBefore`.
+   */
+  listAudioToDelete(limit: number, untranscribedBefore: Date, only?: { orgId: Uuid; meetingId: Uuid }): Promise<MeetingsResult<Array<{ orgId: Uuid; meetingId: Uuid; seq: number; r2Key: string }>>>;
   /** The object is gone. */
-  audioDeleted(orgId: Uuid, meetingId: Uuid, seqs: readonly number[]): Promise<MeetingsResult<void>>;
+  audioDeleted(orgId: Uuid, meetingId: Uuid, seqs: readonly number[], at: Date): Promise<MeetingsResult<void>>;
   /** All organizations: ready meetings that ended before `endedBefore` and whose pass still waits. */
   listFinalPassesDue(endedBefore: Date, limit: number): Promise<MeetingsResult<Array<{ orgId: Uuid; meetingId: Uuid }>>>;
 }
@@ -106,13 +112,24 @@ export function createFinalPassRepository(executor: SqlExecutor): FinalPassRepos
         return (results[results.length - 2]?.rowCount ?? 0) > 0;
       }),
 
-    transcriptLength: (orgId, meetingId) =>
+    measureTranscript: (orgId, meetingId) =>
       run("measure a transcript", async () => {
         const result = await executor.execute<Row>(
-          `SELECT COALESCE(SUM(length(text)), 0) AS n FROM kg_transcript_segments WHERE org_id = $1 AND meeting_id = $2`,
+          `SELECT COALESCE(SUM(length(text)), 0) AS chars, COALESCE(MAX(CASE WHEN text <> '' THEN end_ms END), 0) AS end_ms
+           FROM kg_transcript_segments WHERE org_id = $1 AND meeting_id = $2`,
           [orgId, meetingId],
         );
-        return Number(result.rows[0]?.n ?? 0);
+        return { chars: Number(result.rows[0]?.chars ?? 0), endMs: Number(result.rows[0]?.end_ms ?? 0) };
+      }),
+
+    beginFinalPass: (orgId, meetingId, limit) =>
+      run("begin a final pass", async () => {
+        const result = await executor.execute<Row>(
+          `UPDATE kg_meetings SET final_pass_tries = final_pass_tries + 1
+           WHERE org_id = $1 AND id = $2 AND state = 'ready' AND final_pass_tries < $3 RETURNING id`,
+          [orgId, meetingId, limit],
+        );
+        return result.rowCount > 0;
       }),
 
     endFinalPass: (orgId, meetingId) =>
@@ -122,44 +139,50 @@ export function createFinalPassRepository(executor: SqlExecutor): FinalPassRepos
 
     expireFinalPasses: (endedBefore) =>
       run("expire kept audio", async () => {
+        // From the recordings that wait, each looked at once.
         const result = await executor.execute<Row>(
           `UPDATE kg_audio_chunks SET final_pass = 'over'
-           WHERE final_pass = 'waiting' AND NOT EXISTS (
-             SELECT 1 FROM kg_meetings m
-             WHERE m.org_id = kg_audio_chunks.org_id AND m.id = kg_audio_chunks.meeting_id AND m.state <> 'failed'
-               AND COALESCE(m.ended_at, (SELECT MAX(l.received_at) FROM kg_audio_chunks l WHERE l.meeting_id = m.id AND l.org_id = m.org_id)) >= $1
+           WHERE final_pass = 'waiting' AND meeting_id IN (
+             SELECT h.meeting_id FROM (
+               SELECT org_id, meeting_id, MAX(received_at) AS heard_at FROM kg_audio_chunks WHERE final_pass = 'waiting' GROUP BY org_id, meeting_id
+             ) h
+             LEFT JOIN kg_meetings m ON m.org_id = h.org_id AND m.id = h.meeting_id
+             LEFT JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id
+             WHERE m.id IS NULL OR p.id IS NULL OR m.state = 'failed' OR COALESCE(m.ended_at, h.heard_at) < $1
            ) RETURNING seq`,
           [endedBefore.toISOString()],
         );
         return result.rowCount;
       }),
 
-    listAudioToDelete: (limit, only) =>
+    listAudioToDelete: (limit, untranscribedBefore, only) =>
       run("list audio to delete", async () => {
-        // Audio not transcribed yet is still the transcriber's.
         const result = await executor.execute<Row>(
-          `SELECT org_id, meeting_id, seq, r2_key FROM kg_audio_chunks
-           WHERE final_pass = 'over' AND deleted_at IS NOT NULL${only ? " AND org_id = $2 AND meeting_id = $3" : ""} LIMIT $1`,
-          [limit, ...(only ? [only.orgId, only.meetingId] : [])],
+          `SELECT c.org_id, c.meeting_id, c.seq, c.r2_key FROM kg_audio_chunks c
+           LEFT JOIN kg_meetings m ON m.org_id = c.org_id AND m.id = c.meeting_id
+           WHERE c.final_pass = 'over' AND (c.deleted_at IS NOT NULL OR m.id IS NULL OR (m.ended_at IS NULL AND c.received_at < $2))
+             ${only ? "AND c.org_id = $3 AND c.meeting_id = $4" : ""} LIMIT $1`,
+          [limit, untranscribedBefore.toISOString(), ...(only ? [only.orgId, only.meetingId] : [])],
         );
         return result.rows.map((row) => ({ orgId: String(row.org_id) as Uuid, meetingId: String(row.meeting_id) as Uuid, seq: Number(row.seq), r2Key: String(row.r2_key) }));
       }),
 
-    audioDeleted: (orgId, meetingId, seqs) =>
+    audioDeleted: (orgId, meetingId, seqs, at) =>
       run("mark audio deleted", async () => {
         await executor.execute(
-          `UPDATE kg_audio_chunks SET final_pass = NULL
+          `UPDATE kg_audio_chunks SET final_pass = NULL, deleted_at = COALESCE(deleted_at, $4)
            WHERE org_id = $1 AND meeting_id = $2 AND final_pass = 'over' AND seq IN (SELECT value FROM json_each($3))`,
-          [orgId, meetingId, JSON.stringify(seqs)],
+          [orgId, meetingId, JSON.stringify(seqs), at.toISOString()],
         );
       }),
 
     listFinalPassesDue: (endedBefore, limit) =>
       run("list final passes due", async () => {
         const result = await executor.execute<Row>(
-          `SELECT m.id, m.org_id FROM kg_meetings m
+          `SELECT m.id, m.org_id
+           FROM (SELECT DISTINCT org_id, meeting_id FROM kg_audio_chunks WHERE final_pass = 'waiting') c
+           CROSS JOIN kg_meetings m ON m.org_id = c.org_id AND m.id = c.meeting_id
            WHERE m.state = 'ready' AND m.ended_at < $1
-             AND m.id IN (SELECT c.meeting_id FROM kg_audio_chunks c WHERE c.org_id = m.org_id AND c.final_pass = 'waiting')
            ORDER BY m.ended_at LIMIT $2`,
           [endedBefore.toISOString(), limit],
         );

@@ -19,6 +19,13 @@ const CODEC_ID = 0x86;
 const CODEC_PRIVATE = 0x63a2;
 const MASTERS: ReadonlySet<number> = new Set([SEGMENT, CLUSTER, BLOCK_GROUP, TRACKS, TRACK_ENTRY]);
 
+/** What is read past a chunk's stated length: recorders run a little over. */
+const OVERRUN_MS = 2_000;
+/** Opus frames are 2.5 ms or longer: a chunk cannot hold more packets than this for its length. */
+const MIN_PACKET_MS = 2.5;
+/** The most packets of a recording: over five hours at the 20 ms the apps record. */
+const MAX_PACKETS = 1_000_000;
+
 /** A cluster's blocks carry a signed 16-bit offset: well within it. */
 const CLUSTER_MS = 5_000;
 
@@ -43,12 +50,13 @@ function readVint(bytes: Uint8Array, at: number, id: boolean): { value: number; 
   return { value: unknown ? -1 : value, length };
 }
 
-/** The Opus packets of one file, and its Opus header. */
-export function readPackets(bytes: Uint8Array): { packets: Packet[]; header: Uint8Array } {
+/** The Opus packets of one file that lie in its `durationMs`, and its Opus header. */
+export function readPackets(bytes: Uint8Array, durationMs: number): { packets: Packet[]; header: Uint8Array } {
   const packets: Packet[] = [];
   let header: Uint8Array | null = null;
   let codec = "";
   let clusterMs = 0;
+  const most = Math.ceil((durationMs + OVERRUN_MS) / MIN_PACKET_MS);
 
   // A recorder that streams leaves the size of the segment and its clusters
   // unknown: their elements are then read in line, to the end.
@@ -64,15 +72,25 @@ export function readPackets(bytes: Uint8Array): { packets: Packet[]; header: Uin
     const end = at + size.value;
     if (end > bytes.length) break;
     const data = bytes.subarray(at, end);
-    if (id.value === TIMESTAMP) clusterMs = data.reduce((value, byte) => value * 256 + byte, 0);
-    else if (id.value === CODEC_ID) codec = String.fromCharCode(...data).replace(/\0+$/, "");
+    if (id.value === TIMESTAMP) {
+      clusterMs = data.length <= 8 ? data.reduce((value, byte) => value * 256 + byte, 0) : Infinity;
+      if (!Number.isSafeInteger(clusterMs)) throw new Error("A WebM time out of range");
+    }
+    else if (id.value === CODEC_ID) codec = String.fromCharCode(...data.subarray(0, 32)).replace(/\0+$/, "");
     else if (id.value === CODEC_PRIVATE) header = data;
     else if (id.value === SIMPLE_BLOCK || id.value === BLOCK) {
       const track = readVint(data, 0, false).length;
       if (data.length < track + 3) throw new Error("A cut WebM block");
       if ((data[track + 2]! & 0x06) !== 0) throw new Error("A laced WebM block");
       const offset = ((data[track]! << 24) | (data[track + 1]! << 16)) >> 16;
-      packets.push({ atMs: clusterMs + offset, data: data.subarray(track + 3) });
+      // One wrong time would carry every later chunk with it: left out.
+      const atMs = clusterMs + offset;
+      if (atMs < 0 || atMs > durationMs + OVERRUN_MS) {
+        at = end;
+        continue;
+      }
+      if (packets.length >= most) throw new Error("Too many WebM blocks");
+      packets.push({ atMs, data: data.subarray(track + 3) });
     }
     at = end;
   }
@@ -120,23 +138,45 @@ function float(id: number, value: number): Uint8Array {
   return element(id, bytes);
 }
 
+/** One cluster, written into one buffer: its packets can be many. */
+function cluster(packets: readonly Packet[]): Bytes {
+  const startMs = packets[0]!.atMs;
+  const time = uint(TIMESTAMP, startMs);
+  // A block: its id, a size of four bytes, the track, the offset, the flags.
+  const HEAD = 9;
+  const size = packets.reduce((total, { data }) => total + HEAD + data.length, time.length);
+  const bytes = new Uint8Array(12 + size);
+  bytes.set(bigEndian(CLUSTER, 4));
+  bytes.set(bigEndian(size, 8), 4);
+  bytes[4] = 0x01;
+  bytes.set(time, 12);
+  let at = 12 + time.length;
+  for (const { atMs, data } of packets) {
+    const length = data.length + 4;
+    const offset = atMs - startMs;
+    bytes[at] = SIMPLE_BLOCK;
+    bytes[at + 1] = 0x10 | (length >>> 24);
+    bytes[at + 2] = (length >>> 16) & 0xff;
+    bytes[at + 3] = (length >>> 8) & 0xff;
+    bytes[at + 4] = length & 0xff;
+    bytes[at + 5] = 0x81;
+    bytes[at + 6] = offset >> 8;
+    bytes[at + 7] = offset & 0xff;
+    bytes[at + 8] = 0x80;
+    bytes.set(data, at + HEAD);
+    at += HEAD + data.length;
+  }
+  return bytes;
+}
+
 function clusters(packets: readonly Packet[]): Bytes[] {
   const written: Bytes[] = [];
-  let startMs = 0;
-  let blocks: Uint8Array[] = [];
-  const finish = () => {
-    if (blocks.length > 0) written.push(element(CLUSTER, uint(TIMESTAMP, startMs), ...blocks));
-    blocks = [];
-  };
-  for (const { atMs, data } of packets) {
-    if (blocks.length === 0 || atMs - startMs >= CLUSTER_MS) {
-      finish();
-      startMs = atMs;
-    }
-    const offset = atMs - startMs;
-    blocks.push(element(SIMPLE_BLOCK, new Uint8Array([0x81, offset >> 8, offset & 0xff, 0x80]), data));
+  let from = 0;
+  for (let i = 1; i <= packets.length; i++) {
+    if (i < packets.length && packets[i]!.atMs - packets[from]!.atMs < CLUSTER_MS) continue;
+    written.push(cluster(packets.slice(from, i)));
+    from = i;
   }
-  finish();
   return written;
 }
 
@@ -153,8 +193,10 @@ export async function joinWebm<T extends { durationMs: number }>(
   let header: Uint8Array | null = null;
   let baseMs = 0;
   let lastMs = 0;
+  let count = 0;
   for (const chunk of chunks) {
-    const file = readPackets(await read(chunk));
+    const file = readPackets(await read(chunk), chunk.durationMs);
+    if ((count += file.packets.length) > MAX_PACKETS) throw new Error("Too many WebM blocks");
     header ??= file.header.slice();
     // Time never runs back, should a chunk hold a little more than it says.
     const packets = file.packets.map(({ atMs, data }) => ({ atMs: (lastMs = Math.max(lastMs, baseMs + atMs)), data }));

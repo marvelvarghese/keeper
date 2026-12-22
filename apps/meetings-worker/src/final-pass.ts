@@ -34,8 +34,11 @@ export const FINAL_PASS_ASK_AFTER_MS = 60_000;
 export const FINAL_PASS_MAX_BYTES = 32 * 1024 * 1024;
 /** Less than this is no conversation. */
 export const FINAL_PASS_MIN_MS = 10_000;
-/** The pass heard less than this share of the transcript there is: it is not put in its place. */
-const MIN_TEXT_SHARE = 0.5;
+/** Passes begun for one recording: one that dies midway (memory, a deploy) is begun once more. */
+export const FINAL_PASS_TRIES = 2;
+/** The pass heard less than this share of the transcript there is, or stopped this long before its end: it is not put in its place. */
+const MIN_TEXT_SHARE = 0.7;
+const MAX_MISSING_END_MS = 60_000;
 const DELETE_BATCH = 500;
 
 export function speakerPassOn(env: Env): boolean {
@@ -73,13 +76,19 @@ export async function runFinalPass(
   let reason: string | undefined;
   try {
     reason = speakerPassOn(env) ? unsuitable(audio.value) : "off";
+    // Counted before a byte is read: what kills the worker here cannot do it for ever.
+    if (reason === undefined) {
+      const begun = await repo.beginFinalPass(orgId, meetingId, FINAL_PASS_TRIES);
+      if (!begun.ok) return "not_due";
+      if (!begun.value) reason = "tried";
+    }
     outcome = reason === undefined ? await separate(env.AI!, env.PLATFORM_DB, repo, store, target, audio.value, now) : "kept";
   } catch (error) {
     // The error's name and nothing of its text: a provider may quote its input.
     reason = isUnknownLanguage(error) ? "language" : error instanceof Error ? error.name : "unknown";
   }
   await repo.endFinalPass(orgId, meetingId);
-  await deleteGivenUpAudio(repo, store, target);
+  await deleteGivenUpAudio(repo, store, now(), target);
   log(outcome === "failed" ? "warn" : "info", "meetings.final_pass", { meetingId: meetingPublicId(meetingId), outcome, ...(reason ? { reason } : {}) });
   return outcome;
 }
@@ -118,9 +127,11 @@ async function separate(
 
   const speakers = new Set(segments.map((segment) => segment.speaker).filter((speaker) => speaker !== undefined));
   if (speakers.size < 2) return "kept";
-  const before = await repo.transcriptLength(orgId, meetingId);
+  const before = await repo.measureTranscript(orgId, meetingId);
   if (!before.ok) throw new Error("No transcript");
-  if (textLength(segments) < before.value * MIN_TEXT_SHARE) return "kept";
+  const { chars, endMs } = before.value;
+  if (textLength(segments) < chars * MIN_TEXT_SHARE) return "kept";
+  if (Math.max(...segments.slice(-1).map((segment) => segment.endMs)) < endMs - MAX_MISSING_END_MS) return "kept";
 
   const seconds = Math.ceil(audio.reduce((total, chunk) => total + chunk.durationMs, 0) / 1000);
   const publicId = meetingPublicId(meetingId);
@@ -158,11 +169,12 @@ function textLength(segments: readonly TranscribedSegment[]): number {
 export async function deleteGivenUpAudio(
   repo: MeetingsRepository,
   store: AudioStore,
+  at: Date,
   only?: { orgId: Uuid; meetingId: Uuid },
 ): Promise<number> {
   let deleted = 0;
   for (;;) {
-    const listed = await repo.listAudioToDelete(DELETE_BATCH, only);
+    const listed = await repo.listAudioToDelete(DELETE_BATCH, new Date(at.getTime() - FINAL_PASS_KEEP_MS), only);
     if (!listed.ok || listed.value.length === 0) return deleted;
     try {
       await store.delete(listed.value.map((chunk) => chunk.r2Key));
@@ -177,7 +189,7 @@ export async function deleteGivenUpAudio(
       meetings.set(meetingId, entry);
     }
     for (const { orgId, meetingId, seqs } of meetings.values()) {
-      if (!(await repo.audioDeleted(orgId, meetingId, seqs)).ok) return deleted;
+      if (!(await repo.audioDeleted(orgId, meetingId, seqs, at)).ok) return deleted;
       deleted += seqs.length;
     }
   }

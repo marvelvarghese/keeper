@@ -42,6 +42,8 @@ export interface RecordedChunk {
   device?: { segments: DeviceTranscriptSegment[]; offsetMs: number };
   /** KV-2: which source was loud when, for a recording of two. */
   activity?: AudioActivity[];
+  /** KV-8: the recording is the microphone alone. */
+  oneSource?: true;
 }
 
 /** What the panel shows of a chunk. */

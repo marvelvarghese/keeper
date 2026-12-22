@@ -91,7 +91,7 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   worker has no decoder.
 - **Speakers of a one-source recording (KV-8)**: `MEETINGS_SPEAKER_PASS` is
   `nova-3` in stage and prod, about $0.31 an hour of such recordings; `off`
-  stops it at the next deploy, and the sweeper deletes what was kept. Each run
+  stops it at the next deploy, and the next sweep deletes what was kept. Each run
   logs `meetings.final_pass` with its `outcome` (`separated`, `kept`,
   `failed`) and a `reason`. Audio still kept: `SELECT meeting_id, final_pass,
   COUNT(*) FROM kg_audio_chunks WHERE final_pass IS NOT NULL GROUP BY 1, 2`;
