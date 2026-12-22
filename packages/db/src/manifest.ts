@@ -373,6 +373,15 @@ export const manifest: MigrationManifest = {
         "Import jobs: one row per uploaded zip (kp_import_jobs) and one per entry planned from it (kp_import_items), advanced by the ImportJob Durable Object (keeper-release KR-4)",
     },
     {
+      id: "410_pages_computed_stale",
+      context: "pages",
+      path: "410_pages_computed_stale/up.sql",
+      checksum:
+        "c2fb93071606b2a089ca9f74b57d377ff7f4f4d89ba242590184291b9f36233d",
+      description:
+        "A partial index on kp_row_values for the rows whose rollups and formulas wait to be recomputed (keeper-databases-plus KA-3)",
+    },
+    {
       id: "420_blocks_synced",
       context: "pages",
       path: "420_blocks_synced/up.sql",

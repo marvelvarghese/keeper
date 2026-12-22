@@ -1,4 +1,5 @@
 import type {
+  CheckFormulaResponse,
   CreateRelationConfig,
   MyTasksResponse,
   PropertyConfig,
@@ -166,6 +167,11 @@ export class DatabasesClient {
     opts: RequestOptions = {},
   ): Promise<RelationRowsResponse> {
     return this.transport.request<RelationRowsResponse>({ method: "POST", path: relPath(orgId, rowId, propertyId), body }, opts);
+  }
+
+  /** POST …/formulas/check — what a formula gives on this database, without saving it (KA-3). */
+  checkFormula(orgId: string, databaseId: string, source: string, opts: RequestOptions = {}): Promise<CheckFormulaResponse> {
+    return this.transport.request<CheckFormulaResponse>({ method: "POST", path: `${orgPath(orgId)}/formulas/check`, body: { databaseId, source } }, opts);
   }
 
   /** GET …/my-tasks — rows naming the caller in a person property that are not done (KD-11). */

@@ -39,6 +39,7 @@ import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
 import { handleResolveEmbed } from "./handlers/embeds.js";
 import { handleCreateSyncedBlock, handleGetSyncedBlock, handleGetSyncedDoc, handleMergeSyncedDoc } from "./handlers/synced.js";
+import { handleCheckFormula } from "./handlers/computed.js";
 import { handleChangeRelations, handleGetRelations, handleReplaceRelations } from "./handlers/relations.js";
 import {
   handleCreateProperty,
@@ -202,7 +203,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|synced-blocks|embeds|imports)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|synced-blocks|imports|formulas|embeds)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -265,6 +266,8 @@ const FAVORITE: Partial<Record<Method, PageHandler>> = {
 const RECENTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListRecents };
 // KS-2: full-text search, and the pages that link to a page.
 const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch };
+// KA-3: a formula checked against a database without saving it.
+const FORMULA_CHECK: Partial<Record<Method, CollectionHandler>> = { POST: handleCheckFormula };
 const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBacklinks };
 // KB-5: what a link embeds as.
 const EMBEDS_RESOLVE: Partial<Record<Method, CollectionHandler>> = { GET: handleResolveEmbed };
@@ -383,6 +386,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
   }
   // KB-5: …/embeds/resolve.
   if (resource === "embeds") return first === "resolve" && second === undefined ? { collection: EMBEDS_RESOLVE } : null;
+  if (resource === "formulas") return first === "check" && second === undefined ? { collection: FORMULA_CHECK } : null;
   if (first !== undefined) return null;
   if (resource === "link-previews") return { collection: LINK_PREVIEWS };
   if (resource === "trash") return { collection: TRASH };
