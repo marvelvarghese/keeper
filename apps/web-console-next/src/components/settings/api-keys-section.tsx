@@ -204,11 +204,15 @@ function NewKeyDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // Not while the key is being made: its secret would come back to a closed dialog.
+    <Dialog open={open} onOpenChange={(next) => (next || !submitting) && onOpenChange(next)}>
       <DialogContent
         className="w-[min(440px,calc(100vw-24px))]"
         aria-describedby={undefined}
-        // The key shows once: a stray click outside must not lose it.
+        // The key shows once: a stray click outside or Escape must not lose it.
+        onEscapeKeyDown={(e) => {
+          if (secret) e.preventDefault();
+        }}
         onInteractOutside={(e) => {
           if (secret) e.preventDefault();
         }}
@@ -293,7 +297,7 @@ function NewKeyDialog({
               </p>
             ) : null}
             <div className="flex justify-end gap-2 pt-1">
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
               <Button type="submit" loading={submitting}>

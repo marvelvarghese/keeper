@@ -5,6 +5,7 @@ import { accessRows, suggestConnections, type AccessEntryLike, type AccessLike }
 const NOW = new Date("2026-12-23T12:00:00.000Z");
 const key = (over: Partial<ApiKeyLike> & { role?: string; sp?: string } = {}): ApiKeyLike => ({
   label: "Nightly export",
+  prefix: "sk_1a2b",
   expiresAt: null,
   revokedAt: null,
   servicePrincipal: { subjectId: over.sp ?? "sp_1", role: over.role ?? "builder" },
@@ -27,12 +28,17 @@ describe("lib/api-keys", () => {
     expect(expiryText({ expiresAt: "2026-12-23T12:00:00.000Z" }, NOW)).toBe("Expired");
   });
 
-  it("offers working keys as connections, a read key to view only", () => {
+  it("offers a page to its keys with page access, a read key to view only, and tells two of one name apart", () => {
     const list = connectionsOf(
-      [key({ role: "viewer" }), key({ sp: "sp_2" }), key({ revokedAt: "2026-12-01T00:00:00Z" }), key({ expiresAt: "2026-12-01T00:00:00Z" })],
+      [key({ role: "viewer" }), key({ sp: "sp_2" }), key({ revokedAt: "2026-12-01T00:00:00Z" }), key({ expiresAt: "2026-12-01T00:00:00Z", sp: "sp_3" }), key({ role: "billing_admin" })],
       NOW,
     );
-    expect(list.map((c) => [c.serviceId, c.roles])).toEqual([["sp_1", ["view"]], ["sp_2", ["edit", "comment", "view"]]]);
+    expect(list.map((c) => [c.serviceId, c.roles, c.detail, c.works])).toEqual([
+      ["sp_1", ["view"], "sk_1a2b… · Read", true],
+      ["sp_2", ["edit", "comment", "view"], "sk_1a2b… · Read and write", true],
+      ["sp_3", ["edit", "comment", "view"], "sk_1a2b… · Read and write", false],
+    ]);
+    expect(suggestConnections("night", list, null).map((c) => c.serviceId)).toEqual(["sp_1", "sp_2"]);
   });
 });
 

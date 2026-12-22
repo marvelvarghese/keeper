@@ -35,6 +35,7 @@ export function expiresAtOf(days: number | null, now: Date = new Date()): string
 
 export interface ApiKeyLike {
   label: string;
+  prefix: string;
   expiresAt: string | null;
   revokedAt: string | null;
   servicePrincipal: { subjectId: string; role: string };
@@ -56,17 +57,29 @@ export function expiryText(key: Pick<ApiKeyLike, "expiresAt">, now: Date = new D
 export interface ShareConnection {
   serviceId: string;
   name: string;
+  /** "sk_1a2b… · Read": two keys can share a label. */
+  detail: string;
+  /** False once expired: it still names its row, and is not offered. */
+  works: boolean;
   /** The roles that mean something for it: a key never gets more than its own access. */
   roles: AccessRole[];
 }
 
-export function connectionRoles(role: string): AccessRole[] {
-  return keyAccessLabel(role) === KEY_ACCESS_LABELS.read ? ["view"] : ["edit", "comment", "view"];
-}
-
-/** The keys that still work, as the Share dialog's connections. */
+/**
+ * The keys a page can be shared with. A key with any other role (a project's,
+ * a billing key) has no access to pages, so a share would do nothing.
+ */
 export function connectionsOf(keys: ReadonlyArray<ApiKeyLike>, now: Date = new Date()): ShareConnection[] {
   return keys
-    .filter((k) => k.revokedAt === null && !isExpired(k, now))
-    .map((k) => ({ serviceId: k.servicePrincipal.subjectId, name: k.label, roles: connectionRoles(k.servicePrincipal.role) }));
+    .filter((k) => k.revokedAt === null && keyAccessLabel(k.servicePrincipal.role) !== "Limited")
+    .map((k) => {
+      const access = keyAccessLabel(k.servicePrincipal.role);
+      return {
+        serviceId: k.servicePrincipal.subjectId,
+        name: k.label,
+        detail: `${k.prefix}… · ${access}`,
+        works: !isExpired(k, now),
+        roles: access === KEY_ACCESS_LABELS.read ? ["view"] : ["edit", "comment", "view"],
+      };
+    });
 }
