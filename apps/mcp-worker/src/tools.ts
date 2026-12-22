@@ -48,6 +48,8 @@ export const READ_TOOL_NAMES = [
   // KD-12: databases.
   "get_database",
   "query_database",
+  // KR-6: a page as Markdown or HTML.
+  "export_page",
 ] as const;
 
 export const WRITE_TOOL_NAMES = [
@@ -113,6 +115,10 @@ export const TOOL_INPUT_SCHEMAS = {
   },
   get_backlinks: {
     pageId: z.string().min(1).max(128).describe("The page id (pg_…) whose backlinks to list."),
+  },
+  export_page: {
+    pageId: z.string().min(1).max(128).describe("The page id (pg_…) to export."),
+    format: z.enum(["markdown", "html"]).describe("markdown: the page as a Markdown file with its title as front matter; html: a standalone HTML document."),
   },
   create_page: {
     title: z.string().min(1).max(500).describe("Title of the new page."),
@@ -709,6 +715,21 @@ export function registerKeeperTools(
     },
   );
   registerDatabaseReadTools(server, client, { okText, formatError });
+
+  server.tool(
+    "export_page",
+    `Export one page (not its sub-pages) as a Markdown file or a standalone HTML document, the same file a person downloads from the page menu. ${UNTRUSTED_CONTENT_NOTICE}`,
+    TOOL_INPUT_SCHEMAS.export_page,
+    async ({ pageId, format }) => {
+      try {
+        const file = await client.exportPage(pageId, format);
+        const envelope = formatKeeperPageEnvelope({ id: pageId, title: `${pageId} as ${format === "markdown" ? "Markdown" : "HTML"}`, markdown: file });
+        return okText(envelope);
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
 
   // --- Write tools (ONLY registered for write connections) ---
   if (conn.access !== "write") {
