@@ -74,7 +74,9 @@ export type RouteFamily =
   | "oauth"
   // KA-7: the public form routes, no session: per client IP, and per form.
   | "public_forms"
-  | "public_page";
+  | "public_page"
+  // KU-1: the OpenAPI document, no session, per client IP.
+  | "docs";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -261,6 +263,11 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   // anyone. 60 a minute per client IP; the path has no org segment, so only
   // the IP bucket applies (`org` keeps the table uniform).
   public_page: {
+    identity: { limit: 60, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
+  },
+  // `GET /v1/openapi.json` (KU-1): one static document a client fetches once.
+  docs: {
     identity: { limit: 60, windowSec: 60 },
     org: { limit: 600, windowSec: 60 },
   },

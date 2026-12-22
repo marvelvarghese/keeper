@@ -23,6 +23,7 @@ import {
 } from "./handlers/collections.js";
 import {
   handleAppendBlocks,
+  handleAppendContent,
   handleDeleteBlock,
   handleGetContent,
   handleGetDoc,
@@ -243,7 +244,7 @@ const PAGE: Partial<Record<Method, PageHandler>> = {
 };
 const PAGE_RESTORE: Partial<Record<Method, PageHandler>> = { POST: handleRestorePage };
 const PAGE_DOC: Partial<Record<Method, PageHandler>> = { GET: handleGetDoc, POST: handleMergeDoc };
-const PAGE_CONTENT: Partial<Record<Method, PageHandler>> = { GET: handleGetContent };
+const PAGE_CONTENT: Partial<Record<Method, PageHandler>> = { GET: handleGetContent, POST: handleAppendContent };
 const PAGE_BLOCKS: Partial<Record<Method, PageHandler>> = {
   GET: handleListBlocks,
   POST: handleAppendBlocks,

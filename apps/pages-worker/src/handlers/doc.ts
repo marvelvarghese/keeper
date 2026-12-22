@@ -1,11 +1,15 @@
 import {
   PAGE_DOC_MAX_BYTES,
   PAGE_ERROR_CODES,
+  PAGE_MARKDOWN_MAX_BYTES,
   type PageBlockInput,
 } from "@saas/contracts/pages";
+import type { MarkdownBlock } from "@saas/blocks/markdown";
+import { MarkdownLimitError, parseSafeMarkdown, renderSafeMarkdown } from "@saas/blocks/markdown-guard";
 import type { Uuid } from "@saas/db/ids";
+import type { PagesRepository } from "@saas/db/pages";
 import { isPageAllowedForAgent } from "../agent-scope.js";
-import { denied, isAllowed, requireBindings } from "../authz.js";
+import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.js";
 import { base64ToBytes, bytesToBase64 } from "../base64.js";
 import {
   appendBlocks,
@@ -19,6 +23,7 @@ import {
   projectState,
   replaceBlock,
   type MergeErrorCode,
+  type MergeResult,
 } from "../doc/merge.js";
 import { getEditor } from "../doc/editor.js";
 import { executeBatch, type SqlExecutor } from "@saas/db/d1";
@@ -311,6 +316,13 @@ export async function handleGetContent(ctx: RouteContext, pageId: Uuid): Promise
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
+  // KU-1: `markdown` is the public form; without a format, the editor's own
+  // blocks, for the workers that render them themselves (mcp, meetings).
+  const params = new URL(ctx.request.url).searchParams;
+  const format = params.get("format") ?? "blocks";
+  if (format !== "markdown" && format !== "blocks") {
+    return validationError(requestId, { format: ["Must be markdown"] });
+  }
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
     const [allowed, inScope] = await Promise.all([
@@ -328,7 +340,99 @@ export async function handleGetContent(ctx: RouteContext, pageId: Uuid): Promise
       const read = await readSyncedBlocks(executor, { orgId, syncedId });
       return read.ok ? read.value : null;
     });
+    if (format === "markdown") {
+      const markdown = renderSafeMarkdown(content.value.blocks as MarkdownBlock[], {
+        includeBlockIds: params.get("blockIds") === "1",
+      });
+      return successResponse({ markdown, seq: content.value.seq }, requestId);
+    }
     return successResponse({ blocks: content.value.blocks, seq: content.value.seq }, requestId);
+  });
+}
+
+// ── POST /pages/{id}/content (KU-1) ──────────────────────────
+
+/** The JSON around the Markdown, and its escapes. */
+export const CONTENT_BODY_MAX_BYTES = PAGE_MARKDOWN_MAX_BYTES * 2;
+
+/** Markdown from a request as blocks, or what is wrong with it. An empty text is no blocks. */
+export function readMarkdown(value: unknown): { ok: true; blocks: PageBlockInput[] } | { ok: false; message: string } {
+  if (typeof value !== "string") return { ok: false, message: "Must be a string of Markdown" };
+  if (new TextEncoder().encode(value).byteLength > PAGE_MARKDOWN_MAX_BYTES) {
+    return { ok: false, message: `Must be at most ${PAGE_MARKDOWN_MAX_BYTES} bytes` };
+  }
+  let blocks: PageBlockInput[];
+  try {
+    blocks = value.trim() === "" ? [] : (parseSafeMarkdown(value) as PageBlockInput[]);
+  } catch (err) {
+    return { ok: false, message: err instanceof MarkdownLimitError ? err.message : "Could not be read as Markdown" };
+  }
+  const wrong = validateBlockTree(blocks, 1, { count: 0 });
+  return wrong ? { ok: false, message: wrong } : { ok: true, blocks };
+}
+
+/** Append blocks to a page the caller was already allowed to edit: what every content write does. */
+export async function appendToPage(
+  ctx: RouteContext,
+  bindings: PageRouteEnv,
+  repo: PagesRepository,
+  executor: SqlExecutor,
+  input: { pageId: Uuid; blocks: PageBlockInput[]; afterBlockId?: string | undefined; replaceBlockIds?: string[] | undefined },
+): Promise<MergeResult<{ seq: number; blockIds: string[]; versionId: string | null }>> {
+  const { actor, orgId, requestId } = ctx;
+  return appendBlocks(
+    executor,
+    {
+      orgId,
+      ...input,
+      actor: {
+        subjectId: actor.subjectId,
+        subjectType: actor.subjectType,
+        agentConnectionId: actor.agent?.connectionId,
+        via: actor.via,
+      },
+    },
+    {
+      repo,
+      onApplied: roomBroadcast(ctx),
+      syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId),
+      onReminders: remindersChanged(ctx),
+      mentionRecipients: mentionRecipients(ctx, input.pageId),
+      onMentionItems: emailMentions(ctx, input.pageId),
+    },
+  );
+}
+
+export async function handleAppendContent(ctx: RouteContext, pageId: Uuid): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  const read = await readJsonBody(ctx.request, CONTENT_BODY_MAX_BYTES);
+  if (!read.ok) {
+    return read.reason === "too_large"
+      ? docTooLarge(requestId)
+      : validationError(requestId, { body: ["Request body must be a JSON object"] });
+  }
+  const { markdown, after } = read.value;
+  const parsed = readMarkdown(markdown);
+  if (!parsed.ok) return validationError(requestId, { markdown: [parsed.message] });
+  if (parsed.blocks.length === 0) return validationError(requestId, { markdown: ["Must not be empty"] });
+  if (after !== undefined && after !== null && (typeof after !== "string" || after.length === 0)) {
+    return validationError(requestId, { after: ["Must be a block id"] });
+  }
+
+  if (!(await isAllowed(bindings, actor, orgId, "page.update", requestId, pageId))) return denied(requestId);
+
+  return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
+    const res = await appendToPage(ctx, bindings, repo, executor, {
+      pageId,
+      blocks: parsed.blocks,
+      afterBlockId: (after as string | undefined | null) ?? undefined,
+    });
+    if (!res.ok) return mergeErrorResponse(res.error, requestId);
+    return successResponse({ seq: res.value.seq, blockIds: res.value.blockIds }, requestId, 201);
   });
 }
 
@@ -423,19 +527,12 @@ export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promi
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
     if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
-    const mergeActor = {
-      subjectId: actor.subjectId,
-      subjectType: actor.subjectType,
-      agentConnectionId: actor.agent?.connectionId,
-      via: actor.via,
-    };
-    const res = await appendBlocks(
-      executor,
-      { orgId, pageId, blocks: body.blocks as PageBlockInput[], afterBlockId, replaceBlockIds, actor: mergeActor },
-      { repo, onApplied: roomBroadcast(ctx),
-        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId),
-        onReminders: remindersChanged(ctx), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
-    );
+    const res = await appendToPage(ctx, bindings, repo, executor, {
+      pageId,
+      blocks: body.blocks as PageBlockInput[],
+      afterBlockId,
+      replaceBlockIds,
+    });
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     const versionId = res.value.versionId ? versionPublicId(res.value.versionId) : null;
     return successResponse({ seq: res.value.seq, blockIds: res.value.blockIds, versionId }, requestId, 201);

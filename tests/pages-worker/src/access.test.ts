@@ -168,7 +168,7 @@ describe("every page route goes through the access function", () => {
       PAGE: [["GET", `/pages/${secret}`], ["PATCH", `/pages/${secret}`, { title: "x" }], ["DELETE", `/pages/${secret}`]],
       PAGE_RESTORE: [["POST", `/pages/${secret}/restore`]],
       PAGE_DOC: [["GET", `/pages/${secret}/doc`], ["POST", `/pages/${secret}/doc`, { update: "AAA=" }]],
-      PAGE_CONTENT: [["GET", `/pages/${secret}/content`]],
+      PAGE_CONTENT: [["GET", `/pages/${secret}/content`], ["POST", `/pages/${secret}/content`, { markdown: "x" }]],
       PAGE_BLOCKS: [["GET", `/pages/${secret}/blocks`], ["POST", `/pages/${secret}/blocks`, { blocks: [{ type: "paragraph", content: "x" }] }]],
       PAGE_BLOCK: [["PATCH", `/pages/${secret}/blocks/${blockId}`, { block: { type: "paragraph", content: "x" } }], ["DELETE", `/pages/${secret}/blocks/${blockId}`]],
       PAGE_SEED: [["POST", `/pages/${secret}/seed`]],
