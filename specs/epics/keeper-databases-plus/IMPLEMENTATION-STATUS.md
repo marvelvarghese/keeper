@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KA1 — relations, rollups and formulas | KA-1 to KA-4 merged (stage and prod checks pending) | #140, #144, #146, #153 |
 | KA2 — timeline, gallery and chart views | KA-5, KA-6 merged (stage checks pending) | #155, #156 |
-| KA3 — forms | KA-7 in review (stage checks pending) | |
+| KA3 — forms | KA-7 merged (stage checks pending) | #157 |
 
 ## KA-1 — as built
 
