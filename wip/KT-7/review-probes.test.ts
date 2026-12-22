@@ -1,4 +1,4 @@
-// The reviewer's probes, unfinished. They print, they do not assert. To run: copy to tests/identity-worker/src/.
+// The reviewer's probes. They print, they do not assert. To run: copy to tests/identity-worker/src/.
 import { createScimWorld, EMAIL, type ScimWorld } from "./helpers/scim-world";
 import { ADMIN, BUILDER, orgPublic, ORG, OWNER } from "./helpers/sso-world";
 let w: ScimWorld;
