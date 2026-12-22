@@ -42,6 +42,8 @@ export interface AutomationRun {
   status: AutomationRunStatus;
   attempts: number;
   doneActions: number;
+  /** Rows the action under way has already set, when it sets several. */
+  doneRows: string[];
   nextAttemptAt: string;
   snapshot: TriggerSnapshot;
   error: string | null;
@@ -95,6 +97,7 @@ function mapRun(r: Row): AutomationRun {
     status: String(r.status) as AutomationRunStatus,
     attempts: Number(r.attempts),
     doneActions: Number(r.done_actions),
+    doneRows: parse<string[]>(r.done_rows, []),
     nextAttemptAt: String(r.next_attempt_at),
     snapshot: parse<TriggerSnapshot>(r.trigger_snapshot, { actor: "", changes: [] }),
     error: r.error == null ? null : String(r.error),
@@ -127,8 +130,13 @@ export interface AutomationsRepository {
   /** False when turning it on would pass `maxEnabled`, or it is gone. */
   update(orgId: string, id: string, change: AutomationChange, at: string, maxEnabled: number): Promise<boolean>;
   delete(orgId: string, id: string): Promise<boolean>;
-  /** Turns it off for `reason`; false when it was off already. Its waiting runs are skipped. */
-  disable(orgId: string, id: string, reason: AutomationDisabledReason, at: string): Promise<boolean>;
+  /**
+   * Turns it off for `reason`, if `author` is still who it runs as; false when
+   * it was off already or is someone else's now. Its waiting runs are skipped.
+   */
+  disable(orgId: string, id: string, reason: AutomationDisabledReason, at: string, author: string): Promise<boolean>;
+  /** Whether the service principal (raw UUID) still has a key that works. */
+  keyWorks(orgId: string, servicePrincipalId: string, at: string): Promise<boolean>;
 
   listRuns(orgId: string, automationId: string, limit: number, before?: { createdAt: string; id: string }): Promise<AutomationRun[]>;
   getRun(orgId: string, automationId: string, id: string): Promise<AutomationRun | null>;
@@ -139,38 +147,46 @@ export interface AutomationsRepository {
   due(orgId: string, at: string, limit: number): Promise<string[]>;
   /** Marks a queued run running; null when another alarm has it. */
   claim(orgId: string, id: string, at: string): Promise<AutomationRun | null>;
-  actionDone(orgId: string, id: string, done: number): Promise<void>;
+  /** Records that `done` actions are finished; false when the actions were changed meanwhile, or the run is no longer this worker's. */
+  actionDone(orgId: string, id: string, done: number): Promise<boolean>;
+  /** Records the rows an action has set so far; false as for `actionDone`. */
+  rowsDone(orgId: string, id: string, done: number, rowIds: readonly string[]): Promise<boolean>;
+  /** Puts a run back in the queue where it is, to go on at once: it did not fail, so it is no attempt. */
+  pause(orgId: string, id: string, at: string): Promise<void>;
+  /** Ends a run whose automation's actions were changed under it; false when they were not. */
+  stopChanged(orgId: string, id: string, at: string): Promise<boolean>;
   finish(orgId: string, id: string, status: "succeeded" | "failed" | "skipped", error: string | null, at: string): Promise<void>;
   requeue(orgId: string, id: string, error: string, nextAt: string): Promise<void>;
   /** The latest finished runs since it was last turned on are all failures, `n` of them. */
   failedInARow(orgId: string, automationId: string, n: number): Promise<boolean>;
-  /** Puts runs whose worker died back in the queue, and drops old finished ones. */
-  sweep(orgId: string, now: Date): Promise<void>;
+  /** Puts runs whose worker died back in the queue, and drops old finished ones. Answers the automations it failed a run of. */
+  sweep(orgId: string, now: Date): Promise<string[]>;
   /** When a run is next due (or goes stale), or null. */
   nextDue(orgId: string): Promise<string | null>;
 }
 
 /**
- * The statement that queues a run, for the batch that changes the row. `where`
- * is the automation's conditions compiled over the row (`r`), so they are
- * checked against what the batch has just written; its parameters start at $8.
+ * The statement that queues a run for each row, for the batch that changes
+ * them. `where` is the automation's conditions compiled over the row (`r`), so
+ * they are checked against what the batch has just written; its parameters
+ * start at $7.
  */
 export function queueRunStatement(
-  run: { id: string; orgId: string; databaseId: string; rowId: string; automationId: string; snapshot: TriggerSnapshot; at: string },
+  run: { orgId: string; databaseId: string; rowIds: readonly string[]; automationId: string; snapshot: TriggerSnapshot; at: string },
   condition: { where: string; params: unknown[] },
 ): SqlStatement {
   return {
     text: `INSERT INTO kp_automation_runs (id, org_id, automation_id, row_id, status, next_attempt_at, trigger_snapshot, created_at)
-           SELECT $3, $1, $4, $2, 'queued', $5, $6, $5
+           SELECT 'arn_' || lower(hex(randomblob(16))), $1, $3, r.id, 'queued', $4, $5, $4
              FROM kp_pages r
-            WHERE r.org_id = $1 AND r.id = $2 AND r.database_id = $7 AND r.trashed_at IS NULL
-              AND EXISTS (SELECT 1 FROM kp_automations a WHERE a.org_id = $1 AND a.id = $4 AND a.enabled = 1)${condition.where}`,
-    params: [run.orgId, run.rowId, run.id, run.automationId, run.at, JSON.stringify(run.snapshot), run.databaseId, ...condition.params],
+            WHERE r.org_id = $1 AND r.id IN (SELECT value FROM json_each($2)) AND r.database_id = $6 AND r.trashed_at IS NULL
+              AND EXISTS (SELECT 1 FROM kp_automations a WHERE a.org_id = $1 AND a.id = $3 AND a.enabled = 1)${condition.where}`,
+    params: [run.orgId, JSON.stringify(run.rowIds), run.automationId, run.at, JSON.stringify(run.snapshot), run.databaseId, ...condition.params],
   };
 }
-export const QUEUE_RUN_FIXED = 7;
+export const QUEUE_RUN_FIXED = 6;
 
-/** Turns off the automations that use any of these properties (public ids), for the batch or right after it. */
+/** Turns off the automations that use any of these properties (public ids). Those statements with rows answer the automations turned off. */
 export function disableUsingStatements(orgId: string, propertyPublicIds: readonly string[], at: string): SqlStatement[] {
   return propertyPublicIds.flatMap((id) => {
     const uses = `org_id = $1 AND enabled = 1 AND instr(triggers || coalesce(conditions, '') || actions, $2) > 0`;
@@ -180,9 +196,19 @@ export function disableUsingStatements(orgId: string, propertyPublicIds: readonl
                WHERE org_id = $1 AND status = 'queued' AND automation_id IN (SELECT id FROM kp_automations WHERE ${uses})`,
         params: [orgId, id, at],
       },
-      { text: `UPDATE kp_automations SET enabled = 0, disabled_reason = 'property_changed', updated_at = $3 WHERE ${uses}`, params: [orgId, id, at] },
+      { text: `UPDATE kp_automations SET enabled = 0, disabled_reason = 'property_changed', updated_at = $3 WHERE ${uses} RETURNING id, database_id, name`, params: [orgId, id, at] },
     ];
   });
+}
+
+/** Workspaces with a run overdue since `before`: their scheduler's wake was lost. */
+export async function workspacesWithOverdueRuns(executor: SqlExecutor, before: string, limit: number): Promise<string[]> {
+  const res = await executor.execute<Row>(
+    `SELECT DISTINCT org_id FROM kp_automation_runs
+      WHERE (status = 'queued' AND next_attempt_at < $1) OR (status = 'running' AND started_at < $1) LIMIT $2`,
+    [before, limit],
+  );
+  return res.rows.map((r) => String(r.org_id));
 }
 
 export function createAutomationsRepository(executor: SqlExecutor): AutomationsRepository {
@@ -254,7 +280,9 @@ export function createAutomationsRepository(executor: SqlExecutor): AutomationsR
       if (change.actions !== undefined) {
         // `done_actions` counts into the old list: a half-done run stops, and a retry starts over.
         statements.push(skipQueued(orgId, id, at, "The automation was changed", " AND done_actions > 0"));
-        statements.push({ text: `UPDATE kp_automation_runs SET done_actions = 0 WHERE org_id = $1 AND automation_id = $2 AND status IN ('failed', 'skipped')`, params: [orgId, id] });
+        statements.push({ text: `UPDATE kp_automation_runs SET done_actions = 0, done_rows = NULL WHERE org_id = $1 AND automation_id = $2 AND status IN ('failed', 'skipped')`, params: [orgId, id] });
+        // One under way finds out when it next says how far it is, and stops there.
+        statements.push({ text: `UPDATE kp_automation_runs SET done_actions = -1 WHERE org_id = $1 AND automation_id = $2 AND status = 'running'`, params: [orgId, id] });
       }
       return (await executeBatch(executor, statements))[0]!.rows.length > 0;
     },
@@ -265,13 +293,13 @@ export function createAutomationsRepository(executor: SqlExecutor): AutomationsR
       ]);
       return res[0]!.rows.length > 0;
     },
-    async disable(orgId, id, reason, at) {
+    async disable(orgId, id, reason, at, author) {
       const res = await executeBatch(executor, [
         {
-          text: `UPDATE kp_automations SET enabled = 0, disabled_reason = $3, updated_at = $4 WHERE org_id = $1 AND id = $2 AND enabled = 1 RETURNING id`,
-          params: [orgId, id, reason, at],
+          text: `UPDATE kp_automations SET enabled = 0, disabled_reason = $3, updated_at = $4 WHERE org_id = $1 AND id = $2 AND enabled = 1 AND author = $5 RETURNING id`,
+          params: [orgId, id, reason, at, author],
         },
-        skipQueued(orgId, id, at, "The automation was turned off"),
+        skipQueued(orgId, id, at, "The automation was turned off", " AND EXISTS (SELECT 1 FROM kp_automations a WHERE a.id = $2 AND a.enabled = 0)"),
       ]);
       return res[0]!.rows.length > 0;
     },
@@ -314,7 +342,40 @@ export function createAutomationsRepository(executor: SqlExecutor): AutomationsR
       return row ? mapRun(row) : null;
     },
     async actionDone(orgId, id, done) {
-      await executor.execute(`UPDATE kp_automation_runs SET done_actions = $3 WHERE org_id = $1 AND id = $2`, [orgId, id, done]);
+      const row = await one(
+        `UPDATE kp_automation_runs SET done_actions = $3, done_rows = NULL WHERE org_id = $1 AND id = $2 AND status = 'running' AND done_actions = $4 RETURNING id`,
+        [orgId, id, done, done - 1],
+      );
+      return row !== undefined;
+    },
+    async rowsDone(orgId, id, done, rowIds) {
+      const row = await one(
+        `UPDATE kp_automation_runs SET done_rows = $4 WHERE org_id = $1 AND id = $2 AND status = 'running' AND done_actions = $3 RETURNING id`,
+        [orgId, id, done, JSON.stringify(rowIds)],
+      );
+      return row !== undefined;
+    },
+    async pause(orgId, id, at) {
+      await executor.execute(
+        `UPDATE kp_automation_runs SET status = 'queued', attempts = MAX(attempts - 1, 0), next_attempt_at = $3 WHERE org_id = $1 AND id = $2 AND status = 'running' AND done_actions >= 0`,
+        [orgId, id, at],
+      );
+    },
+    async stopChanged(orgId, id, at) {
+      const row = await one(
+        `UPDATE kp_automation_runs SET status = 'skipped', error = 'The automation was changed', finished_at = $3, done_actions = 0, done_rows = NULL
+          WHERE org_id = $1 AND id = $2 AND status = 'running' AND done_actions < 0 RETURNING id`,
+        [orgId, id, at],
+      );
+      return row !== undefined;
+    },
+    async keyWorks(orgId, servicePrincipalId, at) {
+      const row = await one(
+        `SELECT 1 AS ok FROM identity_api_keys WHERE org_id = $1 AND service_principal_id = $2 AND status = 'active' AND revoked_at IS NULL
+            AND (expires_at IS NULL OR julianday(expires_at) > julianday($3)) LIMIT 1`,
+        [orgId, servicePrincipalId, at],
+      );
+      return row !== undefined;
     },
     async finish(orgId, id, status, error, at) {
       await executeBatch(executor, [
@@ -341,15 +402,19 @@ export function createAutomationsRepository(executor: SqlExecutor): AutomationsR
       const stale = new Date(now.getTime() - RUN_STALE_MS).toISOString();
       const old = new Date(now.getTime() - RUN_KEPT_DAYS * 86_400_000).toISOString();
       const last = RUN_RETRY_MINUTES.length + 1;
-      await executeBatch(executor, [
+      const [swept] = await executeBatch(executor, [
         {
-          text: `UPDATE kp_automation_runs SET status = CASE WHEN attempts >= $4 THEN 'failed' ELSE 'queued' END, error = 'It stopped before it finished',
-                        finished_at = CASE WHEN attempts >= $4 THEN $3 ELSE NULL END, next_attempt_at = $3
-                  WHERE org_id = $1 AND status = 'running' AND started_at < $2`,
+          // `done_actions` below zero: the actions were changed while it ran.
+          text: `UPDATE kp_automation_runs SET status = CASE WHEN done_actions < 0 THEN 'skipped' WHEN attempts >= $4 THEN 'failed' ELSE 'queued' END,
+                        error = CASE WHEN done_actions < 0 THEN 'The automation was changed' ELSE 'It stopped before it finished' END,
+                        finished_at = CASE WHEN done_actions < 0 OR attempts >= $4 THEN $3 ELSE NULL END, next_attempt_at = $3, done_actions = MAX(done_actions, 0)
+                  WHERE org_id = $1 AND status = 'running' AND started_at < $2 RETURNING automation_id, status`,
           params: [orgId, stale, now.toISOString(), last],
         },
-        { text: `DELETE FROM kp_automation_runs WHERE org_id = $1 AND status IN ('succeeded', 'failed', 'skipped') AND created_at < $2`, params: [orgId, old] },
+        // `+status` keeps SQLite on the (org_id, created_at) index: by status it would read every finished run.
+        { text: `DELETE FROM kp_automation_runs WHERE org_id = $1 AND created_at < $2 AND +status IN ('succeeded', 'failed', 'skipped')`, params: [orgId, old] },
       ]);
+      return [...new Set(swept!.rows.filter((r) => r.status === "failed").map((r) => String(r.automation_id)))];
     },
     async nextDue(orgId) {
       const row = await one(

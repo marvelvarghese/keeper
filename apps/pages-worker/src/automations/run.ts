@@ -36,17 +36,17 @@ import type { ActorContext, PageRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { handleCreateRow, handleUpdateValues } from "../handlers/databases.js";
 import { handleUpdatePage } from "../handlers/pages.js";
-import { relationOf } from "../handlers/relations.js";
+import { otherDatabase, relationOf } from "../handlers/relations.js";
 import { isHiddenFromWorkspace, type RouteContext } from "../handlers/shared.js";
 import { orgPublicId, pagePublicId, parsePagePublicId, propertyPublicId } from "../ids.js";
-import { INTERNAL_CALLER, emailSnippet, lookupUsers, workspaceSlugAs } from "../inbox-email.js";
+import { INTERNAL_CALLER, emailSnippet, readUsers, workspaceSlugAs } from "../inbox-email.js";
 import { isUnnamed, UNNAMED } from "../unnamed-events.js";
 import { appendAutomationEvent } from "./events.js";
+import { metered, type Meter } from "./meter.js";
 import { fillMessage, peopleIn, valueText } from "./message.js";
 
-/** At most this many runs, and about this many actions, per alarm; the next alarm takes the rest at once. */
+/** At most this many runs per alarm, and fewer when they use up its calls (meter.ts); the next alarm takes the rest at once. */
 export const RUNS_PER_ALARM = 25;
-export const ACTIONS_PER_ALARM = 60;
 
 export interface RunSummary {
   ran: number;
@@ -59,8 +59,34 @@ class ActionFailed extends Error {}
 /** The run stops here and is not tried again. */
 class Skip extends Error {}
 
-function authorOf(automation: Automation): ActorContext {
-  return { subjectId: automation.author, subjectType: automation.author.startsWith("usr_") ? "user" : "service_principal" };
+/** This alarm has made the calls it may: the run goes on at the next one, from here. */
+class Pause extends Error {}
+
+/** The automation's actions were changed while the run did the old ones. */
+class Changed extends Error {}
+
+/**
+ * The automation's author as they would be signed in: a person with the email
+ * they have now, since a page may be shared with that. Null for a key that is
+ * revoked or has expired: nothing else stops one that nobody presents.
+ */
+async function authorOf(env: Env, repo: AutomationsRepository, automation: Automation, requestId: string): Promise<ActorContext | null> {
+  const id = automation.author;
+  if (id.startsWith("usr_")) {
+    const known = await readUsers(env, [id], requestId);
+    if (!known) throw new ActionFailed("Keeper could not check who it runs as");
+    const email = known.get(id)?.email;
+    return { subjectId: id, subjectType: "user", ...(email ? { email } : {}) };
+  }
+  const hex = /^sp_([0-9a-f]{32})$/.exec(id)?.[1];
+  if (!hex) return null;
+  const uuid = hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+  return (await repo.keyWorks(automation.orgId, uuid, new Date().toISOString())) ? { subjectId: id, subjectType: "service_principal" } : null;
+}
+
+interface Watched {
+  bindings: PageRouteEnv;
+  failed: () => boolean;
 }
 
 /**
@@ -68,7 +94,7 @@ function authorOf(automation: Automation): ActorContext {
  * access", and an automation must not be turned off because a sibling worker
  * was restarting.
  */
-function watched(env: Env): { bindings: PageRouteEnv; failed: () => boolean } | null {
+function watched(env: Env): Watched | null {
   if (!env.PLATFORM_DB || !env.MEMBERSHIP_WORKER || !env.POLICY_WORKER) return null;
   let failed = false;
   const watch = (inner: Fetcher): Fetcher =>
@@ -98,7 +124,9 @@ export async function stableUuid(words: string): Promise<Uuid> {
 
 interface Running {
   env: Env;
-  bindings: PageRouteEnv;
+  access: Watched;
+  meter: Meter;
+  repo: AutomationsRepository;
   executor: SqlExecutor;
   automation: Automation;
   run: AutomationRun;
@@ -168,14 +196,20 @@ async function relatedRows(r: Running, through: string): Promise<Uuid[]> {
   const relation = property ? relationOf(property) : null;
   if (!relation) throw new ActionFailed("Set values: the relation is gone");
   const links = await relations.listLinks(r.executor, r.automation.orgId, relation.relation, relation.side, r.row.id, AUTOMATION_LIMITS.relatedRows, 0);
+  if (links.length === 0) return [];
+  // The author must still be able to write there, or nothing being set would look like success.
+  if (!atLeast(await accessTo(r.access.bindings, r.author, r.automation.orgId as Uuid, otherDatabase(relation), r.requestId), "edit")) {
+    throw new ActionFailed(r.access.failed() ? "Keeper could not check access" : "Set values: the author can't edit the related database, or it is gone");
+  }
   const pages = createPagesRepository(r.executor);
   // Rows in the trash keep their links and are left alone, as are rows the author cannot open.
   const live: Uuid[] = [];
   for (const l of links) {
     const page = await pages.getPage(r.automation.orgId as Uuid, l.id as Uuid);
+    if (!page.ok && page.error.kind !== "not_found") throw new ActionFailed("Set values: a related row could not be read");
     if (page.ok && !page.value.trashedAt) live.push(l.id as Uuid);
   }
-  return filterReadable(r.bindings, r.author, r.automation.orgId as Uuid, live, (id) => id, r.requestId);
+  return filterReadable(r.access.bindings, r.author, r.automation.orgId as Uuid, live, (id) => id, r.requestId);
 }
 
 async function notify(r: Running, action: Extract<AutomationAction, { type: "notify" }>, index: number): Promise<void> {
@@ -193,8 +227,10 @@ async function notify(r: Running, action: Extract<AutomationAction, { type: "not
   // Nobody is told about a row they cannot open.
   const recipients: string[] = [];
   for (const userId of [...wanted].filter((u) => u.startsWith("usr_")).slice(0, 50)) {
-    if (atLeast(await accessTo(r.bindings, { subjectId: userId, subjectType: "user" }, orgId, r.row.id, r.requestId), "view")) recipients.push(userId);
+    if (atLeast(await accessTo(r.access.bindings, { subjectId: userId, subjectType: "user" }, orgId, r.row.id, r.requestId), "view")) recipients.push(userId);
   }
+  // "No access" from a check that failed is not an answer: nobody would be told, and the log would say they were.
+  if (r.access.failed()) throw new ActionFailed("Notify: Keeper could not check who may open the row");
   if (recipients.length === 0) return;
 
   const trigger = r.run.snapshot.changes.find((c) => r.automation.triggers.some((t) => t.type === "property.changed" && t.propertyId === c.propertyId)) ?? r.run.snapshot.changes[0];
@@ -202,7 +238,8 @@ async function notify(r: Running, action: Extract<AutomationAction, { type: "not
   const mentioned = [trigger?.from, trigger?.to].flatMap((v) => (Array.isArray(v) ? (v as string[]) : []));
   const by = r.run.snapshot.actor;
   const ids = [...new Set([...recipients, ...peopleIn(r.properties, values), ...mentioned, by])].filter((id) => id.startsWith("usr_"));
-  const people = await lookupUsers(r.env, ids, r.requestId);
+  const people = await readUsers(r.env, ids, r.requestId);
+  if (!people) throw new ActionFailed("Notify: the people to tell could not be looked up");
   const names = new Map([...people].map(([id, p]) => [id, p.name]));
   const slug = await workspaceSlugAs(r.env, orgId, r.author, r.requestId);
   const origin = r.env.APP_ORIGIN?.replace(/\/+$/, "");
@@ -280,8 +317,15 @@ async function perform(r: Running, action: AutomationAction, index: number): Pro
     case "add_row":
       return addRow(r, action, index);
     case "set_values": {
-      const rows = action.through ? await relatedRows(r, action.through) : [r.row.id as Uuid];
-      for (const id of rows) await setValues(r, id, action.values);
+      if (!action.through) return setValues(r, r.row.id as Uuid, action.values);
+      const done = [...r.run.doneRows];
+      for (const id of await relatedRows(r, action.through)) {
+        if (done.includes(id)) continue;
+        if (r.meter.spent()) throw new Pause();
+        await setValues(r, id, action.values);
+        done.push(id);
+        if (!(await r.repo.rowsDone(r.automation.orgId, r.run.id, index, done))) throw new Changed();
+      }
       return;
     }
     case "notify":
@@ -295,19 +339,32 @@ function turnedOff(executor: SqlExecutor, automation: Automation, reason: Automa
   return appendAutomationEvent(executor, "automation.disabled", automation, { actorType: "system", actorId: "pages-worker", requestId }, `Turned off the automation ${automation.name}`, { reason });
 }
 
-/** One claimed run, start to finish. Returns how many actions it took on. */
-async function runOne(env: Env, executor: SqlExecutor, repo: AutomationsRepository, run: AutomationRun, now: Date): Promise<number> {
+/** After runs failed: an automation that only ever fails is turned off. */
+async function turnOffIfFailing(executor: SqlExecutor, repo: AutomationsRepository, orgId: string, automationId: string, requestId: string): Promise<void> {
+  if (!(await repo.failedInARow(orgId, automationId, FAILURES_TO_DISABLE))) return;
+  const automation = await repo.get(orgId, automationId);
+  if (automation && (await repo.disable(orgId, automationId, "repeated_failures", new Date().toISOString(), automation.author))) {
+    await turnedOff(executor, automation, "repeated_failures", requestId);
+  }
+}
+
+/** One claimed run, to its end or to where this alarm's calls run out. */
+async function runOne(meter: Meter, executor: SqlExecutor, repo: AutomationsRepository, run: AutomationRun, now: Date): Promise<void> {
+  const env = meter.env;
   const orgId = run.orgId as Uuid;
   const requestId = `automation-${run.id}`;
   const at = () => new Date().toISOString();
-  let actions = 0;
   try {
     const automation = await repo.get(orgId, run.automationId);
     if (!automation) throw new Skip("The automation was deleted");
     if (!automation.enabled) throw new Skip("The automation was turned off");
     const access = watched(env);
     if (!access) throw new ActionFailed("Keeper could not check access");
-    const author = authorOf(automation);
+    const author = await authorOf(env, repo, automation, requestId);
+    if (!author) {
+      if (await repo.disable(orgId, automation.id, "author_lost_access", at(), automation.author)) await turnedOff(executor, automation, "author_lost_access", requestId);
+      throw new Skip("The API key it runs as is revoked or has expired");
+    }
     const pages = createPagesRepository(executor);
     const database = await pages.getPage(orgId, automation.databaseId as Uuid);
     if (!database.ok && database.error.kind !== "not_found") throw new ActionFailed("The database could not be read");
@@ -315,7 +372,7 @@ async function runOne(env: Env, executor: SqlExecutor, repo: AutomationsReposito
     const level = await accessTo(access.bindings, author, orgId, automation.databaseId, requestId);
     if (!atLeast(level, "edit")) {
       if (access.failed()) throw new ActionFailed("Keeper could not check access");
-      if (await repo.disable(orgId, automation.id, "author_lost_access", at())) await turnedOff(executor, automation, "author_lost_access", requestId);
+      if (await repo.disable(orgId, automation.id, "author_lost_access", at(), automation.author)) await turnedOff(executor, automation, "author_lost_access", requestId);
       throw new Skip("Its author can no longer edit this database");
     }
     const row = await pages.getPage(orgId, run.rowId as Uuid);
@@ -327,51 +384,50 @@ async function runOne(env: Env, executor: SqlExecutor, repo: AutomationsReposito
     }
     const properties = await createDatabasesRepository(executor).listProperties(orgId, automation.databaseId);
     if (!properties.ok) throw new ActionFailed("The database could not be read");
-    const running: Running = { env, bindings: access.bindings, executor, automation, run, row: row.value, properties: properties.value, author, requestId, now };
+    const running: Running = { env, access, meter, repo, executor, automation, run, row: row.value, properties: properties.value, author, requestId, now };
     for (let i = run.doneActions; i < automation.actions.length; i += 1) {
-      actions += 1;
+      if (meter.spent()) throw new Pause();
       await perform(running, automation.actions[i]!, i);
-      await repo.actionDone(orgId, run.id, i + 1);
+      if (!(await repo.actionDone(orgId, run.id, i + 1))) throw new Changed();
+      running.run = { ...running.run, doneRows: [] };
       // The next action reads the row as this one left it.
       const again = await pages.getPage(orgId, run.rowId as Uuid);
       if (again.ok) running.row = again.value;
     }
     await repo.finish(orgId, run.id, "succeeded", null, at());
   } catch (err) {
-    if (err instanceof Skip) {
-      await repo.finish(orgId, run.id, "skipped", err.message, at());
-      return actions;
-    }
+    // Whatever stopped it, a place in the old list of actions is no place in the new one.
+    if (await repo.stopChanged(orgId, run.id, at())) return;
+    // Changed, and yet not by that: another alarm has taken the run over. It is that one's to finish.
+    if (err instanceof Changed) return;
+    if (err instanceof Pause) return repo.pause(orgId, run.id, now.toISOString());
+    if (err instanceof Skip) return repo.finish(orgId, run.id, "skipped", err.message, at());
     const message = err instanceof ActionFailed ? err.message.slice(0, 300) : "Something went wrong";
     if (!(err instanceof ActionFailed)) console.warn(JSON.stringify({ msg: "automation run failed", run: run.id, error: err instanceof Error ? err.message : String(err) }));
     const wait = RUN_RETRY_MINUTES[run.attempts - 1];
     if (wait !== undefined) {
       await repo.requeue(orgId, run.id, message, new Date(now.getTime() + wait * 60_000).toISOString());
-      return actions;
+      return;
     }
     await repo.finish(orgId, run.id, "failed", message, at());
-    if (await repo.failedInARow(orgId, run.automationId, FAILURES_TO_DISABLE)) {
-      const automation = await repo.get(orgId, run.automationId);
-      if (automation && (await repo.disable(orgId, run.automationId, "repeated_failures", at()))) await turnedOff(executor, automation, "repeated_failures", requestId);
-    }
+    await turnOffIfFailing(executor, repo, orgId, run.automationId, requestId);
   }
-  return actions;
 }
 
-export async function runDueAutomations(env: Env, orgId: Uuid, now: Date = new Date()): Promise<RunSummary> {
+export async function runDueAutomations(given: Env, orgId: Uuid, now: Date = new Date(), meter: Meter = metered(given)): Promise<RunSummary> {
+  const env = meter.env;
   if (!env.PLATFORM_DB) return { ran: 0, next: null };
   const executor = createSqlExecutor(env.PLATFORM_DB);
   try {
     const repo = createAutomationsRepository(executor);
-    await repo.sweep(orgId, now);
+    for (const id of await repo.sweep(orgId, now)) await turnOffIfFailing(executor, repo, orgId, id, `automation-sweep-${orgId}`);
     let ran = 0;
-    let actions = 0;
     for (const id of await repo.due(orgId, now.toISOString(), RUNS_PER_ALARM)) {
-      if (actions >= ACTIONS_PER_ALARM) break;
+      if (meter.spent()) break;
       const run = await repo.claim(orgId, id, now.toISOString());
       if (!run) continue;
       ran += 1;
-      actions += await runOne(env, executor, repo, run, now);
+      await runOne(meter, executor, repo, run, now);
     }
     return { ran, next: await repo.nextDue(orgId) };
   } finally {

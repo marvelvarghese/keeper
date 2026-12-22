@@ -92,9 +92,10 @@ function withAutomation(ctx: RouteContext, databaseId: Uuid, id: string, run: (c
 }
 
 function* conditionsIn(group: PropertyFilterGroup): Generator<PropertyFilterCondition> {
-  for (const item of [...(group.and ?? []), ...(group.or ?? [])]) {
-    if ("property" in item) yield item;
-    else yield* conditionsIn(item);
+  // As compileQuery reads it: `and` before `or`, and a node with either is a group whatever else it holds.
+  for (const item of group.and ?? group.or ?? []) {
+    if ("and" in item || "or" in item) yield* conditionsIn(item as PropertyFilterGroup);
+    else yield item as PropertyFilterCondition;
   }
 }
 
@@ -105,7 +106,9 @@ function isComputed(p: DbProperty): boolean {
 /** Values as they would be written, tokens filled in with the caller, checked against the database they go to. */
 function checkValues(ctx: RouteContext, values: Record<string, ActionValue>, properties: DbProperty[]): Response | null {
   const me = ctx.actor.subjectId;
-  const swap = (v: unknown): unknown => (v === TRIGGER_ACTOR_TOKEN ? [me] : Array.isArray(v) ? v.map((x) => (x === TRIGGER_ACTOR_TOKEN ? me : x)) : v);
+  // Whoever it turns out to be, a person: a key saving this is not one.
+  const someone = me.startsWith("usr_") ? me : `usr_${"0".repeat(32)}`;
+  const swap = (v: unknown): unknown => (v === TRIGGER_ACTOR_TOKEN ? [someone] : Array.isArray(v) ? v.map((x) => (x === TRIGGER_ACTOR_TOKEN ? someone : x)) : v);
   const filled = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, swap(v)])) as Record<string, ActionValue>;
   const { [TITLE_KEY]: title, ...rest } = resolveActionValues(filled, { now: new Date(), userId: me });
   if (title !== undefined && title !== null && typeof title !== "string") return validationError(ctx.requestId, { actions: ["A row's name must be text"] });
@@ -126,14 +129,17 @@ async function checkAgainstDatabase(ctx: RouteContext, c: AutomationContext, dat
     const property = find(t.propertyId);
     if (!property || isComputed(property)) return validationError(ctx.requestId, { triggers: ["Must watch a property of this database that people fill in"] });
     if (t.to === undefined || t.to === null) continue;
-    if (property.type === "relation" || !checkValue(property.type, property.config, t.to).ok) {
-      return validationError(ctx.requestId, { triggers: [`${property.name} can't change to that value`] });
-    }
+    const to = property.type === "relation" ? null : checkValue(property.type, property.config, t.to);
+    if (!to?.ok) return validationError(ctx.requestId, { triggers: [`${property.name} can't change to that value`] });
+    // As a row would hold it (an email trimmed, say), or it would never match.
+    t.to = to.value;
   }
 
   if (input.conditions) {
     try {
-      compileQuery(input.conditions, undefined, queryPropertiesOf(properties), 0);
+      const compiled = compileQuery(input.conditions, undefined, queryPropertiesOf(properties), 2);
+      // Run once here: a condition the database refuses must not first be found out by someone's edit.
+      await c.executor.execute(`SELECT 1 AS ok FROM kp_pages r WHERE r.org_id = $1 AND r.database_id = $2${compiled.where} LIMIT 1`, [ctx.orgId, databaseId, ...compiled.params]);
     } catch (err) {
       if (err instanceof InvalidFilter) return validationError(ctx.requestId, { conditions: [err.message] });
       throw err;
@@ -241,6 +247,9 @@ export async function handleUpdateAutomation(ctx: RouteContext, databaseId: Uuid
         actions: change.actions ?? automation.actions,
       });
       if (bad) return bad;
+      // The size is the whole's too, not each field's as it is sent.
+      const whole = parseAutomation({ name: automation.name, triggers: automation.triggers, conditions: automation.conditions, actions: automation.actions, ...change }, false);
+      if (!whole.ok) return validationError(ctx.requestId, { [whole.field]: [whole.error] });
     }
     const done = await c.repo.update(
       ctx.orgId,

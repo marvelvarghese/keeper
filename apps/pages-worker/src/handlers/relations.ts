@@ -33,7 +33,7 @@ import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId, parsePagePublicId, parsePropertyPublicId, propertyPublicId } from "../ids.js";
 import { keyAfter } from "../positions.js";
-import { matchAutomations, runsQueued } from "../automations/match.js";
+import { matchAutomations, matchLinked, runsQueued, type LinkChange } from "../automations/match.js";
 import { recomputeAfter } from "../databases/compute.js";
 import { requireDatabaseAccess } from "./databases.js";
 import { appendRowUpdated, pageInTrash, pageNotFound, readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
@@ -250,7 +250,7 @@ export function updateRelationConfig(previous: PropertyConfig, raw: unknown): Pr
 // ── Writing links ───────────────────────────────────────────
 
 /** The statements of a link change, and the rows on the other end it touches (whose rollups follow). */
-type Plan = { statements: SqlStatement[]; touched: { databaseId: string; rowIds: string[] }; /** Whether the links differ afterwards (KU-3). */ changed: boolean } | Response;
+type Plan = { statements: SqlStatement[]; touched: { databaseId: string; rowIds: string[] }; /** Whether the links differ afterwards (KU-3). */ changed: boolean; /** The rows on the other end that gain or lose this link (KU-4). */ linked: LinkChange } | Response;
 
 function readIds(raw: unknown, field: string, requestId: string): Uuid[] | Response {
   if (!Array.isArray(raw) || raw.length > RELATION_LIMITS.perRequest || !raw.every((v) => typeof v === "string")) {
@@ -370,6 +370,11 @@ export async function planLinks(
   return {
     statements: relations.linkStatements(ctx.orgId, relation, side, rowId, { add: positioned, remove }, new Date()),
     touched: { databaseId: other, rowIds: [...new Set([...add, ...remove])] },
+    linked: {
+      databaseId: other,
+      propertyId: side === "forward" ? relation.reverseId : relation.forwardId,
+      rowIds: [...add.filter((id) => !currentIds.includes(id)), ...remove.filter((id) => !(add as string[]).includes(id))],
+    },
     changed: total !== currentIds.length || add.some((id) => !currentIds.includes(id)),
   };
 }
@@ -468,6 +473,7 @@ async function writeLinks(ctx: RouteContext, rowId: Uuid, propertyPublic: string
         const properties = await createDatabasesRepository(c.executor).listProperties(ctx.orgId, c.property.databaseId);
         if (!properties.ok) return unavailable(ctx.requestId);
         runs = await matchAutomations(c.executor, ctx, { databaseId: c.property.databaseId, rowId, created: false, changes: [], relinked: [c.property.id] }, properties.value);
+        runs.push(...(await matchLinked(c.executor, ctx, [plan.linked])));
       }
       await executeBatch(c.executor, [
         ...plan.statements,

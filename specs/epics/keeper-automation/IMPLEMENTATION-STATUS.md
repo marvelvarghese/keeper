@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KU1 — the public API and webhooks | Built | #171, #173, #176 |
-| KU2 — database automations | KU-4 built; KU-5 next | KU-4 |
+| KU2 — database automations | KU-4 built; KU-5 next | [KU-4](https://github.com/marvelvarghese/keeper/pull/178) |
 | KU3 — integrations and the web clipper | | |
 
 ## Departures from the design
@@ -128,6 +128,25 @@ connection releases its installation. The App
   reason. Failing to ask membership or policy is a retry, never "lost access".
 - **KU-4, a scheduler alarm that fails waits a minute** instead of throwing, so
   reminders and automations do not hold each other up.
+- **KU-4, text conditions are not `LIKE`.** D1 refuses a pattern over 50 bytes
+  when it runs, which here would be inside someone's edit. This is the shared
+  query compiler, so it holds for view filters as well. Each automation's
+  conditions are also run once when it is saved.
+- **KU-4, an alarm counts its calls** (550, `automations/meter.ts`; D1 allows
+  1,000) and stops between two actions, or two related rows. The run goes back
+  in the queue where it was, and that is no attempt.
+- **KU-4, a two-way relation sets off both databases' automations**, whichever
+  end the link was changed from.
+- **KU-4, a key's automation is turned off once the key is revoked or
+  expires**, and a person's runs with the email they have now, since a page may
+  be shared with that.
+- **KU-4, an editor of the database sees all an automation does**, ids and
+  values for databases they can't open included. They could change it anyway,
+  and a hidden part would be worse: they would be the author of something they
+  had not seen.
+- **KU-4, a lost wake is made up for daily.** The scheduler is woken after the
+  write; if that never reaches it, the run waits for the next wake in the
+  workspace, or for the daily cron.
 
 ## Pending checks (need a signed-in browser or a real key)
 

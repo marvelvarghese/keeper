@@ -1,6 +1,7 @@
 import type { Env } from "./env.js";
 import { route } from "./router.js";
 import { purgeExpiredTrash } from "./trash/purge.js";
+import { wakeOverdue } from "./scheduler.js";
 import { sweepStaleImports } from "./imports/runner.js";
 
 // KR-4: the import job, a Durable Object class of this worker.
@@ -24,6 +25,12 @@ export default {
     ctx.waitUntil(
       sweepStaleImports(env, new Date(controller.scheduledTime)).catch((err: unknown) =>
         console.warn(JSON.stringify({ msg: "import sweep failed", error: err instanceof Error ? err.message : String(err) })),
+      ),
+    );
+    // KU-4: automation runs whose wake was lost.
+    ctx.waitUntil(
+      wakeOverdue(env, new Date(controller.scheduledTime)).catch((err: unknown) =>
+        console.warn(JSON.stringify({ msg: "waking overdue automations failed", error: err instanceof Error ? err.message : String(err) })),
       ),
     );
   },

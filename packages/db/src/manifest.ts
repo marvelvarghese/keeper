@@ -458,7 +458,7 @@ export const manifest: MigrationManifest = {
       context: "pages",
       path: "510_pages_automations/up.sql",
       checksum:
-        "a4fa888a6f8108ea9f4ae0dbd384aa5ff9d0c8b79a02085fed7c60a2146a3e14",
+        "4ab6d3df5f76f6c9afc783c361cb30af5eadbdcc495bbc7acaa3385b1e618b3d",
       description:
         "Database automations and their runs (kp_automations, kp_automation_runs), and an inbox item's own words (keeper-automation KU-4)",
     },
