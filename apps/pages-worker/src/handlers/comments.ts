@@ -27,6 +27,7 @@ import { denied, isAllowed, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { commentPublicId, orgPublicId, pagePublicId, parseCommentPublicId } from "../ids.js";
 import { pageInTrash, pageNotFound, readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
+import { writeCommentInbox } from "./inbox.js";
 
 /** At most this many threads in one list, oldest first; the answer says how many there are in all. */
 export const THREADS_LIST_MAX = 200;
@@ -234,6 +235,8 @@ export async function handleCreateComment(ctx: RouteContext, pageId: Uuid): Prom
       page.value.title,
       threadUuid ? `Replied to a comment on "${page.value.title || "Untitled"}"` : `Commented on "${page.value.title || "Untitled"}"`,
     );
+    // KC-9: the people it mentions, and the thread's earlier participants.
+    await writeCommentInbox(executor, ctx, bindings, pageId, inserted.value, threadUuid !== null);
     return successResponse({ comment: toPublicComment(inserted.value) }, requestId, 201);
   });
 }

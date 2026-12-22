@@ -17,6 +17,7 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KC-9.TaskContract.yaml
+    - specs/epics/keeper-collab/**
   doneWhen:
     - a new migration creates kp_inbox_items; new page mentions write items in the merge batch, once per block per day
     - comment mentions and replies to a thread write items for the right people, never the actor or anyone who cannot read

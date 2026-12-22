@@ -260,3 +260,16 @@
 .keeper-editor .bn-file-block-content-wrapper {
   max-width: 100%;
 }
+
+/* KC-9: the block an inbox item points at, flashed once when the page opens there. */
+.keeper-editor .keeper-flash {
+  border-radius: 6px;
+  animation: keeper-flash 1.6s ease-out;
+}
+@keyframes keeper-flash {
+  0%, 40% { background-color: var(--ink-mark, rgba(255, 214, 0, 0.35)); }
+  100% { background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .keeper-editor .keeper-flash { animation: none; outline: 2px solid var(--ink-mark, #f5b400); }
+}

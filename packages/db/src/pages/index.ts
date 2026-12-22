@@ -33,3 +33,6 @@ export { createPagesRepository } from "./repository.js";
 
 export type { Comment, CommentThreadState, CommentsRepository, NewComment } from "./comments.js";
 export { createCommentsRepository } from "./comments.js";
+
+export type { InboxFilter, InboxItem, InboxKind, InboxRepository, NewInboxItem } from "./inbox.js";
+export { createInboxRepository } from "./inbox.js";

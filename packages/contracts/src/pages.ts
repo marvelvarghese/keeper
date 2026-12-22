@@ -423,6 +423,46 @@ export interface UpdateCommentResponse {
   thread?: { id: string; resolvedAt: string | null; resolvedBy: string | null };
 }
 
+// ── The inbox (keeper-collab KC-9) ───────────────────────────
+
+export interface PublicInboxItem {
+  /** `inb_<32 hex>`. */
+  id: string;
+  /** `mention` in a page, `comment` (a mention in a comment), or `reply` in a thread you wrote in. */
+  kind: "mention" | "comment" | "reply";
+  pageId: string;
+  pageTitle: string;
+  pageIcon: string | null;
+  blockId: string;
+  commentId: string | null;
+  /** Who did it: `usr_…` or `agc_…`. */
+  actor: string;
+  actorType: "user" | "agent";
+  /** The comment's words or the block's text, at most 140 characters; empty when gone. */
+  snippet: string;
+  createdAt: string;
+  readAt: string | null;
+  archivedAt: string | null;
+}
+
+/** `GET /v1/organizations/{org}/inbox?filter=unread|all|archived&cursor=` (default unread). */
+export interface ListInboxResponse {
+  items: PublicInboxItem[];
+  unreadCount: number;
+  nextCursor: string | null;
+}
+
+/** `PATCH /v1/organizations/{org}/inbox/{inb}`. */
+export interface UpdateInboxItemRequest {
+  read?: boolean;
+  archived?: boolean;
+}
+
+export interface UpdateInboxItemResponse {
+  item: PublicInboxItem;
+  unreadCount: number | null;
+}
+
 // ── The block projection ─────────────────────────────────────
 
 export interface PublicBlock {

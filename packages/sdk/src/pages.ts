@@ -17,6 +17,9 @@ import type {
   CommentResponse,
   CreateCommentRequest,
   GetPageVersionResponse,
+  ListInboxResponse,
+  UpdateInboxItemRequest,
+  UpdateInboxItemResponse,
   ListCommentsResponse,
   UpdateCommentResponse,
   ListPageVersionsResponse,
@@ -488,6 +491,43 @@ export class PagesClient {
       opts,
     );
     return res.pages;
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/inbox (KC-9): the signed-in member's own
+   * items, newest first, 50 a page, and their unread count. `filter` is
+   * `unread` (default), `all` (not archived) or `archived`.
+   */
+  listInbox(
+    orgId: string,
+    query: { filter?: "unread" | "all" | "archived"; cursor?: string } = {},
+    opts: RequestOptions = {},
+  ): Promise<ListInboxResponse> {
+    const params: Record<string, string | undefined> = {};
+    if (query.filter) params.filter = query.filter;
+    if (query.cursor) params.cursor = query.cursor;
+    return this.transport.request<ListInboxResponse>({ method: "GET", path: `${orgPath(orgId)}/inbox`, query: params }, opts);
+  }
+
+  /** PATCH /v1/organizations/:orgId/inbox/:itemId (KC-9): mark one of your items read or archived (or not). */
+  updateInboxItem(
+    orgId: string,
+    itemId: string,
+    body: UpdateInboxItemRequest,
+    opts: RequestOptions = {},
+  ): Promise<UpdateInboxItemResponse> {
+    return this.transport.request<UpdateInboxItemResponse>(
+      { method: "PATCH", path: `${orgPath(orgId)}/inbox/${encodeURIComponent(itemId)}`, body },
+      opts,
+    );
+  }
+
+  /** POST /v1/organizations/:orgId/inbox/read-all (KC-9). */
+  readAllInbox(orgId: string, opts: RequestOptions = {}): Promise<{ read: number; unreadCount: number }> {
+    return this.transport.request<{ read: number; unreadCount: number }>(
+      { method: "POST", path: `${orgPath(orgId)}/inbox/read-all` },
+      opts,
+    );
   }
 
   /** {@link getDoc} with the wire shape: `state` stays base64. */

@@ -21,6 +21,7 @@ import {
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { versionPublicId } from "../ids.js";
 import { roomBroadcast } from "../room-broadcast.js";
+import { mentionRecipients } from "./inbox.js";
 import { toPublicBlock } from "../present.js";
 import {
   pageInTrash,
@@ -192,7 +193,7 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
     const merged = await mergeUpdate(
       executor,
       { orgId, pageId, update, stateVector, actor: mergeActor, clientSchemaVersion },
-      { repo, onApplied: roomBroadcast(ctx) },
+      { repo, onApplied: roomBroadcast(ctx), mentionRecipients: mentionRecipients(ctx, pageId) },
     );
     if (!merged.ok) {
       const details =
@@ -368,7 +369,7 @@ export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promi
     const res = await appendBlocks(
       executor,
       { orgId, pageId, blocks: body.blocks as PageBlockInput[], afterBlockId, replaceBlockIds, actor: mergeActor },
-      { repo, onApplied: roomBroadcast(ctx) },
+      { repo, onApplied: roomBroadcast(ctx), mentionRecipients: mentionRecipients(ctx, pageId) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     const versionId = res.value.versionId ? versionPublicId(res.value.versionId) : null;
@@ -411,7 +412,7 @@ export async function handleUpdateBlock(
     const res = await replaceBlock(
       executor,
       { orgId, pageId, blockId, block: read.value.block as PageBlockInput, actor: mergeActor },
-      { repo, onApplied: roomBroadcast(ctx) },
+      { repo, onApplied: roomBroadcast(ctx), mentionRecipients: mentionRecipients(ctx, pageId) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     return successResponse({ seq: res.value.seq }, requestId);

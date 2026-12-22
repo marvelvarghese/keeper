@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AudioLines, CalendarDays, ChevronsLeft, Home, Plus, Search, Settings, SquarePen, UserPlus, type LucideIcon } from "lucide-react";
+import { AudioLines, CalendarDays, ChevronsLeft, Home, Inbox, Plus, Search, Settings, SquarePen, UserPlus, type LucideIcon } from "lucide-react";
 import { useWaitingForNotesCount } from "@/components/meetings/use-meetings-week";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -13,11 +13,14 @@ import { useShortcutHint } from "@/lib/use-shortcut-hint";
 import { buildSidebarNav, isNavActive, type NavIcon, type NavItem } from "@/lib/nav";
 import { useFrame } from "./frame-context";
 import { WorkspaceSwitcher } from "./workspace-switcher";
+import { InboxPanel } from "./inbox-panel";
+import { useInbox } from "@/lib/use-inbox";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   note: SquarePen,
   search: Search,
   home: Home,
+  inbox: Inbox,
   meeting: AudioLines,
   meetings: CalendarDays,
   settings: Settings,
@@ -62,6 +65,7 @@ function Row({
       <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden />
       <span className="flex-1 truncate">{item.label}</span>
       {item.id === "meetings" ? <WaitingBadge /> : null}
+      {item.id === "inbox" ? <InboxBadge /> : null}
     </>
   );
   if (item.kind === "link") {
@@ -115,11 +119,13 @@ export function Sidebar({
   );
   const sidebarHint = useShortcutHint("\\");
   const createMeeting = useCreateMeeting(workspace.id, workspace.slug);
+  const [inboxOpen, setInboxOpen] = React.useState(false);
 
   const onAction = (id: NavItem["id"]) => {
     onNavigate?.();
     if (id === "note") openCapture();
     else if (id === "search") openSearch();
+    else if (id === "inbox") setInboxOpen((open) => !open);
     else if (id === "meeting") void createMeeting();
     else if (id === "settings") openSettings("account");
     else if (id === "invite") openSettings("members", { focusInvite: true });
@@ -127,6 +133,7 @@ export function Sidebar({
 
   return (
     <div className="sidebar-scope group/sidebar flex h-full min-h-0 w-full flex-col">
+      {inboxOpen ? <InboxPanel onClose={() => setInboxOpen(false)} /> : null}
       <div className="flex h-12 shrink-0 items-center gap-0.5 px-2.5 touch:h-14">
         <WorkspaceSwitcher onNavigate={onNavigate} />
         {onCollapse ? (
@@ -187,6 +194,18 @@ export function SidebarSkeleton() {
 }
 
 /** KG-24: how many of this week's recorded meetings still have no notes. */
+/** KC-9: the unread count on the Inbox row, in faint text. */
+function InboxBadge() {
+  const { workspace } = useFrame();
+  const count = useInbox(workspace.id, "unread").data?.unreadCount ?? 0;
+  if (!count) return null;
+  return (
+    <span className="ml-auto text-xs font-medium text-faint" aria-label={`${count} unread`}>
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
+
 function WaitingBadge() {
   const { workspace } = useFrame();
   const count = useWaitingForNotesCount(workspace.id);

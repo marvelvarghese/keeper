@@ -318,5 +318,14 @@ export const manifest: MigrationManifest = {
       description:
         "Who and what each block mentions (kp_mentions: people from the mention inline type, pages from pageLink), rebuilt with kp_blocks on every merge (keeper-collab KC-8)",
     },
+    {
+      id: "350_pages_inbox",
+      context: "pages",
+      path: "350_pages_inbox/up.sql",
+      checksum:
+        "7dd8e1a919af615badb3290e0e434ebf3dc7ea5633b58fe7e415a818c7aa9af4",
+      description:
+        "Keeper's own inbox (kp_inbox_items: mentions in pages and comments, replies in threads; once per person, block and day for page mentions) (keeper-collab KC-9)",
+    },
   ],
 };
