@@ -45,3 +45,19 @@ describe("client.imports (KR-4)", () => {
     expect(cancel.fetch.mock.calls[0]![1].method).toBe("POST");
   });
 });
+
+describe("client.pages.exportPage (KR-6)", () => {
+  it("asks for the format and subtree and returns the file with its name", async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response("---\ntitle: x\n---\n", {
+        status: 200,
+        headers: { "content-type": "text/markdown", "content-disposition": "attachment; filename=\"Caf_.md\"; filename*=UTF-8''Caf%C3%A9.md" },
+      }),
+    );
+    const keeper = new Keeper({ baseUrl: "https://api.example.com", auth: { kind: "bearer", token: "t" }, fetch: fetch as unknown as typeof globalThis.fetch });
+    const out = await keeper.pages.exportPage(ORG, "pg_1", { format: "markdown", subtree: true });
+    expect(fetch.mock.calls[0]![0]).toBe(`https://api.example.com/v1/organizations/${ORG}/pages/pg_1/export?format=markdown&subtree=1`);
+    expect(out.fileName).toBe("Café.md");
+    expect(await out.blob.text()).toContain("title: x");
+  });
+});

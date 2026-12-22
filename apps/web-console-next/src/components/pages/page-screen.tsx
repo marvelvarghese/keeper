@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, FileText, History, ImagePlus, LayoutTemplate, Link2, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, Download, FileText, History, ImagePlus, LayoutTemplate, Link2, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import type { PageEditorHandle, PageEditorProps } from "@/components/editor/page-editor";
@@ -42,6 +42,7 @@ import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/m
 import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
 import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
+import { ExportDialog } from "./export-dialog";
 import { IconPicker } from "./icon-picker";
 import { useExpanded, useFavorites, usePage, usePageActions } from "./use-pages";
 import { useTemplateActions, useTemplates } from "./use-templates";
@@ -830,8 +831,10 @@ function PageActions({
   const templates = useTemplates(workspace.id, page.kind !== "row");
   const templateActions = useTemplateActions(workspace.id, workspace.slug);
   const marked = isTemplate(templates.data, page.id);
+  const [exportOpen, setExportOpen] = React.useState(false);
   return (
     <>
+      <ExportDialog page={page} open={exportOpen} onOpenChange={setExportOpen} />
       <PresenceBar people={present} />
       <Tooltip label="Comments">
         <button
@@ -902,6 +905,12 @@ function PageActions({
               <LayoutTemplate aria-hidden />
               <span className="flex-1">{USE_AS_TEMPLATE_LABEL}</span>
               {marked ? <Check className="!text-foreground" aria-label="On" /> : null}
+            </DropdownMenuItem>
+          )}
+          {trashed ? null : (
+            <DropdownMenuItem onSelect={() => setExportOpen(true)}>
+              <Download aria-hidden />
+              Export
             </DropdownMenuItem>
           )}
           {trashed ? null : (

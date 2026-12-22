@@ -221,6 +221,25 @@ one statement before the upload is read; a job that has not moved for an
 hour holds no slot, and the daily cron (the trash purge's) fails it and
 deletes its zip. Cancel deletes the zip at once.
 
+## Export (KR-6)
+
+`GET …/pages/{id}/export?format=markdown|html&subtree=0|1` (`src/handlers/export.ts`,
+`src/export/build.ts`). One page answers as `text/markdown` (its title as
+front matter, which the importer reads back) or a standalone HTML document
+(`blocksToHtml` from `@saas/blocks/html`: escaped text, only http, https and
+mailto links), both with `Content-Security-Policy: sandbox`. With
+`subtree=1` the answer is a zip streamed as it is built (fflate, stored;
+each pull adds one chunk, so memory holds about one chunk): `Title.md` and a
+folder `Title/` with its children and files, a database as `Title.csv`
+(cells a spreadsheet would run as a formula are prefixed with `'`) with its
+rows as pages in `Title/`. Links between exported pages and to exported files
+are relative, so the zip imports back as the same pages (tested for every
+KP1 block type). Only pages the caller can read are exported; a page left
+out takes everything under it, and a link to a page outside the export becomes the
+text "Untitled", so no title from outside it is written. At most 500
+pages and 200 MB of files (413 `export_too_large`). `page.exported` is
+appended. MCP `export_page` asks the same route for one page as the agent.
+
 ## Templates (KR-7)
 
 `kp_page_templates` (migration `430_pages_templates`) holds one row per page

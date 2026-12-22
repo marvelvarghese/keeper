@@ -59,6 +59,7 @@ const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
 /** KD-11: the caller's open tasks, from every database. */
 const MY_TASKS_RE = /^\/v1\/organizations\/([^/]+)\/my-tasks$/;
 import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
+import { handleExportPage } from "./handlers/export.js";
 import { handleCancelImport, handleCreateImport, handleGetImport, handleListImports } from "./handlers/imports.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleListTemplates, handleMarkTemplate, handleUnmarkTemplate, handleUseTemplate } from "./handlers/templates.js";
@@ -233,6 +234,8 @@ const PAGE_BLOCK: Partial<Record<Method, PageBlockHandler>> = {
 };
 const PAGE_SEED: Partial<Record<Method, PageHandler>> = { POST: handleSeedDoc };
 const PAGE_ACCESS: Partial<Record<Method, PageHandler>> = { GET: handleGetAccess };
+// KR-6: a page, or its subtree, as Markdown or HTML.
+const PAGE_EXPORT: Partial<Record<Method, PageHandler>> = { GET: handleExportPage };
 // KD-2: databases; the block id slot carries a property's or view's public id.
 const DATABASE: Partial<Record<Method, PageHandler>> = { GET: handleGetDatabase };
 const DATABASE_PROPERTIES: Partial<Record<Method, PageHandler>> = { GET: handleListProperties, POST: handleCreateProperty };
@@ -330,6 +333,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "blocks") return { page: { handlers: PAGE_BLOCKS, publicId: first } };
     if (second === "seed") return { page: { handlers: PAGE_SEED, publicId: first } };
     if (second === "access") return { page: { handlers: PAGE_ACCESS, publicId: first } };
+    if (second === "export") return { page: { handlers: PAGE_EXPORT, publicId: first } };
     if (second === "versions") return { page: { handlers: PAGE_VERSIONS, publicId: first } };
     if (second === "comments") return { page: { handlers: PAGE_COMMENTS, publicId: first } };
     if (second === "values") return { page: { handlers: PAGE_VALUES, publicId: first } };

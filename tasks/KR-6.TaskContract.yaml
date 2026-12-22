@@ -16,6 +16,10 @@ spec:
     - default/keeper/mcp-worker-tests
     - tasks/KR-6.TaskContract.yaml
     - pnpm-lock.yaml
+    - default/keeper/blocks
+    - default/keeper/blocks-tests
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-release/**
   doneWhen:
     - GET export returns one page as Markdown or HTML, or a subtree as a zip with images and databases as CSV, capped at 500 pages
     - only pages the caller can read are exported

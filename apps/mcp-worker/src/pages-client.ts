@@ -43,6 +43,9 @@ const INTERNAL_CALLER = "mcp-worker";
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
+/** KR-6: an exported page is returned whole up to this many characters. */
+const EXPORT_TEXT_MAX = 524_288;
+
 export class PagesClientError extends Error {
   constructor(
     message: string,
@@ -432,6 +435,28 @@ export class PagesClient {
       "GET",
       `${this.orgBase()}/pages/${encodeURIComponent(pageId)}/content`,
     );
+  }
+
+  /** KR-6: the page as the export route writes it (Markdown or HTML), at most `EXPORT_TEXT_MAX` characters. */
+  async exportPage(pageId: string, format: "markdown" | "html"): Promise<string> {
+    assertSafeId(pageId, "pageId");
+    if (!this.env.PAGES_WORKER) throw new PagesClientError("Pages service is not configured.", 503, "unavailable");
+    const res = await this.env.PAGES_WORKER.fetch(
+      `${PAGES_INTERNAL_ORIGIN}${this.orgBase()}/pages/${encodeURIComponent(pageId)}/export?format=${format}`,
+      // With the connection: pages-worker confines the agent as on every route.
+      { method: "GET", headers: this.actorHeaders(true) },
+    );
+    if (!res.ok) {
+      let errBody: ApiErrorEnvelope | null = null;
+      try {
+        errBody = (await res.json()) as ApiErrorEnvelope;
+      } catch {
+        errBody = null;
+      }
+      throw mapHttpError(res.status, errBody, res.headers.get("retry-after"));
+    }
+    const text = await res.text();
+    return text.length > EXPORT_TEXT_MAX ? `${text.slice(0, EXPORT_TEXT_MAX)}\n\n[… cut at ${EXPORT_TEXT_MAX} characters]` : text;
   }
 
   async createPage(input: {
