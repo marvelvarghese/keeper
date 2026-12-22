@@ -87,13 +87,15 @@ describe("integrations facade — route matching", () => {
     expect(isIntegrationsRoute("/v1/organizations/org_x/projects/prj_y")).toBe(false);
   });
 
-  it("matches exactly the two allowlisted ingress paths", () => {
+  it("matches exactly the allowlisted ingress paths", () => {
     expect(isIntegrationsIngressRoute("/ingress/github/setup")).toBe(true);
     expect(isIntegrationsIngressRoute("/ingress/github/webhook")).toBe(true);
-    // KG-15: the calendar's OAuth redirect, and nothing beside it.
+    // KG-15, KG-16: each calendar's OAuth redirect, and nothing beside it.
     expect(isIntegrationsIngressRoute("/ingress/calendar/google/callback")).toBe(true);
     expect(isIntegrationsIngressRoute("/ingress/calendar/google/callback/x")).toBe(false);
-    expect(isIntegrationsIngressRoute("/ingress/calendar/microsoft/callback")).toBe(false);
+    expect(isIntegrationsIngressRoute("/ingress/calendar/microsoft/callback")).toBe(true);
+    expect(isIntegrationsIngressRoute("/ingress/calendar/microsoft/callback/x")).toBe(false);
+    expect(isIntegrationsIngressRoute("/ingress/calendar/outlook/callback")).toBe(false);
     expect(isIntegrationsIngressRoute("/ingress/github/setup/extra")).toBe(false);
     expect(isIntegrationsIngressRoute("/ingress/github/other")).toBe(false);
   });
