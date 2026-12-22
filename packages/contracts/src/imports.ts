@@ -25,6 +25,9 @@ export const IMPORT_TEXT_ENTRY_MAX_BYTES = 1024 * 1024;
 /** An imported image is at most this (below the 50 MB upload limit: it is held in memory twice). */
 export const IMPORT_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 
+/** All the CSVs of one export together (KR-5): a database's rows are items, so they are also held to `IMPORT_ENTRIES_MAX`. */
+export const IMPORT_CSV_TOTAL_MAX_BYTES = 16 * 1024 * 1024;
+
 /** Links and images one imported page may point at; past this, links keep only their text. */
 export const IMPORT_LINKS_MAX = 2_000;
 
