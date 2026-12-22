@@ -5,9 +5,9 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KB1 — one schema, columns and equations | KB-1 merged; KB-2 first deploy #138; KB-3 (equations) first deploy in review | KB-1; #138; KB-3: PR pending |
-| KB2 — synced blocks and embeds | KB-4 (synced blocks) first deploy #145; KB-5 (embeds) first deploy in review | #145; KB-5: PR pending |
-| KB3 — buttons and reminders | KB-6 (buttons) first deploy #148; KB-7 (date mentions, reminders) first deploy in review | #148; KB-7: PR pending |
+| KB1 — one schema, columns and equations | built: KB-1, KB-2, KB-3 merged and deployed (KB-8, KB-9 earlier); signed-in stage checks pending | KB-1; #138 + #163; #143 + #164 |
+| KB2 — synced blocks and embeds | built: KB-4, KB-5 merged and deployed; signed-in stage checks and the CSP enforcement pending | #145 + #165; #147 + #166 |
+| KB3 — buttons and reminders | built: KB-6, KB-7 merged and deployed; signed-in stage checks and parity row 40 on prod pending | #148 + #167; #152 + #168 |
 
 ## KB-1 — as built
 
@@ -58,6 +58,7 @@ the code departed from `design.md`.
   "Table of contents" off (`COLUMNS_AND_CONTENTS_IN_SLASH_MENU`).
 
 - **Second deploy:** "Two columns", "Three columns" and "Table of contents" turned on once #138 was live on stage and prod.
+
 ## KB-3 — as built
 
 - `equation` (block, props `{ latex }`, content `none`) and `inlineEquation`
@@ -102,6 +103,7 @@ the code departed from `design.md`.
   typing shortcuts off (`EQUATIONS_IN_SLASH_MENU`).
 
 - **Second deploy:** "Equation", "Inline equation" and the $$ and $…$ shortcuts turned on once #143 was live on stage and prod.
+
 ## KB-4 — as built
 
 - `syncedBlock` (props `{ syncedId: "syn_<32 hex>" }`, content `none`);
@@ -171,6 +173,7 @@ the code departed from `design.md`.
   (`SYNCED_BLOCKS_IN_SLASH_MENU`).
 
 - **Second deploy:** "Synced block" and pasting a copied one turned on once #145 was live on stage and prod.
+
 ## KB-5 — as built
 
 - `embed` (props `url`, `provider`, `embedUrl`, `height` (0 = the
@@ -225,6 +228,7 @@ the code departed from `design.md`.
   pasted link off (`EMBEDS_IN_SLASH_MENU`).
 
 - **Second deploy:** "Embed" in the slash menu and on a pasted link turned on once #147 was live on stage and prod.
+
 ## KB-6 — as built
 
 - `button` (props `label` (default "Button"), `actions`: JSON text, content
@@ -256,6 +260,7 @@ the code departed from `design.md`.
 - Shipped in two deploys: this one with "Button" off (`BUTTONS_IN_SLASH_MENU`).
 
 - **Second deploy:** "Button" turned on once #148 was live on stage and prod.
+
 ## KB-7 — as built
 
 - `dateMention` (inline; props `date` (`YYYY-MM-DD` or an ISO date-time),
@@ -310,6 +315,32 @@ the code departed from `design.md`.
   checked), so a public page shows none. A button shows nothing.
 
 - **Second deploy:** dates in the @ menu and "Date or reminder" turned on once #152 was live on stage and prod.
+
+## Pending: signed-in checks on stage (and prod)
+
+Each needs a signed-in browser session; none has been done yet.
+
+- **KB-2:** "Two columns" and "Table of contents" from the slash menu
+  survive a reload; drag a block between columns; MCP `get_page` shows the
+  column markers and `[toc]`.
+- **KB-3:** `$$` and a space makes a block equation, closing `$x$` an
+  inline one; both render with KaTeX and survive a reload; cmd-K finds an
+  equation by its LaTeX; `get_page` shows `$$…$$` and `$…$`.
+- **KB-4:** one edit to a synced block shows on three pages; Unsync turns
+  it into ordinary blocks; Copy and sync and paste make another reference;
+  a member who can open only one of those pages reads it there and nothing
+  else.
+- **KB-5:** YouTube, Vimeo, Loom and Figma links embed in sandboxed frames;
+  a link off the allow-list stays a bookmark; no CSP violations in the
+  console on login, home and a page, then enforce the full policy
+  (`csp.mjs`, with `connect-src` naming the edge host and a script nonce).
+- **KB-6:** a button inserts a checklist below itself; another adds a row
+  with `@today` and `@me` filled in; a viewer's click is refused.
+- **KB-7:** a reminder two minutes out lands in the inbox and as a
+  `page.reminder` email within a minute of being due; deleting the mention
+  cancels it; parity row 40 checked on prod and ticked in
+  `parity-check.md`.
+
 ## Verified on stage
 
 - **KB-1 (2026-12-15).** A new page's `GET …/doc` answered `schemaVersion: 1`.
