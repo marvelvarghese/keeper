@@ -11,8 +11,10 @@ import {
   writeLastWorkspaceSlug,
   writeSidebarState,
 } from "@/lib/local-state";
+import type { PublicOrganization } from "@saas/contracts/membership";
+import { guestRedirect, guestWorkspaceFor, guestWorkspaces } from "@/lib/guest";
 import { screenTitle } from "@/lib/nav";
-import { workspaceSlugFromPath } from "@/lib/routes";
+import { pageIdFromPath, workspaceSlugFromPath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { parseSettingsParam, settingsHref, SETTINGS_PARAM, type SettingsSection } from "@/lib/settings-link";
 import { shortcutFor } from "@/lib/shortcuts";
@@ -26,6 +28,8 @@ import { SearchDialog } from "./search-dialog";
 import { TabBar } from "./tab-bar";
 import { Sidebar, SidebarSkeleton } from "./sidebar";
 import { SidebarPages } from "@/components/pages/sidebar-pages";
+import { useSharedWithMe } from "@/components/pages/use-sharing";
+import { GuestSidebar } from "./guest-frame";
 import { Topbar } from "./topbar";
 import { useRememberOfflineAccount, useSendUnsentDocs } from "./use-device-sync";
 import { useOfflineSet } from "./use-offline-set";
@@ -63,6 +67,18 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
 
   const workspace = workspaces.data?.find((w) => w.slug === slug) ?? null;
 
+  // KS-8: a workspace the person is not a member of, where pages were shared
+  // with their email, opens as the guest frame (design §2.2, §4). What was
+  // shared is asked once the person's own workspaces are known; it also
+  // fills the switcher's "Guest" group.
+  const shared = useSharedWithMe(signedIn && workspaces.data !== null);
+  const guestWs = workspace ? null : guestWorkspaceFor(slug, workspaces.data ?? [], shared.data ?? null);
+  const guestOrg = React.useMemo<PublicOrganization | null>(
+    () => (guestWs ? { id: guestWs.orgId, name: guestWs.name, slug: guestWs.slug, createdAt: "", role: null } : null),
+    [guestWs],
+  );
+  const sharedSettled = shared.isSuccess || shared.isError;
+
   // KN-2: whose records this device may restore, and the pages left with
   // changes the server has not seen yet.
   useRememberOfflineAccount(profile.data?.id);
@@ -76,12 +92,18 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
 
   // Not one of theirs (removed from it, a stale link, a typo): forget it and
   // let the root choose.
-  const unknown = workspaces.data !== null && workspace === null;
+  const unknown = workspaces.data !== null && workspace === null && sharedSettled && guestWs === null;
   React.useEffect(() => {
     if (!unknown) return;
     if (readLastWorkspaceSlug() === slug) writeLastWorkspaceSlug(null);
     router.replace("/");
   }, [unknown, slug, router]);
+
+  // A guest frame opens pages only: any other address goes to the first shared page.
+  const guestTo = guestWs ? guestRedirect(guestWs, pageIdFromPath(pathname)) : null;
+  React.useEffect(() => {
+    if (guestTo) router.replace(guestTo);
+  }, [guestTo, router]);
 
   // Remember the workspace: in this browser at once, and on the profile so it
   // follows the person to another device. Writing the profile is also what
@@ -178,21 +200,27 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const [titleSlot, setTitleSlot] = React.useState<HTMLDivElement | null>(null);
   const [actionsSlot, setActionsSlot] = React.useState<HTMLDivElement | null>(null);
 
+  const shownWorkspace = workspace ?? guestOrg;
+  const guestPages = guestWs?.pages ?? null;
+  const guestList = React.useMemo(() => guestWorkspaces(workspaces.data ?? [], shared.data ?? null), [workspaces.data, shared.data]);
   const frame = React.useMemo<Frame | null>(
     () =>
-      workspace
+      shownWorkspace
         ? {
-            workspace,
+            workspace: shownWorkspace,
             workspaces: workspaces.data ?? [],
             user: profile.data,
             openSearch,
             openCapture,
             openSettings,
             topbar: { title: titleSlot, actions: actionsSlot },
+            guest: guestPages ? { pages: guestPages } : null,
+            guestWorkspaces: guestList,
           }
         : null,
-    [workspace, workspaces.data, profile.data, openSearch, openCapture, openSettings, titleSlot, actionsSlot],
+    [shownWorkspace, workspaces.data, profile.data, openSearch, openCapture, openSettings, titleSlot, actionsSlot, guestPages, guestList],
   );
+  const isGuest = frame?.guest != null;
 
   const failed = !frame && workspaces.error && workspaces.error.code !== "unauthenticated";
 
@@ -200,7 +228,15 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     <FrameProvider value={frame}>
     <div className="flex h-dvh overflow-hidden bg-background md:bg-sidebar">
       <aside className="app-sidebar w-60 shrink-0 bg-sidebar">
-        {frame ? <Sidebar pages={<SidebarPages />} onCollapse={() => setDocked("collapsed")} /> : <SidebarSkeleton />}
+        {frame ? (
+          isGuest ? (
+            <GuestSidebar onCollapse={() => setDocked("collapsed")} />
+          ) : (
+            <Sidebar pages={<SidebarPages />} onCollapse={() => setDocked("collapsed")} />
+          )
+        ) : (
+          <SidebarSkeleton />
+        )}
       </aside>
       <div className="app-card relative flex min-w-0 flex-1 flex-col">
         <Topbar
@@ -224,19 +260,28 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             </div>
           ) : null}
         </main>
-        {frame ? <TabBar /> : null}
+        {frame && !isGuest ? <TabBar /> : null}
       </div>
       {frame ? (
         <>
           <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
             <SheetContent aria-describedby={undefined}>
               <SheetTitle className="sr-only">Sidebar</SheetTitle>
-              <Sidebar
-                pages={<SidebarPages onNavigate={() => setDrawerOpen(false)} />}
-                onNavigate={() => setDrawerOpen(false)}
-              />
+              {isGuest ? (
+                <GuestSidebar onNavigate={() => setDrawerOpen(false)} />
+              ) : (
+                <Sidebar
+                  pages={<SidebarPages onNavigate={() => setDrawerOpen(false)} />}
+                  onNavigate={() => setDrawerOpen(false)}
+                />
+              )}
             </SheetContent>
           </Sheet>
+        </>
+      ) : null}
+      {/* A guest gets the page and nothing else: no quick find, New note, Settings. */}
+      {frame && !isGuest ? (
+        <>
           <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
           <CaptureDialog open={captureOpen} onOpenChange={setCaptureOpen} />
           <LaunchAction />

@@ -31,6 +31,7 @@ import {
 import { invitePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { useMembers } from "@/lib/use-members";
+import { guestRows } from "@/lib/sharing";
 import type { InvitationRole, PublicInvitation } from "@saas/contracts/membership";
 
 /**
@@ -220,6 +221,9 @@ export function MembersSection({ focusInvite }: { focusInvite: boolean }) {
         </>
       ) : null}
 
+      {/* KS-8: people pages were shared with by email, for owners and admins (the API answers 404 to others). */}
+      {manage ? <GuestsList orgId={orgId} /> : null}
+
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => (open ? undefined : setRemoving(null))}
@@ -229,6 +233,47 @@ export function MembersSection({ focusInvite }: { focusInvite: boolean }) {
         onConfirm={() => (removing ? remove(removing) : undefined)}
       />
     </div>
+  );
+}
+
+/** KS-8: each guest's email, how many pages they hold, and Remove (which ends all of them). */
+function GuestsList({ orgId }: { orgId: string }) {
+  const { client } = useSession();
+  const { toast } = useToast();
+  const guests = useApiQuery(qk.guests(orgId), () => wrap(async () => (await client.sharing.guests(orgId)).guests));
+  const [removing, setRemoving] = React.useState<string | null>(null);
+  const rows = guestRows(guests.data ?? []);
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <h3 className="mt-6 text-xs font-medium text-muted-foreground">Guests</h3>
+      <ul className="mt-1">
+        {rows.map((guest) => (
+          <li key={guest.email} className="flex h-11 items-center gap-3">
+            <span className="min-w-0 flex-1 truncate" title={guest.email}>
+              {guest.email}
+            </span>
+            <span className="shrink-0 text-muted-foreground">{guest.pages}</span>
+            <Button variant="quiet" size="sm" aria-label={`Remove ${guest.email}`} onClick={() => setRemoving(guest.email)}>
+              Remove
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => (open ? undefined : setRemoving(null))}
+        title={`Remove ${removing ?? "this guest"}?`}
+        description="They lose access to every page shared with them here."
+        confirmLabel="Remove"
+        onConfirm={async () => {
+          if (!removing) return;
+          const r = await wrap(() => client.sharing.removeGuest(orgId, removing));
+          if (!r.ok) toast("Couldn't remove the guest");
+          guests.reload();
+        }}
+      />
+    </>
   );
 }
 

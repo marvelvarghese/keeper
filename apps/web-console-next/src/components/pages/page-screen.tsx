@@ -43,6 +43,8 @@ import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/mee
 import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
 import { ExportDialog } from "./export-dialog";
+import { ShareButton } from "./share-dialog";
+import { usePageAccess } from "./use-sharing";
 import { IconPicker } from "./icon-picker";
 import { useExpanded, useFavorites, usePage, usePageActions } from "./use-pages";
 import { useTemplateActions, useTemplates } from "./use-templates";
@@ -174,7 +176,11 @@ function LoadedPage({
   data: GetPageResponse;
   topbar: { title: HTMLElement | null; actions: HTMLElement | null };
 }) {
-  const { workspace, user } = useFrame();
+  const { workspace, user, guest } = useFrame();
+  // KS-8: a guest's comments follow the page's own access (a view grant
+  // reads only); a member's, their workspace role as before.
+  const guestAccess = usePageAccess(workspace.id, data.page.id, guest !== null);
+  const guestComments = ["comment", "edit", "full"].includes(guestAccess.data?.level ?? "none");
   const router = useRouter();
   const { page, breadcrumb } = data;
   const actions = usePageActions(workspace.id, workspace.slug);
@@ -442,7 +448,7 @@ function LoadedPage({
               handleRef={editorRef}
               onHasText={setHasNotes}
               onPresence={setPresent}
-              canComment={!trashed && workspace.role !== "billing_admin"}
+              canComment={!trashed && (guest ? guestComments : workspace.role !== "billing_admin")}
             />
             </div>
             {notesView.show && notesView.view === "enhanced" ? <NotesViewFootnote /> : null}
@@ -473,7 +479,7 @@ function LoadedPage({
             orgId={workspace.id}
             pageId={page.id}
             me={user?.id ?? null}
-            canComment={!trashed && workspace.role !== "billing_admin"}
+            canComment={!trashed && (guest ? guestComments : workspace.role !== "billing_admin")}
             onClose={() => setCommentsOpen(false)}
           />
         ) : null}
@@ -820,7 +826,7 @@ function PageActions({
   onComments: () => void;
   commentsOpen: boolean;
 }) {
-  const { workspace } = useFrame();
+  const { workspace, guest } = useFrame();
   const { toast } = useToast();
   const actions = usePageActions(workspace.id, workspace.slug);
   const favorites = useFavorites(workspace.id);
@@ -828,7 +834,7 @@ function PageActions({
   const trashed = page.trashedAt !== null;
   // KR-7: any page (not a row) can be marked a template; the check shows it is.
   const { user } = useFrame();
-  const templates = useTemplates(workspace.id, page.kind !== "row");
+  const templates = useTemplates(workspace.id, page.kind !== "row" && !guest);
   const templateActions = useTemplateActions(workspace.id, workspace.slug);
   const marked = isTemplate(templates.data, page.id);
   const [exportOpen, setExportOpen] = React.useState(false);
@@ -836,6 +842,8 @@ function PageActions({
     <>
       <ExportDialog page={page} open={exportOpen} onOpenChange={setExportOpen} />
       <PresenceBar people={present} />
+      {/* KS-8: who has access, and sharing it. */}
+      {trashed ? null : <ShareButton page={page} />}
       <Tooltip label="Comments">
         <button
           type="button"
@@ -858,7 +866,7 @@ function PageActions({
           <History className="h-[18px] w-[18px]" aria-hidden />
         </button>
       </Tooltip>
-      {trashed ? null : (
+      {trashed || guest ? null : (
         <Tooltip label={isFavorite ? "Remove from favorites" : "Add to favorites"}>
           <button
             type="button"
@@ -896,7 +904,7 @@ function PageActions({
             Copy link
           </DropdownMenuItem>
           <CopyDesktopLinkItem />
-          {trashed || page.kind === "row" ? null : (
+          {trashed || guest || page.kind === "row" ? null : (
             <DropdownMenuItem
               aria-checked={marked}
               role="menuitemcheckbox"
@@ -913,7 +921,7 @@ function PageActions({
               Export
             </DropdownMenuItem>
           )}
-          {trashed ? null : (
+          {trashed || guest ? null : (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem destructive onSelect={() => void actions.trash(page)}>

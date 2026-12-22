@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KS1 — full-text search and backlinks | done: KS-1, KS-2, KS-3 merged (stage check pending) | #128, #132, #134 |
 | KS2 — one access function | KS-4 merged; KS-5 (room, agents, MCP) in review | #135 |
-| KS3 — share, restrict and guests | KS-7 in review | |
+| KS3 — share, restrict and guests | KS-7 merged; KS-8 in review | #139 |
 | KS4 — publish to web | | |
 
 ## KS-1 — as built
@@ -253,7 +253,79 @@ the code departed from `design.md`.
     same page in its access list (the Share dialog shows the list
     read-only, as designed).
 
+## KS-8 — as built
+
+- **Share dialog** (`apps/web-console-next/src/components/pages/share-dialog.tsx`):
+  "Share" in the page's top bar opens a 400px popover with Share and
+  Publish tabs (Publish reads "Publish to web is coming" until KS-10). Share
+  has "Email or name" with member suggestions, the role menu (Full access,
+  Can edit, Can comment, Can view) and Invite; then one row for "Everyone
+  at <workspace>" and one per person (by member name, never an id) or
+  email, each with a role menu (change, Remove). An inherited row reads
+  "from <page>" in faint text and its menu says to change it there, with a
+  link. "Copy link" at the foot. Without `canShare` the list is read-only.
+  A 409, 403 or 404 shows as one line in the dialog; on stage the
+  `inviteLink` of an email share shows with a copy button. The rows, the
+  menus and what each workspace choice does are plain data in
+  `src/lib/sharing.ts`.
+- **Shared** in the sidebar (`components/pages/sidebar-pages.tsx`), above
+  Pages and only when `GET …/shared` is non-empty, as flat links.
+- **Guest frame** (`components/app/guest-frame.tsx`, wired in
+  `app-frame.tsx`): under `/w/<slug>` the frame asks `GET
+  /v1/shared-with-me` once the person's workspaces are known; a slug that
+  is not theirs but is listed there opens with the workspace's name,
+  "Shared with you" and those pages, and nothing else (no Pages, New page,
+  Trash, Members, Invite, quick find, New note or Settings). Any other
+  address there goes to the first shared page. The page screen runs as for
+  a member with the workspace from the address; the room makes a view
+  guest's editor read-only, and the comment box follows the page's level.
+  The switcher lists guest workspaces under "Guest".
+- **Share link** `/shared/<org>/<page>` (`components/auth/shared-link-screen.tsx`):
+  signed out, sign in and come back; a member goes to `/w/<slug>/p/<page>`,
+  a guest to the same address (the guest frame), anyone else is told the
+  page was not shared with the address they signed in with. Landing
+  (`lib/landing.ts`) follows a share link even with no workspace, and sends
+  a person with no workspace but shared pages to the first of them.
+- **Settings → Members → Guests**, owners and admins only: email, pages,
+  Remove behind a confirmation (`client.sharing.guests`, `removeGuest`).
+- **MCP `share_page { pageId, email | userId, role }`** (`apps/mcp-worker`),
+  a write tool, idempotent like the others. pages-worker's `PUT …/grants`
+  accepts an agent only through `isMcpShare`: the request came from
+  mcp-worker over its binding (`x-internal-caller: mcp-worker` on the
+  internal host), on a write connection, and the connection's member is a
+  member at full on the page by the access function; the connection's own
+  scope (root, write cap) must reach the page too. Restricting, unsharing
+  and publishing stay refused for agents.
+- Tests: `tests/web-console-next/src/sharing.test.ts` and `guest.test.ts`
+  (the access-list rows and menus, read-only without `canShare`, the
+  workspace row's choices, inviting, the share link, the guest frame and
+  landing decisions); `tests/pages-worker/src/sharing.test.ts` "KS-8
+  share_page through mcp-worker"; `tests/mcp-worker` "share_page (KS-8)"
+  and the manifest and hidden-page lists.
+- **Not checked on stage yet:** a guest signing in with the shared email
+  sees only that page; a restricted page vanishes for others (needs
+  signed-in browsers and a guest account, which the user has not approved).
+- Pre-existing, untouched: `tests/mcp-worker`'s "every tool is either called
+  here on a hidden page or named" fails on `main` already, because
+  `aggregate_database` and `export_page` are in neither list;
+  `tests/pages-worker` lint reports an unused import in `access.test.ts`.
+
 ## Departures from the design
+
+- **KS-8: `share_page` gives view, comment or edit only**, to a member or an
+  email, never full access or the workspace, and never lowers someone who
+  holds full on the page: full access would let an agent hand out
+  restriction and publishing, which design §5 keeps a person's act.
+- **KS-8: the workspace row has a third value, "By role"**: an unrestricted
+  page shows it (each member at their workspace role); on a page restricted
+  here, choosing it lifts the restriction. "No access" restricts an
+  unrestricted page, and on a restricted one removes the workspace's grant.
+- **KS-8: the guest frame is decided in the app frame**, by comparing the
+  person's workspaces with shared-with-me, not by a membership call in the
+  `/w/[workspace]` layout; the effect is the same and no route asks twice.
+- **KS-8: a guest has no Settings, quick find or New note**; Log out and the
+  person's own workspaces are in the guest frame's switcher.
+- **KS-8: Shared rows are flat links** (as Favorites), not expandable trees.
 
 - **KS-2: access is the workspace role and the agent's page tree** until
   KS-4's one function; results are checked page by page against the tree.
