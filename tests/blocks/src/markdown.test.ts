@@ -477,6 +477,24 @@ describe("@saas/blocks/markdown", () => {
       expect(content.map((c) => (c as { text?: string }).text ?? "").join("")).toBe("It costs $5 and $10 today.");
     });
 
+    it("writes an inline equation as one trimmed line, so it cannot break the paragraph (KB-3 review)", () => {
+      const blocks: MarkdownBlock[] = [
+        {
+          id: "p",
+          type: "paragraph",
+          props: {},
+          content: [text("a "), { type: "inlineEquation", props: { latex: " x\n\n# h\n- list " } }, text(" b")],
+          children: [],
+        },
+      ];
+      const back = markdownToBlocks(blocksToMarkdown(blocks, { includeBlockIds: false }));
+      expect(back.map((b) => b.type)).toEqual(["paragraph"]);
+      expect((back[0]?.content as MarkdownInlineContent[]).find((c) => c.type === "inlineEquation")).toEqual({
+        type: "inlineEquation",
+        props: { latex: "x # h - list" },
+      });
+    });
+
     it("keeps a literal dollar in text through a round trip", () => {
       const blocks: MarkdownBlock[] = [{ id: "p", type: "paragraph", props: {}, content: [text("Pay $5 now")], children: [] }];
       const back = markdownToBlocks(blocksToMarkdown(blocks));

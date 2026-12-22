@@ -1,4 +1,4 @@
-import { MAX_EQUATION_SOURCE, inlineEquationBeforeCaret, katexOptions, renderEquation } from "@/lib/katex";
+import { MAX_EQUATION_HTML, MAX_EQUATION_SOURCE, inlineEquationBeforeCaret, inlineLatex, katexOptions, renderEquation } from "@/lib/katex";
 
 function html(latex: string, display = false): string {
   const r = renderEquation(latex, display);
@@ -15,7 +15,7 @@ describe("lib/katex (KB-3)", () => {
   it("runs untrusted, with limits, and never shares macros between renders", () => {
     const a = katexOptions(false);
     const b = katexOptions(true);
-    expect(a).toMatchObject({ trust: false, throwOnError: false, maxSize: 20, maxExpand: 500, strict: "ignore" });
+    expect(a).toMatchObject({ trust: false, throwOnError: false, maxSize: 20, maxExpand: 100, strict: "ignore" });
     expect(a.macros).not.toBe(b.macros);
   });
 
@@ -41,11 +41,29 @@ describe("lib/katex (KB-3)", () => {
       const markup = out.replace(/<annotation encoding="application\/x-tex">[^<]*<\/annotation>/g, "");
       expect(markup).not.toMatch(/<a\b|<script|<img|<iframe|\son\w+=|href=|src=|data-x=|id="root"|class="evil"|javascript:|evil\.test/i);
     }
-    // A runaway macro stops at maxExpand and is shown as an error, not hung on.
-    expect(html("\\def\\a{\\a\\a}\\a")).toContain("katex-error");
-    // \gdef in one render does not leak into the next.
-    html("\\gdef\\foo{BAD}\\foo");
-    expect(html("\\foo")).not.toContain("BAD");
+  });
+
+  it("refuses macro definitions, which can blow up into megabytes or minutes (KB-3 review)", () => {
+    const bomb = "\\def\\a{" + "x+".repeat(1800) + "}" + "\\a".repeat(30);
+    const start = Date.now();
+    expect(renderEquation(bomb, true)).toEqual({ ok: false, message: "Equations cannot define macros" });
+    for (const def of ["\\gdef\\f{x}\\f", "\\newcommand{\\f}{x}\\f", "\\renewcommand\\f{x}", "\\let\\f=x", "\\global\\def\\f{x}"]) {
+      expect(renderEquation(def, false).ok).toBe(false);
+    }
+    // A command that merely starts with "def" is fine.
+    expect(renderEquation("\\deg x", false).ok).toBe(true);
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+
+  it("does not put an oversized render in the page", () => {
+    const wide = "\\begin{matrix}" + "a&".repeat(1300) + "\\end{matrix}";
+    const r = renderEquation(wide, true);
+    expect(r.ok).toBe(false);
+    expect(MAX_EQUATION_HTML).toBe(200_000);
+  });
+
+  it("keeps an inline equation to one trimmed line", () => {
+    expect(inlineLatex(" x\n\n# h\n- list ")).toBe("x # h - list");
   });
 
   it("caps the source length and reports an empty one", () => {
@@ -62,5 +80,7 @@ describe("lib/katex (KB-3)", () => {
     expect(inlineEquationBeforeCaret("US$x$")).toBeNull();
     expect(inlineEquationBeforeCaret("$$")).toBeNull();
     expect(inlineEquationBeforeCaret("x$")).toBeNull();
+    // U+FFFC is an inline node (a mention): never swallowed into an equation.
+    expect(inlineEquationBeforeCaret("$a \ufffc b$")).toBeNull();
   });
 });
