@@ -12,6 +12,9 @@ spec:
     - specs/epics/keeper-databases/README.md
     - specs/epics/keeper-databases/epic.yaml
     - tasks/KD-12.TaskContract.yaml
+    - specs/epics/keeper-databases/**
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
   doneWhen:
     - the five tools exist with values by property name, unknown options refused, and the manifest test pins their names and schemas
     - a read connection is refused on create_row, update_row and add_property

@@ -11,6 +11,9 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KD-10.TaskContract.yaml
+    - default/keeper/blocks
+    - default/keeper/blocks-tests
+    - specs/epics/keeper-databases/**
   doneWhen:
     - the database block config is one module imported by page-editor.tsx and by the server schema in apps/pages-worker/src/doc/editor.ts
     - a document holding a database block projects a kp_blocks row of type database, and an append next to it leaves it intact

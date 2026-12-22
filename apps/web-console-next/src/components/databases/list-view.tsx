@@ -24,7 +24,7 @@ export interface ListViewProps {
   editable: boolean;
   people: ReadonlyMap<string, string>;
   actions: ReturnType<typeof useDatabaseActions>;
-  onOpenRow?: (rowId: string) => void;
+  onOpenRow?: ((rowId: string) => void) | undefined;
 }
 
 export function ListView({

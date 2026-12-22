@@ -42,8 +42,8 @@ function save(tab: Tab, page: string, schemaVersion?: unknown) {
 
 describe("the document's schema version (KB-1)", () => {
   it("a new page is version 1 (its content needs no more), and a save from the current app raises it to the app's", async () => {
-    // 2 since KC-8 (the mention inline type).
-    expect(BLOCKS_SCHEMA_VERSION).toBe(2);
+    // 2 since KC-8 (the mention inline type), 3 since KD-10 (the database block).
+    expect(BLOCKS_SCHEMA_VERSION).toBe(3);
     const page = await createPage();
     const { tab, schemaVersion } = await open(page);
     expect(schemaVersion).toBe(1);
@@ -69,6 +69,32 @@ describe("the document's schema version (KB-1)", () => {
     const { tab: old } = await open(page);
     old.type(0, "x");
     expect((await save(old, page, 1)).status).toBe(409);
+  });
+
+  it("KD-10: a page holding an inline database needs 3; it projects as a database block, and an append beside it leaves it", async () => {
+    const page = await createPage();
+    const databaseId = "pg_33333333333333333333333333333333";
+    const viewId = "view_44444444444444444444444444444444";
+    const added = await world.call("POST", `/pages/${page}/blocks`, {
+      actor: OWNER,
+      body: { blocks: [{ type: "database", props: { databaseId, viewId } }] },
+    });
+    expect(added.status).toBe(201);
+    expect((await open(page)).schemaVersion).toBe(3);
+    const appended = await world.call("POST", `/pages/${page}/blocks`, {
+      actor: OWNER,
+      body: { blocks: [{ type: "paragraph", content: "after" }] },
+    });
+    expect(appended.status).toBe(201);
+    const blocks = await world.call("GET", `/pages/${page}/blocks`);
+    expect(blocks.status).toBe(200);
+    const rows = blocks.body.data.blocks as Array<{ type: string; props: Record<string, unknown> }>;
+    expect(rows.filter((b) => b.type === "database")).toEqual([expect.objectContaining({ props: expect.objectContaining({ databaseId, viewId }) })]);
+    expect(rows.some((b) => b.type === "paragraph")).toBe(true);
+    // A version-2 app would delete the block: it may not save.
+    const { tab } = await open(page);
+    tab.type(0, "x");
+    expect((await save(tab, page, 2)).status).toBe(409);
   });
 
   it("rises to the writer's version and never goes down", async () => {

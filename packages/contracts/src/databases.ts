@@ -164,6 +164,24 @@ export interface QueryDatabaseResponse {
   total?: number;
 }
 
+/** One of the caller's open tasks, for Home (`GET …/my-tasks`, KD-11). */
+export interface MyTask {
+  /** The row's page id, `pg_…`. */
+  id: string;
+  title: string;
+  icon: string | null;
+  databaseId: string;
+  databaseTitle: string;
+  /** The row's value of its database's first date property. */
+  due: DateValue | null;
+  /** The row's status option, when its database has a status property and the row a value. */
+  status: { name: string; color: OptionColor; group: StatusGroup } | null;
+}
+
+export interface MyTasksResponse {
+  tasks: MyTask[];
+}
+
 /** Errors this resource adds to the baseline's. */
 export const DATABASE_ERROR_CODES = {
   /** 422 — a value that is not of its property's type, or names an unknown option. `details.property`. */

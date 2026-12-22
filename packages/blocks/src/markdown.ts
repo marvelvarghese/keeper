@@ -497,6 +497,22 @@ function renderSingleBlock(
       break;
     }
 
+    case "database": {
+      // KD-10: an inline database is a link to its database page.
+      const databaseId = typeof props.databaseId === "string" ? props.databaseId : "";
+      if (databaseId.length > 0) {
+        const link: Link = {
+          type: "link",
+          url: `${PAGE_URL_PREFIX}${databaseId}`,
+          children: [{ type: "text", value: lookupPageTitle(databaseId, options.pageTitles) }],
+        };
+        parts.push(serializeMdast({ type: "paragraph", children: [link] }));
+      } else {
+        parts.push(`<!-- keeper:block type=database -->`);
+      }
+      break;
+    }
+
     case "bookmark": {
       const url = typeof props.url === "string" ? props.url : "";
       if (url.length > 0) {

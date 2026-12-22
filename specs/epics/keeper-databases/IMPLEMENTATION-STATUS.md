@@ -7,8 +7,8 @@ the code departed from `design.md`.
 |---|---|---|
 | KD1 — the database resource | KD-1 to KD-4 merged | #119, #120, #121, #122 |
 | KD2 — the table view | done: KD-5, KD-6 merged | #123, #124 |
-| KD3 — board, list, calendar and the row page | KD-7 merged; KD-8 (calendar) in review | #125 |
-| KD4 — inline databases, My tasks and agents | | |
+| KD3 — board, list, calendar and the row page | done: KD-7, KD-8, KD-9 merged | #125, #126, #127 |
+| KD4 — inline databases, My tasks and agents | KD-10 (first deploy), KD-11 merged; KD-10 slash item, KD-12 (MCP tools) in review | #129, #130 |
 
 ## KD-1 — as built
 
@@ -126,6 +126,85 @@ the code departed from `design.md`.
   day makes a row on that date.
 - The grid and bar logic is `lib/database-calendar.ts`, tested in jest.
 
+## KD-9 — as built
+
+- Clicking a row in any view (the table's Open, a card, a list line, a
+  calendar bar) opens the peek (`components/databases/row-peek.tsx`): from
+  the right, half the width on a wide screen and all of it on a phone, with
+  the row's title, its properties as label/value rows that edit in place,
+  then its body in the page editor. Escape or × closes it; the expand
+  button opens the row's own page.
+- The address carries `?peek=pg_…`, so a peek survives a reload and can be
+  shared.
+- A row's own page shows the same properties between its title and its
+  body.
+- A property edited in the peek changes the open view at once: the peek and
+  the views share one cache.
+
+## KD-10 — as built
+
+- The block: `DATABASE_BLOCK_CONFIG` in `@saas/blocks` (`type: "database"`,
+  `content: "none"`, props `databaseId`, `viewId`), registered by the app's
+  editor (`components/editor/schema.tsx`, which renders the inline database)
+  and by the server schema pages-worker's `doc/editor.ts` builds. The schema
+  is version 3 (fixture `schema-shape-v3.json`); a page that holds one needs
+  version 3, so an app of version 2 may read it but not save it.
+- It projects as a `kp_blocks` row of type `database` with its props; an
+  append beside it leaves it (tested). Markdown, and so MCP's `get_page`,
+  writes it as a link to the database page.
+- The inline database (`components/databases/inline-database.tsx`): its
+  title links to the database page, then the view bar and the view, the
+  table ten rows at a time with "Load more"; a row opens on its own page.
+  Deleting the block keeps the database, a child page of the host page.
+- **Shipped in two deploys** (KD-D): this one puts the block in both
+  schemas with "Database – inline" off (`INLINE_DATABASE_IN_SLASH_MENU`);
+  the next turns it on.
+
+## KD-11 — as built
+
+- `GET /my-tasks` (`apps/pages-worker/src/handlers/my-tasks.ts`): one
+  statement from `kp_row_people (org_id, user_id)`: the caller's rows, not
+  trashed, in databases not trashed, not in a Complete status (when the
+  database has a status property) and not checked (its first checkbox, when
+  it has no status), ordered by the database's first date property, then
+  last edited, 50 at most. Each with its database's title, its due date and
+  its status option. A member only; an agent gets 404.
+- Home (`components/home/home-tasks.tsx`) lists them under Recent pages:
+  status dot, title, database name in faint text, due date on the right
+  ("Today", "Tomorrow", "Dec 30"), overdue in the late colour. With no
+  tasks the section is absent. A task opens its database with the row in
+  the peek.
+- **Not checked on stage yet:** a row moved to Complete leaving My tasks
+  (tested against the routes; the browser check needs a signed-in session).
+
+## KD-12 — as built
+
+- Five MCP tools (`apps/mcp-worker/src/database-tools.ts`): `get_database`
+  (properties with types and options, views, row count) and
+  `query_database` (a Markdown table with row ids, 50 rows a call, by filter
+  and sorts or a view) for every connection; `create_row` (values and an
+  optional Markdown body), `update_row` and `add_property` for write
+  connections only.
+- Values and filters name properties and options by name or id, in any case
+  (`database-values.ts`); an option that does not exist is refused, never
+  created; dates are ISO only; files and computed properties are not
+  written. Names, titles and values come back inside a `<keeper-database>`
+  envelope, escaped like the others.
+- The manifest test pins the 24 tools' names and schemas; a read connection
+  is refused the three writes (tested).
+- An independent review found that pages-worker refused every POST from a
+  read connection, the query included; now `POST …/databases/{id}/query` is
+  allowed to read connections (it only reads; the handler checks read access
+  and scope). Fixed with it: errors that name properties and options come
+  inside the envelope with their names cleaned; a bare condition is a group
+  of one; groups nest two deep as the query allows; table cells escape
+  backslashes and control characters; a status option's group follows its
+  name ("Done" finishes); a row whose body fails is reported, not retried
+  into a second row.
+- **Not checked on a deployed environment yet:** "what is overdue in Tasks"
+  and "add a task due Friday" from Claude on stage. Parity rows 22–27 say
+  built, with the stage check pending.
+
 ## Departures from the design
 
 - **KD-1: no CHECK on `kp_db_properties.type` or `kp_db_views.type`**, though
@@ -160,4 +239,12 @@ the code departed from `design.md`.
 - **KD-8: a month asks for rows that start in its days**: a row that began
   in an earlier month and runs into this one shows only in the month it
   starts in.
+- **KD-9: a row not in a view already read is found by its title** (the
+  query has no filter by id), up to 100 rows of the same title.
+- **KD-9: the peek has no comments**; the row's own page has them.
+- **KD-10: the block's config lives in `@saas/blocks`**, not
+  `packages/contracts/src/blocks/`: since KB-1 that package is the one
+  declaration both editors are built and checked from.
+- **KD-11: My tasks sits under Recent pages**, Home's name for Recently
+  visited since KP-10.
 - **KD-1: migration 360**, the next free number in tens.

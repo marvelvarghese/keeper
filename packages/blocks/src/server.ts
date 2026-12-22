@@ -8,6 +8,7 @@ import {
   BOOKMARK_BLOCK_CONFIG,
   CALLOUT_BLOCK_CONFIG,
   CODE_BLOCK_DEFAULT_LANGUAGE,
+  DATABASE_BLOCK_CONFIG,
   MENTION_INLINE_CONFIG,
   PAGE_LINK_INLINE_CONFIG,
   assertKeeperSchema,
@@ -27,6 +28,10 @@ const bookmarkServerSpec = createBlockSpec(BOOKMARK_BLOCK_CONFIG, {
   render: stubRender,
 });
 
+const databaseServerSpec = createBlockSpec(DATABASE_BLOCK_CONFIG, {
+  render: stubRender,
+});
+
 const pageLinkServerSpec = createInlineContentSpec(PAGE_LINK_INLINE_CONFIG, {
   render: stubRender,
 });
@@ -39,6 +44,7 @@ const mentionServerSpec = createInlineContentSpec(MENTION_INLINE_CONFIG, {
 const customBlockSpecs = {
   callout: calloutServerSpec(),
   bookmark: bookmarkServerSpec(),
+  database: databaseServerSpec(),
 } satisfies Record<KeeperCustomBlockType, unknown>;
 
 const customInlineSpecs = {
