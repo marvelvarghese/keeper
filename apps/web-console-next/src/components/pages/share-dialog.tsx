@@ -14,7 +14,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Copy, KeyRound, Link2, UsersRound } from "lucide-react";
 import type { PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
-import { WorkspaceSquare } from "@/components/app/workspace-switcher";
+import { WorkspaceSquare } from "@/components/app/workspace-square";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,

@@ -11,14 +11,22 @@ import { useSession, readStoredToken } from "@/lib/session";
 import { createClient, wrap } from "@/lib/api";
 import { appName } from "@/lib/app-config";
 import { CODE_LENGTH, normalizeCode, signInErrorMessage } from "@/lib/auth-errors";
-import { stashReturnTo } from "@/lib/local-state";
+import { readAtProvider, stashAttempt, stashReturnTo, writeAtProvider } from "@/lib/local-state";
 import { isEmail } from "@/lib/members";
 import { signInIntentFor } from "@/lib/redirect";
 import { resolveLanding } from "@/lib/resolve-landing";
-import { LOGIN_PATH, OAUTH_CALLBACK_PATH, SIGNUP_PATH } from "@/lib/routes";
+import { LOGIN_PATH, SIGNUP_PATH } from "@/lib/routes";
+import { callbackAddress, newAttempt } from "@/lib/sign-in-attempt";
 import { FieldError } from "./centered";
 import { AuthShell } from "./auth-shell";
 import { PROVIDER_ICONS } from "./provider-icons";
+
+/** Where a sign-in that leaves now comes back to, which only this tab can then use. */
+function leave(): string {
+  const attempt = newAttempt();
+  stashAttempt(attempt);
+  return callbackAddress(window.location.origin, attempt);
+}
 
 interface Challenge {
   id: string;
@@ -35,7 +43,8 @@ interface Challenge {
  */
 export function LoginScreen({ mode = "login" }: { mode?: "login" | "signup" }) {
   const router = useRouter();
-  const next = useSearchParams().get("next");
+  const query = useSearchParams();
+  const next = query.get("next");
   const { client, target, setToken } = useSession();
   // Somebody headed for an invitation is signing in to join that workspace:
   // the API is told, so a first sign-in does not also make them their own.
@@ -77,7 +86,7 @@ export function LoginScreen({ mode = "login" }: { mode?: "login" | "signup" }) {
     stashReturnTo(next);
     window.location.href = client.auth.oauthStartUrl(
       providerId,
-      `${window.location.origin}${OAUTH_CALLBACK_PATH}`,
+      leave(),
       intent,
     );
   };
@@ -144,7 +153,15 @@ export function LoginScreen({ mode = "login" }: { mode?: "login" | "signup" }) {
               </div>
             </div>
           ) : null}
-          <EmailStep email={email} onEmailChange={setEmail} onChallenge={setChallenge} />
+          <EmailStep
+            email={email}
+            next={next}
+            intent={intent}
+            // KT-6: back from an identity provider that failed, by "Use an email code instead".
+            codeOnly={query.get("with") === "code"}
+            onEmailChange={setEmail}
+            onChallenge={setChallenge}
+          />
         </>
       )}
     </AuthShell>
@@ -153,18 +170,56 @@ export function LoginScreen({ mode = "login" }: { mode?: "login" | "signup" }) {
 
 function EmailStep({
   email,
+  next,
+  intent,
+  codeOnly,
   onEmailChange,
   onChallenge,
 }: {
   email: string;
+  next: string | null;
+  intent: "invite" | undefined;
+  codeOnly: boolean;
   onEmailChange: (value: string) => void;
   onChallenge: (challenge: Challenge) => void;
 }) {
   const { client } = useSession();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // The provider's name, while the browser is on its way there.
+  const [leavingFor, setLeavingFor] = React.useState<string | null>(null);
+  // Sent to a provider before and never back from it: it may be down, and a
+  // code is another way in where the workspace allows one.
+  const [stuck, setStuck] = React.useState(false);
+  React.useEffect(() => setStuck(readAtProvider()), []);
 
-  const submit = async (e: React.FormEvent) => {
+  // Back from the provider's page with the browser's Back: the page may come
+  // out of its cache exactly as it was left.
+  React.useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      setLeavingFor(null);
+      setBusy(false);
+      setStuck(readAtProvider());
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
+  /** True once the browser is on its way to the email's identity provider. */
+  const leaveForProvider = async (address: string): Promise<boolean> => {
+    const r = await wrap(() =>
+      client.auth.ssoStart({ email: address, returnTo: leave(), ...(intent ? { intent } : {}) }),
+    );
+    if (!r.ok || !r.data.sso) return false;
+    stashReturnTo(next);
+    writeAtProvider(true);
+    setLeavingFor(r.data.name);
+    window.location.href = r.data.redirectUrl;
+    return true;
+  };
+
+  const submit = async (e: React.FormEvent, withCode = codeOnly) => {
     e.preventDefault();
     const address = email.trim();
     if (!isEmail(address)) {
@@ -173,7 +228,11 @@ function EmailStep({
     }
     setBusy(true);
     setError(null);
+    // KT-6: this email's workspace may have an identity provider. When that
+    // cannot be asked, a code is tried: the API refuses one where it must.
+    if (!withCode && (await leaveForProvider(address))) return;
     const r = await wrap(() => client.auth.loginStart({ email: address }));
+    if (withCode && !r.ok && r.error.code === "sso_required" && (await leaveForProvider(address))) return;
     setBusy(false);
     if (!r.ok) {
       setError(signInErrorMessage(r.error, "email"));
@@ -187,7 +246,7 @@ function EmailStep({
   };
 
   return (
-    <form onSubmit={submit} noValidate>
+    <form onSubmit={(e) => void submit(e)} noValidate>
       <Label htmlFor="email">Email</Label>
       <Input
         id="email"
@@ -209,8 +268,13 @@ function EmailStep({
       />
       <FieldError id="email-error">{error}</FieldError>
       <Button type="submit" className="mt-3 w-full" loading={busy}>
-        Continue
+        {leavingFor ? `Continuing with ${leavingFor}` : "Continue"}
       </Button>
+      {stuck && !codeOnly && !leavingFor ? (
+        <Button variant="quiet" className="mt-2 w-full" disabled={busy} onClick={(e) => void submit(e, true)}>
+          Use an email code instead
+        </Button>
+      ) : null}
     </form>
   );
 }

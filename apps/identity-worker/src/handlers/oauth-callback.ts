@@ -1,7 +1,7 @@
 import type { Env } from "../env.js";
 import type { IdentityRepository } from "@saas/db/identity";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createIdentityRepository } from "@saas/db/identity";
+import { createIdentityRepository, createSsoRepository, type SsoRepository } from "@saas/db/identity";
 import { createAuthService } from "../services/auth.js";
 import { errorResponse } from "../http.js";
 import { extractRequestContext } from "../request-context.js";
@@ -15,12 +15,15 @@ import {
 import { getConfiguredProvider, type OAuthProvider } from "../oauth/providers.js";
 import { verifyState } from "../oauth/state.js";
 import { ensureFirstWorkspace } from "../first-workspace.js";
+import { ssoRequired } from "../sso/membership.js";
 
 const CALLBACK_RE = /^\/v1\/auth\/oauth\/([^/]+)\/callback$/;
 
 export interface HandleOAuthCallbackDeps {
   /** Injectable repository for unit tests (production path builds from the D1 binding). */
   repo?: IdentityRepository;
+  /** KT-6: what the email's domain says. Read from the database unless `repo` is injected without it. */
+  sso?: SsoRepository;
   /** Injectable provider override for unit tests (avoids real provider HTTP). */
   provider?: OAuthProvider;
 }
@@ -117,7 +120,8 @@ export async function handleOAuthCallback(
   try {
     const repo = deps?.repo ?? createIdentityRepository(executor!);
     const ctx = extractRequestContext(request, requestId);
-    const auth = createAuthService({ repo, now: () => new Date(), ctx });
+    const sso = deps?.sso ?? (executor ? createSsoRepository(executor) : null);
+    const auth = createAuthService({ repo, now: () => new Date(), ctx, ...(sso ? { permit: async (email: string) => !(await ssoRequired(sso, email)) } : {}) });
     const result = await auth.loginWithOAuth({
       provider: providerId,
       subject: identity.subject,
@@ -130,7 +134,9 @@ export async function handleOAuthCallback(
       const reason =
         result.error === "email_required" || result.error === "email_unverified"
           ? result.error
-          : "server_error";
+          : result.error === "email_not_permitted"
+            ? "sso_required"
+            : "server_error";
       return redirectToConsole(state.r, `error=${reason}`);
     }
 
@@ -139,7 +145,7 @@ export async function handleOAuthCallback(
     // under SOLO_MODE). Best-effort, and no requests when both are off. A
     // sign-in that began from an invitation link (the signed state says so)
     // skips the FIRST_WORKSPACE step only.
-    await ensureFirstWorkspace(env, requestId, result.user, state.i ?? null);
+    await ensureFirstWorkspace(env, requestId, result.user, state.i ?? null, sso);
 
     const fragment =
       `token=${encodeURIComponent(result.token)}` +
