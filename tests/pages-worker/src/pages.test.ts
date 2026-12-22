@@ -666,20 +666,28 @@ describe("authorization by role", () => {
     expect(world.database.count("kp_pages")).toBe(0);
   });
 
-  it("asks policy-worker for the action each route needs", async () => {
+  // KS-4: the routes ask the one access function, which asks policy-worker
+  // once per request for the caller's workspace level (the four page actions
+  // that rank it), then decides the page by its grants and restrictions.
+  it("asks policy-worker for the caller's workspace level, once per request", async () => {
     const page = await createPage({ title: "P" });
-    world.policy.calls.length = 0;
-    await world.call("GET", `/pages/${page}`);
-    await world.call("PATCH", `/pages/${page}`, { body: { title: "Q" } });
-    await world.call("DELETE", `/pages/${page}`);
-    await world.call("POST", `/pages/${page}/restore`);
-    await world.call("DELETE", `/pages/${page}`);
-    await world.call("DELETE", `/pages/${page}?permanent=1`);
-    const asked = (world.policy.calls as Array<{ action: string; resource: { kind: string; orgId: string } }>).map(
-      (call) => call.action,
-    );
-    expect(asked).toEqual(["page.read", "page.update", "page.delete", "page.delete", "page.delete", "page.purge"]);
-    const first = world.policy.calls[0] as { resource: { kind: string }; subject: { type: string; id: string } };
+    const levelActions = ["page.purge", "page.update", "page.comment", "page.read"];
+    const requests: Array<[string, string, unknown?]> = [
+      ["GET", `/pages/${page}`],
+      ["PATCH", `/pages/${page}`, { title: "Q" }],
+      ["DELETE", `/pages/${page}`],
+      ["POST", `/pages/${page}/restore`],
+      ["DELETE", `/pages/${page}`],
+      ["DELETE", `/pages/${page}?permanent=1`],
+    ];
+    for (const [method, path, body] of requests) {
+      world.policy.calls.length = 0;
+      const res = await world.call(method, path, body === undefined ? {} : { body });
+      expect(res.status).toBeLessThan(300);
+      const asked = (world.policy.calls as Array<{ action: string }>).map((c) => c.action);
+      expect([...asked].sort()).toEqual([...levelActions].sort());
+    }
+    const first = world.policy.calls[0] as { resource: { kind: string; orgId: string }; subject: { type: string; id: string } };
     expect(first.resource.kind).toBe("page");
     expect(first.subject).toEqual({ type: "user", id: OWNER.subjectId });
   });

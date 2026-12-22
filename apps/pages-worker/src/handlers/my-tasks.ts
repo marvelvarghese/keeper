@@ -18,6 +18,7 @@ import {
   type PropertyConfig,
 } from "@saas/contracts/databases";
 import { isAllowed, requireBindings } from "../authz.js";
+import { filterReadable } from "../access.js";
 import { errorResponse, successResponse } from "../http.js";
 import { pagePublicId, parseOrgPublicId } from "../ids.js";
 import { unavailable, withDatabase, type RouteContext } from "./shared.js";
@@ -90,7 +91,9 @@ export async function handleMyTasks(ctx: Omit<RouteContext, "orgId">, orgPublic:
   return withDatabase(bindings.db, requestId, async (_repo, executor) => {
     try {
       const result = await executor.execute<Record<string, unknown>>(MY_TASKS_SQL, [orgId, actor.subjectId, COMPLETE_FROM, MY_TASKS_MAX]);
-      const body: MyTasksResponse = { tasks: result.rows.map(toTask) };
+      // KS-4: only rows the caller may open (a database restricted since).
+      const rows = await filterReadable(bindings, actor, orgId, result.rows, (r) => String(r.id), requestId);
+      const body: MyTasksResponse = { tasks: rows.map(toTask) };
       return successResponse(body, requestId);
     } catch {
       return unavailable(requestId);

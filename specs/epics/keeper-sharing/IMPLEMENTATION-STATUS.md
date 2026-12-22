@@ -5,8 +5,8 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KS1 — full-text search and backlinks | KS-1, KS-2 merged; KS-3 (app and MCP) in review | #128, #132 |
-| KS2 — one access function | | |
+| KS1 — full-text search and backlinks | done: KS-1, KS-2, KS-3 merged (stage check pending) | #128, #132, #134 |
+| KS2 — one access function | KS-4 (the function) in review | |
 | KS3 — share, restrict and guests | | |
 | KS4 — publish to web | | |
 
@@ -70,10 +70,72 @@ the code departed from `design.md`.
 - **Not checked on stage yet:** a word typed a moment ago found by cmd-K
   (needs a signed-in browser).
 
+## KS-4 — as built
+
+- Migration `380_pages_sharing`: `kp_page_grants` (role CHECK view, comment,
+  edit, full; unique per page and principal), `kp_page_restrictions`,
+  `kp_public_links`.
+- `apps/pages-worker/src/access.ts`: `resolveAccess` walks every page's
+  chain in one statement (the ids as one JSON parameter) and decides in
+  `decideAccess`, tested as a table (inherit, restrict, nested restrict,
+  workspace grant capped by the member's level, guest by email, removed
+  member, unknown role). The workspace level comes from the policy engine,
+  asked once per request: purge → full, update → edit, comment → comment,
+  read → view.
+- `isAllowed` sends every page action through it: on a page, the caller's
+  level there; with no page, their workspace level. So every existing route
+  goes through the one function without a rewrite of each.
+- The tree, title search, All pages, favourites, recents, trash, search,
+  backlinks and My tasks are filtered through it; a breadcrumb stops below the
+  nearest ancestor the caller cannot open.
+- `tests/pages-worker/src/access.test.ts` reads the router's page handler
+  tables and fails unless each table and method is called on a restricted
+  page and answers 404 to members it was not shared with.
+- **The independent review (required before merge) found three high
+  findings, all fixed with tests that failed before:**
+  - Creating under a parent checked only the workspace level. It now needs
+    edit on the parent.
+  - A move checked only the page. It now needs edit where the page lands
+    and readable anchors. Crossing a restriction (into or out of one) needs
+    full on the page.
+  - Trash, restore and purge took whole subtrees after checking only their
+    root. Now every page they would touch must be reachable (edit, or full
+    to purge), else 409.
+- **Medium and low findings, also fixed:**
+  - a chain cut by the 64-level walk fails closed instead of falling back
+    to the workspace rule;
+  - the inbox leaves out items on pages the member can no longer open;
+  - writing a row's values decides access before saying anything about the
+    row;
+  - a cover file must belong to a page the caller can open;
+  - email grants match only people, never an API key acting with its
+    creator's email;
+  - moderating others' comments stays with workspace owners and admins.
+  - Lists stay gated on membership, so a guest sees no lists until KS-7
+    gives them theirs.
+- **A second reviewer verified the fixes** and found one more gap, now fixed
+  with a test that failed before: restoring a page whose place is gone
+  brings it back at the top level. That needs the workspace level, plus full
+  on the page if it would leave a restriction.
+  - The subtree checks now select exactly the pages the repository's
+    statements take (trash walks every descendant, restore takes every row
+    trashed with the root).
+  - Restore names an enclosing trashed page only to a caller who can open it.
+  - Known and accepted: the inbox's unread count still counts items on pages
+    now hidden; a restricted page moved into a subtree between the check and
+    the write could be trashed with it (a two-statement window); a member
+    with edit but not full cannot move pages into or out of a restricted
+    area (the stated rule).
+- With no grants every existing test passes; no route writes a grant yet
+  (KS-7). One test changed: it pinned which policy action each route asked,
+  and every route now asks for the caller's workspace level (four actions,
+  once per request).
+
 ## Departures from the design
 
 - **KS-2: access is the workspace role and the agent's page tree** until
   KS-4's one function; results are checked page by page against the tree.
+- **KS-4: migration 380.**
 - **KS-1: migration 370**, the next free number in tens.
 - **KS-1: an inline database block counts as a link** to its database page,
   so the database lists the page that shows it among its backlinks.

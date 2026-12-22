@@ -8,6 +8,7 @@ import {
   trimBreadcrumbForAgent,
 } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
+import { atLeast, filterReadable, nearestRestriction, resolveAccess, subtreeAllowed } from "../access.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId, parseFilePublicId, parsePagePublicId } from "../ids.js";
@@ -131,7 +132,9 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
   }
   const parent: Uuid | null = parentId ?? null;
 
-  if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId))) return denied(requestId);
+  // KS-4 review: under a parent, edit on that parent (a restriction there
+  // decides, and a guest with edit there may); at the top, the workspace level.
+  if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId, parent ?? undefined))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
     if (actor.agent?.rootPageId) {
@@ -297,7 +300,7 @@ async function listLibrary(
     const last = rows[rows.length - 1];
     const cursor = listed.value.length > limit.value && last ? encodeKeyCursor(last.sortKey, last.id) : null;
     return Response.json(
-      { data: { pages: rows.map((p) => toPublicLibraryPage(p, confinedTo)) }, meta: { requestId, cursor } },
+      { data: { pages: (await filterReadable(bindings, actor, orgId, rows, (p) => p.id, requestId)).map((p) => toPublicLibraryPage(p, confinedTo)) }, meta: { requestId, cursor } },
       { status: 200, headers: { "content-type": "application/json" } },
     );
   });
@@ -348,7 +351,11 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
       if (!results.ok) return unavailable(requestId);
       return Response.json(
         {
-          data: { pages: results.value.map((p) => toPublicPage(p, actor.agent?.rootPageId)) },
+          data: {
+            pages: (await filterReadable(bindings, actor, orgId, results.value, (p) => p.id, requestId)).map((p) =>
+              toPublicPage(p, actor.agent?.rootPageId),
+            ),
+          },
           meta: { requestId, cursor: null },
         },
         { status: 200, headers: { "content-type": "application/json" } },
@@ -385,8 +392,10 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
 
     // The authorization round trip and the reads do not depend on each other;
     // the rows are simply discarded on a deny.
+    // KS-4: a parent's children need the parent readable, and each is kept
+    // only when the caller may open it.
     const [allowed, inScope, parentPage, children] = await Promise.all([
-      isAllowed(bindings, actor, orgId, "page.read", requestId),
+      isAllowed(bindings, actor, orgId, "page.read", requestId, parent ?? undefined),
       parent ? isPageAllowedForAgent(repo, orgId, actor, parent) : true,
       parent ? repo.getPage(orgId, parent) : null,
       repo.listChildren(orgId, parent, paging.value),
@@ -404,7 +413,11 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
       : null;
     return Response.json(
       {
-        data: { pages: children.value.items.map((p) => toPublicPage(p, actor.agent?.rootPageId)) },
+        data: {
+          pages: (await filterReadable(bindings, actor, orgId, children.value.items, (p) => p.id, requestId)).map((p) =>
+            toPublicPage(p, actor.agent?.rootPageId),
+          ),
+        },
         meta: { requestId, cursor },
       },
       { status: 200, headers: { "content-type": "application/json" } },
@@ -436,7 +449,15 @@ export async function handleGetPage(ctx: RouteContext, pageId: Uuid): Promise<Re
       await repo.touchRecent(orgId, actor.subjectId, pageId, new Date());
     }
 
-    const visibleCrumbs = trimBreadcrumbForAgent(actor, ancestors.value);
+    // KS-4: the breadcrumb stops below the nearest ancestor the caller cannot open.
+    const levels = await resolveAccess(bindings, actor, orgId, ancestors.value.map((c) => c.id), requestId);
+    const readable: typeof ancestors.value = [];
+    for (let i = ancestors.value.length - 1; i >= 0; i -= 1) {
+      const crumb = ancestors.value[i]!;
+      if (!atLeast(levels.get(crumb.id) ?? "none", "view")) break;
+      readable.unshift(crumb);
+    }
+    const visibleCrumbs = trimBreadcrumbForAgent(actor, readable);
     return successResponse(
       {
         page: toPublicPage(page.value, actor.agent?.rootPageId),
@@ -513,7 +534,11 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
           ? validationError(requestId, { cover: ["Cover file must exist in this workspace"] })
           : unavailable(requestId);
       }
-      if (!(await isPageAllowedForAgent(repo, orgId, actor, file.value.pageId as Uuid))) {
+      if (
+        !(await isPageAllowedForAgent(repo, orgId, actor, file.value.pageId as Uuid)) ||
+        // KS-4 review: a cover is a file of a page the caller may open.
+        !(await isAllowed(bindings, actor, orgId, "page.read", requestId, file.value.pageId as Uuid))
+      ) {
         return validationError(requestId, { cover: ["Cover file must exist in this workspace"] });
       }
     }
@@ -522,6 +547,24 @@ export async function handleUpdatePage(ctx: RouteContext, pageId: Uuid): Promise
       parentId !== undefined ? parentId : (current.value.parentId as Uuid | null);
     const moving = targetParent !== current.value.parentId;
     const repositioning = moving || afterId !== undefined || beforeId !== undefined;
+
+    // KS-4 review: a move needs edit on where it lands (the workspace level at
+    // the top), the anchor it lands beside readable, and full on the page when
+    // it crosses a restriction: leaving or entering one changes who can open it.
+    if (moving) {
+      if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId, targetParent ?? undefined))) return denied(requestId);
+      const [from, to] = await Promise.all([
+        nearestRestriction(bindings, orgId, current.value.parentId),
+        nearestRestriction(bindings, orgId, targetParent),
+      ]);
+      if (from === "unknown" || to === "unknown") return unavailable(requestId);
+      if (from !== to && !(await isAllowed(bindings, actor, orgId, "page.purge", requestId, pageId))) return denied(requestId);
+    }
+    for (const anchor of [afterId, beforeId]) {
+      if (anchor && anchor !== pageId && !(await isAllowed(bindings, actor, orgId, "page.read", requestId, anchor))) {
+        return validationError(requestId, { [anchor === afterId ? "afterId" : "beforeId"]: ["Must be another page under the target parent"] });
+      }
+    }
 
     if (repositioning && isRootPageOfAgent(actor, pageId)) {
       return denied(requestId);
@@ -645,6 +688,8 @@ async function trashPage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
     const current = await repo.getPage(orgId, pageId);
     if (!current.ok) return current.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (current.value.trashedAt) return pageInTrash(requestId, "The page is already in the trash");
+    // KS-4 review: the trash takes every live page under this one.
+    if (!(await subtreeAllowed(bindings, actor, orgId, pageId, "live", "edit", requestId))) return errorResponse("conflict", "Some pages inside this one are not yours to change", 409, requestId);
 
     const trashed = await repo.trashPage(orgId, pageId, new Date());
     if (!trashed.ok) {
@@ -687,6 +732,8 @@ async function purgePage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
     if (actor.agent?.rootPageId && current.value.trashedRoot !== pageId) {
       return denied(requestId);
     }
+    // KS-4 review: a purge deletes the trashed subtree for good: full on all of it.
+    if (!(await subtreeAllowed(bindings, actor, orgId, pageId, "trashed", "full", requestId))) return errorResponse("conflict", "Some pages inside this one are not yours to change", 409, requestId);
 
     const purged = await repo.purgePageWithFiles(orgId, pageId);
     if (!purged.ok) return purged.error.kind === "conflict" ? notInTrash() : unavailable(requestId);
@@ -739,6 +786,8 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
     if (isRootPageOfAgent(actor, pageId)) return denied(requestId);
     if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
     const notInTrash = () => errorResponse("conflict", "The page is not in the trash", 409, requestId);
+    // KS-4 review: a restore brings back every page trashed with this one.
+    if (!(await subtreeAllowed(bindings, actor, orgId, pageId, "trashedWith", "edit", requestId))) return errorResponse("conflict", "Some pages inside this one are not yours to change", 409, requestId);
 
     // Read, decide where the page comes back, write — and the write checks the
     // decision (see restorePage). If the parent was trashed or restored in
@@ -751,9 +800,13 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
       if (!current.value.trashedAt) return notInTrash();
       if (current.value.trashedRoot && current.value.trashedRoot !== pageId) {
         // It went to the trash as part of a larger subtree; that is what restores.
-        return pageInTrash(requestId, "The page was trashed with an enclosing page; restore that page", {
-          trashedRoot: pagePublicId(current.value.trashedRoot),
-        });
+        // KS-4 review: the enclosing page is named only to a caller who may open it.
+        const canSeeRoot = await isAllowed(bindings, actor, orgId, "page.read", requestId, current.value.trashedRoot as Uuid);
+        return pageInTrash(
+          requestId,
+          "The page was trashed with an enclosing page; restore that page",
+          canSeeRoot ? { trashedRoot: pagePublicId(current.value.trashedRoot) } : undefined,
+        );
       }
 
       // If the place it lived is gone or still in the trash, it comes back at
@@ -765,6 +818,16 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
         if (!parentPage.ok || parentPage.value.trashedAt) {
           // A confined agent cannot restore a page out to the workspace top level.
           if (actor.agent?.rootPageId) return denied(requestId);
+          // KS-4 review: coming back at the top is a move there: the workspace
+          // level to land, and full on the page if it leaves a restriction.
+          if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId))) {
+            return errorResponse("conflict", "Its place is gone and you cannot add pages at the top level", 409, requestId);
+          }
+          const above = await nearestRestriction(bindings, orgId, current.value.parentId);
+          if (above === "unknown") return unavailable(requestId);
+          if (above !== null && !(await isAllowed(bindings, actor, orgId, "page.purge", requestId, pageId))) {
+            return errorResponse("conflict", "Its place is gone and it would leave a restricted page; ask someone with full access", 409, requestId);
+          }
           const last = await repo.lastChildPosition(orgId, null);
           if (!last.ok) return unavailable(requestId);
           moveToTop = { position: keyAfter(last.value) };

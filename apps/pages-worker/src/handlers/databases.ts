@@ -610,6 +610,9 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
   if (body instanceof Response) return body;
   const bindings = requireBindings(ctx.env, ctx.requestId);
   if (bindings instanceof Response) return bindings;
+  // KS-4 review: who may edit the row is decided before anything about it is
+  // said, so its id answers the same 404 whether or not it exists.
+  if (!(await isAllowed(bindings, ctx.actor, ctx.orgId, "page.update", ctx.requestId, rowId))) return denied(ctx.requestId);
   const row = await createPagesRepository(createSqlExecutor(bindings.db)).getPage(ctx.orgId, rowId);
   if (!row.ok) return row.error.kind === "not_found" ? pageNotFound(ctx.requestId) : unavailable(ctx.requestId);
   if (row.value.kind !== "row" || !row.value.databaseId) return pageNotFound(ctx.requestId);
