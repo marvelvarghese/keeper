@@ -38,6 +38,7 @@ import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
 import { handleCheckFormula } from "./handlers/computed.js";
+import { handleAggregateDatabase } from "./handlers/aggregate.js";
 import { handleChangeRelations, handleGetRelations, handleReplaceRelations } from "./handlers/relations.js";
 import {
   handleCreateProperty,
@@ -240,6 +241,8 @@ const DATABASE_VIEWS: Partial<Record<Method, PageHandler>> = { GET: handleListVi
 const DATABASE_VIEW: Partial<Record<Method, PageBlockHandler>> = { PATCH: handleUpdateView, DELETE: handleDeleteView };
 const DATABASE_ROWS: Partial<Record<Method, PageHandler>> = { POST: handleCreateRow };
 const DATABASE_QUERY: Partial<Record<Method, PageHandler>> = { POST: handleQueryDatabase };
+// KA-4: grouped counts and sums, for agents and charts.
+const DATABASE_AGGREGATE: Partial<Record<Method, PageHandler>> = { POST: handleAggregateDatabase };
 const PAGE_VALUES: Partial<Record<Method, PageHandler>> = { PATCH: handleUpdateValues };
 // KA-2: a row's links for one relation property; the block id slot carries the property's public id.
 const PAGE_RELATIONS: Partial<Record<Method, PageBlockHandler>> = { GET: handleGetRelations, PUT: handleReplaceRelations, POST: handleChangeRelations };
@@ -340,6 +343,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
       if (second === "views") return { page: { handlers: DATABASE_VIEWS, publicId: first } };
       if (second === "rows") return { page: { handlers: DATABASE_ROWS, publicId: first } };
       if (second === "query") return { page: { handlers: DATABASE_QUERY, publicId: first } };
+      if (second === "aggregate") return { page: { handlers: DATABASE_AGGREGATE, publicId: first } };
       return null;
     }
     if (second === "properties") return { pageBlock: { handlers: DATABASE_PROPERTY, publicId: first, blockId: third } };

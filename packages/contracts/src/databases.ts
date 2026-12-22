@@ -289,6 +289,42 @@ export interface QueryDatabaseResponse {
   related?: Record<string, RelatedRow>;
 }
 
+/** `POST …/databases/{id}/aggregate` (KA-4 for agents, KA-6 for charts and footers). */
+export interface AggregateRequest {
+  /** A view's filter, or an explicit one. */
+  viewId?: string;
+  filter?: PropertyFilterGroup;
+  /** Group by a property (`prop_…`, or title, created_time, last_edited_time, created_by); none for one total. */
+  groupByPropertyId?: string | null;
+  /** For a date group: the bucket. Default month. */
+  dateUnit?: "day" | "week" | "month" | "year";
+  aggregate: { fn: AggregateFunction; propertyId?: string | null };
+  /** 1–50, default 50. */
+  limitGroups?: number;
+}
+
+export const AGGREGATE_FUNCTIONS = ["count", "sum", "average", "min", "max"] as const;
+export type AggregateFunction = (typeof AGGREGATE_FUNCTIONS)[number];
+
+export interface AggregateGroup {
+  /** The group's value as filters name it (an option id, a row id, a date bucket, text), or null for rows with none. */
+  key: string | null;
+  label: string;
+  /** The aggregate over the group's rows (null when nothing to aggregate). */
+  value: number | null;
+  /** Rows in the group. */
+  count: number;
+}
+
+export interface AggregateResponse {
+  groups: AggregateGroup[];
+  /** The aggregate over every matching row. */
+  total: number | null;
+  rowCount: number;
+  /** More groups exist than were returned. */
+  truncated: boolean;
+}
+
 /** One of the caller's open tasks, for Home (`GET …/my-tasks`, KD-11). */
 export interface MyTask {
   /** The row's page id, `pg_…`. */

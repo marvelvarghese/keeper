@@ -942,6 +942,20 @@ async function fillRelations(
 
 const QUERY_DEFAULT_LIMIT = 100;
 
+/** A database's properties as the query compiler knows them. */
+export function queryPropertiesOf(properties: readonly DbProperty[]): QueryProperty[] {
+  return properties.map((p) => {
+    const r = relationOf(p);
+    return {
+      id: p.id,
+      publicId: propertyPublicId(p.id),
+      type: p.type,
+      ...(r ? { relation: { forwardId: r.relation.forwardId, side: r.side } } : {}),
+      ...(p.type === "rollup" || p.type === "formula" ? { result: p.config.resultType ?? "text", volatile: p.config.volatile === true } : {}),
+    };
+  });
+}
+
 export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): Promise<Response> {
   const body = await readSmallJsonObject(ctx.request, ctx.requestId);
   if (body instanceof Response) return body;
@@ -974,16 +988,7 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
     } catch {
       // Best effort: the query still runs on the values stored.
     }
-    const queryProps: QueryProperty[] = properties.value.map((p) => {
-      const r = relationOf(p);
-      return {
-        id: p.id,
-        publicId: propertyPublicId(p.id),
-        type: p.type,
-        ...(r ? { relation: { forwardId: r.relation.forwardId, side: r.side } } : {}),
-        ...(p.type === "rollup" || p.type === "formula" ? { result: p.config.resultType ?? "text", volatile: p.config.volatile === true } : {}),
-      };
-    });
+    const queryProps = queryPropertiesOf(properties.value);
     let compiled: Compiled;
     try {
       compiled = compileQuery(filter, sorts, queryProps, 2);
