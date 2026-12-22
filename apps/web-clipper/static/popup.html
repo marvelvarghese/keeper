@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Keeper Web Clipper</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <p id="loading">Loading…</p>
+
+      <section id="connect" hidden>
+        <h1>Save pages to Keeper</h1>
+        <p>Connect once, then save an article or a selection as a page.</p>
+        <button id="connect-button" class="primary" type="button">Connect</button>
+      </section>
+
+      <form id="form" hidden>
+        <div id="workspace-field">
+          <label for="workspace">Workspace</label>
+          <select id="workspace"></select>
+        </div>
+        <div class="picker">
+          <label for="search">Save to</label>
+          <input id="search" type="text" role="combobox" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="places" placeholder="Find a page" />
+          <ul id="places" role="listbox" aria-label="Pages" hidden></ul>
+        </div>
+        <div>
+          <label for="title">Title</label>
+          <input id="title" type="text" maxlength="500" autocomplete="off" />
+        </div>
+        <div class="buttons">
+          <button id="save-page" class="primary" type="submit" disabled>Save page</button>
+          <button id="save-selection" type="button" disabled>Save selection</button>
+        </div>
+        <button id="disconnect" class="quiet" type="button">Disconnect</button>
+      </form>
+
+      <section id="saved" hidden>
+        <h1 id="saved-to"></h1>
+        <a id="open" class="primary" target="_blank" rel="noopener">Open</a>
+      </section>
+
+      <p id="message" role="status"></p>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
