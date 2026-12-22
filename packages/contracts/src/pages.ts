@@ -818,3 +818,28 @@ export interface SharedWithMeResponse {
     pages: Array<{ id: string; title: string; icon: string | null; role: AccessRole }>;
   }>;
 }
+
+/** `DELETE …/pages/{id}/grants/{grantId}`. */
+export interface DeleteGrantResponse {
+  grantId: string;
+  /** False when no such grant was left to remove. */
+  removed: boolean;
+}
+
+/** `PUT` and `DELETE …/pages/{id}/restriction`. */
+export interface PageRestrictionResponse {
+  pageId: string;
+  restricted: boolean;
+}
+
+/** `POST …/pages/{id}/access/reclaim` — an owner takes full on an orphaned restricted page. */
+export interface ReclaimPageResponse {
+  pageId: string;
+  reclaimed: true;
+}
+
+/** `DELETE …/guests/{email}` — every grant the guest held in the workspace. */
+export interface RemoveGuestResponse {
+  email: string;
+  removedGrants: number;
+}

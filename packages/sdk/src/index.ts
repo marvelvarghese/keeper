@@ -25,6 +25,7 @@ import { MeteringClient } from "./metering.js";
 import { NotificationsClient } from "./notifications.js";
 import { OrganizationsClient } from "./organizations.js";
 import { PagesClient } from "./pages.js";
+import { SharingClient } from "./sharing.js";
 import { ProjectsClient } from "./projects.js";
 import { SecurityEventsClient } from "./securityEvents.js";
 import { WebhooksClient } from "./webhooks.js";
@@ -46,6 +47,8 @@ export class Keeper {
   readonly auth: AuthClient;
   readonly integrations: IntegrationsClient;
   readonly pages: PagesClient;
+  /** KS-7: shared-with-me, a workspace's shared pages and its guests. */
+  readonly sharing: SharingClient;
   readonly agents: AgentsClient;
   readonly agentConnect: AgentConnectClient;
   readonly meetings: MeetingsClient;
@@ -71,6 +74,7 @@ export class Keeper {
     this.auth = new AuthClient(this.transport);
     this.integrations = new IntegrationsClient(this.transport);
     this.pages = new PagesClient(this.transport);
+    this.sharing = new SharingClient(this.transport);
     this.agents = new AgentsClient(this.transport);
     this.agentConnect = new AgentConnectClient(this.transport);
     this.meetings = new MeetingsClient(this.transport);
@@ -128,6 +132,7 @@ export {
   type SaveDocOptions,
   type UploadFileOptions,
 } from "./pages.js";
+export { SharingClient } from "./sharing.js";
 export { AgentConnectClient, AgentsClient } from "./agents.js";
 export {
   MeetingsClient,
@@ -388,6 +393,22 @@ export type {
   CreateAgentConnectionResponse,
   ListAgentConnectionsResponse,
   RevokeAgentConnectionResponse,
+  AccessRole,
+  AccessLevel,
+  GrantPrincipal,
+  PublicAccessEntry,
+  GetPageAccessResponse,
+  PutGrantRequest,
+  PutGrantResponse,
+  DeleteGrantResponse,
+  PageRestrictionResponse,
+  ReclaimPageResponse,
+  RestrictedPagesResponse,
+  SharedPagesResponse,
+  PublicGuest,
+  GuestsResponse,
+  RemoveGuestResponse,
+  SharedWithMeResponse,
 } from "@saas/contracts/pages";
 
 export {
@@ -403,6 +424,7 @@ export {
   AGENT_CONNECTION_ACCESS,
   AGENT_CONNECTION_VIA,
   AGENT_CONNECTION_NAME_MAX_LENGTH,
+  ACCESS_ROLES,
 } from "@saas/contracts/pages";
 
 export type {
