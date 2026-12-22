@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KU1 — the public API and webhooks | Built | #171, #173, #176 |
 | KU2 — database automations | Built | [KU-4](https://github.com/marvelvarghese/keeper/pull/178), [KU-5](https://github.com/marvelvarghese/keeper/pull/180) |
-| KU3 — integrations and the web clipper | KU-6 built; KU-7 next | [KU-6](https://github.com/marvelvarghese/keeper/pull/181) |
+| KU3 — integrations and the web clipper | KU-6 and KU-7 built; KU-8 next | [KU-6](https://github.com/marvelvarghese/keeper/pull/181), KU-7 |
 
 ## Departures from the design
 
@@ -192,8 +192,23 @@ connection releases its installation. The App
   requests one number at a time. Once shown, a title is seen by everyone who
   can open the row.
 - **KU-7, a pull request's first state sets off automations too** (pasting a
-  merged one "becomes merged"), except in an import, a copy of a template and
-  a URL an automation wrote.
+  merged one "becomes merged"), except in an import, a copy of a template, a
+  URL an automation wrote, and one GitHub said nothing of when it was pasted:
+  connecting GitHub must not set off an automation for every old row.
+- **KU-7, disconnecting GitHub takes the titles away.** integrations-worker says
+  when what the App can see changes (connected, suspended, removed, a
+  repository added or taken away) and the links are asked about again. The
+  last state is remembered, so only a real change sets something off later.
+  A link GitHub says nothing of is also asked about weekly.
+- **KU-7, GitHub's rate limit is kept to**: the workspace's links wait as long
+  as GitHub says, up to an hour. The look-up is the scheduler's last job.
+- **KU-7, an agent kept to one page looks nothing up**, for the same reason as a
+  guest. A workspace API key with Edit does, as a member would.
+- **KU-7, fewer than 32 calls between Workers in an alarm.** Cloudflare allows 32
+  a request, and one person's access takes five, so an automation from KU-4
+  that notified many people would have failed. The scheduler now counts them,
+  asks each question once, and goes on in its next alarm; a message to fifty
+  people takes a few alarms.
 - **KU-7, `checks` puts all check runs of the last commit together**: any
   failed or cancelled is a failure, then any unfinished is pending. The older
   commit statuses are not read.
