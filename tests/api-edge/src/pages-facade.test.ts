@@ -188,7 +188,7 @@ describe("isPagesRoute", () => {
   it.each([
     `${BASE}/pages/`,
     `${BASE}/pages/${PAGE}/`,
-    `${BASE}/pages/${PAGE}/versions`,
+    `${BASE}/pages/${PAGE}/versions/x/y`,
     `${BASE}/pages/${PAGE}/doc/history`,
     `${BASE}/pages/${PAGE}/blocks/blk_1`,
     `${BASE}/pages/${PAGE}/restore/now`,
@@ -832,7 +832,7 @@ describe("the edge entry dispatches pages routes", () => {
   });
 
   it.each([
-    `${BASE}/pages/${PAGE}/versions`,
+    `${BASE}/pages/${PAGE}/versions/x/y`,
     `${BASE}/pages/${PAGE}/doc/history`,
     `${BASE}/trash/${PAGE}`,
     `${BASE}/favorites/${PAGE}/pin`,
@@ -953,5 +953,16 @@ describe("PAGES_WORKER binding", () => {
 
   it("dev, which never deploys, binds no services at all", () => {
     expect(config.env.dev?.services).toBeUndefined();
+  });
+});
+
+// KC-4: a page's history goes to pages-worker unchanged.
+describe("history routes (KC-4)", () => {
+  const base = "/v1/organizations/org_0123456789abcdef0123456789abcdef/pages/pg_abcdef0123456789abcdef0123456789";
+  it("are pages routes", () => {
+    expect(isPagesRoute(`${base}/versions`)).toBe(true);
+    expect(isPagesRoute(`${base}/versions/ver_0123456789abcdef0123456789abcdef`)).toBe(true);
+    expect(isPagesRoute(`${base}/versions/ver_0123456789abcdef0123456789abcdef/restore`)).toBe(true);
+    expect(isPagesRoute(`${base}/versions/ver_x/restore/x`)).toBe(false);
   });
 });

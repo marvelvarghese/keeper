@@ -1014,14 +1014,20 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       }
     },
 
-    async listPageVersions(orgId, pageId, limit): Promise<PagesResult<PageVersionSummary[]>> {
+    async listPageVersions(orgId, pageId, limit, before): Promise<PagesResult<PageVersionSummary[]>> {
       try {
+        const params: unknown[] = [orgId, pageId, Math.max(1, Math.floor(limit))];
+        let older = "";
+        if (before) {
+          params.push(before.createdAt, before.id);
+          older = "AND (created_at < $4 OR (created_at = $4 AND id < $5))";
+        }
         const result = await executor.execute<Row>(
           `SELECT id, actor, actor_type, reason, via, created_at FROM kp_page_versions
-           WHERE org_id = $1 AND page_id = $2
+           WHERE org_id = $1 AND page_id = $2 ${older}
            ORDER BY created_at DESC, id DESC
            LIMIT $3`,
-          [orgId, pageId, Math.max(1, Math.floor(limit))],
+          params,
         );
         return {
           ok: true,
@@ -1036,6 +1042,32 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         };
       } catch {
         return internal("Failed to list page versions");
+      }
+    },
+
+    async getPageVersion(orgId, pageId, versionId) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT id, actor, actor_type, reason, via, created_at, state_b64 FROM kp_page_versions
+           WHERE org_id = $1 AND page_id = $2 AND id = $3`,
+          [orgId, pageId, versionId],
+        );
+        const row = result.rows[0];
+        if (!row) return { ok: false, error: { kind: "not_found" } };
+        return {
+          ok: true,
+          value: {
+            id: String(row.id),
+            actor: String(row.actor),
+            actorType: String(row.actor_type),
+            reason: String(row.reason),
+            via: row.via != null ? String(row.via) : null,
+            createdAt: new Date(String(row.created_at)),
+            stateB64: String(row.state_b64),
+          },
+        };
+      } catch {
+        return internal("Failed to read page version");
       }
     },
 

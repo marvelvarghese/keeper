@@ -376,7 +376,22 @@ export interface PagesRepository {
    */
   saveDoc(input: SaveDocInput): Promise<PagesResult<{ seq: number }>>;
   /** A page's versions, newest first, without their documents. */
-  listPageVersions(orgId: Uuid, pageId: Uuid, limit: number): Promise<PagesResult<PageVersionSummary[]>>;
+  /**
+   * Versions newest first. KC-4: `before` pages the list: only versions older
+   * than that (created at, id) pair.
+   */
+  listPageVersions(
+    orgId: Uuid,
+    pageId: Uuid,
+    limit: number,
+    before?: { createdAt: string; id: string },
+  ): Promise<PagesResult<PageVersionSummary[]>>;
+  /** KC-4: one version with its stored state; not_found when it is not this page's. */
+  getPageVersion(
+    orgId: Uuid,
+    pageId: Uuid,
+    versionId: Uuid,
+  ): Promise<PagesResult<PageVersionSummary & { stateB64: string }>>;
   /** The block projection in document order, with the `seq` it was built from. */
   listBlocks(orgId: Uuid, pageId: Uuid): Promise<PagesResult<{ blocks: BlockRow[]; seq: number }>>;
 

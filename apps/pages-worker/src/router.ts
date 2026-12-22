@@ -32,6 +32,7 @@ import {
   handleUpdateBlock,
   handleGetAccess,
 } from "./handlers/doc.js";
+import { handleGetVersion, handleListVersions, handleRestoreVersion } from "./handlers/versions.js";
 import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
@@ -200,6 +201,10 @@ const PAGE_BLOCK: Partial<Record<Method, PageBlockHandler>> = {
 };
 const PAGE_SEED: Partial<Record<Method, PageHandler>> = { POST: handleSeedDoc };
 const PAGE_ACCESS: Partial<Record<Method, PageHandler>> = { GET: handleGetAccess };
+const PAGE_VERSIONS: Partial<Record<Method, PageHandler>> = { GET: handleListVersions };
+// KC-4: a version, and its restore; the block id slot carries the version's public id.
+const PAGE_VERSION: Partial<Record<Method, PageBlockHandler>> = { GET: handleGetVersion };
+const PAGE_VERSION_RESTORE: Partial<Record<Method, PageBlockHandler>> = { POST: handleRestoreVersion };
 const PAGE_FILES: Partial<Record<Method, PageHandler>> = { POST: handleUploadFile };
 const FILE: Partial<Record<Method, FileHandler>> = { GET: handleGetFile };
 const LINK_PREVIEWS: Partial<Record<Method, CollectionHandler>> = { POST: handleLinkPreview };
@@ -235,6 +240,13 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (first === undefined) return { collection: PAGES };
     if (second === undefined) return { page: { handlers: PAGE, publicId: first } };
     if (third !== undefined) {
+      if (second === "versions") {
+        if (more.length === 0) return { pageBlock: { handlers: PAGE_VERSION, publicId: first, blockId: third } };
+        if (more.length === 1 && more[0] === "restore") {
+          return { pageBlock: { handlers: PAGE_VERSION_RESTORE, publicId: first, blockId: third } };
+        }
+        return null;
+      }
       if (more.length > 0) return null;
       if (second === "blocks") {
         let blockId: string;
@@ -253,6 +265,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "blocks") return { page: { handlers: PAGE_BLOCKS, publicId: first } };
     if (second === "seed") return { page: { handlers: PAGE_SEED, publicId: first } };
     if (second === "access") return { page: { handlers: PAGE_ACCESS, publicId: first } };
+    if (second === "versions") return { page: { handlers: PAGE_VERSIONS, publicId: first } };
     if (second === "files") return { page: { handlers: PAGE_FILES, publicId: first } };
     return null;
   }

@@ -23,6 +23,9 @@ All under `/v1/organizations/{org}`, in the `{ data, meta }` envelope.
 | `DELETE /pages/{id}?permanent=1` | Delete a trashed page and its subtree for good | `page.purge` |
 | `GET /pages/{id}/doc` | The Yjs document (`state`, base64) and its `seq` | `page.read` |
 | `POST /pages/{id}/doc` | Merge a Yjs update; returns the new `seq` and what the caller lacks. KC-2: every merge that changed the document and did not carry `x-keeper-origin: room` (this route, the block routes) is posted to sync-worker's `/internal/rooms/{org}/{page}/apply`, fire and forget, naming the writer (a person, or an agent connection with its name) | `page.update` |
+| `GET /pages/{id}/versions?cursor=&limit=` | KC-4: the page's versions, newest first (50 a page, at most 100), `{ versions: [{ id, actor, actorType, reason, via, createdAt }], nextCursor }` | `page.read` |
+| `GET /pages/{id}/versions/{ver}` | KC-4: `{ version, state }`, the version's Yjs document as base64; 404 `version_not_found` for another page's | `page.read` |
+| `POST /pages/{id}/versions/{ver}/restore` | KC-4: make the page that version's content, written on copies with the editor's minimal-change write and merged with reason `restore`, which always writes a version and keeps the state just before it (so a restore can be undone); reaches the live room like any write. `{ seq, versionId }` (null when nothing changed); 409 `page_in_trash` | `page.update` |
 | `GET /pages/{id}/access` | KC-2: `{ read: true, write }` for the actor — write is `page.update`, a write agent connection, and the page not in the trash; 404 when the actor may not read it. sync-worker's ticket asks it | `page.read` (and `page.update` for `write`) |
 | `GET /pages/{id}/blocks` | The block projection, in document order | `page.read` |
 | `GET /trash` | Trashed roots, newest first; cursor-paged | `page.read` |

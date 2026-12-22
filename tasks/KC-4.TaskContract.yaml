@@ -15,6 +15,7 @@ spec:
     - default/keeper/api-edge-tests
     - default/keeper/sdk
     - tasks/KC-4.TaskContract.yaml
+    - specs/epics/keeper-collab/**
   doneWhen:
     - GET versions lists newest first, 50 a page by cursor, with actor, actor type and reason; GET versions/{ver} returns its state
     - restore builds the update on copies, merges it with reason restore, and keeps the state before it as a version

@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KC1 — the live room | KC-1 merged (sync-worker, the PageRoom Durable Object); KC-2 in review (tickets, the edge passage, the broadcast) | #108 |
-| KC2 — history | | |
+| KC2 — history | KC-4 in review (list, read, restore through the edge and the SDK) | |
 | KC3 — comments and mentions | | |
 | KC4 — inbox, email and agent tools | | |
 
@@ -59,6 +59,19 @@ The reviewer's unconfirmed note (could an agent token get a write ticket?) does
 not apply: agent tokens (`kpa_…`) are resolved by mcp-worker through
 pages-worker, never by identity-worker, so the edge's `resolveActor` refuses
 them.
+
+## KC-4 — as built
+
+- pages-worker `GET …/versions`, `GET …/versions/{ver}`, `POST
+  …/versions/{ver}/restore` (`src/handlers/versions.ts`); `restoreVersion` in
+  `doc/merge.ts`; `MergeOptions.versionReason: "restore"`. The repository's
+  `listPageVersions` takes a `(created_at, id)` cursor; `getPageVersion` is new.
+- api-edge forwards the three routes (family `pages`); SDK
+  `pages.listVersions`, `getVersion`, `restoreVersion`; contracts
+  `PublicPageVersion` and the three responses, error `version_not_found`.
+- The state kept before a restore is stored with reason `autosave` and the
+  actor who last wrote the page (the agent rule's before-state), and is
+  skipped when it equals the newest version.
 
 ## Departures from the design
 

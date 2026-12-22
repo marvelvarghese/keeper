@@ -47,7 +47,7 @@ function docTooLarge(requestId: string): Response {
   );
 }
 
-function mergeErrorResponse(
+export function mergeErrorResponse(
   error: MergeErrorCode,
   requestId: string,
   details: Record<string, unknown> = {},

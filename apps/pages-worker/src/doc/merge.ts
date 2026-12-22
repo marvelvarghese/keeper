@@ -131,6 +131,12 @@ export interface MergeOptions {
    * doc routes use it to push the change to the page's live room.
    */
   onApplied?: ((change: Uint8Array) => void) | undefined;
+  /**
+   * KC-4: `restore` makes the merge always write a version with that reason,
+   * and keep the state just before it as a version too (the agent rule), so a
+   * restore can itself be undone.
+   */
+  versionReason?: "restore" | undefined;
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -259,7 +265,8 @@ export async function mergeUpdate(
     const effectiveType = isAgentConnection ? "agent" : input.actor.subjectType;
     let version: SaveDocVersionInput | null = null;
     if (!options.skipVersion) {
-      if (isAgentConnection || via !== undefined) {
+      const restore = options.versionReason === "restore";
+      if (isAgentConnection || via !== undefined || restore) {
         const beforeVersion =
           stored.value.stateB64 !== null
             ? {
@@ -272,7 +279,7 @@ export async function mergeUpdate(
             : undefined;
         version = {
           id: crypto.randomUUID() as Uuid,
-          reason: "agent",
+          reason: restore ? "restore" : "agent",
           keep,
           ...(beforeVersion ? { beforeVersion } : {}),
           ...(via !== undefined ? { via } : {}),
@@ -916,4 +923,60 @@ export async function deleteBlock(
   );
   if (!merged.ok) return merged;
   return { ok: true, value: { seq: merged.value.seq } };
+}
+
+/**
+ * KC-4 (keeper-collab design §4): make the page that version's content.
+ *
+ * Built on throwaway copies: the version's blocks are read from a copy of its
+ * state, and written into a copy of the current document with the editor's
+ * minimal-change write, so blocks that did not change keep their identity
+ * (and an open room or tab merges the result without churn). The difference
+ * is merged like any other write, with reason `restore`: the merge always
+ * writes a restore version and keeps the state just before it, so a restore
+ * can be undone by restoring that one. A restore to what the page already
+ * holds changes nothing and writes no version.
+ */
+export async function restoreVersion(
+  db: SqlExecutor,
+  input: { orgId: Uuid; pageId: Uuid; versionState: Uint8Array; actor: MergeActor },
+  options: MergeOptions = {},
+): Promise<MergeResult<{ seq: number; versionId: string | null }>> {
+  let editor: DocEditor;
+  try {
+    editor = await getEditor();
+  } catch {
+    return { ok: false, error: "internal" };
+  }
+  let blocks: unknown[];
+  try {
+    const version = new Y.Doc();
+    Y.applyUpdate(version, input.versionState);
+    blocks = editor.yXmlFragmentToBlocks(version.getXmlFragment(PAGE_DOC_FRAGMENT));
+  } catch {
+    return { ok: false, error: "internal" };
+  }
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const loaded = await loadDoc(db, input, options);
+    if (!loaded.ok) return loaded;
+    if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
+    const current = new Y.Doc();
+    Y.applyUpdate(current, loaded.value.state);
+    const baseline = Y.encodeStateVector(current);
+    try {
+      editor.blocksToYXmlFragment(blocks, current.getXmlFragment(PAGE_DOC_FRAGMENT));
+    } catch {
+      return { ok: false, error: "internal" };
+    }
+    const update = Y.encodeStateAsUpdate(current, baseline);
+    const merged = await mergeUpdate(
+      db,
+      { orgId: input.orgId, pageId: input.pageId, update, actor: input.actor },
+      { ...options, versionReason: "restore", expectedSeq: loaded.value.seq },
+    );
+    if (merged.ok) return { ok: true, value: { seq: merged.value.seq, versionId: merged.value.versionId } };
+    if (merged.error !== "conflict") return merged;
+  }
+  return { ok: false, error: "conflict" };
 }
