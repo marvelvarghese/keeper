@@ -236,7 +236,7 @@ the code departed from `design.md`.
   list filters a confined connection's page of meetings with the pages
   repository's `isPageInSubtree` — at most 50 per page (an agent's list is
   capped at 50), so a page may hold fewer than `limit`; the cursor advances
-  over every meeting.
+  over every meeting. (Superseded by KG-31: pages-worker confines the list.)
 - **KG-9 — agents reach five routes only.** List, get, transcript,
   enhance-runs and `POST …/enhance`; create, stop and audio answer 404 to any
   agent, whatever its access. `enhance_meeting` takes no template yet
@@ -757,7 +757,14 @@ the code departed from `design.md`.
 - **Not search's rule** (a page of nothing ends the search): the list is in
   time order, so a member with a page of hidden recent meetings would have lost
   every older one.
-- **Known limit**: behind some 2,000 hidden meetings in a row the list ends.
+- **Known limits**: a request looks at some 6,000 meetings (ids only). When that
+  runs out, a short page still gets a cursor, so nothing is lost but the page
+  hints that others exist; behind 6,000 hidden meetings in a row the list ends.
+  While pages-worker is down, 503 against an empty list tells whether a page
+  whose id is known holds a meeting.
+- **Reviewed** by a fresh reviewer: no leak of a title or an id, no wider access
+  for agents. Its one real finding, open meetings lost at `limit=100` when few of
+  thousands are open, is fixed with a test, and the rounds read ids only.
 - **Tests**: `tests/meetings-worker/src/list-access.test.ts`, against the real
   pages-worker router, for a member and for a read-only agent acting for them;
   the same walk with and without hidden meetings answers the same.

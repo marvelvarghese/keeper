@@ -216,9 +216,11 @@ actor, about the page.
   open, reading further when some are hidden, and `nextCursor` is the last
   meeting *shown*, given only when another one they can open follows. A short
   page or a cursor therefore never says that hidden meetings exist. At most
-  three rounds are read (the page, then 1,000 twice), because one request may
-  make 32 Worker calls; behind some 2,000 hidden meetings in a row the list
-  ends.
+  three rounds are looked at (the page, then 3,000 twice, ids only), because
+  one request may make 32 Worker calls. When they run out, a page with
+  meetings in it still gets a cursor, the last one shown, so nothing older is
+  lost; that short page is the one hint left. Behind some 6,000 hidden
+  meetings in a row the list ends.
 
 ## Nothing half-made
 

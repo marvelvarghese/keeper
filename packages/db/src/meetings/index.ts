@@ -6,6 +6,7 @@ export type {
   ListMeetingsParams,
   MeetingsPage,
   MeetingsRepository,
+  MeetingRef,
   MeetingsResult,
   MeetingsRepositoryError,
   AudioChunk,

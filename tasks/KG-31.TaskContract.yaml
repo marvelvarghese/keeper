@@ -9,6 +9,8 @@ spec:
     - "default/keeper/meetings-worker-tests"
     - "default/keeper/pages-worker"
     - "default/keeper/pages-worker-tests"
+    - "default/keeper/db"
+    - "default/keeper/mcp-worker"
     - "docs/keeper/STATE.md"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
     - "specs/epics/keeper-meetings/epic.yaml"
@@ -19,4 +21,5 @@ spec:
     - "a walk of the list by cursor answers the same whether hidden meetings exist or not"
     - "a read-only agent connection lists meetings against the real pages-worker"
     - "every form of the list answers 503, not an empty list, when pages-worker fails"
+    - "a walk of thousands of meetings of which few are open loses none of them"
   gates: []

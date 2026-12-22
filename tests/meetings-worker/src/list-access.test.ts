@@ -167,21 +167,49 @@ it("keeps a confined agent to its tree and to what its member can open", async (
   expect(titles(await list(agentOf(OWNER, root.pageId)))).toEqual(["Inside, closed", "Inside", "Root"]);
 });
 
-it("finds what is open behind many hidden meetings, well under the 32 Worker calls a request may make", async () => {
-  await meeting("Old and open");
-  const secret = await meeting("Secret");
+/** `count` meetings newer than every other, `open` saying which the builder can open. */
+async function many(count: number, open: (i: number) => boolean): Promise<void> {
+  const [shown, secret] = [await meeting("Bulk, open"), await meeting("Bulk, hidden")];
   restrict(secret.pageId);
   const db = world.database.db;
-  const row = db.prepare("SELECT * FROM kg_meetings WHERE id = ?").get(uuidOf(secret.id)) as Record<string, string | number | null>;
-  const page = db.prepare("SELECT * FROM kp_pages WHERE id = ?").get(uuidOf(secret.pageId)) as Record<string, string | number | null>;
-  const insert = (table: string, values: Record<string, string | number | null>) =>
-    db.prepare(`INSERT INTO ${table} (${Object.keys(values).join(", ")}) VALUES (${Object.keys(values).map(() => "?").join(", ")})`).run(...Object.values(values));
-  for (let i = 0; i < 1200; i++) {
+  type Values = Record<string, string | number | null>;
+  const rowOf = (table: string, id: string) => db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(uuidOf(id)) as Values;
+  const row = rowOf("kg_meetings", secret.id);
+  const page = rowOf("kp_pages", secret.pageId);
+  const insert = (table: string, columns: Values) => {
+    const statement = db.prepare(`INSERT INTO ${table} (${Object.keys(columns).join(", ")}) VALUES (${Object.keys(columns).map(() => "?").join(", ")})`);
+    return (values: Values) => statement.run(...Object.values({ ...columns, ...values }));
+  };
+  const [addPage, addMeeting] = [insert("kp_pages", page), insert("kg_meetings", row)];
+  db.exec("BEGIN");
+  for (let i = 0; i < count; i++) {
     const pageId = crypto.randomUUID();
-    insert("kp_pages", { ...page, id: pageId, parent_id: uuidOf(secret.pageId), position: `b${i}` });
-    insert("kg_meetings", { ...row, id: crypto.randomUUID(), page_id: pageId, created_at: new Date(Date.UTC(2026, 11, 2, 0, 0, i)).toISOString() });
+    addPage({ id: pageId, parent_id: uuidOf(open(i) ? shown.pageId : secret.pageId), position: `b${i}` });
+    addMeeting({ id: crypto.randomUUID(), page_id: pageId, created_at: new Date(Date.UTC(2026, 11, 2, 0, 0, i)).toISOString() });
   }
+  db.exec("COMMIT");
+}
+
+it("finds what is open behind thousands of hidden meetings, well under the 32 Worker calls a request may make", async () => {
+  await meeting("Old and open");
+  await many(5000, () => false);
   calls = 0;
-  expect(titles(await list(member(BUILDER)))).toEqual(["Old and open"]);
+  const found = await list(member(BUILDER));
+  expect([titles(found), found.nextCursor]).toEqual([["Bulk, open", "Old and open"], null]);
   expect(calls).toBeLessThanOrEqual(21);
+});
+
+it("loses no open meeting when the rounds run out: the cursor is still the last one shown", async () => {
+  await many(9000, (i) => i % 90 === 0);
+  const ids: string[] = [];
+  let cursor: string | null = null;
+  let requests = 0;
+  do {
+    const page: ListMeetingsResponse = await list(member(BUILDER), `?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    ids.push(...page.meetings.map((m) => m.id));
+    cursor = page.nextCursor;
+    if (cursor) expect(JSON.parse(atob(cursor)).i).toBe(uuidOf(page.meetings.at(-1)!.id));
+    requests += 1;
+  } while (cursor);
+  expect([ids.length, new Set(ids).size, requests]).toEqual([101, 101, 2]);
 });

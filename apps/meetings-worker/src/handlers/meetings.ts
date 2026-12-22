@@ -5,10 +5,10 @@ import {
   type GetMeetingResponse,
   type ListMeetingsResponse,
 } from "@saas/contracts/meetings";
-import type { CreatePageRequest } from "@saas/contracts/pages";
+import { READABLE_PAGES_MAX, type CreatePageRequest } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createMeetingsRepository, type Meeting, type MeetingsRepository, type MeetingsResult } from "@saas/db/meetings";
+import { createMeetingsRepository, type Meeting, type MeetingRef, type MeetingsRepository, type MeetingsResult } from "@saas/db/meetings";
 import { agentListLimit } from "../agent.js";
 import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
@@ -332,13 +332,11 @@ function parseWindow(
 }
 
 /**
- * How many more meetings are read, round by round, when too few of the first
- * ones are open to the caller. A round costs up to six of the 32 Worker calls
- * a request may make, so there are three at most. When some 2,000 newer
- * meetings in a row are hidden, the list ends at them rather than hand out a
- * cursor that says they are there.
+ * How many more meetings are looked at, round by round, when too few of the
+ * first ones are open to the caller. A round costs up to six of the 32 Worker
+ * calls a request may make, so there are three at most.
  */
-const LIST_FILL_SIZES = [1000, 1000];
+const LIST_FILL_SIZES = [READABLE_PAGES_MAX, READABLE_PAGES_MAX];
 
 export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
@@ -358,7 +356,7 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
   // Those whose page the caller can open: for an agent, what its member can
   // open, inside the connection's root page. Null when pages-worker could not
   // say, which answers 503: an empty list would read as "there are none".
-  const visible = (meetings: Meeting[]): Promise<Meeting[] | null> =>
+  const visible = <T extends { pageId: string }>(meetings: T[]): Promise<T[] | null> =>
     filterReadable(bindings.pages, ctx.orgPublicId, meetings, pagePublicId, actor, requestId);
   const answer = (meetings: Meeting[], nextCursor: string | null): Response =>
     successResponse({ meetings: meetings.map((m) => toPublicMeeting(m, actor.subjectId)), nextCursor } satisfies ListMeetingsResponse, requestId);
@@ -399,22 +397,29 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     // KG-31: a page is filled with meetings the caller can open, and its
     // cursor is the last of them, given only when another follows. So neither
     // a short page nor a cursor (it holds a meeting's id and time) says that
-    // hidden meetings exist.
+    // hidden meetings exist. Only when the rounds run out on thousands of
+    // meetings is a short page given with a cursor: better that than to lose
+    // the older ones the caller can open.
     const limit = agentListLimit(actor, params.value.limit);
-    const kept: Meeting[] = [];
+    const kept: MeetingRef[] = [];
     let cursor = params.value.cursor;
+    let more = true;
     for (const size of [limit + 1, ...LIST_FILL_SIZES]) {
-      const listed = await repo.listMeetings(orgId, { ...window.value, limit: size, cursor });
+      const listed = await repo.listMeetingRefs(orgId, { ...window.value, limit: size, cursor });
       if (!listed.ok) return unavailable(requestId);
       const items = await visible(listed.value.items);
       if (!items) return unavailable(requestId);
       kept.push(...items);
-      cursor = listed.value.nextCursor;
-      if (kept.length > limit || !cursor) break;
+      more = listed.value.more;
+      if (kept.length > limit || !more) break;
+      const read = listed.value.items.at(-1)!;
+      cursor = { at: read.createdAt.toISOString(), id: read.id };
     }
-    const meetings = kept.slice(0, limit);
-    const last = meetings.at(-1);
-    return answer(meetings, last && kept.length > limit ? encodeTimeCursor(last.createdAt.toISOString(), last.id) : null);
+    const shown = kept.slice(0, limit);
+    const last = shown.at(-1);
+    const meetings = await repo.listMeetingsByIds(orgId, shown.map((m) => m.id));
+    if (!meetings.ok) return unavailable(requestId);
+    return answer(meetings.value, last && (kept.length > limit || more) ? encodeTimeCursor(last.createdAt.toISOString(), last.id) : null);
   });
 }
 
