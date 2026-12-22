@@ -17,6 +17,11 @@ spec:
     - default/keeper/sdk
     - default/keeper/notifications-worker
     - default/keeper/notifications-worker-tests
+    - default/keeper/mcp-worker
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - docs/api/**
+    - specs/epics/keeper-automation/**
     - tasks/KU-4.TaskContract.yaml
   doneWhen:
     - kp_automations and kp_automation_runs are migrated, and runs are inserted in the same executeBatch as the row change

@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KU1 — the public API and webhooks | Built | #171, #173, #176 |
-| KU2 — database automations | KU-4 built; KU-5 next | KU-4 (PR) |
+| KU2 — database automations | KU-4 built; KU-5 next | [KU-4](https://github.com/marvelvarghese/keeper/pull/178) |
 | KU3 — integrations and the web clipper | | |
 
 ## Departures from the design
