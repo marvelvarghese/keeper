@@ -853,3 +853,45 @@ export interface RemoveGuestResponse {
   email: string;
   removedGrants: number;
 }
+
+// ── KS-9: publish to web ─────────────────────────────────────────────────
+
+/** `PUT …/pages/{id}/public-link`. */
+export interface PutPublicLinkRequest {
+  /** Allow search engines (default false: every public page says noindex). */
+  indexable?: boolean;
+}
+
+/** `GET`/`PUT …/pages/{id}/public-link`: the page's link, or null when it is not published. */
+export interface PublicLinkResponse {
+  publicLink: { slug: string; indexable: boolean; createdAt: string } | null;
+}
+
+/** `DELETE …/pages/{id}/public-link`. */
+export interface DeletePublicLinkResponse {
+  removed: boolean;
+}
+
+/** A page of a published tree, as a visitor sees it. */
+export interface PublicTreePage {
+  id: string;
+  title: string;
+  icon: string | null;
+}
+
+/**
+ * `GET /v1/public/pages/{slug}` and `…/{slug}/{pageId}`: no session. Only
+ * what a visitor may see: never an org id, an actor, a member's name, a
+ * comment or a page outside the published tree.
+ */
+export interface PublicPageResponse {
+  slug: string;
+  page: PublicTreePage & { cover: string | null };
+  /** Escaped HTML from `blocksToHtml`. */
+  html: string;
+  /** Live, unrestricted sub-pages. */
+  children: PublicTreePage[];
+  /** From the published page down to this page's parent. */
+  breadcrumb: PublicTreePage[];
+  indexable: boolean;
+}

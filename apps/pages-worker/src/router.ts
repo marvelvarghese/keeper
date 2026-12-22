@@ -53,6 +53,7 @@ import {
   handleRemoveGuest,
   handleSharedWithMe,
 } from "./handlers/sharing.js";
+import { handleDeletePublicLink, handleGetPublicLink, handlePublicPage, handlePutPublicLink } from "./handlers/public-pages.js";
 import {
   handleCreateProperty,
   handleCreateRow,
@@ -253,6 +254,8 @@ const PAGE_GRANTS: Partial<Record<Method, PageHandler>> = { PUT: handlePutGrant 
 const PAGE_GRANT: Partial<Record<Method, PageBlockHandler>> = { DELETE: handleDeleteGrant };
 const PAGE_RESTRICTION: Partial<Record<Method, PageHandler>> = { PUT: handlePutRestriction, DELETE: handleDeleteRestriction };
 const PAGE_RECLAIM: Partial<Record<Method, PageHandler>> = { POST: handleReclaim };
+// KS-9: publish to the web.
+const PAGE_PUBLIC_LINK: Partial<Record<Method, PageHandler>> = { GET: handleGetPublicLink, PUT: handlePutPublicLink, DELETE: handleDeletePublicLink };
 const SHARED: Partial<Record<Method, CollectionHandler>> = { GET: handleListShared };
 const GUESTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListGuests };
 const RESTRICTED_PAGES: Partial<Record<Method, CollectionHandler>> = { GET: handleListRestrictedPages };
@@ -365,6 +368,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "grants") return { page: { handlers: PAGE_GRANTS, publicId: first } };
     if (second === "restriction") return { page: { handlers: PAGE_RESTRICTION, publicId: first } };
     if (second === "export") return { page: { handlers: PAGE_EXPORT, publicId: first } };
+    if (second === "public-link") return { page: { handlers: PAGE_PUBLIC_LINK, publicId: first } };
     if (second === "versions") return { page: { handlers: PAGE_VERSIONS, publicId: first } };
     if (second === "comments") return { page: { handlers: PAGE_COMMENTS, publicId: first } };
     if (second === "values") return { page: { handlers: PAGE_VALUES, publicId: first } };
@@ -437,6 +441,8 @@ function match(resource: string, rest: string | undefined): Matched | null {
   return null;
 }
 
+const PUBLIC_PAGE_PREFIX = "/v1/public/pages/";
+
 export async function route(request: Request, env: Env, execution?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const requestId = resolveRequestId(request);
@@ -472,6 +478,12 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       // An agent has no inbox: a request through a connection reads as not found.
       if (request.headers.get("x-agent-connection-id")) return errorResponse("not_found", "Not found", 404, requestId);
       return await handleInbox({ request, env, requestId, actor, execution }, inboxMatch[1]!, inboxMatch[2] ?? "");
+    }
+
+    // KS-9: a published page, for anyone: no session, and no actor header is read.
+    if (url.pathname.startsWith(PUBLIC_PAGE_PREFIX)) {
+      if (request.method !== "GET") return methodNotAllowed(requestId);
+      return await handlePublicPage(env, requestId, url.pathname.slice(PUBLIC_PAGE_PREFIX.length));
     }
 
     // KS-7: what was shared with the caller, across workspaces (a guest's way in).

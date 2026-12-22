@@ -83,3 +83,24 @@ describe("client.sharing (KS-7)", () => {
     expect(call(2)).toMatchObject({ path: "/v1/organizations/org_1/guests/g%2B1%40example.com", method: "DELETE" });
   });
 });
+
+describe("publish to web (KS-9)", () => {
+  it("publicLink, publish and unpublish", async () => {
+    const { k, call } = client({ publicLink: null });
+    await k.pages.publicLink("org_1", "pg_1");
+    await k.pages.publish("org_1", "pg_1", { indexable: true });
+    await k.pages.unpublish("org_1", "pg_1");
+    expect(call(0)).toMatchObject({ path: "/v1/organizations/org_1/pages/pg_1/public-link", method: "GET" });
+    expect(call(1)).toEqual({ path: "/v1/organizations/org_1/pages/pg_1/public-link", method: "PUT", body: { indexable: true } });
+    expect(call(2)).toMatchObject({ path: "/v1/organizations/org_1/pages/pg_1/public-link", method: "DELETE" });
+  });
+
+  it("publicPages.get sends no credential", async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ data: { slug: "s" }, meta: { requestId: "r", cursor: null } }));
+    const k = new Keeper({ baseUrl: "https://api.example.com", auth: { kind: "bearer", token: "sps_ses_test" }, fetch: fetchImpl as unknown as typeof fetch });
+    await k.publicPages.get("Abc123", "pg_2");
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(new URL(url).pathname).toBe("/v1/public/pages/Abc123/pg_2");
+    expect(new Headers(init?.headers).get("authorization")).toBeNull();
+  });
+});

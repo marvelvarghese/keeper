@@ -154,7 +154,10 @@ export type PageEventType =
   // KA-7: forms.
   | "database.form.published"
   | "database.form.unpublished"
-  | "database.row.created";
+  | "database.row.created"
+  // KS-9: published to the web, and taken down.
+  | "page.published"
+  | "page.unpublished";
 
 /**
  * Append a page event and its audit entry (one atomic batch inside the events

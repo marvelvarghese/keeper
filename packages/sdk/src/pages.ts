@@ -1,4 +1,6 @@
 import type {
+  DeletePublicLinkResponse,
+  PublicLinkResponse,
   AccessRole,
   DeleteGrantResponse,
   GetPageAccessResponse,
@@ -485,6 +487,24 @@ export class PagesClient {
   /** KS-7: let the page inherit access from above again. */
   unrestrict(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PageRestrictionResponse> {
     return this.transport.request<PageRestrictionResponse>({ method: "DELETE", path: `${pagePath(orgId, pageId)}/restriction` }, opts);
+  }
+
+  /** KS-9: the page's public link, or `publicLink: null` when it is not published. */
+  publicLink(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PublicLinkResponse> {
+    return this.transport.request<PublicLinkResponse>({ method: "GET", path: `${pagePath(orgId, pageId)}/public-link` }, opts);
+  }
+
+  /**
+   * KS-9: publish the page to the web (full access), or change whether search
+   * engines may index it. The slug stays the same once made.
+   */
+  publish(orgId: string, pageId: string, options: { indexable?: boolean } = {}, opts: RequestOptions = {}): Promise<PublicLinkResponse> {
+    return this.transport.request<PublicLinkResponse>({ method: "PUT", path: `${pagePath(orgId, pageId)}/public-link`, body: options }, opts);
+  }
+
+  /** KS-9: take the page off the web. */
+  unpublish(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<DeletePublicLinkResponse> {
+    return this.transport.request<DeletePublicLinkResponse>({ method: "DELETE", path: `${pagePath(orgId, pageId)}/public-link` }, opts);
   }
 
   /** KS-7: an owner takes full access to a restricted page no one holds full on. */

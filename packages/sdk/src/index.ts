@@ -28,6 +28,7 @@ import { PagesClient } from "./pages.js";
 import { SharingClient } from "./sharing.js";
 import { ImportsClient } from "./imports.js";
 import { TemplatesClient } from "./templates.js";
+import { PublicPagesClient } from "./public-pages.js";
 import { ProjectsClient } from "./projects.js";
 import { SecurityEventsClient } from "./securityEvents.js";
 import { WebhooksClient } from "./webhooks.js";
@@ -51,6 +52,8 @@ export class Keeper {
   readonly pages: PagesClient;
   /** KS-7: shared-with-me, a workspace's shared pages and its guests. */
   readonly sharing: SharingClient;
+  /** KS-9: published pages, with no credential. */
+  readonly publicPages: PublicPagesClient;
   readonly agents: AgentsClient;
   readonly agentConnect: AgentConnectClient;
   readonly meetings: MeetingsClient;
@@ -81,6 +84,7 @@ export class Keeper {
     this.integrations = new IntegrationsClient(this.transport);
     this.pages = new PagesClient(this.transport);
     this.sharing = new SharingClient(this.transport);
+    this.publicPages = new PublicPagesClient(this.transport);
     this.agents = new AgentsClient(this.transport);
     this.agentConnect = new AgentConnectClient(this.transport);
     this.meetings = new MeetingsClient(this.transport);
@@ -159,6 +163,7 @@ export {
   type UploadFileOptions,
 } from "./pages.js";
 export { SharingClient } from "./sharing.js";
+export { PublicPagesClient } from "./public-pages.js";
 export { AgentConnectClient, AgentsClient } from "./agents.js";
 export {
   MeetingsClient,
@@ -435,6 +440,11 @@ export type {
   GuestsResponse,
   RemoveGuestResponse,
   SharedWithMeResponse,
+  PutPublicLinkRequest,
+  PublicLinkResponse,
+  DeletePublicLinkResponse,
+  PublicTreePage,
+  PublicPageResponse,
 } from "@saas/contracts/pages";
 
 export {
