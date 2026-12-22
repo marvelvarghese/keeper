@@ -54,7 +54,7 @@ export const ACTION_LEVEL: Record<string, Level> = {
 /** At most this many pages are resolved by one call (one JSON parameter). */
 export const RESOLVE_MAX = 200;
 /** Chains are walked at most this deep. */
-const MAX_DEPTH = 64;
+export const MAX_DEPTH = 64;
 
 export interface WorkspaceAccess {
   /** The caller's level by the workspace rule; none for a non-member. */
@@ -101,6 +101,8 @@ export function workspaceAccess(bindings: PageRouteEnv, actor: ActorContext, org
 interface ChainRow {
   start_id: string;
   page_id: string;
+  /** The page's own parent: a chain whose deepest row still has one was cut by the depth limit. */
+  parent_id?: string | null;
   depth: number;
   restricted: string | null;
   principal: string | null;
@@ -116,7 +118,7 @@ WITH RECURSIVE chain(start_id, page_id, parent_id, depth) AS (
   SELECT c.start_id, p.id, p.parent_id, c.depth + 1
     FROM chain c JOIN kp_pages p ON p.org_id = $1 AND p.id = c.parent_id
    WHERE c.depth < ${MAX_DEPTH})
-SELECT c.start_id, c.page_id, c.depth, r.page_id AS restricted, g.principal, g.role
+SELECT c.start_id, c.page_id, c.parent_id, c.depth, r.page_id AS restricted, g.principal, g.role
   FROM chain c
   LEFT JOIN kp_page_restrictions r ON r.page_id = c.page_id AND r.org_id = $1
   LEFT JOIN kp_page_grants g ON g.page_id = c.page_id AND g.org_id = $1
@@ -133,7 +135,7 @@ function grantLevel(role: string | null): Level {
 export function decideAccess(
   rows: readonly ChainRow[],
   pageIds: readonly string[],
-  caller: { subjectId: string; email: string | null },
+  caller: { subjectId: string; email: string | null; isUser?: boolean },
   workspace: WorkspaceAccess,
 ): Map<string, Level> {
   const byStart = new Map<string, ChainRow[]>();
@@ -142,7 +144,9 @@ export function decideAccess(
     list.push(row);
     byStart.set(row.start_id, list);
   }
-  const email = caller.email ? `email:${caller.email.trim().toLowerCase()}` : null;
+  // KS-4 review: a guest grant is for a person signed in with that email, not
+  // an API key or a service acting with its creator's email.
+  const email = caller.email && caller.isUser !== false ? `email:${caller.email.trim().toLowerCase()}` : null;
   const out = new Map<string, Level>();
   for (const id of pageIds) {
     const chain = byStart.get(id);
@@ -163,7 +167,13 @@ export function decideAccess(
       }
       if (row.restricted && cutAt === null) cutAt = row.depth;
     }
-    if (cutAt === null) level = max(level, workspace.level);
+    // KS-4 review: a chain the depth limit cut never met its top, so a
+    // restriction may lie above it: fail closed rather than apply the
+    // workspace rule.
+    const deepest = chain[chain.length - 1]!;
+    const truncated = cutAt === null && deepest.depth >= MAX_DEPTH && deepest.parent_id != null;
+    if (truncated) level = "none";
+    else if (cutAt === null) level = max(level, workspace.level);
     out.set(id, level);
   }
   return out;
@@ -192,7 +202,7 @@ export async function resolveAccess(
       for (const id of slice) out.set(id, "none");
       continue;
     }
-    for (const [id, level] of decideAccess(rows, slice, { subjectId: actor.subjectId, email: actor.email ?? null }, workspace)) {
+    for (const [id, level] of decideAccess(rows, slice, { subjectId: actor.subjectId, email: actor.email ?? null, isUser: actor.subjectType === "user" }, workspace)) {
       out.set(id, level);
     }
   }
@@ -216,4 +226,73 @@ export async function filterReadable<T>(
 ): Promise<T[]> {
   const levels = await resolveAccess(bindings, actor, orgId, items.map(pageIdOf), requestId);
   return items.filter((item) => atLeast(levels.get(pageIdOf(item)) ?? "none", minimum));
+}
+
+/**
+ * KS-4 review: the nearest restricted page at or above `pageId` (null for the
+ * top level, or when none is). A move that changes it changes who can open
+ * the page, so it needs full access.
+ */
+export async function nearestRestriction(bindings: PageRouteEnv, orgId: Uuid, pageId: string | null): Promise<string | null | "unknown"> {
+  if (pageId === null) return null;
+  try {
+    const rows = (
+      await createSqlExecutor(bindings.db).execute<Record<string, unknown>>(
+        `WITH RECURSIVE chain(page_id, parent_id, depth) AS (
+           SELECT id, parent_id, 0 FROM kp_pages WHERE org_id = $1 AND id = $2
+           UNION ALL
+           SELECT p.id, p.parent_id, c.depth + 1 FROM chain c JOIN kp_pages p ON p.org_id = $1 AND p.id = c.parent_id
+            WHERE c.depth < ${MAX_DEPTH})
+         SELECT c.page_id FROM chain c JOIN kp_page_restrictions r ON r.page_id = c.page_id AND r.org_id = $1
+          ORDER BY c.depth LIMIT 1`,
+        [orgId, pageId],
+      )
+    ).rows;
+    return rows[0] ? String(rows[0].page_id) : null;
+  } catch {
+    return "unknown";
+  }
+}
+
+/** At most this many pages under one page are checked; a deeper tree is refused rather than half-checked. */
+export const SUBTREE_MAX = 5000;
+
+/**
+ * KS-4 review: true when the caller holds at least `minimum` on every page an
+ * operation on `rootId`'s subtree would touch — `live` descendants (trash),
+ * those `trashedWith` it (restore), or its `trashed` subtree (purge). The
+ * repository's statements take the whole subtree, restricted pages included,
+ * so a page the caller cannot reach refuses the operation.
+ */
+export async function subtreeAllowed(
+  bindings: PageRouteEnv,
+  actor: ActorContext,
+  orgId: Uuid,
+  rootId: Uuid,
+  mode: "live" | "trashed" | "trashedWith",
+  minimum: Level,
+  requestId: string,
+): Promise<boolean> {
+  const filter =
+    mode === "live" ? "p.trashed_at IS NULL" : mode === "trashed" ? "p.trashed_at IS NOT NULL" : "p.trashed_root = $2";
+  let ids: string[];
+  try {
+    const rows = (
+      await createSqlExecutor(bindings.db).execute<Record<string, unknown>>(
+        `WITH RECURSIVE sub(id) AS (
+           SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2
+           UNION
+           SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1 AND ${filter}
+         )
+         SELECT id FROM sub LIMIT ${SUBTREE_MAX + 1}`,
+        [orgId, rootId],
+      )
+    ).rows;
+    ids = rows.map((r) => String(r.id));
+  } catch {
+    return false;
+  }
+  if (ids.length > SUBTREE_MAX) return false;
+  const levels = await resolveAccess(bindings, actor, orgId, ids, requestId);
+  return ids.every((id) => atLeast(levels.get(id) ?? "none", minimum));
 }

@@ -318,7 +318,9 @@ export async function handleDeleteComment(ctx: RouteContext, pageId: Uuid, comme
   const [canComment, isOwnerOrAdmin] = await Promise.all([
     isAllowed(bindings, actor, orgId, "page.comment", requestId, pageId),
     // page.purge is held by owner and admin only: they may delete anyone's comment.
-    actor.agent ? Promise.resolve(false) : isAllowed(bindings, actor, orgId, "page.purge", requestId, pageId),
+    // Moderating others' comments stays the workspace's owners' and admins'
+    // (their workspace level, not a page grant; KS-4 review).
+    actor.agent ? Promise.resolve(false) : isAllowed(bindings, actor, orgId, "page.purge", requestId),
   ]);
   if (!canComment) return denied(requestId);
   const commentId = parseCommentPublicId(commentPublic);

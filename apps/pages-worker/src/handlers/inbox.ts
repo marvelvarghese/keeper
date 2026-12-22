@@ -18,6 +18,7 @@ import { createCommentsRepository, createInboxRepository, type InboxFilter, type
 import type { SqlExecutor } from "@saas/db/d1";
 import { effectiveActorId, effectiveActorType } from "../agent-scope.js";
 import { isAllowed, requireBindings, type ActorContext, type PageRouteEnv } from "../authz.js";
+import { filterReadable } from "../access.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { commentPublicId, pagePublicId, parseOrgPublicId } from "../ids.js";
 import { decodeTimeCursor, encodeTimeCursor } from "../pagination.js";
@@ -184,7 +185,12 @@ export async function handleInbox(ctx: Omit<RouteContext, "orgId">, orgPublic: s
       const last = items.at(-1);
       const next = listed.value.length > INBOX_PAGE_SIZE && last ? encodeTimeCursor(last.createdAt.toISOString(), last.id) : null;
       return Response.json(
-        { data: { items: items.map(toPublic), unreadCount: unread.value, nextCursor: next }, meta: { requestId, cursor: next } },
+        // KS-4 review: an item on a page the member can no longer open (restricted
+        // since, or a grant gone) is left out.
+        {
+          data: { items: (await filterReadable(bindings, actor, orgId, items, (i) => i.pageId, requestId)).map(toPublic), unreadCount: unread.value, nextCursor: next },
+          meta: { requestId, cursor: next },
+        },
         { status: 200 },
       );
     }

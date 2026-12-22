@@ -13,7 +13,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // ── The rule ────────────────────────────────────────────────────────────
 
-type Row = { start_id: string; page_id: string; depth: number; restricted: string | null; principal: string | null; role: string | null };
+type Row = { start_id: string; page_id: string; parent_id?: string | null; depth: number; restricted: string | null; principal: string | null; role: string | null };
 
 /** Chain rows for page "c" under "b" under "a", with the given restrictions and grants. */
 function chain(opts: { restricted?: string[]; grants?: Array<[page: string, principal: string, role: string]> }): Row[] {
@@ -62,6 +62,27 @@ describe("the access rule", () => {
 
   test("a page with no chain (missing, another org) is none", () => {
     expect(decideAccess([], ["x"], { subjectId: ME, email: null }, member("full")).get("x")).toBe("none");
+  });
+
+  test("review: a guest grant does not match an API key with its creator's email", () => {
+    const rows = chain({ grants: [["a", "email:guest@example.com", "view"]] });
+    expect(decideAccess(rows, ["c"], { subjectId: "sp_1", email: "guest@example.com", isUser: false }, nonMember).get("c")).toBe("none");
+  });
+
+  test("review: a chain cut by the depth limit fails closed", () => {
+    const rows: Row[] = Array.from({ length: 65 }, (_, depth) => ({
+      start_id: "c",
+      page_id: depth === 0 ? "c" : `p${depth}`,
+      parent_id: `p${depth + 1}`,
+      depth,
+      restricted: null,
+      principal: null,
+      role: null,
+    })) as Row[];
+    expect(decideAccess(rows, ["c"], { subjectId: ME, email: null }, member("edit")).get("c")).toBe("none");
+    // A chain that reaches its top (no parent) inside the limit is decided as usual.
+    const top = rows.slice(0, 10).map((r, i) => (i === 9 ? { ...r, parent_id: null } : r));
+    expect(decideAccess(top, ["c"], { subjectId: ME, email: null }, member("edit")).get("c")).toBe("edit");
   });
 
   test("an unknown role counts as nothing", () => {
@@ -219,5 +240,69 @@ describe("every page route goes through the access function", () => {
     // The trash, too.
     expect((await world.call("DELETE", `/pages/${secret}`)).status).toBe(200);
     expect(ids((await world.call("GET", "/trash", { actor: BUILDER })).body.data.pages)).not.toContain(secret);
+  });
+});
+
+function grant(pageId: string, principal: string, role: string) {
+  const id = pageUuid(pageId);
+  const org = (world.database.db.prepare(`SELECT org_id FROM kp_pages WHERE id = ?`).get(id) as { org_id: string }).org_id;
+  world.database.db
+    .prepare(`INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '2026-12-22', '2026-12-22')`)
+    .run(crypto.randomUUID(), org, id, principal, role, OWNER.subjectId);
+}
+
+describe("subtree and move rules (KS-4 review)", () => {
+  test("creating under a restricted page needs edit there; a guest with edit there may", async () => {
+    const secret = await createPage("Secret");
+    restrictToOwner(secret);
+    expect((await world.call("POST", "/pages", { actor: BUILDER, body: { title: "x", parentId: secret } })).status).toBe(404);
+    // Not even whether it exists: a page that is not there answers the same.
+    expect((await world.call("POST", "/pages", { actor: BUILDER, body: { title: "x", parentId: "pg_" + "0".repeat(31) + "1" } })).status).toBe(404);
+    grant(secret, BUILDER.subjectId, "edit");
+    expect((await world.call("POST", "/pages", { actor: BUILDER, body: { title: "x", parentId: secret } })).status).toBe(201);
+  });
+
+  test("moving needs edit where the page lands, and full to cross a restriction", async () => {
+    const secret = await createPage("Secret");
+    const inside = await createPage("Inside", secret);
+    const open = await createPage("Open");
+    restrictToOwner(secret);
+    grant(inside, BUILDER.subjectId, "edit");
+    // Edit on a page inside a restriction does not let it out.
+    expect((await world.call("PATCH", `/pages/${inside}`, { actor: BUILDER, body: { parentId: null } })).status).toBe(404);
+    expect((await world.call("PATCH", `/pages/${inside}`, { actor: BUILDER, body: { title: "Renamed" } })).status).toBe(200);
+    // Nor may a page be moved into a restricted page the mover cannot edit.
+    expect((await world.call("PATCH", `/pages/${open}`, { actor: BUILDER, body: { parentId: secret } })).status).toBe(404);
+    // The owner, full on it, may take it out.
+    expect((await world.call("PATCH", `/pages/${inside}`, { body: { parentId: null } })).status).toBe(200);
+    // Moves outside any restriction are as before for a builder.
+    const a = await createPage("A");
+    expect((await world.call("PATCH", `/pages/${a}`, { actor: BUILDER, body: { parentId: open } })).status).toBe(200);
+  });
+
+  test("trash, restore and purge refuse a subtree holding a page the caller cannot reach", async () => {
+    const parent = await createPage("Parent");
+    const secret = await createPage("Secret", parent);
+    restrictToOwner(secret);
+    expect((await world.call("DELETE", `/pages/${parent}`, { actor: BUILDER })).status).toBe(409);
+    expect((await world.call("GET", `/pages/${secret}`)).body.data.page.trashedAt).toBeNull();
+    // The owner may: they reach all of it.
+    expect((await world.call("DELETE", `/pages/${parent}`)).status).toBe(200);
+    expect((await world.call("POST", `/pages/${parent}/restore`, { actor: BUILDER })).status).toBe(409);
+    expect((await world.call("DELETE", `/pages/${parent}?permanent=1`, { actor: BUILDER })).status).toBe(404);
+    // An admin-level owner without a grant on a restricted page cannot purge it with its parent.
+    world.database.db.prepare(`DELETE FROM kp_page_grants WHERE page_id = ?`).run(pageUuid(secret));
+    expect((await world.call("DELETE", `/pages/${parent}?permanent=1`)).status).toBe(409);
+    expect(world.database.count("kp_pages", `id = '${pageUuid(secret)}'`)).toBe(1);
+  });
+
+  test("writing a row's values says nothing about a row the caller cannot edit", async () => {
+    const db = await world.call("POST", "/pages", { body: { kind: "database", title: "T" } });
+    const dbId = db.body.data.page.id as string;
+    restrictToOwner(dbId);
+    const row = (await world.call("POST", `/databases/${dbId}/rows`, { body: { title: "R" } })).body.data.page.id as string;
+    expect((await world.call("DELETE", `/pages/${row}`)).status).toBe(200);
+    // Trashed or not, there or not: 404.
+    expect((await world.call("PATCH", `/pages/${row}/values`, { actor: BUILDER, body: {} })).status).toBe(404);
   });
 });

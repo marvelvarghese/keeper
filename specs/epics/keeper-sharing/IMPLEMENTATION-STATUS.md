@@ -91,6 +91,28 @@ the code departed from `design.md`.
 - `tests/pages-worker/src/access.test.ts` reads the router's page handler
   tables and fails unless each table and method is called on a restricted
   page and answers 404 to members it was not shared with.
+- **The independent review (required before merge) found three high
+  findings, all fixed with tests that failed before:**
+  - Creating under a parent checked only the workspace level. It now needs
+    edit on the parent.
+  - A move checked only the page. It now needs edit where the page lands
+    and readable anchors. Crossing a restriction (into or out of one) needs
+    full on the page.
+  - Trash, restore and purge took whole subtrees after checking only their
+    root. Now every page they would touch must be reachable (edit, or full
+    to purge), else 409.
+- **Medium and low findings, also fixed:**
+  - a chain cut by the 64-level walk fails closed instead of falling back
+    to the workspace rule;
+  - the inbox leaves out items on pages the member can no longer open;
+  - writing a row's values decides access before saying anything about the
+    row;
+  - a cover file must belong to a page the caller can open;
+  - email grants match only people, never an API key acting with its
+    creator's email;
+  - moderating others' comments stays with workspace owners and admins.
+  - Lists stay gated on membership, so a guest sees no lists until KS-7
+    gives them theirs.
 - With no grants every existing test passes; no route writes a grant yet
   (KS-7). One test changed: it pinned which policy action each route asked,
   and every route now asks for the caller's workspace level (four actions,
