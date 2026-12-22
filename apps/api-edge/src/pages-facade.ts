@@ -36,6 +36,10 @@ const ORG_DATABASE_COLLECTION_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/(pr
 const ORG_DATABASE_ITEM_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/(properties|views)\\/[^/]+$`);
 const ORG_DATABASE_ROWS_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/rows$`);
 const ORG_DATABASE_QUERY_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/query$`);
+// KU-6: Slack channels.
+const ORG_SLACK_RE = new RegExp(`^${ORG}\\/slack-destinations$`);
+const ORG_SLACK_ITEM_RE = new RegExp(`^${ORG}\\/slack-destinations\\/[^/]+$`);
+const ORG_SLACK_TEST_RE = new RegExp(`^${ORG}\\/slack-destinations\\/[^/]+\\/test$`);
 // KU-4: a database's automations and their runs.
 const ORG_AUTOMATIONS_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/automations$`);
 const ORG_AUTOMATION_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/automations\\/[^/]+$`);
@@ -129,6 +133,9 @@ export const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<strin
   { pattern: ORG_DATABASE_RE, methods: new Set(["GET"]) },
   { pattern: ORG_DATABASE_COLLECTION_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_DATABASE_ITEM_RE, methods: new Set(["PATCH", "DELETE"]) },
+  { pattern: ORG_SLACK_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_SLACK_ITEM_RE, methods: new Set(["PATCH", "DELETE"]) },
+  { pattern: ORG_SLACK_TEST_RE, methods: new Set(["POST"]) },
   { pattern: ORG_AUTOMATIONS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_AUTOMATION_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_AUTOMATION_RUNS_RE, methods: new Set(["GET"]) },

@@ -25,6 +25,7 @@ tags:
   - name: Databases
   - name: Rows
   - name: Automations
+  - name: Slack
   - name: Comments
   - name: Files
   - name: Search
@@ -372,6 +373,80 @@ paths:
                   data:
                     type: object
                     properties: { database: { $ref: "#/components/schemas/Database" } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/organizations/{org}/slack-destinations:
+    parameters: [{ $ref: "#/components/parameters/org" }]
+    get:
+      tags: [Slack]
+      operationId: listSlackDestinations
+      summary: List the workspace's Slack channels
+      description: Any member. An automation's `slack` action takes one's `id`. A webhook URL is never returned.
+      responses:
+        "200":
+          description: The channels, oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties: { destinations: { type: array, items: { $ref: "#/components/schemas/SlackDestination" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Slack]
+      operationId: createSlackDestination
+      summary: Add a Slack channel
+      description: Owners and admins. Make an incoming webhook in Slack for the channel, and send its URL. A workspace has at most 50.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SlackDestinationInput" }
+            example: { name: "#ops", url: "https://hooks.slack.com/services/T…/B…/…" }
+      responses:
+        "201": { $ref: "#/components/responses/SlackDestination" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /v1/organizations/{org}/slack-destinations/{destination}:
+    parameters: [{ $ref: "#/components/parameters/org" }, { $ref: "#/components/parameters/slackDestination" }]
+    patch:
+      tags: [Slack]
+      operationId: updateSlackDestination
+      summary: Rename a Slack channel, or give it another URL
+      description: Owners and admins. A new URL turns on a channel that Slack had said was gone.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SlackDestinationInput" }
+            example: { name: "#alerts" }
+      responses:
+        "200": { $ref: "#/components/responses/SlackDestination" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+    delete:
+      tags: [Slack]
+      operationId: deleteSlackDestination
+      summary: Remove a Slack channel
+      description: Owners and admins. Automations that post to it fail until they are changed.
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/organizations/{org}/slack-destinations/{destination}/test:
+    parameters: [{ $ref: "#/components/parameters/org" }, { $ref: "#/components/parameters/slackDestination" }]
+    post:
+      tags: [Slack]
+      operationId: testSlackDestination
+      summary: Post one line to a Slack channel
+      description: Owners and admins. Answers 200 whether or not Slack took it, with `data.sent`, and `data.problem` when it did not.
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "429": { description: "`rate_limited`: others are waiting to post there. Try again in a moment, with a new `Idempotency-Key` if you send one." }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/organizations/{org}/databases/{database}/automations:
@@ -1035,6 +1110,7 @@ components:
     page: { name: page, in: path, required: true, schema: { type: string, pattern: "^pg_[0-9a-f]{32}$" } }
     database: { name: database, in: path, required: true, schema: { type: string, pattern: "^pg_[0-9a-f]{32}$" }, description: "The database's page id." }
     automation: { name: automation, in: path, required: true, schema: { type: string, pattern: "^aut_[0-9a-f]{32}$" } }
+    slackDestination: { name: destination, in: path, required: true, schema: { type: string, pattern: "^slk_[0-9a-f]{32}$" } }
     endpoint: { name: endpoint, in: path, required: true, schema: { type: string } }
     limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
     cursor: { name: cursor, in: query, schema: { type: string }, description: "The previous answer's cursor, as it was." }
@@ -1063,6 +1139,11 @@ components:
       content:
         application/json:
           schema: { type: object, properties: { data: { type: object, properties: { automation: { $ref: "#/components/schemas/Automation" } } } } }
+    SlackDestination:
+      description: The channel.
+      content:
+        application/json:
+          schema: { type: object, properties: { data: { type: object, properties: { destination: { $ref: "#/components/schemas/SlackDestination" } } } } }
     Done:
       description: Done. The result is in `data`.
       content:
@@ -1127,6 +1208,20 @@ components:
           items:
             type: object
             properties: { id: { type: string }, name: { type: string }, type: { type: string }, config: { type: object, additionalProperties: true } }
+    SlackDestinationInput:
+      type: object
+      properties:
+        name: { type: string }
+        url: { type: string, description: "The incoming-webhook URL: `https://hooks.slack.com/services/…`. Stored encrypted." }
+    SlackDestination:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        enabled: { type: boolean }
+        disabledReason: { type: [string, "null"], description: "`webhook_removed` or `channel_archived`, as Slack said." }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, "null"] }
     AutomationInput:
       type: object
       properties:
@@ -1139,8 +1234,8 @@ components:
         conditions: { type: [object, "null"], additionalProperties: true, description: "A filter, as in a query. The row must match it after the change." }
         actions:
           type: array
-          description: "Done in order. `add_row` takes `databaseId` and `values`; `set_values` takes `values`, and `through` (a relation's id) to set them on the related rows; `notify` takes `to` (`userIds`, `personPropertyId`) and `message`; `emit_event` takes `label` and sends `automation.fired` to webhooks."
-          items: { type: object, required: [type], additionalProperties: true, properties: { type: { type: string, enum: [add_row, set_values, notify, emit_event] } } }
+          description: "Done in order. `add_row` takes `databaseId` and `values`; `set_values` takes `values`, and `through` (a relation's id) to set them on the related rows; `notify` takes `to` (`userIds`, `personPropertyId`) and `message`; `slack` takes `destinationId` and `message`; `emit_event` takes `label` and sends `automation.fired` to webhooks."
+          items: { type: object, required: [type], additionalProperties: true, properties: { type: { type: string, enum: [add_row, set_values, notify, slack, emit_event] } } }
     Automation:
       allOf:
         - { $ref: "#/components/schemas/AutomationInput" }

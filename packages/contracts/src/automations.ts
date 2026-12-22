@@ -4,6 +4,7 @@
 // of the shape; pages-worker checks it against the database besides.
 
 import { ACTIONS_MAX, parseAction, type ActionValue } from "./actions.js";
+import { SLACK_DESTINATION_ID_RE } from "./slack.js";
 import type { PropertyFilterGroup, PropertyValue } from "./databases.js";
 
 /** Who made the change that set the automation off, for a person property. */
@@ -22,6 +23,8 @@ export type AutomationAction =
   | { type: "set_values"; values: Record<string, ActionValue>; through?: string }
   /** An inbox item and an email to these members and to whoever a person property names. */
   | { type: "notify"; to: { userIds?: string[]; personPropertyId?: string }; message: string }
+  /** A message in a Slack channel the workspace has added (`slk_…`), with a link to the row (KU-6). */
+  | { type: "slack"; destinationId: string; message: string }
   /** Append `automation.fired`, which webhooks deliver. */
   | { type: "emit_event"; label: string };
 
@@ -191,6 +194,11 @@ function parseAutomationAction(raw: unknown): AutomationAction | string {
     }
     case "notify":
       return parseNotify(raw);
+    case "slack": {
+      if (typeof raw.destinationId !== "string" || !SLACK_DESTINATION_ID_RE.test(raw.destinationId)) return "destinationId must be a Slack channel's id";
+      const message = text(raw.message, AUTOMATION_LIMITS.message);
+      return message ? { type: "slack", destinationId: raw.destinationId, message } : `slack needs a message of at most ${AUTOMATION_LIMITS.message} characters`;
+    }
     case "emit_event": {
       const label = text(raw.label, AUTOMATION_LIMITS.label);
       return label ? { type: "emit_event", label } : `emit_event needs a label of at most ${AUTOMATION_LIMITS.label} characters`;

@@ -82,6 +82,8 @@ export function newAction(type: AutomationAction["type"], properties: Properties
       const person = properties.find((p) => p.type === "person");
       return { type, to: person ? { personPropertyId: person.id } : {}, message: "{{row.title}}" };
     }
+    case "slack":
+      return { type, destinationId: "", message: "{{row.title}}" };
     case "emit_event":
       return { type, label: "" };
   }
@@ -99,7 +101,8 @@ export function toInput(draft: AutomationDraft, database: PublicDatabase, people
     if (a.type === "add_row" && !a.databaseId) return problem("Choose the database to add a row to");
     if (a.type === "set_values" && Object.keys(a.values).length === 0) return problem("Choose a value to set");
     if (a.type === "notify" && !a.to.personPropertyId && !a.to.userIds?.length) return problem("Choose who to notify");
-    if (a.type === "notify" && !a.message.trim()) return problem("Write the message");
+    if (a.type === "slack" && !a.destinationId) return problem("Choose the Slack channel");
+    if ((a.type === "notify" || a.type === "slack") && !a.message.trim()) return problem("Write the message");
     if (a.type === "emit_event" && !a.label.trim()) return problem("Name the event");
   }
   const name = draft.name.trim() || suggestedName(draft, database.properties, people);
@@ -156,6 +159,8 @@ export function actionWords(a: AutomationAction, properties: Properties, people:
       const who = [...(a.to.personPropertyId ? [nameOf(properties, a.to.personPropertyId)] : []), ...(a.to.userIds ?? []).map((id) => people.get(id) ?? "someone")];
       return `notify ${who.join(", ")}`;
     }
+    case "slack":
+      return "post to Slack";
     case "emit_event":
       return `send the event ${a.label}`;
   }

@@ -472,11 +472,20 @@ export const manifest: MigrationManifest = {
         "Database automations and their runs (kp_automations, kp_automation_runs), and an inbox item's own words (keeper-automation KU-4)",
     },
     {
-      id: "530_pages_workspace_settings",
+      id: "530_pages_slack",
       context: "pages",
-      path: "530_pages_workspace_settings/up.sql",
+      path: "530_pages_slack/up.sql",
       checksum:
-        "87185b0f916ac6caaf3acbc36f80a0da57a2136b53aa9c3f3982bfd4bfb817af",
+        "8eb8ebd519e8e6e2bb7e627cac281b7003e6a1123bacc9527cb596d46b00abb2",
+      description:
+        "Slack channels an automation can post to, their URLs encrypted (kp_slack_destinations) (keeper-automation KU-6)",
+    },
+    {
+      id: "540_pages_workspace_settings",
+      context: "pages",
+      path: "540_pages_workspace_settings/up.sql",
+      checksum:
+        "b5e8b7904671ff934f73d55b676e208f6f8eb6f96f59d0fd2cdfd8d5e2ab93c2",
       description:
         "What a workspace lets its people do with pages: guests, publishing, export and who makes teamspaces (kp_workspace_settings), and indexes to count and remove its public links (keeper-teams KT-5)",
     },

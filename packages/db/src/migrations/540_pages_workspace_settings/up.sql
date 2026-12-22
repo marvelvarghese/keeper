@@ -1,4 +1,4 @@
--- 530_pages_workspace_settings
+-- 540_pages_workspace_settings
 -- What a workspace lets its people do with pages (keeper-teams KT-5, design 4).
 -- Bounded context: pages
 --

@@ -18,6 +18,7 @@ describe("the sections of Settings", () => {
       "Security",
       "Audit log",
       "Agents",
+      "Integrations",
       "API keys",
       "Webhooks",
       "Import",
