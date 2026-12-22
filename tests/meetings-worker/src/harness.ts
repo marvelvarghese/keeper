@@ -275,7 +275,7 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     // KG-17: many pages at once, those the caller can open.
     if (url.pathname.endsWith("/readable-pages")) {
       const asked = JSON.parse(text) as { pageIds: string[]; content?: boolean };
-      const readable = asked.pageIds.filter((id) => !stub.unreadable.has(id));
+      const readable = asked.pageIds.filter((id) => !stub.unreadable.has(id) && !(agentId !== undefined && agentRefuses(agentId, "GET", id)));
       return jsonResponse({
         data: asked.content
           ? { pages: readable.map((pageId) => ({ pageId, blocks: structuredClone(stub.blocks.get(pageId) ?? []) })), failed: 0 }

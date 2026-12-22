@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-31
+spec:
+  goal: "The list of meetings holds only those whose page the caller can open, for a member and an agent acting for them, and neither it nor its cursor says that others exist."
+  affects:
+    - "apps/meetings-worker/**"
+    - "tests/meetings-worker/**"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-meetings/epic.yaml"
+    - "tasks/KG-31.TaskContract.yaml"
+  doneWhen:
+    - "a two-member test with a restricted meeting page proves the list leaves it out, for a member and for an agent acting for them"
+    - "a walk of the list by cursor answers the same whether hidden meetings exist or not"
+    - "a read-only agent connection lists meetings against the real pages-worker"
+    - "every form of the list answers 503, not an empty list, when pages-worker fails"
+  gates: []

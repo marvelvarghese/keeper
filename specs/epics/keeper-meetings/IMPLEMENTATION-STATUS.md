@@ -740,6 +740,29 @@ the code departed from `design.md`.
   members with one restricted meeting page, follow a citation, then tick parity
   rows 44 and 46. No real model has answered a question yet.
 
+## KG-31 as built (the list says nothing of hidden meetings)
+
+- KT-2 had already dropped from `GET …/meetings` the meetings whose page the
+  caller cannot open. What was left, found by asking the real pages-worker:
+  - the cursor was the last meeting *read*, so a hidden one's id and time were
+    in it, and a short page with a cursor said that hidden meetings exist;
+  - a read-only agent connection got 503 for any list with a meeting in it:
+    pages-worker refused it `POST …/readable-pages` as a write;
+  - `?pageId=` answered an empty list when pages-worker failed.
+- Now a page is filled past the hidden meetings, the cursor is the last one
+  shown and is given only when another follows, `?pageId=` asks as the rest of
+  the list does (503 when it cannot be told), and `readable-pages` counts as a
+  read. An agent's root page is applied by pages-worker there; the list's own
+  check per meeting is gone.
+- **Not search's rule** (a page of nothing ends the search): the list is in
+  time order, so a member with a page of hidden recent meetings would have lost
+  every older one.
+- **Known limit**: behind some 2,000 hidden meetings in a row the list ends.
+- **Tests**: `tests/meetings-worker/src/list-access.test.ts`, against the real
+  pages-worker router, for a member and for a read-only agent acting for them;
+  the same walk with and without hidden meetings answers the same.
+- **Pending**: not checked signed in on stage.
+
 ## KG-23 as built
 
 - `GET /pages?all=1` (pages-worker `listLibrary`): every live page and
