@@ -987,7 +987,10 @@ describe("sibling positions under concurrency", () => {
 });
 
 describe("request bodies are held to a size", () => {
-  const LIMIT = 16_384;
+  const UPDATE_LIMIT = 16_384;
+  // KU-1: a create may carry its content. Without any, it is held to 16 KB too.
+  const CREATE_LIMIT = 524_288;
+  const LIMIT = UPDATE_LIMIT;
 
   /** A body of `chunks` chunks that never declares its length; counts what was actually pulled. */
   function endless(chunkBytes: number, chunks: number) {
@@ -1022,11 +1025,11 @@ describe("request bodies are held to a size", () => {
     });
   }
 
-  it("refuses a create or an update that declares more than 16 KB, without reading it", async () => {
+  it("refuses a create or an update that declares more than its limit, without reading it", async () => {
     const page = await createPage({ title: "Target" });
-    for (const [method, path] of [
-      ["POST", "/pages"],
-      ["PATCH", `/pages/${page}`],
+    for (const [method, path, LIMIT] of [
+      ["POST", "/pages", CREATE_LIMIT],
+      ["PATCH", `/pages/${page}`, UPDATE_LIMIT],
     ] as const) {
       const res = await world.call(method, path, {
         rawBody: JSON.stringify({ title: "small" }),
@@ -1039,11 +1042,11 @@ describe("request bodies are held to a size", () => {
     expect(await childTitles()).toEqual(["Target"]);
   });
 
-  it("stops reading a streamed create or update at 16 KB when no length is declared", async () => {
+  it("stops reading a streamed create or update at its limit when no length is declared", async () => {
     const page = await createPage({ title: "Target" });
-    for (const [method, path] of [
-      ["POST", "/pages"],
-      ["PATCH", `/pages/${page}`],
+    for (const [method, path, LIMIT] of [
+      ["POST", "/pages", CREATE_LIMIT],
+      ["PATCH", `/pages/${page}`, UPDATE_LIMIT],
     ] as const) {
       // 64 MB on offer, 4 KB at a time.
       const { stream, pulled } = endless(4_096, 16_384);

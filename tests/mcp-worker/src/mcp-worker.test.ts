@@ -534,7 +534,7 @@ describe("@saas/mcp-worker", () => {
         list_pages: { properties: ["parentId"], required: [] },
         get_page: { properties: ["pageId"], required: ["pageId"] },
         create_page: {
-          properties: ["idempotencyKey", "markdown", "parentId", "title"],
+          properties: ["idempotencyKey", "markdown", "parentId", "teamspaceId", "title"],
           required: ["idempotencyKey", "title"],
         },
         create_from_template: {
@@ -1401,6 +1401,33 @@ describe("@saas/mcp-worker", () => {
       expect(contents[0]?.mimeType).toBe("text/markdown");
       expect(contents[0]?.text.match(/<keeper-page\b/gi)).toHaveLength(1);
       expect(contents[0]?.text.match(/<\/keeper-page>/gi)).toHaveLength(1);
+    });
+  });
+
+  describe("teamspaces (KT-2)", () => {
+    const TEAM = `prj_${"a".repeat(32)}`;
+    const text = (res: { json: { result?: unknown } }) => (res.json.result as { content: { text: string }[] }).content[0]!.text;
+
+    it("whoami names the teamspaces the member is in, and create_page puts a page in one", async () => {
+      const { env, pagesCalls } = createTestEnv({
+        onPagesRequest: (call) =>
+          new URL(call.url).pathname.endsWith("/teamspaces")
+            ? Response.json({ data: { teamspaces: [{ id: TEAM, name: "Design", joined: true, level: "edit" }, { id: `prj_${"b".repeat(32)}`, name: "Sales", joined: false, level: "view" }] } })
+            : null,
+      });
+      const who = text(await mcpRpc(env, "kpa_write_valid_token", "tools/call", { name: "whoami", arguments: {} }));
+      expect(who).toContain("Design");
+      expect(who).toContain(TEAM);
+      expect(who).not.toContain("Sales");
+
+      await mcpRpc(env, "kpa_write_valid_token", "tools/call", { name: "create_page", arguments: { title: "Plan", teamspaceId: TEAM, idempotencyKey: "ts-1" } });
+      const create = pagesCalls.find((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/pages"));
+      expect(create?.body).toMatchObject({ title: "Plan", teamspaceId: TEAM });
+    });
+
+    it("whoami still answers when teamspaces cannot be read", async () => {
+      const { env } = createTestEnv({ onPagesRequest: (call) => (call.url.endsWith("/teamspaces") ? new Response("no", { status: 503 }) : null) });
+      expect(text(await mcpRpc(env, "kpa_write_valid_token", "tools/call", { name: "whoami", arguments: {} }))).toContain("acme");
     });
   });
 

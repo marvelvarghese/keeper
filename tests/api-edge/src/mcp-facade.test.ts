@@ -6,6 +6,7 @@
 // - MCP_ENABLED="false" (prod) answers 404 without touching MCP_WORKER.
 // - OPTIONS /mcp bypasses the app-origin CORS allow-list.
 
+import { stripJsoncComments } from "./jsonc.js";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,10 +15,6 @@ import type { Env } from "@api-edge/env";
 import { __rateLimitConfigForTest, __resetRateLimitMemoryForTest } from "@api-edge/rate-limit";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-
-function stripJsoncComments(text: string): string {
-  return text.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
-}
 
 interface FetchCall {
   url: string;

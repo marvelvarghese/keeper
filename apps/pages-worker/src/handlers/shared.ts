@@ -67,7 +67,7 @@ export function positionConflict(requestId: string): Response {
 }
 
 export type JsonBody =
-  | { ok: true; value: Record<string, unknown> }
+  | { ok: true; value: Record<string, unknown>; bytes: number }
   | { ok: false; reason: "too_large" | "invalid" };
 
 /**
@@ -114,7 +114,7 @@ export async function readJsonBody(request: Request, maxBytes: number): Promise<
     return { ok: false, reason: "invalid" };
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, reason: "invalid" };
-  return { ok: true, value: parsed as Record<string, unknown> };
+  return { ok: true, value: parsed as Record<string, unknown>, bytes: total };
 }
 
 /**

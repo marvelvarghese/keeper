@@ -14,6 +14,7 @@ spec:
     - default/keeper/sdk
     - default/keeper/blocks
     - docs/api/**
+    - specs/epics/keeper-automation/IMPLEMENTATION-STATUS.md
     - tasks/KU-1.TaskContract.yaml
     - pnpm-lock.yaml
   doneWhen:

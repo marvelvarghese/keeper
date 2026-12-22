@@ -12,7 +12,6 @@ import type {
   PropertyValue,
   PublicDatabase,
   PublicProperty,
-  PublicRow,
   PublicView,
   QueryDatabaseRequest,
   QueryDatabaseResponse,

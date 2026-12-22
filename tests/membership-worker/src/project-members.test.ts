@@ -239,3 +239,41 @@ describe("removing someone from the workspace", () => {
     expect(await world.call("GET", MEMBERS, { actor: OTHER }).then((r) => r.body.data.members.map((m: { subjectId: string }) => m.subjectId))).toEqual([OTHER]);
   });
 });
+
+// KT-2: whose pages someone may open changed, so pages-worker is told and the
+// live rooms ask again.
+describe("telling pages-worker to check its rooms", () => {
+  let told: Array<{ url: string; caller: string | null; body: unknown }>;
+  let answer: () => Promise<Response>;
+  beforeEach(() => {
+    told = [];
+    answer = async () => Response.json({ ok: true });
+    world.env.PAGES_WORKER = {
+      fetch: async (url: string, init: RequestInit) => {
+        told.push({ url, caller: new Headers(init.headers).get("x-internal-caller"), body: JSON.parse(String(init.body)) });
+        return answer();
+      },
+    } as unknown as Fetcher;
+  });
+
+  it("after a role changes, someone is removed, and someone leaves the workspace", async () => {
+    await put(OTHER, "project_viewer");
+    await del(OTHER);
+    expect(told).toEqual(Array(2).fill({
+      url: "https://pages.internal/v1/internal/pages/teamspaces/recheck", caller: "membership-worker", body: { orgId: ORG, projectIds: [TEAM] },
+    }));
+    await put(OTHER, "project_admin");
+    told = [];
+    const id = String(world.rows(`SELECT id FROM membership_organization_members WHERE subject_id = ? AND org_id = ?`, OTHER, ORG)[0]!.id);
+    expect((await world.call("DELETE", `/members/mem_${id.replace(/-/g, "")}`, { actor: ADMIN })).status).toBe(200);
+    expect(told.map((t) => t.body)).toEqual([{ orgId: ORG, projectIds: [TEAM] }]);
+  });
+
+  it("not for a refused change, and a failure there does not undo the change", async () => {
+    expect((await put(OUTSIDER, "project_viewer")).status).not.toBe(200);
+    expect(told).toEqual([]);
+    answer = async () => { throw new Error("down"); };
+    expect((await put(OTHER, "project_viewer")).status).toBe(200);
+    expect(await roles()).toMatchObject({ [OTHER]: "project_viewer" });
+  });
+});

@@ -18,6 +18,8 @@ const ORG_PAGE_ID_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+$`);
 const ORG_PAGE_RESTORE_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/restore$`);
 const ORG_PAGE_DOC_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/doc$`);
 const ORG_PAGE_BLOCKS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/blocks$`);
+// KU-1: a page's content as Markdown, read and appended to.
+const ORG_PAGE_CONTENT_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/content$`);
 const ORG_PAGE_SEED_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/seed$`);
 const ORG_PAGE_FILES_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/files$`);
 const ORG_PAGE_VERSIONS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/versions$`);
@@ -88,17 +90,22 @@ const ORG_TEMPLATE_USE_RE = new RegExp(`^${ORG}\\/templates\\/[^/]+\\/use$`);
 const ORG_AGENT_CONNECTIONS_RE = new RegExp(`^${ORG}\\/agent-connections$`);
 const ORG_AGENT_CONNECTION_ID_RE = new RegExp(`^${ORG}\\/agent-connections\\/[^/]+$`);
 
-/** Each route with the methods pages-worker answers on it. */
 const ORG_TEAMSPACES_RE = /^\/v1\/organizations\/[^/]+\/teamspaces$/;
 const ORG_TEAMSPACE_ID_RE = /^\/v1\/organizations\/[^/]+\/teamspaces\/[^/]+$/;
-const ORG_TEAMSPACE_ACTION_RE = /^\/v1\/organizations\/[^/]+\/teamspaces\/[^/]+\/(?:archive|unarchive|join)$/;
+const ORG_TEAMSPACE_ACTION_RE = /^\/v1\/organizations\/[^/]+\/teamspaces\/[^/]+\/(archive|unarchive|join)$/;
 
-const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> = [
+/**
+ * Each route with the methods pages-worker answers on it. A route added here
+ * is documented in docs/api/openapi.yaml or listed as undocumented, with a
+ * reason, in tests/api-edge/src/openapi-coverage.test.ts (KU-1).
+ */
+export const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> = [
   { pattern: ORG_PAGES_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_PAGE_ID_RE, methods: new Set(["GET", "PATCH", "DELETE"]) },
   { pattern: ORG_PAGE_RESTORE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_PAGE_DOC_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_PAGE_BLOCKS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_CONTENT_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_PAGE_SEED_RE, methods: new Set(["POST"]) },
   { pattern: ORG_PAGE_FILES_RE, methods: new Set(["POST"]) },
   // KC-4: history.

@@ -1,5 +1,5 @@
 import { recomputeAfter } from "../databases/compute.js";
-import { COVER_PRESETS, PAGE_ERROR_CODES, isClientPageId } from "@saas/contracts/pages";
+import { COVER_PRESETS, PAGE_ERROR_CODES, PAGE_JSON_BODY_MAX_BYTES, isClientPageId, type PageBlockInput } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
 import type { Page, PagesResult, UpdatePageInput } from "@saas/db/pages";
 import {
@@ -10,7 +10,9 @@ import {
 } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { accessTo, atLeast, filterReadable, nearestRestriction, resolveAccess, sectionAccess, subtreeAllowed } from "../access.js";
+import { seedBlockIdForPage } from "@saas/blocks/seed";
 import { seedDoc } from "../doc/merge.js";
+import { appendToPage, CONTENT_BODY_MAX_BYTES, mergeErrorResponse, readMarkdown } from "./doc.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId, parseFilePublicId, parsePagePublicId, parseTeamspacePublicId, teamspacePublicId } from "../ids.js";
 import {
@@ -34,6 +36,7 @@ import {
   pageNotFound,
   POSITION_ATTEMPTS,
   positionConflict,
+  readJsonBody,
   readSmallJsonObject,
   resolveFileStore,
   unavailable,
@@ -114,12 +117,24 @@ function replayOrClash(existing: Page, parent: Uuid | null, teamspace: Uuid | nu
   return successResponse({ page: toPublicPage(existing) }, requestId, 200);
 }
 
+async function readCreateBody(request: Request, requestId: string): Promise<Record<string, unknown> | Response> {
+  const read = await readJsonBody(request, CONTENT_BODY_MAX_BYTES);
+  const tooLarge = (maxBytes: number) => errorResponse("bad_request", "Payload too large", 413, requestId, { maxBytes });
+  if (!read.ok) {
+    return read.reason === "too_large" ? tooLarge(CONTENT_BODY_MAX_BYTES) : validationError(requestId, { body: ["Request body must be a JSON object"] });
+  }
+  if (read.value.content === undefined && read.bytes > PAGE_JSON_BODY_MAX_BYTES) return tooLarge(PAGE_JSON_BODY_MAX_BYTES);
+  return read.value;
+}
+
 export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
 
-  const body = await readSmallJsonObject(ctx.request, requestId);
+  // KU-1: `content` makes the body bigger than any other create; without it
+  // the usual limit still holds.
+  const body = await readCreateBody(ctx.request, requestId);
   if (body instanceof Response) return body;
 
   const fields: Fields = {};
@@ -146,6 +161,15 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
   const kind: "page" | "database" = body.kind === "database" ? "database" : "page";
   if (body.inline !== undefined && typeof body.inline !== "boolean") fields.inline = ["Must be true or false"];
   if (kind === "database" && clientId) fields.id = ["A database's id is chosen by the server"];
+  // KU-1: read before anything is written, so Markdown that cannot be a page
+  // never leaves an empty one behind.
+  let content: PageBlockInput[] = [];
+  if (body.content !== undefined && body.content !== null) {
+    const parsed = readMarkdown((body.content as { markdown?: unknown }).markdown);
+    if (!parsed.ok) fields["content.markdown"] = [parsed.message];
+    else if (kind === "database") fields.content = ["A database has no content"];
+    else content = parsed.blocks;
+  }
   if (Object.keys(fields).length > 0 || parentId === false || teamspaceId === false || afterId === false) {
     return validationError(requestId, fields);
   }
@@ -265,6 +289,21 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
       },
       { repo },
     ).catch(() => null);
+
+    // KU-1: the content takes the place of the seed's empty paragraph. If it
+    // cannot be written the page goes to the trash, and the caller is told.
+    if (content.length > 0) {
+      const id = created.value.id as Uuid;
+      const written = await appendToPage(ctx, bindings, repo, executor, {
+        pageId: id,
+        blocks: content,
+        replaceBlockIds: [seedBlockIdForPage(pagePublicId(id))],
+      });
+      if (!written.ok) {
+        await repo.trashPage(orgId, id, new Date()).catch(() => null);
+        return mergeErrorResponse(written.error, requestId);
+      }
+    }
 
     const audited = await appendPageEvent(
       executor,

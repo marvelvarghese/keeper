@@ -1,4 +1,7 @@
 import type {
+  AppendMarkdownRequest,
+  AppendMarkdownResponse,
+  GetPageMarkdownResponse,
   DeletePublicLinkResponse,
   PublicLinkResponse,
   AccessRole,
@@ -909,6 +912,46 @@ export class PagesClient {
     return this.transport.request<UploadFileResponse>(
       { method: "POST", path: `${pagePath(orgId, pageId)}/files`, rawBody },
       reqOpts,
+    );
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/pages/:pageId/content?format=markdown (KU-1)
+   *
+   * The page's content as Markdown. `blockIds` puts an id comment before each
+   * block, for {@link appendMarkdown}'s `after`.
+   */
+  getMarkdown(
+    orgId: string,
+    pageId: string,
+    options: { blockIds?: boolean } = {},
+    opts: Omit<RequestOptions, "idempotencyKey"> = {},
+  ): Promise<GetPageMarkdownResponse> {
+    return this.transport.request<GetPageMarkdownResponse>(
+      {
+        method: "GET",
+        path: `${pagePath(orgId, pageId)}/content`,
+        query: { format: "markdown", ...(options.blockIds ? { blockIds: 1 } : {}) },
+      },
+      withoutIdempotencyKey(opts),
+    );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/pages/:pageId/content (KU-1)
+   *
+   * Append Markdown after a block, or at the end. It changes no block that is
+   * there, so it is safe while people type.
+   */
+  appendMarkdown(
+    orgId: string,
+    pageId: string,
+    body: AppendMarkdownRequest,
+    opts: RequestOptions = {},
+  ): Promise<AppendMarkdownResponse> {
+    return this.transport.request<AppendMarkdownResponse>(
+      { method: "POST", path: `${pagePath(orgId, pageId)}/content`, body },
+      opts,
     );
   }
 
