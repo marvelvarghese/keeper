@@ -31,6 +31,11 @@ export interface Env {
   APP_ORIGIN?: string;
   /** KS-7: on stage, a guest's share link comes back in the answer instead of an email. */
   DEBUG_DELIVERY?: string;
+  /** KU-6: 64 hex characters that encrypt what a workspace keeps secret here (secret-box.ts). Never replaced: what it encrypted could not be read again. */
+  KEEPER_SECRET_KEY?: string;
+  /** KU-6: injectable fetch and wait for posting to Slack (tests). */
+  SLACK_FETCH?: typeof fetch;
+  SLEEP?: (ms: number) => Promise<void>;
   /** KR-4: one ImportJob Durable Object per import, named by the job's id. */
   IMPORT_JOBS?: DurableObjectNamespace;
 }

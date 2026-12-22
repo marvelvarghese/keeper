@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KU1 — the public API and webhooks | Built | #171, #173, #176 |
 | KU2 — database automations | Built | [KU-4](https://github.com/marvelvarghese/keeper/pull/178), [KU-5](https://github.com/marvelvarghese/keeper/pull/180) |
-| KU3 — integrations and the web clipper | | |
+| KU3 — integrations and the web clipper | KU-6 built; KU-7 next | [KU-6](https://github.com/marvelvarghese/keeper/pull/181) |
 
 ## Departures from the design
 
@@ -154,6 +154,26 @@ connection releases its installation. The App
 - **KU-5, saving what an automation does makes you the one it runs as.** The
   dialog says so ("Runs as you") before you save.
 - **KU-5, the button is not there for guests**, who the routes refuse.
+- **KU-6, only owners and admins add, change, test and remove Slack channels.**
+  Any member of the workspace can list their names, and can pick one for an
+  automation on a database they can edit. What that automation posts is read by
+  whoever is in the Slack channel, as its author chose.
+- **KU-6, the message is plain text with a link to the row under it.** In
+  Slack's own markup a row's name could call a whole channel (`<!channel>`),
+  and a public form can name a row.
+- **KU-6, a channel that Slack says is gone fails the run at once**, without
+  the three more tries. A test that arrives, or a new URL, turns it on again.
+- **KU-6, a message can arrive twice.** Slack's webhooks take no key to tell a
+  repeat by, so a message Slack took but did not answer for in 5 seconds is
+  sent again.
+- **KU-6, a Slack 429 is kept to** (`Retry-After`, up to 5 minutes), and a run
+  waiting behind it uses no attempt.
+- **KU-6, `KEEPER_SECRET_KEY` is made by the deploy and never replaced**, as
+  sync-worker's ticket secret is: a new key would make every stored URL
+  unreadable. It is left out of `runtimeSecrets`, so nothing seeded in orun
+  can overwrite it.
+- **KU-6, a run whose channel is off or removed is skipped, not failed**, so a
+  broken channel does not turn the automation off too.
 
 ## Pending checks (need a signed-in browser or a real key)
 
@@ -169,6 +189,10 @@ connection releases its installation. The App
   Completed on to today and notify Assignee", change a row, and see the date,
   the inbox item and the run in the log. Seen so far only in a browser against
   a made-up API, at desktop width and at 375px, by keyboard as well.
+- KU-6 on stage: Settings → Integrations, add a channel with a real incoming
+  webhook, Send test, and an automation that posts when a row is added. The
+  owner supplies the webhook URL; so far only a stand-in for Slack has been
+  posted to.
 
 ## Found on the way, not fixed here
 

@@ -33,6 +33,7 @@ import { TemplatesClient } from "./templates.js";
 import { PublicPagesClient } from "./public-pages.js";
 import { ProjectsClient } from "./projects.js";
 import { SecurityEventsClient } from "./securityEvents.js";
+import { SlackClient } from "./slack.js";
 import { WebhooksClient } from "./webhooks.js";
 import { Transport, type ClientOptions } from "./transport.js";
 
@@ -43,6 +44,8 @@ export class Keeper {
   readonly memberships: MembershipsClient;
   readonly apiKeys: ApiKeysClient;
   readonly webhooks: WebhooksClient;
+  /** KU-6: Slack channels automations can post to. */
+  readonly slack: SlackClient;
   readonly metering: MeteringClient;
   readonly billing: BillingClient;
   readonly events: EventsClient;
@@ -80,6 +83,7 @@ export class Keeper {
     this.memberships = new MembershipsClient(this.transport);
     this.apiKeys = new ApiKeysClient(this.transport);
     this.webhooks = new WebhooksClient(this.transport);
+    this.slack = new SlackClient(this.transport);
     this.metering = new MeteringClient(this.transport);
     this.billing = new BillingClient(this.transport);
     this.events = new EventsClient(this.transport);

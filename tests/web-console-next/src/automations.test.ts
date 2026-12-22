@@ -137,3 +137,13 @@ describe("automation builder (KU-5)", () => {
     expect(newAction("notify", [STATUS])).toEqual({ type: "notify", to: {}, message: "{{row.title}}" });
   });
 });
+
+describe("posting to Slack (KU-6)", () => {
+  const slack = (destinationId: string, message = "{{row.title}}"): AutomationDraft => ({ ...whenDone, actions: [{ type: "slack", destinationId, message }] });
+  it("needs a channel and a message", () => {
+    expect(newAction("slack", properties)).toEqual({ type: "slack", destinationId: "", message: "{{row.title}}" });
+    expect(toInput(slack(""), database, people)).toEqual({ ok: false, problem: "Choose the Slack channel" });
+    expect(toInput(slack(`slk_${"1".repeat(32)}`, " "), database, people)).toEqual({ ok: false, problem: "Write the message" });
+    expect(toInput(slack(`slk_${"1".repeat(32)}`), database, people)).toMatchObject({ ok: true });
+  });
+});

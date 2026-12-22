@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bot, Building2, CalendarDays, CircleUser, FileInput, KeyRound, Layers, Users, UsersRound, Webhook, type LucideIcon } from "lucide-react";
+import { Bot, Building2, CalendarDays, CircleUser, FileInput, KeyRound, Layers, Plug, Users, UsersRound, Webhook, type LucideIcon } from "lucide-react";
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useFrame } from "@/components/app/frame-context";
 import { cn } from "@/lib/cn";
@@ -11,6 +11,7 @@ import { AgentsSection } from "./agents-section";
 import { ApiKeysSection } from "./api-keys-section";
 import { GroupsSection } from "./groups-section";
 import { WebhooksSection } from "./webhooks-section";
+import { IntegrationsSection } from "./integrations-section";
 import { ImportSection } from "./import-section";
 import { MeetingsSection } from "./meetings-section";
 import { MembersSection } from "./members-section";
@@ -25,6 +26,7 @@ const ICONS: Record<SettingsSection, LucideIcon> = {
   groups: UsersRound,
   teamspaces: Layers,
   agents: Bot,
+  integrations: Plug,
   api: KeyRound,
   webhooks: Webhook,
   import: FileInput,
@@ -104,6 +106,7 @@ export function SettingsDialog({
               {shown === "groups" ? <GroupsSection /> : null}
               {shown === "teamspaces" ? <TeamspacesSection /> : null}
               {shown === "agents" ? <AgentsSection /> : null}
+              {shown === "integrations" ? <IntegrationsSection /> : null}
               {shown === "api" ? <ApiKeysSection /> : null}
               {shown === "webhooks" ? <WebhooksSection /> : null}
               {shown === "import" ? <ImportSection /> : null}

@@ -16,6 +16,7 @@ describe("the sections of Settings", () => {
       "Groups",
       "Teamspaces",
       "Agents",
+      "Integrations",
       "API keys",
       "Webhooks",
       "Import",

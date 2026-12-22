@@ -471,5 +471,14 @@ export const manifest: MigrationManifest = {
       description:
         "Database automations and their runs (kp_automations, kp_automation_runs), and an inbox item's own words (keeper-automation KU-4)",
     },
+    {
+      id: "530_pages_slack",
+      context: "pages",
+      path: "530_pages_slack/up.sql",
+      checksum:
+        "8eb8ebd519e8e6e2bb7e627cac281b7003e6a1123bacc9527cb596d46b00abb2",
+      description:
+        "Slack channels an automation can post to, their URLs encrypted (kp_slack_destinations) (keeper-automation KU-6)",
+    },
   ],
 };
