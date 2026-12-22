@@ -355,9 +355,18 @@ export const manifest: MigrationManifest = {
         "Page access beyond the workspace rule: grants to members, guests and the workspace (kp_page_grants), restrictions that stop inheritance (kp_page_restrictions), and public links (kp_public_links) (keeper-sharing KS-4)",
     },
     {
-      id: "390_pages_imports",
+      id: "390_pages_relations",
       context: "pages",
-      path: "390_pages_imports/up.sql",
+      path: "390_pages_relations/up.sql",
+      checksum:
+        "ed4591d3db5b0f44f9f7fa0c71f90abe8a09839ce5abc80fc542a5bd918cbff1",
+      description:
+        "Relations between database rows (kp_row_relations, with the reverse index), what computed properties read (kp_formula_deps), and computed, stale and error on kp_row_values (keeper-databases-plus KA-2)",
+    },
+    {
+      id: "400_pages_imports",
+      context: "pages",
+      path: "400_pages_imports/up.sql",
       checksum:
         "ea03df98fca040dffdaa2837f0d1f5cc2a0f41ee1ff3052bf389a2cc884e6e53",
       description:

@@ -35,6 +35,8 @@ const ORG_DATABASE_ITEM_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/(properti
 const ORG_DATABASE_ROWS_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/rows$`);
 const ORG_DATABASE_QUERY_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/query$`);
 const ORG_PAGE_VALUES_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/values$`);
+// KA-2: a row's links for one relation property.
+const ORG_PAGE_RELATIONS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/relations\\/[^/]+$`);
 const ORG_MY_TASKS_RE = new RegExp(`^${ORG}\\/my-tasks$`);
 // KS-2: full-text search, and a page's backlinks.
 const ORG_SEARCH_RE = new RegExp(`^${ORG}\\/search$`);
@@ -78,6 +80,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_DATABASE_ROWS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_DATABASE_QUERY_RE, methods: new Set(["POST"]) },
   { pattern: ORG_PAGE_VALUES_RE, methods: new Set(["PATCH"]) },
+  { pattern: ORG_PAGE_RELATIONS_RE, methods: new Set(["GET", "PUT", "POST"]) },
   { pattern: ORG_MY_TASKS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SEARCH_RE, methods: new Set(["GET"]) },
   { pattern: ORG_PAGE_BACKLINKS_RE, methods: new Set(["GET"]) },

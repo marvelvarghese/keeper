@@ -29,6 +29,9 @@ export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
   created_time: "Created time",
   created_by: "Created by",
   last_edited_time: "Last edited time",
+  relation: "Relation",
+  rollup: "Rollup",
+  formula: "Formula",
 };
 
 export function isComputed(type: PropertyType): boolean {
