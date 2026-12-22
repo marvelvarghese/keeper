@@ -188,6 +188,10 @@ describe("synced blocks (KB-4)", () => {
     )!;
     expect(block.syncedAccess).toBe("none");
     expect(block.syncedContent).toBeUndefined();
+    // KG-17: nor through many pages at once.
+    const many = await world.call("POST", "/readable-pages", { actor: BUILDER, body: { pageIds: [mine, secret], content: true } });
+    expect(many.body.data).toEqual({ pages: [{ pageId: mine, blocks: content.body.data.blocks }], failed: 0 });
+    expect(JSON.stringify(many.body)).not.toContain("Classified");
 
     // An id of another workspace, or a malformed one, names nothing.
     expect((await world.call("GET", `/synced-blocks/${syn}/doc`, { actor: OUTSIDER, org: "org_bbbbbbbbbbbb4bbb8bbbbbbbbbbbbbbb" })).status).toBe(404);

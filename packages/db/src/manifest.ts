@@ -418,9 +418,27 @@ export const manifest: MigrationManifest = {
         "Templates: one row per page marked as a template (kp_page_templates), copied with its sub-pages and databases when used (keeper-release KR-7)",
     },
     {
-      id: "480_webhooks_delivery_repair",
+      id: "470_billing_teamspaces",
+      context: "billing",
+      path: "470_billing_teamspaces/up.sql",
+      checksum:
+        "914099c1fedfb10a4f4df3110f5cace88eb651b558bb8deb4fd5d651f254d820",
+      description:
+        "Teamspaces are projects and every plan allows any number of them: the plan-derived limit.projects rows become unlimited (keeper-teams KT-1)",
+    },
+    {
+      id: "480_meetings_search",
+      context: "meetings",
+      path: "480_meetings_search/up.sql",
+      checksum:
+        "ce2450bae6a99a64d97a5a4cc4efe0997ce1e1ce5eab64432dfd68c2cefff4a7",
+      description:
+        "Full-text search over finished meetings' transcripts (kg_search_docs, kg_search_fts), for questions across meetings (keeper-meetings KG-17)",
+    },
+    {
+      id: "490_webhooks_delivery_repair",
       context: "webhooks",
-      path: "480_webhooks_delivery_repair/up.sql",
+      path: "490_webhooks_delivery_repair/up.sql",
       checksum:
         "4bf1e8af2b61f323ed6070b7c867926618b3add2117a96c9a39180fae9b9f446",
       description:

@@ -71,6 +71,14 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "meeting.write",
     "meeting.enhance",
     "meeting.template.manage",
+    "teamspace.create",
+    "teamspace.manage",
+    "teamspace.join",
+    "organization.group.read",
+    "organization.group.write",
+    "organization.sso.manage",
+    "organization.scim.manage",
+    "organization.security.manage",
   ],
   admin: [
     "organization.read",
@@ -126,6 +134,14 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "meeting.write",
     "meeting.enhance",
     "meeting.template.manage",
+    "teamspace.create",
+    "teamspace.manage",
+    "teamspace.join",
+    "organization.group.read",
+    "organization.group.write",
+    "organization.sso.manage",
+    "organization.scim.manage",
+    "organization.security.manage",
   ],
   // Every organization role may list the members (KP-6): a workspace shows
   // its people to everyone in it. Changing a role, removing a member and
@@ -159,6 +175,9 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "meeting.read",
     "meeting.write",
     "meeting.enhance",
+    "teamspace.create",
+    "teamspace.join",
+    "organization.group.read",
   ],
   viewer: [
     "organization.read",
@@ -179,6 +198,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "agent_connection.create",
     "agent_connection.revoke",
     "meeting.read",
+    "organization.group.read",
   ],
   billing_admin: [
     "organization.read",
@@ -190,11 +210,15 @@ const ORG_ROLE_PERMISSIONS: Record<OrganizationRole, readonly string[]> = {
     "agent_connection.create",
     "agent_connection.revoke",
     "meeting.read",
+    "organization.group.read",
   ],
 };
 
 const PROJECT_ROLE_PERMISSIONS: Record<ProjectRole, readonly string[]> = {
+  // keeper-teams KT-1: this is a teamspace's owner, which any builder becomes
+  // by making one. No API keys: a key outlives the person who made it.
   project_admin: [
+    "teamspace.manage",
     "project.repo_link.write",
     "project.read",
     "project.update",
@@ -203,9 +227,6 @@ const PROJECT_ROLE_PERMISSIONS: Record<ProjectRole, readonly string[]> = {
     "environment.read",
     "environment.update",
     "environment.delete",
-    "organization.api_key.create",
-    "organization.api_key.list",
-    "organization.api_key.revoke",
     "project.config.read",
     "project.config.write",
     "project.webhook.read",
@@ -243,6 +264,8 @@ const VALID_PROJECT_ROLES: ReadonlySet<string> = new Set([
 ]);
 
 const PROJECT_SCOPED_ACTIONS: ReadonlySet<string> = new Set([
+  // KT-1: managing a teamspace always names it, so its own owner may too.
+  "teamspace.manage",
   "project.repo_link.write",
   "project.read",
   "project.update",
@@ -253,15 +276,6 @@ const PROJECT_SCOPED_ACTIONS: ReadonlySet<string> = new Set([
   "environment.delete",
   "project.config.read",
   "project.config.write",
-]);
-
-// Actions that project roles can authorize when a projectId narrows the request.
-// Unlike PROJECT_SCOPED_ACTIONS, these do NOT require projectId — they are org-level
-// actions that project-admin can perform only when explicitly scoped to their project.
-const PROJECT_GRANTABLE_ACTIONS: ReadonlySet<string> = new Set([
-  "organization.api_key.create",
-  "organization.api_key.list",
-  "organization.api_key.revoke",
 ]);
 
 const ALL_KNOWN_ACTIONS: ReadonlySet<string> = new Set([
@@ -330,6 +344,20 @@ const ALL_KNOWN_ACTIONS: ReadonlySet<string> = new Set([
   // Meeting templates (KG-8): every role that reads meetings lists them (that
   // is meeting.read); only owner and admin add, edit and delete them.
   "meeting.template.manage",
+  // Teamspaces (keeper-teams KT-1). Builders create and join; `manage` is an
+  // owner's or admin's anywhere and a project_admin's in their own. A viewer
+  // does not join: joining an open teamspace may give edit, which would raise
+  // what the workspace gave them.
+  "teamspace.create",
+  "teamspace.manage",
+  "teamspace.join",
+  // Groups: every member sees them (the share dialog offers them).
+  "organization.group.read",
+  "organization.group.write",
+  // Single sign-on, SCIM and workspace security: owners and admins.
+  "organization.sso.manage",
+  "organization.scim.manage",
+  "organization.security.manage",
 ]);
 
 function isOrgRole(role: string): role is OrganizationRole {
@@ -405,7 +433,7 @@ export function authorize(input: AuthorizationRequest): AuthorizationResponse {
     if (
       fact.scope.kind === "project" &&
       isProjectRole(fact.role) &&
-      (PROJECT_SCOPED_ACTIONS.has(action) || PROJECT_GRANTABLE_ACTIONS.has(action))
+      PROJECT_SCOPED_ACTIONS.has(action)
     ) {
       if (!projectId || fact.scope.projectId !== projectId) {
         continue;

@@ -38,6 +38,8 @@
       "^@saas/contracts$": "<rootDir>/../../packages/contracts/src/index.ts",
       "^@saas/contracts/(.*)$": "<rootDir>/../../packages/contracts/src/$1.ts",
       "^@meetings-worker/(.*)$": "<rootDir>/../../apps/meetings-worker/src/$1.ts",
+      "^@pages-worker/(.*)$": "<rootDir>/../../apps/pages-worker/src/$1.ts",
+      "^@saas/formula$": "<rootDir>/../../packages/formula/src/index.ts",
       "^@saas/policy-engine$": "<rootDir>/../../packages/policy-engine/src/index.ts",
       "^@saas/db$": "<rootDir>/../../packages/db/src/index.ts",
       "^@saas/db/manifest$": "<rootDir>/../../packages/db/src/manifest.ts",

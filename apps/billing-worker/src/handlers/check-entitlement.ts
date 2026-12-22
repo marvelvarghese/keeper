@@ -52,8 +52,9 @@ interface ParsedRequest {
  * Remove this map only once bootstrap assignment is proven reliable end-to-end
  * (and a backfill covers any pre-0128 orgs).
  */
-const DEFAULT_TIER_ENTITLEMENTS: Record<string, number> = {
-  "limit.projects": 3,
+const DEFAULT_TIER_ENTITLEMENTS: Record<string, number | null> = {
+  // A teamspace is a project (KT-1): unlimited, as every plan now is.
+  "limit.projects": null,
   "limit.environments": 3,
   "limit.members": 50,
   // saas-integrations D4 default recommendation (activation-friendly,

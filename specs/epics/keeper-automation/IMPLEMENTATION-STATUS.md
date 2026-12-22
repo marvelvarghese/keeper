@@ -79,6 +79,25 @@ connection releases its installation. The App
   name: the page is gone by then, and with it where it was.
 - **KU-3, `database.row.updated` has no audit entry.** People edit cells all
   day; the audit log stays about what shapes the workspace.
+- **KU-3, delivery on D1.** No outcome was ever written: three updates called
+  `now()`, which SQLite does not have, and tests used a mock repository. So
+  nothing was retried, "Replay" failed, and deleting always answered 404.
+  `tests/webhooks-worker/src/delivery-d1.test.ts` now runs dispatch, retry and
+  replay on the real schema. Migration 490 lets a delivery be replayed, and
+  marks old rows as failed with "Result not recorded".
+- **KU-3, an endpoint gets events from when it was turned on.** Before, the
+  first one in a workspace was sent the whole history, unredacted.
+- **KU-3, names are checked again when a delivery is sent**, so a retry or a
+  replay of an event about a page restricted since then has no title.
+- **KU-3, one slow endpoint** no longer holds up the others: a workspace gets
+  20 seconds of a run, and an endpoint that timed out waits for the next one.
+  An event is sent about 5 seconds after it happens at the earliest.
+- **KU-3, builders and viewers can still list endpoints and deliveries over
+  the API** (`organization.webhook.read`), though Settings shows them to owners
+  and admins. A URL that carries a token is readable to them. This is the
+  baseline's policy; narrowing it is the owner's call.
+- **KU-3, an endpoint made with an admin's API key outlives the key.** Keys are
+  for automating exactly this, and the endpoint shows in Settings.
 - **KU-3, an endpoint's events can be changed** in Settings, which the design
   did not list.
 
@@ -93,6 +112,8 @@ connection releases its installation. The App
 
 ## Found on the way, not fixed here
 
+- `packages/db/src/config/repository.ts:266` also calls `now()`, so that update
+  fails on D1.
 - `tests/contracts`, `tests/integrations-worker`, `tests/membership-worker` and
   `tests/config-worker` have failing tests on main (stale expectations; one
   missing `dependsOn` from web-console-next to api-edge). They are on
