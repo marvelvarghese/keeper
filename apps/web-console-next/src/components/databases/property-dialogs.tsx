@@ -316,7 +316,10 @@ function RollupForm(props: PropertyDialogProps) {
           <span className={label}>Relation</span>
           <select
             value={relationId}
-            onChange={(e) => setRelationId(e.target.value)}
+            onChange={(e) => {
+              setRelationId(e.target.value);
+              setTargetId("title");
+            }}
             className={field}
           >
             {relations.map((r) => (

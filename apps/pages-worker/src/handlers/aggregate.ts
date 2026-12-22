@@ -28,6 +28,8 @@ import type { PageRouteEnv } from "../authz.js";
 import { readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
 
 const GROUPS_MAX = 50;
+/** Groups read for a relation, so the readable ones still fill the answer after the hidden ones are merged. */
+const RELATION_GROUPS_READ = 500;
 const DATE_FORMAT = { day: "%Y-%m-%d", week: "%Y-W%W", month: "%Y-%m", year: "%Y" } as const;
 const NUMERIC: ReadonlySet<PropertyType> = new Set(["number", "date", "checkbox"]);
 const MULTI: ReadonlySet<PropertyType> = new Set(["multi_select", "person", "files"]);
@@ -139,7 +141,8 @@ export async function handleAggregateDatabase(ctx: RouteContext, databaseId: Uui
           else if (t === "checkbox") group = { join: gv, key: "CASE WHEN g.sort_num = 1 THEN 'true' ELSE 'false' END" };
           else if (t === "date") group = { join: gv, key: `strftime('${DATE_FORMAT[unit]}', g.sort_num / 1000, 'unixepoch')` };
           else if (t === "number") group = { join: gv, key: "g.sort_num" };
-          else group = { join: gv, key: "g.sort_text" };
+          // The exact text, not its sort copy (which ignores case and is cut short).
+          else group = { join: gv, key: "json_extract(g.value, '$')" };
         }
       }
     }
@@ -155,7 +158,8 @@ export async function handleAggregateDatabase(ctx: RouteContext, databaseId: Uui
     try {
       if (group) {
         const joins = `${valueJoin(bind)}${group.join}`;
-        const limitAt = bind(limit + 1);
+        // A relation reads more groups: those the caller cannot read are merged after.
+        const limitAt = bind(relationOf(groupProp ?? ({} as DbProperty)) ? RELATION_GROUPS_READ : limit + 1);
         rows = (
           await executor.execute<Record<string, unknown>>(
             `SELECT ${group.key} AS k, ${valueExpr} AS v, COUNT(DISTINCT r.id) AS n ${from(joins)}
@@ -174,28 +178,39 @@ export async function handleAggregateDatabase(ctx: RouteContext, databaseId: Uui
       return unavailable(ctx.requestId);
     }
 
-    const shown = rows.slice(0, limit);
     const isRelation = groupProp !== null && relationOf(groupProp) !== null;
-    const labels = await labelsFor(ctx, bindings, repo, executor, groupProp, shown.map((r) => r.k));
-    const groups: AggregateGroup[] = shown.map((r) => {
+    const labels = await labelsFor(ctx, bindings, repo, executor, groupProp, isRelation ? rows.map((r) => r.k) : rows.slice(0, limit).map((r) => r.k));
+    // A related row the caller cannot read is never named: its rows are one "Without access" group, counted once.
+    const hiddenIds = isRelation ? rows.map((r) => (r.k == null ? null : String(r.k))).filter((k): k is string => k !== null && !labels.has(k)) : [];
+    const visible = rows.filter((r) => !(r.k != null && hiddenIds.includes(String(r.k))));
+    const groups: AggregateGroup[] = visible.slice(0, limit).map((r) => {
       const raw = r.k == null ? null : String(r.k);
-      // A related row the caller cannot read is grouped as "Without access", never named.
-      const hidden = isRelation && raw !== null && !labels.has(raw);
-      const key = raw === null || hidden ? null : isRelation ? pagePublicId(raw) : raw;
-      return { key, label: hidden ? "Without access" : raw === null ? "" : (labels.get(raw) ?? raw), value: num(r.v), count: Number(r.n ?? 0) };
+      const key = raw === null ? null : isRelation ? pagePublicId(raw) : raw;
+      return { key, label: raw === null ? "" : (labels.get(raw) ?? raw), value: num(r.v), count: Number(r.n ?? 0) };
     });
-    // Every hidden row's group is one "Without access" group (counts add; a sum adds, other aggregates are not shown).
-    const hiddenGroups = groups.filter((g) => g.key === null && g.label === "Without access");
-    if (hiddenGroups.length > 1) {
-      const merged: AggregateGroup = {
-        key: null,
-        label: "Without access",
-        count: hiddenGroups.reduce((n, g) => n + g.count, 0),
-        value: fn === "count" || fn === "sum" ? hiddenGroups.reduce((n, g) => n + (g.value ?? 0), 0) : null,
+    if (hiddenIds.length > 0 && groupProp) {
+      const rel = relationOf(groupProp)!;
+      const own = rel.side === "forward" ? "row_id" : "target_row_id";
+      const other = rel.side === "forward" ? "target_row_id" : "row_id";
+      const hp = [...base];
+      const hb = (v: unknown) => {
+        hp.push(v);
+        return `$${hp.length}`;
       };
-      groups.splice(0, groups.length, ...groups.filter((g) => !hiddenGroups.includes(g)), merged);
+      const join = valueJoin(hb);
+      const exists = ` AND EXISTS (SELECT 1 FROM kp_row_relations gl WHERE gl.org_id = r.org_id AND gl.property_id = ${hb(rel.relation.forwardId)}
+        AND gl.${own} = r.id AND gl.${other} IN (SELECT value FROM json_each(${hb(JSON.stringify(hiddenIds))})))`;
+      try {
+        const h = (await executor.execute<Record<string, unknown>>(`SELECT ${valueExpr} AS v, COUNT(DISTINCT r.id) AS n ${from(join)}${exists}`, hp)).rows[0];
+        const merged: AggregateGroup = { key: null, label: "Without access", value: num(h?.v), count: Number(h?.n ?? 0) };
+        const at = groups.findIndex((g) => g.count < merged.count);
+        groups.splice(at < 0 ? groups.length : at, 0, merged);
+      } catch {
+        return unavailable(ctx.requestId);
+      }
     }
-    const out: AggregateResponse = { groups, total: num(totals?.v), rowCount: Number(totals?.n ?? 0), truncated: rows.length > limit };
+    const truncated = visible.length > limit || (isRelation && rows.length >= RELATION_GROUPS_READ);
+    const out: AggregateResponse = { groups, total: num(totals?.v), rowCount: Number(totals?.n ?? 0), truncated };
     return successResponse(out, ctx.requestId);
   });
 }

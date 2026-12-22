@@ -169,6 +169,14 @@ the code departed from `design.md`.
   filter help names the relation and computed operators; new
   `aggregate_database` ("how many tasks are open per assignee?"). The
   manifest test pins 26 tools.
+- An independent review (PR #153) found no injection, leak or XSS; fixed
+  from it, with a test: the "Without access" group counts a row once
+  however many hidden rows it links to (one exact statement), and hidden
+  groups no longer push readable ones out; text groups by its exact value;
+  the picker's "New page" replaces the link of a one-page relation, and a
+  one-page relation linked to a row the caller cannot read says so instead
+  of failing; the rollup dialog resets its property when the relation
+  changes.
 - **Not checked on stage yet** (needs a signed-in browser): making a two-way
   relation and linking rows with the picker, seeing the links on both
   databases' row pages; the formula editor's preview and error underline;

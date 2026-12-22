@@ -91,3 +91,20 @@ test("groups by a relation, hiding rows the caller cannot read; a viewer may rea
   expect(JSON.stringify(res.body)).not.toContain("Secret");
   expect(JSON.stringify(res.body)).not.toContain(secret);
 });
+
+test("rows linked to several hidden rows count once in Without access (review of KA-4)", async () => {
+  const projects = await createDatabase("Projects");
+  const tasks = await createDatabase("Tasks");
+  const points = await prop(tasks.id, { name: "Points", type: "number" });
+  const fwd = (await world.call("POST", `/databases/${tasks.id}/properties`, { body: { name: "Project", type: "relation", config: { targetDatabaseId: projects.id } } })).body.data.property as Prop;
+  const s1 = await addRow(projects.id, "S1");
+  const s2 = await addRow(projects.id, "S2");
+  await addRow(tasks.id, "T", { [fwd.id]: [s1, s2], [points.id]: 5 });
+  for (const s of [s1, s2]) {
+    const id = pageUuid(s);
+    const org = (world.database.db.prepare(`SELECT org_id FROM kp_pages WHERE id = ?`).get(id) as { org_id: string }).org_id;
+    world.database.db.prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, ?, ?, '2026-12-22')`).run(id, org, OWNER.subjectId);
+  }
+  const res = await aggregate(tasks.id, { groupByPropertyId: fwd.id, aggregate: { fn: "sum", propertyId: points.id } }, VIEWER);
+  expect(res.body.data.groups).toEqual([{ key: null, label: "Without access", value: 5, count: 1 }]);
+});

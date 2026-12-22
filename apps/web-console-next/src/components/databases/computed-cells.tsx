@@ -124,6 +124,7 @@ export function RelationCell({
       >
         {open ? (
           <RelationPicker
+            hiddenLinks={chips.hidden}
             property={property}
             rowId={rowId}
             orgId={orgId}
@@ -137,11 +138,13 @@ export function RelationCell({
 
 /** Search the related database; click a row to link or unlink it; or make a new one there. */
 function RelationPicker({
+  hiddenLinks,
   property,
   rowId,
   orgId,
   linked,
 }: {
+  hiddenLinks: number;
   property: PublicProperty;
   rowId: string;
   orgId: string;
@@ -187,22 +190,30 @@ function RelationPicker({
       });
     }
   };
+  // KA-4 review: a relation to one page already linked to a page the caller cannot read
+  // cannot be changed by them (the link they cannot see stays); say so instead of failing.
+  const blocked = property.config.limit === "one" && hiddenLinks > 0;
   const create = async () => {
     setBusy(true);
     try {
       const made = await client.databases.createRow(orgId, target, {
         title: q,
       });
+      // A relation to one page replaces its link; else the new page joins the others.
       ctx.actions?.changeLinks.mutate({
         rowId,
         propertyId: property.id,
         add: [made.page.id],
+        ...(property.config.limit === "one" ? { remove: [...linked] } : {}),
       });
       setQuery("");
     } finally {
       setBusy(false);
     }
   };
+  if (blocked) {
+    return <p className="px-2 py-1.5 text-sm text-faint">Linked to a page you cannot open. Ask someone who can to change it.</p>;
+  }
   return (
     <div>
       <input
