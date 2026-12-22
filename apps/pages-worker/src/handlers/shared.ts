@@ -1,6 +1,6 @@
 import { PAGE_ERROR_CODES, PAGE_JSON_BODY_MAX_BYTES } from "@saas/contracts/pages";
+import { appendEventAboutPage, type EventPlace } from "../unnamed-events.js";
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
-import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PageFile, type PagesRepository } from "@saas/db/pages";
 import type { ActorContext } from "../authz.js";
@@ -172,7 +172,7 @@ export async function appendPageEvent(
   description: string,
   payload: Record<string, unknown> = {},
 ): Promise<boolean> {
-  const result = await createEventsRepository(executor).appendEventWithAudit({
+  const result = await appendEventAboutPage(executor, { teamspaceId: page.teamspaceId }, {
     event: {
       id: crypto.randomUUID(),
       type,
@@ -221,8 +221,10 @@ export async function appendFileEvent(
   type: FileEventType,
   file: PageFile,
   description: string,
+  /** Its page, when that is already gone. */
+  place?: EventPlace,
 ): Promise<boolean> {
-  const result = await createEventsRepository(executor).appendEventWithAudit({
+  const result = await appendEventAboutPage(executor, place ?? { pageId: file.pageId }, {
     event: {
       id: crypto.randomUUID(),
       type,

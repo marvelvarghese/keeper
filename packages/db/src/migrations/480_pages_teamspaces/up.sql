@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS kp_teamspaces (
 CREATE INDEX IF NOT EXISTS kp_teamspaces_org_position_idx
   ON kp_teamspaces (org_id, position);
 
+-- Recovery: the runner applies these statements one at a time, and SQLite has
+-- no ADD COLUMN IF NOT EXISTS. If one after the next fails, run
+-- `ALTER TABLE kp_pages DROP COLUMN teamspace_id` (dropping the indexes on it
+-- first) and apply the migration again; until then nothing has written to it.
+
 -- The teamspace a page is in, NULL for the workspace section. Every page
 -- carries it, and it always equals its parent's.
 ALTER TABLE kp_pages ADD COLUMN teamspace_id TEXT;

@@ -58,13 +58,16 @@ export async function sendDueReminders(env: Env, orgId: Uuid, now: Date = new Da
         const actor = { subjectId: r.userId, subjectType: "user" };
         const canRead =
           page.ok && !page.value.trashedAt && env.MEMBERSHIP_WORKER && env.POLICY_WORKER
-            ? atLeast(
-                (await resolveAccess({ db: env.PLATFORM_DB, membership: env.MEMBERSHIP_WORKER, policy: env.POLICY_WORKER }, actor, orgId, [r.pageId], requestId)).get(
-                  r.pageId,
-                ) ?? "none",
-                "view",
-              )
+            ? await resolveAccess({ db: env.PLATFORM_DB, membership: env.MEMBERSHIP_WORKER, policy: env.POLICY_WORKER }, actor, orgId, [r.pageId], requestId)
+                .then((levels) => atLeast(levels.get(r.pageId) ?? "none", "view"))
+                .catch(() => null)
             : false;
+        if (canRead === null) {
+          // KT-2 review: nobody could say, so it is tried again rather than cancelled for good.
+          await reminders.markAttempt(orgId, r.id, now);
+          summary.retried += 1;
+          continue;
+        }
         if (!canRead) {
           await reminders.markCancelled(orgId, r.id, now);
           summary.cancelled += 1;

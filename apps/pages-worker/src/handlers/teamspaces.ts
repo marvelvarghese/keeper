@@ -42,6 +42,12 @@ const NAME_IN_PROJECTS = "Teamspace";
 const NO_TEAMSPACE = "00000000-0000-0000-0000-000000000000";
 /** At most this many of a teamspace's rooms are asked to check again; the rest do so within five minutes. */
 export const RECHECK_MAX = 200;
+/** At most this many rooms in one request, whatever it changes: a Worker may make 1,000 calls in one. */
+export const RECHECK_TOTAL = 400;
+/** How many rooms each of `count` teamspaces may ask, the first ones people have open. */
+export function recheckBudget(count: number): number {
+  return Math.min(RECHECK_MAX, Math.max(1, Math.floor(RECHECK_TOTAL / Math.max(1, count))));
+}
 
 type Fields = Record<string, string[]>;
 
@@ -109,8 +115,8 @@ function eventFor(ctx: RouteContext, type: string, t: { projectId: string; name:
  * again and close for whoever lost access (KS-5). Last edited first, since
  * those are the ones people have open.
  */
-async function recheckTeamspace(ctx: Pick<RouteContext, "env" | "requestId" | "execution">, db: D1Database, orgId: Uuid, projectId: string): Promise<void> {
-  const pages = await createTeamspacesRepository(createSqlExecutor(db)).pageIds(orgId, projectId, RECHECK_MAX);
+async function recheckTeamspace(ctx: Pick<RouteContext, "env" | "requestId" | "execution">, db: D1Database, orgId: Uuid, projectId: string, rooms = RECHECK_MAX): Promise<void> {
+  const pages = await createTeamspacesRepository(createSqlExecutor(db)).pageIds(orgId, projectId, rooms);
   if (!pages.ok) return;
   for (const id of pages.value) roomRecheck(ctx, orgPublicId(orgId), pagePublicId(id));
 }
@@ -367,6 +373,6 @@ export async function handleRecheckTeamspaces(request: Request, env: Env, reques
   if (typeof orgId !== "string" || !isUuid(orgId) || !Array.isArray(projectIds) || projectIds.length > 100 || !projectIds.every((id) => typeof id === "string" && isUuid(id))) {
     return validationError(requestId, { body: ["orgId and at most 100 projectIds are required"] });
   }
-  for (const projectId of projectIds as string[]) await recheckTeamspace({ env, requestId, execution }, env.PLATFORM_DB, asUuid(orgId), projectId);
+  for (const projectId of projectIds as string[]) await recheckTeamspace({ env, requestId, execution }, env.PLATFORM_DB, asUuid(orgId), projectId, recheckBudget(projectIds.length));
   return successResponse({ ok: true }, requestId);
 }

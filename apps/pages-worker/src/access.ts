@@ -256,7 +256,18 @@ export function decideAccess(
   return out;
 }
 
-/** The caller's level on each page (none for a page missing or of another org), up to RESOLVE_MAX ids. */
+/**
+ * KT-2 review: the database could not say who may open a page. The request
+ * answers 503 (router.ts), never 404: a room drops a person's unsaved edits
+ * on a 404 and keeps them on a 503.
+ */
+export class AccessUnavailableError extends Error {
+  constructor() {
+    super("page access could not be decided");
+  }
+}
+
+/** The caller's level on each page (none for a page missing or of another org), up to RESOLVE_MAX ids. Throws AccessUnavailableError. */
 export async function resolveAccess(
   bindings: PageRouteEnv,
   actor: ActorContext,
@@ -275,9 +286,8 @@ export async function resolveAccess(
     try {
       rows = (await executor.execute<Record<string, unknown>>(CHAIN_SQL, [orgId, JSON.stringify(slice)])).rows as unknown as ChainRow[];
     } catch {
-      // Unanswerable is none: nothing is shown that was not decided.
-      for (const id of slice) out.set(id, "none");
-      continue;
+      // Nothing is shown that was not decided.
+      throw new AccessUnavailableError();
     }
     for (const [id, level] of decideAccess(rows, slice, { subjectId: actor.subjectId, email: actor.email ?? null, isUser: actor.subjectType === "user" }, workspace, actor.agent ? { access: actor.agent.access, rootPageId: actor.agent.rootPageId } : undefined)) {
       out.set(id, level);
@@ -386,7 +396,10 @@ export async function subtreeAllowed(
         ? `WITH RECURSIVE sub(id) AS (
              SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2
              UNION
-             SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1
+             SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1${
+               // A database's rows go where it goes, one detached from it included.
+               mode === "all" ? "\n             UNION SELECT r.id FROM kp_pages r JOIN sub ON r.database_id = sub.id WHERE r.org_id = $1 AND r.kind = 'row'" : ""
+             }
            )
            SELECT s.id FROM sub s JOIN kp_pages p ON p.id = s.id AND p.org_id = $1
             ${mode === "all" ? "" : "WHERE p.trashed_at IS NULL OR p.id = $2"} LIMIT ${SUBTREE_MAX + 1}`

@@ -205,6 +205,10 @@ export interface PagesStub extends Fetcher {
   calls: PagesCall[];
   /** Page public ids whose GET answers 404, as for an actor who cannot open them. */
   unreadable: Set<string>;
+  /** Pages the caller may open and not change. */
+  viewOnly: Set<string>;
+  /** When true, the access question answers 503. */
+  failAccess: boolean;
   /** When set, the next create answers with this instead of making a page. */
   refuseCreate: Response | null;
   /** When true, a create answers 500. */
@@ -275,6 +279,15 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     if (/^\/v1\/organizations\/[^/]+\/readable-pages$/.test(url.pathname) && request.method === "GET") {
       const ids = (url.searchParams.get("ids") ?? "").split(",").filter(Boolean);
       return jsonResponse({ data: { pageIds: ids.filter((id) => !stub.unreadable.has(id)) } });
+    }
+
+    // KT-2 review: the caller's level on one page.
+    const asked = url.pathname.match(/^\/v1\/organizations\/([^/]+)\/pages\/([^/]+)\/access$/);
+    if (asked && request.method === "GET") {
+      const row = database.db.prepare(`SELECT id FROM kp_pages WHERE org_id = ? AND id = ?`).get(uuidOf(asked[1]!), uuidOf(asked[2]!));
+      if (!row || stub.unreadable.has(asked[2]!)) return jsonResponse({ error: { code: "not_found" } }, 404);
+      if (stub.failAccess) return jsonResponse({ error: { code: "internal_error" } }, 503);
+      return jsonResponse({ data: { read: true, level: stub.viewOnly.has(asked[2]!) ? "view" : "edit" } });
     }
 
     const match = url.pathname.match(PAGE_PATH_RE);
@@ -374,6 +387,8 @@ export function pagesWorker(database: TestDatabase): PagesStub {
   stub = Object.assign(fetcher, {
     calls: [] as PagesCall[],
     unreadable: new Set<string>(),
+    viewOnly: new Set<string>(),
+    failAccess: false,
     refuseCreate: null as Response | null,
     failCreate: false,
     blocks: new Map<string, StubBlock[]>(),

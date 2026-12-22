@@ -1,4 +1,5 @@
 import type { SqlExecutor, SqlStatement } from "../d1/executor.js";
+import { hideListRollups } from "./teamspaces.js";
 import { executeBatch } from "../d1/executor.js";
 import { parseJsonColumn } from "../json.js";
 import { syncedRefStatements } from "./synced.js";
@@ -585,11 +586,14 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
                      SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2
                      UNION
                      SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1
+                     UNION
+                     SELECT r.id FROM kp_pages r JOIN sub ON r.database_id = sub.id WHERE r.org_id = $1 AND r.kind = 'row'
                    )
                    UPDATE kp_pages SET teamspace_id = (SELECT t.teamspace_id FROM kp_pages t WHERE t.org_id = $1 AND t.id = $2)
                     WHERE org_id = $1 AND id <> $2 AND id IN (SELECT id FROM sub)`,
             params: [orgId, pageId],
           });
+          after.push(hideListRollups(orgId));
         }
         // KS-1: a rename rewrites the page's full-text row in the same batch.
         if (input.title !== undefined) after.push(...searchRowStatements(orgId, pageId));

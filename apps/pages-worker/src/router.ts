@@ -1,4 +1,5 @@
 import { PAGE_ATTRIBUTED_INTERNAL_CALLERS } from "@saas/contracts/pages";
+import { AccessUnavailableError } from "./access.js";
 import type { Uuid } from "@saas/db/ids";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createPagesRepository } from "@saas/db/pages";
@@ -674,7 +675,8 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
     const pageId = parsePagePublicId(publicId);
     if (!pageId) return pageNotFound(requestId);
     return await handler({ request, env, requestId, actor, orgId, execution }, pageId);
-  } catch {
+  } catch (err) {
+    if (err instanceof AccessUnavailableError) return errorResponse("internal_error", "Service unavailable", 503, requestId);
     return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
   }
 }

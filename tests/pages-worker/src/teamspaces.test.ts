@@ -5,6 +5,9 @@
 
 import { decideAccess, sectionBase, type Level, type WorkspaceAccess } from "@pages-worker/access";
 import { route } from "@pages-worker/router";
+import { purgeExpiredTrash } from "@pages-worker/trash/purge";
+import { isUnnamed } from "@pages-worker/unnamed-events";
+import { createSqlExecutor } from "@saas/db/d1";
 import { AGENT, BUILDER, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, OWNER_KEY, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
 
 let world: World;
@@ -506,4 +509,158 @@ describe("the rooms of a teamspace's pages check again", () => {
     expect((await tell("membership-worker", good)).status).toBe(200);
     expect(rechecks).toEqual([a]);
   });
+});
+
+// ── What the review of KT-2 found ────────────────────────────
+
+describe("a database and its rows stay in one section", () => {
+  async function database(actor: Actor, where?: string): Promise<{ db: string; row: string }> {
+    const db = await page("Deals", { kind: "database", actor, ...(where ? { in: where } : {}) });
+    const made = await world.call("POST", `/databases/${db}/rows`, { actor, body: { title: "SecretRow" } });
+    expect(made.status).toBe(201);
+    return { db, row: made.body.data.page.id as string };
+  }
+
+  it("a row does not leave its database: not to a section, not to the top, not under another page", async () => {
+    const t = await teamspace("Private", "private");
+    people(t).set(OWNER.subjectId, "project_admin");
+    const { db, row } = await database(OWNER);
+    const other = await page("Other", { actor: OWNER });
+    for (const body of [{ teamspaceId: t }, { parentId: null }, { parentId: other }, { teamspaceId: null }]) {
+      const moved = await world.call("PATCH", `/pages/${row}`, { actor: OWNER, body });
+      expect([body, moved.status]).toEqual([body, 422]);
+    }
+    // Naming its own database, a rename and a reorder still work.
+    expect((await world.call("PATCH", `/pages/${row}`, { actor: OWNER, body: { parentId: db, title: "Renamed" } })).status).toBe(200);
+  });
+
+  it("a row detached before this rule follows its database into a private teamspace", async () => {
+    const t = await teamspace("Private", "private");
+    people(t).set(OWNER.subjectId, "project_admin");
+    const { db, row } = await database(OWNER);
+    world.database.db.prepare(`UPDATE kp_pages SET parent_id = NULL, position = 'zz' WHERE id = ?`).run(pageUuid(row));
+    expect((await world.call("PATCH", `/pages/${db}`, { actor: OWNER, body: { teamspaceId: t } })).status).toBe(200);
+    expect(sectionOf(row)).toBe(pageUuid(t));
+    expect([await open(db, VIEWER), await open(row, VIEWER)]).toEqual([404, 404]);
+  });
+
+  it("a detached row the mover has no access to refuses the move", async () => {
+    const t = await teamspace("Private", "private");
+    people(t).set(OWNER.subjectId, "project_admin");
+    const { db, row } = await database(OWNER);
+    world.database.db.prepare(`UPDATE kp_pages SET parent_id = NULL, position = 'zz' WHERE id = ?`).run(pageUuid(row));
+    world.database.db.prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, ?, 'x', '2026-01-01')`).run(pageUuid(row), ORG_A);
+    expect((await world.call("PATCH", `/pages/${db}`, { actor: OWNER, body: { teamspaceId: t } })).status).toBe(409);
+  });
+});
+
+describe("a list rollup keeps a teamspace's rows inside it", () => {
+  async function rollup(source: string): Promise<string> {
+    const linked = (await world.call("POST", `/databases/${source}/rows`, { actor: BUILDER, body: { title: "ZEBRA" } })).body.data.page.id;
+    const db = await page("Reader", { kind: "database" });
+    const row = (await world.call("POST", `/databases/${db}/rows`, { actor: BUILDER, body: { title: "r" } })).body.data.page.id;
+    const relation = await world.call("POST", `/databases/${db}/properties`, { actor: BUILDER, body: { name: "R", type: "relation", config: { targetDatabaseId: source } } });
+    const relationId = relation.body.data.property.id as string;
+    expect((await world.call("PUT", `/pages/${row}/relations/${relationId}`, { actor: BUILDER, body: { targetRowIds: [linked] } })).status).toBe(200);
+    const rolled = await world.call("POST", `/databases/${db}/properties`, {
+      actor: BUILDER,
+      body: { name: "Names", type: "rollup", config: { relationPropertyId: relationId, targetPropertyId: "title", fn: "show_original" } },
+    });
+    expect(rolled.status).toBe(201);
+    return db;
+  }
+  const shows = async (db: string, actor: Actor) => JSON.stringify((await world.call("POST", `/databases/${db}/query`, { actor, body: {} })).body).includes("ZEBRA");
+
+  it("rows of a private or closed teamspace are not shown outside it; an open one's are", async () => {
+    for (const [access, shown] of [["private", false], ["closed", false], ["open", true]] as const) {
+      const source = await page(`Source ${access}`, { kind: "database", in: await teamspace(`T ${access}`, access) });
+      expect([access, await shows(await rollup(source), VIEWER)]).toEqual([access, shown]);
+    }
+  });
+
+  it("moving the source into a private teamspace takes its values away", async () => {
+    const t = await teamspace("Private", "private", OWNER);
+    const source = await page("Source", { kind: "database" });
+    const db = await rollup(source);
+    expect(await shows(db, VIEWER)).toBe(true);
+    expect((await world.call("PATCH", `/pages/${source}`, { actor: OWNER, body: { teamspaceId: t } })).status).toBe(200);
+    expect(await shows(db, VIEWER)).toBe(false);
+  });
+
+  it("closing an open teamspace takes its values away, and opening it brings them back", async () => {
+    const t = await teamspace("Open", "open");
+    const db = await rollup(await page("Source", { kind: "database", in: t }));
+    expect(await shows(db, VIEWER)).toBe(true);
+    expect((await world.call("PATCH", `/teamspaces/${t}`, { actor: BUILDER, body: { access: "private" } })).status).toBe(200);
+    expect(await shows(db, VIEWER)).toBe(false);
+    expect((await world.call("PATCH", `/teamspaces/${t}`, { actor: BUILDER, body: { access: "open" } })).status).toBe(200);
+    expect(await shows(db, VIEWER)).toBe(true);
+  });
+});
+
+describe("the audit log names no page of a teamspace its reader may not be in", () => {
+  const log = () => JSON.stringify([
+    world.database.db.prepare("SELECT * FROM events_audit_entries").all(),
+    world.database.db.prepare("SELECT * FROM events_event_log").all(),
+  ]);
+
+  /** An export answers a file, not JSON; its body is read so the event is written. */
+  async function exportPage(id: string): Promise<void> {
+    const res = await route(
+      new Request(`https://pages.internal/v1/organizations/${ORG_A_PUBLIC}/pages/${id}/export?format=markdown`, {
+        headers: { "x-request-id": "req_test", "x-actor-subject-id": BUILDER.subjectId, "x-actor-subject-type": BUILDER.subjectType },
+      }),
+      world.env,
+    );
+    expect(res.status).toBe(200);
+    await res.arrayBuffer();
+  }
+
+  it("private and closed: the entry is there, without the title or a name from the page", async () => {
+    for (const access of ["private", "closed"] as const) {
+      const t = await teamspace(`T ${access}`, access);
+      const id = await page("Zebra secret", { in: t, kind: "database" });
+      await world.call("POST", `/databases/${id}/properties`, { actor: BUILDER, body: { name: "Quagga", type: "text" } });
+      await world.call("PUT", `/pages/${id}/template`, { actor: BUILDER, body: {} });
+      await exportPage(id);
+      await world.call("POST", `/pages/${id}/comments`, { actor: BUILDER, body: { body: "hm", blockId: "block-1" } });
+      await world.call("DELETE", `/pages/${id}`, { actor: BUILDER });
+      expect(log()).toContain(id);
+    }
+    await purgeExpiredTrash(world.env, new Date(Date.now() + 40 * 24 * 60 * 60 * 1000));
+    const types = (world.database.db.prepare("SELECT DISTINCT type FROM events_event_log").all() as Array<{ type: string }>).map((r) => r.type);
+    expect(types).toEqual(expect.arrayContaining(["page.created", "database.property.created", "template.marked", "page.exported", "comment.created", "page.trashed", "page.purged"]));
+    expect(log()).not.toMatch(/Zebra|Quagga/);
+  });
+
+  it("a page or teamspace that cannot be found is not named", async () => {
+    const executor = createSqlExecutor(world.env.PLATFORM_DB!);
+    const nobody = "00000000-0000-4000-8000-000000000000";
+    expect(await isUnnamed(executor, ORG_A, { pageId: nobody })).toBe(true);
+    expect(await isUnnamed(executor, ORG_A, { teamspaceId: nobody })).toBe(true);
+    expect(await isUnnamed(executor, ORG_A, { teamspaceId: null })).toBe(false);
+  });
+
+  it("open, and the workspace section: with the title, as before", async () => {
+    await page("Heron notes", { in: await teamspace("Open", "open") });
+    await page("Egret notes");
+    expect(log()).toMatch(/Heron notes/);
+    expect(log()).toMatch(/Egret notes/);
+  });
+});
+
+describe("when the access question cannot be answered", () => {
+  it("a page answers 503, not 404: a room drops a person's edits on a 404", async () => {
+    const id = await page("Here");
+    world.database.db.exec(`ALTER TABLE kp_teamspaces RENAME TO kp_teamspaces_gone`);
+    expect(await open(id, BUILDER)).toBe(503);
+    expect((await world.call("GET", `/pages/${id}/access`, { actor: BUILDER })).status).toBe(503);
+  });
+});
+
+it("a change of people asks a bounded number of rooms to check again", async () => {
+  const { recheckBudget, RECHECK_TOTAL } = await import("@pages-worker/handlers/teamspaces");
+  expect(recheckBudget(1)).toBe(200);
+  for (const n of [1, 3, 10, 100]) expect(recheckBudget(n) * n).toBeLessThanOrEqual(RECHECK_TOTAL);
+  expect(recheckBudget(100)).toBeGreaterThan(0);
 });

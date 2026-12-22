@@ -431,7 +431,7 @@ export const manifest: MigrationManifest = {
       context: "pages",
       path: "480_pages_teamspaces/up.sql",
       checksum:
-        "5d950ae2ea28d421e911ff949da7b1cc9f90253d4c96410570969573f32569f7",
+        "07af585c311c61aafc207c66085352604b1b0851fa31900ddb425b5d896baa9d",
       description:
         "Teamspaces: Keeper's settings for a project (kp_teamspaces), the teamspace each page is in, and sibling positions unique per section (keeper-teams KT-2)",
     },
