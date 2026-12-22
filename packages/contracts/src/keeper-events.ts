@@ -15,6 +15,7 @@ export const KEEPER_EVENT_AREAS = {
   import: "Imports",
   automation: "Automations",
   agent: "Agents",
+  slack: "Slack",
 } as const;
 export type KeeperEventArea = keyof typeof KEEPER_EVENT_AREAS;
 
@@ -36,6 +37,7 @@ export const KEEPER_EVENT_AREA_DATA: Record<KeeperEventArea, readonly string[]> 
   import: ["importId", "source", "parentId", "fileName"],
   automation: ["automationId", "databaseId", "name"],
   agent: ["connectionId", "userId", "name", "access", "rootPageId", "via"],
+  slack: ["destinationId", "name"],
 };
 
 export const KEEPER_EVENTS = [
@@ -77,6 +79,10 @@ export const KEEPER_EVENTS = [
   { type: "automation.fired", when: "An automation's own \"Send an event\" step ran", data: ["label", "rowId", "title"] },
   { type: "agent.connected", when: "An agent was connected", data: [] },
   { type: "agent.revoked", when: "An agent's connection was revoked", data: [] },
+  { type: "slack.channel_added", when: "A Slack channel was added", data: [] },
+  { type: "slack.channel_changed", when: "A Slack channel's name or URL was changed", data: ["newUrl"] },
+  { type: "slack.channel_removed", when: "A Slack channel was removed", data: [] },
+  { type: "slack.channel_turned_off", when: "Slack said a channel's webhook is gone, and Keeper turned it off", data: ["reason"] },
 ] as const satisfies readonly KeeperEvent[];
 
 export type KeeperEventType = (typeof KEEPER_EVENTS)[number]["type"];

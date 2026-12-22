@@ -82,6 +82,13 @@ import {
   handleRetryAutomationRun,
   handleUpdateAutomation,
 } from "./handlers/automations.js";
+import {
+  handleCreateSlackDestination,
+  handleDeleteSlackDestination,
+  handleListSlackDestinations,
+  handleTestSlackDestination,
+  handleUpdateSlackDestination,
+} from "./handlers/slack.js";
 
 /** KC-9: a member's own inbox. */
 const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
@@ -341,6 +348,8 @@ const EMBEDS_RESOLVE: Partial<Record<Method, CollectionHandler>> = { GET: handle
 const SYNCED_BLOCKS: Partial<Record<Method, CollectionHandler>> = { POST: handleCreateSyncedBlock };
 const SYNCED_BLOCK: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSyncedBlock };
 const SYNCED_DOC: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSyncedDoc, POST: handleMergeSyncedDoc };
+// KU-6: Slack channels.
+const SLACK_DESTINATIONS: Partial<Record<Method, CollectionHandler>> = { GET: handleListSlackDestinations, POST: handleCreateSlackDestination };
 // KR-4: import jobs.
 const IMPORTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListImports, POST: handleCreateImport };
 const IMPORT: Partial<Record<Method, ImportHandler>> = { GET: handleGetImport };
@@ -476,6 +485,19 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === undefined) return { synced: { handlers: SYNCED_BLOCK, publicId: first } };
     if (second === "doc" && third === undefined) return { synced: { handlers: SYNCED_DOC, publicId: first } };
     return null;
+  }
+  if (resource === "slack-destinations") {
+    if (first === undefined) return { collection: SLACK_DESTINATIONS };
+    if (third !== undefined) return null;
+    const id = first;
+    if (second === "test") return { collection: { POST: (ctx: RouteContext) => handleTestSlackDestination(ctx, id) } };
+    if (second !== undefined) return null;
+    return {
+      collection: {
+        PATCH: (ctx: RouteContext) => handleUpdateSlackDestination(ctx, id),
+        DELETE: (ctx: RouteContext) => handleDeleteSlackDestination(ctx, id),
+      },
+    };
   }
   if (resource === "guests") {
     if (first === undefined) return { collection: GUESTS };

@@ -25,7 +25,7 @@ import {
 import { TITLE_KEY, resolveActionValues, type ActionValue } from "@saas/contracts/actions";
 import { COMPUTED_PROPERTY_TYPES, type PropertyFilterCondition, type PropertyFilterGroup } from "@saas/contracts/databases";
 import type { SqlExecutor } from "@saas/db/d1";
-import { checkValue, createAutomationsRepository, createDatabasesRepository, type Automation, type AutomationRun, type AutomationsRepository, type DbProperty } from "@saas/db/databases";
+import { checkValue, createAutomationsRepository, createDatabasesRepository, createSlackRepository, type Automation, type AutomationRun, type AutomationsRepository, type DbProperty } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository } from "@saas/db/pages";
 import { accessTo, atLeast, filterReadable, workspaceAccess } from "../access.js";
@@ -180,6 +180,9 @@ async function checkAgainstDatabase(ctx: RouteContext, c: AutomationContext, dat
       if (bad) return bad;
     } else if (a.type === "notify" && a.to.personPropertyId && find(a.to.personPropertyId)?.type !== "person") {
       return validationError(ctx.requestId, { actions: ["Notify: choose a person property"] });
+    } else if (a.type === "slack") {
+      const channel = await createSlackRepository(c.executor).get(ctx.orgId, a.destinationId);
+      if (!channel || channel.disabledAt) return validationError(ctx.requestId, { actions: ["Slack: choose a channel from Settings that is on"] });
     }
   }
   return null;

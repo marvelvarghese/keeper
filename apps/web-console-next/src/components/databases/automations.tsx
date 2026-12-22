@@ -558,7 +558,7 @@ function ValueLines({ properties, values, members, onChange }: { properties: rea
 
 // ── Then ──────────────────────────────────────────────────────────────────
 
-const ACTION_LABELS: Record<AutomationAction["type"], string> = { set_values: "Set values", notify: "Notify", add_row: "Add a row", emit_event: "Send an event to webhooks" };
+const ACTION_LABELS: Record<AutomationAction["type"], string> = { set_values: "Set values", notify: "Notify", slack: "Post to Slack", add_row: "Add a row", emit_event: "Send an event to webhooks" };
 
 function AddAction({ onAdd }: { onAdd: (type: AutomationAction["type"]) => void }) {
   return (
@@ -588,6 +588,8 @@ function ActionLine({ action, onChange, ...shared }: Shared & { action: Automati
       return <AddRow action={action} onChange={onChange} {...shared} />;
     case "notify":
       return <Notify action={action} onChange={onChange} {...shared} />;
+    case "slack":
+      return <PostToSlack action={action} onChange={onChange} {...shared} />;
     case "emit_event":
       return (
         <div className="flex flex-wrap items-center gap-1">
@@ -670,7 +672,6 @@ function OtherDatabase({ orgId, databaseId }: { orgId: string; databaseId: strin
 }
 
 function Notify({ database, members, action, onChange }: Shared & { action: Extract<AutomationAction, { type: "notify" }>; onChange: (a: AutomationAction) => void }) {
-  const box = React.useRef<HTMLTextAreaElement>(null);
   const persons = database.properties.filter((p) => p.type === "person");
   const userIds = action.to.userIds ?? [];
   // One choice of people: whoever a person property names, and members by name. A rule holds one property, so another replaces it.
@@ -680,10 +681,24 @@ function Notify({ database, members, action, onChange }: Shared & { action: Extr
     const users = ids.filter((id) => id.startsWith("usr_")).slice(0, AUTOMATION_LIMITS.userIds);
     onChange({ ...action, to: { ...(property ? { personPropertyId: property } : {}), ...(users.length ? { userIds: users } : {}) } });
   };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-1">
+        <span>Notify</span>
+        <ChoiceMenu label="Notify" choices={[...persons, ...members]} chosen={chosen} onChange={pick} />
+      </div>
+      <MessageField database={database} message={action.message} onChange={(message) => onChange({ ...action, message })} />
+    </div>
+  );
+}
+
+/** What a message says, with a menu for the row's values. */
+function MessageField({ database, message, onChange }: { database: PublicDatabase; message: string; onChange: (message: string) => void }) {
+  const box = React.useRef<HTMLTextAreaElement>(null);
   const insert = (token: string) => {
     const el = box.current;
-    const next = insertAt(action.message, token, el?.selectionStart ?? action.message.length, el?.selectionEnd ?? action.message.length);
-    onChange({ ...action, message: next.text });
+    const next = insertAt(message, token, el?.selectionStart ?? message.length, el?.selectionEnd ?? message.length);
+    onChange(next.text);
     // After the menu gives focus back and the text is in the box.
     setTimeout(() => {
       el?.focus();
@@ -691,12 +706,8 @@ function Notify({ database, members, action, onChange }: Shared & { action: Extr
     }, 0);
   };
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-1">
-        <span>Notify</span>
-        <ChoiceMenu label="Notify" choices={[...persons, ...members]} chosen={chosen} onChange={pick} />
-      </div>
-      <textarea ref={box} aria-label="Message" rows={2} maxLength={AUTOMATION_LIMITS.message} value={action.message} onChange={(e) => onChange({ ...action, message: e.target.value })} className="w-full resize-y rounded-sm bg-hover px-2 py-1.5 text-sm outline-none" />
+    <>
+      <textarea ref={box} aria-label="Message" rows={2} maxLength={AUTOMATION_LIMITS.message} value={message} onChange={(e) => onChange(e.target.value)} className="w-full resize-y rounded-sm bg-hover px-2 py-1.5 text-sm outline-none" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" className="h-7 w-fit rounded-sm px-1 text-xs text-muted-foreground hover:bg-hover hover:text-foreground touch:h-10">
@@ -711,6 +722,37 @@ function Notify({ database, members, action, onChange }: Shared & { action: Extr
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
+    </>
+  );
+}
+
+/** The workspace's channels: none can be added here, since a URL is a manager's to give. */
+function useSlackChannels(orgId: string) {
+  const { client } = useSession();
+  return useQuery({ queryKey: qk.slackDestinations(orgId), queryFn: async () => (await client.slack.list(orgId)).destinations });
+}
+
+function PostToSlack({ orgId, database, action, onChange }: Shared & { action: Extract<AutomationAction, { type: "slack" }>; onChange: (a: AutomationAction) => void }) {
+  const query = useSlackChannels(orgId);
+  const channels = query.data ?? [];
+  const chosen = channels.find((c) => c.id === action.destinationId);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-1">
+        <span>Post to</span>
+        <select aria-label="Slack channel" value={action.destinationId} onChange={(e) => onChange({ ...action, destinationId: e.target.value })} className={cn(selectClass, "max-w-full")}>
+          <option value="">Choose a channel…</option>
+          {action.destinationId && query.data && !chosen ? <option value={action.destinationId}>A removed channel</option> : null}
+          {channels.map((c) => (
+            <option key={c.id} value={c.id} disabled={!c.enabled && c.id !== action.destinationId}>
+              {c.enabled ? c.name : `${c.name} (off)`}
+            </option>
+          ))}
+        </select>
+      </div>
+      {query.isError ? <p className="text-faint">Couldn&apos;t load the channels.</p> : null}
+      {query.data && channels.length === 0 ? <p className="text-faint">An owner or admin adds channels in Settings → Integrations.</p> : null}
+      <MessageField database={database} message={action.message} onChange={(message) => onChange({ ...action, message })} />
     </div>
   );
 }
