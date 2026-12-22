@@ -114,9 +114,32 @@ export async function readCentralDirectory(read: RangeReader, size: number, maxE
       offset,
       isDirectory: rawName.endsWith("/") || rawName.endsWith("\\"),
     });
+    if (!compressedSizeIsSane(method, csize, usize)) throw new ZipError("The zip's directory is damaged");
     at = end;
   }
+
+  // No two entries share bytes, and together they fit the archive: a
+  // directory that points many entries at one region would multiply reads.
+  const byOffset = [...entries].sort((a, b) => a.offset - b.offset);
+  let compressedTotal = 0;
+  for (let k = 0; k < byOffset.length; k++) {
+    const entry = byOffset[k]!;
+    compressedTotal += entry.csize;
+    const next = byOffset[k + 1];
+    if (next && entry.offset + 30 + entry.csize > next.offset) throw new ZipError("The zip's directory is damaged");
+  }
+  if (compressedTotal > cdOffset) throw new ZipError("The zip's directory is damaged");
   return entries;
+}
+
+/**
+ * Whether a compressed size fits the size it inflates to: stored is the
+ * same, and deflate never grows data by more than a few bytes a block.
+ */
+export function compressedSizeIsSane(method: number, csize: number, usize: number): boolean {
+  if (method === 0) return csize === usize;
+  if (method === 8) return csize <= usize + Math.floor(usize / 1000) + 64 * 1024;
+  return true;
 }
 
 /**
@@ -132,7 +155,7 @@ export async function readEntry(
   if (entry.flags & 0x1) throw new ZipError("Encrypted entries are not supported");
   if (entry.method !== 0 && entry.method !== 8) throw new ZipError("Compression method not supported");
   if (entry.usize > maxBytes) throw new ZipError(`Larger than ${maxBytes} bytes`);
-  if (entry.method === 0 && entry.csize !== entry.usize) throw new ZipError("The entry is damaged");
+  if (!compressedSizeIsSane(entry.method, entry.csize, entry.usize)) throw new ZipError("The entry is damaged");
 
   const header = await read(entry.offset, 30);
   if (header.length !== 30 || u32(header, 0) !== LOC_SIG) throw new ZipError("The entry is damaged");

@@ -17,23 +17,29 @@
 // entries become error lines; only the zip itself, or losing access, fails the
 // job.
 
-import { FILE_MAX_BYTES } from "@saas/contracts/pages";
-import { IMPORT_ENTRIES_MAX, IMPORT_TEXT_ENTRY_MAX_BYTES, type ImportErrorLine } from "@saas/contracts/imports";
-import { markdownToBlocks, type MarkdownBlock } from "@saas/blocks/markdown";
+import {
+  IMPORT_ENTRIES_MAX,
+  IMPORT_IMAGE_MAX_BYTES,
+  IMPORT_LINKS_MAX,
+  IMPORT_STALE_MS,
+  IMPORT_TEXT_ENTRY_MAX_BYTES,
+  type ImportErrorLine,
+} from "@saas/contracts/imports";
+import type { MarkdownBlock } from "@saas/blocks/markdown";
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import { createEventsRepository } from "@saas/db/events";
 import { hexToUuid, type Uuid } from "@saas/db/ids";
 import { createPagesRepository, type PagesRepository } from "@saas/db/pages";
 import type { PageBlockInput } from "@saas/contracts/pages";
-import { isAllowed, requireBindings, type ActorContext } from "../authz.js";
+import { isAllowed, requireBindings, type ActorContext, type PageRouteEnv } from "../authz.js";
 import { appendBlocks, buildAppendBlocksUpdate, ensureSeeded, loadDoc, mergeUpdate, readBlocks, type MergeActor } from "../doc/merge.js";
 import type { Env } from "../env.js";
 import type { FileStore } from "../files/store.js";
 import { filePublicId, generateRequestId, orgPublicId, pagePublicId } from "../ids.js";
 import { keyAfter } from "../positions.js";
 import { resolveFileStore } from "../handlers/shared.js";
-import { classifyHref, collectHrefs, decodeText, rewriteBlocks, splitFrontMatter, type LinkTarget } from "./content.js";
-import { extensionOf, IMAGE_MIMES, IMPORT_TITLE_MAX, planImport } from "./plan.js";
+import { classifyHref, collectHrefs, decodeText, parseMarkdownBounded, rewriteBlocks, splitFrontMatter, type LinkTarget } from "./content.js";
+import { cleanTitle, extensionOf, IMAGE_MIMES, IMPORT_TITLE_MAX, planImport } from "./plan.js";
 import { createImportStore, importJobPublicId, type ImportItemRow, type ImportJobRow, type ImportStore } from "./store.js";
 import { readCentralDirectory, readEntry, ZipError, type RangeReader } from "./zip.js";
 
@@ -64,21 +70,26 @@ export async function runImportStep(env: Env, jobId: Uuid, options: StepOptions 
       await dropZip(env, job);
       return "finished";
     }
+    // A step is counted before it runs and uncounted when it returns, so
+    // one that dies with its isolate (memory, CPU) still counts against the job.
+    if (job.failures >= MAX_FAILURES) {
+      await failJob(env, executor, store, job, "The import stopped after repeated errors", now);
+      return "finished";
+    }
+    await store.beginStep(job.id, now());
     try {
       const result = await step(env, executor, store, job, options, now);
-      if (job.failures > 0) await store.updateJob(job.id, { failures: 0 }, now());
+      await store.updateJob(job.id, { failures: 0 }, now(), false);
       return result;
     } catch (err) {
       if (err instanceof JobFailure || err instanceof ZipError) {
         await failJob(env, executor, store, job, err.message, now);
         return "finished";
       }
-      const failures = job.failures + 1;
-      if (failures >= MAX_FAILURES) {
+      if (job.failures + 1 >= MAX_FAILURES) {
         await failJob(env, executor, store, job, "The import stopped after repeated errors", now);
         return "finished";
       }
-      await store.updateJob(job.id, { failures }, now());
       return "more";
     }
   } finally {
@@ -110,6 +121,8 @@ async function step(
 
   const repo = createPagesRepository(executor);
   const ctx: StepContext = {
+    bindings,
+    linkTargets: null,
     env,
     executor,
     store,
@@ -141,6 +154,9 @@ async function step(
 }
 
 interface StepContext {
+  bindings: PageRouteEnv;
+  /** Loaded once a step, on the first file that links anywhere. */
+  linkTargets: Map<string, { kind: string; pageId: Uuid | null; fileId: Uuid | null }> | null;
   env: Env;
   executor: SqlExecutor;
   store: ImportStore;
@@ -157,6 +173,16 @@ interface StepContext {
 async function advance(ctx: StepContext, phase: ImportJobRow["phase"]): Promise<StepResult> {
   await ctx.store.updateJob(ctx.job.id, { phase }, ctx.now());
   return "more";
+}
+
+/** The member may still edit this page (a restriction may have been added since the import began). */
+async function mayEdit(ctx: StepContext, pageId: Uuid): Promise<boolean> {
+  return isAllowed(ctx.bindings, { subjectId: ctx.job.createdBy, subjectType: "user" }, ctx.job.orgId, "page.update", generateRequestId(), pageId);
+}
+
+/** The reader of the zip an item's bytes are in. */
+function readerFor(ctx: StepContext, item: ImportItemRow): RangeReader {
+  return item.archive ? rangeReader(ctx.files, item.archive) : ctx.read;
 }
 
 function rangeReader(files: FileStore, key: string): RangeReader {
@@ -203,6 +229,7 @@ async function planStep(ctx: StepContext): Promise<void> {
       usize: null,
       method: null,
       crc: null,
+      flags: null,
     },
   ]);
   await ctx.store.updateJob(
@@ -290,7 +317,10 @@ const SIGNATURES: Record<string, (b: Uint8Array) => boolean> = {
   "image/jpeg": (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
   "image/gif": (b) => b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38,
   "image/webp": (b) => b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50,
-  "image/avif": (b) => b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70,
+  // ISO-BMFF "ftyp" with the brand avif or avis (not any MP4 or HEIC).
+  "image/avif": (b) =>
+    b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70 &&
+    b[8] === 0x61 && b[9] === 0x76 && b[10] === 0x69 && (b[11] === 0x66 || b[11] === 0x73),
 };
 
 async function imagesStep(ctx: StepContext): Promise<boolean> {
@@ -314,7 +344,7 @@ async function imagesStep(ctx: StepContext): Promise<boolean> {
     }
     let bytes: Uint8Array;
     try {
-      bytes = await readEntry(ctx.read, itemEntry(item), FILE_MAX_BYTES);
+      bytes = await readEntry(readerFor(ctx, item), itemEntry(item), IMPORT_IMAGE_MAX_BYTES);
     } catch (err) {
       if (err instanceof ZipError) {
         await fail(`Not imported: ${err.message}`);
@@ -328,11 +358,21 @@ async function imagesStep(ctx: StepContext): Promise<boolean> {
     }
     const pageId = (item.parentPath === null ? null : owners.get(item.parentPath)?.pageId) ?? job.rootPageId;
     if (!pageId) throw new Error("no page for the image");
+    if (!(await mayEdit(ctx, pageId))) {
+      await fail("Not imported: you can no longer edit the page it belongs to");
+      continue;
+    }
     const fileId = await derivedUuid(job.id, "file", item.path);
     const existing = await ctx.repo.getFile(job.orgId, fileId);
     if (!existing.ok) {
       const r2Key = `files/${job.orgId}/${fileId}`;
-      await ctx.files.put(r2Key, new Response(new Uint8Array(bytes)).body!, bytes.length, mime);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      });
+      await ctx.files.put(r2Key, body, bytes.length, mime);
       const created = await ctx.repo.createFile({
         id: fileId,
         orgId: job.orgId,
@@ -363,7 +403,7 @@ async function imagesStep(ctx: StepContext): Promise<boolean> {
 function itemEntry(item: ImportItemRow) {
   return {
     method: item.method ?? 0,
-    flags: 0,
+    flags: item.flags ?? 0,
     crc: item.crc ?? 0,
     csize: item.csize ?? 0,
     usize: item.usize ?? 0,
@@ -394,15 +434,17 @@ async function fillStep(ctx: StepContext): Promise<boolean> {
 async function fillPage(ctx: StepContext, item: ImportItemRow): Promise<string | null> {
   const { job } = ctx;
   if (!item.pageId) return "Not imported: its page could not be made";
+  if (!(await mayEdit(ctx, item.pageId))) return "Content not imported: you can no longer edit its page";
   let text: string;
   try {
-    text = decodeText(await readEntry(ctx.read, itemEntry(item), IMPORT_TEXT_ENTRY_MAX_BYTES));
+    text = decodeText(await readEntry(readerFor(ctx, item), itemEntry(item), IMPORT_TEXT_ENTRY_MAX_BYTES));
   } catch (err) {
     if (err instanceof ZipError) return `Content not imported: ${err.message}`;
     throw err;
   }
 
-  const { title, body } = splitFrontMatter(text);
+  const { title: rawTitle, body } = splitFrontMatter(text);
+  const title = rawTitle ? cleanTitle(rawTitle) : "";
   if (title) {
     await ctx.repo.updatePage(job.orgId, item.pageId, {
       title: title.slice(0, IMPORT_TITLE_MAX),
@@ -419,13 +461,13 @@ async function fillPage(ctx: StepContext, item: ImportItemRow): Promise<string |
   };
   let blocks: MarkdownBlock[];
   try {
-    blocks = markdownToBlocks(body, { idGenerator });
+    blocks = parseMarkdownBounded(body, idGenerator);
   } catch {
     return "Content not imported: the Markdown could not be read";
   }
   if (blocks.length === 0) return null;
 
-  const targets = await resolveTargets(ctx, item.path, collectHrefs(blocks));
+  const targets = await resolveTargets(ctx, item.path, collectHrefs(blocks).slice(0, IMPORT_LINKS_MAX));
   const rewritten = rewriteBlocks(blocks, (href) => targets.get(href) ?? null) as PageBlockInput[];
   const firstId = rewritten[0]?.id;
   if (rewritten.length === 0 || !firstId) return null;
@@ -464,7 +506,8 @@ function failInternal(): never {
 
 async function resolveTargets(ctx: StepContext, fromPath: string, hrefs: string[]): Promise<Map<string, LinkTarget>> {
   const out = new Map<string, LinkTarget>();
-  const wanted = new Map<string, string[]>();
+  if (hrefs.length === 0) return out;
+  ctx.linkTargets ??= await ctx.store.linkTargets(ctx.job.id);
   for (const href of hrefs) {
     const classified = classifyHref(fromPath, href);
     if (!classified) continue;
@@ -473,21 +516,12 @@ async function resolveTargets(ctx: StepContext, fromPath: string, hrefs: string[
       continue;
     }
     // A link to a folder names the folder's page.
-    for (const candidate of [classified.path, `${classified.path}/`]) {
-      const list = wanted.get(candidate) ?? [];
-      list.push(href);
-      wanted.set(candidate, list);
-    }
-  }
-  const items = await ctx.store.itemsByPath(ctx.job.id, [...wanted.keys()]);
-  for (const [path, item] of items) {
-    for (const href of wanted.get(path) ?? []) {
-      if (out.has(href)) continue;
-      if ((item.kind === "page" || item.kind === "folder") && item.pageId) {
-        out.set(href, { kind: "page", pageId: pagePublicId(item.pageId) });
-      } else if (item.kind === "image" && item.fileId) {
-        out.set(href, { kind: "file", fileId: filePublicId(item.fileId) });
-      }
+    const item = ctx.linkTargets.get(classified.path) ?? ctx.linkTargets.get(`${classified.path}/`);
+    if (!item) continue;
+    if ((item.kind === "page" || item.kind === "folder" || item.kind === "database" || item.kind === "row") && item.pageId) {
+      out.set(href, { kind: "page", pageId: pagePublicId(item.pageId) });
+    } else if (item.kind === "image" && item.fileId) {
+      out.set(href, { kind: "file", fileId: filePublicId(item.fileId) });
     }
   }
   return out;
@@ -509,7 +543,10 @@ async function finishStep(ctx: StepContext): Promise<boolean> {
 async function completeJob(ctx: StepContext): Promise<void> {
   const at = ctx.now();
   const updated = await ctx.store.updateJob(ctx.job.id, { state: "done", finishedAt: at.toISOString() }, at);
-  if (!updated) return;
+  if (!updated) {
+    await dropZip(ctx.env, ctx.job);
+    return;
+  }
   const job = (await ctx.store.getJob(ctx.job.id)) ?? ctx.job;
   await appendImportEvent(ctx.executor, job, "import.finished", `Imported "${job.fileName}"`, {
     state: "done",
@@ -541,7 +578,46 @@ async function failJob(
 
 async function dropZip(env: Env, job: ImportJobRow): Promise<void> {
   const files = resolveFileStore(env);
-  await files?.delete([job.zipKey]).catch(() => undefined);
+  if (!files) return;
+  // The upload, and any part zips extracted from it (KR-5).
+  await files.delete([job.zipKey]).catch(() => undefined);
+  if (env.PLATFORM_DB) {
+    const executor = createSqlExecutor(env.PLATFORM_DB);
+    try {
+      const parts = await executor.execute<{ archive: string }>(
+        `SELECT DISTINCT archive FROM kp_import_items WHERE job_id = $1 AND archive IS NOT NULL`,
+        [job.id],
+      );
+      const keys = parts.rows.map((r) => r.archive).filter((k) => k.startsWith(`imports/${job.orgId}/`));
+      if (keys.length > 0) await files.delete(keys).catch(() => undefined);
+    } catch {
+      // Best effort: the sweep will not find these again, but they are small and prefixed by the job.
+    } finally {
+      await executor.dispose();
+    }
+  }
+}
+
+/**
+ * The daily sweep (the trash purge's cron): a job queued or running that has
+ * not moved for `IMPORT_STALE_MS` — its object gave up, or never started —
+ * is failed and its zip deleted, so it holds no slot and no storage.
+ */
+export async function sweepStaleImports(env: Env, now: Date): Promise<number> {
+  if (!env.PLATFORM_DB) return 0;
+  const executor = createSqlExecutor(env.PLATFORM_DB);
+  const store = createImportStore(executor);
+  let swept = 0;
+  try {
+    const stale = await store.staleJobs(new Date(now.getTime() - IMPORT_STALE_MS), 100);
+    for (const job of stale) {
+      await failJob(env, executor, store, job, "The import stopped and did not resume", () => now);
+      swept++;
+    }
+  } finally {
+    await executor.dispose();
+  }
+  return swept;
 }
 
 export async function appendImportEvent(

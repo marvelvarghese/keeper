@@ -4,7 +4,8 @@
 
 import { zipSync, strToU8, deflateSync } from "fflate";
 import type { Uuid } from "@saas/db/ids";
-import { runImportStep, type StepOptions } from "@pages-worker/imports/runner";
+import { runImportStep, sweepStaleImports, type StepOptions } from "@pages-worker/imports/runner";
+import { parseMarkdownBounded } from "@pages-worker/imports/content";
 import { readCentralDirectory, readEntry, normalizeEntryPath, ZipError } from "@pages-worker/imports/zip";
 import { planImport } from "@pages-worker/imports/plan";
 import { route } from "@pages-worker/router";
@@ -138,11 +139,34 @@ describe("POST /imports", () => {
     expect((await world.call("GET", "/imports")).body.data.importJobs).toHaveLength(1);
   });
 
-  it("allows three active imports in a workspace and refuses a fourth with 429", async () => {
-    for (let i = 0; i < 3; i++) expect((await upload(markdownFolder())).status).toBe(202);
-    const fourth = await upload(markdownFolder());
-    expect(fourth.status).toBe(429);
-    expect(fourth.body.error?.code).toBe("too_many_imports");
+  it("allows two active imports a member and three a workspace, and refuses more with 429", async () => {
+    expect((await upload(markdownFolder())).status).toBe(202);
+    expect((await upload(markdownFolder())).status).toBe(202);
+    const third = await upload(markdownFolder());
+    expect(third.status).toBe(429);
+    expect(third.body.error?.code).toBe("too_many_imports");
+    expect((await upload(markdownFolder(), { actor: BUILDER })).status).toBe(202);
+    expect((await upload(markdownFolder(), { actor: BUILDER })).status).toBe(429);
+    // The refused uploads left no job and no zip.
+    expect(world.database.count("kp_import_jobs")).toBe(3);
+    expect([...world.files.objects.keys()].filter((k) => k.startsWith("imports/"))).toHaveLength(3);
+  });
+
+  it("does not count a job that has not moved for an hour, and the daily sweep fails it and drops its zip", async () => {
+    const first = await upload(markdownFolder());
+    await upload(markdownFolder());
+    world.database.db.prepare("UPDATE kp_import_jobs SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(
+      pageUuid(first.body.data.importJob.id),
+    );
+    expect((await upload(markdownFolder())).status).toBe(202);
+    const swept = await sweepStaleImports(world.env, new Date());
+    expect(swept).toBe(1);
+    const row = world.database.db.prepare("SELECT state, errors, zip_key FROM kp_import_jobs WHERE id = ?").get(
+      pageUuid(first.body.data.importJob.id),
+    ) as { state: string; errors: string; zip_key: string };
+    expect(row.state).toBe("failed");
+    expect(row.errors).toContain("did not resume");
+    expect(world.files.objects.has(row.zip_key)).toBe(false);
   });
 });
 
@@ -302,13 +326,14 @@ describe("a Markdown folder", () => {
     expect((await world.call("GET", `/pages/${root}`)).body.data.page.title).toBe("Notes");
   });
 
-  it("can be canceled, and then stops and drops the zip", async () => {
+  it("can be canceled, and then drops the zip at once and stops", async () => {
     const res = await upload(markdownFolder());
     const id = res.body.data.importJob.id as string;
     await runImportStep(world.env, jobUuid(id));
     const canceled = await world.call("POST", `/imports/${id}/cancel`);
     expect(canceled.status).toBe(200);
     expect(canceled.body.data.importJob.state).toBe("canceled");
+    expect([...world.files.objects.keys()].some((k) => k.startsWith("imports/"))).toBe(false);
     expect(await runImportStep(world.env, jobUuid(id))).toBe("finished");
     expect([...world.files.objects.keys()].some((k) => k.startsWith("imports/"))).toBe(false);
     expect((await world.call("POST", `/imports/${id}/cancel`)).status).toBe(409);
@@ -411,5 +436,93 @@ describe("hostile zips", () => {
     const row = world.database.db.prepare("SELECT state, errors FROM kp_import_jobs").get() as { state: string; errors: string };
     expect(row.state).toBe("failed");
     expect(row.errors).toContain("You can no longer add pages there");
+  });
+
+  it("refuses a directory whose entries share bytes or claim more than the zip holds", async () => {
+    const zip = zipSync({ "a.md": strToU8("aaaa"), "b.md": strToU8("bbbb") });
+    const view = new DataView(zip.buffer, zip.byteOffset);
+    // Point the second central-directory entry at the first entry's offset.
+    const cen: number[] = [];
+    for (let i = 0; i + 4 <= zip.byteLength; i++) if (view.getUint32(i, true) === 0x02014b50) cen.push(i);
+    view.setUint32(cen[1]! + 42, view.getUint32(cen[0]! + 42, true), true);
+    const read = async (o: number, l: number) => zip.slice(o, o + l);
+    await expect(readCentralDirectory(read, zip.byteLength, 10)).rejects.toThrow("damaged");
+
+    // A deflated entry may not claim to be far larger compressed than inflated.
+    const other = zipSync({ "c.md": strToU8("c".repeat(100)) });
+    const v2 = new DataView(other.buffer, other.byteOffset);
+    for (let i = other.byteLength - 22; i >= 0; i--) {
+      if (v2.getUint32(i, true) === 0x02014b50) {
+        v2.setUint32(i + 24, 1, true);
+        break;
+      }
+    }
+    const [entry] = await readCentralDirectory(async (o, l) => other.slice(o, o + l), other.byteLength, 10).catch(() => [undefined]);
+    // Either refused at the directory, or (when it fits the bound) refused when read.
+    if (entry) await expect(readEntry(async (o, l) => other.slice(o, o + l), entry, 1024)).rejects.toBeInstanceOf(ZipError);
+  });
+
+  it("parses hostile Markdown in bounded pieces, and keeps an unsplittable mass as text", () => {
+    let n = 0;
+    const gen = () => `id-${n++}`;
+    // ~900 KB of links in short paragraphs: parsed piece by piece.
+    const links = Array.from({ length: 20_000 }, (_, i) => `[a](x${i})`).join("\n\n");
+    const start = Date.now();
+    const blocks = parseMarkdownBounded(links, gen);
+    expect(blocks.length).toBe(20_000);
+    expect(Date.now() - start).toBeLessThan(20_000);
+    // One 200 KB paragraph with no place to cut: plain text, not parsed.
+    const mass = "[a](x) ".repeat(30_000);
+    const text = parseMarkdownBounded(mass, gen);
+    expect(text.every((b) => b.type === "paragraph")).toBe(true);
+    expect(JSON.stringify(text)).not.toContain('"type":"link"');
+    // A fence is never cut, and Markdown either side of a cut still parses.
+    const fenced = `# A\n\n\`\`\`\n${"x\n\n".repeat(10_000)}\`\`\`\n\n**b**`;
+    const parsed = parseMarkdownBounded(fenced, gen);
+    expect(parsed[0]!.type).toBe("heading");
+    expect(parsed.some((b) => b.type === "codeBlock")).toBe(true);
+  });
+
+  it("accepts AVIF only with its brand, not any ISO media file", async () => {
+    const avif = new Uint8Array([0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66, 0, 0, 0, 0]);
+    const mp4 = new Uint8Array([0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0]);
+    const res = await upload(zipSync({ "a.md": strToU8("![x](a.avif)\n\n![y](b.avif)"), "a.avif": avif, "b.avif": mp4 }));
+    const id = res.body.data.importJob.id as string;
+    await runToEnd(id);
+    expect((await job(id)).errors).toEqual([{ path: "b.avif", reason: "Not imported: the file is not the image its name says" }]);
+    expect(world.database.count("kp_files")).toBe(1);
+  });
+
+  it("counts a step before it runs, so steps that die with their isolate fail the job", async () => {
+    const res = await upload(markdownFolder());
+    const id = res.body.data.importJob.id as string;
+    // Four steps that died without returning, as an out-of-memory kill would leave them.
+    world.database.db.prepare("UPDATE kp_import_jobs SET failures = 5").run();
+    expect(await runImportStep(world.env, jobUuid(id))).toBe("finished");
+    const failed = await job(id);
+    expect(failed.state).toBe("failed");
+    expect(failed.errors[0].reason).toBe("The import stopped after repeated errors");
+  });
+
+  it("writes into no page the member can no longer edit", async () => {
+    const res = await upload(markdownFolder(), { actor: BUILDER });
+    const id = res.body.data.importJob.id as string;
+    // Run until the pages exist, then restrict "Journal" against the builder.
+    for (let i = 0; i < 20; i++) {
+      await runImportStep(world.env, jobUuid(id));
+      const row = world.database.db.prepare("SELECT phase FROM kp_import_jobs").get() as { phase: string };
+      if (row.phase !== "plan" && row.phase !== "create") break;
+    }
+    const journal = world.database.db.prepare("SELECT id FROM kp_pages WHERE title = 'Journal'").get() as { id: string };
+    world.database.db
+      .prepare("INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, ?, ?, ?)")
+      .run(journal.id, ORG_A, OWNER.subjectId, new Date().toISOString());
+    await runToEnd(id);
+    const finished = (await world.call("GET", `/imports/${id}`, { actor: BUILDER })).body.data.importJob;
+    expect(finished.state).toBe("done");
+    const refused = finished.errors.filter((e: { reason: string }) => e.reason === "Content not imported: you can no longer edit its page");
+    expect(refused.map((e: { path: string }) => e.path).sort()).toEqual(
+      Array.from({ length: 6 }, (_, i) => `Journal/Journal note ${i + 1}.md`),
+    );
   });
 });

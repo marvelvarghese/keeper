@@ -12,6 +12,7 @@
 
 import {
   IMPORT_ACTIVE_MAX,
+  IMPORT_ACTIVE_PER_PERSON_MAX,
   IMPORT_ERROR_CODES,
   IMPORT_SOURCES,
   IMPORT_ZIP_MAX_BYTES,
@@ -87,17 +88,33 @@ export async function handleCreateImport(ctx: RouteContext): Promise<Response> {
       if (parent.value.trashedAt) return pageInTrash(requestId, "The parent page is in the trash");
     }
     const store = createImportStore(executor);
-    if ((await store.countActive(orgId)) >= IMPORT_ACTIVE_MAX) {
+    const jobId = crypto.randomUUID() as Uuid;
+    const zipKey = `imports/${orgId}/${jobId}.zip`;
+    // The job is reserved before the body is read, in one statement that
+    // counts the active ones, so concurrent uploads cannot all pass the limit.
+    const job = await store.insertJob({
+      id: jobId,
+      orgId,
+      createdBy: effectiveActorId(actor),
+      source: source as ImportSource,
+      fileName: fileName!,
+      zipKey,
+      zipSize: declared!,
+      parentId,
+      now: new Date(),
+    });
+    if (!job) {
       return errorResponse(
         IMPORT_ERROR_CODES.TOO_MANY_IMPORTS,
-        `At most ${IMPORT_ACTIVE_MAX} imports can run at once in a workspace`,
+        `At most ${IMPORT_ACTIVE_MAX} imports (${IMPORT_ACTIVE_PER_PERSON_MAX} of them yours) can run at once in a workspace`,
         429,
         requestId,
       );
     }
-
-    const jobId = crypto.randomUUID() as Uuid;
-    const zipKey = `imports/${orgId}/${jobId}.zip`;
+    const release = async () => {
+      await files.delete([zipKey]).catch(() => undefined);
+      await store.deleteJob(jobId).catch(() => undefined);
+    };
     let received = 0;
     const counter = new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
@@ -115,34 +132,17 @@ export async function handleCreateImport(ctx: RouteContext): Promise<Response> {
     try {
       await files.put(zipKey, ctx.request.body!.pipeThrough(counter), declared!, "application/zip");
     } catch (err) {
-      await files.delete([zipKey]).catch(() => undefined);
+      await release();
       if (err instanceof TooLarge) {
         return validationError(requestId, { "content-length": ["Declared Content-Length did not match the uploaded body"] });
       }
       return unavailable(requestId);
     }
     if (received !== declared) {
-      await files.delete([zipKey]).catch(() => undefined);
+      await release();
       return validationError(requestId, { "content-length": ["Declared Content-Length did not match the uploaded body"] });
     }
 
-    let job;
-    try {
-      job = await store.insertJob({
-        id: jobId,
-        orgId,
-        createdBy: effectiveActorId(actor),
-        source: source as ImportSource,
-        fileName: fileName!,
-        zipKey,
-        zipSize: received,
-        parentId,
-        now: new Date(),
-      });
-    } catch {
-      await files.delete([zipKey]).catch(() => undefined);
-      return unavailable(requestId);
-    }
     await appendImportEvent(executor, job, "import.started", `Started importing "${job.fileName}"`, {}, requestId).catch(() => false);
     try {
       await startImportJob(ctx.env, jobId);
@@ -197,7 +197,8 @@ export async function handleCancelImport(ctx: RouteContext, jobId: Uuid): Promis
     if (!canceled) {
       return errorResponse(IMPORT_ERROR_CODES.IMPORT_FINISHED, "The import has already finished", 409, requestId);
     }
-    // The object's next alarm sees the state, deletes the zip and stops.
+    // The zip goes now; the object's next alarm, if any, sees the state and stops.
+    await resolveFileStore(ctx.env)?.delete([job.zipKey]).catch(() => undefined);
     const after = (await store.getJob(job.id)) ?? job;
     return successResponse({ importJob: toPublicImportJob(after) }, requestId);
   });

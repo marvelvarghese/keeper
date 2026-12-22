@@ -10,7 +10,7 @@
 //     dropped, keeping the link's text.
 
 import { FILE_URL_PREFIX } from "@saas/contracts/pages";
-import type { MarkdownBlock, MarkdownInlineContent, MarkdownTableContent } from "@saas/blocks/markdown";
+import { markdownToBlocks, type MarkdownBlock, type MarkdownInlineContent, type MarkdownTableContent } from "@saas/blocks/markdown";
 import { resolveRelative } from "./zip.js";
 
 export interface FrontMatter {
@@ -169,4 +169,63 @@ export function rewriteBlocks(blocks: readonly MarkdownBlock[], resolve: Resolve
 /** Decodes a file's bytes as UTF-8 (a BOM dropped, bad sequences replaced). */
 export function decodeText(bytes: Uint8Array): string {
   return new TextDecoder("utf-8").decode(bytes);
+}
+
+/** Markdown is parsed in pieces of about this many characters. */
+export const MARKDOWN_CHUNK = 16 * 1024;
+/** A piece that cannot be split below this is kept as plain text, not parsed. */
+export const MARKDOWN_CHUNK_HARD_MAX = 64 * 1024;
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
+
+/**
+ * `markdownToBlocks`, bounded. The parser's tree costs about a thousand times
+ * its input on hostile text (thousands of links or emphasis runs), so a file
+ * is cut at blank lines outside code fences into pieces of about
+ * `MARKDOWN_CHUNK` characters and each piece parsed on its own. A piece with
+ * no place to cut (one enormous paragraph or an unclosed fence) is plain text.
+ * What a cut can change: a list or a reference link spanning a blank line at
+ * a cut becomes two lists, or keeps its text.
+ */
+export function parseMarkdownBounded(text: string, idGenerator: () => string): MarkdownBlock[] {
+  const pieces: string[] = [];
+  let current: string[] = [];
+  let size = 0;
+  let fence: string | null = null;
+  const flush = () => {
+    if (current.length > 0) pieces.push(current.join("\n"));
+    current = [];
+    size = 0;
+  };
+  for (const line of text.split(/\r?\n/)) {
+    const marker = FENCE_RE.exec(line)?.[1];
+    if (marker) {
+      if (fence === null) fence = marker[0]!.repeat(marker.length);
+      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = null;
+    }
+    if (fence === null && line.trim() === "" && size >= MARKDOWN_CHUNK) {
+      flush();
+      continue;
+    }
+    current.push(line);
+    size += line.length + 1;
+  }
+  flush();
+
+  const blocks: MarkdownBlock[] = [];
+  for (const piece of pieces) {
+    if (piece.length > MARKDOWN_CHUNK_HARD_MAX) {
+      for (let i = 0; i < piece.length; i += 8 * 1024) {
+        blocks.push({
+          id: idGenerator(),
+          type: "paragraph",
+          props: {},
+          content: [{ type: "text", text: piece.slice(i, i + 8 * 1024), styles: {} }],
+          children: [],
+        });
+      }
+      continue;
+    }
+    blocks.push(...markdownToBlocks(piece, { idGenerator }));
+  }
+  return blocks;
 }

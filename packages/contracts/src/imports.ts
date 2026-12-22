@@ -19,14 +19,26 @@ export const IMPORT_ZIP_MAX_BYTES = 100 * 1024 * 1024;
 /** Entries a zip may hold, directories included. */
 export const IMPORT_ENTRIES_MAX = 10_000;
 
-/** A Markdown (or CSV) entry inflates to at most this. */
-export const IMPORT_TEXT_ENTRY_MAX_BYTES = 5 * 1024 * 1024;
+/** A Markdown (or CSV) entry inflates to at most this; a page holds at most 1 MB anyway. */
+export const IMPORT_TEXT_ENTRY_MAX_BYTES = 1024 * 1024;
+
+/** An imported image is at most this (below the 50 MB upload limit: it is held in memory twice). */
+export const IMPORT_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+
+/** Links and images one imported page may point at; past this, links keep only their text. */
+export const IMPORT_LINKS_MAX = 2_000;
 
 /** Every entry of one zip, inflated, adds up to at most this. */
 export const IMPORT_INFLATED_TOTAL_MAX_BYTES = 1024 * 1024 * 1024;
 
 /** Imports one workspace may have queued or running at once. */
 export const IMPORT_ACTIVE_MAX = 3;
+
+/** Of those, one member's. */
+export const IMPORT_ACTIVE_PER_PERSON_MAX = 2;
+
+/** A queued or running job that has not moved for this long is failed by the daily sweep. */
+export const IMPORT_STALE_MS = 60 * 60 * 1000;
 
 /** Error lines a job keeps; `errorCount` counts them all. */
 export const IMPORT_ERRORS_MAX = 100;

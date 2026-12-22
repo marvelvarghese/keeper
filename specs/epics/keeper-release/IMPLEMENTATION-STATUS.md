@@ -39,4 +39,10 @@ the code departed from `design.md`.
   create, images, fill, finish) is where a running job is.
 - **KR-4: imports are a person's.** A member sees only the jobs they started;
   agents and service principals cannot start or read one (404). At most
-  three may be queued or running in a workspace (429 `too_many_imports`).
+  three may be queued or running in a workspace, two per member (429
+  `too_many_imports`); a job idle for an hour holds no slot and the daily
+  cron fails it.
+- **KR-4: tighter entry limits than the design.** Markdown and CSV entries
+  are at most 1 MB (a page is at most 1 MB) and are parsed in ~16 KB pieces;
+  images at most 20 MB. The independent review showed the Markdown parser's
+  tree costing ~1000× hostile input, enough to kill a Durable Object.

@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS kp_import_items (
   usize        INTEGER,
   method       INTEGER,
   crc          INTEGER,
+  flags        INTEGER,
+  archive      TEXT,
+  data         TEXT,
   page_id      TEXT,
   file_id      TEXT,
   state        TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'created', 'filled', 'failed')),
@@ -52,6 +55,8 @@ CREATE TABLE IF NOT EXISTS kp_import_items (
 );
 
 -- column kp_import_items.parent_path: the item whose page this one goes under, or null for the root page of the import.
+-- column kp_import_items.archive: the R2 key of the zip the entry is in, or null for the uploaded zip itself (a nested part zip is extracted to its own key).
+-- column kp_import_items.data: what a planned entry carries beyond its bytes, as JSON (the cells of a database row, the columns of a database).
 -- column kp_import_items.zip_offset: the local header offset of the entry in the zip, or null for a folder with no file.
 
 CREATE INDEX IF NOT EXISTS kp_import_items_step_idx

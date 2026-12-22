@@ -10,8 +10,8 @@
 // folder's children. A folder that holds no page (an `images/` folder, say)
 // is no page: its images belong to the nearest page above it.
 
-import { FILE_MAX_BYTES } from "@saas/contracts/pages";
 import {
+  IMPORT_IMAGE_MAX_BYTES,
   IMPORT_INFLATED_TOTAL_MAX_BYTES,
   IMPORT_TEXT_ENTRY_MAX_BYTES,
   type ImportErrorLine,
@@ -34,6 +34,11 @@ export interface PlannedItem {
   usize: number | null;
   method: number | null;
   crc: number | null;
+  flags: number | null;
+  /** The R2 key of the zip this entry is in; absent or null = the uploaded zip. */
+  archive?: string | null;
+  /** JSON the item carries beyond its bytes (KR-5: a row's cells, a database's columns). */
+  data?: string | null;
 }
 
 export interface Plan {
@@ -76,8 +81,17 @@ function dirOf(path: string): string {
 /** A title from a file or folder name: extension dropped, whitespace tidied, held to the limit. */
 export function titleFromName(name: string, stripExtension: boolean): string {
   let title = stripExtension ? name.replace(/\.[^.]+$/, "") : name;
-  title = title.replace(/\s+/g, " ").trim();
+  title = cleanTitle(title);
   return title.slice(0, IMPORT_TITLE_MAX);
+}
+
+/** Whitespace tidied; control, C1 and bidirectional-override characters dropped (they can disguise a title). */
+export function cleanTitle(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, IMPORT_TITLE_MAX);
 }
 
 function isHidden(path: string): boolean {
@@ -134,8 +148,8 @@ export function planImport(entries: ZipEntry[], source: ImportSource, zipName: s
       }
       pages.set(path, { path, entry: file.entry });
     } else if (IMAGE_MIMES[ext]) {
-      if (file.entry.usize > FILE_MAX_BYTES) {
-        errors.push({ path, reason: `Skipped: images can be at most ${FILE_MAX_BYTES / (1024 * 1024)} MB` });
+      if (file.entry.usize > IMPORT_IMAGE_MAX_BYTES) {
+        errors.push({ path, reason: `Skipped: images can be at most ${IMPORT_IMAGE_MAX_BYTES / (1024 * 1024)} MB` });
         continue;
       }
       images.push({ path, entry: file.entry });
@@ -182,6 +196,7 @@ export function planImport(entries: ZipEntry[], source: ImportSource, zipName: s
       usize: null,
       method: null,
       crc: null,
+      flags: null,
     });
   }
   for (const { path, entry } of pages.values()) {
@@ -197,6 +212,7 @@ export function planImport(entries: ZipEntry[], source: ImportSource, zipName: s
       usize: entry.usize,
       method: entry.method,
       crc: entry.crc,
+      flags: entry.flags,
     });
   }
   for (const { path, entry } of images) {
@@ -212,6 +228,7 @@ export function planImport(entries: ZipEntry[], source: ImportSource, zipName: s
       usize: entry.usize,
       method: entry.method,
       crc: entry.crc,
+      flags: entry.flags,
     });
   }
   if (inflatedBytes > IMPORT_INFLATED_TOTAL_MAX_BYTES) {
