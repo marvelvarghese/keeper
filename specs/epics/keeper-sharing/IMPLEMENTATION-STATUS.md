@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KS1 — full-text search and backlinks | KS-1, KS-2 merged; KS-3 (app and MCP) in review | #128, #132 |
-| KS2 — one access function | KS-4 (the function) in review | |
+| KS2 — one access function | KS-4 (the function), KS-5 (room, agents, MCP) in review | |
 | KS3 — share, restrict and guests | | |
 | KS4 — publish to web | | |
 
@@ -131,10 +131,32 @@ the code departed from `design.md`.
   and every route now asks for the caller's workspace level (four actions,
   once per request).
 
+## KS-5 — as built
+
+- The live room admits a socket at view or above and drops updates from
+  anyone below edit (as since KC-2, now decided by the access function
+  through pages-worker's `GET …/access`).
+- It re-checks every socket when pages-worker asks
+  (`POST /internal/rooms/{org}/{page}/recheck`; pages-worker's
+  `roomRecheck`, which KS-7's grant writes call) and every five minutes
+  while anyone is there. Someone who can no longer open the page is closed
+  (4403); someone who can now only read keeps reading and is told their
+  edits are not kept (tested in `tests/sync-worker`).
+- An agent connection is capped inside `resolveAccess`: read at view,
+  write at edit, and none outside its root page's tree or under a root in
+  the trash. The member's own access stays the ceiling (tested in the rule
+  table).
+- `tests/mcp-worker` calls every tool that names a page, database or row
+  on one outside access and gets not found. Each tool that names none is
+  listed with why, and the test fails if a new tool is in neither list.
+
 ## Departures from the design
 
 - **KS-2: access is the workspace role and the agent's page tree** until
   KS-4's one function; results are checked page by page against the tree.
+- **KS-5: `agent-scope.ts` keeps its subtree check** as a second fence
+  beside the access function, which now decides an agent's scope too; it
+  goes once every route reads the scope from the function alone.
 - **KS-4: migration 380.**
 - **KS-1: migration 370**, the next free number in tens.
 - **KS-1: an inline database block counts as a link** to its database page,
