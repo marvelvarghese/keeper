@@ -35,6 +35,8 @@ describe("client.databases (KD-4)", () => {
     ["updateValues", (k) => k.databases.updateValues(ORG, "pg_row", { prop_1: null }), "PATCH", `${BASE}/pages/pg_row/values`, { prop_1: null }],
     ["query", (k) => k.databases.query(ORG, DB, { viewId: "view_1", limit: 10 }), "POST", `${BASE}/databases/pg_db/query`, { viewId: "view_1", limit: 10 }],
     ["myTasks", (k) => k.databases.myTasks(ORG), "GET", `${BASE}/my-tasks`],
+    // KA-4: grouped counts and sums.
+    ["aggregate", (k) => k.databases.aggregate(ORG, DB, { aggregate: { fn: "count" } }), "POST", `${BASE}/databases/pg_db/aggregate`, { aggregate: { fn: "count" } }],
     // KA-3: a formula checked.
     ["checkFormula", (k) => k.databases.checkFormula(ORG, DB, "1 + 1"), "POST", `${BASE}/formulas/check`, { databaseId: DB, source: "1 + 1" }],
     // KA-2: relations.

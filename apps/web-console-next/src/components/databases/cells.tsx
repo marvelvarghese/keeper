@@ -6,7 +6,8 @@
 
 import * as React from "react";
 import { Check, Paperclip, X } from "lucide-react";
-import type { PropertyValue, PublicProperty, SelectOption } from "@saas/contracts/databases";
+import type { PropertyValue, PublicProperty, PublicRow, SelectOption } from "@saas/contracts/databases";
+import { ComputedCell, RelationCell } from "./computed-cells";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { useToast } from "@/components/ui/toast";
 import { useSession } from "@/lib/session";
@@ -56,12 +57,19 @@ export interface CellProps {
   onChange: (value: PropertyValue) => void;
   /** Adds an option to the property; answers the option the server made. */
   onCreateOption: (option: Omit<SelectOption, "id">) => Promise<SelectOption | null>;
+  /** KA-4: the whole row, when the cell is not in a view's rows (the peek). */
+  row?: PublicRow | undefined;
 }
 
 const cellBox = "flex h-[33px] w-full min-w-0 items-center px-2 text-left text-sm";
 
 export function Cell(props: CellProps) {
   const { property, value, editable } = props;
+  // KA-4
+  if (property.type === "relation") {
+    return <RelationCell property={property} rowId={props.rowId} orgId={props.orgId} editable={editable} row={props.row} />;
+  }
+  if (property.type === "rollup" || property.type === "formula") return <ComputedCell property={property} rowId={props.rowId} row={props.row} />;
   if (isComputed(property.type) || !editable) {
     return <ShownValue {...props} />;
   }

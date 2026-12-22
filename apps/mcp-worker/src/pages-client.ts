@@ -26,6 +26,9 @@ import type {
 } from "@saas/contracts/pages";
 import type { MarkdownBlock } from "@saas/blocks/markdown";
 import type {
+  AggregateRequest,
+  AggregateResponse,
+  CreateRelationConfig,
   PropertyConfig,
   PropertyType,
   PropertyValue,
@@ -588,6 +591,12 @@ export class PagesClient {
     return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/query`, body);
   }
 
+  /** KA-4: grouped counts and sums. */
+  async aggregateDatabase(databaseId: string, body: AggregateRequest): Promise<AggregateResponse> {
+    assertSafeId(databaseId, "databaseId");
+    return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/aggregate`, body);
+  }
+
   async createRow(
     databaseId: string,
     body: { title?: string; values?: Record<string, PropertyValue> },
@@ -603,8 +612,8 @@ export class PagesClient {
 
   async createProperty(
     databaseId: string,
-    body: { name: string; type: PropertyType; config?: PropertyConfig },
-  ): Promise<{ property: PublicProperty }> {
+    body: { name: string; type: PropertyType; config?: PropertyConfig | CreateRelationConfig },
+  ): Promise<{ property: PublicProperty; reverseProperty?: PublicProperty | null }> {
     assertSafeId(databaseId, "databaseId");
     return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/properties`, body);
   }
