@@ -23,6 +23,7 @@ import { eventWithAuditStatements, type AppendEventWithAuditInput } from "@saas/
 import { asUuid, isUuid, type Uuid } from "@saas/db/ids";
 import { createTeamspacesRepository, type Teamspace, type TeamspaceChanges } from "@saas/db/pages";
 import { atLeast, sectionBase, workspaceAccess, type Level, type WorkspaceAccess } from "../access.js";
+import { effectiveActorId } from "../agent-scope.js";
 import { denied, requireBindings, type PageRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -90,7 +91,7 @@ function eventFor(ctx: RouteContext, type: string, t: { projectId: string; name:
       source: "pages-worker",
       occurredAt: new Date(),
       actorType: ctx.actor.subjectType,
-      actorId: ctx.actor.subjectId,
+      actorId: effectiveActorId(ctx.actor),
       orgId: ctx.orgId,
       projectId: t.projectId,
       subjectKind: "teamspace",
@@ -253,7 +254,7 @@ export async function handleCreateTeamspace(ctx: RouteContext): Promise<Response
   if (owner?.ok) {
     const last = listed.value[listed.value.length - 1];
     const created = await repo.create(
-      { projectId, orgId, name, icon, access, defaultRole, position: keyAfter(last?.position ?? null), createdBy: ctx.actor.subjectId, createdAt: new Date() },
+      { projectId, orgId, name, icon, access, defaultRole, position: keyAfter(last?.position ?? null), createdBy: effectiveActorId(ctx.actor), createdAt: new Date() },
       eventWithAuditStatements(eventFor(ctx, "teamspace.created", { projectId, name }, `Created the teamspace "${name}"`, { name, access, defaultRole })),
     );
     if (created.ok) return answer(ctx, created.value, 201);

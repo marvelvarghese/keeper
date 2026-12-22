@@ -97,6 +97,7 @@ import {
   handleDeletePage,
   handleGetPage,
   handleListPages,
+  handleReadablePages,
   handleRestorePage,
   handleUpdatePage,
 } from "./handlers/pages.js";
@@ -232,7 +233,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces|readable-pages)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -332,6 +333,8 @@ const IMPORT_CANCEL: Partial<Record<Method, ImportHandler>> = { POST: handleCanc
 const PAGE_TEMPLATE: Partial<Record<Method, PageHandler>> = { PUT: handleMarkTemplate, DELETE: handleUnmarkTemplate };
 const TEMPLATES: Partial<Record<Method, CollectionHandler>> = { GET: handleListTemplates };
 const TEMPLATE_USE: Partial<Record<Method, PageHandler>> = { POST: handleUseTemplate };
+// KT-2: which of these pages the caller may read, for meetings-worker (the edge has no such route).
+const READABLE_PAGES: Partial<Record<Method, CollectionHandler>> = { GET: handleReadablePages };
 // KT-2: teamspaces.
 const TEAMSPACES: Partial<Record<Method, CollectionHandler>> = { GET: handleListTeamspaces, POST: handleCreateTeamspace };
 const TEAMSPACE: Partial<Record<Method, TeamspaceHandler>> = { PATCH: handleUpdateTeamspace };
@@ -482,6 +485,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "formulas") return first === "check" && second === undefined ? { collection: FORMULA_CHECK } : null;
   if (first !== undefined) return null;
   if (resource === "link-previews") return { collection: LINK_PREVIEWS };
+  if (resource === "readable-pages") return { collection: READABLE_PAGES };
   if (resource === "trash") return { collection: TRASH };
   if (resource === "recents") return { collection: RECENTS };
   if (resource === "reminders") return { collection: REMINDERS };

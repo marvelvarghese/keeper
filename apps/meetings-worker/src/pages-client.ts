@@ -103,6 +103,41 @@ export async function canReadPage(
   }
 }
 
+/** At most this many page ids in one question (pages-worker's own cap). */
+const READABLE_BATCH = 100;
+
+/**
+ * KT-2: the items whose page the actor may read, in their order. Null when
+ * pages-worker could not say, so a list fails rather than show a meeting in a
+ * page the actor cannot open.
+ */
+export async function filterReadable<T extends { pageId: string }>(
+  pages: Fetcher,
+  orgPublicId: string,
+  items: readonly T[],
+  toPublic: (pageId: string) => string,
+  actor: ActorContext,
+  requestId: string,
+): Promise<T[] | null> {
+  const readable = new Set<string>();
+  for (let i = 0; i < items.length; i += READABLE_BATCH) {
+    const ids = items.slice(i, i + READABLE_BATCH).map((item) => toPublic(item.pageId));
+    try {
+      const response = await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/readable-pages?ids=${ids.join(",")}`, {
+        method: "GET",
+        headers: actorHeaders(actor, requestId, false),
+      });
+      if (response.status !== 200) return null;
+      const parsed = (await response.json()) as { data?: { pageIds?: unknown } };
+      if (!Array.isArray(parsed.data?.pageIds)) return null;
+      for (const id of parsed.data.pageIds) if (typeof id === "string") readable.add(id);
+    } catch {
+      return null;
+    }
+  }
+  return items.filter((item) => readable.has(toPublic(item.pageId)));
+}
+
 // ── Enhance (KG-4) ───────────────────────────────────────────
 
 /**

@@ -14,7 +14,7 @@ import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type M
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseMeetingPublicId, pagePublicId, parsePagePublicId } from "../ids.js";
-import { canReadPage, createPage, trashPage } from "../pages-client.js";
+import { canReadPage, createPage, filterReadable, trashPage } from "../pages-client.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
 import { toPublicMeeting } from "../present.js";
 import { parseMeetingCalendarEvent } from "../calendar-event.js";
@@ -339,13 +339,19 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
   const params = parseListParams(new URL(ctx.request.url));
   if (!params.ok) return validationError(requestId, { [params.field]: [params.reason] });
 
-  // Page access is organization-wide today (`page.read` on the workspace), so
-  // a caller who may read meetings and pages may open every live meeting page
-  // of the workspace. Both are checked: the list never answers on the meeting
-  // action alone. When per-page sharing lands this filter must narrow with it.
+  // The gate of the list: a member who may read meetings and pages. Which
+  // meetings they see is decided page by page below (`visible`), by
+  // pages-worker: a page may be restricted, or in a teamspace they are not in.
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.read", "page.read"], requestId))) {
     return notFoundResponse(requestId);
   }
+
+  // KG-9: a confined agent sees only meetings under its root page. KT-2:
+  // everyone sees only meetings whose page they can open.
+  const visible = async (meetings: Meeting[]): Promise<Meeting[] | null> => {
+    const scoped = await filterToAgentScope(bindings.db, orgId, actor, meetings);
+    return scoped && filterReadable(bindings.pages, ctx.orgPublicId, scoped, pagePublicId, actor, requestId);
+  };
 
   // KG-5: `?pageId=pg_…` finds the meeting a page holds (the app asks it of
   // every page it opens). The answer is a list of zero or one, never a 404, so
@@ -364,8 +370,7 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
       if (!found.ok) {
         return found.error.kind === "not_found" ? successResponse(none, requestId) : unavailable(requestId);
       }
-      // KG-9: a confined agent sees only meetings under its root page.
-      const items = await filterToAgentScope(bindings.db, orgId, actor, [found.value]);
+      const items = await visible([found.value]);
       if (!items) return unavailable(requestId);
       const data: ListMeetingsResponse = { meetings: items.map((m) => toPublicMeeting(m, actor.subjectId)), nextCursor: null };
       return successResponse(data, requestId);
@@ -404,9 +409,8 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     const listed = await repo.listMeetings(orgId, { ...params.value, ...window.value, limit });
     if (!listed.ok) return unavailable(requestId);
     const { nextCursor } = listed.value;
-    // KG-9: a confined agent sees only meetings under its root page. The
-    // cursor still walks every meeting, so a page may hold fewer than `limit`.
-    const items = await filterToAgentScope(bindings.db, orgId, actor, listed.value.items);
+    // The cursor walks every meeting, so a page may hold fewer than `limit`.
+    const items = await visible(listed.value.items);
     if (!items) return unavailable(requestId);
     const data: ListMeetingsResponse = {
       meetings: items.map((m) => toPublicMeeting(m, actor.subjectId)),

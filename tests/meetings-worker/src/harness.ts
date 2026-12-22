@@ -271,6 +271,12 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     const sub = url.pathname.match(PAGE_SUB_RE);
     if (sub) return blocksRoute(request.method, sub[2]!, sub[3]!, text);
 
+    // KT-2: which of these pages the caller may read.
+    if (/^\/v1\/organizations\/[^/]+\/readable-pages$/.test(url.pathname) && request.method === "GET") {
+      const ids = (url.searchParams.get("ids") ?? "").split(",").filter(Boolean);
+      return jsonResponse({ data: { pageIds: ids.filter((id) => !stub.unreadable.has(id)) } });
+    }
+
     const match = url.pathname.match(PAGE_PATH_RE);
     if (!match) return jsonResponse({ error: { code: "not_found" } }, 404);
     const orgId = uuidOf(match[1]!);
