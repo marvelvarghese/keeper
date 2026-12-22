@@ -140,7 +140,11 @@ export type PageEventType =
   | "page.moved"
   | "page.trashed"
   | "page.restored"
-  | "page.purged";
+  | "page.purged"
+  // KA-3 (design §5): a database's schema changing.
+  | "database.property.created"
+  | "database.property.updated"
+  | "database.property.deleted";
 
 /**
  * Append a page event and its audit entry (one atomic batch inside the events
