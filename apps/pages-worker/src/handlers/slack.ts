@@ -12,6 +12,7 @@ import { SLACK_DESTINATION_ID_RE, SLACK_LIMITS, slackName, slackWebhookUrl, type
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import { createSlackRepository, type SlackDestination, type SlackRepository } from "@saas/db/databases";
 import { workspaceAccess } from "../access.js";
+import { effectiveActorId } from "../agent-scope.js";
 import { denied, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { NoSecretKey, sealSecret } from "../secret-box.js";
@@ -74,7 +75,7 @@ export async function handleCreateSlackDestination(ctx: RouteContext): Promise<R
     if (!name) return validationError(ctx.requestId, { name: [BAD_NAME] });
     const url = slackWebhookUrl(body.url);
     if (!url) return validationError(ctx.requestId, { url: [BAD_URL] });
-    const d = { id: `slk_${crypto.randomUUID().replace(/-/g, "")}`, orgId: ctx.orgId, name, createdBy: ctx.actor.subjectId, createdAt: new Date().toISOString() };
+    const d = { id: `slk_${crypto.randomUUID().replace(/-/g, "")}`, orgId: ctx.orgId, name, createdBy: effectiveActorId(ctx.actor), createdAt: new Date().toISOString() };
     if (!(await repo.create({ ...d, urlEnc: await sealSecret(ctx.env, slackPlace(d), url) }, SLACK_LIMITS.perWorkspace))) {
       return errorResponse("conflict", `A workspace has at most ${SLACK_LIMITS.perWorkspace} Slack channels`, 409, ctx.requestId);
     }

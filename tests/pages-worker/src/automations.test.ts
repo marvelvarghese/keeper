@@ -493,7 +493,7 @@ describe("after the review", () => {
     // The first question is who the author is; the second, whom to write to.
     env.IDENTITY_WORKER = { fetch: async (u, i) => ((asked += 1) > 1 ? new Response("{}", { status: 503 }) : identity.fetch(u, i)) };
     await drain(new Date(Date.now() + 60_000));
-    expect(runs()[0]).toMatchObject({ status: "queued", error: "Notify: the people to tell could not be looked up" });
+    expect(runs()[0]).toMatchObject({ status: "queued", error: "The people it names could not be looked up" });
     expect([count("kp_inbox_items"), sent.length]).toEqual([0, 0]);
     env.IDENTITY_WORKER = identity;
     await drain(new Date(Date.now() + 3_600_000));
