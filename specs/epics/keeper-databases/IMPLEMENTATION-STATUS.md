@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KD1 — the database resource | KD-1 to KD-4 merged | #119, #120, #121, #122 |
 | KD2 — the table view | done: KD-5, KD-6 merged | #123, #124 |
 | KD3 — board, list, calendar and the row page | done: KD-7, KD-8, KD-9 merged | #125, #126, #127 |
-| KD4 — inline databases, My tasks and agents | KD-10 (first deploy), KD-11 merged; KD-10 slash item, KD-12 (MCP tools) in review | #129, #130 |
+| KD4 — inline databases, My tasks and agents | done: KD-10, KD-11, KD-12 merged (stage and prod checks pending) | #129, #130, #131, #133 |
 
 ## KD-1 — as built
 
@@ -156,9 +156,9 @@ the code departed from `design.md`.
   title links to the database page, then the view bar and the view, the
   table ten rows at a time with "Load more"; a row opens on its own page.
   Deleting the block keeps the database, a child page of the host page.
-- **Shipped in two deploys** (KD-D): this one puts the block in both
-  schemas with "Database – inline" off (`INLINE_DATABASE_IN_SLASH_MENU`);
-  the next turns it on.
+- **Shipped in two deploys** (KD-D): #129 put the block in both schemas
+  with "Database – inline" off (`INLINE_DATABASE_IN_SLASH_MENU`); once it
+  was live on stage and prod, #131 turned it on.
 
 ## KD-11 — as built
 
