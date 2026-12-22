@@ -1003,3 +1003,17 @@ describe("database routes (KD-4)", () => {
     }
   });
 });
+
+// KS-2: search and backlinks answer through the edge; nothing else under them.
+describe("search and backlinks routes (KS-2)", () => {
+  const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
+  it("are pages routes", () => {
+    expect(isPagesRoute(`${org}/search`)).toBe(true);
+    expect(isPagesRoute(`${org}/pages/pg_1/backlinks`)).toBe(true);
+  });
+  it("anchored: other paths under them are not", () => {
+    for (const path of [`${org}/search/x`, `${org}/pages/pg_1/backlinks/x`, `${org}/searches`]) {
+      expect(isPagesRoute(path)).toBe(false);
+    }
+  });
+});

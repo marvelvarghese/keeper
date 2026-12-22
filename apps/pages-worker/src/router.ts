@@ -35,6 +35,7 @@ import {
 import { handleGetVersion, handleListVersions, handleRestoreVersion } from "./handlers/versions.js";
 import { handleCreateComment, handleDeleteComment, handleListComments, handleUpdateComment } from "./handlers/comments.js";
 import { handleInbox } from "./handlers/inbox.js";
+import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import {
   handleCreateProperty,
   handleCreateRow,
@@ -189,7 +190,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -246,6 +247,9 @@ const FAVORITE: Partial<Record<Method, PageHandler>> = {
   DELETE: handleDeleteFavorite,
 };
 const RECENTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListRecents };
+// KS-2: full-text search, and the pages that link to a page.
+const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch };
+const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBacklinks };
 const AGENT_CONNECTIONS: Partial<Record<Method, CollectionHandler>> = {
   GET: handleListAgentConnections,
   POST: handleCreateAgentConnection,
@@ -304,6 +308,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "comments") return { page: { handlers: PAGE_COMMENTS, publicId: first } };
     if (second === "values") return { page: { handlers: PAGE_VALUES, publicId: first } };
     if (second === "files") return { page: { handlers: PAGE_FILES, publicId: first } };
+    if (second === "backlinks") return { page: { handlers: PAGE_BACKLINKS, publicId: first } };
     return null;
   }
   if (resource === "databases") {
@@ -338,6 +343,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "link-previews") return { collection: LINK_PREVIEWS };
   if (resource === "trash") return { collection: TRASH };
   if (resource === "recents") return { collection: RECENTS };
+  if (resource === "search") return { collection: SEARCH };
   return null;
 }
 

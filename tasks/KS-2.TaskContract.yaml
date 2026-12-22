@@ -13,6 +13,9 @@ spec:
     - default/keeper/contracts
     - default/keeper/contracts-tests
     - tasks/KS-2.TaskContract.yaml
+    - default/keeper/db
+    - default/keeper/db-tests
+    - specs/epics/keeper-sharing/**
   doneWhen:
     - GET search returns ranked pages with a marker-delimited snippet and the first matching block id, 20 at a time with a cursor
     - user input is rebuilt from quoted words; a query trying OR org:<other> finds nothing outside the caller's workspace

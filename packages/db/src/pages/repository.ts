@@ -1201,6 +1201,55 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       }
     },
 
+    async searchPages(orgId, match, limit, offset) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT p.*, snippet(kp_search_fts, 2, char(57344), char(57345), '…', 12) AS search_snippet
+           FROM kp_search_fts f
+           JOIN kp_search_docs d ON d.rid = f.rowid AND d.org_id = $1
+           JOIN kp_pages p ON p.id = d.page_id AND p.org_id = $1 AND p.trashed_at IS NULL
+           WHERE kp_search_fts MATCH $2
+           ORDER BY bm25(kp_search_fts, 0.0, 5.0, 1.0), p.id
+           LIMIT $3 OFFSET $4`,
+          [orgId, match, limit, offset],
+        );
+        return {
+          ok: true,
+          value: result.rows.map((row) => ({ page: mapPage(row), snippet: String(row.search_snippet ?? "") })),
+        };
+      } catch {
+        return internal("Failed to search pages");
+      }
+    },
+
+    async firstBlockContaining(orgId, pageId, word) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT id FROM kp_blocks WHERE page_id = $1 AND org_id = $2 AND instr(lower(text), lower($3)) > 0 ORDER BY position LIMIT 1`,
+          [pageId, orgId, word],
+        );
+        return { ok: true, value: result.rows[0] ? String(result.rows[0].id) : null };
+      } catch {
+        return internal("Failed to read blocks");
+      }
+    },
+
+    async listBacklinks(orgId, pageId, limit) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT p.* FROM kp_pages p
+           WHERE p.org_id = $1 AND p.trashed_at IS NULL AND p.id <> $2
+             AND p.id IN (SELECT l.source_page_id FROM kp_links l WHERE l.target_page_id = $2 AND l.org_id = $1)
+           ORDER BY p.updated_at DESC, p.id
+           LIMIT $3`,
+          [orgId, pageId, limit],
+        );
+        return { ok: true, value: result.rows.map(mapPage) };
+      } catch {
+        return internal("Failed to list backlinks");
+      }
+    },
+
     async listPageVersions(orgId, pageId, limit, before): Promise<PagesResult<PageVersionSummary[]>> {
       try {
         const params: unknown[] = [orgId, pageId, Math.max(1, Math.floor(limit))];
