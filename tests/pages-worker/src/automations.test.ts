@@ -2,6 +2,8 @@ import { localDate } from "@saas/contracts/actions";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createAutomationsRepository, FAILURES_TO_DISABLE } from "@saas/db/databases";
 import { becomes } from "@pages-worker/automations/match";
+import { route } from "@pages-worker/router";
+import { purgeExpiredTrash } from "@pages-worker/trash/purge";
 import { metered } from "@pages-worker/automations/meter";
 import { compileQuery } from "@pages-worker/databases/query";
 import { runDueAutomations } from "@pages-worker/automations/run";
@@ -430,6 +432,32 @@ describe("routes", () => {
 });
 
 describe("after the review", () => {
+  test("a public form's answers set it off too, and say it was the form", async () => {
+    const view = (await world.call("POST", `/databases/${db}/views`, { body: { name: "Ask", type: "form", config: { form: { access: "public", questions: [{ propertyId: "title", required: true }] } } } })).body.data.view.id;
+    const { slug } = (await world.call("PUT", `/databases/${db}/views/${view}/form-link`)).body.data as { slug: string };
+    const by = (await property("By", "person")).id;
+    await automation({ actions: [{ type: "set_values", values: { [by]: "@trigger.actor" } }] });
+    const res = await route(
+      new Request(`https://pages.internal/v1/internal/pages/forms/${slug}/submissions`, { method: "POST", headers: { "x-request-id": "r", "x-internal-caller": "api-edge", "content-type": "application/json" }, body: JSON.stringify({ answers: { title: "Hi" } }) }),
+      world.env,
+    );
+    expect(res.status).toBe(201);
+    expect(JSON.parse(String(sql(`SELECT trigger_snapshot AS s FROM kp_automation_runs`)[0]!.s))).toMatchObject({ actor: view });
+    await drain();
+    // A form is no person: the property is left empty rather than given an id that names nobody.
+    expect(runs()[0]!.status).toBe("succeeded");
+    expect((await valuesOf(db))[0]!.values[by] ?? null).toBeNull();
+  });
+
+  test("purging a database takes its automations and their runs", async () => {
+    await automation({ actions: [EVENT] });
+    await row("One");
+    expect((await world.call("DELETE", `/pages/${db}`)).status).toBeLessThan(300);
+    world.database.db.exec(`UPDATE kp_pages SET trashed_at = '2020-01-01T00:00:00.000Z' WHERE trashed_at IS NOT NULL`);
+    expect(await purgeExpiredTrash(world.env)).toEqual({ purged: 1, failed: 0 });
+    expect([count("kp_automations"), count("kp_automation_runs")]).toEqual([0, 0]);
+  });
+
   const changed = (to?: unknown, propertyId = status) => [{ type: "property.changed", propertyId, ...(to === undefined ? {} : { to }) }];
   const database = async (title: string) => (await world.call("POST", "/pages", { body: { kind: "database", title } })).body.data.page.id as string;
   const list = async () => (await world.call("GET", `/databases/${db}/automations`)).body.data.automations as Array<{ id: string; enabled: boolean; disabledReason: string | null; author: string }>;
