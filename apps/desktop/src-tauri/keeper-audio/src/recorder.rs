@@ -17,6 +17,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
+use crate::activity::{ActivityMeter, AudioSource};
 use crate::capture::{Capture, CaptureOptions, CaptureReport, FrameSink, MixedCapture};
 use crate::encoder::{Chunker, EncodedChunk};
 use crate::mix::level;
@@ -28,8 +29,10 @@ use crate::{float_to_i16, AudioError, PCM_FRAME_SAMPLES};
 pub trait RecorderEvents: Send + Sync + 'static {
     /// A chunk is on disk, waiting for upload.
     fn chunk(&self, chunk: &PendingChunk);
-    /// 250 ms of the mix as PCM16LE (the live transcript's frame).
-    fn pcm(&self, frame: &[u8]);
+    /// 250 ms of the mix as PCM16LE (the live transcript's frame). KV-2:
+    /// `source` is `None` for a recording of one source, else the source that
+    /// was active for most of the frame, if one was.
+    fn pcm(&self, frame: &[u8], source: Option<Option<AudioSource>>);
     /// Something went wrong that the recording survives (a chunk not kept).
     fn error(&self, message: &str);
 }
@@ -69,6 +72,11 @@ pub struct ChunkSink<E: RecorderEvents> {
     /// KG-12: the transcription tap, and the samples not yet in a kept chunk.
     transcribe: Option<TranscribeTap>,
     held: Vec<f32>,
+    /// KV-2: set once both sources are being recorded.
+    activity: Option<ActivityMeter>,
+    /// Samples in the chunks kept so far, and in the PCM frames sent so far.
+    chunked: u64,
+    framed: u64,
 }
 
 impl<E: RecorderEvents> ChunkSink<E> {
@@ -95,6 +103,9 @@ impl<E: RecorderEvents> ChunkSink<E> {
             clock: ChunkClock::default(),
             transcribe: None,
             held: Vec::new(),
+            activity: None,
+            chunked: 0,
+            framed: 0,
         }
     }
 
@@ -115,12 +126,16 @@ impl<E: RecorderEvents> ChunkSink<E> {
             self.held.drain(..n).collect()
         });
         let language = self.transcribe.as_ref().and_then(|t| t.language.clone());
+        let (from, to) = (self.chunked, self.chunked + chunk.samples as u64);
+        self.chunked = to;
+        let activity = self.activity.as_mut().map(|meter| meter.take(from, to));
         let new = NewChunk {
             duration_ms: chunk.duration_ms,
             offset_ms,
             bytes: &chunk.bytes,
             pcm: samples.as_deref(),
             language: language.as_deref(),
+            activity: activity.as_deref(),
         };
         match self.outbox.put_chunk(&self.meeting_id, seq, new) {
             Ok(pending) => {
@@ -150,12 +165,18 @@ impl<E: RecorderEvents> ChunkSink<E> {
         for &x in &self.pcm {
             bytes.extend_from_slice(&float_to_i16(x).to_le_bytes());
         }
+        let (from, to) = (self.framed, self.framed + self.pcm.len() as u64);
+        self.framed = to;
         self.pcm.clear();
-        self.events.pcm(&bytes);
+        self.events.pcm(&bytes, self.activity.as_ref().map(|meter| meter.source_of(from, to)));
     }
 }
 
 impl<E: RecorderEvents> FrameSink for ChunkSink<E> {
+    fn sources(&mut self, mic: &[f32], call: &[f32]) {
+        self.activity.get_or_insert_with(ActivityMeter::default).push(mic, call);
+    }
+
     fn frames(&mut self, samples: &[f32]) {
         self.level.set(level(samples));
         if self.transcribe.is_some() {
@@ -181,6 +202,9 @@ impl<E: RecorderEvents> FrameSink for ChunkSink<E> {
     }
 
     fn end(&mut self) {
+        if let Some(meter) = self.activity.as_mut() {
+            meter.finish();
+        }
         match self.chunker.finish() {
             Ok(Some(chunk)) => self.keep(chunk),
             Ok(None) => {}
@@ -283,6 +307,7 @@ mod tests {
     struct Seen {
         chunks: Mutex<Vec<PendingChunk>>,
         pcm: Mutex<Vec<usize>>,
+        sources: Mutex<Vec<Option<Option<AudioSource>>>>,
         errors: Mutex<Vec<String>>,
     }
 
@@ -290,8 +315,9 @@ mod tests {
         fn chunk(&self, chunk: &PendingChunk) {
             self.chunks.lock().unwrap().push(chunk.clone());
         }
-        fn pcm(&self, frame: &[u8]) {
+        fn pcm(&self, frame: &[u8], source: Option<Option<AudioSource>>) {
             self.pcm.lock().unwrap().push(frame.len());
+            self.sources.lock().unwrap().push(source);
         }
         fn error(&self, message: &str) {
             self.errors.lock().unwrap().push(message.to_string());
@@ -333,6 +359,50 @@ mod tests {
         assert_eq!(pcm.len(), 6);
         assert!(pcm[..5].iter().all(|&n| n == 8_000));
         assert_eq!(pcm[5], 800 * 2);
+    }
+
+    #[test]
+    fn two_sources_say_who_was_loud_with_each_chunk_and_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Arc::new(Outbox::new(dir.path().join("audio")));
+        let seen = Arc::new(Seen::default());
+        let mut sink =
+            ChunkSink::with_chunker(MTG, 0, Chunker::with_chunk_samples(16_000), outbox.clone(), seen.clone(), Level::default());
+        // 1.5 s of the member, then 0.5 s of the call: two chunks of a second.
+        let mut feed = |mic: f32, call: f32, samples: usize| {
+            for _ in 0..samples / 320 {
+                sink.sources(&[mic; 320], &[call; 320]);
+                sink.frames(&[mic + call; 320]);
+            }
+        };
+        feed(0.2, 0.0, 24_000);
+        feed(0.0, 0.2, 8_000);
+        sink.end();
+        let part = |from_ms, to_ms, source| crate::activity::Activity { from_ms, to_ms, source };
+        let expected = vec![
+            Some(vec![part(0, 1_000, AudioSource::Mic)]),
+            Some(vec![part(0, 500, AudioSource::Mic), part(500, 1_000, AudioSource::Call)]),
+        ];
+        let announced: Vec<_> = seen.chunks.lock().unwrap().iter().map(|c| c.activity.clone()).collect();
+        assert_eq!(announced, expected);
+        // It is on disk with the chunk, for a page that reads it later.
+        let kept: Vec<_> = outbox.pending().unwrap().into_iter().map(|c| c.activity).collect();
+        assert_eq!(kept, expected);
+        let sources = seen.sources.lock().unwrap().clone();
+        let (mic, call) = (Some(Some(AudioSource::Mic)), Some(Some(AudioSource::Call)));
+        assert_eq!(sources, vec![mic, mic, mic, mic, mic, mic, call, call]);
+    }
+
+    #[test]
+    fn one_source_says_nothing_about_who_was_loud() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Arc::new(Outbox::new(dir.path().join("audio")));
+        let seen = Arc::new(Seen::default());
+        let mut sink = ChunkSink::new(MTG, 0, outbox, seen.clone(), Level::default());
+        sink.frames(&[0.2; 8_000]);
+        sink.end();
+        assert_eq!(seen.chunks.lock().unwrap()[0].activity, None);
+        assert!(seen.sources.lock().unwrap().iter().all(Option::is_none));
     }
 
     /// A capture that hands a fixed recording to the sink on stop.

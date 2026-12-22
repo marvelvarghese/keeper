@@ -38,6 +38,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::activity::Activity;
 use crate::transcribe::{DeviceSegment, TranscriptState};
 use crate::{float_to_i16, AudioError, CHUNK_CONTENT_TYPE, CHUNK_EXTENSION};
 
@@ -66,6 +67,10 @@ pub struct PendingChunk {
     /// KG-12: the device's segments (relative to the chunk) when `done`.
     #[serde(default)]
     pub segments: Option<Vec<DeviceSegment>>,
+    /// KV-2: which source was loud when, for a recording of the microphone
+    /// and the call; `None` for one source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Vec<Activity>>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -82,6 +87,8 @@ struct IndexEntry {
     transcript: TranscriptState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    activity: Option<Vec<Activity>>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -100,6 +107,8 @@ pub struct NewChunk<'a> {
     pub pcm: Option<&'a [f32]>,
     /// KG-12: the meeting's language (BCP 47), or `None` to detect it.
     pub language: Option<&'a str>,
+    /// KV-2: see [`PendingChunk::activity`].
+    pub activity: Option<&'a [Activity]>,
 }
 
 /// What the transcription worker needs of a pending chunk.
@@ -239,6 +248,7 @@ impl Outbox {
             created_at_ms: c.created_at_ms,
             transcript,
             segments,
+            activity: c.activity.clone(),
         }
     }
 
@@ -280,6 +290,7 @@ impl Outbox {
             created_at_ms: now_ms(),
             transcript,
             language: chunk.language.map(str::to_string),
+            activity: chunk.activity.map(<[Activity]>::to_vec),
         };
         let pending = self.view(meeting_id, &entry);
         index.chunks.push(entry);
@@ -587,7 +598,7 @@ mod tests {
         o.put_chunk(
             MTG,
             seq,
-            NewChunk { duration_ms: 1_000, offset_ms, bytes: b"webm", pcm: Some(pcm), language: Some("de") },
+            NewChunk { duration_ms: 1_000, offset_ms, bytes: b"webm", pcm: Some(pcm), language: Some("de"), activity: None },
         )
         .unwrap()
     }
