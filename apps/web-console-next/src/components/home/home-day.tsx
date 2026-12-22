@@ -8,6 +8,7 @@ import { useFrame } from "@/components/app/frame-context";
 import { hasActiveCalendar, useCalendarAccounts, useDayEvents, useTakeNotes } from "@/components/meetings/use-calendar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { problemMessage } from "@/lib/calendar";
 import { cn } from "@/lib/cn";
 import { changesLabel, clockOf, newSentences, statusLine } from "@/lib/day";
 import { pagePath } from "@/lib/routes";
@@ -33,7 +34,10 @@ export function HomeDay({ now }: { now: Date }) {
   // Without a calendar the day is still asked for (to-dos, yesterday); with
   // one, once its events are in, so the first brief is written from them.
   const ready = !accounts.isLoading && (!active || !events.isLoading);
-  const day = useDay(orgId, now, events.data?.events, ready);
+  // A calendar that could not be read is not an empty day.
+  const problems = events.data?.problems ?? [];
+  const unread = active && (problems.length > 0 || (events.isError && !events.data));
+  const day = useDay(orgId, now, events.data?.events, unread, ready);
   const takeNotes = useTakeNotes(orgId, workspace.slug);
   const [showChanges, setShowChanges] = React.useState(false);
 
@@ -102,6 +106,12 @@ export function HomeDay({ now }: { now: Date }) {
           ))}
         </p>
       )}
+      {problems.map((p) => (
+        <p key={p.provider} className="mt-3 text-sm text-muted-foreground">
+          {problemMessage(p)}
+          {p.reason === "reconnect" ? " Reconnect it in Settings." : ""}
+        </p>
+      ))}
       {!briefOff && data?.brief ? (
         // KP-17: the canvas's line under the brief: what the highlighter means,
         // when the brief was written, and what it read.

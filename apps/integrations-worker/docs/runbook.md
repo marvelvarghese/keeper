@@ -72,6 +72,45 @@ To turn it on for an environment:
    `orun secrets set <KEY> --org ws_P02N2KWX --env <env>`, then redeploy the
    Worker (bump its `# orun: redeploy` line) so the lane pushes them.
 
+### Microsoft 365 (KG-16)
+
+The same flow with `microsoft` in place of `google`. It is set up, or left
+out, on its own: with no client id or no secret, connecting answers 503
+`calendar_not_configured` and the app offers Google alone.
+
+To turn it on for an environment, the owner:
+
+1. In the **Microsoft Entra admin center**, App registrations, New
+   registration (one per environment):
+   - supported accounts: *any organizational directory and personal Microsoft
+     accounts* (Keeper signs in through the `common` endpoint);
+   - redirect URI, platform **Web**:
+     `{CALENDAR_OAUTH_REDIRECT_BASE_URL}/ingress/calendar/microsoft/callback`
+     (stage: `https://keeper-api-edge-stage.cookpool.workers.dev/ingress/calendar/microsoft/callback`,
+     prod: `https://keeper-api-edge-prod.cookpool.workers.dev/ingress/calendar/microsoft/callback`);
+   - API permissions, Microsoft Graph, **delegated**: `Calendars.Read` and
+     `offline_access`, nothing else (the default `User.Read` can go);
+   - Certificates & secrets: a new client secret. It expires (24 months at
+     most); once it has, Meetings and Home tell every member that Keeper
+     can't read Microsoft 365 right now, and this Worker logs
+     `calendar.token.failed` with `invalid_client`, until it is replaced.
+2. Puts the *Application (client) ID* in `MICROSOFT_CALENDAR_CLIENT_ID` in
+   `wrangler.template.jsonc` (public, not a secret).
+3. Sets the secret's **value** (not its id) as the runtime secret
+   `MICROSOFT_CALENDAR_CLIENT_SECRET`, as above. `SECRET_ENCRYPTION_KEY` and
+   `INTEGRATIONS_STATE_SECRET` are shared with Google. Then redeploys.
+
+Some organizations let nobody consent for themselves: their administrator has
+to approve the app first, and until the publisher is verified Microsoft may
+ask for that of every work account.
+
+Microsoft answers a new refresh token with every refresh; the Worker stores
+it over the old one. Disconnecting deletes the member's row; Microsoft offers
+an app with this permission no way to end its own grant, so the app tells the
+member they can remove Keeper in their Microsoft account.
+
+### Both
+
 Rotating `SECRET_ENCRYPTION_KEY` makes every stored token unreadable: the
 app then asks each member to reconnect (`problems: [{reason: "reconnect"}]`).
 Disconnecting deletes the member's row and revokes the token at Google,

@@ -12,8 +12,15 @@ import {
   type CalendarEvent,
   type CalendarResponseStatus,
 } from "@saas/contracts/calendar";
-
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+import {
+  tokenRequest,
+  videoHostLink,
+  videoLinkIn,
+  type CalendarProvider,
+  type CalendarTokenResult,
+  type FetchLike,
+  type OAuthClient,
+} from "./provider.js";
 
 export const GOOGLE_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -23,14 +30,8 @@ const EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/eve
 /** The most events one window answers; a day rarely holds more. */
 export const GOOGLE_EVENTS_PAGE_SIZE = 100;
 
-export interface GoogleClient {
-  clientId: string;
-  clientSecret: string;
-  redirectUri: string;
-}
-
 export function buildGoogleAuthorizeUrl(
-  client: Pick<GoogleClient, "clientId" | "redirectUri">,
+  client: Pick<OAuthClient, "clientId" | "redirectUri">,
   state: string,
   codeChallenge: string,
 ): string {
@@ -51,62 +52,16 @@ export function buildGoogleAuthorizeUrl(
   return url.toString();
 }
 
-export interface GoogleTokens {
-  accessToken: string;
-  expiresAt: Date;
-  refreshToken: string | null;
-  scopes: string[];
-}
-
-export type GoogleTokenResult =
-  | { ok: true; tokens: GoogleTokens }
-  /** `revoked`: the grant is gone (invalid_grant), the member must connect again. */
-  | { ok: false; reason: "revoked" | "failed" };
-
-async function tokenRequest(fetchImpl: FetchLike, body: Record<string, string>, now: Date): Promise<GoogleTokenResult> {
-  let res: Response;
-  try {
-    res = await fetchImpl(GOOGLE_TOKEN_URL, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-      body: new URLSearchParams(body).toString(),
-    });
-  } catch {
-    return { ok: false, reason: "failed" };
-  }
-  let json: Record<string, unknown> = {};
-  try {
-    json = (await res.json()) as Record<string, unknown>;
-  } catch {
-    // fall through with no fields
-  }
-  if (!res.ok) {
-    return { ok: false, reason: json.error === "invalid_grant" ? "revoked" : "failed" };
-  }
-  const accessToken = typeof json.access_token === "string" ? json.access_token : null;
-  if (!accessToken) return { ok: false, reason: "failed" };
-  const expiresIn = typeof json.expires_in === "number" && json.expires_in > 0 ? json.expires_in : 3600;
-  return {
-    ok: true,
-    tokens: {
-      accessToken,
-      // A minute early, so a token is never used in its last seconds.
-      expiresAt: new Date(now.getTime() + (expiresIn - 60) * 1000),
-      refreshToken: typeof json.refresh_token === "string" ? json.refresh_token : null,
-      scopes: typeof json.scope === "string" ? json.scope.split(/\s+/).filter(Boolean) : [],
-    },
-  };
-}
-
 export function exchangeGoogleCode(
   fetchImpl: FetchLike,
-  client: GoogleClient,
+  client: OAuthClient,
   code: string,
   codeVerifier: string,
   now: Date,
-): Promise<GoogleTokenResult> {
+): Promise<CalendarTokenResult> {
   return tokenRequest(
     fetchImpl,
+    GOOGLE_TOKEN_URL,
     {
       client_id: client.clientId,
       client_secret: client.clientSecret,
@@ -116,17 +71,19 @@ export function exchangeGoogleCode(
       grant_type: "authorization_code",
     },
     now,
+    ["invalid_grant"],
   );
 }
 
 export function refreshGoogleToken(
   fetchImpl: FetchLike,
-  client: Pick<GoogleClient, "clientId" | "clientSecret">,
+  client: Pick<OAuthClient, "clientId" | "clientSecret">,
   refreshToken: string,
   now: Date,
-): Promise<GoogleTokenResult> {
+): Promise<CalendarTokenResult> {
   return tokenRequest(
     fetchImpl,
+    GOOGLE_TOKEN_URL,
     {
       client_id: client.clientId,
       client_secret: client.clientSecret,
@@ -134,6 +91,7 @@ export function refreshGoogleToken(
       grant_type: "refresh_token",
     },
     now,
+    ["invalid_grant"],
   );
 }
 
@@ -182,23 +140,6 @@ interface GoogleEvent {
 }
 
 const NOT_MEETINGS = new Set(["workingLocation", "outOfOffice", "focusTime", "birthday"]);
-/** Hosts a "Join" link may point at (the host itself or a subdomain of it). */
-const VIDEO_HOSTS = ["zoom.us", "zoom.com", "teams.microsoft.com", "teams.live.com", "meet.google.com", "webex.com", "whereby.com", "around.co", "gotomeeting.com", "bluejeans.com"];
-const URL_RE = /https:\/\/[^\s"<>]+/gi;
-
-/** A call link on a known video host, else null: an invite cannot make "Join" point anywhere else. */
-export function videoHostLink(candidate: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(candidate);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "https:" || url.username || url.password) return null;
-  const host = url.hostname.toLowerCase();
-  return VIDEO_HOSTS.some((h) => host === h || host.endsWith(`.${h}`)) ? url.toString() : null;
-}
-
 function response(status: string | undefined): CalendarResponseStatus {
   switch (status) {
     case "accepted":
@@ -227,13 +168,7 @@ function videoLink(e: GoogleEvent): string | null {
   }
   const hangout = e.hangoutLink ? videoHostLink(e.hangoutLink) : null;
   if (hangout) return hangout;
-  for (const text of [e.location, e.description]) {
-    for (const m of text?.match(URL_RE) ?? []) {
-      const link = videoHostLink(m.replace(/[).,;]+$/, ""));
-      if (link) return link;
-    }
-  }
-  return null;
+  return videoLinkIn([e.location, e.description]);
 }
 
 /** Google's event, as Keeper shows it; null for what is not a meeting. */
@@ -311,4 +246,21 @@ export async function listGoogleEvents(
   }
   const events = (json.items ?? []).map(mapGoogleEvent).filter((e): e is CalendarEvent => e !== null);
   return { ok: true, events, calendarName: typeof json.summary === "string" ? json.summary : null };
+}
+
+export function googleCalendar(client: OAuthClient): CalendarProvider {
+  return {
+    id: "google",
+    company: "Google",
+    authorizeUrl: (state, codeChallenge) => buildGoogleAuthorizeUrl(client, state, codeChallenge),
+    exchangeCode: (fetchImpl, code, codeVerifier, now) => exchangeGoogleCode(fetchImpl, client, code, codeVerifier, now),
+    refresh: (fetchImpl, refreshToken, now) => refreshGoogleToken(fetchImpl, client, refreshToken, now),
+    canReadEvents: (scopes) => scopes?.includes(GOOGLE_CALENDAR_SCOPE) ?? false,
+    // The primary calendar's name is its address; one cheap read tells it.
+    accountAddress: async (fetchImpl, accessToken, now) => {
+      const probe = await listGoogleEvents(fetchImpl, accessToken, now, new Date(now.getTime() + 60_000), 1);
+      return { ok: true, address: probe.ok ? probe.calendarName : null };
+    },
+    listEvents: (fetchImpl, accessToken, from, to) => listGoogleEvents(fetchImpl, accessToken, from, to),
+  };
 }

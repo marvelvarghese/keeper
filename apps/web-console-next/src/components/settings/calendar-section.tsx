@@ -6,12 +6,11 @@ import { useFrame } from "@/components/app/frame-context";
 import { useCalendarAccounts, useConnectCalendar, useDisconnectCalendar } from "@/components/meetings/use-calendar";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { CALENDAR_NAMES, disconnectNote } from "@/lib/calendar";
 import { Field } from "./field";
 
-export const CALENDAR_NAMES: Record<CalendarProviderId, string> = { google: "Google Calendar", microsoft: "Microsoft 365" };
-
 /**
- * Settings → My account → Calendar (keeper-meetings KG-15). The member's own
+ * Settings → My account → Calendar (keeper-meetings KG-15, KG-16). The member's own
  * calendar, read-only: Today lists its meetings and offers to take notes and
  * record when one starts. Hidden where no provider is set up.
  */
@@ -63,7 +62,7 @@ export function CalendarSection() {
         open={confirm !== null}
         onOpenChange={(open) => (open ? null : setConfirm(null))}
         title={`Disconnect ${confirm ? CALENDAR_NAMES[confirm] : "the calendar"}?`}
-        description="Keeper deletes its access to your calendar. Meetings you already made from events stay as they are."
+        description={disconnectNote(confirm ?? "google")}
         confirmLabel="Disconnect"
         onConfirm={async () => {
           if (confirm) await disconnect(confirm);

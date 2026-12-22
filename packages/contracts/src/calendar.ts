@@ -1,7 +1,8 @@
 // keeper-meetings KG7 (KG-15): a member's read-only calendar.
 //
 // A member connects their own calendar to a workspace. Keeper asks only to
-// read events (Google `calendar.events.readonly`), keeps the refresh token
+// read events (Google `calendar.events.readonly`, Microsoft
+// `Calendars.Read`), keeps the refresh token
 // encrypted in integrations-worker and never writes to the calendar. The
 // routes live under the integrations surface:
 //
@@ -22,7 +23,6 @@
 // verifier their browser kept, so a consent link sent to someone else
 // connects nothing.
 
-/** `microsoft` is KG-16; until then connecting it answers 404. */
 export const CALENDAR_PROVIDERS = ["google", "microsoft"] as const;
 export type CalendarProviderId = (typeof CALENDAR_PROVIDERS)[number];
 
@@ -33,6 +33,14 @@ export function isCalendarProvider(value: unknown): value is CalendarProviderId 
 /** The read-only scope Keeper asks Google for. Nothing broader, ever. */
 export const GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
 
+/** The read-only scope Keeper asks Microsoft for (KG-16). Nothing broader, ever. */
+export const MICROSOFT_CALENDAR_SCOPE = "https://graph.microsoft.com/Calendars.Read";
+
+/** Where a provider's OAuth redirect arrives at the edge. */
+export function calendarCallbackPath(provider: CalendarProviderId): string {
+  return `/ingress/calendar/${provider}/callback`;
+}
+
 /** The widest window `GET …/calendar/events` answers for (one call). */
 export const CALENDAR_EVENTS_MAX_WINDOW_MS = 8 * 24 * 60 * 60 * 1000;
 
@@ -41,7 +49,7 @@ export interface PublicCalendarAccount {
   provider: CalendarProviderId;
   /** `pending` while the OAuth window is open; `active` once connected. */
   status: "pending" | "active";
-  /** The calendar's own address (Google: the primary calendar's id). */
+  /** The calendar's own address (Google: the primary calendar's id; Microsoft: its owner). */
   accountEmail: string | null;
   connectedAt: string | null;
 }
@@ -124,9 +132,10 @@ export interface ListCalendarEventsResponse {
   events: CalendarEvent[];
   /**
    * Connections that could not be read this time, e.g. the member revoked
-   * Keeper's access at Google (`reconnect`) or the provider failed (`unavailable`).
+   * Keeper's access at the provider (`reconnect`) or the provider failed
+   * (`unavailable`), and those with more events than were read (`partial`).
    */
-  problems: { provider: CalendarProviderId; reason: "reconnect" | "unavailable" }[];
+  problems: { provider: CalendarProviderId; reason: "reconnect" | "unavailable" | "partial" }[];
 }
 
 /**

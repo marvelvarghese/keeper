@@ -34,6 +34,11 @@
         // and the calendar.events.readonly scope. The secret is the runtime
         // secret GOOGLE_CALENDAR_CLIENT_SECRET. Unset, calendars stay hidden.
         "GOOGLE_CALENDAR_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
+        // KG-16: Microsoft 365, read-only. The application (client) id of the
+        // owner's Entra app registration goes here; its secret is the runtime
+        // secret MICROSOFT_CALENDAR_CLIENT_SECRET (docs/runbook.md). Empty,
+        // Microsoft calendars stay hidden.
+        "MICROSOFT_CALENDAR_CLIENT_ID": "",
         "CALENDAR_OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-stage.cookpool.workers.dev",
         // Where the callback may send the browser back to (identity-worker's
         // OAUTH_ALLOWED_CONSOLE_ORIGINS for the same environment).
@@ -43,7 +48,7 @@
         //   SECRET_ENCRYPTION_KEY, INTEGRATIONS_STATE_SECRET,
         //   GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_WEBHOOK_SECRET,
         //   GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET, GITHUB_APP_SLUG,
-        //   GOOGLE_CALENDAR_CLIENT_SECRET (KG-15)
+        //   GOOGLE_CALENDAR_CLIENT_SECRET (KG-15), MICROSOFT_CALENDAR_CLIENT_SECRET (KG-16)
       },
       "d1_databases": [
         {
@@ -77,6 +82,7 @@
         "ENVIRONMENT": "prod",
         // KG-15: as stage.
         "GOOGLE_CALENDAR_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
+        "MICROSOFT_CALENDAR_CLIENT_ID": "",
         "CALENDAR_OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-prod.cookpool.workers.dev",
         "CALENDAR_APP_ORIGINS": "https://keeper-web-console-next-prod.cookpool.workers.dev,https://memorize.work,https://www.memorize.work,https://app.memorize.work"
         // Secrets: same set as stage, via `wrangler secret put <NAME> --env prod`
