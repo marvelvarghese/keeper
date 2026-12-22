@@ -381,7 +381,7 @@ describe("API keys as connections (KU-2)", () => {
   test("review: a Read key reads and does not comment, whatever a page is shared with it as", async () => {
     const page = await createPage("Plans");
     const comment = (actor: Actor) =>
-      world.call("POST", `/pages/${page}/comments`, { actor, body: { body: "hi" } });
+      world.call("POST", `/pages/${page}/comments`, { actor, body: { blockId: "b1", body: "hi" } });
     expect((await share(page, { serviceId: READ_KEY.subjectId }, "comment")).status).toBe(200);
     expect((await world.call("GET", `/pages/${page}`, { actor: READ_KEY })).status).toBe(200);
     expect((await world.call("GET", `/pages/${page}/access`, { actor: READ_KEY })).body.data.level).toBe("view");
