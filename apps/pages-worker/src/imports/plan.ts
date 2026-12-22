@@ -21,7 +21,7 @@ import {
 import { CsvError, inferColumn, parseCsv, titleColumn, type InferredColumn } from "./csv.js";
 import { normalizeEntryPath, ZipError, type ZipEntry } from "./zip.js";
 
-export type ItemKind = "page" | "folder" | "database" | "row" | "image" | "skip";
+export type ItemKind = "page" | "folder" | "database" | "row" | "image" | "file" | "skip";
 
 export interface PlannedItem {
   /** A page or file's path in the zip; a folder's ends with "/". */

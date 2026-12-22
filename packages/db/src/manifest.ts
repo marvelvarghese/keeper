@@ -359,7 +359,7 @@ export const manifest: MigrationManifest = {
       context: "pages",
       path: "390_pages_imports/up.sql",
       checksum:
-        "d691af0a6b57a545503400c22f02e9dc87412bdc2c36b82be09b483765590525",
+        "ea03df98fca040dffdaa2837f0d1f5cc2a0f41ee1ff3052bf389a2cc884e6e53",
       description:
         "Import jobs: one row per uploaded zip (kp_import_jobs) and one per entry planned from it (kp_import_items), advanced by the ImportJob Durable Object (keeper-release KR-4)",
     },

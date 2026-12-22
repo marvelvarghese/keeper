@@ -36,7 +36,7 @@ CREATE INDEX IF NOT EXISTS kp_import_jobs_org_idx
 CREATE TABLE IF NOT EXISTS kp_import_items (
   job_id       TEXT NOT NULL,
   path         TEXT NOT NULL,
-  kind         TEXT NOT NULL CHECK (kind IN ('page', 'folder', 'database', 'row', 'image', 'skip')),
+  kind         TEXT NOT NULL CHECK (kind IN ('page', 'folder', 'database', 'row', 'image', 'file', 'skip')),
   parent_path  TEXT,
   depth        INTEGER NOT NULL,
   title        TEXT NOT NULL DEFAULT '',
