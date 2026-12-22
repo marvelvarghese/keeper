@@ -107,19 +107,23 @@ the code departed from `design.md`.
   needs 6.
 - Migration `420_blocks_synced`: `kp_synced_blocks` (id, org, origin page,
   creator, `orphaned_at`) and `kp_synced_refs` (synced id, page, block id).
-  The synced document is a `kp_page_docs` row keyed by the synced id, its
-  projection `kp_blocks` rows and its versions `kp_page_versions` rows under
-  it (at most one per ten minutes, the newest 50 kept).
+  The synced document is a `kp_page_docs` row keyed `syn:<uuid>`
+  (`syncedDocKey`), its projection `kp_blocks` rows and its versions
+  `kp_page_versions` rows under that key (at most one per ten minutes, the
+  newest 50 kept). The key is never a page id, so no page route reaches it.
 - `mergeSyncedUpdate` (doc/merge.ts) is `mergeUpdate`'s rules with the
   existence check against `kp_synced_blocks`
   (`packages/db/src/pages/synced.ts`); no mentions, search rows or links.
   Every page merge rebuilds the page's `kp_synced_refs` from its projection
   in the same batch (`syncedRefStatements`): a reference the page already
-  held is kept, a new one only if the merging actor can read that synced
-  block (`syncedReferenceCheck`, passed by the doc, append, update and
-  restore routes); a forged or foreign id is never recorded.
+  held is kept; a new one only when its syncedBlock is new in this merge (not
+  in the stored projection) and the merging actor can read that synced block
+  (`syncedReferenceCheck`, passed by the doc, append, update and restore
+  routes). A forged or foreign id is never recorded, and a refused one stays
+  refused whoever saves the page next.
 - Access (`synced-access.ts`): the caller's highest level on any LIVE page
-  that shows it or on its origin page, through KS-4's access function
+  that shows it (or on its origin page while no page shows it yet, so its
+  maker can put it there), through KS-4's access function
   (grants, restrictions, the workspace rule). A confined agent counts only
   pages in its subtree. View reads, edit merges (403 with view only, which
   the app turns into read-only); anything else is 404.
@@ -145,6 +149,22 @@ the code departed from `design.md`.
   on hover or focus. Copy and sync puts the Markdown marker on the
   clipboard; pasting it into a page inserts the block. Unsync replaces the
   reference with the content as ordinary blocks.
+- **Independent review of the access rule** (a fresh agent, given the diff):
+  it found two breaks and a leak, all fixed with tests. (1) Critical: the
+  synced document was keyed by the bare UUID, and a client may choose a page
+  id (KN-1). A member making a page with a synced block's id read, overwrote
+  and could purge that document through the page routes. Now the key is
+  `syn:<uuid>`, and the page save's seq check also requires the same
+  organization. (2) High: a forged reference, refused when added, was
+  recorded when someone who could read the block next saved the page. That
+  gave every reader of the page read, and every editor edit. Now a new
+  reference counts only when its block is new in that merge. (3) Low: the
+  origin page lent access forever, even after the block left it. Now it
+  lends only until a page shows the block. The review found the other paths
+  sound: merge callers without the check fail closed, the room and
+  meetings-worker write as the real actor, read-only agents get 404 on
+  POST, confined agents are filtered, 404 is used for both missing and
+  forbidden, and every statement is scoped to the organization.
 - Shipped in two deploys: this one with "Synced block" and the paste off
   (`SYNCED_BLOCKS_IN_SLASH_MENU`).
 

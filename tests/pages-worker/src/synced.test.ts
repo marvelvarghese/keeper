@@ -188,14 +188,61 @@ describe("synced blocks (KB-4)", () => {
     )!;
     expect(block.syncedAccess).toBe("none");
     expect(block.syncedContent).toBeUndefined();
-    // Even a later save by someone who CAN read it does not record the builder's forged reference:
-    // the reference is checked against whoever's merge first adds it, and stays out until then.
-    const ids = refsOf(syn);
-    expect(ids).not.toContain(pageUuid(mine));
 
     // An id of another workspace, or a malformed one, names nothing.
     expect((await world.call("GET", `/synced-blocks/${syn}/doc`, { actor: OUTSIDER, org: "org_bbbbbbbbbbbb4bbb8bbbbbbbbbbbbbbb" })).status).toBe(404);
     expect((await world.call("GET", `/synced-blocks/syn_zz/doc`)).status).toBe(404);
+  });
+
+  it("review: a forged reference stays refused when someone who can read it later saves the page", async () => {
+    const secret = await createPage("Secret");
+    restrictToOwner(secret);
+    const syn = await createSynced(secret, "Classified");
+    await show(secret, syn);
+    const shared = await createPage("Shared");
+    // The builder, who cannot read it, puts it in a page both can edit.
+    expect((await show(shared, syn, BUILDER)).status).toBe(201);
+    // The owner, who can read it, then edits that page.
+    expect((await world.call("POST", `/pages/${shared}/blocks`, { body: { blocks: [{ type: "paragraph", content: "owner edit" }] } })).status).toBe(201);
+    expect(refsOf(syn)).toEqual([pageUuid(secret)]);
+    expect((await textOf(syn, BUILDER)).status).toBe(404);
+    expect((await textOf(syn, VIEWER)).status).toBe(404);
+    // The owner putting it there themself, as a new block, is a real reference.
+    expect((await show(shared, syn)).status).toBe(201);
+    expect(refsOf(syn)).toEqual([pageUuid(secret), pageUuid(shared)].sort());
+  });
+
+  it("review: a page made with a synced block's id gets a document of its own", async () => {
+    const secret = await createPage("Secret");
+    restrictToOwner(secret);
+    const syn = await createSynced(secret, "Classified");
+    await show(secret, syn);
+    // A client may choose a page's id (KN-1); this one is the synced block's.
+    const made = await world.call("POST", "/pages", { actor: BUILDER, body: { id: `pg_${syn.slice(4)}`, title: "Hijack" } });
+    expect(made.status).toBe(201);
+    {
+      const page = made.body.data.page.id as string;
+      const tab = new Tab();
+      tab.receive((await world.call("GET", `/pages/${page}/doc`, { actor: BUILDER })).body.data.state);
+      expect(JSON.stringify(await tab.blocks())).not.toContain("Classified");
+      tab.type(0, "overwrite");
+      await world.call("POST", `/pages/${page}/doc`, { actor: BUILDER, body: { update: toBase64(tab.takeUpdate()), stateVector: toBase64(tab.stateVector()) } });
+      expect((await world.call("GET", `/pages/${page}/versions`, { actor: BUILDER })).body.data?.versions?.length ?? 0).toBeLessThanOrEqual(1);
+    }
+    expect(await textOf(syn)).toEqual({ status: 200, text: "Classified" });
+  });
+
+  it("review: the origin page lends access only until a page shows the block", async () => {
+    const origin = await createPage("Origin");
+    const other = await createPage("Other");
+    restrictToOwner(other);
+    const syn = await createSynced(origin, "Moved");
+    // Before any page shows it, the origin's readers may read it (its maker inserts it there).
+    expect((await textOf(syn, VIEWER)).status).toBe(200);
+    await show(other, syn);
+    // Shown only on a restricted page now: the origin's readers no longer read it.
+    expect((await textOf(syn, VIEWER)).status).toBe(404);
+    expect((await textOf(syn)).status).toBe(200);
   });
 
   it("an agent confined to a subtree reads only synced blocks shown inside it", async () => {
