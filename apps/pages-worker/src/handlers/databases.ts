@@ -222,13 +222,27 @@ function normalizeViewConfig(raw: unknown, properties: Set<string>): ViewConfig 
     }
     out.widths = widths;
   }
-  for (const key of ["groupBy", "dateProperty"] as const) {
+  for (const key of ["groupBy", "dateProperty", "startPropertyId"] as const) {
     if (c[key] !== undefined && c[key] !== null) {
       if (!isProp(c[key])) return null;
       out[key] = c[key] as string;
     }
   }
-  for (const key of ["hideEmptyGroups", "wrap"] as const) {
+  // KA-5: the timeline's end and its zoom; the gallery's card.
+  if (c.endPropertyId !== undefined) {
+    if (c.endPropertyId !== null && !isProp(c.endPropertyId)) return null;
+    out.endPropertyId = c.endPropertyId as string | null;
+  }
+  const oneOf = <T extends string>(key: "zoom" | "cardPreview" | "cardSize", allowed: readonly T[]): boolean => {
+    if (c[key] === undefined) return true;
+    if (!allowed.includes(c[key] as T)) return false;
+    (out as Record<string, unknown>)[key] = c[key];
+    return true;
+  };
+  if (!oneOf("zoom", ["week", "month", "quarter", "year"]) || !oneOf("cardPreview", ["cover", "content", "none"]) || !oneOf("cardSize", ["small", "medium", "large"])) {
+    return null;
+  }
+  for (const key of ["hideEmptyGroups", "wrap", "showTable", "fitImage"] as const) {
     if (c[key] !== undefined) {
       if (typeof c[key] !== "boolean") return null;
       out[key] = c[key] as boolean;
@@ -518,6 +532,36 @@ async function fillComputed(
     }
   } catch {
     // The values stand without their flags.
+  }
+}
+
+/**
+ * KA-5: each row's cover, and the first image of its body (`kp_blocks`), for
+ * a gallery's cards.
+ */
+async function fillPreviews(
+  executor: SqlExecutor,
+  orgId: string,
+  rows: Array<{ rowId: string; cover?: string | null; preview?: { url: string } | null }>,
+  pageRows: Array<Record<string, unknown>>,
+): Promise<void> {
+  const covers = new Map(pageRows.map((r) => [String(r.id), r.cover == null ? null : String(r.cover)]));
+  let images = new Map<string, string>();
+  try {
+    const found = await executor.execute<Record<string, unknown>>(
+      `SELECT b.page_id, json_extract(b.props, '$.url') AS url FROM kp_blocks b
+       WHERE b.org_id = $1 AND b.page_id IN (SELECT value FROM json_each($2)) AND b.type = 'image'
+         AND b.position = (SELECT MIN(x.position) FROM kp_blocks x WHERE x.page_id = b.page_id AND x.type = 'image')`,
+      [orgId, JSON.stringify(rows.map((r) => r.rowId))],
+    );
+    images = new Map(found.rows.filter((r) => typeof r.url === "string" && r.url !== "").map((r) => [String(r.page_id), String(r.url)]));
+  } catch {
+    // Cards show without a preview.
+  }
+  for (const row of rows) {
+    row.cover = covers.get(row.rowId) ?? null;
+    const url = images.get(row.rowId);
+    row.preview = url ? { url } : null;
   }
 }
 
@@ -1015,7 +1059,7 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
     let total: number | undefined;
     try {
       const result = await executor.execute<Record<string, unknown>>(
-        `SELECT r.id, r.title, r.icon, r.created_at, r.created_by, r.updated_at, r.position
+        `SELECT r.id, r.title, r.icon, r.cover, r.created_at, r.created_by, r.updated_at, r.position
          FROM kp_pages r INDEXED BY kp_pages_database_rows_idx${compiled.joins}
          ${scope}${compiled.where}
          ORDER BY ${compiled.orderBy}
@@ -1056,6 +1100,7 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
       };
     });
     const related = await fillRelations(ctx, bindings, repo, executor, properties.value, out);
+    if (body.previews === true) await fillPreviews(executor, ctx.orgId, out, page);
     await fillComputed(executor, ctx.orgId, properties.value, out);
     const nextCursor = rows.length > limit ? encodeCursor(offset + limit, print) : null;
     const data: QueryDatabaseResponse = {

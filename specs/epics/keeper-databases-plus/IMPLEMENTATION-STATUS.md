@@ -5,8 +5,8 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KA1 — relations, rollups and formulas | KA-1 to KA-3 merged; KA-4 in review (stage and prod checks pending) | #140, #144, #146 |
-| KA2 — timeline, gallery and chart views | | |
+| KA1 — relations, rollups and formulas | KA-1 to KA-4 merged (stage and prod checks pending) | #140, #144, #146, #153 |
+| KA2 — timeline, gallery and chart views | KA-5 in review (stage checks pending) | |
 | KA3 — forms | | |
 
 ## KA-1 — as built
@@ -183,6 +183,31 @@ the code departed from `design.md`.
   stale values showing faint. Parity row 38 stays unticked until it is
   verified on prod.
 
+## KA-5 — as built
+
+- `kp_db_views` takes `timeline` and `gallery` (`VIEW_TYPES`), their config
+  checked in code: timeline `startPropertyId`, `endPropertyId` (a property,
+  or null for the start's own end), `zoom` (week, month, quarter, year),
+  `showTable`; gallery `cardPreview` (cover, content, none), `cardSize`
+  (small, medium, large), `fitImage`. Both keep KD's filter, sorts and
+  visible properties.
+- `POST …/query` with `previews: true` adds each row's `cover` and
+  `preview` (the first image block of its body, from `kp_blocks`).
+- Timeline (`timeline-view.tsx`, logic `lib/database-timeline.ts`, 7
+  tests): a table of titles on the left (a toggle; hidden on a phone), the
+  axis (days, Mondays or months by zoom) with today in the accent, a bar
+  per row; drag a bar to move both dates, an edge to change one; a row
+  with no date waits in "No date" and is dragged onto the axis. The window
+  asks the query for its own days (and 90 before, for long bars).
+- Gallery (`gallery-view.tsx`): cards 180/260/320px wide on a grid that
+  shrinks to one column at 375px; the preview is the cover (a preset
+  gradient, or the file) or the body's first image, `fitImage` contains it;
+  then the title and the visible properties, one line each.
+- The view bar offers Timeline (dates menu: start, end) and Gallery (card
+  menu: preview, size, fit).
+- **Not checked on stage yet** (needs a signed-in browser): a drag holding
+  after reload, the No date tray, the gallery's previews, 375px, dark mode.
+
 ## Departures from the design
 
 - **KA-2: a relation's config also holds `side`** (`forward` owns the
@@ -221,6 +246,11 @@ the code departed from `design.md`.
   language's text limit, rather than failing the formula.
 - **KA-3: percent rollups store a fraction** (0.5 for half); the app formats
   it.
+- **KA-5: the timeline moves by arrows and Today, not by scrolling**; each
+  window asks for its own rows. The zoom buttons sit in the timeline's own
+  row rather than the view bar.
+- **KA-5: timeline rows are one line each** (no lanes), as Notion's
+  timeline table; grouping a timeline by a property is not built.
 - **KA-4: the aggregate route lands with KA-4**, not KA-6, because
   `aggregate_database` needs it; KA-6 adds the chart view on it. It also
   takes `dateUnit` (day, week, month, year) for a date group, and answers
