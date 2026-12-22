@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KV1 — who spoke, in which language | KV-1 shipped; KV-2 in review | #187 |
+| KV1 — who spoke, in which language | KV-1 shipped; KV-2 in review (the web and the server; the desktop app's half is its own pull request) | #187, #190 |
 | KV2 — a transcript you can use | | |
 | KV3 — speakers by name, and transcripts from elsewhere | KV-8 may be built: see the probe | |
 
