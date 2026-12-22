@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KA1 — relations, rollups and formulas | KA-1 to KA-3 merged; KA-4 in review (stage and prod checks pending) | #140, #144, #146 |
-| KA2 — timeline, gallery and chart views | KA-5 in review (stage checks pending) | |
+| KA2 — timeline, gallery and chart views | KA-5, KA-6 in review (stage checks pending) | |
 | KA3 — forms | | |
 
 ## KA-1 — as built
@@ -207,6 +207,28 @@ the code departed from `design.md`.
   menu: preview, size, fit).
 - **Not checked on stage yet** (needs a signed-in browser): a drag holding
   after reload, the No date tray, the gallery's previews, 375px, dark mode.
+
+## KA-6 — as built
+
+- `kp_db_views` takes `chart` with `chartType` (bar, line, donut, number),
+  `groupByPropertyId` (a property, or created time, created by, title),
+  `dateUnit`, `aggregate` (`{ fn: count | sum | average | min | max,
+  propertyId }`), `orientation` and `sortGroups`, checked in code.
+- The chart view (`chart-view.tsx`) reads KA-4's aggregate route and draws
+  inline SVG from `lib/charts.ts` (nice scale, bars, line points and path,
+  donut arcs with an "Other" past eight, the rows-behind-a-group filter; 7
+  jest tests): bars and points in the accent, donut slices in its tints, the
+  grid in the divider token, a single number in large type. Hover shows a
+  value (`<title>`); clicking a bar, point or slice lists its rows (up to
+  50, with the total) in a dialog. A settings popover in the view bar sets
+  type, group, value, sort, orientation and date bucket.
+- Timing: locally 5,000 rows group by status in one statement, well under a
+  second (`aggregate.test.ts`). On stage,
+  `tests/api-edge/scripts/database-aggregate-timing.mjs` makes a 5,000-row
+  database and times the bar chart's aggregate (limit 1 s); it needs a
+  signed-in token, so it has **not been run yet**.
+- **Not checked on stage yet**: the four charts in light and dark, clicking
+  a bar for its rows. Parity row 39 stays unticked until verified on prod.
 
 ## Departures from the design
 

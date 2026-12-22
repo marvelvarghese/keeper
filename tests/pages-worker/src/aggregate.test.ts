@@ -108,3 +108,48 @@ test("rows linked to several hidden rows count once in Without access (review of
   const res = await aggregate(tasks.id, { groupByPropertyId: fwd.id, aggregate: { fn: "sum", propertyId: points.id } }, VIEWER);
   expect(res.body.data.groups).toEqual([{ key: null, label: "Without access", value: 5, count: 1 }]);
 });
+
+test("KA-6: a chart view keeps its config, checked; 5,000 rows group by status in one statement", async () => {
+  const tasks = await createDatabase("Tasks");
+  const status = tasks.properties[0]!;
+  const points = await prop(tasks.id, { name: "Points", type: "number" });
+  const made = await world.call("POST", `/databases/${tasks.id}/views`, {
+    body: { name: "Chart", type: "chart", config: { chartType: "bar", groupByPropertyId: status.id, aggregate: { fn: "sum", propertyId: points.id }, orientation: "horizontal", sortGroups: "label", dateUnit: "week" } },
+  });
+  expect(made.status).toBe(201);
+  expect(made.body.data.view.config).toEqual({ chartType: "bar", groupByPropertyId: status.id, aggregate: { fn: "sum", propertyId: points.id }, orientation: "horizontal", sortGroups: "label", dateUnit: "week" });
+  for (const config of [{ chartType: "pie" }, { aggregate: { fn: "median" } }, { groupByPropertyId: "prop_x" }, { aggregate: { fn: "sum", propertyId: "prop_x" } }]) {
+    expect((await world.call("POST", `/databases/${tasks.id}/views`, { body: { name: "X", type: "chart", config } })).status).toBe(422);
+  }
+
+  // 5,000 rows straight into the tables (the route is what is timed).
+  const db = world.database.db;
+  const dbId = pageUuid(tasks.id);
+  const org = (db.prepare(`SELECT org_id FROM kp_pages WHERE id = ?`).get(dbId) as { org_id: string }).org_id;
+  const statusId = pageUuid(status.id.replace("prop_", "pg_"));
+  const opts = status.config.options!.map((o) => o.id);
+  const insertPage = db.prepare(
+    `INSERT INTO kp_pages (id, org_id, parent_id, database_id, kind, title, position, created_by, updated_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'row', ?, ?, 'usr_1', 'usr_1', '2026-12-22T00:00:00Z', '2026-12-22T00:00:00Z')`,
+  );
+  const insertValue = db.prepare(`INSERT INTO kp_row_values (org_id, database_id, page_id, property_id, value, sort_text, sort_num) VALUES (?, ?, ?, ?, ?, NULL, ?)`);
+  db.exec("BEGIN");
+  for (let i = 0; i < 5000; i++) {
+    const id = crypto.randomUUID();
+    insertPage.run(id, org, dbId, dbId, `Task ${i}`, `a${String(i).padStart(5, "0")}`);
+    insertValue.run(org, dbId, id, statusId, JSON.stringify(opts[i % 3]), i % 3);
+  }
+  db.exec("COMMIT");
+  const statements: string[] = [];
+  world.database.intercept = (q) => {
+    if (q.includes("GROUP BY k")) statements.push(q);
+  };
+  const t0 = performance.now();
+  const res = await aggregate(tasks.id, { groupByPropertyId: status.id, aggregate: { fn: "count" } });
+  const ms = performance.now() - t0;
+  world.database.intercept = null;
+  expect(res.body.data.rowCount).toBe(5000);
+  expect(res.body.data.groups.map((g: { count: number }) => g.count).sort()).toEqual([1667, 1667, 1666].sort());
+  expect(statements).toHaveLength(1);
+  expect(ms).toBeLessThan(1000);
+});
