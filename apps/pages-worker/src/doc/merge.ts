@@ -235,7 +235,7 @@ function docFromState(stateB64: string | null): Y.Doc | null {
  * The block rows of an encoded document. Read from a throwaway copy: the
  * editor deletes what it cannot read from the document it is handed.
  */
-function projectState(editor: DocEditor, state: Uint8Array): BlockRow[] {
+export function projectState(editor: DocEditor, state: Uint8Array): BlockRow[] {
   const copy = new Y.Doc();
   Y.applyUpdate(copy, state);
   return projectBlocks(editor.yXmlFragmentToBlocks(copy.getXmlFragment(PAGE_DOC_FRAGMENT)));

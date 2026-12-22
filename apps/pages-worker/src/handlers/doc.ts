@@ -15,9 +15,13 @@ import {
   mergeUpdate,
   readBlocks,
   readPageContent,
+  projectState,
   replaceBlock,
   type MergeErrorCode,
 } from "../doc/merge.js";
+import { getEditor } from "../doc/editor.js";
+import { executeBatch, type SqlExecutor } from "@saas/db/d1";
+import { linkStatements, searchRowStatements } from "@saas/db/pages";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { versionPublicId } from "../ids.js";
 import { roomBroadcast } from "../room-broadcast.js";
@@ -98,6 +102,12 @@ export async function handleGetDoc(ctx: RouteContext, pageId: Uuid): Promise<Res
     ]);
     if (!allowed || !inScope) return denied(requestId);
     if (!doc.ok) return mergeErrorResponse(doc.error, requestId);
+    // KS-1: links are not in kp_blocks' text, so the migration could not
+    // backfill them. A page whose links are behind its document gets them
+    // rebuilt here, after the answer.
+    if (doc.value.seq > 0 && ctx.execution) {
+      ctx.execution.waitUntil(rebuildLinksIfBehind(executor, orgId, pageId, doc.value.seq, doc.value.state));
+    }
     // A page in the trash stays readable, so it can be looked at before it is
     // restored or deleted for good.
     return successResponse(
@@ -105,6 +115,26 @@ export async function handleGetDoc(ctx: RouteContext, pageId: Uuid): Promise<Res
       requestId,
     );
   });
+}
+
+/** The search row and links from the stored document, when `kp_search_docs.links_seq` is behind `seq`. Never throws. */
+export async function rebuildLinksIfBehind(
+  executor: SqlExecutor,
+  orgId: Uuid,
+  pageId: Uuid,
+  seq: number,
+  state: Uint8Array,
+): Promise<boolean> {
+  try {
+    const row = await executor.execute<{ links_seq: number }>(`SELECT links_seq FROM kp_search_docs WHERE page_id = $1`, [pageId]);
+    const at = row.rows[0] ? Number(row.rows[0].links_seq) : 0;
+    if (at >= seq) return false;
+    const blocks = projectState(await getEditor(), state);
+    await executeBatch(executor, [...searchRowStatements(orgId, pageId), ...linkStatements(orgId, pageId, blocks)]);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ── GET /pages/{id}/access ───────────────────────────────────
