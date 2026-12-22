@@ -149,6 +149,86 @@ describe("a Notion export", () => {
   });
 });
 
+describe("hostile Notion exports (KR-5 review)", () => {
+  const csv = (rows: number) => `Name,Status\n${Array.from({ length: rows }, (_, i) => `Row ${i},${i % 2 ? "A" : "B"}`).join("\n")}\n`;
+
+  it("fails an export whose databases plan more rows than an import may hold", async () => {
+    const files: Record<string, Uint8Array> = {};
+    for (let d = 0; d < 3; d++) files[`DB${d} 0a1b2c3d4e5f60718293a4b5c6d7e8f${d}_all.csv`] = strToU8(csv(4_000));
+    const job = await importZip(zipSync(files));
+    expect(job.state).toBe("failed");
+    expect(job.errors[0].reason).toContain("more than 10000");
+    expect(world.database.count("kp_import_items")).toBe(0);
+  });
+
+  it("fails an export whose CSVs add up past the limit, before parsing them", async () => {
+    const big = strToU8(`Name\n${"x".repeat(900 * 1024)}\n`);
+    const files: Record<string, Uint8Array> = {};
+    for (let d = 0; d < 20; d++) files[`DB${d} 0a1b2c3d4e5f60718293a4b5c6d7e8f${d % 10}${d}.csv`] = big;
+    const job = await importZip(zipSync(files));
+    expect(job.state).toBe("failed");
+    expect(job.errors[0].reason).toContain("MB of CSV");
+  });
+
+  it("skips a hidden part and a part that is not a zip as error lines, and deletes every part", async () => {
+    const page = zipSync({ "Page 0a1b2c3d4e5f60718293a4b5c6d7e8f9.md": strToU8("# Page\n\nhi") });
+    const job = await importZip(
+      zipSync({ "Part-1.zip": page, "__MACOSX/._Part-1.zip": strToU8("apple double"), "Part-2.zip": strToU8("not a zip, just text, long enough") }),
+    );
+    expect(job.state).toBe("done");
+    expect(job.errors).toEqual([{ path: "Part-2.zip", reason: "Skipped: The file is not a zip archive" }]);
+    expect((await children(job.rootPageId)).map((p) => p.title)).toEqual(["Page"]);
+    expect([...world.files.objects.keys()].some((k) => k.startsWith("imports/"))).toBe(false);
+  });
+
+  it("stops a part zip that inflates past the size it declares", async () => {
+    const inner = new Uint8Array(3 * 1024 * 1024);
+    const outer = zipSync({ "Part-1.zip": inner });
+    const view = new DataView(outer.buffer, outer.byteOffset);
+    for (let i = outer.byteLength - 22; i >= 0; i--) {
+      if (view.getUint32(i, true) === 0x02014b50) {
+        view.setUint32(i + 24, 4096, true);
+        break;
+      }
+    }
+    const job = await importZip(outer);
+    expect(job.state).toBe("failed");
+    expect(job.errors[0].reason).toMatch(/inflates past its declared size|damaged/);
+    expect([...world.files.objects.keys()].some((k) => k.startsWith("imports/"))).toBe(false);
+  });
+
+  it("puts a page found in a database's folder beside the database, never inside it", async () => {
+    const job = await importZip(
+      zipSync({
+        "Tasks 0a1b2c3d4e5f60718293a4b5c6d7e8f9.csv": strToU8("Name\nOne\n"),
+        "Tasks 0a1b2c3d4e5f60718293a4b5c6d7e8f9/Notes/Stray 11112222333344445555666677778888.md": strToU8("# Stray\n\nx"),
+      }),
+    );
+    expect(job.state).toBe("done");
+    const top = await children(job.rootPageId);
+    expect(top.map((p) => [p.title, p.kind]).sort()).toEqual([
+      ["Notes", "page"],
+      ["Tasks", "database"],
+    ]);
+  });
+
+  it("keeps column names unique within 100 characters, and writes every column's values", async () => {
+    const long = "C".repeat(120);
+    const job = await importZip(
+      zipSync({ "T 0a1b2c3d4e5f60718293a4b5c6d7e8f9.csv": strToU8(`Name,${long},${long},${long}\nOne,1,2,3\nTwo,1,2,3\n`) }),
+    );
+    expect(job.state).toBe("done");
+    const [db] = await children(job.rootPageId);
+    const database = (await world.call("GET", `/databases/${db!.id}`)).body.data.database;
+    const names = (database.properties as Array<{ name: string }>).map((p) => p.name);
+    expect(names).toHaveLength(3);
+    expect(new Set(names).size).toBe(3);
+    expect(names.every((n) => n.length <= 100)).toBe(true);
+    const rows = (await world.call("POST", `/databases/${db!.id}/query`, { body: {} })).body.data.rows;
+    expect(Object.keys(rows[0].values)).toHaveLength(3);
+  });
+});
+
 describe("Notion's names and CSV columns", () => {
   it("strips Notion's 32-hex ids from names", () => {
     expect(notionTitle("Team Wiki 0a1b2c3d4e5f60718293a4b5c6d7e8f9")).toBe("Team Wiki");

@@ -18,6 +18,7 @@
 // job.
 
 import {
+  IMPORT_CSV_TOTAL_MAX_BYTES,
   IMPORT_ENTRIES_MAX,
   IMPORT_IMAGE_MAX_BYTES,
   IMPORT_INFLATED_TOTAL_MAX_BYTES,
@@ -224,20 +225,25 @@ const CSV_FILES_MAX = 100;
 async function planStep(ctx: StepContext): Promise<boolean> {
   const outer = await readCentralDirectory(ctx.read, ctx.job.zipSize, IMPORT_ENTRIES_MAX);
   let entries: ZipEntry[] = outer;
+  const partErrors: ImportErrorLine[] = [];
 
   // KR-5: a Notion export can nest its content in part zips. Each is copied
   // out to its own object (streamed, under its declared size) and read like
   // the upload; deeper zips are not opened.
   if (ctx.job.source === "notion") {
     const parts = outer
-      .filter((e) => !e.isDirectory && /\.zip$/i.test(e.rawName) && normalizeEntryPath(e.rawName) !== null)
+      .filter((e) => {
+        const path = e.isDirectory ? null : normalizeEntryPath(e.rawName);
+        // Not `__MACOSX/._…zip` and other hidden files: AppleDouble, not zips.
+        return path !== null && /\.zip$/i.test(path) && !path.startsWith("__MACOSX/") && !path.split("/").some((seg) => seg.startsWith("."));
+      })
       .sort((a, b) => (a.rawName < b.rawName ? -1 : 1));
     if (parts.length > PARTS_MAX) throw new JobFailure(`The export holds more than ${PARTS_MAX} part zips`);
     let inflated = 0;
     for (const [n, part] of parts.entries()) {
       inflated += part.usize;
       if (inflated > IMPORT_INFLATED_TOTAL_MAX_BYTES) throw new JobFailure("The export's parts are too large");
-      const key = `imports/${ctx.job.orgId}/${ctx.job.id}-part-${n + 1}.zip`;
+      const key = partKey(ctx.job, n + 1);
       const there = await ctx.files.get(key, { offset: 0, length: 1 });
       if (!there) {
         if (Date.now() > ctx.deadline) return false;
@@ -248,7 +254,16 @@ async function planStep(ctx: StepContext): Promise<boolean> {
           throw err;
         }
       }
-      const inner = await readCentralDirectory(rangeReader(ctx.files, key), part.usize, IMPORT_ENTRIES_MAX);
+      let inner: ZipEntry[];
+      try {
+        inner = await readCentralDirectory(rangeReader(ctx.files, key), part.usize, IMPORT_ENTRIES_MAX);
+      } catch (err) {
+        if (!(err instanceof ZipError)) throw err;
+        // Not a zip after all: an error line, not a failed import.
+        await ctx.files.delete([key]).catch(() => undefined);
+        partErrors.push({ path: part.rawName.slice(0, 200), reason: `Skipped: ${err.message}` });
+        continue;
+      }
       entries = [...entries, ...inner.map((e) => ({ ...e, archive: key }))];
       if (entries.length > IMPORT_ENTRIES_MAX) throw new JobFailure(`The export has more than ${IMPORT_ENTRIES_MAX} entries`);
     }
@@ -258,6 +273,11 @@ async function planStep(ctx: StepContext): Promise<boolean> {
   if (ctx.job.source === "notion") {
     const wanted = csvEntries(entries);
     if (wanted.size > CSV_FILES_MAX) throw new JobFailure(`The export holds more than ${CSV_FILES_MAX} database files`);
+    let csvBytes = 0;
+    for (const entry of wanted.values()) csvBytes += entry.usize;
+    if (csvBytes > IMPORT_CSV_TOTAL_MAX_BYTES) {
+      throw new JobFailure(`The export's databases add up to more than ${IMPORT_CSV_TOTAL_MAX_BYTES / (1024 * 1024)} MB of CSV`);
+    }
     for (const [path, entry] of wanted) {
       const reader = entry.archive ? rangeReader(ctx.files, entry.archive) : ctx.read;
       try {
@@ -290,7 +310,7 @@ async function planStep(ctx: StepContext): Promise<boolean> {
   ]);
   await ctx.store.updateJob(
     ctx.job.id,
-    { phase: "create", total: plan.items.length, addErrors: plan.errors },
+    { phase: "create", total: plan.items.length, addErrors: [...partErrors, ...plan.errors] },
     ctx.now(),
   );
   return true;
@@ -777,26 +797,18 @@ async function failJob(
   await dropZip(env, job);
 }
 
-async function dropZip(env: Env, job: ImportJobRow): Promise<void> {
+/** Deletes the upload and any part zips extracted from it. */
+export async function dropZip(env: Env, job: Pick<ImportJobRow, "orgId" | "id" | "zipKey">): Promise<void> {
   const files = resolveFileStore(env);
   if (!files) return;
-  // The upload, and any part zips extracted from it (KR-5).
-  await files.delete([job.zipKey]).catch(() => undefined);
-  if (env.PLATFORM_DB) {
-    const executor = createSqlExecutor(env.PLATFORM_DB);
-    try {
-      const parts = await executor.execute<{ archive: string }>(
-        `SELECT DISTINCT archive FROM kp_import_items WHERE job_id = $1 AND archive IS NOT NULL`,
-        [job.id],
-      );
-      const keys = parts.rows.map((r) => r.archive).filter((k) => k.startsWith(`imports/${job.orgId}/`));
-      if (keys.length > 0) await files.delete(keys).catch(() => undefined);
-    } catch {
-      // Best effort: the sweep will not find these again, but they are small and prefixed by the job.
-    } finally {
-      await executor.dispose();
-    }
-  }
+  // The upload, and every part zip it could have had, by name: a plan that
+  // failed or was canceled part-way has recorded none of them.
+  const keys = [job.zipKey, ...Array.from({ length: PARTS_MAX }, (_, n) => partKey(job, n + 1))];
+  await files.delete(keys).catch(() => undefined);
+}
+
+function partKey(job: Pick<ImportJobRow, "orgId" | "id">, n: number): string {
+  return `imports/${job.orgId}/${job.id}-part-${n}.zip`;
 }
 
 /**

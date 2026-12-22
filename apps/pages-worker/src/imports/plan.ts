@@ -11,6 +11,7 @@
 // is no page: its images belong to the nearest page above it.
 
 import {
+  IMPORT_ENTRIES_MAX,
   IMPORT_IMAGE_MAX_BYTES,
   IMPORT_INFLATED_TOTAL_MAX_BYTES,
   IMPORT_TEXT_ENTRY_MAX_BYTES,
@@ -122,7 +123,8 @@ export function csvEntries(entries: readonly ZipEntry[]): Map<string, ZipEntry> 
   for (const entry of entries) {
     if (entry.isDirectory) continue;
     const path = normalizeEntryPath(entry.rawName);
-    if (path && !isHidden(path) && /\.csv$/i.test(path) && entry.usize <= IMPORT_TEXT_ENTRY_MAX_BYTES) out.set(path, entry);
+    // The first of a path wins, as in planImport.
+    if (path && !isHidden(path) && /\.csv$/i.test(path) && entry.usize <= IMPORT_TEXT_ENTRY_MAX_BYTES && !out.has(path)) out.set(path, entry);
   }
   return out;
 }
@@ -189,7 +191,7 @@ export function planImport(entries: ZipEntry[], source: ImportSource, zipName: s
     } else if (notion && ext === "csv") {
       const text = options.csv?.get(file.path);
       if (text === undefined) {
-        errors.push({ path, reason: `Skipped: larger than ${IMPORT_TEXT_ENTRY_MAX_BYTES / (1024 * 1024)} MB` });
+        errors.push({ path, reason: "Skipped: the CSV could not be read, or is over the size limits" });
         continue;
       }
       const all = /_all\.csv$/i.test(path);
@@ -224,8 +226,12 @@ export function planImport(entries: ZipEntry[], source: ImportSource, zipName: s
     const titleIndex = titleColumn(header);
     const used = new Set<string>();
     const columns = header.map((raw, i) => {
-      let name = cleanTitle(raw).slice(0, 100) || `Column ${i + 1}`;
-      while (used.has(name.toLowerCase())) name = `${name} ${i + 1}`;
+      const base = cleanTitle(raw).slice(0, 100) || `Column ${i + 1}`;
+      let name = base;
+      for (let n = 2; used.has(name.toLowerCase()); n++) {
+        const suffix = ` ${n}`;
+        name = `${base.slice(0, 100 - suffix.length)}${suffix}`;
+      }
       used.add(name.toLowerCase());
       return inferColumn(name, rows.map((r) => r[i]!));
     });
@@ -257,10 +263,15 @@ export function planImport(entries: ZipEntry[], source: ImportSource, zipName: s
     if (allMd.has(`${dir}.markdown`)) return `${dir}.markdown`;
     return `${dir}/`;
   };
-  /** The nearest folder at or above `dir` that is a page. */
+  /** The nearest folder at or above `dir` that is a page; a page goes under a database only as its row. */
   const owningPage = (dir: string): string | null => {
     for (let d = dir; d !== ""; d = dirOf(d)) {
-      if (pageDirs.has(d) || databases.has(d) || allMd.has(`${d}.md`) || allMd.has(`${d}.markdown`)) return pageOfDir(d);
+      if (databases.has(d)) continue;
+      if (pageDirs.has(d) || allMd.has(`${d}.md`) || allMd.has(`${d}.markdown`)) {
+        const owner = pageOfDir(d);
+        if (owner !== null && [...databases.values()].some((db) => db.path === owner)) continue;
+        return owner;
+      }
     }
     return null;
   };
@@ -362,6 +373,8 @@ export function planImport(entries: ZipEntry[], source: ImportSource, zipName: s
       ...fromEntry(entry),
     });
   }
+  // A database's rows are items as much as the zip's entries are.
+  if (items.length > IMPORT_ENTRIES_MAX) throw new ZipError(`The export plans more than ${IMPORT_ENTRIES_MAX} pages, rows and images`);
   if (inflatedBytes > IMPORT_INFLATED_TOTAL_MAX_BYTES) {
     throw new ZipError(`The zip inflates to more than ${IMPORT_INFLATED_TOTAL_MAX_BYTES / (1024 * 1024)} MB`);
   }

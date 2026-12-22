@@ -183,7 +183,7 @@ export async function readEntry(
     });
     try {
       // Fed in slices so an overflow stops the work, not just the copying.
-      const SLICE = 16 * 1024;
+      const SLICE = 4 * 1024;
       for (let i = 0; i < compressed.length && !overflow; i += SLICE) {
         const last = i + SLICE >= compressed.length;
         inflater.push(compressed.subarray(i, i + SLICE), last);
@@ -222,6 +222,44 @@ export function crc32Update(crc: number, bytes: Uint8Array): number {
   }
   for (let i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8);
   return crc >>> 0;
+}
+
+/**
+ * A deflated stream, inflated with fflate fed 1 KB at a time: deflate expands
+ * at most ~1032×, so no single push yields more than about 1 MB, and the
+ * counting stream after it stops a bomb before memory does. (A platform
+ * DecompressionStream inflates a whole input chunk into one buffer first.)
+ */
+function inflateSlowly(source: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  const reader = source.getReader();
+  let out: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const inflater = new Inflate((chunk) => {
+    if (chunk.length > 0) out?.enqueue(chunk);
+  });
+  const PUSH = 1024;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        out = controller;
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            inflater.push(new Uint8Array(0), true);
+            controller.close();
+            return;
+          }
+          for (let i = 0; i < value.length; i += PUSH) inflater.push(value.subarray(i, i + PUSH), false);
+        } catch {
+          controller.error(new ZipError("The entry is damaged"));
+          await reader.cancel().catch(() => undefined);
+        }
+      },
+      async cancel() {
+        await reader.cancel().catch(() => undefined);
+      },
+    },
+    { highWaterMark: 0 },
+  );
 }
 
 /** Where `extractEntry` reads and writes: the import's R2 store, by key. */
@@ -272,10 +310,7 @@ export async function extractEntry(
       else if (crc32Final(crc) !== entry.crc) controller.error(new ZipError("The entry is damaged (checksum)"));
     },
   });
-  const inflated =
-    entry.method === 8
-      ? data.body.pipeThrough(new DecompressionStream("deflate-raw") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)
-      : data.body;
+  const inflated = entry.method === 8 ? inflateSlowly(data.body) : data.body;
   try {
     await store.put(destKey, inflated.pipeThrough(check), entry.usize, "application/zip");
   } catch (err) {
