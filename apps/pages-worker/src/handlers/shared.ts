@@ -1,12 +1,12 @@
 import type { PropertyType, PropertyValue } from "@saas/contracts/databases";
 import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import { PAGE_ERROR_CODES, PAGE_JSON_BODY_MAX_BYTES } from "@saas/contracts/pages";
+import { appendEventAboutPage, isUnnamed, UNNAMED, type EventPlace } from "../unnamed-events.js";
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import type { ValueWrite } from "@saas/db/databases";
 import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
-import { createPagesRepository, type Page, type PageFile, type PagesRepository } from "@saas/db/pages";
-import { restrictionAbove } from "../access.js";
+import { createPagesRepository, isPageHidden, type Page, type PageFile, type PagesRepository } from "@saas/db/pages";
 import type { ActorContext } from "../authz.js";
 import { effectiveActorId, effectiveActorType } from "../agent-scope.js";
 import type { Env } from "../env.js";
@@ -144,11 +144,12 @@ export type PageEventType = Extract<KeeperEventType, `page.${string}` | `databas
 
 /**
  * KU-3: webhooks send an event's payload out of Keeper, so it does not name
- * what the workspace cannot open. True under a restricted page, and when that
- * cannot be told: a purged page is gone, so its place is not known.
+ * what the workspace cannot open. True under a restricted page, in a closed or
+ * private teamspace, and when that cannot be told: a purged page is gone, so
+ * its place is not known.
  */
 export async function isHiddenFromWorkspace(executor: SqlExecutor, orgId: string, pageId: string): Promise<boolean> {
-  return (await restrictionAbove(executor, orgId, pageId)) !== null;
+  return isPageHidden(executor, orgId, pageId).catch(() => true);
 }
 
 /**
@@ -165,7 +166,7 @@ export async function appendPageEvent(
   payload: Record<string, unknown> = {},
 ): Promise<boolean> {
   const hidden = type === "page.purged" || (await isHiddenFromWorkspace(executor, ctx.orgId, page.id));
-  const result = await createEventsRepository(executor).appendEventWithAudit({
+  const result = await appendEventAboutPage(executor, { teamspaceId: page.teamspaceId }, {
     event: {
       id: crypto.randomUUID(),
       type,
@@ -236,7 +237,7 @@ export async function appendRowUpdated(executor: SqlExecutor, ctx: RouteContext,
       orgId: ctx.orgId,
       subjectKind: "page",
       subjectId: row.id,
-      subjectName: row.title || "Untitled",
+      subjectName: (await isUnnamed(executor, ctx.orgId, { teamspaceId: row.teamspaceId })) ? UNNAMED : row.title || "Untitled",
       requestId: ctx.requestId,
       payload: {
         pageId: pagePublicId(row.id),
@@ -273,10 +274,12 @@ export async function appendFileEvent(
   type: FileEventType,
   file: PageFile,
   description: string,
+  /** Its page, when that is already gone. */
+  place?: EventPlace,
 ): Promise<boolean> {
   // A file is deleted with its page, which is gone by now.
   const hidden = type === "file.deleted" || (await isHiddenFromWorkspace(executor, ctx.orgId, file.pageId));
-  const result = await createEventsRepository(executor).appendEventWithAudit({
+  const result = await appendEventAboutPage(executor, place ?? { pageId: file.pageId }, {
     event: {
       id: crypto.randomUUID(),
       type,

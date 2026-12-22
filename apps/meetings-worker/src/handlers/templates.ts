@@ -269,7 +269,7 @@ export async function handleUpdateMeeting(ctx: RouteContext, meetingId: Uuid): P
   }
 
   return withRepository(bindings.db, requestId, async (repo) => {
-    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId);
+    const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "write");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
     if (templateId !== null) {

@@ -90,6 +90,11 @@
           "binding": "POLICY_WORKER",
           "service": "keeper-policy-worker-stage"
         },
+        // KT-2: a teamspace is a project; creating one creates it there.
+        {
+          "binding": "PROJECTS_WORKER",
+          "service": "keeper-projects-worker-stage"
+        },
         // KC-2: writes not made by a room are pushed to the page's room. A
         // cycle with sync-worker, which binds pages-worker (acknowledged in
         // tests/config-worker).
@@ -153,6 +158,11 @@
         {
           "binding": "POLICY_WORKER",
           "service": "keeper-policy-worker-prod"
+        },
+        // KT-2: a teamspace is a project; creating one creates it there.
+        {
+          "binding": "PROJECTS_WORKER",
+          "service": "keeper-projects-worker-prod"
         },
         // KC-2: writes not made by a room are pushed to the page's room. A
         // cycle with sync-worker, which binds pages-worker (acknowledged in

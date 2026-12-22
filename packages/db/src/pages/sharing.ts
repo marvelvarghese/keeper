@@ -57,6 +57,8 @@ export interface SharedPage {
   icon: string | null;
   orgId: string;
   parentId: string | null;
+  /** KT-2: the teamspace it is in; null for the workspace section. */
+  teamspaceId: string | null;
   role: GrantRole;
 }
 
@@ -242,7 +244,7 @@ export function createSharingRepository(executor: SqlExecutor): SharingRepositor
           scope = ` AND g.org_id = $3`;
         }
         const result = await executor.execute<Row>(
-          `SELECT p.id, p.title, p.icon, p.org_id, p.parent_id, g.role
+          `SELECT p.id, p.title, p.icon, p.org_id, p.parent_id, p.teamspace_id, g.role
              FROM kp_page_grants g
              JOIN kp_pages p ON p.id = g.page_id AND p.org_id = g.org_id AND p.trashed_at IS NULL
             WHERE g.principal IN (SELECT value FROM json_each($1))${scope}
@@ -258,6 +260,7 @@ export function createSharingRepository(executor: SqlExecutor): SharingRepositor
             icon: typeof r.icon === "string" ? r.icon : null,
             orgId: String(r.org_id),
             parentId: r.parent_id === null || r.parent_id === undefined ? null : String(r.parent_id),
+            teamspaceId: r.teamspace_id === null || r.teamspace_id === undefined ? null : String(r.teamspace_id),
             role: String(r.role) as GrantRole,
           })),
         };

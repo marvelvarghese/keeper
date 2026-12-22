@@ -172,6 +172,21 @@ it("leaves the title out when the page was restricted after its event", async ()
   expect(sent[1]!.data.title).toBeNull();
 });
 
+it("leaves the title out when the page moved to a teamspace not everyone is in (KT-2)", async () => {
+  page(false);
+  db.exec(`UPDATE kp_pages SET teamspace_id = 'space'`);
+  const space = db.prepare(`INSERT INTO kp_teamspaces (project_id, org_id, name, access, position, created_by, created_at, updated_at) VALUES ('space', ?, 'S', 'open', 'V', 'usr_1', '2026', '2026')`);
+  space.run(ORG);
+  await endpoint(["page.*"]);
+  await event("page.created");
+  await dispatchNewEvents(ctx);
+  expect(sent[0]!.data.title).toBe("Plan");
+  db.exec(`UPDATE kp_teamspaces SET access = 'closed'`);
+  const first = await repo.getDeliveryAttempt(ORG, attempts()[0]!.id);
+  if (first.ok) await replayDeliveryAttempt(ctx, first.value, null);
+  expect(sent[1]!.data.title).toBeNull();
+});
+
 it("sends one delivery to an endpoint whose subscriptions overlap", async () => {
   await endpoint(["page.*", "page.created", "*"]);
   await event("page.created");

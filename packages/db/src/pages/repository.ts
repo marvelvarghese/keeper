@@ -1,4 +1,5 @@
 import type { SqlExecutor, SqlStatement } from "../d1/executor.js";
+import { hideListRollups } from "./teamspaces.js";
 import { executeBatch } from "../d1/executor.js";
 import { parseJsonColumn } from "../json.js";
 import { syncedRefStatements } from "./synced.js";
@@ -51,9 +52,9 @@ const BLOCK_JSON_CHARS_PER_STATEMENT = 400_000;
 export const BLOCK_STATEMENTS_PER_BATCH = 24;
 
 const SEQ_GUARD_RE = /NOT NULL constraint failed: kp_page_docs\.seq/i;
-// The two unique position indexes of migration 200. SQLite names an index on
+// The unique position indexes of migrations 480 (pages) and 200 (favorites). SQLite names an index on
 // an expression by the index, and one on plain columns by its columns.
-const PAGE_POSITION_TAKEN_RE = /UNIQUE constraint failed: index 'kp_pages_org_parent_position_uidx'/i;
+const PAGE_POSITION_TAKEN_RE = /UNIQUE constraint failed: index 'kp_pages_org_space_parent_position_uidx'/i;
 // The primary key: a page id already taken, in this organization or another
 // (a client-chosen id, KN-1; a server-made one never collides).
 const PAGE_ID_TAKEN_RE = /UNIQUE constraint failed: kp_pages\.id\b/i;
@@ -89,6 +90,7 @@ function mapPage(row: Row): Page {
     trashedAt: row.trashed_at ? new Date(row.trashed_at as string) : null,
     trashedRoot: (row.trashed_root as string | null) ?? null,
     hasChildren: Number(row.has_children ?? 0) === 1,
+    teamspaceId: (row.teamspace_id as string | null) ?? null,
   };
 }
 
@@ -341,16 +343,22 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
     parentId: string | null,
     comparison: "last" | "next" | "previous",
     position?: string,
+    teamspaceId?: string | null,
   ): Promise<PagesResult<string | null>> {
     try {
       let sql = `SELECT position FROM kp_pages WHERE org_id = $1 AND parent_id IS $2`;
       const params: unknown[] = [orgId, parentId];
+      // KT-2: the top level is one list per section.
+      if (parentId === null) {
+        params.push(teamspaceId ?? null);
+        sql += ` AND teamspace_id IS $${params.length}`;
+      }
       if (comparison === "next") {
-        sql += ` AND position > $3 ORDER BY position ASC LIMIT 1`;
         params.push(position);
+        sql += ` AND position > $${params.length} ORDER BY position ASC LIMIT 1`;
       } else if (comparison === "previous") {
-        sql += ` AND position < $3 ORDER BY position DESC LIMIT 1`;
         params.push(position);
+        sql += ` AND position < $${params.length} ORDER BY position DESC LIMIT 1`;
       } else {
         sql += ` ORDER BY position DESC LIMIT 1`;
       }
@@ -370,11 +378,13 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         // a title and never edited is found by it. The row's statements
         // write nothing when the insert did not happen.
         const insert: SqlStatement = {
-          text: `INSERT INTO kp_pages (id, org_id, parent_id, kind, title, icon, position, created_by, updated_by, created_at, updated_at, database_id)
-           SELECT $1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $9, $10
-           WHERE $3 IS NULL OR EXISTS (
-             SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3 AND trashed_at IS NULL
-           )
+          text: `INSERT INTO kp_pages (id, org_id, parent_id, kind, title, icon, position, created_by, updated_by, created_at, updated_at, database_id, teamspace_id)
+           SELECT $1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $9, $10,
+                  CASE WHEN $3 IS NULL THEN $11 ELSE (SELECT teamspace_id FROM kp_pages WHERE org_id = $2 AND id = $3) END
+           WHERE CASE WHEN $3 IS NOT NULL
+                      THEN EXISTS (SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3 AND trashed_at IS NULL)
+                      ELSE $11 IS NULL OR EXISTS (SELECT 1 FROM kp_teamspaces WHERE org_id = $2 AND project_id = $11 AND archived_at IS NULL)
+                 END
            RETURNING *`,
           params: [
             input.id,
@@ -387,6 +397,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             input.actor,
             input.createdAt.toISOString(),
             input.databaseId ?? null,
+            input.teamspaceId ?? null,
           ],
         };
         const result = (await executeBatch(executor, [insert, ...searchRowStatements(input.orgId, input.id)]))[0]!;
@@ -421,9 +432,13 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         let sql = `${PAGE_SELECT} FROM kp_pages p
           WHERE p.org_id = $1 AND p.parent_id IS $2 AND p.trashed_at IS NULL AND p.kind <> 'row'`;
         const values: unknown[] = [orgId, parentId, fetchLimit];
+        if (params.teamspaceId !== undefined) {
+          values.push(params.teamspaceId);
+          sql += ` AND p.teamspace_id IS $${values.length}`;
+        }
         if (params.cursor) {
-          sql += ` AND (p.position, p.id) > ($4, $5)`;
           values.push(params.cursor.position, params.cursor.id);
+          sql += ` AND (p.position, p.id) > ($${values.length - 1}, $${values.length})`;
         }
         sql += ` ORDER BY p.position ASC, p.id ASC LIMIT $3`;
         const result = await executor.execute<Row>(sql, values);
@@ -485,14 +500,14 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       }
     },
 
-    lastChildPosition(orgId, parentId) {
-      return siblingPosition(orgId, parentId, "last");
+    lastChildPosition(orgId, parentId, teamspaceId) {
+      return siblingPosition(orgId, parentId, "last", undefined, teamspaceId);
     },
-    nextSiblingPosition(orgId, parentId, position) {
-      return siblingPosition(orgId, parentId, "next", position);
+    nextSiblingPosition(orgId, parentId, position, teamspaceId) {
+      return siblingPosition(orgId, parentId, "next", position, teamspaceId);
     },
-    previousSiblingPosition(orgId, parentId, position) {
-      return siblingPosition(orgId, parentId, "previous", position);
+    previousSiblingPosition(orgId, parentId, position, teamspaceId) {
+      return siblingPosition(orgId, parentId, "previous", position, teamspaceId);
     },
 
     async updatePage(orgId, pageId, input: UpdatePageInput): Promise<PagesResult<Page>> {
@@ -533,6 +548,17 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
                 SELECT 1 FROM anc WHERE id = $2
               )`;
           }
+          if (input.section) {
+            // KT-2: the sections are as the caller allowed them, checked here:
+            // the page's own, and its new parent's (or a teamspace still in use).
+            const to = bind(input.section.to);
+            sets.push(`teamspace_id = ${to}`);
+            guard += ` AND teamspace_id IS ${bind(input.section.from)} AND CASE WHEN ${parent} IS NOT NULL
+                THEN EXISTS (SELECT 1 FROM kp_pages sp WHERE sp.org_id = $1 AND sp.id = ${parent} AND sp.teamspace_id IS ${to})
+                ELSE ${to} IS NULL OR kp_pages.teamspace_id IS ${to}
+                  OR EXISTS (SELECT 1 FROM kp_teamspaces ts WHERE ts.org_id = $1 AND ts.project_id = ${to} AND ts.archived_at IS NULL)
+              END`;
+          }
         }
 
         if (sets.length === 0) {
@@ -550,10 +576,30 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
            RETURNING id`,
           params,
         };
+        const after: SqlStatement[] = [];
+        // KT-2: everything under the page follows it to its section, trashed
+        // pages included, in the same batch. When the move above matched
+        // nothing, the page still has its old section and so has all below it.
+        if (input.section && input.section.from !== input.section.to) {
+          after.push({
+            text: `WITH RECURSIVE sub(id) AS (
+                     SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2
+                     UNION
+                     SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1
+                     UNION
+                     SELECT r.id FROM kp_pages r JOIN sub ON r.database_id = sub.id WHERE r.org_id = $1 AND r.kind = 'row'
+                   )
+                   UPDATE kp_pages SET teamspace_id = (SELECT t.teamspace_id FROM kp_pages t WHERE t.org_id = $1 AND t.id = $2)
+                    WHERE org_id = $1 AND id <> $2 AND id IN (SELECT id FROM sub)`,
+            params: [orgId, pageId],
+          });
+          after.push(hideListRollups(orgId));
+        }
         // KS-1: a rename rewrites the page's full-text row in the same batch.
+        if (input.title !== undefined) after.push(...searchRowStatements(orgId, pageId));
         const result =
-          input.title !== undefined
-            ? (await executeBatch(executor, [update, ...searchRowStatements(orgId, pageId)]))[0]!
+          after.length > 0
+            ? (await executeBatch(executor, [update, ...after]))[0]!
             : await executor.execute<Row>(update.text, update.params);
         if ((result.rowCount ?? result.rows.length) === 0) {
           return { ok: false, error: { kind: "conflict", entity: "page" } };

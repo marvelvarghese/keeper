@@ -436,9 +436,18 @@ export const manifest: MigrationManifest = {
         "Full-text search over finished meetings' transcripts (kg_search_docs, kg_search_fts), for questions across meetings (keeper-meetings KG-17)",
     },
     {
-      id: "490_webhooks_delivery_repair",
+      id: "490_pages_teamspaces",
+      context: "pages",
+      path: "490_pages_teamspaces/up.sql",
+      checksum:
+        "3c88a87d2bf53cc2fa6b8b49ee87db33d312cdf180983eb0ae72341a1f3ced61",
+      description:
+        "Teamspaces: Keeper's settings for a project (kp_teamspaces), the teamspace each page is in, and sibling positions unique per section (keeper-teams KT-2)",
+    },
+    {
+      id: "500_webhooks_delivery_repair",
       context: "webhooks",
-      path: "490_webhooks_delivery_repair/up.sql",
+      path: "500_webhooks_delivery_repair/up.sql",
       checksum:
         "4bf1e8af2b61f323ed6070b7c867926618b3add2117a96c9a39180fae9b9f446",
       description:

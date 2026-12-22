@@ -13,6 +13,7 @@
 // every page route answers.
 
 import type { KeeperEventType } from "@saas/contracts/keeper-events";
+import { appendEventAboutPage } from "../unnamed-events.js";
 import {
   COMMENT_MAX_CHARS,
   PAGE_ERROR_CODES,
@@ -21,7 +22,6 @@ import {
 } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
 import { createCommentsRepository, type Comment, type CommentThreadState } from "@saas/db/pages";
-import { createEventsRepository } from "@saas/db/events";
 import type { SqlExecutor } from "@saas/db/d1";
 import { effectiveActorId, effectiveActorType, isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
@@ -101,7 +101,7 @@ async function appendCommentEvent(
   pageTitle: string,
   description: string,
 ): Promise<boolean> {
-  const result = await createEventsRepository(executor).appendEventWithAudit({
+  const result = await appendEventAboutPage(executor, { pageId: comment.pageId }, {
     event: {
       id: crypto.randomUUID(),
       type,

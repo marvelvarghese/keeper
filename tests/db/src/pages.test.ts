@@ -128,7 +128,7 @@ describe("migration 200_pages_core", () => {
     }
     for (const index of [
       "kp_pages_org_parent_position_idx",
-      "kp_pages_org_parent_position_uidx",
+      "kp_pages_org_space_parent_position_uidx",
       "kp_pages_org_trashed_idx",
       "kp_blocks_page_position_idx",
       "kp_page_versions_page_created_idx",
@@ -141,7 +141,9 @@ describe("migration 200_pages_core", () => {
     const unique = (h.db.prepare("SELECT name FROM pragma_index_list('kp_pages') WHERE \"unique\" = 1").all() as {
       name: string;
     }[]).map((row) => row.name);
-    expect(unique).toContain("kp_pages_org_parent_position_uidx");
+    // KT-2: sibling positions are unique per section, and no longer across sections.
+    expect(unique).toContain("kp_pages_org_space_parent_position_uidx");
+    expect(unique).not.toContain("kp_pages_org_parent_position_uidx");
     const keys = (table: string) =>
       (h.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string; pk: number }[])
         .filter((column) => column.pk > 0)

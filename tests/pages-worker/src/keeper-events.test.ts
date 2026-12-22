@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as catalogue from "@saas/contracts/keeper-events";
 import { renderEventsDoc } from "../../../packages/contracts/scripts/render-events-doc.js";
-import { createWorld, OWNER, type World } from "./harness.js";
+import { createWorld, pageUuid, OWNER, type World } from "./harness.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const { KEEPER_EVENTS, KEEPER_EVENT_AREAS, subscriptionMatches } = catalogue;
@@ -106,5 +106,19 @@ describe("events as webhooks see them", () => {
     await world.call("POST", `/databases/${page}/rows`, { body: { title: "Secret row" } });
     expect(payloads("page.created").at(-1)).toMatchObject({ title: null });
     expect(payloads("page.restricted")[0]).toMatchObject({ title: null });
+  });
+
+  test("nor in a closed teamspace, for whoever reads the workspace's events (KT-2)", async () => {
+    const { done, set, row } = await database();
+    // The caller's own teamspace: they edit there, the rest of the workspace need not be in it.
+    const space = (await world.call("POST", "/teamspaces", { body: { name: "S", access: "open" } })).body.data.teamspace.id as string;
+    world.database.db.prepare(`UPDATE kp_pages SET teamspace_id = ?`).run(pageUuid(space));
+    expect((await set({ [done]: true })).status).toBe(200);
+    expect(payloads("database.row.updated")[0]).toMatchObject({ title: "Buy milk", rowId: row });
+    world.database.db.exec(`UPDATE kp_teamspaces SET access = 'closed'`);
+    expect((await set({ [done]: false })).status).toBe(200);
+    expect(payloads("database.row.updated")[1]).toMatchObject({ title: null, changes: null });
+    const names = world.database.db.prepare(`SELECT subject_name FROM events_event_log WHERE type = 'database.row.updated' ORDER BY rowid`).all() as Array<{ subject_name: string }>;
+    expect(names.map((n) => n.subject_name)).toEqual(["Buy milk", "In a teamspace"]);
   });
 });

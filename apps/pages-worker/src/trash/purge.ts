@@ -1,6 +1,6 @@
 import { TRASH_RETENTION_DAYS } from "@saas/contracts/pages";
+import { appendEventAboutPage } from "../unnamed-events.js";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
 import { SYNCED_ORPHAN_TTL_MS, createPagesRepository, createSyncedRepository } from "@saas/db/pages";
 import type { Env } from "../env.js";
@@ -35,7 +35,6 @@ export async function purgeExpiredTrash(env: Env, now: Date = new Date()): Promi
   const cutoff = new Date(now.getTime() - TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000);
   try {
     const repo = createPagesRepository(executor);
-    const events = createEventsRepository(executor);
     // Paged by (trashed_at, id), so pages that fail stay behind the cursor
     // and never hold back the ones after them.
     let after: { trashedAt: Date; id: string } | null = null;
@@ -57,8 +56,7 @@ export async function purgeExpiredTrash(env: Env, now: Date = new Date()): Promi
         summary.purged += 1;
         const files = purged.value.deletedFiles;
         if (files.length > 0 && store) await store.delete(files.map((f) => f.r2Key)).catch(() => undefined);
-        await events
-          .appendEventWithAudit({
+        await appendEventAboutPage(executor, { teamspaceId: page.teamspaceId }, {
             event: {
               id: crypto.randomUUID(),
               type: "page.purged",

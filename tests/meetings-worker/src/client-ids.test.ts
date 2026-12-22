@@ -57,9 +57,9 @@ describe("POST /meetings with a client id and a page (KG-10)", () => {
     expect(res.status).toBe(201);
     const meeting = res.body.data.meeting as PublicMeeting;
     expect(meeting).toMatchObject({ id, pageId, title: "Offline sync", state: "idle", createdBy: OWNER_ID });
-    // Asked pages-worker whether the actor can open the page; created nothing.
+    // Asked pages-worker whether the actor can edit the page (KT-2 review); created nothing.
     expect(world.pages.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-      `GET /v1/organizations/${ORG_A_PUBLIC}/pages/${pageId}`,
+      `GET /v1/organizations/${ORG_A_PUBLIC}/pages/${pageId}/access`,
     ]);
     expect(world.policy.actions).toEqual(["meeting.write", "page.update"]);
     expect(world.database.count("kg_meetings")).toBe(1);

@@ -82,6 +82,12 @@ const UNDOCUMENTED: Record<string, string> = {
   "PUT pages/*/template": LATER,
   "DELETE pages/*/template": LATER,
   "GET templates": LATER,
+  "GET teamspaces": PERSON,
+  "POST teamspaces": PERSON,
+  "PATCH teamspaces/*": PERSON,
+  "POST teamspaces/*/archive": PERSON,
+  "POST teamspaces/*/unarchive": PERSON,
+  "POST teamspaces/*/join": PERSON,
   "POST templates/*/use": LATER,
 };
 

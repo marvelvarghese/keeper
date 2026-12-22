@@ -73,6 +73,8 @@ export interface ListPagesQuery {
    * the top level.
    */
   parent?: string | null;
+  /** KT-2: only this teamspace's top level (`prj_…`), or with null the workspace section's. With no `parent`. */
+  teamspace?: string | null;
   /** Page size (server default 50, at most 100). */
   limit?: number;
   /** Opaque continuation cursor: a previous call's `nextCursor`. */
@@ -258,6 +260,7 @@ export class PagesClient {
   ): Promise<PagesPage> {
     const params: Record<string, string | number | undefined> = {};
     if (query.parent !== undefined) params.parent = query.parent ?? "root";
+    if (query.teamspace !== undefined) params.teamspace = query.teamspace ?? "none";
     if (query.limit !== undefined) params.limit = query.limit;
     if (query.cursor !== undefined) params.cursor = query.cursor;
     const { data, meta } = await this.transport.requestWithEnvelope<ListPagesResponse>(

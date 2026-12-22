@@ -4,6 +4,8 @@ export interface Env {
   PLATFORM_DB?: D1Database;
   MEMBERSHIP_WORKER?: Fetcher;
   POLICY_WORKER?: Fetcher;
+  /** KT-2: a teamspace is a project; creating one creates it there. */
+  PROJECTS_WORKER?: Fetcher;
   FILES?: R2Bucket;
   /** Injectable store seam for tests. */
   FILE_STORE?: FileStore;

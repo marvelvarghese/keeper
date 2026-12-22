@@ -83,7 +83,7 @@ connection releases its installation. The App
   `now()`, which SQLite does not have, and tests used a mock repository. So
   nothing was retried, "Replay" failed, and deleting always answered 404.
   `tests/webhooks-worker/src/delivery-d1.test.ts` now runs dispatch, retry and
-  replay on the real schema. Migration 490 lets a delivery be replayed, and
+  replay on the real schema. Migration 500 lets a delivery be replayed, and
   marks old rows as failed with "Result not recorded".
 - **KU-3, an endpoint gets events from when it was turned on.** Before, the
   first one in a workspace was sent the whole history, unredacted.

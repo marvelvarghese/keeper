@@ -573,7 +573,7 @@ class Engine {
           continue;
         }
         // KA-3 review: rows restricted on their own page never show their values in a list rollup.
-        const hiddenRows = p.config.fn === "show_original" || p.config.fn === "show_unique" ? await restricted(this.executor, this.orgId, linked) : new Set<string>();
+        const hiddenRows = p.config.fn === "show_original" || p.config.fn === "show_unique" ? await hiddenFrom(this.executor, this.orgId, group.databaseId, linked) : new Set<string>();
         const values = new Map<string, Value>();
         const stale = new Set<string>();
         for (const [id, row] of targetRows) {
@@ -666,12 +666,22 @@ class Engine {
 /** row, property, value JSON, sort_text, sort_num, error, stale. */
 type Upsert = [string, string, string, string | null, number | null, string | null, number];
 
-/** Restricted rows among these (a restriction on the row's own page). */
-async function restricted(executor: SqlExecutor, orgId: string, ids: readonly string[]): Promise<Set<string>> {
+/**
+ * The rows among these whose values a list in `databaseId` does not show: a
+ * restriction on the row's own page, or (KT-2 review) a row of a closed or
+ * private teamspace the reading database is not in. The value is stored once
+ * for everyone who opens the reading database.
+ */
+async function hiddenFrom(executor: SqlExecutor, orgId: string, databaseId: string, ids: readonly string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const rows = await executor.execute<Record<string, unknown>>(
-    `SELECT page_id FROM kp_page_restrictions WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))`,
-    [orgId, JSON.stringify([...new Set(ids)])],
+    `SELECT page_id FROM kp_page_restrictions WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))
+     UNION
+     SELECT p.id FROM kp_pages p LEFT JOIN kp_teamspaces t ON t.org_id = p.org_id AND t.project_id = p.teamspace_id
+      WHERE p.org_id = $1 AND p.id IN (SELECT value FROM json_each($2)) AND p.teamspace_id IS NOT NULL
+        AND t.access IS NOT 'open'
+        AND p.teamspace_id IS NOT (SELECT d.teamspace_id FROM kp_pages d WHERE d.org_id = $1 AND d.id = $3)`,
+    [orgId, JSON.stringify([...new Set(ids)]), databaseId],
   );
   return new Set(rows.rows.map((r) => String(r.page_id)));
 }
