@@ -11,7 +11,7 @@ import { isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
 import { toPublicPage } from "../present.js";
-import { buildMatch, decodeSearchCursor, encodeSearchCursor, searchWords } from "../search.js";
+import { SEARCH_MAX_OFFSET, bareWord, buildMatch, decodeSearchCursor, encodeSearchCursor, searchWords } from "../search.js";
 import { pageNotFound, unavailable, withDatabase, type RouteContext } from "./shared.js";
 
 export const SEARCH_PAGE_SIZE = 20;
@@ -35,7 +35,7 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
     if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId))) return denied(requestId);
     const match = buildMatch(orgId, q);
     if (!match) return successResponse({ results: [], nextCursor: null } satisfies SearchPagesResponse, requestId);
-    const firstWord = searchWords(q)[0]!;
+    const firstWord = bareWord(searchWords(q)[0]!);
     const rootPageId = actor.agent?.rootPageId ?? null;
 
     const results: PublicSearchResult[] = [];
@@ -60,7 +60,7 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
       more = found.value.length === SEARCH_CANDIDATES || used < found.value.length;
       if (!more) break;
     }
-    const body: SearchPagesResponse = { results, nextCursor: more ? encodeSearchCursor(offset) : null };
+    const body: SearchPagesResponse = { results, nextCursor: more && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
     return successResponse(body, requestId);
   });
 }

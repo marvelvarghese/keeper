@@ -31,8 +31,18 @@ export function buildMatch(orgId: string, q: string): string | null {
   const words = searchWords(q);
   if (words.length === 0) return null;
   const phrases = words.map((w, i) => `"${w}"${i === words.length - 1 ? "*" : ""}`);
-  return `org:${orgToken(orgId)} AND (${phrases.join(" ")})`;
+  // The words match the title and body only: unscoped, a last word like "o"
+  // would match every row's org token as a prefix (KS-2 review).
+  return `org:${orgToken(orgId)} AND {title body}: (${phrases.join(" ")})`;
 }
+
+/** A word with the punctuation at its ends trimmed, to find it in a block's text ("plan," → "plan"). */
+export function bareWord(word: string): string {
+  return word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || word;
+}
+
+/** The deepest offset a cursor may carry; past it the search ends. */
+export const SEARCH_MAX_OFFSET = 10_000;
 
 /** A cursor: the rank offset to read from next. */
 export function encodeSearchCursor(offset: number): string {
@@ -42,7 +52,7 @@ export function encodeSearchCursor(offset: number): string {
 export function decodeSearchCursor(cursor: string): number | null {
   try {
     const v = JSON.parse(atob(cursor)) as { s?: unknown };
-    return typeof v.s === "number" && Number.isInteger(v.s) && v.s >= 0 && v.s <= 10_000 ? v.s : null;
+    return typeof v.s === "number" && Number.isInteger(v.s) && v.s >= 0 && v.s <= SEARCH_MAX_OFFSET ? v.s : null;
   } catch {
     return null;
   }

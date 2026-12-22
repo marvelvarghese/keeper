@@ -25,6 +25,11 @@ the code departed from `design.md`.
   inline link's href) beside `pageLinks`; an inline database block links to
   its database. `GET …/doc` rebuilds the links after it answers when
   `links_seq` is behind the document.
+- An independent review found a new page had no search row until its first
+  save, and that the background rebuild could mark links from an older
+  document current over a newer merge's. Now `createPage` writes the row in
+  its batch, and the rebuild names the seq it read and aborts, writing
+  nothing, when the document moved on (both tested).
 - The runbook (`apps/pages-worker/docs/runbook.md`) records that `d1
   export` may refuse the virtual table, and how to rebuild the index.
 
@@ -40,6 +45,10 @@ the code departed from `design.md`.
   60 candidates.
 - `GET /pages/{id}/backlinks`: the live pages of the workspace that link to
   the page, last edited first, at most 100.
+- The same review found the words, unscoped, also matched the organization
+  token: a last word "o" was a prefix of every row's. Now the words match
+  `{title body}` only (tested); the word to open at is trimmed of
+  punctuation; past the deepest cursor the search ends instead of refusing.
 - Both answer through the edge (anchored patterns) and as
   `client.pages.search` and `client.pages.backlinks`, with tests. A query
   trying `x OR org:o<other>` finds nothing outside the caller's workspace

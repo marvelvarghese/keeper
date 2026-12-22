@@ -21,7 +21,7 @@ import {
 } from "../doc/merge.js";
 import { getEditor } from "../doc/editor.js";
 import { executeBatch, type SqlExecutor } from "@saas/db/d1";
-import { linkStatements, searchRowStatements } from "@saas/db/pages";
+import { rebuildLinkStatements } from "@saas/db/pages";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { versionPublicId } from "../ids.js";
 import { roomBroadcast } from "../room-broadcast.js";
@@ -130,7 +130,8 @@ export async function rebuildLinksIfBehind(
     const at = row.rows[0] ? Number(row.rows[0].links_seq) : 0;
     if (at >= seq) return false;
     const blocks = projectState(await getEditor(), state);
-    await executeBatch(executor, [...searchRowStatements(orgId, pageId), ...linkStatements(orgId, pageId, blocks)]);
+    // Aborts, writing nothing, when a merge moved the document on meanwhile.
+    await executeBatch(executor, rebuildLinkStatements(orgId, pageId, blocks, seq));
     return true;
   } catch {
     return false;
