@@ -168,6 +168,45 @@ the code departed from `design.md`.
   on one outside access and gets not found. Each tool that names none is
   listed with why, and the test fails if a new tool is in neither list.
 
+## KS-10 — as built
+
+- `/s/[slug]` and `/s/[slug]/[pageId]`
+  (`apps/web-console-next/src/app/s/…`) are server components, rendered per
+  request (`force-dynamic`).
+  - They fetch the public route once per request (React `cache`), shared by
+    `generateMetadata` and the page.
+  - `generateMetadata` writes `<meta name="robots" content="noindex,
+    nofollow">` unless the owner allowed search engines, so a crawler reads
+    both the text and the robots choice in the first HTML.
+  - `components/public/public-page.tsx` renders the page: no sidebar; a 44px
+    top bar with the icon, title and breadcrumb within the published tree; a
+    preset cover; the escaped HTML; sub-pages as links.
+- The console reaches api-edge over a service binding and forwards the
+  visitor's `cf-connecting-ip`, never their cookies or token. The edge's
+  per-IP limit therefore counts visitors (`src/lib/public-page-server.ts`).
+- The Share dialog's Publish tab (`components/pages/publish-panel.tsx`):
+  - "Publish to web";
+  - once published, the address with Copy, "Allow search engines" (off by
+    default) and "Unpublish";
+  - read-only below full access.
+- Tests: `tests/web-console-next/src/public-page.test.ts` covers path
+  validation, links within the tree, robots, the headers sent to the edge,
+  the binding choice and the Publish tab's model. `next build` compiles both
+  routes as server-rendered.
+- **Departure: two service bindings, not one.** The console deploys from
+  one `wrangler.jsonc` for every environment (the deploy renames the Worker
+  and passes no `--env`), so it binds `keeper-api-edge-stage` and
+  `keeper-api-edge-prod` and each console picks its own at runtime.
+- **Checked on stage (2026-12-22), through the API only:** full-text search
+  answers with body snippets (keeper-stage MCP `search`).
+- **Not checked on stage yet (needs a signed-in browser, the user's step):**
+  - a published page opens signed out at `/s/<slug>` and answers 404 within
+    60 seconds of unpublishing;
+  - the robots meta follows "Allow search engines";
+  - the edge sees the visitor's address through the binding;
+  - parity rows 28–33 (share, restrict, publish, full-text search,
+    backlinks, cmd-K) in the app.
+
 ## KS-9 — as built
 
 - `GET`, `PUT` and `DELETE …/pages/{id}/public-link`
