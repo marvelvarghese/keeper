@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KT1 — teamspaces | KT-1, KT-2 and KT-3 merged | [#170](https://github.com/marvelvarghese/keeper/pull/170), [#174](https://github.com/marvelvarghese/keeper/pull/174), [#177](https://github.com/marvelvarghese/keeper/pull/177) |
 | KT2 — groups, audit log and admin settings | KT-4 and KT-5 merged | [#179](https://github.com/marvelvarghese/keeper/pull/179), [#183](https://github.com/marvelvarghese/keeper/pull/183) |
-| KT3 — single sign-on and provisioning | KT-6 in review | [#186](https://github.com/marvelvarghese/keeper/pull/186) |
+| KT3 — single sign-on and provisioning | KT-6 merged; KT-7 in progress, no pull request yet | [#186](https://github.com/marvelvarghese/keeper/pull/186) |
 
 ## Departures from the design
 
@@ -155,6 +155,28 @@ the code departed from `design.md`.
   who already has a workspace gets "Join …" in the switcher.
 - **A subdomain is a domain of its own**: verifying `acme.com` says nothing of
   `eu.acme.com`.
+
+### KT-7
+
+- **No `scim.user.provisioned` or `scim.user.deprovisioned` events.** The audit
+  log has `membership.joined` and `membership.removed` with SCIM as the actor,
+  so that everything that filters by membership sees them.
+  `scim.user.linked` says that the provider took over somebody already here.
+- **The edge asks a route of its own whose a token is**
+  (`POST /v1/internal/scim/resolve`), not `/v1/auth/resolve`: no other facade
+  can then come to accept one by mistake.
+- **A second rate family, `scim_ip`**, counts by address before the token is
+  looked up; the design had `scim` alone.
+- **Sessions end only while the person's email is at a domain the workspace has
+  verified.** Otherwise a workspace could sign out people who are not its own.
+- **An email (`userName`) cannot be changed over SCIM** (400 `mutability`), and a
+  name only applies to an account SCIM makes: it is the person's afterwards.
+- **A person who is reactivated** comes back at the role someone new gets, and
+  not into their groups until the provider sends those again.
+- **People in a pushed group who are not members** are left out, not refused.
+- **At most five tokens** a workspace.
+- **A signed-out session can work for up to 30 seconds more**, as long as the
+  edge keeps what it knows of one.
 
 ## KT-1 — as built
 
@@ -374,3 +396,26 @@ Kept as they are:
   through the provider. Whoever controls the domain could have an email code
   sent there just as well, and the domain is checked again each day.
 - A member who accepts an invitation keeps the role they have (409).
+
+## KT-7 — as built
+
+- Migration `570_identity_scim`: `identity_scim_tokens` (hashed) and
+  `identity_scim_users` (whom each workspace's provider looks after). Groups
+  use `membership_groups.scim_id`, there since KT-4.
+- Edge: `src/scim-facade.ts`, before anything else is routed, without CORS.
+- Users in identity-worker, Groups in membership-worker, the protocol's own
+  reading and writing in `packages/contracts/src/scim.ts`.
+- App: SCIM provisioning in Settings → Security.
+- **Checked** by a fake SCIM client that sends what Okta and Entra ID send,
+  through the real edge, identity-worker and membership-worker on one SQLite
+  (`tests/identity-worker/src/scim.test.ts`). A SCIM token is tried on every
+  route of `docs/api/openapi.yaml` and on others that document leaves out, and
+  every other kind of credential on every SCIM route
+  (`tests/api-edge/src/scim-facade.test.ts`). The screen was checked in a
+  browser against a local fake of the API (1211px and 375px).
+- **Not checked:** a real provider, and anything on stage or prod. Those need
+  an owner signed in, a verified domain and a provider account. So the
+  contract's stage check, parity row 42 (left unticked) and KT3's exit criteria
+  wait for prod sign-in (KR-1).
+- Left as it is: groups made over SCIM stay read-only in Keeper after a
+  workspace stops using SCIM.

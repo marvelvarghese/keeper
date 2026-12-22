@@ -65,6 +65,26 @@ A sign-in through a provider takes these steps:
   gives someone who was invited the role of their invitation, and without one
   never brings back someone who was removed.
 
+## SCIM (keeper-teams KT-7)
+
+`src/handlers/scim-tokens.ts` keeps a workspace's tokens (hashed, at most
+five) and tells api-edge whose one is. `src/scim/users.ts` is
+`/scim/v2/{org}/Users`.
+
+- **A person belongs to a provider once it has added them**
+  (`identity_scim_users`). It sees nobody else, not even other members.
+- **Only an email at one of the workspace's verified domains** can be added or
+  brought back.
+- **Whether someone is `active` is their membership**, asked of
+  membership-worker each time, so a person an admin removed reads as inactive.
+- **Deactivating or deleting** removes the membership first and then ends the
+  person's sessions, everywhere they are signed in: their account is the
+  company's. `signed_out_at` records that it was done, so that a retry finishes
+  it and a repeat does not sign them out again. If their email's domain is no
+  longer the workspace's, they lose the membership and stay signed in.
+- The edge keeps a session's answer for up to 30 seconds, so a session can work
+  that much longer.
+
 ## Boundaries
 
 This Worker owns its bounded context: its data, its invariants, its
