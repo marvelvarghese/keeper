@@ -51,6 +51,8 @@ const ORG_TRASH_RE = new RegExp(`^${ORG}\\/trash$`);
 const ORG_FAVORITES_RE = new RegExp(`^${ORG}\\/favorites$`);
 const ORG_FAVORITE_ID_RE = new RegExp(`^${ORG}\\/favorites\\/[^/]+$`);
 const ORG_RECENTS_RE = new RegExp(`^${ORG}\\/recents$`);
+// KR-6: a page, or its subtree, exported (a file or a zip, streamed through).
+const ORG_PAGE_EXPORT_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/export$`);
 // KR-4: import jobs. POST /imports carries the zip as its raw body.
 const ORG_IMPORTS_RE = new RegExp(`^${ORG}\\/imports$`);
 const ORG_IMPORT_ID_RE = new RegExp(`^${ORG}\\/imports\\/[^/]+$`);
@@ -96,6 +98,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_FAVORITES_RE, methods: new Set(["GET"]) },
   { pattern: ORG_FAVORITE_ID_RE, methods: new Set(["PUT", "DELETE"]) },
   { pattern: ORG_RECENTS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_EXPORT_RE, methods: new Set(["GET"]) },
   { pattern: ORG_IMPORTS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_IMPORT_ID_RE, methods: new Set(["GET"]) },
   { pattern: ORG_IMPORT_CANCEL_RE, methods: new Set(["POST"]) },
