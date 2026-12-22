@@ -22,6 +22,10 @@ const ORG_INVITATIONS_RE = /^\/v1\/organizations\/[^/]+\/invitations$/;
 const ORG_INVITATION_ID_RE = /^\/v1\/organizations\/[^/]+\/invitations\/[^/]+$/;
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys$/;
 const ORG_API_KEY_ID_RE = /^\/v1\/organizations\/[^/]+\/api-keys\/[^/]+$/;
+// keeper-teams KT-1: a teamspace's people. A teamspace is a project, but who
+// is in it is a role assignment, which membership-worker owns.
+const TEAMSPACE_MEMBERS_RE = /^\/v1\/organizations\/[^/]+\/projects\/prj_[0-9a-f]{32}\/members$/;
+const TEAMSPACE_MEMBER_ID_RE = /^\/v1\/organizations\/[^/]+\/projects\/prj_[0-9a-f]{32}\/members\/usr_[0-9a-f]{32}$/;
 
 const FORWARDED_HEADERS = [
   "content-type",
@@ -31,7 +35,7 @@ const FORWARDED_HEADERS = [
 ];
 
 export function isOrgRoute(pathname: string): boolean {
-  return pathname in ORG_ROUTES || ORG_ID_RE.test(pathname) || ORG_MEMBERS_RE.test(pathname) || ORG_MEMBER_ID_RE.test(pathname) || ORG_INVITATIONS_ACCEPT_RE.test(pathname) || ORG_INVITATIONS_RE.test(pathname) || ORG_INVITATION_ID_RE.test(pathname) || ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname);
+  return pathname in ORG_ROUTES || ORG_ID_RE.test(pathname) || ORG_MEMBERS_RE.test(pathname) || ORG_MEMBER_ID_RE.test(pathname) || ORG_INVITATIONS_ACCEPT_RE.test(pathname) || ORG_INVITATIONS_RE.test(pathname) || ORG_INVITATION_ID_RE.test(pathname) || ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname) || TEAMSPACE_MEMBERS_RE.test(pathname) || TEAMSPACE_MEMBER_ID_RE.test(pathname);
 }
 
 export async function handleOrgRoute(
@@ -70,6 +74,14 @@ export async function handleOrgRoute(
   }
 
   if (ORG_API_KEY_ID_RE.test(pathname) && request.method !== "DELETE") {
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  }
+
+  if (TEAMSPACE_MEMBERS_RE.test(pathname) && request.method !== "GET") {
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  }
+
+  if (TEAMSPACE_MEMBER_ID_RE.test(pathname) && request.method !== "PUT" && request.method !== "DELETE") {
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
@@ -137,7 +149,7 @@ export async function handleOrgRoute(
       headers,
     };
 
-    if (request.method === "POST" || request.method === "PATCH") {
+    if (request.method === "POST" || request.method === "PATCH" || request.method === "PUT") {
       init.body = request.body;
     }
 
@@ -145,7 +157,7 @@ export async function handleOrgRoute(
       let downstream = await timings.measure("edge_downstream", () => targetWorker.fetch(target.toString(), init));
       // Members by name: membership has authorized and answered; identity
       // says who the users on the page are (./member-names.ts).
-      if (ORG_MEMBERS_RE.test(pathname) && request.method === "GET") {
+      if ((ORG_MEMBERS_RE.test(pathname) || TEAMSPACE_MEMBERS_RE.test(pathname)) && request.method === "GET") {
         const answered = downstream;
         downstream = await timings.measure("edge_names", () => withMemberNames(answered, env.IDENTITY_WORKER!, requestId));
       }

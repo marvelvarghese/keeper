@@ -17,6 +17,7 @@ import { handleAuthorizationContext } from "./handlers/authorization-context.js"
 import { handleSyncAccountChildren } from "./handlers/sync-account-children.js";
 import { handleResolveBillingParent } from "./handlers/resolve-billing-parent.js";
 import { handleCreateServicePrincipalBinding, handleListServicePrincipalBindings, handleRevokeServicePrincipalBinding } from "./handlers/service-principal-bindings.js";
+import { handleInternalSetProjectMember, handleListProjectMembers, handleRemoveProjectMember, handleSetProjectMember } from "./handlers/project-members.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import { generateRequestId } from "./ids.js";
 
@@ -46,6 +47,10 @@ const ORG_MEMBER_ID_RE = /^\/v1\/organizations\/([^/]+)\/members\/([^/]+)$/;
 const ORG_INVITATIONS_ACCEPT_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/accept$/;
 const ORG_INVITATIONS_RE = /^\/v1\/organizations\/([^/]+)\/invitations$/;
 const ORG_INVITATION_ID_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/([^/]+)$/;
+// KT-1: a teamspace's people (a teamspace is a project).
+const PROJECT_MEMBERS_RE = /^\/v1\/organizations\/([^/]+)\/projects\/([^/]+)\/members$/;
+const PROJECT_MEMBER_ID_RE = /^\/v1\/organizations\/([^/]+)\/projects\/([^/]+)\/members\/([^/]+)$/;
+const INTERNAL_PROJECT_MEMBERS_PATH = "/v1/internal/membership/project-members";
 const INVITATION_PREVIEW_PATH = "/v1/invitations/preview";
 const SP_BINDINGS_PATH = "/v1/internal/membership/service-principal-bindings";
 const SP_BINDING_ID_RE = /^\/v1\/internal\/membership\/service-principal-bindings\/([^/]+)$/;
@@ -89,6 +94,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (request.method === "POST") {
         return handleResolveBillingParent(request, env, requestId);
       }
+      return methodNotAllowed(requestId);
+    }
+
+    // KT-1: pages-worker gives a new teamspace its owner and lets a person join an open one.
+    if (url.pathname === INTERNAL_PROJECT_MEMBERS_PATH) {
+      if (request.method === "PUT") return handleInternalSetProjectMember(request, env, requestId);
       return methodNotAllowed(requestId);
     }
 
@@ -214,6 +225,23 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (request.method === "DELETE") {
         return handleRemoveMember(env, requestId, actor, memberIdMatch[1]!, memberIdMatch[2]!);
       }
+      return methodNotAllowed(requestId);
+    }
+
+    const projectMembersMatch = url.pathname.match(PROJECT_MEMBERS_RE);
+    const projectMemberMatch = url.pathname.match(PROJECT_MEMBER_ID_RE);
+    if (projectMembersMatch || projectMemberMatch) {
+      const actor = resolveActor(request);
+      if (!actor) {
+        return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      }
+      if (projectMembersMatch) {
+        if (request.method !== "GET") return methodNotAllowed(requestId);
+        return await handleListProjectMembers(env, requestId, actor, projectMembersMatch[1]!, projectMembersMatch[2]!);
+      }
+      const [, org, project, subject] = projectMemberMatch!;
+      if (request.method === "PUT") return await handleSetProjectMember(request, env, requestId, actor, org!, project!, subject!);
+      if (request.method === "DELETE") return await handleRemoveProjectMember(env, requestId, actor, org!, project!, subject!);
       return methodNotAllowed(requestId);
     }
 

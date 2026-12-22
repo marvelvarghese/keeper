@@ -30,15 +30,21 @@ describe("plan catalog", () => {
       expect.arrayContaining(["limit.projects", "limit.environments", "limit.members"]),
     );
     // Pro limits exceed free (proves upgrade has an effect).
-    const projFree = free.entitlements.find((e) => e.entitlementKey === "limit.projects")!.limitValue!;
-    const projPro = pro.entitlements.find((e) => e.entitlementKey === "limit.projects")!.limitValue!;
-    expect(projPro).toBeGreaterThan(projFree);
+    const seatsFree = free.entitlements.find((e) => e.entitlementKey === "limit.members")!.limitValue!;
+    const seatsPro = pro.entitlements.find((e) => e.entitlementKey === "limit.members")!.limitValue!;
+    expect(seatsPro).toBeGreaterThan(seatsFree);
+  });
+
+  it("no plan caps teamspaces: limit.projects is unlimited on every tier (KT-1)", () => {
+    for (const plan of PLAN_CATALOG) {
+      expect(plan.entitlements.find((e) => e.entitlementKey === "limit.projects")).toMatchObject({ enabled: true, limitValue: null });
+    }
   });
 
   it("free limits are >= the PR-#209 stopgap so retiring it cannot regress", () => {
     const free = getPlanDefinition("free")!;
     const byKey = Object.fromEntries(free.entitlements.map((e) => [e.entitlementKey, e.limitValue]));
-    expect(byKey["limit.projects"]).toBeGreaterThanOrEqual(3);
+    expect(byKey["limit.projects"]).toBeNull(); // unlimited (KT-1)
     expect(byKey["limit.environments"]).toBeGreaterThanOrEqual(3);
     expect(byKey["limit.members"]).toBeGreaterThanOrEqual(5);
   });
@@ -223,7 +229,7 @@ describe("assignPlanWithRepos", () => {
     const keys = state.entitlements.map((e) => e.entitlementKey).sort();
     expect(keys).toEqual(def.entitlements.map((e) => e.entitlementKey).sort());
     const proj = state.entitlements.find((e) => e.entitlementKey === "limit.projects")!;
-    expect(proj.limitValue).toBe(3);
+    expect(proj.limitValue).toBeNull();
     expect(proj.source).toBe("plan");
     expect(proj.subscriptionId).toBe(out.subscriptionId);
     // events emitted
@@ -254,8 +260,8 @@ describe("assignPlanWithRepos", () => {
     expect(out.changed).toBe(true);
     const old = state.subscriptions.find((s) => s.id === "sub_old")!;
     expect(old.status).toBe("canceled");
-    const proj = state.entitlements.find((e) => e.entitlementKey === "limit.projects")!;
-    expect(proj.limitValue).toBe(25); // pro
+    const seats = state.entitlements.find((e) => e.entitlementKey === "limit.members")!;
+    expect(seats.limitValue).toBe(100); // pro
     expect(state.events.map((e) => e.type)).toContain("subscription.created");
   });
 

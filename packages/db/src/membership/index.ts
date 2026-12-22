@@ -19,3 +19,12 @@ export type {
 
 export { createMembershipRepository } from "./repository.js";
 export { effectiveBillingOrgId } from "./billing-scope.js";
+export {
+  PROJECT_MEMBER_ROLES,
+  createProjectMembersRepository,
+  type ProjectMember,
+  type ProjectMemberRole,
+  type ProjectMembersRepository,
+  type RemoveProjectMemberResult,
+  type SetProjectMemberResult,
+} from "./project-members.js";

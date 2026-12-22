@@ -417,5 +417,14 @@ export const manifest: MigrationManifest = {
       description:
         "Templates: one row per page marked as a template (kp_page_templates), copied with its sub-pages and databases when used (keeper-release KR-7)",
     },
+    {
+      id: "470_billing_teamspaces",
+      context: "billing",
+      path: "470_billing_teamspaces/up.sql",
+      checksum:
+        "914099c1fedfb10a4f4df3110f5cace88eb651b558bb8deb4fd5d651f254d820",
+      description:
+        "Teamspaces are projects and every plan allows any number of them: the plan-derived limit.projects rows become unlimited (keeper-teams KT-1)",
+    },
   ],
 };
