@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KR1 — prod sign-in and the leftovers | **Blocked on the owner** (KR-1, KR-2, KR-3); KR-10 done | #36 (KR-10) |
-| KR2 — import, export and templates | In progress: KR-4 | |
+| KR2 — import, export and templates | KR-4, KR-5 merged; KR-6, KR-7 in review | #142, #149 |
 | KR3 — the open-source release | | |
 
 ## Tasks
@@ -17,8 +17,8 @@ the code departed from `design.md`.
 | KR-2 custom domain | **Blocked on the owner** | The domain's DNS zone in the Cloudflare account Keeper deploys into. Then one pull request by the "Setting the domain later" procedure. |
 | KR-3 notepool deletion | **Blocked on the owner** | The owner's go-ahead and the deletions themselves (repository, workspace `ws_E6DGPGYZ`, the notepool Workers, D1 `notepool-stage` and `notepool-prod`). An agent may list them read-only first. |
 | KR-10 Memorize name, landing, sign-up | Done | #36 |
-| KR-4 import jobs, Markdown folder | In review (#142) | |
-| KR-5 Notion import, Settings → Import | In review | The prod run of a 50-page export needs a signed-in prod account, so it waits on KR-1 |
+| KR-4 import jobs, Markdown folder | Merged (#142); deployed to stage and prod | The stage run of 20 Markdown files is done through Settings → Import |
+| KR-5 Notion import, Settings → Import | Merged (#149) | The prod run of a 50-page export needs a signed-in prod account, so it waits on KR-1 |
 | KR-6 export | In review | |
 | KR-7 templates | Not started | |
 | KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
