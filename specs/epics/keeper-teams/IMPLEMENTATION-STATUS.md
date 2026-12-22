@@ -248,7 +248,7 @@ except the deploy order, which was checked in the plan of a push to main.
 
 ## KT-5 — as built
 
-- Migration `540_pages_workspace_settings`: `kp_workspace_settings`, and
+- Migration `550_pages_workspace_settings`: `kp_workspace_settings`, and
   indexes to count and remove a workspace's public links. A change to a
   setting and its audit entry are one batch.
 - A setting is asked after the access checks, so its 403 reaches only people

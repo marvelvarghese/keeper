@@ -4,6 +4,8 @@ export interface Env {
   POLICY_WORKER?: Fetcher;
   BILLING_WORKER?: Fetcher;
   PROJECTS_WORKER?: Fetcher;
+  /** KU-7: told which pull requests changed, for the database rows that point at them. */
+  PAGES_WORKER?: Fetcher;
   ENVIRONMENT: string;
 
   // ── Per-environment secrets (wrangler secret put; never vars) ──

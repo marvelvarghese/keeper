@@ -40,6 +40,8 @@ import { planLinks, readRelationValue } from "./relations.js";
 import { appendPageEvent, changedValues, pageNotFound, readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
 import { refusedBySetting } from "./workspace-settings.js";
 import type { Env } from "../env.js";
+import type { GithubMode } from "@saas/db/databases";
+import { githubModeFor, githubQueued } from "../github/links.js";
 
 /** Submissions a public form takes in one UTC day. */
 export const DAILY_CAP = 1000;
@@ -287,16 +289,20 @@ async function submit(
   if (!last.ok) return unavailable(ctx.requestId);
   const by = link ? viewPublicId(view.id) : ctx.actor.subjectId;
   let runs: SqlStatement[];
+  let github: GithubMode | undefined;
   try {
     const all = await createDatabasesRepository(executor).listProperties(ctx.orgId, database.id);
     if (!all.ok) return unavailable(ctx.requestId);
     const event = { databaseId: database.id, rowId, created: true, changes: changedValues(undefined, read.writes), relinked: read.links.map((l) => l.property.id), actor: by };
     runs = [...(await matchAutomations(executor, ctx, event, all.value)), ...(await matchLinked(executor, ctx, linked, by))];
+    // Not for a public form: anyone could ask it what a private repository's pull requests are called.
+    const asked = link ? null : requireBindings(ctx.env, ctx.requestId);
+    if (asked && !(asked instanceof Response)) github = await githubModeFor(ctx, asked, read.writes);
   } catch {
     return unavailable(ctx.requestId);
   }
   const created = await repo.createPage({
-    with: [...createDatabasesRepository(executor).valueStatements(ctx.orgId, database.id, rowId, read.writes), ...linkStatements, ...runs],
+    with: [...createDatabasesRepository(executor).valueStatements(ctx.orgId, database.id, rowId, read.writes, github), ...linkStatements, ...runs],
     id: rowId,
     orgId: ctx.orgId,
     parentId: database.id as Uuid,
@@ -310,6 +316,7 @@ async function submit(
   });
   if (!created.ok) return unavailable(ctx.requestId);
   runsQueued(ctx, runs);
+  githubQueued(ctx, github);
   await seedDoc(executor, { orgId: ctx.orgId, pageId: rowId, actor: { subjectId: link ? viewPublicId(view.id) : ctx.actor.subjectId, subjectType: link ? "form" : ctx.actor.subjectType } }, { repo }).catch(() => null);
   await recomputeAfter(executor, ctx.orgId, [{ databaseId: database.id, rowIds: [rowId] }]);
   await appendPageEvent(executor, ctx, "database.row.created", created.value, `${form.title || view.name}: a new answer`, {

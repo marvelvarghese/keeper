@@ -257,6 +257,7 @@ function RowLine({
           <Cell
             property={p}
             value={row.values[p.id]}
+            github={row.github?.[p.id]}
             rowId={row.id}
             orgId={orgId}
             editable={editable}

@@ -1229,7 +1229,7 @@ components:
         enabled: { type: boolean, default: true }
         triggers:
           type: array
-          description: "Any of them sets it off: `{ type: row.created }`, or `{ type: property.changed, propertyId, to }`, where `to` (the value it changed to) may be left out."
+          description: "Any of them sets it off: `{ type: row.created }`, or `{ type: property.changed, propertyId, to }`, where `to` (the value it changed to) may be left out. With `github.state` as the propertyId, it is the state of a pull request the row points at, and `to` is open, draft, merged or closed."
           items: { type: object, required: [type], properties: { type: { type: string, enum: [row.created, property.changed] }, propertyId: { type: string }, to: {} } }
         conditions: { type: [object, "null"], additionalProperties: true, description: "A filter, as in a query. The row must match it after the change." }
         actions:
@@ -1284,6 +1284,18 @@ components:
         createdBy: { type: string }
         updatedAt: { type: string, format: date-time }
         values: { $ref: "#/components/schemas/Values" }
+        github:
+          type: object
+          description: |
+            Per URL property that points at a pull request your workspace's GitHub App can see. Filled in a few
+            seconds after the URL is written.
+          additionalProperties:
+            type: object
+            properties:
+              number: { type: integer }
+              title: { type: string }
+              state: { type: string, enum: [open, draft, merged, closed] }
+              checks: { type: [string, "null"], enum: [success, failure, pending, null] }
     Filter:
       type: object
       description: |

@@ -39,7 +39,7 @@ import {
   type ViewType,
 } from "@saas/contracts/databases";
 import { createSqlExecutor, executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
-import { checkValue, createAutomationsRepository, createDatabasesRepository, disableUsingStatements, insertPropertyStatement, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
+import { checkValue, createAutomationsRepository, createDatabasesRepository, disableUsingStatements, disableWithoutUrlStatements, insertPropertyStatement, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
 import { atLeast, resolveAccess } from "../access.js";
@@ -75,6 +75,9 @@ import {
   updateRelationConfig,
 } from "./relations.js";
 import { appendPageEvent, appendRowUpdated, changedValues, pageInTrash, pageNotFound, readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
+import { githubPullRequest } from "@saas/contracts/github";
+import { createGithubLinksRepository, type GithubMode } from "@saas/db/databases";
+import { githubModeFor, githubQueued } from "../github/links.js";
 
 const NAME_MAX = 100;
 const OPTIONS_MAX = 200;
@@ -540,18 +543,32 @@ async function readersStaleStatements(executor: SqlExecutor, orgId: string, ids:
 async function afterPropertyDeleted(executor: SqlExecutor, ctx: RouteContext, ids: string[]): Promise<void> {
   const orgId = ctx.orgId;
   try {
+    const at = new Date().toISOString();
+    // KU-4: an automation that uses it no longer says what it said.
+    const off = [...disableUsingStatements(orgId, ids.map(propertyPublicId), at), ...disableWithoutUrlStatements(orgId, at)];
     const results = await executeBatch(executor, [
-      // KU-4: an automation that uses it no longer says what it said.
-      ...disableUsingStatements(orgId, ids.map(propertyPublicId), new Date().toISOString()),
+      ...off,
       { text: `DELETE FROM kp_formula_deps WHERE org_id = $1 AND property_id IN (SELECT value FROM json_each($2))`, params: [orgId, JSON.stringify(ids)] },
       ...(await readersStaleStatements(executor, orgId, ids)),
     ]);
-    for (const off of results.slice(0, ids.length * 2).flatMap((r) => r.rows)) {
-      const automation = { id: String(off.id), orgId, databaseId: String(off.database_id), name: String(off.name) };
+    for (const a of results.slice(0, off.length).flatMap((r) => r.rows)) {
+      const automation = { id: String(a.id), orgId, databaseId: String(a.database_id), name: String(a.name) };
       await appendAutomationEvent(executor, "automation.disabled", automation, { actorType: "system", actorId: "pages-worker", requestId: ctx.requestId }, `Turned off the automation ${automation.name}`, { reason: "property_changed" });
     }
   } catch {
     // Best effort: a reader left as it was recomputes at its next change.
+  }
+}
+
+/** KU-7: what the pull requests the rows point at are like. A row says nothing of it when they can't be read. */
+async function fillGithub(executor: SqlExecutor, orgId: string, properties: DbProperty[], rows: Array<PublicRow & { rowId: string }>): Promise<void> {
+  const urls = properties.filter((p) => p.type === "url").map((p) => propertyPublicId(p.id));
+  const holding = rows.filter((r) => urls.some((id) => githubPullRequest(r.values[id])));
+  if (holding.length === 0) return;
+  const links = await createGithubLinksRepository(executor).forRows(orgId, holding.map((r) => r.rowId)).catch(() => null);
+  for (const row of holding) {
+    const own = links?.get(row.rowId);
+    if (own) row.github = Object.fromEntries([...own].map(([id, link]) => [propertyPublicId(id), link]));
   }
 }
 
@@ -883,6 +900,7 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
       position = keyAfter(last.value);
     }
     let runs: SqlStatement[];
+    let github: GithubMode | undefined;
     try {
       runs = await matchAutomations(
         executor,
@@ -891,12 +909,13 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
         properties.value,
       );
       runs.push(...(await matchLinked(executor, ctx, linked)));
+      github = await githubModeFor(ctx, bindings, writes);
     } catch {
       return unavailable(ctx.requestId);
     }
     const created = await repo.createPage({
       // KU-4: the row, its values and the automation runs it sets off land together.
-      with: [...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes), ...linkStatements, ...runs],
+      with: [...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes, github), ...linkStatements, ...runs],
       id: rowId,
       orgId: ctx.orgId,
       parentId: databaseId,
@@ -912,6 +931,7 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
       return created.error.kind === "conflict" ? errorResponse("conflict", "Try again", 409, ctx.requestId) : unavailable(ctx.requestId);
     }
     runsQueued(ctx, runs);
+    githubQueued(ctx, github);
     await recomputeAfter(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }, ...touched]);
     await seedDoc(
       executor,
@@ -991,11 +1011,13 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
     const changes = before.ok ? changedValues(before.value.get(rowId), writes) : [];
     const now = new Date().toISOString();
     let runs: SqlStatement[];
+    let github: GithubMode | undefined;
     try {
       runs = await matchAutomations(executor, ctx, { databaseId, rowId, created: false, changes, relinked }, properties.value);
       runs.push(...(await matchLinked(executor, ctx, linked)));
+      github = await githubModeFor(ctx, bindings, writes);
       await executeBatch(executor, [
-        ...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes),
+        ...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes, github),
         ...linkStatements,
         ...computed,
         {
@@ -1009,6 +1031,7 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
       return unavailable(ctx.requestId);
     }
     runsQueued(ctx, runs);
+    githubQueued(ctx, github);
     await recomputeAfter(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }, ...touched]);
     await appendRowUpdated(
       executor,
@@ -1175,6 +1198,7 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
     const related = await fillRelations(ctx, bindings, repo, executor, properties.value, out);
     if (body.previews === true) await fillPreviews(executor, ctx.orgId, out, page);
     await fillComputed(executor, ctx.orgId, properties.value, out);
+    await fillGithub(executor, ctx.orgId, properties.value, out);
     const nextCursor = rows.length > limit ? encodeCursor(offset + limit, print) : null;
     const data: QueryDatabaseResponse = {
       rows: out.map(({ rowId: _rowId, ...row }) => row),

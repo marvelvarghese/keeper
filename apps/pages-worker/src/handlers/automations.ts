@@ -22,6 +22,7 @@ import {
   type PublicAutomation,
   type PublicAutomationRun,
 } from "@saas/contracts/automations";
+import { GITHUB_STATE_PROPERTY } from "@saas/contracts/github";
 import { TITLE_KEY, resolveActionValues, type ActionValue } from "@saas/contracts/actions";
 import { COMPUTED_PROPERTY_TYPES, type PropertyFilterCondition, type PropertyFilterGroup } from "@saas/contracts/databases";
 import type { SqlExecutor } from "@saas/db/d1";
@@ -126,6 +127,10 @@ async function checkAgainstDatabase(ctx: RouteContext, c: AutomationContext, dat
 
   for (const t of input.triggers) {
     if (t.type !== "property.changed") continue;
+    if (t.propertyId === GITHUB_STATE_PROPERTY) {
+      if (properties.some((p) => p.type === "url")) continue;
+      return validationError(ctx.requestId, { triggers: ["Add a URL property for the pull request first"] });
+    }
     const property = find(t.propertyId);
     if (!property || isComputed(property)) return validationError(ctx.requestId, { triggers: ["Must watch a property of this database that people fill in"] });
     if (t.to === undefined || t.to === null) continue;

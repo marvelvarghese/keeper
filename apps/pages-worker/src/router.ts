@@ -108,6 +108,7 @@ import {
   handleUpdateTeamspace,
   INTERNAL_TEAMSPACES_RECHECK_PATH,
 } from "./handlers/teamspaces.js";
+import { GITHUB_PULL_REQUESTS_CHANGED_PATH, handlePullRequestsChanged } from "./github/links.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleListTemplates, handleMarkTemplate, handleUnmarkTemplate, handleUseTemplate } from "./handlers/templates.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
@@ -585,6 +586,12 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
     if (url.pathname === INTERNAL_TEAMSPACES_RECHECK_PATH) {
       if (request.method !== "POST") return methodNotAllowed(requestId);
       return await handleRecheckTeamspaces(request, env, requestId, execution);
+    }
+
+    // KU-7: pull requests changed (integrations-worker).
+    if (url.pathname === GITHUB_PULL_REQUESTS_CHANGED_PATH) {
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return await handlePullRequestsChanged(request, env, requestId, execution);
     }
 
     const inboxMatch = url.pathname.match(INBOX_RE);

@@ -25,6 +25,7 @@
 // the forwarder's workspace, and an installation id typed into the redirect
 // binds nothing at all.
 
+import { EVERYTHING, tellPages } from "../pages.js";
 import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
 import type { SqlExecutor } from "@saas/db/d1";
@@ -358,7 +359,7 @@ export async function handleCompleteGithubConnect(
       return errorResponse("github_not_verified", "GitHub did not confirm this installation. Start again.", 502, requestId);
     }
 
-    return await bindInstallation(repo, executor, connection, installationId as number, facts, requestId);
+    return await bindInstallation(env, repo, executor, connection, installationId as number, facts, requestId);
   } catch {
     return errorResponse("internal_error", "Service unavailable", 503, requestId);
   } finally {
@@ -446,6 +447,7 @@ export async function handlePreviewGithubConnect(
 
 /** Bind the verified installation to the connection and activate it. */
 async function bindInstallation(
+  env: Env,
   repo: IntegrationsRepository,
   executor: SqlExecutor,
   connection: IntegrationConnection,
@@ -504,6 +506,9 @@ async function bindInstallation(
     }
     return errorResponse("internal_error", "Service unavailable", 503, requestId);
   }
+
+  // KU-7: pull requests pasted into rows before this can be seen now.
+  await tellPages(env.PAGES_WORKER, connection.orgId, [EVERYTHING]);
 
   try {
     const events = createEventsRepository(executor);

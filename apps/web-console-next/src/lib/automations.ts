@@ -24,7 +24,9 @@ import {
   type PublicProperty,
 } from "@saas/contracts/databases";
 import { fromFilter, isComplete, toFilter, type FilterModel } from "./database-filters";
+import { GITHUB_STATE_PROPERTY, type GithubPrState } from "@saas/contracts/github";
 import { formatDate } from "./database-values";
+import { GITHUB_STATE_WORDS } from "./github-links";
 
 type Properties = readonly PublicProperty[];
 type People = ReadonlyMap<string, string>;
@@ -40,6 +42,11 @@ export interface AutomationDraft {
 /** Properties people fill in, so a change to one can set an automation off. */
 export function triggerProperties(properties: Properties): PublicProperty[] {
   return properties.filter((p) => !COMPUTED_PROPERTY_TYPES.has(p.type) && !DERIVED_PROPERTY_TYPES.has(p.type));
+}
+
+/** Whether a row can hold a pull request, whose state can then set an automation off (KU-7). */
+export function hasPullRequests(properties: Properties): boolean {
+  return properties.some((p) => p.type === "url");
 }
 
 /** Properties an action can set. */
@@ -142,6 +149,7 @@ export function valueWords(properties: Properties, propertyId: string, value: Ac
 
 export function triggerWords(properties: Properties, t: AutomationTrigger, people: People): string {
   if (t.type === "row.created") return "a row is added";
+  if (t.propertyId === GITHUB_STATE_PROPERTY) return t.to ? `its pull request becomes ${GITHUB_STATE_WORDS[t.to as GithubPrState].toLowerCase()}` : "its pull request changes";
   const name = nameOf(properties, t.propertyId);
   return t.to === undefined ? `${name} changes` : `${name} becomes ${valueWords(properties, t.propertyId, t.to, people)}`;
 }

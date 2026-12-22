@@ -481,11 +481,20 @@ export const manifest: MigrationManifest = {
         "Slack channels an automation can post to, their URLs encrypted (kp_slack_destinations) (keeper-automation KU-6)",
     },
     {
-      id: "540_pages_workspace_settings",
+      id: "540_pages_github",
       context: "pages",
-      path: "540_pages_workspace_settings/up.sql",
+      path: "540_pages_github/up.sql",
       checksum:
-        "b5e8b7904671ff934f73d55b676e208f6f8eb6f96f59d0fd2cdfd8d5e2ab93c2",
+        "c4cd3348fa856f7a8b36b4f62d111b4abe99597651679df31bc0314d6ff63534",
+      description:
+        "The GitHub pull request a row's URL property points at (kp_github_links) (keeper-automation KU-7)",
+    },
+    {
+      id: "550_pages_workspace_settings",
+      context: "pages",
+      path: "550_pages_workspace_settings/up.sql",
+      checksum:
+        "19057bdb1ac61b019f86575b9eb07af2279b9e399309d393cc640c64e25b3659",
       description:
         "What a workspace lets its people do with pages: guests, publishing, export and who makes teamspaces (kp_workspace_settings), and indexes to count and remove its public links (keeper-teams KT-5)",
     },

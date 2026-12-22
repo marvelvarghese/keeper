@@ -96,6 +96,7 @@ export function RowProperties({
                 onChange={(value) => actions.setValue.mutate({ rowId, propertyId: p.id, value })}
                 onCreateOption={onCreateOption(p.id)}
                 row={row}
+                github={row?.github?.[p.id]}
               />
             </dd>
           </div>
