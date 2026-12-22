@@ -29,6 +29,7 @@ describe("query cache keys (qk)", () => {
       "day",
       "enhanceRuns",
       "favorites",
+      "imports",
       "invitationPreview",
       "invitations",
       "library",
@@ -44,6 +45,7 @@ describe("query cache keys (qk)", () => {
       "pages",
       "profile",
       "recents",
+      "templates",
       "todos",
       "transcript",
       "trash",
@@ -68,6 +70,7 @@ describe("query cache keys (qk)", () => {
       qk.favorites("org_1"),
       qk.recents("org_1"),
       qk.trash("org_1"),
+      qk.templates("org_1"),
       qk.library("org_1", "edited", false, "all"),
     ]) {
       expect(key.slice(0, prefix.length)).toEqual([...prefix]);

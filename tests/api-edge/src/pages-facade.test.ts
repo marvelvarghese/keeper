@@ -1006,14 +1006,37 @@ describe("database routes (KD-4)", () => {
   const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
   const db = `${org}/databases/pg_abcdef0123456789abcdef0123456789`;
   it("are pages routes", () => {
-    for (const path of [db, `${db}/properties`, `${db}/views`, `${db}/properties/prop_1`, `${db}/views/view_1`, `${db}/rows`, `${db}/query`, `${org}/pages/pg_1/values`, `${org}/my-tasks`]) {
+    for (const path of [db, `${db}/properties`, `${db}/views`, `${db}/properties/prop_1`, `${db}/views/view_1`, `${db}/rows`, `${db}/query`, `${db}/aggregate`, `${org}/pages/pg_1/values`, `${org}/my-tasks`]) {
       expect(isPagesRoute(path)).toBe(true);
     }
   });
   it("anchored: other paths under them are not", () => {
-    for (const path of [`${org}/databases`, `${db}/rows/x`, `${db}/query/x`, `${db}/other`, `${db}/properties/x/y`, `${org}/my-tasks/x`]) {
+    for (const path of [`${org}/databases`, `${db}/rows/x`, `${db}/query/x`, `${db}/aggregate/x`, `${db}/other`, `${db}/properties/x/y`, `${org}/my-tasks/x`]) {
       expect(isPagesRoute(path)).toBe(false);
     }
+  });
+});
+
+// KA-2: a row's relation links answer through the edge; nothing else under them.
+describe("relation routes (KA-2)", () => {
+  const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
+  const rel = `${org}/pages/pg_abcdef0123456789abcdef0123456789/relations/prop_0123456789abcdef0123456789abcdef`;
+  it("are pages routes", () => {
+    expect(isPagesRoute(rel)).toBe(true);
+  });
+  it("anchored: other paths under them are not", () => {
+    for (const path of [`${org}/pages/pg_1/relations`, `${rel}/x`, `${org}/pages/pg_1/relations/`]) {
+      expect(isPagesRoute(path)).toBe(false);
+    }
+  });
+});
+
+// KA-3: the formula check answers through the edge, and only it.
+describe("formula check route (KA-3)", () => {
+  const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
+  it("is a pages route, anchored", () => {
+    expect(isPagesRoute(`${org}/formulas/check`)).toBe(true);
+    for (const path of [`${org}/formulas`, `${org}/formulas/check/x`, `${org}/formulas/other`]) expect(isPagesRoute(path)).toBe(false);
   });
 });
 

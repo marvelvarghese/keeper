@@ -34,7 +34,16 @@ const ORG_DATABASE_COLLECTION_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/(pr
 const ORG_DATABASE_ITEM_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/(properties|views)\\/[^/]+$`);
 const ORG_DATABASE_ROWS_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/rows$`);
 const ORG_DATABASE_QUERY_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/query$`);
+// KA-4: grouped counts and sums.
+// KA-7: a form view's public link, and a member's answers.
+const ORG_FORM_LINK_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/views\\/[^/]+\\/form-link$`);
+const ORG_FORM_SUBMISSIONS_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/views\\/[^/]+\\/submissions$`);
+const ORG_DATABASE_AGGREGATE_RE = new RegExp(`^${ORG}\\/databases\\/[^/]+\\/aggregate$`);
 const ORG_PAGE_VALUES_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/values$`);
+// KA-2: a row's links for one relation property.
+// KA-3: a formula checked against a database.
+const ORG_FORMULA_CHECK_RE = new RegExp(`^${ORG}\\/formulas\\/check$`);
+const ORG_PAGE_RELATIONS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/relations\\/[^/]+$`);
 const ORG_MY_TASKS_RE = new RegExp(`^${ORG}\\/my-tasks$`);
 // KS-2: full-text search, and a page's backlinks.
 const ORG_SEARCH_RE = new RegExp(`^${ORG}\\/search$`);
@@ -56,6 +65,16 @@ const ORG_TRASH_RE = new RegExp(`^${ORG}\\/trash$`);
 const ORG_FAVORITES_RE = new RegExp(`^${ORG}\\/favorites$`);
 const ORG_FAVORITE_ID_RE = new RegExp(`^${ORG}\\/favorites\\/[^/]+$`);
 const ORG_RECENTS_RE = new RegExp(`^${ORG}\\/recents$`);
+// KR-6: a page, or its subtree, exported (a file or a zip, streamed through).
+const ORG_PAGE_EXPORT_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/export$`);
+// KR-4: import jobs. POST /imports carries the zip as its raw body.
+const ORG_IMPORTS_RE = new RegExp(`^${ORG}\\/imports$`);
+const ORG_IMPORT_ID_RE = new RegExp(`^${ORG}\\/imports\\/[^/]+$`);
+const ORG_IMPORT_CANCEL_RE = new RegExp(`^${ORG}\\/imports\\/[^/]+\\/cancel$`);
+// KR-7: templates. Mark or unmark a page; list them; use one.
+const ORG_PAGE_TEMPLATE_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/template$`);
+const ORG_TEMPLATES_RE = new RegExp(`^${ORG}\\/templates$`);
+const ORG_TEMPLATE_USE_RE = new RegExp(`^${ORG}\\/templates\\/[^/]+\\/use$`);
 const ORG_AGENT_CONNECTIONS_RE = new RegExp(`^${ORG}\\/agent-connections$`);
 const ORG_AGENT_CONNECTION_ID_RE = new RegExp(`^${ORG}\\/agent-connections\\/[^/]+$`);
 
@@ -85,6 +104,11 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_DATABASE_ROWS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_DATABASE_QUERY_RE, methods: new Set(["POST"]) },
   { pattern: ORG_PAGE_VALUES_RE, methods: new Set(["PATCH"]) },
+  { pattern: ORG_PAGE_RELATIONS_RE, methods: new Set(["GET", "PUT", "POST"]) },
+  { pattern: ORG_FORMULA_CHECK_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_DATABASE_AGGREGATE_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_FORM_LINK_RE, methods: new Set(["PUT", "DELETE"]) },
+  { pattern: ORG_FORM_SUBMISSIONS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MY_TASKS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SEARCH_RE, methods: new Set(["GET"]) },
   { pattern: ORG_PAGE_BACKLINKS_RE, methods: new Set(["GET"]) },
@@ -104,6 +128,13 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_FAVORITES_RE, methods: new Set(["GET"]) },
   { pattern: ORG_FAVORITE_ID_RE, methods: new Set(["PUT", "DELETE"]) },
   { pattern: ORG_RECENTS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_EXPORT_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_IMPORTS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_IMPORT_ID_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_IMPORT_CANCEL_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_PAGE_TEMPLATE_RE, methods: new Set(["PUT", "DELETE"]) },
+  { pattern: ORG_TEMPLATES_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_TEMPLATE_USE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_AGENT_CONNECTIONS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_AGENT_CONNECTION_ID_RE, methods: new Set(["DELETE"]) },
 ];
@@ -145,7 +176,15 @@ export function isPageDocSave(pathname: string, method: string): boolean {
  * store (a streamed binary body is not replayable).
  */
 export function isPageFileUpload(pathname: string, method: string): boolean {
-  return method === "POST" && ORG_PAGE_FILES_RE.test(pathname);
+  return (method === "POST" && ORG_PAGE_FILES_RE.test(pathname)) || isImportUpload(pathname, method);
+}
+
+/**
+ * KR-4: starting an import uploads its zip: `POST …/imports`. Streamed and
+ * counted like a file upload (the `files` family), never replayed.
+ */
+export function isImportUpload(pathname: string, method: string): boolean {
+  return method === "POST" && ORG_IMPORTS_RE.test(pathname);
 }
 
 /**

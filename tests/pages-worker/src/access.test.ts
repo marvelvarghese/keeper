@@ -158,6 +158,7 @@ describe("every page route goes through the access function", () => {
     const comment = await world.call("POST", `/pages/${secret}/comments`, { body: { blockId, body: "hm" } });
     const commentId = comment.body.data.comment.id as string;
     const versions = (await world.call("GET", `/pages/${secret}/versions`)).body.data.versions as Array<{ id: string }>;
+    expect((await world.call("PUT", `/pages/${secret}/template`)).status).toBe(200);
     restrictToOwner(secret);
 
     const prop = database.properties[0].id as string;
@@ -176,22 +177,34 @@ describe("every page route goes through the access function", () => {
       PAGE_GRANT: [["DELETE", `/pages/${secret}/grants/grt_00000000000000000000000000000001`]],
       PAGE_RESTRICTION: [["PUT", `/pages/${secret}/restriction`], ["DELETE", `/pages/${secret}/restriction`]],
       PAGE_RECLAIM: [["POST", `/pages/${secret}/access/reclaim`]],
+      PAGE_EXPORT: [["GET", `/pages/${secret}/export?format=markdown&subtree=1`]],
       PAGE_VERSIONS: [["GET", `/pages/${secret}/versions`]],
       PAGE_VERSION: [["GET", `/pages/${secret}/versions/${versions[0]?.id ?? "ver_00000000000000000000000000000000"}`]],
       PAGE_VERSION_RESTORE: [["POST", `/pages/${secret}/versions/${versions[0]?.id ?? "ver_00000000000000000000000000000000"}/restore`]],
       PAGE_COMMENTS: [["GET", `/pages/${secret}/comments`], ["POST", `/pages/${secret}/comments`, { blockId, body: "x" }]],
       PAGE_COMMENT: [["PATCH", `/pages/${secret}/comments/${commentId}`, { resolved: true }], ["DELETE", `/pages/${secret}/comments/${commentId}`]],
       PAGE_VALUES: [["PATCH", `/pages/${row}/values`, {}]],
+      PAGE_RELATIONS: [
+        ["GET", `/pages/${row}/relations/prop_00000000000000000000000000000000`],
+        ["PUT", `/pages/${row}/relations/prop_00000000000000000000000000000000`, { targetRowIds: [] }],
+        ["POST", `/pages/${row}/relations/prop_00000000000000000000000000000000`, { add: [row] }],
+      ],
       PAGE_FILES: [["POST", `/pages/${secret}/files`]],
       PAGE_BACKLINKS: [["GET", `/pages/${secret}/backlinks`]],
       FAVORITE: [["PUT", `/favorites/${secret}`], ["DELETE", `/favorites/${secret}`]],
+      // KR-7: marking needs edit on the page, a use read on the template.
+      PAGE_TEMPLATE: [["PUT", `/pages/${secret}/template`], ["DELETE", `/pages/${secret}/template`]],
+      TEMPLATE_USE: [["POST", `/templates/${secret}/use`, {}]],
       DATABASE: [["GET", `/databases/${dbId}`]],
       DATABASE_PROPERTIES: [["GET", `/databases/${dbId}/properties`], ["POST", `/databases/${dbId}/properties`, { name: "X", type: "text" }]],
       DATABASE_PROPERTY: [["PATCH", `/databases/${dbId}/properties/${prop}`, { name: "Y" }], ["DELETE", `/databases/${dbId}/properties/${prop}`]],
       DATABASE_VIEWS: [["GET", `/databases/${dbId}/views`], ["POST", `/databases/${dbId}/views`, { name: "V", type: "table" }]],
       DATABASE_VIEW: [["PATCH", `/databases/${dbId}/views/${view}`, { name: "W" }], ["DELETE", `/databases/${dbId}/views/${view}`]],
+      FORM_LINK: [["PUT", `/databases/${dbId}/views/${view}/form-link`], ["DELETE", `/databases/${dbId}/views/${view}/form-link`]],
+      FORM_SUBMISSIONS: [["POST", `/databases/${dbId}/views/${view}/submissions`, { answers: {} }]],
       DATABASE_ROWS: [["POST", `/databases/${dbId}/rows`, { title: "x" }]],
       DATABASE_QUERY: [["POST", `/databases/${dbId}/query`, {}]],
+      DATABASE_AGGREGATE: [["POST", `/databases/${dbId}/aggregate`, { aggregate: { fn: "count" } }]],
     };
 
     // The table covers every page route of the router, method for method.

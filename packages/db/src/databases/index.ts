@@ -12,6 +12,8 @@ import type { PagesResult } from "../pages/types.js";
 import { typedColumns } from "./values.js";
 
 export { checkValue, typedColumns, type TypedColumns, type ValueCheck } from "./values.js";
+export * as relations from "./relations.js";
+export type { Relation, RelationSide, LinkChange, LinkedRow } from "./relations.js";
 
 type Row = Record<string, unknown>;
 
@@ -170,7 +172,7 @@ const messageOf = (err: unknown) => (err instanceof Error ? err.message : String
 const PROPERTY_COLUMNS = "id, org_id, database_id, name, type, config, position, created_at, updated_at";
 const VIEW_COLUMNS = PROPERTY_COLUMNS;
 
-function insertPropertyStatement(orgId: string, databaseId: string, p: NewProperty, at: string): SqlStatement {
+export function insertPropertyStatement(orgId: string, databaseId: string, p: NewProperty, at: string): SqlStatement {
   return {
     text: `INSERT INTO kp_db_properties (id, org_id, database_id, name, type, config, position, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)`,
