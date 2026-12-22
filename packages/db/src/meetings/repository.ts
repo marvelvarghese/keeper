@@ -34,7 +34,7 @@ import type {
   MeetingsResult,
   MeetingTimeCursor,
 } from "./types.js";
-import { createTranscriptRepository } from "./transcripts.js";
+import { createTranscriptRepository, TRANSCRIPT_DAYS } from "./transcripts.js";
 
 type Row = Record<string, unknown>;
 
@@ -43,12 +43,17 @@ type Row = Record<string, unknown>;
 // context's table in the same database; it is read here, never written.
 const MEETING_SELECT = `SELECT m.*, p.title AS page_title, p.trashed_at AS page_trashed_at,
   (SELECT MAX(r.updated_at) FROM kg_enhance_runs r
-    WHERE r.org_id = m.org_id AND r.meeting_id = m.id AND r.state = 'succeeded') AS notes_at
+    WHERE r.org_id = m.org_id AND r.meeting_id = m.id AND r.state = 'succeeded') AS notes_at,
+  ${TRANSCRIPT_DAYS} AS transcript_days
   FROM kg_meetings m
   JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id`;
 
 function date(value: unknown): Date | null {
   return value ? new Date(String(value)) : null;
+}
+
+function days(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value);
 }
 
 function text(value: unknown): string | null {
@@ -70,6 +75,7 @@ function mapMeeting(row: Row): Meeting {
     createdBy: String(row.created_by),
     recordedBy: text(row.recorded_by),
     transcriptDeletedAt: date(row.transcript_deleted_at),
+    transcriptDays: days(row.transcript_days),
     calendarEvent: parseCalendarEvent(row.calendar_event),
     calendarEventKey: text(row.calendar_event_key),
     notesAt: date(row.notes_at),
@@ -79,13 +85,14 @@ function mapMeeting(row: Row): Meeting {
 }
 
 function mapMemberPrefs(row: Row | undefined): MemberPrefs {
-  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, autoEnhance: true, updatedAt: null };
+  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, autoEnhance: true, transcriptDays: null, updatedAt: null };
   return {
     autoRecord: row.auto_record === "accepted" ? "accepted" : "off",
     defaultTemplateId: text(row.default_template_id),
     dayBrief: Number(row.day_brief ?? 1) === 1,
     language: text(row.language),
     autoEnhance: Number(row.auto_enhance ?? 1) === 1,
+    transcriptDays: days(row.transcript_days),
     updatedAt: date(row.updated_at),
   };
 }
@@ -339,7 +346,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async getMemberPrefs(orgId, userId): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const result = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         return { ok: true, value: mapMemberPrefs(result.rows[0]) };
@@ -351,7 +358,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async putMemberPrefs(orgId, userId, patch, at): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const current = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         const before = mapMemberPrefs(current.rows[0]);
@@ -361,18 +368,20 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           dayBrief: patch.dayBrief ?? before.dayBrief,
           language: patch.language !== undefined ? patch.language : before.language,
           autoEnhance: patch.autoEnhance ?? before.autoEnhance,
+          transcriptDays: patch.transcriptDays !== undefined ? patch.transcriptDays : before.transcriptDays,
         };
         await executor.execute(
-          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, language, auto_enhance, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT (org_id, user_id) DO UPDATE SET
              auto_record = excluded.auto_record,
              default_template_id = excluded.default_template_id,
              day_brief = excluded.day_brief,
              language = excluded.language,
              auto_enhance = excluded.auto_enhance,
+             transcript_days = excluded.transcript_days,
              updated_at = excluded.updated_at`,
-          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, next.language, next.autoEnhance ? 1 : 0, at.toISOString()],
+          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, next.language, next.autoEnhance ? 1 : 0, next.transcriptDays, at.toISOString()],
         );
         return { ok: true, value: { ...next, updatedAt: at } };
       } catch {

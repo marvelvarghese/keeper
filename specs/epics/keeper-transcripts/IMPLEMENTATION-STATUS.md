@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KV1 — who spoke, in which language | KV-1 and KV-2 shipped (KV-2's desktop half is its own pull request); KV-3 shipped | #187, #190, #191, #192 |
-| KV2 — a transcript you can use | KV-4 shipped; KV-5 in review | #193 |
+| KV2 — a transcript you can use | KV-4 and KV-5 shipped (KV-5 dormant without the LLM key); KV-6 in review | #193, #194 |
 | KV3 — speakers by name, and transcripts from elsewhere | KV-8 may be built: see the probe | |
 
 ## KV-1: what Nova-3 accepts (probed on stage, 2026-12-22)
@@ -46,6 +46,14 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   and with it detected. The limits hold. The settings and the transcript
   panel were looked at in a browser. Not tried: the language menu of one
   meeting in the browser (its request was).
+- **KV-4 (2026-12-22).** Through the API and in a browser: "Them" named
+  Priya for the whole meeting, the copied text carries it, search counts and
+  steps through its matches, a delete empties the transcript for good, a
+  second one keeps the first time, and a meeting still recording answers 409.
+  Not tried: Enhance, Ask and MCP with a named speaker (tests only), and a
+  transcript of more than 500 lines in the browser.
+- **KV-5: not verified.** `MEETINGS_LLM_API_KEY` is not set on stage, so no
+  notes can be written there, automatic or not.
 
 ## Departures from the design
 

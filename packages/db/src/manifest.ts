@@ -525,5 +525,14 @@ export const manifest: MigrationManifest = {
       description:
         "Names for a transcript's speakers (kg_meeting_speakers) and when a transcript was deleted (kg_meetings.transcript_deleted_at) (keeper-transcripts KV-4)",
     },
+    {
+      id: "610_meetings_retention",
+      context: "meetings",
+      path: "610_meetings_retention/up.sql",
+      checksum:
+        "0c4a6f466eb0d80c22115c6304c0cd70c2757a722ba9dcc62ba37d0a97509876",
+      description:
+        "How many days a workspace keeps its transcripts (kg_workspace_prefs) (keeper-transcripts KV-6)",
+    },
   ],
 };
