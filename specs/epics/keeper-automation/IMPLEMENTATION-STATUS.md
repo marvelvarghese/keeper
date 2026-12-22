@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KU1 — the public API and webhooks | Built | #171, #173, #176 |
-| KU2 — database automations | KU-4 built; KU-5 next | [KU-4](https://github.com/marvelvarghese/keeper/pull/178) |
+| KU2 — database automations | Built | [KU-4](https://github.com/marvelvarghese/keeper/pull/178) |
 | KU3 — integrations and the web clipper | | |
 
 ## Departures from the design
@@ -147,6 +147,13 @@ connection releases its installation. The App
 - **KU-4, a lost wake is made up for daily.** The scheduler is woken after the
   write; if that never reaches it, the run waits for the next wake in the
   workspace, or for the daily cron.
+- **KU-5, the filter builder is a component of its own**
+  (`components/databases/filter-builder.tsx`): the view bar and an automation's
+  conditions share it. A condition on a deleted property is shown, with Remove;
+  before, it was hidden and could not be got rid of.
+- **KU-5, saving what an automation does makes you the one it runs as.** The
+  dialog says so ("Runs as you") before you save.
+- **KU-5, the button is not there for guests**, who the routes refuse.
 
 ## Pending checks (need a signed-in browser or a real key)
 
@@ -158,6 +165,10 @@ connection releases its installation. The App
   Turn off, Rotate secret and Delete.
 - KU-4 on stage: an automation "Status becomes Done → notify Assignee" fires
   within seconds of the edit, and its email arrives.
+- KU-5 on stage: in the view bar's ⚡, build "When Status becomes Done, set
+  Completed on to today and notify Assignee", change a row, and see the date,
+  the inbox item and the run in the log. Seen so far only in a browser against
+  a made-up API, at desktop width and at 375px, by keyboard as well.
 
 ## Found on the way, not fixed here
 
