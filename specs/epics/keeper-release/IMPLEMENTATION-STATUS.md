@@ -73,3 +73,11 @@ the code departed from `design.md`.
   when it lands. Marking also goes straight to the server.
 - **KR-7: events.** Besides `template.used`, marking and unmarking append
   `template.marked` and `template.unmarked` (only when something changed).
+- **KR-7: a copy takes its new parent's access.** A template's restrictions
+  and grants are not copied, so someone who can view a restricted template
+  can make a copy that its new parent's audience reads (as Notion does).
+  Use needs view on the template and edit where the copy goes.
+- **KR-7: limits per use.** At most 200 pages, 100 files and 500 MB of
+  files (413 `template_too_large`, nothing kept). A 200-page use is not yet
+  measured against the Worker's per-request limits on stage; moving the copy
+  into a job like imports is the fallback if it is too slow.

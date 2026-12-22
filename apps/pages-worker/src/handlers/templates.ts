@@ -17,7 +17,7 @@
 
 import { COMPUTED_PROPERTY_TYPES, DERIVED_PROPERTY_TYPES, type PropertyFilterGroup, type PropertyValue, type ViewConfig } from "@saas/contracts/databases";
 import { FILE_URL_PREFIX, type PageBlockInput } from "@saas/contracts/pages";
-import { TEMPLATE_ERROR_CODES, TEMPLATE_PAGES_MAX, TEMPLATE_TITLE_MAX, type PublicTemplate } from "@saas/contracts/templates";
+import { TEMPLATE_ERROR_CODES, TEMPLATE_FILE_BYTES_MAX, TEMPLATE_FILES_MAX, TEMPLATE_PAGES_MAX, TEMPLATE_TITLE_MAX, type PublicTemplate } from "@saas/contracts/templates";
 import { executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
 import { createDatabasesRepository, relations, type DbProperty, type DbView, type NewProperty, type NewView, type ValueWrite } from "@saas/db/databases";
 import { createEventsRepository } from "@saas/db/events";
@@ -365,9 +365,15 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
         const seeded = await ensureSeeded(executor, { orgId, pageId: id, actor: writer }, { repo });
         if (!seeded.ok && seeded.error === "internal") throw new Error("seed");
       }
-    } catch {
+    } catch (err) {
       // Half a copy is no copy: the top page goes to the trash, with what was made under it.
       if (topMade) await repo.trashPage(orgId, topId, new Date()).catch(() => null);
+      if (err instanceof TooManyFiles) {
+        return errorResponse(TEMPLATE_ERROR_CODES.TEMPLATE_TOO_LARGE, err.message, 413, requestId, {
+          maxFiles: TEMPLATE_FILES_MAX,
+          maxBytes: TEMPLATE_FILE_BYTES_MAX,
+        });
+      }
       return unavailable(requestId);
     }
 
@@ -651,6 +657,8 @@ function walkStrings(value: unknown, visit: (s: string) => void): void {
   else if (value && typeof value === "object") for (const item of Object.values(value)) walkStrings(item, visit);
 }
 
+class TooManyFiles extends Error {}
+
 /**
  * Copies each file a copied page shows: the R2 object under a new key and its
  * kp_files row, owned by the copy of the page that owns it (or the first copy
@@ -672,10 +680,30 @@ async function copyFiles(
   for (const fileId of refs.keys()) found.set(fileId, await repo.getFile(ctx.orgId, fileId as Uuid));
   const owners = [...found.values()].flatMap((f) => (f.ok && !keptIds.has(f.value.pageId) ? [f.value.pageId] : []));
   const levels = owners.length > 0 ? await resolveAccess(bindings, ctx.actor, ctx.orgId, owners, ctx.requestId) : new Map();
-  for (const [fileId, pages] of refs) {
+  // Which files the caller may copy: on a copied page, or on a page they can
+  // open — and, for an agent confined to a root, inside it, as the files
+  // route would require before handing it over.
+  const eligible: string[] = [];
+  let bytes = 0;
+  for (const fileId of refs.keys()) {
     const file = found.get(fileId)!;
     if (!file.ok || file.value.deletedAt) continue;
-    if (!keptIds.has(file.value.pageId) && !atLeast(levels.get(file.value.pageId) ?? "none", "view")) continue;
+    if (!keptIds.has(file.value.pageId)) {
+      if (!atLeast(levels.get(file.value.pageId) ?? "none", "view")) continue;
+      if (ctx.actor.agent?.rootPageId && !(await isPageAllowedForAgent(repo, ctx.orgId, ctx.actor, file.value.pageId as Uuid))) continue;
+    }
+    eligible.push(fileId);
+    bytes += file.value.size;
+  }
+  if (eligible.length > TEMPLATE_FILES_MAX || bytes > TEMPLATE_FILE_BYTES_MAX) {
+    throw new TooManyFiles(
+      `A template can bring at most ${TEMPLATE_FILES_MAX} files and ${TEMPLATE_FILE_BYTES_MAX / (1024 * 1024)} MB of them`,
+    );
+  }
+  for (const fileId of eligible) {
+    const pages = refs.get(fileId)!;
+    const file = found.get(fileId)!;
+    if (!file.ok) continue;
     const object = await store.get(file.value.r2Key);
     if (!object) continue;
     const id = crypto.randomUUID() as Uuid;

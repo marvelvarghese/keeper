@@ -326,3 +326,37 @@ describe("using a template", () => {
     expect(world.database.count("kp_pages")).toBe(before);
   });
 });
+
+describe("template review (KR-7)", () => {
+  it("does not let an agent confined to a root copy in a file from outside it", async () => {
+    const outside = await createPage("Outside");
+    const secret = await upload(outside, "png secret");
+    const root = await createPage("Agent root");
+    const tpl = await createPage("Template", root);
+    await append(tpl, [{ type: "image", props: { url: `keeper://file/${secret}`, name: "pic.png" } }]);
+    const conn = (await world.call("POST", "/agent-connections", { body: { name: "Bot", access: "write", rootPageId: root } })).body.data.connection.id as string;
+    const headers = { "x-agent-connection-id": conn };
+    expect((await world.call("PUT", `/pages/${tpl}/template`, { headers })).status).toBeLessThan(300);
+    const used = await world.call("POST", `/templates/${tpl}/use`, { headers, body: { parentId: root } });
+    expect(used.status).toBe(201);
+    // The copy still names the outside file; no copy of it was made for the agent's tree.
+    expect(world.database.count("kp_files")).toBe(1);
+    const copy = used.body.data.page.id as string;
+    expect(JSON.stringify(await content(copy))).toContain(secret);
+  });
+
+  it("refuses a template that would copy more than 100 files, and keeps nothing", async () => {
+    const tpl = await createPage("Gallery");
+    const blocks = [];
+    for (let i = 0; i < 101; i++) blocks.push({ type: "image", props: { url: `keeper://file/${await upload(tpl, `png ${i}`)}`, name: "pic.png" } });
+    await append(tpl, blocks);
+    expect((await world.call("PUT", `/pages/${tpl}/template`)).status).toBeLessThan(300);
+    const pagesBefore = world.database.count("kp_pages", "trashed_at IS NULL");
+    const filesBefore = world.database.count("kp_files");
+    const used = await world.call("POST", `/templates/${tpl}/use`, { body: {} });
+    expect(used.status).toBe(413);
+    expect(used.body.error?.code).toBe("template_too_large");
+    expect(world.database.count("kp_pages", "trashed_at IS NULL")).toBe(pagesBefore);
+    expect(world.database.count("kp_files")).toBe(filesBefore);
+  });
+});

@@ -7,6 +7,10 @@ import type { PublicPage } from "./pages.js";
 /** A use copies at most this many pages (the template, its sub-pages, database rows); more answers 413. */
 export const TEMPLATE_PAGES_MAX = 200;
 
+/** Files one use may copy, and their bytes together; past either, 413 and nothing is kept. */
+export const TEMPLATE_FILES_MAX = 100;
+export const TEMPLATE_FILE_BYTES_MAX = 500 * 1024 * 1024;
+
 /** Longest `title` a use may give the top copy. */
 export const TEMPLATE_TITLE_MAX = 500;
 
