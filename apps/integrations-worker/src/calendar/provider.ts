@@ -18,17 +18,28 @@ export interface CalendarTokens {
   expiresAt: Date;
   /** Null when the answer carries none (Google's refresh); Microsoft sends a new one each time. */
   refreshToken: string | null;
-  scopes: string[];
+  /** Null when the answer names none, which is not the same as granting none. */
+  scopes: string[] | null;
 }
 
 export type CalendarTokenResult =
   | { ok: true; tokens: CalendarTokens }
   /** `revoked`: the grant is gone, the member must connect again. */
-  | { ok: false; reason: "revoked" | "failed" };
+  | {
+      ok: false;
+      reason: "revoked" | "failed";
+      /** The OAuth error code, for the operator's log: never the provider's own words. */
+      error: string;
+    };
 
 export type CalendarEventsResult =
-  | { ok: true; events: CalendarEvent[] }
-  | { ok: false; reason: "unauthorized" | "failed" };
+  /** `partial`: the provider had more than Keeper read. */
+  | { ok: true; events: CalendarEvent[]; partial?: boolean }
+  /** `unauthorized`: a new token may do; `forbidden`: only the member connecting again may. */
+  | { ok: false; reason: "unauthorized" | "forbidden" | "failed" };
+
+/** `unreadable`: the account has no calendar Keeper can read, now or later. */
+export type CalendarAddressResult = { ok: true; address: string | null } | { ok: false; reason: "unreadable" };
 
 export interface CalendarProvider {
   id: CalendarProviderId;
@@ -38,13 +49,11 @@ export interface CalendarProvider {
   exchangeCode(fetchImpl: FetchLike, code: string, codeVerifier: string, now: Date): Promise<CalendarTokenResult>;
   refresh(fetchImpl: FetchLike, refreshToken: string, now: Date): Promise<CalendarTokenResult>;
   /** Whether a grant's scopes let Keeper read events. */
-  canReadEvents(scopes: string[]): boolean;
-  /** The connected calendar's own address; null when it cannot be read. */
-  accountAddress(fetchImpl: FetchLike, accessToken: string, now: Date): Promise<string | null>;
+  canReadEvents(scopes: string[] | null): boolean;
+  /** The connected calendar's own address; null when it could not be read this time. */
+  accountAddress(fetchImpl: FetchLike, accessToken: string, now: Date): Promise<CalendarAddressResult>;
   /** Events that overlap [from, to), soonest first. */
   listEvents(fetchImpl: FetchLike, accessToken: string, from: Date, to: Date, accountAddress: string | null): Promise<CalendarEventsResult>;
-  /** Best effort; absent where the provider has no endpoint to revoke one app's grant. */
-  revoke?(fetchImpl: FetchLike, refreshToken: string): Promise<boolean>;
 }
 
 /** One request to an OAuth 2.0 token endpoint; `goneErrors` are the errors that end the grant. */
@@ -63,7 +72,7 @@ export async function tokenRequest(
       body: new URLSearchParams(body).toString(),
     });
   } catch {
-    return { ok: false, reason: "failed" };
+    return { ok: false, reason: "failed", error: "unreachable" };
   }
   let json: Record<string, unknown> = {};
   try {
@@ -72,10 +81,12 @@ export async function tokenRequest(
     // fall through with no fields
   }
   if (!res.ok) {
-    return { ok: false, reason: typeof json.error === "string" && goneErrors.includes(json.error) ? "revoked" : "failed" };
+    // A code is a short word; anything else is not repeated into a log.
+    const error = typeof json.error === "string" && /^[a-z_]{1,64}$/.test(json.error) ? json.error : "unknown";
+    return { ok: false, reason: goneErrors.includes(error) ? "revoked" : "failed", error };
   }
   const accessToken = typeof json.access_token === "string" ? json.access_token : null;
-  if (!accessToken) return { ok: false, reason: "failed" };
+  if (!accessToken) return { ok: false, reason: "failed", error: "no_access_token" };
   const expiresIn = typeof json.expires_in === "number" && json.expires_in > 0 ? json.expires_in : 3600;
   return {
     ok: true,
@@ -84,7 +95,7 @@ export async function tokenRequest(
       // A minute early, so a token is never used in its last seconds.
       expiresAt: new Date(now.getTime() + (expiresIn - 60) * 1000),
       refreshToken: typeof json.refresh_token === "string" && json.refresh_token ? json.refresh_token : null,
-      scopes: typeof json.scope === "string" ? json.scope.split(/\s+/).filter(Boolean) : [],
+      scopes: typeof json.scope === "string" ? json.scope.split(/\s+/).filter(Boolean) : null,
     },
   };
 }

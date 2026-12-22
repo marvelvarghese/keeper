@@ -7,7 +7,7 @@ import type { CalendarEvent } from "@saas/contracts/calendar";
 import { useFrame } from "@/components/app/frame-context";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { attendeeSummary, CALENDAR_NAMES } from "@/lib/calendar";
+import { attendeeSummary, CALENDAR_NAMES, problemMessage } from "@/lib/calendar";
 import { cn } from "@/lib/cn";
 import {
   DAY_END_HOUR,
@@ -97,7 +97,7 @@ export function MeetingsScreen() {
   const now_ = nowPct(now);
   const loading = meetings.isLoading || (active && events.isLoading);
   const available = accounts.data?.available ?? [];
-  const reconnect = (events.data?.problems ?? []).filter((p) => p.reason === "reconnect").map((p) => p.provider);
+  const problems = events.data?.problems ?? [];
 
   return (
     <div className="flex min-h-full flex-col lg:flex-row">
@@ -136,13 +136,15 @@ export function MeetingsScreen() {
               </Button>
             ))}
           </span>
-        ) : reconnect.length > 0 ? (
-          reconnect.map((p) => (
-            <span key={p} className="ml-auto flex items-center gap-2 text-sm">
-              Keeper can&apos;t read {CALENDAR_NAMES[p]} any more.
-              <Button size="sm" variant="secondary" loading={connecting} onClick={() => void connect(p)}>
-                Reconnect
-              </Button>
+        ) : problems.length > 0 ? (
+          problems.map((p) => (
+            <span key={p.provider} className="ml-auto flex items-center gap-2 text-sm">
+              {problemMessage(p)}
+              {p.reason === "reconnect" ? (
+                <Button size="sm" variant="secondary" loading={connecting} onClick={() => void connect(p.provider)}>
+                  Reconnect
+                </Button>
+              ) : null}
             </span>
           ))
         ) : null}

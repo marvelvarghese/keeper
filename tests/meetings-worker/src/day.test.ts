@@ -1,5 +1,6 @@
 import type { DayResponse, PublicMeeting } from "@saas/contracts/meetings";
 import {
+  briefUserMessage,
   describeChanges,
   hashInputs,
   linkSentence,
@@ -40,12 +41,23 @@ describe("composing the day", () => {
     ]);
   });
 
+  it("does not call a calendar it could not read an empty one", () => {
+    const unread = inputs({ events: [], next: null, calendarUnread: true });
+    expect(templateBrief(unread, now, 0)[0]).toBe("Keeper can't read all of your calendar right now.");
+    expect(briefUserMessage(unread, now, 0)).toContain("could not be read");
+    expect(briefUserMessage(inputs(), now, 0)).not.toContain("could not be read");
+    // Events that went with it were not taken off the calendar, nor are they new when it is back.
+    expect(describeChanges(inputs(), unread, 0)).toEqual(["Brought up to date."]);
+    expect(describeChanges(unread, inputs(), 0)).toEqual(["Brought up to date."]);
+  });
+
   it("hashes what the brief is written from, not the order it came in", async () => {
     const a = await hashInputs(inputs());
     const reordered = inputs();
     reordered.events.reverse();
     expect(await hashInputs(reordered)).toBe(a);
     expect(await hashInputs(inputs({ todos: [] }))).not.toBe(a);
+    expect(await hashInputs(inputs({ calendarUnread: true }))).not.toBe(a);
   });
 
   it("says what changed in plain words", () => {
@@ -128,6 +140,14 @@ describe("POST /day", () => {
     const after = changed.body.data as DayResponse;
     expect(after.changes.map((c) => c.text)[0]).toBe("New to-do: Reply to Sam.");
     expect(after.brief?.sentences.flat().map((p) => p.text).join("")).toContain("Reply to Sam");
+  });
+
+  it("takes the app's word that a calendar could not be read", async () => {
+    const res = await world.call("POST", "/day", { body: { ...body([]), calendarUnread: true } });
+    const text = (res.body.data as DayResponse).brief!.sentences.flat().map((p) => p.text).join(" ");
+    expect(text).toContain("can't read all of your calendar");
+    expect(text).not.toContain("No meetings");
+    expect((await world.call("POST", "/day", { body: { ...body([]), calendarUnread: "yes" } })).status).toBe(422);
   });
 
   it("finds what the next meeting decided last time, and yesterday's meetings", async () => {

@@ -22,6 +22,7 @@ import {
   tokenRequest,
   videoHostLink,
   videoLinkIn,
+  type CalendarAddressResult,
   type CalendarEventsResult,
   type CalendarProvider,
   type FetchLike,
@@ -35,8 +36,9 @@ const GRAPH = "https://graph.microsoft.com/v1.0";
 
 const REQUESTED_SCOPE = `offline_access ${MICROSOFT_CALENDAR_SCOPE}`;
 
-/** The most events one window answers, as for Google. */
 export const MICROSOFT_EVENTS_PAGE_SIZE = 100;
+/** Graph may answer short pages, and cancelled events count in them: read a few. */
+export const MICROSOFT_EVENTS_MAX_PAGES = 3;
 
 const EVENT_FIELDS = [
   "id",
@@ -78,8 +80,12 @@ export function buildMicrosoftAuthorizeUrl(
   return url.toString();
 }
 
-/** Microsoft names a Graph scope with or without its resource, in any case. */
-export function grantsCalendarsRead(scopes: string[]): boolean {
+/**
+ * Microsoft names a Graph scope with or without its resource, in any case, and
+ * may name none at all when it granted what was asked for.
+ */
+export function grantsCalendarsRead(scopes: string[] | null): boolean {
+  if (scopes === null) return true;
   return scopes.some((s) => s.toLowerCase().replace(/^https:\/\/graph\.microsoft\.com\//, "") === "calendars.read");
 }
 
@@ -205,6 +211,29 @@ export function mapMicrosoftEvent(e: GraphEvent, accountAddress: string | null):
   };
 }
 
+/** The 403s a new consent or sign-in can settle; a missing mailbox or licence is not one. */
+const CONSENT_ERRORS = ["ErrorAccessDenied", "AccessDenied", "Authorization_RequestDenied"];
+
+async function refusal(res: Response): Promise<"unauthorized" | "forbidden" | "failed"> {
+  if (res.status === 401) return "unauthorized";
+  if (res.status !== 403) return "failed";
+  if ((res.headers.get("www-authenticate") ?? "").includes("insufficient_claims")) return "forbidden";
+  const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+  return CONSENT_ERRORS.includes(body?.error?.code ?? "") ? "forbidden" : "failed";
+}
+
+/** The next page, if it is Graph's own calendar view: the member's token goes with it. */
+function nextPage(link: unknown): string | null {
+  if (typeof link !== "string") return null;
+  try {
+    const url = new URL(link);
+    const own = url.origin === "https://graph.microsoft.com" && url.pathname.startsWith("/v1.0/") && !url.username && !url.password;
+    return own ? link : null;
+  } catch {
+    return null;
+  }
+}
+
 async function listMicrosoftEvents(
   fetchImpl: FetchLike,
   accessToken: string,
@@ -218,44 +247,47 @@ async function listMicrosoftEvents(
   url.searchParams.set("$orderby", "start/dateTime");
   url.searchParams.set("$top", String(MICROSOFT_EVENTS_PAGE_SIZE));
   url.searchParams.set("$select", EVENT_FIELDS);
-  let res: Response;
+  const events: CalendarEvent[] = [];
+  let page: string | null = url.toString();
+  let more = false;
   try {
-    res = await fetchImpl(url.toString(), {
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        accept: "application/json",
-        // Immutable ids: a meeting remembers its event by id.
-        prefer: 'outlook.timezone="UTC", outlook.body-content-type="text", IdType="ImmutableId"',
-      },
-    });
+    for (let n = 0; page && n < MICROSOFT_EVENTS_MAX_PAGES; n += 1) {
+      const res = await fetchImpl(page, {
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          accept: "application/json",
+          // Immutable ids: a meeting remembers its event by id.
+          prefer: 'outlook.timezone="UTC", outlook.body-content-type="text", IdType="ImmutableId"',
+        },
+      });
+      if (!res.ok) return { ok: false, reason: await refusal(res) };
+      const json = (await res.json()) as { value?: GraphEvent[]; "@odata.nextLink"?: unknown };
+      for (const e of json.value ?? []) {
+        const event = mapMicrosoftEvent(e, accountAddress);
+        if (event) events.push(event);
+      }
+      more = Boolean(json["@odata.nextLink"]);
+      page = nextPage(json["@odata.nextLink"]);
+    }
   } catch {
     return { ok: false, reason: "failed" };
   }
-  // 403 is a permission or a tenant's policy here: throttling answers 429.
-  if (res.status === 401 || res.status === 403) return { ok: false, reason: "unauthorized" };
-  if (!res.ok) return { ok: false, reason: "failed" };
-  try {
-    const json = (await res.json()) as { value?: GraphEvent[] };
-    const events = (json.value ?? [])
-      .map((e) => mapMicrosoftEvent(e, accountAddress))
-      .filter((e): e is CalendarEvent => e !== null);
-    return { ok: true, events };
-  } catch {
-    return { ok: false, reason: "failed" };
-  }
+  return { ok: true, events, partial: more };
 }
 
 /** The calendar's owner: readable with Calendars.Read, unlike `/me`. */
-async function ownerAddress(fetchImpl: FetchLike, accessToken: string): Promise<string | null> {
+async function ownerAddress(fetchImpl: FetchLike, accessToken: string): Promise<CalendarAddressResult> {
   try {
     const res = await fetchImpl(`${GRAPH}/me/calendar?$select=owner`, {
       headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
     });
-    if (!res.ok) return null;
+    // No mailbox, no licence for one, or not one Graph reaches.
+    if (res.status === 403 || res.status === 404) return { ok: false, reason: "unreadable" };
+    if (!res.ok) return { ok: true, address: null };
     const json = (await res.json()) as { owner?: GraphAddress | null };
-    return json.owner?.address?.trim() || null;
+    return { ok: true, address: json.owner?.address?.trim() || null };
   } catch {
-    return null;
+    return { ok: true, address: null };
   }
 }
 

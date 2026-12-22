@@ -19,7 +19,8 @@ const DAY = `${BASE}/events?from=2026-12-16T00:00:00Z&to=2026-12-17T00:00:00Z`;
 
 interface MicrosoftFake {
   calls: { url: string; form: URLSearchParams; headers: Headers }[];
-  scope: string;
+  /** Null: the token answer names no scope. */
+  scope: string | null;
   refreshToken: boolean;
   /** An OAuth error for the refresh, or null to answer a new pair. */
   refreshError: string | null;
@@ -27,7 +28,13 @@ interface MicrosoftFake {
   duringRefresh: (() => void) | null;
   events: GraphEvent[];
   eventsStatus: number;
+  /** Graph's `error.code` beside a status that is not 200. */
+  eventsError: string | null;
+  /** Later pages, by the path and query of their `@odata.nextLink`. */
+  pages: Record<string, { value: GraphEvent[]; "@odata.nextLink"?: string }>;
+  nextLink: string | null;
   owner: string | null;
+  ownerStatus: number;
 }
 
 /** Google answers too, so both can be connected at once. */
@@ -41,7 +48,11 @@ function fakeMicrosoft(): MicrosoftFake {
     duringRefresh: null,
     events: [],
     eventsStatus: 200,
+    eventsError: null,
+    pages: {},
+    nextLink: null,
     owner: "ada@contoso.test",
+    ownerStatus: 200,
   };
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = String(input);
@@ -52,7 +63,7 @@ function fakeMicrosoft(): MicrosoftFake {
         return Response.json({
           access_token: "ms-access-0",
           expires_in: 3599,
-          scope: fake.scope,
+          ...(fake.scope === null ? {} : { scope: fake.scope }),
           ...(fake.refreshToken ? { refresh_token: "ms-refresh-0" } : {}),
         });
       }
@@ -66,12 +77,16 @@ function fakeMicrosoft(): MicrosoftFake {
         scope: fake.scope,
       });
     }
+    if (fake.pages[url]) return Response.json(fake.pages[url]);
     if (url.startsWith("https://graph.microsoft.com/v1.0/me/calendarView?")) {
-      if (fake.eventsStatus !== 200) return Response.json({ error: {} }, { status: fake.eventsStatus });
-      return Response.json({ value: fake.events });
+      if (fake.eventsStatus !== 200) {
+        return Response.json({ error: fake.eventsError ? { code: fake.eventsError } : {} }, { status: fake.eventsStatus });
+      }
+      return Response.json({ value: fake.events, ...(fake.nextLink ? { "@odata.nextLink": fake.nextLink } : {}) });
     }
     if (url.startsWith("https://graph.microsoft.com/v1.0/me/calendar?")) {
-      return fake.owner ? Response.json({ owner: { name: "Ada", address: fake.owner } }) : new Response("{}", { status: 404 });
+      if (fake.ownerStatus !== 200) return new Response("{}", { status: fake.ownerStatus });
+      return Response.json({ owner: { name: "Ada", address: fake.owner } });
     }
     if (url === "https://oauth2.googleapis.com/token") {
       return Response.json({
@@ -331,6 +346,118 @@ describe("KG-16 Microsoft 365", () => {
     ms.eventsStatus = 401;
     expect((await day()).problems).toEqual([{ provider: "microsoft", reason: "reconnect" }]);
     expect(refreshes()).toHaveLength(1);
+  });
+
+  // ── The review's findings ──
+
+  it("refuses an account with no calendar Keeper can read, and keeps nothing of it", async () => {
+    for (const status of [403, 404]) {
+      ms.ownerStatus = status;
+      const res = await complete(await start());
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("calendar_unreadable");
+      expect(db.prepare("SELECT COUNT(*) AS n FROM integrations_calendar_accounts").get()).toEqual({ n: 0 });
+    }
+    // A passing failure is no reason to refuse: the address is only for display.
+    ms.ownerStatus = 503;
+    await connect();
+    expect(row()).toMatchObject({ status: "active", account_email: null });
+    // A failed reconnect leaves the connection that works.
+    const before = row().refresh_token_ciphertext;
+    ms.ownerStatus = 404;
+    expect((await complete(await start())).status).toBe(422);
+    expect(row()).toMatchObject({ status: "active", refresh_token_ciphertext: before });
+  });
+
+  it("asks to reconnect on a 403 only where connecting again can help, and never refreshes for one", async () => {
+    await connect();
+    ms.eventsStatus = 403;
+    for (const [code, reason] of [
+      ["ErrorAccessDenied", "reconnect"],
+      ["MailboxNotEnabledForRESTAPI", "unavailable"],
+      [null, "unavailable"],
+    ] as const) {
+      ms.eventsError = code;
+      expect((await day()).problems).toEqual([{ provider: "microsoft", reason }]);
+    }
+    expect(refreshes()).toHaveLength(0);
+    expect(graph()).toHaveLength(3);
+  });
+
+  it("follows Graph's pages, with the same headers, and says when it stopped before the end", async () => {
+    await connect();
+    const page = (n: number) => `https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=${n}`;
+    ms.events = [];
+    ms.nextLink = page(2);
+    ms.pages[page(2)] = { value: [SYNC] };
+    expect(await day()).toMatchObject({ events: [{ key: "microsoft:AAkALgAA=" }], problems: [] });
+    const second = ms.calls.find((c) => c.url === page(2))!;
+    expect(second.headers.get("authorization")).toBe("Bearer ms-access-0");
+    expect(second.headers.get("prefer")).toContain('IdType="ImmutableId"');
+
+    ms.pages[page(2)] = { value: [SYNC], "@odata.nextLink": page(3) };
+    ms.pages[page(3)] = { value: [], "@odata.nextLink": page(4) };
+    const cut = await day();
+    expect(cut.events).toHaveLength(1);
+    expect(cut.problems).toEqual([{ provider: "microsoft", reason: "partial" }]);
+    expect(ms.calls.some((c) => c.url === page(4))).toBe(false);
+  });
+
+  it("never sends the member's token to a next page that is not Graph's calendar view", async () => {
+    await connect();
+    ms.events = [SYNC];
+    for (const link of [
+      "https://evil.example/v1.0/me/calendarView?x",
+      "https://graph.microsoft.com.evil.example/v1.0/me/calendarView?x",
+      "https://graph.microsoft.com@evil.example/v1.0/me/calendarView?x",
+      "http://graph.microsoft.com/v1.0/me/calendarView?x",
+      "nonsense",
+    ]) {
+      ms.nextLink = link;
+      const { events, problems } = await day();
+      expect(events).toHaveLength(1);
+      expect(problems).toEqual([{ provider: "microsoft", reason: "partial" }]);
+      expect(ms.calls.some((c) => c.url === link)).toBe(false);
+    }
+  });
+
+  it("takes a token answer that names no scope as the scopes asked for, and an empty one as a refusal", async () => {
+    ms.scope = null;
+    await connect();
+    ms.scope = "";
+    expect((await complete(await start("microsoft", BEN), "microsoft", BEN)).status).toBe(422);
+  });
+
+  it("accepts a long authorization code", async () => {
+    const state = await start();
+    const res = await call(e, "POST", `${BASE}/microsoft/complete`, ADA, "user", { code: "c".repeat(3500), state, codeVerifier: VERIFIER });
+    expect(res.status).toBe(200);
+  });
+
+  it("logs the provider and the OAuth error of a failed refresh, and nothing else", async () => {
+    await connect();
+    const logged: string[] = [];
+    const warn = console.warn;
+    console.warn = (line: string) => void logged.push(line);
+    try {
+      ms.refreshError = "invalid_client";
+      expire();
+      await day();
+      ms.refreshError = "AADSTS7000222: secret ms-refresh-0 expired";
+      await day();
+    } finally {
+      console.warn = warn;
+    }
+    expect(logged.map((l) => JSON.parse(l) as unknown)).toEqual([
+      { level: "warn", msg: "calendar.token.failed", provider: "microsoft", error: "invalid_client" },
+      { level: "warn", msg: "calendar.token.failed", provider: "microsoft", error: "unknown" },
+    ]);
+  });
+
+  it("a connected calendar whose provider is no longer set up is a problem, not an empty day", async () => {
+    await connect();
+    delete e.MICROSOFT_CALENDAR_CLIENT_SECRET;
+    expect((await day()).problems).toEqual([{ provider: "microsoft", reason: "unavailable" }]);
   });
 
   it("disconnecting deletes the tokens of that provider only, and only the member's own", async () => {

@@ -644,14 +644,26 @@ the code departed from `design.md`.
   holding only this permission ends its grant; the dialog says where the
   member can remove Keeper.
 - **Events.** Graph's calendar view of the default calendar, in UTC, with
-  immutable ids (a meeting remembers its event by id), at most 100 in a
-  window. Outlook leaves the organizer out of the attendees; Keeper adds them
+  immutable ids (a meeting remembers its event by id), at most three pages of
+  100 in a window. The member's token goes only to `graph.microsoft.com`. Outlook leaves the organizer out of the attendees; Keeper adds them
   as Google lists them. The member is found by the calendar owner's address,
   so one invited under another address counts as another person. A meeting
   that is in both calendars shows twice.
 - The Meetings page and first-run setup offer every provider that is set up;
   Reconnect names the one that needs it.
-- **Affects widened** to api-edge (the callback's allowlist), contracts and db.
+- **A calendar that cannot be read is not an empty day** (either provider):
+  Meetings and Home say which one failed, or that it has more events than were
+  read, and Home's brief no longer says there are no meetings. A failed token
+  request logs the provider and the OAuth error code, nothing more: an expired
+  client secret shows as `invalid_client`.
+- **Refused at connect:** a Microsoft account with no mailbox Graph can read
+  gets a message and nothing is stored.
+- **Disconnecting Google revokes the grant even when its client is no longer
+  configured.**
+- **Affects widened** to api-edge (the callback's allowlist), contracts, db
+  and meetings-worker's tests.
+- **Reviewed** by a fresh reviewer for OAuth and token handling: no critical
+  or high finding; all six it did report are fixed, each with a test.
 - **The owner must supply** (integrations-worker runbook, "Microsoft 365"):
   1. an Entra app registration per environment: any organization and personal
      accounts; the Web redirect

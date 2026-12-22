@@ -20,6 +20,7 @@ import {
   meetingTitleFor,
   readDismissed,
   refusalMessage,
+  problemMessage,
   requestRecordOnOpen,
   takeRecordOnOpen,
   todaysMeetings,
@@ -206,6 +207,12 @@ describe("KG-16 Microsoft 365 beside Google", () => {
     expect(disconnectNote("google")).not.toContain("Microsoft");
     expect(refusalMessage("microsoft")).toContain("administrator");
     expect(refusalMessage("google")).not.toContain("administrator");
+  });
+
+  it("tells a calendar that failed from one that needs reconnecting", () => {
+    expect(problemMessage({ provider: "microsoft", reason: "unavailable" })).toBe("Keeper can't read Microsoft 365 right now. It will try again.");
+    expect(problemMessage({ provider: "google", reason: "reconnect" })).toBe("Keeper can't read Google Calendar any more.");
+    expect(problemMessage({ provider: "microsoft", reason: "partial" })).toContain("more events");
   });
 
   it("lists both providers' events in one day, in start order", () => {

@@ -255,13 +255,12 @@ export function googleCalendar(client: OAuthClient): CalendarProvider {
     authorizeUrl: (state, codeChallenge) => buildGoogleAuthorizeUrl(client, state, codeChallenge),
     exchangeCode: (fetchImpl, code, codeVerifier, now) => exchangeGoogleCode(fetchImpl, client, code, codeVerifier, now),
     refresh: (fetchImpl, refreshToken, now) => refreshGoogleToken(fetchImpl, client, refreshToken, now),
-    canReadEvents: (scopes) => scopes.includes(GOOGLE_CALENDAR_SCOPE),
+    canReadEvents: (scopes) => scopes?.includes(GOOGLE_CALENDAR_SCOPE) ?? false,
     // The primary calendar's name is its address; one cheap read tells it.
     accountAddress: async (fetchImpl, accessToken, now) => {
       const probe = await listGoogleEvents(fetchImpl, accessToken, now, new Date(now.getTime() + 60_000), 1);
-      return probe.ok ? probe.calendarName : null;
+      return { ok: true, address: probe.ok ? probe.calendarName : null };
     },
     listEvents: (fetchImpl, accessToken, from, to) => listGoogleEvents(fetchImpl, accessToken, from, to),
-    revoke: revokeGoogleToken,
   };
 }

@@ -91,8 +91,9 @@ To turn it on for an environment, the owner:
    - API permissions, Microsoft Graph, **delegated**: `Calendars.Read` and
      `offline_access`, nothing else (the default `User.Read` can go);
    - Certificates & secrets: a new client secret. It expires (24 months at
-     most); once it has, every member sees their calendar as unavailable until
-     it is replaced.
+     most); once it has, Meetings and Home tell every member that Keeper
+     can't read Microsoft 365 right now, and this Worker logs
+     `calendar.token.failed` with `invalid_client`, until it is replaced.
 2. Puts the *Application (client) ID* in `MICROSOFT_CALENDAR_CLIENT_ID` in
    `wrangler.template.jsonc` (public, not a secret).
 3. Sets the secret's **value** (not its id) as the runtime secret

@@ -300,6 +300,15 @@ describe("KG-15 Google Calendar", () => {
     expect((await call(e, "GET", `${base}?from=2026-12-01T00:00:00Z&to=2026-12-15T00:00:00Z`)).status).toBe(422);
   });
 
+  it("revokes at Google on disconnect even when the client is no longer set up", async () => {
+    await connectAs(e);
+    delete e.GOOGLE_CALENDAR_CLIENT_SECRET;
+    delete e.INTEGRATIONS_STATE_SECRET;
+    await call(e, "DELETE", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/google`);
+    expect(google.calls.filter((c) => c.url.endsWith("/revoke")).map((c) => c.body)).toEqual(["token=refresh-1"]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM integrations_calendar_accounts").get()).toEqual({ n: 0 });
+  });
+
   it("does not revoke a Google grant that another connection still uses", async () => {
     await connectAs(e, ADA);
     await connectAs(e, BEN); // the fake answers the same account for both

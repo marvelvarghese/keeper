@@ -132,9 +132,10 @@ export interface ListCalendarEventsResponse {
   events: CalendarEvent[];
   /**
    * Connections that could not be read this time, e.g. the member revoked
-   * Keeper's access at the provider (`reconnect`) or the provider failed (`unavailable`).
+   * Keeper's access at the provider (`reconnect`) or the provider failed
+   * (`unavailable`), and those with more events than were read (`partial`).
    */
-  problems: { provider: CalendarProviderId; reason: "reconnect" | "unavailable" }[];
+  problems: { provider: CalendarProviderId; reason: "reconnect" | "unavailable" | "partial" }[];
 }
 
 /**

@@ -58,7 +58,7 @@ import {
   signConnectState,
   verifyConnectState,
 } from "../state.js";
-import { googleCalendar } from "../calendar/google.js";
+import { googleCalendar, revokeGoogleToken } from "../calendar/google.js";
 import { microsoftCalendar } from "../calendar/microsoft.js";
 import type { CalendarProvider, FetchLike } from "../calendar/provider.js";
 
@@ -268,6 +268,13 @@ export async function handleConnectCalendar(
 
 // ── DELETE …/integrations/calendar/{provider} ───────────────
 
+/**
+ * How to end a grant at its provider. Needs only the token, so it works after
+ * the client is taken out of the configuration: the row holds the last copy.
+ * Microsoft has no endpoint for it.
+ */
+const REVOKE: Partial<Record<CalendarProviderId, typeof revokeGoogleToken>> = { google: revokeGoogleToken };
+
 export async function handleDisconnectCalendar(
   env: Env,
   requestId: string,
@@ -293,7 +300,7 @@ export async function handleDisconnectCalendar(
   // is skipped while the same Google account is connected elsewhere (another
   // workspace, another member's row). Microsoft has nothing to call: deleting
   // the row is the whole of it.
-  const revoke = configuredProvider(env, provider)?.revoke;
+  const revoke = REVOKE[provider];
   const shared =
     revoke && found.ok && found.value.accountEmail
       ? await repo.countOtherActiveForAccount(found.value.id, provider, found.value.accountEmail)
@@ -411,7 +418,7 @@ export async function handleCompleteCalendar(
   const state = body?.state;
   const verifier = body?.codeVerifier;
   const fields: Record<string, string[]> = {};
-  if (typeof code !== "string" || code.length === 0 || code.length > 2048) fields.code = ["Required"];
+  if (typeof code !== "string" || code.length === 0 || code.length > 4096) fields.code = ["Required"];
   if (typeof state !== "string" || state.length === 0 || state.length > 2048) fields.state = ["Required"];
   if (typeof verifier !== "string" || !CODE_VERIFIER_RE.test(verifier)) fields.codeVerifier = ["Must be a PKCE verifier"];
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
@@ -434,6 +441,7 @@ export async function handleCompleteCalendar(
 
     const exchanged = await calendar.exchangeCode(ready.fetchImpl, code as string, verifier as string, ready.now);
     if (!exchanged.ok || !exchanged.tokens.refreshToken) {
+      if (!exchanged.ok) logTokenFailure(provider, exchanged);
       await dropIfNew();
       return errorResponse("calendar_not_connected", `${calendar.company} did not complete the connection. Start again.`, 422, requestId);
     }
@@ -450,9 +458,13 @@ export async function handleCompleteCalendar(
       );
     }
 
-    const accountEmail = await calendar.accountAddress(ready.fetchImpl, exchanged.tokens.accessToken, ready.now);
+    const owner = await calendar.accountAddress(ready.fetchImpl, exchanged.tokens.accessToken, ready.now);
+    if (!owner.ok) {
+      await dropIfNew();
+      return errorResponse("calendar_unreadable", `This ${calendar.company} account has no calendar Keeper can read. Try another account.`, 422, requestId);
+    }
     const activated = await ready.repo.activate(account.id, {
-      accountEmail,
+      accountEmail: owner.address,
       refreshTokenCiphertext: await seal(ready.crypto, exchanged.tokens.refreshToken),
       accessTokenCiphertext: await seal(ready.crypto, exchanged.tokens.accessToken),
       accessExpiresAt: exchanged.tokens.expiresAt,
@@ -467,6 +479,13 @@ export async function handleCompleteCalendar(
 
 // ── GET …/integrations/calendar/events ──────────────────────
 
+/** Provider and OAuth error code only. An expired client secret shows here as `invalid_client`. */
+function logTokenFailure(provider: CalendarProviderId, failure: { reason: "revoked" | "failed"; error: string }): void {
+  if (failure.reason === "revoked") return; // the member's doing, and the member is told
+  // eslint-disable-next-line no-console -- structured operational line
+  console.warn(JSON.stringify({ level: "warn", msg: "calendar.token.failed", provider, error: failure.error }));
+}
+
 type TokenOutcome = { ok: true; token: string } | { ok: false; reason: "reconnect" | "unavailable" };
 
 async function accessToken(ready: Ready, calendar: CalendarProvider, account: CalendarAccount, forceRefresh: boolean): Promise<TokenOutcome> {
@@ -477,7 +496,10 @@ async function accessToken(ready: Ready, calendar: CalendarProvider, account: Ca
   const refresh = await open(ready.crypto, account.refreshTokenCiphertext);
   if (!refresh || !account.refreshTokenCiphertext) return { ok: false, reason: "reconnect" };
   const refreshed = await calendar.refresh(ready.fetchImpl, refresh, ready.now);
-  if (!refreshed.ok) return { ok: false, reason: refreshed.reason === "revoked" ? "reconnect" : "unavailable" };
+  if (!refreshed.ok) {
+    logTokenFailure(calendar.id, refreshed);
+    return { ok: false, reason: refreshed.reason === "revoked" ? "reconnect" : "unavailable" };
+  }
   const { tokens } = refreshed;
   await ready.repo.cacheTokens(account.id, {
     usedRefreshTokenCiphertext: account.refreshTokenCiphertext,
@@ -489,7 +511,7 @@ async function accessToken(ready: Ready, calendar: CalendarProvider, account: Ca
   return { ok: true, token: tokens.accessToken };
 }
 
-type ReadOutcome = { ok: true; events: CalendarEvent[] } | { ok: false; reason: "reconnect" | "unavailable" };
+type ReadOutcome = { ok: true; events: CalendarEvent[]; partial?: boolean } | { ok: false; reason: "reconnect" | "unavailable" };
 
 async function readEvents(
   ready: Ready,
@@ -504,6 +526,7 @@ async function readEvents(
     const result = await calendar.listEvents(ready.fetchImpl, token.token, window.from, window.to, account.accountEmail);
     if (result.ok) return result;
     if (result.reason === "failed") return { ok: false, reason: "unavailable" };
+    if (result.reason === "forbidden") return { ok: false, reason: "reconnect" };
   }
   return { ok: false, reason: "reconnect" };
 }
@@ -552,15 +575,18 @@ export async function handleListCalendarEvents(
         .filter((account) => account.status === "active")
         .map(async (account) => {
           const calendar = configuredProvider(env, account.provider);
-          return calendar ? { provider: account.provider, ...(await readEvents(ready, calendar, account, window)) } : null;
+          const outcome: ReadOutcome = calendar ? await readEvents(ready, calendar, account, window) : { ok: false, reason: "unavailable" };
+          return { provider: account.provider, outcome };
         }),
     );
     const events: CalendarEvent[] = [];
     const problems: ListCalendarEventsResponse["problems"] = [];
-    for (const r of read) {
-      if (!r) continue;
-      if (r.ok) events.push(...r.events);
-      else problems.push({ provider: r.provider, reason: r.reason });
+    for (const { provider, outcome } of read) {
+      if (!outcome.ok) problems.push({ provider, reason: outcome.reason });
+      else {
+        events.push(...outcome.events);
+        if (outcome.partial) problems.push({ provider, reason: "partial" });
+      }
     }
     events.sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.title.localeCompare(b.title));
     const data: ListCalendarEventsResponse = { events, problems };

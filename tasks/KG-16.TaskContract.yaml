@@ -8,6 +8,7 @@ spec:
     - "default/keeper/integrations-worker"
     - "default/keeper/integrations-worker-tests"
     - "apps/meetings-worker/**"
+    - "default/keeper/meetings-worker-tests"
     - "default/keeper/api-edge"
     - "default/keeper/api-edge-tests"
     - "default/keeper/contracts"
