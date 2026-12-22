@@ -30,6 +30,7 @@ import {
   handleMergeDoc,
   handleSeedDoc,
   handleUpdateBlock,
+  handleGetAccess,
 } from "./handlers/doc.js";
 import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
 import { handleHealth } from "./handlers/health.js";
@@ -198,6 +199,7 @@ const PAGE_BLOCK: Partial<Record<Method, PageBlockHandler>> = {
   DELETE: handleDeleteBlock,
 };
 const PAGE_SEED: Partial<Record<Method, PageHandler>> = { POST: handleSeedDoc };
+const PAGE_ACCESS: Partial<Record<Method, PageHandler>> = { GET: handleGetAccess };
 const PAGE_FILES: Partial<Record<Method, PageHandler>> = { POST: handleUploadFile };
 const FILE: Partial<Record<Method, FileHandler>> = { GET: handleGetFile };
 const LINK_PREVIEWS: Partial<Record<Method, CollectionHandler>> = { POST: handleLinkPreview };
@@ -250,6 +252,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "content") return { page: { handlers: PAGE_CONTENT, publicId: first } };
     if (second === "blocks") return { page: { handlers: PAGE_BLOCKS, publicId: first } };
     if (second === "seed") return { page: { handlers: PAGE_SEED, publicId: first } };
+    if (second === "access") return { page: { handlers: PAGE_ACCESS, publicId: first } };
     if (second === "files") return { page: { handlers: PAGE_FILES, publicId: first } };
     return null;
   }
@@ -274,7 +277,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
   return null;
 }
 
-export async function route(request: Request, env: Env): Promise<Response> {
+export async function route(request: Request, env: Env, execution?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const requestId = resolveRequestId(request);
 
@@ -314,7 +317,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (!baseActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
       const actor = await attachAgentContext(request, env, orgId, baseActor, resource, requestId);
       if (actor instanceof Response) return actor;
-      return await handler({ request, env, requestId, actor, orgId });
+      return await handler({ request, env, requestId, actor, orgId, execution });
     }
 
     if (matched.file) {
@@ -327,7 +330,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (actor instanceof Response) return actor;
       const fileId = parseFilePublicId(publicId);
       if (!fileId) return pageNotFound(requestId);
-      return await handler({ request, env, requestId, actor, orgId }, fileId);
+      return await handler({ request, env, requestId, actor, orgId, execution }, fileId);
     }
 
     if (matched.agentConnection) {
@@ -340,7 +343,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (actor instanceof Response) return actor;
       const connectionId = parseAgentConnectionPublicId(publicId);
       if (!connectionId) return pageNotFound(requestId);
-      return await handler({ request, env, requestId, actor, orgId }, connectionId);
+      return await handler({ request, env, requestId, actor, orgId, execution }, connectionId);
     }
 
     if (matched.pageBlock) {
@@ -353,7 +356,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (actor instanceof Response) return actor;
       const pageId = parsePagePublicId(publicId);
       if (!pageId) return pageNotFound(requestId);
-      return await handler({ request, env, requestId, actor, orgId }, pageId, blockId);
+      return await handler({ request, env, requestId, actor, orgId, execution }, pageId, blockId);
     }
 
     const { handlers, publicId } = matched.page!;
@@ -365,7 +368,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (actor instanceof Response) return actor;
     const pageId = parsePagePublicId(publicId);
     if (!pageId) return pageNotFound(requestId);
-    return await handler({ request, env, requestId, actor, orgId }, pageId);
+    return await handler({ request, env, requestId, actor, orgId, execution }, pageId);
   } catch {
     return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
   }

@@ -125,6 +125,12 @@ export interface MergeOptions {
    * the caller can rebuild a position/node-sensitive update from fresh state).
    */
   expectedSeq?: number;
+  /**
+   * KC-2: told, after the merge is stored, what it changed (a Yjs update
+   * against the document as it was). Not called when nothing changed. The
+   * doc routes use it to push the change to the page's live room.
+   */
+  onApplied?: ((change: Uint8Array) => void) | undefined;
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -208,6 +214,7 @@ export async function mergeUpdate(
     if (!doc) return { ok: false, error: "internal" };
 
     const before = Y.encodeStateAsUpdate(doc);
+    const beforeVector = Y.encodeStateVector(doc);
     try {
       Y.applyUpdate(doc, input.update);
     } catch {
@@ -298,6 +305,13 @@ export async function mergeUpdate(
     if (saved.ok) {
       // A version with no `unlessNewerThan` is always inserted with the batch.
       const versionId = version && !version.unlessNewerThan ? version.id : null;
+      if (options.onApplied) {
+        try {
+          options.onApplied(Y.encodeStateAsUpdate(doc, beforeVector));
+        } catch {
+          // Telling a room is never a reason for a stored merge to fail.
+        }
+      }
       return { ok: true, value: { seq: saved.value.seq, update: diff, versionId } };
     }
     if (saved.error.kind === "too_large") return { ok: false, error: "doc_too_large" };

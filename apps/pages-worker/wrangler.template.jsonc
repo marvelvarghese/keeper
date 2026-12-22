@@ -48,6 +48,13 @@
         {
           "binding": "POLICY_WORKER",
           "service": "keeper-policy-worker-stage"
+        },
+        // KC-2: writes not made by a room are pushed to the page's room. A
+        // cycle with sync-worker, which binds pages-worker (acknowledged in
+        // tests/config-worker).
+        {
+          "binding": "SYNC_WORKER",
+          "service": "keeper-sync-worker-stage"
         }
       ]
     },
@@ -82,6 +89,13 @@
         {
           "binding": "POLICY_WORKER",
           "service": "keeper-policy-worker-prod"
+        },
+        // KC-2: writes not made by a room are pushed to the page's room. A
+        // cycle with sync-worker, which binds pages-worker (acknowledged in
+        // tests/config-worker).
+        {
+          "binding": "SYNC_WORKER",
+          "service": "keeper-sync-worker-prod"
         }
       ]
     }

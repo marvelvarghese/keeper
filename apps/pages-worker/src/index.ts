@@ -3,8 +3,8 @@ import { route } from "./router.js";
 import { purgeExpiredTrash } from "./trash/purge.js";
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    return route(request, env);
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return route(request, env, ctx);
   },
   // KG-30: the daily purge of pages in the trash for more than 30 days.
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {

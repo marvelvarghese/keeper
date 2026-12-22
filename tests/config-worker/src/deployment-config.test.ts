@@ -297,6 +297,28 @@ const HAS_SYNC_WORKER = fs.existsSync(path.join(ROOT, "apps", "sync-worker", "co
   test("sync-worker declares pages-worker", () => {
     expect(readYaml("apps/sync-worker/component.yaml")).toContain("component: pages-worker");
   });
+
+  // KC-2: the edge reaches the rooms, and pages-worker pushes writes into them.
+  const services = (file: string, envName: string) =>
+    (
+      (parseJsonc(fs.readFileSync(path.join(ROOT, file), "utf-8")) as unknown as {
+        env: Record<string, { services?: Array<{ binding: string; service: string }> }>;
+      }).env[envName]?.services ?? []
+    ).find((s) => s.binding === "SYNC_WORKER")?.service;
+
+  for (const envName of ["stage", "prod"] as const) {
+    test(`${envName}: api-edge and pages-worker bind SYNC_WORKER to keeper-sync-worker-${envName}`, () => {
+      expect(services("apps/api-edge/wrangler.template.jsonc", envName)).toBe(`keeper-sync-worker-${envName}`);
+      expect(services("apps/pages-worker/wrangler.template.jsonc", envName)).toBe(`keeper-sync-worker-${envName}`);
+    });
+  }
+
+  test("api-edge declares sync-worker; sync-worker's ticket secret is generated before it deploys", () => {
+    expect(readYaml("apps/api-edge/component.yaml")).toContain("component: sync-worker");
+    const component = readYaml("apps/sync-worker/component.yaml");
+    expect(component).toContain('runtimeSecrets: "ROOM_TICKET_SECRET"');
+    expect(component).toContain("wrangler secret put ROOM_TICKET_SECRET");
+  });
 });
 
 // ── service bindings must be declared dependsOn edges ──────────
@@ -313,6 +335,7 @@ const HAS_SYNC_WORKER = fs.existsSync(path.join(ROOT, "apps", "sync-worker", "co
 const ACKNOWLEDGED_BINDING_CYCLES = new Set([
   "billing-worker -> membership-worker", // mutual pair: billing <-> membership
   "membership-worker -> notifications-worker", // cycle: membership -> notifications -> events -> membership
+  "pages-worker -> sync-worker", // mutual pair (KC-2): the room loads and saves through pages-worker; pages-worker pushes outside writes to the room
 ]);
 
 describe("every wrangler service binding is a declared dependsOn edge", () => {

@@ -280,6 +280,43 @@ export interface MergePageDocResponse {
   update: string;
 }
 
+// ── The live room (keeper-collab KC-2) ───────────────────────
+
+/** `GET …/pages/{id}/access`: pages-worker's answer to sync-worker. 404 when the actor may not read the page. */
+export interface PageAccessResponse {
+  read: true;
+  /** page.update, and the page not in the trash. */
+  write: boolean;
+}
+
+/** `POST …/pages/{id}/room-ticket`. */
+export interface CreateRoomTicketRequest {
+  /** The app's editor schema version (`BLOCKS_SCHEMA_VERSION`); 1 when absent. */
+  schemaVersion?: number;
+}
+
+export interface RoomTicketResponse {
+  /** Single use, dead at `expiresAt` (60 s). Sent as `?ticket=` on the socket. */
+  ticket: string;
+  /** The socket's path on the API origin: `/v1/organizations/{org}/pages/{id}/room`. */
+  url: string;
+  expiresAt: string;
+  /** Whether the room will take this person's edits; a read-only socket is told once if it sends any. */
+  write: boolean;
+}
+
+/** Close codes a room socket may close with (beside the standard ones). */
+export const ROOM_CLOSE_CODES = {
+  /** The person can no longer open the page. */
+  FORBIDDEN: 4403,
+  /** The page was written by a newer editor: reload. */
+  SCHEMA_TOO_NEW: 4409,
+  /** The person's edits were refused for good (too large, unreadable). */
+  REFUSED: 4422,
+  /** A frame the room could not read. */
+  BAD_FRAME: 4400,
+} as const;
+
 // ── The block projection ─────────────────────────────────────
 
 export interface PublicBlock {

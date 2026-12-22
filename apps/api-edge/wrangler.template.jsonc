@@ -118,6 +118,11 @@
         {
           "binding": "MEETINGS_WORKER",
           "service": "keeper-meetings-worker-stage"
+        },
+        // KC-2: the live rooms (room tickets and the WebSocket upgrade).
+        {
+          "binding": "SYNC_WORKER",
+          "service": "keeper-sync-worker-stage"
         }
       ],
       "durable_objects": {
@@ -202,6 +207,11 @@
         {
           "binding": "MEETINGS_WORKER",
           "service": "keeper-meetings-worker-prod"
+        },
+        // KC-2: the live rooms (room tickets and the WebSocket upgrade).
+        {
+          "binding": "SYNC_WORKER",
+          "service": "keeper-sync-worker-prod"
         }
       ],
       "durable_objects": {

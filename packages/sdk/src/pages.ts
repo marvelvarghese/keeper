@@ -13,6 +13,7 @@ import type {
   ListPagesResponse,
   ListRecentsResponse,
   ListTrashResponse,
+  CreateRoomTicketRequest,
   MergePageDocRequest,
   MergePageDocResponse,
   PublicLibraryPage,
@@ -20,6 +21,7 @@ import type {
   PurgePageResponse,
   PutFavoriteResponse,
   RestorePageResponse,
+  RoomTicketResponse,
   SeedPageDocResponse,
   TrashPageResponse,
   UpdatePageRequest,
@@ -315,6 +317,25 @@ export class PagesClient {
     const raw = await this.getDocRaw(orgId, pageId, opts);
     // A server from before KB-1 sends no version: its documents are all version 1.
     return { state: base64ToBytes(raw.state), seq: raw.seq, schemaVersion: raw.schemaVersion ?? 1 };
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/pages/:pageId/room-ticket (KC-2)
+   *
+   * A single-use, 60-second ticket for the page's live room. Open the socket
+   * at `apiOrigin + url + "?ticket=" + ticket` from the app's origin; ask for a
+   * new ticket on every reconnect. 404 when the page cannot be opened.
+   */
+  createRoomTicket(
+    orgId: string,
+    pageId: string,
+    body: CreateRoomTicketRequest = {},
+    opts: RequestOptions = {},
+  ): Promise<RoomTicketResponse> {
+    return this.transport.request<RoomTicketResponse>(
+      { method: "POST", path: `${pagePath(orgId, pageId)}/room-ticket`, body },
+      opts,
+    );
   }
 
   /** {@link getDoc} with the wire shape: `state` stays base64. */
