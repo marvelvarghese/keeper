@@ -265,7 +265,8 @@ describe("properties and views", () => {
     await h.repo.writeValues(ORG, DB, ROW, [{ property: { id: prop(6), type: "person", config: {} }, value: [usr(1)] }]);
     h.batches.length = 0;
     expect((await h.repo.deleteProperty(ORG, DB, prop(6))).ok).toBe(true);
-    expect(h.batches).toEqual([3]);
+    // The property, its values, its people and its pull requests (KU-7).
+    expect(h.batches).toEqual([4]);
     expect(h.count("kp_row_values")).toBe(0);
     expect(h.count("kp_row_people")).toBe(0);
     expect(await h.repo.deleteProperty(ORG, DB, prop(6))).toEqual({ ok: false, error: { kind: "not_found" } });

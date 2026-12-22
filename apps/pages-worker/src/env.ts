@@ -18,6 +18,8 @@ export interface Env {
   EMBED_FETCH?: typeof fetch;
   /** KB-7: the per-workspace scheduler (WorkspaceScheduler): reminders' alarms. */
   SCHEDULER?: DurableObjectNamespace;
+  /** KU-7: holds the GitHub App; says what a pull request is like. Absent: every URL is a plain link. */
+  INTEGRATIONS_WORKER?: Fetcher;
   ENVIRONMENT: string;
   /**
    * KC-2: the live rooms. Every merge not made by a room is sent to the
@@ -31,6 +33,11 @@ export interface Env {
   APP_ORIGIN?: string;
   /** KS-7: on stage, a guest's share link comes back in the answer instead of an email. */
   DEBUG_DELIVERY?: string;
+  /** KU-6: 64 hex characters that encrypt what a workspace keeps secret here (secret-box.ts). Never replaced: what it encrypted could not be read again. */
+  KEEPER_SECRET_KEY?: string;
+  /** KU-6: injectable fetch and wait for posting to Slack (tests). */
+  SLACK_FETCH?: typeof fetch;
+  SLEEP?: (ms: number) => Promise<void>;
   /** KR-4: one ImportJob Durable Object per import, named by the job's id. */
   IMPORT_JOBS?: DurableObjectNamespace;
 }

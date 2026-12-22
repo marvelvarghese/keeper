@@ -19,6 +19,7 @@ import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import {
   createAutomationsRepository,
   createDatabasesRepository,
+  createSlackRepository,
   FAILURES_TO_DISABLE,
   relations,
   RUN_RETRY_MINUTES,
@@ -40,10 +41,14 @@ import { otherDatabase, relationOf } from "../handlers/relations.js";
 import { isHiddenFromWorkspace, type RouteContext } from "../handlers/shared.js";
 import { orgPublicId, pagePublicId, parsePagePublicId, propertyPublicId } from "../ids.js";
 import { INTERNAL_CALLER, emailSnippet, readUsers, workspaceSlugAs } from "../inbox-email.js";
+import { appendSlackEvent } from "../slack/events.js";
+import { sendToSlack } from "../slack/send.js";
 import { isUnnamed, UNNAMED } from "../unnamed-events.js";
 import { appendAutomationEvent } from "./events.js";
 import { metered, type Meter } from "./meter.js";
 import { fillMessage, peopleIn, valueText } from "./message.js";
+import { GITHUB_STATE_PROPERTY } from "@saas/contracts/github";
+import { GITHUB_ACTOR } from "./match.js";
 
 /** At most this many runs per alarm, and fewer when they use up its calls (meter.ts); the next alarm takes the rest at once. */
 export const RUNS_PER_ALARM = 25;
@@ -54,13 +59,25 @@ export interface RunSummary {
 }
 
 /** An action that did not work, in words for the run log. */
-class ActionFailed extends Error {}
+class ActionFailed extends Error {
+  constructor(
+    message: string,
+    /** Trying again will not help. */
+    readonly final = false,
+  ) {
+    super(message);
+  }
+}
 
 /** The run stops here and is not tried again. */
 class Skip extends Error {}
 
-/** This alarm has made the calls it may: the run goes on at the next one, from here. */
-class Pause extends Error {}
+/** Not now: this alarm has made the calls it may, or Slack's turn is some way off. The run goes on from here, `afterMs` from now. */
+class Pause extends Error {
+  constructor(readonly afterMs = 0) {
+    super("paused");
+  }
+}
 
 /** The automation's actions were changed while the run did the old ones. */
 class Changed extends Error {}
@@ -212,11 +229,52 @@ async function relatedRows(r: Running, through: string): Promise<Uuid[]> {
   return filterReadable(r.access.bindings, r.author, r.automation.orgId as Uuid, live, (id) => id, r.requestId);
 }
 
+async function readRow(r: Running): Promise<Map<string, PropertyValue>> {
+  const read = await createDatabasesRepository(r.executor).readValues(r.automation.orgId as Uuid, [r.row.id]);
+  if (!read.ok) throw new ActionFailed("The row could not be read");
+  return read.value.get(r.row.id) ?? new Map<string, PropertyValue>();
+}
+
+interface Words {
+  message: string;
+  title: string;
+  /** The row's address in the app, or "" when it can't be made. */
+  url: string;
+  people: Map<string, { email: string; name: string }>;
+}
+
+/** A message with its tokens filled in, and who the ids in it and in `also` are. */
+async function wordsFor(r: Running, template: string, values: Map<string, PropertyValue>, also: readonly string[] = []): Promise<Words> {
+  const trigger = r.run.snapshot.changes.find((c) => r.automation.triggers.some((t) => t.type === "property.changed" && t.propertyId === c.propertyId)) ?? r.run.snapshot.changes[0];
+  const changed = trigger ? r.properties.find((p) => propertyPublicId(p.id) === trigger.propertyId) : undefined;
+  const mentioned = [trigger?.from, trigger?.to].flatMap((v) => (Array.isArray(v) ? (v as string[]) : []));
+  const by = r.run.snapshot.actor;
+  const ids = [...new Set([...also, ...peopleIn(r.properties, values), ...mentioned, by])].filter((id) => id.startsWith("usr_"));
+  const people = await readUsers(r.env, ids, r.requestId);
+  if (!people) throw new ActionFailed("The people it names could not be looked up");
+  const names = new Map([...people].map(([id, p]) => [id, p.name]));
+  const slug = await workspaceSlugAs(r.env, r.automation.orgId as Uuid, r.author, r.requestId);
+  const origin = r.env.APP_ORIGIN?.replace(/\/+$/, "");
+  const url = origin && slug ? `${origin}/w/${encodeURIComponent(slug)}/p/${pagePublicId(r.row.id)}` : "";
+  const title = r.row.title || "Untitled";
+  // A pull request's state is its own word (KU-7).
+  const text = (v: unknown) => (trigger?.propertyId === GITHUB_STATE_PROPERTY ? String(v ?? "") : changed ? valueText(changed, v as PropertyValue, names) : "");
+  const message = fillMessage(template, {
+    title,
+    url,
+    actorName: names.get(by) ?? (by.startsWith("agc_") ? "An agent" : by.startsWith("view_") ? "A form" : by === GITHUB_ACTOR ? "GitHub" : "Someone"),
+    old: text(trigger?.from),
+    now: text(trigger?.to),
+    properties: r.properties,
+    values,
+    names,
+  });
+  return { message, title, url, people };
+}
+
 async function notify(r: Running, action: Extract<AutomationAction, { type: "notify" }>, index: number): Promise<void> {
   const orgId = r.automation.orgId as Uuid;
-  const read = await createDatabasesRepository(r.executor).readValues(orgId, [r.row.id]);
-  if (!read.ok) throw new ActionFailed("Notify: the row could not be read");
-  const values = read.value.get(r.row.id) ?? new Map<string, PropertyValue>();
+  const values = await readRow(r);
   const wanted = new Set(action.to.userIds ?? []);
   if (action.to.personPropertyId) {
     const property = r.properties.find((p) => propertyPublicId(p.id) === action.to.personPropertyId && p.type === "person");
@@ -224,62 +282,74 @@ async function notify(r: Running, action: Extract<AutomationAction, { type: "not
     const people = values.get(property.id);
     if (Array.isArray(people)) for (const id of people) wanted.add(id);
   }
-  // Nobody is told about a row they cannot open.
-  const recipients: string[] = [];
-  for (const userId of [...wanted].filter((u) => u.startsWith("usr_")).slice(0, 50)) {
-    if (atLeast(await accessTo(r.access.bindings, { subjectId: userId, subjectType: "user" }, orgId, r.row.id, r.requestId), "view")) recipients.push(userId);
+  const candidates = [...wanted].filter((u) => u.startsWith("usr_")).slice(0, 50);
+  // One by one, kept as they are done: fifty people are more than one alarm may ask about (meter.ts).
+  const done = [...r.run.doneRows];
+  let words: Words | undefined;
+  for (const userId of candidates) {
+    if (done.includes(userId)) continue;
+    if (r.meter.spent()) throw new Pause();
+    // Nobody is told about a row they cannot open.
+    const mayOpen = atLeast(await accessTo(r.access.bindings, { subjectId: userId, subjectType: "user" }, orgId, r.row.id, r.requestId), "view");
+    // "No access" from a check that failed is not an answer: nobody would be told, and the log would say they were.
+    if (r.access.failed()) throw new ActionFailed("Notify: Keeper could not check who may open the row");
+    if (mayOpen) {
+      words ??= await wordsFor(r, action.message, values, candidates);
+      await tell(r, words, userId, index);
+    }
+    done.push(userId);
+    if (!(await r.repo.rowsDone(r.automation.orgId, r.run.id, index, done))) throw new Changed();
   }
-  // "No access" from a check that failed is not an answer: nobody would be told, and the log would say they were.
-  if (r.access.failed()) throw new ActionFailed("Notify: Keeper could not check who may open the row");
-  if (recipients.length === 0) return;
+}
 
-  const trigger = r.run.snapshot.changes.find((c) => r.automation.triggers.some((t) => t.type === "property.changed" && t.propertyId === c.propertyId)) ?? r.run.snapshot.changes[0];
-  const changed = trigger ? r.properties.find((p) => propertyPublicId(p.id) === trigger.propertyId) : undefined;
-  const mentioned = [trigger?.from, trigger?.to].flatMap((v) => (Array.isArray(v) ? (v as string[]) : []));
-  const by = r.run.snapshot.actor;
-  const ids = [...new Set([...recipients, ...peopleIn(r.properties, values), ...mentioned, by])].filter((id) => id.startsWith("usr_"));
-  const people = await readUsers(r.env, ids, r.requestId);
-  if (!people) throw new ActionFailed("Notify: the people to tell could not be looked up");
-  const names = new Map([...people].map(([id, p]) => [id, p.name]));
-  const slug = await workspaceSlugAs(r.env, orgId, r.author, r.requestId);
-  const origin = r.env.APP_ORIGIN?.replace(/\/+$/, "");
-  const url = origin && slug ? `${origin}/w/${encodeURIComponent(slug)}/p/${pagePublicId(r.row.id)}` : "";
-  const title = r.row.title || "Untitled";
-  const text = (v: unknown) => (changed ? valueText(changed, v as PropertyValue, names) : "");
-  const message = fillMessage(action.message, {
-    title,
-    url,
-    actorName: names.get(by) ?? (by.startsWith("agc_") ? "An agent" : by.startsWith("view_") ? "A form" : "Someone"),
-    old: text(trigger?.from),
-    now: text(trigger?.to),
-    properties: r.properties,
-    values,
-    names,
-  });
+/** One person, in their inbox and by email, each once however often it is tried. */
+async function tell(r: Running, { message, title, url, people }: Words, userId: string, index: number): Promise<void> {
+  const { orgId } = r.automation;
+  const itemId = await stableUuid(`${r.run.id}:${index}:${userId}`);
+  await r.executor.execute(
+    `INSERT OR IGNORE INTO kp_inbox_items (id, org_id, user_id, kind, page_id, block_id, actor, actor_type, message, created_at)
+     VALUES ($1, $2, $3, 'automation', $4, '', $5, 'user', $6, $7)`,
+    [itemId, orgId, userId, r.row.id, r.automation.author, message, r.now.toISOString()],
+  );
+  const address = people.get(userId)?.email;
+  if (!r.env.NOTIFICATIONS_WORKER || !address) return;
+  const sent = await enqueueNotification(
+    r.env,
+    { internalActor: INTERNAL_CALLER, actorSubjectType: r.author.subjectType, actorSubjectId: r.author.subjectId, requestId: r.requestId },
+    {
+      orgId,
+      category: "product",
+      templateKey: "automation.notify",
+      templateData: { pageTitle: title, snippet: emailSnippet(message), link: url },
+      recipient: { channel: "email", address },
+      idempotencyKey: buildIdempotencyKey("automation.notify", itemId),
+    },
+  ).catch(() => ({ ok: false as const }));
+  if (!sent.ok) throw new ActionFailed("Notify: an email could not be sent");
+}
 
-  for (const userId of recipients) {
-    const itemId = await stableUuid(`${r.run.id}:${index}:${userId}`);
-    await r.executor.execute(
-      `INSERT OR IGNORE INTO kp_inbox_items (id, org_id, user_id, kind, page_id, block_id, actor, actor_type, message, created_at)
-       VALUES ($1, $2, $3, 'automation', $4, '', $5, 'user', $6, $7)`,
-      [itemId, orgId, userId, r.row.id, r.automation.author, message, r.now.toISOString()],
-    );
-    const address = people.get(userId)?.email;
-    if (!r.env.NOTIFICATIONS_WORKER || !address) continue;
-    const sent = await enqueueNotification(
-      r.env,
-      { internalActor: INTERNAL_CALLER, actorSubjectType: r.author.subjectType, actorSubjectId: r.author.subjectId, requestId: r.requestId },
-      {
-        orgId,
-        category: "product",
-        templateKey: "automation.notify",
-        templateData: { pageTitle: title, snippet: emailSnippet(message), link: url },
-        recipient: { channel: "email", address },
-        idempotencyKey: buildIdempotencyKey("automation.notify", itemId),
-      },
-    ).catch(() => ({ ok: false as const }));
-    if (!sent.ok) throw new ActionFailed("Notify: an email could not be sent");
+/** How long a message waits for its channel's turn before the run goes back in the queue. */
+const SLACK_WAIT_MS = 5_000;
+
+async function slack(r: Running, action: Extract<AutomationAction, { type: "slack" }>): Promise<void> {
+  const { orgId } = r.automation;
+  const repo = createSlackRepository(r.executor);
+  const destination = await repo.get(orgId, action.destinationId);
+  // Skipped, not failed: twenty new rows would turn the automation off as well, and mending the channel would not bring it back.
+  if (!destination) throw new Skip("Slack: the channel was removed from Settings");
+  if (destination.disabledAt) throw new Skip(`Slack: ${destination.name} is turned off in Settings`);
+  // Before the row is read: a run behind a long wait costs little, and comes back when it is over.
+  const wait = destination.nextSendMs - Date.now();
+  if (wait > SLACK_WAIT_MS) throw new Pause(wait);
+  const { message, title, url } = await wordsFor(r, action.message, await readRow(r));
+  const result = await sendToSlack(r.env, repo, destination, { text: message.trim() || title, ...(url ? { link: { url, title } } : {}) }, SLACK_WAIT_MS);
+  if (result.ok) return;
+  if ("busy" in result) throw new Pause(SLACK_WAIT_MS);
+  if (result.turnedOff) {
+    const reason = (await repo.get(orgId, destination.id))?.disabledReason ?? null;
+    await appendSlackEvent(r.executor, "slack.channel_turned_off", destination, { actorType: "system", actorId: "pages-worker", requestId: r.requestId }, `Turned off the Slack channel ${destination.name}`, { reason });
   }
+  throw new ActionFailed(`Slack: ${result.problem}`, result.final);
 }
 
 async function emitEvent(r: Running, action: Extract<AutomationAction, { type: "emit_event" }>, index: number): Promise<void> {
@@ -330,6 +400,8 @@ async function perform(r: Running, action: AutomationAction, index: number): Pro
     }
     case "notify":
       return notify(r, action, index);
+    case "slack":
+      return slack(r, action);
     case "emit_event":
       return emitEvent(r, action, index);
   }
@@ -402,11 +474,11 @@ async function runOne(meter: Meter, executor: SqlExecutor, repo: AutomationsRepo
     if (await repo.stopChanged(orgId, run.id, at())) return;
     // Changed, and yet not by that: another alarm has taken the run over. It is that one's to finish.
     if (err instanceof Changed) return;
-    if (err instanceof Pause) return repo.pause(orgId, run.id, now.toISOString());
+    if (err instanceof Pause) return repo.pause(orgId, run.id, (err.afterMs > 0 ? new Date(Date.now() + err.afterMs) : now).toISOString());
     if (err instanceof Skip) return repo.finish(orgId, run.id, "skipped", err.message, at());
     const message = err instanceof ActionFailed ? err.message.slice(0, 300) : "Something went wrong";
     if (!(err instanceof ActionFailed)) console.warn(JSON.stringify({ msg: "automation run failed", run: run.id, error: err instanceof Error ? err.message : String(err) }));
-    const wait = RUN_RETRY_MINUTES[run.attempts - 1];
+    const wait = err instanceof ActionFailed && err.final ? undefined : RUN_RETRY_MINUTES[run.attempts - 1];
     if (wait !== undefined) {
       await repo.requeue(orgId, run.id, message, new Date(now.getTime() + wait * 60_000).toISOString());
       return;

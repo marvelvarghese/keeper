@@ -4,6 +4,8 @@
 // of the shape; pages-worker checks it against the database besides.
 
 import { ACTIONS_MAX, parseAction, type ActionValue } from "./actions.js";
+import { GITHUB_PR_STATES, GITHUB_STATE_PROPERTY } from "./github.js";
+import { SLACK_DESTINATION_ID_RE } from "./slack.js";
 import type { PropertyFilterGroup, PropertyValue } from "./databases.js";
 
 /** Who made the change that set the automation off, for a person property. */
@@ -12,7 +14,11 @@ export const TRIGGER_ACTOR_TOKEN = "@trigger.actor";
 export type AutomationTrigger =
   /** A row was added: in the app, by a form, the API or an agent. */
   | { type: "row.created" }
-  /** A property changed; with `to`, changed to that value (null: was cleared). */
+  /**
+   * A property changed; with `to`, changed to that value (null: was cleared).
+   * `github.state` in place of a property (KU-7): the state of a pull request
+   * a URL property points at, `to` being open, draft, merged or closed.
+   */
   | { type: "property.changed"; propertyId: string; to?: PropertyValue };
 
 export type AutomationAction =
@@ -22,6 +28,8 @@ export type AutomationAction =
   | { type: "set_values"; values: Record<string, ActionValue>; through?: string }
   /** An inbox item and an email to these members and to whoever a person property names. */
   | { type: "notify"; to: { userIds?: string[]; personPropertyId?: string }; message: string }
+  /** A message in a Slack channel the workspace has added (`slk_…`), with a link to the row (KU-6). */
+  | { type: "slack"; destinationId: string; message: string }
   /** Append `automation.fired`, which webhooks deliver. */
   | { type: "emit_event"; label: string };
 
@@ -148,6 +156,11 @@ export function parseTriggers(raw: unknown): Parsed<AutomationTrigger[]> {
     if (!isRecord(t)) return bad("A trigger must be an object");
     if (t.type === "row.created") out.push({ type: "row.created" });
     else if (t.type === "property.changed") {
+      if (t.propertyId === GITHUB_STATE_PROPERTY) {
+        if (t.to !== undefined && !(GITHUB_PR_STATES as readonly unknown[]).includes(t.to)) return bad(`to must be one of ${GITHUB_PR_STATES.join(", ")}`);
+        out.push({ type: "property.changed", propertyId: GITHUB_STATE_PROPERTY, ...(t.to !== undefined ? { to: t.to as string } : {}) });
+        continue;
+      }
       if (typeof t.propertyId !== "string" || !PROPERTY_ID_RE.test(t.propertyId)) return bad("propertyId must be a property's id");
       if (t.to !== undefined && !isPropertyValue(t.to)) return bad("to must be a property value");
       out.push({ type: "property.changed", propertyId: t.propertyId, ...(t.to !== undefined ? { to: t.to as PropertyValue } : {}) });
@@ -191,6 +204,11 @@ function parseAutomationAction(raw: unknown): AutomationAction | string {
     }
     case "notify":
       return parseNotify(raw);
+    case "slack": {
+      if (typeof raw.destinationId !== "string" || !SLACK_DESTINATION_ID_RE.test(raw.destinationId)) return "destinationId must be a Slack channel's id";
+      const message = text(raw.message, AUTOMATION_LIMITS.message);
+      return message ? { type: "slack", destinationId: raw.destinationId, message } : `slack needs a message of at most ${AUTOMATION_LIMITS.message} characters`;
+    }
     case "emit_event": {
       const label = text(raw.label, AUTOMATION_LIMITS.label);
       return label ? { type: "emit_event", label } : `emit_event needs a label of at most ${AUTOMATION_LIMITS.label} characters`;

@@ -1,10 +1,11 @@
-import type { AutomationAction, PublicAutomation, PublicAutomationRun } from "@saas/contracts/automations";
+import { parseTriggers, type AutomationAction, type PublicAutomation, type PublicAutomationRun } from "@saas/contracts/automations";
 import type { PublicDatabase, PublicProperty } from "@saas/contracts/databases";
 import {
   actionWords,
   canRetry,
   conditionProperties,
   draftOf,
+  hasPullRequests,
   insertAt,
   messageTokens,
   newAction,
@@ -20,6 +21,7 @@ import {
   unsettled,
   type AutomationDraft,
 } from "@web-console-next/lib/automations";
+import { githubWords } from "@web-console-next/lib/github-links";
 
 const id = (n: number) => `prop_${String(n).padStart(32, "0")}`;
 const prop = (n: number, name: string, type: PublicProperty["type"], config: PublicProperty["config"] = {}) => ({ id: id(n), name, type, config, position: String(n) }) as unknown as PublicProperty;
@@ -135,5 +137,37 @@ describe("automation builder (KU-5)", () => {
   it("notifies the person property when there is one", () => {
     expect(newAction("notify", properties)).toEqual({ type: "notify", to: { personPropertyId: ASSIGNEE.id }, message: "{{row.title}}" } satisfies AutomationAction);
     expect(newAction("notify", [STATUS])).toEqual({ type: "notify", to: {}, message: "{{row.title}}" });
+  });
+});
+
+describe("posting to Slack (KU-6)", () => {
+  const slack = (destinationId: string, message = "{{row.title}}"): AutomationDraft => ({ ...whenDone, actions: [{ type: "slack", destinationId, message }] });
+  it("needs a channel and a message", () => {
+    expect(newAction("slack", properties)).toEqual({ type: "slack", destinationId: "", message: "{{row.title}}" });
+    expect(toInput(slack(""), database, people)).toEqual({ ok: false, problem: "Choose the Slack channel" });
+    expect(toInput(slack(`slk_${"1".repeat(32)}`, " "), database, people)).toEqual({ ok: false, problem: "Write the message" });
+    expect(toInput(slack(`slk_${"1".repeat(32)}`), database, people)).toMatchObject({ ok: true });
+  });
+});
+
+describe("pull requests (KU-7)", () => {
+  const URL_PROP = prop(8, "PR", "url");
+  const merged = { type: "property.changed", propertyId: "github.state", to: "merged" } as const;
+
+  it("a trigger on one reads as a sentence, and can be saved", () => {
+    expect(triggerWords([URL_PROP], merged, people)).toBe("its pull request becomes merged");
+    expect(triggerWords([URL_PROP], { type: "property.changed", propertyId: "github.state" }, people)).toBe("its pull request changes");
+    expect(hasPullRequests(properties)).toBe(false);
+    expect(hasPullRequests([...properties, URL_PROP])).toBe(true);
+    const saved = toInput({ ...whenDone, triggers: [merged] }, database, people);
+    expect(saved).toMatchObject({ ok: true, input: { triggers: [merged] } });
+    expect(parseTriggers([{ ...merged, to: "reviewed" }])).toMatchObject({ ok: false });
+  });
+
+  it("the chip says everything it shows, and checks only while they matter", () => {
+    const link = { number: 7, title: "Add a cart", state: "open", checks: "failure" } as const;
+    expect(githubWords(link)).toBe("Add a cart #7, Open, checks failed");
+    expect(githubWords({ ...link, state: "merged" })).toBe("Add a cart #7, Merged");
+    expect(githubWords({ ...link, title: "", checks: null })).toBe("Pull request #7, Open");
   });
 });

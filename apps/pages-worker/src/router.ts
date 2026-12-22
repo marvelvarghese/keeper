@@ -82,6 +82,13 @@ import {
   handleRetryAutomationRun,
   handleUpdateAutomation,
 } from "./handlers/automations.js";
+import {
+  handleCreateSlackDestination,
+  handleDeleteSlackDestination,
+  handleListSlackDestinations,
+  handleTestSlackDestination,
+  handleUpdateSlackDestination,
+} from "./handlers/slack.js";
 
 /** KC-9: a member's own inbox. */
 const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
@@ -100,6 +107,7 @@ import {
   handleUpdateTeamspace,
   INTERNAL_TEAMSPACES_RECHECK_PATH,
 } from "./handlers/teamspaces.js";
+import { GITHUB_PULL_REQUESTS_CHANGED_PATH, handlePullRequestsChanged } from "./github/links.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleListTemplates, handleMarkTemplate, handleUnmarkTemplate, handleUseTemplate } from "./handlers/templates.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
@@ -243,7 +251,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces|readable-pages)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces|readable-pages|slack-destinations)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -341,6 +349,8 @@ const EMBEDS_RESOLVE: Partial<Record<Method, CollectionHandler>> = { GET: handle
 const SYNCED_BLOCKS: Partial<Record<Method, CollectionHandler>> = { POST: handleCreateSyncedBlock };
 const SYNCED_BLOCK: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSyncedBlock };
 const SYNCED_DOC: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSyncedDoc, POST: handleMergeSyncedDoc };
+// KU-6: Slack channels.
+const SLACK_DESTINATIONS: Partial<Record<Method, CollectionHandler>> = { GET: handleListSlackDestinations, POST: handleCreateSlackDestination };
 // KR-4: import jobs.
 const IMPORTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListImports, POST: handleCreateImport };
 const IMPORT: Partial<Record<Method, ImportHandler>> = { GET: handleGetImport };
@@ -477,6 +487,19 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "doc" && third === undefined) return { synced: { handlers: SYNCED_DOC, publicId: first } };
     return null;
   }
+  if (resource === "slack-destinations") {
+    if (first === undefined) return { collection: SLACK_DESTINATIONS };
+    if (third !== undefined) return null;
+    const id = first;
+    if (second === "test") return { collection: { POST: (ctx: RouteContext) => handleTestSlackDestination(ctx, id) } };
+    if (second !== undefined) return null;
+    return {
+      collection: {
+        PATCH: (ctx: RouteContext) => handleUpdateSlackDestination(ctx, id),
+        DELETE: (ctx: RouteContext) => handleDeleteSlackDestination(ctx, id),
+      },
+    };
+  }
   if (resource === "guests") {
     if (first === undefined) return { collection: GUESTS };
     if (second !== undefined) return null;
@@ -555,6 +578,12 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
     if (url.pathname === INTERNAL_TEAMSPACES_RECHECK_PATH) {
       if (request.method !== "POST") return methodNotAllowed(requestId);
       return await handleRecheckTeamspaces(request, env, requestId, execution);
+    }
+
+    // KU-7: pull requests changed (integrations-worker).
+    if (url.pathname === GITHUB_PULL_REQUESTS_CHANGED_PATH) {
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return await handlePullRequestsChanged(request, env, requestId, execution);
     }
 
     const inboxMatch = url.pathname.match(INBOX_RE);

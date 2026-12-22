@@ -10,9 +10,12 @@ import { executeBatch } from "../d1/executor.js";
 import { selectWhereIn } from "../d1/in-list.js";
 import type { PagesResult } from "../pages/types.js";
 import { typedColumns } from "./values.js";
+import { githubStatement, type GithubMode } from "./github.js";
 
 export { checkValue, typedColumns, type TypedColumns, type ValueCheck } from "./values.js";
 export * from "./automations.js";
+export * from "./slack.js";
+export * from "./github.js";
 export * as relations from "./relations.js";
 export type { Relation, RelationSide, LinkChange, LinkedRow } from "./relations.js";
 
@@ -110,8 +113,9 @@ export interface DatabasesRepository {
   ): Promise<PagesResult<DbView>>;
   deleteView(orgId: string, databaseId: string, id: string): Promise<PagesResult<void>>;
   /** The statements that write (or clear) a row's values: for a caller's batch, with the row's own update. */
-  valueStatements(orgId: string, databaseId: string, pageId: string, writes: ValueWrite[]): SqlStatement[];
-  writeValues(orgId: string, databaseId: string, pageId: string, writes: ValueWrite[]): Promise<PagesResult<void>>;
+  /** With `github` (KU-7), pull requests among the URLs are looked up afterwards; without, a new one is a plain link. */
+  valueStatements(orgId: string, databaseId: string, pageId: string, writes: ValueWrite[], github?: GithubMode): SqlStatement[];
+  writeValues(orgId: string, databaseId: string, pageId: string, writes: ValueWrite[], github?: GithubMode): Promise<PagesResult<void>>;
   /** pageId → propertyId → the stored value, for these rows. */
   readValues(orgId: string, pageIds: string[]): Promise<PagesResult<Map<string, Map<string, PropertyValue>>>>;
 }
@@ -279,6 +283,7 @@ export function createDatabasesRepository(executor: SqlExecutor): DatabasesRepos
             text: `DELETE FROM kp_db_properties WHERE org_id = $1 AND database_id = $2 AND id = $3 RETURNING id`,
             params: [orgId, databaseId, id],
           },
+          { text: `DELETE FROM kp_github_links WHERE org_id = $1 AND database_id = $2 AND property_id = $3`, params: [orgId, databaseId, id] },
         ]);
         if ((results[2]?.rows.length ?? 0) === 0) return { ok: false, error: { kind: "not_found" } };
         return { ok: true, value: undefined };
@@ -381,10 +386,11 @@ export function createDatabasesRepository(executor: SqlExecutor): DatabasesRepos
       ];
     },
 
-    valueStatements(orgId, databaseId, pageId, writes) {
+    valueStatements(orgId, databaseId, pageId, writes, github) {
       const statements: SqlStatement[] = [];
       for (const write of writes) {
         const propertyId = write.property.id;
+        if (write.property.type === "url") statements.push(githubStatement(orgId, databaseId, pageId, propertyId, write.value, github));
         statements.push({
           text: `DELETE FROM kp_row_people WHERE page_id = $1 AND property_id = $2 AND org_id = $3`,
           params: [pageId, propertyId, orgId],
@@ -415,10 +421,10 @@ export function createDatabasesRepository(executor: SqlExecutor): DatabasesRepos
       return statements;
     },
 
-    async writeValues(orgId, databaseId, pageId, writes) {
+    async writeValues(orgId, databaseId, pageId, writes, github) {
       if (writes.length === 0) return { ok: true, value: undefined };
       try {
-        await executeBatch(executor, repo.valueStatements(orgId, databaseId, pageId, writes));
+        await executeBatch(executor, repo.valueStatements(orgId, databaseId, pageId, writes, github));
         return { ok: true, value: undefined };
       } catch {
         return internal("Failed to write values");

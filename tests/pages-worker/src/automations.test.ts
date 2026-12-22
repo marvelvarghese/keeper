@@ -31,7 +31,15 @@ const NAMES: Record<string, string> = { [OWNER.subjectId]: "Ada", [BUILDER.subje
 const sql = <T = Record<string, unknown>>(text: string, ...params: unknown[]): T[] => world.database.db.prepare(text).all(...(params as never[])) as T[];
 const count = (table: string) => Number(sql<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)[0]!.n);
 const runs = () => sql<{ id: string; status: string; error: string | null; attempts: number; next_attempt_at: string; row_id: string; done_actions: number }>(`SELECT * FROM kp_automation_runs ORDER BY created_at, id`);
-const drain = (now = new Date()) => runDueAutomations(world.env, ORG_A, now);
+/** The alarms that follow one another at once: one makes only so many calls (meter.ts). */
+const drain = async (now = new Date()) => {
+  let ran = 0;
+  for (let i = 0; ; i += 1) {
+    const one = await runDueAutomations(world.env, ORG_A, now);
+    ran += one.ran;
+    if (one.next === null || one.next > now.toISOString() || i === 40) return { ...one, ran };
+  }
+};
 
 async function property(name: string, type: string, extra: Body = {}, database = db): Promise<{ id: string; config: { options?: Array<{ id: string; name: string }> } }> {
   const res = await world.call("POST", `/databases/${database}/properties`, { body: { name, type, ...extra } });
@@ -493,7 +501,7 @@ describe("after the review", () => {
     // The first question is who the author is; the second, whom to write to.
     env.IDENTITY_WORKER = { fetch: async (u, i) => ((asked += 1) > 1 ? new Response("{}", { status: 503 }) : identity.fetch(u, i)) };
     await drain(new Date(Date.now() + 60_000));
-    expect(runs()[0]).toMatchObject({ status: "queued", error: "Notify: the people to tell could not be looked up" });
+    expect(runs()[0]).toMatchObject({ status: "queued", error: "The people it names could not be looked up" });
     expect([count("kp_inbox_items"), sent.length]).toEqual([0, 0]);
     env.IDENTITY_WORKER = identity;
     await drain(new Date(Date.now() + 3_600_000));
@@ -557,6 +565,30 @@ describe("after the review", () => {
     expect((await valuesOf(other)).every((r) => r.values[flag] === true)).toBe(true);
     expect(updates() - before).toBe(6);
     expect(sql(`SELECT id FROM events_event_log WHERE type = 'automation.fired'`)).toHaveLength(1);
+  });
+
+  test("an alarm calls other Workers fewer than 32 times, and everyone is still told, once", async () => {
+    let calls = 0;
+    const env = world.env as unknown as Record<string, { fetch: (...a: unknown[]) => Promise<Response> }>;
+    for (const name of ["MEMBERSHIP_WORKER", "POLICY_WORKER", "IDENTITY_WORKER", "NOTIFICATIONS_WORKER"]) {
+      const inner = env[name]!;
+      env[name] = { fetch: (...a) => ((calls += 1), inner.fetch(...a)) };
+    }
+    const crowd = Array.from({ length: 20 }, (_, i) => `usr_${"c".repeat(30)}${String(i + 10)}`);
+    // All of them viewers.
+    const membership = env.MEMBERSHIP_WORKER!;
+    env.MEMBERSHIP_WORKER = { fetch: (url, init) => membership.fetch(url, { ...(init as RequestInit), body: String((init as RequestInit).body).replace(/usr_c{30}\d\d/, VIEWER.subjectId) }) };
+    await automation({ actions: [{ type: "notify", to: { userIds: crowd }, message: "Hi" }] });
+    await row("One");
+    const most: number[] = [];
+    for (let i = 0; i < 30 && runs()[0]!.status !== "succeeded"; i += 1) {
+      calls = 0;
+      await runDueAutomations(world.env, ORG_A, new Date());
+      most.push(calls);
+    }
+    expect(runs()[0]).toMatchObject({ status: "succeeded", attempts: 1 });
+    expect(Math.max(...most)).toBeLessThan(32);
+    expect(sql(`SELECT user_id FROM kp_inbox_items WHERE kind = 'automation'`).map((r) => r.user_id).sort()).toEqual(crowd);
   });
 
   test("actions changed while a run is under way stop it; it never skips into the new ones", async () => {

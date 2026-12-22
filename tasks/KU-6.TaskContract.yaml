@@ -16,6 +16,8 @@ spec:
     - default/keeper/sdk
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
+    - docs/api/**
+    - specs/epics/keeper-automation/**
     - tasks/KU-6.TaskContract.yaml
   doneWhen:
     - kp_slack_destinations is migrated; URLs are AES-GCM encrypted with KEEPER_SECRET_KEY and never returned

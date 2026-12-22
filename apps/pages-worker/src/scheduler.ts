@@ -9,15 +9,18 @@
 //   alarm()                   send the due ones, then set the next alarm
 //
 // keeper-automation KU-4 adds its run queue to the same object: rows of
-// kp_automation_runs, run as they come due after the reminders.
+// kp_automation_runs, run as they come due after the reminders. KU-7 adds the
+// pull requests rows point at (kp_github_links), asked about when due, before
+// the runs they may set off.
 
 import type { Uuid } from "@saas/db/ids";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createAutomationsRepository, workspacesWithOverdueRuns } from "@saas/db/databases";
+import { createAutomationsRepository, createGithubLinksRepository, refreshGithubLinks, workspacesWithOverdueRuns } from "@saas/db/databases";
 import { createRemindersRepository } from "@saas/db/pages";
 import type { Env } from "./env.js";
 import { metered } from "./automations/meter.js";
 import { runDueAutomations } from "./automations/run.js";
+import { checkDueLinks } from "./github/links.js";
 import { sendDueReminders } from "./reminders.js";
 
 const ORG_KEY = "org";
@@ -80,11 +83,13 @@ export class WorkspaceScheduler {
     // One kind of work failing must not keep the other from its turn, and a
     // failure waits a minute: what was due still is, and is tried again then.
     let failed = false;
-    // Both draw on what one invocation may call.
+    // All draw on what one invocation may call.
     const meter = metered(this.env);
     const work = {
-      reminders: () => sendDueReminders(meter.env, orgId as Uuid, new Date()),
+      reminders: () => sendDueReminders(meter.env, orgId as Uuid, new Date(), meter),
       automations: () => runDueAutomations(meter.env, orgId as Uuid, new Date(), meter),
+      // Last: it waits for GitHub, and nothing should wait for it. What it sets off is run at once by the next alarm.
+      github: () => checkDueLinks(meter.env, orgId as Uuid, new Date(), meter),
     };
     for (const [name, run] of Object.entries(work)) {
       try {
@@ -107,9 +112,10 @@ export class WorkspaceScheduler {
       const reminder = await createRemindersRepository(executor).nextDue(orgId);
       if (!reminder.ok) throw new Error("the next reminder could not be read");
       const run = await createAutomationsRepository(executor).nextDue(orgId);
+      const link = this.env.INTEGRATIONS_WORKER ? await createGithubLinksRepository(executor).nextDue(orgId) : null;
       // A wake since then reads what this one may have missed, and sets the alarm itself.
       if (wake !== this.wakes) return;
-      const times = [reminder.value, run].map((due) => alarmFor(due, Date.now(), minDelay)).filter((t): t is number => t !== null);
+      const times = [reminder.value, run, link].map((due) => alarmFor(due, Date.now(), minDelay)).filter((t): t is number => t !== null);
       if (times.length === 0) await this.state.storage.deleteAlarm();
       else await this.state.storage.setAlarm(Math.min(...times));
     } finally {
@@ -129,7 +135,27 @@ export async function wakeOverdue(env: Env, now: Date): Promise<number> {
   return orgs.length;
 }
 
-/** Tell the workspace's scheduler its reminders or its run queue changed. Never throws. */
+/** A pull request still open is asked about at least this often: a little under the daily cron's round. */
+const GITHUB_STALE_MS = 20 * 60 * 60_000;
+/** One GitHub said nothing of, weekly: connecting GitHub or adding a repository asks about them at once. */
+const GITHUB_HIDDEN_MS = 7 * 24 * 60 * 60_000;
+
+/** KU-7: the daily look at open pull requests, in case GitHub's word of a change was lost. Returns how many workspaces have some. */
+export async function wakeGithub(env: Env, now: Date): Promise<number> {
+  if (!env.PLATFORM_DB || !env.INTEGRATIONS_WORKER) return 0;
+  const orgs = await refreshGithubLinks(
+    createSqlExecutor(env.PLATFORM_DB),
+    now.toISOString(),
+    new Date(now.getTime() - GITHUB_STALE_MS).toISOString(),
+    new Date(now.getTime() - GITHUB_HIDDEN_MS).toISOString(),
+    5000,
+    200,
+  );
+  for (const orgId of orgs) await wakeScheduler(env, orgId as Uuid);
+  return orgs.length;
+}
+
+/** Tell the workspace's scheduler its reminders, its run queue or its pull requests changed. Never throws. */
 export async function wakeScheduler(env: Env, orgId: Uuid): Promise<void> {
   const ns = env.SCHEDULER;
   if (!ns) return;

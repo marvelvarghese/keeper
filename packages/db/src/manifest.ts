@@ -471,5 +471,23 @@ export const manifest: MigrationManifest = {
       description:
         "Database automations and their runs (kp_automations, kp_automation_runs), and an inbox item's own words (keeper-automation KU-4)",
     },
+    {
+      id: "530_pages_slack",
+      context: "pages",
+      path: "530_pages_slack/up.sql",
+      checksum:
+        "8eb8ebd519e8e6e2bb7e627cac281b7003e6a1123bacc9527cb596d46b00abb2",
+      description:
+        "Slack channels an automation can post to, their URLs encrypted (kp_slack_destinations) (keeper-automation KU-6)",
+    },
+    {
+      id: "540_pages_github",
+      context: "pages",
+      path: "540_pages_github/up.sql",
+      checksum:
+        "c4cd3348fa856f7a8b36b4f62d111b4abe99597651679df31bc0314d6ff63534",
+      description:
+        "The GitHub pull request a row's URL property points at (kp_github_links) (keeper-automation KU-7)",
+    },
   ],
 };

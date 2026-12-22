@@ -156,6 +156,10 @@ const EVENT_ROW = {
   },
 };
 
+/** The event and its audit entry are two statements of one batch on D1, each answering its own row. */
+const EVENTS = /INSERT INTO events_(event_log|audit_entries)/;
+const eventRow = (text: string) => [text.includes("events_audit_entries") ? EVENT_ROW._audit : EVENT_ROW._event];
+
 function drainCtx(respond: SqlResponder) {
   const { executor, queries } = fakeExecutor(respond);
   return {
@@ -291,7 +295,7 @@ describe("inbox drain — attribute, lifecycle, normalize, emit", () => {
       if (text.includes("FROM integrations_github_installations WHERE installation_id"))
         return [installationRow()];
       if (text.includes("FROM integrations_connections WHERE id = $1")) return [connectionRow()];
-      if (text.includes("events_event_log")) return [EVENT_ROW];
+      if (EVENTS.test(text)) return eventRow(text);
       if (text.includes("UPDATE integrations_inbound_deliveries"))
         return [deliveryRow({ status: "emitted" })];
       return [];
@@ -331,7 +335,7 @@ describe("inbox drain — attribute, lifecycle, normalize, emit", () => {
             updated_at: NOW.toISOString(),
           },
         ];
-      if (text.includes("events_event_log")) return [EVENT_ROW];
+      if (EVENTS.test(text)) return eventRow(text);
       if (text.includes("UPDATE integrations_inbound_deliveries"))
         return [deliveryRow({ status: "emitted" })];
       return [];
@@ -372,8 +376,7 @@ describe("inbox drain — attribute, lifecycle, normalize, emit", () => {
       if (text.includes("FROM integrations_connections WHERE id = $1")) return [connectionRow()];
       if (text.includes("SET status = $3"))
         return [connectionRow({ status: "revoked", revoked_at: NOW.toISOString() })];
-      if (text.includes("events_event_log"))
-        return [{ ...EVENT_ROW, _event: { ...EVENT_ROW._event, type: "integration.revoked" } }];
+      if (EVENTS.test(text)) return eventRow(text);
       if (text.includes("UPDATE integrations_inbound_deliveries"))
         return [deliveryRow({ status: "emitted" })];
       return [];
@@ -404,7 +407,7 @@ describe("inbox drain — attribute, lifecycle, normalize, emit", () => {
           return [installationRow()];
         if (text.includes("FROM integrations_connections WHERE id = $1")) return [connectionRow()];
         if (text.includes("SET status = $3")) return [connectionRow({ status })];
-        if (text.includes("events_event_log")) return [EVENT_ROW];
+        if (EVENTS.test(text)) return eventRow(text);
         if (text.includes("UPDATE integrations_inbound_deliveries"))
           return [deliveryRow({ status: "emitted" })];
         return [];
@@ -500,7 +503,7 @@ describe("inbox drain — attribute, lifecycle, normalize, emit", () => {
       if (text.includes("FROM integrations_github_installations WHERE installation_id"))
         return [installationRow()];
       if (text.includes("FROM integrations_connections WHERE id = $1")) return [connectionRow()];
-      if (text.includes("events_event_log")) return [EVENT_ROW];
+      if (EVENTS.test(text)) return eventRow(text);
       if (text.includes("UPDATE integrations_inbound_deliveries")) return [deliveryRow()];
       return [];
     });

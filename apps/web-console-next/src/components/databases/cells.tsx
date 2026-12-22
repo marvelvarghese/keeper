@@ -7,11 +7,14 @@
 import * as React from "react";
 import { Check, Paperclip, X } from "lucide-react";
 import type { PropertyValue, PublicProperty, PublicRow, SelectOption } from "@saas/contracts/databases";
+import type { PublicGithubLink } from "@saas/contracts/github";
 import { ComputedCell, RelationCell } from "./computed-cells";
+import { GithubChip } from "./github-chip";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { useToast } from "@/components/ui/toast";
 import { useSession } from "@/lib/session";
 import { validateUploadSize } from "@/lib/files";
+import { githubWords } from "@/lib/github-links";
 import { cn } from "@/lib/cn";
 import {
   editText,
@@ -59,6 +62,8 @@ export interface CellProps {
   onCreateOption: (option: Omit<SelectOption, "id">) => Promise<SelectOption | null>;
   /** KA-4: the whole row, when the cell is not in a view's rows (the peek). */
   row?: PublicRow | undefined;
+  /** KU-7: the pull request the URL points at, when it is known. */
+  github?: PublicGithubLink | undefined;
 }
 
 const cellBox = "flex h-[33px] w-full min-w-0 items-center px-2 text-left text-sm";
@@ -84,7 +89,7 @@ export function Cell(props: CellProps) {
   return <ShownValue {...props} value={value} />;
 }
 
-function ShownValue({ property, value, people }: CellProps) {
+function ShownValue({ property, value, people, github }: CellProps) {
   if (property.type === "checkbox") {
     return (
       <div className={cellBox}>
@@ -101,7 +106,7 @@ function ShownValue({ property, value, people }: CellProps) {
   }
   return (
     <div className={cn(cellBox, isComputed(property.type) && "text-muted-foreground")}>
-      <span className="truncate">{formatValue(property, value, people)}</span>
+      {github ? <GithubChip link={github} /> : <span className="truncate">{formatValue(property, value, people)}</span>}
     </div>
   );
 }
@@ -184,7 +189,7 @@ function TypedCell(props: CellProps) {
     <button
       type="button"
       onClick={start}
-      aria-label={`${property.name}: ${shown || "empty"}`}
+      aria-label={`${property.name}: ${props.github ? githubWords(props.github) : shown || "empty"}`}
       className={cn(cellBox, "hover:bg-hover", property.type === "number" && "justify-end")}
     >
       {property.type === "url" && typeof value === "string" ? (
@@ -193,9 +198,9 @@ function TypedCell(props: CellProps) {
           target="_blank"
           rel="noreferrer noopener"
           onClick={(e) => e.stopPropagation()}
-          className="truncate underline decoration-border underline-offset-2"
+          className={props.github ? "min-w-0 hover:underline" : "truncate underline decoration-border underline-offset-2"}
         >
-          {shown}
+          {props.github ? <GithubChip link={props.github} className="align-middle" /> : shown}
         </a>
       ) : (
         <span className="truncate">{shown}</span>

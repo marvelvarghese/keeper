@@ -24,7 +24,9 @@ import {
   type PublicProperty,
 } from "@saas/contracts/databases";
 import { fromFilter, isComplete, toFilter, type FilterModel } from "./database-filters";
+import { GITHUB_STATE_PROPERTY, type GithubPrState } from "@saas/contracts/github";
 import { formatDate } from "./database-values";
+import { GITHUB_STATE_WORDS } from "./github-links";
 
 type Properties = readonly PublicProperty[];
 type People = ReadonlyMap<string, string>;
@@ -40,6 +42,11 @@ export interface AutomationDraft {
 /** Properties people fill in, so a change to one can set an automation off. */
 export function triggerProperties(properties: Properties): PublicProperty[] {
   return properties.filter((p) => !COMPUTED_PROPERTY_TYPES.has(p.type) && !DERIVED_PROPERTY_TYPES.has(p.type));
+}
+
+/** Whether a row can hold a pull request, whose state can then set an automation off (KU-7). */
+export function hasPullRequests(properties: Properties): boolean {
+  return properties.some((p) => p.type === "url");
 }
 
 /** Properties an action can set. */
@@ -82,6 +89,8 @@ export function newAction(type: AutomationAction["type"], properties: Properties
       const person = properties.find((p) => p.type === "person");
       return { type, to: person ? { personPropertyId: person.id } : {}, message: "{{row.title}}" };
     }
+    case "slack":
+      return { type, destinationId: "", message: "{{row.title}}" };
     case "emit_event":
       return { type, label: "" };
   }
@@ -99,7 +108,8 @@ export function toInput(draft: AutomationDraft, database: PublicDatabase, people
     if (a.type === "add_row" && !a.databaseId) return problem("Choose the database to add a row to");
     if (a.type === "set_values" && Object.keys(a.values).length === 0) return problem("Choose a value to set");
     if (a.type === "notify" && !a.to.personPropertyId && !a.to.userIds?.length) return problem("Choose who to notify");
-    if (a.type === "notify" && !a.message.trim()) return problem("Write the message");
+    if (a.type === "slack" && !a.destinationId) return problem("Choose the Slack channel");
+    if ((a.type === "notify" || a.type === "slack") && !a.message.trim()) return problem("Write the message");
     if (a.type === "emit_event" && !a.label.trim()) return problem("Name the event");
   }
   const name = draft.name.trim() || suggestedName(draft, database.properties, people);
@@ -139,6 +149,7 @@ export function valueWords(properties: Properties, propertyId: string, value: Ac
 
 export function triggerWords(properties: Properties, t: AutomationTrigger, people: People): string {
   if (t.type === "row.created") return "a row is added";
+  if (t.propertyId === GITHUB_STATE_PROPERTY) return t.to ? `its pull request becomes ${GITHUB_STATE_WORDS[t.to as GithubPrState].toLowerCase()}` : "its pull request changes";
   const name = nameOf(properties, t.propertyId);
   return t.to === undefined ? `${name} changes` : `${name} becomes ${valueWords(properties, t.propertyId, t.to, people)}`;
 }
@@ -156,6 +167,8 @@ export function actionWords(a: AutomationAction, properties: Properties, people:
       const who = [...(a.to.personPropertyId ? [nameOf(properties, a.to.personPropertyId)] : []), ...(a.to.userIds ?? []).map((id) => people.get(id) ?? "someone")];
       return `notify ${who.join(", ")}`;
     }
+    case "slack":
+      return "post to Slack";
     case "emit_event":
       return `send the event ${a.label}`;
   }

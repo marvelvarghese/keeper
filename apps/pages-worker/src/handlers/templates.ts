@@ -55,6 +55,8 @@ import {
   type RouteContext,
   isHiddenFromWorkspace,
 } from "./shared.js";
+import type { GithubMode } from "@saas/db/databases";
+import { githubMode, githubQueued } from "../github/links.js";
 
 // ── Marking ──────────────────────────────────────────────────
 
@@ -350,7 +352,9 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
       }
 
       // 5. Row values and relation links.
-      await copyValues(dbs, orgId, shapes, copiedProperties, values, originals, maps);
+      // KU-7: a copy's pull requests are looked up, but it sets nothing off.
+      const looked = await copyValues(dbs, orgId, shapes, copiedProperties, values, originals, maps, (writes) => githubMode(ctx.env, bindings, actor, orgId, requestId, writes, "quiet"));
+      githubQueued(ctx, looked ? "quiet" : undefined);
       await copyLinks(executor, orgId, shapes, maps);
 
       // 6. Documents: each copy's first update is its content, never on a seed.
@@ -553,7 +557,9 @@ async function copyValues(
   values: Map<string, Map<string, PropertyValue>>,
   originals: Map<string, Page>,
   maps: IdMaps,
-): Promise<void> {
+  modeFor: (writes: readonly ValueWrite[]) => Promise<GithubMode | undefined>,
+): Promise<boolean> {
+  let looked = false;
   for (const [rowId, byProperty] of values) {
     const row = originals.get(rowId)!;
     const databaseId = row.databaseId;
@@ -579,9 +585,12 @@ async function copyValues(
       writes.push({ property: { id: copy.id, type: copy.type, config: copy.config }, value: next });
     }
     if (writes.length === 0) continue;
-    const written = await dbs.writeValues(orgId, maps.pages.get(databaseId)!, maps.pages.get(rowId)!, writes);
+    const github = await modeFor(writes);
+    looked ||= github !== undefined;
+    const written = await dbs.writeValues(orgId, maps.pages.get(databaseId)!, maps.pages.get(rowId)!, writes, github);
     if (!written.ok) throw new Error("write values");
   }
+  return looked;
 }
 
 /** The links of every relation copied into the copy: both rows must be copies. */

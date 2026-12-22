@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KU1 — the public API and webhooks | Built | #171, #173, #176 |
 | KU2 — database automations | Built | [KU-4](https://github.com/marvelvarghese/keeper/pull/178), [KU-5](https://github.com/marvelvarghese/keeper/pull/180) |
-| KU3 — integrations and the web clipper | | |
+| KU3 — integrations and the web clipper | KU-6 and KU-7 built; KU-8 next | [KU-6](https://github.com/marvelvarghese/keeper/pull/181), [KU-7](https://github.com/marvelvarghese/keeper/pull/184) |
 
 ## Departures from the design
 
@@ -154,6 +154,64 @@ connection releases its installation. The App
 - **KU-5, saving what an automation does makes you the one it runs as.** The
   dialog says so ("Runs as you") before you save.
 - **KU-5, the button is not there for guests**, who the routes refuse.
+- **KU-6, only owners and admins add, change, test and remove Slack channels.**
+  Any member of the workspace can list their names, and can pick one for an
+  automation on a database they can edit. What that automation posts is read by
+  whoever is in the Slack channel, as its author chose.
+- **KU-6, the message is plain text with a link to the row under it.** In
+  Slack's own markup a row's name could call a whole channel (`<!channel>`),
+  and a public form can name a row.
+- **KU-6, a channel that Slack says is gone fails the run at once**, without
+  the three more tries. A test that arrives, or a new URL, turns it on again.
+- **KU-6, a message can arrive twice.** Slack's webhooks take no key to tell a
+  repeat by, so a message Slack took but did not answer for in 5 seconds is
+  sent again.
+- **KU-6, a Slack 429 is kept to** (`Retry-After`, up to 5 minutes), and a run
+  waiting behind it uses no attempt.
+- **KU-6, `KEEPER_SECRET_KEY` is made by the deploy and never replaced**, as
+  sync-worker's ticket secret is: a new key would make every stored URL
+  unreadable. It is left out of `runtimeSecrets`, so nothing seeded in orun
+  can overwrite it.
+- **KU-6, a run whose channel is off or removed is skipped, not failed**, so a
+  broken channel does not turn the automation off too.
+- **KU-7 did not wait for the GitHub App.** It is built and tested against
+  stand-ins. Until the App's id, private key and webhook secret are set, and
+  the workspace has connected an account (KU-9), every URL is a plain link.
+- **KU-7, integrations-worker says which pull requests changed, not what they
+  are like now.** pages-worker then asks, as it does for a new URL. An event
+  can arrive late or out of order, and says nothing of drafts or checks as a
+  whole; GitHub's own answer is always the latest.
+- **KU-7, the look-up follows the write**, in the workspace scheduler, a few
+  seconds later: GitHub being slow never holds up a row. It is tried four
+  times, and open pull requests are asked about once a day as well.
+- **KU-7, the repository must belong to an installation this workspace
+  connected.** That is asked of GitHub first, since an installation's token
+  can read any public repository. Anything else is a plain link.
+- **KU-7, only a member's URLs are looked up**, not a guest's or a public
+  form's: they could otherwise read the titles of a private repository's pull
+  requests one number at a time. Once shown, a title is seen by everyone who
+  can open the row.
+- **KU-7, a pull request's first state sets off automations too** (pasting a
+  merged one "becomes merged"), except in an import, a copy of a template, a
+  URL an automation wrote, and one GitHub said nothing of when it was pasted:
+  connecting GitHub must not set off an automation for every old row.
+- **KU-7, disconnecting GitHub takes the titles away.** integrations-worker says
+  when what the App can see changes (connected, suspended, removed, a
+  repository added or taken away) and the links are asked about again. The
+  last state is remembered, so only a real change sets something off later.
+  A link GitHub says nothing of is also asked about weekly.
+- **KU-7, GitHub's rate limit is kept to**: the workspace's links wait as long
+  as GitHub says, up to an hour. The look-up is the scheduler's last job.
+- **KU-7, an agent kept to one page looks nothing up**, for the same reason as a
+  guest. A workspace API key with Edit does, as a member would.
+- **KU-7, fewer than 32 calls between Workers in an alarm.** Cloudflare allows 32
+  a request, and one person's access takes five, so an automation from KU-4
+  that notified many people would have failed. The scheduler now counts them,
+  asks each question once, and goes on in its next alarm; a message to fifty
+  people takes a few alarms.
+- **KU-7, `checks` puts all check runs of the last commit together**: any
+  failed or cancelled is a failure, then any unfinished is pending. The older
+  commit statuses are not read.
 
 ## Pending checks (need a signed-in browser or a real key)
 
@@ -169,6 +227,15 @@ connection releases its installation. The App
   Completed on to today and notify Assignee", change a row, and see the date,
   the inbox item and the run in the log. Seen so far only in a browser against
   a made-up API, at desktop width and at 375px, by keyboard as well.
+- KU-6 on stage: Settings → Integrations, add a channel with a real incoming
+  webhook, Send test, and an automation that posts when a row is added. The
+  owner supplies the webhook URL; so far only a stand-in for Slack has been
+  posted to.
+
+- KU-7 on stage: with the GitHub App set up, paste a test pull request's URL
+  into a row and see its title and checks; merge it and see the chip turn
+  "Merged" and an automation on it set Status to Done. The chip has not been
+  seen in a browser.
 
 ## Found on the way, not fixed here
 

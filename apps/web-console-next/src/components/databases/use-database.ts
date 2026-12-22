@@ -10,7 +10,6 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
-  type InfiniteData,
   type QueryKey,
 } from "@tanstack/react-query";
 import type {
@@ -26,8 +25,10 @@ import type {
   ViewType,
 } from "@saas/contracts/databases";
 import { KeeperError } from "@saas/sdk";
+import { readRow, type RowPages } from "@/lib/database-row";
 import { useSession } from "@/lib/session";
 import { useToast } from "@/components/ui/toast";
+import { githubPullRequest } from "@saas/contracts/github";
 
 export const dbKeys = {
   database: (orgId: string, id: string) => ["databases", orgId, id] as const,
@@ -45,8 +46,6 @@ export function useDatabase(orgId: string, databaseId: string) {
     staleTime: 10_000,
   });
 }
-
-type RowPages = InfiniteData<QueryDatabaseResponse, string | undefined>;
 
 export function useRows(orgId: string, databaseId: string, viewId: string | undefined, enabled = true) {
   const { client } = useSession();
@@ -118,18 +117,7 @@ export function useRow(orgId: string, databaseId: string | null, rowId: string, 
     queryKey: [...dbKeys.allRows(orgId, databaseId ?? "none"), "row", rowId],
     enabled: databaseId !== null,
     staleTime: 10_000,
-    queryFn: async () => {
-      const wrap = (row: PublicRow | undefined): RowPages => ({ pages: [{ rows: row ? [row] : [], nextCursor: null }], pageParams: [undefined] });
-      for (const [, data] of qc.getQueriesData<RowPages>({ queryKey: dbKeys.allRows(orgId, databaseId!) })) {
-        const found = data?.pages?.flatMap((p) => p.rows).find((r) => r.id === rowId);
-        if (found) return wrap(found);
-      }
-      const res = await client.databases.query(orgId, databaseId!, {
-        filter: { and: [{ property: "title", op: "equals", value: title }] },
-        limit: PAGE_SIZE,
-      });
-      return wrap(res.rows.find((r) => r.id === rowId));
-    },
+    queryFn: () => readRow(qc, dbKeys.allRows(orgId, databaseId!), rowId, (query) => client.databases.query(orgId, databaseId!, query), title),
   });
 }
 
@@ -169,14 +157,18 @@ export function useDatabaseActions(orgId: string, databaseId: string) {
         const values = { ...r.values };
         if (value === null) delete values[propertyId];
         else values[propertyId] = value;
-        return { ...r, values };
+        const github = { ...r.github };
+        if (value !== r.values[propertyId]) delete github[propertyId];
+        return { ...r, values, github };
       }),
     onError: (error, _v, undo) => {
       undo?.();
       toast(message(error, "Couldn't save that value"));
     },
     // KA-4: rollups and formulas follow on the server; read them back when the database has any.
-    onSuccess: () => {
+    onSuccess: (_d, { value }) => {
+      // KU-7: GitHub is asked after the write.
+      if (githubPullRequest(value)) for (const ms of [3_000, 10_000]) setTimeout(() => void refreshRows(), ms);
       const db = qc.getQueryData<PublicDatabase>(dbKey);
       if (db?.properties.some((p) => p.type === "rollup" || p.type === "formula" || p.type === "relation")) void qc.invalidateQueries({ queryKey: ["databases", orgId] });
     },

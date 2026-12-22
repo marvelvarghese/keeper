@@ -22,10 +22,11 @@ import {
   type PublicAutomation,
   type PublicAutomationRun,
 } from "@saas/contracts/automations";
+import { GITHUB_STATE_PROPERTY } from "@saas/contracts/github";
 import { TITLE_KEY, resolveActionValues, type ActionValue } from "@saas/contracts/actions";
 import { COMPUTED_PROPERTY_TYPES, type PropertyFilterCondition, type PropertyFilterGroup } from "@saas/contracts/databases";
 import type { SqlExecutor } from "@saas/db/d1";
-import { checkValue, createAutomationsRepository, createDatabasesRepository, type Automation, type AutomationRun, type AutomationsRepository, type DbProperty } from "@saas/db/databases";
+import { checkValue, createAutomationsRepository, createDatabasesRepository, createSlackRepository, type Automation, type AutomationRun, type AutomationsRepository, type DbProperty } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository } from "@saas/db/pages";
 import { accessTo, atLeast, filterReadable, workspaceAccess } from "../access.js";
@@ -126,6 +127,10 @@ async function checkAgainstDatabase(ctx: RouteContext, c: AutomationContext, dat
 
   for (const t of input.triggers) {
     if (t.type !== "property.changed") continue;
+    if (t.propertyId === GITHUB_STATE_PROPERTY) {
+      if (properties.some((p) => p.type === "url")) continue;
+      return validationError(ctx.requestId, { triggers: ["Add a URL property for the pull request first"] });
+    }
     const property = find(t.propertyId);
     if (!property || isComputed(property)) return validationError(ctx.requestId, { triggers: ["Must watch a property of this database that people fill in"] });
     if (t.to === undefined || t.to === null) continue;
@@ -180,6 +185,9 @@ async function checkAgainstDatabase(ctx: RouteContext, c: AutomationContext, dat
       if (bad) return bad;
     } else if (a.type === "notify" && a.to.personPropertyId && find(a.to.personPropertyId)?.type !== "person") {
       return validationError(ctx.requestId, { actions: ["Notify: choose a person property"] });
+    } else if (a.type === "slack") {
+      const channel = await createSlackRepository(c.executor).get(ctx.orgId, a.destinationId);
+      if (!channel || channel.disabledAt) return validationError(ctx.requestId, { actions: ["Slack: choose a channel from Settings that is on"] });
     }
   }
   return null;
