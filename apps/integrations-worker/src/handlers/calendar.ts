@@ -482,7 +482,6 @@ export async function handleCompleteCalendar(
 /** Provider and OAuth error code only. An expired client secret shows here as `invalid_client`. */
 function logTokenFailure(provider: CalendarProviderId, failure: { reason: "revoked" | "failed"; error: string }): void {
   if (failure.reason === "revoked") return; // the member's doing, and the member is told
-  // eslint-disable-next-line no-console -- structured operational line
   console.warn(JSON.stringify({ level: "warn", msg: "calendar.token.failed", provider, error: failure.error }));
 }
 
