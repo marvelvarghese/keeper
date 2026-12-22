@@ -27,6 +27,7 @@ export const qk = {
   /** KT-3: the teamspaces the member sees. Under pages: a change to one changes which pages there are. */
   teamspaces: (orgId: string) => ["pages", orgId, "teamspaces"] as const,
   /** KT-3: Settings → Teamspaces, every teamspace of the workspace (owners and admins). */
+  mayMakeTeamspaces: (orgId: string) => ["pages", orgId, "may-make-teamspaces"] as const,
   allTeamspaces: (orgId: string) => ["pages", orgId, "all-teamspaces"] as const,
   teamspaceMembers: (orgId: string, teamspaceId: string) => ["pages", orgId, "teamspace-members", teamspaceId] as const,
   /** One page and its breadcrumb. */
@@ -49,6 +50,11 @@ export const qk = {
     ["pages", orgId, "library", sort, mine ? "mine" : "all", section] as const,
   agents: (orgId: string) => ["agents", orgId] as const,
   apiKeys: (orgId: string) => ["api-keys", orgId] as const,
+  /** KT-5: Settings → Audit log, by filters, and the names of agents and keys in it. */
+  audit: (orgId: string, filters: object) => ["audit", orgId, filters] as const,
+  auditActors: (orgId: string) => ["audit-actors", orgId] as const,
+  /** KT-5: Settings → Security. */
+  workspaceSettings: (orgId: string) => ["workspace-settings", orgId] as const,
   webhooks: (orgId: string) => ["webhooks", orgId] as const,
   /** KU-6: the Slack channels automations can post to. */
   slackDestinations: (orgId: string) => ["slack-destinations", orgId] as const,

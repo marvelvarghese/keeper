@@ -24,6 +24,14 @@ export class AgentsClient {
     );
   }
 
+  /** KT-5: every connection the workspace has had, revoked ones too; owners and admins (others get their own active ones). */
+  listAll(orgId: string, opts: RequestOptions = {}): Promise<ListAgentConnectionsResponse> {
+    return this.transport.request<ListAgentConnectionsResponse>(
+      { method: "GET", path: `${orgPath(orgId)}/agent-connections`, query: { revoked: "1" } },
+      opts,
+    );
+  }
+
   /**
    * POST /v1/organizations/:orgId/agent-connections
    *

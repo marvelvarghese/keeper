@@ -4,6 +4,7 @@
 // (never database rows, never through a restricted page). Who may publish is
 // pages-worker's decision (full access); this module stores it.
 
+import { settingOn } from "./workspace-settings.js";
 import type { SqlExecutor } from "../d1/executor.js";
 import type { PagesResult } from "./types.js";
 
@@ -34,8 +35,14 @@ export const PUBLISHED_TREE_MAX = 2000;
 
 export interface PublicLinksRepository {
   get(orgId: string, pageId: string): Promise<PagesResult<PublicLink | null>>;
-  /** Creates the link with `slug`, or keeps the existing slug and sets `indexable`. */
+  /**
+   * Creates the link with `slug`, or keeps the existing slug and sets
+   * `indexable`. Nothing is written (`not_found`) while the workspace has
+   * publishing turned off (KT-5): checked in the write itself.
+   */
   put(input: { orgId: string; pageId: string; slug: string; indexable: boolean; actor: string; at: Date }): Promise<PagesResult<PublicLink>>;
+  /** Changes a link that is there, and never makes one: null when it is gone, or may not be opened to search engines (KT-5). */
+  setIndexable(orgId: string, pageId: string, indexable: boolean): Promise<PagesResult<PublicLink | null>>;
   /** True when there was a link to remove. */
   remove(orgId: string, pageId: string): Promise<PagesResult<boolean>>;
   /** The link with this slug, whose page is live. */
@@ -78,7 +85,7 @@ export function createPublicLinksRepository(executor: SqlExecutor): PublicLinksR
         const result = await executor.execute<Row>(
           `INSERT INTO kp_public_links (page_id, org_id, slug, indexable, created_by, created_at)
            SELECT $1, $2, $3, $4, $5, $6
-            WHERE EXISTS (SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $1)
+            WHERE EXISTS (SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $1) AND ${settingOn("publish_allowed", "$2")}
            ON CONFLICT (page_id) DO UPDATE SET indexable = excluded.indexable
            RETURNING *`,
           [input.pageId, input.orgId, input.slug, input.indexable ? 1 : 0, input.actor, input.at.toISOString()],
@@ -86,6 +93,20 @@ export function createPublicLinksRepository(executor: SqlExecutor): PublicLinksR
         const row = result.rows[0];
         if (!row) return { ok: false, error: { kind: "not_found" } };
         return { ok: true, value: mapLink(row) };
+      } catch {
+        return internal("Failed to write the public link");
+      }
+    },
+
+    async setIndexable(orgId, pageId, indexable) {
+      try {
+        const result = await executor.execute<Row>(
+          `UPDATE kp_public_links SET indexable = $3
+            WHERE org_id = $1 AND page_id = $2 AND ($3 = 0 OR indexable = 1 OR ${settingOn("publish_allowed", "$1")})
+           RETURNING *`,
+          [orgId, pageId, indexable ? 1 : 0],
+        );
+        return { ok: true, value: result.rows[0] ? mapLink(result.rows[0]) : null };
       } catch {
         return internal("Failed to write the public link");
       }

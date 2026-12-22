@@ -2,6 +2,7 @@
 // on the server. Plain helpers, so the DOM-less suite can test them.
 
 import type { PublicPageResponse } from "@saas/contracts/pages";
+import { PUBLISH_OFF, TURNED_OFF_CODE } from "./workspace-settings";
 
 /** The slug and sub-page shapes api-edge accepts; anything else is 404 without a request. */
 export const PUBLIC_SLUG_RE = /^[0-9A-Za-z]{22}$/;
@@ -67,7 +68,8 @@ export function publishView(
 }
 
 /** A sentence for a failed publish call. */
-export function publishErrorMessage(status: number | undefined): string {
+export function publishErrorMessage(status: number | undefined, code?: string): string {
+  if (code === TURNED_OFF_CODE) return PUBLISH_OFF;
   if (status === 403) return "Only members of the workspace can publish a page.";
   if (status === 404) return "You need full access to publish this page.";
   if (status === 409) return "This page is in the trash.";

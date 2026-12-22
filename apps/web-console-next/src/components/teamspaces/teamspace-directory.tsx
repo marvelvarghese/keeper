@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { accessLabel, canMakeTeamspaces, directoryAction, directoryTeamspaces } from "@/lib/teamspaces";
 import { NewTeamspaceForm } from "./new-teamspace-form";
 import { TeamspaceIcon } from "./teamspace-icon";
-import { useTeamspaceActions, useTeamspaces } from "./use-teamspaces";
+import { useMayMakeTeamspaces, useTeamspaceActions, useTeamspaces } from "./use-teamspaces";
 
 /**
  * KT-3: the workspace's teamspaces: the open and closed ones, and the
@@ -19,7 +19,8 @@ import { useTeamspaceActions, useTeamspaces } from "./use-teamspaces";
 export function TeamspaceDirectory({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { workspace } = useFrame();
   const teamspaces = useTeamspaces(workspace.id, open);
-  const mayMake = canMakeTeamspaces(workspace.role);
+  const mayJoin = canMakeTeamspaces(workspace.role);
+  const mayMake = useMayMakeTeamspaces(workspace.id, open && mayJoin);
   const [making, setMaking] = React.useState(false);
   const list = directoryTeamspaces(teamspaces.data);
   React.useEffect(() => {
@@ -51,7 +52,7 @@ export function TeamspaceDirectory({ open, onOpenChange }: { open: boolean; onOp
         ) : (
           <ul className="-mx-2">
             {list.map((t) => (
-              <DirectoryRow key={t.id} teamspace={t} canJoin={mayMake} />
+              <DirectoryRow key={t.id} teamspace={t} canJoin={mayJoin} />
             ))}
           </ul>
         )}

@@ -1,6 +1,7 @@
 import type { Env } from "./env.js";
 import { errorResponse, withEdgeTimings } from "./http.js";
 import { enforceRateLimit, mergeRateLimitHeaders } from "./rate-limit.js";
+import { withAuditActorNames } from "./member-names.js";
 import { resolveActor } from "./resolve-actor.js";
 import { createTimings } from "@saas/contracts/timing";
 
@@ -71,10 +72,11 @@ export async function handleAuditRoute(
   const target = new URL(pathname + url.search, "https://events.internal");
 
   try {
-    const downstream = await timings.measure("edge_downstream", () => env.EVENTS_WORKER!.fetch(target.toString(), {
+    const answered = await timings.measure("edge_downstream", () => env.EVENTS_WORKER!.fetch(target.toString(), {
       method: "GET",
       headers,
     }));
+    const downstream = await timings.measure("edge_names", () => withAuditActorNames(answered, env.IDENTITY_WORKER!, requestId));
     endTotal();
     return mergeRateLimitHeaders(
       withEdgeTimings(

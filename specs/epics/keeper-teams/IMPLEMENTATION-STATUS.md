@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KT1 — teamspaces | KT-1, KT-2 and KT-3 merged | [#170](https://github.com/marvelvarghese/keeper/pull/170), [#174](https://github.com/marvelvarghese/keeper/pull/174), [#177](https://github.com/marvelvarghese/keeper/pull/177) |
-| KT2 — groups, audit log and admin settings | KT-4 in review | |
+| KT2 — groups, audit log and admin settings | KT-4 merged, KT-5 in review | [#179](https://github.com/marvelvarghese/keeper/pull/179), [#183](https://github.com/marvelvarghese/keeper/pull/183) |
 | KT3 — single sign-on and provisioning | | |
 
 ## Departures from the design
@@ -96,6 +96,32 @@ the code departed from `design.md`.
   are in none and change none.
 - **Limits**: 500 groups a workspace, 2,000 people a group. Names are unique
   whatever their case, in any script (`name_key`).
+
+### KT-5
+
+- **The switches bind everyone, owners and admins too.** They change the
+  setting to act; that leaves an audit entry.
+- **A form's public link counts as publishing**: refused when publishing is
+  off, and revoked by "Unpublish all".
+- **With guests off, a guest on a page can be given less, or removed, not
+  more.** With publishing off, a link there cannot be opened to search
+  engines, and can be closed to them.
+- **"Unpublish all" writes one `workspace.unpublished` entry with the counts**,
+  not one a page.
+- **Entries about a page under a restriction carry no title**, as those of a
+  closed teamspace already did: a restricted page is not an owner's to read,
+  and now there is a screen that shows them. What was written before the page
+  was restricted, or before KT-5, keeps its words.
+- **The Type filter is a `kind` of events-worker's** (pages, sharing, members,
+  teamspaces, security): the stored categories do not match the design's
+  types. The task's `affects` gained events-worker.
+- **Names of agents and API keys come from their own lists**, revoked ones
+  included; api-edge adds only people's names. Someone identity no longer
+  knows is "Someone who left".
+- **The export walks pages itself, up to 50,000 entries.** The SDK's
+  `iterAuditEntries` cannot go on after a 429, which a long export meets at
+  120 requests a minute.
+- **Webhook deliveries are not under Security**; they have their own log.
 
 ## KT-1 — as built
 
@@ -219,3 +245,42 @@ except the deploy order, which was checked in the plan of a push to main.
 | Low: a removal that failed half way left group rows that could not be cleared | Groups go first |
 | Low: names were case-insensitive in ASCII only | `name_key` |
 | Low: checking one group read every group | The groups asked about only, however many |
+
+## KT-5 — as built
+
+- Migration `550_pages_workspace_settings`: `kp_workspace_settings`, and
+  indexes to count and remove a workspace's public links. A change to a
+  setting and its audit entry are one batch.
+- A setting is asked after the access checks, so its 403 reaches only people
+  who may otherwise do the thing. One that cannot be read refuses (503).
+- Turning exports off stops the export route and the agents' `export_page`.
+  It does not stop reading or copying; the Security screen says so.
+- App: Settings → Audit log and Settings → Security; the share dialog, Export
+  and the teamspace directory say what is turned off.
+- **Checked** in a browser against a local fake of the API (1211px and 375px):
+  the list, filters, loading more, the switches, Unpublish all, and the Publish
+  tab and Export when turned off. **Not checked: stage, signed in.**
+- Left as it is: filters by person and by kind have no index of their own;
+  they read the workspace's entries in date order.
+
+### Independent review of KT-5
+
+No high-severity finding. Each one fixed has a test that failed before.
+
+| Finding | What was done |
+|---|---|
+| Medium: using a restricted template named it in the audit log | "a restricted template" |
+| Medium: a page, form or guest could be let in between a setting's check and the write, and changing a link removed meanwhile made it again | The setting is a condition of each write; a link that is there is only ever updated |
+| Low: the count of public links held those of trashed pages and purged databases | The count is of links that open; Unpublish all still takes the trash's; a purge takes form links |
+| Low: an endpoint Keeper turned off, secrets and integrations were in no kind | In Security |
+| Low: nobody could filter by a guest or someone who left | People seen in the entries can be picked |
+| Low: an agent was told its connection was not authorized when the workspace had turned something off | mcp-worker passes on what the server said |
+| Low: gaps in the CSV formula guard | Every cell is quoted; line feeds and full-width signs count |
+| Low: support staff would have been named to a workspace | Not looked up; "Keeper support" |
+
+Kept: the numbers in a `workspace.unpublished` entry are read just before the
+links are removed, so a link made or removed at that moment can make them one
+off. Not KT-5's, and listed as a follow-up: webhooks-worker's check at sending
+time looks for `page_` ids where Keeper's are `pg_`
+(`apps/webhooks-worker/src/delivery.ts`), so it does not cover file, comment
+and import events.

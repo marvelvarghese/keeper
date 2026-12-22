@@ -168,9 +168,11 @@ export async function appendPageEvent(
   page: Page,
   description: string,
   payload: Record<string, unknown> = {},
+  /** For a page that is gone by now: whether it was restricted. */
+  wasRestricted = false,
 ): Promise<boolean> {
   const hidden = type === "page.purged" || (await isHiddenFromWorkspace(executor, ctx.orgId, page.id));
-  const result = await appendEventAboutPage(executor, { teamspaceId: page.teamspaceId }, {
+  const result = await appendEventAboutPage(executor, { teamspaceId: page.teamspaceId, restricted: wasRestricted }, {
     event: {
       id: crypto.randomUUID(),
       type,

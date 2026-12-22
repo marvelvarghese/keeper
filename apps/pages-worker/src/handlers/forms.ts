@@ -26,7 +26,7 @@ import {
 import { createSqlExecutor, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
 import { checkValue, createDatabasesRepository, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
-import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
+import { createPagesRepository, settingOn, type Page, type PagesRepository } from "@saas/db/pages";
 import { requireBindings, type ActorContext } from "../authz.js";
 import { matchAutomations, matchLinked, runsQueued, type LinkChange } from "../automations/match.js";
 import { recomputeAfter } from "../databases/compute.js";
@@ -38,6 +38,7 @@ import { INTERNAL_CALLER_HEADER, INTERNAL_HOST } from "./agent-connections.js";
 import { requireDatabaseAccess } from "./databases.js";
 import { planLinks, readRelationValue } from "./relations.js";
 import { appendPageEvent, changedValues, pageNotFound, readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
+import { refusedBySetting } from "./workspace-settings.js";
 import type { Env } from "../env.js";
 import type { GithubMode } from "@saas/db/databases";
 import { githubModeFor, githubQueued } from "../github/links.js";
@@ -137,15 +138,23 @@ export function handlePutFormLink(ctx: RouteContext, databaseId: Uuid, viewPubli
     }
     const existing = await liveLinkOfView(executor, ctx.orgId, view.id);
     if (existing) return successResponse<FormLinkResponse>({ slug: existing.slug, url: linkUrl(existing.slug) }, ctx.requestId);
+    // KT-5: a form anyone can open is published too.
+    const refused = await refusedBySetting(executor, ctx, "publishAllowed");
+    if (refused) return refused;
     const slug = newSlug();
+    let made: number;
     try {
-      await executor.execute(
-        `INSERT INTO kp_form_links (slug, org_id, view_id, database_id, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+      const res = await executor.execute(
+        `INSERT INTO kp_form_links (slug, org_id, view_id, database_id, created_by, created_at)
+         SELECT $1, $2, $3, $4, $5, $6 WHERE ${settingOn("publish_allowed", "$2")} RETURNING slug`,
         [slug, ctx.orgId, view.id, databaseId, ctx.actor.subjectId, new Date().toISOString()],
       );
+      made = res.rows.length;
     } catch {
       return unavailable(ctx.requestId);
     }
+    // Turned off since it was checked above.
+    if (made === 0) return (await refusedBySetting(executor, ctx, "publishAllowed")) ?? unavailable(ctx.requestId);
     await appendPageEvent(executor, ctx, "database.form.published", page, `Shared the form ${view.name} with a public link`, { viewId: viewPublicId(view.id) });
     return successResponse<FormLinkResponse>({ slug, url: linkUrl(slug) }, ctx.requestId, 201);
   });

@@ -25,6 +25,8 @@ describe("query cache keys (qk)", () => {
       "agents",
       "allTeamspaces",
       "apiKeys",
+      "audit",
+      "auditActors",
       "automationRuns",
       "automations",
       "calendarAccounts",
@@ -40,6 +42,7 @@ describe("query cache keys (qk)", () => {
       "invitationPreview",
       "invitations",
       "library",
+      "mayMakeTeamspaces",
       "meetingByCalendarEvent",
       "meetingByPage",
       "meetingPrefs",
@@ -65,6 +68,7 @@ describe("query cache keys (qk)", () => {
       "webhookDeliveries",
       "webhookSubscriptions",
       "webhooks",
+      "workspaceSettings",
       "workspaces",
     ]);
   });

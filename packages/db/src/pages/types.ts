@@ -488,10 +488,10 @@ export interface PagesRepository {
   getAgentConnection(orgId: Uuid, connectionId: Uuid): Promise<PagesResult<AgentConnection>>;
   /** Load a connection by id (for token resolution / actor lookup); `not_found` if absent. */
   getAgentConnectionById(connectionId: Uuid): Promise<PagesResult<AgentConnection>>;
-  /** List active (`revoked_at IS NULL`) connections in an org, optionally filtered to one member. */
+  /** List active (`revoked_at IS NULL`) connections in an org: one member's with `userId`, or everyone's, the revoked ones too with `revoked`. */
   listAgentConnections(
     orgId: Uuid,
-    opts?: { userId?: string },
+    opts?: { userId?: string; revoked?: boolean },
   ): Promise<PagesResult<AgentConnection[]>>;
   /** Mark a live connection revoked; `not_found` if missing or already revoked. */
   revokeAgentConnection(

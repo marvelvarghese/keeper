@@ -110,6 +110,8 @@ export const PAGE_ERROR_CODES = {
   SCHEMA_TOO_NEW: "schema_too_new",
   /** 422 — a link off the embed allow-list (KB-5): it can be a bookmark, not an embed. */
   NOT_EMBEDDABLE: "not_embeddable",
+  /** 403 — the workspace's settings turn this off (KT-5). `details.setting` names which. */
+  TURNED_OFF: "turned_off_by_workspace",
 } as const;
 
 export type PageErrorCode = (typeof PAGE_ERROR_CODES)[keyof typeof PAGE_ERROR_CODES];
@@ -296,6 +298,40 @@ export interface TeamspaceResponse {
 
 export interface ListTeamspacesResponse {
   teamspaces: PublicTeamspace[];
+  /** KT-5: whether the caller may make one: their role, and the workspace's setting. */
+  canCreate?: boolean;
+}
+
+// ── Workspace settings (keeper-teams KT-5) ───────────────────
+
+export const TEAMSPACE_CREATION = ["members", "admins"] as const;
+export type TeamspaceCreationSetting = (typeof TEAMSPACE_CREATION)[number];
+
+/** What a workspace lets its people do. Each holds for everyone in it, owners and admins too. */
+export interface PublicWorkspaceSettings {
+  /** False: a page cannot be shared with someone new outside the workspace. */
+  guestsAllowed: boolean;
+  /** False: no new public link to a page or a form. Those made before keep working. */
+  publishAllowed: boolean;
+  /** False: pages cannot be exported, by people, agents or API keys. */
+  exportAllowed: boolean;
+  /** `admins`: only owners and admins make teamspaces. */
+  teamspaceCreation: TeamspaceCreationSetting;
+}
+
+/** `GET …/workspace-settings`, and what a change answers. Owners and admins only; 404 to others. */
+export interface WorkspaceSettingsResponse {
+  settings: PublicWorkspaceSettings;
+  /** Public links that work now. */
+  published: { pages: number; forms: number };
+}
+
+/** `PATCH …/workspace-settings`: the settings named change, the rest stay. */
+export type UpdateWorkspaceSettingsRequest = Partial<PublicWorkspaceSettings>;
+
+/** `POST …/workspace-settings/unpublish-all`: how many public links were removed. */
+export interface UnpublishAllResponse {
+  removed: { pages: number; forms: number };
 }
 
 export interface TrashPageResponse {
@@ -969,6 +1005,8 @@ export interface GetPageAccessResponse {
   /** The nearest restricted page at or above, or null when everyone in the workspace inherits. */
   restricted: { pageId: string; title: string; inherited: boolean } | null;
   entries: PublicAccessEntry[];
+  /** KT-5: what the workspace's settings allow here; missing when they could not be read. */
+  allowed?: { guests: boolean; publish: boolean; export: boolean };
 }
 
 /** `PUT …/pages/{id}/grants`. */
