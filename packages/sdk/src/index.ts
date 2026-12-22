@@ -229,9 +229,15 @@ export type {
   RemoveMemberResponse,
   AcceptInvitationRequest,
   AcceptInvitationResponse,
+  ListTeamspaceMembersResponse,
+  PublicTeamspaceMember,
+  RemoveTeamspaceMemberResponse,
+  SetTeamspaceMemberRequest,
+  SetTeamspaceMemberResponse,
+  TeamspaceRole,
 } from "@saas/contracts/membership";
 
-export { ORGANIZATION_ROLES } from "@saas/contracts/membership";
+export { ORGANIZATION_ROLES, TEAMSPACE_ROLES } from "@saas/contracts/membership";
 
 export type {
   PublicProject,

@@ -58,8 +58,11 @@ export const DEFAULT_PLAN_CODE = "free";
  * an account own more than one workspace (3). Every tier above keeps at least
  * what the tier below grants, so an upgrade never takes a member seat or a
  * workspace away: members 50 / 100 / 250 / unlimited, organizations
- * 3 / 5 / 10 / unlimited. `limit.projects` and `limit.environments` are the
- * baseline's values.
+ * 3 / 5 / 10 / unlimited. `limit.environments` is the baseline's value.
+ *
+ * Teamspaces (KT-1): a teamspace is a project, so `limit.projects` is
+ * unlimited on every tier (the baseline capped `free` at 3). Migration
+ * 470_billing_teamspaces raises the rows already materialized.
  *
  * Entitlements are MATERIALIZED per org when a plan is assigned. Changing a
  * number here changes what the next assignment writes; an org that already has
@@ -86,7 +89,7 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     priceAmountCents: 0,
     priceCurrency: "usd",
     entitlements: [
-      { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: 3 },
+      { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: null },
       { entitlementKey: "limit.environments", valueType: "quantity", enabled: true, limitValue: 3 },
       { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 50 },
       { entitlementKey: "feature.custom_domains", valueType: "boolean", enabled: false, limitValue: null },
@@ -103,7 +106,7 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     priceAmountCents: 2000,
     priceCurrency: "usd",
     entitlements: [
-      { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: 25 },
+      { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: null },
       { entitlementKey: "limit.environments", valueType: "quantity", enabled: true, limitValue: 3 },
       { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 100 },
       { entitlementKey: "feature.custom_domains", valueType: "boolean", enabled: true, limitValue: null },
@@ -120,7 +123,7 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     priceAmountCents: 9900,
     priceCurrency: "usd",
     entitlements: [
-      { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: 100 },
+      { entitlementKey: "limit.projects", valueType: "quantity", enabled: true, limitValue: null },
       { entitlementKey: "limit.environments", valueType: "quantity", enabled: true, limitValue: 5 },
       { entitlementKey: "limit.members", valueType: "quantity", enabled: true, limitValue: 250 },
       { entitlementKey: "feature.custom_domains", valueType: "boolean", enabled: true, limitValue: null },

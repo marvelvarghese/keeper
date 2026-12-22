@@ -477,3 +477,42 @@ describe("the app origin on POST …/invitations", () => {
     expect(await send("POST", "/v1/invitations/preview", spoof)).toBeNull();
   });
 });
+
+describe("a teamspace's people (keeper-teams KT-1)", () => {
+  const PRJ = `prj_${"c".repeat(32)}`;
+  const USR = `usr_${"a".repeat(32)}`;
+  const BASE = `/v1/organizations/${ORG}/projects/${PRJ}/members`;
+  const send = (m: ReturnType<typeof membership>, method: string, path: string, body?: unknown) =>
+    handleOrgRoute(
+      new Request(`https://api.example.com${path}`, { method, headers: { ...AUTH, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }),
+      { IDENTITY_WORKER: identity().fetcher, MEMBERSHIP_WORKER: m.fetcher, ENVIRONMENT: "test" },
+      "req_1",
+      path,
+    );
+
+  it("goes to membership-worker, and only on whole ids", () => {
+    expect(isOrgRoute(BASE)).toBe(true);
+    expect(isOrgRoute(`${BASE}/${USR}`)).toBe(true);
+    expect(isOrgRoute(`${BASE}/${USR}/x`)).toBe(false);
+    expect(isOrgRoute(`/v1/organizations/${ORG}/projects/nope/members`)).toBe(false);
+    expect(isOrgRoute(`/v1/internal/membership/project-members`)).toBe(false);
+  });
+
+  it("lists them with names", async () => {
+    const m = membership(() => membersPage([{ subjectType: "user", subjectId: "usr_ada", role: "project_admin", via: "direct", joinedAt: "x" }]));
+    const res = await send(m, "GET", BASE);
+    expect(((await res.json()) as MembersJson).data.members[0]).toMatchObject({ role: "project_admin", displayName: "Ada Lovelace", email: "ada@example.com" });
+  });
+
+  it("forwards PUT with its body and DELETE without one", async () => {
+    const m = membership();
+    await send(m, "PUT", `${BASE}/${USR}`, { role: "project_viewer" });
+    await send(m, "DELETE", `${BASE}/${USR}`);
+    expect(m.calls.map((c) => [c.method, c.url, c.body])).toEqual([
+      ["PUT", `https://membership.internal${BASE}/${USR}`, `{"role":"project_viewer"}`],
+      ["DELETE", `https://membership.internal${BASE}/${USR}`, null],
+    ]);
+    expect((await send(m, "POST", BASE, {})).status).toBe(405);
+    expect((await send(m, "PATCH", `${BASE}/${USR}`, {})).status).toBe(405);
+  });
+});
