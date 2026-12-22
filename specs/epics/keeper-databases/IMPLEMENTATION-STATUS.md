@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KD1 — the database resource | KD-1, KD-2 merged; KD-3 (the query) in review | #119, #120 |
+| KD1 — the database resource | KD-1, KD-2, KD-3 merged; KD-4 (edge and SDK) in review | #119, #120, #121 |
 | KD2 — the table view | | |
 | KD3 — board, list, calendar and the row page | | |
 | KD4 — inline databases, My tasks and agents | | |
@@ -51,6 +51,20 @@ the code departed from `design.md`.
 - Over 5,000 seeded rows a two-condition filter with a sort answers its
   first page as a brute-force filter does, reading the rows from
   `kp_pages_database_rows_idx` and each value by its key.
+
+## KD-4 — as built
+
+- The edge forwards `/databases/{id}`, its `properties`, `views` (and one
+  of each), `rows` and `query`, `/pages/{id}/values` and `/my-tasks` to
+  pages-worker, each an anchored pattern with its methods; any other path
+  under them is a 404 at the edge.
+- `client.databases` in `@keeper/sdk` covers every route, typed from
+  `@saas/contracts`.
+- `tests/api-edge/scripts/database-query-timing.mjs` creates a database
+  with 5,000 rows on stage and times a two-condition query (limit 300 ms).
+  It needs a signed-in token, so it has **not been run yet**.
+- `GET /my-tasks` reaches pages-worker, which answers 404 until KD-11
+  builds it.
 
 ## Departures from the design
 

@@ -987,3 +987,19 @@ describe("inbox routes (KC-9)", () => {
     expect(isPagesRoute(`${org}/inbox/x/y`)).toBe(false);
   });
 });
+
+// KD-4: databases go to pages-worker unchanged; anything else under them is unknown.
+describe("database routes (KD-4)", () => {
+  const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
+  const db = `${org}/databases/pg_abcdef0123456789abcdef0123456789`;
+  it("are pages routes", () => {
+    for (const path of [db, `${db}/properties`, `${db}/views`, `${db}/properties/prop_1`, `${db}/views/view_1`, `${db}/rows`, `${db}/query`, `${org}/pages/pg_1/values`, `${org}/my-tasks`]) {
+      expect(isPagesRoute(path)).toBe(true);
+    }
+  });
+  it("anchored: other paths under them are not", () => {
+    for (const path of [`${org}/databases`, `${db}/rows/x`, `${db}/query/x`, `${db}/other`, `${db}/properties/x/y`, `${org}/my-tasks/x`]) {
+      expect(isPagesRoute(path)).toBe(false);
+    }
+  });
+});

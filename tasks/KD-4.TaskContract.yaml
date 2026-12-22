@@ -11,6 +11,7 @@ spec:
     - default/keeper/contracts
     - default/keeper/pages-worker
     - tasks/KD-4.TaskContract.yaml
+    - specs/epics/keeper-databases/**
   doneWhen:
     - every database route and GET my-tasks answers through the edge, anchored patterns only, unknown paths 404
     - the SDK has client.databases covering every route with typed results, with vitest tests
