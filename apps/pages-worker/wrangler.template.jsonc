@@ -9,15 +9,18 @@
   "main": "src/index.ts",
   "minify": false,
   // KR-4: one ImportJob Durable Object per import (SQLite-backed, like the
-  // edge's RateLimiterDO). Durable Objects are not inherited by an env: each
-  // env below repeats the binding and the migration.
+  // edge's RateLimiterDO). KB-7: one WorkspaceScheduler per workspace, for
+  // reminders (src/scheduler.ts). Durable Objects are not inherited by an
+  // env: each env below repeats the bindings and the migrations, in order.
   "durable_objects": {
     "bindings": [
-      { "name": "IMPORT_JOBS", "class_name": "ImportJob" }
+      { "name": "IMPORT_JOBS", "class_name": "ImportJob" },
+      { "name": "SCHEDULER", "class_name": "WorkspaceScheduler" }
     ]
   },
   "migrations": [
-    { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] }
+    { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] },
+    { "tag": "kb7-workspace-scheduler", "new_sqlite_classes": ["WorkspaceScheduler"] }
   ],
   "vars": {
     "ENVIRONMENT": "local"
@@ -29,22 +32,29 @@
       },
       "durable_objects": {
         "bindings": [
-          { "name": "IMPORT_JOBS", "class_name": "ImportJob" }
+          { "name": "IMPORT_JOBS", "class_name": "ImportJob" },
+          { "name": "SCHEDULER", "class_name": "WorkspaceScheduler" }
         ]
       },
       "migrations": [
-        { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] }
+        { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] },
+        { "tag": "kb7-workspace-scheduler", "new_sqlite_classes": ["WorkspaceScheduler"] }
       ]
     },
     "stage": {
       "workers_dev": false,
+      // KR-4: import jobs. KB-7: the per-workspace reminder scheduler.
+      // Wrangler envs do not inherit bindings or migrations, so each env
+      // repeats them; migration tags apply in order (KR-4's shipped first).
       "durable_objects": {
         "bindings": [
-          { "name": "IMPORT_JOBS", "class_name": "ImportJob" }
+          { "name": "IMPORT_JOBS", "class_name": "ImportJob" },
+          { "name": "SCHEDULER", "class_name": "WorkspaceScheduler" }
         ]
       },
       "migrations": [
-        { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] }
+        { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] },
+        { "tag": "kb7-workspace-scheduler", "new_sqlite_classes": ["WorkspaceScheduler"] }
       ],
       // KG-30: the daily trash purge (03:17 UTC).
       "triggers": {
@@ -100,13 +110,18 @@
     },
     "prod": {
       "workers_dev": false,
+      // KR-4: import jobs. KB-7: the per-workspace reminder scheduler.
+      // Wrangler envs do not inherit bindings or migrations, so each env
+      // repeats them; migration tags apply in order (KR-4's shipped first).
       "durable_objects": {
         "bindings": [
-          { "name": "IMPORT_JOBS", "class_name": "ImportJob" }
+          { "name": "IMPORT_JOBS", "class_name": "ImportJob" },
+          { "name": "SCHEDULER", "class_name": "WorkspaceScheduler" }
         ]
       },
       "migrations": [
-        { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] }
+        { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] },
+        { "tag": "kb7-workspace-scheduler", "new_sqlite_classes": ["WorkspaceScheduler"] }
       ],
       // KG-30: the daily trash purge (03:17 UTC).
       "triggers": {

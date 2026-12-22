@@ -37,6 +37,7 @@ import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
 import { handleResolveEmbed } from "./handlers/embeds.js";
+import { handleListReminders } from "./handlers/reminders.js";
 import { handleCreateSyncedBlock, handleGetSyncedBlock, handleGetSyncedDoc, handleMergeSyncedDoc } from "./handlers/synced.js";
 import { handleCheckFormula } from "./handlers/computed.js";
 import { handleDeleteFormLink, handleInternalForm, handleMemberSubmission, handlePutFormLink, INTERNAL_FORM_RE, isFromEdge } from "./handlers/forms.js";
@@ -220,7 +221,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -303,6 +304,8 @@ const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch }
 // KA-3: a formula checked against a database without saving it.
 const FORMULA_CHECK: Partial<Record<Method, CollectionHandler>> = { POST: handleCheckFormula };
 const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBacklinks };
+// KB-7: the caller's reminders.
+const REMINDERS: Partial<Record<Method, CollectionHandler>> = { GET: handleListReminders };
 // KB-5: what a link embeds as.
 const EMBEDS_RESOLVE: Partial<Record<Method, CollectionHandler>> = { GET: handleResolveEmbed };
 // KB-4: synced blocks.
@@ -454,6 +457,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "link-previews") return { collection: LINK_PREVIEWS };
   if (resource === "trash") return { collection: TRASH };
   if (resource === "recents") return { collection: RECENTS };
+  if (resource === "reminders") return { collection: REMINDERS };
   if (resource === "search") return { collection: SEARCH };
   if (resource === "shared") return { collection: SHARED };
   if (resource === "restricted-pages") return { collection: RESTRICTED_PAGES };

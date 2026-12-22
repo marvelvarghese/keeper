@@ -26,6 +26,7 @@ import { rebuildLinkStatements } from "@saas/db/pages";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { versionPublicId } from "../ids.js";
 import { roomBroadcast } from "../room-broadcast.js";
+import { remindersChanged } from "../reminder-wake.js";
 import { syncedAccess, syncedReferenceCheck } from "../synced-access.js";
 import { parseActions } from "@saas/contracts/actions";
 import { atLeast } from "../access.js";
@@ -236,6 +237,7 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
         repo,
         onApplied: roomBroadcast(ctx),
         syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId),
+        onReminders: remindersChanged(ctx),
         mentionRecipients: mentionRecipients(ctx, pageId),
         onMentionItems: emailMentions(ctx, pageId),
         // KC-13: a save the person asked for makes its own checkpoint.
@@ -431,7 +433,8 @@ export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promi
       executor,
       { orgId, pageId, blocks: body.blocks as PageBlockInput[], afterBlockId, replaceBlockIds, actor: mergeActor },
       { repo, onApplied: roomBroadcast(ctx),
-        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
+        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId),
+        onReminders: remindersChanged(ctx), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     const versionId = res.value.versionId ? versionPublicId(res.value.versionId) : null;
@@ -475,7 +478,8 @@ export async function handleUpdateBlock(
       executor,
       { orgId, pageId, blockId, block: read.value.block as PageBlockInput, actor: mergeActor },
       { repo, onApplied: roomBroadcast(ctx),
-        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
+        syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId),
+        onReminders: remindersChanged(ctx), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     return successResponse({ seq: res.value.seq }, requestId);
@@ -506,7 +510,7 @@ export async function handleDeleteBlock(
     const res = await deleteBlock(
       executor,
       { orgId, pageId, blockId, actor: mergeActor },
-      { repo, onApplied: roomBroadcast(ctx), syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId) },
+      { repo, onApplied: roomBroadcast(ctx), syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), onReminders: remindersChanged(ctx) },
     );
     if (!res.ok) return mergeErrorResponse(res.error, requestId);
     return successResponse({ seq: res.value.seq }, requestId);

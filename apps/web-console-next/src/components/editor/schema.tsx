@@ -32,6 +32,7 @@ import { useSession } from "@/lib/session";
 import { tableOfContents, tocIndent, type TocEntry } from "@/lib/table-of-contents";
 import { useMembers } from "@/lib/use-members";
 import { ButtonBlock } from "./button";
+import { DateMentionInline } from "./date-mention";
 import { EmbedBlock } from "./embed";
 import { EquationBlock, InlineEquation } from "./equation";
 import { SyncedBlock } from "./synced-block";
@@ -316,6 +317,7 @@ const customBlockSpecs = {
 } satisfies Record<KeeperCustomBlockType | "codeBlock", unknown>;
 
 const customInlineContentSpecs = {
+  dateMention: DateMentionInline,
   inlineEquation: InlineEquation,
   mention: MentionInline,
   pageLink: PageLinkInline,

@@ -34,6 +34,7 @@ import { gfm } from "micromark-extension-gfm";
 import { mathFromMarkdown, mathToMarkdown, type InlineMath, type Math as MathBlock } from "mdast-util-math";
 import { math } from "micromark-extension-math";
 import { canonicalLink, embedFor } from "./embeds.js";
+import { dateMentionText } from "./reminders.js";
 
 // ---------------------------------------------------------------------------
 // Public BlockNote-compatible JSON types (plain data, no @blocknote/core)
@@ -294,6 +295,11 @@ function inlineContentToMdast(
         url: linkItem.href ?? "",
         children,
       } satisfies Link);
+    } else if (item.type === "dateMention") {
+      // KB-7: a date mention reads as its ISO date.
+      const props = (item as { props?: Record<string, unknown> }).props ?? {};
+      const text = dateMentionText(props);
+      if (text) result.push({ type: "text", value: text });
     } else if (item.type === "inlineEquation") {
       // KB-3: `$…$`.
       const props = (item as { props?: { latex?: unknown } }).props;

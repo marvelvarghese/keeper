@@ -9,7 +9,7 @@ import * as Y from "yjs";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { Awareness } from "y-protocols/awareness";
 import { useTheme } from "next-themes";
-import { Bookmark, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, MonitorPlay, MousePointerClick, Radical, RefreshCcw, Sigma, Table2, Workflow } from "lucide-react";
+import { Bookmark, CalendarDays, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, MonitorPlay, MousePointerClick, Radical, RefreshCcw, Sigma, Table2, Workflow } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { withCollaboration } from "@blocknote/core/yjs";
@@ -42,6 +42,7 @@ import { createFileUrlCache, validateUploadSize } from "@/lib/files";
 import { blocksHaveText } from "@/lib/meetings/meeting-flow";
 import { MERMAID_LANGUAGE, MERMAID_STARTER, mermaidFromPaste } from "@/lib/mermaid";
 import { syncedIdFromPaste } from "@/lib/synced";
+import { dateFromQuery, formatMentionDate, isoDay } from "@/lib/date-mention";
 import { embedFor } from "@saas/blocks/embeds";
 import {
   flowchartBlockText,
@@ -158,6 +159,13 @@ export const EMBEDS_IN_SLASH_MENU = false;
 
 /** KB-6: buttons ship to both schemas first, with "Button" off; the deploy after turns it on. */
 export const BUTTONS_IN_SLASH_MENU = false;
+
+/**
+ * KB-7: date mentions ship to both schemas first, with the @ menu's dates
+ * ("today", "next friday", "2026-12-24") and "Date or reminder" off; the
+ * deploy after turns them on.
+ */
+export const DATE_MENTIONS_IN_MENUS = false;
 
 const HIDDEN_SLASH_ITEMS = new Set(["audio", "heading_4", "heading_5", "heading_6"]);
 
@@ -619,7 +627,20 @@ function LoadedEditor({
           pageItems = [];
         }
       }
-      return [...peopleItems, ...pageItems];
+      // KB-7: a date the query names ("today", "next friday", "2026-12-24").
+      const day = DATE_MENTIONS_IN_MENUS ? dateFromQuery(q || "today") : null;
+      const dateItems: DefaultReactSuggestionItem[] = day
+        ? [
+            {
+              title: formatMentionDate(day, false),
+              subtext: day,
+              group: "Date",
+              icon: <CalendarDays size={18} />,
+              onItemClick: () => editor.insertInlineContent([{ type: "dateMention", props: { date: day, endDate: "", includeTime: false, reminder: "" } }, " "]),
+            },
+          ]
+        : [];
+      return [...dateItems, ...peopleItems, ...pageItems];
     },
     [memberList.data, client, orgId, pageId, editor],
   );
@@ -829,12 +850,26 @@ function LoadedEditor({
             },
           ]
         : [];
+      // KB-7: a date (click it to set a reminder).
+      const dateItem: DefaultReactSuggestionItem[] = DATE_MENTIONS_IN_MENUS
+        ? [
+            {
+              title: "Date or reminder",
+              subtext: "Today's date; click it to change it or be reminded",
+              aliases: ["date", "reminder", "remind", "today", "deadline"],
+              group: "Inline",
+              icon: <CalendarDays size={18} />,
+              onItemClick: () =>
+                editor.insertInlineContent([{ type: "dateMention", props: { date: isoDay(new Date()), endDate: "", includeTime: false, reminder: "" } }, " "]),
+            },
+          ]
+        : [];
       // "Page", "Database", "Callout", "Bookmark", "Diagram" and "Flowchart" join Basic blocks.
       const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart, ...layout, ...synced, ...embed, ...button, ...equations.filter((i) => i.group !== "Inline")];
       const at = items.findIndex((i) => i.group !== items[0]?.group);
       const all = at < 0 ? [...items, ...ours] : [...items.slice(0, at), ...ours, ...items.slice(at)];
       // The "Inline" group goes last.
-      all.push(...equations.filter((i) => i.group === "Inline"));
+      all.push(...equations.filter((i) => i.group === "Inline"), ...dateItem);
       return filterSuggestionItems(all, query);
     },
     [editor, onCreateSubpage, onSubpageLinked, onCreateDatabase, onCreateInlineDatabase, client, orgId, pageId, toast],

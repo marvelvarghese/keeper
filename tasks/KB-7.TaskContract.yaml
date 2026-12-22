@@ -19,6 +19,13 @@ spec:
     - default/keeper/web-console-next-tests
     - default/keeper/config-worker-tests
     - tasks/KB-7.TaskContract.yaml
+    - default/keeper/blocks-tests
+    - default/keeper/mcp-worker
+    - default/keeper/meetings-worker
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - packages/db/src/migrations/430_blocks_reminders/**
+    - specs/epics/keeper-blocks/**
   doneWhen:
     - dateMention is registered in pages-worker's server editor schema via packages/blocks and the schema parity test passes
     - kp_reminders is migrated, and each merge upserts and cancels a page's reminders from its document in the same batch

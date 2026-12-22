@@ -196,6 +196,9 @@ describe("the document over HTTP", () => {
       "kp_synced_refs",
       "kp_synced_refs",
       "kp_synced_blocks",
+      // KB-7: the page's reminders, from the same projection.
+      "kp_reminders",
+      "kp_reminders",
     ]);
   });
 

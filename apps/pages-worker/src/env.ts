@@ -14,6 +14,8 @@ export interface Env {
   PREVIEW_TIMEOUT_MS?: number;
   /** KB-5: injectable fetch for the embed resolve route's oEmbed calls (tests). */
   EMBED_FETCH?: typeof fetch;
+  /** KB-7: the per-workspace scheduler (WorkspaceScheduler): reminders' alarms. */
+  SCHEDULER?: DurableObjectNamespace;
   ENVIRONMENT: string;
   /**
    * KC-2: the live rooms. Every merge not made by a room is sent to the

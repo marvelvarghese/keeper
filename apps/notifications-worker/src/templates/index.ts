@@ -254,6 +254,8 @@ const renderCommentCreated = pageNoticeRenderer((who, page, kind) =>
   kind === "reply" ? `${who} replied in ${page}` : `${who} mentioned you in a comment on ${page}`,
 );
 
+/** KB-7: "Reminder: Trip plan", with the words around the date and a link to the block. */
+const renderPageReminder = pageNoticeRenderer((_who, page) => `Reminder: ${page}`);
 /** KS-7: "Someone shared Plans with you", for a guest invited by email; `kind` is the role. */
 const ROLE_WORDS: Record<string, string> = { view: "can view", comment: "can comment", edit: "can edit", full: "full access" };
 const renderPageShared = pageNoticeRenderer((who, page, role) => `${who} shared ${page} with you${ROLE_WORDS[role] ? ` (${ROLE_WORDS[role]})` : ""}`);
@@ -265,6 +267,8 @@ const TEMPLATES: Record<string, TemplateRenderer> = {
   // KC-10: Keeper's inbox items by email (pages-worker).
   "page.mentioned": renderPageMentioned,
   "comment.created": renderCommentCreated,
+  // KB-7: a reminder on a date in a page (pages-worker's workspace scheduler).
+  "page.reminder": renderPageReminder,
   // KS-7: a page shared with an email (pages-worker).
   "page.shared": renderPageShared,
 };

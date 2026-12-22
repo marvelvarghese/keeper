@@ -65,6 +65,17 @@ export async function lookupUsers(env: Env, ids: string[], requestId: string): P
 
 /** The workspace's slug, read as the actor (a member), for the link. */
 async function workspaceSlug(ctx: RouteContext): Promise<string | null> {
+  return workspaceSlugAs(ctx.env, ctx.orgId, ctx.actor, ctx.requestId);
+}
+
+/** The workspace's slug, read as `actor` (a member), or null. */
+export async function workspaceSlugAs(
+  env: Env,
+  orgId: Uuid,
+  actor: { subjectId: string; subjectType: string },
+  requestId: string,
+): Promise<string | null> {
+  const ctx = { env, orgId, actor, requestId };
   const membership = ctx.env.MEMBERSHIP_WORKER;
   if (!membership) return null;
   try {

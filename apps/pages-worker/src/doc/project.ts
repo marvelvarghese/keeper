@@ -1,4 +1,5 @@
 import type { BlockRow } from "@saas/db/pages";
+import { dateMentionText, parseReminder, reminderDueAt } from "@saas/blocks/reminders";
 
 // The projection: a BlockNote document (a tree of blocks) flattened into the
 // rows of `kp_blocks`. Depth-first, so `position` is reading order across the
@@ -33,6 +34,10 @@ export function inlineText(content: unknown): string {
       .join("\n");
   }
   if (typeof content.text === "string") return content.text;
+  // KB-7: a date mention reads as its date, so search finds "2026-12-24".
+  if (content.type === "dateMention") {
+    return isRecord(content.props) ? dateMentionText(content.props) : "";
+  }
   // KB-3: an inline equation reads as its LaTeX source, so search finds it.
   if (content.type === "inlineEquation") {
     return isRecord(content.props) && typeof content.props.latex === "string" ? content.props.latex : "";
@@ -124,6 +129,43 @@ function extractInlineProps(content: unknown, type: string, prop: string): strin
   return out;
 }
 
+/** Every inline node of `type` in a block's content, table cells included, in order. */
+function inlineNodes(content: unknown, type: string): Loose[] {
+  const out: Loose[] = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const n of node) walk(n);
+      return;
+    }
+    if (!isRecord(node)) return;
+    if (node.type === type) {
+      out.push(node);
+      return;
+    }
+    if (node.type === "tableContent" && Array.isArray(node.rows)) {
+      for (const row of node.rows) {
+        if (isRecord(row) && Array.isArray(row.cells)) for (const cell of row.cells) walk(isRecord(cell) && "content" in cell ? cell.content : cell);
+      }
+      return;
+    }
+    if ("content" in node) walk(node.content);
+  };
+  walk(content);
+  return out;
+}
+
+/** KB-7: the reminders set on a block's date mentions: `{ id, userId, dueAt }`, well formed only. */
+export function extractReminders(content: unknown): Array<{ id: string; userId: string; dueAt: string }> {
+  const out: Array<{ id: string; userId: string; dueAt: string }> = [];
+  for (const node of inlineNodes(content, "dateMention")) {
+    const props = isRecord(node.props) ? node.props : {};
+    const reminder = parseReminder(props.reminder);
+    const dueAt = reminder ? reminderDueAt(props.date, reminder) : null;
+    if (reminder && dueAt && !out.some((r) => r.id === reminder.id)) out.push({ id: reminder.id, userId: reminder.userId, dueAt });
+  }
+  return out;
+}
+
 /** How many `type` inline nodes a block's content holds, table cells included. */
 function countInline(content: unknown, type: string): number {
   if (Array.isArray(content)) return content.reduce((n: number, item) => n + countInline(item, type), 0);
@@ -179,6 +221,13 @@ export function projectBlocks(document: unknown): BlockRow[] {
       const inlineEquations = countInline(block.content, "inlineEquation");
       if (inlineEquations > 0) {
         baseProps.inlineEquations = inlineEquations;
+      }
+      // KB-7: date mentions (the schema version a page needs) and their reminders.
+      const dateMentions = countInline(block.content, "dateMention");
+      if (dateMentions > 0) {
+        baseProps.dateMentions = dateMentions;
+        const reminders = extractReminders(block.content);
+        if (reminders.length > 0) baseProps.reminders = reminders;
       }
       const linkedPages = extractLinkedPages(block.content);
       if (linkedPages.length > 0) {

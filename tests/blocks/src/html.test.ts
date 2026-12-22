@@ -76,3 +76,46 @@ describe("anonymousMentions (KS-9: public pages)", () => {
     }
   });
 });
+
+// keeper-blocks: the blocks KB-2 to KB-7 added, in exports and public pages.
+describe("blocksToHtml: keeper-blocks", () => {
+  const t = (text: string) => ({ type: "text", text, styles: {} });
+
+  it("lays columns out, lists the headings for a table of contents, and writes equations as their source", () => {
+    const html = blocksToHtml([
+      { type: "tableOfContents", props: {}, children: [] },
+      {
+        type: "columnList",
+        props: {},
+        children: [
+          { type: "column", props: { width: 1 }, children: [{ type: "heading", props: { level: 2 }, content: [t("Left")], children: [] }] },
+          { type: "column", props: { width: 1 }, children: [{ type: "paragraph", props: {}, content: [t("Right")], children: [] }] },
+        ],
+      },
+      { type: "equation", props: { latex: "a<b & \\frac{1}{2}" }, children: [] },
+      { type: "paragraph", props: {}, content: [t("E = "), { type: "inlineEquation", props: { latex: "mc^2" } }, t(" on "), { type: "dateMention", props: { date: "2026-12-24", endDate: "", includeTime: false, reminder: '{"id":"rem_x"}' } }], children: [] },
+    ]);
+    expect(html).toContain('<nav class="toc"><ul><li class="toc-2">Left</li></ul></nav>');
+    expect(html).toContain('<div class="columns"><div class="column"><h3>Left</h3></div><div class="column"><p>Right</p></div></div>');
+    expect(html).toContain('<pre class="math"><code>a&lt;b &amp; \\frac{1}{2}</code></pre>');
+    expect(html).toContain('<code class="math">mc^2</code>');
+    expect(html).toContain('<time datetime="2026-12-24">2026-12-24</time>');
+    expect(html).not.toContain("rem_");
+  });
+
+  it("writes an embed as a link only when it is on the allow-list, and a button as nothing", () => {
+    expect(blocksToHtml([{ type: "embed", props: { url: "https://youtu.be/dQw4w9WgXcQ", title: "A <talk>" }, children: [] }])).toBe(
+      '<p><a class="embed" href="https://youtu.be/dQw4w9WgXcQ" rel="noopener noreferrer">A &lt;talk&gt;</a></p>',
+    );
+    expect(blocksToHtml([{ type: "embed", props: { url: "javascript:alert(1)" }, children: [] }])).toBe("");
+    expect(blocksToHtml([{ type: "embed", props: { url: "https://evil.test/x" }, children: [] }])).toBe("");
+    expect(blocksToHtml([{ type: "button", props: { label: "Go", actions: "[]" }, children: [] }])).toBe("");
+  });
+
+  it("shows a synced block's content only when the caller supplied it", () => {
+    expect(blocksToHtml([{ type: "syncedBlock", props: { syncedId: "syn_x" }, children: [] }])).toBe("");
+    expect(
+      blocksToHtml([{ type: "syncedBlock", props: { syncedId: "syn_x" }, syncedContent: [{ type: "paragraph", props: {}, content: [t("Shared")], children: [] }], children: [] }]),
+    ).toBe('<div class="synced"><p>Shared</p></div>');
+  });
+});

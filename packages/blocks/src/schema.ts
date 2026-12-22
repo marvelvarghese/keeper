@@ -24,13 +24,13 @@
  * stands for (`tests/pages-worker/src/fixtures/schema-shape-v<N>.json`, from
  * `schemaShape`), so a shape change without a bump fails it.
  */
-export const BLOCKS_SCHEMA_VERSION = 8;
+export const BLOCKS_SCHEMA_VERSION = 9;
 
 // Version history: 1 — KB-1's schema. 2 — the `mention` inline type (KC-8).
 // 3 — the `database` block (KD-10). 4 — `columnList`, `column` (xl-multi-column)
 // and `tableOfContents` (KB-2). 5 — the `equation` block and the
 // `inlineEquation` inline type (KB-3). 6 — the `syncedBlock` block (KB-4). 7 — the `embed` block (KB-5).
-// 8 — the `button` block (KB-6).
+// 8 — the `button` block (KB-6). 9 — the `dateMention` inline type (KB-7).
 
 /** The language a new code block starts in, in both editors (BlockNote's default is "text"). */
 export const CODE_BLOCK_DEFAULT_LANGUAGE = "javascript";
@@ -158,6 +158,24 @@ export const BUTTON_BLOCK_CONFIG = {
   content: "none",
 } as const;
 
+/**
+ * A date in a line of text (KB-7): `date` is `YYYY-MM-DD`, or an ISO
+ * date-time with `includeTime`; `endDate` likewise or "". `reminder` is ""
+ * or JSON `{ "id": "rem_<32 hex>", "offset": "at" | "5m" | "1h" | "1d" |
+ * "2d" | "1w", "userId": "usr_…" }` (BlockNote props are scalars): the
+ * person reminded, who must be the one who set it.
+ */
+export const DATE_MENTION_INLINE_CONFIG = {
+  type: "dateMention",
+  propSchema: {
+    date: { default: "" },
+    endDate: { default: "" },
+    includeTime: { default: false },
+    reminder: { default: "" },
+  },
+  content: "none",
+} as const;
+
 /** An equation inside a line of text (KB-3): `$…$` in Markdown. */
 export const INLINE_EQUATION_INLINE_CONFIG = {
   type: "inlineEquation",
@@ -218,6 +236,7 @@ export const KEEPER_CUSTOM_BLOCK_CONFIGS = {
 
 /** Keeper's own inline content types, keyed by type. */
 export const KEEPER_CUSTOM_INLINE_CONFIGS = {
+  dateMention: DATE_MENTION_INLINE_CONFIG,
   inlineEquation: INLINE_EQUATION_INLINE_CONFIG,
   mention: MENTION_INLINE_CONFIG,
   pageLink: PAGE_LINK_INLINE_CONFIG,
@@ -262,7 +281,7 @@ export const KEEPER_BLOCK_TYPES = [
 export type KeeperBlockType = (typeof KEEPER_BLOCK_TYPES)[number];
 
 /** Every inline content type a Keeper page may hold (sorted). */
-export const KEEPER_INLINE_TYPES = ["inlineEquation", "link", "mention", "pageLink", "text"] as const;
+export const KEEPER_INLINE_TYPES = ["dateMention", "inlineEquation", "link", "mention", "pageLink", "text"] as const;
 
 export type KeeperInlineType = (typeof KEEPER_INLINE_TYPES)[number];
 

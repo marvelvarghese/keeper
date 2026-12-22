@@ -277,6 +277,12 @@ export interface SaveDocInput {
    * kp_synced_refs are rebuilt from it in the batch.
    */
   syncedRefs?: Array<{ syncedId: Uuid; blockId: string }>;
+  /**
+   * KB-7: every reminder in the document (`{ id, userId, dueAt, blockId }`).
+   * When set, the page's kp_reminders are brought in line in the batch: the
+   * actor's upserted, those gone from the document cancelled.
+   */
+  reminders?: Array<{ id: string; userId: string; dueAt: string; blockId: string }>;
 }
 
 export interface PagesRepository {

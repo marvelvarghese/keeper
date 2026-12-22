@@ -12,6 +12,7 @@ import {
   COLUMN_BLOCK_CONFIG,
   COLUMN_LIST_BLOCK_CONFIG,
   DATABASE_BLOCK_CONFIG,
+  DATE_MENTION_INLINE_CONFIG,
   EMBED_BLOCK_CONFIG,
   EQUATION_BLOCK_CONFIG,
   INLINE_EQUATION_INLINE_CONFIG,
@@ -45,6 +46,10 @@ const databaseServerSpec = createBlockSpec(DATABASE_BLOCK_CONFIG, {
 });
 
 const equationServerSpec = createBlockSpec(EQUATION_BLOCK_CONFIG, {
+  render: stubRender,
+});
+
+const dateMentionServerSpec = createInlineContentSpec(DATE_MENTION_INLINE_CONFIG, {
   render: stubRender,
 });
 
@@ -96,6 +101,7 @@ const customBlockSpecs = {
 } satisfies Record<KeeperCustomBlockType, unknown>;
 
 const customInlineSpecs = {
+  dateMention: dateMentionServerSpec,
   inlineEquation: inlineEquationServerSpec,
   mention: mentionServerSpec,
   pageLink: pageLinkServerSpec,

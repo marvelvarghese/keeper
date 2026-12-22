@@ -48,6 +48,8 @@ const ORG_MY_TASKS_RE = new RegExp(`^${ORG}\\/my-tasks$`);
 // KS-2: full-text search, and a page's backlinks.
 const ORG_SEARCH_RE = new RegExp(`^${ORG}\\/search$`);
 const ORG_PAGE_BACKLINKS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/backlinks$`);
+// KB-7: the caller's reminders.
+const ORG_REMINDERS_RE = new RegExp(`^${ORG}\\/reminders$`);
 // KB-5: what a link embeds as.
 const ORG_EMBEDS_RESOLVE_RE = new RegExp(`^${ORG}\\/embeds\\/resolve$`);
 // KB-4: synced blocks and their documents.
@@ -121,6 +123,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_SEARCH_RE, methods: new Set(["GET"]) },
   { pattern: ORG_PAGE_BACKLINKS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_EMBEDS_RESOLVE_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_REMINDERS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SYNCED_BLOCKS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_SYNCED_BLOCK_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SYNCED_DOC_RE, methods: new Set(["GET", "POST"]) },

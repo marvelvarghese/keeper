@@ -6,6 +6,9 @@ import { sweepStaleImports } from "./imports/runner.js";
 // KR-4: the import job, a Durable Object class of this worker.
 export { ImportJob } from "./imports/durable.js";
 
+// KB-7: the per-workspace reminder scheduler (Durable Object class).
+export { WorkspaceScheduler } from "./scheduler.js";
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return route(request, env, ctx);
