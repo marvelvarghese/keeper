@@ -8,6 +8,7 @@ import { TableView } from "./table-view";
 import { ViewBar } from "./view-bar";
 import { BoardView } from "./board-view";
 import { ListView } from "./list-view";
+import { CalendarView } from "./calendar-view";
 import { useDatabase, useDatabaseActions, useRows } from "./use-database";
 
 export interface DatabaseViewProps {
@@ -22,7 +23,8 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
   const database = db.data;
   const [viewId, setViewId] = React.useState<string | undefined>(undefined);
   const view = database?.views.find((v) => v.id === viewId) ?? database?.views[0];
-  const rowsQ = useRows(orgId, databaseId, view?.id);
+  // A calendar asks for its own months.
+  const rowsQ = useRows(orgId, databaseId, view?.id, view?.type !== "calendar");
   const actions = useDatabaseActions(orgId, databaseId);
   const membersQ = useMembers(orgId);
   const members = React.useMemo(
@@ -52,7 +54,9 @@ export function DatabaseView({ orgId, slug, databaseId, editable }: DatabaseView
         members={members}
         actions={actions}
       />
-      {view.type === "board" ? (
+      {view.type === "calendar" ? (
+        <CalendarView orgId={orgId} slug={slug} database={database} view={view} editable={editable} actions={actions} />
+      ) : view.type === "board" ? (
         <BoardView
           slug={slug}
           database={database}

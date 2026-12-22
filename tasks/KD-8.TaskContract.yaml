@@ -8,6 +8,7 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KD-8.TaskContract.yaml
+    - specs/epics/keeper-databases/**
   doneWhen:
     - a calendar view picks a date property and shows rows on their start dates, spanning to their end dates
     - each month asks only for its own rows with a within filter
