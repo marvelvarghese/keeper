@@ -11,7 +11,7 @@
 // made to be safe to repeat: a row it adds has an id derived from the run, an
 // inbox item and an email are keyed by the run, an event by its id.
 
-import { TRIGGER_ACTOR_TOKEN, AUTOMATION_LIMITS, type AutomationAction } from "@saas/contracts/automations";
+import { TRIGGER_ACTOR_TOKEN, AUTOMATION_LIMITS, type AutomationAction, type AutomationDisabledReason } from "@saas/contracts/automations";
 import { TITLE_KEY, resolveActionValues, type ActionValue } from "@saas/contracts/actions";
 import type { PropertyValue } from "@saas/contracts/databases";
 import type { KeeperEventType } from "@saas/contracts/keeper-events";
@@ -40,6 +40,7 @@ import { relationOf } from "../handlers/relations.js";
 import { isHiddenFromWorkspace, type RouteContext } from "../handlers/shared.js";
 import { orgPublicId, pagePublicId, parsePagePublicId, propertyPublicId } from "../ids.js";
 import { INTERNAL_CALLER, emailSnippet, lookupUsers, workspaceSlugAs } from "../inbox-email.js";
+import { appendAutomationEvent } from "./events.js";
 import { fillMessage, peopleIn, valueText } from "./message.js";
 
 /** At most this many runs, and about this many actions, per alarm; the next alarm takes the rest at once. */
@@ -289,36 +290,8 @@ async function perform(r: Running, action: AutomationAction, index: number): Pro
   }
 }
 
-/** Says an automation was turned off, for the audit log and webhooks. */
-async function appendDisabled(executor: SqlExecutor, automation: Automation, reason: string, requestId: string, at: Date): Promise<void> {
-  const hidden = await isHiddenFromWorkspace(executor, automation.orgId, automation.databaseId);
-  const type: KeeperEventType = "automation.disabled";
-  await createEventsRepository(executor)
-    .appendEventWithAudit({
-      event: {
-        id: crypto.randomUUID(),
-        type,
-        version: 1,
-        source: "pages-worker",
-        occurredAt: at,
-        actorType: "system",
-        actorId: "pages-worker",
-        orgId: automation.orgId,
-        subjectKind: "page",
-        subjectId: automation.databaseId,
-        subjectName: automation.name,
-        requestId,
-        payload: {
-          orgId: orgPublicId(automation.orgId),
-          automationId: automation.id,
-          databaseId: pagePublicId(automation.databaseId),
-          name: hidden ? null : automation.name,
-          reason,
-        },
-      },
-      audit: { id: crypto.randomUUID(), category: "pages", description: `Turned off the automation ${automation.name}` },
-    })
-    .catch(() => undefined);
+function turnedOff(executor: SqlExecutor, automation: Automation, reason: AutomationDisabledReason, requestId: string): Promise<void> {
+  return appendAutomationEvent(executor, "automation.disabled", automation, { actorType: "system", actorId: "pages-worker", requestId }, `Turned off the automation ${automation.name}`, { reason });
 }
 
 /** One claimed run, start to finish. Returns how many actions it took on. */
@@ -341,7 +314,7 @@ async function runOne(env: Env, executor: SqlExecutor, repo: AutomationsReposito
     const level = await accessTo(access.bindings, author, orgId, automation.databaseId, requestId);
     if (!atLeast(level, "edit")) {
       if (access.failed()) throw new ActionFailed("Keeper could not check access");
-      if (await repo.disable(orgId, automation.id, "author_lost_access", at())) await appendDisabled(executor, automation, "author_lost_access", requestId, new Date());
+      if (await repo.disable(orgId, automation.id, "author_lost_access", at())) await turnedOff(executor, automation, "author_lost_access", requestId);
       throw new Skip("Its author can no longer edit this database");
     }
     const row = await pages.getPage(orgId, run.rowId as Uuid);
@@ -378,7 +351,7 @@ async function runOne(env: Env, executor: SqlExecutor, repo: AutomationsReposito
     await repo.finish(orgId, run.id, "failed", message, at());
     if (await repo.failedInARow(orgId, run.automationId, FAILURES_TO_DISABLE)) {
       const automation = await repo.get(orgId, run.automationId);
-      if (automation && (await repo.disable(orgId, run.automationId, "repeated_failures", at()))) await appendDisabled(executor, automation, "repeated_failures", requestId, new Date());
+      if (automation && (await repo.disable(orgId, run.automationId, "repeated_failures", at()))) await turnedOff(executor, automation, "repeated_failures", requestId);
     }
   }
   return actions;

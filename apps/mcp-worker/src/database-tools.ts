@@ -4,6 +4,7 @@
 // and option name; unknown options refused. Names, titles and values come
 // back inside a <keeper-database> envelope: people wrote them.
 
+import type { AutomationTrigger } from "@saas/contracts/automations";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type {
   AggregateRequest,
@@ -68,8 +69,22 @@ function describeDatabase(database: PublicDatabase, url: string, rowCount: numbe
     "",
     "## Views",
     ...database.views.map((v) => `- ${sanitizeSingleLine(v.name)} (${v.type}, ${v.id})`),
+    // KU-4: so an agent knows what its writes set off.
+    ...(database.automations?.length
+      ? ["", "## Automations", ...database.automations.map((a) => `- ${sanitizeSingleLine(a.name)} (${a.enabled ? "on" : "off"}): runs when ${a.triggers.map((t) => describeTrigger(database, t)).join(" or ")}`)]
+      : []),
   ];
   return lines.join("\n");
+}
+
+function describeTrigger(database: PublicDatabase, t: AutomationTrigger): string {
+  if (t.type === "row.created") return "a row is added";
+  const p = database.properties.find((x) => x.id === t.propertyId);
+  const name = sanitizeSingleLine(p?.name ?? "a deleted property");
+  if (t.to === undefined) return `${name} changes`;
+  if (t.to === null) return `${name} is cleared`;
+  const word = (v: unknown) => sanitizeSingleLine(p?.config.options?.find((o) => o.id === v)?.name ?? (typeof v === "object" ? JSON.stringify(v) : String(v)));
+  return `${name} becomes ${Array.isArray(t.to) ? t.to.map(word).join(", ") : word(t.to)}`;
 }
 
 /** KA-4: what a relation links to, what a rollup calculates, a formula's source and result. */

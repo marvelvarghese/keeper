@@ -16,7 +16,7 @@ const NOT_EVENTS = new Set([
   // policy actions
   "page.read", "page.create", "page.update", "page.delete", "page.comment", "page.purge",
   // inbox email templates
-  "page.mentioned", "page.reminder",
+  "page.mentioned", "page.reminder", "automation.notify",
   // the uploaded file's fallback name
   "import.zip",
 ]);

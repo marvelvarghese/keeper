@@ -52,7 +52,7 @@ export type AutomationDisabledReason =
   | "author_lost_access"
   /** Twenty runs in a row failed. */
   | "repeated_failures"
-  /** A property it uses was deleted or changed type. */
+  /** A property it uses was deleted. */
   | "property_changed";
 
 export type AutomationRunStatus = "queued" | "running" | "succeeded" | "failed" | "skipped";

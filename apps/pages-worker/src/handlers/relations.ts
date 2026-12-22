@@ -33,6 +33,7 @@ import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId, parsePagePublicId, parsePropertyPublicId, propertyPublicId } from "../ids.js";
 import { keyAfter } from "../positions.js";
+import { matchAutomations, runsQueued } from "../automations/match.js";
 import { recomputeAfter } from "../databases/compute.js";
 import { requireDatabaseAccess } from "./databases.js";
 import { appendRowUpdated, pageInTrash, pageNotFound, readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
@@ -461,17 +462,25 @@ async function writeLinks(ctx: RouteContext, rowId: Uuid, propertyPublic: string
   return withRowRelation(ctx, rowId, propertyPublic, "write", async (c) => {
     const plan = await planLinks(ctx, c.bindings, c.repo, c.executor, c.property, rowId, change);
     if (plan instanceof Response) return plan;
+    let runs: SqlStatement[] = [];
     try {
+      if (plan.changed) {
+        const properties = await createDatabasesRepository(c.executor).listProperties(ctx.orgId, c.property.databaseId);
+        if (!properties.ok) return unavailable(ctx.requestId);
+        runs = await matchAutomations(c.executor, ctx, { databaseId: c.property.databaseId, rowId, created: false, changes: [], relinked: [c.property.id] }, properties.value);
+      }
       await executeBatch(c.executor, [
         ...plan.statements,
         {
           text: `UPDATE kp_pages SET updated_at = $3, updated_by = $4 WHERE org_id = $1 AND id = $2`,
           params: [ctx.orgId, rowId, new Date().toISOString(), effectiveActorId(ctx.actor)],
         },
+        ...runs,
       ]);
     } catch {
       return unavailable(ctx.requestId);
     }
+    runsQueued(ctx, runs);
     await recomputeAfter(c.executor, ctx.orgId, [{ databaseId: c.property.databaseId, rowIds: [rowId] }, plan.touched]);
     if (plan.changed) await appendRowUpdated(c.executor, ctx, c.row, [], [c.property.id]);
     const page = await listPage(ctx, c, rowId, 0);

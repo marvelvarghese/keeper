@@ -73,6 +73,14 @@ import {
   handleUpdateValues,
   handleUpdateView,
 } from "./handlers/databases.js";
+import {
+  handleCreateAutomation,
+  handleDeleteAutomation,
+  handleListAutomationRuns,
+  handleListAutomations,
+  handleRetryAutomationRun,
+  handleUpdateAutomation,
+} from "./handlers/automations.js";
 
 /** KC-9: a member's own inbox. */
 const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
@@ -277,6 +285,10 @@ const DATABASE_VIEW: Partial<Record<Method, PageBlockHandler>> = { PATCH: handle
 // KA-7: forms; the block id slot carries the form view's public id.
 const FORM_LINK: Partial<Record<Method, PageBlockHandler>> = { PUT: handlePutFormLink, DELETE: handleDeleteFormLink };
 const FORM_SUBMISSIONS: Partial<Record<Method, PageBlockHandler>> = { POST: handleMemberSubmission };
+// KU-4: automations; the block id slot carries the automation's id.
+const DATABASE_AUTOMATIONS: Partial<Record<Method, PageHandler>> = { GET: handleListAutomations, POST: handleCreateAutomation };
+const DATABASE_AUTOMATION: Partial<Record<Method, PageBlockHandler>> = { PATCH: handleUpdateAutomation, DELETE: handleDeleteAutomation };
+const AUTOMATION_RUNS: Partial<Record<Method, PageBlockHandler>> = { GET: handleListAutomationRuns };
 const DATABASE_ROWS: Partial<Record<Method, PageHandler>> = { POST: handleCreateRow };
 const DATABASE_QUERY: Partial<Record<Method, PageHandler>> = { POST: handleQueryDatabase };
 // KA-4: grouped counts and sums, for agents and charts.
@@ -401,12 +413,14 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (third === undefined) {
       if (second === "properties") return { page: { handlers: DATABASE_PROPERTIES, publicId: first } };
       if (second === "views") return { page: { handlers: DATABASE_VIEWS, publicId: first } };
+      if (second === "automations") return { page: { handlers: DATABASE_AUTOMATIONS, publicId: first } };
       if (second === "rows") return { page: { handlers: DATABASE_ROWS, publicId: first } };
       if (second === "query") return { page: { handlers: DATABASE_QUERY, publicId: first } };
       if (second === "aggregate") return { page: { handlers: DATABASE_AGGREGATE, publicId: first } };
       return null;
     }
     if (second === "properties") return { pageBlock: { handlers: DATABASE_PROPERTY, publicId: first, blockId: third } };
+    if (second === "automations") return { pageBlock: { handlers: DATABASE_AUTOMATION, publicId: first, blockId: third } };
     if (second === "views") return { pageBlock: { handlers: DATABASE_VIEW, publicId: first, blockId: third } };
     return null;
   }
@@ -414,6 +428,15 @@ function match(resource: string, rest: string | undefined): Matched | null {
     // KA-7: a form view's public link, and a member's answers.
     if (more[0] === "form-link") return { pageBlock: { handlers: FORM_LINK, publicId: first, blockId: third } };
     if (more[0] === "submissions") return { pageBlock: { handlers: FORM_SUBMISSIONS, publicId: first, blockId: third } };
+    return null;
+  }
+  if (resource === "databases" && first !== undefined && second === "automations" && third !== undefined && more[0] === "runs") {
+    if (more.length === 1) return { pageBlock: { handlers: AUTOMATION_RUNS, publicId: first, blockId: third } };
+    const run = more[1]!;
+    if (more.length === 3 && more[2] === "retry") {
+      const AUTOMATION_RUN_RETRY: Partial<Record<Method, PageBlockHandler>> = { POST: (ctx, databaseId, id) => handleRetryAutomationRun(ctx, databaseId, id, run) };
+      return { pageBlock: { handlers: AUTOMATION_RUN_RETRY, publicId: first, blockId: third } };
+    }
     return null;
   }
   if (resource === "files") {

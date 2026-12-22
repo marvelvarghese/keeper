@@ -39,7 +39,7 @@ import {
   type ViewType,
 } from "@saas/contracts/databases";
 import { createSqlExecutor, executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
-import { checkValue, createDatabasesRepository, insertPropertyStatement, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
+import { checkValue, createAutomationsRepository, createDatabasesRepository, disableUsingStatements, insertPropertyStatement, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
 import { atLeast, resolveAccess } from "../access.js";
@@ -57,6 +57,8 @@ import {
   viewPublicId,
 } from "../ids.js";
 import { keyAfter, keyBetween } from "../positions.js";
+import { matchAutomations, runsQueued } from "../automations/match.js";
+import { queryPropertiesOf } from "../databases/query-properties.js";
 import { compileQuery, decodeCursor, encodeCursor, fingerprint, InvalidFilter, type Compiled, type QueryProperty } from "../databases/query.js";
 import { toPublicPage } from "../present.js";
 import { normalizeFormConfig } from "./forms.js";
@@ -314,7 +316,8 @@ interface ReadValues {
   links: Array<{ property: DbProperty; ids: Uuid[] }>;
 }
 
-function readValues(raw: unknown, properties: DbProperty[], requestId: string): ReadValues | Response {
+/** Exported for automations (KU-4), whose actions are checked when they are saved. */
+export function readValues(raw: unknown, properties: DbProperty[], requestId: string): ReadValues | Response {
   if (raw === undefined) return { writes: [], links: [] };
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return validationError(requestId, { values: ["Must be an object of property id to value"] });
@@ -416,6 +419,11 @@ export function handleGetDatabase(ctx: RouteContext, databaseId: Uuid): Promise<
       properties: properties.value.map(toPublicProperty),
       views: views.value.map(toPublicView),
     };
+    try {
+      out.automations = (await createAutomationsRepository(executor).list(ctx.orgId, databaseId)).map(({ id, name, enabled, triggers }) => ({ id, name, enabled, triggers }));
+    } catch {
+      return unavailable(ctx.requestId);
+    }
     return successResponse({ database: out }, ctx.requestId);
   });
 }
@@ -531,6 +539,8 @@ async function readersStaleStatements(executor: SqlExecutor, orgId: string, ids:
 async function afterPropertyDeleted(executor: SqlExecutor, orgId: string, ids: string[]): Promise<void> {
   try {
     await executeBatch(executor, [
+      // KU-4: an automation that uses it no longer says what it said.
+      ...disableUsingStatements(orgId, ids.map(propertyPublicId), new Date().toISOString()),
       { text: `DELETE FROM kp_formula_deps WHERE org_id = $1 AND property_id IN (SELECT value FROM json_each($2))`, params: [orgId, JSON.stringify(ids)] },
       ...(await readersStaleStatements(executor, orgId, ids)),
     ]);
@@ -839,7 +849,7 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
     const writes = read.writes;
 
     // KA-2 review: links are checked before the row exists, so a refused one makes no row.
-    const rowId = crypto.randomUUID() as Uuid;
+    const rowId = ctx.rowId ?? (crypto.randomUUID() as Uuid);
     const linkStatements: SqlStatement[] = [];
     const touched: Group[] = [];
     for (const link of read.links) {
@@ -864,7 +874,20 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
       if (!last.ok) return unavailable(ctx.requestId);
       position = keyAfter(last.value);
     }
+    let runs: SqlStatement[];
+    try {
+      runs = await matchAutomations(
+        executor,
+        ctx,
+        { databaseId, rowId, created: true, changes: changedValues(undefined, writes), relinked: read.links.filter((l) => l.ids.length > 0).map((l) => l.property.id) },
+        properties.value,
+      );
+    } catch {
+      return unavailable(ctx.requestId);
+    }
     const created = await repo.createPage({
+      // KU-4: the row, its values and the automation runs it sets off land together.
+      with: [...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes), ...linkStatements, ...runs],
       id: rowId,
       orgId: ctx.orgId,
       parentId: databaseId,
@@ -879,17 +902,7 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
     if (!created.ok) {
       return created.error.kind === "conflict" ? errorResponse("conflict", "Try again", 409, ctx.requestId) : unavailable(ctx.requestId);
     }
-    if (writes.length > 0) {
-      const written = await dbs.writeValues(ctx.orgId, databaseId, rowId, writes);
-      if (!written.ok) return unavailable(ctx.requestId);
-    }
-    if (linkStatements.length > 0) {
-      try {
-        await executeBatch(executor, linkStatements);
-      } catch {
-        return unavailable(ctx.requestId);
-      }
-    }
+    runsQueued(ctx, runs);
     await recomputeAfter(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }, ...touched]);
     await seedDoc(
       executor,
@@ -963,8 +976,12 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
       }
     }
     const before = await dbs.readValues(ctx.orgId, [rowId]);
+    // Not known, not "from nothing": a failed read reports no values.
+    const changes = before.ok ? changedValues(before.value.get(rowId), writes) : [];
     const now = new Date().toISOString();
+    let runs: SqlStatement[];
     try {
+      runs = await matchAutomations(executor, ctx, { databaseId, rowId, created: false, changes, relinked }, properties.value);
       await executeBatch(executor, [
         ...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes),
         ...linkStatements,
@@ -973,17 +990,19 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
           text: `UPDATE kp_pages SET updated_at = $3, updated_by = $4 WHERE org_id = $1 AND id = $2`,
           params: [ctx.orgId, rowId, now, effectiveActorId(ctx.actor)],
         },
+        // KU-4: last, so their conditions read the values above.
+        ...runs,
       ]);
     } catch {
       return unavailable(ctx.requestId);
     }
+    runsQueued(ctx, runs);
     await recomputeAfter(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }, ...touched]);
     await appendRowUpdated(
       executor,
       ctx,
       row.value,
-      // Not known, not "from nothing": a failed read reports no values.
-      before.ok ? changedValues(before.value.get(rowId), writes) : [],
+      changes,
       relinked,
     );
     const values = await dbs.readValues(ctx.orgId, [rowId]);

@@ -75,8 +75,8 @@ export async function matchAutomations(executor: SqlExecutor, ctx: RouteContext,
     try {
       condition = compileQuery(a.conditions, undefined, queryProperties, QUEUE_RUN_FIXED);
     } catch (err) {
-      // Its conditions no longer fit the database (a property changed type).
-      // It never stands in the way of the edit; the property routes turn it off.
+      // Its conditions no longer fit the database: a property is gone, and the
+      // route that deleted it is turning this off. Never in the way of the edit.
       if (err instanceof InvalidFilter) continue;
       throw err;
     }
