@@ -39,6 +39,7 @@ import { pagePublicId } from "../ids.js";
 import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
 import { canEditPage, canReadPage } from "../pages-client.js";
 import { toPublicMeeting } from "../present.js";
+import { PROBE_MAX_BYTES, probeEnabled, runProbe } from "../stt/probe.js";
 import { resolveTranscriber } from "../stt/transcriber.js";
 import { transcribePending, transcribeUploadedChunk, type TranscriptionDeps } from "../transcription.js";
 import { unavailable, withRepository, type RouteContext } from "./meetings.js";
@@ -166,8 +167,9 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
       [MEETING_AUDIO_DURATION_HEADER]: [`Must be an integer from 1 to ${MEETING_AUDIO_MAX_DURATION_MS}`],
     });
   }
+  const probe = probeEnabled(ctx.env) ? new URL(request.url).searchParams.get("probe") : null;
   const declared = request.headers.get("content-length");
-  if (declared !== null && Number(declared) > MEETING_AUDIO_MAX_BYTES) return tooLarge(requestId);
+  if (probe === null && declared !== null && Number(declared) > MEETING_AUDIO_MAX_BYTES) return tooLarge(requestId);
 
   // Then who is asking, before a byte of the body is read.
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.write"], requestId, meetingId))) {
@@ -179,6 +181,13 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
     if (!TAKES_AUDIO.has(meeting.state)) return meetingClosed(requestId, meeting);
+    if (probe !== null) {
+      const audio = await readCapped(request, PROBE_MAX_BYTES);
+      if (audio === "too_large") return tooLarge(requestId);
+      if (audio === "unreadable") return validationError(requestId, { body: ["Must be a non-empty audio chunk"] });
+      const as = new URL(request.url).searchParams.get("as");
+      return runProbe(ctx.env, probe, audio, as ?? contentType, requestId);
+    }
 
     const existing = await repo.getAudioChunk(orgId, meetingId, seq);
     if (!existing.ok) return unavailable(requestId);

@@ -22,6 +22,8 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "MEETINGS_STT_PROVIDER": "workers-ai",
+        // KV-1: the speech provider probe (src/stt/probe.ts). Temporary, stage only.
+        "MEETINGS_STT_PROBE": "on",
         // KG-7: whisper-window. Flux through the Workers AI binding fails within ~5 s on stage
         // (the binding sends a KeepAlive text message Flux rejects); see the runbook.
         "MEETINGS_LIVE_PROVIDER": "whisper-window",
