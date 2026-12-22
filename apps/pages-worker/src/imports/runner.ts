@@ -45,7 +45,7 @@ import { cellValue, type InferredColumn } from "./csv.js";
 import { keyAfter } from "../positions.js";
 import { resolveFileStore } from "../handlers/shared.js";
 import { classifyHref, collectHrefs, decodeText, parseMarkdownBounded, rewriteBlocks, splitFrontMatter, stripNotionPreamble, type LinkTarget } from "./content.js";
-import { cleanTitle, csvEntries, extensionOf, IMAGE_MIMES, IMPORT_TITLE_MAX, planImport } from "./plan.js";
+import { cleanTitle, csvEntries, extensionOf, FILE_MIMES, IMAGE_MIMES, IMPORT_TITLE_MAX, planImport } from "./plan.js";
 import { createImportStore, importJobPublicId, type ImportItemRow, type ImportJobRow, type ImportStore } from "./store.js";
 import { extractEntry, normalizeEntryPath, readCentralDirectory, readEntry, ZipError, type RangeReader, type ZipEntry } from "./zip.js";
 
@@ -529,7 +529,7 @@ const SIGNATURES: Record<string, (b: Uint8Array) => boolean> = {
 
 async function imagesStep(ctx: StepContext): Promise<boolean> {
   const { store, job } = ctx;
-  const items = await store.pendingItems(job.id, ["image"], "pending", ctx.maxEntries);
+  const items = await store.pendingItems(job.id, ["image", "file"], "pending", ctx.maxEntries);
   if (items.length === 0) return false;
   const owners = await store.itemsByPath(
     job.id,
@@ -541,7 +541,7 @@ async function imagesStep(ctx: StepContext): Promise<boolean> {
       await store.setItem(job.id, item.path, { state: "failed" });
       await store.updateJob(job.id, { addDone: 1, addErrors: [{ path: item.path, reason }] }, ctx.now());
     };
-    const mime = IMAGE_MIMES[extensionOf(item.path)];
+    const mime = item.kind === "file" ? FILE_MIMES[extensionOf(item.path)] : IMAGE_MIMES[extensionOf(item.path)];
     if (!mime) {
       await fail("Not imported: not an image type Keeper keeps");
       continue;
@@ -556,7 +556,7 @@ async function imagesStep(ctx: StepContext): Promise<boolean> {
       }
       throw err;
     }
-    if (!SIGNATURES[mime]!(bytes)) {
+    if (item.kind === "image" && !SIGNATURES[mime]!(bytes)) {
       await fail("Not imported: the file is not the image its name says");
       continue;
     }
@@ -585,7 +585,7 @@ async function imagesStep(ctx: StepContext): Promise<boolean> {
         name: item.title.slice(0, 255),
         mime,
         size: bytes.length,
-        kind: "image",
+        kind: item.kind === "image" ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : "file",
         actor: job.createdBy,
         createdAt: ctx.now(),
       });
@@ -741,7 +741,7 @@ async function resolveTargets(ctx: StepContext, fromPath: string, hrefs: string[
     if (!item) continue;
     if ((item.kind === "page" || item.kind === "folder" || item.kind === "database" || item.kind === "row") && item.pageId) {
       out.set(href, { kind: "page", pageId: pagePublicId(item.pageId) });
-    } else if (item.kind === "image" && item.fileId) {
+    } else if ((item.kind === "image" || item.kind === "file") && item.fileId) {
       out.set(href, { kind: "file", fileId: filePublicId(item.fileId) });
     }
   }
