@@ -26,6 +26,10 @@ describe("findInTranscript", () => {
     expect(text.slice(now!.start, now!.end)).toBe("now");
   });
 
+  it("matches whole Korean syllables", () => {
+    expect(findInTranscript([at(0, "각자 가자")], "가")).toEqual([{ seq: 0, start: 3, end: 4 }]);
+  });
+
   it("finds nothing for nothing", () => {
     expect(findInTranscript([at(0, "a b")], "  ")).toEqual([]);
     expect(findInTranscript([at(0, "a b")], "z")).toEqual([]);

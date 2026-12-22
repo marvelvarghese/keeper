@@ -5,8 +5,8 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KV1 — who spoke, in which language | KV-1 and KV-2 shipped (KV-2's desktop half is its own pull request); KV-3 in review | #187, #190, #191 |
-| KV2 — a transcript you can use | | |
+| KV1 — who spoke, in which language | KV-1 and KV-2 shipped (KV-2's desktop half is its own pull request); KV-3 shipped | #187, #190, #191, #192 |
+| KV2 — a transcript you can use | KV-4 in review | |
 | KV3 — speakers by name, and transcripts from elsewhere | KV-8 may be built: see the probe | |
 
 ## KV-1: what Nova-3 accepts (probed on stage, 2026-12-22)
@@ -57,3 +57,6 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   action of its own.
 - **KV-3: `kg_vocabulary` marks the workspace's list with an empty `user_id`**,
   not NULL: SQLite lets a primary key repeat a NULL.
+- **KV-4: Enhance refuses once the transcript is deleted while the notes made
+  from it are on the page** (409 `transcript_deleted`): it would replace them
+  with notes made from less. Without them it works from the member's own notes.

@@ -212,6 +212,16 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
     const latest = await repo.getLatestSucceededEnhanceRun(orgId, meetingId);
     if (!latest.ok) return unavailable(requestId);
     const prior = latest.value ? await inspectPrior(latest.value, content.value.blocks) : null;
+    // KV-4: the notes made from a transcript that is gone are all that is left
+    // of it. Without them on the page, Enhance works from the member's notes.
+    if (meeting.transcriptDeletedAt && prior && prior.present > 0) {
+      return errorResponse(
+        MEETING_ERROR_CODES.TRANSCRIPT_DELETED,
+        "The transcript was deleted, so its Enhanced notes are kept as they are; delete them from the page to enhance your own notes",
+        409,
+        requestId,
+      );
+    }
     if (prior?.edited && !confirm) {
       return errorResponse(
         MEETING_ERROR_CODES.ENHANCED_NOTES_EDITED,

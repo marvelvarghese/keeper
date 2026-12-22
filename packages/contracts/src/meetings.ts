@@ -332,6 +332,8 @@ export const MEETING_ERROR_CODES = {
   NOTHING_TO_ENHANCE: "nothing_to_enhance",
   /** 409 — the member edited the last run's Enhanced notes; send again with `confirm: true` to replace them. */
   ENHANCED_NOTES_EDITED: "enhanced_notes_edited",
+  /** 409: the transcript was deleted, so the Enhanced notes on the page could not be written as well again. */
+  TRANSCRIPT_DELETED: "transcript_deleted",
   /** 409 — another Enhance run of this meeting is still running. */
   ENHANCE_IN_PROGRESS: "enhance_in_progress",
   /** 502 — the model failed, refused, or wrote something that could not go in the page. The run says why. */

@@ -2,7 +2,7 @@
 
 import type { PublicMeeting, TranscriptSegment, TranscriptSpeaker } from "@saas/contracts/meetings";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createMeetingSearch, createMeetingsRepository } from "@saas/db/meetings";
+import { createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository } from "@saas/db/meetings";
 import { readTranscript } from "@meetings-worker/handlers/enhance";
 import { sweep } from "@meetings-worker/sweeper";
 import { createWorld, ORG_A, ORG_B_PUBLIC, OUTSIDER, OWNER, uuidOf, VIEWER, type Actor, type World } from "./harness.js";
@@ -154,5 +154,67 @@ describe("DELETE /meetings/{id}/transcript", () => {
     expect((await world.call("DELETE", `/meetings/${meeting.id}/transcript`, { actor: OUTSIDER, org: ORG_B_PUBLIC })).status).toBe(404);
     expect((await world.call("DELETE", `/meetings/${meeting.id}/transcript`, { headers: AGENT })).status).toBe(404);
     expect((await read(meeting)).segments).toHaveLength(2);
+  });
+});
+
+describe("after the delete", () => {
+  const executor = () => createSqlExecutor(world.database.binding);
+
+  it("text the live session was still writing is not kept", async () => {
+    const meeting = await finished();
+    await remove(meeting);
+    const late = [{ seq: 900_000, startMs: 5000, endMs: 9000, speaker: "them", text: "late secret" }];
+    expect(await createLiveTranscriptRepository(executor()).storeLiveSegments(ORG_A, uuidOf(meeting.id), late, new Date())).toEqual({ ok: true, value: 0 });
+    expect(rows("kg_transcript_segments", meeting)).toBe(0);
+  });
+
+  it("a chunk of a failed meeting is finished without its text", async () => {
+    const meeting = (await world.call("POST", "/meetings", { body: { title: "Call" } })).body.data.meeting as PublicMeeting;
+    const id = uuidOf(meeting.id);
+    const repo = createMeetingsRepository(executor());
+    await repo.putAudioChunk({ orgId: ORG_A, meetingId: id, seq: 0, r2Key: "k", bytes: 1, durationMs: 1000, receivedAt: new Date() });
+    await repo.stopMeeting(ORG_A, id, new Date(0));
+    await repo.failStuckMeetings(new Date(), new Date(), 5);
+    expect(await repo.deleteTranscript(ORG_A, id, new Date())).toEqual({ ok: true, value: "deleted" });
+    const stored = await repo.storeChunkTranscript({
+      orgId: ORG_A,
+      meetingId: id,
+      chunkSeq: 0,
+      segments: [{ seq: 0, startMs: 0, endMs: 1, speaker: null, text: "late", source: "batch" }],
+      deletedAt: new Date(),
+      usage: null,
+    });
+    expect(stored).toEqual({ ok: true, value: true });
+    expect(rows("kg_transcript_segments", meeting)).toBe(0);
+  });
+
+  it("again takes whatever is there, and the first time stays", async () => {
+    const meeting = await finished();
+    const first = (await remove(meeting)).body.data.meeting.transcriptDeletedAt as string;
+    await executor().execute(
+      `INSERT INTO kg_transcript_segments (meeting_id, seq, org_id, start_ms, end_ms, text) VALUES ($1, 7, $2, 0, 1, 'left')`,
+      [uuidOf(meeting.id), ORG_A],
+    );
+    const again = await remove(meeting);
+    expect(again.status).toBe(200);
+    expect(again.body.data.meeting.transcriptDeletedAt).toBe(first);
+    expect(rows("kg_transcript_segments", meeting)).toBe(0);
+  });
+
+  it("Enhance does not replace the notes that are left of it", async () => {
+    const meeting = await finished();
+    const own = { id: crypto.randomUUID(), type: "paragraph", props: {}, content: [{ type: "text", text: "my note", styles: {} }], children: [] };
+    world.pages.blocks.set(meeting.pageId, [own]);
+    expect((await world.call("POST", `/meetings/${meeting.id}/enhance`, { body: {} })).status).toBe(200);
+    const written = JSON.stringify(world.pages.blocks.get(meeting.pageId));
+    await remove(meeting);
+    for (const body of [{}, { confirm: true }]) {
+      const refused = await world.call("POST", `/meetings/${meeting.id}/enhance`, { body });
+      expect(refused.status).toBe(409);
+      expect(refused.body.error).toMatchObject({ code: "transcript_deleted" });
+    }
+    expect(JSON.stringify(world.pages.blocks.get(meeting.pageId))).toBe(written);
+    world.pages.blocks.set(meeting.pageId, [own]);
+    expect((await world.call("POST", `/meetings/${meeting.id}/enhance`, { body: {} })).status).toBe(200);
   });
 });

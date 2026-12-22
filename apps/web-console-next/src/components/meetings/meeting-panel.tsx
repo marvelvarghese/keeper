@@ -778,8 +778,17 @@ export function TranscriptPanel({
     if (!current) return;
     stick.current = false;
     scroller.current?.querySelector(`[data-seq="${current.seq}"]`)?.scrollIntoView({ block: "center" });
-  }, [current]);
+    // To the match once: new live segments make the same match anew.
+  }, [current?.seq, current?.start]);
   const deleted = meeting.transcriptDeletedAt ?? null;
+  // The delete button goes with the transcript: focus moves to what is left.
+  const closeButton = React.useRef<HTMLButtonElement>(null);
+  const gone = deleted !== null && segments.length === 0;
+  const wasGone = React.useRef(gone);
+  React.useEffect(() => {
+    if (gone && !wasGone.current) window.setTimeout(() => closeButton.current?.focus(), 50);
+    wasGone.current = gone;
+  }, [gone]);
   const capturing = snap.recordingHere || meeting.state === "recording";
   const status = capturing ? liveStatusLine(snap) : null;
 
@@ -907,13 +916,13 @@ export function TranscriptPanel({
               ) : null}
             </>
           ) : null}
-          <Button size="icon" variant="quiet" aria-label="Close transcript" onClick={onClose}>
+          <Button ref={closeButton} size="icon" variant="quiet" aria-label="Close transcript" onClick={onClose}>
             <X aria-hidden />
           </Button>
         </div>
       </div>
       {search.open && segments.length > 0 ? <TranscriptSearchBar search={search} /> : null}
-      <div ref={scroller} onScroll={onScroll} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-live="polite">
+      <div ref={scroller} onScroll={onScroll} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-live={capturing ? "polite" : "off"}>
         {body}
       </div>
     </aside>
@@ -932,6 +941,8 @@ interface TranscriptSearch {
   current: TranscriptMatch | undefined;
   index: number;
   step(by: 1 | -1): void;
+  rest: "here" | "loading" | "failed";
+  loadRest: () => void;
 }
 
 /** `loadAll` while part of the transcript is not loaded: opening the search loads it, so nothing is missed. */
@@ -939,12 +950,22 @@ function useTranscriptSearch(segments: readonly TranscriptSegment[], loadAll: ((
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [at, setAt] = React.useState(0);
+  // Whether the rest of a long transcript is here yet: "No matches" waits for it.
+  const [rest, setRest] = React.useState<"here" | "loading" | "failed">("here");
+  const loadRest = () => {
+    if (!loadAll) return;
+    setRest("loading");
+    loadAll().then(
+      () => setRest("here"),
+      () => setRest("failed"),
+    );
+  };
   const matches = React.useMemo(() => (open ? findInTranscript(segments, query) : []), [open, segments, query]);
   const index = matches.length === 0 ? 0 : Math.min(at, matches.length - 1);
   return {
     open,
     toggle: () => {
-      if (!open) void loadAll?.().catch(() => undefined);
+      if (!open) loadRest();
       setOpen(!open);
       setAt(0);
     },
@@ -957,11 +978,13 @@ function useTranscriptSearch(segments: readonly TranscriptSegment[], loadAll: ((
     current: matches[index],
     index,
     step: (by) => setAt(stepMatch(index, matches.length, by)),
+    rest,
+    loadRest,
   };
 }
 
 function TranscriptSearchBar({ search }: { search: TranscriptSearch }) {
-  const { query, matches, index, step } = search;
+  const { query, matches, index, step, rest } = search;
   const none = query.trim().length > 0 && matches.length === 0;
   return (
     <div className="flex items-center gap-1 px-6 pb-2 pr-3" role="search">
@@ -984,8 +1007,13 @@ function TranscriptSearchBar({ search }: { search: TranscriptSearch }) {
         className="min-w-0 flex-1"
       />
       <span className="shrink-0 px-1 text-sm tabular-nums text-muted-foreground" role="status">
-        {none ? "No matches" : matches.length > 0 ? `${index + 1} of ${matches.length}` : ""}
+        {none ? (rest === "loading" ? "Searching…" : rest === "failed" ? "" : "No matches") : matches.length > 0 ? `${index + 1} of ${matches.length}` : ""}
       </span>
+      {rest === "failed" ? (
+        <Button size="sm" variant="quiet" onClick={search.loadRest}>
+          Couldn&apos;t load all of it. Retry
+        </Button>
+      ) : null}
       <Button size="icon" variant="quiet" aria-label="Previous match" disabled={matches.length === 0} onClick={() => step(-1)}>
         <ChevronUp aria-hidden />
       </Button>

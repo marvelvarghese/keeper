@@ -59,12 +59,10 @@ export async function handleDeleteTranscript(ctx: RouteContext, meetingId: Uuid)
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
     // Deleted already: the same answer, and the time it first went.
-    if (!meeting.transcriptDeletedAt) {
-      const deleted = await repo.deleteTranscript(orgId, meetingId, new Date());
-      if (!deleted.ok) return unavailable(requestId);
-      if (deleted.value === "unfinished") {
-        return errorResponse("conflict", "The transcript is not finished", 409, requestId, { state: meeting.state });
-      }
+    const deleted = await repo.deleteTranscript(orgId, meetingId, new Date());
+    if (!deleted.ok) return unavailable(requestId);
+    if (deleted.value === "unfinished") {
+      return errorResponse("conflict", "The transcript is not finished", 409, requestId, { state: meeting.state });
     }
     const after = await repo.getMeetingById(orgId, meetingId);
     if (!after.ok) return unavailable(requestId);

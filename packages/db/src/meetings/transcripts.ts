@@ -45,21 +45,22 @@ function internal(message: string): MeetingsResult<never> {
 }
 
 /**
- * The statements that delete one transcript ($1 org, $2 meeting, $3 now),
- * shared by a member's delete and by retention. The first marks the meeting,
- * if its recording is over and transcribed; the others follow the
- * mark, so a transcript goes whole or not at all.
+ * The statements that delete one transcript ($1 org, $2 meeting, $3 now), for
+ * a member's delete and for retention (KV-6). The first marks the meeting, if
+ * its recording is over and transcribed; the others follow the mark, so a
+ * transcript goes whole or not at all. Again on a marked meeting, they take
+ * whatever is there and the first time stays.
  */
 export function deleteTranscriptStatements(orgId: string, meetingId: string, at: Date): SqlStatement[] {
-  const params = [orgId, meetingId, at.toISOString()];
-  const marked = `EXISTS (SELECT 1 FROM kg_meetings WHERE org_id = $1 AND id = $2 AND transcript_deleted_at = $3)`;
+  const params = [orgId, meetingId];
+  const marked = `EXISTS (SELECT 1 FROM kg_meetings WHERE org_id = $1 AND id = $2 AND transcript_deleted_at IS NOT NULL)`;
   const doc = `SELECT rid FROM kg_search_docs WHERE org_id = $1 AND meeting_id = $2`;
   return [
     {
-      text: `UPDATE kg_meetings SET transcript_deleted_at = $3, updated_at = $3
+      text: `UPDATE kg_meetings SET transcript_deleted_at = COALESCE(transcript_deleted_at, $3), updated_at = $3
              WHERE org_id = $1 AND id = $2 AND state IN ('ready', 'failed')
              RETURNING id`,
-      params,
+      params: [...params, at.toISOString()],
     },
     { text: `DELETE FROM kg_search_fts WHERE rowid IN (${doc}) AND ${marked}`, params },
     { text: `DELETE FROM kg_search_docs WHERE org_id = $1 AND meeting_id = $2 AND ${marked}`, params },

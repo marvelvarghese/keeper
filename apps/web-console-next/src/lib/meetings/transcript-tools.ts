@@ -20,7 +20,7 @@ function fold(text: string): { folded: string; at: number[] } {
   const at: number[] = [];
   let index = 0;
   for (const char of text) {
-    const plain = char.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    const plain = char.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC").toLowerCase();
     for (let i = 0; i < plain.length; i++) at.push(index);
     folded += plain;
     index += char.length;

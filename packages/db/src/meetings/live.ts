@@ -74,7 +74,7 @@ export function createLiveTranscriptRepository(executor: SqlExecutor): LiveTrans
         text: `INSERT INTO kg_transcript_segments
                  (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source, created_at)
                SELECT $2, $3, $1, $4, $5, $6, $7, 'live', $8
-               WHERE EXISTS (SELECT 1 FROM kg_meetings WHERE org_id = $1 AND id = $2)
+               WHERE EXISTS (SELECT 1 FROM kg_meetings WHERE org_id = $1 AND id = $2 AND transcript_deleted_at IS NULL)
                ON CONFLICT (meeting_id, seq) DO NOTHING
                RETURNING seq`,
         params: [orgId, meetingId, row.seq, row.startMs, row.endMs, row.speaker, row.text, at.toISOString()],
