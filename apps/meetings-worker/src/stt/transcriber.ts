@@ -4,6 +4,7 @@
 
 import type { Env } from "../env.js";
 import { createFakeTranscriber } from "./fake.js";
+import { createNovaTranscriber } from "./nova.js";
 import type { StreamOptions, TranscriberStream } from "./stream.js";
 import { createWorkersAiTranscriber } from "./workers-ai.js";
 
@@ -26,6 +27,10 @@ export interface TranscribeOptions {
   language?: string;
   /** The chunk's media type, e.g. `audio/webm`. */
   contentType: string;
+  /** KV-1: names and terms to spell as given, for providers that take them. */
+  keyterms?: readonly string[];
+  /** KV-1: tell the speakers of this one request apart, for providers that can. */
+  diarize?: boolean;
 }
 
 export interface Transcriber {
@@ -55,6 +60,7 @@ export function resolveTranscriber(env: Env): Transcriber | null {
   if (env.TRANSCRIBER) return env.TRANSCRIBER;
   const provider = env.MEETINGS_STT_PROVIDER ?? DEFAULT_STT_PROVIDER;
   if (provider === "workers-ai") return env.AI ? createWorkersAiTranscriber(env.AI) : null;
+  if (provider === "nova-3") return env.AI ? createNovaTranscriber(env.AI) : null;
   // The fake writes made-up text: never where a member could read it.
   if (provider === "fake" && env.ENVIRONMENT !== "stage" && env.ENVIRONMENT !== "prod") {
     return createFakeTranscriber();
