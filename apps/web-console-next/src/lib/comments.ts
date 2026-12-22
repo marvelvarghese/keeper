@@ -62,3 +62,18 @@ export const OPEN_THREAD_EVENT = "keeper:open-thread";
 export interface OpenThreadDetail {
   blockId: string;
 }
+
+/** An `@` being typed before the caret: where it starts and what follows it (KC-8). */
+export function mentionQueryAt(text: string, caret: number): { start: number; query: string } | null {
+  const before = text.slice(0, caret);
+  const match = /(^|\s)@([^\s@[\]]{0,30})$/.exec(before);
+  if (!match) return null;
+  const start = before.length - match[2]!.length - 1;
+  return { start, query: match[2]! };
+}
+
+/** Replaces the `@query` from `start` to the caret with `@[id] `; answers the new text and caret. */
+export function insertMention(text: string, start: number, caret: number, id: string): { text: string; caret: number } {
+  const token = `@[${id}] `;
+  return { text: text.slice(0, start) + token + text.slice(caret), caret: start + token.length };
+}

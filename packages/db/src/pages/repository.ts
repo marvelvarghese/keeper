@@ -166,6 +166,40 @@ function blockInsertStatements(orgId: string, pageId: string, blocks: BlockRow[]
   return statements;
 }
 
+/**
+ * KC-8: the rows of kp_mentions for a projection — each block's mentioned
+ * people (`props.mentions`) and linked pages (`props.pageLinks`) — as
+ * json_each inserts in chunks, like the blocks.
+ */
+export function mentionInsertStatements(orgId: string, pageId: string, blocks: BlockRow[]): SqlStatement[] {
+  const rows: string[] = [];
+  for (const block of blocks) {
+    const props = block.props ?? {};
+    for (const [kind, key] of [
+      ["user", "mentions"],
+      ["page", "pageLinks"],
+    ] as const) {
+      const ids = props[key];
+      if (!Array.isArray(ids)) continue;
+      for (const id of ids) {
+        if (typeof id === "string" && id.length > 0 && id.length <= 64) {
+          rows.push(JSON.stringify({ b: block.id, k: kind, t: id }));
+        }
+      }
+    }
+  }
+  const statements: SqlStatement[] = [];
+  for (let i = 0; i < rows.length; i += BLOCKS_PER_STATEMENT) {
+    statements.push({
+      text: `INSERT OR IGNORE INTO kp_mentions (org_id, page_id, block_id, target_kind, target_id)
+             SELECT $1, $2, json_extract(j.value, '$.b'), json_extract(j.value, '$.k'), json_extract(j.value, '$.t')
+             FROM json_each($3) AS j`,
+      params: [orgId, pageId, `[${rows.slice(i, i + BLOCKS_PER_STATEMENT).join(",")}]`],
+    });
+  }
+  return statements;
+}
+
 // The TRASHED subtree of a trashed page. The seed refuses a live page, so a
 // purge that raced a restore deletes nothing; the walk refuses one too, so
 // whatever else has gone wrong a purge can never take a page that is live.
@@ -508,7 +542,16 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         const deletedAt = new Date().toISOString();
         // One atomic batch. The pages go last: every earlier statement finds
         // the subtree by walking kp_pages.
-        const dependents = ["kp_blocks", "kp_page_docs", "kp_page_versions", "kp_favorites", "kp_recents"];
+        // KC-6 and KC-8: a page's comments and mentions go with it.
+        const dependents = [
+          "kp_blocks",
+          "kp_mentions",
+          "kp_comments",
+          "kp_page_docs",
+          "kp_page_versions",
+          "kp_favorites",
+          "kp_recents",
+        ];
         const statements: SqlStatement[] = dependents.map((table) => ({
           text: `${TRASHED_SUBTREE} DELETE FROM ${table} WHERE page_id IN (SELECT id FROM sub)`,
           params,
@@ -866,8 +909,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
     async saveDoc(input: SaveDocInput): Promise<PagesResult<{ seq: number }>> {
       // The projection is written with its document or not at all. One that
       // would not fit the batch is refused before anything is written.
-      const blockStatements = blockInsertStatements(input.orgId, input.pageId, input.blocks);
-      if (blockStatements.length > BLOCK_STATEMENTS_PER_BATCH) {
+      const blockInserts = blockInsertStatements(input.orgId, input.pageId, input.blocks);
+      if (blockInserts.length > BLOCK_STATEMENTS_PER_BATCH) {
         return { ok: false, error: { kind: "too_large" } };
       }
 
@@ -997,7 +1040,13 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         params: [input.pageId],
       });
 
-      statements.push(...blockStatements);
+      statements.push(...blockInserts);
+      // KC-8: kp_mentions is rebuilt with kp_blocks, from the same projection.
+      // At most a few statements: one row per mention, 500 rows a statement.
+      statements.push(
+        { text: `DELETE FROM kp_mentions WHERE page_id = $1 AND org_id = $2`, params: [input.pageId, input.orgId] },
+        ...mentionInsertStatements(input.orgId, input.pageId, input.blocks),
+      );
 
       try {
         const results = await executeBatch(executor, statements);

@@ -470,6 +470,43 @@ function LoadedEditor({
     };
   }, [editor]);
 
+  // KC-8: `@` offers members, then pages by title; a person becomes a
+  // `mention`, a page a `pageLink`.
+  const getMentionItems = React.useCallback(
+    async (query: string): Promise<DefaultReactSuggestionItem[]> => {
+      const q = query.trim().toLowerCase();
+      const peopleItems: DefaultReactSuggestionItem[] = (memberList.data ?? [])
+        .filter((m) => m.subjectId.startsWith("usr_"))
+        .map((m) => ({ id: m.subjectId, name: m.displayName?.trim() || m.email || "Someone", email: m.email ?? "" }))
+        .filter((m) => !q || m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q))
+        .slice(0, 6)
+        .map((m) => ({
+          title: m.name,
+          ...(m.email ? { subtext: m.email } : {}),
+          group: "People",
+          onItemClick: () => editor.insertInlineContent([{ type: "mention", props: { userId: m.id } }, " "]),
+        }));
+      let pageItems: DefaultReactSuggestionItem[] = [];
+      if (q) {
+        try {
+          const found = await client.pages.searchTitles(orgId, q, 6);
+          pageItems = found
+            .filter((p) => p.id !== pageId)
+            .map((p) => ({
+              title: p.title || "Untitled",
+              group: "Pages",
+              icon: p.icon ? <span aria-hidden>{p.icon}</span> : <FileText size={18} />,
+              onItemClick: () => editor.insertInlineContent([{ type: "pageLink", props: { pageId: p.id } }, " "]),
+            }));
+        } catch {
+          pageItems = [];
+        }
+      }
+      return [...peopleItems, ...pageItems];
+    },
+    [memberList.data, client, orgId, pageId, editor],
+  );
+
   const getItems = React.useCallback(
     async (query: string) => {
       const items: DefaultReactSuggestionItem[] = getDefaultReactSlashMenuItems(editor).filter(
@@ -779,6 +816,7 @@ function LoadedEditor({
         onChange={() => setChangeVersion((n) => n + 1)}
       >
         <SuggestionMenuController triggerCharacter="/" getItems={getItems} />
+        <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
         <SideMenuController
           sideMenu={(props) => (
             <SideMenu

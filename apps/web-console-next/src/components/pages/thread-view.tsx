@@ -10,6 +10,7 @@ import type { PublicCommentThread } from "@saas/contracts/pages";
 import { bodyParts } from "@/lib/comments";
 import { formatAgo } from "@/lib/relative-time";
 import { useCommentActions } from "@/lib/use-comments";
+import { MentionTextarea } from "./mention-textarea";
 
 /** One thread: its comments, Resolve or Reopen, and a reply field. */
 export function ThreadView({
@@ -99,20 +100,16 @@ export function ThreadView({
           }}
           className="flex items-end gap-2"
         >
-          <textarea
+          <MentionTextarea
+            orgId={orgId}
             value={reply}
-            onChange={(e) => setReply(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                void send();
-              }
-            }}
+            onChange={setReply}
+            onSubmit={() => void send()}
             rows={1}
             maxLength={4000}
             placeholder="Reply"
             aria-label="Reply"
-            className="min-h-8 flex-1 resize-none rounded-[4px] border border-border bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-faint focus:border-primary focus:outline-none"
+            className="min-h-8 w-full resize-none rounded-[4px] border border-border bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-faint focus:border-primary focus:outline-none"
           />
           <button
             type="submit"
@@ -156,16 +153,12 @@ export function NewCommentField({
       }}
       className="space-y-2"
     >
-      <textarea
+      <MentionTextarea
+        orgId={orgId}
         autoFocus
         value={body}
-        onChange={(e) => setBody(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            void send();
-          }
-        }}
+        onChange={setBody}
+        onSubmit={() => void send()}
         rows={2}
         maxLength={4000}
         placeholder="Add a comment"
