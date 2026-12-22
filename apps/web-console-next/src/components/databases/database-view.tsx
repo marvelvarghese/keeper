@@ -13,6 +13,8 @@ import { CalendarView } from "./calendar-view";
 import { RowPeek } from "./row-peek";
 import { useDatabase, useDatabaseActions, useRows } from "./use-database";
 import { CellContext, type DatabaseCellContext } from "./computed-cells";
+import { GalleryView } from "./gallery-view";
+import { TimelineView } from "./timeline-view";
 import type { RelatedRow } from "@saas/contracts/databases";
 
 /** An inline database shows this many rows at a time. */
@@ -34,7 +36,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
   const [viewId, setViewId] = React.useState<string | undefined>(initialViewId);
   const view = database?.views.find((v) => v.id === viewId) ?? database?.views[0];
   // A calendar asks for its own months.
-  const rowsQ = useRows(orgId, databaseId, view?.id, view?.type !== "calendar");
+  const rowsQ = useRows(orgId, databaseId, view?.id, view?.type !== "calendar" && view?.type !== "timeline" && view?.type !== "gallery");
   const actions = useDatabaseActions(orgId, databaseId);
   const membersQ = useMembers(orgId);
   const members = React.useMemo(
@@ -93,7 +95,11 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
         members={members}
         actions={actions}
       />
-      {view.type === "calendar" ? (
+      {view.type === "timeline" ? (
+        <TimelineView orgId={orgId} slug={slug} database={database} view={view} editable={editable} actions={actions} onOpenRow={openRow} />
+      ) : view.type === "gallery" ? (
+        <GalleryView orgId={orgId} slug={slug} database={database} view={view} editable={editable} actions={actions} onOpenRow={openRow} people={people} />
+      ) : view.type === "calendar" ? (
         <CalendarView orgId={orgId} slug={slug} database={database} view={view} editable={editable} actions={actions} onOpenRow={openRow} />
       ) : view.type === "board" ? (
         <BoardView

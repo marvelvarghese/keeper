@@ -21,6 +21,8 @@ import {
   Columns3,
   Calendar,
   LayoutList,
+  LayoutGrid,
+  GanttChart,
   Rows3,
   Table2,
   Trash2,
@@ -40,6 +42,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -77,7 +80,7 @@ import { TYPE_ICONS } from "./table-view";
 import type { useDatabaseActions } from "./use-database";
 
 /** The view types the + offers. */
-export const OFFERED_VIEW_TYPES: ViewType[] = ["table", "board", "list", "calendar"];
+export const OFFERED_VIEW_TYPES: ViewType[] = ["table", "board", "list", "calendar", "timeline", "gallery"];
 
 export interface ViewBarProps {
   database: PublicDatabase;
@@ -96,6 +99,8 @@ export const VIEW_ICONS: Record<ViewType, typeof Table2> = {
   board: Columns3,
   list: LayoutList,
   calendar: Calendar,
+  timeline: GanttChart,
+  gallery: LayoutGrid,
 };
 
 const iconButton =
@@ -123,6 +128,8 @@ export function ViewBar(props: ViewBarProps) {
           {props.total !== undefined ? <span className="mr-1 text-xs text-faint max-sm:hidden">{props.total}</span> : null}
           {view.type === "board" ? <GroupMenu {...props} onSave={(config) => save(config)} /> : null}
           {view.type === "calendar" ? <DateMenu {...props} onSave={(config) => save(config)} /> : null}
+          {view.type === "timeline" ? <TimelineMenu {...props} onSave={(config) => save(config)} /> : null}
+          {view.type === "gallery" ? <GalleryMenu {...props} onSave={(config) => save(config)} /> : null}
           <Popover open={filterOpen} onOpenChange={setFilterOpen}>
             <Tooltip label="Filter">
               <PopoverTrigger asChild>
@@ -247,6 +254,107 @@ function DateMenu({ database, view, editable, onSave }: ViewBarProps & { onSave:
             {p.name}
           </DropdownMenuItem>
         ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** KA-5: the timeline's start and end properties. */
+function TimelineMenu({ database, view, editable, onSave }: ViewBarProps & { onSave: (config: ViewConfig) => void }) {
+  const dates = database.properties.filter((p) => p.type === "date");
+  const start = dates.find((p) => p.id === view.config.startPropertyId) ?? dates[0];
+  const end = view.config.endPropertyId ?? null;
+  return (
+    <DropdownMenu>
+      <Tooltip label="Show by">
+        <DropdownMenuTrigger asChild>
+          <button type="button" aria-label="Timeline dates" disabled={!editable} className={iconButton}>
+            <Calendar className="h-4 w-4" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-56">
+        {dates.length === 0 ? <p className="px-2 py-1.5 text-sm text-faint">No date property</p> : null}
+        <DropdownMenuLabel className="text-xs font-normal text-faint">Starts</DropdownMenuLabel>
+        {dates.map((p) => (
+          <DropdownMenuItem key={p.id} onSelect={() => onSave({ startPropertyId: p.id })}>
+            <span className={cn("w-4", p.id !== start?.id && "invisible")} aria-hidden>
+              ✓
+            </span>
+            {p.name}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuLabel className="text-xs font-normal text-faint">Ends</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => onSave({ endPropertyId: null })}>
+          <span className={cn("w-4", end !== null && "invisible")} aria-hidden>
+            ✓
+          </span>
+          Its own end date
+        </DropdownMenuItem>
+        {dates
+          .filter((p) => p.id !== start?.id)
+          .map((p) => (
+            <DropdownMenuItem key={p.id} onSelect={() => onSave({ endPropertyId: p.id })}>
+              <span className={cn("w-4", p.id !== end && "invisible")} aria-hidden>
+                ✓
+              </span>
+              {p.name}
+            </DropdownMenuItem>
+          ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** KA-5: the gallery's card: its preview, size and image fit. */
+function GalleryMenu({ view, editable, onSave }: ViewBarProps & { onSave: (config: ViewConfig) => void }) {
+  const preview = view.config.cardPreview ?? "cover";
+  const size = view.config.cardSize ?? "medium";
+  const tick = (on: boolean) => (
+    <span className={cn("w-4", !on && "invisible")} aria-hidden>
+      ✓
+    </span>
+  );
+  return (
+    <DropdownMenu>
+      <Tooltip label="Cards">
+        <DropdownMenuTrigger asChild>
+          <button type="button" aria-label="Card settings" disabled={!editable} className={iconButton}>
+            <LayoutGrid className="h-4 w-4" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel className="text-xs font-normal text-faint">Preview</DropdownMenuLabel>
+        {(
+          [
+            ["cover", "Page cover"],
+            ["content", "Page content"],
+            ["none", "None"],
+          ] as const
+        ).map(([v, label]) => (
+          <DropdownMenuItem key={v} onSelect={() => onSave({ cardPreview: v })}>
+            {tick(preview === v)}
+            {label}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuLabel className="text-xs font-normal text-faint">Size</DropdownMenuLabel>
+        {(
+          [
+            ["small", "Small"],
+            ["medium", "Medium"],
+            ["large", "Large"],
+          ] as const
+        ).map(([v, label]) => (
+          <DropdownMenuItem key={v} onSelect={() => onSave({ cardSize: v })}>
+            {tick(size === v)}
+            {label}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuItem onSelect={() => onSave({ fitImage: !(view.config.fitImage === true) })}>
+          {tick(view.config.fitImage === true)}
+          Fit image
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

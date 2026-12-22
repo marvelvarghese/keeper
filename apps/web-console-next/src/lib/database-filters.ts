@@ -329,6 +329,8 @@ export const VIEW_TYPE_LABELS: Record<ViewType, string> = {
   board: "Board",
   list: "List",
   calendar: "Calendar",
+  timeline: "Timeline",
+  gallery: "Gallery",
 };
 
 /** "Table", then "Table 2"… for a new view of a type. */
