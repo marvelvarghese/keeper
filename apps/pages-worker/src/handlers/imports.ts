@@ -25,7 +25,7 @@ import { denied, isAllowed, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parsePagePublicId } from "../ids.js";
 import { startImportJob } from "../imports/durable.js";
-import { appendImportEvent } from "../imports/runner.js";
+import { appendImportEvent, dropZip } from "../imports/runner.js";
 import { createImportStore, toPublicImportJob } from "../imports/store.js";
 import { pageInTrash, pageNotFound, resolveFileStore, unavailable, withDatabase, type RouteContext } from "./shared.js";
 
@@ -198,7 +198,7 @@ export async function handleCancelImport(ctx: RouteContext, jobId: Uuid): Promis
       return errorResponse(IMPORT_ERROR_CODES.IMPORT_FINISHED, "The import has already finished", 409, requestId);
     }
     // The zip goes now; the object's next alarm, if any, sees the state and stops.
-    await resolveFileStore(ctx.env)?.delete([job.zipKey]).catch(() => undefined);
+    await dropZip(ctx.env, job);
     const after = (await store.getJob(job.id)) ?? job;
     return successResponse({ importJob: toPublicImportJob(after) }, requestId);
   });

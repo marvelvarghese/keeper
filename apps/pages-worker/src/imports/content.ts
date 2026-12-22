@@ -229,3 +229,31 @@ export function parseMarkdownBounded(text: string, idGenerator: () => string): M
   }
   return blocks;
 }
+
+function plainText(block: MarkdownBlock): string {
+  if (!Array.isArray(block.content)) return "";
+  return block.content
+    .map((item) => (item.type === "text" ? String(item.text) : item.type === "link" && Array.isArray(item.content) ? item.content.map((c) => String((c as { text?: unknown }).text ?? "")).join("") : ""))
+    .join("");
+}
+
+/**
+ * KR-5: what Notion writes above a page's content. Every exported page starts
+ * with its title as a heading; a database row then lists its properties as
+ * `Name: value` lines. The title is the page's and the values are its row's,
+ * so neither is kept as content.
+ */
+export function stripNotionPreamble(blocks: MarkdownBlock[], title: string, columns: readonly string[]): MarkdownBlock[] {
+  let start = 0;
+  const first = blocks[0];
+  if (first && first.type === "heading" && plainText(first).trim() === title.trim()) start = 1;
+  if (columns.length > 0) {
+    const names = new Set(columns.map((c) => c.trim()));
+    while (start < blocks.length && blocks[start]!.type === "paragraph") {
+      const lines = plainText(blocks[start]!).split("\n").filter((l) => l.trim() !== "");
+      if (lines.length === 0 || !lines.every((l) => names.has(l.slice(0, l.indexOf(":")).trim()) && l.includes(":"))) break;
+      start++;
+    }
+  }
+  return blocks.slice(start);
+}

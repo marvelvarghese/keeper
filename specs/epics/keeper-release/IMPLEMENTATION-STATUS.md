@@ -17,8 +17,8 @@ the code departed from `design.md`.
 | KR-2 custom domain | **Blocked on the owner** | The domain's DNS zone in the Cloudflare account Keeper deploys into. Then one pull request by the "Setting the domain later" procedure. |
 | KR-3 notepool deletion | **Blocked on the owner** | The owner's go-ahead and the deletions themselves (repository, workspace `ws_E6DGPGYZ`, the notepool Workers, D1 `notepool-stage` and `notepool-prod`). An agent may list them read-only first. |
 | KR-10 Memorize name, landing, sign-up | Done | #36 |
-| KR-4 import jobs, Markdown folder | In review | |
-| KR-5 Notion import, Settings → Import | Not started | |
+| KR-4 import jobs, Markdown folder | In review (#142) | |
+| KR-5 Notion import, Settings → Import | In review | The prod run of a 50-page export needs a signed-in prod account, so it waits on KR-1 |
 | KR-6 export | Not started | |
 | KR-7 templates | Not started | |
 | KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
@@ -46,3 +46,10 @@ the code departed from `design.md`.
   are at most 1 MB (a page is at most 1 MB) and are parsed in ~16 KB pieces;
   images at most 20 MB. The independent review showed the Markdown parser's
   tree costing ~1000× hostile input, enough to kill a Durable Object.
+- **KR-5: databases from CSV get no Status property.** A Notion database
+  arrives with its own columns; the default Status property and its options
+  that a new database gets would be a column Notion never had.
+- **KR-5: a row's content is matched to its CSV row by title.** Notion's CSV
+  carries no page id; rows of the same title take the row pages of that
+  title in name order. Row pages the CSV does not list become rows with no
+  values.

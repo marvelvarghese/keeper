@@ -6,7 +6,7 @@
 
 export const SETTINGS_PARAM = "settings";
 
-export const SETTINGS_SECTIONS = ["account", "meetings", "workspace", "members", "agents"] as const;
+export const SETTINGS_SECTIONS = ["account", "meetings", "workspace", "members", "agents", "import"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export const SETTINGS_LABELS: Record<SettingsSection, string> = {
@@ -15,6 +15,7 @@ export const SETTINGS_LABELS: Record<SettingsSection, string> = {
   workspace: "Workspace",
   members: "Members",
   agents: "Agents",
+  import: "Import",
 };
 
 /**
