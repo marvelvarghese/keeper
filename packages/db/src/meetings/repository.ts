@@ -79,12 +79,13 @@ function mapMeeting(row: Row): Meeting {
 }
 
 function mapMemberPrefs(row: Row | undefined): MemberPrefs {
-  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, updatedAt: null };
+  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, autoEnhance: true, updatedAt: null };
   return {
     autoRecord: row.auto_record === "accepted" ? "accepted" : "off",
     defaultTemplateId: text(row.default_template_id),
     dayBrief: Number(row.day_brief ?? 1) === 1,
     language: text(row.language),
+    autoEnhance: Number(row.auto_enhance ?? 1) === 1,
     updatedAt: date(row.updated_at),
   };
 }
@@ -338,7 +339,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async getMemberPrefs(orgId, userId): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const result = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, language, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         return { ok: true, value: mapMemberPrefs(result.rows[0]) };
@@ -350,7 +351,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async putMemberPrefs(orgId, userId, patch, at): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const current = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, language, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         const before = mapMemberPrefs(current.rows[0]);
@@ -359,17 +360,19 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           defaultTemplateId: patch.defaultTemplateId !== undefined ? patch.defaultTemplateId : before.defaultTemplateId,
           dayBrief: patch.dayBrief ?? before.dayBrief,
           language: patch.language !== undefined ? patch.language : before.language,
+          autoEnhance: patch.autoEnhance ?? before.autoEnhance,
         };
         await executor.execute(
-          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, language, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, language, auto_enhance, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            ON CONFLICT (org_id, user_id) DO UPDATE SET
              auto_record = excluded.auto_record,
              default_template_id = excluded.default_template_id,
              day_brief = excluded.day_brief,
              language = excluded.language,
+             auto_enhance = excluded.auto_enhance,
              updated_at = excluded.updated_at`,
-          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, next.language, at.toISOString()],
+          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, next.language, next.autoEnhance ? 1 : 0, at.toISOString()],
         );
         return { ok: true, value: { ...next, updatedAt: at } };
       } catch {
@@ -1010,7 +1013,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
                  SELECT $1, $2, $3, $4, 'running', $5, $6, $7, $7
                  WHERE NOT EXISTS (
                    SELECT 1 FROM kg_enhance_runs
-                   WHERE org_id = $3 AND meeting_id = $2 AND state = 'running'
+                   WHERE org_id = $3 AND meeting_id = $2${input.firstOnly ? "" : " AND state = 'running'"}
                  )
                  RETURNING *`,
           params: [input.id, input.meetingId, input.orgId, input.templateId, input.model, input.actor, now],
@@ -1022,6 +1025,33 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         return { ok: true, value: row ? { kind: "started", run: mapEnhanceRun(row as Row) } : { kind: "in_progress" } };
       } catch {
         return internal("Failed to start enhance run");
+      }
+    },
+
+    async listMeetingsDueNotes(since, minSpeechMs, limit, only) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT m.id, m.org_id, m.recorded_by FROM kg_meetings m
+           LEFT JOIN kg_member_prefs p ON p.org_id = m.org_id AND p.user_id = m.recorded_by
+           WHERE m.state = 'ready' AND m.ended_at >= $1 AND m.recorded_by LIKE 'usr_%' AND m.transcript_deleted_at IS NULL
+             AND COALESCE(p.auto_enhance, 1) = 1
+             ${only ? "AND m.org_id = $4 AND m.id = $5" : ""}
+             AND NOT EXISTS (SELECT 1 FROM kg_enhance_runs r WHERE r.org_id = m.org_id AND r.meeting_id = m.id)
+             AND (SELECT COALESCE(SUM(s.end_ms - s.start_ms), 0) FROM kg_transcript_segments s
+                   WHERE s.meeting_id = m.id AND s.text <> '') >= $2
+           ORDER BY m.ended_at LIMIT $3`,
+          [since.toISOString(), minSpeechMs, limit, ...(only ? [only.orgId, only.meetingId] : [])],
+        );
+        return {
+          ok: true,
+          value: result.rows.map((row) => ({
+            orgId: String(row.org_id) as Uuid,
+            meetingId: String(row.id) as Uuid,
+            recordedBy: String(row.recorded_by),
+          })),
+        };
+      } catch {
+        return internal("Failed to list meetings due notes");
       }
     },
 

@@ -45,6 +45,7 @@ import { UploadQueue, type ChunkView, type RecordedChunk } from "@/lib/meetings/
 import { audioStoreOf, outboxFor } from "@/lib/outbox-runtime";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
+import { localDay } from "@/lib/todos";
 import { browserSocket } from "./use-live-transcript";
 import { useMeetingPrefs } from "./use-meeting-prefs";
 import { useSetMeeting } from "./use-meetings";
@@ -586,9 +587,12 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
   const stopOnServer = React.useCallback(
     async (viaOutbox: boolean): Promise<PublicMeeting | null> => {
       const outbox = outboxFor(orgId);
+      // KV-5: for the notes that write themselves: whose to-dos, for which day.
+      const displayName = qc.getQueryData<AuthUser>(qk.profile())?.displayName;
+      const about = { day: localDay(new Date()), ...(displayName ? { names: [displayName] } : {}) };
       const queue = async () => {
         if (!outbox) return null;
-        await outbox.enqueue({ kind: "meeting.stop", id: meetingId, pageId }, { label: title });
+        await outbox.enqueue({ kind: "meeting.stop", id: meetingId, pageId, ...about }, { label: title });
         const current = qc.getQueryData<PublicMeeting | null>(qk.meetingByPage(orgId, pageId)) ?? meeting;
         return overlayMeeting(current, outbox.waiting, pageId) ?? current;
       };
@@ -596,7 +600,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       try {
         if (queued) return await queue();
         try {
-          return (await client.meetings.stop(orgId, meetingId)).meeting;
+          return (await client.meetings.stop(orgId, meetingId, {}, about)).meeting;
         } catch (err) {
           if (!isNetworkError(err)) return null;
           return await queue();

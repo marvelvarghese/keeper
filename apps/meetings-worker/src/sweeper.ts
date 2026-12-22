@@ -11,13 +11,16 @@
 //   3. meetings transcribing for over 30 minutes since Stop → failed;
 //   4. pending chunks of failed meetings → their audio deleted, not kept;
 //   5. finished meetings → their transcripts searchable, for questions across
-//      meetings (KG-17); trashed ones taken out.
+//      meetings (KG-17); trashed ones taken out;
+//   6. finished meetings whose notes are due → written (KV-5).
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
+import { AUTO_NOTES_MIN_SPEECH_MS, AUTO_NOTES_WITHIN_MS, requestAutoNotes } from "./auto-notes.js";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
+import { resolveNotesModel } from "./llm/model.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
 import { transcribeChunk, transcribeIfInOrder, type ChunkOutcome, type TranscriptionDeps } from "./transcription.js";
 
@@ -26,6 +29,7 @@ export const SWEEP_STUCK_AFTER_MS = 30 * 60_000;
 export const SWEEP_MAX_CHUNKS = 25;
 export const SWEEP_MAX_MEETINGS = 100;
 export const SWEEP_MAX_INDEXED = 20;
+export const SWEEP_MAX_NOTES = 20;
 /** A meeting is indexed once nothing about it has changed for this long. */
 export const SWEEP_INDEX_AFTER_MS = 60_000;
 /** Stop taking new chunks after this much of a run: a cron run is not a queue. */
@@ -39,10 +43,11 @@ export interface SweepSummary {
   failedMeetings: number;
   purged: number;
   indexed: number;
+  notes: number;
 }
 
 export async function sweep(env: Env, now: () => Date = () => new Date()): Promise<SweepSummary> {
-  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0 };
+  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0 };
   if (!env.PLATFORM_DB) return summary;
   const repo = createMeetingsRepository(createSqlExecutor(env.PLATFORM_DB));
   const store = resolveAudioStore(env);
@@ -89,6 +94,15 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
         const marked = await repo.markChunkDeleted(chunk.orgId as Uuid, chunk.meetingId as Uuid, chunk.seq, now());
         if (marked.ok && marked.value) summary.purged += 1;
       }
+    }
+  }
+
+  // 6. Notes that write themselves (KV-5): what Stop could not ask for yet.
+  if (env.MEETING_SESSION && resolveNotesModel(env)) {
+    const due = await repo.listMeetingsDueNotes(new Date(now().getTime() - AUTO_NOTES_WITHIN_MS), AUTO_NOTES_MIN_SPEECH_MS, SWEEP_MAX_NOTES);
+    if (due.ok) {
+      await Promise.all(due.value.map(({ orgId, meetingId }) => requestAutoNotes(env, { orgId, meetingId, run: true })));
+      summary.notes = due.value.length;
     }
   }
 

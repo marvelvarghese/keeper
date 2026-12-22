@@ -97,6 +97,22 @@ export function MeetingsSection() {
             </p>
           </Field>
 
+          <Field label="Notes after a meeting">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={current.autoEnhance}
+                onChange={(e) => update.mutate({ autoEnhance: e.target.checked })}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              Write the notes when a recording ends
+            </label>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              For the meetings you record. They are added below your own notes, which stay as you wrote them. With this off,
+              Enhance writes them when you ask.
+            </p>
+          </Field>
+
           <Field label="Default notes template">
             <Select
               value={current.defaultTemplateId ?? GENERAL}

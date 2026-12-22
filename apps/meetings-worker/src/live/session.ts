@@ -34,6 +34,7 @@ import { speakerOf, type AudioActivity, type AudioSource } from "@saas/contracts
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createLiveTranscriptRepository, createSpeechRepository, type LiveSegmentRow } from "@saas/db/meetings";
+import { writeAutoNotes, type AutoNotesMember, type AutoNotesRequest } from "../auto-notes.js";
 import type { Env } from "../env.js";
 import { meetingPublicId } from "../ids.js";
 import { resolveLiveProvider, type LiveProvider, type StreamSegment, type TranscriberStream } from "../stt/stream.js";
@@ -195,7 +196,34 @@ export class MeetingSession {
       await this.stop("stopped");
       return new Response(null, { status: 204 });
     }
+    if (url.pathname === "/notes" && request.method === "POST") {
+      return this.noteAutoNotes((await request.json()) as AutoNotesRequest);
+    }
     return new Response("not found", { status: 404 });
+  }
+
+  /** KV-5: remember who stopped the recording, and (`run`) write its notes from the alarm. */
+  private async noteAutoNotes(request: AutoNotesRequest): Promise<Response> {
+    if (request.member) await this.state.storage.put("notesMember", request.member);
+    if (request.run) {
+      await this.state.storage.put("notesDue", { orgId: request.orgId, meetingId: request.meetingId });
+      await this.state.storage.setAlarm(this.rt.now());
+    }
+    return new Response(null, { status: 204 });
+  }
+
+  private async writeDueNotes(): Promise<void> {
+    const due = await this.state.storage.get<{ orgId: string; meetingId: string }>("notesDue");
+    if (!due) return;
+    // Forgotten before it runs: an alarm that fails is run again, a run is not.
+    // The sweeper asks again when none was made.
+    await this.state.storage.delete("notesDue");
+    const member = await this.state.storage.get<AutoNotesMember>("notesMember");
+    try {
+      if (await writeAutoNotes(this.env, due, member ?? null, new Date(this.rt.now()))) await this.state.storage.delete("notesMember");
+    } catch {
+      log("warn", "meetings.auto_notes.failed", { meetingId: meetingPublicId(due.meetingId as Uuid) });
+    }
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -249,6 +277,7 @@ export class MeetingSession {
   }
 
   async alarm(): Promise<void> {
+    await this.writeDueNotes();
     await this.load();
     if (this.state.getWebSockets().length === 0) {
       await this.endSession();

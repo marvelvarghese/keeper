@@ -34,6 +34,7 @@ import {
   type Meeting,
   type MeetingsRepository,
 } from "@saas/db/meetings";
+import { requestAutoNotes, type AutoNotesMember } from "../auto-notes.js";
 import { audioKey, resolveAudioStore, type AudioStore } from "../audio/store.js";
 import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -47,6 +48,8 @@ import { unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 /** How long Stop transcribes before it answers; the sweeper does the rest. */
 export const STOP_TRANSCRIBE_BUDGET_MS = 20_000;
+
+const STOP_BODY_MAX_CHARS = 2_000;
 
 const SEQ_RE = /^(0|[1-9][0-9]{0,4})$/;
 const DURATION_RE = /^[1-9][0-9]{0,5}$/;
@@ -262,6 +265,23 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
 
 // ── POST /meetings/{id}/stop ─────────────────────────────────
 
+/** KV-5: whoever stops it, with the day and the names their app sent; a body that is not that is no body. */
+async function readStopMember(ctx: RouteContext): Promise<AutoNotesMember> {
+  let body: Record<string, unknown> = {};
+  try {
+    const text = await ctx.request.text();
+    if (text.length > 0 && text.length <= STOP_BODY_MAX_CHARS) body = (JSON.parse(text) as Record<string, unknown> | null) ?? {};
+  } catch {
+    // Stop stops, whatever came with it.
+  }
+  return {
+    subjectId: ctx.actor.subjectId,
+    email: ctx.actor.email,
+    day: typeof body.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : new Date().toISOString().slice(0, 10),
+    names: (Array.isArray(body.names) ? body.names : []).filter((n): n is string => typeof n === "string" && n.length > 0 && n.length <= 80).slice(0, 5),
+  };
+}
+
 export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
@@ -276,6 +296,7 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
 
+    const member = await readStopMember(ctx);
     const stopped = await repo.stopMeeting(orgId, meetingId, new Date());
     if (!stopped.ok) return unavailable(requestId);
     const state = stopped.value.meeting.state;
@@ -299,6 +320,10 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
 
     const after = await repo.getMeetingById(orgId, meetingId);
     if (!after.ok) return unavailable(requestId);
+    // KV-5: the notes, now or (still transcribing) once the sweeper is done.
+    if (stopped.value.kind === "stopped") {
+      ctx.waitUntil(requestAutoNotes(ctx.env, { orgId, meetingId, run: after.value.state === "ready", member }));
+    }
     const data: StopMeetingResponse = { meeting: toPublicMeeting(after.value, ctx.actor.subjectId) };
     return successResponse(data, requestId, 202);
   });
