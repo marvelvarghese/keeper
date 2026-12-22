@@ -48,6 +48,10 @@ New note and Settings (cmd-,).
   (`sidebar-pages.tsx`, `trash-popover.tsx`), the page screen
   (`page-screen.tsx`), and `use-pages.ts`: the shared queries and the
   optimistic actions (create, rename, move, trash, restore, purge, favorite).
+- `src/components/teamspaces` (KT-3) — the sidebar has one section per
+  teamspace the person is in, then the workspace's own pages; the directory,
+  a teamspace's settings and "Move to" are dialogs. What each one offers is
+  decided in `src/lib/teamspaces.ts`, and the API enforces it.
 - `src/components/editor` — BlockNote 0.57 (Mantine UI) bound to the page's
   Yjs document (`PAGE_DOC_FRAGMENT`), loaded with `next/dynamic` by the page
   route only. Its schema is BlockNote's default, the one pages-worker reads.

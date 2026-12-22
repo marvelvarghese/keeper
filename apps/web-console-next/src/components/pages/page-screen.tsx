@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, Download, FileText, History, ImagePlus, LayoutTemplate, Link2, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, Download, FileText, FolderInput, History, ImagePlus, LayoutTemplate, Link2, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import type { PageEditorHandle, PageEditorProps } from "@/components/editor/page-editor";
@@ -42,6 +42,7 @@ import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/m
 import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
 import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
+import { MoveToDialog, useMoveTargets } from "@/components/teamspaces/move-to-dialog";
 import { ExportDialog } from "./export-dialog";
 import { ShareButton } from "./share-dialog";
 import { usePageAccess } from "./use-sharing";
@@ -840,9 +841,13 @@ function PageActions({
   const templateActions = useTemplateActions(workspace.id, workspace.slug);
   const marked = isTemplate(templates.data, page.id);
   const [exportOpen, setExportOpen] = React.useState(false);
+  // KT-3: to the top of a teamspace, or of the workspace's own pages.
+  const canMove = useMoveTargets(page, !trashed && !guest).length > 0;
+  const [moveOpen, setMoveOpen] = React.useState(false);
   return (
     <>
       <ExportDialog page={page} open={exportOpen} onOpenChange={setExportOpen} />
+      <MoveToDialog page={page} open={moveOpen} onOpenChange={setMoveOpen} />
       <PresenceBar people={present} />
       {/* KS-8: who has access, and sharing it. */}
       {trashed ? null : <ShareButton page={page} />}
@@ -917,6 +922,12 @@ function PageActions({
               {marked ? <Check className="!text-foreground" aria-label="On" /> : null}
             </DropdownMenuItem>
           )}
+          {canMove ? (
+            <DropdownMenuItem onSelect={() => setMoveOpen(true)}>
+              <FolderInput aria-hidden />
+              Move to
+            </DropdownMenuItem>
+          ) : null}
           {trashed ? null : (
             <DropdownMenuItem onSelect={() => setExportOpen(true)}>
               <Download aria-hidden />

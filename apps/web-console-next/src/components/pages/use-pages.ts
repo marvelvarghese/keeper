@@ -60,19 +60,20 @@ interface ErrorLike {
 
 // --- Queries ---------------------------------------------------------------
 
-/** One parent's children (null: the top level), in order, paged by 100. */
-export function useChildren(orgId: string, parentId: string | null, enabled = true) {
+/** One parent's children, in order, paged by 100. Null: the top level of `teamspaceId`'s section, or the workspace's own (KT-3). */
+export function useChildren(orgId: string, parentId: string | null, opts: { teamspaceId?: string | null } = {}) {
+  const teamspaceId = parentId ? null : (opts.teamspaceId ?? null);
   const { client } = useSession();
   const q = useInfiniteQuery<PagesPage, ErrorLike, ChildrenData, QueryKey, string | undefined>({
-    queryKey: qk.pageChildren(orgId, parentId),
+    queryKey: qk.pageChildren(orgId, parentId, teamspaceId),
     queryFn: ({ pageParam }) => {
-      const query: { parent: string | null; limit: number; cursor?: string } = { parent: parentId, limit: PAGE_SIZE };
+      const query: { parent: string | null; limit: number; cursor?: string; teamspace?: string } = { parent: parentId, limit: PAGE_SIZE };
+      if (!parentId) query.teamspace = teamspaceId ?? "none";
       if (pageParam) query.cursor = pageParam;
       return client.pages.list(orgId, query);
     },
     initialPageParam: undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    enabled,
   });
   const pages = React.useMemo(() => flatten(q.data), [q.data]);
   return {
@@ -261,13 +262,15 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
      */
     const create = async (
       parentId: string | null = null,
-      opts: { open?: boolean; title?: string; lines?: readonly string[] } = {},
+      opts: { open?: boolean; title?: string; lines?: readonly string[]; /** KT-3: at the top of this teamspace. */ teamspaceId?: string | null } = {},
     ) => {
       const id = newClientPageId();
       const title = opts.title ?? "";
       const userId = qc.getQueryData<AuthUser>(qk.profile())?.id ?? null;
-      const page = localPageRecord({ id, orgId, parentId, title, userId, now: new Date().toISOString() });
-      const op: OutboxOp = { kind: "page.create", id, parentId, title };
+      const top = parentId ? null : (opts.teamspaceId ?? null);
+      const teamspaceId = parentId ? (findCached(qc, orgId, parentId)?.teamspaceId ?? null) : top;
+      const page = localPageRecord({ id, orgId, parentId, title, userId, now: new Date().toISOString(), teamspaceId });
+      const op: OutboxOp = { kind: "page.create", id, parentId, title, ...(top ? { teamspaceId: top } : {}) };
       applyOptimistic(qc, orgId, op, { page });
       if (parentId) toggle(parentId, true);
       // The device copy is seeded before the page opens, so it opens offline.
@@ -319,9 +322,10 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
       const op: Extract<OutboxOp, { kind: "page.move" }> = { kind: "page.move", id: intent.id, parentId: intent.parentId };
       if (intent.afterId !== undefined) op.afterId = intent.afterId;
       else if (intent.beforeId !== undefined) op.beforeId = intent.beforeId;
+      if (intent.teamspaceId !== undefined) op.teamspaceId = intent.teamspaceId;
       applyOptimistic(qc, orgId, op);
       if (intent.parentId) toggle(intent.parentId, true);
-      await enqueue(op, { label: pageTitle(current), before: { parentId: current.parentId } }, "Couldn't move that page");
+      await enqueue(op, { label: pageTitle(current), before: { parentId: current.parentId, teamspaceId: current.teamspaceId ?? null } }, "Couldn't move that page");
     };
 
     /** To the trash, with its subtree. */

@@ -24,8 +24,8 @@ export function flatten(data: ChildrenData | undefined): PublicPage[] | undefine
 }
 
 /** A parent's loaded children, when they are in the cache. */
-export function cachedChildren(qc: QueryClient, orgId: string, parentId: string | null): PublicPage[] | undefined {
-  return flatten(qc.getQueryData<ChildrenData>(qk.pageChildren(orgId, parentId)));
+export function cachedChildren(qc: QueryClient, orgId: string, parentId: string | null, teamspaceId: string | null = null): PublicPage[] | undefined {
+  return flatten(qc.getQueryData<ChildrenData>(qk.pageChildren(orgId, parentId, teamspaceId)));
 }
 
 /** Every page loaded anywhere in the tree (for quick find and ancestry). */
@@ -44,8 +44,10 @@ export function editChildren(
   orgId: string,
   parentId: string | null,
   edit: (list: PublicPage[]) => PublicPage[],
+  /** At the top level, whose (KT-3); unused under a parent. */
+  teamspaceId: string | null = null,
 ): void {
-  editChildrenAt(qc, qk.pageChildren(orgId, parentId), edit);
+  editChildrenAt(qc, qk.pageChildren(orgId, parentId, teamspaceId), edit);
 }
 
 function editChildrenAt(qc: QueryClient, key: QueryKey, edit: (list: PublicPage[]) => PublicPage[]): void {
@@ -182,8 +184,10 @@ export function localPageRecord(args: {
   title: string;
   userId: string | null;
   now: string;
+  teamspaceId?: string | null;
 }): PublicPage {
   return {
+    teamspaceId: args.teamspaceId ?? null,
     id: args.id,
     orgId: args.orgId,
     parentId: args.parentId,
@@ -203,15 +207,34 @@ export function localPageRecord(args: {
   };
 }
 
+/** The section a page is in once it is under `parentId`: the parent's, as far as the cache knows (KT-3). */
+function sectionUnder(qc: QueryClient, orgId: string, parentId: string | null, top: string | null): string | null {
+  return parentId ? (findCached(qc, orgId, parentId)?.teamspaceId ?? null) : top;
+}
+
+/** A page went to another section: so did every page under it that the cache holds. */
+function patchSection(qc: QueryClient, orgId: string, id: string, teamspaceId: string | null): void {
+  const queue = [id];
+  const seen = new Set<string>();
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    if (seen.has(next)) continue;
+    seen.add(next);
+    const page = findCached(qc, orgId, next);
+    if (page && (page.teamspaceId ?? null) !== teamspaceId) patchEverywhere(qc, orgId, next, { teamspaceId });
+    for (const child of cachedChildren(qc, orgId, next) ?? []) queue.push(child.id);
+  }
+}
+
 /**
- * Remove a page from every children list it is in (but `keep`'s, when
- * given); the parents it left.
+ * Remove a page from every children list it is in (but the `keep` list, when
+ * given: a `qk.pageChildren` key); the parents it left.
  */
-function removeFromTree(qc: QueryClient, orgId: string, id: string, keep?: string | null): (string | null)[] {
+function removeFromTree(qc: QueryClient, orgId: string, id: string, keep?: QueryKey): (string | null)[] {
   const left: (string | null)[] = [];
   for (const [key, data] of qc.getQueriesData<ChildrenData>({ queryKey: [...qk.pages(orgId), "children"] })) {
-    const parent = key[3] === "root" ? null : (key[3] as string);
-    if (keep !== undefined && parent === keep) continue;
+    const list = key[3] as string;
+    const parent = list === "root" || list.startsWith("root:") ? null : list;
+    if (keep !== undefined && list === keep[3]) continue;
     if (!data || !flatten(data)?.some((p) => p.id === id)) continue;
     editChildrenAt(qc, key, (list) => removeFromList(list, id));
     left.push(parent);
@@ -252,13 +275,15 @@ export function applyOptimistic(
 ): void {
   switch (op.kind) {
     case "page.create": {
+      const section = sectionUnder(qc, orgId, op.parentId, op.teamspaceId ?? null);
       const page =
         findCached(qc, orgId, op.id) ??
         extra.page ??
-        localPageRecord({ id: op.id, orgId, parentId: op.parentId, title: op.title, userId: null, now: new Date().toISOString() });
+        localPageRecord({ id: op.id, orgId, parentId: op.parentId, title: op.title, userId: null, now: new Date().toISOString(), teamspaceId: section });
       knownEmptyList(qc, orgId, op.parentId);
       editChildren(qc, orgId, op.parentId, (list) =>
         list.some((p) => p.id === op.id) ? list : insertSibling(list, page, op.afterId !== undefined ? { afterId: op.afterId } : {}),
+        section,
       );
       // A new page has no children: its (empty) list is known without asking,
       // so a sub-page made offline shows under it at once.
@@ -285,16 +310,19 @@ export function applyOptimistic(
     case "page.move": {
       const current = findCached(qc, orgId, op.id);
       if (!current) return;
-      const moved: PublicPage = { ...current, parentId: op.parentId };
+      const section = sectionUnder(qc, orgId, op.parentId, op.teamspaceId !== undefined ? op.teamspaceId : (current.teamspaceId ?? null));
+      const moved: PublicPage = { ...current, parentId: op.parentId, teamspaceId: section };
       // Out of every other list (a re-laid create may have put it back in
       // its first parent's), into the new parent's unless already there.
-      const left = removeFromTree(qc, orgId, op.id, op.parentId);
+      const left = removeFromTree(qc, orgId, op.id, qk.pageChildren(orgId, op.parentId, section));
       const placement = op.afterId !== undefined ? { afterId: op.afterId } : op.beforeId !== undefined ? { beforeId: op.beforeId } : {};
       knownEmptyList(qc, orgId, op.parentId);
       editChildren(qc, orgId, op.parentId, (list) =>
         list.some((p) => p.id === op.id) ? list : insertSibling(list, moved, placement),
+        section,
       );
       patchEverywhere(qc, orgId, op.id, { parentId: op.parentId });
+      patchSection(qc, orgId, op.id, section);
       noteEmptied(
         qc,
         orgId,
@@ -345,10 +373,16 @@ export function settleApplied(qc: QueryClient, orgId: string, op: OutboxOp, resu
     case "page.move": {
       if (!page) return;
       // Where the server put it, and nowhere else.
-      noteEmptied(qc, orgId, removeFromTree(qc, orgId, page.id, page.parentId));
-      editChildren(qc, orgId, page.parentId, (list) =>
-        list.some((p) => p.id === page.id) ? settleInList(list, page) : sortSiblings([...list, page]),
+      const section = page.teamspaceId ?? null;
+      noteEmptied(qc, orgId, removeFromTree(qc, orgId, page.id, qk.pageChildren(orgId, page.parentId, section)));
+      editChildren(
+        qc,
+        orgId,
+        page.parentId,
+        (list) => (list.some((p) => p.id === page.id) ? settleInList(list, page) : sortSiblings([...list, page])),
+        section,
       );
+      if (op.kind === "page.move") patchSection(qc, orgId, page.id, section);
       qc.setQueryData<GetPageResponse>(qk.page(orgId, page.id), (data) => (data ? { ...data, page: { ...data.page, ...page } } : data));
       // A move changes the breadcrumbs of the page and its descendants.
       if (op.kind === "page.move") void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "page"] });
@@ -362,7 +396,7 @@ export function settleApplied(qc: QueryClient, orgId: string, op: OutboxOp, resu
     case "page.trash":
     case "page.restore": {
       if (op.kind === "page.restore" && page?.parentId) patchEverywhere(qc, orgId, page.parentId, { hasChildren: true });
-      if (op.kind === "page.restore" && page) void qc.invalidateQueries({ queryKey: qk.pageChildren(orgId, page.parentId) });
+      if (op.kind === "page.restore" && page) void qc.invalidateQueries({ queryKey: qk.pageChildren(orgId, page.parentId, page.teamspaceId ?? null) });
       void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "page"] });
       void qc.invalidateQueries({ queryKey: qk.trash(orgId) });
       void qc.invalidateQueries({ queryKey: qk.favorites(orgId) });
@@ -407,9 +441,11 @@ export function undoRefused(qc: QueryClient, orgId: string, refused: readonly Ou
         if (from !== undefined) {
           const current = findCached(qc, orgId, op.id);
           if (current) {
+            const section = context.before?.teamspaceId !== undefined ? context.before.teamspaceId : (current.teamspaceId ?? null);
             removeFromTree(qc, orgId, op.id);
-            editChildren(qc, orgId, from, (list) => insertSibling(list, { ...current, parentId: from }));
+            editChildren(qc, orgId, from, (list) => insertSibling(list, { ...current, parentId: from, teamspaceId: section }), section);
             patchEverywhere(qc, orgId, op.id, { parentId: from });
+            patchSection(qc, orgId, op.id, section);
           }
         }
         break;

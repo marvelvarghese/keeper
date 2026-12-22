@@ -16,9 +16,17 @@ export const qk = {
   invitationPreview: (token: string) => ["invitationPreview", token.slice(0, 12)] as const,
   /** Everything about a workspace's pages; invalidating it refreshes them all. */
   pages: (orgId: string) => ["pages", orgId] as const,
-  /** One parent's children (`"root"` for the top level), cursor-paged. */
-  pageChildren: (orgId: string, parentId: string | null) =>
-    ["pages", orgId, "children", parentId ?? "root"] as const,
+  /**
+   * One parent's children, cursor-paged. The top level is one list per section
+   * (KT-3): `"root"` for the workspace's own, `"root:prj_…"` for a teamspace.
+   */
+  pageChildren: (orgId: string, parentId: string | null, teamspaceId: string | null = null) =>
+    ["pages", orgId, "children", parentId ?? (teamspaceId ? `root:${teamspaceId}` : "root")] as const,
+  /** KT-3: the teamspaces the member sees. Under pages: a change to one changes which pages there are. */
+  teamspaces: (orgId: string) => ["pages", orgId, "teamspaces"] as const,
+  /** KT-3: Settings → Teamspaces, every teamspace of the workspace (owners and admins). */
+  allTeamspaces: (orgId: string) => ["pages", orgId, "all-teamspaces"] as const,
+  teamspaceMembers: (orgId: string, teamspaceId: string) => ["pages", orgId, "teamspace-members", teamspaceId] as const,
   /** One page and its breadcrumb. */
   page: (orgId: string, pageId: string) => ["pages", orgId, "page", pageId] as const,
   favorites: (orgId: string) => ["pages", orgId, "favorites"] as const,
