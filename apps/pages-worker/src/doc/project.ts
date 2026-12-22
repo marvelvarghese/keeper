@@ -199,7 +199,10 @@ export function projectBlocks(document: unknown): BlockRow[] {
             : // KB-5: an embed reads as its title and link, so search finds it.
               block.type === "embed"
               ? [baseProps.title, baseProps.url].filter((v) => typeof v === "string" && v.length > 0).join(" ")
-              : inlineText(block.content),
+              : // KB-6: a button reads as its label.
+                block.type === "button" && typeof baseProps.label === "string"
+                ? baseProps.label
+                : inlineText(block.content),
       });
       visit(block.children, id, depth + 1);
     }

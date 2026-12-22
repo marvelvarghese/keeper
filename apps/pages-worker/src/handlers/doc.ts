@@ -27,6 +27,7 @@ import { errorResponse, successResponse, validationError } from "../http.js";
 import { versionPublicId } from "../ids.js";
 import { roomBroadcast } from "../room-broadcast.js";
 import { syncedAccess, syncedReferenceCheck } from "../synced-access.js";
+import { parseActions } from "@saas/contracts/actions";
 import { atLeast } from "../access.js";
 import { uuidFromPublicId } from "@saas/db/ids";
 import { emailMentions, mentionRecipients } from "./inbox.js";
@@ -350,6 +351,12 @@ export function validateBlockTree(
       (node as { type: string }).type.length === 0
     ) {
       return "Every block must be an object with a non-empty type";
+    }
+    // KB-6: a button an agent writes must carry actions the app would run.
+    if ((node as { type: string }).type === "button") {
+      const actions = ((node as { props?: Record<string, unknown> }).props ?? {}).actions;
+      const parsed = parseActions(actions === undefined ? "" : actions);
+      if (!parsed.ok) return `A button's actions are not valid: ${parsed.error}`;
     }
     counter.count += 1;
     if (counter.count > BLOCK_WRITE_MAX_COUNT) {

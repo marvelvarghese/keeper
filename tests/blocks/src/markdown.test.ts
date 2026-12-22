@@ -452,6 +452,16 @@ describe("@saas/blocks/markdown", () => {
     });
   });
 
+  describe("buttons (KB-6)", () => {
+    it("writes a button as [button: label] and reads one back with no actions", () => {
+      const md = blocksToMarkdown([{ type: "button", props: { label: "Add task", actions: "[]" } }], { includeBlockIds: false });
+      expect(md).toBe("[button: Add task]");
+      expect(stripIds(markdownToBlocks(md))).toEqual([{ type: "button", props: { label: "Add task", actions: "" }, children: [] }]);
+      // A label cannot close the marker or break the line.
+      expect(blocksToMarkdown([{ type: "button", props: { label: "a]\n# b" } }], { includeBlockIds: false })).toBe("[button: a  # b]");
+    });
+  });
+
   describe("embeds (KB-5)", () => {
     it("writes an embed as its link after a marker, and reads it back; a bare link stays a bookmark", () => {
       const embed: MarkdownBlock = {

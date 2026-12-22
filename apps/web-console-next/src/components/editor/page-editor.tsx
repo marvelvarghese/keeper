@@ -9,7 +9,7 @@ import * as Y from "yjs";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { Awareness } from "y-protocols/awareness";
 import { useTheme } from "next-themes";
-import { Bookmark, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, MonitorPlay, Radical, RefreshCcw, Sigma, Table2, Workflow } from "lucide-react";
+import { Bookmark, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, MonitorPlay, MousePointerClick, Radical, RefreshCcw, Sigma, Table2, Workflow } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { withCollaboration } from "@blocknote/core/yjs";
@@ -53,6 +53,7 @@ import { isDocTooNewForApp } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
 import { presenceColour, presentPeople, type Present } from "@/lib/room-sync";
 import { equationInputRules } from "./equation";
+import { EditorPageContext } from "./editor-page-context";
 import { keeperAppSchema } from "./schema";
 import { useDocSync } from "./use-doc-sync";
 import { CommentMargin, CommentMenuItem, ThreadPopover } from "./block-comments";
@@ -117,6 +118,9 @@ export interface PageEditorProps {
   onPresence?: (people: Present[]) => void;
   /** KC-7: the person may comment (every role but billing admin, on a page not in the trash). */
   canComment?: boolean;
+  /** KB-6: the page's kind and, for a row, its database: what a button's set_values acts on. */
+  pageKind?: string;
+  databaseId?: string | null;
 }
 
 /** Slash menu entries this release does not offer. */
@@ -151,6 +155,9 @@ export const SYNCED_BLOCKS_IN_SLASH_MENU = false;
  * on a pasted link off; the deploy after turns them on.
  */
 export const EMBEDS_IN_SLASH_MENU = false;
+
+/** KB-6: buttons ship to both schemas first, with "Button" off; the deploy after turns it on. */
+export const BUTTONS_IN_SLASH_MENU = false;
 
 const HIDDEN_SLASH_ITEMS = new Set(["audio", "heading_4", "heading_5", "heading_6"]);
 
@@ -316,7 +323,11 @@ function LoadedEditor({
   onHasText,
   onPresence,
   canComment = false,
+  pageKind = "",
+  databaseId = null,
 }: PageEditorProps & { doc: Y.Doc; local: LocalDoc | null; pending: Uint8Array | null }) {
+  // KB-6: what blocks that act on the page (a button) need to know of it.
+  const editorPage = React.useMemo(() => ({ pageId, kind: pageKind, databaseId, userId: userId ?? null }), [pageId, pageKind, databaseId, userId]);
   // KC-7: the page's threads, the counts in the margin, and the open popover.
   const comments = useComments(orgId, pageId, "all");
   const threads = React.useMemo(() => comments.data?.threads ?? [], [comments.data]);
@@ -785,6 +796,19 @@ function LoadedEditor({
             },
           ]
         : [];
+      // KB-6: a button; "Edit button" opens to choose its actions.
+      const button: DefaultReactSuggestionItem[] = BUTTONS_IN_SLASH_MENU
+        ? [
+            {
+              title: "Button",
+              subtext: "Run actions with one click",
+              aliases: ["button", "action", "automation", "template"],
+              group: "Basic blocks",
+              icon: <MousePointerClick size={18} />,
+              onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "button", props: { label: "Button", actions: "" } }),
+            },
+          ]
+        : [];
       const synced: DefaultReactSuggestionItem[] = SYNCED_BLOCKS_IN_SLASH_MENU
         ? [
             {
@@ -806,7 +830,7 @@ function LoadedEditor({
           ]
         : [];
       // "Page", "Database", "Callout", "Bookmark", "Diagram" and "Flowchart" join Basic blocks.
-      const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart, ...layout, ...synced, ...embed, ...equations.filter((i) => i.group !== "Inline")];
+      const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart, ...layout, ...synced, ...embed, ...button, ...equations.filter((i) => i.group !== "Inline")];
       const at = items.findIndex((i) => i.group !== items[0]?.group);
       const all = at < 0 ? [...items, ...ours] : [...items.slice(0, at), ...ours, ...items.slice(at)];
       // The "Inline" group goes last.
@@ -1085,6 +1109,7 @@ function LoadedEditor({
           onSave={saveFlowchart}
         />
       ) : null}
+      <EditorPageContext.Provider value={editorPage}>
       <BlockNoteView
         editor={editor}
         editable={editable}
@@ -1112,6 +1137,7 @@ function LoadedEditor({
           )}
         />
       </BlockNoteView>
+      </EditorPageContext.Provider>
       <CommentMargin
         root={rootEl}
         counts={commentCounts}

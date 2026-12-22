@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./actions": "./src/actions.ts",
     "./api-keys": "./src/api-keys.ts",
     "./auth": "./src/auth.ts",
     "./billing": "./src/billing.ts",

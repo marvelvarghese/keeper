@@ -14,6 +14,10 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KB-6.TaskContract.yaml
+    - default/keeper/blocks-tests
+    - default/keeper/mcp-worker
+    - default/keeper/meetings-worker
+    - specs/epics/keeper-blocks/**
   doneWhen:
     - button is registered in pages-worker's server editor schema via packages/blocks and the schema parity test passes
     - packages/contracts exports the Action union in design 2.6, with a validator used by the app and pages-worker

@@ -1,0 +1,545 @@
+{
+  "blocks": {
+    "audio": {
+      "content": "none",
+      "props": {
+        "backgroundColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        },
+        "caption": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "name": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "showPreview": {
+          "default": true,
+          "values": null,
+          "optional": false
+        },
+        "url": {
+          "default": "",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "bookmark": {
+      "content": "none",
+      "props": {
+        "description": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "siteName": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "title": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "url": {
+          "default": "",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "bulletListItem": {
+      "content": "inline",
+      "props": {
+        "backgroundColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        },
+        "textAlignment": {
+          "default": "left",
+          "values": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ],
+          "optional": false
+        },
+        "textColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "button": {
+      "content": "none",
+      "props": {
+        "actions": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "label": {
+          "default": "Button",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "callout": {
+      "content": "inline",
+      "props": {
+        "backgroundColor": {
+          "default": "gray",
+          "values": null,
+          "optional": false
+        },
+        "emoji": {
+          "default": "💡",
+          "values": null,
+          "optional": false
+        },
+        "textColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "checkListItem": {
+      "content": "inline",
+      "props": {
+        "backgroundColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        },
+        "checked": {
+          "default": false,
+          "values": null,
+          "optional": false
+        },
+        "textAlignment": {
+          "default": "left",
+          "values": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ],
+          "optional": false
+        },
+        "textColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "codeBlock": {
+      "content": "plain",
+      "props": {
+        "language": {
+          "default": "javascript",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "column": {
+      "content": "none",
+      "props": {
+        "width": {
+          "default": 1,
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "columnList": {
+      "content": "none",
+      "props": {}
+    },
+    "database": {
+      "content": "none",
+      "props": {
+        "databaseId": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "viewId": {
+          "default": "",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "divider": {
+      "content": "none",
+      "props": {}
+    },
+    "embed": {
+      "content": "none",
+      "props": {
+        "embedUrl": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "height": {
+          "default": 0,
+          "values": null,
+          "optional": false
+        },
+        "provider": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "title": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "url": {
+          "default": "",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "equation": {
+      "content": "none",
+      "props": {
+        "latex": {
+          "default": "",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "file": {
+      "content": "none",
+      "props": {
+        "backgroundColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        },
+        "caption": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "name": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "url": {
+          "default": "",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "heading": {
+      "content": "inline",
+      "props": {
+        "backgroundColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        },
+        "isToggleable": {
+          "default": false,
+          "values": null,
+          "optional": true
+        },
+        "level": {
+          "default": 1,
+          "values": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "optional": false
+        },
+        "textAlignment": {
+          "default": "left",
+          "values": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ],
+          "optional": false
+        },
+        "textColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "image": {
+      "content": "none",
+      "props": {
+        "backgroundColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        },
+        "caption": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "name": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "previewWidth": {
+          "default": null,
+          "values": null,
+          "optional": false
+        },
+        "showPreview": {
+          "default": true,
+          "values": null,
+          "optional": false
+        },
+        "textAlignment": {
+          "default": "left",
+          "values": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ],
+          "optional": false
+        },
+        "url": {
+          "default": "",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "numberedListItem": {
+      "content": "inline",
+      "props": {
+        "backgroundColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        },
+        "start": {
+          "default": null,
+          "values": null,
+          "optional": false
+        },
+        "textAlignment": {
+          "default": "left",
+          "values": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ],
+          "optional": false
+        },
+        "textColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "paragraph": {
+      "content": "inline",
+      "props": {
+        "backgroundColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        },
+        "textAlignment": {
+          "default": "left",
+          "values": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ],
+          "optional": false
+        },
+        "textColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "quote": {
+      "content": "inline",
+      "props": {
+        "backgroundColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        },
+        "textColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "syncedBlock": {
+      "content": "none",
+      "props": {
+        "syncedId": {
+          "default": "",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "table": {
+      "content": "table",
+      "props": {
+        "textColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "tableOfContents": {
+      "content": "none",
+      "props": {}
+    },
+    "toggleListItem": {
+      "content": "inline",
+      "props": {
+        "backgroundColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        },
+        "textAlignment": {
+          "default": "left",
+          "values": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ],
+          "optional": false
+        },
+        "textColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        }
+      }
+    },
+    "video": {
+      "content": "none",
+      "props": {
+        "backgroundColor": {
+          "default": "default",
+          "values": null,
+          "optional": false
+        },
+        "caption": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "name": {
+          "default": "",
+          "values": null,
+          "optional": false
+        },
+        "previewWidth": {
+          "default": null,
+          "values": null,
+          "optional": false
+        },
+        "showPreview": {
+          "default": true,
+          "values": null,
+          "optional": false
+        },
+        "textAlignment": {
+          "default": "left",
+          "values": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ],
+          "optional": false
+        },
+        "url": {
+          "default": "",
+          "values": null,
+          "optional": false
+        }
+      }
+    }
+  },
+  "inline": {
+    "inlineEquation": {
+      "content": "none",
+      "props": {
+        "latex": {
+          "default": ""
+        }
+      }
+    },
+    "link": "link",
+    "mention": {
+      "content": "none",
+      "props": {
+        "userId": {
+          "default": ""
+        }
+      }
+    },
+    "pageLink": {
+      "content": "none",
+      "props": {
+        "pageId": {
+          "default": ""
+        }
+      }
+    },
+    "text": "text"
+  },
+  "styles": {
+    "backgroundColor": "string",
+    "bold": "boolean",
+    "code": "boolean",
+    "italic": "boolean",
+    "strike": "boolean",
+    "textColor": "string",
+    "underline": "boolean"
+  }
+}

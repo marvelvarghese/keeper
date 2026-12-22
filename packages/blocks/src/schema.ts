@@ -24,12 +24,13 @@
  * stands for (`tests/pages-worker/src/fixtures/schema-shape-v<N>.json`, from
  * `schemaShape`), so a shape change without a bump fails it.
  */
-export const BLOCKS_SCHEMA_VERSION = 7;
+export const BLOCKS_SCHEMA_VERSION = 8;
 
 // Version history: 1 — KB-1's schema. 2 — the `mention` inline type (KC-8).
 // 3 — the `database` block (KD-10). 4 — `columnList`, `column` (xl-multi-column)
 // and `tableOfContents` (KB-2). 5 — the `equation` block and the
 // `inlineEquation` inline type (KB-3). 6 — the `syncedBlock` block (KB-4). 7 — the `embed` block (KB-5).
+// 8 — the `button` block (KB-6).
 
 /** The language a new code block starts in, in both editors (BlockNote's default is "text"). */
 export const CODE_BLOCK_DEFAULT_LANGUAGE = "javascript";
@@ -143,6 +144,20 @@ export const EMBED_BLOCK_CONFIG = {
   content: "none",
 } as const;
 
+/**
+ * A button (KB-6): a label, and the actions it runs as whoever clicks it,
+ * as JSON text (`Action[]` of `@saas/contracts/actions`, at most 8 KB,
+ * checked by `parseActions` before every run and on every server write).
+ */
+export const BUTTON_BLOCK_CONFIG = {
+  type: "button",
+  propSchema: {
+    label: { default: "Button" },
+    actions: { default: "" },
+  },
+  content: "none",
+} as const;
+
 /** An equation inside a line of text (KB-3): `$…$` in Markdown. */
 export const INLINE_EQUATION_INLINE_CONFIG = {
   type: "inlineEquation",
@@ -192,6 +207,7 @@ export const MULTI_COLUMN_BLOCK_CONFIGS = {
  */
 export const KEEPER_CUSTOM_BLOCK_CONFIGS = {
   bookmark: BOOKMARK_BLOCK_CONFIG,
+  button: BUTTON_BLOCK_CONFIG,
   callout: CALLOUT_BLOCK_CONFIG,
   database: DATABASE_BLOCK_CONFIG,
   embed: EMBED_BLOCK_CONFIG,
@@ -220,6 +236,7 @@ export const KEEPER_BLOCK_TYPES = [
   "audio",
   "bookmark",
   "bulletListItem",
+  "button",
   "callout",
   "checkListItem",
   "codeBlock",
