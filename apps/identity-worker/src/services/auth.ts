@@ -573,6 +573,9 @@ export function createAuthService(deps: AuthServiceDeps) {
         return { error: "unauthenticated", message: "API key has expired" };
       }
 
+      // KU-2: "Used today" in Settings. A failed write does not refuse the caller.
+      await repo.touchApiKeyLastUsed(apiKey.id, now());
+
       // Resolve service principal for display name
       const spResult = await repo.getServicePrincipalById(apiKey.servicePrincipalId);
       const displayName = spResult.ok ? spResult.value.displayName : null;

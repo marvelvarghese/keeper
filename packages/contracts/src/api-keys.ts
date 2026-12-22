@@ -2,7 +2,10 @@
 
 /** Service principal metadata attached to an API key. */
 export interface PublicApiKeyServicePrincipal {
+  /** The service principal's UUID. */
   id: string;
+  /** Its subject id, `sp_…`: what a page grant's `serviceId` holds (KU-2). */
+  subjectId: string;
   displayName: string;
   role: string;
   projectId: string | null;

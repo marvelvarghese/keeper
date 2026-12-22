@@ -49,7 +49,16 @@ export function roleLabel(value: WorkspaceValue): string {
   return ROLE_LABELS[value];
 }
 
-export type Principal = { userId: string } | { email: string } | { workspace: true };
+export type Principal = { userId: string } | { email: string } | { workspace: true } | { serviceId: string };
+
+/** KU-2: an API key the page can be shared with (src/lib/api-keys.ts makes them). */
+export interface ShareConnectionLike {
+  serviceId: string;
+  name: string;
+  detail: string;
+  works: boolean;
+  roles: AccessRole[];
+}
 
 export interface AccessEntryLike {
   grantId: string;
@@ -83,7 +92,7 @@ export type RowMenu =
 
 export interface AccessRow {
   key: string;
-  kind: "workspace" | "member" | "email";
+  kind: "workspace" | "member" | "email" | "connection";
   /** The line the row shows: the workspace, a member's name, or an email. */
   label: string;
   /** A quieter second value: a member's email. */
@@ -141,11 +150,15 @@ export function workspaceRow(access: AccessLike, workspaceName: string, opts: { 
 }
 
 /** One row per person or email grant, the page's own first, each named. */
-export function peopleRows(access: AccessLike, members: ReadonlyArray<ShareMember>, opts: { guest?: boolean } = {}): AccessRow[] {
+export function peopleRows(
+  access: AccessLike,
+  members: ReadonlyArray<ShareMember>,
+  opts: { guest?: boolean } = {},
+): AccessRow[] {
   const byId = new Map(members.map((m) => [m.userId, m]));
   const rows: AccessRow[] = [];
   for (const e of access.entries) {
-    if ("workspace" in e.principal) continue;
+    if ("workspace" in e.principal || "serviceId" in e.principal) continue;
     const member = "userId" in e.principal ? byId.get(e.principal.userId) ?? null : null;
     const label = "userId" in e.principal ? member?.name ?? (opts.guest ? "A workspace member" : "A former member") : e.principal.email;
     const detail = member && member.email && member.email !== member.name ? member.email : null;
@@ -169,14 +182,62 @@ export function peopleRows(access: AccessLike, members: ReadonlyArray<ShareMembe
   return [...rows.filter((r) => r.from === null), ...rows.filter((r) => r.from !== null)];
 }
 
+/**
+ * KU-2: one row per API key the page is shared with. Only owners and admins
+ * can list keys, so for anyone else (and for a revoked key) it has no name.
+ */
+export function connectionRows(access: AccessLike, connections: ReadonlyArray<ShareConnectionLike>): AccessRow[] {
+  const byId = new Map(connections.map((c) => [c.serviceId, c]));
+  const rows: AccessRow[] = [];
+  for (const e of access.entries) {
+    if (!("serviceId" in e.principal)) continue;
+    const known = byId.get(e.principal.serviceId);
+    rows.push({
+      key: e.grantId,
+      kind: "connection",
+      label: known?.name ?? "A connection",
+      detail: known?.detail ?? "API key",
+      value: e.role,
+      from: e.inherited ? `from ${untitled(e.fromTitle)}` : null,
+      grantId: e.grantId,
+      principal: e.principal,
+      menu: !access.canShare
+        ? { kind: "none" }
+        : e.inherited
+          ? { kind: "inherited", fromPageId: e.from, fromTitle: untitled(e.fromTitle) }
+          : { kind: "change", options: known ? [...known.roles] : [], remove: true },
+    });
+  }
+  return [...rows.filter((r) => r.from === null), ...rows.filter((r) => r.from !== null)];
+}
+
+/** Up to `limit` keys matching the query by name, those already on the page left out. */
+export function suggestConnections<T extends ShareConnectionLike>(
+  query: string,
+  connections: ReadonlyArray<T>,
+  access: AccessLike | null,
+  limit = 4,
+): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const already = new Set(
+    (access?.entries ?? []).flatMap((e) => (!e.inherited && "serviceId" in e.principal ? [e.principal.serviceId] : [])),
+  );
+  return connections.filter((c) => c.works && !already.has(c.serviceId) && c.name.toLowerCase().includes(q)).slice(0, limit);
+}
+
 /** Every row of the list, the workspace's first. */
 export function accessRows(
   access: AccessLike,
   workspaceName: string,
   members: ReadonlyArray<ShareMember>,
-  opts: { guest?: boolean } = {},
+  opts: { guest?: boolean; connections?: ReadonlyArray<ShareConnectionLike> } = {},
 ): AccessRow[] {
-  return [workspaceRow(access, workspaceName, opts), ...peopleRows(access, members, opts)];
+  return [
+    workspaceRow(access, workspaceName, opts),
+    ...peopleRows(access, members, opts),
+    ...connectionRows(access, opts.connections ?? []),
+  ];
 }
 
 /** (review) What a grant, a revoke, a restriction or a guest's removal leaves stale: the pages and the guests list. */

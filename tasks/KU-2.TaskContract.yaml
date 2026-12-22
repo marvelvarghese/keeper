@@ -11,7 +11,12 @@ spec:
     - default/keeper/pages-worker-tests
     - default/keeper/contracts
     - default/keeper/sdk
+    - default/keeper/identity-worker
+    - default/keeper/identity-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
     - docs/api/**
+    - specs/epics/keeper-automation/IMPLEMENTATION-STATUS.md
     - tasks/KU-2.TaskContract.yaml
   doneWhen:
     - Settings → API keys lists keys and creates Read or Read and write keys, showing the secret once with Copy

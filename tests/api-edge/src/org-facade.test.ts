@@ -387,6 +387,32 @@ describe("api-edge org facade", () => {
       expect(forwarded.get("traceparent")).toBe(traceparent);
     });
 
+    it("KU-2: never stores a created API key's secret for replay, and still replays other writes", async () => {
+      const store = new Map<string, string>();
+      const kv = {
+        get: async (key: string) => store.get(key) ?? null,
+        put: async (key: string, value: string) => void store.set(key, value),
+        delete: async (key: string) => void store.delete(key),
+      } as unknown as KVNamespace;
+      const { fetcher: membershipFetcher } = createFakeFetcher();
+      const post = async (path: string) => {
+        const { fetcher: identityFetcher } = createSessionFetcher("usr_abc123");
+        await handleOrgRoute(
+          new Request(`https://api.example.com${path}`, {
+            method: "POST",
+            headers: { authorization: "Bearer sps_ses_abc.secret", "content-type": "application/json", "idempotency-key": "k-1" },
+            body: "{}",
+          }),
+          { IDENTITY_WORKER: identityFetcher, MEMBERSHIP_WORKER: membershipFetcher, IDEMPOTENCY_KV: kv, ENVIRONMENT: "test" },
+          "req_test",
+          path,
+        );
+        return [...store.keys()].filter((k) => k.startsWith("idem:")).length;
+      };
+      expect(await post("/v1/organizations/org_abc/api-keys")).toBe(0);
+      expect(await post("/v1/organizations/org_abc/invitations")).toBe(1);
+    });
+
     it("forwards idempotency-key to membership", async () => {
       const { fetcher: identityFetcher } = createSessionFetcher("usr_abc123");
       const { fetcher: membershipFetcher, calls } = createFakeFetcher();

@@ -235,6 +235,12 @@ export async function handleCreateApiKey(
   const policyResult = await authorizeViaPolicy(env.POLICY_WORKER, actor.subjectId, actor.subjectType, "organization.api_key.create", policyResource, contextResult.memberships, requestId);
   if (!policyResult.allow) return errorResponse("not_found", "Not found", 404, requestId);
 
+  // KU-2: a key never outranks its maker. An admin may create keys, and an
+  // owner key in an admin's hands would make them an owner.
+  if (role === "owner" && !contextResult.memberships.some((m) => m.role === "owner" && !m.scope.projectId)) {
+    return validationError(requestId, { role: ["Only an owner can create an owner key"] });
+  }
+
   // Generate key material
   const { raw, hash, prefix } = await generateApiKeySecret();
 
@@ -365,6 +371,7 @@ export async function handleCreateApiKey(
         expiresAt: apiKey.expiresAt ? apiKey.expiresAt.toISOString() : null,
         servicePrincipal: {
           id: spId,
+          subjectId: spSubjectId,
           displayName: `API Key: ${label}`,
           role,
           projectId: projectId ?? null,
@@ -489,6 +496,7 @@ export async function handleListApiKeys(
         revokedAt: apiKey.revokedAt ? apiKey.revokedAt.toISOString() : null,
         servicePrincipal: {
           id: apiKey.servicePrincipalId,
+          subjectId: spSubjId,
           displayName: spInfo.displayName,
           role: spInfo.role,
           projectId: spInfo.projectId,
@@ -654,6 +662,13 @@ export async function handleRevokeApiKey(
         return doRevoke(txIdentityRepo, txEventsRepo);
       });
     }
+
+    // KU-2 review: the key's role goes with it, so nothing left acting as it
+    // (an automation it made, a page shared with it) has access. The key is
+    // already dead, so a failure here does not fail the revocation.
+    const spSubjectId = servicePrincipalSubjectId(apiKey.servicePrincipalId);
+    const bound = await listSpBindings(env.MEMBERSHIP_WORKER, orgUuid, spSubjectId, requestId);
+    for (const binding of bound.bindings ?? []) await revokeSpBinding(env.MEMBERSHIP_WORKER, orgUuid, binding.id, requestId);
 
     return successResponse({
       apiKey: {

@@ -856,8 +856,12 @@ export const ACCESS_ROLES = ["view", "comment", "edit", "full"] as const;
 export type AccessRole = (typeof ACCESS_ROLES)[number];
 export type AccessLevel = "none" | AccessRole;
 
-/** Who a grant is for. */
-export type GrantPrincipal = { userId: string } | { email: string } | { workspace: true };
+/**
+ * Who a grant is for. `serviceId` is an API key's service principal, `sp_…`
+ * (KU-2): it takes `view`, `comment` or `edit`, never `full`, and gives the
+ * key no more than its workspace role does.
+ */
+export type GrantPrincipal = { userId: string } | { email: string } | { workspace: true } | { serviceId: string };
 
 /** One line of a page's access list (design §4): a grant on it or inherited from above. */
 export interface PublicAccessEntry {

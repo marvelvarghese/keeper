@@ -93,6 +93,9 @@ export async function handleOrgRoute(
   // The preview takes guesses at a secret, so it has its own, tighter budget
   // and does not spend the caller's `org` one.
   const family = pathname === INVITATION_PREVIEW_PATH ? "invitation" : "org";
+  // KU-2: creating a key answers with its secret, once. The replay store keeps
+  // answers in KV for a day, so that answer never goes in it.
+  const idempotency = ORG_API_KEYS_RE.test(pathname) && request.method === "POST" ? "off" : "replay";
   return replayOrExecute(request, requestId, env, family, async () => {
 
     if (!env.IDENTITY_WORKER) {
@@ -175,5 +178,5 @@ export async function handleOrgRoute(
         requestId,
       );
     }
-  });
+  }, { idempotency });
 }
