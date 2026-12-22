@@ -73,6 +73,14 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   nothing transcribes and nothing is logged per chunk). After 30 minutes the
   sweeper marks it `failed` and deletes its audio. Stop on a `transcribing`
   meeting retries at once.
+- **Me and Them (KV-2)**: a recording of the microphone and a call sends
+  which source was loud when: `?activity=m0-1200,c1300-2500` with a chunk,
+  kept as the R2 object's metadata and gone with it, and `{"type":"source"}`
+  messages on the live socket. The rules and thresholds are in
+  `packages/contracts/src/meetings-activity.ts` (the desktop app has them
+  again in `keeper-audio/src/activity.rs`; a Rust test compares the numbers).
+  A transcript with no speakers was recorded from one source, by an older app,
+  or in a browser without AudioWorklet.
 - **Whisper and WebM/Opus**: the browser records Opus in WebM. Cloudflare's
   model page for `@cf/openai/whisper-large-v3-turbo` documents the input as
   base64 audio but not which containers or codecs it decodes; that WebM/Opus

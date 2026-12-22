@@ -12,6 +12,7 @@
  * Pure TypeScript, no DOM: tested in tests/web-console-next.
  */
 
+import { SPEAKER_ME, speakerLabel } from "@saas/contracts/meetings-activity";
 import type { TranscriptSegment } from "@saas/contracts/meetings";
 import type { MeetingLiveRole, MeetingLiveSegmentMessage } from "@saas/contracts/meetings-live";
 import type { LiveOfflineReason, LiveSocketState } from "./live-socket";
@@ -32,7 +33,7 @@ const EMPTY: LiveSnapshot = { status: null, offlineReason: null, role: null, rec
 
 /** A live `segment` message as a transcript segment. */
 export function liveToSegment(m: MeetingLiveSegmentMessage): TranscriptSegment {
-  return { seq: m.seq, startMs: m.startMs, endMs: m.endMs, speaker: null, text: m.text, source: "live" };
+  return { seq: m.seq, startMs: m.startMs, endMs: m.endMs, speaker: m.speaker ?? null, text: m.text, source: "live" };
 }
 
 export class LiveTranscriptStore {
@@ -99,6 +100,15 @@ export function mergeTranscript(
   return [...bySeq.values()]
     .filter((s) => s.text.trim().length > 0)
     .sort((a, b) => a.startMs - b.startMs || a.seq - b.seq);
+}
+
+/**
+ * How the panel writes a speaker (KV-2). `me` is the member who recorded: Me
+ * to them, their name to everyone else who can open the page.
+ */
+export function transcriptSpeaker(speaker: string, recordedByReader: boolean, recorder: string | null): string {
+  if (speaker === SPEAKER_ME && !recordedByReader) return recorder ?? "The recorder";
+  return speakerLabel(speaker);
 }
 
 /** The panel's status line while a meeting records; null when there is nothing to say. */

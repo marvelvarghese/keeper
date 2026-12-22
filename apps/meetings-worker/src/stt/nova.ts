@@ -11,6 +11,7 @@
 // sent when asked for, by a caller whose one request is the whole recording.
 
 import type { AiBinding, TranscribedSegment, TranscribeOptions, Transcriber, TranscriptionResult } from "./transcriber.js";
+import { createWorkersAiTranscriber } from "./workers-ai.js";
 
 export const NOVA_MODEL = "@cf/deepgram/nova-3";
 
@@ -80,6 +81,7 @@ function toSegments(words: Word[]): TranscribedSegment[] {
       endMs: Math.round(group[group.length - 1]!.end * 1000),
       text: group.map((word) => word.text).join(" "),
       ...(speaker !== null ? { speaker: speakerKey(speaker) } : {}),
+      words: group.map((word) => ({ startMs: Math.round(word.start * 1000), endMs: Math.round(word.end * 1000), text: word.text })),
     };
   });
 }
@@ -114,7 +116,9 @@ export function parseNovaOutput(output: unknown): TranscriptionResult {
 /** The binding's inputs for one request, without the audio. */
 export function novaOptions(opts: TranscribeOptions): Record<string, unknown> {
   const inputs: Record<string, unknown> = { smart_format: true, punctuate: true };
-  if (opts.language) inputs.language = opts.language;
+  // The primary subtag: Nova refuses the tags it does not list (`es-MX`).
+  const primary = opts.language?.split("-")[0]?.toLowerCase();
+  if (primary) inputs.language = primary;
   else inputs.detect_language = true;
   if (opts.keyterms && opts.keyterms.length > 0) inputs.keyterm = opts.keyterms;
   if (opts.diarize) inputs.diarize = true;
@@ -130,10 +134,22 @@ export function runNova(
   return ai.run(NOVA_MODEL, { ...inputs, audio: { body: audio instanceof ReadableStream ? audio : new Response(audio).body, contentType } });
 }
 
+/** Nova's refusal of a language it does not have: asking again cannot help. */
+export function isUnknownLanguage(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("No such model/language");
+}
+
+/** Nova, and Whisper for the languages Nova does not have: refused chunk after chunk, a recording would be lost. */
 export function createNovaTranscriber(ai: AiBinding): Transcriber {
+  const whisper = createWorkersAiTranscriber(ai);
   return {
     async transcribe(audio, opts) {
-      return parseNovaOutput(await runNova(ai, audio, opts.contentType, novaOptions(opts)));
+      try {
+        return parseNovaOutput(await runNova(ai, audio, opts.contentType, novaOptions(opts)));
+      } catch (error) {
+        if (!isUnknownLanguage(error)) throw error;
+        return whisper.transcribe(audio, opts);
+      }
     },
   };
 }

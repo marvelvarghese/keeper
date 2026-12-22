@@ -46,6 +46,7 @@
  */
 
 import type { MeetingCalendarEvent } from "@saas/contracts/calendar";
+import type { AudioActivity } from "@saas/contracts/meetings-activity";
 import {
   isClientMeetingId,
   type CreateMeetingRequest,
@@ -87,7 +88,7 @@ export type PageOutboxOp =
 export type MeetingOutboxOp =
   /** KG-15: `calendarEvent` when the meeting was made from a calendar event. */
   | { kind: "meeting.create"; id: string; pageId: string; calendarEvent?: MeetingCalendarEvent }
-  | { kind: "audio.upload"; id: string; pageId: string; seq: number; durationMs: number; contentType: string }
+  | { kind: "audio.upload"; id: string; pageId: string; seq: number; durationMs: number; contentType: string; activity?: AudioActivity[] }
   /**
    * KG-12: a chunk transcribed on the device (the desktop app's whisper.cpp),
    * sent instead of its audio. The segments ride in the op itself (a few KB);
@@ -100,6 +101,8 @@ export type MeetingOutboxOp =
       seq: number;
       durationMs: number;
       segments: DeviceTranscriptSegment[];
+      /** KV-2: which source was loud when, for a recording of two. */
+      activity?: AudioActivity[];
     }
   | { kind: "meeting.stop"; id: string; pageId: string }
   | { kind: "meeting.enhance"; id: string; pageId: string; templateId?: string };
@@ -487,7 +490,7 @@ export interface OutboxMeetingsClient {
     meetingId: string,
     seq: number,
     body: Blob | Uint8Array | ArrayBuffer,
-    audio: { durationMs: number; contentType: string },
+    audio: { durationMs: number; contentType: string; activity?: readonly AudioActivity[] },
     opts: OutboxRequestOptions,
   ): Promise<UploadAudioChunkResponse>;
   stop(orgId: string, meetingId: string, opts: OutboxRequestOptions): Promise<StopMeetingResponse>;
@@ -590,7 +593,7 @@ async function sendMeetingOp(
         op.id,
         op.seq,
         new Uint8Array(stored.bytes),
-        { durationMs: op.durationMs, contentType: op.contentType || stored.contentType },
+        { durationMs: op.durationMs, contentType: op.contentType || stored.contentType, ...(op.activity ? { activity: op.activity } : {}) },
         opts,
       );
       // The server has it: the device need not keep it. A failed delete
@@ -600,7 +603,7 @@ async function sendMeetingOp(
     }
     case "transcript.device":
       // KG-12: idempotent per chunk on the server as well as by its key.
-      return meetings.putDeviceTranscript(orgId, op.id, op.seq, { durationMs: op.durationMs, segments: op.segments }, opts);
+      return meetings.putDeviceTranscript(orgId, op.id, op.seq, { durationMs: op.durationMs, segments: op.segments, ...(op.activity ? { activity: op.activity } : {}) }, opts);
     case "meeting.stop":
       return meetings.stop(orgId, op.id, opts);
     case "meeting.enhance": {

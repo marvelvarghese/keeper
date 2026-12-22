@@ -26,6 +26,7 @@
  */
 
 import type { DeviceTranscriptSegment } from "@saas/contracts/meetings";
+import type { AudioActivity } from "@saas/contracts/meetings-activity";
 
 export type ChunkStatus = "queued" | "uploading" | "retrying" | "uploaded" | "saved" | "failed";
 
@@ -39,6 +40,8 @@ export interface RecordedChunk {
    * relative to the chunk, go up instead of the audio (`body` is empty).
    */
   device?: { segments: DeviceTranscriptSegment[]; offsetMs: number };
+  /** KV-2: which source was loud when, for a recording of two. */
+  activity?: AudioActivity[];
 }
 
 /** What the panel shows of a chunk. */

@@ -406,7 +406,7 @@ export function pagesWorker(database: TestDatabase): PagesStub {
 
 /** R2 as meetings-worker sees it: an in-memory map, with every call counted. */
 export interface MemoryAudioStore extends AudioStore {
-  objects: Map<string, { bytes: Uint8Array; contentType: string }>;
+  objects: Map<string, { bytes: Uint8Array; contentType: string; activity: string | null }>;
   deleted: string[];
   /** When true, `put` throws. */
   failPut: boolean;
@@ -417,16 +417,16 @@ export function memoryAudioStore(): MemoryAudioStore {
     objects: new Map(),
     deleted: [],
     failPut: false,
-    put(key, bytes, contentType) {
+    put(key, bytes, contentType, activity = null) {
       if (store.failPut) return Promise.reject(new Error("r2 down"));
-      store.objects.set(key, { bytes: new Uint8Array(bytes), contentType });
+      store.objects.set(key, { bytes: new Uint8Array(bytes), contentType, activity });
       return Promise.resolve();
     },
     get(key) {
       const object = store.objects.get(key);
       if (!object) return Promise.resolve(null);
       const copy = object.bytes.slice();
-      return Promise.resolve({ bytes: copy.buffer, contentType: object.contentType });
+      return Promise.resolve({ bytes: copy.buffer, contentType: object.contentType, activity: object.activity });
     },
     delete(keys) {
       for (const key of keys) {

@@ -19,6 +19,9 @@
  *   sources ─▶ AudioWorkletNode (pcm.ts's worklet, from a Blob URL) ─▶ gain 0 ─▶ ctx.destination
  *                 └─ port: 250 ms Int16 LE frames ─▶ onFrame
  *
+ * KV-2: with a tab shared, a second worklet (activity.ts) hears the mic and
+ * the tab on two inputs, before the mix, and says which was loud.
+ *
  * (The muted path to the destination keeps the node pulled in every browser.)
  *
  * This file touches the DOM and is not unit-tested; the rules it uses live
@@ -26,6 +29,8 @@
  * chunk-recorder.ts and upload-queue.ts, which are.
  */
 
+import type { AudioSource } from "@saas/contracts/meetings-activity";
+import { ActivityTracker, LEVELS_WORKLET_NAME, LEVELS_WORKLET_SOURCE } from "./activity";
 import type { RecorderLike } from "./chunk-recorder";
 import { canShareTabAudio, pickRecordingType } from "./meeting-flow";
 import { PCM_FRAME_MS, PCM_WORKLET_NAME, PCM_WORKLET_SOURCE } from "./pcm";
@@ -53,7 +58,12 @@ export interface Capture {
    * promise settles once the last partial frame has been handed over — or
    * null when this browser has no AudioWorklet.
    */
-  tapPcm(onFrame: (bytes: ArrayBuffer) => void): Promise<(() => Promise<void>) | null>;
+  tapPcm(onFrame: (bytes: ArrayBuffer, source?: AudioSource | null) => void): Promise<(() => Promise<void>) | null>;
+  /**
+   * KV-2: which of the two sources was loud, on `Date.now()`'s clock; null
+   * for the microphone alone, or without an AudioWorklet.
+   */
+  activity: ActivityTracker | null;
   /** Stop every track and close the context. Safe to call twice. */
   release(): void;
 }
@@ -124,6 +134,34 @@ function makeContext(): AudioContext {
     return new AudioContext({ sampleRate: MIX_SAMPLE_RATE });
   } catch {
     return new AudioContext();
+  }
+}
+
+/** KV-2: measure the mic and the tab apart. Best effort: without it the transcript has no speakers. */
+async function trackActivity(ctx: AudioContext, mic: AudioNode, tab: AudioNode): Promise<ActivityTracker | null> {
+  if (typeof AudioWorkletNode !== "function" || !ctx.audioWorklet) return null;
+  const url = URL.createObjectURL(new Blob([LEVELS_WORKLET_SOURCE], { type: "text/javascript" }));
+  try {
+    await ctx.audioWorklet.addModule(url);
+    const node = new AudioWorkletNode(ctx, LEVELS_WORKLET_NAME, {
+      numberOfInputs: 2,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      channelCount: 1,
+      channelCountMode: "explicit",
+      channelInterpretation: "speakers",
+    });
+    const tracker = new ActivityTracker();
+    node.port.onmessage = (event: MessageEvent) => tracker.push(event.data as { mic: number; call: number; atMs: number }, Date.now());
+    mic.connect(node, 0, 0);
+    tab.connect(node, 0, 1);
+    // It writes nothing to its output; the path keeps it running in every browser.
+    node.connect(ctx.destination);
+    return tracker;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
 
@@ -199,6 +237,8 @@ export async function startCapture(opts: { shareTab: boolean }): Promise<Capture
   }
   if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
 
+  const activity = graph.sources[1] ? await trackActivity(ctx, graph.sources[0]!, graph.sources[1]) : null;
+
   const samples = new Uint8Array(graph.analyser.fftSize);
   let released = false;
   const tabEnded: Array<() => void> = [];
@@ -210,6 +250,7 @@ export async function startCapture(opts: { shareTab: boolean }): Promise<Capture
     stream: graph.destination.stream,
     contentType,
     hasTabAudio: tab !== null,
+    activity,
     level() {
       if (released) return 0;
       graph.analyser.getByteTimeDomainData(samples);
@@ -256,7 +297,7 @@ export async function startCapture(opts: { shareTab: boolean }): Promise<Capture
       mute.connect(ctx.destination);
       let open = true;
       node.port.onmessage = (event: MessageEvent) => {
-        if (open && event.data instanceof ArrayBuffer && event.data.byteLength > 0) onFrame(event.data);
+        if (open && event.data instanceof ArrayBuffer && event.data.byteLength > 0) onFrame(event.data, activity?.lately(PCM_FRAME_MS));
       };
       let stopped: Promise<void> | null = null;
       return () => {

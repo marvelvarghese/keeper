@@ -3,6 +3,8 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Mic, PanelRight, RotateCw, Sparkles, Square, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { AuthUser } from "@saas/contracts/auth";
 import type { PublicMeeting } from "@saas/contracts/meetings";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -21,6 +23,7 @@ import {
   isNearBottom,
   liveStatusLine,
   mergeTranscript,
+  transcriptSpeaker,
   type LiveTranscriptStore,
 } from "@/lib/meetings/live-transcript";
 import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } from "@/lib/meetings/meeting-flow";
@@ -28,7 +31,9 @@ import { hasPendingEnhance, onMeetingOpApplied, overlayMeeting } from "@/lib/mee
 import { needsScreenRecordingExplainer, SCREEN_RECORDING_EXPLAINER } from "@/lib/meetings/native-capture";
 import { pickerValue } from "@/lib/meetings/templates";
 import { outboxFor } from "@/lib/outbox-runtime";
+import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
+import { useMembers } from "@/lib/use-members";
 import { useLiveSnapshot, useLiveViewer } from "./use-live-transcript";
 import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
@@ -696,6 +701,12 @@ export function TranscriptPanel({
     wasOnline.current = online;
   }, [online, t.error]);
 
+  // KV-2: "Me" is whoever recorded, so to anyone else it is that member's name.
+  const me = useQueryClient().getQueryData<AuthUser>(qk.profile())?.id;
+  const recorder = useMembers(orgId).data?.find((m) => m.subjectId === meeting.createdBy);
+  const speakerName = (speaker: string) =>
+    transcriptSpeaker(speaker, me === undefined || meeting.createdBy === me, recorder?.displayName ?? recorder?.email ?? null);
+
   // The stored transcript and the live segments, one per seq, in time order.
   const segments = React.useMemo(() => mergeTranscript(t.segments, snap.segments), [t.segments, snap.segments]);
   const capturing = snap.recordingHere || meeting.state === "recording";
@@ -768,7 +779,7 @@ export function TranscriptPanel({
             className={cn("-mx-2 rounded-lg px-2 transition-colors duration-700", marked === s.seq && "bg-[var(--ink-mark)]")}
           >
             <div className="mb-0.5 flex items-baseline gap-2.5 text-sm">
-              {s.speaker ? <span className="font-bold text-foreground">{s.speaker}</span> : null}
+              {s.speaker ? <span className="font-bold text-foreground">{speakerName(s.speaker)}</span> : null}
               <span className="tabular-nums text-muted-foreground">{formatStamp(s.startMs)}</span>
             </div>
             <p className="text-foreground">{s.text}</p>
