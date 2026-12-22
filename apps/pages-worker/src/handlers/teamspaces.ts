@@ -21,7 +21,7 @@ import { TEAMSPACE_ACCESS, TEAMSPACE_DEFAULT_ROLES, TEAMSPACE_NAME_MAX } from "@
 import { createSqlExecutor } from "@saas/db/d1";
 import { eventWithAuditStatements, type AppendEventWithAuditInput } from "@saas/db/events";
 import { asUuid, isUuid, type Uuid } from "@saas/db/ids";
-import { createSharingRepository, createTeamspacesRepository, type Teamspace, type TeamspaceChanges } from "@saas/db/pages";
+import { createSharingRepository, createTeamspacesRepository, createWorkspaceSettingsRepository, type Teamspace, type TeamspaceChanges } from "@saas/db/pages";
 import { atLeast, sectionBase, workspaceAccess, type Level, type WorkspaceAccess } from "../access.js";
 import { effectiveActorId } from "../agent-scope.js";
 import { denied, requireBindings, type PageRouteEnv } from "../authz.js";
@@ -35,6 +35,7 @@ import { roomRecheck } from "../room-broadcast.js";
 import { INTERNAL_CALLER_HEADER, INTERNAL_HOST } from "./agent-connections.js";
 import { readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
 import { notAPerson } from "./sharing.js";
+import { turnedOff } from "./workspace-settings.js";
 
 const ICON_MAX = 200;
 const NAME_IN_PROJECTS = "Teamspace";
@@ -138,9 +139,11 @@ export async function handleListTeamspaces(ctx: RouteContext): Promise<Response>
   // An agent confined to a page knows of nothing outside it.
   if (actor.agent?.rootPageId) return successResponse({ teamspaces: [] } satisfies ListTeamspacesResponse, requestId);
 
-  const [listed, managesAll] = await Promise.all([
+  const [listed, managesAll, mayCreate, settings] = await Promise.all([
     createTeamspacesRepository(createSqlExecutor(bindings.db)).list(orgId),
     mayManage(bindings, ctx, NO_TEAMSPACE),
+    allowed(bindings, ctx, "teamspace.create", { kind: "teamspace", orgId }),
+    createWorkspaceSettingsRepository(createSqlExecutor(bindings.db)).get(orgId),
   ]);
   if (!listed.ok) return unavailable(requestId);
   const params = new URL(ctx.request.url).searchParams;
@@ -152,6 +155,7 @@ export async function handleListTeamspaces(ctx: RouteContext): Promise<Response>
     return joined || t.access !== "private" || all;
   });
   const data: ListTeamspacesResponse = {
+    canCreate: mayCreate && settings.ok && (managesAll || settings.value.teamspaceCreation === "members"),
     teamspaces: shown.map((t) =>
       toPublicTeamspace(t, ctx, workspace, managesAll || (!notAPerson(actor) && workspace.teamspaces?.get(t.projectId) === "full")),
     ),
@@ -227,6 +231,11 @@ export async function handleCreateTeamspace(ctx: RouteContext): Promise<Response
   const projects = ctx.env.PROJECTS_WORKER;
   if (!projects) return unavailable(requestId);
   if (!(await allowed(bindings, ctx, "teamspace.create", { kind: "teamspace", orgId }))) return denied(requestId);
+  // KT-5: the workspace may keep this to who manages every teamspace.
+  const settings = await createWorkspaceSettingsRepository(createSqlExecutor(bindings.db)).get(orgId);
+  if (!settings.ok) return unavailable(requestId);
+  if (settings.value.teamspaceCreation === "admins" && !(await mayManage(bindings, ctx, NO_TEAMSPACE)))
+    return turnedOff(requestId, "teamspaceCreation", "Only owners and admins create teamspaces in this workspace");
 
   const body = await readSmallJsonObject(ctx.request, requestId);
   if (body instanceof Response) return body;

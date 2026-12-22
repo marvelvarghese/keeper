@@ -81,6 +81,7 @@ const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
 const MY_TASKS_RE = /^\/v1\/organizations\/([^/]+)\/my-tasks$/;
 import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
 import { handleExportPage } from "./handlers/export.js";
+import { handleGetWorkspaceSettings, handleUnpublishAll, handleUpdateWorkspaceSettings } from "./handlers/workspace-settings.js";
 import { handleCancelImport, handleCreateImport, handleGetImport, handleListImports } from "./handlers/imports.js";
 import {
   handleArchiveTeamspace,
@@ -235,7 +236,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces|readable-pages)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces|readable-pages|workspace-settings)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -278,6 +279,9 @@ const PAGE_RECLAIM: Partial<Record<Method, PageHandler>> = { POST: handleReclaim
 const PAGE_PUBLIC_LINK: Partial<Record<Method, PageHandler>> = { GET: handleGetPublicLink, PUT: handlePutPublicLink, DELETE: handleDeletePublicLink };
 const SHARED: Partial<Record<Method, CollectionHandler>> = { GET: handleListShared };
 const GUESTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListGuests };
+// KT-5: what the workspace lets its people do; owners and admins.
+const WORKSPACE_SETTINGS: Partial<Record<Method, CollectionHandler>> = { GET: handleGetWorkspaceSettings, PATCH: handleUpdateWorkspaceSettings };
+const UNPUBLISH_ALL: Partial<Record<Method, CollectionHandler>> = { POST: handleUnpublishAll };
 const RESTRICTED_PAGES: Partial<Record<Method, CollectionHandler>> = { GET: handleListRestrictedPages };
 // KR-6: a page, or its subtree, as Markdown or HTML.
 const PAGE_EXPORT: Partial<Record<Method, PageHandler>> = { GET: handleExportPage };
@@ -466,6 +470,10 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === undefined) return { importJob: { handlers: IMPORT, publicId: first } };
     if (second === "cancel") return { importJob: { handlers: IMPORT_CANCEL, publicId: first } };
     return null;
+  }
+  if (resource === "workspace-settings") {
+    if (first === undefined) return { collection: WORKSPACE_SETTINGS };
+    return first === "unpublish-all" && second === undefined ? { collection: UNPUBLISH_ALL } : null;
   }
   if (resource === "teamspaces") {
     if (first === undefined) return { collection: TEAMSPACES };

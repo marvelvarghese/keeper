@@ -90,6 +90,8 @@ const ORG_TEMPLATE_USE_RE = new RegExp(`^${ORG}\\/templates\\/[^/]+\\/use$`);
 const ORG_AGENT_CONNECTIONS_RE = new RegExp(`^${ORG}\\/agent-connections$`);
 const ORG_AGENT_CONNECTION_ID_RE = new RegExp(`^${ORG}\\/agent-connections\\/[^/]+$`);
 
+const ORG_WORKSPACE_SETTINGS_RE = /^\/v1\/organizations\/[^/]+\/workspace-settings$/;
+const ORG_UNPUBLISH_ALL_RE = /^\/v1\/organizations\/[^/]+\/workspace-settings\/unpublish-all$/;
 const ORG_TEAMSPACES_RE = /^\/v1\/organizations\/[^/]+\/teamspaces$/;
 const ORG_TEAMSPACE_ID_RE = /^\/v1\/organizations\/[^/]+\/teamspaces\/[^/]+$/;
 const ORG_TEAMSPACE_ACTION_RE = /^\/v1\/organizations\/[^/]+\/teamspaces\/[^/]+\/(archive|unarchive|join)$/;
@@ -162,6 +164,9 @@ export const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<strin
   { pattern: ORG_PAGE_TEMPLATE_RE, methods: new Set(["PUT", "DELETE"]) },
   { pattern: ORG_TEMPLATES_RE, methods: new Set(["GET"]) },
   { pattern: ORG_TEMPLATE_USE_RE, methods: new Set(["POST"]) },
+  // KT-5: what the workspace lets its people do.
+  { pattern: ORG_WORKSPACE_SETTINGS_RE, methods: new Set(["GET", "PATCH"]) },
+  { pattern: ORG_UNPUBLISH_ALL_RE, methods: new Set(["POST"]) },
   // KT-2: teamspaces.
   { pattern: ORG_TEAMSPACES_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_TEAMSPACE_ID_RE, methods: new Set(["PATCH"]) },

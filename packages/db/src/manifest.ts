@@ -462,5 +462,14 @@ export const manifest: MigrationManifest = {
       description:
         "Groups: named sets of a workspace's members (membership_groups, membership_group_members) and a group's role in a teamspace (membership_group_project_roles) (keeper-teams KT-4)",
     },
+    {
+      id: "530_pages_workspace_settings",
+      context: "pages",
+      path: "530_pages_workspace_settings/up.sql",
+      checksum:
+        "87185b0f916ac6caaf3acbc36f80a0da57a2136b53aa9c3f3982bfd4bfb817af",
+      description:
+        "What a workspace lets its people do with pages: guests, publishing, export and who makes teamspaces (kp_workspace_settings), and indexes to count and remove its public links (keeper-teams KT-5)",
+    },
   ],
 };

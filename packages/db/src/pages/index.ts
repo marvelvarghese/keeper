@@ -59,3 +59,5 @@ export { createTeamspacesRepository } from "./teamspaces.js";
 
 export type { PublicLink, PublicLinksRepository, PublishedPage } from "./public-links.js";
 export { PUBLISHED_TREE_MAX, createPublicLinksRepository } from "./public-links.js";
+export type { PublishedCounts, TeamspaceCreation, WorkspaceSettings, WorkspaceSettingsRepository } from "./workspace-settings.js";
+export { DEFAULT_WORKSPACE_SETTINGS, createWorkspaceSettingsRepository } from "./workspace-settings.js";

@@ -8,14 +8,16 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { publishErrorMessage, publishView } from "@/lib/public-page";
 import { useSession } from "@/lib/session";
+import { PUBLISH_OFF } from "@/lib/workspace-settings";
 
 /**
  * KS-10 (design §4): the Share dialog's Publish tab. "Publish to web"; once
  * published, the address with Copy, "Allow search engines" (off) and
  * "Unpublish". Someone below full access sees whether it is published, not
- * the controls.
+ * the controls. KT-5: with publishing turned off for the workspace there is
+ * no new link; one that is there can still be taken down.
  */
-export function PublishPanel({ page, canPublish }: { page: PublicPage; canPublish: boolean }) {
+export function PublishPanel({ page, canPublish, turnedOff = false }: { page: PublicPage; canPublish: boolean; turnedOff?: boolean }) {
   const { workspace } = useFrame();
   const { client } = useSession();
   const { toast } = useToast();
@@ -43,7 +45,8 @@ export function PublishPanel({ page, canPublish }: { page: PublicPage; canPublis
     try {
       setLink(await action());
     } catch (err) {
-      setError(publishErrorMessage((err as { status?: number }).status));
+      const e = err as { status?: number; code?: string };
+      setError(publishErrorMessage(e.status, e.code));
     } finally {
       setBusy(false);
     }
@@ -65,7 +68,9 @@ export function PublishPanel({ page, canPublish }: { page: PublicPage; canPublis
           <Globe className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <p>Anyone with the link can read this page and the pages under it, without signing in. Restricted pages stay private.</p>
         </div>
-        {view.canPublish ? (
+        {turnedOff ? (
+          <p className="text-[13px] text-muted-foreground">{PUBLISH_OFF}</p>
+        ) : view.canPublish ? (
           <Button className="w-full" disabled={busy} onClick={() => publish()}>
             Publish to web
           </Button>
@@ -108,7 +113,7 @@ export function PublishPanel({ page, canPublish }: { page: PublicPage; canPublis
               type="checkbox"
               role="switch"
               checked={view.indexable}
-              disabled={busy}
+              disabled={busy || (turnedOff && !view.indexable)}
               onChange={(e) => publish(e.currentTarget.checked)}
               className="h-4 w-4 accent-foreground"
             />

@@ -33,6 +33,18 @@ export function useAllTeamspaces(orgId: string, enabled = true) {
   });
 }
 
+/** KT-5: whether the member may make one: their role and the workspace's setting, as the server says. */
+export function useMayMakeTeamspaces(orgId: string, enabled = true): boolean {
+  const { client } = useSession();
+  const asked = useQuery<boolean, Error>({
+    queryKey: qk.mayMakeTeamspaces(orgId),
+    queryFn: async () => (await client.teamspaces.list(orgId)).canCreate === true,
+    enabled,
+    staleTime: 60_000,
+  });
+  return asked.data === true;
+}
+
 export function useTeamspaceMembers(orgId: string, teamspaceId: string, enabled = true) {
   const { client } = useSession();
   return useQuery<ListTeamspaceMembersResponse, Error>({

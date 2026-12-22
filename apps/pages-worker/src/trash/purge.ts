@@ -1,5 +1,5 @@
 import { TRASH_RETENTION_DAYS } from "@saas/contracts/pages";
-import { appendEventAboutPage } from "../unnamed-events.js";
+import { appendEventAboutPage, isRestricted } from "../unnamed-events.js";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { SYNCED_ORPHAN_TTL_MS, createPagesRepository, createSyncedRepository } from "@saas/db/pages";
@@ -48,6 +48,7 @@ export async function purgeExpiredTrash(env: Env, now: Date = new Date()): Promi
       if (!last || !last.trashedAt) break;
       after = { trashedAt: new Date(last.trashedAt), id: last.id };
       for (const page of expired.value) {
+        const restricted = await isRestricted(executor, page.orgId, page.id);
         const purged = await repo.purgePageWithFiles(page.orgId as Uuid, page.id as Uuid, cutoff);
         if (!purged.ok) {
           summary.failed += 1;
@@ -56,7 +57,7 @@ export async function purgeExpiredTrash(env: Env, now: Date = new Date()): Promi
         summary.purged += 1;
         const files = purged.value.deletedFiles;
         if (files.length > 0 && store) await store.delete(files.map((f) => f.r2Key)).catch(() => undefined);
-        await appendEventAboutPage(executor, { teamspaceId: page.teamspaceId }, {
+        await appendEventAboutPage(executor, { teamspaceId: page.teamspaceId, restricted }, {
             event: {
               id: crypto.randomUUID(),
               type: "page.purged",

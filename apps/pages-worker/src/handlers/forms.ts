@@ -37,6 +37,7 @@ import { INTERNAL_CALLER_HEADER, INTERNAL_HOST } from "./agent-connections.js";
 import { requireDatabaseAccess } from "./databases.js";
 import { planLinks, readRelationValue } from "./relations.js";
 import { appendPageEvent, pageNotFound, readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
+import { refusedBySetting } from "./workspace-settings.js";
 import type { Env } from "../env.js";
 
 /** Submissions a public form takes in one UTC day. */
@@ -134,6 +135,9 @@ export function handlePutFormLink(ctx: RouteContext, databaseId: Uuid, viewPubli
     }
     const existing = await liveLinkOfView(executor, ctx.orgId, view.id);
     if (existing) return successResponse<FormLinkResponse>({ slug: existing.slug, url: linkUrl(existing.slug) }, ctx.requestId);
+    // KT-5: a form anyone can open is published too.
+    const refused = await refusedBySetting(executor, ctx, "publishAllowed");
+    if (refused) return refused;
     const slug = newSlug();
     try {
       await executor.execute(

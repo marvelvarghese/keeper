@@ -1623,7 +1623,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             )
           : await executor.execute<Row>(
               `SELECT * FROM kp_agent_connections
-               WHERE org_id = $1 AND revoked_at IS NULL
+               WHERE org_id = $1${opts?.revoked ? "" : " AND revoked_at IS NULL"}
                ORDER BY created_at DESC, id DESC`,
               [orgId],
             );

@@ -24,6 +24,7 @@ import {
   parsePageParams,
 } from "../pagination.js";
 import { keyAfter, keyBetween } from "../positions.js";
+import { isRestricted } from "../unnamed-events.js";
 import { createDatabaseFor } from "./databases.js";
 import { toPublicCrumb, toPublicLibraryPage, toPublicPage } from "../present.js";
 import { sealCursor, unsealCursorParam } from "../cursor-seal.js";
@@ -873,6 +874,8 @@ async function purgePage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
     // KS-4 review: a purge deletes the trashed subtree for good: full on all of it.
     if (!(await subtreeAllowed(bindings, actor, orgId, pageId, "trashed", "full", requestId))) return errorResponse("conflict", "Some pages inside this one are not yours to change", 409, requestId);
 
+    // Asked now: after the purge there is nothing left to ask about.
+    const [wasRestricted, heldRestricted] = await Promise.all([isRestricted(executor, orgId, pageId), isRestricted(executor, orgId, pageId, true)]);
     const purged = await repo.purgePageWithFiles(orgId, pageId);
     if (!purged.ok) return purged.error.kind === "conflict" ? notInTrash() : unavailable(requestId);
 
@@ -890,7 +893,7 @@ async function purgePage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
           "file.deleted",
           file,
           `Deleted file "${file.name}" with purged page`,
-          { teamspaceId: current.value.teamspaceId },
+          { teamspaceId: current.value.teamspaceId, restricted: heldRestricted },
         ).catch(() => false);
       }
     }
@@ -902,6 +905,7 @@ async function purgePage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
       current.value,
       `Permanently deleted ${pageLabel(current.value)}`,
       { purgedCount: purged.value.purgedCount },
+      wasRestricted,
     );
     if (!audited) return unavailable(requestId);
 

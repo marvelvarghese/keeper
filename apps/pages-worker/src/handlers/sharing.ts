@@ -32,12 +32,13 @@ import {
   buildIdempotencyKey,
   enqueueNotification,
 } from "@saas/notifications-client";
-import { createSqlExecutor } from "@saas/db/d1";
+import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import {
   createPagesRepository,
   createSharingRepository,
   createTeamspacesRepository,
+  createWorkspaceSettingsRepository,
   type ChainGrant,
   type Page,
 } from "@saas/db/pages";
@@ -75,6 +76,7 @@ import {
   unavailable,
   type RouteContext,
 } from "./shared.js";
+import { refusedBySetting } from "./workspace-settings.js";
 
 const EMAIL_RE =
   /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/;
@@ -241,9 +243,10 @@ export async function handleGetPageAccess(
   if (bindings instanceof Response) return bindings;
   const at = await pageAt(ctx, bindings, pageId, "view");
   if (at instanceof Response) return at;
-  const chain = await createSharingRepository(
-    createSqlExecutor(bindings.db),
-  ).chain(orgId, pageId);
+  const [chain, settings] = await Promise.all([
+    createSharingRepository(createSqlExecutor(bindings.db)).chain(orgId, pageId),
+    createWorkspaceSettingsRepository(createSqlExecutor(bindings.db)).get(orgId),
+  ]);
   if (!chain.ok) return unavailable(requestId);
   // (review) Grants on an ancestor the caller cannot open stay unnamed: a
   // guest of a sub-page learns neither the page above nor who holds it. Only
@@ -273,6 +276,7 @@ export async function handleGetPageAccess(
         }
       : null,
     entries,
+    ...(settings.ok ? { allowed: { guests: settings.value.guestsAllowed, publish: settings.value.publishAllowed, export: settings.value.exportAllowed } } : {}),
   };
   return successResponse(body, requestId);
 }
@@ -308,6 +312,12 @@ function readPrincipal(raw: unknown): GrantPrincipal | string {
       ? { groupId: p.groupId }
       : "groupId must be grp_<32 hex>";
   return PRINCIPAL_SHAPES;
+}
+
+/** True when the principal holds `role` or more on the page itself already. */
+async function hasAtLeast(executor: SqlExecutor, orgId: Uuid, pageId: Uuid, principal: string, role: AccessRole): Promise<boolean> {
+  const chain = await createSharingRepository(executor).chain(orgId, pageId);
+  return chain.ok && chain.value.grants.some((g) => g.depth === 0 && g.principal === principal && atLeast(g.role, role));
 }
 
 export async function handlePutGrant(
@@ -387,6 +397,12 @@ export async function handlePutGrant(
   }
 
   const executor = createSqlExecutor(bindings.db);
+  // KT-5: with guests turned off nobody outside gets in, or gets more. A guest
+  // the page already has can still be given less.
+  if ("email" in p) {
+    const refused = await refusedBySetting(executor, ctx, "guestsAllowed");
+    if (refused && !(refused.status === 403 && (await hasAtLeast(executor, orgId, pageId, storedPrincipal(p), role)))) return refused;
+  }
   const written = await createSharingRepository(executor).putGrant({
     id: crypto.randomUUID(),
     orgId,

@@ -856,7 +856,7 @@ export async function appendImportEvent(
       orgId: job.orgId,
       subjectKind: "import",
       subjectId: job.id,
-      subjectName: job.fileName,
+      subjectName: hidden ? "An import" : job.fileName,
       requestId,
       payload: {
         importId: importJobPublicId(job.id),
@@ -867,7 +867,7 @@ export async function appendImportEvent(
         ...payload,
       },
     },
-    audit: { id: crypto.randomUUID(), category: "pages", description },
+    audit: { id: crypto.randomUUID(), category: "pages", description: hidden ? `Into a page not everyone can open: ${type.replace(".", " ")}` : description },
   });
   return result.ok;
 }
