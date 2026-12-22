@@ -195,8 +195,10 @@ export interface CreatePageRequest {
   icon?: string | null;
   /** Place the page right after this sibling; default is the end of the list. */
   afterId?: string;
-  /** Only `page` can be created today. */
+  /** `page` (the default) or `database`; a row is made by `POST …/databases/{id}/rows`. */
   kind?: PageKind;
+  /** KU-1: the page's first content, as Markdown (at most `PAGE_MARKDOWN_MAX_BYTES`). Not for a database. */
+  content?: { markdown: string };
 }
 
 export interface CreatePageResponse {
@@ -689,6 +691,29 @@ export interface AgentConnectDecisionResponse {
 export interface GetPageContentResponse {
   blocks: unknown[];
   seq: number;
+}
+
+/** The largest Markdown one content write takes, in bytes of UTF-8 (KU-1). */
+export const PAGE_MARKDOWN_MAX_BYTES = 262_144;
+
+/** `GET …/pages/{id}/content?format=markdown` (KU-1). */
+export interface GetPageMarkdownResponse {
+  /** The page's content. Its title is not in it. */
+  markdown: string;
+  seq: number;
+}
+
+/** `POST …/pages/{id}/content` (KU-1): append Markdown, at the end or right after a block. */
+export interface AppendMarkdownRequest {
+  markdown: string;
+  /** The id of the block to write after; the end of the page when absent. */
+  after?: string;
+}
+
+export interface AppendMarkdownResponse {
+  seq: number;
+  /** The new top-level blocks' ids, in order. */
+  blockIds: string[];
 }
 
 export interface AppendBlocksRequest {

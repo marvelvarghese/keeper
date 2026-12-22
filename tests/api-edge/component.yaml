@@ -17,16 +17,20 @@ spec:
       - { path: docs/architecture.md, role: architecture, title: Architecture }
       - { path: docs/runbook.md, role: runbook, title: Runbook }
   domain: starter-tests
+  path: tests/api-edge
   subscribe:
     environments:
       - name: dev
-        profile: quick-check
+        # `verify`, not the `quick-check` the baseline's test components use:
+        # quick-check only installs. verify runs preBuildCommand — the jest
+        # suite — so the OpenAPI coverage test (KU-1) is a real CI check.
+        profile: verify
   parameters:
     nodeVersion: "22"
     pnpmVersion: "10.12.1"
     buildCommand: pnpm exec turbo run build --filter=./
     typecheckCommand: pnpm exec turbo run typecheck --filter=./
-    preBuildCommand: pnpm exec turbo run test --filter=./
+    preBuildCommand: pnpm --filter @saas/api-edge wire:fixture && pnpm exec turbo run test --filter=./
   labels:
     team: platform
     layer: test

@@ -17,6 +17,7 @@ import {
 } from "./mcp-facade";
 import { isPublicFileContentRoute, handlePublicFileContentRoute } from "./files-facade";
 import { isPublicFormRoute, handlePublicFormRoute } from "./public-forms-facade";
+import { isDocsRoute, handleDocsRoute } from "./docs-facade";
 import { isPublicPageRoute, handlePublicPageRoute } from "./public-pages-facade";
 import { isAuditRoute, handleAuditRoute } from "./audit-facade";
 import { isConfigRoute, handleConfigRoute } from "./config-facade";
@@ -72,6 +73,9 @@ export default {
       // reads as "not found" to the single-user surface. Flip SOLO_MODE off and
       // this branch is dead, restoring the full baseline. (See ./solo-mode.ts.)
       response = notFound(requestId, url.pathname);
+    } else if (isDocsRoute(url.pathname)) {
+      // KU-1: the OpenAPI document (no session).
+      response = await handleDocsRoute(request, env, requestId);
     } else if (isAuthRoute(url.pathname)) {
       response = await handleAuthRoute(request, env, requestId, url.pathname);
     } else if (isAuditRoute(url.pathname)) {

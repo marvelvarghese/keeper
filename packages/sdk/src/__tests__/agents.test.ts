@@ -28,7 +28,7 @@ describe("client.agents", () => {
     const listFetch = mockFetch(200, { connections: [conn] });
     const listClient = new Keeper({
       baseUrl: "https://api.example.com",
-      auth: { type: "bearer", token: "sps_ses_test" },
+      auth: { kind: "bearer", token: "sps_ses_test" },
       fetch: listFetch as unknown as typeof fetch,
     });
     const listRes = await listClient.agents.list("org_1");
@@ -41,7 +41,7 @@ describe("client.agents", () => {
     const createFetch = mockFetch(201, { connection: conn, token: "kpa_012345.secret" });
     const createClient = new Keeper({
       baseUrl: "https://api.example.com",
-      auth: { type: "bearer", token: "sps_ses_test" },
+      auth: { kind: "bearer", token: "sps_ses_test" },
       fetch: createFetch as unknown as typeof fetch,
     });
     const createRes = await createClient.agents.create("org_1", {
@@ -57,7 +57,7 @@ describe("client.agents", () => {
     const revokeFetch = mockFetch(200, { id: conn.id, revoked: true });
     const revokeClient = new Keeper({
       baseUrl: "https://api.example.com",
-      auth: { type: "bearer", token: "sps_ses_test" },
+      auth: { kind: "bearer", token: "sps_ses_test" },
       fetch: revokeFetch as unknown as typeof fetch,
     });
     const revokeRes = await revokeClient.agents.revoke("org_1", conn.id);
