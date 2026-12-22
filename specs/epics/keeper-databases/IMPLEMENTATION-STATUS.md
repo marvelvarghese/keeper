@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KD1 — the database resource | KD-1 to KD-4 merged | #119, #120, #121, #122 |
 | KD2 — the table view | done: KD-5, KD-6 merged | #123, #124 |
-| KD3 — board, list, calendar and the row page | KD-7 merged; KD-8 (calendar) in review | #125 |
+| KD3 — board, list, calendar and the row page | KD-7, KD-8 merged; KD-9 (row peek) in review | #125, #126 |
 | KD4 — inline databases, My tasks and agents | | |
 
 ## KD-1 — as built
@@ -126,6 +126,21 @@ the code departed from `design.md`.
   day makes a row on that date.
 - The grid and bar logic is `lib/database-calendar.ts`, tested in jest.
 
+## KD-9 — as built
+
+- Clicking a row in any view (the table's Open, a card, a list line, a
+  calendar bar) opens the peek (`components/databases/row-peek.tsx`): from
+  the right, half the width on a wide screen and all of it on a phone, with
+  the row's title, its properties as label/value rows that edit in place,
+  then its body in the page editor. Escape or × closes it; the expand
+  button opens the row's own page.
+- The address carries `?peek=pg_…`, so a peek survives a reload and can be
+  shared.
+- A row's own page shows the same properties between its title and its
+  body.
+- A property edited in the peek changes the open view at once: the peek and
+  the views share one cache.
+
 ## Departures from the design
 
 - **KD-1: no CHECK on `kp_db_properties.type` or `kp_db_views.type`**, though
@@ -160,4 +175,7 @@ the code departed from `design.md`.
 - **KD-8: a month asks for rows that start in its days**: a row that began
   in an earlier month and runs into this one shows only in the month it
   starts in.
+- **KD-9: a row not in a view already read is found by its title** (the
+  query has no filter by id), up to 100 rows of the same title.
+- **KD-9: the peek has no comments**; the row's own page has them.
 - **KD-1: migration 360**, the next free number in tens.
