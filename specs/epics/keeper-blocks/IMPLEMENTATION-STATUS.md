@@ -304,6 +304,7 @@ the code departed from `design.md`.
   block shows its content only when the caller supplied it (access already
   checked), so a public page shows none. A button shows nothing.
 
+- **Second deploy:** dates in the @ menu and "Date or reminder" turned on once #152 was live on stage and prod.
 ## Verified on stage
 
 - **KB-1 (2026-12-15).** A new page's `GET …/doc` answered `schemaVersion: 1`.
