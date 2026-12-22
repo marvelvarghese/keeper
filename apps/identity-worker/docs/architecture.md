@@ -14,6 +14,57 @@ from `apps/identity-worker`, deployed per environment by its CI lane.
   ISO-8601 text, JSON is text, booleans are 0/1, and there is no
   interactive transaction (see `packages/db/src/d1`).
 
+## Email domains and single sign-on (keeper-teams KT-6)
+
+`src/sso` and `src/handlers/sso-*.ts`. A workspace proves an email domain
+with a TXT record at `_keeper.<domain>` (looked up over DNS-over-HTTPS) and
+may then let its people join, sign them in through its identity provider, and
+require that.
+
+A sign-in through a provider takes these steps:
+
+1. `POST /v1/auth/sso/start` with the email. If its domain is verified and the
+   workspace has an active connection, the answer is an address to go to.
+2. `GET /v1/auth/sso/{sso}/begin?ticket=…` on the API's own host. The app is
+   on another site, so a cookie can only be set here. It sets `sp_sso_…`,
+   one for each sign-in, which ties the rest to this browser, and goes on to the provider.
+3. `GET …/oidc/{sso}/callback` or `POST …/saml/{sso}/acs`. The answer is
+   checked, the person is found or made, joined to the workspace, and sent to
+   the app's `/auth/callback` with a session in the fragment.
+
+- **One-time things** (tickets, states, SAML request ids and seen assertions)
+  are rows of `identity_sso_once`. Taking one is a single `DELETE …
+  RETURNING`, so of two answers at once one wins; KV could not promise that.
+- **Only an email at one of the workspace's verified domains gets in**,
+  whatever the provider says. A provider speaks for its workspace alone. An
+  OpenID provider must also say `email_verified`, unless an owner has said it
+  can be trusted without; Google must name the company's own Workspace (`hd`).
+- **A verified domain is looked up again about once a day**
+  (`src/sso/live-domain.ts`), by the first sign-in that finds it due. Three
+  days without its record end the verification; another workspace that proves
+  the domain while the record is gone has it at once. If DNS does not answer,
+  nothing changes.
+- **A refused sign-in** leaves an `sso.sign_in.failed` security event with the
+  connection and the reason.
+- **The app takes a session from `/auth/callback` only for a sign-in its own
+  tab began**: the return address carries a random value the tab kept
+  (`apps/web-console-next/src/lib/sign-in-attempt.ts`).
+- **SAML signatures are `@node-saml/node-saml`'s to check.** `src/sso/saml.ts`
+  adds what that library only warns about: `Destination`, `Recipient`, a
+  DOCTYPE, SHA-1. It is loaded when a SAML sign-in needs it.
+- **OpenID Connect** uses `jose` for the `id_token`, with PKCE, state and
+  nonce. The issuer and what its discovery document names must be public
+  `https` addresses.
+- **Client secrets** are encrypted with `SSO_ENCRYPTION_KEY` (AES-GCM) and
+  never returned.
+- **"Require single sign-on" is asked wherever a session is made**: the email
+  code (asking for one and using one) and Google and GitHub. If it cannot be
+  read, nobody is let in.
+- Joining a workspace is membership-worker's write
+  (`POST /v1/internal/membership/members`): it keeps the plan's member limit,
+  gives someone who was invited the role of their invitation, and without one
+  never brings back someone who was removed.
+
 ## Boundaries
 
 This Worker owns its bounded context: its data, its invariants, its

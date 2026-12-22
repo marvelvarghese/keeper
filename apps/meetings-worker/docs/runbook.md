@@ -81,6 +81,10 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   30 minutes. The fix is on the recording side (encode a format the model
   documents) or another provider behind `MEETINGS_STT_PROVIDER` — this
   worker has no decoder.
+- **Nova-3 (KV-1)**: `MEETINGS_STT_PROVIDER=nova-3` transcribes chunks with
+  `@cf/deepgram/nova-3` over the same `AI` binding, at about ten times
+  Whisper's price; the live windows go the same way. Whisper is the default. What Nova accepts is recorded in
+  `specs/epics/keeper-transcripts/IMPLEMENTATION-STATUS.md`.
 - **Cron limit**: the account was once at the free plan's 5-cron-trigger
   limit (baseline-map §8). It is on Workers Paid now; if a deploy is refused
   over triggers, that is the cause.

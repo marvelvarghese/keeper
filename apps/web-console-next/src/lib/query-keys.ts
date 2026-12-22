@@ -55,6 +55,10 @@ export const qk = {
   auditActors: (orgId: string) => ["audit-actors", orgId] as const,
   /** KT-5: Settings → Security. */
   workspaceSettings: (orgId: string) => ["workspace-settings", orgId] as const,
+  /** KT-6: Settings → Security, email domains and identity providers; and what the person may join by email. */
+  orgDomains: (orgId: string) => ["org-domains", orgId] as const,
+  ssoConnections: (orgId: string) => ["sso-connections", orgId] as const,
+  joinableWorkspaces: () => ["joinable-workspaces"] as const,
   /** KE-1: the member's own People, Companies and Tasks. */
   knowledge: (orgId: string) => ["knowledge", orgId] as const,
   webhooks: (orgId: string) => ["webhooks", orgId] as const,

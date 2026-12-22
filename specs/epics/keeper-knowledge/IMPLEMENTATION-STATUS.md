@@ -24,7 +24,7 @@ the code departed from `design.md`.
 
 ## KE-1 — as built
 
-- Migration `560_pages_knowledge`. Routes, columns and views as in
+- Migration `580_pages_knowledge`. Routes, columns and views as in
   `apps/pages-worker/docs/overview.md`.
 - Home offers the databases once, to someone who can make pages and has none.
   Nothing is filled yet: that is KE-2.

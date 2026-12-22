@@ -35,4 +35,9 @@ export interface Env {
   OAUTH_REDIRECT_BASE_URL?: string;
   /** Comma-separated console origins allowed as post-login redirect targets. */
   OAUTH_ALLOWED_CONSOLE_ORIGINS?: string;
+  /**
+   * KT-6: what encrypts a workspace's OpenID Connect client secret (secret):
+   * 64 hex characters. Without it only SAML connections can be made or used.
+   */
+  SSO_ENCRYPTION_KEY?: string;
 }

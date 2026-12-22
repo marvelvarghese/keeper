@@ -64,7 +64,7 @@ when membership-worker cannot answer, pages are 503.
 ### A member's People, Companies and Tasks (KE-1)
 
 They are ordinary databases under one page, *Knowledge*, restricted to its
-member from the moment it is made. `kp_role_databases` (migration 560) says
+member from the moment it is made. `kp_role_databases` (migration 580) says
 which database plays which role and which property is which column, by id;
 `src/knowledge/roles.ts` reads it. Whether a database is still there and still
 the member's to edit, and which columns are left, is asked each time and never

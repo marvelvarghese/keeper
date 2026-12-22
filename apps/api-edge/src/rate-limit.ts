@@ -49,6 +49,8 @@ import type { Env } from "./env.js";
 
 export type RouteFamily =
   | "auth"
+  // KT-6: the steps of signing in through an identity provider.
+  | "sso"
   | "org"
   | "project"
   | "config"
@@ -109,6 +111,10 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   auth: {
     identity: { limit: 10, windowSec: 60 },
     org: { limit: 60, windowSec: 60 },
+  },
+  sso: {
+    identity: { limit: 60, windowSec: 60 },
+    org: { limit: 300, windowSec: 60 },
   },
   org: {
     identity: { limit: 60, windowSec: 60 },
@@ -730,6 +736,7 @@ async function deriveIdentityKey(
     routeFamily !== "files_read" &&
     routeFamily !== "mcp_ip" &&
     routeFamily !== "oauth" &&
+    routeFamily !== "sso" &&
     routeFamily !== "pages_room_socket" &&
     routeFamily !== "public_forms" &&
     routeFamily !== "public_page"

@@ -38,6 +38,8 @@ const ORG_MEMBERS_RE = /^\/v1\/organizations\/[^/]+\/members(?:\/[^/]+)?$/;
 const PROJECT_MEMBERS_RE = /^\/v1\/organizations\/[^/]+\/projects\/[^/]+\/(?:members|groups)(?:\/[^/]+)?$/;
 // Groups (KT-4) are of people, so they go with the members.
 const GROUPS_RE = /^\/v1\/organizations\/[^/]+\/groups(?:\/.+)?$/;
+// Email domains and single sign-on (KT-6) are for letting people in.
+const ORG_SSO_RE = /^\/v1\/organizations\/[^/]+\/(?:domains|sso)(?:\/.+)?$/;
 const ORG_INVITATIONS_RE = /^\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+)?$/;
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys(?:\/[^/]+)?$/;
 
@@ -86,6 +88,7 @@ export function isSoloSuppressed(pathname: string, _method: string): boolean {
   // Org collaboration + credential sub-resources.
   if (ORG_MEMBERS_RE.test(pathname)) return true;
   if (PROJECT_MEMBERS_RE.test(pathname) || GROUPS_RE.test(pathname)) return true;
+  if (ORG_SSO_RE.test(pathname) || pathname === "/v1/auth/joinable-workspaces" || pathname.startsWith("/v1/auth/sso/")) return true;
   if (ORG_INVITATIONS_RE.test(pathname)) return true;
   // The invitation-link preview is part of the same surface.
   if (pathname === "/v1/invitations/preview") return true;

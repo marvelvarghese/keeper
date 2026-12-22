@@ -1,5 +1,5 @@
 // keeper-knowledge KE-1 (design §1): which databases hold an owner's people,
-// companies and tasks (kp_role_databases, migration 560). pages-worker decides
+// companies and tasks (kp_role_databases, migration 580). pages-worker decides
 // who may change it, and asks whether a page is still there.
 
 import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executor.js";

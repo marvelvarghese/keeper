@@ -499,11 +499,20 @@ export const manifest: MigrationManifest = {
         "What a workspace lets its people do with pages: guests, publishing, export and who makes teamspaces (kp_workspace_settings), and indexes to count and remove its public links (keeper-teams KT-5)",
     },
     {
-      id: "560_pages_knowledge",
-      context: "pages",
-      path: "560_pages_knowledge/up.sql",
+      id: "560_identity_sso",
+      context: "identity",
+      path: "560_identity_sso/up.sql",
       checksum:
-        "9f70eb700c7a8385f34855ec94447fad0855d24ff8b7c492b3c07446c8c854b5",
+        "5344a7b5c5ff70c7216812824c68cec0b1d58532279691dff2ae761067874c99",
+      description:
+        "Email domains a workspace has verified, its identity provider connections and one-time sign-in keys (identity_org_domains, identity_sso_connections, identity_sso_once) (keeper-teams KT-6)",
+    },
+    {
+      id: "580_pages_knowledge",
+      context: "pages",
+      path: "580_pages_knowledge/up.sql",
+      checksum:
+        "63fc34b625db906df8adc1f43f822bf6c8a951df56cbcad738062d4ec151ada9",
       description:
         "Which databases hold a member's people, companies and tasks, and which columns Keeper fills (kp_role_databases) (keeper-knowledge KE-1)",
     },

@@ -32,6 +32,7 @@
     "./policy": "./src/policy.ts",
     "./public-host": "./src/public-host.ts",
     "./projects": "./src/projects.ts",
+    "./sso": "./src/sso.ts",
     "./security-events": "./src/security-events.ts",
     "./service-principal": "./src/service-principal.ts",
     "./templates": "./src/templates.ts",
