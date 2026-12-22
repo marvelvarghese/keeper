@@ -73,6 +73,20 @@ async function blockTexts(page: string): Promise<string[]> {
   return (res.body.data.blocks as Array<{ text: string }>).map((b) => b.text);
 }
 
+function versionStates(): string[] {
+  return (world.database.db.prepare("SELECT state_b64 FROM kp_page_versions ORDER BY created_at, rowid").all() as Array<{ state_b64: string }>).map(
+    (r) => r.state_b64,
+  );
+}
+const newestState = () => versionStates().at(-1)!;
+const oldestState = () => versionStates()[0]!;
+/** The text of a stored state. */
+function stateText(b64: string): string {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, fromBase64(b64));
+  return doc.getXmlFragment(PAGE_DOC_FRAGMENT).toString();
+}
+
 function versions(): Array<{ reason: string; actor: string; actor_type: string; created_at: string }> {
   return world.database.db
     .prepare("SELECT reason, actor, actor_type, created_at FROM kp_page_versions ORDER BY created_at, rowid")
@@ -159,10 +173,12 @@ describe("the document over HTTP", () => {
     // Exactly one batch for the merge: no statement of it ran on its own.
     expect(world.database.batches).toHaveLength(1);
     const tables = world.database.batches[0]!.map((sql) => /(?:INTO|UPDATE|FROM)\s+(kp_\w+)/.exec(sql)?.[1]);
-    // The second kp_page_versions statement is the retention delete.
+    // KC-13: the checkpoint moved forward, the checkpoint started (if none
+    // was moved), then the retention delete.
     expect(tables).toEqual([
       "kp_page_docs",
       "kp_pages",
+      "kp_page_versions",
       "kp_page_versions",
       "kp_page_versions",
       "kp_blocks",
@@ -460,45 +476,72 @@ describe("versions", () => {
   const T0 = new Date("2026-03-01T10:00:00.000Z");
   const minutes = (n: number) => new Date(T0.getTime() + n * 60_000);
 
-  async function mergeAt(page: string, tab: Tab, at: Date, actor = OWNER) {
+  async function mergeAt(page: string, tab: Tab, at: Date, actor = OWNER, checkpoint = false) {
     const result = await mergeUpdate(
       executorFor(world.database),
       { orgId: ORG_A, pageId: pageUuid(page), update: tab.takeUpdate(), actor },
-      { now: () => at },
+      { now: () => at, checkpoint },
     );
     expect(result.ok).toBe(true);
   }
 
-  it("snapshots a person's edits at most once every ten minutes", async () => {
+  const seconds = (n: number) => new Date(T0.getTime() + n * 1000);
+
+  // KC-13: every save counts. Saves while someone types move their current
+  // checkpoint forward; a pause of PAGE_VERSION_PAUSE_MS starts a new one.
+  it("keeps one checkpoint per stretch of typing, moved forward by each save, and a new one after a pause", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    expect(versions()).toEqual([]);
+
+    // Typing, saved every two seconds: one checkpoint, at the last save, holding the last text.
+    for (const [i, ch] of ["a", "b", "c"].entries()) {
+      tab.type(0, ch);
+      await mergeAt(page, tab, seconds(i * 2));
+    }
+    expect(versions().map((v) => [v.reason, v.created_at])).toEqual([["autosave", seconds(4).toISOString()]]);
+    expect(stateText(newestState())).toContain(">abc<");
+
+    // A pause of more than thirty seconds, then more typing: a second checkpoint.
+    tab.type(0, "d");
+    await mergeAt(page, tab, seconds(4 + 31));
+    tab.type(0, "e");
+    await mergeAt(page, tab, seconds(4 + 33));
+    expect(versions().map((v) => [v.reason, v.created_at])).toEqual([
+      ["autosave", seconds(4).toISOString()],
+      ["autosave", seconds(37).toISOString()],
+    ]);
+    // The first checkpoint still holds what was there before the pause.
+    expect(stateText(oldestState())).toContain(">abc<");
+  });
+
+  it("starts a new checkpoint when someone else writes in between", async () => {
     const page = await createPage();
     const tab = await open(page);
     tab.type(0, "a");
-
-    // No version yet (the seed writes none) → the first merge writes one.
-    expect(versions()).toEqual([]);
-    await mergeAt(page, tab, T0);
-    expect(versions().map((v) => v.reason)).toEqual(["autosave"]);
-
-    // Within ten minutes of the newest version: none.
-    for (const at of [minutes(1), minutes(5), minutes(10)]) {
-      tab.type(0, "b");
-      await mergeAt(page, tab, at);
-    }
-    expect(versions()).toHaveLength(1);
-
-    // The newest version is now older than ten minutes → a second one.
+    await mergeAt(page, tab, seconds(0));
+    tab.type(0, "b");
+    await mergeAt(page, tab, seconds(2), BUILDER);
     tab.type(0, "c");
-    await mergeAt(page, tab, new Date(minutes(10).getTime() + 1));
-    expect(versions().map((v) => [v.reason, v.created_at])).toEqual([
-      ["autosave", "2026-03-01T10:00:00.000Z"],
-      ["autosave", "2026-03-01T10:10:00.001Z"],
-    ]);
-    expect(versions()[1]).toMatchObject({ actor: OWNER.subjectId, actor_type: "user" });
+    await mergeAt(page, tab, seconds(4));
+    expect(versions().map((v) => v.actor)).toEqual([OWNER.subjectId, BUILDER.subjectId, OWNER.subjectId]);
+  });
 
-    // And the window restarts from that version.
-    tab.type(0, "d");
-    await mergeAt(page, tab, minutes(15));
+  it("a save the person asks for (Cmd-S) is its own checkpoint, unless nothing changed", async () => {
+    const page = await createPage();
+    const tab = await open(page);
+    tab.type(0, "a");
+    await mergeAt(page, tab, seconds(0));
+    tab.type(0, "b");
+    await mergeAt(page, tab, seconds(1), OWNER, true);
+    expect(versions().map((v) => v.reason)).toEqual(["autosave", "manual"]);
+    // Saved again with nothing new: no third.
+    await mergeAt(page, tab, seconds(2), OWNER, true);
     expect(versions()).toHaveLength(2);
+    // Typing after a save starts a fresh autosave checkpoint.
+    tab.type(0, "c");
+    await mergeAt(page, tab, seconds(3));
+    expect(versions().map((v) => v.reason)).toEqual(["autosave", "manual", "autosave"]);
   });
 
   it("snapshots every write by a non-human actor, with reason agent", async () => {
@@ -518,10 +561,10 @@ describe("versions", () => {
       ["agent", AGENT.subjectId, "service_principal"],
     ]);
 
-    // An agent's version is recent, so a person's edit right after writes none.
+    // KC-13: a person's edit after an agent's starts their own checkpoint.
     tab.type(0, " + human");
     await mergeAt(page, tab, minutes(3));
-    expect(versions()).toHaveLength(3);
+    expect(versions().map((v) => v.reason)).toEqual(["autosave", "agent", "agent", "autosave"]);
   });
 
   it("stores in each version the document as it was after that merge", async () => {
