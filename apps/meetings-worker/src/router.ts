@@ -2,6 +2,7 @@ import { handleAskMeetings } from "./handlers/ask.js";
 import { handleDay } from "./handlers/day.js";
 import { handleCreateTodo, handleDeleteTodo, handleListTodos, handleUpdateTodo } from "./handlers/todos.js";
 import { handleGetPrefs, handlePutEventPrefs, handleUpdatePrefs } from "./handlers/prefs.js";
+import { handleGetVocabulary, handlePutVocabulary } from "./handlers/vocabulary.js";
 import type { Uuid } from "@saas/db/ids";
 import { attachAgent } from "./agent.js";
 import { notFoundResponse, type ActorContext } from "./authz.js";
@@ -33,7 +34,7 @@ import { generateRequestId, parseMeetingPublicId, parseOrgPublicId, parseTodoPub
 // routable (workers_dev is false in stage and prod), so it trusts those headers.
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-questions|todos|day)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-vocabulary|meeting-questions|todos|day)(?:\/(.*))?$/;
 
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type MeetingHandler = (ctx: RouteContext, meetingId: Uuid, rest: string[]) => Promise<Response>;
@@ -155,6 +156,30 @@ async function routePrefs(
 }
 
 /**
+ * KV-3: `…/meeting-vocabulary` (GET), `/own` and `/workspace` (PUT). Never an
+ * agent's: through an agent connection it is a 404.
+ */
+async function routeVocabulary(
+  request: Request,
+  env: Env,
+  orgPublicId: string,
+  segments: string[],
+  requestId: string,
+): Promise<Response> {
+  const whose = segments[0];
+  if (segments.length > 1 || (whose !== undefined && whose !== "own" && whose !== "workspace")) {
+    return notFound(requestId, new URL(request.url).pathname);
+  }
+  if (request.method !== (whose === undefined ? "GET" : "PUT")) return methodNotAllowed(requestId);
+  const actor = resolveActor(request);
+  if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+  const orgId = parseOrgPublicId(orgPublicId);
+  if (!orgId || request.headers.get("x-agent-connection-id")) return notFoundResponse(requestId);
+  const routeCtx: RouteContext = { request, env, requestId, actor, orgId, orgPublicId, waitUntil: () => undefined };
+  return whose === undefined ? handleGetVocabulary(routeCtx) : handlePutVocabulary(routeCtx, whose);
+}
+
+/**
  * KG-27: `…/todos` (GET, POST) and `…/todos/{id}` (PATCH, DELETE): a member's
  * own to-dos. Never an agent's: through an agent connection it is a 404.
  */
@@ -201,6 +226,7 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
       return notFound(requestId, url.pathname);
     }
     if (scoped[2] === "meeting-prefs") return await routePrefs(request, env, scoped[1]!, segments, requestId, ctx);
+    if (scoped[2] === "meeting-vocabulary") return await routeVocabulary(request, env, scoped[1]!, segments, requestId);
     if (scoped[2] === "todos") return await routeTodos(request, env, scoped[1]!, segments, requestId, ctx);
     if (scoped[2] === "day" || scoped[2] === "meeting-questions") {
       // KG-28: the member's own day. KG-17: their question across meetings.

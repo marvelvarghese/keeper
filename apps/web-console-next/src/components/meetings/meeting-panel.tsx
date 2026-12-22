@@ -29,11 +29,13 @@ import {
 import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } from "@/lib/meetings/meeting-flow";
 import { hasPendingEnhance, onMeetingOpApplied, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import { needsScreenRecordingExplainer, SCREEN_RECORDING_EXPLAINER } from "@/lib/meetings/native-capture";
+import { DETECT, followLabel, languageOptions } from "@/lib/meetings/vocabulary";
 import { pickerValue } from "@/lib/meetings/templates";
 import { outboxFor } from "@/lib/outbox-runtime";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 import { useLiveSnapshot, useLiveViewer } from "./use-live-transcript";
+import { useMeetingPrefs } from "./use-meeting-prefs";
 import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
 import { takeRecordOnOpen } from "@/lib/calendar";
@@ -189,6 +191,7 @@ export function MeetingBar({
           </Button>
           {editable ? (
             <>
+              {waiting.created && canSetLanguage(rec.phase) ? <LanguagePicker orgId={orgId} meeting={meeting} /> : null}
               {waiting.created ? <TemplatePicker orgId={orgId} meeting={meeting} value={templateId} /> : null}
               <EnhanceButton
                 orgId={orgId}
@@ -519,6 +522,55 @@ function TemplatePicker({ orgId, meeting, value }: { orgId: string; meeting: Pub
   );
 }
 
+// --- The language ------------------------------------------------------------------
+
+/** Once the recording is over, a language would change nothing. */
+function canSetLanguage(phase: MeetingRecording["phase"]): boolean {
+  return phase === "idle" || phase === "recording" || phase === "interrupted";
+}
+
+/** The language this meeting is spoken in (KV-3), when it is not the member's default. */
+function LanguagePicker({ orgId, meeting }: { orgId: string; meeting: PublicMeeting }) {
+  const { client } = useSession();
+  const { toast } = useToast();
+  const setMeeting = useSetMeeting(orgId);
+  const preferred = useMeetingPrefs(orgId).data?.prefs.language;
+  const [saving, setSaving] = React.useState(false);
+
+  const choose = async (value: string) => {
+    const language = value === DETECT ? null : value;
+    if (language === meeting.language) return;
+    setMeeting({ ...meeting, language });
+    setSaving(true);
+    try {
+      setMeeting((await client.meetings.update(orgId, meeting.id, { language })).meeting);
+    } catch {
+      setMeeting(meeting);
+      toast("Couldn't change the language");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Select value={meeting.language ?? DETECT} onValueChange={(v) => void choose(v)} disabled={saving}>
+      <SelectTrigger quiet aria-label="Meeting language" className="max-w-[180px]">
+        <span className="truncate">
+          <SelectValue />
+        </span>
+      </SelectTrigger>
+      <SelectContent align="end" className="max-h-[320px]">
+        <SelectItem value={DETECT}>{followLabel(preferred)}</SelectItem>
+        {languageOptions().map((o) => (
+          <SelectItem key={o.value} value={o.value}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 // --- Enhance ---------------------------------------------------------------------
 
 function EnhanceButton({
@@ -700,9 +752,9 @@ export function TranscriptPanel({
     wasOnline.current = online;
   }, [online, t.error]);
 
-  // KV-2: "Me" is whoever recorded. The server does not say who that was
-  // yet; it is taken to be who made the meeting, and named to no one else.
-  const mine = useQueryClient().getQueryData<AuthUser>(qk.profile())?.id === meeting.createdBy;
+  // KV-2: "Me" is whoever recorded; for a meeting older than KV-3, which does
+  // not say, whoever made it.
+  const mine = useQueryClient().getQueryData<AuthUser>(qk.profile())?.id === (meeting.recordedBy ?? meeting.createdBy);
 
   // The stored transcript and the live segments, one per seq, in time order.
   const segments = React.useMemo(() => mergeTranscript(t.segments, snap.segments), [t.segments, snap.segments]);

@@ -46,6 +46,7 @@ import { audioStoreOf, outboxFor } from "@/lib/outbox-runtime";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 import { browserSocket } from "./use-live-transcript";
+import { useMeetingPrefs } from "./use-meeting-prefs";
 import { useSetMeeting } from "./use-meetings";
 
 /**
@@ -174,6 +175,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
   const qc = useQueryClient();
   const { toast } = useToast();
   const setMeeting = useSetMeeting(orgId);
+  // KV-3: the language a recording made on this device is transcribed in.
+  const prefs = useMeetingPrefs(orgId);
   const meetingId = meeting.id;
   const pageId = meeting.pageId;
   const title = meeting.title;
@@ -436,7 +439,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
             onError: () => toast("A part of the recording couldn't be read. It stays on this computer."),
             // KG-12: the shell transcribes each chunk; its segments show at once.
             transcribe: onDevice,
-            language: meeting.language,
+            language: meeting.language ?? prefs.data?.prefs.language ?? null,
             offsetMs: firstSeq * CHUNK_MS,
             onDeviceSegments: (t) => {
               for (const segment of deviceToSegments(t)) live.addSegment(segment);
@@ -544,6 +547,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       dispatch,
       live,
       meeting.language,
+      prefs.data?.prefs.language,
       meeting.startedAt,
       meeting.state,
       meetingId,

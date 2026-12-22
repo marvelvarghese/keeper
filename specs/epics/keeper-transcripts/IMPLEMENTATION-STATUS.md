@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KV1 — who spoke, in which language | KV-1 shipped; KV-2 in review (the web and the server; the desktop app's half is its own pull request) | #187, #190 |
+| KV1 — who spoke, in which language | KV-1 and KV-2 shipped (KV-2's desktop half is its own pull request); KV-3 in review | #187, #190, #191 |
 | KV2 — a transcript you can use | | |
 | KV3 — speakers by name, and transcripts from elsewhere | KV-8 may be built: see the probe | |
 
@@ -33,6 +33,14 @@ Synthetic voices are cleaner and more distinct than people in a room, so the
 speaker figures are a ceiling, not a promise. Whisper stays the default. It
 gives word times, which KV-2 uses. **KV-8 goes ahead.**
 
+## What was verified on stage
+
+- **KV-2 (2026-12-22).** The scripted two-person call, through the public API
+  with the activity the app's own capture measured: 17 of 17 segments right
+  with headphones, 17 of 17 with the call echoing into the microphone, and 17
+  of 17 live. The same call as one source has no labels. Not tried: a real
+  call between people, and the desktop app.
+
 ## Departures from the design
 
 - **KV-2: a chunk's activity is kept as its R2 object's metadata**, not in a
@@ -44,3 +52,8 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   taken to be the member who made the meeting: when another member presses
   Record, the maker sees that member's words as Me. KV-4 stores who recorded.
 - **KV-2: an activity the server cannot read costs the labels, not the chunk.**
+- **KV-3: the workspace's vocabulary is written by whoever may manage meeting
+  templates** (`meeting.template.manage`: owners and admins), not under an
+  action of its own.
+- **KV-3: `kg_vocabulary` marks the workspace's list with an empty `user_id`**,
+  not NULL: SQLite lets a primary key repeat a NULL.

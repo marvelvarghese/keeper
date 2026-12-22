@@ -48,10 +48,15 @@ export interface PublicMeeting {
   templateId: string | null;
   startedAt: string | null;
   endedAt: string | null;
-  /** BCP 47; null means detect it from the audio. */
+  /**
+   * One of MEETING_LANGUAGES, chosen for this meeting; null follows the
+   * default of the member who records it, else detects it from the audio.
+   */
   language: string | null;
   /** Public subject id of the actor (`usr_…`, or a service principal's). */
   createdBy: string;
+  /** KV-3: who recorded it (`usr_…`), the `me` of its transcript; null until it is recorded. Absent from older servers. */
+  recordedBy?: string | null;
   /** The calendar event the meeting was made from (KG-15), else null. */
   calendarEvent: MeetingCalendarEvent | null;
   createdAt: string;
@@ -102,9 +107,12 @@ export interface CreateMeetingRequest {
   calendarEvent?: MeetingCalendarEvent;
 }
 
-/** `PATCH …/meetings/{id}` (KG-8): the meeting's default template; null clears it (General). */
+/** `PATCH …/meetings/{id}`: at least one of these. */
 export interface UpdateMeetingRequest {
-  templateId: string | null;
+  /** KG-8: the meeting's default template; null clears it (General). */
+  templateId?: string | null;
+  /** KV-3: one of MEETING_LANGUAGES; null follows the recorder's default. Applies to what is transcribed from then on. */
+  language?: string | null;
 }
 
 export interface UpdateMeetingResponse {
@@ -456,6 +464,49 @@ export interface PublicMeetingPrefs {
   defaultTemplateId: string | null;
   /** Home writes the member's day (KG-28). */
   dayBrief: boolean;
+  /** KV-3: the language of the meetings they record, one of MEETING_LANGUAGES; null detects it. */
+  language: string | null;
+}
+
+/**
+ * The languages a meeting can be set to (KV-3): the ones Whisper transcribes
+ * well enough to be worth choosing, as ISO 639-1 codes.
+ */
+export const MEETING_LANGUAGES = [
+  "af", "ar", "az", "be", "bg", "bn", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fr",
+  "gl", "gu", "he", "hi", "hr", "hu", "hy", "id", "is", "it", "ja", "ka", "kk", "kn", "ko", "lt", "lv", "mk", "ml", "mr",
+  "ms", "ne", "nl", "no", "pa", "pl", "pt", "ro", "ru", "sk", "sl", "sq", "sr", "sv", "sw", "ta", "te", "th", "tl", "tr",
+  "uk", "ur", "vi", "zh",
+] as const;
+
+export function isMeetingLanguage(value: unknown): value is string {
+  return (MEETING_LANGUAGES as readonly unknown[]).includes(value);
+}
+
+// ── Vocabulary (KV-3) ────────────────────────────────────────
+//
+// Names and terms to spell as given: a member's own, for the meetings they
+// record, and the workspace's, for everyone's. They reach the speech model
+// and Enhance as data.
+//
+//   GET …/meeting-vocabulary             both lists
+//   PUT …/meeting-vocabulary/own         replace the member's
+//   PUT …/meeting-vocabulary/workspace   replace the workspace's (owner, admin)
+
+export const VOCABULARY_OWN_MAX = 50;
+export const VOCABULARY_WORKSPACE_MAX = 100;
+export const VOCABULARY_TERM_MAX_LENGTH = 60;
+
+export interface PutVocabularyRequest {
+  /** Each cleaned of line breaks, blanks and repeats dropped; too many or too long answers 422. */
+  terms: string[];
+}
+
+export interface VocabularyResponse {
+  own: string[];
+  workspace: string[];
+  /** The caller may replace the workspace's. */
+  canEditWorkspace: boolean;
 }
 
 /** What a member chose for one calendar event. */

@@ -33,6 +33,8 @@ export interface Meeting {
   language: string | null;
   /** Public subject id (`usr_…`), not a UUID. */
   createdBy: string;
+  /** KV-3: who first recorded it (a public subject id); null before that. */
+  recordedBy: string | null;
   /**
    * The calendar event the meeting was made from (KG-15), parsed from
    * `kg_meetings.calendar_event`; null for other meetings. Its shape is the
@@ -72,6 +74,8 @@ export interface MemberPrefs {
   defaultTemplateId: string | null;
   /** Home writes the member's day (KG-28). */
   dayBrief: boolean;
+  /** KV-3: the language of the meetings they record; null detects it. */
+  language: string | null;
   updatedAt: Date | null;
 }
 
@@ -182,7 +186,6 @@ export interface AudioChunk {
 /** A pending chunk with what transcribing it needs from its meeting. */
 export interface PendingAudioChunk extends AudioChunk {
   meetingState: MeetingStateValue;
-  meetingLanguage: string | null;
 }
 
 export interface PutAudioChunkInput {
@@ -416,7 +419,7 @@ export interface MeetingsRepository {
   putMemberPrefs(
     orgId: Uuid,
     userId: string,
-    patch: Partial<Pick<MemberPrefs, "autoRecord" | "defaultTemplateId" | "dayBrief">>,
+    patch: Partial<Pick<MemberPrefs, "autoRecord" | "defaultTemplateId" | "dayBrief" | "language">>,
     at: Date,
   ): Promise<MeetingsResult<MemberPrefs>>;
   /** The member's choices for these events (at most 100 keys); events with none are left out. */

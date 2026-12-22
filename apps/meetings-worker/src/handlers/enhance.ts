@@ -28,7 +28,8 @@ import {
 import type { PageBlockInput } from "@saas/contracts/pages";
 import type { MarkdownBlock } from "@saas/blocks/markdown";
 import type { Uuid } from "@saas/db/ids";
-import type { EnhanceRun, Meeting, MeetingsRepository } from "@saas/db/meetings";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createSpeechRepository, type EnhanceRun, type Meeting, type MeetingsRepository } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { assertSafeBlockTree, MCP_MAX_BLOCKS, parseSafeMarkdown, renderSafeMarkdown } from "../enhance/markdown-guard.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -222,6 +223,8 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
 
     const transcript = await readTranscript(repo, orgId, meetingId);
     if (!transcript) return unavailable(requestId);
+    // KV-3: a help, not a need: without it the notes are written all the same.
+    const speech = await createSpeechRepository(createSqlExecutor(bindings.db)).getSpeechSettings(orgId, meetingId);
     const spoken = transcript.some((line) => line.text.trim().length > 0);
     if (!spoken && notesMarkdown.length === 0) {
       return errorResponse(
@@ -277,6 +280,7 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
           attendees: attendeeNames(storedCalendarEvent(meeting.calendarEvent)),
           notesMarkdown,
           transcript,
+          spellings: speech.ok ? (speech.value?.keyterms ?? []) : [],
         },
         template,
       ),

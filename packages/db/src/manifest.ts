@@ -507,5 +507,14 @@ export const manifest: MigrationManifest = {
       description:
         "Email domains a workspace has verified, its identity provider connections and one-time sign-in keys (identity_org_domains, identity_sso_connections, identity_sso_once) (keeper-teams KT-6)",
     },
+    {
+      id: "590_meetings_vocabulary",
+      context: "meetings",
+      path: "590_meetings_vocabulary/up.sql",
+      checksum:
+        "8582e20eeaa4e3c3d58b02d0b170336e64f31d865742efb1368a8b130a99ee91",
+      description:
+        "Terms the speech model spells as given (kg_vocabulary), a member's language, automatic notes and transcript retention (kg_member_prefs), and who recorded a meeting (kg_meetings.recorded_by) (keeper-transcripts KV-3)",
+    },
   ],
 };

@@ -48,7 +48,7 @@ import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { toPublicMeeting } from "../present.js";
 import { SEGMENTS_PER_CHUNK } from "../transcription.js";
-import { accessibleMeeting } from "./audio.js";
+import { accessibleMeeting, noteRecorder } from "./audio.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 const SEQ_RE = /^(0|[1-9][0-9]{0,4})$/;
@@ -209,6 +209,7 @@ export async function handlePutDeviceTranscript(ctx: RouteContext, meetingId: Uu
       return successResponse(data, requestId, 200);
     }
 
+    await noteRecorder(bindings.db, outcome.meeting, actor);
     if (outcome.replacedKey) {
       // The audio of this chunk had been uploaded too and was still waiting:
       // the device's text stands, the audio goes.

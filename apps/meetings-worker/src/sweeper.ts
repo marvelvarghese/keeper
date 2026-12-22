@@ -15,7 +15,7 @@
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository } from "@saas/db/meetings";
+import { createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
@@ -52,15 +52,15 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
   // 1. Transcribe what was left.
   if (store && transcriber) {
     const live = createLiveTranscriptRepository(createSqlExecutor(env.PLATFORM_DB));
-    const deps: TranscriptionDeps = { repo, store, transcriber, now, live };
+    const deps: TranscriptionDeps = { repo, store, transcriber, now, live, speech: createSpeechRepository(createSqlExecutor(env.PLATFORM_DB)) };
     const stale = await repo.listStalePendingChunks(new Date(now().getTime() - SWEEP_CHUNK_MIN_AGE_MS), SWEEP_MAX_CHUNKS);
     if (stale.ok) {
       for (const chunk of stale.value) {
         if (Date.now() - started >= SWEEP_BUDGET_MS) break;
         const outcome: ChunkOutcome | "deferred" =
           chunk.meetingState === "recording"
-            ? await transcribeIfInOrder(deps, chunk, chunk.meetingLanguage)
-            : await transcribeChunk(deps, chunk, chunk.meetingLanguage);
+            ? await transcribeIfInOrder(deps, chunk)
+            : await transcribeChunk(deps, chunk);
         if (outcome === "deferred") summary.deferred += 1;
         else if (outcome === "failed") summary.failed += 1;
         else summary.transcribed += 1;

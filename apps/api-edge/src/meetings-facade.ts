@@ -35,6 +35,9 @@ const ORG_MEETING_TEMPLATE_ID_RE = new RegExp(`^${ORG}\\/meeting-templates\\/[^/
 // KG-25: the member's own meeting settings, and one calendar event's.
 const ORG_MEETING_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs$`);
 const ORG_MEETING_EVENT_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs\\/events\\/[^/]+$`);
+// KV-3: names and terms to spell as given: the member's own and the workspace's.
+const ORG_MEETING_VOCABULARY_RE = new RegExp(`^${ORG}\\/meeting-vocabulary$`);
+const ORG_MEETING_VOCABULARY_LIST_RE = new RegExp(`^${ORG}\\/meeting-vocabulary\\/(?:own|workspace)$`);
 // KG-28: the member's day on Home.
 const ORG_DAY_RE = new RegExp(`^${ORG}\\/day$`);
 // KG-17: a question across the meetings the member can open.
@@ -64,6 +67,8 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_TEMPLATE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_LIVE_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_PREFS_RE, methods: new Set(["GET", "PATCH"]) },
+  { pattern: ORG_MEETING_VOCABULARY_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_MEETING_VOCABULARY_LIST_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_TODOS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_DAY_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_QUESTIONS_RE, methods: new Set(["POST"]) },
