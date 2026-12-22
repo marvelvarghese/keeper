@@ -12,7 +12,14 @@ spec:
     - default/keeper/contracts
     - default/keeper/contracts-tests
     - default/keeper/sdk
+    - default/keeper/webhooks-worker
+    - default/keeper/webhooks-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
     - docs/api/**
+    - specs/epics/keeper-automation/IMPLEMENTATION-STATUS.md
     - tasks/KU-3.TaskContract.yaml
   doneWhen:
     - packages/contracts lists every event type pages-worker appends, a test enforces it, and docs/api/events.md is generated

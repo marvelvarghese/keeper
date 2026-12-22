@@ -107,21 +107,23 @@ writes nothing. File uploads are not replayed.
 
 ## Webhooks
 
-An endpoint is an `https://` URL of yours, subscribed to the event types you
-choose. Rotate its secret to read one; it is shown once, as `whsec_…`. A
-delivery is a `POST` of
+In the app, an owner or admin opens Settings → Webhooks and chooses Add
+endpoint: an `https://` URL of yours on a public host, and the
+[events](events.md) it gets. Its signing secret is shown once, as `whsec_…`;
+rotating makes a new one. A delivery is a `POST` of
 
 ```json
 { "id": "…", "type": "page.created", "occurred_at": "2026-01-05T09:00:00.000Z", "data": { } }
 ```
 
-Answer with any 2xx. Anything else is tried again with growing waits, so
-handle the same `id` twice without harm.
+Answer with any 2xx within 10 seconds. Anything else, a redirect included, is
+tried again with growing waits, so handle the same `id` twice without harm.
 
 Check every delivery before you read it. `X-Webhook-Signature` is `sha256=`
 and the lower-case hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<raw body>`; the
-key is the secret without its `whsec_` prefix. Compare in constant time, and
-refuse a timestamp more than five minutes old. For a day after a rotation,
+key is the whole secret, `whsec_` included, and the timestamp is in Unix
+seconds. Compare in constant time, and refuse a timestamp more than five
+minutes old. `packages/webhook-verifier` in this repository does all of it. For a day after a rotation,
 `X-Webhook-Signature-Previous` carries the old secret's signature too.
 
 ## Versions

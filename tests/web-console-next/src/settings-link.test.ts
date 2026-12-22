@@ -16,6 +16,7 @@ describe("the sections of Settings", () => {
       "Teamspaces",
       "Agents",
       "API keys",
+      "Webhooks",
       "Import",
     ]);
   });
@@ -24,7 +25,7 @@ describe("the sections of Settings", () => {
 describe("settingsSectionsFor (KU-2)", () => {
   it("keeps API keys and Teamspaces (KT-3) to owners and admins", () => {
     expect(settingsSectionsFor("owner")).toEqual([...SETTINGS_SECTIONS]);
-    for (const section of ["api", "teamspaces"]) {
+    for (const section of ["api", "teamspaces", "webhooks"]) {
       expect(settingsSectionsFor("admin")).toContain(section);
       for (const role of ["builder", "viewer", "billing_admin", null, undefined]) expect(settingsSectionsFor(role)).not.toContain(section);
     }

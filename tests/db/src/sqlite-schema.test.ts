@@ -348,6 +348,28 @@ describe("the rewritten queries, against a real SQLite engine", () => {
     expect(streak.ok).toBe(true);
     if (streak.ok) expect(streak.value).toBe(0);
   });
+
+  it("KU-3: matches page.* and *, and gives a project's subscription that project's events only", async () => {
+    const repo = createWebhookRepository(executor);
+    const orgId = asUuid("99999999-9999-4999-8999-999999999999");
+    const project = asUuid("99999999-9999-4999-8999-000000000001");
+    await repo.createEndpoint({ id: "wep_match", orgId, url: "https://example.com/hook" });
+    const add = (id: string, eventType: string, projectId?: typeof project) =>
+      repo.createSubscription({ id, orgId, endpointId: "wep_match", eventType, ...(projectId ? { projectId } : {}) });
+    for (const [id, type] of [["s_exact", "page.created"], ["s_area", "page.*"], ["s_all", "*"], ["s_other", "comment.*"]] as const) {
+      expect((await add(id, type)).ok).toBe(true);
+    }
+    expect((await add("s_project", "project.*", project)).ok).toBe(true);
+    const ids = async (type: string, projectId?: string) => {
+      const r = await repo.findMatchingSubscriptions(orgId, type, projectId);
+      return r.ok ? r.value.map((s) => s.id).sort() : r;
+    };
+    expect(await ids("page.created")).toEqual(["s_all", "s_area", "s_exact"]);
+    expect(await ids("page.access.reclaimed")).toEqual(["s_all", "s_area"]);
+    expect(await ids("pages.created")).toEqual(["s_all"]);
+    expect(await ids("project.updated")).toEqual(["s_all"]);
+    expect(await ids("project.updated", project)).toEqual(["s_all", "s_project"]);
+  });
 });
 
 // The three writes a first sign-in and a first invite make. Each was ported

@@ -10,6 +10,7 @@ import {
   buildDeliveryLifecyclePayload,
   AUTO_DISABLE_FAILURE_THRESHOLD,
 } from "@webhooks-worker/delivery";
+import { verifyWebhookSignature } from "../../../packages/webhook-verifier/src/index.js";
 import { createEncryptionAdapter } from "@webhooks-worker/encryption";
 import type {
   WebhookRepository,
@@ -189,6 +190,12 @@ function createMockWebhookRepo(overrides?: {
     async listRetryableDeliveries() {
       return { ok: true, value: overrides?.retryable ?? [] };
     },
+    async claimDelivery() {
+      return { ok: true, value: true };
+    },
+    async getDispatchScope() {
+      return { ok: true, value: { eventTypes: ["*"], since: "2026-01-01T00:00:00.000Z" } };
+    },
 
     // Stubs for non-delivery methods (not exercised in delivery tests)
     async createEndpoint() { throw new Error("not called"); },
@@ -244,6 +251,9 @@ function createMockEventsRepo(events: StoredEvent[] = []): MockEventsRepo {
     _appendedEventsWithAudit: appendedEventsWithAudit,
     async queryEventsByOrg() {
       return { ok: true, value: events } as EventsResult<StoredEvent[]>;
+    },
+    async getEventById(_orgId: string, eventId: string) {
+      return { ok: true, value: events.find((e) => e.id === eventId) ?? null } as EventsResult<StoredEvent | null>;
     },
     async appendEvent(input: AppendEventInput) {
       appendedEvents.push(input);
@@ -371,7 +381,8 @@ describe("dispatchNewEvents", () => {
     });
 
     expect(result.dispatched).toBe(0);
-    expect(webhookRepo._advancedCursors).toHaveLength(0);
+    // Nothing before the settled time is left to read: only that is noted.
+    expect(webhookRepo._advancedCursors).toMatchObject([{ lastEventId: "~" }]);
   });
 
   it("skips when no matching subscriptions", async () => {
@@ -422,6 +433,36 @@ describe("dispatchNewEvents", () => {
     const headers = fetchCalls[0]!.init.headers as Record<string, string>;
     expect(headers["X-Webhook-Signature"]).toMatch(/^sha256=[0-9a-f]{64}$/);
     expect(headers["X-Webhook-Timestamp"]).toBeTruthy();
+  });
+
+  it("KU-3: @saas/webhook-verifier accepts a delivery with the secret its owner was shown", async () => {
+    const encryption = (await createEncryptionAdapter(TEST_ENCRYPTION_KEY))!;
+    const stored = "ab".repeat(32); // what the handlers store: the hex, without whsec_
+    const endpoint: EndpointForDelivery = {
+      id: TEST_ENDPOINT_UUID, orgId: TEST_ORG_UUID, url: "https://example.com/webhook", status: "active",
+      secretCiphertext: JSON.stringify(await encryption.encrypt(stored)), secretVersion: 1,
+      previousSecretCiphertext: null, previousSecretVersion: null, previousSecretExpiresAt: null,
+    };
+    await dispatchNewEvents({ webhookRepo: createMockWebhookRepo({ endpoint }), eventsRepo: createMockEventsRepo([makeStoredEvent()]), encryption });
+    const { headers, body } = fetchCalls[0]!.init as { headers: Record<string, string>; body: string };
+    expect(await verifyWebhookSignature({ secret: `whsec_${stored}`, body, headers })).toEqual({ ok: true });
+    expect(await verifyWebhookSignature({ secret: `whsec_${stored}`, body: `${body} `, headers })).toMatchObject({ ok: false });
+  });
+
+  it("KU-3: follows no redirect, and sends nothing to a host that is not public", async () => {
+    await dispatchNewEvents({ webhookRepo: createMockWebhookRepo(), eventsRepo: createMockEventsRepo([makeStoredEvent()]), encryption: null });
+    expect(fetchCalls[0]!.init.redirect).toBe("manual");
+    fetchCalls.length = 0;
+    const saved = {
+      id: TEST_ENDPOINT_UUID, orgId: TEST_ORG_UUID, status: "active" as const, secretCiphertext: null, secretVersion: 1,
+      previousSecretCiphertext: null, previousSecretVersion: null, previousSecretExpiresAt: null,
+    };
+    for (const url of ["https://169.254.169.254/latest", "https://localhost/x", "https://[::1]/", "https://metadata.internal/", "http://example.com/"]) {
+      const webhookRepo = createMockWebhookRepo({ endpoint: { ...saved, url } });
+      await dispatchNewEvents({ webhookRepo, eventsRepo: createMockEventsRepo([makeStoredEvent()]), encryption: null });
+      expect(webhookRepo._updatedAttempts[0]!.input.failureReason).toBe("url_not_allowed");
+    }
+    expect(fetchCalls).toHaveLength(0);
   });
 
   // ── Dual-signature grace window (B5: secret rotation grace) ────────────
@@ -589,7 +630,7 @@ describe("retryFailedDeliveries", () => {
     };
 
     const webhookRepo = createMockWebhookRepo({ retryable: [retryable] });
-    const eventsRepo = createMockEventsRepo();
+    const eventsRepo = createMockEventsRepo([makeStoredEvent()]);
 
     const result = await retryFailedDeliveries({
       webhookRepo,
@@ -602,6 +643,8 @@ describe("retryFailedDeliveries", () => {
     expect(fetchCalls).toHaveLength(1);
     expect(webhookRepo._updatedAttempts).toHaveLength(1);
     expect(webhookRepo._updatedAttempts[0]!.input.status).toBe("success");
+    // KU-3: a retry carries what the first try did, not `data: {}`.
+    expect(JSON.parse(fetchCalls[0]!.init.body as string)).toMatchObject({ data: { name: "My Project" }, occurred_at: "2026-05-29T10:00:00.000Z" });
   });
 
   it("returns zero when no retryable deliveries", async () => {

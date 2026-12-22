@@ -1,4 +1,5 @@
 import type { LinkPreview } from "@saas/contracts/pages";
+import { isPublicHostname } from "@saas/contracts/public-host";
 
 export const LINK_PREVIEW_MAX_URL_LENGTH = 2048;
 export const LINK_PREVIEW_MAX_REDIRECTS = 3;
@@ -8,9 +9,6 @@ export const LINK_PREVIEW_MAX_BYTES = 256 * 1024;
 const TITLE_MAX = 300;
 const DESCRIPTION_MAX = 500;
 const SITE_NAME_MAX = 120;
-
-const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
-const NUMERIC_HOST_RE = /^(?:\d+|0x[0-9a-f]+|0[0-7]+)$/i;
 
 /**
  * Validate a link-preview target URL against SSRF rules (KF-F):
@@ -30,17 +28,7 @@ export function validatePreviewUrl(raw: string): URL | null {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
   if (parsed.username || parsed.password) return null;
 
-  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
-  if (!host) return null;
-  if (host === "localhost" || host.endsWith(".localhost")) return null;
-  if (host.endsWith(".local") || host.endsWith(".internal")) return null;
-  // IPv6 literals appear as `[::1]` or contain `:`
-  if (host.startsWith("[") || host.includes(":")) return null;
-  // IPv4 literals or single-integer/hex/octal IP representations
-  if (IPV4_LITERAL_RE.test(host) || NUMERIC_HOST_RE.test(host)) return null;
-  // Reject dotless single-label internal hostnames (e.g. `metadata`, `intranet`)
-  if (!host.includes(".")) return null;
-
+  if (!isPublicHostname(parsed.hostname)) return null;
   return parsed;
 }
 

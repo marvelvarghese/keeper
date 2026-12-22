@@ -321,7 +321,8 @@ describe("WebhookRepository — Endpoints", () => {
       expect(result.value.previousSecretExpiresAt).toBeNull();
     }
     expect(queries[0]!.text).toContain("secret_version = secret_version + 1");
-    expect(queries[0]!.text).toContain("status = 'active'");
+    // KU-3: also while it is off, before it is turned on again.
+    expect(queries[0]!.text).not.toContain("status = 'active'");
     // Must not return secret_ciphertext (current or previous) — public read surface
     expect(queries[0]!.text).not.toMatch(/RETURNING[\s\S]*?\bsecret_ciphertext\b/);
     expect(queries[0]!.text).not.toMatch(/RETURNING[\s\S]*?previous_secret_ciphertext/);

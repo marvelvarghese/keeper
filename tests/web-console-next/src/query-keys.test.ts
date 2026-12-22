@@ -57,6 +57,9 @@ describe("query cache keys (qk)", () => {
       "todos",
       "transcript",
       "trash",
+      "webhookDeliveries",
+      "webhookSubscriptions",
+      "webhooks",
       "workspaces",
     ]);
   });

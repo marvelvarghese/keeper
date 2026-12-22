@@ -4,6 +4,7 @@ import { dispatchNewEvents, retryFailedDeliveries } from "./delivery.js";
 import { createEncryptionAdapter } from "./encryption.js";
 import { createWebhookRepository } from "@saas/db/webhooks";
 import { createEventsRepository } from "@saas/db/events";
+import { isPageHidden } from "@saas/db/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 
 export default {
@@ -22,7 +23,7 @@ export default {
     const eventsRepo = createEventsRepository(executor);
     const encryption = await createEncryptionAdapter(env.SECRET_ENCRYPTION_KEY);
 
-    const ctx = { webhookRepo, eventsRepo, encryption };
+    const ctx = { webhookRepo, eventsRepo, encryption, isPageHidden: (orgId: string, pageId: string) => isPageHidden(executor, orgId, pageId) };
 
     // Phase 1: Dispatch new events
     const dispatchResult = await dispatchNewEvents(ctx);

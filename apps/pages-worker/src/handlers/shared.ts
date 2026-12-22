@@ -1,14 +1,18 @@
+import type { PropertyType, PropertyValue } from "@saas/contracts/databases";
+import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import { PAGE_ERROR_CODES, PAGE_JSON_BODY_MAX_BYTES } from "@saas/contracts/pages";
-import { appendEventAboutPage, type EventPlace } from "../unnamed-events.js";
+import { appendEventAboutPage, isUnnamed, UNNAMED, type EventPlace } from "../unnamed-events.js";
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
+import type { ValueWrite } from "@saas/db/databases";
+import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
-import { createPagesRepository, type Page, type PageFile, type PagesRepository } from "@saas/db/pages";
+import { createPagesRepository, isPageHidden, type Page, type PageFile, type PagesRepository } from "@saas/db/pages";
 import type { ActorContext } from "../authz.js";
 import { effectiveActorId, effectiveActorType } from "../agent-scope.js";
 import type { Env } from "../env.js";
 import { createR2FileStore, type FileStore } from "../files/store.js";
 import { errorResponse, validationError } from "../http.js";
-import { filePublicId, orgPublicId, pagePublicId } from "../ids.js";
+import { filePublicId, orgPublicId, pagePublicId, propertyPublicId } from "../ids.js";
 
 /** What the router hands every organization-scoped handler. */
 export interface RouteContext {
@@ -135,29 +139,18 @@ export async function readSmallJsonObject(
   return validationError(requestId, { body: ["Request body must be a JSON object"] });
 }
 
-export type PageEventType =
-  | "page.created"
-  | "page.moved"
-  | "page.trashed"
-  | "page.restored"
-  | "page.purged"
-  // KS-7 (design §6): shared, unshared (a grant or a guest removed), restricted, opened again, reclaimed.
-  | "page.shared"
-  | "page.unshared"
-  | "page.restricted"
-  | "page.unrestricted"
-  | "page.access.reclaimed"
-  // KA-3 (design §5): a database's schema changing.
-  | "database.property.created"
-  | "database.property.updated"
-  | "database.property.deleted"
-  // KA-7: forms.
-  | "database.form.published"
-  | "database.form.unpublished"
-  | "database.row.created"
-  // KS-9: published to the web, and taken down.
-  | "page.published"
-  | "page.unpublished";
+/** The catalogue's page and database events (KU-3: packages/contracts/src/keeper-events.ts). */
+export type PageEventType = Extract<KeeperEventType, `page.${string}` | `database.${string}`>;
+
+/**
+ * KU-3: webhooks send an event's payload out of Keeper, so it does not name
+ * what the workspace cannot open. True under a restricted page, in a closed or
+ * private teamspace, and when that cannot be told: a purged page is gone, so
+ * its place is not known.
+ */
+export async function isHiddenFromWorkspace(executor: SqlExecutor, orgId: string, pageId: string): Promise<boolean> {
+  return isPageHidden(executor, orgId, pageId).catch(() => true);
+}
 
 /**
  * Append a page event and its audit entry (one atomic batch inside the events
@@ -172,6 +165,7 @@ export async function appendPageEvent(
   description: string,
   payload: Record<string, unknown> = {},
 ): Promise<boolean> {
+  const hidden = type === "page.purged" || (await isHiddenFromWorkspace(executor, ctx.orgId, page.id));
   const result = await appendEventAboutPage(executor, { teamspaceId: page.teamspaceId }, {
     event: {
       id: crypto.randomUUID(),
@@ -190,7 +184,7 @@ export async function appendPageEvent(
       payload: {
         pageId: pagePublicId(page.id),
         orgId: orgPublicId(ctx.orgId),
-        title: page.title,
+        title: hidden ? null : page.title,
         ...payload,
       },
     },
@@ -203,6 +197,65 @@ export async function appendPageEvent(
   return result.ok;
 }
 
+/** Property types whose old and new values `database.row.updated` carries: choices, never text. */
+const CHOICE_TYPES: ReadonlySet<PropertyType> = new Set(["select", "status", "checkbox", "date", "person"]);
+
+export interface RowChange {
+  property: { id: string; type: PropertyType };
+  from: PropertyValue;
+  to: PropertyValue;
+}
+
+/** The writes that change something, against the row's values before them (KU-3). */
+export function changedValues(before: ReadonlyMap<string, PropertyValue> | undefined, writes: readonly ValueWrite[]): RowChange[] {
+  const out: RowChange[] = [];
+  for (const { property, value } of writes) {
+    const from = before?.get(property.id) ?? null;
+    if (JSON.stringify(from) !== JSON.stringify(value)) out.push({ property, from, to: value });
+  }
+  return out;
+}
+
+/**
+ * KU-3: a row's values changed. An event for webhooks, with no audit entry:
+ * people edit cells all day, and the audit log is for what shapes the
+ * workspace. Never fails the write it reports.
+ */
+export async function appendRowUpdated(executor: SqlExecutor, ctx: RouteContext, row: Page, changes: readonly RowChange[], linked: readonly string[] = []): Promise<void> {
+  if (changes.length === 0 && linked.length === 0) return;
+  const hidden = await isHiddenFromWorkspace(executor, ctx.orgId, row.id);
+  const type: KeeperEventType = "database.row.updated";
+  await createEventsRepository(executor)
+    .appendEvent({
+      id: crypto.randomUUID(),
+      type,
+      version: 1,
+      source: "pages-worker",
+      occurredAt: new Date(),
+      actorType: effectiveActorType(ctx.actor),
+      actorId: effectiveActorId(ctx.actor),
+      orgId: ctx.orgId,
+      subjectKind: "page",
+      subjectId: row.id,
+      subjectName: (await isUnnamed(executor, ctx.orgId, { teamspaceId: row.teamspaceId })) ? UNNAMED : row.title || "Untitled",
+      requestId: ctx.requestId,
+      payload: {
+        pageId: pagePublicId(row.id),
+        rowId: pagePublicId(row.id),
+        orgId: orgPublicId(ctx.orgId),
+        title: hidden ? null : row.title,
+        databaseId: row.databaseId ? pagePublicId(row.databaseId) : null,
+        changedPropertyIds: [...changes.map((c) => c.property.id), ...linked].map(propertyPublicId),
+        changes: hidden
+          ? null
+          : Object.fromEntries(
+              changes.filter((c) => CHOICE_TYPES.has(c.property.type)).map((c) => [propertyPublicId(c.property.id), { from: c.from, to: c.to }]),
+            ),
+      },
+    })
+    .catch(() => undefined);
+}
+
 export function pageLabel(page: Page): string {
   return page.title ? `"${page.title}"` : "an untitled page";
 }
@@ -213,7 +266,7 @@ export function resolveFileStore(env: Env): FileStore | null {
   return null;
 }
 
-export type FileEventType = "file.uploaded" | "file.deleted";
+export type FileEventType = Extract<KeeperEventType, `file.${string}`>;
 
 export async function appendFileEvent(
   executor: SqlExecutor,
@@ -224,6 +277,8 @@ export async function appendFileEvent(
   /** Its page, when that is already gone. */
   place?: EventPlace,
 ): Promise<boolean> {
+  // A file is deleted with its page, which is gone by now.
+  const hidden = type === "file.deleted" || (await isHiddenFromWorkspace(executor, ctx.orgId, file.pageId));
   const result = await appendEventAboutPage(executor, place ?? { pageId: file.pageId }, {
     event: {
       id: crypto.randomUUID(),
@@ -243,7 +298,7 @@ export async function appendFileEvent(
         fileId: filePublicId(file.id),
         pageId: pagePublicId(file.pageId),
         orgId: orgPublicId(ctx.orgId),
-        name: file.name,
+        name: hidden ? null : file.name,
         mime: file.mime,
         size: file.size,
         kind: file.kind,

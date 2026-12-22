@@ -15,6 +15,7 @@
 // relation links and files that point into the template's subtree point at
 // the copies; anything pointing outside it stays as it was.
 
+import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import { appendEventAboutPage, isUnnamed } from "../unnamed-events.js";
 import { COMPUTED_PROPERTY_TYPES, DERIVED_PROPERTY_TYPES, type PropertyFilterGroup, type PropertyValue, type ViewConfig } from "@saas/contracts/databases";
 import { FILE_URL_PREFIX, type PageBlockInput } from "@saas/contracts/pages";
@@ -52,6 +53,7 @@ import {
   unavailable,
   withDatabase,
   type RouteContext,
+  isHiddenFromWorkspace,
 } from "./shared.js";
 
 // ── Marking ──────────────────────────────────────────────────
@@ -773,11 +775,12 @@ export function rewriteBlocks(blocks: unknown[], maps: IdMaps): unknown[] {
 async function appendTemplateEvent(
   executor: SqlExecutor,
   ctx: RouteContext,
-  type: "template.marked" | "template.unmarked" | "template.used",
+  type: Extract<KeeperEventType, `template.${string}`>,
   page: Page,
   description: string,
   payload: Record<string, unknown>,
 ): Promise<boolean> {
+  const hidden = await isHiddenFromWorkspace(executor, ctx.orgId, page.id);
   const result = await appendEventAboutPage(executor, { teamspaceId: page.teamspaceId }, {
     event: {
       id: crypto.randomUUID(),
@@ -792,7 +795,7 @@ async function appendTemplateEvent(
       subjectId: page.id,
       subjectName: page.title || "Untitled",
       requestId: ctx.requestId,
-      payload: { pageId: pagePublicId(page.id), orgId: orgPublicId(ctx.orgId), title: page.title, ...payload },
+      payload: { pageId: pagePublicId(page.id), orgId: orgPublicId(ctx.orgId), title: hidden ? null : page.title, ...payload },
     },
     audit: { id: crypto.randomUUID(), category: "pages", description },
   });

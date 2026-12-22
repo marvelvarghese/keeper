@@ -332,6 +332,22 @@ describe("verifyWebhookSignature", () => {
   });
 });
 
+describe("after a rotation", () => {
+  const headers = async (previous?: string) => ({
+    [SIGNATURE_HEADER]: await signWebhookPayload({ secret: "whsec_new", body: BODY, timestamp: TS }),
+    [TIMESTAMP_HEADER]: TS,
+    ...(previous ? { "X-Webhook-Signature-Previous": await signWebhookPayload({ secret: previous, body: BODY, timestamp: TS }) } : {}),
+  });
+  const verify = async (secret: string, previous?: string) => verifyWebhookSignature({ secret, body: BODY, headers: await headers(previous), now: FIXED_NOW });
+
+  it("accepts the old secret while deliveries carry its signature, and not after", async () => {
+    expect(await verify(SECRET, SECRET)).toEqual({ ok: true });
+    expect(await verify("whsec_new", SECRET)).toEqual({ ok: true });
+    expect(await verify(SECRET)).toEqual({ ok: false, reason: "signature_mismatch" });
+    expect(await verify("whsec_other", SECRET)).toEqual({ ok: false, reason: "signature_mismatch" });
+  });
+});
+
 describe("signWebhookPayload", () => {
   it("produces sha256= prefix + 64 lowercase hex chars", async () => {
     const sig = await signWebhookPayload({ secret: SECRET, body: BODY, timestamp: TS });

@@ -6,6 +6,7 @@ import type {
   EventsCursorPosition,
   EventsPagedResult,
   EventsPageQueryParams,
+  EventsOnly,
   EventsRepository,
   EventsResult,
   StoredAuditEntry,
@@ -380,8 +381,22 @@ export function createEventsRepository(executor: SqlExecutor): EventsRepository 
       }
     },
 
-    async queryEventsByOrg(orgId: string, afterOccurredAt: string | null, afterEventId: string | null, limit: number): Promise<EventsResult<StoredEvent[]>> {
+    async queryEventsByOrg(orgId: string, afterOccurredAt: string | null, afterEventId: string | null, limit: number, only?: EventsOnly): Promise<EventsResult<StoredEvent[]>> {
       try {
+        if (only) {
+          const { rows } = await executor.execute<Record<string, unknown>>(
+            `SELECT * FROM events_event_log e
+              WHERE org_id = $1 AND (occurred_at, id) > ($2, $3) AND occurred_at <= $4
+                AND e.type NOT IN (SELECT value FROM json_each($5))
+                AND EXISTS (SELECT 1 FROM json_each($6) s
+                             WHERE s.value = '*' OR s.value = e.type
+                                OR (s.value LIKE '%.*' AND substr(e.type, 1, length(s.value) - 1) = substr(s.value, 1, length(s.value) - 1)))
+              ORDER BY occurred_at ASC, id ASC
+              LIMIT $7`,
+            [orgId, afterOccurredAt ?? "", afterEventId ?? "", only.until, JSON.stringify(only.except), JSON.stringify(only.types), limit],
+          );
+          return { ok: true, value: rows.map(mapEvent) };
+        }
         let sql: string;
         let values: unknown[];
         if (afterOccurredAt && afterEventId) {

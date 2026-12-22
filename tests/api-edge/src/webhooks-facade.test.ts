@@ -160,6 +160,30 @@ describe("api-edge webhooks facade", () => {
       expect([200, 503]).toContain(res.status);
     });
 
+    it("KU-3: keeps an answer that shows a signing secret out of the replay store", async () => {
+      const store = new Map<string, string>();
+      const kv = {
+        get: async (k: string) => store.get(k) ?? null,
+        put: async (k: string, v: string) => void store.set(k, v),
+        delete: async (k: string) => void store.delete(k),
+      };
+      const kept = async (path: string) => {
+        store.clear();
+        const req = new Request(`https://api-edge${path}`, {
+          method: "POST",
+          headers: { authorization: "Bearer tok_test", "content-type": "application/json", "idempotency-key": "k1" },
+          body: "{}",
+        });
+        await handleWebhooksRoute(req, createEnv({ IDEMPOTENCY_KV: kv }) as never, "req", path);
+        return [...store.keys()].filter((k) => k.startsWith("idem:")).length;
+      };
+      const base = "/v1/organizations/org_abc/webhooks";
+      expect(await kept(`${base}/endpoints`)).toBe(0);
+      expect(await kept(`${base}/endpoints/whe_1/rotate-secret`)).toBe(0);
+      expect(await kept("/v1/organizations/org_abc/projects/prj_1/webhooks/endpoints")).toBe(0);
+      expect(await kept(`${base}/subscriptions`)).toBe(1);
+    });
+
     it("returns 405 for PUT (unsupported method)", async () => {
       const env = createEnv();
       const req = new Request("https://api-edge/v1/organizations/org_abc/webhooks/endpoints", {

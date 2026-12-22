@@ -9,6 +9,7 @@ import { errorResponse, successResponse, listResponse, validationError, withTimi
 import { createTimings } from "@saas/contracts/timing";
 import { toPublicDeliveryAttempt } from "../mappers.js";
 import { parsePageParams, encodeCursor } from "../pagination.js";
+import { isPageHidden } from "@saas/db/pages";
 import { replayDeliveryAttempt } from "../delivery.js";
 import { createEncryptionAdapter } from "../encryption.js";
 import type { PolicyResource } from "@saas/contracts/policy";
@@ -209,7 +210,7 @@ export async function handleReplayDeliveryAttempt(
     }
 
     const encryption = await createEncryptionAdapter(env.SECRET_ENCRYPTION_KEY);
-    const ctx = { webhookRepo: repo, eventsRepo, encryption };
+    const ctx = { webhookRepo: repo, eventsRepo, encryption, isPageHidden: (org: string, pageId: string) => isPageHidden(executor, org, pageId) };
 
     const replayResult = await replayDeliveryAttempt(ctx, original.value, event);
     if (!replayResult.ok) {
