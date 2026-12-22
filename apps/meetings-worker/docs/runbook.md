@@ -203,7 +203,7 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   fills them again.
 - **"It did not find my meeting"**: the member cannot open the page, the page is
   in the trash, the meeting is not finished (its transcript is indexed once it
-  is `ready`), or it uses other words than the question.
+  is `ready` or `failed`), or it uses other words than the question.
 - **"ask_failed"** (502): the model refused, failed or was cut off;
   `details.reason` and the `meetings.ask.failed` log line carry the code. The
   question and the meetings are never logged.
