@@ -86,6 +86,15 @@ export function newOptionId(): string {
   return `opt_${crypto.randomUUID().replace(/-/g, "")}`;
 }
 
+/** A page grant's public id: `grt_<32 hex>` (KS-7). */
+export function grantPublicId(uuid: string): string {
+  return `grt_${uuidToHex(uuid)}`;
+}
+
+export function parseGrantPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "grt");
+}
+
 /** KR-4: an import job's public id, `imp_<32 hex>`. */
 export function parseImportJobPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "imp");

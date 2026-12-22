@@ -49,6 +49,8 @@ export const BILLING: Actor = { subjectId: "usr_00000000000000000000000000000004
 export const OUTSIDER: Actor = { subjectId: "usr_00000000000000000000000000000005", subjectType: "user" };
 /** A non-human actor with a builder's role: what an MCP connection will be. */
 export const AGENT: Actor = { subjectId: "sp_00000000000000000000000000000006", subjectType: "service_principal" };
+/** An API key holding the owner role (KS-7 review: keys do not share). */
+export const OWNER_KEY: Actor = { subjectId: "sp_00000000000000000000000000000007", subjectType: "service_principal" };
 
 /** subject id → organization UUID → role. */
 const MEMBERSHIPS: Record<string, Record<string, string>> = {
@@ -58,6 +60,7 @@ const MEMBERSHIPS: Record<string, Record<string, string>> = {
   [BILLING.subjectId]: { [ORG_A]: "billing_admin" },
   [OUTSIDER.subjectId]: { [ORG_B]: "owner" },
   [AGENT.subjectId]: { [ORG_A]: "builder" },
+  [OWNER_KEY.subjectId]: { [ORG_A]: "owner" },
 };
 
 // ── D1 over node:sqlite ──────────────────────────────────────

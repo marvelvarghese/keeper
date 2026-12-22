@@ -30,7 +30,6 @@ import {
   handleMergeDoc,
   handleSeedDoc,
   handleUpdateBlock,
-  handleGetAccess,
 } from "./handlers/doc.js";
 import { handleGetVersion, handleListVersions, handleRestoreVersion } from "./handlers/versions.js";
 import { handleCreateComment, handleDeleteComment, handleListComments, handleUpdateComment } from "./handlers/comments.js";
@@ -41,6 +40,19 @@ import { handleCheckFormula } from "./handlers/computed.js";
 import { handleDeleteFormLink, handleInternalForm, handleMemberSubmission, handlePutFormLink, INTERNAL_FORM_RE, isFromEdge } from "./handlers/forms.js";
 import { handleAggregateDatabase } from "./handlers/aggregate.js";
 import { handleChangeRelations, handleGetRelations, handleReplaceRelations } from "./handlers/relations.js";
+import {
+  handleDeleteGrant,
+  handleDeleteRestriction,
+  handleGetPageAccess,
+  handleListGuests,
+  handleListRestrictedPages,
+  handleListShared,
+  handlePutGrant,
+  handlePutRestriction,
+  handleReclaim,
+  handleRemoveGuest,
+  handleSharedWithMe,
+} from "./handlers/sharing.js";
 import {
   handleCreateProperty,
   handleCreateRow,
@@ -204,7 +216,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|imports|formulas|templates)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -235,7 +247,15 @@ const PAGE_BLOCK: Partial<Record<Method, PageBlockHandler>> = {
   DELETE: handleDeleteBlock,
 };
 const PAGE_SEED: Partial<Record<Method, PageHandler>> = { POST: handleSeedDoc };
-const PAGE_ACCESS: Partial<Record<Method, PageHandler>> = { GET: handleGetAccess };
+// KS-7: who has access and why (and, since KC-2, read/write for the room).
+const PAGE_ACCESS: Partial<Record<Method, PageHandler>> = { GET: handleGetPageAccess };
+const PAGE_GRANTS: Partial<Record<Method, PageHandler>> = { PUT: handlePutGrant };
+const PAGE_GRANT: Partial<Record<Method, PageBlockHandler>> = { DELETE: handleDeleteGrant };
+const PAGE_RESTRICTION: Partial<Record<Method, PageHandler>> = { PUT: handlePutRestriction, DELETE: handleDeleteRestriction };
+const PAGE_RECLAIM: Partial<Record<Method, PageHandler>> = { POST: handleReclaim };
+const SHARED: Partial<Record<Method, CollectionHandler>> = { GET: handleListShared };
+const GUESTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListGuests };
+const RESTRICTED_PAGES: Partial<Record<Method, CollectionHandler>> = { GET: handleListRestrictedPages };
 // KR-6: a page, or its subtree, as Markdown or HTML.
 const PAGE_EXPORT: Partial<Record<Method, PageHandler>> = { GET: handleExportPage };
 // KD-2: databases; the block id slot carries a property's or view's public id.
@@ -314,6 +334,8 @@ function match(resource: string, rest: string | undefined): Matched | null {
         if (more.length > 0) return null;
         return { pageBlock: { handlers: PAGE_COMMENT, publicId: first, blockId: third } };
       }
+      if (second === "grants" && more.length === 0) return { pageBlock: { handlers: PAGE_GRANT, publicId: first, blockId: third } };
+      if (second === "access" && third === "reclaim" && more.length === 0) return { page: { handlers: PAGE_RECLAIM, publicId: first } };
       if (second === "versions") {
         if (more.length === 0) return { pageBlock: { handlers: PAGE_VERSION, publicId: first, blockId: third } };
         if (more.length === 1 && more[0] === "restore") {
@@ -340,6 +362,8 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "blocks") return { page: { handlers: PAGE_BLOCKS, publicId: first } };
     if (second === "seed") return { page: { handlers: PAGE_SEED, publicId: first } };
     if (second === "access") return { page: { handlers: PAGE_ACCESS, publicId: first } };
+    if (second === "grants") return { page: { handlers: PAGE_GRANTS, publicId: first } };
+    if (second === "restriction") return { page: { handlers: PAGE_RESTRICTION, publicId: first } };
     if (second === "export") return { page: { handlers: PAGE_EXPORT, publicId: first } };
     if (second === "versions") return { page: { handlers: PAGE_VERSIONS, publicId: first } };
     if (second === "comments") return { page: { handlers: PAGE_COMMENTS, publicId: first } };
@@ -379,6 +403,12 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === undefined) return { page: { handlers: FAVORITE, publicId: first } };
     return null;
   }
+  if (resource === "guests") {
+    if (first === undefined) return { collection: GUESTS };
+    if (second !== undefined) return null;
+    const email = first;
+    return { collection: { DELETE: (ctx: RouteContext) => handleRemoveGuest(ctx, email) } };
+  }
   if (resource === "imports") {
     if (first === undefined) return { collection: IMPORTS };
     if (third !== undefined) return null;
@@ -402,6 +432,8 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "trash") return { collection: TRASH };
   if (resource === "recents") return { collection: RECENTS };
   if (resource === "search") return { collection: SEARCH };
+  if (resource === "shared") return { collection: SHARED };
+  if (resource === "restricted-pages") return { collection: RESTRICTED_PAGES };
   return null;
 }
 
@@ -440,6 +472,15 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       // An agent has no inbox: a request through a connection reads as not found.
       if (request.headers.get("x-agent-connection-id")) return errorResponse("not_found", "Not found", 404, requestId);
       return await handleInbox({ request, env, requestId, actor, execution }, inboxMatch[1]!, inboxMatch[2] ?? "");
+    }
+
+    // KS-7: what was shared with the caller, across workspaces (a guest's way in).
+    if (url.pathname === "/v1/shared-with-me") {
+      const actor = resolveActor(request);
+      if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      if (request.headers.get("x-agent-connection-id")) return errorResponse("not_found", "Not found", 404, requestId);
+      if (request.method !== "GET") return errorResponse("unsupported", "Method not allowed", 405, requestId);
+      return await handleSharedWithMe({ request, env, requestId, actor, execution });
     }
 
     const myTasksMatch = url.pathname.match(MY_TASKS_RE);

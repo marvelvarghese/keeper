@@ -141,6 +141,12 @@ export type PageEventType =
   | "page.trashed"
   | "page.restored"
   | "page.purged"
+  // KS-7 (design §6): shared, unshared (a grant or a guest removed), restricted, opened again, reclaimed.
+  | "page.shared"
+  | "page.unshared"
+  | "page.restricted"
+  | "page.unrestricted"
+  | "page.access.reclaimed"
   // KA-3 (design §5): a database's schema changing.
   | "database.property.created"
   | "database.property.updated"

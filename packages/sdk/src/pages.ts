@@ -1,4 +1,12 @@
 import type {
+  AccessRole,
+  DeleteGrantResponse,
+  GetPageAccessResponse,
+  GrantPrincipal,
+  PageRestrictionResponse,
+  PutGrantResponse,
+  ReclaimPageResponse,
+  RestrictedPagesResponse,
   BacklinksResponse,
   SearchPagesResponse,
   CreatePageRequest,
@@ -436,6 +444,57 @@ export class PagesClient {
   /** KS-2: the live pages that link to this one. */
   backlinks(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<BacklinksResponse> {
     return this.transport.request<BacklinksResponse>({ method: "GET", path: `${pagePath(orgId, pageId)}/backlinks` }, opts);
+  }
+
+  /**
+   * KS-7: who has access to the page and why, the caller's level, and the
+   * nearest restriction at or above it.
+   */
+  access(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<GetPageAccessResponse> {
+    return this.transport.request<GetPageAccessResponse>({ method: "GET", path: `${pagePath(orgId, pageId)}/access` }, opts);
+  }
+
+  /**
+   * KS-7: give a person (`{ userId }`), an email (`{ email }`, a guest) or the
+   * workspace (`{ workspace: true }`) a role on the page, or change theirs.
+   * Needs full access. An email grant sends the page.shared email.
+   */
+  grant(orgId: string, pageId: string, principal: GrantPrincipal, role: AccessRole, opts: RequestOptions = {}): Promise<PutGrantResponse> {
+    return this.transport.request<PutGrantResponse>(
+      { method: "PUT", path: `${pagePath(orgId, pageId)}/grants`, body: { principal, role } },
+      opts,
+    );
+  }
+
+  /** KS-7: remove a grant that sits on this page. Needs full access. */
+  revokeGrant(orgId: string, pageId: string, grantId: string, opts: RequestOptions = {}): Promise<DeleteGrantResponse> {
+    return this.transport.request<DeleteGrantResponse>(
+      { method: "DELETE", path: `${pagePath(orgId, pageId)}/grants/${encodeURIComponent(grantId)}` },
+      opts,
+    );
+  }
+
+  /**
+   * KS-7: stop the page inheriting access from above. The caller keeps full
+   * access through a grant written in the same batch.
+   */
+  restrict(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PageRestrictionResponse> {
+    return this.transport.request<PageRestrictionResponse>({ method: "PUT", path: `${pagePath(orgId, pageId)}/restriction` }, opts);
+  }
+
+  /** KS-7: let the page inherit access from above again. */
+  unrestrict(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<PageRestrictionResponse> {
+    return this.transport.request<PageRestrictionResponse>({ method: "DELETE", path: `${pagePath(orgId, pageId)}/restriction` }, opts);
+  }
+
+  /** KS-7: an owner takes full access to a restricted page no one holds full on. */
+  reclaim(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<ReclaimPageResponse> {
+    return this.transport.request<ReclaimPageResponse>({ method: "POST", path: `${pagePath(orgId, pageId)}/access/reclaim` }, opts);
+  }
+
+  /** KS-7: owners — restricted pages with no full holder left in the workspace. */
+  restrictedPages(orgId: string, opts: RequestOptions = {}): Promise<RestrictedPagesResponse> {
+    return this.transport.request<RestrictedPagesResponse>({ method: "GET", path: `${orgPath(orgId)}/restricted-pages` }, opts);
   }
 
   /**

@@ -16,7 +16,10 @@ spec:
     - default/keeper/sdk
     - default/keeper/contracts
     - default/keeper/contracts-tests
+    - default/keeper/db
+    - default/keeper/db-tests
     - tasks/KS-7.TaskContract.yaml
+    - specs/epics/keeper-sharing/**
   doneWhen:
     - grant, restriction, access, shared, guests, restricted-pages and reclaim routes work as design.md section 3 says, full access required to change
     - restricting writes the restriction and a full grant to the caller in one batch

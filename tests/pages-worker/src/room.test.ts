@@ -59,8 +59,8 @@ async function textAfter(page: string, update: Uint8Array): Promise<string> {
 describe("GET …/pages/{id}/access", () => {
   test("a member who may edit reads and writes; a viewer only reads; an outsider gets 404", async () => {
     const page = await createPage();
-    expect((await world.call("GET", `/pages/${page}/access`)).body.data).toEqual({ read: true, write: true });
-    expect((await world.call("GET", `/pages/${page}/access`, { actor: VIEWER })).body.data).toEqual({
+    expect((await world.call("GET", `/pages/${page}/access`)).body.data).toMatchObject({ read: true, write: true });
+    expect((await world.call("GET", `/pages/${page}/access`, { actor: VIEWER })).body.data).toMatchObject({
       read: true,
       write: false,
     });
@@ -72,7 +72,7 @@ describe("GET …/pages/{id}/access", () => {
   test("a page in the trash is read-only, and one that does not exist is 404", async () => {
     const page = await createPage();
     expect((await world.call("DELETE", `/pages/${page}`)).status).toBe(200);
-    expect((await world.call("GET", `/pages/${page}/access`)).body.data).toEqual({ read: true, write: false });
+    expect((await world.call("GET", `/pages/${page}/access`)).body.data).toMatchObject({ read: true, write: false });
     expect((await world.call("GET", "/pages/pg_00000000000000000000000000000abc/access")).status).toBe(404);
   });
 
@@ -80,7 +80,7 @@ describe("GET …/pages/{id}/access", () => {
     const page = await createPage();
     const conn = await createConn("Reader", "read");
     const res = await world.call("GET", `/pages/${page}/access`, { headers: { "x-agent-connection-id": conn } });
-    expect(res.body.data).toEqual({ read: true, write: false });
+    expect(res.body.data).toMatchObject({ read: true, write: false });
   });
 });
 
