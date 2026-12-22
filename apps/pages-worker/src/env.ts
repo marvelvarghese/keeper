@@ -12,6 +12,8 @@ export interface Env {
   /** Injectable fetch & timeout for link-preview tests. */
   PREVIEW_FETCH?: typeof fetch;
   PREVIEW_TIMEOUT_MS?: number;
+  /** KB-5: injectable fetch for the embed resolve route's oEmbed calls (tests). */
+  EMBED_FETCH?: typeof fetch;
   ENVIRONMENT: string;
   /**
    * KC-2: the live rooms. Every merge not made by a room is sent to the

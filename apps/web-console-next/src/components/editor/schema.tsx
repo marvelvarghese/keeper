@@ -31,6 +31,7 @@ import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { tableOfContents, tocIndent, type TocEntry } from "@/lib/table-of-contents";
 import { useMembers } from "@/lib/use-members";
+import { EmbedBlock } from "./embed";
 import { EquationBlock, InlineEquation } from "./equation";
 import { SyncedBlock } from "./synced-block";
 import { withMermaidPreview } from "./mermaid-preview";
@@ -306,6 +307,7 @@ const customBlockSpecs = {
   callout: CalloutBlock(),
   bookmark: BookmarkBlock(),
   database: DatabaseBlock(),
+  embed: EmbedBlock(),
   equation: EquationBlock(),
   syncedBlock: SyncedBlock(),
   tableOfContents: TableOfContentsBlock(),

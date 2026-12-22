@@ -33,6 +33,7 @@ import { toMarkdown } from "mdast-util-to-markdown";
 import { gfm } from "micromark-extension-gfm";
 import { mathFromMarkdown, mathToMarkdown, type InlineMath, type Math as MathBlock } from "mdast-util-math";
 import { math } from "micromark-extension-math";
+import { canonicalLink, embedFor } from "./embeds.js";
 
 // ---------------------------------------------------------------------------
 // Public BlockNote-compatible JSON types (plain data, no @blocknote/core)
@@ -129,6 +130,8 @@ const COLUMNS_OPEN_RE = /^<!--\s*columns\s*-->$/;
 const COLUMNS_CLOSE_RE = /^<!--\s*\/columns\s*-->$/;
 const COLUMN_RE = /^<!--\s*column(?:\s+width=([0-9]*\.?[0-9]+))?\s*-->$/;
 const TOC_MARKER = "[toc]";
+// KB-5: an embed is its link, after a marker that tells it from a bookmark.
+const EMBED_MARKER_RE = /^<!--\s*embed\s*-->$/;
 // KB-4: a synced block's content between markers naming its id.
 const SYNCED_OPEN_RE = /^<!--\s*synced\s+(syn_[0-9a-f]{32})(?:\s+[^>]*)?\s*-->$/;
 const SYNCED_CLOSE_RE = /^<!--\s*\/synced\s*-->$/;
@@ -553,6 +556,16 @@ function renderSingleBlock(
       break;
     }
 
+    case "embed": {
+      // KB-5: its link on its own line, marked; an unembeddable link is not echoed as one.
+      const url = typeof props.url === "string" ? props.url : "";
+      // The parser's own writing of the link: nothing in it can end the
+      // autolink or the line (KB-5 review).
+      const link = url.length > 0 && embedFor(url) ? canonicalLink(url) : null;
+      parts.push(link ? `<!-- embed -->\n<${link}>` : `<!-- keeper:block type=embed -->`);
+      break;
+    }
+
     case "syncedBlock": {
       // KB-4: its content between markers naming it, or a note that the reader may not see it.
       const raw = typeof props.syncedId === "string" ? props.syncedId : "";
@@ -574,7 +587,10 @@ function renderSingleBlock(
     }
 
     case "bookmark": {
-      const url = typeof props.url === "string" ? props.url : "";
+      const raw = typeof props.url === "string" ? props.url : "";
+      // As for an embed: a link whose raw text could end the autolink or the
+      // line is not written as one (KB-5 review).
+      const url = /^https?:\/\//i.test(raw) ? (canonicalLink(raw) ?? "") : "";
       if (url.length > 0) {
         parts.push(`<${url}>`);
       } else {
@@ -1019,6 +1035,23 @@ function mdastNodesToBlocks(
 
         // Ignore block id comments and unknown block placeholders on input.
         if (ID_COMMENT_RE.test(trimmed) || PLACEHOLDER_COMMENT_RE.test(trimmed)) {
+          break;
+        }
+
+        // KB-5: <!-- embed --> before a link on its own line: an embed when the
+        // link is on the allow-list, else the bookmark it would have been.
+        if (EMBED_MARKER_RE.test(trimmed)) {
+          const next = nodes[i + 1];
+          const url = next && next.type === "paragraph" ? isStandaloneBookmarkParagraph(next) : null;
+          if (url) {
+            i += 1;
+            const target = embedFor(url);
+            blocks.push(
+              target
+                ? { id: genId(), type: "embed", props: { url, provider: target.provider, embedUrl: target.embedUrl, height: 0, title: "" }, children: [] }
+                : { id: genId(), type: "bookmark", props: { url, title: "", description: "", siteName: "" }, children: [] },
+            );
+          }
           break;
         }
 

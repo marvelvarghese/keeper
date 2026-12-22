@@ -9,7 +9,7 @@ import * as Y from "yjs";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { Awareness } from "y-protocols/awareness";
 import { useTheme } from "next-themes";
-import { Bookmark, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, Radical, RefreshCcw, Sigma, Table2, Workflow } from "lucide-react";
+import { Bookmark, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, MonitorPlay, Radical, RefreshCcw, Sigma, Table2, Workflow } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { withCollaboration } from "@blocknote/core/yjs";
@@ -42,6 +42,7 @@ import { createFileUrlCache, validateUploadSize } from "@/lib/files";
 import { blocksHaveText } from "@/lib/meetings/meeting-flow";
 import { MERMAID_LANGUAGE, MERMAID_STARTER, mermaidFromPaste } from "@/lib/mermaid";
 import { syncedIdFromPaste } from "@/lib/synced";
+import { embedFor } from "@saas/blocks/embeds";
 import {
   flowchartBlockText,
   flowchartFromBlockText,
@@ -144,6 +145,12 @@ export const EQUATIONS_IN_SLASH_MENU = false;
  * pasting a copied one off; the deploy after turns them on.
  */
 export const SYNCED_BLOCKS_IN_SLASH_MENU = false;
+
+/**
+ * KB-5: embeds ship to both schemas first, with "Embed" in the slash menu and
+ * on a pasted link off; the deploy after turns them on.
+ */
+export const EMBEDS_IN_SLASH_MENU = false;
 
 const HIDDEN_SLASH_ITEMS = new Set(["audio", "heading_4", "heading_5", "heading_6"]);
 
@@ -384,6 +391,8 @@ function LoadedEditor({
   const [failedUploads, setFailedUploads] = React.useState<FailedUpload[]>([]);
   const [builder, setBuilder] = React.useState<BuilderState | null>(null);
   const [bookmarkPrompt, setBookmarkPrompt] = React.useState<{
+    /** KB-5: a bookmark, or an embed of an allow-listed link. */
+    kind?: "bookmark" | "embed";
     afterBlockId: string;
     url: string;
     submitting: boolean;
@@ -759,6 +768,23 @@ function LoadedEditor({
           ]
         : [];
       // KB-4: a synced block, made on this page, one deploy after both schemas knew it.
+      // KB-5: an embed of a link from an allow-listed provider.
+      const embed: DefaultReactSuggestionItem[] = EMBEDS_IN_SLASH_MENU
+        ? [
+            {
+              title: "Embed",
+              subtext: "YouTube, Figma, Loom, Vimeo and more",
+              aliases: ["embed", "video", "youtube", "figma", "loom", "vimeo", "iframe"],
+              group: "Basic blocks",
+              icon: <MonitorPlay size={18} />,
+              onItemClick: () => {
+                const current = editor.getTextCursorPosition().block;
+                setPastedLink(null);
+                setBookmarkPrompt({ kind: "embed", afterBlockId: current.id, url: "", submitting: false });
+              },
+            },
+          ]
+        : [];
       const synced: DefaultReactSuggestionItem[] = SYNCED_BLOCKS_IN_SLASH_MENU
         ? [
             {
@@ -780,7 +806,7 @@ function LoadedEditor({
           ]
         : [];
       // "Page", "Database", "Callout", "Bookmark", "Diagram" and "Flowchart" join Basic blocks.
-      const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart, ...layout, ...synced, ...equations.filter((i) => i.group !== "Inline")];
+      const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart, ...layout, ...synced, ...embed, ...equations.filter((i) => i.group !== "Inline")];
       const at = items.findIndex((i) => i.group !== items[0]?.group);
       const all = at < 0 ? [...items, ...ours] : [...items.slice(0, at), ...ours, ...items.slice(at)];
       // The "Inline" group goes last.
@@ -820,6 +846,32 @@ function LoadedEditor({
     [client, editor, orgId],
   );
 
+  // KB-5: an embed, with the provider's title and height when it answers.
+  const insertEmbedBlock = React.useCallback(
+    async (url: string, target: { mode: "after" | "replace"; blockId: string }) => {
+      const local = embedFor(url);
+      if (!local) {
+        await insertBookmarkBlock(url, target);
+        toast("This link can't be embedded, so it was added as a bookmark");
+        return;
+      }
+      let title = "";
+      let height = 0;
+      try {
+        const res = await client.pages.resolveEmbed(orgId, url);
+        title = res.title;
+        height = res.height;
+      } catch {
+        // The table's own answer is enough to frame it.
+      }
+      const newBlock = { type: "embed", props: { url, provider: local.provider, embedUrl: local.embedUrl, height, title } };
+      const existing = editor.getBlock(target.blockId);
+      if (existing && target.mode === "replace") editor.replaceBlocks([existing], [newBlock]);
+      else if (existing) editor.insertBlocks([newBlock], existing, "after");
+    },
+    [client, editor, insertBookmarkBlock, orgId, toast],
+  );
+
   const handleBookmarkSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
@@ -830,10 +882,12 @@ function LoadedEditor({
         return;
       }
       setBookmarkPrompt((prev) => (prev ? { ...prev, submitting: true } : null));
-      await insertBookmarkBlock(valid, { mode: "after", blockId: bookmarkPrompt.afterBlockId });
+      const target = { mode: "after" as const, blockId: bookmarkPrompt.afterBlockId };
+      if (bookmarkPrompt.kind === "embed") await insertEmbedBlock(valid, target);
+      else await insertBookmarkBlock(valid, target);
       setBookmarkPrompt(null);
     },
-    [bookmarkPrompt, insertBookmarkBlock, toast],
+    [bookmarkPrompt, insertBookmarkBlock, insertEmbedBlock, toast],
   );
 
   // "Edit flowchart" under a builder-made diagram in this editor reopens it.
@@ -896,6 +950,13 @@ function LoadedEditor({
     [editable, editor],
   );
 
+  const handleEmbedPastedLink = React.useCallback(async () => {
+    if (!pastedLink) return;
+    setPastedLink((prev) => (prev ? { ...prev, converting: true } : null));
+    await insertEmbedBlock(pastedLink.url, { mode: "replace", blockId: pastedLink.blockId });
+    setPastedLink(null);
+  }, [insertEmbedBlock, pastedLink]);
+
   const handleConvertPastedLink = React.useCallback(async () => {
     if (!pastedLink) return;
     setPastedLink((prev) => (prev ? { ...prev, converting: true } : null));
@@ -924,8 +985,8 @@ function LoadedEditor({
             onChange={(e) =>
               setBookmarkPrompt((prev) => (prev ? { ...prev, url: e.target.value } : null))
             }
-            placeholder="https://example.com"
-            aria-label="Bookmark URL"
+            placeholder={bookmarkPrompt.kind === "embed" ? "https://www.youtube.com/watch?v=…" : "https://example.com"}
+            aria-label={bookmarkPrompt.kind === "embed" ? "Link to embed" : "Bookmark URL"}
             className="h-8 min-w-[200px] flex-1 rounded-[4px] border border-border bg-background px-2.5 text-sm text-foreground placeholder:text-faint focus:border-primary focus:outline-none"
           />
           <button
@@ -933,7 +994,7 @@ function LoadedEditor({
             disabled={bookmarkPrompt.submitting}
             className="h-8 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
-            {bookmarkPrompt.submitting ? "Adding…" : "Create bookmark"}
+            {bookmarkPrompt.submitting ? "Adding…" : bookmarkPrompt.kind === "embed" ? "Embed link" : "Create bookmark"}
           </button>
           <button
             type="button"
@@ -954,6 +1015,16 @@ function LoadedEditor({
             Create bookmark for <span className="text-foreground">{pastedLink.url}</span>
           </span>
           <div className="flex shrink-0 items-center gap-2">
+            {EMBEDS_IN_SLASH_MENU && embedFor(pastedLink.url) ? (
+              <button
+                type="button"
+                disabled={pastedLink.converting}
+                onClick={() => void handleEmbedPastedLink()}
+                className="h-7 rounded-[6px] border border-border px-2.5 text-xs font-medium text-foreground hover:bg-hover disabled:opacity-50"
+              >
+                Embed
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={pastedLink.converting}

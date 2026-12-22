@@ -1,5 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { enforcedPolicy, reportOnlyPolicy } from "./csp.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -41,6 +42,15 @@ const nextConfig = {
   },
   async headers() {
     return [
+      // KB-5: the Content-Security-Policy (csp.mjs): frames only from the
+      // embed allow-list, enforced; the whole policy, report-only.
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: enforcedPolicy() },
+          { key: "Content-Security-Policy-Report-Only", value: reportOnlyPolicy() },
+        ],
+      },
       {
         source: "/connect",
         headers: [
