@@ -19,7 +19,23 @@ export type DeleteTranscriptOutcome =
   /** It is not finished, or not begun: nothing was deleted. */
   | "unfinished";
 
+/** KV-7: a meeting made from a transcript the member brought. */
+export interface ImportMeetingInput {
+  id: Uuid;
+  orgId: Uuid;
+  pageId: Uuid;
+  actor: string;
+  at: Date;
+  segments: ReadonlyArray<{ startMs: number; endMs: number; speaker: string | null; text: string }>;
+  speakers: ReadonlyArray<{ key: string; name: string }>;
+}
+
 export interface TranscriptRepository {
+  /**
+   * KV-7: a finished meeting on the page, with its transcript and its
+   * speakers' names, all or nothing. False when the page is gone.
+   */
+  importMeeting(input: ImportMeetingInput): Promise<MeetingsResult<boolean>>;
   listSpeakerNames(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<SpeakerName[]>>;
   /**
    * Name a speaker for the whole meeting; `null` takes the name away. A name
@@ -54,6 +70,27 @@ export const TRANSCRIPT_DAYS = `(SELECT MIN(k.days) FROM (
     UNION ALL SELECT w.transcript_days FROM kg_workspace_prefs w WHERE w.org_id = m.org_id
   ) k)`;
 
+/** Rows are sent as JSON. D1 binds no string over 2 MB, and a character is up to 3 bytes. */
+const IMPORT_JSON_CHARS = 300_000;
+
+function jsonParts(rows: readonly unknown[]): string[] {
+  const parts: string[] = [];
+  let part: string[] = [];
+  let size = 0;
+  for (const row of rows) {
+    const json = JSON.stringify(row);
+    if (part.length > 0 && size + json.length > IMPORT_JSON_CHARS) {
+      parts.push(`[${part.join(",")}]`);
+      part = [];
+      size = 0;
+    }
+    part.push(json);
+    size += json.length + 1;
+  }
+  if (part.length > 0) parts.push(`[${part.join(",")}]`);
+  return parts;
+}
+
 function internal(message: string): MeetingsResult<never> {
   return { ok: false, error: { kind: "internal", message } };
 }
@@ -85,6 +122,39 @@ export function deleteTranscriptStatements(orgId: string, meetingId: string, at:
 
 export function createTranscriptRepository(executor: SqlExecutor): TranscriptRepository {
   return {
+    async importMeeting(input) {
+      const at = input.at.toISOString();
+      const made = `EXISTS (SELECT 1 FROM kg_meetings WHERE org_id = $1 AND id = $2)`;
+      const key = [input.orgId, input.id, at];
+      try {
+        const [meeting] = await executeBatch(executor, [
+          {
+            // ended_at is when it was brought in: retention counts from there.
+            // started_at stays NULL, as the text does not say which day it was.
+            text: `INSERT INTO kg_meetings (id, org_id, page_id, state, created_by, ended_at, created_at, updated_at)
+                   SELECT $2, $1, $4, 'ready', $5, $3, $3, $3
+                   WHERE EXISTS (SELECT 1 FROM kp_pages WHERE org_id = $1 AND id = $4 AND trashed_at IS NULL)
+                   RETURNING id`,
+            params: [...key, input.pageId, input.actor],
+          },
+          ...jsonParts(input.segments.map((s, seq) => [seq, s.startMs, s.endMs, s.speaker, s.text])).map((rows) => ({
+            text: `INSERT INTO kg_transcript_segments (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source, created_at)
+                   SELECT $2, value ->> 0, $1, value ->> 1, value ->> 2, value ->> 3, value ->> 4, 'import', $3
+                   FROM json_each($4) WHERE ${made}`,
+            params: [...key, rows],
+          })),
+          ...jsonParts(input.speakers.map((s) => [s.key, s.name])).map((rows) => ({
+            text: `INSERT INTO kg_meeting_speakers (meeting_id, key, org_id, name, source, updated_at)
+                   SELECT $2, value ->> 0, $1, value ->> 1, 'app', $3 FROM json_each($4) WHERE ${made}`,
+            params: [...key, rows],
+          })),
+        ]);
+        return { ok: true, value: (meeting?.rowCount ?? 0) > 0 };
+      } catch {
+        return internal("Failed to import the transcript");
+      }
+    },
+
     async listSpeakerNames(orgId, meetingId) {
       try {
         const result = await executor.execute<Record<string, unknown>>(

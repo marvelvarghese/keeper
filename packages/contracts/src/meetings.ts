@@ -177,8 +177,8 @@ export const MEETING_AUDIO_SECONDS_METRIC = "meeting.audio_seconds";
 export const TRANSCRIPT_DEFAULT_LIMIT = 500;
 export const TRANSCRIPT_MAX_LIMIT = 2000;
 
-/** Where a segment came from: the server's batch pass, the live stream (KG2) or the device (KG4; KG-12's desktop whisper.cpp). */
-export type TranscriptSource = "batch" | "live" | "device";
+/** Where a segment came from: the server's batch pass, the live stream (KG2) or the device (KG4; KG-12's desktop whisper.cpp), or a file or text the member brought (KV-7). */
+export type TranscriptSource = "batch" | "live" | "device" | "import";
 
 export interface TranscriptSegment {
   /** Orders the transcript; not contiguous (chunk seq × 1000 + index in the chunk). */
@@ -260,6 +260,27 @@ export interface NameSpeakerResponse {
  */
 export interface DeleteTranscriptResponse {
   meeting: PublicMeeting;
+}
+
+// ── A transcript from elsewhere (KV-7) ───────────────────────
+
+/** A transcript to bring in, in UTF-8 bytes. */
+export const IMPORT_TRANSCRIPT_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * `POST …/meeting-imports`: a finished meeting, and its page, from the text of
+ * a .vtt or .srt file, or plain text with or without `Name:` in front of what
+ * was said. What the text is, is read from the text. 201 with the meeting;
+ * 422 with the reason, and nothing made, when it cannot be read.
+ */
+export interface ImportTranscriptRequest {
+  text: string;
+  title?: string;
+}
+
+/** Whether a transcript says when things were said: imported plain text may not, and is then all at 0. */
+export function hasTimes(segments: readonly { endMs: number; source: string }[]): boolean {
+  return segments.some((s) => s.source !== "import" || s.endMs > 0);
 }
 
 // ── Transcribed on the device (KG-12) ────────────────────────

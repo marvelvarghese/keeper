@@ -64,13 +64,18 @@ describe("transcriptText", () => {
     const names = [{ key: "them", name: "Priya" }];
     const text = transcriptText(
       [
-        { startMs: 0, speaker: "me", text: "Hello.\nShall we?" },
-        { startMs: 65_000, speaker: "them", text: "Yes." },
-        { startMs: 3_725_000, speaker: null, text: "Both." },
+        { startMs: 0, endMs: 900, source: "batch", speaker: "me", text: "Hello.\nShall we?" },
+        { startMs: 65_000, endMs: 66_000, source: "batch", speaker: "them", text: "Yes." },
+        { startMs: 3_725_000, endMs: 3_726_000, source: "batch", speaker: null, text: "Both." },
       ],
       (speaker) => transcriptSpeaker(speaker, true, names),
     );
     expect(text).toBe("[00:00] Me: Hello. Shall we?\n[01:05] Priya: Yes.\n[1:02:05] Both.");
+  });
+
+  it("leaves the times out of a text that had none (KV-7)", () => {
+    const line = (speaker: string, text: string) => ({ startMs: 0, endMs: 0, source: "import" as const, speaker, text });
+    expect(transcriptText([line("me", "Hi."), line("them", "Hello.")], (key) => key)).toBe("me: Hi.\nthem: Hello.");
   });
 });
 

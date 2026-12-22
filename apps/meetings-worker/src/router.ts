@@ -12,6 +12,7 @@ import { handleGetTranscript, handleStopMeeting, handleUploadAudio } from "./han
 import { handlePutDeviceTranscript } from "./handlers/device-transcript.js";
 import { handleEnhanceMeeting, handleListEnhanceRuns } from "./handlers/enhance.js";
 import { handleHealth } from "./handlers/health.js";
+import { handleImportTranscript } from "./handlers/import.js";
 import { handleLiveSession } from "./handlers/live.js";
 import {
   handleCreateTemplate,
@@ -35,7 +36,7 @@ import { generateRequestId, parseMeetingPublicId, parseOrgPublicId, parseTodoPub
 // routable (workers_dev is false in stage and prod), so it trusts those headers.
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-vocabulary|meeting-questions|todos|day)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-vocabulary|meeting-questions|meeting-imports|todos|day)(?:\/(.*))?$/;
 
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type MeetingHandler = (ctx: RouteContext, meetingId: Uuid, rest: string[]) => Promise<Response>;
@@ -238,9 +239,10 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
     if (scoped[2] === "meeting-prefs") return await routePrefs(request, env, scoped[1]!, segments, requestId, ctx);
     if (scoped[2] === "meeting-vocabulary") return await routeVocabulary(request, env, scoped[1]!, segments, requestId);
     if (scoped[2] === "todos") return await routeTodos(request, env, scoped[1]!, segments, requestId, ctx);
-    if (scoped[2] === "day" || scoped[2] === "meeting-questions") {
+    if (scoped[2] === "day" || scoped[2] === "meeting-questions" || scoped[2] === "meeting-imports") {
       // KG-28: the member's own day. KG-17: their question across meetings.
-      // Never an agent's: through an agent connection both are a 404.
+      // KV-7: a transcript they bring. Never an agent's: through an agent
+      // connection each is a 404.
       if (segments.length > 0) return notFound(requestId, url.pathname);
       if (request.method !== "POST") return methodNotAllowed(requestId);
       const own = resolveActor(request);
@@ -252,6 +254,7 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
         else void promise;
       };
       const ownCtx: RouteContext = { request, env, requestId, actor: own, orgId: ownOrg, orgPublicId: scoped[1]!, waitUntil: waitOwn };
+      if (scoped[2] === "meeting-imports") return await handleImportTranscript(ownCtx);
       return scoped[2] === "day" ? await handleDay(ownCtx) : await handleAskMeetings(ownCtx);
     }
     const collection = scoped[2] === "meeting-templates" ? "meeting-templates" : "meetings";

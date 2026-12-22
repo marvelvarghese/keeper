@@ -6,8 +6,8 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KV1 — who spoke, in which language | KV-1 and KV-2 shipped (KV-2's desktop half is its own pull request); KV-3 shipped | #187, #190, #191, #192 |
-| KV2 — a transcript you can use | KV-4 and KV-5 shipped (KV-5 dormant without the LLM key); KV-6 in review | #193, #194 |
-| KV3 — speakers by name, and transcripts from elsewhere | KV-8 may be built: see the probe | |
+| KV2 — a transcript you can use | Shipped; KV-5 is dormant without the LLM key | #193, #194, #195 |
+| KV3 — speakers by name, and transcripts from elsewhere | KV-7 in review | |
 
 ## KV-1: what Nova-3 accepts (probed on stage, 2026-12-22)
 
@@ -53,7 +53,9 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   Not tried: Enhance, Ask and MCP with a named speaker (tests only), and a
   transcript of more than 500 lines in the browser.
 - **KV-5: not verified.** `MEETINGS_LLM_API_KEY` is not set on stage, so no
-  notes can be written there, automatic or not.
+  notes can be written there, automatic or not. What was seen: the setting,
+  and that a recording of over a minute then ends ready, with no run and no
+  error.
 
 ## Departures from the design
 
@@ -64,7 +66,7 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   times. The design labels whole segments; one often holds both people.
 - **KV-2: "Me" is written "The recorder" to other members.** The recorder is
   taken to be the member who made the meeting: when another member presses
-  Record, the maker sees that member's words as Me. KV-4 stores who recorded.
+  Record, the maker sees that member's words as Me. KV-3 stores who recorded.
 - **KV-2: an activity the server cannot read costs the labels, not the chunk.**
 - **KV-3: the workspace's vocabulary is written by whoever may manage meeting
   templates** (`meeting.template.manage`: owners and admins), not under an
@@ -74,3 +76,7 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
 - **KV-4: Enhance refuses once the transcript is deleted while the notes made
   from it are on the page** (409 `transcript_deleted`): it would replace them
   with notes made from less. Without them it works from the member's own notes.
+- **KV-7: an imported meeting has no start time**, as the text does not say
+  which day it was; lists show when it was brought in, and retention counts
+  from then. It gets no automatic notes. `source = import` is on its segments,
+  not on the meeting.

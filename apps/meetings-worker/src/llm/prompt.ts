@@ -77,7 +77,8 @@ export function buildTemplatePrompt(template: EnhanceTemplate = GENERAL_TEMPLATE
 }
 
 export interface TranscriptLine {
-  startMs: number;
+  /** Null when the transcript does not say when (KV-7). */
+  startMs: number | null;
   speaker: string | null;
   text: string;
 }
@@ -115,11 +116,16 @@ export function neutralizeTags(text: string): string {
   return text.replace(TAG_LIKE_RE, "&lt;$1$2");
 }
 
+/** `[mm:ss] ` before a line, or nothing when its time is not known. */
+export function linePrefix(startMs: number | null): string {
+  return startMs === null ? "" : `${formatOffset(startMs)} `;
+}
+
 /** A line of the transcript, on one line whatever the speech recognition produced. */
 function transcriptLine(line: TranscriptLine): string {
   const speaker = speakerLabel(line.speaker ?? "speaker").replace(/\s+/g, " ").trim() || "speaker";
   const text = line.text.replace(/\s+/g, " ").trim();
-  return `${formatOffset(line.startMs)} ${neutralizeTags(speaker)}: ${neutralizeTags(text)}`;
+  return `${linePrefix(line.startMs)}${neutralizeTags(speaker)}: ${neutralizeTags(text)}`;
 }
 
 export function buildUserMessage(input: EnhancePromptInput): string {

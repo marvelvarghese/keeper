@@ -4,7 +4,7 @@
  */
 
 import type { MeetingCalendarEvent } from "@saas/contracts/calendar";
-import type { TranscriptSegment } from "@saas/contracts/meetings";
+import { hasTimes, type TranscriptSegment } from "@saas/contracts/meetings";
 import { formatStamp } from "./meeting-flow";
 
 /** One match: characters `[start, end)` of the segment's text. */
@@ -67,13 +67,14 @@ export function stepMatch(current: number, count: number, by: 1 | -1): number {
   return count === 0 ? 0 : (current + by + count) % count;
 }
 
-/** The transcript as text: `[12:05] Priya: What was said`, a line each. */
+/** The transcript as text: `[12:05] Priya: What was said`, a line each; without the times when it has none (KV-7). */
 export function transcriptText(
-  segments: readonly Pick<TranscriptSegment, "startMs" | "speaker" | "text">[],
+  segments: readonly Pick<TranscriptSegment, "startMs" | "endMs" | "source" | "speaker" | "text">[],
   nameOf: (speaker: string) => string,
 ): string {
+  const timed = hasTimes(segments);
   return segments
-    .map((s) => `${formatStamp(s.startMs)} ${s.speaker ? `${nameOf(s.speaker)}: ` : ""}${s.text.replace(/\s+/g, " ").trim()}`)
+    .map((s) => `${timed ? `${formatStamp(s.startMs)} ` : ""}${s.speaker ? `${nameOf(s.speaker)}: ` : ""}${s.text.replace(/\s+/g, " ").trim()}`)
     .join("\n");
 }
 
