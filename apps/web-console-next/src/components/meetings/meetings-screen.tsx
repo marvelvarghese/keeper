@@ -7,7 +7,7 @@ import type { CalendarEvent } from "@saas/contracts/calendar";
 import { useFrame } from "@/components/app/frame-context";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { attendeeSummary } from "@/lib/calendar";
+import { attendeeSummary, CALENDAR_NAMES } from "@/lib/calendar";
 import { cn } from "@/lib/cn";
 import {
   DAY_END_HOUR,
@@ -97,7 +97,7 @@ export function MeetingsScreen() {
   const now_ = nowPct(now);
   const loading = meetings.isLoading || (active && events.isLoading);
   const available = accounts.data?.available ?? [];
-  const reconnect = (events.data?.problems ?? []).some((p) => p.reason === "reconnect");
+  const reconnect = (events.data?.problems ?? []).filter((p) => p.reason === "reconnect").map((p) => p.provider);
 
   return (
     <div className="flex min-h-full flex-col lg:flex-row">
@@ -127,20 +127,24 @@ export function MeetingsScreen() {
       </header>
 
       <div className="mt-4 flex flex-wrap items-center gap-2 empty:hidden">
-        {!accounts.isLoading && !active && available.includes("google") ? (
+        {!accounts.isLoading && !active && available.length > 0 ? (
           <span className="ml-auto flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             Connect your calendar to see your week here.
-            <Button size="sm" variant="secondary" loading={connecting} onClick={() => void connect("google")}>
-              Connect Google Calendar
-            </Button>
+            {available.map((p) => (
+              <Button key={p} size="sm" variant="secondary" loading={connecting} onClick={() => void connect(p)}>
+                Connect {CALENDAR_NAMES[p]}
+              </Button>
+            ))}
           </span>
-        ) : reconnect ? (
-          <span className="ml-auto flex items-center gap-2 text-sm">
-            Keeper can&apos;t read your calendar any more.
-            <Button size="sm" variant="secondary" loading={connecting} onClick={() => void connect("google")}>
-              Reconnect
-            </Button>
-          </span>
+        ) : reconnect.length > 0 ? (
+          reconnect.map((p) => (
+            <span key={p} className="ml-auto flex items-center gap-2 text-sm">
+              Keeper can&apos;t read {CALENDAR_NAMES[p]} any more.
+              <Button size="sm" variant="secondary" loading={connecting} onClick={() => void connect(p)}>
+                Reconnect
+              </Button>
+            </span>
+          ))
         ) : null}
       </div>
 

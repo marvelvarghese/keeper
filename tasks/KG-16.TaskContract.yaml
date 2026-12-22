@@ -8,7 +8,12 @@ spec:
     - "default/keeper/integrations-worker"
     - "default/keeper/integrations-worker-tests"
     - "apps/meetings-worker/**"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/contracts"
+    - "default/keeper/db"
     - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
     - "tasks/KG-16.TaskContract.yaml"
   doneWhen:

@@ -1,4 +1,5 @@
-// A member's read-only calendar (keeper-meetings KG7, KG-15; design §11).
+// A member's read-only calendar (keeper-meetings KG7: KG-15 Google,
+// KG-16 Microsoft; design §11).
 //
 //   GET    /v1/organizations/{org}/integrations/calendar
 //   POST   /v1/organizations/{org}/integrations/calendar/{provider}/connect
@@ -27,7 +28,8 @@ import type { ActorContext } from "../router.js";
 import {
   CALENDAR_CONNECTED_PATH,
   CALENDAR_EVENTS_MAX_WINDOW_MS,
-  GOOGLE_CALENDAR_SCOPE,
+  CALENDAR_PROVIDERS,
+  calendarCallbackPath,
   isCalendarProvider,
   type CalendarEvent,
   type CalendarProviderId,
@@ -56,20 +58,19 @@ import {
   signConnectState,
   verifyConnectState,
 } from "../state.js";
-import {
-  buildGoogleAuthorizeUrl,
-  exchangeGoogleCode,
-  listGoogleEvents,
-  refreshGoogleToken,
-  revokeGoogleToken,
-  type FetchLike,
-  type GoogleClient,
-} from "../calendar/google.js";
+import { googleCalendar } from "../calendar/google.js";
+import { microsoftCalendar } from "../calendar/microsoft.js";
+import type { CalendarProvider, FetchLike } from "../calendar/provider.js";
 
-/** The state's provider tag, so a GitHub state can never complete a calendar connect. */
-const STATE_PROVIDER = "calendar-google";
+/** The state's provider tag: a GitHub state, or another calendar's, completes nothing here. */
+function stateTag(provider: CalendarProviderId): string {
+  return `calendar-${provider}`;
+}
 
-export const GOOGLE_CALENDAR_CALLBACK_PATH = "/ingress/calendar/google/callback";
+/** The provider whose OAuth redirect this path is, or null. */
+export function calendarCallbackProvider(pathname: string): CalendarProviderId | null {
+  return CALENDAR_PROVIDERS.find((p) => calendarCallbackPath(p) === pathname) ?? null;
+}
 
 /** Test seam: a fake executor, a fake fetch and a clock; production omits them. */
 export interface CalendarDeps {
@@ -81,18 +82,22 @@ export interface CalendarDeps {
 interface Ready {
   repo: CalendarAccountsRepository;
   crypto: EncryptionAdapter;
-  google: GoogleClient;
   fetchImpl: FetchLike;
   now: Date;
   done: () => Promise<void>;
 }
 
-function googleClient(env: Env): GoogleClient | null {
-  const clientId = env.GOOGLE_CALENDAR_CLIENT_ID?.trim();
-  const clientSecret = env.GOOGLE_CALENDAR_CLIENT_SECRET;
+/** The provider with this deployment's OAuth client, or null while its client is not set up. */
+function configuredProvider(env: Env, provider: CalendarProviderId): CalendarProvider | null {
+  const [id, clientSecret] =
+    provider === "google"
+      ? [env.GOOGLE_CALENDAR_CLIENT_ID, env.GOOGLE_CALENDAR_CLIENT_SECRET]
+      : [env.MICROSOFT_CALENDAR_CLIENT_ID, env.MICROSOFT_CALENDAR_CLIENT_SECRET];
+  const clientId = id?.trim();
   const base = env.CALENDAR_OAUTH_REDIRECT_BASE_URL?.trim().replace(/\/+$/, "");
   if (!clientId || !clientSecret || !base || !env.INTEGRATIONS_STATE_SECRET) return null;
-  return { clientId, clientSecret, redirectUri: `${base}${GOOGLE_CALENDAR_CALLBACK_PATH}` };
+  const client = { clientId, clientSecret, redirectUri: `${base}${calendarCallbackPath(provider)}` };
+  return provider === "google" ? googleCalendar(client) : microsoftCalendar(client);
 }
 
 /** The app origins the provider may send the browser back to. */
@@ -105,19 +110,18 @@ function appOrigins(env: Env): string[] {
 
 /** The providers this deployment can connect. */
 export function availableCalendarProviders(env: Env): CalendarProviderId[] {
-  return googleClient(env) && env.SECRET_ENCRYPTION_KEY && appOrigins(env).length > 0 ? ["google"] : [];
+  if (!env.SECRET_ENCRYPTION_KEY || appOrigins(env).length === 0) return [];
+  return CALENDAR_PROVIDERS.filter((p) => configuredProvider(env, p) !== null);
 }
 
 async function prepare(env: Env, deps: CalendarDeps | undefined): Promise<Ready | null> {
-  const google = googleClient(env);
   const crypto = await createEncryptionAdapter(env.SECRET_ENCRYPTION_KEY);
-  if (!google || !crypto || appOrigins(env).length === 0 || (!deps?.executor && !env.PLATFORM_DB)) return null;
+  if (!crypto || appOrigins(env).length === 0 || (!deps?.executor && !env.PLATFORM_DB)) return null;
   const executor = deps?.executor ?? createSqlExecutor(env.PLATFORM_DB!);
   const owned = !deps?.executor;
   return {
     repo: createCalendarAccountsRepository(executor),
     crypto,
-    google,
     fetchImpl: deps?.fetchImpl ?? ((input, init) => fetch(input, init)),
     now: deps?.now?.() ?? new Date(),
     done: async () => {
@@ -221,8 +225,6 @@ export async function handleConnectCalendar(
   if (provider instanceof Response) return provider;
   const denied = await requireMember(env, actor, orgId, requestId);
   if (denied) return denied;
-  // Microsoft 365 is KG-16.
-  if (provider !== "google") return errorResponse("not_found", "Not found", 404, requestId);
 
   const body = await readJson(request);
   const fields: Record<string, string[]> = {};
@@ -234,8 +236,9 @@ export async function handleConnectCalendar(
   if (!appOrigin || !appOrigins(env).includes(appOrigin)) fields.appOrigin = ["Must be one of this deployment's app origins"];
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
 
-  const ready = await prepare(env, deps);
-  if (!ready) return notConfigured(requestId);
+  const calendar = configuredProvider(env, provider);
+  const ready = calendar ? await prepare(env, deps) : null;
+  if (!calendar || !ready) return notConfigured(requestId);
   try {
     const nonce = generateStateNonce();
     const expiresAt = new Date(ready.now.getTime() + CONNECT_STATE_TTL_MS);
@@ -250,11 +253,11 @@ export async function handleConnectCalendar(
     });
     if (!begun.ok) return errorResponse("internal_error", "Service unavailable", 503, requestId);
     const state = await signConnectState(
-      { n: nonce, p: STATE_PROVIDER, c: begun.value.id, o: orgId, exp: expiresAt.getTime() },
+      { n: nonce, p: stateTag(provider), c: begun.value.id, o: orgId, exp: expiresAt.getTime() },
       env.INTEGRATIONS_STATE_SECRET!,
     );
     const data: ConnectCalendarResponse = {
-      authorizeUrl: buildGoogleAuthorizeUrl(ready.google, state, codeChallenge as string),
+      authorizeUrl: calendar.authorizeUrl(state, codeChallenge as string),
       expiresAt: expiresAt.toISOString(),
     };
     return successResponse(data, requestId, 201);
@@ -285,18 +288,20 @@ export async function handleDisconnectCalendar(
   if (!found.ok && found.error.kind !== "not_found") {
     return errorResponse("internal_error", "Service unavailable", 503, requestId);
   }
-  // Tell Google first (best effort), then forget the token whatever it said.
-  // Google's revocation ends the whole grant to Keeper's client, so it is
-  // skipped while the same Google account is connected elsewhere (another
-  // workspace, another member's row).
+  // Tell the provider first (best effort), then forget the token whatever it
+  // said. Google's revocation ends the whole grant to Keeper's client, so it
+  // is skipped while the same Google account is connected elsewhere (another
+  // workspace, another member's row). Microsoft has nothing to call: deleting
+  // the row is the whole of it.
+  const revoke = configuredProvider(env, provider)?.revoke;
   const shared =
-    found.ok && found.value.accountEmail
+    revoke && found.ok && found.value.accountEmail
       ? await repo.countOtherActiveForAccount(found.value.id, provider, found.value.accountEmail)
       : null;
-  if (found.ok && provider === "google" && !(shared?.ok && shared.value > 0)) {
+  if (revoke && found.ok && !(shared?.ok && shared.value > 0)) {
     const crypto = await createEncryptionAdapter(env.SECRET_ENCRYPTION_KEY);
     const token = crypto ? await open(crypto, found.value.refreshTokenCiphertext) : null;
-    if (token) await revokeGoogleToken(deps?.fetchImpl ?? ((i, init) => fetch(i, init)), token);
+    if (token) await revoke(deps?.fetchImpl ?? ((i, init) => fetch(i, init)), token);
   }
   const removed = await repo.remove(orgId, actor.subjectId, provider);
   if (!removed.ok) return errorResponse("internal_error", "Service unavailable", 503, requestId);
@@ -304,7 +309,7 @@ export async function handleDisconnectCalendar(
   return successResponse(data, requestId);
 }
 
-// ── GET /ingress/calendar/google/callback ───────────────────
+// ── GET /ingress/calendar/{provider}/callback ───────────────────
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -349,13 +354,13 @@ function redirectTo(url: string): Response {
 
 /**
  * Any browser may arrive here, so nothing is stored: a valid, unexpired
- * state is sent on to the app origin that started the flow, with Google's
+ * state is sent on to the app origin that started the flow, with the provider's
  * answer in the URL fragment (never sent to a server, never in a log).
  */
-export async function handleGoogleCalendarCallback(
+export async function handleCalendarCallback(
   request: Request,
   env: Env,
-  requestId: string,
+  provider: CalendarProviderId,
   deps?: CalendarDeps,
 ): Promise<Response> {
   const url = new URL(request.url);
@@ -363,12 +368,12 @@ export async function handleGoogleCalendarCallback(
   const code = url.searchParams.get("code");
   const error = url.searchParams.get("error");
 
-  const ready = await prepare(env, deps);
+  const ready = configuredProvider(env, provider) ? await prepare(env, deps) : null;
   if (!ready) return calendarPopupPage("error", "Calendar is not available", "Calendar connections are not set up here.");
   try {
     if (!state) return calendarPopupPage("error", "Calendar not connected", START_AGAIN);
     const payload = await verifyConnectState(state, env.INTEGRATIONS_STATE_SECRET!, ready.now.getTime());
-    if (!payload || payload.p !== STATE_PROVIDER) {
+    if (!payload || payload.p !== stateTag(provider)) {
       return calendarPopupPage("error", "Calendar not connected", `This link has expired or was already used. ${START_AGAIN}`);
     }
     const pending = await ready.repo.peekState(await hashStateNonce(payload.n), ready.now);
@@ -376,7 +381,7 @@ export async function handleGoogleCalendarCallback(
     if (!pending.ok || pending.value.id !== payload.c || pending.value.orgId !== payload.o || !origin || !appOrigins(env).includes(origin)) {
       return calendarPopupPage("error", "Calendar not connected", `This link has expired or was already used. ${START_AGAIN}`);
     }
-    const fragment = new URLSearchParams({ provider: "google", state });
+    const fragment = new URLSearchParams({ provider, state });
     if (code && !error) fragment.set("code", code);
     else fragment.set("error", error ?? "no_code");
     return redirectTo(`${origin}${CALENDAR_CONNECTED_PATH}#${fragment.toString()}`);
@@ -400,7 +405,6 @@ export async function handleCompleteCalendar(
   if (provider instanceof Response) return provider;
   const denied = await requireMember(env, actor, orgId, requestId);
   if (denied) return denied;
-  if (provider !== "google") return errorResponse("not_found", "Not found", 404, requestId);
 
   const body = await readJson(request);
   const code = body?.code;
@@ -412,13 +416,14 @@ export async function handleCompleteCalendar(
   if (typeof verifier !== "string" || !CODE_VERIFIER_RE.test(verifier)) fields.codeVerifier = ["Must be a PKCE verifier"];
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
 
-  const ready = await prepare(env, deps);
-  if (!ready) return notConfigured(requestId);
+  const calendar = configuredProvider(env, provider);
+  const ready = calendar ? await prepare(env, deps) : null;
+  if (!calendar || !ready) return notConfigured(requestId);
   const expired = () =>
     errorResponse("calendar_link_expired", "This connection has expired or is not yours. Start again.", 404, requestId);
   try {
     const payload = await verifyConnectState(state as string, env.INTEGRATIONS_STATE_SECRET!, ready.now.getTime());
-    if (!payload || payload.p !== STATE_PROVIDER || payload.o !== orgId) return expired();
+    if (!payload || payload.p !== stateTag(provider) || payload.o !== orgId) return expired();
     // Used up only by its owner: anyone else finds nothing and leaves it be.
     const consumed = await ready.repo.consumeState(await hashStateNonce(payload.n), ready.now, orgId, actor.subjectId);
     if (!consumed.ok || consumed.value.id !== payload.c) return expired();
@@ -427,34 +432,27 @@ export async function handleCompleteCalendar(
       if (account.status === "pending") await ready.repo.remove(orgId, actor.subjectId, account.provider);
     };
 
-    const exchanged = await exchangeGoogleCode(ready.fetchImpl, ready.google, code as string, verifier as string, ready.now);
+    const exchanged = await calendar.exchangeCode(ready.fetchImpl, code as string, verifier as string, ready.now);
     if (!exchanged.ok || !exchanged.tokens.refreshToken) {
       await dropIfNew();
-      return errorResponse("calendar_not_connected", "Google did not complete the connection. Start again.", 422, requestId);
+      return errorResponse("calendar_not_connected", `${calendar.company} did not complete the connection. Start again.`, 422, requestId);
     }
     // Google lets a person untick a scope on its consent screen. Nothing is
     // kept; the grant is not revoked here, as it may also be the member's
     // sign-in grant to the same client.
-    if (!exchanged.tokens.scopes.includes(GOOGLE_CALENDAR_SCOPE)) {
+    if (!calendar.canReadEvents(exchanged.tokens.scopes)) {
       await dropIfNew();
       return errorResponse(
         "calendar_scope_missing",
-        "Keeper needs permission to see your calendar events. Start again and leave it ticked.",
+        "Keeper needs permission to see your calendar events. Start again and allow it.",
         422,
         requestId,
       );
     }
 
-    // The primary calendar's name is its address; one cheap read tells it.
-    const probe = await listGoogleEvents(
-      ready.fetchImpl,
-      exchanged.tokens.accessToken,
-      ready.now,
-      new Date(ready.now.getTime() + 60_000),
-      1,
-    );
+    const accountEmail = await calendar.accountAddress(ready.fetchImpl, exchanged.tokens.accessToken, ready.now);
     const activated = await ready.repo.activate(account.id, {
-      accountEmail: probe.ok ? probe.calendarName : null,
+      accountEmail,
       refreshTokenCiphertext: await seal(ready.crypto, exchanged.tokens.refreshToken),
       accessTokenCiphertext: await seal(ready.crypto, exchanged.tokens.accessToken),
       accessExpiresAt: exchanged.tokens.expiresAt,
@@ -471,17 +469,43 @@ export async function handleCompleteCalendar(
 
 type TokenOutcome = { ok: true; token: string } | { ok: false; reason: "reconnect" | "unavailable" };
 
-async function accessToken(ready: Ready, account: CalendarAccount, forceRefresh: boolean): Promise<TokenOutcome> {
+async function accessToken(ready: Ready, calendar: CalendarProvider, account: CalendarAccount, forceRefresh: boolean): Promise<TokenOutcome> {
   if (!forceRefresh && account.accessExpiresAt && account.accessExpiresAt.getTime() > ready.now.getTime() + 30_000) {
     const cached = await open(ready.crypto, account.accessTokenCiphertext);
     if (cached) return { ok: true, token: cached };
   }
   const refresh = await open(ready.crypto, account.refreshTokenCiphertext);
-  if (!refresh) return { ok: false, reason: "reconnect" };
-  const refreshed = await refreshGoogleToken(ready.fetchImpl, ready.google, refresh, ready.now);
+  if (!refresh || !account.refreshTokenCiphertext) return { ok: false, reason: "reconnect" };
+  const refreshed = await calendar.refresh(ready.fetchImpl, refresh, ready.now);
   if (!refreshed.ok) return { ok: false, reason: refreshed.reason === "revoked" ? "reconnect" : "unavailable" };
-  await ready.repo.cacheAccessToken(account.id, await seal(ready.crypto, refreshed.tokens.accessToken), refreshed.tokens.expiresAt);
-  return { ok: true, token: refreshed.tokens.accessToken };
+  const { tokens } = refreshed;
+  await ready.repo.cacheTokens(account.id, {
+    usedRefreshTokenCiphertext: account.refreshTokenCiphertext,
+    accessTokenCiphertext: await seal(ready.crypto, tokens.accessToken),
+    accessExpiresAt: tokens.expiresAt,
+    // Microsoft replaces the refresh token on every use; Google sends none.
+    refreshTokenCiphertext: tokens.refreshToken ? await seal(ready.crypto, tokens.refreshToken) : null,
+  });
+  return { ok: true, token: tokens.accessToken };
+}
+
+type ReadOutcome = { ok: true; events: CalendarEvent[] } | { ok: false; reason: "reconnect" | "unavailable" };
+
+async function readEvents(
+  ready: Ready,
+  calendar: CalendarProvider,
+  account: CalendarAccount,
+  window: { from: Date; to: Date },
+): Promise<ReadOutcome> {
+  // The cached token may have been revoked early: one refresh, one retry.
+  for (const forceRefresh of [false, true]) {
+    const token = await accessToken(ready, calendar, account, forceRefresh);
+    if (!token.ok) return token;
+    const result = await calendar.listEvents(ready.fetchImpl, token.token, window.from, window.to, account.accountEmail);
+    if (result.ok) return result;
+    if (result.reason === "failed") return { ok: false, reason: "unavailable" };
+  }
+  return { ok: false, reason: "reconnect" };
 }
 
 function parseWindow(url: URL): { from: Date; to: Date } | { error: Record<string, string[]> } {
@@ -522,30 +546,21 @@ export async function handleListCalendarEvents(
     const listed = await ready.repo.listForMember(orgId, actor.subjectId);
     if (!listed.ok) return errorResponse("internal_error", "Service unavailable", 503, requestId);
 
+    // Side by side, so one slow provider does not add to the other's wait.
+    const read = await Promise.all(
+      listed.value
+        .filter((account) => account.status === "active")
+        .map(async (account) => {
+          const calendar = configuredProvider(env, account.provider);
+          return calendar ? { provider: account.provider, ...(await readEvents(ready, calendar, account, window)) } : null;
+        }),
+    );
     const events: CalendarEvent[] = [];
     const problems: ListCalendarEventsResponse["problems"] = [];
-    for (const account of listed.value) {
-      if (account.status !== "active" || account.provider !== "google") continue;
-      let token = await accessToken(ready, account, false);
-      if (!token.ok) {
-        problems.push({ provider: account.provider, reason: token.reason });
-        continue;
-      }
-      let result = await listGoogleEvents(ready.fetchImpl, token.token, window.from, window.to);
-      if (!result.ok && result.reason === "unauthorized") {
-        // The cached token may have been revoked early: one refresh, one retry.
-        token = await accessToken(ready, account, true);
-        if (!token.ok) {
-          problems.push({ provider: account.provider, reason: token.reason });
-          continue;
-        }
-        result = await listGoogleEvents(ready.fetchImpl, token.token, window.from, window.to);
-      }
-      if (!result.ok) {
-        problems.push({ provider: account.provider, reason: result.reason === "unauthorized" ? "reconnect" : "unavailable" });
-        continue;
-      }
-      events.push(...result.events);
+    for (const r of read) {
+      if (!r) continue;
+      if (r.ok) events.push(...r.events);
+      else problems.push({ provider: r.provider, reason: r.reason });
     }
     events.sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.title.localeCompare(b.title));
     const data: ListCalendarEventsResponse = { events, problems };

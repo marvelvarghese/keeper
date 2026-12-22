@@ -22,11 +22,11 @@ import {
   handleRevokeIntegration,
 } from "./handlers/connections.js";
 import {
-  GOOGLE_CALENDAR_CALLBACK_PATH,
+  calendarCallbackProvider,
   handleCompleteCalendar,
   handleConnectCalendar,
   handleDisconnectCalendar,
-  handleGoogleCalendarCallback,
+  handleCalendarCallback,
   handleListCalendarAccounts,
   handleListCalendarEvents,
 } from "./handlers/calendar.js";
@@ -109,11 +109,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
     return handleGithubWebhookIngest(request, env, requestId);
   }
 
-  // The calendar's OAuth redirect (KG-15): authenticated by the signed,
+  // The calendar's OAuth redirect (KG-15, KG-16): authenticated by the signed,
   // single-use state, like the GitHub setup callback above.
-  if (pathname === GOOGLE_CALENDAR_CALLBACK_PATH) {
+  const callbackProvider = calendarCallbackProvider(pathname);
+  if (callbackProvider) {
     if (request.method !== "GET") return methodNotAllowed(requestId);
-    return handleGoogleCalendarCallback(request, env, requestId);
+    return handleCalendarCallback(request, env, callbackProvider);
   }
 
   // Everything below is the authenticated org surface.

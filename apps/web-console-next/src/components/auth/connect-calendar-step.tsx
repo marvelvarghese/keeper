@@ -3,8 +3,8 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useCalendarAccounts, useConnectCalendar } from "@/components/meetings/use-calendar";
-import { CALENDAR_NAMES } from "@/components/settings/calendar-section";
 import { Button } from "@/components/ui/button";
+import { CALENDAR_NAMES } from "@/lib/calendar";
 import { workspaceHomePath } from "@/lib/routes";
 import { CenteredScreen, CenteredSkeleton } from "./centered";
 
