@@ -23,7 +23,7 @@ import { resolveAudioStore, type AudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
 import { meetingPublicId } from "./ids.js";
 import { isUnknownLanguage, novaOptions, parseNovaOutput, runNova } from "./stt/nova.js";
-import type { AiBinding, TranscribedSegment } from "./stt/transcriber.js";
+import { resolveTranscriber, type AiBinding, type TranscribedSegment } from "./stt/transcriber.js";
 import { speechOptions } from "./transcription.js";
 
 /** Kept audio is given up this long after Stop, at the latest. */
@@ -82,7 +82,7 @@ export async function runFinalPass(
       if (!begun.ok) return "not_due";
       if (!begun.value) reason = "tried";
     }
-    outcome = reason === undefined ? await separate(env.AI!, env.PLATFORM_DB, repo, store, target, audio.value, now) : "kept";
+    outcome = reason === undefined ? await separate(env, env.AI!, env.PLATFORM_DB, repo, store, target, audio.value, now) : "kept";
   } catch (error) {
     // The error's name and nothing of its text: a provider may quote its input.
     reason = isUnknownLanguage(error) ? "language" : error instanceof Error ? error.name : "unknown";
@@ -103,6 +103,7 @@ function unsuitable(audio: readonly FinalPassAudio[]): string | undefined {
 }
 
 async function separate(
+  env: Env,
   ai: AiBinding,
   db: D1Database,
   repo: MeetingsRepository,
@@ -118,7 +119,9 @@ async function separate(
   });
   const settings = await createSpeechRepository(createSqlExecutor(db)).getSpeechSettings(orgId, meetingId);
   if (!settings.ok) throw new Error("No settings");
-  const inputs = novaOptions({ contentType: "audio/webm", ...speechOptions(settings.value), diarize: true });
+  const speech = speechOptions(settings.value);
+  if (!speech.language && (await isEnglish(env, store, audio))) speech.language = "en";
+  const inputs = novaOptions({ contentType: "audio/webm", ...speech, diarize: true });
   const ask = async () => parseNovaOutput(await runNova(ai, joined.stream(), "audio/webm", inputs));
   const { segments } = await ask().catch((error: unknown) => {
     if (isUnknownLanguage(error)) throw error;
@@ -159,6 +162,33 @@ async function separate(
   if (!replaced.ok) throw new Error("Not stored");
   // False: the transcript was deleted meanwhile, and stays deleted.
   return replaced.value ? "separated" : "kept";
+}
+
+/**
+ * Whether the recording is in English, asked of the ordinary transcriber at
+ * three places in it. Nova's English model tells voices apart better than the
+ * one it detects languages with, and does not say what it detected. Any doubt
+ * is a no.
+ */
+async function isEnglish(env: Env, store: AudioStore, audio: readonly FinalPassAudio[]): Promise<boolean> {
+  const transcriber = resolveTranscriber(env);
+  if (!transcriber) return false;
+  const places = new Set([0.2, 0.5, 0.8].map((share) => Math.floor(audio.length * share)));
+  try {
+    const heard = await Promise.all(
+      [...places].map(async (place) => {
+        const object = await store.get(audio[place]!.r2Key);
+        if (!object) return undefined;
+        const { segments, language } = await transcriber.transcribe(object.bytes, { contentType: "audio/webm" });
+        // Silence has no language to go by, whatever the model says.
+        return segments.length > 0 ? language : null;
+      }),
+    );
+    const spoken = heard.filter((language) => language !== null);
+    return spoken.length > 0 && spoken.every((language) => language === "en");
+  } catch {
+    return false;
+  }
 }
 
 function textLength(segments: readonly TranscribedSegment[]): number {

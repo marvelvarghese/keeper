@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KV1 — who spoke, in which language | KV-1 and KV-2 shipped (KV-2's desktop half is its own pull request); KV-3 shipped | #187, #190, #191, #192 |
 | KV2 — a transcript you can use | Shipped; KV-5 is dormant without the LLM key | #193, #194, #195 |
-| KV3 — speakers by name, and transcripts from elsewhere | KV-7 and KV-8 shipped; KV-9 waits for KU-8's extension, KV-10 for signed desktop builds | #196, #197, #198 |
+| KV3 — speakers by name, and transcripts from elsewhere | KV-7 and KV-8 shipped; KV-9 waits for KU-8's extension, KV-10 for signed desktop builds | #196, #197, #198, #199 |
 
 ## KV-1: what Nova-3 accepts (probed on stage, 2026-12-22)
 
@@ -67,6 +67,15 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   `.txt` that opens as a page with its speakers and no times. Search finds a
   word near the end of a two-hour transcript. Not tried: Enhance and Ask on an
   imported meeting (no LLM key on stage).
+- **KV-8 (2026-12-22).** The scripted three-voice recording, one source:
+  three speakers, 15 of 15 segments right, labelled 9 to 17 s after Stop; the
+  same through the app in Chromium with that recording as its microphone, and
+  the new notice was seen. Thirty minutes of it (75 chunks): with the meeting
+  set to English, 3 speakers and 375 of 375 segments right in 69 s; with the
+  language detected by Nova, the same person became three speakers now and
+  then (5 in all, 44 of 405 segments under a second label for them). So the
+  pass now looks for English first. Not tried: people in a room, other
+  languages over a long recording, and more than 30 minutes.
 
 ## Departures from the design
 
@@ -102,3 +111,6 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   get no pass: the Worker holds the whole of it in memory.
 - **KV-8: a change of speaker inside a sentence is moved to the sentence's
   end** when one is within 1.5 s, because of those late word times.
+- **KV-8: Whisper is asked whether the recording is English** at three places
+  in it, when no language is set, and if so Nova's English model hears it.
+  The multilingual one splits a voice in a long recording and is late.
