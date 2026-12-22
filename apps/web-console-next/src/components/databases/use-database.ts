@@ -1,0 +1,176 @@
+"use client";
+
+// KD-5: a database and its rows on TanStack Query. The database (properties
+// and views) is one query; each view's rows are an infinite query, 100 at a
+// time. Cell edits change the cached row first and put it back if the API
+// refuses.
+
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type QueryKey,
+} from "@tanstack/react-query";
+import type {
+  PropertyConfig,
+  PropertyType,
+  PropertyValue,
+  PublicDatabase,
+  PublicRow,
+  QueryDatabaseResponse,
+  ViewConfig,
+} from "@saas/contracts/databases";
+import { KeeperError } from "@saas/sdk";
+import { useSession } from "@/lib/session";
+import { useToast } from "@/components/ui/toast";
+
+export const dbKeys = {
+  database: (orgId: string, id: string) => ["databases", orgId, id] as const,
+  rows: (orgId: string, id: string, viewId: string) => ["databases", orgId, id, "rows", viewId] as const,
+  allRows: (orgId: string, id: string) => ["databases", orgId, id, "rows"] as const,
+};
+
+export const PAGE_SIZE = 100;
+
+export function useDatabase(orgId: string, databaseId: string) {
+  const { client } = useSession();
+  return useQuery<PublicDatabase>({
+    queryKey: dbKeys.database(orgId, databaseId),
+    queryFn: async () => (await client.databases.get(orgId, databaseId)).database,
+    staleTime: 10_000,
+  });
+}
+
+type RowPages = InfiniteData<QueryDatabaseResponse, string | undefined>;
+
+export function useRows(orgId: string, databaseId: string, viewId: string | undefined) {
+  const { client } = useSession();
+  return useInfiniteQuery<QueryDatabaseResponse, Error, RowPages, QueryKey, string | undefined>({
+    queryKey: dbKeys.rows(orgId, databaseId, viewId ?? "none"),
+    enabled: viewId !== undefined,
+    initialPageParam: undefined,
+    queryFn: ({ pageParam }) =>
+      client.databases.query(orgId, databaseId, {
+        ...(viewId ? { viewId } : {}),
+        limit: PAGE_SIZE,
+        ...(pageParam ? { cursor: pageParam } : {}),
+        ...(pageParam ? {} : { count: true }),
+      }),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    staleTime: 10_000,
+  });
+}
+
+function message(error: unknown, fallback: string): string {
+  return error instanceof KeeperError && error.status === 422 && error.message ? error.message : fallback;
+}
+
+/** Every write a table makes, each refreshing what it changed. */
+export function useDatabaseActions(orgId: string, databaseId: string) {
+  const { client } = useSession();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const dbKey = dbKeys.database(orgId, databaseId);
+  const refreshDatabase = () => qc.invalidateQueries({ queryKey: dbKey, exact: true });
+  const refreshRows = () => qc.invalidateQueries({ queryKey: dbKeys.allRows(orgId, databaseId) });
+
+  /** Changes one row in every cached view; answers what to put back. */
+  const patchCachedRow = (rowId: string, change: (row: PublicRow) => PublicRow) => {
+    const before = qc.getQueriesData<RowPages>({ queryKey: dbKeys.allRows(orgId, databaseId) });
+    for (const [key, data] of before) {
+      if (!data) continue;
+      qc.setQueryData<RowPages>(key, {
+        ...data,
+        pages: data.pages.map((p) => ({ ...p, rows: p.rows.map((r) => (r.id === rowId ? change(r) : r)) })),
+      });
+    }
+    return () => {
+      for (const [key, data] of before) qc.setQueryData(key, data);
+    };
+  };
+
+  const setValue = useMutation({
+    mutationFn: ({ rowId, propertyId, value }: { rowId: string; propertyId: string; value: PropertyValue }) =>
+      client.databases.updateValues(orgId, rowId, { [propertyId]: value }),
+    onMutate: ({ rowId, propertyId, value }) =>
+      patchCachedRow(rowId, (r) => {
+        const values = { ...r.values };
+        if (value === null) delete values[propertyId];
+        else values[propertyId] = value;
+        return { ...r, values };
+      }),
+    onError: (error, _v, undo) => {
+      undo?.();
+      toast(message(error, "Couldn't save that value"));
+    },
+  });
+
+  const setTitle = useMutation({
+    mutationFn: ({ rowId, title }: { rowId: string; title: string }) => client.pages.update(orgId, rowId, { title }),
+    onMutate: ({ rowId, title }) => patchCachedRow(rowId, (r) => ({ ...r, title })),
+    onError: (_e, _v, undo) => {
+      undo?.();
+      toast("Couldn't rename the row");
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["pages", orgId] }),
+  });
+
+  const addRow = useMutation({
+    mutationFn: (body: { title?: string; values?: Record<string, PropertyValue> } = {}) =>
+      client.databases.createRow(orgId, databaseId, body),
+    onSuccess: refreshRows,
+    onError: () => toast("Couldn't add a row"),
+  });
+
+  const addProperty = useMutation({
+    mutationFn: async ({ name, type, viewId, visible }: { name: string; type: PropertyType; viewId?: string; visible?: string[] | undefined }) => {
+      const { property } = await client.databases.createProperty(orgId, databaseId, { name, type });
+      // A view that lists its columns shows the new one at the end.
+      if (viewId && visible && !visible.includes(property.id)) {
+        await client.databases.updateView(orgId, databaseId, viewId, { config: { visible: [...visible, property.id] } });
+      }
+      return property;
+    },
+    onSuccess: refreshDatabase,
+    onError: (error) => toast(message(error, "Couldn't add the property")),
+  });
+
+  const updateProperty = useMutation({
+    mutationFn: ({ propertyId, name, config }: { propertyId: string; name?: string; config?: PropertyConfig }) =>
+      client.databases.updateProperty(orgId, databaseId, propertyId, {
+        ...(name !== undefined ? { name } : {}),
+        ...(config !== undefined ? { config } : {}),
+      }),
+    onSuccess: async () => {
+      await refreshDatabase();
+      await refreshRows();
+    },
+    onError: (error) => toast(message(error, "Couldn't change the property")),
+  });
+
+  const deleteProperty = useMutation({
+    mutationFn: (propertyId: string) => client.databases.deleteProperty(orgId, databaseId, propertyId),
+    onSuccess: async () => {
+      await refreshDatabase();
+      await refreshRows();
+    },
+    onError: () => toast("Couldn't delete the property"),
+  });
+
+  const updateView = useMutation({
+    mutationFn: ({ viewId, name, config }: { viewId: string; name?: string; config?: ViewConfig }) =>
+      client.databases.updateView(orgId, databaseId, viewId, {
+        ...(name !== undefined ? { name } : {}),
+        ...(config !== undefined ? { config } : {}),
+      }),
+    onSuccess: async () => {
+      await refreshDatabase();
+      await refreshRows();
+    },
+    onError: (error) => toast(message(error, "Couldn't save the view")),
+  });
+
+  return { setValue, setTitle, addRow, addProperty, updateProperty, deleteProperty, updateView };
+}

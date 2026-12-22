@@ -8,6 +8,7 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KD-5.TaskContract.yaml
+    - specs/epics/keeper-databases/**
   doneWhen:
     - Database in the slash menu and in the sidebar + menu make a database page that opens on its table
     - each property type can be added, renamed, given options and deleted from the column menu; each cell edits in place and survives reload

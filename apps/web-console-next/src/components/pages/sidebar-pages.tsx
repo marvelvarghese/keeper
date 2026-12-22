@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, FileText, Library, Link2, MoreHorizontal, Pencil, Plus, Star, StarOff, Trash2 } from "lucide-react";
+import { ChevronRight, FileText, Library, Link2, MoreHorizontal, Pencil, Plus, Star, StarOff, Table2, Trash2 } from "lucide-react";
 import type { PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import {
@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { useSession } from "@/lib/session";
+import { qk } from "@/lib/query-keys";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { dropZoneAt, pageTitle, resolveDrop, type DropZone } from "@/lib/page-tree";
@@ -488,7 +490,22 @@ function RowMenu({
 }) {
   const tree = useTree();
   const { toast } = useToast();
+  const { client } = useSession();
+  const { workspace } = useFrame();
+  const qc = useQueryClient();
+  const router = useRouter();
   const isFavorite = tree.favoriteIds.has(page.id);
+  // KD-5: a database inside this page, opened on its table.
+  const newDatabase = async () => {
+    try {
+      const { page: created } = await client.databases.create(workspace.id, { parentId: page.id });
+      void qc.invalidateQueries({ queryKey: qk.pages(workspace.id) });
+      router.push(pagePath(tree.slug, created.id));
+      tree.onNavigate?.();
+    } catch {
+      toast("Couldn't make a database");
+    }
+  };
   // Rename puts a field in the row: the menu must not take focus back to its
   // trigger when it closes.
   const renaming = React.useRef(false);
@@ -538,6 +555,12 @@ function RowMenu({
           Copy link
         </DropdownMenuItem>
         <CopyDesktopLinkItem path={pagePath(tree.slug, page.id)} />
+        {favoriteRow || page.kind !== "page" ? null : (
+          <DropdownMenuItem onSelect={() => void newDatabase()}>
+            <Table2 aria-hidden />
+            New database inside
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem destructive onSelect={() => void tree.actions.trash(page)}>
           <Trash2 aria-hidden />

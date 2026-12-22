@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KD1 — the database resource | KD-1, KD-2, KD-3 merged; KD-4 (edge and SDK) in review | #119, #120, #121 |
-| KD2 — the table view | | |
+| KD2 — the table view | KD-5 (the table) in review | |
 | KD3 — board, list, calendar and the row page | | |
 | KD4 — inline databases, My tasks and agents | | |
 
@@ -58,13 +58,31 @@ the code departed from `design.md`.
   of each), `rows` and `query`, `/pages/{id}/values` and `/my-tasks` to
   pages-worker, each an anchored pattern with its methods; any other path
   under them is a 404 at the edge.
-- `client.databases` in `@keeper/sdk` covers every route, typed from
+- `client.databases` in `@saas/sdk` covers every route, typed from
   `@saas/contracts`.
 - `tests/api-edge/scripts/database-query-timing.mjs` creates a database
   with 5,000 rows on stage and times a two-condition query (limit 300 ms).
   It needs a signed-in token, so it has **not been run yet**.
 - `GET /my-tasks` reaches pages-worker, which answers 404 until KD-11
   builds it.
+
+## KD-5 — as built
+
+- A database page shows its title, then a tab per view, then the table
+  (`components/databases/`): property names with type glyphs, a column menu
+  (rename, options, number format, hide in view, delete), a + that adds a
+  property of any of the fifteen types, "New" at the foot.
+- Every cell edits in place: typed values in a field (checked first in
+  `lib/database-values.ts`), select, status and multi-select in an option
+  menu with "Create …", date in a popover with an optional end, person from
+  the workspace's members, checkbox on click, files uploaded to the row page.
+  Edits change the cached row at once and are put back if the API refuses.
+- The table mounts only the rows in view (33px each) and asks for the next
+  100 when the window comes within 30 rows of the end.
+- "Database" in the slash menu and "New database inside" in a sidebar page's
+  menu make a database inside that page and open it.
+- **Not checked on stage yet:** the 5,000-row open time, 375px and dark mode
+  need a signed-in browser.
 
 ## Departures from the design
 
@@ -84,4 +102,9 @@ the code departed from `design.md`.
 - **KD-2: property and view ids are stored as UUIDs** and shown as `prop_…`
   and `view_…`, like every other id; option ids live in the config as
   `opt_…`.
+- **KD-5: the table scrolls inside its own box** (the window's height less
+  the page header) rather than with the page, so the virtual window knows
+  its viewport.
+- **KD-5: "New database" sits in a sidebar page's ⋯ menu**, beside the
+  existing + that makes a page, rather than turning the + into a menu.
 - **KD-1: migration 360**, the next free number in tens.
