@@ -11,6 +11,9 @@ spec:
     - default/keeper/web-console-next-tests
     - default/keeper/sdk
     - tasks/KR-5.TaskContract.yaml
+    - pnpm-lock.yaml
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-release/**
   doneWhen:
     - Notion file and folder names map to pages by their 32-hex ids; nested Part zips one level deep are read
     - CSV columns become number, date, checkbox, select, multi_select or text properties by inference, tested on a committed fixture

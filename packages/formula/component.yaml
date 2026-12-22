@@ -1,0 +1,35 @@
+apiVersion: sourceplane.io/v1
+kind: Component
+metadata:
+  name: formula
+  description: Keeper's sandboxed formula language — parse, check and evaluate, the same build in pages-worker and in the app
+spec:
+  type: turbo-package
+  lifecycle: production
+  owner: platform
+  docs:
+    overview: docs/overview.md
+    pages:
+      - { path: docs/architecture.md, role: architecture, title: Architecture }
+      - { path: docs/runbook.md, role: runbook, title: Runbook }
+  domain: starter-shared
+  subscribe:
+    environments:
+      - name: dev
+        # `verify`, not `quick-check`: verify runs preBuildCommand (the vitest
+        # suite), then build and typecheck, so the suite gates every PR.
+        profile: verify
+      - name: stage
+        profile: quick-check
+      - name: prod
+        profile: quick-check
+  parameters:
+    nodeVersion: "22"
+    pnpmVersion: "10.12.1"
+    buildCommand: pnpm exec turbo run build --filter=./
+    typecheckCommand: pnpm exec turbo run typecheck --filter=./
+    preBuildCommand: pnpm exec turbo run test --filter=./
+  labels:
+    team: platform
+    layer: shared
+    surface: databases

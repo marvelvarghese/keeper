@@ -19,12 +19,25 @@ export const PROPERTY_TYPES = [
   "created_time",
   "created_by",
   "last_edited_time",
+  // keeper-databases-plus (KA): need a config to exist.
+  "relation",
+  "rollup",
+  "formula",
 ] as const;
 
 export type PropertyType = (typeof PROPERTY_TYPES)[number];
 
 /** Types whose value is computed from the row page, never written. */
 export const COMPUTED_PROPERTY_TYPES: ReadonlySet<PropertyType> = new Set(["created_time", "created_by", "last_edited_time"]);
+
+/** KA: types whose value the server computes from other properties, never written. */
+export const DERIVED_PROPERTY_TYPES: ReadonlySet<PropertyType> = new Set(["rollup", "formula"]);
+
+/** KA: types that cannot be made without a config naming what they read. */
+export const CONFIGURED_PROPERTY_TYPES: ReadonlySet<PropertyType> = new Set(["relation", "rollup", "formula"]);
+
+/** KA-2: a relation's links per row and side, and per request. */
+export const RELATION_LIMITS = { linksPerRow: 1000, perRequest: 100, shownPerCell: 25 } as const;
 
 export const VIEW_TYPES = ["table", "board", "list", "calendar"] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
@@ -53,6 +66,24 @@ export interface PropertyConfig {
   numberFormat?: "number" | "percent" | "currency";
   /** date: how to show it. */
   dateFormat?: "relative" | "short" | "long" | "iso";
+  /** relation: the database linked to, `pg_…`. */
+  targetDatabaseId?: string;
+  /** relation: the property on the other side, `prop_…`, or null for one-way. */
+  reversePropertyId?: string | null;
+  /** relation: forward owns the links; reverse reads them from the other end. */
+  side?: "forward" | "reverse";
+  /** relation: how many rows one row may link to (the forward side). */
+  limit?: "one" | "many";
+}
+
+/** KA-2: `POST …/properties` with type relation takes this config. */
+export interface CreateRelationConfig {
+  targetDatabaseId: string;
+  /** Also show the relation on the target database. Not for a self-relation. */
+  twoWay?: boolean;
+  /** The name of the property on the target database; defaults to this database's title. */
+  reverseName?: string;
+  limit?: "one" | "many";
 }
 
 export interface PublicProperty {
@@ -132,8 +163,41 @@ export interface PublicRow {
   createdBy: string;
   updatedAt: string;
   position: string;
-  /** `prop_…` → its value; computed types are filled in; absent means empty. */
+  /** `prop_…` → its value; computed types are filled in; absent means empty. A relation's value is the linked rows the caller can read, up to 25. */
   values: Record<string, PropertyValue>;
+  /** KA-2: per relation property, how many links the row has and how many of those shown are hidden from the caller. */
+  relations?: Record<string, RelationSummary>;
+}
+
+export interface RelationSummary {
+  /** Every link of the row, trashed targets included. */
+  total: number;
+  /** Of the first 25, the ones the caller cannot read (left out of the value). */
+  hidden: number;
+}
+
+/** KA-2: a linked row as cells and the relations route show it. */
+export interface RelatedRow {
+  id: string;
+  title: string;
+  icon: string | null;
+}
+
+/** `GET …/pages/{row}/relations/{prop}` */
+export interface RelationRowsResponse {
+  rows: RelatedRow[];
+  /** Linked rows on this page that the caller cannot read. */
+  hidden: number;
+  nextCursor: string | null;
+}
+
+/** `PUT …/pages/{row}/relations/{prop}` replaces; `POST` adds and removes. */
+export interface ReplaceRelationRequest {
+  targetRowIds: string[];
+}
+export interface ChangeRelationRequest {
+  add?: string[];
+  remove?: string[];
 }
 
 export interface PublicDatabase {
@@ -162,6 +226,8 @@ export interface QueryDatabaseResponse {
   rows: PublicRow[];
   nextCursor: string | null;
   total?: number;
+  /** KA-2: titles of the linked rows in the rows' relation values. */
+  related?: Record<string, RelatedRow>;
 }
 
 /** One of the caller's open tasks, for Home (`GET …/my-tasks`, KD-11). */
@@ -188,4 +254,8 @@ export const DATABASE_ERROR_CODES = {
   PROPERTY_TYPE_MISMATCH: "property_type_mismatch",
   /** 422 — a filter or sort the query cannot run. `details.path` points into it. */
   INVALID_FILTER: "invalid_filter",
+  /** 422 — KA-2: a linked row that is not a row of the relation's other database. `details.ids`. */
+  RELATION_TARGET_MISMATCH: "relation_target_mismatch",
+  /** 422 — KA-3: a formula that does not parse or check. `details.at` is the character offset. */
+  FORMULA_INVALID: "formula_invalid",
 } as const;
