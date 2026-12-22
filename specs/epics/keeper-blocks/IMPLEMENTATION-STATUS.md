@@ -57,6 +57,7 @@ the code departed from `design.md`.
 - Shipped in two deploys: this one with "Two columns", "Three columns" and
   "Table of contents" off (`COLUMNS_AND_CONTENTS_IN_SLASH_MENU`).
 
+- **Second deploy:** "Two columns", "Three columns" and "Table of contents" turned on once #138 was live on stage and prod.
 ## KB-3 — as built
 
 - `equation` (block, props `{ latex }`, content `none`) and `inlineEquation`
