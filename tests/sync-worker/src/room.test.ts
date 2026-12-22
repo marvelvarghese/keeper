@@ -234,6 +234,28 @@ describe("PageRoom: re-checking access (KS-5)", () => {
     expect(ada.text()).toBe("stored ");
   });
 
+  test("an edit right after joining is saved two seconds later, not at the five-minute re-check (review)", async () => {
+    const world = createWorld();
+    const ada = new Client(world, ADA);
+    await ada.join();
+    ada.type("soon");
+    await ada.pump();
+    expect(world.state.storage.alarm).toBe(world.time.now + FLUSH_DELAY_MS);
+    await runAlarm(world);
+    expect(world.pages.text()).toBe("stored soon");
+    // Then the re-check is what is left.
+    expect(world.state.storage.alarm).toBe(world.state.storage.data.get("recheck-at"));
+  });
+
+  test("a person closed by a re-check leaves no record behind (review)", async () => {
+    const world = createWorld();
+    const ben = new Client(world, BEN);
+    await ben.join();
+    world.pages.forbidden.add(BEN);
+    await world.room.fetch(new Request("https://room/recheck", { method: "POST" }));
+    expect([...world.state.storage.data.keys()].some((k) => k.startsWith("actor:") && k.includes(BEN))).toBe(false);
+  });
+
   test("sockets are re-checked every five minutes while anyone is in the room", async () => {
     const world = createWorld();
     const ada = new Client(world, ADA);

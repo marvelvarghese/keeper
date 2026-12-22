@@ -146,6 +146,24 @@ the code departed from `design.md`.
   write at edit, and none outside its root page's tree or under a root in
   the trash. The member's own access stays the ceiling (tested in the rule
   table).
+- **Independent review (required before merge):**
+  - **High: edits waited up to five minutes to save.** Joining set the
+    re-check alarm, and a save only armed its own two-second alarm when none
+    was set. Saves now keep the sooner of the two (tested without clearing
+    the alarm by hand).
+  - **High: nothing calls the room re-check yet.** No route writes a grant
+    in KS-5; KS-7's grant, restriction and guest routes call it for the
+    page and the pages under it.
+  - **Medium: the MCP hidden-page test proved too little.** It now checks
+    that each tool asked pages-worker about the hidden page, was refused,
+    said not found, and wrote nothing after.
+  - **Low, also done:** the re-check asks four people at a time, and a
+    person it closes leaves no record behind.
+  - **Accepted and noted:**
+    - edits typed in the two seconds before losing edit access are refused
+      as that person, and that refusal closes their socket;
+    - a write connection is capped at edit, so it cannot move a page across
+      a restriction or restore one out of it.
 - `tests/mcp-worker` calls every tool that names a page, database or row
   on one outside access and gets not found. Each tool that names none is
   listed with why, and the test fails if a new tool is in neither list.

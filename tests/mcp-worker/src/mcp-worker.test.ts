@@ -1030,17 +1030,22 @@ describe("@saas/mcp-worker", () => {
             ? new Response(JSON.stringify({ error: { code: "not_found", message: "Not found" } }), { status: 404, headers: { "content-type": "application/json" } })
             : null,
       });
+      const names = (c: { url: string; body?: unknown }) => c.url.includes(HIDDEN) || JSON.stringify(c.body ?? null).includes(HIDDEN);
       let i = 0;
       for (const [name, args] of Object.entries(calls)) {
+        const before = pagesCalls.length;
         const res = await mcpRpc(env, "kpa_write_valid_token", "tools/call", { name, arguments: { ...args, idempotencyKey: `hidden-${i++}` } });
         const result = res.json.result as { isError?: boolean; content?: Array<{ text: string }> } | undefined;
         const text = (result?.content ?? []).map((c) => c.text).join("\n");
-        expect([name, Boolean(res.json.error) || result?.isError === true]).toEqual([name, true]);
-        expect([name, /not found|not a database row/i.test(text) || Boolean(res.json.error)]).toEqual([name, true]);
+        // (review) The tool asked pages-worker about the hidden page, was refused, and said so.
+        expect([name, pagesCalls.slice(before).some(names)]).toEqual([name, true]);
+        expect([name, res.json.error ?? null, result?.isError === true]).toEqual([name, null, true]);
+        expect([name, /not found/i.test(text)]).toEqual([name, true]);
+        // Nothing was written after the refusal.
+        const after = pagesCalls.slice(before);
+        const firstRefused = after.findIndex(names);
+        expect([name, after.slice(firstRefused + 1).filter((c) => c.method !== "GET" && !c.url.includes("/internal/")).length]).toEqual([name, 0]);
       }
-      const writes = pagesCalls.filter((c) => c.method !== "GET" && c.url.includes(HIDDEN) && !c.url.endsWith("/query"));
-      // Calls reached pages-worker and were refused there; none succeeded.
-      expect(writes.every((c) => c.url.includes(HIDDEN))).toBe(true);
     });
   });
 
