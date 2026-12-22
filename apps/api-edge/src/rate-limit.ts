@@ -73,7 +73,8 @@ export type RouteFamily =
   | "mcp_ip"
   | "oauth"
   // KA-7: the public form routes, no session: per client IP, and per form.
-  | "public_forms";
+  | "public_forms"
+  | "public_page";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -255,6 +256,13 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   oauth: {
     identity: { limit: 30, windowSec: 60 },
     org: { limit: 300, windowSec: 60 },
+  },
+  // `GET /v1/public/pages/{slug}[/{pageId}]` (KS-9): published pages, read by
+  // anyone. 60 a minute per client IP; the path has no org segment, so only
+  // the IP bucket applies (`org` keeps the table uniform).
+  public_page: {
+    identity: { limit: 60, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
   },
 };
 
@@ -716,7 +724,8 @@ async function deriveIdentityKey(
     routeFamily !== "mcp_ip" &&
     routeFamily !== "oauth" &&
     routeFamily !== "pages_room_socket" &&
-    routeFamily !== "public_forms"
+    routeFamily !== "public_forms" &&
+    routeFamily !== "public_page"
   ) {
     const auth = request.headers.get("authorization");
     if (auth) {

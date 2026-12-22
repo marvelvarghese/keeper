@@ -103,7 +103,7 @@ function principalKind(p: GrantPrincipal): "member" | "guest" | "workspace" {
 }
 
 /** Sharing is a person's act: never an agent connection or an API key. */
-function notAPerson(actor: ActorContext): boolean {
+export function notAPerson(actor: ActorContext): boolean {
   return Boolean(actor.agent) || actor.subjectType !== "user";
 }
 
@@ -193,7 +193,7 @@ export async function recheckRooms(
 }
 
 /** Loads the page as the caller and checks they hold `minimum`; a Response otherwise. */
-async function pageAt(
+export async function pageAt(
   ctx: RouteContext,
   bindings: PageRouteEnv,
   pageId: Uuid,
