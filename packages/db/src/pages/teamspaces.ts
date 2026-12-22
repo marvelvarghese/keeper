@@ -3,7 +3,7 @@
 // may do what is pages-worker's decision. This stores the settings, scoped
 // by organization.
 
-import type { SqlExecutor } from "../d1/executor.js";
+import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executor.js";
 import type { PagesResult } from "./types.js";
 
 type Row = Record<string, unknown>;
@@ -36,11 +36,12 @@ export interface TeamspaceChanges {
 }
 
 export interface TeamspacesRepository {
-  create(input: Omit<Teamspace, "updatedAt" | "archivedAt">): Promise<PagesResult<Teamspace>>;
+  /** `record`: statements (the audit entry) that land in the same batch, or not at all. */
+  create(input: Omit<Teamspace, "updatedAt" | "archivedAt">, record?: readonly SqlStatement[]): Promise<PagesResult<Teamspace>>;
   get(orgId: string, projectId: string): Promise<PagesResult<Teamspace | null>>;
   /** Every teamspace of the workspace in sidebar order, archived ones included. */
   list(orgId: string): Promise<PagesResult<Teamspace[]>>;
-  update(orgId: string, projectId: string, changes: TeamspaceChanges, at: Date): Promise<PagesResult<Teamspace | null>>;
+  update(orgId: string, projectId: string, changes: TeamspaceChanges, at: Date, record?: readonly SqlStatement[]): Promise<PagesResult<Teamspace | null>>;
   /** The teamspace's pages, last edited first. */
   pageIds(orgId: string, projectId: string, limit: number): Promise<PagesResult<string[]>>;
 }
@@ -65,14 +66,15 @@ const internal = (message: string) => ({ ok: false as const, error: { kind: "int
 
 export function createTeamspacesRepository(executor: SqlExecutor): TeamspacesRepository {
   return {
-    async create(input) {
+    async create(input, record = []) {
       try {
         const at = input.createdAt.toISOString();
-        const { rows } = await executor.execute<Row>(
-          `INSERT INTO kp_teamspaces (project_id, org_id, name, icon, access, default_role, position, created_by, created_at, updated_at)
+        const insert: SqlStatement = {
+          text: `INSERT INTO kp_teamspaces (project_id, org_id, name, icon, access, default_role, position, created_by, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING *`,
-          [input.projectId, input.orgId, input.name, input.icon, input.access, input.defaultRole, input.position, input.createdBy, at],
-        );
+          params: [input.projectId, input.orgId, input.name, input.icon, input.access, input.defaultRole, input.position, input.createdBy, at],
+        };
+        const rows = (await executeBatch(executor, [insert, ...record]))[0]!.rows as Row[];
         return rows[0] ? { ok: true, value: map(rows[0]) } : internal("Failed to create the teamspace");
       } catch {
         return internal("Failed to create the teamspace");
@@ -97,7 +99,7 @@ export function createTeamspacesRepository(executor: SqlExecutor): TeamspacesRep
       }
     },
 
-    async update(orgId, projectId, changes, at) {
+    async update(orgId, projectId, changes, at, record = []) {
       const params: unknown[] = [orgId, projectId, at.toISOString()];
       const sets = ["updated_at = $3"];
       const set = (column: string, value: unknown) => {
@@ -111,10 +113,8 @@ export function createTeamspacesRepository(executor: SqlExecutor): TeamspacesRep
       if (changes.position !== undefined) set("position", changes.position);
       if (changes.archivedAt !== undefined) set("archived_at", changes.archivedAt?.toISOString() ?? null);
       try {
-        const { rows } = await executor.execute<Row>(
-          `UPDATE kp_teamspaces SET ${sets.join(", ")} WHERE org_id = $1 AND project_id = $2 RETURNING *`,
-          params,
-        );
+        const update: SqlStatement = { text: `UPDATE kp_teamspaces SET ${sets.join(", ")} WHERE org_id = $1 AND project_id = $2 RETURNING *`, params };
+        const rows = (await executeBatch(executor, [update, ...record]))[0]!.rows as Row[];
         return { ok: true, value: rows[0] ? map(rows[0]) : null };
       } catch {
         return internal("Failed to change the teamspace");

@@ -79,6 +79,16 @@ const MY_TASKS_RE = /^\/v1\/organizations\/([^/]+)\/my-tasks$/;
 import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
 import { handleExportPage } from "./handlers/export.js";
 import { handleCancelImport, handleCreateImport, handleGetImport, handleListImports } from "./handlers/imports.js";
+import {
+  handleArchiveTeamspace,
+  handleCreateTeamspace,
+  handleJoinTeamspace,
+  handleListTeamspaces,
+  handleRecheckTeamspaces,
+  handleUnarchiveTeamspace,
+  handleUpdateTeamspace,
+  INTERNAL_TEAMSPACES_RECHECK_PATH,
+} from "./handlers/teamspaces.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleListTemplates, handleMarkTemplate, handleUnmarkTemplate, handleUseTemplate } from "./handlers/templates.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
@@ -101,6 +111,7 @@ import {
   parseImportJobPublicId,
   parseOrgPublicId,
   parsePagePublicId,
+  parseTeamspacePublicId,
 } from "./ids.js";
 
 // The internal paths ARE the public ones: api-edge authenticates the caller,
@@ -221,7 +232,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -231,6 +242,7 @@ type AgentConnectionHandler = (ctx: RouteContext, connectionId: Uuid) => Promise
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type SyncedHandler = (ctx: RouteContext, syncedId: Uuid) => Promise<Response>;
 type ImportHandler = (ctx: RouteContext, jobId: Uuid) => Promise<Response>;
+type TeamspaceHandler = (ctx: RouteContext, projectId: Uuid) => Promise<Response>;
 
 const PAGES: Partial<Record<Method, CollectionHandler>> = {
   POST: handleCreatePage,
@@ -320,6 +332,14 @@ const IMPORT_CANCEL: Partial<Record<Method, ImportHandler>> = { POST: handleCanc
 const PAGE_TEMPLATE: Partial<Record<Method, PageHandler>> = { PUT: handleMarkTemplate, DELETE: handleUnmarkTemplate };
 const TEMPLATES: Partial<Record<Method, CollectionHandler>> = { GET: handleListTemplates };
 const TEMPLATE_USE: Partial<Record<Method, PageHandler>> = { POST: handleUseTemplate };
+// KT-2: teamspaces.
+const TEAMSPACES: Partial<Record<Method, CollectionHandler>> = { GET: handleListTeamspaces, POST: handleCreateTeamspace };
+const TEAMSPACE: Partial<Record<Method, TeamspaceHandler>> = { PATCH: handleUpdateTeamspace };
+const TEAMSPACE_ACTIONS: Readonly<Record<string, Partial<Record<Method, TeamspaceHandler>>>> = {
+  archive: { POST: handleArchiveTeamspace },
+  unarchive: { POST: handleUnarchiveTeamspace },
+  join: { POST: handleJoinTeamspace },
+};
 const AGENT_CONNECTIONS: Partial<Record<Method, CollectionHandler>> = {
   GET: handleListAgentConnections,
   POST: handleCreateAgentConnection,
@@ -335,6 +355,7 @@ interface Matched {
   file?: { handlers: Partial<Record<Method, FileHandler>>; publicId: string };
   agentConnection?: { handlers: Partial<Record<Method, AgentConnectionHandler>>; publicId: string };
   synced?: { handlers: Partial<Record<Method, SyncedHandler>>; publicId: string };
+  teamspace?: { handlers: Partial<Record<Method, TeamspaceHandler>>; publicId: string };
   importJob?: { handlers: Partial<Record<Method, ImportHandler>>; publicId: string };
 }
 
@@ -440,6 +461,12 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "cancel") return { importJob: { handlers: IMPORT_CANCEL, publicId: first } };
     return null;
   }
+  if (resource === "teamspaces") {
+    if (first === undefined) return { collection: TEAMSPACES };
+    if (third !== undefined) return null;
+    const handlers = second === undefined ? TEAMSPACE : Object.hasOwn(TEAMSPACE_ACTIONS, second) ? TEAMSPACE_ACTIONS[second] : undefined;
+    return handlers ? { teamspace: { handlers, publicId: first } } : null;
+  }
   if (resource === "templates") {
     if (first === undefined) return { collection: TEMPLATES };
     if (second === "use" && third === undefined) return { page: { handlers: TEMPLATE_USE, publicId: first } };
@@ -492,6 +519,12 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       if (!isInternalMcpRequest(request, url)) return notFound(requestId, url.pathname);
       if (request.method !== "POST") return methodNotAllowed(requestId);
       return await handleResolveAgentToken(request, env, requestId);
+    }
+
+    // KT-2: a teamspace's people changed (membership-worker).
+    if (url.pathname === INTERNAL_TEAMSPACES_RECHECK_PATH) {
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return await handleRecheckTeamspaces(request, env, requestId, execution);
     }
 
     const inboxMatch = url.pathname.match(INBOX_RE);
@@ -572,6 +605,19 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       const jobId = parseImportJobPublicId(publicId);
       if (!jobId) return pageNotFound(requestId);
       return await handler({ request, env, requestId, actor, orgId, execution }, jobId);
+    }
+
+    if (matched.teamspace) {
+      const { handlers, publicId } = matched.teamspace;
+      const handler = handlers[method];
+      if (!handler) return methodNotAllowed(requestId);
+      const baseActor = resolveActor(request);
+      if (!baseActor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      const actor = await attachAgentContext(request, env, orgId, baseActor, resource, requestId);
+      if (actor instanceof Response) return actor;
+      const projectId = parseTeamspacePublicId(publicId);
+      if (!projectId) return errorResponse("not_found", "Not found", 404, requestId);
+      return await handler({ request, env, requestId, actor, orgId, execution }, projectId);
     }
 
     if (matched.agentConnection) {

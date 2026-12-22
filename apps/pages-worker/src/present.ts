@@ -20,7 +20,7 @@ import type {
   PageFile,
   Recent,
 } from "@saas/db/pages";
-import { agentConnectionPublicId, filePublicId, orgPublicId, pagePublicId } from "./ids.js";
+import { agentConnectionPublicId, filePublicId, orgPublicId, pagePublicId, teamspacePublicId } from "./ids.js";
 
 // Rows hold UUIDs; the wire carries `pg_<hex>` / `org_<hex>`.
 
@@ -43,6 +43,7 @@ export function toPublicPage(page: Page, confinedRootId?: string | null): Public
     trashedAt: page.trashedAt ? page.trashedAt.toISOString() : null,
     trashedRoot: page.trashedRoot ? pagePublicId(page.trashedRoot) : null,
     hasChildren: page.hasChildren,
+    teamspaceId: page.teamspaceId ? teamspacePublicId(page.teamspaceId) : null,
   };
 }
 

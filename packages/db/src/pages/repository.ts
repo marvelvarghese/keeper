@@ -348,19 +348,18 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       let sql = `SELECT position FROM kp_pages WHERE org_id = $1 AND parent_id IS $2`;
       const params: unknown[] = [orgId, parentId];
       // KT-2: the top level is one list per section.
-      const section = parentId === null;
+      if (parentId === null) {
+        params.push(teamspaceId ?? null);
+        sql += ` AND teamspace_id IS $${params.length}`;
+      }
       if (comparison === "next") {
-        sql += ` AND position > $3 ORDER BY position ASC LIMIT 1`;
         params.push(position);
+        sql += ` AND position > $${params.length} ORDER BY position ASC LIMIT 1`;
       } else if (comparison === "previous") {
-        sql += ` AND position < $3 ORDER BY position DESC LIMIT 1`;
         params.push(position);
+        sql += ` AND position < $${params.length} ORDER BY position DESC LIMIT 1`;
       } else {
         sql += ` ORDER BY position DESC LIMIT 1`;
-      }
-      if (section) {
-        params.push(teamspaceId ?? null);
-        sql = sql.replace("parent_id IS $2", `parent_id IS $2 AND teamspace_id IS $${params.length}`);
       }
       const result = await executor.execute<Row>(sql, params);
       return { ok: true, value: (result.rows[0]?.position as string | undefined) ?? null };

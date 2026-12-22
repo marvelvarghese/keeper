@@ -65,7 +65,7 @@ export function roomBroadcast(ctx: RouteContext): ((change: Uint8Array) => void)
  * people who lost access. Fire and forget; the room also re-checks every five
  * minutes. `orgPublic` and `pagePublic` are public ids.
  */
-export function roomRecheck(ctx: RouteContext, orgPublic: string, pagePublic: string): void {
+export function roomRecheck(ctx: Pick<RouteContext, "env" | "requestId" | "execution">, orgPublic: string, pagePublic: string): void {
   const sync = ctx.env.SYNC_WORKER;
   if (!sync) return;
   const sent = sync

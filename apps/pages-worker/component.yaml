@@ -27,6 +27,8 @@ spec:
     # advisory: they are runtime calls, not deploy order. A pull request deploys
     # nothing, so nothing on one waits.
     - component: membership-worker
+    # KT-2: a teamspace is a project.
+    - component: projects-worker
     # KC-10: inbox emails go through notifications-worker; addresses from identity-worker.
     - component: notifications-worker
     - component: identity-worker
@@ -130,4 +132,4 @@ spec:
     layer: runtime
     surface: pages
     runtime: cloudflare
-# orun: redeploy KB-6 20261222T223000Z
+# orun: redeploy KT-2 20261223T120000Z

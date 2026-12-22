@@ -52,6 +52,13 @@
         {
           "binding": "NOTIFICATIONS_WORKER",
           "service": "keeper-notifications-worker-stage"
+        },
+        // KT-2: when a teamspace's people change, the live rooms of its pages
+        // check again who may be there. A cycle with pages-worker, which binds
+        // membership-worker (acknowledged in tests/config-worker).
+        {
+          "binding": "PAGES_WORKER",
+          "service": "keeper-pages-worker-stage"
         }
       ]
     },
@@ -81,6 +88,13 @@
         {
           "binding": "NOTIFICATIONS_WORKER",
           "service": "keeper-notifications-worker-prod"
+        },
+        // KT-2: when a teamspace's people change, the live rooms of its pages
+        // check again who may be there. A cycle with pages-worker, which binds
+        // membership-worker (acknowledged in tests/config-worker).
+        {
+          "binding": "PAGES_WORKER",
+          "service": "keeper-pages-worker-prod"
         }
       ]
     }

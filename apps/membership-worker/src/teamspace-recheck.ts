@@ -1,0 +1,23 @@
+import type { Env } from "./env.js";
+
+/**
+ * KT-2: a teamspace's people changed. pages-worker asks the live rooms of its
+ * pages to check again, so whoever lost access is disconnected at once. Best
+ * effort: the change stands without it, every request checks access anyway,
+ * and a room checks again by itself every five minutes.
+ */
+export async function recheckTeamspaces(env: Env, requestId: string, orgId: string, projectIds: readonly string[]): Promise<void> {
+  if (!env.PAGES_WORKER || projectIds.length === 0) return;
+  for (let i = 0; i < projectIds.length; i += 100) {
+    try {
+      const response = await env.PAGES_WORKER.fetch("https://pages.internal/v1/internal/pages/teamspaces/recheck", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-request-id": requestId, "x-internal-caller": "membership-worker" },
+        body: JSON.stringify({ orgId, projectIds: projectIds.slice(i, i + 100) }),
+      });
+      await response.body?.cancel();
+    } catch {
+      return;
+    }
+  }
+}
