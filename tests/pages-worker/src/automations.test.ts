@@ -486,7 +486,7 @@ describe("after the review", () => {
     const members = env.MEMBERSHIP_WORKER!;
     env.MEMBERSHIP_WORKER = { fetch: async (u, i) => (String(i?.body ?? "").includes(VIEWER.subjectId) ? new Response("{}", { status: 503 }) : members.fetch(u, i)) };
     await drain();
-    expect(runs()[0]).toMatchObject({ status: "queued", error: "Notify: Keeper could not check who may open the row" });
+    expect(runs()[0]).toMatchObject({ status: "queued", error: "Keeper could not check access" });
     env.MEMBERSHIP_WORKER = members;
     const identity = env.IDENTITY_WORKER!;
     let asked = 0;

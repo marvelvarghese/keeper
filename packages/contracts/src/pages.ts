@@ -940,9 +940,10 @@ export type AccessLevel = "none" | AccessRole;
 /**
  * Who a grant is for. `serviceId` is an API key's service principal, `sp_…`
  * (KU-2): it takes `view`, `comment` or `edit`, never `full`, and gives the
- * key no more than its workspace role does.
+ * key no more than its workspace role does. `groupId` is a group, `grp_…`
+ * (KT-4): the grant is each of its members', while they are in it.
  */
-export type GrantPrincipal = { userId: string } | { email: string } | { workspace: true } | { serviceId: string };
+export type GrantPrincipal = { userId: string } | { email: string } | { workspace: true } | { serviceId: string } | { groupId: string };
 
 /** One line of a page's access list (design §4): a grant on it or inherited from above. */
 export interface PublicAccessEntry {

@@ -31,7 +31,7 @@ import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page } from "@saas/db/pages";
 import { buildIdempotencyKey, enqueueNotification } from "@saas/notifications-client";
-import { accessTo, atLeast, filterReadable } from "../access.js";
+import { AccessUnavailableError, accessTo, atLeast, filterReadable } from "../access.js";
 import type { ActorContext, PageRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { handleCreateRow, handleUpdateValues } from "../handlers/databases.js";
@@ -395,7 +395,9 @@ async function runOne(meter: Meter, executor: SqlExecutor, repo: AutomationsRepo
       if (again.ok) running.row = again.value;
     }
     await repo.finish(orgId, run.id, "succeeded", null, at());
-  } catch (err) {
+  } catch (thrown) {
+    // Membership or policy gave no answer (KT-4: access throws then).
+    const err = thrown instanceof AccessUnavailableError ? new ActionFailed("Keeper could not check access") : thrown;
     // Whatever stopped it, a place in the old list of actions is no place in the new one.
     if (await repo.stopChanged(orgId, run.id, at())) return;
     // Changed, and yet not by that: another alarm has taken the run over. It is that one's to finish.

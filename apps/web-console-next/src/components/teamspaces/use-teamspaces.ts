@@ -7,7 +7,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CreateTeamspaceRequest, PublicTeamspace, UpdateTeamspaceRequest } from "@saas/contracts/pages";
-import type { PublicTeamspaceMember, TeamspaceRole } from "@saas/contracts/membership";
+import type { ListTeamspaceMembersResponse, TeamspaceRole } from "@saas/contracts/membership";
 import { useToast } from "@/components/ui/toast";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
@@ -35,9 +35,9 @@ export function useAllTeamspaces(orgId: string, enabled = true) {
 
 export function useTeamspaceMembers(orgId: string, teamspaceId: string, enabled = true) {
   const { client } = useSession();
-  return useQuery<PublicTeamspaceMember[], Error>({
+  return useQuery<ListTeamspaceMembersResponse, Error>({
     queryKey: qk.teamspaceMembers(orgId, teamspaceId),
-    queryFn: async () => (await client.memberships.listTeamspaceMembers(orgId, teamspaceId)).members,
+    queryFn: () => client.memberships.listTeamspaceMembers(orgId, teamspaceId),
     enabled,
   });
 }
@@ -70,6 +70,12 @@ export function useTeamspaceActions(orgId: string) {
       join: (id: string) => run(async () => (await client.teamspaces.join(orgId, id)).teamspace, "Couldn't join the teamspace"),
       setMember: (id: string, userId: string, role: TeamspaceRole) =>
         run(() => client.memberships.setTeamspaceMember(orgId, id, userId, { role }), "Couldn't change that person's access"),
+      /** KT-4: a group's role in it, or the group out of it (null). */
+      setGroup: (id: string, groupId: string, role: TeamspaceRole | null) =>
+        run(
+          async () => (role ? await client.groups.setInTeamspace(orgId, id, groupId, { role }) : await client.groups.removeFromTeamspace(orgId, id, groupId)),
+          role ? "Couldn't change that group's access" : "Couldn't remove that group",
+        ),
       /** Remove someone, or leave with your own id. */
       removeMember: (id: string, userId: string, leaving = false) =>
         run(async () => {

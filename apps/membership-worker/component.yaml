@@ -33,6 +33,14 @@ spec:
           when:
             triggerRef: github-pull-request
     - component: billing-worker
+    # KT-4: every access check of every Worker reads what 510_membership_groups
+    # adds, so this Worker must not go live before it.
+    - component: db-migrate
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     - component: cloudflare-d1
       mode: enforced
       modeRules:
@@ -104,4 +112,4 @@ spec:
     surface: membership
     runtime: cloudflare
 # ci: re-trigger deploy (batch A — runner-starvation recovery 20260622T115650Z)
-# orun: redeploy KT-2 20261223T120000Z
+# orun: redeploy KT-4 20261224T090000Z
