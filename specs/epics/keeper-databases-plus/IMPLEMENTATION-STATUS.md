@@ -105,7 +105,7 @@ the code departed from `design.md`.
   a new row, a title change and a row trashed or restored compute right
   after their own write. Past 200 rows the rest are marked stale; every
   query first recomputes up to 500 stale rows (partial index, migration
-  `400_pages_computed_stale`).
+  `410_pages_computed_stale`).
 - Values are stored with their typed copies (number and boolean on
   `sort_num`, text on `sort_text`, a date's start on both, a list as its
   items' text with its length), so filters and sorts are KD's SQL on the

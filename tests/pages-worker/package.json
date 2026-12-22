@@ -24,6 +24,7 @@
     "@saas/contracts": "workspace:*",
     "@saas/db": "workspace:*",
     "@saas/policy-engine": "workspace:*",
+    "fflate": "^0.8.4",
     "yjs": "^13.6.33"
   },
   "jest": {

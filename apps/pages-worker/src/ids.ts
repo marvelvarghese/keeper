@@ -85,3 +85,8 @@ export function parseViewPublicId(publicId: string): Uuid | null {
 export function newOptionId(): string {
   return `opt_${crypto.randomUUID().replace(/-/g, "")}`;
 }
+
+/** KR-4: an import job's public id, `imp_<32 hex>`. */
+export function parseImportJobPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "imp");
+}
