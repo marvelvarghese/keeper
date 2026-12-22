@@ -1,4 +1,7 @@
 import type {
+  FormLinkResponse,
+  FormSubmission,
+  PublicForm,
   AggregateRequest,
   AggregateResponse,
   CheckFormulaResponse,
@@ -169,6 +172,34 @@ export class DatabasesClient {
     opts: RequestOptions = {},
   ): Promise<RelationRowsResponse> {
     return this.transport.request<RelationRowsResponse>({ method: "POST", path: relPath(orgId, rowId, propertyId), body }, opts);
+  }
+
+  /** PUT …/views/:viewId/form-link — the form's public link, made once (KA-7). */
+  formLink(orgId: string, databaseId: string, viewId: string, opts: RequestOptions = {}): Promise<FormLinkResponse> {
+    return this.transport.request<FormLinkResponse>({ method: "PUT", path: `${dbPath(orgId, databaseId)}/views/${encodeURIComponent(viewId)}/form-link` }, opts);
+  }
+
+  /** DELETE …/views/:viewId/form-link — revokes it: the link answers 410 from then on. */
+  revokeFormLink(orgId: string, databaseId: string, viewId: string, opts: RequestOptions = {}): Promise<{ revoked: boolean }> {
+    return this.transport.request<{ revoked: boolean }>({ method: "DELETE", path: `${dbPath(orgId, databaseId)}/views/${encodeURIComponent(viewId)}/form-link` }, opts);
+  }
+
+  /** POST …/views/:viewId/submissions — a member answers a form; the row is theirs. */
+  submitForm(orgId: string, databaseId: string, viewId: string, body: FormSubmission, opts: RequestOptions = {}): Promise<{ submitted: true; id: string }> {
+    return this.transport.request<{ submitted: true; id: string }>(
+      { method: "POST", path: `${dbPath(orgId, databaseId)}/views/${encodeURIComponent(viewId)}/submissions`, body },
+      opts,
+    );
+  }
+
+  /** GET /v1/public/forms/:slug — a public form, with no session. */
+  publicForm(slug: string, opts: RequestOptions = {}): Promise<PublicForm> {
+    return this.transport.request<PublicForm>({ method: "GET", path: `/v1/public/forms/${encodeURIComponent(slug)}` }, opts);
+  }
+
+  /** POST /v1/public/forms/:slug/submissions — answers a public form; nothing about the row comes back. */
+  submitPublicForm(slug: string, body: FormSubmission, opts: RequestOptions = {}): Promise<{ submitted: true }> {
+    return this.transport.request<{ submitted: true }>({ method: "POST", path: `/v1/public/forms/${encodeURIComponent(slug)}/submissions`, body }, opts);
   }
 
   /** POST …/databases/:id/aggregate — rows grouped by a property and counted or summed on the server (KA-4). */

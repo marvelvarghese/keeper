@@ -59,6 +59,7 @@ import {
 import { keyAfter, keyBetween } from "../positions.js";
 import { compileQuery, decodeCursor, encodeCursor, fingerprint, InvalidFilter, type Compiled, type QueryProperty } from "../databases/query.js";
 import { toPublicPage } from "../present.js";
+import { normalizeFormConfig } from "./forms.js";
 import { cycleResponse, type Dep, depsStatements, findCycle, prepareFormula, prepareRollup, renameInSource } from "./computed.js";
 import { clearStale, recomputeAfter, recomputeStatements, staleDatabaseStatements, type Group, type Overlay } from "../databases/compute.js";
 import {
@@ -203,8 +204,13 @@ export function normalizeConfig(type: PropertyType, raw: unknown, previous: Prop
   return out;
 }
 
+/** Property public id → type, for a form's questions. */
+function typesOf(properties: readonly DbProperty[]): Map<string, PropertyType> {
+  return new Map(properties.map((p) => [propertyPublicId(p.id), p.type]));
+}
+
 /** A view's config, with property ids checked against the database's. */
-function normalizeViewConfig(raw: unknown, properties: Set<string>): ViewConfig | null {
+function normalizeViewConfig(raw: unknown, properties: Set<string>, types: ReadonlyMap<string, PropertyType> = new Map()): ViewConfig | null {
   if (raw === undefined) return {};
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
   const c = raw as Record<string, unknown>;
@@ -242,6 +248,12 @@ function normalizeViewConfig(raw: unknown, properties: Set<string>): ViewConfig 
   };
   if (!oneOf("zoom", ["week", "month", "quarter", "year"]) || !oneOf("cardPreview", ["cover", "content", "none"]) || !oneOf("cardSize", ["small", "medium", "large"])) {
     return null;
+  }
+  // KA-7: a form's questions, checked against the properties' types.
+  if (c.form !== undefined) {
+    const form = normalizeFormConfig(c.form, types);
+    if (!form) return null;
+    out.form = form;
   }
   // KA-6: a chart's kind, group, value and order.
   const chartKeys = [
@@ -741,7 +753,7 @@ export async function handleCreateView(ctx: RouteContext, databaseId: Uuid): Pro
     const [properties, views] = await Promise.all([dbs.listProperties(ctx.orgId, databaseId), dbs.listViews(ctx.orgId, databaseId)]);
     if (!properties.ok || !views.ok) return unavailable(ctx.requestId);
     if (views.value.length >= VIEWS_MAX) return validationError(ctx.requestId, { name: [`A database holds at most ${VIEWS_MAX} views`] });
-    const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))));
+    const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))), typesOf(properties.value));
     if (!config) return validationError(ctx.requestId, { config: ["Is not a view config for this database"] });
     const created = await dbs.insertView(
       ctx.orgId,
@@ -771,7 +783,7 @@ export async function handleUpdateView(ctx: RouteContext, databaseId: Uuid, view
     if (body.config !== undefined) {
       const properties = await dbs.listProperties(ctx.orgId, databaseId);
       if (!properties.ok) return unavailable(ctx.requestId);
-      const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))));
+      const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))), typesOf(properties.value));
       if (!config) fields.config = ["Is not a view config for this database"];
       else change.config = config;
     }
@@ -782,6 +794,15 @@ export async function handleUpdateView(ctx: RouteContext, databaseId: Uuid, view
     if (Object.keys(fields).length > 0) return validationError(ctx.requestId, fields);
     const updated = await dbs.updateView(ctx.orgId, databaseId, viewId, change, new Date());
     if (!updated.ok) return updated.error.kind === "not_found" ? pageNotFound(ctx.requestId) : unavailable(ctx.requestId);
+    // KA-7 review: a form no longer public loses its link for good; making it
+    // public again makes a new one, so a leaked address never comes back.
+    if (updated.value.type === "form" && updated.value.config.form?.access !== "public") {
+      try {
+        await executor.execute(`UPDATE kp_form_links SET revoked_at = $3 WHERE org_id = $1 AND view_id = $2 AND revoked_at IS NULL`, [ctx.orgId, viewId, new Date().toISOString()]);
+      } catch {
+        return unavailable(ctx.requestId);
+      }
+    }
     return successResponse({ view: toPublicView(updated.value) }, ctx.requestId);
   });
 }

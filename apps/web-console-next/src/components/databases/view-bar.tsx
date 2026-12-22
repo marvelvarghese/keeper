@@ -5,6 +5,7 @@
 // A filter or sort that is on shows as a pill under the bar; a pill opens
 // its editor. Every change saves the view for everyone.
 
+import { defaultForm } from "@/lib/database-forms";
 import * as React from "react";
 import {
   ArrowDown,
@@ -24,6 +25,7 @@ import {
   LayoutGrid,
   GanttChart,
   BarChart3,
+  ClipboardList,
   Rows3,
   Table2,
   Trash2,
@@ -81,7 +83,7 @@ import { TYPE_ICONS } from "./table-view";
 import type { useDatabaseActions } from "./use-database";
 
 /** The view types the + offers. */
-export const OFFERED_VIEW_TYPES: ViewType[] = ["table", "board", "list", "calendar", "timeline", "gallery", "chart"];
+export const OFFERED_VIEW_TYPES: ViewType[] = ["table", "board", "list", "calendar", "timeline", "gallery", "chart", "form"];
 
 export interface ViewBarProps {
   database: PublicDatabase;
@@ -103,6 +105,7 @@ export const VIEW_ICONS: Record<ViewType, typeof Table2> = {
   timeline: GanttChart,
   gallery: LayoutGrid,
   chart: BarChart3,
+  form: ClipboardList,
 };
 
 const iconButton =
@@ -565,7 +568,12 @@ function AddView({ database, onSelect, actions, offeredTypes = OFFERED_VIEW_TYPE
   const add = async (type: ViewType) => {
     const group = type === "board" ? groupProperty(database.properties, { config: {} } as PublicView) : undefined;
     const date = type === "calendar" ? dateProperty(database.properties, { config: {} } as PublicView) : undefined;
-    const config: ViewConfig = { ...(group ? { groupBy: group.id } : {}), ...(date ? { dateProperty: date.id } : {}) };
+    const config: ViewConfig = {
+      ...(group ? { groupBy: group.id } : {}),
+      ...(date ? { dateProperty: date.id } : {}),
+      // KA-7: a form starts asking the name and the first properties.
+      ...(type === "form" ? { form: defaultForm(database) } : {}),
+    };
     const made = await actions
       .addView.mutateAsync({ name: freshViewName(database.views, type), type, config })
       .catch(() => null);
