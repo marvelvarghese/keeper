@@ -287,6 +287,8 @@ export const MEETING_ERROR_CODES = {
   UNKNOWN_TEMPLATE: "unknown_template",
   /** 422 — the workspace already has `MEETING_TEMPLATES_MAX_PER_WORKSPACE` templates. */
   TEMPLATE_LIMIT_REACHED: "template_limit_reached",
+  /** 502 — the model failed or refused a question across meetings (`details.reason` says why). */
+  ASK_FAILED: "ask_failed",
 } as const;
 
 export type MeetingErrorCode = (typeof MEETING_ERROR_CODES)[keyof typeof MEETING_ERROR_CODES];
@@ -544,4 +546,31 @@ export interface DayResponse {
   } | null;
   /** Yesterday's recorded meetings: their summary when they have notes. */
   yesterday: Array<{ meetingId: string; pageId: string; title: string; summary: string | null; hasNotes: boolean }>;
+}
+
+// ── Ask your meetings (KG-17) ────────────────────────────────
+
+export const MEETING_QUESTION_MAX_LENGTH = 500;
+
+/** `POST …/meeting-questions`: a question across the meetings the member can open. */
+export interface AskMeetingsRequest {
+  question: string;
+  /** YYYY-MM-DD, the member's own day, so "last week" means theirs. */
+  day?: string;
+}
+
+/** A meeting an answer cites; `[n]` in the answer. */
+export interface MeetingAnswerSource {
+  n: number;
+  meetingId: string;
+  pageId: string;
+  title: string;
+  /** YYYY-MM-DD (UTC). */
+  date: string;
+}
+
+export interface AskMeetingsResponse {
+  /** Plain text with `[n]` after what comes from `sources[n - 1]`; null when the member has no meeting to answer from. */
+  answer: string | null;
+  sources: MeetingAnswerSource[];
 }

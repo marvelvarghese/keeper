@@ -417,5 +417,14 @@ export const manifest: MigrationManifest = {
       description:
         "Templates: one row per page marked as a template (kp_page_templates), copied with its sub-pages and databases when used (keeper-release KR-7)",
     },
+    {
+      id: "470_meetings_search",
+      context: "meetings",
+      path: "470_meetings_search/up.sql",
+      checksum:
+        "de56cb8c373758b10211975f194318783aec3eda6b39c314f0a91d4ea9ee94ef",
+      description:
+        "Full-text search over finished meetings' transcripts (kg_search_docs, kg_search_fts), for questions across meetings (keeper-meetings KG-17)",
+    },
   ],
 };

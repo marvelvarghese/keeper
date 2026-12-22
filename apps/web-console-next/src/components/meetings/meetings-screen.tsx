@@ -23,6 +23,7 @@ import {
   weekLabel,
   type WeekItem, shownSelection, foldLanes, type MoreChip } from "@/lib/meetings-week";
 import { pagePath } from "@/lib/routes";
+import { AskMeetings } from "./ask-meetings";
 import { useConnectCalendar, useTakeNotes } from "./use-calendar";
 import { useCreateMeeting } from "./use-meetings";
 import { useWeekEvents, useWeekMeetings } from "./use-meetings-week";
@@ -125,6 +126,8 @@ export function MeetingsScreen() {
           </Button>
         </div>
       </header>
+
+      <AskMeetings orgId={orgId} slug={workspace.slug} />
 
       <div className="mt-4 flex flex-wrap items-center gap-2 empty:hidden">
         {!accounts.isLoading && !active && available.includes("google") ? (

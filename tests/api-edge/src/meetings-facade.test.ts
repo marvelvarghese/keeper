@@ -183,6 +183,8 @@ describe("isMeetingsRoute", () => {
     `${BASE}/todos`,
     // KG-28
     `${BASE}/day`,
+    // KG-17
+    `${BASE}/meeting-questions`,
     `${BASE}/todos/todo_0123456789abcdef0123456789abcdef`,
   ])("matches %s", (path) => {
     expect(isMeetingsRoute(path)).toBe(true);
@@ -209,6 +211,7 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meeting-prefs/other/x`,
     `${BASE}/todos/x/y`,
     `${BASE}/day/x`,
+    `${BASE}/meeting-questions/x`,
     `${BASE}/meeting-templatesx`,
     `/v1/meeting-templates`,
     `/v1/meetings`,
@@ -814,6 +817,22 @@ describe("meetings Enhance at the edge", () => {
   it("counts POST …/enhance in meetings_enhance, and the runs list in meetings", () => {
     expect(meetingsRouteFamily(ENHANCE_PATH, "POST")).toBe("meetings_enhance");
     expect(meetingsRouteFamily(`${BASE}/meetings/${MEETING}/enhance-runs`, "GET")).toBe("meetings");
+  });
+
+  it("counts a question across meetings with Enhance, and never stores or replays its answer (KG-17)", async () => {
+    const path = `${BASE}/meeting-questions`;
+    expect(meetingsRouteFamily(path, "POST")).toBe("meetings_enhance");
+    const kv = createFakeKv();
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({ answer: "secret", sources: [] }));
+    const env: Env = { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" };
+    for (let i = 0; i < 2; i++) {
+      const res = await handleMeetingsRoute(makeRequest("POST", path, { body: "{}", headers: { "idempotency-key": "same-key" } }), env, "r", path);
+      expect(res.status).toBe(200);
+    }
+    expect(calls).toHaveLength(2);
+    expect([...kv.store.keys()].filter((k) => k.startsWith("idem:"))).toEqual([]);
+    expect((await handleMeetingsRoute(makeRequest("GET", path), env, "r", path)).status).toBe(405);
   });
 
   it("the meetings_enhance family is 10 a minute per token and 100 per organization", () => {

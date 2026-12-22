@@ -37,6 +37,8 @@ const ORG_MEETING_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs$`);
 const ORG_MEETING_EVENT_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs\\/events\\/[^/]+$`);
 // KG-28: the member's day on Home.
 const ORG_DAY_RE = new RegExp(`^${ORG}\\/day$`);
+// KG-17: a question across the meetings the member can open.
+const ORG_MEETING_QUESTIONS_RE = new RegExp(`^${ORG}\\/meeting-questions$`);
 // KG-27: the member's own to-dos.
 const ORG_TODOS_RE = new RegExp(`^${ORG}\\/todos$`);
 const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
@@ -64,6 +66,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_PREFS_RE, methods: new Set(["GET", "PATCH"]) },
   { pattern: ORG_TODOS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_DAY_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_MEETING_QUESTIONS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_TODO_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_EVENT_PREFS_RE, methods: new Set(["PUT"]) },
 ];
@@ -86,6 +89,11 @@ export function isMeetingEnhance(pathname: string, method: string): boolean {
   return method === "POST" && ORG_MEETING_ENHANCE_RE.test(pathname);
 }
 
+/** A question across meetings (KG-17): one LLM call each, counted with Enhance's. */
+export function isMeetingQuestion(pathname: string, method: string): boolean {
+  return method === "POST" && ORG_MEETING_QUESTIONS_RE.test(pathname);
+}
+
 /** The live socket's upgrade: `GET …/meetings/{id}/live` (KG-6). */
 export function isMeetingLive(pathname: string, method: string): boolean {
   return method === "GET" && ORG_MEETING_LIVE_RE.test(pathname);
@@ -95,7 +103,7 @@ export function isMeetingLive(pathname: string, method: string): boolean {
 export function meetingsRouteFamily(pathname: string, method: string): RouteFamily {
   if (isMeetingLive(pathname, method)) return "meetings_live";
   if (isMeetingAudioUpload(pathname, method)) return "meetings_audio";
-  if (isMeetingEnhance(pathname, method)) return "meetings_enhance";
+  if (isMeetingEnhance(pathname, method) || isMeetingQuestion(pathname, method)) return "meetings_enhance";
   return "meetings";
 }
 
@@ -169,5 +177,7 @@ export async function handleMeetingsRoute(
     } catch {
       return errorResponse("internal_error", "Meetings service unavailable", 503, requestId);
     }
-  });
+    // An answer is written from what this member may open now: it is never
+    // stored, nor replayed to whoever sends the same key.
+  }, isMeetingQuestion(pathname, request.method) ? { idempotency: "off" } : {});
 }

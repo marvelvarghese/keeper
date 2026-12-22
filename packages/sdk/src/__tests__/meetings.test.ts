@@ -48,6 +48,16 @@ describe("client.meetings", () => {
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer sps_ses_test");
   });
 
+  it("asks a question across meetings (KG-17)", async () => {
+    const answer = { answer: "Friday [1].", sources: [{ n: 1, meetingId: "mtg_1", pageId: "pg_1", title: "Sync", date: "2026-12-16" }] };
+    const fetchImpl = mockFetch(200, answer);
+    expect(await client(fetchImpl).meetings.ask("org_1", { question: "When?", day: "2026-12-23" })).toEqual(answer);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe("https://api.example.com/v1/organizations/org_1/meeting-questions");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ question: "When?", day: "2026-12-23" });
+  });
+
   it("sends a client id and the page to attach (KG-10)", async () => {
     const fetchImpl = mockFetch(200, { meeting });
     const id = "mtg_0123456789ab4def8123456789abcdef";

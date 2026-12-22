@@ -105,7 +105,7 @@ async function inspectPrior(run: EnhanceRun, blocks: readonly MarkdownBlock[]): 
   return { run, present, edited: changed || partlyRemoved };
 }
 
-async function readTranscript(repo: MeetingsRepository, orgId: Uuid, meetingId: Uuid): Promise<TranscriptLine[] | null> {
+export async function readTranscript(repo: MeetingsRepository, orgId: Uuid, meetingId: Uuid): Promise<TranscriptLine[] | null> {
   const lines: TranscriptLine[] = [];
   let afterSeq: number | null = null;
   for (;;) {
