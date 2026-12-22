@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::mix::{mix, mix_two, SourceBuffer};
+use crate::mix::{mix, SourceBuffer};
 use crate::{AudioError, SAMPLE_RATE};
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -97,9 +97,6 @@ pub struct CaptureReport {
 pub trait FrameSink: Send + 'static {
     /// 16 kHz mono samples, −1…1, in order, with no gaps.
     fn frames(&mut self, samples: &[f32]);
-    /// KV-2: the microphone's and the call's own samples for the block the
-    /// next `frames` brings, mixed. Only when both are being recorded.
-    fn sources(&mut self, _mic: &[f32], _call: &[f32]) {}
     /// The capture stopped; no more frames follow.
     fn end(&mut self);
 }
@@ -245,7 +242,6 @@ impl Capture for MixedCapture {
         if self.running.is_some() {
             return Err(AudioError::Busy);
         }
-        // The call's first, then the microphone's.
         let mut buffers: Vec<Arc<SourceBuffer>> = Vec::new();
         let mut sources = Vec::new();
         let mut report = CaptureReport { mic: false, system: false, mic_error: None, system_unavailable: None };
@@ -286,22 +282,12 @@ impl Capture for MixedCapture {
             return Err(AudioError::Capture(why.join("; ")));
         }
 
-        let both = report.mic && report.system;
         let stop = Arc::new(AtomicBool::new(false));
         let stop_flag = stop.clone();
         let mixer = std::thread::Builder::new()
             .name("keeper-audio-mixer".into())
             .spawn(move || {
                 let refs: Vec<&SourceBuffer> = buffers.iter().map(|b| b.as_ref()).collect();
-                let mut deliver = |n: usize| {
-                    if both {
-                        let (mixed, mic, call) = mix_two(refs[1], refs[0], n);
-                        sink.sources(&mic, &call);
-                        sink.frames(&mixed);
-                    } else {
-                        sink.frames(&mix(&refs, n));
-                    }
-                };
                 let started = Instant::now();
                 let delay = Duration::from_millis(MIX_DELAY_MS);
                 let mut produced: u64 = 0;
@@ -312,13 +298,13 @@ impl Capture for MixedCapture {
                     if due > produced {
                         let n = (due - produced) as usize;
                         produced = due;
-                        deliver(n);
+                        sink.frames(&mix(&refs, n));
                     }
                 }
                 // The sources are closed: what they left is the end of the recording.
                 let rest = refs.iter().map(|b| b.len()).max().unwrap_or(0);
                 if rest > 0 {
-                    deliver(rest);
+                    sink.frames(&mix(&refs, rest));
                 }
                 sink.end();
             })

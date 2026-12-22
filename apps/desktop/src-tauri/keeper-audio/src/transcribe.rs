@@ -25,7 +25,6 @@ use std::thread::JoinHandle;
 
 use serde::{Deserialize, Serialize};
 
-use crate::activity::Activity;
 use crate::outbox::{Outbox, PendingChunk};
 
 /// The server's limit per chunk (segment seqs are `chunk seq × 1000 + index`).
@@ -80,9 +79,6 @@ pub struct ChunkTranscript {
     pub offset_ms: u64,
     pub duration_ms: u32,
     pub segments: Vec<DeviceSegment>,
-    /// KV-2: which source was loud when; absent for one source.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub activity: Option<Vec<Activity>>,
 }
 
 /// What the worker tells the app (on its thread).
@@ -219,7 +215,6 @@ pub fn run_job(outbox: &Outbox, engine: &mut Engine, events: &dyn TranscriptEven
                     offset_ms: input.offset_ms,
                     duration_ms: input.duration_ms,
                     segments,
-                    activity: chunk.activity.clone(),
                 });
             }
             events.chunk(&chunk);
@@ -363,7 +358,7 @@ mod tests {
             .put_chunk(
                 MTG,
                 seq,
-                NewChunk { duration_ms: 1_000, offset_ms, bytes: b"webm", pcm: Some(&[0.1; 1_600]), language, activity: None },
+                NewChunk { duration_ms: 1_000, offset_ms, bytes: b"webm", pcm: Some(&[0.1; 1_600]), language },
             )
             .unwrap();
     }
@@ -438,8 +433,7 @@ mod tests {
                 seq: 4,
                 offset_ms: 120_000,
                 duration_ms: 1_000,
-                segments: expected.clone(),
-                activity: None,
+                segments: expected.clone()
             }]
         );
         assert_eq!(seen.chunks.lock().unwrap().len(), 1);

@@ -21,7 +21,7 @@
 //! | event (to the main window) | payload |
 //! |---|---|
 //! | `audio://chunk` | a [`PendingChunk`]: a chunk is on disk for the page (`transcript` `off`, `done` with `segments`, or `failed`) |
-//! | `audio://pcm` | `{meetingId, data, source?}`: 250 ms of PCM16LE, base64, for the live transcript, and (KV-2) which source was loud |
+//! | `audio://pcm` | `{meetingId, data}`: 250 ms of PCM16LE, base64, for the live transcript |
 //! | `audio://device-segment` | KG-12: a chunk's device segments `{meetingId, seq, offsetMs, durationMs, segments}` |
 //! | `whisper://progress` | KG-12: the model download `{bytesDone, bytesTotal}` |
 //!
@@ -46,7 +46,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use base64::Engine;
-use keeper_audio::activity::AudioSource;
 use keeper_audio::capture::{screen_permission, Capture, CaptureOptions, CaptureReport, ScreenPermission};
 use keeper_audio::outbox::{Outbox, PendingChunk};
 use keeper_audio::recorder::{Recorder, RecorderEvents, RecordingOptions, TranscribeTap};
@@ -208,9 +207,6 @@ struct PcmPayload<'a> {
     meeting_id: &'a str,
     /// PCM16LE, base64.
     data: String,
-    /// KV-2: the source active in it (`null`: neither); absent when only one is recorded.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source: Option<Option<AudioSource>>,
 }
 
 impl RecorderEvents for Emit {
@@ -218,11 +214,10 @@ impl RecorderEvents for Emit {
         self.send(CHUNK_EVENT, chunk);
     }
 
-    fn pcm(&self, frame: &[u8], source: Option<Option<AudioSource>>) {
+    fn pcm(&self, frame: &[u8]) {
         let payload = PcmPayload {
             meeting_id: &self.meeting_id,
             data: base64::engine::general_purpose::STANDARD.encode(frame),
-            source,
         };
         self.send(PCM_EVENT, payload);
     }

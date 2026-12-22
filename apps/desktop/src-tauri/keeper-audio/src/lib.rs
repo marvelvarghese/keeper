@@ -29,7 +29,6 @@
 //! Platform code is behind `#[cfg(target_os = …)]` in `capture/`, each behind
 //! the [`capture::Capture`] trait, so every platform compiles on its own.
 
-pub mod activity;
 pub mod capture;
 pub mod encoder;
 pub mod mix;
