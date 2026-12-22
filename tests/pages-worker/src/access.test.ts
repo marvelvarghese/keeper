@@ -296,6 +296,32 @@ describe("subtree and move rules (KS-4 review)", () => {
     expect(world.database.count("kp_pages", `id = '${pageUuid(secret)}'`)).toBe(1);
   });
 
+  test("a restore that would bring a page out of a restriction to the top needs full on it", async () => {
+    const secret = await createPage("Secret");
+    const inside = await createPage("Inside", secret);
+    restrictToOwner(secret);
+    grant(inside, BUILDER.subjectId, "edit");
+    expect((await world.call("DELETE", `/pages/${inside}`, { actor: BUILDER })).status).toBe(200);
+    expect((await world.call("DELETE", `/pages/${secret}`)).status).toBe(200);
+    // Its place is in the trash, so it would come back at the top, outside the restriction.
+    expect((await world.call("POST", `/pages/${inside}/restore`, { actor: BUILDER })).status).toBe(409);
+    expect((await world.call("GET", `/pages/${inside}`, { actor: VIEWER })).status).toBe(404);
+    // The owner, full on it, may.
+    expect((await world.call("POST", `/pages/${inside}/restore`)).status).toBe(200);
+  });
+
+  test("a page trashed with a hidden enclosing page does not name it", async () => {
+    const outer = await createPage("Outer");
+    const inner = await createPage("Inner", outer);
+    restrictToOwner(outer);
+    grant(inner, BUILDER.subjectId, "edit");
+    expect((await world.call("DELETE", `/pages/${outer}`)).status).toBe(200);
+    const res = await world.call("POST", `/pages/${inner}/restore`, { actor: BUILDER });
+    expect(res.status).toBe(409);
+    expect(JSON.stringify(res.body)).not.toContain(outer);
+    expect(JSON.stringify((await world.call("POST", `/pages/${inner}/restore`)).body)).toContain(outer);
+  });
+
   test("writing a row's values says nothing about a row the caller cannot edit", async () => {
     const db = await world.call("POST", "/pages", { body: { kind: "database", title: "T" } });
     const dbId = db.body.data.page.id as string;

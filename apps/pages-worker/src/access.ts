@@ -273,21 +273,29 @@ export async function subtreeAllowed(
   minimum: Level,
   requestId: string,
 ): Promise<boolean> {
-  const filter =
-    mode === "live" ? "p.trashed_at IS NULL" : mode === "trashed" ? "p.trashed_at IS NOT NULL" : "p.trashed_root = $2";
+  // The same pages the repository's statements take (KS-4 review): trash walks
+  // every descendant and takes the live ones; purge walks the trashed subtree;
+  // restore takes every row trashed with the root, connected or not.
+  const sql =
+    mode === "trashedWith"
+      ? `SELECT id FROM kp_pages WHERE org_id = $1 AND (id = $2 OR trashed_root = $2) LIMIT ${SUBTREE_MAX + 1}`
+      : mode === "live"
+        ? `WITH RECURSIVE sub(id) AS (
+             SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2
+             UNION
+             SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1
+           )
+           SELECT s.id FROM sub s JOIN kp_pages p ON p.id = s.id AND p.org_id = $1
+            WHERE p.trashed_at IS NULL OR p.id = $2 LIMIT ${SUBTREE_MAX + 1}`
+        : `WITH RECURSIVE sub(id) AS (
+             SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2
+             UNION
+             SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1 AND p.trashed_at IS NOT NULL
+           )
+           SELECT id FROM sub LIMIT ${SUBTREE_MAX + 1}`;
   let ids: string[];
   try {
-    const rows = (
-      await createSqlExecutor(bindings.db).execute<Record<string, unknown>>(
-        `WITH RECURSIVE sub(id) AS (
-           SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2
-           UNION
-           SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1 AND ${filter}
-         )
-         SELECT id FROM sub LIMIT ${SUBTREE_MAX + 1}`,
-        [orgId, rootId],
-      )
-    ).rows;
+    const rows = (await createSqlExecutor(bindings.db).execute<Record<string, unknown>>(sql, [orgId, rootId])).rows;
     ids = rows.map((r) => String(r.id));
   } catch {
     return false;

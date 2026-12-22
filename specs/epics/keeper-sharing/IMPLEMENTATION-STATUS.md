@@ -113,6 +113,19 @@ the code departed from `design.md`.
   - moderating others' comments stays with workspace owners and admins.
   - Lists stay gated on membership, so a guest sees no lists until KS-7
     gives them theirs.
+- **A second reviewer verified the fixes** and found one more gap, now fixed
+  with a test that failed before: restoring a page whose place is gone
+  brings it back at the top level. That needs the workspace level, plus full
+  on the page if it would leave a restriction.
+  - The subtree checks now select exactly the pages the repository's
+    statements take (trash walks every descendant, restore takes every row
+    trashed with the root).
+  - Restore names an enclosing trashed page only to a caller who can open it.
+  - Known and accepted: the inbox's unread count still counts items on pages
+    now hidden; a restricted page moved into a subtree between the check and
+    the write could be trashed with it (a two-statement window); a member
+    with edit but not full cannot move pages into or out of a restricted
+    area (the stated rule).
 - With no grants every existing test passes; no route writes a grant yet
   (KS-7). One test changed: it pinned which policy action each route asked,
   and every route now asks for the caller's workspace level (four actions,

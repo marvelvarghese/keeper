@@ -800,9 +800,13 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
       if (!current.value.trashedAt) return notInTrash();
       if (current.value.trashedRoot && current.value.trashedRoot !== pageId) {
         // It went to the trash as part of a larger subtree; that is what restores.
-        return pageInTrash(requestId, "The page was trashed with an enclosing page; restore that page", {
-          trashedRoot: pagePublicId(current.value.trashedRoot),
-        });
+        // KS-4 review: the enclosing page is named only to a caller who may open it.
+        const canSeeRoot = await isAllowed(bindings, actor, orgId, "page.read", requestId, current.value.trashedRoot as Uuid);
+        return pageInTrash(
+          requestId,
+          "The page was trashed with an enclosing page; restore that page",
+          canSeeRoot ? { trashedRoot: pagePublicId(current.value.trashedRoot) } : undefined,
+        );
       }
 
       // If the place it lived is gone or still in the trash, it comes back at
@@ -814,6 +818,16 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
         if (!parentPage.ok || parentPage.value.trashedAt) {
           // A confined agent cannot restore a page out to the workspace top level.
           if (actor.agent?.rootPageId) return denied(requestId);
+          // KS-4 review: coming back at the top is a move there: the workspace
+          // level to land, and full on the page if it leaves a restriction.
+          if (!(await isAllowed(bindings, actor, orgId, "page.create", requestId))) {
+            return errorResponse("conflict", "Its place is gone and you cannot add pages at the top level", 409, requestId);
+          }
+          const above = await nearestRestriction(bindings, orgId, current.value.parentId);
+          if (above === "unknown") return unavailable(requestId);
+          if (above !== null && !(await isAllowed(bindings, actor, orgId, "page.purge", requestId, pageId))) {
+            return errorResponse("conflict", "Its place is gone and it would leave a restricted page; ask someone with full access", 409, requestId);
+          }
           const last = await repo.lastChildPosition(orgId, null);
           if (!last.ok) return unavailable(requestId);
           moveToTop = { position: keyAfter(last.value) };
