@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KH-6
+spec:
+  goal: "The chat answers during a recording from what has been said so far."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-chat/IMPLEMENTATION-STATUS.md"
+    - "tasks/KH-6.TaskContract.yaml"
+  doneWhen:
+    - "the live transcript is a source while recording, with the last minutes read first"
+    - "answers cite the moment and open the transcript there"
+    - "nothing about the recording slows or stops when the chat fails"
+  gates: []

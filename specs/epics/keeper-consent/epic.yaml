@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-consent
+  key: KW
+spec:
+  title: "Keeper consent: recording that people know about and can stop"
+  summary: "Recording with everyone's knowledge: a ready notice to share, a page where participants see who is recording and can stop it, workspace rules on what may be recorded, and card numbers and the like removed before they are stored."
+  state: backlog
+  milestones:
+    - name: "KW1 — everyone knows"
+      exitCriteria:
+        - "the notice is copied in one click when a recording starts"
+        - "from the link, signed out, a participant stops the recording and later audio is refused"
+      tasks: [KW-1, KW-2]
+    - name: "KW2 — a workspace's rules"
+      exitCriteria:
+        - "with a rule 'block: acme.com', a meeting with someone at acme.com cannot be recorded from web, desktop or phone"
+        - "an admin sets 30 days for transcripts and older ones are gone the next day"
+      tasks: [KW-3, KW-4]
+    - name: "KW3 — less to leak"
+      exitCriteria:
+        - "a scripted reading of a card, an IBAN and a phone number stores none of them"
+      tasks: [KW-5, KW-6]

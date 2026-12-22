@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KH-7
+spec:
+  goal: "Answer quality is measured, and members can choose a faster or deeper model."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-chat/IMPLEMENTATION-STATUS.md"
+    - "tasks/KH-7.TaskContract.yaml"
+  doneWhen:
+    - "a synthetic workspace and 40 questions with expected sources, scored for right source, right answer and refusal"
+    - "results decide whether search needs embeddings; the decision is recorded"
+    - "Fast and Deep map to configured models; an admin can fix one"
+  gates: []

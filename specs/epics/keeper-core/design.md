@@ -311,7 +311,7 @@ helper paragraphs: a screen explains itself or is redesigned.
 | Offline, desktop app, phone apps | later epic `keeper-offline` |
 | Teamspaces, groups, SAML, SCIM, audit log screen | later epic `keeper-teams` (teamspaces map to the baseline's projects) |
 | Automations, public REST API, integrations, web clipper | later epic `keeper-automation` (webhooks come free from the baseline) |
-| Notion AI (write, summarise, Q&A) | not planned: bring your own agent over MCP |
+| Notion AI (write, summarise, Q&A) | keeper-chat (KH); your own agent over MCP stays |
 | Notion Calendar, Mail, Sites with custom domains | not planned |
 | Whiteboard (AFFiNE's edgeless mode) | not planned |
 

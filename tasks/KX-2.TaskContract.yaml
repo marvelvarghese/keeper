@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KX-2
+spec:
+  goal: "A member gets a follow-up draft from any page."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-followup/IMPLEMENTATION-STATUS.md"
+    - "tasks/KX-2.TaskContract.yaml"
+  doneWhen:
+    - "Draft follow-up on a page writes subject and body from its notes; the member edits it"
+    - "Copy and Open in mail app work with nothing connected; recipients are suggested from the event, never filled in unseen"
+    - "drafts are private, kept 30 days, and not part of the page"
+  gates: []

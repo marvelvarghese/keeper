@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-followup
+  key: KX
+spec:
+  title: "Keeper follow-up: from notes to the people who need them"
+  summary: "After a meeting: a follow-up email drafted from the page and sent only when the member says so, notes shared with attendees, recurring meetings filed by themselves, and Slack, Zapier and a CRM told when notes are ready."
+  state: backlog
+  milestones:
+    - name: "KX1 — the follow-up"
+      exitCriteria:
+        - "a webhook receives `meeting.notes_ready` within a minute of the notes"
+        - "a draft is edited, copied, or opened in the member's mail app; with Google connected it is sent and shows in Gmail's Sent"
+        - "an attendee opens the shared page as a guest and sees neither the transcript nor anything else"
+      tasks: [KX-1, KX-2, KX-3, KX-4]
+    - name: "KX2 — it files and posts itself"
+      exitCriteria:
+        - "the third instance of a weekly meeting is filed under the same page as the first two"
+        - "a Slack channel gets a summary with a link when a teamspace's notes are ready"
+      tasks: [KX-5, KX-6]
+    - name: "KX3 — other tools"
+      exitCriteria:
+        - "a Zap runs when notes are ready in a chosen teamspace"
+        - "notes appear on the right HubSpot contact and company"
+      tasks: [KX-7, KX-8]

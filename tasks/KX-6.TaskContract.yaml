@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KX-6
+spec:
+  goal: "Notes that are ready are posted to a Slack channel."
+  affects:
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-followup/IMPLEMENTATION-STATUS.md"
+    - "tasks/KX-6.TaskContract.yaml"
+  doneWhen:
+    - "a teamspace or a series can post to one of KU-6's destinations: title, up to five points, a link"
+    - "needs someone who can edit the page; restricted pages are never posted"
+    - "posted once per meeting; a failure shows in the run log"
+  gates: []

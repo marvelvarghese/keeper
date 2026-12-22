@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KW-4
+spec:
+  goal: "Admins set what is kept, and what AI may do."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-consent/IMPLEMENTATION-STATUS.md"
+    - "tasks/KW-4.TaskContract.yaml"
+  doneWhen:
+    - "longest transcript life; automatic notes, chat and snapshots on or off; who may share transcripts"
+    - "turning AI off stops Enhance, chat and briefs at the server within a minute"
+    - "each setting says what it does not cover, such as copies already exported"
+  gates: []

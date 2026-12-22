@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KX-8
+spec:
+  goal: "Meeting notes go to HubSpot contacts and companies."
+  affects:
+    - "default/keeper/integrations-worker"
+    - "default/keeper/integrations-worker-tests"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-followup/IMPLEMENTATION-STATUS.md"
+    - "tasks/KX-8.TaskContract.yaml"
+  doneWhen:
+    - "per meeting by a click, or per teamspace; matched by email and domain, creating nothing without a tick"
+    - "sends the notes, not the transcript; an edit updates the same record, and never one a person edited there"
+    - "the provider is an interface, so another CRM is one file; reviewed independently"
+  gates: []

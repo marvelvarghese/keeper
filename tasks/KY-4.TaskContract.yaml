@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KY-4
+spec:
+  goal: "A member dictates into any Keeper page on the desktop."
+  affects:
+    - "apps/desktop/**"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-capture/IMPLEMENTATION-STATUS.md"
+    - "tasks/KY-4.TaskContract.yaml"
+  doneWhen:
+    - "hold a shortcut or press the microphone; text lands at the cursor as one undo step"
+    - "on-device Whisper with the member's language and vocabulary (KV-3); no audio kept"
+    - "shows listening, working and nothing heard; does not start while a meeting records the microphone"
+  gates: []

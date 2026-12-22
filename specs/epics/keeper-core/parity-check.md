@@ -53,9 +53,16 @@ request that closes the milestone updates this file.
 | 41 | work offline; desktop and phone apps | KN |  |
 | 42 | teamspaces, groups, SAML, SCIM | KT |  |
 | 43 | automations, a public REST API, integrations, web clipper | KU |  |
-| 44 | ask a built-in AI to write or answer | meeting notes and questions across meetings: KG; general writing: not planned, an agent over MCP does this |  |
+| 44 | ask a built-in AI to write or answer | meeting notes: KG; asking and editing across everything: KH |  |
 | 45 | calendar, mail and custom-domain sites | calendar (read-only, for meetings): KG7; mail and custom-domain sites: not planned |  |
 | 46 | record a meeting and get a transcript and AI notes on the page | KG |  |
+| 47 | see who said what, search and delete a transcript, and get notes without a click | KV |  |
+| 48 | chat about notes, databases and meetings together, with sources | KH |  |
+| 49 | open a person or company and see their meetings, notes and tasks | KE |  |
+| 50 | find meeting action items among all other tasks | KE |  |
+| 51 | send a follow-up and share notes with attendees | KX |  |
+| 52 | let participants see and stop a recording; set workspace recording rules | KW |  |
+| 53 | keep slides shown in a call; type by voice | KY |  |
 
 ## Against the references
 
@@ -70,4 +77,4 @@ request that closes the milestone updates this file.
 | MCP server | yes | no | yes, with scoped connections |
 | Offline and native apps | yes | yes | no (later epic) |
 | Whiteboard | yes | no | no |
-| Built-in AI | yes | yes | no, by design |
+| Built-in AI | yes | yes | no (later epic: KH) |

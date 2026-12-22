@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KV-7
+spec:
+  goal: "A member turns a transcript they already have into a meeting page."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-transcripts/IMPLEMENTATION-STATUS.md"
+    - "tasks/KV-7.TaskContract.yaml"
+  doneWhen:
+    - "paste text, or upload .vtt, .srt or .txt up to 2 MB; speakers and times are kept where the file has them"
+    - "the result is an ordinary meeting page: notes, search and chat work on it"
+    - "a file that cannot be read says why, and nothing is created"
+  gates: []

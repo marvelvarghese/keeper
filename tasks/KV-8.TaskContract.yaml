@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KV-8
+spec:
+  goal: "An in-person recording tells its speakers apart from start to end."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "apps/desktop/**"
+    - "specs/epics/keeper-transcripts/IMPLEMENTATION-STATUS.md"
+    - "tasks/KV-8.TaskContract.yaml"
+  doneWhen:
+    - "at Stop one pass over the whole recording labels speakers and replaces the live labels, not the member's names"
+    - "audio is deleted when the pass ends or fails, and by the sweeper 24 hours after Stop at the latest"
+    - "if KV-1 found one request cannot cover a recording, this task is dropped and the status file says so"
+  gates: []

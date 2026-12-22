@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KY-2
+spec:
+  goal: "Snapshots appear in the notes where they were discussed."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "specs/epics/keeper-capture/IMPLEMENTATION-STATUS.md"
+    - "tasks/KY-2.TaskContract.yaml"
+  doneWhen:
+    - "Enhance gets up to 20 snapshots with their times and may place some as image blocks"
+    - "chat can say what was on a slide, with its moment"
+    - "pictures are untrusted input: an injection test with text on a slide passes"
+  gates: []

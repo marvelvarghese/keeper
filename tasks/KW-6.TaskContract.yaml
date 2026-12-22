@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KW-6
+spec:
+  goal: "The extension posts the notice in a Google Meet chat."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "apps/web-clipper/**"
+    - "specs/epics/keeper-consent/IMPLEMENTATION-STATUS.md"
+    - "tasks/KW-6.TaskContract.yaml"
+  doneWhen:
+    - "with the member's consent, posts the notice once when recording starts"
+    - "says so if it could not, and offers Copy"
+    - "never reads the chat"
+  gates: []

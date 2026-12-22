@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KX-7
+spec:
+  goal: "A Zapier app triggers on Keeper's events and creates pages and rows."
+  affects:
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/webhooks-worker"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-followup/IMPLEMENTATION-STATUS.md"
+    - "tasks/KX-7.TaskContract.yaml"
+  doneWhen:
+    - "triggers for notes ready and row added; actions for create page and add row, on the public API"
+    - "signs in with an API key; subscribing and unsubscribing manage a webhook endpoint"
+    - "passes Zapier's own checks; publishing is the owner's step"
+  gates: []

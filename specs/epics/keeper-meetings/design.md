@@ -343,6 +343,10 @@ database, not Vectorize; see the status file's departures.
 - Writing to calendars or sending follow-up email (an agent can draft one
   from the notes over MCP).
 
+Later epics change three things here: keeper-transcripts keeps a one-source
+recording's audio until Stop (§2, §13), keeper-chat replaces Ask (§12), and
+keeper-followup sends an email the member has approved (this section).
+
 ## 16. Your day, the meetings calendar and the library (KG10)
 
 The redesign keeps the app as it is (the 240px sidebar, the 44px top bar,
