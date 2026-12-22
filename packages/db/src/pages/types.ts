@@ -199,9 +199,19 @@ export interface SaveDocVersionInput {
   reason: "autosave" | "agent" | "restore" | "manual";
   /**
    * When set, the version is written only if the page has no version at or
-   * after this instant (the autosave rule); when absent it is always written.
+   * after this instant; when absent it is always written.
    */
   unlessNewerThan?: Date;
+  /**
+   * KC-13, the autosave checkpoint: when the page's newest version is this
+   * actor's own autosave from at or after this instant (they are still
+   * typing), that version takes this state and time instead of a new one being
+   * written; otherwise a new autosave version starts. One checkpoint per
+   * stretch of typing, a new one after each pause.
+   */
+  continueWithin?: Date;
+  /** KC-13: a saved checkpoint (Cmd-S): written unless the newest version already holds this state. */
+  unlessSameAsNewest?: boolean;
   /**
    * Optional before-state snapshot written in the same atomic batch (reason
    * `autosave`) unless the newest version of this page already holds

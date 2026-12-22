@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KC-13
+  title: "History checkpoints follow saves, not the clock"
+spec:
+  goal: Every save and autosave counts toward a page's history — one checkpoint per stretch of typing, and Cmd-S keeps one of its own — instead of a version at most every ten minutes.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/contracts
+    - default/keeper/sdk
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-collab/**
+    - tasks/KC-13.TaskContract.yaml
+  doneWhen:
+    - a person's saves move their newest autosave checkpoint forward while they type, and a save after a pause of PAGE_VERSION_PAUSE_MS starts a new one, in the merge's one batch
+    - someone else's write in between starts a new checkpoint
+    - Cmd-S in the editor saves the whole document with checkpoint true and writes a "manual" checkpoint unless nothing changed; the history panel marks it Saved
+    - the pages-worker, db and web-console-next suites pass
+  gates: []

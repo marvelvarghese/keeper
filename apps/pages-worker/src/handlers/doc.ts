@@ -200,6 +200,9 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
   // KB-1: the app's editor schema version. An app from before the field
   // sends none and is taken as version 1, the version it was built with.
   let clientSchemaVersion = 1;
+  if (body.checkpoint !== undefined && typeof body.checkpoint !== "boolean") {
+    return validationError(requestId, { checkpoint: ["Must be true or false"] });
+  }
   if (body.schemaVersion !== undefined && body.schemaVersion !== null) {
     if (
       typeof body.schemaVersion !== "number" ||
@@ -224,7 +227,14 @@ export async function handleMergeDoc(ctx: RouteContext, pageId: Uuid): Promise<R
     const merged = await mergeUpdate(
       executor,
       { orgId, pageId, update, stateVector, actor: mergeActor, clientSchemaVersion },
-      { repo, onApplied: roomBroadcast(ctx), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
+      {
+        repo,
+        onApplied: roomBroadcast(ctx),
+        mentionRecipients: mentionRecipients(ctx, pageId),
+        onMentionItems: emailMentions(ctx, pageId),
+        // KC-13: a save the person asked for makes its own checkpoint.
+        checkpoint: body.checkpoint === true,
+      },
     );
     if (!merged.ok) {
       const details =
