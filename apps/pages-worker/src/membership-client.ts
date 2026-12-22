@@ -1,7 +1,8 @@
+import type { LookupGroupsResponse } from "@saas/contracts/membership";
 import type { AuthorizationContextResponse, MembershipFact } from "@saas/contracts/policy";
 
 export type MembershipContextResult =
-  | { ok: true; memberships: MembershipFact[] }
+  | { ok: true; memberships: MembershipFact[]; /** KT-4: the subject's groups, `grp_…`. */ groups: string[] }
   | { ok: false };
 
 export async function fetchAuthorizationContext(
@@ -56,5 +57,24 @@ export async function fetchAuthorizationContext(
     return { ok: false };
   }
 
-  return { ok: true, memberships: typed.memberships };
+  // An older membership-worker says nothing of groups: the caller is in none.
+  const groups = Array.isArray(typed.groups) ? typed.groups.filter((g): g is string => typeof g === "string") : [];
+  return { ok: true, memberships: typed.memberships, groups };
+}
+
+/** KT-4: the ones of these groups that exist, with how many people are in each; null when membership-worker cannot say. */
+export async function lookupGroups(membershipWorker: Fetcher, orgId: string, groupIds: readonly string[], requestId: string): Promise<LookupGroupsResponse["groups"] | null> {
+  if (groupIds.length === 0) return [];
+  try {
+    const response = await membershipWorker.fetch("https://membership.internal/v1/internal/membership/groups/lookup", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-request-id": requestId, "x-internal-caller": "pages-worker" },
+      body: JSON.stringify({ orgId, groupIds }),
+    });
+    if (!response.ok) return null;
+    const { data } = (await response.json()) as { data?: Partial<LookupGroupsResponse> };
+    return Array.isArray(data?.groups) ? data.groups : null;
+  } catch {
+    return null;
+  }
 }

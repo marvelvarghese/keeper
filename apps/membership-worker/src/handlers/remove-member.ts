@@ -3,7 +3,7 @@ import type { ActorContext } from "../router.js";
 import type { MembershipRepository } from "@saas/db/membership";
 import type { EventsRepository } from "@saas/db/events";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createMembershipRepository } from "@saas/db/membership";
+import { createGroupsRepository, createMembershipRepository } from "@saas/db/membership";
 import { createEventsRepository } from "@saas/db/events";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { successResponse, errorResponse } from "../http.js";
@@ -146,8 +146,12 @@ export async function handleRemoveMember(
         }
 
         const teamspacesWithoutOwner = await recordTeamspacesLeft(txExec, requestId, actor, orgUuid, member.subjectId, revokedRoles.value);
-        const left = [...new Set(revokedRoles.value.flatMap((r) => (r.scopeKind === "project" && r.scopeRef ? [r.scopeRef] : [])))];
-        return { member: removeResult.value, teamspacesWithoutOwner, left };
+        // KT-4: what a group gave ended with the membership row; these rows go
+        // so that being invited back does not bring the groups back.
+        const groups = await createGroupsRepository(txExec).leaveAll(orgUuid, member.subjectId);
+        if (!groups.ok) throw new Error("group_removal_failed");
+        const left = [...new Set([...revokedRoles.value.flatMap((r) => (r.scopeKind === "project" && r.scopeRef ? [r.scopeRef] : [])), ...groups.value.projectRoles.map((r) => r.projectId)])];
+        return { member: removeResult.value, teamspacesWithoutOwner, left, leftGroups: groups.value.groupIds };
       });
 
       if ("error" in result) {
@@ -160,7 +164,7 @@ export async function handleRemoveMember(
         return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
       }
 
-      await recheckTeamspaces(env, requestId, orgUuid, result.left);
+      await recheckTeamspaces(env, requestId, orgUuid, result.left, result.leftGroups);
 
       const publicMember = {
         id: memberPublicId(result.member.id),

@@ -444,5 +444,14 @@ export const manifest: MigrationManifest = {
       description:
         "Teamspaces: Keeper's settings for a project (kp_teamspaces), the teamspace each page is in, and sibling positions unique per section (keeper-teams KT-2)",
     },
+    {
+      id: "500_membership_groups",
+      context: "membership",
+      path: "500_membership_groups/up.sql",
+      checksum:
+        "f810ea32654612e67c907621068b6f0cefd8d4d86b846e2d9692c47fbd25be6d",
+      description:
+        "Groups: named sets of a workspace's members (membership_groups, membership_group_members) and a group's role in a teamspace (membership_group_project_roles) (keeper-teams KT-4)",
+    },
   ],
 };

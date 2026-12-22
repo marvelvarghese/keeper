@@ -18,6 +18,7 @@ import { handleSyncAccountChildren } from "./handlers/sync-account-children.js";
 import { handleResolveBillingParent } from "./handlers/resolve-billing-parent.js";
 import { handleCreateServicePrincipalBinding, handleListServicePrincipalBindings, handleRevokeServicePrincipalBinding } from "./handlers/service-principal-bindings.js";
 import { handleInternalSetProjectMember, handleListProjectMembers, handleRemoveProjectMember, handleSetProjectMember } from "./handlers/project-members.js";
+import { handleCreateGroup, handleDeleteGroup, handleGetGroup, handleListGroups, handleLookupGroups, handleRemoveGroupMember, handleRemoveTeamspaceGroup, handleSetGroupMember, handleSetTeamspaceGroup, handleUpdateGroup } from "./handlers/groups.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import { generateRequestId } from "./ids.js";
 
@@ -50,6 +51,12 @@ const ORG_INVITATION_ID_RE = /^\/v1\/organizations\/([^/]+)\/invitations\/([^/]+
 // KT-1: a teamspace's people (a teamspace is a project).
 const PROJECT_MEMBERS_RE = /^\/v1\/organizations\/([^/]+)\/projects\/([^/]+)\/members$/;
 const PROJECT_MEMBER_ID_RE = /^\/v1\/organizations\/([^/]+)\/projects\/([^/]+)\/members\/([^/]+)$/;
+// KT-4: groups, who is in them, and a group's role in a teamspace.
+const GROUPS_RE = /^\/v1\/organizations\/([^/]+)\/groups$/;
+const GROUP_ID_RE = /^\/v1\/organizations\/([^/]+)\/groups\/([^/]+)$/;
+const GROUP_MEMBER_RE = /^\/v1\/organizations\/([^/]+)\/groups\/([^/]+)\/members\/([^/]+)$/;
+const PROJECT_GROUP_RE = /^\/v1\/organizations\/([^/]+)\/projects\/([^/]+)\/groups\/([^/]+)$/;
+const INTERNAL_GROUPS_LOOKUP_PATH = "/v1/internal/membership/groups/lookup";
 const INTERNAL_PROJECT_MEMBERS_PATH = "/v1/internal/membership/project-members";
 const INVITATION_PREVIEW_PATH = "/v1/invitations/preview";
 const SP_BINDINGS_PATH = "/v1/internal/membership/service-principal-bindings";
@@ -100,6 +107,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
     // KT-1: pages-worker gives a new teamspace its owner and lets a person join an open one.
     if (url.pathname === INTERNAL_PROJECT_MEMBERS_PATH) {
       if (request.method === "PUT") return handleInternalSetProjectMember(request, env, requestId);
+      return methodNotAllowed(requestId);
+    }
+
+    // KT-4: pages-worker asks which groups a page can be shared with, or still is.
+    if (url.pathname === INTERNAL_GROUPS_LOOKUP_PATH) {
+      if (request.method === "POST") return handleLookupGroups(request, env, requestId);
       return methodNotAllowed(requestId);
     }
 
@@ -242,6 +255,36 @@ export async function route(request: Request, env: Env): Promise<Response> {
       const [, org, project, subject] = projectMemberMatch!;
       if (request.method === "PUT") return await handleSetProjectMember(request, env, requestId, actor, org!, project!, subject!);
       if (request.method === "DELETE") return await handleRemoveProjectMember(env, requestId, actor, org!, project!, subject!);
+      return methodNotAllowed(requestId);
+    }
+
+    const groups = url.pathname.match(GROUPS_RE);
+    const group = url.pathname.match(GROUP_ID_RE);
+    const groupMember = url.pathname.match(GROUP_MEMBER_RE);
+    const projectGroup = url.pathname.match(PROJECT_GROUP_RE);
+    if (groups || group || groupMember || projectGroup) {
+      const actor = resolveActor(request);
+      if (!actor) {
+        return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+      }
+      const { method } = request;
+      if (groups) {
+        if (method === "GET") return await handleListGroups(env, requestId, actor, groups[1]!);
+        if (method === "POST") return await handleCreateGroup(request, env, requestId, actor, groups[1]!);
+      } else if (group) {
+        const [, org, id] = group;
+        if (method === "GET") return await handleGetGroup(env, requestId, actor, org!, id!);
+        if (method === "PATCH") return await handleUpdateGroup(request, env, requestId, actor, org!, id!);
+        if (method === "DELETE") return await handleDeleteGroup(env, requestId, actor, org!, id!);
+      } else if (groupMember) {
+        const [, org, id, user] = groupMember;
+        if (method === "PUT") return await handleSetGroupMember(env, requestId, actor, org!, id!, user!);
+        if (method === "DELETE") return await handleRemoveGroupMember(env, requestId, actor, org!, id!, user!);
+      } else {
+        const [, org, project, id] = projectGroup!;
+        if (method === "PUT") return await handleSetTeamspaceGroup(request, env, requestId, actor, org!, project!, id!);
+        if (method === "DELETE") return await handleRemoveTeamspaceGroup(env, requestId, actor, org!, project!, id!);
+      }
       return methodNotAllowed(requestId);
     }
 

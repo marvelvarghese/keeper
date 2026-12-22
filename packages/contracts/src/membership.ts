@@ -200,7 +200,18 @@ export interface PublicTeamspaceMember {
 
 /** GET /v1/organizations/{org}/projects/{prj}/members */
 export interface ListTeamspaceMembersResponse {
+  /** One line a person: their own role when they have one, else the highest a group gives them. */
   members: PublicTeamspaceMember[];
+  /** KT-4: the groups that have a role in it. */
+  groups?: PublicTeamspaceGroup[];
+}
+
+export interface PublicTeamspaceGroup {
+  /** `grp_…` */
+  groupId: string;
+  name: string;
+  role: TeamspaceRole;
+  memberCount: number;
 }
 
 /** PUT /v1/organizations/{org}/projects/{prj}/members/{usr} */
@@ -215,4 +226,71 @@ export interface SetTeamspaceMemberResponse {
 /** DELETE /v1/organizations/{org}/projects/{prj}/members/{usr} */
 export interface RemoveTeamspaceMemberResponse {
   removed: true;
+}
+
+// ── Groups (keeper-teams KT-4) ───────────────────────────────
+// Named sets of a workspace's members, to share a page or a teamspace with.
+
+export const GROUP_NAME_MAX = 80;
+export const GROUP_DESCRIPTION_MAX = 300;
+
+export interface PublicGroup {
+  /** `grp_…` */
+  id: string;
+  name: string;
+  description: string | null;
+  memberCount: number;
+  /** `scim`: the identity provider manages its name and people; they are read-only here. */
+  managedBy: "keeper" | "scim";
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** GET /v1/organizations/{org}/groups — every member may read them. */
+export interface ListGroupsResponse {
+  groups: PublicGroup[];
+}
+
+/** GET /v1/organizations/{org}/groups/{grp} */
+export interface GetGroupResponse {
+  group: PublicGroup;
+  members: Array<{ /** `usr_…` */ userId: string; addedAt: string }>;
+}
+
+/** POST /v1/organizations/{org}/groups */
+export interface CreateGroupRequest {
+  name: string;
+  description?: string | null;
+}
+
+/** PATCH /v1/organizations/{org}/groups/{grp} */
+export interface UpdateGroupRequest {
+  name?: string;
+  description?: string | null;
+}
+
+export interface GroupResponse {
+  group: PublicGroup;
+}
+
+/** DELETE /v1/organizations/{org}/groups/{grp} */
+export interface DeleteGroupResponse {
+  deleted: true;
+}
+
+/** PUT and DELETE /v1/organizations/{org}/groups/{grp}/members/{usr} */
+export interface GroupMemberResponse {
+  groupId: string;
+  userId: string;
+  member: boolean;
+}
+
+/** PUT /v1/organizations/{org}/projects/{prj}/groups/{grp} */
+export interface SetTeamspaceGroupResponse {
+  group: { groupId: string; role: TeamspaceRole };
+}
+
+/** POST /v1/internal/membership/groups/lookup (pages-worker): the live ones of these groups. */
+export interface LookupGroupsResponse {
+  groups: Array<{ id: string; name: string; memberCount: number }>;
 }
