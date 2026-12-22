@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KT1 — teamspaces | KT-1, KT-2 and KT-3 merged | [#170](https://github.com/marvelvarghese/keeper/pull/170), [#174](https://github.com/marvelvarghese/keeper/pull/174), [#177](https://github.com/marvelvarghese/keeper/pull/177) |
-| KT2 — groups, audit log and admin settings | KT-4 merged, KT-5 in review | [#179](https://github.com/marvelvarghese/keeper/pull/179) |
+| KT2 — groups, audit log and admin settings | KT-4 merged, KT-5 in review | [#179](https://github.com/marvelvarghese/keeper/pull/179), [#183](https://github.com/marvelvarghese/keeper/pull/183) |
 | KT3 — single sign-on and provisioning | | |
 
 ## Departures from the design
