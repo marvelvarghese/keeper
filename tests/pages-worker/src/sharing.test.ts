@@ -1,0 +1,185 @@
+// KS-7: sharing through pages-worker's routes — grants to members, guests
+// and the workspace, restriction with a full grant in one batch, the access
+// list, what was shared with a person, guests, orphaned restricted pages and
+// their reclaim, and the rooms told to re-check.
+
+import { route } from "@pages-worker/router";
+import { BUILDER, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
+
+let world: World;
+let rechecks: string[];
+beforeEach(() => {
+  world = createWorld();
+  rechecks = [];
+  world.env.SYNC_WORKER = {
+    async fetch(input: string) {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/recheck")) rechecks.push(url.pathname);
+      return Response.json({ ok: true });
+    },
+  } as unknown as Fetcher;
+  // membership-worker's internal summary route, beside its authorization seam.
+  const membership = world.env.MEMBERSHIP_WORKER!;
+  world.env.MEMBERSHIP_WORKER = {
+    async fetch(input: RequestInfo | URL, init?: RequestInit) {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+      if (url.pathname === `/v1/internal/membership/organizations/${ORG_A_PUBLIC}/summary`) {
+        return Response.json({ data: { organization: { id: ORG_A_PUBLIC, name: "Acme", slug: "acme" } } });
+      }
+      return membership.fetch(input as never, init);
+    },
+  } as unknown as Fetcher;
+});
+afterEach(() => world.close());
+
+const GUEST_EMAIL = "guest@example.com";
+/** Someone signed in as the guest's email, not a member of the workspace. */
+const asGuest = { actor: OUTSIDER, headers: { "x-actor-email": "Guest@Example.com" } };
+
+async function createPage(title: string, opts: { parentId?: string; actor?: Actor } = {}): Promise<string> {
+  const res = await world.call("POST", "/pages", { body: { title, ...(opts.parentId ? { parentId: opts.parentId } : {}) }, ...(opts.actor ? { actor: opts.actor } : {}) });
+  expect(res.status).toBe(201);
+  return res.body.data.page.id as string;
+}
+
+function share(pageId: string, principal: unknown, role: string, actor: Actor = OWNER) {
+  return world.call("PUT", `/pages/${pageId}/grants`, { actor, body: { principal, role } });
+}
+
+describe("grants and the access list", () => {
+  test("an owner shares with a member; the list shows the grant, here and inherited below", async () => {
+    const page = await createPage("Plans");
+    const child = await createPage("Child", { parentId: page });
+    const res = await share(page, { userId: VIEWER.subjectId }, "edit");
+    expect(res.status).toBe(200);
+    expect(res.body.data.grant).toMatchObject({ principal: { userId: VIEWER.subjectId }, role: "edit", from: page, inherited: false });
+    // The viewer now edits it (a grant raises a member).
+    expect((await world.call("GET", `/pages/${page}/access`, { actor: VIEWER })).body.data).toMatchObject({ level: "edit", write: true, canShare: false });
+    const below = (await world.call("GET", `/pages/${child}/access`)).body.data;
+    expect(below.entries).toEqual([expect.objectContaining({ from: page, inherited: true, role: "edit" })]);
+    expect(rechecks.some((p) => p.includes(page))).toBe(true);
+    expect(rechecks.some((p) => p.includes(child))).toBe(true);
+  });
+
+  test("changing a grant replaces its role; removing it ends it", async () => {
+    const page = await createPage("Plans");
+    await share(page, { userId: VIEWER.subjectId }, "edit");
+    const again = await share(page, { userId: VIEWER.subjectId }, "comment");
+    expect(again.body.data.grant.role).toBe("comment");
+    const entries = (await world.call("GET", `/pages/${page}/access`)).body.data.entries as Array<{ grantId: string }>;
+    expect(entries).toHaveLength(1);
+    expect((await world.call("DELETE", `/pages/${page}/grants/${entries[0]!.grantId}`)).body.data.removed).toBe(true);
+    expect((await world.call("GET", `/pages/${page}/access`, { actor: VIEWER })).body.data.level).toBe("comment");
+  });
+
+  test("only full access may share; a member id must be a member; bad input is 422", async () => {
+    const page = await createPage("Plans");
+    expect((await share(page, { userId: VIEWER.subjectId }, "view", BUILDER)).status).toBe(404);
+    expect((await share(page, { userId: OUTSIDER.subjectId }, "view")).status).toBe(422);
+    expect((await share(page, { email: "not an email" }, "view")).status).toBe(422);
+    expect((await share(page, { userId: VIEWER.subjectId }, "admin")).status).toBe(422);
+    expect((await share(page, { userId: VIEWER.subjectId, email: "a@b.co" }, "view")).status).toBe(422);
+  });
+});
+
+describe("restriction", () => {
+  test("restricting writes the restriction and a full grant to the restricter in one batch; others lose it", async () => {
+    const page = await createPage("Secret");
+    world.database.batches.length = 0;
+    expect((await world.call("PUT", `/pages/${page}/restriction`)).status).toBe(200);
+    const batch = world.database.batches.find((b) => b.some((s) => /kp_page_restrictions/.test(s)));
+    expect(batch?.some((s) => /kp_page_grants/.test(s))).toBe(true);
+    expect((await world.call("GET", `/pages/${page}`, { actor: BUILDER })).status).toBe(404);
+    const access = (await world.call("GET", `/pages/${page}/access`)).body.data;
+    expect(access.restricted).toEqual({ pageId: page, title: "Secret", inherited: false });
+    expect(access.entries).toEqual([expect.objectContaining({ principal: { userId: OWNER.subjectId }, role: "full" })]);
+    // Everyone at the workspace, back at view.
+    await share(page, { workspace: true }, "view");
+    expect((await world.call("GET", `/pages/${page}`, { actor: BUILDER })).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}/access`, { actor: BUILDER })).body.data.level).toBe("view");
+    // And inheriting again.
+    expect((await world.call("DELETE", `/pages/${page}/restriction`)).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}/access`, { actor: BUILDER })).body.data.level).toBe("edit");
+  });
+
+  test("a restricted page keeps its last member with full access; a row cannot be restricted", async () => {
+    const page = await createPage("Secret");
+    await world.call("PUT", `/pages/${page}/restriction`);
+    const entries = (await world.call("GET", `/pages/${page}/access`)).body.data.entries as Array<{ grantId: string }>;
+    expect((await world.call("DELETE", `/pages/${page}/grants/${entries[0]!.grantId}`)).status).toBe(409);
+    const db = await world.call("POST", "/pages", { body: { kind: "database", title: "T" } });
+    const row = (await world.call("POST", `/databases/${db.body.data.page.id}/rows`, { body: { title: "R" } })).body.data.page.id as string;
+    expect((await world.call("PUT", `/pages/${row}/restriction`)).status).toBe(422);
+  });
+});
+
+describe("guests", () => {
+  test("an email grant returns the link on stage; the guest opens only that page; shared-with-me names the workspace", async () => {
+    world.env.DEBUG_DELIVERY = "true";
+    const page = await createPage("Shared with a guest");
+    const child = await createPage("Its child", { parentId: page });
+    const other = await createPage("Not shared");
+    const res = await share(page, { email: " Guest@Example.com " }, "comment");
+    expect(res.status).toBe(200);
+    expect(res.body.data.grant.principal).toEqual({ email: GUEST_EMAIL });
+    expect(res.body.data.inviteLink).toContain(`/shared/${ORG_A_PUBLIC}/${page}`);
+
+    expect((await world.call("GET", `/pages/${page}`, asGuest)).status).toBe(200);
+    expect((await world.call("GET", `/pages/${child}`, asGuest)).status).toBe(200);
+    expect((await world.call("GET", `/pages/${other}`, asGuest)).status).toBe(404);
+    // Without the email, the same account is a stranger.
+    expect((await world.call("GET", `/pages/${page}`, { actor: OUTSIDER })).status).toBe(404);
+
+    const response = await route(
+      new Request("https://pages.internal/v1/shared-with-me", {
+        headers: { "x-request-id": "req_test", "x-actor-subject-id": OUTSIDER.subjectId, "x-actor-subject-type": "user", "x-actor-email": "guest@example.com" },
+      }),
+      world.env,
+    );
+    expect(response.status).toBe(200);
+    const listed = (await response.json()) as { data: { workspaces: unknown } };
+    expect(listed.data.workspaces).toEqual([
+      { orgId: ORG_A_PUBLIC, name: "Acme", slug: "acme", pages: [{ id: page, title: "Shared with a guest", icon: null, role: "comment" }] },
+    ]);
+  });
+
+  test("owners list guests and remove them; nobody else may", async () => {
+    const page = await createPage("P");
+    await share(page, { email: GUEST_EMAIL }, "view");
+    expect((await world.call("GET", "/guests", { actor: BUILDER })).status).toBe(404);
+    expect((await world.call("GET", "/guests")).body.data.guests).toEqual([{ email: GUEST_EMAIL, pages: 1 }]);
+    expect((await world.call("DELETE", `/guests/${encodeURIComponent(GUEST_EMAIL)}`, { actor: BUILDER })).status).toBe(404);
+    expect((await world.call("DELETE", `/guests/${encodeURIComponent(GUEST_EMAIL)}`)).body.data.removedGrants).toBe(1);
+    expect((await world.call("GET", `/pages/${page}`, asGuest)).status).toBe(404);
+  });
+});
+
+describe("what was shared with me, and orphaned pages", () => {
+  test("GET /shared lists the tops of what a member can open below pages they cannot", async () => {
+    const secret = await createPage("Secret");
+    const inside = await createPage("Inside", { parentId: secret });
+    await world.call("PUT", `/pages/${secret}/restriction`);
+    await share(inside, { userId: BUILDER.subjectId }, "edit");
+    const shared = await world.call("GET", "/shared", { actor: BUILDER });
+    expect((shared.body.data.pages as Array<{ id: string }>).map((p) => p.id)).toEqual([inside]);
+    // The owner opens the parent, so for them it is not a top.
+    expect((await world.call("GET", "/shared")).body.data.pages).toEqual([]);
+  });
+
+  test("a restricted page whose full holders all left is listed to owners and reclaimed by one", async () => {
+    const page = await createPage("Left behind");
+    const id = pageUuid(page);
+    const gone = "usr_0000000000000000000000000000dead";
+    world.database.db.prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, ?, ?, '2026-12-22')`).run(id, ORG_A, gone);
+    world.database.db
+      .prepare(`INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'full', ?, '2026-12-22', '2026-12-22')`)
+      .run(crypto.randomUUID(), ORG_A, id, gone, gone);
+    expect((await world.call("GET", `/pages/${page}`)).status).toBe(404);
+    expect((await world.call("GET", "/restricted-pages", { actor: BUILDER })).status).toBe(404);
+    expect((await world.call("GET", "/restricted-pages")).body.data.pages).toEqual([{ id: page, title: "Left behind" }]);
+    expect((await world.call("POST", `/pages/${page}/access/reclaim`, { actor: BUILDER })).status).toBe(404);
+    expect((await world.call("POST", `/pages/${page}/access/reclaim`)).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}`)).status).toBe(200);
+    expect((await world.call("GET", "/restricted-pages")).body.data.pages).toEqual([]);
+  });
+});

@@ -39,6 +39,17 @@ const ORG_MY_TASKS_RE = new RegExp(`^${ORG}\\/my-tasks$`);
 // KS-2: full-text search, and a page's backlinks.
 const ORG_SEARCH_RE = new RegExp(`^${ORG}\\/search$`);
 const ORG_PAGE_BACKLINKS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/backlinks$`);
+// KS-7: who has access, sharing, restriction, guests and what was shared with the caller.
+const ORG_PAGE_ACCESS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/access$`);
+const ORG_PAGE_GRANTS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/grants$`);
+const ORG_PAGE_GRANT_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/grants\\/[^/]+$`);
+const ORG_PAGE_RESTRICTION_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/restriction$`);
+const ORG_PAGE_RECLAIM_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/access\\/reclaim$`);
+const ORG_SHARED_RE = new RegExp(`^${ORG}\\/shared$`);
+const ORG_GUESTS_RE = new RegExp(`^${ORG}\\/guests$`);
+const ORG_GUEST_RE = new RegExp(`^${ORG}\\/guests\\/[^/]+$`);
+const ORG_RESTRICTED_PAGES_RE = new RegExp(`^${ORG}\\/restricted-pages$`);
+const SHARED_WITH_ME_RE = /^\/v1\/shared-with-me$/;
 const ORG_FILE_ID_RE = new RegExp(`^${ORG}\\/files\\/[^/]+$`);
 const ORG_LINK_PREVIEWS_RE = new RegExp(`^${ORG}\\/link-previews$`);
 const ORG_TRASH_RE = new RegExp(`^${ORG}\\/trash$`);
@@ -77,6 +88,16 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MY_TASKS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SEARCH_RE, methods: new Set(["GET"]) },
   { pattern: ORG_PAGE_BACKLINKS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_ACCESS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_GRANTS_RE, methods: new Set(["PUT"]) },
+  { pattern: ORG_PAGE_GRANT_RE, methods: new Set(["DELETE"]) },
+  { pattern: ORG_PAGE_RESTRICTION_RE, methods: new Set(["PUT", "DELETE"]) },
+  { pattern: ORG_PAGE_RECLAIM_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_SHARED_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_GUESTS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_GUEST_RE, methods: new Set(["DELETE"]) },
+  { pattern: ORG_RESTRICTED_PAGES_RE, methods: new Set(["GET"]) },
+  { pattern: SHARED_WITH_ME_RE, methods: new Set(["GET"]) },
   { pattern: ORG_FILE_ID_RE, methods: new Set(["GET"]) },
   { pattern: ORG_LINK_PREVIEWS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_TRASH_RE, methods: new Set(["GET"]) },

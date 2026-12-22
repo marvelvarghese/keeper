@@ -27,7 +27,9 @@
         "ENVIRONMENT": "stage",
         "PUBLIC_API_ORIGIN": "https://keeper-api-edge-stage.cookpool.workers.dev",
         // KC-10: the links in inbox emails.
-        "APP_ORIGIN": "https://keeper-web-console-next-stage.cookpool.workers.dev"
+        "APP_ORIGIN": "https://keeper-web-console-next-stage.cookpool.workers.dev",
+        // KS-7: a guest's share link comes back in the answer, as invitations do on stage.
+        "DEBUG_DELIVERY": "true"
       },
       "d1_databases": [
         {

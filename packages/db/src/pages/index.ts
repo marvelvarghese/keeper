@@ -36,3 +36,6 @@ export { createCommentsRepository } from "./comments.js";
 
 export type { InboxFilter, InboxItem, InboxKind, InboxRepository, NewInboxItem } from "./inbox.js";
 export { createInboxRepository } from "./inbox.js";
+
+export type { ChainEntry, ChainGrant, GrantRole, GuestSummary, PageGrant, SharedPage, SharingRepository } from "./sharing.js";
+export { createSharingRepository } from "./sharing.js";

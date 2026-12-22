@@ -140,7 +140,10 @@ export type PageEventType =
   | "page.moved"
   | "page.trashed"
   | "page.restored"
-  | "page.purged";
+  | "page.purged"
+  // KS-7: who may open a page changed (a grant, a restriction, a guest removed), and an owner reclaimed one.
+  | "page.access.changed"
+  | "page.access.reclaimed";
 
 /**
  * Append a page event and its audit entry (one atomic batch inside the events

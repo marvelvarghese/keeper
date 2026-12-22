@@ -1017,3 +1017,29 @@ describe("search and backlinks routes (KS-2)", () => {
     }
   });
 });
+
+// KS-7: sharing routes through the edge, anchored.
+describe("sharing routes (KS-7)", () => {
+  const org = "/v1/organizations/org_0123456789abcdef0123456789abcdef";
+  it("are pages routes", () => {
+    for (const path of [
+      `${org}/pages/pg_1/access`,
+      `${org}/pages/pg_1/grants`,
+      `${org}/pages/pg_1/grants/grt_1`,
+      `${org}/pages/pg_1/restriction`,
+      `${org}/pages/pg_1/access/reclaim`,
+      `${org}/shared`,
+      `${org}/guests`,
+      `${org}/guests/a%40b.co`,
+      `${org}/restricted-pages`,
+      "/v1/shared-with-me",
+    ]) {
+      expect(isPagesRoute(path)).toBe(true);
+    }
+  });
+  it("anchored: other paths under them are not", () => {
+    for (const path of [`${org}/pages/pg_1/grants/grt_1/x`, `${org}/guests/a/b`, "/v1/shared-with-me/x", `${org}/shared/x`]) {
+      expect(isPagesRoute(path)).toBe(false);
+    }
+  });
+});
