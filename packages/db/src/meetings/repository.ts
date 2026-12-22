@@ -34,6 +34,7 @@ import type {
   MeetingsResult,
   MeetingTimeCursor,
 } from "./types.js";
+import { createTranscriptRepository } from "./transcripts.js";
 
 type Row = Record<string, unknown>;
 
@@ -68,6 +69,7 @@ function mapMeeting(row: Row): Meeting {
     language: text(row.language),
     createdBy: String(row.created_by),
     recordedBy: text(row.recorded_by),
+    transcriptDeletedAt: date(row.transcript_deleted_at),
     calendarEvent: parseCalendarEvent(row.calendar_event),
     calendarEventKey: text(row.calendar_event_key),
     notesAt: date(row.notes_at),
@@ -242,6 +244,8 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
   }
 
   return {
+    ...createTranscriptRepository(executor),
+
     async createMeeting(input: CreateMeetingInput): Promise<MeetingsResult<Meeting>> {
       try {
         // The page check rides in the insert: a page trashed or purged, or one

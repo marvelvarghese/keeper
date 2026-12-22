@@ -171,6 +171,8 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/stop`,
     `${BASE}/meetings/${MEETING}/transcript`,
     `${BASE}/meetings/${MEETING}/transcript/device/4`,
+    // KV-4
+    `${BASE}/meetings/${MEETING}/speakers/them`,
     `${BASE}/meetings/${MEETING}/enhance`,
     `${BASE}/meetings/${MEETING}/enhance-runs`,
     `${BASE}/meeting-templates`,
@@ -200,6 +202,8 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/audio`,
     `${BASE}/meetings/${MEETING}/audio/`,
     `${BASE}/meetings/${MEETING}/audio/1/x`,
+    `${BASE}/meetings/${MEETING}/speakers`,
+    `${BASE}/meetings/${MEETING}/speakers/them/x`,
     `${BASE}/meetings/${MEETING}/transcript/device`,
     `${BASE}/meetings/${MEETING}/transcript/device/`,
     `${BASE}/meetings/${MEETING}/transcript/device/1/x`,

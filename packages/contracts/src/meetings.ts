@@ -57,6 +57,8 @@ export interface PublicMeeting {
   createdBy: string;
   /** KV-3: who recorded it (`usr_…`), the `me` of its transcript; null until it is recorded. Absent from older servers. */
   recordedBy?: string | null;
+  /** KV-4: when its transcript was deleted; null while it is kept. Absent from older servers. */
+  transcriptDeletedAt?: string | null;
   /** The calendar event the meeting was made from (KG-15), else null. */
   calendarEvent: MeetingCalendarEvent | null;
   createdAt: string;
@@ -216,6 +218,39 @@ export interface GetTranscriptResponse {
   segments: TranscriptSegment[];
   /** Pass back as `cursor` for the next page; null on the last one. */
   nextCursor: string | null;
+  /** KV-4: the speakers that have a name, for the whole transcript; absent from older servers. */
+  speakers?: TranscriptSpeaker[];
+}
+
+/** A speaker of a transcript, by name (KV-4). */
+export interface TranscriptSpeaker {
+  /** What `TranscriptSegment.speaker` holds: `me`, `them`, `s1`… */
+  key: string;
+  name: string;
+}
+
+/** A speaker key that can be named: `me`, `them`, or a voice the model told apart. */
+export const SPEAKER_KEY_PATTERN = /^(me|them|s[1-9][0-9]{0,2})$/;
+
+/** The longest name a speaker can have. */
+export const SPEAKER_NAME_MAX_LENGTH = 80;
+
+/** `PUT …/meetings/{id}/speakers/{key}`: name a speaker, in the whole transcript; null takes the name away. */
+export interface NameSpeakerRequest {
+  name: string | null;
+}
+
+export interface NameSpeakerResponse {
+  speakers: TranscriptSpeaker[];
+}
+
+/**
+ * `DELETE …/meetings/{id}/transcript`: the text, the speakers' names and the
+ * transcript's place in search, for good. The page and its notes stay. 409
+ * while the meeting is recorded or transcribed.
+ */
+export interface DeleteTranscriptResponse {
+  meeting: PublicMeeting;
 }
 
 // ── Transcribed on the device (KG-12) ────────────────────────

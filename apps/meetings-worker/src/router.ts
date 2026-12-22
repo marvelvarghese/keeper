@@ -2,6 +2,7 @@ import { handleAskMeetings } from "./handlers/ask.js";
 import { handleDay } from "./handlers/day.js";
 import { handleCreateTodo, handleDeleteTodo, handleListTodos, handleUpdateTodo } from "./handlers/todos.js";
 import { handleGetPrefs, handlePutEventPrefs, handleUpdatePrefs } from "./handlers/prefs.js";
+import { handleDeleteTranscript, handleNameSpeaker } from "./handlers/transcript.js";
 import { handleGetVocabulary, handlePutVocabulary } from "./handlers/vocabulary.js";
 import type { Uuid } from "@saas/db/ids";
 import { attachAgent } from "./agent.js";
@@ -78,7 +79,16 @@ const MEETING_ROUTES: readonly MeetingRoute[] = [
   },
   {
     matches: (rest) => rest.length === 1 && rest[0] === "transcript",
-    methods: { GET: (ctx, id) => handleGetTranscript(ctx, id) },
+    methods: {
+      GET: (ctx, id) => handleGetTranscript(ctx, id),
+      // KV-4.
+      DELETE: (ctx, id) => handleDeleteTranscript(ctx, id),
+    },
+  },
+  {
+    // KV-4: `speakers/{key}`, a speaker's name.
+    matches: (rest) => rest.length === 2 && rest[0] === "speakers",
+    methods: { PUT: (ctx, id, rest) => handleNameSpeaker(ctx, id, rest[1]!) },
   },
   {
     matches: (rest) => rest.length === 1 && rest[0] === "enhance",

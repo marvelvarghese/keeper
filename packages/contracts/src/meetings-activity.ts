@@ -230,9 +230,13 @@ function pendingOf(runs: Array<{ speaker: string; words: TimedWord[] }>): TimedW
   return runs.pop()!.words;
 }
 
-/** How a speaker key is written for people: `me` → `Me`. Anything else is shown as it is. */
-export function speakerLabel(speaker: string): string {
+/** How a speaker key is written for people: its name, when it has one (KV-4); else `me` → `Me`, `s1` → `Speaker 1`. */
+export function speakerLabel(speaker: string, names: readonly { key: string; name: string }[] = []): string {
+  const named = names.find((n) => n.key === speaker);
+  if (named) return named.name;
   if (speaker === SPEAKER_ME) return "Me";
   if (speaker === SPEAKER_THEM) return "Them";
+  const voice = /^s(\d+)$/.exec(speaker);
+  if (voice) return `Speaker ${voice[1]}`;
   return speaker;
 }

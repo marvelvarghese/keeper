@@ -501,6 +501,7 @@ function LoadedPage({
             meeting={meeting}
             live={liveStore}
             jump={jump}
+            editable={editable}
             onClose={() => setTranscriptOpen(false)}
           />
         ) : null}

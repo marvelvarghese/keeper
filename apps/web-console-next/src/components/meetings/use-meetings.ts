@@ -5,7 +5,7 @@ import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type Que
 import { useRouter } from "next/navigation";
 import type { AuthUser } from "@saas/contracts/auth";
 import type { CalendarEvent } from "@saas/contracts/calendar";
-import type { GetTranscriptResponse, PublicMeeting, PublicMeetingTemplate } from "@saas/contracts/meetings";
+import type { GetTranscriptResponse, PublicMeeting, PublicMeetingTemplate, TranscriptSegment } from "@saas/contracts/meetings";
 import { markUnsent, unsentRegistry } from "@/components/app/use-device-sync";
 import { attendeesLine, meetingCalendarEvent, meetingTitleFor, requestRecordOnOpen } from "@/lib/calendar";
 import { useToast } from "@/components/ui/toast";
@@ -113,8 +113,21 @@ export function useTranscript(orgId: string, meetingId: string, enabled: boolean
     refetchInterval: pollMs,
   });
   const segments = React.useMemo(() => (q.data?.pages ?? []).flatMap((p) => p.segments), [q.data]);
+  // KV-4: the names are the whole transcript's, so the page read last has them.
+  const speakers = React.useMemo(() => q.data?.pages.at(-1)?.speakers ?? [], [q.data]);
+  /** The rest of the transcript, for what needs all of it (search, copy). */
+  const loadAll = async (): Promise<TranscriptSegment[]> => {
+    let result: Pick<typeof q, "hasNextPage" | "data" | "isError"> = q;
+    while (result.hasNextPage) {
+      result = await q.fetchNextPage();
+      if (result.isError) throw new Error("The transcript could not be read");
+    }
+    return (result.data?.pages ?? []).flatMap((p) => p.segments);
+  };
   return {
     segments,
+    speakers,
+    loadAll,
     loading: q.isLoading,
     error: q.error,
     hasMore: q.hasNextPage,

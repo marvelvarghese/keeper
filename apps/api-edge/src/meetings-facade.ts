@@ -26,6 +26,8 @@ const ORG_MEETING_ID_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+$`);
 const ORG_MEETING_AUDIO_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/audio\\/[^/]+$`);
 const ORG_MEETING_STOP_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/stop$`);
 const ORG_MEETING_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/transcript$`);
+// KV-4: a speaker's name.
+const ORG_MEETING_SPEAKER_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/speakers\\/[^/]+$`);
 // KG-4.
 const ORG_MEETING_ENHANCE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance$`);
 const ORG_MEETING_ENHANCE_RUNS_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance-runs$`);
@@ -59,7 +61,8 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_ID_RE, methods: new Set(["GET", "PATCH"]) },
   { pattern: ORG_MEETING_AUDIO_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_STOP_RE, methods: new Set(["POST"]) },
-  { pattern: ORG_MEETING_TRANSCRIPT_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_MEETING_TRANSCRIPT_RE, methods: new Set(["GET", "DELETE"]) },
+  { pattern: ORG_MEETING_SPEAKER_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_DEVICE_TRANSCRIPT_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_ENHANCE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_ENHANCE_RUNS_RE, methods: new Set(["GET"]) },

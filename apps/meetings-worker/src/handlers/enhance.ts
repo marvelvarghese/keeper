@@ -28,6 +28,7 @@ import {
 import type { PageBlockInput } from "@saas/contracts/pages";
 import type { MarkdownBlock } from "@saas/blocks/markdown";
 import type { Uuid } from "@saas/db/ids";
+import { speakerLabel } from "@saas/contracts/meetings-activity";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createSpeechRepository, type EnhanceRun, type Meeting, type MeetingsRepository } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
@@ -108,11 +109,16 @@ async function inspectPrior(run: EnhanceRun, blocks: readonly MarkdownBlock[]): 
 
 export async function readTranscript(repo: MeetingsRepository, orgId: Uuid, meetingId: Uuid): Promise<TranscriptLine[] | null> {
   const lines: TranscriptLine[] = [];
+  // KV-4: the speakers by name, where they have one.
+  const names = await repo.listSpeakerNames(orgId, meetingId);
+  if (!names.ok) return null;
   let afterSeq: number | null = null;
   for (;;) {
     const page = await repo.listTranscript(orgId, meetingId, { limit: TRANSCRIPT_MAX_LIMIT, afterSeq });
     if (!page.ok) return null;
-    for (const row of page.value.items) lines.push({ startMs: row.startMs, speaker: row.speaker, text: row.text });
+    for (const row of page.value.items) {
+      lines.push({ startMs: row.startMs, speaker: row.speaker === null ? null : speakerLabel(row.speaker, names.value), text: row.text });
+    }
     if (page.value.nextAfterSeq === null || lines.length >= ENHANCE_MAX_SEGMENTS) break;
     afterSeq = page.value.nextAfterSeq;
   }

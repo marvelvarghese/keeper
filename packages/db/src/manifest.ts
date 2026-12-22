@@ -516,5 +516,14 @@ export const manifest: MigrationManifest = {
       description:
         "Terms the speech model spells as given (kg_vocabulary), a member's language, automatic notes and transcript retention (kg_member_prefs), and who recorded a meeting (kg_meetings.recorded_by) (keeper-transcripts KV-3)",
     },
+    {
+      id: "600_meetings_speakers",
+      context: "meetings",
+      path: "600_meetings_speakers/up.sql",
+      checksum:
+        "b15abc30816bd88a47749fbc4d77ecf95824045228821c2a67a9bcacb6ffceac",
+      description:
+        "Names for a transcript's speakers (kg_meeting_speakers) and when a transcript was deleted (kg_meetings.transcript_deleted_at) (keeper-transcripts KV-4)",
+    },
   ],
 };

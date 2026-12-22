@@ -98,7 +98,7 @@ function TermsField({
         aria-describedby={`${id}-help`}
         aria-invalid={problem !== null}
         spellCheck={false}
-        className="w-full max-w-[420px] rounded-md border bg-background px-2.5 py-2 text-sm leading-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="w-full max-w-[420px] rounded-md border bg-background px-2.5 py-2 text-base leading-normal md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
       <p id={`${id}-help`} className={problem ? "mt-1 text-sm text-destructive" : "mt-1 text-sm text-muted-foreground"} role={problem ? "alert" : undefined}>
         {problem ?? `${help} ${next.length} of ${max}.`}
