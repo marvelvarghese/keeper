@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KS1 — full-text search and backlinks | KS-1 (the index) in review | |
+| KS1 — full-text search and backlinks | KS-1 merged; KS-2 (the routes) in review | #128 |
 | KS2 — one access function | | |
 | KS3 — share, restrict and guests | | |
 | KS4 — publish to web | | |
@@ -33,8 +33,31 @@ the code departed from `design.md`.
 - The runbook (`apps/pages-worker/docs/runbook.md`) records that `d1
   export` may refuse the virtual table, and how to rebuild the index.
 
+## KS-2 — as built
+
+- `GET /search?q=&cursor=` (`apps/pages-worker/src/handlers/search.ts`):
+  the text is rebuilt into quoted words, the last a prefix, fenced by the
+  organization token (`src/search.ts`); the statement also joins the
+  organization and skips the trash. Ranked by bm25, title 5:1 over body;
+  the snippet marks matches with U+E000/U+E001, never HTML; `blockId` is the
+  first block holding the first word. 20 a page, the cursor an offset;
+  pages outside a confined agent's tree are skipped, up to three rounds of
+  60 candidates.
+- `GET /pages/{id}/backlinks`: the live pages of the workspace that link to
+  the page, last edited first, at most 100.
+- The same review found the words, unscoped, also matched the organization
+  token: a last word "o" was a prefix of every row's. Now the words match
+  `{title body}` only (tested); the word to open at is trimmed of
+  punctuation; past the deepest cursor the search ends instead of refusing.
+- Both answer through the edge (anchored patterns) and as
+  `client.pages.search` and `client.pages.backlinks`, with tests. A query
+  trying `x OR org:o<other>` finds nothing outside the caller's workspace
+  (tested, with several shapes of it).
+
 ## Departures from the design
 
+- **KS-2: access is the workspace role and the agent's page tree** until
+  KS-4's one function; results are checked page by page against the tree.
 - **KS-1: migration 370**, the next free number in tens.
 - **KS-1: an inline database block counts as a link** to its database page,
   so the database lists the page that shows it among its backlinks.

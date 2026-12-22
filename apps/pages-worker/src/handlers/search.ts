@@ -1,0 +1,91 @@
+// KS-2: GET /search — the workspace's pages by their full text — and
+// GET /pages/{id}/backlinks — the live pages that link to a page.
+//
+// Who may read: a member of the workspace (page.read), as for its pages; an
+// agent confined to a page tree sees only pages inside it. KS-4 replaces both
+// checks with the one access function, page by page.
+
+import type { BacklinksResponse, PublicSearchResult, SearchPagesResponse } from "@saas/contracts/pages";
+import type { Uuid } from "@saas/db/ids";
+import { isPageAllowedForAgent } from "../agent-scope.js";
+import { denied, isAllowed, requireBindings } from "../authz.js";
+import { successResponse, validationError } from "../http.js";
+import { toPublicPage } from "../present.js";
+import { SEARCH_MAX_OFFSET, bareWord, buildMatch, decodeSearchCursor, encodeSearchCursor, searchWords } from "../search.js";
+import { pageNotFound, unavailable, withDatabase, type RouteContext } from "./shared.js";
+
+export const SEARCH_PAGE_SIZE = 20;
+/** Candidates read a round; up to three rounds fill a page when some are out of scope. */
+const SEARCH_CANDIDATES = 60;
+const SEARCH_ROUNDS = 3;
+const BACKLINKS_MAX = 100;
+
+export async function handleSearch(ctx: RouteContext): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+  const url = new URL(ctx.request.url);
+  const q = url.searchParams.get("q") ?? "";
+  if (q.length > 1000) return validationError(requestId, { q: ["Must be at most 1000 characters"] });
+  const rawCursor = url.searchParams.get("cursor");
+  const start = rawCursor === null ? 0 : decodeSearchCursor(rawCursor);
+  if (start === null) return validationError(requestId, { cursor: ["Is not a cursor this search issued"] });
+
+  return withDatabase(bindings.db, requestId, async (repo) => {
+    if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId))) return denied(requestId);
+    const match = buildMatch(orgId, q);
+    if (!match) return successResponse({ results: [], nextCursor: null } satisfies SearchPagesResponse, requestId);
+    const firstWord = bareWord(searchWords(q)[0]!);
+    const rootPageId = actor.agent?.rootPageId ?? null;
+
+    const results: PublicSearchResult[] = [];
+    let offset = start;
+    let more = false;
+    for (let round = 0; round < SEARCH_ROUNDS && results.length < SEARCH_PAGE_SIZE; round += 1) {
+      const found = await repo.searchPages(orgId, match, SEARCH_CANDIDATES, offset);
+      if (!found.ok) return unavailable(requestId);
+      let used = 0;
+      for (const hit of found.value) {
+        used += 1;
+        if (rootPageId && !(await isPageAllowedForAgent(repo, orgId, actor, hit.page.id as Uuid))) continue;
+        const block = await repo.firstBlockContaining(orgId, hit.page.id as Uuid, firstWord);
+        results.push({
+          page: toPublicPage(hit.page, rootPageId),
+          snippet: hit.snippet,
+          blockId: block.ok ? block.value : null,
+        });
+        if (results.length === SEARCH_PAGE_SIZE) break;
+      }
+      offset += used;
+      more = found.value.length === SEARCH_CANDIDATES || used < found.value.length;
+      if (!more) break;
+    }
+    const body: SearchPagesResponse = { results, nextCursor: more && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
+    return successResponse(body, requestId);
+  });
+}
+
+export async function handleBacklinks(ctx: RouteContext, pageId: Uuid): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+
+  return withDatabase(bindings.db, requestId, async (repo) => {
+    const [allowed, inScope, page] = await Promise.all([
+      isAllowed(bindings, actor, orgId, "page.read", requestId, pageId),
+      isPageAllowedForAgent(repo, orgId, actor, pageId),
+      repo.getPage(orgId, pageId),
+    ]);
+    if (!allowed || !inScope) return denied(requestId);
+    if (!page.ok) return page.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
+    const listed = await repo.listBacklinks(orgId, pageId, BACKLINKS_MAX);
+    if (!listed.ok) return unavailable(requestId);
+    const rootPageId = actor.agent?.rootPageId ?? null;
+    const pages = [];
+    for (const p of listed.value) {
+      if (rootPageId && !(await isPageAllowedForAgent(repo, orgId, actor, p.id as Uuid))) continue;
+      pages.push(toPublicPage(p, rootPageId));
+    }
+    return successResponse({ pages } satisfies BacklinksResponse, requestId);
+  });
+}

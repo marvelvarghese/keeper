@@ -1,4 +1,6 @@
 import type {
+  BacklinksResponse,
+  SearchPagesResponse,
   CreatePageRequest,
   CreatePageResponse,
   DeleteFavoriteResponse,
@@ -415,6 +417,23 @@ export class PagesClient {
       { method: "POST", path: `${pagePath(orgId, pageId)}/versions/${encodeURIComponent(versionId)}/restore` },
       opts,
     );
+  }
+
+  /**
+   * KS-2: the workspace's pages by their full text, best first, 20 at a time.
+   * Each result's snippet marks the matched words with SEARCH_MARK_START and
+   * SEARCH_MARK_END (never HTML); `blockId` is the block to open the page at.
+   */
+  search(orgId: string, q: string, cursor?: string, opts: RequestOptions = {}): Promise<SearchPagesResponse> {
+    return this.transport.request<SearchPagesResponse>(
+      { method: "GET", path: `/v1/organizations/${encodeURIComponent(orgId)}/search`, query: { q, ...(cursor ? { cursor } : {}) } },
+      opts,
+    );
+  }
+
+  /** KS-2: the live pages that link to this one. */
+  backlinks(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<BacklinksResponse> {
+    return this.transport.request<BacklinksResponse>({ method: "GET", path: `${pagePath(orgId, pageId)}/backlinks` }, opts);
   }
 
   /**
