@@ -6,9 +6,9 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KS1 — full-text search and backlinks | done: KS-1, KS-2, KS-3 merged (stage check pending) | #128, #132, #134 |
-| KS2 — one access function | KS-4 merged; KS-5 (room, agents, MCP) in review | #135 |
-| KS3 — share, restrict and guests | KS-7 merged; KS-8 in review | #139 |
-| KS4 — publish to web | | |
+| KS2 — one access function | done: KS-4, KS-5, KS-6 merged | #135, #136, #141 |
+| KS3 — share, restrict and guests | done: KS-7, KS-8 merged (stage guest check pending) | #139, #161 |
+| KS4 — publish to web | KS-9 merged; KS-10 in review (stage checks pending) | #160 |
 
 ## KS-1 — as built
 
