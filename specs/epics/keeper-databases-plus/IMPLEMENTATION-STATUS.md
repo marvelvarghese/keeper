@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KA1 — relations, rollups and formulas | KA-1 merged, KA-2 in review | #140 |
+| KA1 — relations, rollups and formulas | KA-1, KA-2 merged; KA-3 in review | #140, #144 |
 | KA2 — timeline, gallery and chart views | | |
 | KA3 — forms | | |
 
@@ -84,6 +84,41 @@ the code departed from `design.md`.
   SDK. The app knows the three new types by name and icon and leaves them out
   of the "+" menu until KA-4.
 
+## KA-3 — as built
+
+- `POST …/properties` takes `rollup` (`{ relationPropertyId, targetPropertyId
+  | "title", fn }`, one of the 21 functions of design §1.1, refused when it
+  does not fit the target's type, and only over a database the caller can
+  read) and `formula` (`{ source }`, 422 `formula_invalid` with `details.at`
+  and `details.reason`). The server adds `resultType`, and for a formula
+  `volatile` and `dependsOn`. `PATCH` of either re-checks it the same way.
+  `POST /formulas/check { databaseId, source }` answers without saving.
+- Saving writes `kp_formula_deps` (a rollup reads its relation on the same
+  row, and its target through the relation) and refuses a cycle with 422
+  naming it ("This would depend on itself: Total → F → Project total →
+  Total"), followed across databases. It marks every row of the database
+  stale; the next queries compute it.
+- `apps/pages-worker/src/databases/compute.ts`: a value write computes the
+  row's rollups and formulas in dependency order and the rows that read it
+  (through `kp_formula_deps` and the relations, three hops), all in the
+  write's batch, with an overlay of the values being written. A link change,
+  a new row, a title change and a row trashed or restored compute right
+  after their own write. Past 200 rows the rest are marked stale; every
+  query first recomputes up to 500 stale rows (partial index, migration
+  `400_pages_computed_stale`).
+- Values are stored with their typed copies (number and boolean on
+  `sort_num`, text on `sort_text`, a date's start on both, a list as its
+  items' text with its length), so filters and sorts are KD's SQL on the
+  result type; the query evaluates nothing (a test counts evaluations around
+  it). A volatile formula is never stored, and the query refuses it in a
+  sort or filter (422 `invalid_filter`).
+- A row's `errors[prop]` says why a computed value is empty and `stale`
+  lists the ones waiting. Renaming a property rewrites `prop("Old")` in the
+  database's formulas; deleting one leaves its readers answering
+  `unknown_property`.
+- Events `database.property.created`, `.updated` and `.deleted` for every
+  property change.
+
 ## Departures from the design
 
 - **KA-2: a relation's config also holds `side`** (`forward` owns the
@@ -102,6 +137,21 @@ the code departed from `design.md`.
 - **KA-2: no `database.property.created` event**: KD's property routes write
   none, and the relation follows them; KA-3 adds the events for all property
   changes.
+- **KA-3: the formula AST is not stored**: the source is compiled again when
+  values are computed (cheap, and a stored AST could not drift from it).
+- **KA-3: a link change, a new row, a title change and trash or restore are
+  computed in a second batch right after the change** rather than in its
+  batch, since the computation reads the links and pages written; if that
+  batch fails the rows are marked stale for the next query. A value write
+  is computed in its own batch, as designed.
+- **KA-3: the title is the property "Name"** in formulas (unless a property
+  is named Name), and its dependency key is `title:<database>`.
+- **KA-3: on the server a person reads as their id** (`name()` gives the
+  `usr_…` id and `email()` empty): pages-worker does not read members.
+- **KA-3: text read by a formula is cut at 2,000 characters**, the
+  language's text limit, rather than failing the formula.
+- **KA-3: percent rollups store a fraction** (0.5 for half); the app formats
+  it.
 - **KA-1: `empty(x)` is true for empty, `""` and `[]` only**, not for 0 or
   false as in Notion: a zero budget or an unchecked box is a value.
 - **KA-1: `day(d)` is the day of the month** (1–31), and `month(d)` is 1–12.
