@@ -378,6 +378,27 @@ the code departed from `design.md`.
   `aggregate_database` and `export_page` are in neither list;
   `tests/pages-worker` lint reports an unused import in `access.test.ts`.
 
+- **Independent review (required before merge).** The reviewer was given the
+  diff and the design. It found nothing high or medium. In particular it
+  found `share_page` reachable only from mcp-worker by a write connection
+  whose member holds full access, and no escalation through it.
+  It found five low issues. Each is fixed and has a test that failed before
+  the fix (`tests/web-console-next/src/sharing.test.ts` and `guest.test.ts`,
+  "KS-8 review"):
+  - A guest holding full access was offered workspace choices that the API
+    refuses, and saw members as "A former member". The workspace row is now
+    read-only for a guest, and members show as "A workspace member".
+  - After a share, the Guests list stayed stale, and after a guest was
+    removed, the access list stayed stale. Both now refresh the pages and
+    the guests list (`keysAfterSharingChange`).
+  - A guest briefly saw member screens (and their 404s) before being moved
+    to a shared page. The frame now renders nothing until then
+    (`guestHoldsScreen`).
+  - A guest's offline edits were never sent. The device-sync hooks now
+    follow the shown workspace, which includes a guest's.
+  - When the share link's lookup failed, the page said "not shared". It now
+    says so and offers Try again.
+
 ## Departures from the design
 
 - **KS-8: `share_page` gives view, comment or edit only**, to a member or an

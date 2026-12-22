@@ -63,12 +63,13 @@ export function guestWorkspaces<T extends SharedWorkspace>(memberWorkspaces: Rea
 }
 
 /** Where a share link goes. `none`: neither a member nor shared with them (yet). */
-export type SharedLinkTarget = { kind: "member" | "guest"; path: string } | { kind: "none" };
+export type SharedLinkTarget = { kind: "member" | "guest"; path: string } | { kind: "none" } | { kind: "error" };
 
 export function sharedLinkTarget(
   link: { orgId: string; pageId: string },
   memberWorkspaces: ReadonlyArray<MemberWorkspace>,
   shared: ReadonlyArray<SharedWorkspace> | null,
+  opts: { failed?: boolean } = {},
 ): SharedLinkTarget {
   const member = memberWorkspaces.find((w) => w.id === link.orgId);
   if (member) return { kind: "member", path: pagePath(member.slug, link.pageId) };
@@ -76,7 +77,14 @@ export function sharedLinkTarget(
   // The link's own page, even when shared-with-me lists only the top of what
   // was shared (a sub-page opens through its parent's grant).
   if (guest) return { kind: "guest", path: pagePath(guest.slug, link.pageId) };
+  // (review) A lookup that failed says nothing about whether it was shared.
+  if (opts.failed) return { kind: "error" };
   return { kind: "none" };
+}
+
+/** (review) True while the guest frame is about to move the guest to a page: render no screen meanwhile. */
+export function guestHoldsScreen(guest: SharedWorkspace | null, pageIdInPath: string | null): boolean {
+  return guest !== null && guestRedirect(guest, pageIdInPath) !== null;
 }
 
 /** A guest frame opens pages only: any other address there goes to the first shared page. */

@@ -12,7 +12,7 @@ import {
   writeSidebarState,
 } from "@/lib/local-state";
 import type { PublicOrganization } from "@saas/contracts/membership";
-import { guestRedirect, guestWorkspaceFor, guestWorkspaces } from "@/lib/guest";
+import { guestHoldsScreen, guestRedirect, guestWorkspaceFor, guestWorkspaces } from "@/lib/guest";
 import { screenTitle } from "@/lib/nav";
 import { pageIdFromPath, workspaceSlugFromPath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
@@ -80,15 +80,16 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const sharedSettled = shared.isSuccess || shared.isError;
 
   // KN-2: whose records this device may restore, and the pages left with
-  // changes the server has not seen yet.
+  // changes the server has not seen yet. (KS-8 review: a guest's too, so an
+  // edit they made offline is still sent.)
   useRememberOfflineAccount(profile.data?.id);
-  useSendUnsentDocs(workspace?.id, profile.data?.id);
+  useSendUnsentDocs((workspace ?? guestOrg)?.id, profile.data?.id);
   // KN-3: the workspace's tree changes, sent in order, offline or not.
-  useOutbox(workspace?.id, profile.data?.id);
+  useOutbox((workspace ?? guestOrg)?.id, profile.data?.id);
   // KN-4: recent and favourite pages kept on the device, and the changes the
   // server refused (the top bar's icon opens them in Settings).
-  useOfflineSet(workspace?.id, profile.data?.id);
-  const unsynced = useUnsynced(workspace?.id, profile.data?.id).entries.length;
+  useOfflineSet((workspace ?? guestOrg)?.id, profile.data?.id);
+  const unsynced = useUnsynced((workspace ?? guestOrg)?.id, profile.data?.id).entries.length;
 
   // Not one of theirs (removed from it, a stale link, a typo): forget it and
   // let the root choose.
@@ -250,7 +251,8 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         />
         <main className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
           {frame ? (
-            children
+            // KS-8 review: no screen while a guest is being moved to a page (its member queries would 404).
+            guestHoldsScreen(guestWs, pageIdFromPath(pathname)) ? null : children
           ) : failed ? (
             <div className="mx-auto w-full max-w-[900px] px-6 pt-20 md:px-24">
               <p className="text-muted-foreground">Couldn&apos;t load your workspace.</p>

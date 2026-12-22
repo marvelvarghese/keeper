@@ -29,7 +29,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
-import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { useMembers } from "@/lib/use-members";
@@ -37,6 +36,7 @@ import {
   ACCESS_ROLES,
   accessRows,
   invitee,
+  keysAfterSharingChange,
   restrictedHere,
   roleLabel,
   ROLE_LABELS,
@@ -137,8 +137,8 @@ function ShareTab({ page }: { page: PublicPage }) {
   const [busy, setBusy] = React.useState(false);
 
   const refresh = React.useCallback(async () => {
-    // The page's access, and everything listed by it (the tree, Shared).
-    await qc.invalidateQueries({ queryKey: qk.pages(orgId) });
+    // The page's access, everything listed by it (the tree, Shared), and the guests list.
+    await Promise.all(keysAfterSharingChange(orgId).map((queryKey) => qc.invalidateQueries({ queryKey })));
   }, [qc, orgId]);
 
   const run = React.useCallback(
@@ -166,7 +166,7 @@ function ShareTab({ page }: { page: PublicPage }) {
     });
 
   const data = access.data;
-  const rows = data ? accessRows(data, workspace.name, members) : [];
+  const rows = data ? accessRows(data, workspace.name, members, { guest: guest !== null }) : [];
   const canShare = data?.canShare === true;
 
   const onWorkspace = (row: AccessRow, next: WorkspaceValue) => {

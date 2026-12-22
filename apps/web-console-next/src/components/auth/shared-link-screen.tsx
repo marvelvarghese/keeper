@@ -33,14 +33,24 @@ export function SharedLinkScreen() {
 
   const target =
     link && workspaces.data && (shared.isSuccess || shared.isError)
-      ? sharedLinkTarget(link, workspaces.data, shared.data ?? null)
+      ? sharedLinkTarget(link, workspaces.data, shared.data ?? null, { failed: shared.isError })
       : null;
 
-  const to = target && target.kind !== "none" ? target.path : null;
+  const to = target && (target.kind === "member" || target.kind === "guest") ? target.path : null;
   React.useEffect(() => {
     if (to) router.replace(to);
   }, [to, router]);
 
+  if (target?.kind === "error") {
+    return (
+      <CenteredScreen heading="Shared page">
+        <p className="text-sm text-muted-foreground">Couldn&apos;t check what was shared with you.</p>
+        <Button variant="secondary" className="mt-2 w-full" onClick={() => void shared.refetch()}>
+          Try again
+        </Button>
+      </CenteredScreen>
+    );
+  }
   if (link && (!target || target.kind !== "none")) return <CenteredSkeleton />;
 
   return (

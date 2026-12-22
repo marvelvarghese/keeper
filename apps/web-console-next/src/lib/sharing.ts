@@ -101,8 +101,11 @@ export function untitled(title: string): string {
 }
 
 /** The workspace row: see the file comment for its choices. */
-export function workspaceRow(access: AccessLike, workspaceName: string): AccessRow {
+export function workspaceRow(access: AccessLike, workspaceName: string, opts: { guest?: boolean } = {}): AccessRow {
   const label = `Everyone at ${workspaceName}`;
+  // (review) A guest, even at full, cannot restrict or open the page to the
+  // workspace (the API answers 403): their workspace row is read-only.
+  if (opts.guest) access = { ...access, canShare: false };
   const grants = access.entries.filter((e) => "workspace" in e.principal);
   const own = grants.find((e) => !e.inherited) ?? null;
   const base = { key: "workspace", kind: "workspace" as const, label, detail: null, principal: { workspace: true } as Principal };
@@ -138,13 +141,13 @@ export function workspaceRow(access: AccessLike, workspaceName: string): AccessR
 }
 
 /** One row per person or email grant, the page's own first, each named. */
-export function peopleRows(access: AccessLike, members: ReadonlyArray<ShareMember>): AccessRow[] {
+export function peopleRows(access: AccessLike, members: ReadonlyArray<ShareMember>, opts: { guest?: boolean } = {}): AccessRow[] {
   const byId = new Map(members.map((m) => [m.userId, m]));
   const rows: AccessRow[] = [];
   for (const e of access.entries) {
     if ("workspace" in e.principal) continue;
     const member = "userId" in e.principal ? byId.get(e.principal.userId) ?? null : null;
-    const label = "userId" in e.principal ? member?.name ?? "A former member" : e.principal.email;
+    const label = "userId" in e.principal ? member?.name ?? (opts.guest ? "A workspace member" : "A former member") : e.principal.email;
     const detail = member && member.email && member.email !== member.name ? member.email : null;
     rows.push({
       key: e.grantId,
@@ -167,8 +170,18 @@ export function peopleRows(access: AccessLike, members: ReadonlyArray<ShareMembe
 }
 
 /** Every row of the list, the workspace's first. */
-export function accessRows(access: AccessLike, workspaceName: string, members: ReadonlyArray<ShareMember>): AccessRow[] {
-  return [workspaceRow(access, workspaceName), ...peopleRows(access, members)];
+export function accessRows(
+  access: AccessLike,
+  workspaceName: string,
+  members: ReadonlyArray<ShareMember>,
+  opts: { guest?: boolean } = {},
+): AccessRow[] {
+  return [workspaceRow(access, workspaceName, opts), ...peopleRows(access, members, opts)];
+}
+
+/** (review) What a grant, a revoke, a restriction or a guest's removal leaves stale: the pages and the guests list. */
+export function keysAfterSharingChange(orgId: string): Array<readonly unknown[]> {
+  return [["pages", orgId], ["guests", orgId]];
 }
 
 /** What choosing `next` on the workspace row does (null: nothing to do). */

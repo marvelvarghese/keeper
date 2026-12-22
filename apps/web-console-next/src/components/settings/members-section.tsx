@@ -31,7 +31,8 @@ import {
 import { invitePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { useMembers } from "@/lib/use-members";
-import { guestRows } from "@/lib/sharing";
+import { guestRows, keysAfterSharingChange } from "@/lib/sharing";
+import { useQueryClient } from "@tanstack/react-query";
 import type { InvitationRole, PublicInvitation } from "@saas/contracts/membership";
 
 /**
@@ -240,6 +241,7 @@ export function MembersSection({ focusInvite }: { focusInvite: boolean }) {
 function GuestsList({ orgId }: { orgId: string }) {
   const { client } = useSession();
   const { toast } = useToast();
+  const qc = useQueryClient();
   const guests = useApiQuery(qk.guests(orgId), () => wrap(async () => (await client.sharing.guests(orgId)).guests));
   const [removing, setRemoving] = React.useState<string | null>(null);
   const rows = guestRows(guests.data ?? []);
@@ -271,6 +273,8 @@ function GuestsList({ orgId }: { orgId: string }) {
           const r = await wrap(() => client.sharing.removeGuest(orgId, removing));
           if (!r.ok) toast("Couldn't remove the guest");
           guests.reload();
+          // (review) Share dialogs opened again must not list the removed guest.
+          await Promise.all(keysAfterSharingChange(orgId).map((queryKey) => qc.invalidateQueries({ queryKey })));
         }}
       />
     </>

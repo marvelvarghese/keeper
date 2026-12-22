@@ -160,3 +160,33 @@ describe("guests in Settings → Members", () => {
     ]);
   });
 });
+
+// ── The independent review of KS-8 ───────────────────────────
+
+import { keysAfterSharingChange } from "@/lib/sharing";
+
+describe("KS-8 review", () => {
+  const guestAccess = {
+    level: "full" as const,
+    canShare: true,
+    restricted: null,
+    entries: [
+      { grantId: "grt_1", principal: { userId: "usr_someone" }, role: "edit" as const, from: "pg_1", fromTitle: "P", inherited: false },
+      { grantId: "grt_2", principal: { email: "g@example.com" }, role: "full" as const, from: "pg_1", fromTitle: "P", inherited: false },
+    ],
+  };
+
+  test("a guest with full access gets no workspace choices, and members they cannot list are not called former", () => {
+    const rows = accessRows(guestAccess, "Acme", [], { guest: true });
+    expect(rows[0]!.menu).toEqual({ kind: "none" });
+    expect(rows[1]!.label).toBe("A workspace member");
+    // A member still gets the workspace's choices, and an unknown id is a former member.
+    const memberRows = accessRows(guestAccess, "Acme", []);
+    expect(memberRows[0]!.menu.kind).toBe("change");
+    expect(memberRows[1]!.label).toBe("A former member");
+  });
+
+  test("a sharing change refreshes the pages and the guests list", () => {
+    expect(keysAfterSharingChange("org_1")).toEqual([["pages", "org_1"], ["guests", "org_1"]]);
+  });
+});

@@ -90,3 +90,22 @@ describe("where a guest lands", () => {
     expect(asked).toBe(1);
   });
 });
+
+// ── The independent review of KS-8 ───────────────────────────
+
+import { guestHoldsScreen } from "@/lib/guest";
+
+describe("KS-8 review", () => {
+  test("a share link whose lookup failed says so instead of 'not shared'", () => {
+    const link = { orgId: "org_1", pageId: "pg_1" };
+    expect(sharedLinkTarget(link, [], null, { failed: true })).toEqual({ kind: "error" });
+    expect(sharedLinkTarget(link, [], [])).toEqual({ kind: "none" });
+  });
+
+  test("the guest frame shows no screen while it is about to move the guest to a page", () => {
+    const guest = { orgId: "org_1", name: "Acme", slug: "acme", pages: [{ id: "pg_1", title: "P", icon: null, role: "view" as const }] };
+    expect(guestHoldsScreen(guest, null)).toBe(true);
+    expect(guestHoldsScreen(guest, "pg_1")).toBe(false);
+    expect(guestHoldsScreen(null, null)).toBe(false);
+  });
+});
