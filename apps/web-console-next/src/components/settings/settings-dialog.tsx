@@ -1,12 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { Bot, Building2, CalendarDays, CircleUser, FileInput, Users, type LucideIcon } from "lucide-react";
+import { Bot, Building2, CalendarDays, CircleUser, FileInput, KeyRound, Users, type LucideIcon } from "lucide-react";
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useFrame } from "@/components/app/frame-context";
 import { cn } from "@/lib/cn";
-import { SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-link";
+import { SETTINGS_LABELS, settingsSectionsFor, type SettingsSection } from "@/lib/settings-link";
 import { AccountSection } from "./account-section";
 import { AgentsSection } from "./agents-section";
+import { ApiKeysSection } from "./api-keys-section";
 import { ImportSection } from "./import-section";
 import { MeetingsSection } from "./meetings-section";
 import { MembersSection } from "./members-section";
@@ -18,6 +20,7 @@ const ICONS: Record<SettingsSection, LucideIcon> = {
   workspace: Building2,
   members: Users,
   agents: Bot,
+  api: KeyRound,
   import: FileInput,
 };
 
@@ -43,7 +46,11 @@ export function SettingsDialog({
   // Keep showing the last section while the dialog animates shut.
   const lastSection = React.useRef<SettingsSection>("account");
   if (section) lastSection.current = section;
-  const shown = section ?? lastSection.current;
+  const { workspace } = useFrame();
+  const sections = settingsSectionsFor(workspace.role);
+  const wanted = section ?? lastSection.current;
+  // A link to a section this role does not see opens My account.
+  const shown = sections.includes(wanted) ? wanted : "account";
 
   return (
     <Dialog open={section !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -58,7 +65,7 @@ export function SettingsDialog({
             aria-label="Settings"
             className="flex min-w-0 flex-1 gap-1 overflow-x-auto md:flex-col md:gap-px md:overflow-visible"
           >
-            {SETTINGS_SECTIONS.map((id) => {
+            {sections.map((id) => {
               const Icon = ICONS[id];
               const current = id === shown;
               return (
@@ -89,6 +96,7 @@ export function SettingsDialog({
               {shown === "workspace" ? <WorkspaceSection /> : null}
               {shown === "members" ? <MembersSection focusInvite={focusInvite} /> : null}
               {shown === "agents" ? <AgentsSection /> : null}
+              {shown === "api" ? <ApiKeysSection /> : null}
               {shown === "import" ? <ImportSection /> : null}
             </div>
           </section>

@@ -11,7 +11,9 @@
 //
 // Matching: `usr_…` matches the caller only while they are a member;
 // `email:<address>` matches the caller's email (a guest, member or not);
-// `workspace` matches any member, at the grant's level capped by theirs.
+// `workspace` matches any member, at the grant's level capped by theirs;
+// `sp_…` (KU-2) matches an API key, capped by the key's workspace level too: a
+// key made to read never writes, whoever shares a page with it.
 // keeper-teams KT-2 (design §1.2) changes only what applies at the top of the
 // walk. A page in a teamspace has the teamspace's base instead of the
 // workspace rule: its people by their role there; in an open teamspace every
@@ -136,7 +138,10 @@ export function workspaceAccess(bindings: PageRouteEnv, actor: ActorContext, org
       ),
     );
     const level: Level = allows[0] ? "full" : allows[1] ? "edit" : allows[2] ? "comment" : allows[3] ? "view" : "none";
-    return { level, member: level !== "none", teamspaces: teamspaceLevels(actor, orgId, context.memberships) };
+      // KU-2 review: a viewer may comment, but the app sells a viewer's key as
+      // "Read", so it only reads.
+      const capped: Level = level === "comment" && actor.subjectType === "service_principal" ? "view" : level;
+      return { level: capped, member: level !== "none", teamspaces: teamspaceLevels(actor, orgId, context.memberships) };
   })();
   perRequest.set(key, computed);
   // A failed call is not remembered.
@@ -220,7 +225,7 @@ export function decideAccess(
       if (cutAt !== null && row.depth > cutAt) break;
       if (row.principal) {
         const role = grantLevel(row.role);
-        if (row.principal === caller.subjectId && workspace.member) level = max(level, role);
+        if (row.principal === caller.subjectId && workspace.member) level = max(level, caller.isUser === false ? min(role, workspace.level) : role);
         else if (email !== null && row.principal === email) level = max(level, role);
         else if (row.principal === "workspace" && workspace.member) level = max(level, min(role, workspace.level));
       }

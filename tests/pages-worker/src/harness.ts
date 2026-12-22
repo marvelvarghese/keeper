@@ -52,6 +52,9 @@ export const AGENT: Actor = { subjectId: "sp_00000000000000000000000000000006", 
 /** An API key holding the owner role (KS-7 review: keys do not share). */
 export const OWNER_KEY: Actor = { subjectId: "sp_00000000000000000000000000000007", subjectType: "service_principal" };
 
+/** An API key made to read (KU-2). */
+export const READ_KEY: Actor = { subjectId: "sp_00000000000000000000000000000008", subjectType: "service_principal" };
+
 /** subject id → organization UUID → role. */
 const MEMBERSHIPS: Record<string, Record<string, string>> = {
   [OWNER.subjectId]: { [ORG_A]: "owner" },
@@ -61,6 +64,7 @@ const MEMBERSHIPS: Record<string, Record<string, string>> = {
   [OUTSIDER.subjectId]: { [ORG_B]: "owner" },
   [AGENT.subjectId]: { [ORG_A]: "builder" },
   [OWNER_KEY.subjectId]: { [ORG_A]: "owner" },
+  [READ_KEY.subjectId]: { [ORG_A]: "viewer" },
 };
 
 // ── D1 over node:sqlite ──────────────────────────────────────

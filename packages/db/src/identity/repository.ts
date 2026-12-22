@@ -585,6 +585,19 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
       }
     },
 
+    async touchApiKeyLastUsed(id: string, at: Date): Promise<IdentityResult<void>> {
+      try {
+        await executor.execute(
+          `UPDATE identity_api_keys SET last_used_at = $2
+           WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < $3)`,
+          [id, at.toISOString(), new Date(at.getTime() - 60_000).toISOString()],
+        );
+        return { ok: true, value: undefined };
+      } catch {
+        return safeError("Failed to record API key use");
+      }
+    },
+
     async listApiKeysByOrg(params: ApiKeyPageQueryParams): Promise<IdentityResult<ApiKeyPagedResult>> {
       try {
         const fetchLimit = params.limit + 1;

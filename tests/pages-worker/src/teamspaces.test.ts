@@ -234,6 +234,16 @@ describe("pages in a teamspace", () => {
     expect(await open(top, OWNER_KEY)).toBe(404);
   });
 
+  test("a page of a private teamspace shared with an API key (KU-2) opens for it, and only that page", async () => {
+    const t = await teamspace("P", "private");
+    const shared = await page("Shared", { in: t });
+    const other = await page("Other", { in: t });
+    world.database.db
+      .prepare(`INSERT INTO kp_page_grants (page_id, org_id, principal, role, created_by, created_at, updated_at) SELECT id, org_id, ?, 'view', 'usr_x', '2026-12-23', '2026-12-23' FROM kp_pages WHERE id = ?`)
+      .run(OWNER_KEY.subjectId, pageUuid(shared));
+    expect([await open(shared, OWNER_KEY), await open(other, OWNER_KEY)]).toEqual([200, 404]);
+  });
+
   test("the top level is one list per section, and `teamspace` picks one", async () => {
     const a = await teamspace("A", "closed");
     const b = await teamspace("B", "private");
