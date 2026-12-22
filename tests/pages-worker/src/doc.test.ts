@@ -169,6 +169,12 @@ describe("the document over HTTP", () => {
       "kp_blocks",
       // KC-8: kp_mentions is rebuilt with the projection.
       "kp_mentions",
+      // KS-1: the full-text row and the links, from the same projection.
+      "kp_search_docs",
+      "kp_search_fts",
+      "kp_search_fts",
+      "kp_links",
+      "kp_search_docs",
     ]);
   });
 

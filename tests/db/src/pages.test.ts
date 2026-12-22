@@ -418,8 +418,8 @@ describe("pages repository: saveDoc", () => {
       value: { page: { id, trashedAt: null, updatedBy: "usr_creator" }, stateB64: null, seq: 0, schemaVersion: 1 },
     });
 
-    expect(await h.repo.saveDoc(input(id, 0, [block(0), block(1)]))).toEqual({ ok: true, value: { seq: 1 } });
-    expect(await h.repo.saveDoc(input(id, 1, [block(0)], "bmV3"))).toEqual({ ok: true, value: { seq: 2 } });
+    expect(await h.repo.saveDoc(input(id, 0, [block(0), block(1)]))).toMatchObject({ ok: true, value: { seq: 1 } });
+    expect(await h.repo.saveDoc(input(id, 1, [block(0)], "bmV3"))).toMatchObject({ ok: true, value: { seq: 2 } });
 
     const stored = await h.repo.getPageDoc(ORG, id);
     expect(stored.ok && stored.value).toMatchObject({ stateB64: "bmV3", seq: 2 });
@@ -534,9 +534,10 @@ describe("pages repository: saveDoc", () => {
         now: at(n),
         version: { id: versionId, reason: "agent", keep: 2 },
       });
-      expect(saved).toEqual({ ok: true, value: { seq: n + 1 } });
+      expect(saved).toMatchObject({ ok: true, value: { seq: n + 1 } });
       // doc + page + version + retention + delete blocks + one insert + delete mentions (KC-8): one batch.
-      expect(h.batches).toEqual([7]);
+      // + the search row (3) and the links (2), KS-1.
+      expect(h.batches).toEqual([7 + 5]);
       expect(h.count("kp_page_versions", `page_id = '${id}'`)).toBe(Math.min(n + 1, 2));
     }
     const kept = h.db.prepare("SELECT id FROM kp_page_versions WHERE page_id = ? ORDER BY created_at").all(id);
@@ -604,9 +605,10 @@ describe("pages repository: saveDoc", () => {
       ...input(id, 1, rows(12_000)),
       version: { id: uuid(), reason: "agent", keep: 10 },
     });
-    expect(saved).toEqual({ ok: true, value: { seq: 2 } });
+    expect(saved).toMatchObject({ ok: true, value: { seq: 2 } });
     // doc + page + version + retention + delete + 24 inserts + delete mentions (KC-8).
-    expect(h.batches).toEqual([30]);
+    // + the search row (3) and the links (2), KS-1.
+    expect(h.batches).toEqual([30 + 5]);
     expect(h.count("kp_blocks")).toBe(12_000);
     h.batches.length = 0;
     const listed = await h.repo.listBlocks(ORG, id);
@@ -651,8 +653,8 @@ describe("pages repository: saveDoc", () => {
     h.batches.length = 0;
     // Five 150 KB rows: at most two fit under the 400,000-character cap.
     expect((await h.repo.saveDoc(input(id, 0, [0, 1, 2, 3, 4].map((n) => block(n, wide))))).ok).toBe(true);
-    // + delete mentions (KC-8).
-    expect(h.batches).toEqual([3 + 3 + 1]);
+    // + delete mentions (KC-8), + the search row (3) and the links (2, KS-1).
+    expect(h.batches).toEqual([3 + 3 + 1 + 5]);
     expect(h.count("kp_blocks", "length(text) = 150000")).toBe(5);
     h.db.close();
   });
