@@ -52,6 +52,9 @@ export const qk = {
   webhooks: (orgId: string) => ["webhooks", orgId] as const,
   webhookSubscriptions: (orgId: string, endpointId: string) => ["webhooks", orgId, endpointId, "subscriptions"] as const,
   webhookDeliveries: (orgId: string, endpointId: string) => ["webhooks", orgId, endpointId, "deliveries"] as const,
+  /** KU-5: a database's automations, and one automation's runs. */
+  automations: (orgId: string, databaseId: string) => ["automations", orgId, databaseId] as const,
+  automationRuns: (orgId: string, databaseId: string, automationId: string) => ["automations", orgId, databaseId, automationId, "runs"] as const,
   /** KR-5: the signed-in member's imports in a workspace. */
   imports: (orgId: string) => ["imports", orgId] as const,
   /** Everything about a workspace's meetings (KG-5). */

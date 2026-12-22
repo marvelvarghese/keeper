@@ -88,6 +88,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
     <CellContext.Provider value={cellContext}>
     <section aria-label="Database" className={inline ? "mb-2" : "mb-8"}>
       <ViewBar
+        orgId={orgId}
         database={database}
         view={view}
         onSelect={setViewId}
