@@ -35,6 +35,19 @@ import {
 import { handleGetVersion, handleListVersions, handleRestoreVersion } from "./handlers/versions.js";
 import { handleCreateComment, handleDeleteComment, handleListComments, handleUpdateComment } from "./handlers/comments.js";
 import { handleInbox } from "./handlers/inbox.js";
+import {
+  handleCreateProperty,
+  handleCreateRow,
+  handleCreateView,
+  handleDeleteProperty,
+  handleDeleteView,
+  handleGetDatabase,
+  handleListProperties,
+  handleListViews,
+  handleUpdateProperty,
+  handleUpdateValues,
+  handleUpdateView,
+} from "./handlers/databases.js";
 
 /** KC-9: a member's own inbox. */
 const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
@@ -175,7 +188,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -206,6 +219,14 @@ const PAGE_BLOCK: Partial<Record<Method, PageBlockHandler>> = {
 };
 const PAGE_SEED: Partial<Record<Method, PageHandler>> = { POST: handleSeedDoc };
 const PAGE_ACCESS: Partial<Record<Method, PageHandler>> = { GET: handleGetAccess };
+// KD-2: databases; the block id slot carries a property's or view's public id.
+const DATABASE: Partial<Record<Method, PageHandler>> = { GET: handleGetDatabase };
+const DATABASE_PROPERTIES: Partial<Record<Method, PageHandler>> = { GET: handleListProperties, POST: handleCreateProperty };
+const DATABASE_PROPERTY: Partial<Record<Method, PageBlockHandler>> = { PATCH: handleUpdateProperty, DELETE: handleDeleteProperty };
+const DATABASE_VIEWS: Partial<Record<Method, PageHandler>> = { GET: handleListViews, POST: handleCreateView };
+const DATABASE_VIEW: Partial<Record<Method, PageBlockHandler>> = { PATCH: handleUpdateView, DELETE: handleDeleteView };
+const DATABASE_ROWS: Partial<Record<Method, PageHandler>> = { POST: handleCreateRow };
+const PAGE_VALUES: Partial<Record<Method, PageHandler>> = { PATCH: handleUpdateValues };
 const PAGE_VERSIONS: Partial<Record<Method, PageHandler>> = { GET: handleListVersions };
 // KC-6: comments; the block id slot carries the comment's public id.
 const PAGE_COMMENTS: Partial<Record<Method, PageHandler>> = { GET: handleListComments, POST: handleCreateComment };
@@ -279,7 +300,21 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "access") return { page: { handlers: PAGE_ACCESS, publicId: first } };
     if (second === "versions") return { page: { handlers: PAGE_VERSIONS, publicId: first } };
     if (second === "comments") return { page: { handlers: PAGE_COMMENTS, publicId: first } };
+    if (second === "values") return { page: { handlers: PAGE_VALUES, publicId: first } };
     if (second === "files") return { page: { handlers: PAGE_FILES, publicId: first } };
+    return null;
+  }
+  if (resource === "databases") {
+    if (first === undefined || more.length > 0) return null;
+    if (second === undefined) return { page: { handlers: DATABASE, publicId: first } };
+    if (third === undefined) {
+      if (second === "properties") return { page: { handlers: DATABASE_PROPERTIES, publicId: first } };
+      if (second === "views") return { page: { handlers: DATABASE_VIEWS, publicId: first } };
+      if (second === "rows") return { page: { handlers: DATABASE_ROWS, publicId: first } };
+      return null;
+    }
+    if (second === "properties") return { pageBlock: { handlers: DATABASE_PROPERTY, publicId: first, blockId: third } };
+    if (second === "views") return { pageBlock: { handlers: DATABASE_VIEW, publicId: first, blockId: third } };
     return null;
   }
   if (resource === "files") {

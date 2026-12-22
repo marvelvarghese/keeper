@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KD1 — the database resource | KD-1 in review (migration 360, the repository, the wire types) | |
+| KD1 — the database resource | KD-1, KD-2 (the routes) in review | |
 | KD2 — the table view | | |
 | KD3 — board, list, calendar and the row page | | |
 | KD4 — inline databases, My tasks and agents | | |
@@ -23,10 +23,33 @@ the code departed from `design.md`.
   status groups, options, values, filters, sorts, view config, rows, the query
   request and response, and the two error codes.
 
+## KD-2 — as built
+
+- `POST /pages` takes `kind: "database"` (and `inline`): the page, its
+  `kp_databases` row, a Status property (Not started, In progress, Done in
+  the three groups) and a Table view showing the title and Status.
+- pages-worker `src/handlers/databases.ts`: `GET /databases/{id}`,
+  properties and views (list, add, update, delete), `POST …/rows`, and
+  `PATCH /pages/{row}/values`; every route goes through
+  `requireDatabaseAccess` (role on the database page, an agent's scope, no
+  writes in the trash).
+- Rows are pages of kind `row` with `parent_id` and `database_id` the
+  database: the tree and `has_children` leave them out; trash and restore
+  take them with their database.
+- Changing a select, multi-select or status property's options rewrites its
+  values' typed copies and drops removed options in a few statements
+  (`optionRewriteStatements`).
+
 ## Departures from the design
 
 - **KD-1: no CHECK on `kp_db_properties.type` or `kp_db_views.type`**, though
   §1 has one: keeper-databases-plus risk KA-A, and the roadmap, ask for none,
   since D1 cannot alter a CHECK and that epic adds types. pages-worker
   accepts or refuses a type.
+- **KD-2: a row's values are written right after its page, not in the
+  page's insert batch**: the page insert carries its own parent check, and a
+  failure between the two leaves a row with no values, which is a valid row.
+- **KD-2: property and view ids are stored as UUIDs** and shown as `prop_…`
+  and `view_…`, like every other id; option ids live in the config as
+  `opt_…`.
 - **KD-1: migration 360**, the next free number in tens.

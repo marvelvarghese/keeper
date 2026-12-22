@@ -34,7 +34,7 @@ type Row = Record<string, unknown>;
 const PAGE_SELECT = `SELECT p.*,
   EXISTS (
     SELECT 1 FROM kp_pages c
-    WHERE c.org_id = p.org_id AND c.parent_id = p.id AND c.trashed_at IS NULL
+    WHERE c.org_id = p.org_id AND c.parent_id = p.id AND c.trashed_at IS NULL AND c.kind <> 'row'
   ) AS has_children`;
 
 // A block-projection insert carries its rows as ONE JSON parameter read back
@@ -261,8 +261,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         // The parent check rides in the insert, so a parent trashed or purged
         // between the handler's read and this write leaves no orphan.
         const result = await executor.execute<Row>(
-          `INSERT INTO kp_pages (id, org_id, parent_id, kind, title, icon, position, created_by, updated_by, created_at, updated_at)
-           SELECT $1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $9
+          `INSERT INTO kp_pages (id, org_id, parent_id, kind, title, icon, position, created_by, updated_by, created_at, updated_at, database_id)
+           SELECT $1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $9, $10
            WHERE $3 IS NULL OR EXISTS (
              SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3 AND trashed_at IS NULL
            )
@@ -277,6 +277,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             input.position,
             input.actor,
             input.createdAt.toISOString(),
+            input.databaseId ?? null,
           ],
         );
         if (result.rowCount === 0) {
@@ -308,7 +309,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       try {
         const fetchLimit = params.limit + 1;
         let sql = `${PAGE_SELECT} FROM kp_pages p
-          WHERE p.org_id = $1 AND p.parent_id IS $2 AND p.trashed_at IS NULL`;
+          WHERE p.org_id = $1 AND p.parent_id IS $2 AND p.trashed_at IS NULL AND p.kind <> 'row'`;
         const values: unknown[] = [orgId, parentId, fetchLimit];
         if (params.cursor) {
           sql += ` AND (p.position, p.id) > ($4, $5)`;
