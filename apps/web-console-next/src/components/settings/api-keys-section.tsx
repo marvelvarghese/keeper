@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, Ellipsis, Plus } from "lucide-react";
+import { Ellipsis, Plus } from "lucide-react";
 import type { PublicApiKey } from "@saas/contracts/api-keys";
 import { useFrame } from "@/components/app/frame-context";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import {
 } from "@/lib/api-keys";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
+import { SecretField } from "./secret-field";
 import { useApiKeys } from "./use-api-keys";
 
 const GUIDE_URL = "https://github.com/marvelvarghese/keeper/blob/main/docs/api/README.md";
@@ -151,14 +152,12 @@ function NewKeyDialog({
   onCreated: () => void;
 }) {
   const { client } = useSession();
-  const { toast } = useToast();
   const [label, setLabel] = React.useState("");
   const [access, setAccess] = React.useState<KeyAccess>("read");
   const [days, setDays] = React.useState<number | null>(90);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [secret, setSecret] = React.useState<string | null>(null);
-  const [copied, setCopied] = React.useState(false);
 
   // The secret lives in this dialog's state only, and goes when it closes.
   React.useEffect(() => {
@@ -168,7 +167,6 @@ function NewKeyDialog({
     setDays(90);
     setError(null);
     setSecret(null);
-    setCopied(false);
   }, [open]);
 
   const submit = async (e: React.FormEvent) => {
@@ -192,17 +190,6 @@ function NewKeyDialog({
     }
   };
 
-  const copy = async () => {
-    if (!secret) return;
-    try {
-      await navigator.clipboard.writeText(secret);
-      setCopied(true);
-      toast("Key copied");
-    } catch {
-      toast("Couldn't copy. Select the key and copy it.");
-    }
-  };
-
   return (
     // Not while the key is being made: its secret would come back to a closed dialog.
     <Dialog open={open} onOpenChange={(next) => (next || !submitting) && onOpenChange(next)}>
@@ -221,19 +208,7 @@ function NewKeyDialog({
         {secret ? (
           <div className="space-y-4 pt-1">
             <p className="text-sm text-muted-foreground">You won&apos;t see this key again.</p>
-            <div className="flex items-center gap-2">
-              <Input
-                readOnly
-                aria-label="API key"
-                value={secret}
-                className="font-mono text-xs"
-                onFocus={(e) => e.currentTarget.select()}
-              />
-              <Button type="button" size="sm" variant="secondary" className="shrink-0" onClick={() => void copy()}>
-                {copied ? <Check className="mr-1 h-3.5 w-3.5" aria-hidden /> : <Copy className="mr-1 h-3.5 w-3.5" aria-hidden />}
-                Copy
-              </Button>
-            </div>
+            <SecretField label="API key" value={secret} />
             <div className="flex justify-end pt-1">
               <Button type="button" onClick={() => onOpenChange(false)}>
                 Done

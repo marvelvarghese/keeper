@@ -20,6 +20,7 @@ export type {
   EndpointForDelivery,
   MatchedSubscription,
   DispatchCursor,
+  DispatchScope,
 } from "./types.js";
 
 export { createWebhookRepository } from "./repository.js";

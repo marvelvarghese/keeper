@@ -445,9 +445,18 @@ export const manifest: MigrationManifest = {
         "Teamspaces: Keeper's settings for a project (kp_teamspaces), the teamspace each page is in, and sibling positions unique per section (keeper-teams KT-2)",
     },
     {
-      id: "500_membership_groups",
+      id: "500_webhooks_delivery_repair",
+      context: "webhooks",
+      path: "500_webhooks_delivery_repair/up.sql",
+      checksum:
+        "4bf1e8af2b61f323ed6070b7c867926618b3add2117a96c9a39180fae9b9f446",
+      description:
+        "When an endpoint and a subscription were turned on, replays of a delivery that worked, and rows whose outcome was never written (keeper-automation KU-3)",
+    },
+    {
+      id: "510_membership_groups",
       context: "membership",
-      path: "500_membership_groups/up.sql",
+      path: "510_membership_groups/up.sql",
       checksum:
         "f810ea32654612e67c907621068b6f0cefd8d4d86b846e2d9692c47fbd25be6d",
       description:

@@ -113,4 +113,4 @@ spec:
     surface: webhooks
     runtime: cloudflare
 # ci: re-trigger deploy (batch B — membership-dependents, 20260622T140838Z)
-# orun: redeploy 01-product 20261209T223800Z
+# orun: redeploy KU-3 20261223T210000Z
