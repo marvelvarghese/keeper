@@ -1,6 +1,7 @@
 import type { SqlExecutor, SqlStatement } from "../d1/executor.js";
 import { executeBatch } from "../d1/executor.js";
 import { parseJsonColumn } from "../json.js";
+import { purgeCountStatements } from "../databases/relations.js";
 import type {
   AgentConnection,
   AgentConnectionAccess,
@@ -682,6 +683,13 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             params,
           },
         );
+        // KA-2: a purged row's relation links go, both ways (trashing keeps them),
+        // and the rows that keep living lose them from their counts first.
+        statements.push(...purgeCountStatements(TRASHED_SUBTREE, params));
+        statements.push({
+          text: `${TRASHED_SUBTREE} DELETE FROM kp_row_relations WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR target_row_id IN (SELECT id FROM sub))`,
+          params,
+        });
         const filesIndex = statements.length;
         statements.push({
           text: `${TRASHED_SUBTREE} UPDATE kp_files SET deleted_at = $3
