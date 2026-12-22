@@ -20,7 +20,7 @@ const EVENT_KEY_RE = /^(google|microsoft):.{1,1024}$/;
 const EVENTS_MAX = 100;
 
 function toPublicPrefs(prefs: MemberPrefs): PublicMeetingPrefs {
-  return { autoRecord: prefs.autoRecord, defaultTemplateId: prefs.defaultTemplateId, dayBrief: prefs.dayBrief, language: prefs.language };
+  return { autoRecord: prefs.autoRecord, defaultTemplateId: prefs.defaultTemplateId, dayBrief: prefs.dayBrief, language: prefs.language, autoEnhance: prefs.autoEnhance };
 }
 
 function toPublicEvent(prefs: EventPrefs): PublicEventPrefs {
@@ -84,6 +84,7 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
     fields.autoRecord = ["Must be off or accepted"];
   }
   if (body.dayBrief !== undefined && typeof body.dayBrief !== "boolean") fields.dayBrief = ["Must be true or false"];
+  if (body.autoEnhance !== undefined && typeof body.autoEnhance !== "boolean") fields.autoEnhance = ["Must be true or false"];
   if (body.language !== undefined && body.language !== null && !isMeetingLanguage(body.language)) {
     fields.language = ["Not a language meetings can be set to"];
   }
@@ -103,6 +104,7 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
         ...(body.autoRecord !== undefined ? { autoRecord: body.autoRecord as "off" | "accepted" } : {}),
         ...(defaultTemplateId !== undefined ? { defaultTemplateId } : {}),
         ...(body.dayBrief !== undefined ? { dayBrief: body.dayBrief as boolean } : {}),
+        ...(body.autoEnhance !== undefined ? { autoEnhance: body.autoEnhance as boolean } : {}),
         ...(body.language !== undefined ? { language: body.language as string | null } : {}),
       },
       new Date(),

@@ -28,6 +28,7 @@ import {
   type UpdateMeetingPrefsRequest,
   type DeleteTranscriptResponse,
   type NameSpeakerResponse,
+  type StopMeetingRequest,
   type VocabularyResponse,
   type CreateTodoRequest,
   type DayRequest,
@@ -267,9 +268,9 @@ export class MeetingsClient {
    * Ends the recording and transcribes what is left (202). The meeting comes
    * back `ready`, or `transcribing` while the server finishes; poll `get`.
    */
-  stop(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<StopMeetingResponse> {
+  stop(orgId: string, meetingId: string, opts: RequestOptions = {}, body: StopMeetingRequest = {}): Promise<StopMeetingResponse> {
     return this.transport.request<StopMeetingResponse>(
-      { method: "POST", path: `${meetingPath(orgId, meetingId)}/stop` },
+      { method: "POST", path: `${meetingPath(orgId, meetingId)}/stop`, ...(Object.keys(body).length > 0 ? { body } : {}) },
       opts,
     );
   }

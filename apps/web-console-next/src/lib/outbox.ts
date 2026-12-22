@@ -56,6 +56,7 @@ import {
   type EnhanceMeetingResponse,
   type PutDeviceTranscriptRequest,
   type PutDeviceTranscriptResponse,
+  type StopMeetingRequest,
   type StopMeetingResponse,
   type UploadAudioChunkResponse,
 } from "@saas/contracts/meetings";
@@ -104,7 +105,7 @@ export type MeetingOutboxOp =
       /** KV-2: which source was loud when, for a recording of two. */
       activity?: AudioActivity[];
     }
-  | { kind: "meeting.stop"; id: string; pageId: string }
+  | { kind: "meeting.stop"; id: string; pageId: string; day?: string; names?: string[] }
   | { kind: "meeting.enhance"; id: string; pageId: string; templateId?: string };
 
 export type OutboxOp = PageOutboxOp | MeetingOutboxOp;
@@ -493,7 +494,7 @@ export interface OutboxMeetingsClient {
     audio: { durationMs: number; contentType: string; activity?: readonly AudioActivity[] },
     opts: OutboxRequestOptions,
   ): Promise<UploadAudioChunkResponse>;
-  stop(orgId: string, meetingId: string, opts: OutboxRequestOptions): Promise<StopMeetingResponse>;
+  stop(orgId: string, meetingId: string, opts: OutboxRequestOptions, body?: StopMeetingRequest): Promise<StopMeetingResponse>;
   /** KG-12. */
   putDeviceTranscript(
     orgId: string,
@@ -605,7 +606,7 @@ async function sendMeetingOp(
       // KG-12: idempotent per chunk on the server as well as by its key.
       return meetings.putDeviceTranscript(orgId, op.id, op.seq, { durationMs: op.durationMs, segments: op.segments, ...(op.activity ? { activity: op.activity } : {}) }, opts);
     case "meeting.stop":
-      return meetings.stop(orgId, op.id, opts);
+      return meetings.stop(orgId, op.id, opts, { ...(op.day ? { day: op.day } : {}), ...(op.names ? { names: op.names } : {}) });
     case "meeting.enhance": {
       const body: EnhanceMeetingRequest = {};
       if (op.templateId !== undefined) body.templateId = op.templateId;

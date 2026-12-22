@@ -3,7 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, ChevronUp, Copy, Mic, PanelRight, RotateCw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
-import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { AuthUser } from "@saas/contracts/auth";
 import {
   SPEAKER_KEY_PATTERN,
@@ -38,6 +38,7 @@ import {
 import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } from "@/lib/meetings/meeting-flow";
 import { hasPendingEnhance, onMeetingOpApplied, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import { needsScreenRecordingExplainer, SCREEN_RECORDING_EXPLAINER } from "@/lib/meetings/native-capture";
+import { awaitsNotes, runProblem, WATCH_NOTES_EVERY_MS } from "@/lib/meetings/auto-notes";
 import { findInTranscript, markText, nameSuggestions, stepMatch, transcriptText, type TranscriptMatch } from "@/lib/meetings/transcript-tools";
 import { DETECT, followLabel, languageOptions } from "@/lib/meetings/vocabulary";
 import { pickerValue } from "@/lib/meetings/templates";
@@ -610,6 +611,33 @@ function EnhanceButton({
   const [confirm, setConfirm] = React.useState(false);
   const [problem, setProblem] = React.useState<{ text: string; retry: boolean } | null>(null);
 
+  // KV-5: the notes may be writing themselves, in answer to Stop.
+  const me = useQueryClient().getQueryData<AuthUser>(qk.profile())?.id;
+  const autoEnhance = useMeetingPrefs(orgId).data?.prefs.autoEnhance;
+  const runs = useQuery({
+    queryKey: qk.enhanceRuns(orgId, meeting.id),
+    queryFn: () => client.meetings.listEnhanceRuns(orgId, meeting.id),
+    enabled: !waiting,
+    retry: false,
+    refetchInterval: (q) =>
+      awaitsNotes(meeting, q.state.data?.runs[0], { id: me, autoEnhance }, Date.now()) ? WATCH_NOTES_EVERY_MS : false,
+  });
+  const latest = runs.data?.runs[0];
+  const refetchRuns = runs.refetch;
+  const writing = !running && latest?.state === "running";
+  const wrote = React.useRef(onEnhanced);
+  wrote.current = onEnhanced;
+  // Notes that arrived since the page opened: pull the document, so they show.
+  const known = React.useRef<string | null | undefined>(undefined);
+  const loaded = runs.data !== undefined;
+  const latestDone = latest?.state === "succeeded" ? latest.id : null;
+  React.useEffect(() => {
+    if (!loaded) return;
+    if (known.current !== undefined && latestDone !== null && latestDone !== known.current) void wrote.current();
+    known.current = latestDone;
+  }, [loaded, latestDone]);
+  const failed = problem === null && !running ? runProblem(latest) : null;
+
   const queued = hasPendingEnhance(outboxFor(orgId)?.waiting ?? [], meeting.id);
 
   /**
@@ -664,12 +692,13 @@ function EnhanceButton({
         else setProblem({ text: outcome.text, retry: true });
       } finally {
         setRunning(false);
+        void refetchRuns();
       }
     },
-    [client, meeting.id, onEnhanced, orgId, queue, setMeeting, templateId, toast, user?.displayName, waiting],
+    [client, meeting.id, onEnhanced, refetchRuns, orgId, queue, setMeeting, templateId, toast, user?.displayName, waiting],
   );
 
-  const enabled = canEnhance(meeting.state, hasNotes, waiting) && !busyElsewhere && !queued;
+  const enabled = canEnhance(meeting.state, hasNotes, waiting) && !busyElsewhere && !queued && !writing;
 
   return (
     <>
@@ -687,15 +716,20 @@ function EnhanceButton({
           Enhancing the notes
         </span>
       ) : null}
+      {failed ? (
+        <span className="min-w-0 truncate text-muted-foreground" role="status" title={failed}>
+          {failed}
+        </span>
+      ) : null}
       <Button
         className="ink-bar-action h-11 rounded-[14px] px-5 font-bold"
         disabled={!enabled}
-        loading={running}
+        loading={running || writing}
         onClick={() => void run(false)}
         title={enabled ? undefined : enhanceHint(meeting, hasNotes, busyElsewhere)}
       >
         <Sparkles aria-hidden />
-        {running ? "Enhancing…" : queued ? "Enhance queued" : "Enhance"}
+        {writing ? "Writing notes…" : running ? "Enhancing…" : queued ? "Enhance queued" : "Enhance"}
       </Button>
       <ConfirmDialog
         open={confirm}

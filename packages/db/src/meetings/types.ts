@@ -79,6 +79,8 @@ export interface MemberPrefs {
   dayBrief: boolean;
   /** KV-3: the language of the meetings they record; null detects it. */
   language: string | null;
+  /** KV-5: write the notes as soon as a recording of theirs is transcribed. */
+  autoEnhance: boolean;
   updatedAt: Date | null;
 }
 
@@ -329,6 +331,8 @@ export interface StartEnhanceRunInput {
    * worker died): it is failed (`abandoned`) and does not block a new one.
    */
   staleBefore: Date;
+  /** KV-5: only as the meeting's first run ever; with any run before it, `in_progress` is answered and nothing is written. */
+  firstOnly?: boolean;
 }
 
 export type StartEnhanceRunOutcome =
@@ -422,7 +426,7 @@ export interface MeetingsRepository extends TranscriptRepository {
   putMemberPrefs(
     orgId: Uuid,
     userId: string,
-    patch: Partial<Pick<MemberPrefs, "autoRecord" | "defaultTemplateId" | "dayBrief" | "language">>,
+    patch: Partial<Pick<MemberPrefs, "autoRecord" | "defaultTemplateId" | "dayBrief" | "language" | "autoEnhance">>,
     at: Date,
   ): Promise<MeetingsResult<MemberPrefs>>;
   /** The member's choices for these events (at most 100 keys); events with none are left out. */
@@ -528,6 +532,17 @@ export interface MeetingsRepository extends TranscriptRepository {
    * `staleBefore`), then insert a `running` run unless another is running.
    */
   startEnhanceRun(input: StartEnhanceRunInput): Promise<MeetingsResult<StartEnhanceRunOutcome>>;
+  /**
+   * KV-5: recordings transcribed since `since` whose notes are to write
+   * themselves: recorded by a member who has not turned that off, with
+   * `minSpeechMs` of speech, and never enhanced. All organizations, or one meeting.
+   */
+  listMeetingsDueNotes(
+    since: Date,
+    minSpeechMs: number,
+    limit: number,
+    only?: { orgId: Uuid; meetingId: Uuid },
+  ): Promise<MeetingsResult<Array<{ orgId: Uuid; meetingId: Uuid; recordedBy: string }>>>;
   /**
    * In one D1 batch: `running` → `succeeded` with the tokens and the blocks,
    * and the usage record, keyed so it is recorded once. `false` when the run

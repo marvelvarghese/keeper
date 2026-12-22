@@ -208,6 +208,13 @@ export interface UploadAudioChunkResponse {
   meeting: PublicMeeting;
 }
 
+/** `POST …/meetings/{id}/stop`; the body is optional. */
+export interface StopMeetingRequest {
+  /** KV-5: the member's own day (YYYY-MM-DD) and the names they go by, for notes that write themselves: as in EnhanceMeetingRequest. */
+  day?: string;
+  names?: string[];
+}
+
 export interface StopMeetingResponse {
   /** `transcribing` while chunks remain, `ready` when the transcript is complete. */
   meeting: PublicMeeting;
@@ -503,6 +510,8 @@ export interface PublicMeetingPrefs {
   dayBrief: boolean;
   /** KV-3: the language of the meetings they record, one of MEETING_LANGUAGES; null detects it. */
   language: string | null;
+  /** KV-5: notes are written as soon as a recording of theirs is transcribed. */
+  autoEnhance: boolean;
 }
 
 /**

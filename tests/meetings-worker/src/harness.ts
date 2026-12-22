@@ -217,6 +217,8 @@ export interface PagesStub extends Fetcher {
   blocks: Map<string, StubBlock[]>;
   /** When true, a block append answers 500. */
   failAppend: boolean;
+  /** KV-5: uploaded files, by public id; `readers` (when set) are the only subjects who may open one. */
+  files: Map<string, { mime: string; bytes: Uint8Array; size?: number; readers?: string[] }>;
 }
 
 /** A block as the stub stores and reads it back. */
@@ -280,6 +282,24 @@ export function pagesWorker(database: TestDatabase): PagesStub {
         data: asked.content
           ? { pages: readable.map((pageId) => ({ pageId, blocks: structuredClone(stub.blocks.get(pageId) ?? []) })), failed: 0 }
           : { pageIds: readable },
+      });
+    }
+
+    // KV-5: a file's record with its signed address, then its bytes at that address.
+    const fileId = url.pathname.match(/\/files\/([^/]+)(\/content)?$/);
+    if (fileId) {
+      const file = stub.files.get(fileId[1]!);
+      const signed = url.searchParams.get("sig") === "ok";
+      if (!file || (fileId[2] ? !signed : file.readers && !file.readers.includes(headers["x-actor-subject-id"] ?? ""))) {
+        return jsonResponse({ error: { code: "not_found" } }, 404);
+      }
+      if (fileId[2]) return new Response(file.bytes.slice(), { headers: { "content-type": file.mime } });
+      return jsonResponse({
+        data: {
+          file: { id: fileId[1], mime: file.mime, size: file.size ?? file.bytes.byteLength },
+          downloadUrl: `https://api.example.com/v1/files/${fileId[1]}/content?exp=1&sig=ok`,
+          expiresAt: new Date().toISOString(),
+        },
       });
     }
 
@@ -398,6 +418,7 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     failCreate: false,
     blocks: new Map<string, StubBlock[]>(),
     failAppend: false,
+    files: new Map<string, { mime: string; bytes: Uint8Array; size?: number; readers?: string[] }>(),
   });
   return stub;
 }

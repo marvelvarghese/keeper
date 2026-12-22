@@ -36,6 +36,7 @@ import { assertSafeBlockTree, MCP_MAX_BLOCKS, parseSafeMarkdown, renderSafeMarkd
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { enhanceRunPublicId, meetingPublicId, pagePublicId } from "../ids.js";
 import { NotesModelError, resolveNotesModel, type NotesModel } from "../llm/model.js";
+import { numberImages, readImages } from "../enhance/images.js";
 import { greyBlocks, linkTimestamps } from "../enhance/provenance.js";
 import { actionItems, itemsFor, memberFirstNames } from "../enhance/todos.js";
 import { buildEnhancePrompt, type TranscriptLine } from "../llm/prompt.js";
@@ -143,7 +144,7 @@ function notesBlocks(markdown: string): MarkdownBlock[] | null {
 // ── POST /meetings/{id}/enhance ──────────────────────────────
 
 export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): Promise<Response> {
-  const { requestId, orgId, actor } = ctx;
+  const { requestId } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
 
@@ -169,6 +170,29 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
       ? body.names.filter((n): n is string => typeof n === "string" && n.length > 0 && n.length <= 80)
       : [];
 
+  return enhanceMeeting(ctx, meetingId, { confirm, requestedTemplate, todoDay, names });
+}
+
+export interface EnhanceOptions {
+  /** Replace the last run's notes even if they were edited. */
+  confirm: boolean;
+  requestedTemplate: string | null;
+  /** KG-27: the member's own day, and the names they go by. */
+  todoDay: string;
+  names: readonly string[];
+  /** KV-5: the run nobody clicked for: only the meeting's first, under this id. */
+  automatic?: { runId: Uuid };
+}
+
+/**
+ * One Enhance, as the actor: everything after the request is read. KV-5 runs
+ * it without one (../auto-notes.ts), with the same checks on the same actor.
+ */
+export async function enhanceMeeting(ctx: RouteContext, meetingId: Uuid, options: EnhanceOptions): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const { confirm, requestedTemplate, todoDay, names } = options;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.enhance"], requestId, meetingId))) {
     return notFoundResponse(requestId);
   }
@@ -235,7 +259,9 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
     // The member's notes: the page without the last run's section.
     const priorIds = new Set(prior?.run.blockIds ?? []);
     const memberBlocks = content.value.blocks.filter((block) => !(typeof block.id === "string" && priorIds.has(block.id)));
-    const notesMarkdown = renderSafeMarkdown(memberBlocks, { includeBlockIds: false }).trim();
+    // KV-5: the images among them, each named in the notes where it stands.
+    const pictured = numberImages(memberBlocks);
+    const notesMarkdown = renderSafeMarkdown(pictured.blocks, { includeBlockIds: false }).trim();
 
     const transcript = await readTranscript(repo, orgId, meetingId);
     if (!transcript) return unavailable(requestId);
@@ -262,7 +288,8 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
 
     const now = new Date();
     const started = await repo.startEnhanceRun({
-      id: crypto.randomUUID() as Uuid,
+      id: options.automatic?.runId ?? (crypto.randomUUID() as Uuid),
+      ...(options.automatic ? { firstOnly: true } : {}),
       orgId,
       meetingId,
       templateId: template.id,
@@ -279,6 +306,8 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
     const run = started.value.run;
     const runId = run.id as Uuid;
 
+    // Read once the run is ours, so a refused second run fetches nothing.
+    const images = await readImages(bindings.pages, ctx.orgPublicId, pictured.images, actor, requestId);
     const outcome = await writeNotes(ctx, {
       repo,
       pages: bindings.pages,
@@ -299,6 +328,7 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
           spellings: speech.ok ? (speech.value?.keyterms ?? []) : [],
         },
         template,
+        images,
       ),
       replaceBlockIds: prior && prior.present > 0 ? prior.run.blockIds : undefined,
     });
