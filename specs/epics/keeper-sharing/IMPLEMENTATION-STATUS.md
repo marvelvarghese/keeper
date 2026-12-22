@@ -45,6 +45,10 @@ the code departed from `design.md`.
   60 candidates.
 - `GET /pages/{id}/backlinks`: the live pages of the workspace that link to
   the page, last edited first, at most 100.
+- The same review found the words, unscoped, also matched the organization
+  token: a last word "o" was a prefix of every row's. Now the words match
+  `{title body}` only (tested); the word to open at is trimmed of
+  punctuation; past the deepest cursor the search ends instead of refusing.
 - Both answer through the edge (anchored patterns) and as
   `client.pages.search` and `client.pages.backlinks`, with tests. A query
   trying `x OR org:o<other>` finds nothing outside the caller's workspace

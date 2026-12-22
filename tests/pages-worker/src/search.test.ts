@@ -38,11 +38,10 @@ async function search(q: string, opts: { actor?: typeof OWNER; org?: string; cur
 
 describe("the query", () => {
   test("is rebuilt from quoted words, the last a prefix, fenced by the organization", () => {
-    expect(buildMatch(ORG_A, "quarterly pla")).toBe(`org:o${ORG_A.replace(/-/g, "")} AND ("quarterly" "pla"*)`);
-    expect(buildMatch(ORG_A, `x OR org:o${ORG_B.replace(/-/g, "")}`)).toBe(
-      `org:o${ORG_A.replace(/-/g, "")} AND ("x" "OR" "org:o${ORG_B.replace(/-/g, "")}"*)`,
-    );
-    expect(buildMatch(ORG_A, `he said "hi" NEAR(a b)`)).toBe(`org:o${ORG_A.replace(/-/g, "")} AND ("he" "said" "hi" "NEAR(a" "b)"*)`);
+    const fence = `org:o${ORG_A.replace(/-/g, "")} AND {title body}:`;
+    expect(buildMatch(ORG_A, "quarterly pla")).toBe(`${fence} ("quarterly" "pla"*)`);
+    expect(buildMatch(ORG_A, `x OR org:o${ORG_B.replace(/-/g, "")}`)).toBe(`${fence} ("x" "OR" "org:o${ORG_B.replace(/-/g, "")}"*)`);
+    expect(buildMatch(ORG_A, `he said "hi" NEAR(a b)`)).toBe(`${fence} ("he" "said" "hi" "NEAR(a" "b)"*)`);
     expect(buildMatch(ORG_A, "  - * ")).toBeNull();
     expect(searchWords("a b c d e f g h i j")).toHaveLength(8);
   });
@@ -71,6 +70,21 @@ describe("GET /search", () => {
     const blocks = (await world.call("GET", `/pages/${inBody}/blocks`)).body.data.blocks as Array<{ id: string; text: string }>;
     expect(body.blockId).toBe(blocks.find((b) => b.text.includes("zeppelin"))!.id);
     expect(results[0]!.blockId).toBeNull();
+  });
+
+  test("a one-letter last word does not match the organization token (review)", async () => {
+    const page = await createPage("Plain");
+    await write(page, [{ type: "paragraph", content: "nothing to see" }]);
+    expect((await search("o")).body.data.results).toEqual([]);
+    expect((await search("nothing o")).body.data.results).toEqual([]);
+  });
+
+  test("opens at the block holding the word, whatever punctuation was typed with it", async () => {
+    const page = await createPage("Doc");
+    await write(page, [{ type: "paragraph", content: "a" }, { type: "paragraph", content: "the budget." }]);
+    const res = await search("budget,");
+    const blocks = (await world.call("GET", `/pages/${page}/blocks`)).body.data.blocks as Array<{ id: string; text: string }>;
+    expect(res.body.data.results[0].blockId).toBe(blocks.find((b) => b.text.includes("budget"))!.id);
   });
 
   test("matches a prefix of the last word, and finds a word typed a moment ago", async () => {
