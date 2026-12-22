@@ -27,6 +27,8 @@ import {
   renderSafeMarkdown,
 } from "./markdown-guard.js";
 import { MeetingsClient, MeetingsClientError } from "./meetings-client.js";
+import { registerDatabaseReadTools, registerDatabaseWriteTools } from "./database-tools.js";
+import { ValueError } from "./database-values.js";
 import { PagesClient, PagesClientError } from "./pages-client.js";
 
 export const READ_TOOL_NAMES = [
@@ -40,6 +42,9 @@ export const READ_TOOL_NAMES = [
   // KC-11: a page's history and comments.
   "list_versions",
   "list_comments",
+  // KD-12: databases.
+  "get_database",
+  "query_database",
 ] as const;
 
 export const WRITE_TOOL_NAMES = [
@@ -47,6 +52,10 @@ export const WRITE_TOOL_NAMES = [
   "restore_version",
   "add_comment",
   "resolve_comment",
+  // KD-12: databases.
+  "create_row",
+  "update_row",
+  "add_property",
   "create_page",
   "append_blocks",
   "update_block",
@@ -190,6 +199,50 @@ export const TOOL_INPUT_SCHEMAS = {
     resolved: z.boolean().optional().describe("true (default) to resolve, false to reopen."),
     idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
   },
+  // KD-12: databases. Values and filters name properties and options by name or id.
+  get_database: {
+    databaseId: z.string().min(1).max(128).describe("The database's page id (pg_…)."),
+  },
+  query_database: {
+    databaseId: z.string().min(1).max(128).describe("The database's page id (pg_…)."),
+    viewId: z.string().min(1).max(128).optional().describe("A view (view_…) whose saved filter and sorts to use; overrides filter and sorts."),
+    filter: z
+      .record(z.unknown())
+      .optional()
+      .describe(
+        'A filter: { and: [...] } or { or: [...] } of conditions { property, op, value }. Property and option by name or id, e.g. { and: [{ property: "Status", op: "is_not", value: "Done" }, { property: "Due", op: "before", value: "2026-12-22" }] }. Ops: text equals/contains/does_not_contain/starts_with; number = != > < >= <=; select/status is/is_not/is_any_of (status also group_is To-do|In progress|Complete); multi_select/person contains/contains_any; date on/before/after/within {start,end}; checkbox is; any is_empty/is_not_empty.',
+      ),
+    sorts: z
+      .array(z.object({ property: z.string().min(1).max(200), direction: z.enum(["asc", "desc"]).optional() }))
+      .max(3)
+      .optional()
+      .describe("Up to three sorts, by property name or id (or title, created_time, last_edited_time)."),
+    cursor: z.string().min(1).max(512).optional().describe("Cursor from a previous query_database call, for the next rows."),
+  },
+  create_row: {
+    databaseId: z.string().min(1).max(128).describe("The database's page id (pg_…)."),
+    title: z.string().max(500).describe("The row's title."),
+    values: z
+      .record(z.unknown())
+      .optional()
+      .describe('Values by property name or id, e.g. { "Status": "In progress", "Due": "2026-12-25", "Owner": ["usr_…"] }. Options must exist; dates are ISO.'),
+    body: z.string().max(MAX_MARKDOWN_CHARS).optional().describe("Optional Markdown for the row's page."),
+    idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
+  update_row: {
+    rowId: z.string().min(1).max(128).describe("The row's page id (pg_…), from query_database."),
+    values: z.record(z.unknown()).describe("Values to set by property name or id; null clears one."),
+    idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
+  add_property: {
+    databaseId: z.string().min(1).max(128).describe("The database's page id (pg_…)."),
+    name: z.string().min(1).max(100).describe("The property's name, unique in the database."),
+    type: z
+      .enum(["text", "number", "select", "multi_select", "status", "date", "person", "checkbox", "url", "email", "phone", "files", "created_time", "created_by", "last_edited_time"])
+      .describe("The property's type."),
+    options: z.array(z.string().min(1).max(100)).max(100).optional().describe("Option names, for select, multi_select or status."),
+    idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
   list_meetings: {
     cursor: z
       .string()
@@ -240,7 +293,7 @@ export const TOOL_INPUT_SCHEMAS = {
   },
 } as const;
 
-type ToolResult = {
+export type ToolResult = {
   content: { type: "text"; text: string }[];
   isError?: boolean;
 };
@@ -258,7 +311,8 @@ function formatError(err: unknown): ToolResult {
     err instanceof PagesClientError ||
     err instanceof MeetingsClientError ||
     err instanceof IdempotencyError ||
-    err instanceof MarkdownLimitError
+    err instanceof MarkdownLimitError ||
+    err instanceof ValueError
   ) {
     return errText(err.message);
   }
@@ -619,6 +673,8 @@ export function registerKeeperTools(
     },
   );
 
+  registerDatabaseReadTools(server, client, { okText, formatError });
+
   // --- Write tools (ONLY registered for write connections) ---
   if (conn.access !== "write") {
     return;
@@ -688,6 +744,8 @@ export function registerKeeperTools(
       }
     },
   );
+
+  registerDatabaseWriteTools(server, client, env, { okText, formatError });
 
   server.tool(
     "create_page",

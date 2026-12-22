@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KD1 — the database resource | KD-1 to KD-4 merged | #119, #120, #121, #122 |
 | KD2 — the table view | done: KD-5, KD-6 merged | #123, #124 |
 | KD3 — board, list, calendar and the row page | KD-7 (board and list), KD-8 (calendar), KD-9 (row peek) in review | |
-| KD4 — inline databases, My tasks and agents | KD-10 (inline block, first deploy), KD-11 (My tasks) in review | |
+| KD4 — inline databases, My tasks and agents | KD-10 (inline block, first deploy), KD-11 (My tasks), KD-12 (MCP tools) in review | |
 
 ## KD-1 — as built
 
@@ -176,6 +176,25 @@ the code departed from `design.md`.
   the peek.
 - **Not checked on stage yet:** a row moved to Complete leaving My tasks
   (tested against the routes; the browser check needs a signed-in session).
+
+## KD-12 — as built
+
+- Five MCP tools (`apps/mcp-worker/src/database-tools.ts`): `get_database`
+  (properties with types and options, views, row count) and
+  `query_database` (a Markdown table with row ids, 50 rows a call, by filter
+  and sorts or a view) for every connection; `create_row` (values and an
+  optional Markdown body), `update_row` and `add_property` for write
+  connections only.
+- Values and filters name properties and options by name or id, in any case
+  (`database-values.ts`); an option that does not exist is refused, never
+  created; dates are ISO only; files and computed properties are not
+  written. Names, titles and values come back inside a `<keeper-database>`
+  envelope, escaped like the others.
+- The manifest test pins the 24 tools' names and schemas; a read connection
+  is refused the three writes (tested).
+- **Not checked on a deployed environment yet:** "what is overdue in Tasks"
+  and "add a task due Friday" from Claude on stage. Parity rows 22–27 say
+  built, with the stage check pending.
 
 ## Departures from the design
 

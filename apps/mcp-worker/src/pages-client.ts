@@ -23,6 +23,15 @@ import type {
   UpdateCommentResponse,
 } from "@saas/contracts/pages";
 import type { MarkdownBlock } from "@saas/blocks/markdown";
+import type {
+  PropertyConfig,
+  PropertyType,
+  PropertyValue,
+  PublicDatabase,
+  PublicProperty,
+  QueryDatabaseRequest,
+  QueryDatabaseResponse,
+} from "@saas/contracts/databases";
 import type { Env } from "./env.js";
 
 const PAGES_INTERNAL_ORIGIN = "https://pages.internal";
@@ -526,6 +535,39 @@ export class PagesClient {
       `${this.orgBase()}/pages/${encodeURIComponent(pageId)}/comments/${encodeURIComponent(threadId)}`,
       { resolved },
     );
+  }
+
+  // --- KD-12: databases ---
+
+  async getDatabase(databaseId: string): Promise<{ database: PublicDatabase }> {
+    assertSafeId(databaseId, "databaseId");
+    return this.requestPages("GET", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}`);
+  }
+
+  async queryDatabase(databaseId: string, body: QueryDatabaseRequest): Promise<QueryDatabaseResponse> {
+    assertSafeId(databaseId, "databaseId");
+    return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/query`, body);
+  }
+
+  async createRow(
+    databaseId: string,
+    body: { title?: string; values?: Record<string, PropertyValue> },
+  ): Promise<{ page: PublicPage; values: Record<string, PropertyValue> }> {
+    assertSafeId(databaseId, "databaseId");
+    return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/rows`, body);
+  }
+
+  async updateValues(rowId: string, values: Record<string, PropertyValue>): Promise<{ id: string; values: Record<string, PropertyValue> }> {
+    assertSafeId(rowId, "rowId");
+    return this.requestPages("PATCH", `${this.orgBase()}/pages/${encodeURIComponent(rowId)}/values`, values);
+  }
+
+  async createProperty(
+    databaseId: string,
+    body: { name: string; type: PropertyType; config?: PropertyConfig },
+  ): Promise<{ property: PublicProperty }> {
+    assertSafeId(databaseId, "databaseId");
+    return this.requestPages("POST", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}/properties`, body);
   }
 
   async trashPage(pageId: string): Promise<TrashPageResponse> {
