@@ -74,9 +74,9 @@ import { localDataHalted, noteLocalDb } from "./local-registry";
 // --- Operations ------------------------------------------------------------------
 
 export type PageOutboxOp =
-  | { kind: "page.create"; id: string; parentId: string | null; title: string; afterId?: string }
+  | { kind: "page.create"; id: string; parentId: string | null; title: string; afterId?: string; /** KT-3: at the top of this teamspace. */ teamspaceId?: string }
   | { kind: "page.update"; id: string; title?: string; icon?: string | null; cover?: string | null }
-  | { kind: "page.move"; id: string; parentId: string | null; afterId?: string; beforeId?: string }
+  | { kind: "page.move"; id: string; parentId: string | null; afterId?: string; beforeId?: string; /** KT-3: to the top of this section (null: the workspace's own). */ teamspaceId?: string | null }
   | { kind: "favorite.put" | "favorite.delete"; id: string }
   | { kind: "page.trash" | "page.restore"; id: string };
 
@@ -133,7 +133,7 @@ export interface OutboxContext {
   /** The page's title when the op was made, for "Couldn't move 'Trip plan'". */
   label?: string;
   /** The values a `page.update` or `page.move` replaced. */
-  before?: { title?: string; icon?: string | null; cover?: string | null; parentId?: string | null };
+  before?: { title?: string; icon?: string | null; cover?: string | null; parentId?: string | null; teamspaceId?: string | null };
 }
 
 export interface OutboxEntry {
@@ -539,6 +539,7 @@ export function sendOp(clients: OutboxPagesClient | OutboxClients, orgId: string
     case "page.create": {
       const body: CreatePageRequest = { id: op.id, parentId: op.parentId, title: op.title };
       if (op.afterId !== undefined) body.afterId = op.afterId;
+      if (op.teamspaceId !== undefined) body.teamspaceId = op.teamspaceId;
       return client.create(orgId, body, opts);
     }
     case "page.update": {
@@ -549,7 +550,7 @@ export function sendOp(clients: OutboxPagesClient | OutboxClients, orgId: string
       return client.update(orgId, op.id, body, opts);
     }
     case "page.move": {
-      const body: UpdatePageRequest = { parentId: op.parentId };
+      const body: UpdatePageRequest = op.teamspaceId !== undefined ? { teamspaceId: op.teamspaceId } : { parentId: op.parentId };
       if (op.afterId !== undefined) body.afterId = op.afterId;
       if (op.beforeId !== undefined) body.beforeId = op.beforeId;
       return client.update(orgId, op.id, body, opts);

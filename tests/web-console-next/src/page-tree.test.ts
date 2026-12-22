@@ -112,6 +112,17 @@ describe("resolveDrop", () => {
       .toEqual({ id: "a", parentId: null, beforeId: "c" });
   });
 
+  it("moves to another section when dropped beside one of its top pages (KT-3)", () => {
+    const own = page("w", "a0", null, { teamspaceId: null });
+    const theirs = [page("t1", "a0", null, { teamspaceId: "prj_1" }), page("t2", "a1", null, { teamspaceId: "prj_1" })];
+    expect(resolveDrop({ draggedId: "w", dragged: own, target: theirs[1]!, zone: "before", siblings: theirs })).toEqual({ id: "w", parentId: null, teamspaceId: "prj_1", beforeId: "t2" });
+    // Back out again: null is a place, not "unsaid".
+    expect(resolveDrop({ draggedId: "t1", dragged: theirs[0]!, target: own, zone: "after", siblings: [own] })).toEqual({ id: "t1", parentId: null, teamspaceId: null, afterId: "w" });
+    // Within a section, and under a parent, the section is not named.
+    expect(resolveDrop({ draggedId: "t1", dragged: theirs[0]!, target: theirs[1]!, zone: "after", siblings: theirs })).toEqual({ id: "t1", parentId: null, afterId: "t2" });
+    expect(resolveDrop({ draggedId: "w", dragged: own, target: theirs[0]!, zone: "inside", siblings: theirs })).toEqual({ id: "w", parentId: "t1" });
+  });
+
   it("refuses a drop into the page's own subtree", () => {
     const child = page("k", "a0", "a");
     const isDescendant = (ancestor: string, id: string) => ancestor === "a" && id === "k";
