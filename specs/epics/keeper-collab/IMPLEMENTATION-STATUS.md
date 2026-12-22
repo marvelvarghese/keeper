@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KC1 — the live room | KC-1, KC-2, KC-3 merged; the two-browser check on stage is still to do | #108, #109, #110 |
 | KC2 — history | KC-4, KC-5 merged; the restore-and-back check on stage is still to do | #111, #112 |
-| KC3 — comments and mentions | KC-6 in review (kp_comments and the routes) | |
+| KC3 — comments and mentions | KC-6 merged; KC-7 in review (comments in the page) | #113 |
 | KC4 — inbox, email and agent tools | | |
 
 ## KC-1 — as built
@@ -129,6 +129,20 @@ Nothing high. Fixed in #113, each with a test:
    (`[A-Za-z0-9_-]`).
 Noted, not changed: any commenter can resolve or reopen any thread (design
 §5), and mentions in bodies are checked against membership in KC-9.
+
+## KC-7 — as built
+
+- The block menu (BlockNote's drag handle menu, rebuilt with its own items
+  plus `CommentMenuItem`) has Comment; a block with open threads shows a
+  faint count in its right margin (`CommentMargin`, measured on every editor
+  change and resize); the popover (`ThreadPopover`, a bottom sheet under
+  768px) shows the block's open threads, a reply field (⌘/Ctrl+Enter sends)
+  and Resolve / Reopen, and a new-comment field.
+- A Comments button in the top bar opens `CommentsPanel`: open threads in
+  document order, those on deleted blocks last and marked; a Resolved toggle;
+  "Show in page" scrolls to the block and opens its popover.
+- `lib/comments.ts` (counts, order, mention rendering), `lib/use-comments.ts`
+  (one query per page, refreshed every 30 s and on focus).
 
 ## Departures from the design
 
