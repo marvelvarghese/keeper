@@ -16,6 +16,10 @@ const FORWARDED_HEADERS = [
   "idempotency-key",
 ];
 
+// KU-3: these answer with a signing secret, once. The replay store keeps
+// answers in KV for a day, so theirs never go in it.
+const SECRET_RE = /\/webhooks\/endpoints(\/[^/]+\/rotate-secret)?$/;
+
 export function isWebhooksRoute(pathname: string): boolean {
   return ORG_WEBHOOKS_RE.test(pathname) || PRJ_WEBHOOKS_RE.test(pathname);
 }
@@ -31,6 +35,7 @@ export async function handleWebhooksRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
+  const idempotency = request.method === "POST" && SECRET_RE.test(pathname) ? "off" : "replay";
   return replayOrExecute(request, requestId, env, "webhooks", async () => {
 
     if (!env.IDENTITY_WORKER) {
@@ -78,5 +83,5 @@ export async function handleWebhooksRoute(
     } catch {
       return errorResponse("internal_error", "Webhooks service unavailable", 503, requestId);
     }
-  });
+  }, { idempotency });
 }

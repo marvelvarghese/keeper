@@ -11,6 +11,7 @@ import type { CiphertextEnvelope, EncryptionAdapter } from "./encryption.js";
 import type { WebhookRepository, WebhookDeliveryAttempt, EndpointForDelivery } from "@saas/db/webhooks";
 import type { EventsRepository, StoredEvent } from "@saas/db/events";
 import { WEBHOOK_USER_AGENT } from "./app-config";
+import { isDeliverableUrl } from "./endpoint-url.js";
 
 // ── Constants ────────────────────────────────────────────────
 
@@ -43,9 +44,11 @@ export const WEBHOOK_LIFECYCLE_EVENT_TYPES = new Set([
  * Compute HMAC-SHA256 signature for a webhook payload.
  * Returns hex-encoded signature with `sha256=` prefix (GitHub-style).
  */
-async function computeSignature(secret: string, timestamp: string, body: string): Promise<string> {
+async function computeSignature(stored: string, timestamp: string, body: string): Promise<string> {
   const encoder = new TextEncoder();
-  const keyData = encoder.encode(secret);
+  // KU-3: the key is the secret as its owner was shown it, `whsec_…`, which is
+  // what @saas/webhook-verifier is given.
+  const keyData = encoder.encode(stored.startsWith("whsec_") ? stored : `whsec_${stored}`);
   const key = await crypto.subtle.importKey(
     "raw",
     keyData,
@@ -225,11 +228,19 @@ async function deliverAttempt(
   }
 
   // Build payload
-  const timestamp = new Date().toISOString();
+  // KU-3: a retry has only the attempt. Without its event the receiver got
+  // `data: {}`, so the event is read back; one that is gone still delivers.
+  if (!event) {
+    const found = await ctx.eventsRepo.getEventById(attempt.orgId, attempt.eventId);
+    if (found.ok) event = found.value;
+  }
+  // Unix seconds, as @saas/webhook-verifier reads it.
+  const now = new Date();
+  const timestamp = String(Math.floor(now.getTime() / 1000));
   const payload = JSON.stringify({
     id: attempt.eventId,
     type: attempt.eventType,
-    occurred_at: event?.occurredAt.toISOString() ?? timestamp,
+    occurred_at: event?.occurredAt.toISOString() ?? now.toISOString(),
     data: event?.payload ?? {},
   });
 
@@ -274,8 +285,10 @@ async function deliverAttempt(
     }
   }
 
-  // Deliver
+  // Deliver. The host is asked about here too: an endpoint saved before KU-3
+  // was only checked for `https://`.
   try {
+    if (!isDeliverableUrl(endpoint.url)) throw new Error("url_not_allowed");
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), DELIVERY_TIMEOUT_MS);
 
@@ -284,6 +297,8 @@ async function deliverAttempt(
       headers,
       body: payload,
       signal: controller.signal,
+      // A redirect is a failed delivery: it would send the event somewhere nobody configured.
+      redirect: "manual",
     });
 
     clearTimeout(timeoutId);
@@ -374,7 +389,7 @@ export async function dispatchNewEvents(ctx: DeliveryContext): Promise<{ dispatc
       }
 
       // 4. Find matching subscriptions
-      const subsResult = await ctx.webhookRepo.findMatchingSubscriptions(orgId, event.type);
+      const subsResult = await ctx.webhookRepo.findMatchingSubscriptions(orgId, event.type, event.projectId);
       if (!subsResult.ok) { errors++; continue; }
 
       for (const sub of subsResult.value) {
@@ -448,12 +463,9 @@ export async function retryFailedDeliveries(ctx: DeliveryContext): Promise<{ ret
  * the same `(endpointId, subscriptionId, eventId, eventType)` and deliver it
  * through the single `deliverAttempt` chokepoint.
  *
- * Unlike the automatic `retryFailedDeliveries()` path (which passes
- * `event=null` → `data:{}`), a buyer-credible manual replay resends the FULL
- * original payload, so the caller rehydrates the `StoredEvent` by id and passes
- * it through here. When `event` is null (original event no longer present), the
- * delivery still proceeds with `data:{}` — same degradation as the auto-retry
- * path — rather than failing the replay.
+ * Like the automatic `retryFailedDeliveries()` path, a replay resends the full
+ * original payload. When the original event is no longer present, the delivery
+ * still proceeds with `data:{}` rather than failing the replay.
  *
  * The new attempt:
  *   - gets a fresh uuid and starts at `attemptNumber = 1` (the

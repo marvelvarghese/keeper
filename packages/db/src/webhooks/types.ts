@@ -242,7 +242,7 @@ export interface WebhookRepository {
 
   // Delivery runtime
   getEndpointForDelivery(orgId: string, endpointId: string): Promise<WebhookResult<EndpointForDelivery>>;
-  findMatchingSubscriptions(orgId: string, eventType: string): Promise<WebhookResult<MatchedSubscription[]>>;
+  findMatchingSubscriptions(orgId: string, eventType: string, projectId?: string | null): Promise<WebhookResult<MatchedSubscription[]>>;
   listRetryableDeliveries(limit: number): Promise<WebhookResult<WebhookDeliveryAttempt[]>>;
 
   // Dispatch cursor

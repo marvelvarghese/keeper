@@ -265,6 +265,25 @@ export class WebhooksClient {
     );
   }
 
+  /**
+   * GET /v1/organizations/:orgId/webhooks/endpoints/:endpointId/subscriptions:
+   * the events an endpoint gets, up to 100 (KU-3).
+   */
+  listEndpointSubscriptions(
+    orgId: string,
+    endpointId: string,
+    opts: RequestOptions = {},
+  ): Promise<ListWebhookSubscriptionsResponse> {
+    return this.transport.request<ListWebhookSubscriptionsResponse>(
+      {
+        method: "GET",
+        path: `/v1/organizations/${encodeURIComponent(orgId)}/webhooks/endpoints/${encodeURIComponent(endpointId)}/subscriptions`,
+        query: { limit: 100 },
+      },
+      opts,
+    );
+  }
+
   /** GET /v1/organizations/:orgId/webhooks/subscriptions/:subscriptionId */
   getSubscription(
     orgId: string,

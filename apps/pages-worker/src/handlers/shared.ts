@@ -1,8 +1,10 @@
+import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import { PAGE_ERROR_CODES, PAGE_JSON_BODY_MAX_BYTES } from "@saas/contracts/pages";
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PageFile, type PagesRepository } from "@saas/db/pages";
+import { restrictionAbove } from "../access.js";
 import type { ActorContext } from "../authz.js";
 import { effectiveActorId, effectiveActorType } from "../agent-scope.js";
 import type { Env } from "../env.js";
@@ -135,29 +137,17 @@ export async function readSmallJsonObject(
   return validationError(requestId, { body: ["Request body must be a JSON object"] });
 }
 
-export type PageEventType =
-  | "page.created"
-  | "page.moved"
-  | "page.trashed"
-  | "page.restored"
-  | "page.purged"
-  // KS-7 (design §6): shared, unshared (a grant or a guest removed), restricted, opened again, reclaimed.
-  | "page.shared"
-  | "page.unshared"
-  | "page.restricted"
-  | "page.unrestricted"
-  | "page.access.reclaimed"
-  // KA-3 (design §5): a database's schema changing.
-  | "database.property.created"
-  | "database.property.updated"
-  | "database.property.deleted"
-  // KA-7: forms.
-  | "database.form.published"
-  | "database.form.unpublished"
-  | "database.row.created"
-  // KS-9: published to the web, and taken down.
-  | "page.published"
-  | "page.unpublished";
+/** The catalogue's page and database events (KU-3: packages/contracts/src/keeper-events.ts). */
+export type PageEventType = Extract<KeeperEventType, `page.${string}` | `database.${string}`>;
+
+/**
+ * KU-3: webhooks send an event's payload out of Keeper, so it does not name
+ * what the workspace cannot open. True under a restricted page, and when that
+ * cannot be told: a purged page is gone, so its place is not known.
+ */
+export async function isHiddenFromWorkspace(executor: SqlExecutor, orgId: string, pageId: string): Promise<boolean> {
+  return (await restrictionAbove(executor, orgId, pageId)) !== null;
+}
 
 /**
  * Append a page event and its audit entry (one atomic batch inside the events
@@ -172,6 +162,7 @@ export async function appendPageEvent(
   description: string,
   payload: Record<string, unknown> = {},
 ): Promise<boolean> {
+  const hidden = type === "page.purged" || (await isHiddenFromWorkspace(executor, ctx.orgId, page.id));
   const result = await createEventsRepository(executor).appendEventWithAudit({
     event: {
       id: crypto.randomUUID(),
@@ -190,7 +181,7 @@ export async function appendPageEvent(
       payload: {
         pageId: pagePublicId(page.id),
         orgId: orgPublicId(ctx.orgId),
-        title: page.title,
+        title: hidden ? null : page.title,
         ...payload,
       },
     },
@@ -213,7 +204,7 @@ export function resolveFileStore(env: Env): FileStore | null {
   return null;
 }
 
-export type FileEventType = "file.uploaded" | "file.deleted";
+export type FileEventType = Extract<KeeperEventType, `file.${string}`>;
 
 export async function appendFileEvent(
   executor: SqlExecutor,
@@ -222,6 +213,8 @@ export async function appendFileEvent(
   file: PageFile,
   description: string,
 ): Promise<boolean> {
+  // A file is deleted with its page, which is gone by now.
+  const hidden = type === "file.deleted" || (await isHiddenFromWorkspace(executor, ctx.orgId, file.pageId));
   const result = await createEventsRepository(executor).appendEventWithAudit({
     event: {
       id: crypto.randomUUID(),
@@ -241,7 +234,7 @@ export async function appendFileEvent(
         fileId: filePublicId(file.id),
         pageId: pagePublicId(file.pageId),
         orgId: orgPublicId(ctx.orgId),
-        name: file.name,
+        name: hidden ? null : file.name,
         mime: file.mime,
         size: file.size,
         kind: file.kind,

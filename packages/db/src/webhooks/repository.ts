@@ -584,17 +584,22 @@ export function createWebhookRepository(executor: SqlExecutor): WebhookRepositor
       }
     },
 
-    async findMatchingSubscriptions(orgId: string, eventType: string): Promise<WebhookResult<MatchedSubscription[]>> {
+    async findMatchingSubscriptions(orgId: string, eventType: string, projectId: string | null = null): Promise<WebhookResult<MatchedSubscription[]>> {
       try {
-        // Match exact event type OR wildcard subscriptions (e.g. "project.*" matches "project.created")
+        // Match exact event type OR wildcard subscriptions (e.g. "project.*" matches "project.created").
+        // KU-3: `$2 LIKE event_type || '.%'` asked for "project.*.…", so no
+        // wildcard ever matched. A project's subscription takes that project's
+        // events only: a builder can make one, and must not read the workspace's.
         const result = await executor.execute<Record<string, unknown>>(
           `SELECT s.id, s.org_id, s.endpoint_id, s.project_id, s.event_type
            FROM webhooks_webhook_subscriptions s
            JOIN webhooks_webhook_endpoints e ON e.id = s.endpoint_id AND e.org_id = s.org_id
            WHERE s.org_id = $1 AND s.enabled = true AND e.status = 'active'
              AND (s.event_type = $2 OR s.event_type = '*'
-                  OR ($2 LIKE s.event_type || '.%' AND s.event_type LIKE '%.*'))`,
-          [orgId, eventType],
+                  OR (s.event_type LIKE '%.*'
+                      AND substr($2, 1, length(s.event_type) - 1) = substr(s.event_type, 1, length(s.event_type) - 1)))
+             AND (COALESCE(s.project_id, e.project_id) IS NULL OR COALESCE(s.project_id, e.project_id) = $3)`,
+          [orgId, eventType, projectId],
         );
         const subs: MatchedSubscription[] = result.rows.map((row) => ({
           id: row.id as string,

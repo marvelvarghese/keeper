@@ -12,6 +12,7 @@
 // the trash takes no new comments. Every refusal of who-you-are is 404, as
 // every page route answers.
 
+import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import {
   COMMENT_MAX_CHARS,
   PAGE_ERROR_CODES,
@@ -90,7 +91,7 @@ function parseBody(value: unknown): string | null {
   return body;
 }
 
-type CommentEventType = "comment.created" | "comment.resolved" | "comment.reopened" | "comment.deleted";
+type CommentEventType = Extract<KeeperEventType, `comment.${string}`>;
 
 async function appendCommentEvent(
   executor: SqlExecutor,

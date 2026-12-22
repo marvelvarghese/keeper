@@ -1,3 +1,4 @@
+import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import {
   AGENT_CONNECTION_ACCESS,
   AGENT_CONNECTION_NAME_MAX_LENGTH,
@@ -56,7 +57,7 @@ const VIA_SET: ReadonlySet<string> = new Set(AGENT_CONNECTION_VIA);
 async function appendAgentEvent(
   executor: SqlExecutor,
   ctx: RouteContext,
-  type: "agent.connected" | "agent.revoked",
+  type: Extract<KeeperEventType, `agent.${string}`>,
   conn: AgentConnection,
   description: string,
 ): Promise<boolean> {

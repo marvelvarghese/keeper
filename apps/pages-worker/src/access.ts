@@ -252,10 +252,14 @@ export async function filterReadable<T>(
  * the page, so it needs full access.
  */
 export async function nearestRestriction(bindings: PageRouteEnv, orgId: Uuid, pageId: string | null): Promise<string | null | "unknown"> {
-  if (pageId === null) return null;
+  return pageId === null ? null : restrictionAbove(createSqlExecutor(bindings.db), orgId, pageId);
+}
+
+/** `nearestRestriction` over an executor the caller already has. */
+export async function restrictionAbove(executor: SqlExecutor, orgId: string, pageId: string): Promise<string | null | "unknown"> {
   try {
     const rows = (
-      await createSqlExecutor(bindings.db).execute<Record<string, unknown>>(
+      await executor.execute<Record<string, unknown>>(
         `WITH RECURSIVE chain(page_id, parent_id, depth) AS (
            SELECT id, parent_id, 0 FROM kp_pages WHERE org_id = $1 AND id = $2
            UNION ALL

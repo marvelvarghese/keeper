@@ -17,6 +17,7 @@
 // entries become error lines; only the zip itself, or losing access, fails the
 // job.
 
+import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import {
   IMPORT_CSV_TOTAL_MAX_BYTES,
   IMPORT_ENTRIES_MAX,
@@ -836,7 +837,7 @@ export async function sweepStaleImports(env: Env, now: Date): Promise<number> {
 export async function appendImportEvent(
   executor: SqlExecutor,
   job: ImportJobRow,
-  type: "import.started" | "import.finished",
+  type: Extract<KeeperEventType, `import.${string}`>,
   description: string,
   payload: Record<string, unknown>,
   requestId = generateRequestId(),
