@@ -163,6 +163,11 @@ describe("every page route goes through the access function", () => {
       PAGE_COMMENTS: [["GET", `/pages/${secret}/comments`], ["POST", `/pages/${secret}/comments`, { blockId, body: "x" }]],
       PAGE_COMMENT: [["PATCH", `/pages/${secret}/comments/${commentId}`, { resolved: true }], ["DELETE", `/pages/${secret}/comments/${commentId}`]],
       PAGE_VALUES: [["PATCH", `/pages/${row}/values`, {}]],
+      PAGE_RELATIONS: [
+        ["GET", `/pages/${row}/relations/prop_00000000000000000000000000000000`],
+        ["PUT", `/pages/${row}/relations/prop_00000000000000000000000000000000`, { targetRowIds: [] }],
+        ["POST", `/pages/${row}/relations/prop_00000000000000000000000000000000`, { add: [row] }],
+      ],
       PAGE_FILES: [["POST", `/pages/${secret}/files`]],
       PAGE_BACKLINKS: [["GET", `/pages/${secret}/backlinks`]],
       FAVORITE: [["PUT", `/favorites/${secret}`], ["DELETE", `/favorites/${secret}`]],
