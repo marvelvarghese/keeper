@@ -25,6 +25,7 @@
     "@saas/blocks": "workspace:*",
     "@saas/contracts": "workspace:*",
     "@saas/db": "workspace:*",
+    "@saas/formula": "workspace:*",
     "@saas/notifications-client": "workspace:*",
     "fflate": "^0.8.4",
     "fractional-indexing": "^3.2.0",

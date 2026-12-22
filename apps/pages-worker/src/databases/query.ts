@@ -24,6 +24,24 @@ export interface QueryProperty {
   statusGroups?: Map<string, string>;
   /** KA-2, for a relation: the property owning the links, and which end this database is. */
   relation?: { forwardId: string; side: "forward" | "reverse" };
+  /** KA-3, for a rollup or formula: the type of its stored value, and whether it is never stored. */
+  result?: "number" | "text" | "boolean" | "date" | "list";
+  volatile?: boolean;
+}
+
+/** KA-3: a computed property filters and sorts as the plain type of its stored value. */
+const RESULT_AS: Record<NonNullable<QueryProperty["result"]>, PropertyType> = {
+  number: "number",
+  text: "text",
+  boolean: "checkbox",
+  date: "date",
+  list: "multi_select",
+};
+
+function asStored(p: QueryProperty, path: string): QueryProperty {
+  if (!p.result) return p;
+  if (p.volatile) throw new InvalidFilter(path, "This formula uses now() or today(): it is shown, not sorted or filtered on");
+  return { id: p.id, publicId: p.publicId, type: RESULT_AS[p.result], result: p.result };
 }
 
 export class InvalidFilter extends Error {
@@ -82,11 +100,13 @@ function escapeLike(s: string): string {
 }
 
 /** One condition on a property: an EXISTS (or NOT EXISTS) on its value. */
-function propertyCondition(b: Builder, p: QueryProperty, op: string, value: unknown, path: string): string {
+function propertyCondition(b: Builder, computed: QueryProperty, op: string, value: unknown, path: string): string {
+  const p = asStored(computed, path);
   const has = (test: string) =>
     `EXISTS (SELECT 1 FROM kp_row_values v WHERE v.page_id = r.id AND v.property_id = ${bind(b, p.id)}${test ? ` AND ${test}` : ""})`;
   const hasNot = (test: string) => `NOT ${has(test)}`;
-  const empty = () => (TEXT_TYPES.has(p.type) ? hasNot(`v.sort_text <> ''`) : hasNot(""));
+  // A computed value waiting to be recomputed is stored as null: empty.
+  const empty = () => (TEXT_TYPES.has(p.type) ? hasNot(`v.sort_text <> ''`) : p.result ? hasNot(`v.value <> 'null'`) : hasNot(""));
   if (op === "is_empty") return empty();
   if (op === "is_not_empty") return `NOT ${empty()}`;
 
@@ -247,8 +267,9 @@ export function compileQuery(
       if (field === "created_time") { order.push(`r.created_at ${dir}`); return; }
       if (field === "last_edited_time") { order.push(`r.updated_at ${dir}`); return; }
       if (field === "created_by") { order.push(`r.created_by ${dir}`); return; }
-      const p = typeof field === "string" ? byPublic.get(field) : undefined;
-      if (!p) throw new InvalidFilter(`${path}.property`, "Is not a property of this database");
+      const found = typeof field === "string" ? byPublic.get(field) : undefined;
+      if (!found) throw new InvalidFilter(`${path}.property`, "Is not a property of this database");
+      const p = asStored(found, `${path}.property`);
       const alias = `s${i}`;
       joins.push(` LEFT JOIN kp_row_values ${alias} ON ${alias}.page_id = r.id AND ${alias}.property_id = ${bind(b, p.id)}`);
       const column = NUM_SORT_TYPES.has(p.type) ? `${alias}.sort_num` : `${alias}.sort_text`;
