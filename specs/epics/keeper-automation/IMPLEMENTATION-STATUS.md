@@ -259,9 +259,9 @@ connection releases its installation. The App
   seen in a browser.
 - KU-8 on stage: load the unpacked stage builds in Chrome and in Firefox,
   connect, save an article under a chosen page and open it; see it in Connected
-  apps, Revoke, and see the next save ask to connect. So far the Chrome build
-  has done all of this but Revoke against a made-up API and the real app page,
-  in Chromium with a real toolbar action. **The Firefox build has not been run.**
+  apps, Revoke, and see the next save ask to connect. So far both builds have
+  connected through the real app page, saved an article under a chosen page and
+  disconnected, against a made-up API, in Chromium and in Firefox 159.
 - Parity row 43 on prod (`specs/epics/keeper-core/parity-check.md`), once the
   checks above have passed.
 
