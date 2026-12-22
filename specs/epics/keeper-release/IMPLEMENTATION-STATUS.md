@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KR1 — prod sign-in and the leftovers | **Blocked on the owner** (KR-1, KR-2, KR-3); KR-10 done | #36 (KR-10) |
 | KR2 — import, export and templates | In progress: KR-4 | |
-| KR3 — the open-source release | | |
+| KR3 — the open-source release | Blocked on the owner (KR-8 draft prepared, KR-9) | |
 
 ## Tasks
 
@@ -21,8 +21,8 @@ the code departed from `design.md`.
 | KR-5 Notion import, Settings → Import | Not started | |
 | KR-6 export | Not started | |
 | KR-7 templates | Not started | |
-| KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
-| KR-9 scan, name, public | Not started | The owner: the name (KR-B), approval of identity data, KS-6, and making the repository public |
+| KR-8 licence and guides | Draft PR: CONTRIBUTING.md, docs/self-host.md, README section; **no LICENSE yet** | The owner: (1) sourceplane's yes to publishing baseline-derived code under AGPL-3.0 (KR-A), linked from the PR; (2) adding the canonical text with `curl -fsSL https://www.gnu.org/licenses/agpl-3.0.txt -o LICENSE`; (3) a private security address for CONTRIBUTING.md; (4) a run-through of docs/self-host.md by someone with a clean account |
+| KR-9 scan, name, public | **Blocked on the owner** (and on KR-8, KS-6) | The public name (KR-B), approval of the identity data the scan lists, keeper-sharing KS-6 passing, and the owner making the repository public. No agent step publishes anything |
 
 ## Departures from the design
 

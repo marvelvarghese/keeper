@@ -97,6 +97,14 @@ verified sending domain. The header comments of
 and `orun secrets set <KEY> --org <workspace> --env <env>` sets a runtime
 secret in the workspace.
 
+## Licence and contributing
+
+Keeper is to be published under the GNU Affero General Public License v3.0
+(AGPL-3.0); the `LICENSE` file is added when the owner has confirmed it.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how a change lands and where to
+report a security problem, and [docs/self-host.md](docs/self-host.md) how to
+run your own.
+
 ## Custom domain
 
 The product answers on workers.dev from its first deploy. To serve it on
