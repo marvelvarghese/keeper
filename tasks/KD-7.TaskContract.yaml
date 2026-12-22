@@ -8,6 +8,7 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KD-7.TaskContract.yaml
+    - specs/epics/keeper-databases/**
   doneWhen:
     - a board view groups by a select or status property, a column per option in order, with counts and a No value column
     - dragging a card to another column changes its value, optimistically, and the change holds after reload
