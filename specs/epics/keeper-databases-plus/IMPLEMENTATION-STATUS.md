@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KA1 — relations, rollups and formulas | KA-1 to KA-4 merged (stage and prod checks pending) | #140, #144, #146, #153 |
 | KA2 — timeline, gallery and chart views | KA-5, KA-6 in review (stage checks pending) | |
-| KA3 — forms | | |
+| KA3 — forms | KA-7 in review (stage checks pending) | |
 
 ## KA-1 — as built
 
@@ -230,6 +230,51 @@ the code departed from `design.md`.
 - **Not checked on stage yet**: the four charts in light and dark, clicking
   a bar for its rows. Parity row 39 stays unticked until verified on prod.
 
+## KA-7 — as built
+
+- Migration `450_pages_forms`: `kp_form_links` (slug, organization, view,
+  database, creator, revoked, and the day and its count).
+- A form is a view of type `form` whose `config.form` holds the title,
+  description, questions (`propertyId`, label, help, required), access
+  (members or public), `closedAt` and confirmation, checked in code: a
+  question asks the row's name or a property of an askable type (not
+  rollup, formula, created or edited fields or files); a person or relation
+  only on a members' form.
+- `PUT|DELETE …/views/{view}/form-link` (edit on the database) makes or
+  revokes the public link (24 random url-safe characters); `POST
+  …/views/{view}/submissions` lets a member who can read the database
+  answer (an agent may not); events `database.form.published`,
+  `.unpublished` and `database.row.created` with `via: "form"`.
+- The public side: `apps/api-edge/src/public-forms-facade.ts` answers
+  `GET /v1/public/forms/{slug}` and `POST …/submissions` with no session,
+  reads the body with a 16 KB cap, and forwards to
+  `/v1/internal/pages/forms/{slug}[/submissions]` with `x-internal-caller:
+  api-edge` and `x-client-ip` only; pages-worker answers those paths to
+  api-edge on its internal host alone (404 to anyone else). The family
+  `public_forms` allows 10 a minute per client IP and 120 a minute per form;
+  pages-worker allows 1,000 submissions a form per UTC day (one atomic
+  statement, 429 past it). A revoked link or a closed form answers 410
+  `form_closed`.
+- A submission maps answers to the form's questions only (anything else is
+  ignored), checks each against its property (422
+  `property_type_mismatch`, or `validation_failed` for a missing required
+  answer, before anything is written), makes the row as the form
+  (`created_by` = `view_…`), computes its rollups and formulas, and answers
+  `{ submitted: true }` — never row data (a test sweeps every public answer
+  for titles, values and row ids).
+- The app: the form view (`form-builder.tsx`) edits the questions in one
+  column (up/down, required, label, help, add, remove), sets who can answer,
+  gets and revokes the link, and previews the form, which a member can
+  answer there. `/f/[slug]` (`public-form-screen.tsx`) is the public form:
+  640px column, 30px title, Submit, the confirmation, a faint "Made with
+  Keeper"; no referrer, not indexed. Shared renderer `forms/form-fields.tsx`;
+  logic `lib/database-forms.ts` (5 jest tests).
+- Turnstile (risk KA-E) is not built: the owner has not decided on it, and
+  forms rely on the limits.
+- **Not checked on stage yet** (needs a browser): building a form, opening
+  `/f/<slug>` signed out, submitting it, the row "Created by Form", a burst
+  answered 429, 375px.
+
 ## Departures from the design
 
 - **KA-2: a relation's config also holds `side`** (`forward` owns the
@@ -268,6 +313,14 @@ the code departed from `design.md`.
   language's text limit, rather than failing the formula.
 - **KA-3: percent rollups store a fraction** (0.5 for half); the app formats
   it.
+- **KA-7: a form's config sits under `config.form`**, not at the top of the
+  view config, so its `title` and `description` cannot be mistaken for
+  another view's keys. The row's name is a question (`propertyId: "title"`).
+- **KA-7: the public form page is rendered in the browser**, not on the
+  server for its first paint (KS's `/s/[slug]` precedent has not landed);
+  it is `noindex` and sends no referrer.
+- **KA-7: the members' route needs read on the database**, not edit: a form
+  is how a member who cannot edit the database adds a row to it.
 - **KA-5: the timeline moves by arrows and Today, not by scrolling**; each
   window asks for its own rows. The zoom buttons sit in the timeline's own
   row rather than the view bar.

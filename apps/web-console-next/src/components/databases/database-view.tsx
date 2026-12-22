@@ -15,6 +15,7 @@ import { useDatabase, useDatabaseActions, useRows } from "./use-database";
 import { CellContext, type DatabaseCellContext } from "./computed-cells";
 import { GalleryView } from "./gallery-view";
 import { ChartView } from "./chart-view";
+import { FormBuilder } from "./form-builder";
 import { TimelineView } from "./timeline-view";
 import type { RelatedRow } from "@saas/contracts/databases";
 
@@ -37,7 +38,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
   const [viewId, setViewId] = React.useState<string | undefined>(initialViewId);
   const view = database?.views.find((v) => v.id === viewId) ?? database?.views[0];
   // A calendar asks for its own months.
-  const rowsQ = useRows(orgId, databaseId, view?.id, view?.type !== "calendar" && view?.type !== "timeline" && view?.type !== "gallery" && view?.type !== "chart");
+  const rowsQ = useRows(orgId, databaseId, view?.id, view?.type !== "calendar" && view?.type !== "timeline" && view?.type !== "gallery" && view?.type !== "chart" && view?.type !== "form");
   const actions = useDatabaseActions(orgId, databaseId);
   const membersQ = useMembers(orgId);
   const members = React.useMemo(
@@ -96,7 +97,9 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
         members={members}
         actions={actions}
       />
-      {view.type === "chart" ? (
+      {view.type === "form" ? (
+        <FormBuilder orgId={orgId} database={database} view={view} editable={editable} actions={actions} members={members} />
+      ) : view.type === "chart" ? (
         <ChartView orgId={orgId} slug={slug} database={database} view={view} onOpenRow={openRow} />
       ) : view.type === "timeline" ? (
         <TimelineView orgId={orgId} slug={slug} database={database} view={view} editable={editable} actions={actions} onOpenRow={openRow} />
