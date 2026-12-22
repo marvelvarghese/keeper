@@ -37,6 +37,7 @@ import { handleCreateComment, handleDeleteComment, handleListComments, handleUpd
 import { handleInbox } from "./handlers/inbox.js";
 import { handleBacklinks, handleSearch } from "./handlers/search.js";
 import { handleMyTasks } from "./handlers/my-tasks.js";
+import { handleResolveEmbed } from "./handlers/embeds.js";
 import { handleCreateSyncedBlock, handleGetSyncedBlock, handleGetSyncedDoc, handleMergeSyncedDoc } from "./handlers/synced.js";
 import {
   handleCreateProperty,
@@ -198,7 +199,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|synced-blocks)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|synced-blocks|embeds)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -259,6 +260,8 @@ const RECENTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListRec
 // KS-2: full-text search, and the pages that link to a page.
 const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch };
 const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBacklinks };
+// KB-5: what a link embeds as.
+const EMBEDS_RESOLVE: Partial<Record<Method, CollectionHandler>> = { GET: handleResolveEmbed };
 // KB-4: synced blocks.
 const SYNCED_BLOCKS: Partial<Record<Method, CollectionHandler>> = { POST: handleCreateSyncedBlock };
 const SYNCED_BLOCK: Partial<Record<Method, SyncedHandler>> = { GET: handleGetSyncedBlock };
@@ -359,6 +362,8 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === undefined) return { agentConnection: { handlers: AGENT_CONNECTION, publicId: first } };
     return null;
   }
+  // KB-5: …/embeds/resolve.
+  if (resource === "embeds") return first === "resolve" && second === undefined ? { collection: EMBEDS_RESOLVE } : null;
   if (first !== undefined) return null;
   if (resource === "link-previews") return { collection: LINK_PREVIEWS };
   if (resource === "trash") return { collection: TRASH };

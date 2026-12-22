@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KB1 — one schema, columns and equations | KB-1 merged; KB-2 first deploy #138; KB-3 (equations) first deploy in review | KB-1; #138; KB-3: PR pending |
-| KB2 — synced blocks and embeds | KB-4 (synced blocks) first deploy in review | KB-4: PR pending |
+| KB2 — synced blocks and embeds | KB-4 (synced blocks) first deploy #145; KB-5 (embeds) first deploy in review | #145; KB-5: PR pending |
 | KB3 — buttons and reminders | | |
 
 ## KB-1 — as built
@@ -168,6 +168,45 @@ the code departed from `design.md`.
 - Shipped in two deploys: this one with "Synced block" and the paste off
   (`SYNCED_BLOCKS_IN_SLASH_MENU`).
 
+## KB-5 — as built
+
+- `embed` (props `url`, `provider`, `embedUrl`, `height` (0 = the
+  provider's), `title`; content `none`); `BLOCKS_SCHEMA_VERSION` 7
+  (`schema-shape-v7.json`); a page holding one needs 7. Its row's text is
+  its title and link, so search finds it.
+- The allow-list is `packages/blocks/src/embeds.ts`: YouTube (to
+  `youtube-nocookie.com`), Vimeo, Loom, Figma, Google Maps (embed URLs
+  only), CodePen, GitHub Gist (`.pibb`), Spotify, Excalidraw and Miro. Each
+  rule checks the host exactly, refuses credentials and ports, checks every
+  captured id against a narrow character class, and builds the frame's URL
+  from those parts alone (a link's own query never reaches the frame).
+- The app frames only `frameUrlFor(block)`: the URL the allow-list derives
+  from the block's `url`, on render, never the stored `embedUrl`. The frame:
+  `sandbox="allow-scripts allow-same-origin allow-popups
+  allow-presentation allow-forms"`, `allow="fullscreen;
+  picture-in-picture; encrypted-media"`,
+  `referrerpolicy="strict-origin-when-cross-origin"`, `loading="lazy"`, a
+  faint placeholder with the provider's name until it loads, and the
+  provider's height (or the block's, within 120–1200 px) at full width. A
+  link off the list shows as a link.
+- `GET /embeds/resolve?url=` (pages-worker, through the edge, rate family
+  `pages`, any member): 422 `not_embeddable` off the list. Otherwise the
+  table's answer, plus the title and an aspect-ratio height from the
+  provider's fixed oEmbed endpoint (YouTube, Vimeo, Loom, Spotify, Figma):
+  redirects not followed, 3 s timeout, 64 KB cap, only `title`, `width` and
+  `height` read, the provider's `html` never returned. SDK `resolveEmbed`.
+- Markdown: `<!-- embed -->` then the link on its own line; reading, the
+  frame URL comes from the table, and a link off the list is a bookmark.
+- CSP (`apps/web-console-next/csp.mjs`, from `next.config.mjs` on every
+  route). Enforced: `frame-src 'self'` plus exactly the allow-list's origins
+  (a test keeps the two lists equal), `object-src 'none'`, `base-uri
+  'self'` and `frame-ancestors 'none'`. Report-only: the whole of design
+  2.5 (`default-src 'self'`, scripts and styles `'self' 'unsafe-inline'`,
+  `connect-src` the edge on workers.dev over https and wss, images `'self'
+  data: blob: https:`, and so on).
+- Shipped in two deploys: this one with "Embed" in the slash menu and on a
+  pasted link off (`EMBEDS_IN_SLASH_MENU`).
+
 ## Verified on stage
 
 - **KB-1 (2026-12-15).** A new page's `GET …/doc` answered `schemaVersion: 1`.
@@ -178,6 +217,15 @@ the code departed from `design.md`.
   page saved and survived a reload.
 
 ## Departures from the design
+
+- **KB-5: only the frame directives are enforced.** Design 2.5 enforces the
+  whole CSP after one report-only deploy, checked in the browser console on
+  stage. That check needs a signed-in session, so the full policy stays
+  report-only until it is done (pending). `frame-src`, `object-src`,
+  `base-uri` and `frame-ancestors` cannot affect anything the app loads
+  today (it has no frames or objects), so they are enforced now.
+- **KB-5: an embed in Markdown is marked** (`<!-- embed -->` before the link):
+  a bare link on its own line was already a bookmark.
 
 - **KB-4: no live room for a synced document.** It saves over HTTP like a
   page without a room (design 2.4 allows this until keeper-collab's room

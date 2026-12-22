@@ -16,6 +16,10 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - tasks/KB-5.TaskContract.yaml
+    - default/keeper/blocks-tests
+    - default/keeper/mcp-worker
+    - default/keeper/meetings-worker
+    - specs/epics/keeper-blocks/**
   doneWhen:
     - embed is registered in pages-worker's server editor schema via packages/blocks and the schema parity test passes
     - YouTube, Vimeo, Loom and Figma links embed on stage in frames with the sandbox attribute in design 2.5

@@ -108,6 +108,8 @@ export const PAGE_ERROR_CODES = {
    * app must reload before it edits. `details.schemaVersion` is the page's.
    */
   SCHEMA_TOO_NEW: "schema_too_new",
+  /** 422 — a link off the embed allow-list (KB-5): it can be a bookmark, not an embed. */
+  NOT_EMBEDDABLE: "not_embeddable",
 } as const;
 
 export type PageErrorCode = (typeof PAGE_ERROR_CODES)[keyof typeof PAGE_ERROR_CODES];
@@ -789,3 +791,17 @@ export type GetSyncedDocResponse = GetPageDocResponse;
 /** `POST …/synced-blocks/{id}/doc` takes and answers what a page's document save does (no `checkpoint`). */
 export type MergeSyncedDocRequest = Omit<MergePageDocRequest, "checkpoint">;
 export type MergeSyncedDocResponse = MergePageDocResponse;
+
+// ── Embeds (keeper-blocks KB-5) ──────────────────────────────
+
+/** `GET …/embeds/resolve?url=`: what a link embeds as. 422 `not_embeddable` off the allow-list. */
+export interface ResolveEmbedResponse {
+  provider: string;
+  providerName: string;
+  /** The URL the frame loads; the app derives it again from the link and frames only that. */
+  embedUrl: string;
+  /** The provider's title for the link, "" when it has none or did not answer. */
+  title: string;
+  /** A frame height in px for the page's width. */
+  height: number;
+}

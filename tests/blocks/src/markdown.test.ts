@@ -452,6 +452,30 @@ describe("@saas/blocks/markdown", () => {
     });
   });
 
+  describe("embeds (KB-5)", () => {
+    it("writes an embed as its link after a marker, and reads it back; a bare link stays a bookmark", () => {
+      const embed: MarkdownBlock = {
+        id: "e",
+        type: "embed",
+        props: { url: "https://youtu.be/dQw4w9WgXcQ", provider: "youtube", embedUrl: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", height: 0, title: "" },
+        children: [],
+      };
+      const md = blocksToMarkdown([embed], { includeBlockIds: false });
+      expect(md).toBe("<!-- embed -->\n<https://youtu.be/dQw4w9WgXcQ>");
+      expect(stripIds(markdownToBlocks(md))).toEqual(stripIds([embed]));
+      expect(markdownToBlocks("<https://youtu.be/dQw4w9WgXcQ>")[0]?.type).toBe("bookmark");
+    });
+
+    it("an agent cannot embed a link off the allow-list, nor smuggle a frame URL", () => {
+      expect(markdownToBlocks("<!-- embed -->\n<https://evil.test/x>")[0]?.type).toBe("bookmark");
+      const forged: MarkdownBlock = { type: "embed", props: { url: "https://evil.test/", embedUrl: "https://evil.test/" } };
+      expect(blocksToMarkdown([forged], { includeBlockIds: false })).toBe("<!-- keeper:block type=embed -->");
+      // The frame URL comes from the table, never from the Markdown.
+      const parsed = markdownToBlocks("<!-- embed -->\n<https://www.youtube.com/watch?v=dQw4w9WgXcQ>")[0];
+      expect(parsed?.props?.embedUrl).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+    });
+  });
+
   describe("synced blocks (KB-4)", () => {
     const id = "syn_0123456789abcdef0123456789abcdef";
     it("writes a synced block's content between markers naming it, or says the reader may not see it", () => {

@@ -32,6 +32,7 @@ import type {
   GetSyncedDocResponse,
   MergeSyncedDocRequest,
   MergeSyncedDocResponse,
+  ResolveEmbedResponse,
   PublicPageVersion,
   RestorePageVersionResponse,
   MergePageDocResponse,
@@ -647,6 +648,19 @@ export class PagesClient {
   ): Promise<ListPageBlocksResponse> {
     return this.transport.request<ListPageBlocksResponse>(
       { method: "GET", path: `${pagePath(orgId, pageId)}/blocks` },
+      opts,
+    );
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/embeds/resolve?url= (KB-5)
+   *
+   * What a link embeds as, with the provider's title and a frame height.
+   * Fails with `not_embeddable` (422) for a link off the allow-list.
+   */
+  resolveEmbed(orgId: string, url: string, opts: RequestOptions = {}): Promise<ResolveEmbedResponse> {
+    return this.transport.request<ResolveEmbedResponse>(
+      { method: "GET", path: `${orgPath(orgId)}/embeds/resolve?url=${encodeURIComponent(url)}` },
       opts,
     );
   }

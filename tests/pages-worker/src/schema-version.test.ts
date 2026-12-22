@@ -44,8 +44,8 @@ describe("the document's schema version (KB-1)", () => {
   it("a new page is version 1 (its content needs no more), and a save from the current app raises it to the app's", async () => {
     // 2 since KC-8 (the mention inline type), 3 since KD-10 (the database
     // block), 4 since KB-2 (columns and the table of contents), 5 since KB-3
-    // (equations), 6 since KB-4 (synced blocks).
-    expect(BLOCKS_SCHEMA_VERSION).toBe(6);
+    // (equations), 6 since KB-4 (synced blocks), 7 since KB-5 (embeds).
+    expect(BLOCKS_SCHEMA_VERSION).toBe(7);
     const page = await createPage();
     const { tab, schemaVersion } = await open(page);
     expect(schemaVersion).toBe(1);
@@ -133,6 +133,19 @@ describe("the document's schema version (KB-1)", () => {
     const toc = await createPage();
     expect((await world.call("POST", `/pages/${toc}/blocks`, { actor: OWNER, body: { blocks: [{ type: "tableOfContents" }] } })).status).toBe(201);
     expect((await open(toc)).schemaVersion).toBe(4);
+  });
+
+  it("KB-5: a page with an embed needs 7, and its row's text is its title and link", async () => {
+    const page = await createPage();
+    const url = "https://youtu.be/dQw4w9WgXcQ";
+    const added = await world.call("POST", `/pages/${page}/blocks`, {
+      actor: OWNER,
+      body: { blocks: [{ type: "embed", props: { url, provider: "youtube", embedUrl: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", title: "A talk" } }] },
+    });
+    expect(added.status).toBe(201);
+    expect((await open(page)).schemaVersion).toBe(7);
+    const rows = (await world.call("GET", `/pages/${page}/blocks`)).body.data.blocks as Array<{ type: string; text: string }>;
+    expect(rows.find((r) => r.type === "embed")?.text).toBe(`A talk ${url}`);
   });
 
   it("KB-3: a page with a block or inline equation needs 5", async () => {
