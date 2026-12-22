@@ -253,5 +253,7 @@ export interface IdentityRepository {
   createApiKey(input: CreateApiKeyInput): Promise<IdentityResult<ApiKey>>;
   getApiKeyByKeyHash(keyHash: string): Promise<IdentityResult<ApiKey>>;
   listApiKeysByOrg(params: ApiKeyPageQueryParams): Promise<IdentityResult<ApiKeyPagedResult>>;
+  /** Record a use, at most once a minute (KU-2). */
+  touchApiKeyLastUsed(id: string, at: Date): Promise<IdentityResult<void>>;
   revokeApiKey(id: string, revokedBy: Uuid, revokedAt: Date): Promise<IdentityResult<ApiKey>>;
 }

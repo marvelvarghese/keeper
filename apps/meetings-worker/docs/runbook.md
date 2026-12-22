@@ -197,7 +197,7 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
 - **Needs the same key as Enhance**, `MEETINGS_LLM_API_KEY`; without it
   `POST …/meeting-questions` answers 503 `llm_not_configured`.
 - **The index**: `kg_search_docs` and `kg_search_fts`, migration
-  `470_meetings_search`. The sweeper indexes 20 meetings a run, so older
+  `480_meetings_search`. The sweeper indexes 20 meetings a run, so older
   meetings appear over the first runs after the deploy; until then they are
   found by their notes. To rebuild, delete the rows of both tables: the sweeper
   fills them again.

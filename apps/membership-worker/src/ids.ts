@@ -23,6 +23,14 @@ export function parseOrgPublicId(id: string): Uuid | null {
   return uuidFromPublicId(id, "org");
 }
 
+export function projectPublicId(uuid: string): string {
+  return `prj_${uuidToHex(uuid)}`;
+}
+
+export function parseProjectPublicId(id: string): Uuid | null {
+  return uuidFromPublicId(id, "prj");
+}
+
 export function memberPublicId(uuid: string): string {
   return `mem_${uuidToHex(uuid)}`;
 }

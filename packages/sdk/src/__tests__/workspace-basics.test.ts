@@ -131,3 +131,18 @@ describe("AuthClient sign-in intent", () => {
     expect(calls[0]!.body).toEqual({ challengeId: "chl_1", code: "123456", intent: "invite" });
   });
 });
+
+describe("teamspace members (KT-1)", () => {
+  it("lists, sets and removes on the teamspace's project", async () => {
+    const { fetch, calls } = sequence([page({ members: [] }), page({ member: { subjectId: "usr_a", role: "project_viewer" } }), page({ removed: true })]);
+    const c = client(fetch).memberships;
+    expect((await c.listTeamspaceMembers("org_1", "prj_1")).members).toEqual([]);
+    expect((await c.setTeamspaceMember("org_1", "prj_1", "usr_a", { role: "project_viewer" })).member.role).toBe("project_viewer");
+    expect((await c.removeTeamspaceMember("org_1", "prj_1", "usr_a")).removed).toBe(true);
+    expect(calls.map((x) => x.url)).toEqual([
+      "https://api.test/v1/organizations/org_1/projects/prj_1/members",
+      "https://api.test/v1/organizations/org_1/projects/prj_1/members/usr_a",
+      "https://api.test/v1/organizations/org_1/projects/prj_1/members/usr_a",
+    ]);
+  });
+});

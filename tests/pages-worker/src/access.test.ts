@@ -69,6 +69,15 @@ describe("the access rule", () => {
     expect(decideAccess(rows, ["c"], { subjectId: "sp_1", email: "guest@example.com", isUser: false }, nonMember).get("c")).toBe("none");
   });
 
+  test("KU-2: an API key's grant is capped by the key's own access; a person's is not", () => {
+    const rows = chain({ grants: [["a", "sp_1", "edit"], ["a", ME, "edit"]] });
+    const as = (subjectId: string, isUser: boolean, level: WorkspaceAccess["level"]) =>
+      decideAccess(rows, ["c"], { subjectId, email: null, isUser }, member(level)).get("c");
+    expect(as("sp_1", false, "view")).toBe("view");
+    expect(as("sp_1", false, "edit")).toBe("edit");
+    expect(as(ME, true, "view")).toBe("edit");
+  });
+
   test("review: a chain cut by the depth limit fails closed", () => {
     const rows: Row[] = Array.from({ length: 65 }, (_, depth) => ({
       start_id: "c",

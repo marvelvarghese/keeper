@@ -44,7 +44,7 @@ A meeting that does not exist, one the actor may not see, a malformed id and an 
 - **pages-worker** — creates, reads and trashes the meeting's page as the actor
 - **membership-worker** — the caller's role facts
 - **policy-worker** — decisions on `meeting.*` and `page.read`
-- **db-migrate** — applies `230_meetings_core`, `250_meetings_enhance_blocks`, `260_meetings_templates` and `470_meetings_search`
+- **db-migrate** — applies `230_meetings_core`, `250_meetings_enhance_blocks`, `260_meetings_templates` and `480_meetings_search`
 - **cloudflare-d1** — the platform database
 - **cloudflare-r2** — the files bucket (binding `AUDIO`); audio lives under `meetings/`
 - **Workers AI** — binding `AI`, model `@cf/openai/whisper-large-v3-turbo` (and, off by default, `@cf/deepgram/flux` for `MEETINGS_LIVE_PROVIDER=workers-ai-stream`)

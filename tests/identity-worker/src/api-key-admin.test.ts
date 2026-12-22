@@ -421,6 +421,33 @@ describe("handleCreateApiKey", () => {
     expect(response.status).toBe(404);
   });
 
+  it("KU-2: an admin cannot create an owner key; an owner can, and anyone allowed can create an admin's", async () => {
+    const as = async (mine: string, role: string) => {
+      const { fetcher: membership, calls } = createMockFetcher(async (url) =>
+        Response.json({
+          data: url.includes("/authorization-context")
+            ? { memberships: [{ kind: "role_assignment", role: mine, scope: { kind: "organization", orgId: ORG_UUID } }] }
+            : { id: "bind_1" },
+        }),
+      );
+      const { fetcher: policy } = createMockFetcher(async () => Response.json({ data: { allow: true, reason: "ok", policyVersion: 1 } }));
+      const res = await handleCreateApiKey(makeCreateRequest(ORG_PUB, { label: "k", role }), makeEnv(membership, policy), "req", {
+        identityRepo: createFakeRepository(),
+        eventsRepo: createFakeEventsRepo(),
+      });
+      return { res, bound: calls.some((c) => c.url.includes("/service-principal-bindings")) };
+    };
+    const refused = await as("admin", "owner");
+    expect(refused.res.status).toBe(422);
+    expect(refused.bound).toBe(false);
+    expect((await as("owner", "owner")).res.status).toBe(201);
+    const created = await as("admin", "viewer");
+    expect(created.res.status).toBe(201);
+    const { data } = (await created.res.json()) as JsonCreateResp;
+    // The id a page grant names (`serviceId`) is the subject the key acts as.
+    expect(data.apiKey.servicePrincipal.subjectId).toBe(`sp_${data.apiKey.servicePrincipal.id.replace(/-/g, "")}`);
+  });
+
   it("returns 201 with api key data on success", async () => {
     const { membershipFetcher } = createApprovingFetchers();
     const { fetcher: policyFetcher } = createMockFetcher(async () =>
@@ -728,5 +755,25 @@ describe("handleRevokeApiKey", () => {
     expect(json.data.apiKey.id).toBe("key_active");
     expect(json.data.apiKey.label).toBe("active-key");
     expect(json.data.apiKey.revokedAt).toBeDefined();
+  });
+
+  it("KU-2 review: takes the key's role away with it", async () => {
+    const { policyFetcher } = createApprovingFetchers();
+    const { fetcher: membership, calls } = createMockFetcher(async (url, init) => {
+      if (url.includes("/authorization-context")) {
+        return Response.json({ data: { memberships: [{ kind: "role_assignment", role: "owner", scope: { kind: "organization", orgId: ORG_UUID } }] } });
+      }
+      return Response.json({ data: init.method === "DELETE" ? {} : [{ id: "bind_9", role: "builder", scopeKind: "organization", scopeRef: null }] });
+    });
+    const repo = createFakeRepository();
+    await repo.createApiKey({
+      id: "key_role", servicePrincipalId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", orgId: ORG_UUID, keyPrefix: "***", keyHash: "h",
+      label: "k", expiresAt: null, createdBy: ACTOR_UUID, createdAt: new Date(),
+    });
+    const res = await handleRevokeApiKey(makeRevokeRequest(ORG_PUB, "key_role"), makeEnv(membership, policyFetcher), "req", {
+      identityRepo: repo, eventsRepo: createFakeEventsRepo(),
+    });
+    expect(res.status).toBe(200);
+    expect(calls.filter((c) => c.init.method === "DELETE").map((c) => c.url)).toEqual([expect.stringContaining("/bind_9?")]);
   });
 });

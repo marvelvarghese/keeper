@@ -4,7 +4,7 @@
 // their reclaim, and the rooms told to re-check.
 
 import { route } from "@pages-worker/router";
-import { BUILDER, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, OWNER_KEY, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
+import { AGENT, BUILDER, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, OWNER_KEY, READ_KEY, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
 
 let world: World;
 let rechecks: string[];
@@ -336,5 +336,70 @@ describe("KS-8 share_page through mcp-worker", () => {
     expect((await world.call("DELETE", `/pages/${page}/grants/${grant}`, { headers })).status).toBe(404);
     await world.call("PUT", `/pages/${page}/restriction`);
     expect((await world.call("DELETE", `/pages/${page}/restriction`, { headers })).status).toBe(404);
+  });
+});
+
+describe("API keys as connections (KU-2)", () => {
+  const key = { serviceId: AGENT.subjectId };
+
+  async function restricted(title: string): Promise<string> {
+    const page = await createPage(title);
+    expect((await world.call("PUT", `/pages/${page}/restriction`, { actor: OWNER })).status).toBe(200);
+    return page;
+  }
+
+  test("a restricted page is a key's only once it is shared with it, and stops being so when unshared", async () => {
+    const page = await restricted("Payroll");
+    const child = await createPage("Below", { parentId: page });
+    expect((await world.call("GET", `/pages/${page}`, { actor: AGENT })).status).toBe(404);
+    const granted = await share(page, key, "view");
+    expect(granted.status).toBe(200);
+    expect(granted.body.data.grant.principal).toEqual(key);
+    expect((await world.call("GET", `/pages/${page}`, { actor: AGENT })).status).toBe(200);
+    expect((await world.call("GET", `/pages/${child}`, { actor: AGENT })).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}`, { actor: OWNER_KEY })).status).toBe(404);
+    // Shared to view: the key, a builder, does not write here.
+    expect((await world.call("PATCH", `/pages/${page}`, { actor: AGENT, body: { title: "x" } })).status).toBe(404);
+    expect((await share(page, key, "edit")).status).toBe(200);
+    expect((await world.call("PATCH", `/pages/${page}`, { actor: AGENT, body: { title: "x" } })).status).toBe(200);
+    const list = (await world.call("GET", `/pages/${page}/access`)).body.data.entries as Array<{ grantId: string; principal: unknown }>;
+    const entry = list.find((e) => JSON.stringify(e.principal) === JSON.stringify(key))!;
+    expect((await world.call("DELETE", `/pages/${page}/grants/${entry.grantId}`)).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}`, { actor: AGENT })).status).toBe(404);
+  });
+
+  test("a key never gets full access, and a principal that is no key of the workspace is refused", async () => {
+    const page = await createPage("Plans");
+    expect((await share(page, key, "full")).status).toBe(422);
+    expect((await share(page, { serviceId: "sp_ffffffffffffffffffffffffffffffff" }, "view")).status).toBe(422);
+    expect((await share(page, { serviceId: OWNER.subjectId }, "view")).status).toBe(422);
+    expect((await share(page, { userId: AGENT.subjectId }, "view")).status).toBe(422);
+    // A key shares with nobody, itself included.
+    expect((await share(page, key, "edit", AGENT)).status).toBe(404);
+  });
+
+  test("review: a Read key reads and does not comment, whatever a page is shared with it as", async () => {
+    const page = await createPage("Plans");
+    const comment = (actor: Actor) =>
+      world.call("POST", `/pages/${page}/comments`, { actor, body: { blockId: "b1", body: "hi" } });
+    expect((await share(page, { serviceId: READ_KEY.subjectId }, "comment")).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}`, { actor: READ_KEY })).status).toBe(200);
+    expect((await world.call("GET", `/pages/${page}/access`, { actor: READ_KEY })).body.data.level).toBe("view");
+    expect((await comment(READ_KEY)).status).toBe(404);
+    expect((await comment(VIEWER)).status).toBe(201);
+  });
+
+  test("review: a key makes no agent connection, which would outlive it", async () => {
+    for (const actor of [AGENT, OWNER_KEY]) {
+      expect((await world.call("POST", "/agent-connections", { actor, body: { name: "x", access: "read" } })).status).toBe(404);
+    }
+    expect((await world.call("POST", "/agent-connections", { actor: BUILDER, body: { name: "x", access: "read" } })).status).toBe(201);
+  });
+
+  test("review: a key with an owner's role does not reclaim a page", async () => {
+    const page = await restricted("Orphan");
+    world.database.db.prepare("DELETE FROM kp_page_grants WHERE page_id = ?").run(pageUuid(page));
+    expect((await world.call("POST", `/pages/${page}/access/reclaim`, { actor: OWNER_KEY })).status).toBe(404);
+    expect((await world.call("POST", `/pages/${page}/access/reclaim`)).status).toBe(200);
   });
 });

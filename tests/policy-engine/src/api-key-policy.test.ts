@@ -69,14 +69,15 @@ describe("authorize – api_key actions", () => {
     }
   });
 
-  describe("project_admin with matching projectId", () => {
+  // keeper-teams KT-1: project_admin owns a teamspace, which any builder can
+  // make. A key outlives the person who made it, so making one stays with the
+  // workspace's owners and admins.
+  describe("project_admin is denied even in its own project", () => {
     const facts = [projectFact("project_admin", "org_1", "prj_1")];
 
     for (const action of API_KEY_ACTIONS) {
-      it(`allows ${action} when resource projectId matches`, () => {
-        const result = authorize(authReq(action, "org_1", facts, "prj_1"));
-        expect(result.allow).toBe(true);
-        expect(result.reason).toBe("project_admin");
+      it(`denies ${action} when resource projectId matches`, () => {
+        expect(authorize(authReq(action, "org_1", facts, "prj_1")).allow).toBe(false);
       });
     }
   });

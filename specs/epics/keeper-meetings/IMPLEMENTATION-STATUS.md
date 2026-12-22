@@ -107,7 +107,7 @@ the code departed from `design.md`.
   first "done when").** No Vectorize index exists in any environment, nothing
   in the repository creates one, and a Worker bound to an index that does not
   exist fails to deploy. Transcripts are indexed in the platform database
-  instead (FTS5, migration `470_meetings_search`); notes are found through the
+  instead (FTS5, migration `480_meetings_search`); notes are found through the
   page search that already exists. What is lost: a question finds a meeting by
   the words in it (common endings aside), not by meaning, so "cost" does not
   find "price"; the ten latest meetings are always considered too. The access
