@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KD1 — the database resource | KD-1 merged; KD-2 (the routes) in review | #119 |
+| KD1 — the database resource | KD-1, KD-2 merged; KD-3 (the query) in review | #119, #120 |
 | KD2 — the table view | | |
 | KD3 — board, list, calendar and the row page | | |
 | KD4 — inline databases, My tasks and agents | | |
@@ -40,12 +40,30 @@ the code departed from `design.md`.
   values' typed copies and drops removed options in a few statements
   (`optionRewriteStatements`).
 
+## KD-3 — as built
+
+- `POST /databases/{id}/query` (`src/databases/query.ts`): `{ viewId }` or
+  `{ filter, sorts }`, `limit` 1–100, an offset `cursor` tied to its query,
+  `count`. Every operator of §1.2 on the typed copies, each condition an
+  `EXISTS` on the row's value; lists as one `json_each` parameter; groups two
+  levels deep, at most 20 conditions and 3 sorts; empty values sort last.
+  The largest filter binds 67 parameters, under D1's 100 (tested).
+- Over 5,000 seeded rows a two-condition filter with a sort answers its
+  first page as a brute-force filter does, reading the rows from
+  `kp_pages_database_rows_idx` and each value by its key.
+
 ## Departures from the design
 
 - **KD-1: no CHECK on `kp_db_properties.type` or `kp_db_views.type`**, though
   §1 has one: keeper-databases-plus risk KA-A, and the roadmap, ask for none,
   since D1 cannot alter a CHECK and that epic adds types. pages-worker
   accepts or refuses a type.
+- **KD-3: the query names its index** (`INDEXED BY
+  kp_pages_database_rows_idx`): without statistics SQLite took the
+  organization-wide `(org_id, trashed_at)` index and walked every page of the
+  workspace.
+- **KD-3: more operators than §1.2 lists** where they cost nothing:
+  `is_not_empty`, text `does_not_contain`, number `≠` written `!=` too.
 - **KD-2: a row's values are written right after its page, not in the
   page's insert batch**: the page insert carries its own parent check, and a
   failure between the two leaves a row with no values, which is a valid row.

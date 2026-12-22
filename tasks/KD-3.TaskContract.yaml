@@ -9,6 +9,7 @@ spec:
     - default/keeper/pages-worker-tests
     - default/keeper/db
     - tasks/KD-3.TaskContract.yaml
+    - specs/epics/keeper-databases/**
   doneWhen:
     - POST databases/{id}/query accepts a viewId or a filter and sorts, and pages with a cursor of at most 100 rows
     - every operator in design.md section 1.2 has a test whose result matches a brute-force filter over the same rows
