@@ -194,6 +194,18 @@ does at most 25 entries or 20 seconds and writes its progress to D1:
 5. **finish** — any page still without a document is seeded; the job is
    `done`, `import.finished` is appended and the zip deleted.
 
+**A Notion export** (`source=notion`, KR-5) is the same job with Notion's
+shapes: ` <32 hex>` is stripped from every name; part zips at the top of the
+upload (Notion splits large exports) are copied out to
+`imports/<org>/<job>-part-<n>.zip` by a streamed inflate (one level deep,
+at most 20) and read like the upload; each database's CSV (`DB_all.csv`
+over `DB.csv`) becomes a database page whose properties are inferred from
+the column's values (`src/imports/csv.ts`: checkbox, number, date, select,
+multi_select, else text; "Name" is the title), and its rows become row
+pages with their values, matched by title to the row pages in the
+database's folder for their content. Notion's leading title heading and a
+row's `Name: value` lines are not kept as content.
+
 Page ids, file ids and block ids are derived from the job id and the
 entry's path, so a step that died after a write finds that write and does
 not repeat it: a deploy or an eviction mid-import only delays the next

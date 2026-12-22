@@ -16,6 +16,8 @@ import { Inflate } from "fflate";
 export type RangeReader = (offset: number, length: number) => Promise<Uint8Array>;
 
 export interface ZipEntry {
+  /** KR-5: the R2 key of the zip this entry is in, when it came from a part zip; absent = the upload. */
+  archive?: string | null;
   /** The name as stored (decoded as UTF-8). */
   rawName: string;
   /** 0 stored, 8 deflate; anything else is refused when read. */
@@ -200,6 +202,16 @@ export async function readEntry(
 let CRC_TABLE: Uint32Array | null = null;
 
 export function crc32(bytes: Uint8Array): number {
+  return crc32Final(crc32Update(CRC_INIT, bytes));
+}
+
+export const CRC_INIT = 0xffffffff;
+
+export function crc32Final(crc: number): number {
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+export function crc32Update(crc: number, bytes: Uint8Array): number {
   if (!CRC_TABLE) {
     CRC_TABLE = new Uint32Array(256);
     for (let n = 0; n < 256; n++) {
@@ -208,9 +220,73 @@ export function crc32(bytes: Uint8Array): number {
       CRC_TABLE[n] = c >>> 0;
     }
   }
-  let crc = 0xffffffff;
   for (let i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
+  return crc >>> 0;
+}
+
+/** Where `extractEntry` reads and writes: the import's R2 store, by key. */
+export interface ExtractStore {
+  get(key: string, range: { offset: number; length: number }): Promise<{ body: ReadableStream<Uint8Array> } | null>;
+  put(key: string, stream: ReadableStream<Uint8Array>, size: number, mime: string): Promise<void>;
+  delete(keys: string[]): Promise<void>;
+}
+
+/**
+ * KR-5: copy one entry (a nested part zip) out of the archive at `sourceKey`
+ * into its own object at `destKey`, streaming: R2 → inflate → count and CRC →
+ * R2, never more than a chunk in memory. Refuses what `readEntry` refuses.
+ */
+export async function extractEntry(
+  store: ExtractStore,
+  sourceKey: string,
+  entry: Pick<ZipEntry, "method" | "flags" | "crc" | "csize" | "usize" | "offset">,
+  destKey: string,
+  maxBytes: number,
+): Promise<void> {
+  if (entry.flags & 0x1) throw new ZipError("Encrypted entries are not supported");
+  if (entry.method !== 0 && entry.method !== 8) throw new ZipError("Compression method not supported");
+  if (entry.usize > maxBytes) throw new ZipError(`Larger than ${maxBytes} bytes`);
+  if (!compressedSizeIsSane(entry.method, entry.csize, entry.usize)) throw new ZipError("The entry is damaged");
+  const headerObject = await store.get(sourceKey, { offset: entry.offset, length: 30 });
+  if (!headerObject) throw new ZipError("The zip is gone");
+  const header = new Uint8Array(await new Response(headerObject.body).arrayBuffer());
+  if (header.length !== 30 || u32(header, 0) !== LOC_SIG) throw new ZipError("The entry is damaged");
+  const dataStart = entry.offset + 30 + u16(header, 26) + u16(header, 28);
+  const data = await store.get(sourceKey, { offset: dataStart, length: entry.csize });
+  if (!data) throw new ZipError("The zip is gone");
+
+  let written = 0;
+  let crc = CRC_INIT;
+  const check = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      written += chunk.byteLength;
+      if (written > entry.usize) {
+        controller.error(new ZipError("The entry inflates past its declared size"));
+        return;
+      }
+      crc = crc32Update(crc, chunk);
+      controller.enqueue(chunk);
+    },
+    flush(controller) {
+      if (written !== entry.usize) controller.error(new ZipError("The entry is damaged"));
+      else if (crc32Final(crc) !== entry.crc) controller.error(new ZipError("The entry is damaged (checksum)"));
+    },
+  });
+  const inflated =
+    entry.method === 8
+      ? data.body.pipeThrough(new DecompressionStream("deflate-raw") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)
+      : data.body;
+  try {
+    await store.put(destKey, inflated.pipeThrough(check), entry.usize, "application/zip");
+  } catch (err) {
+    await store.delete([destKey]).catch(() => undefined);
+    if (err instanceof ZipError) throw err;
+    throw new ZipError("The entry is damaged");
+  }
+  if (written !== entry.usize) {
+    await store.delete([destKey]).catch(() => undefined);
+    throw new ZipError("The entry is damaged");
+  }
 }
 
 /** Longest path kept; deeper or longer names are skipped. */

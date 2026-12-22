@@ -20,6 +20,8 @@
 import {
   IMPORT_ENTRIES_MAX,
   IMPORT_IMAGE_MAX_BYTES,
+  IMPORT_INFLATED_TOTAL_MAX_BYTES,
+  IMPORT_ZIP_MAX_BYTES,
   IMPORT_LINKS_MAX,
   IMPORT_STALE_MS,
   IMPORT_TEXT_ENTRY_MAX_BYTES,
@@ -30,18 +32,21 @@ import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import { createEventsRepository } from "@saas/db/events";
 import { hexToUuid, type Uuid } from "@saas/db/ids";
 import { createPagesRepository, type PagesRepository } from "@saas/db/pages";
+import { checkValue, createDatabasesRepository, type DbProperty, type NewProperty, type ValueWrite } from "@saas/db/databases";
+import { OPTION_COLORS } from "@saas/contracts/databases";
 import type { PageBlockInput } from "@saas/contracts/pages";
 import { isAllowed, requireBindings, type ActorContext, type PageRouteEnv } from "../authz.js";
 import { appendBlocks, buildAppendBlocksUpdate, ensureSeeded, loadDoc, mergeUpdate, readBlocks, type MergeActor } from "../doc/merge.js";
 import type { Env } from "../env.js";
 import type { FileStore } from "../files/store.js";
-import { filePublicId, generateRequestId, orgPublicId, pagePublicId } from "../ids.js";
+import { filePublicId, generateRequestId, newOptionId, orgPublicId, pagePublicId, propertyPublicId } from "../ids.js";
+import { cellValue, type InferredColumn } from "./csv.js";
 import { keyAfter } from "../positions.js";
 import { resolveFileStore } from "../handlers/shared.js";
-import { classifyHref, collectHrefs, decodeText, parseMarkdownBounded, rewriteBlocks, splitFrontMatter, type LinkTarget } from "./content.js";
-import { cleanTitle, extensionOf, IMAGE_MIMES, IMPORT_TITLE_MAX, planImport } from "./plan.js";
+import { classifyHref, collectHrefs, decodeText, parseMarkdownBounded, rewriteBlocks, splitFrontMatter, stripNotionPreamble, type LinkTarget } from "./content.js";
+import { cleanTitle, csvEntries, extensionOf, IMAGE_MIMES, IMPORT_TITLE_MAX, planImport } from "./plan.js";
 import { createImportStore, importJobPublicId, type ImportItemRow, type ImportJobRow, type ImportStore } from "./store.js";
-import { readCentralDirectory, readEntry, ZipError, type RangeReader } from "./zip.js";
+import { extractEntry, normalizeEntryPath, readCentralDirectory, readEntry, ZipError, type RangeReader, type ZipEntry } from "./zip.js";
 
 export interface StepOptions {
   /** Entries per step (25, design §3). */
@@ -210,9 +215,60 @@ async function derivedUuid(jobId: Uuid, purpose: string, path: string): Promise<
 
 // ── plan: the zip's directory into kp_import_items ───────────
 
-async function planStep(ctx: StepContext): Promise<void> {
-  const entries = await readCentralDirectory(ctx.read, ctx.job.zipSize, IMPORT_ENTRIES_MAX);
-  const plan = planImport(entries, ctx.job.source, ctx.job.fileName);
+/** Part zips one export may nest (Notion's `…-Part-1.zip`, …), read one level deep. */
+const PARTS_MAX = 20;
+/** CSVs one Notion export may hold. */
+const CSV_FILES_MAX = 100;
+
+/** Plans the import; false when it ran out of time extracting part zips and must be called again. */
+async function planStep(ctx: StepContext): Promise<boolean> {
+  const outer = await readCentralDirectory(ctx.read, ctx.job.zipSize, IMPORT_ENTRIES_MAX);
+  let entries: ZipEntry[] = outer;
+
+  // KR-5: a Notion export can nest its content in part zips. Each is copied
+  // out to its own object (streamed, under its declared size) and read like
+  // the upload; deeper zips are not opened.
+  if (ctx.job.source === "notion") {
+    const parts = outer
+      .filter((e) => !e.isDirectory && /\.zip$/i.test(e.rawName) && normalizeEntryPath(e.rawName) !== null)
+      .sort((a, b) => (a.rawName < b.rawName ? -1 : 1));
+    if (parts.length > PARTS_MAX) throw new JobFailure(`The export holds more than ${PARTS_MAX} part zips`);
+    let inflated = 0;
+    for (const [n, part] of parts.entries()) {
+      inflated += part.usize;
+      if (inflated > IMPORT_INFLATED_TOTAL_MAX_BYTES) throw new JobFailure("The export's parts are too large");
+      const key = `imports/${ctx.job.orgId}/${ctx.job.id}-part-${n + 1}.zip`;
+      const there = await ctx.files.get(key, { offset: 0, length: 1 });
+      if (!there) {
+        if (Date.now() > ctx.deadline) return false;
+        try {
+          await extractEntry(ctx.files, ctx.job.zipKey, part, key, IMPORT_ZIP_MAX_BYTES);
+        } catch (err) {
+          if (err instanceof ZipError) throw new JobFailure(`${part.rawName.slice(0, 200)}: ${err.message}`);
+          throw err;
+        }
+      }
+      const inner = await readCentralDirectory(rangeReader(ctx.files, key), part.usize, IMPORT_ENTRIES_MAX);
+      entries = [...entries, ...inner.map((e) => ({ ...e, archive: key }))];
+      if (entries.length > IMPORT_ENTRIES_MAX) throw new JobFailure(`The export has more than ${IMPORT_ENTRIES_MAX} entries`);
+    }
+  }
+
+  const csv = new Map<string, string>();
+  if (ctx.job.source === "notion") {
+    const wanted = csvEntries(entries);
+    if (wanted.size > CSV_FILES_MAX) throw new JobFailure(`The export holds more than ${CSV_FILES_MAX} database files`);
+    for (const [path, entry] of wanted) {
+      const reader = entry.archive ? rangeReader(ctx.files, entry.archive) : ctx.read;
+      try {
+        csv.set(path, decodeText(await readEntry(reader, entry, IMPORT_TEXT_ENTRY_MAX_BYTES)));
+      } catch (err) {
+        if (!(err instanceof ZipError)) throw err;
+      }
+    }
+  }
+
+  const plan = planImport(entries, ctx.job.source, ctx.job.fileName, { csv });
   if (plan.items.length === 0) throw new JobFailure("The zip holds no Markdown files or images");
   await ctx.store.insertItems(ctx.job.id, plan.items);
   // The root page is made in the same phase as the rest; its title rides on
@@ -237,11 +293,17 @@ async function planStep(ctx: StepContext): Promise<void> {
     { phase: "create", total: plan.items.length, addErrors: plan.errors },
     ctx.now(),
   );
+  return true;
 }
 
 // ── create: every page, parents first, no content yet ────────
 
-async function createPage(ctx: StepContext, item: ImportItemRow, parentId: Uuid | null): Promise<Uuid | "parent_gone"> {
+async function createPage(
+  ctx: StepContext,
+  item: ImportItemRow,
+  parentId: Uuid | null,
+  kind: "page" | "database" | "row" = "page",
+): Promise<Uuid | "parent_gone"> {
   const id = await derivedUuid(ctx.job.id, "page", item.path);
   const existing = await ctx.repo.getPage(ctx.job.orgId, id);
   if (existing.ok) return id;
@@ -252,12 +314,13 @@ async function createPage(ctx: StepContext, item: ImportItemRow, parentId: Uuid 
       id,
       orgId: ctx.job.orgId,
       parentId,
-      kind: "page",
+      kind,
       title: item.title.slice(0, IMPORT_TITLE_MAX),
       icon: null,
       position: keyAfter(last.value),
       actor: ctx.job.createdBy,
       createdAt: ctx.now(),
+      ...(kind === "row" ? { databaseId: parentId } : {}),
     });
     if (created.ok) return id;
     if (created.error.kind === "conflict" && created.error.entity === "position") continue;
@@ -282,7 +345,7 @@ async function createStep(ctx: StepContext): Promise<boolean> {
     await store.updateJob(job.id, { rootPageId: made }, ctx.now());
   }
 
-  const items = await store.pendingItems(job.id, ["folder", "page"], "pending", ctx.maxEntries);
+  const items = await store.pendingItems(job.id, ["folder", "page", "database", "row"], "pending", ctx.maxEntries);
   if (items.length === 0) return false;
   const parents = await store.itemsByPath(
     job.id,
@@ -296,18 +359,139 @@ async function createStep(ctx: StepContext): Promise<boolean> {
       item.parentPath === null
         ? rootPageId
         : (madeHere.get(item.parentPath) ?? parents.get(item.parentPath)?.pageId ?? rootPageId);
-    const made = await createPage(ctx, item, parentPage);
-    if (made === "parent_gone") {
+    const fail = async (reason: string) => {
       await store.setItem(job.id, item.path, { state: "failed" });
-      await store.updateJob(job.id, { addDone: 1, addErrors: [{ path: item.path, reason: "Not imported: the page above it was removed" }] }, ctx.now());
+      await store.updateJob(job.id, { addDone: 1, addErrors: [{ path: item.path, reason }] }, ctx.now());
+    };
+    // A row goes only into the database made for its CSV.
+    const databasePage =
+      item.kind === "row" && item.parentPath !== null
+        ? (madeHere.get(item.parentPath) ?? (parents.get(item.parentPath)?.kind === "database" ? parents.get(item.parentPath)?.pageId : null))
+        : null;
+    if (item.kind === "row" && !databasePage) {
+      await fail("Not imported: its database could not be made");
       continue;
     }
-    // A folder is finished once it exists; a page once it has its content.
-    await store.setItem(job.id, item.path, { state: "created", pageId: made });
+    const kind = item.kind === "database" ? "database" : item.kind === "row" ? "row" : "page";
+    const made = await createPage(ctx, item, item.kind === "row" ? databasePage! : parentPage, kind);
+    if (made === "parent_gone") {
+      await fail("Not imported: the page above it was removed");
+      continue;
+    }
+    if (item.kind === "database" && !(await ensureDatabase(ctx, made, item))) {
+      await fail("Not imported: the database could not be made");
+      continue;
+    }
+    if (item.kind === "row" && item.data) await writeRowValues(ctx, databasePage!, made, item);
+    // A folder or a database is finished once it exists, a row without a
+    // page of its own once it has its values; a page once it has its content.
+    const finished = item.kind === "folder" || item.kind === "database" || (item.kind === "row" && item.zipOffset === null);
+    await store.setItem(job.id, item.path, { state: finished && item.kind === "row" ? "filled" : "created", pageId: made });
     madeHere.set(item.path, made);
-    if (item.kind === "folder") await store.updateJob(job.id, { addDone: 1 }, ctx.now());
+    if (finished) await store.updateJob(job.id, { addDone: 1 }, ctx.now());
   }
   return true;
+}
+
+// ── KR-5: databases from Notion's CSVs ───────────────────────
+
+interface DatabaseData {
+  columns: InferredColumn[];
+  titleIndex: number;
+}
+
+const OPTION_PALETTE = OPTION_COLORS.filter((c) => c !== "default");
+
+/** The database's row, properties and Table view, once: a database already there is left as it is. */
+async function ensureDatabase(ctx: StepContext, pageId: Uuid, item: ImportItemRow): Promise<boolean> {
+  const dbs = createDatabasesRepository(ctx.executor);
+  const existing = await dbs.getDatabase(ctx.job.orgId, pageId);
+  if (existing.ok) return true;
+  if (existing.error.kind !== "not_found") throw new Error("database");
+  let data: DatabaseData;
+  try {
+    data = JSON.parse(item.data ?? "") as DatabaseData;
+  } catch {
+    return false;
+  }
+  let position: string | null = null;
+  const properties: NewProperty[] = [];
+  data.columns.forEach((column, i) => {
+    if (i === data.titleIndex) return;
+    position = keyAfter(position);
+    properties.push({
+      id: crypto.randomUUID(),
+      name: column.name,
+      type: column.type,
+      config:
+        column.type === "select" || column.type === "multi_select"
+          ? { options: column.options.map((name, n) => ({ id: newOptionId(), name, color: OPTION_PALETTE[n % OPTION_PALETTE.length]! })) }
+          : {},
+      position,
+    });
+  });
+  const created = await dbs.createDatabase(ctx.job.orgId, pageId, {
+    inline: false,
+    now: ctx.now(),
+    properties,
+    views: [
+      {
+        id: crypto.randomUUID(),
+        name: "Table",
+        type: "table",
+        config: { visible: ["title", ...properties.map((p) => propertyPublicId(p.id))] },
+        position: keyAfter(null),
+      },
+    ],
+  });
+  if (created.ok) return true;
+  // Made by a step that died after it: there now.
+  return (await dbs.getDatabase(ctx.job.orgId, pageId)).ok;
+}
+
+const propertyCache = new WeakMap<StepContext, Map<string, DbProperty[]>>();
+
+/** A CSV row's cells as the row's values: option names become the options' ids; what does not fit its property is left empty. */
+async function writeRowValues(ctx: StepContext, databaseId: Uuid, rowId: Uuid, item: ImportItemRow): Promise<void> {
+  let cells: string[];
+  let data: DatabaseData;
+  try {
+    cells = (JSON.parse(item.data ?? "") as { cells: string[] }).cells;
+    const dbItem = item.parentPath ? (await ctx.store.itemsByPath(ctx.job.id, [item.parentPath])).get(item.parentPath) : undefined;
+    data = JSON.parse(dbItem?.data ?? "") as DatabaseData;
+  } catch {
+    return;
+  }
+  const cache = propertyCache.get(ctx) ?? new Map<string, DbProperty[]>();
+  propertyCache.set(ctx, cache);
+  const dbs = createDatabasesRepository(ctx.executor);
+  let properties = cache.get(databaseId);
+  if (!properties) {
+    const listed = await dbs.listProperties(ctx.job.orgId, databaseId);
+    if (!listed.ok) throw new Error("properties");
+    properties = listed.value;
+    cache.set(databaseId, properties);
+  }
+  const byName = new Map(properties.map((p) => [p.name, p]));
+  const writes: ValueWrite[] = [];
+  data.columns.forEach((column, i) => {
+    if (i === data.titleIndex) return;
+    const property = byName.get(column.name);
+    const raw = cellValue(column, cells[i] ?? "");
+    if (!property || raw === null) return;
+    const optionId = (name: string) => property.config.options?.find((o) => o.name === name)?.id;
+    const value =
+      property.type === "select"
+        ? optionId(String(raw))
+        : property.type === "multi_select"
+          ? (raw as string[]).map(optionId).filter((id): id is string => id !== undefined)
+          : raw;
+    if (value === undefined) return;
+    const checked = checkValue(property.type, property.config, value);
+    if (checked.ok) writes.push({ property, value: checked.value });
+  });
+  const written = await dbs.writeValues(ctx.job.orgId, databaseId, rowId, writes);
+  if (!written.ok) throw new Error("values");
 }
 
 // ── images: each image into R2 and kp_files ──────────────────
@@ -415,7 +599,7 @@ function itemEntry(item: ImportItemRow) {
 
 async function fillStep(ctx: StepContext): Promise<boolean> {
   const { store, job } = ctx;
-  const items = await store.pendingItems(job.id, ["page"], "created", ctx.maxEntries);
+  const items = await store.pendingItems(job.id, ["page", "row"], "created", ctx.maxEntries);
   if (items.length === 0) return false;
   for (const item of items) {
     if (Date.now() > ctx.deadline) break;
@@ -464,6 +648,18 @@ async function fillPage(ctx: StepContext, item: ImportItemRow): Promise<string |
     blocks = parseMarkdownBounded(body, idGenerator);
   } catch {
     return "Content not imported: the Markdown could not be read";
+  }
+  if (job.source === "notion") {
+    let columns: string[] = [];
+    if (item.kind === "row" && item.parentPath) {
+      const db = (await ctx.store.itemsByPath(job.id, [item.parentPath])).get(item.parentPath);
+      try {
+        columns = (JSON.parse(db?.data ?? "") as DatabaseData).columns.map((c) => c.name);
+      } catch {
+        columns = [];
+      }
+    }
+    blocks = stripNotionPreamble(blocks, title || item.title, columns);
   }
   if (blocks.length === 0) return null;
 
@@ -516,7 +712,12 @@ async function resolveTargets(ctx: StepContext, fromPath: string, hrefs: string[
       continue;
     }
     // A link to a folder names the folder's page.
-    const item = ctx.linkTargets.get(classified.path) ?? ctx.linkTargets.get(`${classified.path}/`);
+    // A link to a Notion database names `DB.csv`; its item is `DB_all.csv` when there is one.
+    const p = classified.path;
+    const item =
+      ctx.linkTargets.get(p) ??
+      ctx.linkTargets.get(`${p}/`) ??
+      (/\.csv$/i.test(p) ? (ctx.linkTargets.get(p.replace(/(_all)?\.csv$/i, "_all.csv")) ?? ctx.linkTargets.get(p.replace(/_all\.csv$/i, ".csv"))) : undefined);
     if (!item) continue;
     if ((item.kind === "page" || item.kind === "folder" || item.kind === "database" || item.kind === "row") && item.pageId) {
       out.set(href, { kind: "page", pageId: pagePublicId(item.pageId) });
