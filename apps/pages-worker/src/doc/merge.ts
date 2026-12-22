@@ -16,7 +16,6 @@
 // and copies only those nodes across.
 
 import * as Y from "yjs";
-import { BLOCKS_SCHEMA_VERSION } from "@saas/blocks/schema";
 import {
   PAGE_DOC_FRAGMENT,
   PAGE_DOC_MAX_BYTES,
@@ -143,6 +142,16 @@ export interface MergeOptions {
    * mention items are written.
    */
   mentionRecipients?: ((userIds: string[]) => Promise<string[]>) | undefined;
+  /**
+   * KC-10: told, after the merge is stored, the mention items its batch
+   * really wrote, with the page's title and each block's text, for email.
+   */
+  onMentionItems?:
+    | ((written: {
+        items: Array<{ id: string; userId: string; blockId: string }>;
+        blockText: Map<string, string>;
+      }) => void)
+    | undefined;
 }
 
 /**
@@ -386,6 +395,17 @@ export async function mergeUpdate(
           options.onApplied(Y.encodeStateAsUpdate(doc, beforeVector));
         } catch {
           // Telling a room is never a reason for a stored merge to fail.
+        }
+      }
+      const written = saved.value.mentionItems ?? [];
+      if (options.onMentionItems && written.length > 0) {
+        try {
+          options.onMentionItems({
+            items: written,
+            blockText: new Map(blocks.map((b) => [b.id, b.text])),
+          });
+        } catch {
+          // An email is never a reason for a stored merge to fail.
         }
       }
       return { ok: true, value: { seq: saved.value.seq, update: diff, versionId } };

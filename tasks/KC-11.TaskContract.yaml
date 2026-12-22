@@ -8,6 +8,7 @@ spec:
     - default/keeper/mcp-worker
     - default/keeper/mcp-worker-tests
     - tasks/KC-11.TaskContract.yaml
+    - specs/epics/keeper-collab/**
   doneWhen:
     - mcp-worker has list_versions, restore_version, list_comments, add_comment and resolve_comment; the manifest test pins 15
     - a read connection lists only the read tools, and pages-worker refuses its writes; confinement applies to all five

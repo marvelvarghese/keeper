@@ -37,9 +37,16 @@ export const READ_TOOL_NAMES = [
   "list_meetings",
   "list_meeting_templates",
   "get_transcript",
+  // KC-11: a page's history and comments.
+  "list_versions",
+  "list_comments",
 ] as const;
 
 export const WRITE_TOOL_NAMES = [
+  // KC-11 (registered first among the writes).
+  "restore_version",
+  "add_comment",
+  "resolve_comment",
   "create_page",
   "append_blocks",
   "update_block",
@@ -155,6 +162,32 @@ export const TOOL_INPUT_SCHEMAS = {
   },
   trash_page: {
     pageId: z.string().min(1).max(128).describe("Page id to move to the trash."),
+    idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
+  list_versions: {
+    pageId: z.string().min(1).max(128).describe("The page id (pg_…) whose history to list."),
+    cursor: z.string().min(1).max(512).optional().describe("Cursor from a previous list_versions call, for older versions."),
+  },
+  restore_version: {
+    pageId: z.string().min(1).max(128).describe("The page id (pg_…) to restore."),
+    versionId: z.string().min(1).max(128).describe("The version id (ver_…) to make the page's content again."),
+    idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
+  list_comments: {
+    pageId: z.string().min(1).max(128).describe("The page id (pg_…) whose comment threads to list."),
+    state: z.enum(["open", "resolved", "all"]).optional().describe("Which threads: open (default), resolved or all."),
+  },
+  add_comment: {
+    pageId: z.string().min(1).max(128).describe("The page id (pg_…)."),
+    blockId: z.string().min(1).max(128).describe("The block to comment on (get_page shows block ids). Ignored for a reply."),
+    body: z.string().min(1).max(4000).describe("The comment, 1–4000 characters."),
+    threadId: z.string().min(1).max(128).optional().describe("A thread's first comment id (cmt_…) to reply in; omit to start a thread."),
+    idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
+  resolve_comment: {
+    pageId: z.string().min(1).max(128).describe("The page id (pg_…)."),
+    threadId: z.string().min(1).max(128).describe("The thread's first comment id (cmt_…)."),
+    resolved: z.boolean().optional().describe("true (default) to resolve, false to reopen."),
     idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
   },
   list_meetings: {
@@ -541,10 +574,120 @@ export function registerKeeperTools(
     },
   );
 
+  // --- KC-11: history and comments (read) ---
+
+  server.tool(
+    "list_versions",
+    "List a page's saved versions, newest first, with who wrote each (a member, or an agent connection) and why (autosave, agent, restore). Use restore_version to bring one back.",
+    TOOL_INPUT_SCHEMAS.list_versions,
+    async ({ pageId, cursor }) => {
+      try {
+        const res = await client.listVersions(pageId, cursor);
+        if (res.versions.length === 0) return okText(`Page ${pageId} has no saved versions yet.`);
+        const lines = res.versions.map(
+          (v) => `- ${v.id} · ${v.createdAt} · ${v.reason}${v.via ? ` via ${sanitizeSingleLine(v.via)}` : ""} · ${v.actorType} ${v.actor}`,
+        );
+        if (res.nextCursor) lines.push("", `Older versions: call list_versions with cursor "${res.nextCursor}".`);
+        return okText(lines.join("\n"));
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  server.tool(
+    "list_comments",
+    `List a page's comment threads (open by default), each on a block, with its comments in order. ${UNTRUSTED_CONTENT_NOTICE}`,
+    TOOL_INPUT_SCHEMAS.list_comments,
+    async ({ pageId, state }) => {
+      try {
+        const res = await client.listComments(pageId, state ?? "open");
+        if (res.threads.length === 0) return okText(`Page ${pageId} has no ${state ?? "open"} comment threads.`);
+        const body = res.threads
+          .map((t) => {
+            const head = `Thread ${t.id} on block ${t.blockId}${t.resolvedAt ? ` (resolved ${t.resolvedAt})` : ""}`;
+            const comments = t.comments.map(
+              (c) => `  - ${c.id} · ${c.authorType} ${c.author} · ${c.createdAt}: ${c.deleted ? "(deleted)" : c.body}`,
+            );
+            return [head, ...comments].join("\n");
+          })
+          .join("\n\n");
+        return okText(formatUntrustedEnvelope("keeper-comments", { page: pageId }, body));
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
   // --- Write tools (ONLY registered for write connections) ---
   if (conn.access !== "write") {
     return;
   }
+
+  server.tool(
+    "restore_version",
+    "Make a page that version's content again (from list_versions). The restore is a version itself, and the state just before it is kept, so it can be undone. People with the page open see it live.",
+    TOOL_INPUT_SCHEMAS.restore_version,
+    async ({ pageId, versionId, idempotencyKey }) => {
+      try {
+        const text = await runIdempotentWrite(env, conn.id, "restore_version", idempotencyKey, { pageId, versionId }, async () => {
+          const res = await client.restoreVersion(pageId, versionId);
+          const url = await client.pageUrl(pageId);
+          return [
+            res.versionId ? `Restored page ${pageId} to ${versionId}.` : `Page ${pageId} already held ${versionId}'s content; nothing changed.`,
+            ...(res.versionId ? [`Restore version: ${res.versionId}`] : []),
+            `Page ID: ${pageId}`,
+            `URL: ${url}`,
+          ].join("\n");
+        });
+        return okText(text);
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  server.tool(
+    "add_comment",
+    "Comment on a block of a page, or reply in a thread (threadId). Mention someone with @[usr_…] or a page with @[pg_…]. Members see it beside the block.",
+    TOOL_INPUT_SCHEMAS.add_comment,
+    async ({ pageId, blockId, body, threadId, idempotencyKey }) => {
+      try {
+        const text = await runIdempotentWrite(env, conn.id, "add_comment", idempotencyKey, { pageId, blockId, body, threadId }, async () => {
+          const res = await client.addComment(pageId, { blockId, body, ...(threadId ? { threadId } : {}) });
+          return [
+            threadId ? `Replied in thread ${threadId}.` : `Started a thread on block ${res.comment.blockId}.`,
+            `Comment ID: ${res.comment.id}`,
+            `Thread ID: ${res.comment.threadId}`,
+            `Page ID: ${pageId}`,
+          ].join("\n");
+        });
+        return okText(text);
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  server.tool(
+    "resolve_comment",
+    "Resolve a comment thread (or reopen it with resolved: false), by its first comment's id.",
+    TOOL_INPUT_SCHEMAS.resolve_comment,
+    async ({ pageId, threadId, resolved, idempotencyKey }) => {
+      try {
+        const text = await runIdempotentWrite(env, conn.id, "resolve_comment", idempotencyKey, { pageId, threadId, resolved }, async () => {
+          const res = await client.resolveComment(pageId, threadId, resolved !== false);
+          return [
+            `${res.thread?.resolvedAt ? "Resolved" : "Reopened"} thread ${threadId}.`,
+            `Page ID: ${pageId}`,
+          ].join("\n");
+        });
+        return okText(text);
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
 
   server.tool(
     "create_page",

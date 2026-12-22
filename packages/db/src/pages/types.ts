@@ -386,7 +386,9 @@ export interface PagesRepository {
    * read, and `too_large` — with nothing written — when the projection would
    * not fit that one batch.
    */
-  saveDoc(input: SaveDocInput): Promise<PagesResult<{ seq: number }>>;
+  saveDoc(
+    input: SaveDocInput,
+  ): Promise<PagesResult<{ seq: number; mentionItems?: Array<{ id: string; userId: string; blockId: string }> }>>;
   /** A page's versions, newest first, without their documents. */
   /**
    * Versions newest first. KC-4: `before` pages the list: only versions older

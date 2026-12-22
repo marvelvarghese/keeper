@@ -27,6 +27,9 @@ spec:
     # advisory: they are runtime calls, not deploy order. A pull request deploys
     # nothing, so nothing on one waits.
     - component: membership-worker
+    # KC-10: inbox emails go through notifications-worker; addresses from identity-worker.
+    - component: notifications-worker
+    - component: identity-worker
     # Its tables come from migration 200_pages_core, which db-migrate applies
     # on the same merge. Declared the way notifications-worker declares it.
     - component: db-migrate
