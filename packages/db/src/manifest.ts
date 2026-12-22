@@ -371,6 +371,8 @@ export const manifest: MigrationManifest = {
         "ea03df98fca040dffdaa2837f0d1f5cc2a0f41ee1ff3052bf389a2cc884e6e53",
       description:
         "Import jobs: one row per uploaded zip (kp_import_jobs) and one per entry planned from it (kp_import_items), advanced by the ImportJob Durable Object (keeper-release KR-4)",
+    },
+    {
       id: "410_pages_computed_stale",
       context: "pages",
       path: "410_pages_computed_stale/up.sql",
