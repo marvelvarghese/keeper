@@ -13,6 +13,10 @@ spec:
     - default/keeper/web-console-next-tests
     - tasks/KB-3.TaskContract.yaml
     - pnpm-lock.yaml
+    - default/keeper/blocks-tests
+    - default/keeper/mcp-worker
+    - default/keeper/meetings-worker
+    - specs/epics/keeper-blocks/**
   doneWhen:
     - equation and inlineEquation are registered in pages-worker's server editor schema via packages/blocks
     - the schema parity test passes and the projection's text holds the LaTeX for both block and inline equations

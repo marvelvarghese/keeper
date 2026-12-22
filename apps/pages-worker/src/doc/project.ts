@@ -33,6 +33,10 @@ export function inlineText(content: unknown): string {
       .join("\n");
   }
   if (typeof content.text === "string") return content.text;
+  // KB-3: an inline equation reads as its LaTeX source, so search finds it.
+  if (content.type === "inlineEquation") {
+    return isRecord(content.props) && typeof content.props.latex === "string" ? content.props.latex : "";
+  }
   // A link, or any custom inline node that wraps further inline content.
   if ("content" in content) return inlineText(content.content);
   return "";
@@ -120,6 +124,23 @@ function extractInlineProps(content: unknown, type: string, prop: string): strin
   return out;
 }
 
+/** How many `type` inline nodes a block's content holds, table cells included. */
+function countInline(content: unknown, type: string): number {
+  if (Array.isArray(content)) return content.reduce((n: number, item) => n + countInline(item, type), 0);
+  if (!isRecord(content)) return 0;
+  if (content.type === type) return 1;
+  if (content.type === "tableContent" && Array.isArray(content.rows)) {
+    let n = 0;
+    for (const row of content.rows) {
+      if (isRecord(row) && Array.isArray(row.cells)) {
+        for (const cell of row.cells) n += countInline(isRecord(cell) && "content" in cell ? cell.content : cell, type);
+      }
+    }
+    return n;
+  }
+  return "content" in content ? countInline(content.content, type) : 0;
+}
+
 /**
  * Flatten a BlockNote document into projection rows.
  *
@@ -154,6 +175,11 @@ export function projectBlocks(document: unknown): BlockRow[] {
       if (mentions.length > 0) {
         baseProps.mentions = mentions;
       }
+      // KB-3: how many inline equations the block holds (the schema version a page needs).
+      const inlineEquations = countInline(block.content, "inlineEquation");
+      if (inlineEquations > 0) {
+        baseProps.inlineEquations = inlineEquations;
+      }
       const linkedPages = extractLinkedPages(block.content);
       if (linkedPages.length > 0) {
         baseProps.linkedPages = linkedPages;
@@ -166,7 +192,11 @@ export function projectBlocks(document: unknown): BlockRow[] {
         depth,
         type: typeof block.type === "string" && block.type.length > 0 ? block.type : "unknown",
         props: baseProps,
-        text: inlineText(block.content),
+        // KB-3: a block equation's text is its LaTeX source.
+        text:
+          block.type === "equation" && typeof baseProps.latex === "string"
+            ? baseProps.latex
+            : inlineText(block.content),
       });
       visit(block.children, id, depth + 1);
     }

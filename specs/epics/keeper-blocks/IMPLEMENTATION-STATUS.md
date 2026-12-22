@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KB1 — one schema, columns and equations | KB-1 merged; KB-2 (columns, table of contents) first deploy in review | KB-1; KB-2: PR pending |
+| KB1 — one schema, columns and equations | KB-1 merged; KB-2 first deploy #138; KB-3 (equations) first deploy in review | KB-1; #138; KB-3: PR pending |
 | KB2 — synced blocks and embeds | | |
 | KB3 — buttons and reminders | | |
 
@@ -56,6 +56,49 @@ the code departed from `design.md`.
   never nest), so the parser never recurses on a layout.
 - Shipped in two deploys: this one with "Two columns", "Three columns" and
   "Table of contents" off (`COLUMNS_AND_CONTENTS_IN_SLASH_MENU`).
+
+## KB-3 — as built
+
+- `equation` (block, props `{ latex }`, content `none`) and `inlineEquation`
+  (inline, props `{ latex }`); `BLOCKS_SCHEMA_VERSION` 5
+  (`schema-shape-v5.json`). A page holding either needs 5: the projection
+  counts a block's inline equations in `props.inlineEquations`.
+- Projection text: a block equation's row text is its LaTeX; `inlineText`
+  returns an inline equation's LaTeX, so search finds both by source.
+- KaTeX 0.16 in the app only (`lib/katex.ts`): `trust: false`,
+  `throwOnError: false`, `strict: "ignore"`, `maxSize: 20`, `maxExpand: 100`,
+  a fresh `macros` object per render (KaTeX's `\gdef` writes into it), and
+  sources over 4,000 characters not rendered. A test feeds it `\href`,
+  `\url`, `\htmlData`/`Class`/`Style`/`Id`, `\includegraphics`, raw HTML,
+  a runaway macro and a huge `\rule`: the markup has no link, script, image,
+  handler, `href`/`src` or foreign id; the source shows only as the escaped
+  MathML annotation. The stylesheet is imported by `page-editor.tsx` (the
+  editor chunk).
+- **Independent review (a fresh agent given the diff) found no script,
+  remote load, link or id injection, and four other problems, all fixed
+  here.** (1) A 3.7 KB `\def` expanded to 16.5 MB of HTML, and another took
+  46 s, in every viewer's tab: macro definitions (`\def`, `\gdef`,
+  `\newcommand`, `\let`, `\global`, …) are refused, `maxExpand` is 100, and
+  markup over 200,000 characters is not put in the page. (2) Negative
+  `\kern`, `\mskip`, `\raisebox` and `\rule` could draw an inline equation
+  over the words before it: both renders are clipped to their own box
+  (`contain: paint`, the inline one `inline-block`, `overflow: hidden`, at
+  most 4em tall). (3) A line break in inline LaTeX turned the paragraph into
+  a heading on a Markdown round trip: inline LaTeX is one trimmed line, in
+  the editor and in the Markdown writer. (4) The `$…$` shortcut could swallow
+  a mention or page link: the pattern refuses U+FFFC. Left as is: an
+  unclosed `$$` takes what follows into the equation, as Markdown math does.
+- Editing: clicking an equation opens a popover with a monospace field and a
+  live preview; Enter or Done saves, Escape or Cancel leaves it. A new empty
+  equation opens for typing. Typing shortcuts (`equationInputRules`): `$$`
+  and a space on an empty line make a block; closing `$…$` makes an inline
+  one, unless the content starts or ends with a space or the opening `$`
+  follows a word character, `\` or `$` (prices stay text).
+- Markdown via `mdast-util-math`/`micromark-extension-math` (MIT): a block is
+  `$$` fences, inline `$…$`. Reading, `$…$` whose content starts or ends with
+  a space stays text ("$5 and $10"); a literal `$` in text is written `\$`.
+- Shipped in two deploys: this one with "Equation", "Inline equation" and the
+  typing shortcuts off (`EQUATIONS_IN_SLASH_MENU`).
 
 ## Verified on stage
 

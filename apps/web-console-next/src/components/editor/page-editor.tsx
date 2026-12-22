@@ -1,6 +1,7 @@
 "use client";
 
 import "@blocknote/mantine/style.css";
+import "katex/dist/katex.min.css";
 import "./editor.css";
 
 import * as React from "react";
@@ -8,7 +9,7 @@ import * as Y from "yjs";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { Awareness } from "y-protocols/awareness";
 import { useTheme } from "next-themes";
-import { Bookmark, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, Table2, Workflow } from "lucide-react";
+import { Bookmark, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, Radical, Sigma, Table2, Workflow } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { withCollaboration } from "@blocknote/core/yjs";
@@ -49,6 +50,7 @@ import {
 import { isDocTooNewForApp } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
 import { presenceColour, presentPeople, type Present } from "@/lib/room-sync";
+import { equationInputRules } from "./equation";
 import { keeperAppSchema } from "./schema";
 import { useDocSync } from "./use-doc-sync";
 import { CommentMargin, CommentMenuItem, ThreadPopover } from "./block-comments";
@@ -129,6 +131,12 @@ export const INLINE_DATABASE_IN_SLASH_MENU = true;
  * load); the deploy after turns them on.
  */
 export const COLUMNS_AND_CONTENTS_IN_SLASH_MENU = false;
+
+/**
+ * KB-3: equations ship to both schemas first, with their slash items and
+ * typing shortcuts ($$, $…$) off; the deploy after turns them on.
+ */
+export const EQUATIONS_IN_SLASH_MENU = false;
 
 const HIDDEN_SLASH_ITEMS = new Set(["audio", "heading_4", "heading_5", "heading_6"]);
 
@@ -421,7 +429,7 @@ function LoadedEditor({
   const created = useCreateBlockNote(
     withCollaboration({
       schema,
-      extensions: [syntaxHighlighter],
+      extensions: EQUATIONS_IN_SLASH_MENU ? [syntaxHighlighter, equationInputRules] : [syntaxHighlighter],
       // KB-2: drop a block at another block's side to make columns.
       dropCursor: multiColumnDropCursor,
       uploadFile,
@@ -716,10 +724,33 @@ function LoadedEditor({
             },
           ]
         : [];
+      // KB-3: block and inline equations, one deploy after both schemas knew them.
+      const equations: DefaultReactSuggestionItem[] = EQUATIONS_IN_SLASH_MENU
+        ? [
+            {
+              title: "Equation",
+              subtext: "A block of LaTeX math",
+              aliases: ["equation", "math", "latex", "tex", "formula", "$$"],
+              group: "Basic blocks",
+              icon: <Sigma size={18} />,
+              onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "equation", props: { latex: "" } }),
+            },
+            {
+              title: "Inline equation",
+              subtext: "Math inside a line of text",
+              aliases: ["inline", "equation", "math", "latex", "$"],
+              group: "Inline",
+              icon: <Radical size={18} />,
+              onItemClick: () => editor.insertInlineContent([{ type: "inlineEquation", props: { latex: "" } }]),
+            },
+          ]
+        : [];
       // "Page", "Database", "Callout", "Bookmark", "Diagram" and "Flowchart" join Basic blocks.
-      const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart, ...layout];
+      const ours = [page, ...(database ? [database] : []), ...(inlineDatabase ? [inlineDatabase] : []), callout, bookmark, diagram, flowchart, ...layout, ...equations.filter((i) => i.group !== "Inline")];
       const at = items.findIndex((i) => i.group !== items[0]?.group);
       const all = at < 0 ? [...items, ...ours] : [...items.slice(0, at), ...ours, ...items.slice(at)];
+      // The "Inline" group goes last.
+      all.push(...equations.filter((i) => i.group === "Inline"));
       return filterSuggestionItems(all, query);
     },
     [editor, onCreateSubpage, onSubpageLinked, onCreateDatabase, onCreateInlineDatabase],

@@ -153,6 +153,7 @@ describe("one editor schema (KB-1)", () => {
           { type: "link", href: "https://example.com", content: [text("a link")] },
           { type: "pageLink", props: { pageId: "pg_11111111111111111111111111111111" } },
           { type: "mention", props: { userId: "usr_22222222222222222222222222222222" } },
+          { type: "inlineEquation", props: { latex: "x^2" } },
         ],
       },
       { type: "heading", props: { level: 2 }, content: "Heading" },
@@ -175,6 +176,7 @@ describe("one editor schema (KB-1)", () => {
       { type: "bookmark", props: { url: "https://example.com", title: "Example", siteName: "Example" } },
       { type: "database", props: { databaseId: "pg_33333333333333333333333333333333", viewId: "view_44444444444444444444444444444444" } },
       { type: "tableOfContents" },
+      { type: "equation", props: { latex: "\\int_0^1 x\\,dx" } },
       {
         type: "columnList",
         children: [
@@ -223,6 +225,28 @@ describe("one editor schema (KB-1)", () => {
       ["column", 1.5],
       ["column", 0.5],
     ]);
+  });
+});
+
+// KB-3: an equation's projection text is its LaTeX, block or inline.
+describe("equations in the projection (KB-3)", () => {
+  it("a block equation's text is its source; an inline one's source is in its block's text, and counted", async () => {
+    const { projectBlocks } = await import("@pages-worker/doc/project");
+    const rows = projectBlocks([
+      { id: "e", type: "equation", props: { latex: "\\frac{a}{b}" } },
+      {
+        id: "p",
+        type: "paragraph",
+        content: [
+          { type: "text", text: "Energy " },
+          { type: "inlineEquation", props: { latex: "E=mc^2" } },
+          { type: "text", text: " and " },
+          { type: "inlineEquation", props: { latex: "x" } },
+        ],
+      },
+    ]);
+    expect(rows.map((r) => r.text)).toEqual(["\\frac{a}{b}", "Energy E=mc^2 and x"]);
+    expect(rows[1]!.props).toEqual({ inlineEquations: 2 });
   });
 });
 
