@@ -8,6 +8,7 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - default/keeper/sdk
+    - specs/epics/keeper-automation/**
     - tasks/KU-5.TaskContract.yaml
   doneWhen:
     - the view bar's automations popover lists automations with an on/off switch and last run status

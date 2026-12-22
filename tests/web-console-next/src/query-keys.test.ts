@@ -27,6 +27,8 @@ describe("query cache keys (qk)", () => {
       "apiKeys",
       "audit",
       "auditActors",
+      "automationRuns",
+      "automations",
       "calendarAccounts",
       "calendarEvents",
       "calendarWeek",
