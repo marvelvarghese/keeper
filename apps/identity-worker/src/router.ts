@@ -13,6 +13,8 @@ import { handleOAuthCallback } from "./handlers/oauth-callback.js";
 import { handleJoinableWorkspaces } from "./handlers/joinable-workspaces.js";
 import { handleSsoAdmin, isSsoAdminPath } from "./handlers/sso-admin.js";
 import { handleSsoSignIn, isSsoSignInPath } from "./handlers/sso-sign-in.js";
+import { handleResolveScimToken, handleScimTokens, isScimTokensPath, SCIM_RESOLVE_PATH } from "./handlers/scim-tokens.js";
+import { handleScimUsers, isScimUsersPath } from "./scim/users.js";
 import { handleCreateApiKey, handleListApiKeys, handleRevokeApiKey } from "./handlers/api-key-admin.js";
 import { handleUsersLookup, isInternalRequest } from "./handlers/users-lookup.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
@@ -105,6 +107,11 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (isSsoSignInPath(url.pathname)) return await handleSsoSignIn(request, env, requestId);
     if (url.pathname === "/v1/auth/joinable-workspaces") return await handleJoinableWorkspaces(request, env, requestId);
     if (isSsoAdminPath(url.pathname)) return await handleSsoAdmin(request, env, requestId);
+
+    // KT-7: SCIM. Its tokens, whose a token is, and the people it provisions.
+    if (isScimTokensPath(url.pathname)) return await handleScimTokens(request, env, requestId);
+    if (url.pathname === SCIM_RESOLVE_PATH) return await handleResolveScimToken(request, env, requestId);
+    if (isScimUsersPath(url.pathname)) return await handleScimUsers(request, env, requestId);
 
     // API-key admin routes (forwarded from api-edge)
     if (ORG_API_KEYS_RE.test(url.pathname)) {

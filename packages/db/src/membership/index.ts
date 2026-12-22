@@ -43,5 +43,5 @@ export {
   type RecordGroupChange,
   type SubjectGroups,
 } from "./groups.js";
-export { joinOrganization, memberStanding } from "./join.js";
+export { activeMembers, joinOrganization, memberStanding } from "./join.js";
 export type { MemberStanding } from "./join.js";

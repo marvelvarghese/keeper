@@ -44,16 +44,30 @@ export async function memberStanding(executor: SqlExecutor, orgId: Uuid, subject
   }
 }
 
+/** Which of these people are active members. */
+export async function activeMembers(executor: SqlExecutor, orgId: Uuid, subjectIds: readonly string[]): Promise<MembershipResult<string[]>> {
+  try {
+    const { rows } = await executor.execute<Record<string, unknown>>(
+      `SELECT subject_id FROM membership_organization_members
+        WHERE org_id = $1 AND subject_type = 'user' AND status = 'active' AND subject_id IN (SELECT value FROM json_each($2))`,
+      [orgId, JSON.stringify(subjectIds)],
+    );
+    return { ok: true, value: rows.map((r) => String(r.subject_id)) };
+  } catch {
+    return { ok: false, error: { kind: "internal", message: "Failed to read the members" } };
+  }
+}
+
 /**
  * Makes somebody a member, with their role and `record` in the same batch.
  * `was` is what `memberStanding` said: with an invitation it is used up, and
  * brings back somebody who was removed; without one only a person who never
- * was a member joins. False when nothing was written, because they are one
+ * was a member joins, unless `restore` (KT-7: the directory has them). False when nothing was written, because they are one
  * now or the invitation is gone.
  */
 export async function joinOrganization(
   executor: SqlExecutor,
-  input: { orgId: Uuid; subjectId: string; was: Standing; memberId: string; roleAssignmentId: string; role: string; at: Date; record: RecordGroupChange },
+  input: { orgId: Uuid; subjectId: string; was: Standing; memberId: string; roleAssignmentId: string; role: string; restore?: boolean; at: Date; record: RecordGroupChange },
 ): Promise<MembershipResult<boolean>> {
   const at = input.at.toISOString();
   const { orgId, subjectId, memberId, was } = input;
@@ -78,7 +92,9 @@ export async function joinOrganization(
                 WHERE ${
                   invitation
                     ? `NOT ${active("$2", "$3")} AND EXISTS (SELECT 1 FROM membership_organization_invitations WHERE id = $5 AND status = 'accepted' AND accepted_at = $4)`
-                    : `NOT EXISTS (SELECT 1 FROM membership_organization_members WHERE org_id = $2 AND subject_id = $3)`
+                    : input.restore
+                      ? `NOT ${active("$2", "$3")}`
+                      : `NOT EXISTS (SELECT 1 FROM membership_organization_members WHERE org_id = $2 AND subject_id = $3)`
                 }
                ON CONFLICT (org_id, subject_id) DO UPDATE SET status = 'active', updated_at = excluded.updated_at
                RETURNING id`,

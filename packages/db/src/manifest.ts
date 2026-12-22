@@ -507,5 +507,14 @@ export const manifest: MigrationManifest = {
       description:
         "Email domains a workspace has verified, its identity provider connections and one-time sign-in keys (identity_org_domains, identity_sso_connections, identity_sso_once) (keeper-teams KT-6)",
     },
+    {
+      id: "570_identity_scim",
+      context: "identity",
+      path: "570_identity_scim/up.sql",
+      checksum:
+        "0d3eb99dd3f20232934501a22cfd345d33896dea655f49c55cc0087e994dd4ba",
+      description:
+        "SCIM tokens, and the people an identity provider provisioned",
+    },
   ],
 };

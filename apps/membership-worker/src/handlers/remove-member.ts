@@ -1,6 +1,8 @@
 import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
-import type { MembershipRepository } from "@saas/db/membership";
+import type { MembershipRepository, OrganizationMember } from "@saas/db/membership";
+import type { TransactionalSqlExecutor } from "@saas/db/d1";
+import { asUuid, type Uuid } from "@saas/db/ids";
 import type { EventsRepository } from "@saas/db/events";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createGroupsRepository, createMembershipRepository } from "@saas/db/membership";
@@ -82,84 +84,7 @@ export async function handleRemoveMember(
     const genId = deps?.generateId ?? (() => randomHex(16));
 
     if (executor && "transaction" in executor) {
-      const result = await executor.transaction(async (txExec) => {
-        const txRepo = createMembershipRepository(txExec);
-        const txEventsRepo = createEventsRepository(txExec);
-
-        const memberResult = await txRepo.getMemberById(orgUuid, memberUuid);
-        if (!memberResult.ok) {
-          return { error: memberResult.error.kind === "removed" ? "removed" as const : "not_found" as const };
-        }
-
-        const member = memberResult.value;
-        const targetRoles = await txRepo.listRoleAssignments(orgUuid, member.subjectId);
-        if (!targetRoles.ok) {
-          return { error: "internal" as const };
-        }
-
-        const isOwner = targetRoles.value.some((r) => r.scopeKind === "organization" && r.role === "owner");
-        if (isOwner) {
-          const ownerCount = await txRepo.countActiveOwners(orgUuid);
-          if (!ownerCount.ok) {
-            return { error: "internal" as const };
-          }
-          if (ownerCount.value <= 1) {
-            return { error: "last_owner" as const };
-          }
-        }
-
-        // KT-4: out of their groups first. `transaction` does not roll back on
-        // D1, and the membership row is what a second try looks for: after it
-        // is gone, rows left behind here could never be cleared, and would
-        // count again if the person came back.
-        const groups = await createGroupsRepository(txExec).leaveAll(orgUuid, member.subjectId, (group) =>
-          recordGroupChange(requestId, actor, orgUuid, group, "group.member.removed", `A person left the group "${group.name}" with the workspace`, { subjectId: member.subjectId, reason: "left_workspace" }),
-        );
-        if (!groups.ok) return { error: "internal" as const };
-
-        const removeResult = await txRepo.removeMember(orgUuid, memberUuid, now);
-        if (!removeResult.ok) {
-          return { error: "not_found" as const };
-        }
-
-        const revokedRoles = await txRepo.revokeAllRoleAssignments(orgUuid, member.subjectId, now);
-        if (!revokedRoles.ok) {
-          throw new Error("role_revocation_failed");
-        }
-        const revokedCount = revokedRoles.value.length;
-        const previousRoles = targetRoles.value.filter((r) => r.scopeKind === "organization").map((r) => r.role);
-
-        const eventResult = await txEventsRepo.appendEventWithAudit({
-          event: {
-            id: genId(),
-            type: "membership.removed",
-            version: 1,
-            source: "membership-worker",
-            occurredAt: now,
-            actorType: actor.subjectType,
-            actorId: actor.subjectId,
-            orgId: orgUuid,
-            subjectKind: "member",
-            subjectId: memberUuid,
-            requestId,
-            payload: { memberId: memberPublicId(memberUuid), previousRoles, revokedRoleCount: revokedCount },
-          },
-          audit: {
-            id: genId(),
-            category: "membership",
-            description: `Member ${memberPublicId(memberUuid)} removed from organization`,
-          },
-        });
-
-        if (!eventResult.ok) {
-          throw new Error("event_append_failed");
-        }
-
-        const teamspacesWithoutOwner = await recordTeamspacesLeft(txExec, requestId, actor, orgUuid, member.subjectId, revokedRoles.value);
-        const left = [...new Set([...revokedRoles.value.flatMap((r) => (r.scopeKind === "project" && r.scopeRef ? [r.scopeRef] : [])), ...groups.value.projectRoles.map((r) => r.projectId)])];
-        return { member: removeResult.value, teamspacesWithoutOwner, left, leftGroups: groups.value.groupIds };
-      });
-
+      const result = await removeFromOrganization(env, executor, requestId, actor, orgUuid, asUuid(memberUuid), now, `Member ${memberPublicId(memberUuid)} removed from organization`, genId);
       if ("error" in result) {
         if (result.error === "not_found" || result.error === "removed") {
           return errorResponse("not_found", "Member not found", 404, requestId);
@@ -169,8 +94,6 @@ export async function handleRemoveMember(
         }
         return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
       }
-
-      await recheckTeamspaces(env, requestId, orgUuid, result.left, result.leftGroups);
 
       const publicMember = {
         id: memberPublicId(result.member.id),
@@ -257,4 +180,101 @@ export async function handleRemoveMember(
   } finally {
     if (executor) await executor.dispose();
   }
+}
+
+type Removed =
+  | { error: "removed" | "not_found" | "internal" | "last_owner" }
+  | { member: OrganizationMember; teamspacesWithoutOwner: string[]; left: string[]; leftGroups: string[] };
+
+/** Takes a member out of the workspace, their groups and their teamspaces. Whether `actor` may is the caller's to check. */
+export async function removeFromOrganization(
+  env: Env,
+  executor: TransactionalSqlExecutor,
+  requestId: string,
+  actor: ActorContext,
+  orgUuid: Uuid,
+  memberUuid: Uuid,
+  now: Date,
+  description: string,
+  genId: () => string = () => randomHex(16),
+): Promise<Removed> {
+  const removed = await executor.transaction(async (txExec) => {
+    const txRepo = createMembershipRepository(txExec);
+    const txEventsRepo = createEventsRepository(txExec);
+
+    const memberResult = await txRepo.getMemberById(orgUuid, memberUuid);
+    if (!memberResult.ok) {
+      return { error: memberResult.error.kind === "removed" ? "removed" as const : "not_found" as const };
+    }
+
+    const member = memberResult.value;
+    const targetRoles = await txRepo.listRoleAssignments(orgUuid, member.subjectId);
+    if (!targetRoles.ok) {
+      return { error: "internal" as const };
+    }
+
+    const isOwner = targetRoles.value.some((r) => r.scopeKind === "organization" && r.role === "owner");
+    if (isOwner) {
+      const ownerCount = await txRepo.countActiveOwners(orgUuid);
+      if (!ownerCount.ok) {
+        return { error: "internal" as const };
+      }
+      if (ownerCount.value <= 1) {
+        return { error: "last_owner" as const };
+      }
+    }
+
+    // KT-4: out of their groups first. `transaction` does not roll back on
+    // D1, and the membership row is what a second try looks for: after it
+    // is gone, rows left behind here could never be cleared, and would
+    // count again if the person came back.
+    const groups = await createGroupsRepository(txExec).leaveAll(orgUuid, member.subjectId, (group) =>
+      recordGroupChange(requestId, actor, orgUuid, group, "group.member.removed", `A person left the group "${group.name}" with the workspace`, { subjectId: member.subjectId, reason: "left_workspace" }),
+    );
+    if (!groups.ok) return { error: "internal" as const };
+
+    const removeResult = await txRepo.removeMember(orgUuid, memberUuid, now);
+    if (!removeResult.ok) {
+      return { error: "not_found" as const };
+    }
+
+    const revokedRoles = await txRepo.revokeAllRoleAssignments(orgUuid, member.subjectId, now);
+    if (!revokedRoles.ok) {
+      throw new Error("role_revocation_failed");
+    }
+    const revokedCount = revokedRoles.value.length;
+    const previousRoles = targetRoles.value.filter((r) => r.scopeKind === "organization").map((r) => r.role);
+
+    const eventResult = await txEventsRepo.appendEventWithAudit({
+      event: {
+        id: genId(),
+        type: "membership.removed",
+        version: 1,
+        source: "membership-worker",
+        occurredAt: now,
+        actorType: actor.subjectType,
+        actorId: actor.subjectId,
+        orgId: orgUuid,
+        subjectKind: "member",
+        subjectId: memberUuid,
+        requestId,
+        payload: { memberId: memberPublicId(memberUuid), subjectId: member.subjectId, previousRoles, revokedRoleCount: revokedCount },
+      },
+      audit: {
+        id: genId(),
+        category: "membership",
+        description,
+      },
+    });
+
+    if (!eventResult.ok) {
+      throw new Error("event_append_failed");
+    }
+
+    const teamspacesWithoutOwner = await recordTeamspacesLeft(txExec, requestId, actor, orgUuid, member.subjectId, revokedRoles.value);
+    const left = [...new Set([...revokedRoles.value.flatMap((r) => (r.scopeKind === "project" && r.scopeRef ? [r.scopeRef] : [])), ...groups.value.projectRoles.map((r) => r.projectId)])];
+    return { member: removeResult.value, teamspacesWithoutOwner, left, leftGroups: groups.value.groupIds };
+  });
+  if (!("error" in removed)) await recheckTeamspaces(env, requestId, orgUuid, removed.left, removed.leftGroups);
+  return removed;
 }

@@ -42,7 +42,8 @@ export async function resolveActor(
 
   // Agent tokens (`kpa_…`) are authenticated only by mcp-worker on `/mcp`
   // and must never resolve as user sessions or API keys on any other route.
-  if (token.startsWith("kpa_")) {
+  // SCIM tokens (`scim_…`, KT-7) open `/scim/v2` and nothing else.
+  if (token.startsWith("kpa_") || token.startsWith("scim_")) {
     return {
       error: errorResponse("unauthenticated", "Authentication failed", 401, requestId),
     };

@@ -133,3 +133,44 @@ describe("somebody with an invitation", () => {
     expect([roles(OUTSIDER), invitation()]).toEqual([[{ role: "viewer", scope_kind: "organization" }], "pending"]);
   });
 });
+
+// keeper-teams KT-7: the directory adds and removes people.
+describe("for SCIM", () => {
+  const by = `scim_${"a".repeat(32)}`;
+  const scim = (path: string, body: object, caller: string | null = "identity-worker") => world.internal(`members${path}`, { orgId: ORG, subjectId: OUTSIDER, by, ...body }, caller, "POST");
+
+  it("only for identity-worker, and only as a token", async () => {
+    for (const path of ["/standing", "/remove"]) for (const caller of [null, "pages-worker", "api-edge"]) expect((await scim(path, { subjectIds: [] }, caller)).status).toBe(404);
+    expect((await scim("/remove", { subjectId: OWNER, by: OWNER })).status).toBe(422);
+    expect((await scim("", { role: "viewer", via: "scim", by: undefined })).status).toBe(422);
+    expect(roles(OWNER)).toHaveLength(1);
+  });
+
+  it("brings back somebody who was removed, at the role given and none they had", async () => {
+    await ask({ role: "builder" });
+    expect((await scim("/remove", {})).body.data).toEqual({ outcome: "removed" });
+    expect((await scim("/remove", {})).body.data).toEqual({ outcome: "not_a_member" });
+    expect((await ask()).body.data.outcome).toBe("removed");
+    expect((await scim("", { role: "viewer", via: "scim" })).body.data.outcome).toBe("joined");
+    expect(world.rows(`SELECT role FROM membership_role_assignments WHERE subject_id = ? AND revoked_at IS NULL`, OUTSIDER)).toEqual([{ role: "viewer" }]);
+    expect((await scim("/standing", { subjectIds: [OUTSIDER, OWNER, usr(77)] })).body.data.active.sort()).toEqual([OWNER, OUTSIDER].sort());
+    expect(world.rows(`SELECT actor_type, actor_id FROM events_audit_entries WHERE event_type IN ('membership.removed', 'membership.joined') ORDER BY rowid`).slice(1)).toEqual([
+      { actor_type: "scim", actor_id: by },
+      { actor_type: "scim", actor_id: by },
+    ]);
+  });
+
+  it("keeps the last owner", async () => {
+    expect((await scim("/remove", { subjectId: OWNER })).body.data).toEqual({ outcome: "last_owner" });
+    expect(roles(OWNER)).toHaveLength(1);
+  });
+
+  it("groups answer to api-edge with a token as the actor, and nobody else", async () => {
+    const { route } = await import("@membership-worker/router");
+    const at = async (headers: Record<string, string>) => (await route(new Request(`https://membership.internal/scim/v2/${ORG_PUBLIC}/Groups`, { headers }), world.env)).status;
+    const good = { "x-internal-caller": "api-edge", "x-actor-subject-id": by, "x-actor-subject-type": "scim" };
+    expect(await at(good)).toBe(200);
+    expect(await at({ ...good, "x-internal-caller": "pages-worker" })).toBe(404);
+    expect(await at({ ...good, "x-actor-subject-type": "user", "x-actor-subject-id": OWNER })).toBe(404);
+  });
+});
