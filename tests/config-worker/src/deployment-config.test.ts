@@ -339,6 +339,8 @@ const ACKNOWLEDGED_BINDING_CYCLES = new Set([
   "billing-worker -> membership-worker", // mutual pair: billing <-> membership
   "membership-worker -> notifications-worker", // cycle: membership -> notifications -> events -> membership
   "membership-worker -> pages-worker", // mutual pair (KT-2): pages-worker asks who the caller is; membership-worker tells it a teamspace's people changed
+  "pages-worker -> integrations-worker", // mutual pair (KU-7): pages-worker asks what a pull request is like; integrations-worker tells it which ones changed
+  "integrations-worker -> pages-worker",
   "pages-worker -> sync-worker", // mutual pair (KC-2): the room loads and saves through pages-worker; pages-worker pushes outside writes to the room
 ]);
 

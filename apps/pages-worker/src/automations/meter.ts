@@ -60,7 +60,7 @@ export function metered(env: Env, limit = CALLS_PER_ALARM): Meter {
       },
     });
   }
-  for (const name of ["MEMBERSHIP_WORKER", "POLICY_WORKER", "IDENTITY_WORKER", "NOTIFICATIONS_WORKER"] as const) {
+  for (const name of ["MEMBERSHIP_WORKER", "POLICY_WORKER", "IDENTITY_WORKER", "NOTIFICATIONS_WORKER", "INTEGRATIONS_WORKER"] as const) {
     if (env[name]) counted[name] = service(env[name]);
   }
   return { env: counted, used: () => calls, spent: () => calls >= limit };

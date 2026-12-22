@@ -1,5 +1,5 @@
-// keeper-automation KU-7: kp_github_links, migration 530. A link is written
-// with the URL it is for (`githubStatements`, from `valueStatements`), and
+// keeper-automation KU-7: kp_github_links, migration 540. A link is written
+// with the URL it is for (`githubStatement`, from `valueStatements`), and
 // filled in by pages-worker's scheduler.
 
 import { githubPullRequest, type GithubChecks, type GithubPrState, type GithubPullRequestFacts, type PublicGithubLink } from "@saas/contracts/github";
@@ -35,11 +35,16 @@ export interface GithubLinksRepository {
 }
 
 /** The link's own statement beside a URL's: made, replaced, or gone. */
-export function githubStatements(orgId: string, databaseId: string, rowId: string, propertyId: string, value: unknown, mode: GithubMode | undefined): SqlStatement[] {
-  const pr = mode ? githubPullRequest(value) : null;
-  if (!pr) return [{ text: `DELETE FROM kp_github_links WHERE org_id = $1 AND row_id = $2 AND property_id = $3`, params: [orgId, rowId, propertyId] }];
-  return [
-    {
+export function githubStatement(orgId: string, databaseId: string, rowId: string, propertyId: string, value: unknown, mode: GithubMode | undefined): SqlStatement {
+  const pr = githubPullRequest(value);
+  // Someone whose URLs are not looked up can still save the row with the same one in it.
+  if (!pr || !mode) {
+    return {
+      text: `DELETE FROM kp_github_links WHERE org_id = $1 AND row_id = $2 AND property_id = $3 AND NOT (repo = $4 AND number = $5)`,
+      params: [orgId, rowId, propertyId, pr?.repo ?? "", pr?.number ?? 0],
+    };
+  }
+  return {
       text: `INSERT INTO kp_github_links (org_id, database_id, row_id, property_id, repo, number, quiet, next_check_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (row_id, property_id) DO UPDATE SET
@@ -47,8 +52,7 @@ export function githubStatements(orgId: string, databaseId: string, rowId: strin
                title = NULL, state = NULL, checks = NULL, head_sha = NULL, attempts = 0, checked_at = NULL
              WHERE repo <> excluded.repo OR number <> excluded.number`,
       params: [orgId, databaseId, rowId, propertyId, pr.repo, pr.number, mode === "quiet" ? 1 : 0, new Date().toISOString()],
-    },
-  ];
+  };
 }
 
 const SAME = `org_id = $1 AND row_id = $2 AND property_id = $3 AND repo = $4 AND number = $5`;

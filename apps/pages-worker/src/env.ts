@@ -18,6 +18,8 @@ export interface Env {
   EMBED_FETCH?: typeof fetch;
   /** KB-7: the per-workspace scheduler (WorkspaceScheduler): reminders' alarms. */
   SCHEDULER?: DurableObjectNamespace;
+  /** KU-7: holds the GitHub App; says what a pull request is like. Absent: every URL is a plain link. */
+  INTEGRATIONS_WORKER?: Fetcher;
   ENVIRONMENT: string;
   /**
    * KC-2: the live rooms. Every merge not made by a room is sent to the

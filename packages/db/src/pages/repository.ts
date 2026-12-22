@@ -739,6 +739,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             params,
           },
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_automations WHERE org_id = $1 AND database_id IN (SELECT id FROM sub)`, params },
+          // KU-7: what its rows' pull requests were called.
+          { text: `${TRASHED_SUBTREE} DELETE FROM kp_github_links WHERE row_id IN (SELECT id FROM sub)`, params },
         );
         // KS-1: the full-text rows (by rowid, before their map goes) and the links.
         statements.push(

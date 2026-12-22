@@ -109,10 +109,8 @@ async function pullRequest(env: Env, executor: SqlExecutor, orgId: string, repo:
   if (!pr) return null;
   const headSha = (pr.head as Json | undefined)?.sha;
   if (typeof headSha !== "string" || !/^[0-9a-f]{40,64}$/.test(headSha)) throw new Unavailable("no head commit");
-  // A renamed repository answers under its new name, which its events will use.
-  const name = String(((pr.base as Json | undefined)?.repo as Json | undefined)?.full_name ?? repo).toLowerCase();
   return {
-    repo: isGithubRepo(name) ? name : repo,
+    repo,
     number,
     title: String(pr.title ?? "").slice(0, 300),
     state: pr.merged === true ? "merged" : pr.state === "closed" ? "closed" : pr.draft === true ? "draft" : "open",

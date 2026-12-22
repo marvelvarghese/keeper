@@ -110,6 +110,11 @@
         {
           "binding": "IDENTITY_WORKER",
           "service": "keeper-identity-worker-stage"
+        },
+        // KU-7: what a pull request in a row is like. A cycle (as above).
+        {
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "keeper-integrations-worker-stage"
         }
       ]
     },
@@ -179,6 +184,11 @@
         {
           "binding": "IDENTITY_WORKER",
           "service": "keeper-identity-worker-prod"
+        },
+        // KU-7: what a pull request in a row is like. A cycle (as above).
+        {
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "keeper-integrations-worker-prod"
         }
       ]
     }

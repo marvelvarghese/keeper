@@ -47,6 +47,8 @@ import { isUnnamed, UNNAMED } from "../unnamed-events.js";
 import { appendAutomationEvent } from "./events.js";
 import { metered, type Meter } from "./meter.js";
 import { fillMessage, peopleIn, valueText } from "./message.js";
+import { GITHUB_STATE_PROPERTY } from "@saas/contracts/github";
+import { GITHUB_ACTOR } from "./match.js";
 
 /** At most this many runs per alarm, and fewer when they use up its calls (meter.ts); the next alarm takes the rest at once. */
 export const RUNS_PER_ALARM = 25;
@@ -255,11 +257,12 @@ async function wordsFor(r: Running, template: string, values: Map<string, Proper
   const origin = r.env.APP_ORIGIN?.replace(/\/+$/, "");
   const url = origin && slug ? `${origin}/w/${encodeURIComponent(slug)}/p/${pagePublicId(r.row.id)}` : "";
   const title = r.row.title || "Untitled";
-  const text = (v: unknown) => (changed ? valueText(changed, v as PropertyValue, names) : "");
+  // A pull request's state is its own word (KU-7).
+  const text = (v: unknown) => (trigger?.propertyId === GITHUB_STATE_PROPERTY ? String(v ?? "") : changed ? valueText(changed, v as PropertyValue, names) : "");
   const message = fillMessage(template, {
     title,
     url,
-    actorName: names.get(by) ?? (by.startsWith("agc_") ? "An agent" : by.startsWith("view_") ? "A form" : "Someone"),
+    actorName: names.get(by) ?? (by.startsWith("agc_") ? "An agent" : by.startsWith("view_") ? "A form" : by === GITHUB_ACTOR ? "GitHub" : "Someone"),
     old: text(trigger?.from),
     now: text(trigger?.to),
     properties: r.properties,

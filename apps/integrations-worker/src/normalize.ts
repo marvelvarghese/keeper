@@ -119,6 +119,7 @@ export function normalizeScmEvent(
         case "edited":
         case "reopened":
         case "ready_for_review":
+        case "converted_to_draft":
           type = SCM_EVENT_TYPES.PULL_REQUEST_UPDATED;
           state = "open";
           break;

@@ -5,6 +5,7 @@
 // independently; emission into event_log happens in the same transaction
 // that marks the delivery `emitted` (exactly-once by construction, R3).
 
+import { GITHUB_PULL_REQUESTS_CHANGED_PATH, type GithubPullRequestsChanged } from "@saas/contracts/github";
 import type { Env } from "./env.js";
 import {
   INTEGRATION_EVENT_TYPES,
@@ -49,6 +50,8 @@ export interface DrainSummary {
 }
 
 interface ProcessCtx {
+  /** KU-7: pages-worker, when it is bound. */
+  pages?: Fetcher;
   executor: SqlExecutor;
   repo: IntegrationsRepository;
   events: EventsRepository;
@@ -351,7 +354,36 @@ export async function processDelivery(
         }))
       : [{ projectId: null, environment: null }];
 
-  return emitScmEvents(ctx, delivery, connection.value, normalized, targets);
+  const outcome = await emitScmEvents(ctx, delivery, connection.value, normalized, targets);
+  if (outcome.kind === "emitted") await tellPages(ctx.pages, connection.value.orgId, normalized, delivery.payload);
+  return outcome;
+}
+
+/**
+ * KU-7: which pull requests an event is about, for the database rows that
+ * point at them; pages-worker asks what they are like. Best effort: the event
+ * is stored, and pages-worker looks at open ones daily.
+ */
+async function tellPages(pages: Fetcher | undefined, orgId: string, event: { type: ScmEventType; payload: Record<string, unknown>; repo: { fullName: string } }, raw: unknown): Promise<void> {
+  if (!pages || !(event.type.startsWith("scm.pull_request.") || event.type.startsWith("scm.check."))) return;
+  const check = (raw as { check_run?: { pull_requests?: Array<{ number?: unknown }> } } | null)?.check_run;
+  const numbers = [event.payload.number, ...(Array.isArray(check?.pull_requests) ? check.pull_requests.map((p) => p?.number) : [])].filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0);
+  // A check on a fork's branch names no pull request: it is found by its commit.
+  const headSha = check && typeof event.payload.headSha === "string" && event.payload.headSha ? event.payload.headSha : undefined;
+  if (numbers.length === 0 && !headSha) return;
+  const body: GithubPullRequestsChanged = { orgId, repo: event.repo.fullName.toLowerCase(), numbers: numbers.slice(0, 100), ...(headSha ? { headSha } : {}) };
+  try {
+    const res = await pages.fetch(`https://pages.internal${GITHUB_PULL_REQUESTS_CHANGED_PATH}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-internal-caller": "integrations-worker" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(5_000),
+    });
+    await res.body?.cancel();
+    if (!res.ok) console.warn(JSON.stringify({ msg: "pages-worker did not take a pull request's change", status: res.status }));
+  } catch {
+    console.warn(JSON.stringify({ msg: "pages-worker could not be told of a pull request's change" }));
+  }
 }
 
 /** Branch the event refers to, for environment resolution. */
@@ -447,7 +479,7 @@ async function emitScmEvents(
 /** One cron tick: claim due inbox rows oldest-first and process each. */
 export async function drainInboundDeliveries(
   executor: SqlExecutor,
-  _env: Env,
+  env: Env,
   opts?: { batchSize?: number; now?: () => Date },
 ): Promise<DrainSummary> {
   const ctx: ProcessCtx = {
@@ -455,6 +487,7 @@ export async function drainInboundDeliveries(
     repo: createIntegrationsRepository(executor),
     events: createEventsRepository(executor),
     now: opts?.now ?? (() => new Date()),
+    ...(env.PAGES_WORKER ? { pages: env.PAGES_WORKER } : {}),
   };
   const summary: DrainSummary = { processed: 0, emitted: 0, skipped: 0, retried: 0, failed: 0 };
 

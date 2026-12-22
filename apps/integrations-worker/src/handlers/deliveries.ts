@@ -175,6 +175,7 @@ export async function handleReplayDelivery(
         repo,
         events: createEventsRepository(executor),
         now: () => new Date(),
+        ...(env.PAGES_WORKER ? { pages: env.PAGES_WORKER } : {}),
       },
       delivery.value,
     );
