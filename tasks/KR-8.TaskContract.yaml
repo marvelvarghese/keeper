@@ -10,6 +10,7 @@ spec:
     - docs/self-host.md
     - README.md
     - tasks/KR-8.TaskContract.yaml
+    - specs/epics/keeper-release/**
   doneWhen:
     - the owner recorded sourceplane's yes to publishing baseline-derived code under AGPL-3.0, linked from the PR
     - LICENSE holds the AGPL-3.0 text and the README names it outside the generated docs block
