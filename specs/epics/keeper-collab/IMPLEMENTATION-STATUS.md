@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KC1 — the live room | KC-1, KC-2, KC-3 merged; the two-browser check on stage is still to do | #108, #109, #110 |
-| KC2 — history | KC-4 in review (list, read, restore through the edge and the SDK) | |
+| KC2 — history | KC-4 merged; KC-5 in review (the history panel); the restore-and-back check on stage is still to do | #111 |
 | KC3 — comments and mentions | | |
 | KC4 — inbox, email and agent tools | | |
 
@@ -89,6 +89,21 @@ them.
 - The state kept before a restore is stored with reason `autosave` and the
   actor who last wrote the page (the agent rule's before-state), and is
   skipped when it equals the newest version.
+
+## KC-5 — as built
+
+- `lib/history.ts`: versions grouped by the viewer's day (Today, Yesterday, a
+  date), the time, who (member name, agent connection name, "A former
+  member", "An agent"), and "Restored" / "Enhance" notes.
+- `components/pages/history-panel.tsx`: a History button (clock) in the top
+  bar's actions opens a 320px right panel on the sidebar background, full
+  screen under 768px; 50 versions at a time with "Older versions"; Escape and
+  a close button.
+- `components/editor/version-preview.tsx`: the version read-only with the
+  app's schema, over a document of its own; the editor stays mounted (hidden)
+  under it, so the live room and unsent edits stay. The banner reads
+  "Viewing 14:02 · Restore · Close"; Restore asks "Restore this version? The
+  current page is kept in history." and then closes the panel and pulls.
 
 ## Departures from the design
 

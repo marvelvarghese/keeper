@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, FileText, ImagePlus, Link2, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
+import { ChevronLeft, FileText, History, ImagePlus, Link2, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import type { PageEditorHandle, PageEditorProps } from "@/components/editor/page-editor";
@@ -47,7 +47,16 @@ import { useExpanded, useFavorites, usePage, usePageActions } from "./use-pages"
 
 // The editor (BlockNote, ProseMirror, Mantine, Shiki) is this route's alone.
 import { PresenceBar } from "./presence-bar";
+import { HistoryPanel } from "./history-panel";
+import type { PublicPageVersion } from "@saas/contracts/pages";
+import type { VersionPreviewProps } from "@/components/editor/version-preview";
+import { versionTime } from "@/lib/history";
 import type { Present } from "@/lib/room-sync";
+
+const VersionPreview = dynamic<VersionPreviewProps>(() => import("@/components/editor/version-preview"), {
+  ssr: false,
+  loading: () => <p className="text-sm text-faint">Loading the version…</p>,
+});
 
 const PageEditor = dynamic<PageEditorProps>(() => import("@/components/editor/page-editor"), {
   ssr: false,
@@ -170,6 +179,41 @@ function LoadedPage({
   const editorRef = React.useRef<PageEditorHandle>(null);
   // KC-3: who else is in the page's live room.
   const [present, setPresent] = React.useState<Present[]>([]);
+  // KC-5: the history panel, and the version shown read-only in place of the editor.
+  const [historyOpen, setHistoryOpen] = React.useState(false);
+  const [preview, setPreview] = React.useState<{ version: PublicPageVersion; state: Uint8Array } | null>(null);
+  const [confirmRestore, setConfirmRestore] = React.useState(false);
+  const historyQc = useQueryClient();
+  const { client: historyClient } = useSession();
+  const { toast: historyToast } = useToast();
+  const closeHistory = React.useCallback(() => {
+    setHistoryOpen(false);
+    setPreview(null);
+  }, []);
+  const chooseVersion = React.useCallback(
+    async (version: PublicPageVersion) => {
+      try {
+        const got = await historyClient.pages.getVersion(workspace.id, page.id, version.id);
+        setPreview({ version: got.version, state: got.state });
+      } catch {
+        historyToast("Couldn’t open that version");
+      }
+    },
+    [historyClient, workspace.id, page.id, historyToast],
+  );
+  const restorePreview = React.useCallback(async () => {
+    if (!preview) return;
+    try {
+      await historyClient.pages.restoreVersion(workspace.id, page.id, preview.version.id);
+    } catch {
+      historyToast("Couldn’t restore that version");
+      return;
+    }
+    closeHistory();
+    await historyQc.invalidateQueries({ queryKey: ["page-versions", workspace.id, page.id] });
+    // The room brings the restore to this tab; a pull makes sure without it.
+    await editorRef.current?.refresh();
+  }, [preview, historyClient, workspace.id, page.id, closeHistory, historyQc, historyToast]);
   const editable = !trashed && !forbidden && !schemaTooNew;
   const hasCover = parseCover(page.cover).kind !== "none";
 
@@ -268,7 +312,10 @@ function LoadedPage({
         ? createPortal(<Breadcrumb page={page} crumbs={breadcrumb} saveState={meeting ? saveStateWord(status) : null} backOnPhone={meeting !== null} />, topbar.title)
         : null}
       {topbar.actions
-        ? createPortal(<PageActions page={page} present={present} />, topbar.actions)
+        ? createPortal(
+            <PageActions page={page} present={present} onHistory={() => setHistoryOpen((open) => !open)} historyOpen={historyOpen} />,
+            topbar.actions,
+          )
         : null}
       <div className="flex min-h-full">
         <div ref={pageColumn} className={cn("min-w-0 flex-1", meeting && "flex flex-col")}>
@@ -296,7 +343,37 @@ function LoadedPage({
               />
             ) : null}
             {notesView.css ? <style>{notesView.css}</style> : null}
-            <div ref={notesScope} data-notes-scope="">
+            {preview ? (
+              <div
+                role="status"
+                className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[6px] bg-hover px-3 py-2 text-sm"
+              >
+                <span className="text-foreground">Viewing {versionTime(new Date(preview.version.createdAt))}</span>
+                {editable ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRestore(true)}
+                    className="font-medium text-accent-foreground underline-offset-2 hover:underline"
+                  >
+                    Restore
+                  </button>
+                ) : null}
+                <button type="button" onClick={() => setPreview(null)} className="text-muted-foreground hover:text-foreground">
+                  Close
+                </button>
+              </div>
+            ) : null}
+            {preview ? <VersionPreview orgId={workspace.id} state={preview.state} /> : null}
+            <ConfirmDialog
+              open={confirmRestore}
+              onOpenChange={setConfirmRestore}
+              title="Restore this version?"
+              description="The current page is kept in history."
+              confirmLabel="Restore"
+              onConfirm={restorePreview}
+            />
+            {/* The editor stays mounted under a preview, so the live room and unsaved edits stay with it. */}
+            <div ref={notesScope} data-notes-scope="" hidden={preview !== null}>
             <PageEditor
               orgId={workspace.id}
               pageId={page.id}
@@ -335,6 +412,15 @@ function LoadedPage({
             ) : null}
           </Column>
         </div>
+        {historyOpen ? (
+          <HistoryPanel
+            orgId={workspace.id}
+            pageId={page.id}
+            selectedId={preview?.version.id ?? null}
+            onSelect={(version) => void chooseVersion(version)}
+            onClose={closeHistory}
+          />
+        ) : null}
         {meeting && transcriptOpen ? (
           <TranscriptPanel
             orgId={workspace.id}
@@ -654,7 +740,17 @@ function CrumbIcon({ icon }: { icon: string | null }) {
 
 // Whether changes are on the server is the top bar's sync indicator (KN-2,
 // components/app/sync-indicator.tsx), for every page and the outbox alike.
-function PageActions({ page, present }: { page: PublicPage; present: Present[] }) {
+function PageActions({
+  page,
+  present,
+  onHistory,
+  historyOpen,
+}: {
+  page: PublicPage;
+  present: Present[];
+  onHistory: () => void;
+  historyOpen: boolean;
+}) {
   const { workspace } = useFrame();
   const { toast } = useToast();
   const actions = usePageActions(workspace.id, workspace.slug);
@@ -664,6 +760,17 @@ function PageActions({ page, present }: { page: PublicPage; present: Present[] }
   return (
     <>
       <PresenceBar people={present} />
+      <Tooltip label="History">
+        <button
+          type="button"
+          aria-label="History"
+          aria-pressed={historyOpen}
+          onClick={onHistory}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected md:h-7 md:w-7 touch:h-10 touch:w-10"
+        >
+          <History className="h-[18px] w-[18px]" aria-hidden />
+        </button>
+      </Tooltip>
       {trashed ? null : (
         <Tooltip label={isFavorite ? "Remove from favorites" : "Add to favorites"}>
           <button
