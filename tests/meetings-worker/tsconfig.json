@@ -13,7 +13,8 @@
       "@saas/contracts/*": ["../../packages/contracts/src/*.ts"],
       "@saas/db/*": ["../../packages/db/src/*/index.ts"],
       "@saas/policy-engine": ["../../packages/policy-engine/src/index.ts"],
-      "@meetings-worker/*": ["../../apps/meetings-worker/src/*.ts"]
+      "@meetings-worker/*": ["../../apps/meetings-worker/src/*.ts"],
+      "@pages-worker/*": ["../../apps/pages-worker/src/*.ts"]
     }
   },
   "include": ["src/**/*.ts", "../../apps/meetings-worker/src/**/*.ts"],
