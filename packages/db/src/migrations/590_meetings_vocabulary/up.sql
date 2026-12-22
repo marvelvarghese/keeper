@@ -1,4 +1,4 @@
--- 570_meetings_vocabulary
+-- 590_meetings_vocabulary
 -- The language a meeting is transcribed in, the terms spelled as given, and
 -- who recorded it (keeper-transcripts KV-3, design section 3).
 -- Bounded context: meetings
