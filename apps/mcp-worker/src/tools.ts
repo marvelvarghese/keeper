@@ -64,6 +64,8 @@ export const WRITE_TOOL_NAMES = [
   "update_row",
   "add_property",
   "create_page",
+  // KR-7: a page from a template.
+  "create_from_template",
   "append_blocks",
   "update_block",
   "delete_block",
@@ -135,6 +137,17 @@ export const TOOL_INPUT_SCHEMAS = {
       .max(MAX_MARKDOWN_CHARS)
       .optional()
       .describe("Optional Markdown body to append after creating the page."),
+    idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
+  create_from_template: {
+    templateId: z.string().min(1).max(128).describe("The template page id (pg_…) to copy."),
+    parentId: z
+      .string()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe("Optional parent page id; omit to create at the top level (or required when the connection is confined to a page)."),
+    title: z.string().min(1).max(500).optional().describe("Optional title of the new page; defaults to the template's."),
     idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
   },
   append_blocks: {
@@ -870,6 +883,39 @@ export function registerKeeperTools(
               parts.push(`Block IDs: ${blockIds.join(", ")}`);
             }
             return parts.join("\n");
+          },
+        );
+        return okText(text);
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  server.tool(
+    "create_from_template",
+    "Create a new page from a template: copies the template page, its sub-pages and its databases (under parentId, or at the top level).",
+    TOOL_INPUT_SCHEMAS.create_from_template,
+    async ({ templateId, parentId, title, idempotencyKey }) => {
+      try {
+        const text = await runIdempotentWrite(
+          env,
+          conn.id,
+          "create_from_template",
+          idempotencyKey,
+          { templateId, parentId, title },
+          async () => {
+            const used = await client.useTemplate(templateId, {
+              ...(parentId !== undefined ? { parentId } : {}),
+              ...(title !== undefined ? { title } : {}),
+            });
+            const url = await client.pageUrl(used.page.id);
+            return [
+              `Created page "${sanitizeSingleLine(used.page.title || "Untitled")}" from template ${templateId}.`,
+              `Page ID: ${used.page.id}`,
+              `Pages copied: ${used.copied}`,
+              `URL: ${url}`,
+            ].join("\n");
           },
         );
         return okText(text);
