@@ -1,4 +1,5 @@
 import type { Env } from "./env.js";
+import { handleInternalJoin } from "./handlers/internal-members.js";
 import { handleOrganizationSummary } from "./handlers/organization-summary.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleCreateOrganization } from "./handlers/create-organization.js";
@@ -107,6 +108,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
     // KT-1: pages-worker gives a new teamspace its owner and lets a person join an open one.
     if (url.pathname === INTERNAL_PROJECT_MEMBERS_PATH) {
       if (request.method === "PUT") return handleInternalSetProjectMember(request, env, requestId);
+      return methodNotAllowed(requestId);
+    }
+
+    // KT-6: identity-worker lets in a person whose email is at a verified domain.
+    if (url.pathname === "/v1/internal/membership/members") {
+      if (request.method === "POST") return handleInternalJoin(request, env, requestId);
       return methodNotAllowed(requestId);
     }
 

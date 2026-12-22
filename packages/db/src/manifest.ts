@@ -480,5 +480,14 @@ export const manifest: MigrationManifest = {
       description:
         "What a workspace lets its people do with pages: guests, publishing, export and who makes teamspaces (kp_workspace_settings), and indexes to count and remove its public links (keeper-teams KT-5)",
     },
+    {
+      id: "540_identity_sso",
+      context: "identity",
+      path: "540_identity_sso/up.sql",
+      checksum:
+        "20a5dbcbb1be051de0b2cf65d8f300f8e14ac1714403629ad554093b3586ca34",
+      description:
+        "Email domains a workspace has verified, its identity provider connections and one-time sign-in keys (identity_org_domains, identity_sso_connections, identity_sso_once) (keeper-teams KT-6)",
+    },
   ],
 };
