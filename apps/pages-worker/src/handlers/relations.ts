@@ -96,7 +96,7 @@ async function readPages(executor: SqlExecutor, orgId: string, ids: readonly str
  * The caller's view of rows on the other end: which they can read. An agent
  * confined to a subtree reads none of them unless their database is in it.
  */
-async function readableRows(
+export async function readableRows(
   ctx: RouteContext,
   bindings: PageRouteEnv,
   repo: PagesRepository,

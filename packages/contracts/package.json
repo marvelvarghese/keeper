@@ -27,6 +27,7 @@
     "./projects": "./src/projects.ts",
     "./security-events": "./src/security-events.ts",
     "./service-principal": "./src/service-principal.ts",
+    "./templates": "./src/templates.ts",
     "./tenancy": "./src/tenancy.ts",
     "./timing": "./src/timing.ts",
     "./webhooks": "./src/webhooks.ts"

@@ -25,7 +25,10 @@ import { MeteringClient } from "./metering.js";
 import { NotificationsClient } from "./notifications.js";
 import { OrganizationsClient } from "./organizations.js";
 import { PagesClient } from "./pages.js";
+import { SharingClient } from "./sharing.js";
 import { ImportsClient } from "./imports.js";
+import { TemplatesClient } from "./templates.js";
+import { PublicPagesClient } from "./public-pages.js";
 import { ProjectsClient } from "./projects.js";
 import { SecurityEventsClient } from "./securityEvents.js";
 import { WebhooksClient } from "./webhooks.js";
@@ -47,6 +50,10 @@ export class Keeper {
   readonly auth: AuthClient;
   readonly integrations: IntegrationsClient;
   readonly pages: PagesClient;
+  /** KS-7: shared-with-me, a workspace's shared pages and its guests. */
+  readonly sharing: SharingClient;
+  /** KS-9: published pages, with no credential. */
+  readonly publicPages: PublicPagesClient;
   readonly agents: AgentsClient;
   readonly agentConnect: AgentConnectClient;
   readonly meetings: MeetingsClient;
@@ -54,6 +61,8 @@ export class Keeper {
   readonly databases: DatabasesClient;
   /** KR-4: import jobs (a zip of Markdown, or a Notion export). */
   readonly imports: ImportsClient;
+  /** KR-7: templates — mark a page, list them, use one. */
+  readonly templates: TemplatesClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
 
@@ -74,11 +83,14 @@ export class Keeper {
     this.auth = new AuthClient(this.transport);
     this.integrations = new IntegrationsClient(this.transport);
     this.pages = new PagesClient(this.transport);
+    this.sharing = new SharingClient(this.transport);
+    this.publicPages = new PublicPagesClient(this.transport);
     this.agents = new AgentsClient(this.transport);
     this.agentConnect = new AgentConnectClient(this.transport);
     this.meetings = new MeetingsClient(this.transport);
     this.databases = new DatabasesClient(this.transport);
     this.imports = new ImportsClient(this.transport);
+    this.templates = new TemplatesClient(this.transport);
   }
 }
 
@@ -119,6 +131,15 @@ export { NotificationsClient } from "./notifications.js";
 export { AuthClient } from "./auth.js";
 export { IntegrationsClient, CalendarClient } from "./integrations.js";
 export { ImportsClient, type CreateImportOptions } from "./imports.js";
+export { TemplatesClient } from "./templates.js";
+export type {
+  ListTemplatesResponse,
+  MarkTemplateResponse,
+  PublicTemplate,
+  UnmarkTemplateResponse,
+  UseTemplateRequest,
+  UseTemplateResponse,
+} from "@saas/contracts/templates";
 export type {
   ImportErrorLine,
   ImportJobResponse,
@@ -141,6 +162,8 @@ export {
   type SaveDocOptions,
   type UploadFileOptions,
 } from "./pages.js";
+export { SharingClient } from "./sharing.js";
+export { PublicPagesClient } from "./public-pages.js";
 export { AgentConnectClient, AgentsClient } from "./agents.js";
 export {
   MeetingsClient,
@@ -401,6 +424,27 @@ export type {
   CreateAgentConnectionResponse,
   ListAgentConnectionsResponse,
   RevokeAgentConnectionResponse,
+  AccessRole,
+  AccessLevel,
+  GrantPrincipal,
+  PublicAccessEntry,
+  GetPageAccessResponse,
+  PutGrantRequest,
+  PutGrantResponse,
+  DeleteGrantResponse,
+  PageRestrictionResponse,
+  ReclaimPageResponse,
+  RestrictedPagesResponse,
+  SharedPagesResponse,
+  PublicGuest,
+  GuestsResponse,
+  RemoveGuestResponse,
+  SharedWithMeResponse,
+  PutPublicLinkRequest,
+  PublicLinkResponse,
+  DeletePublicLinkResponse,
+  PublicTreePage,
+  PublicPageResponse,
 } from "@saas/contracts/pages";
 
 export {
@@ -416,6 +460,7 @@ export {
   AGENT_CONNECTION_ACCESS,
   AGENT_CONNECTION_VIA,
   AGENT_CONNECTION_NAME_MAX_LENGTH,
+  ACCESS_ROLES,
 } from "@saas/contracts/pages";
 
 export type {

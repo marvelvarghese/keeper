@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KR1 — prod sign-in and the leftovers | **Blocked on the owner** (KR-1, KR-2, KR-3); KR-10 done | #36 (KR-10) |
-| KR2 — import, export and templates | KR-4, KR-5 merged; KR-6, KR-7 in review | #142, #149 |
+| KR2 — import, export and templates | KR-4 to KR-7 merged and verified on stage; the prod Notion run waits on KR-1 | #142, #149, #151, #154 |
 | KR3 — the open-source release | | |
 
 ## Tasks
@@ -17,10 +17,10 @@ the code departed from `design.md`.
 | KR-2 custom domain | **Blocked on the owner** | The domain's DNS zone in the Cloudflare account Keeper deploys into. Then one pull request by the "Setting the domain later" procedure. |
 | KR-3 notepool deletion | **Blocked on the owner** | The owner's go-ahead and the deletions themselves (repository, workspace `ws_E6DGPGYZ`, the notepool Workers, D1 `notepool-stage` and `notepool-prod`). An agent may list them read-only first. |
 | KR-10 Memorize name, landing, sign-up | Done | #36 |
-| KR-4 import jobs, Markdown folder | Merged (#142); deployed to stage and prod | The stage run of 20 Markdown files is done through Settings → Import |
-| KR-5 Notion import, Settings → Import | Merged (#149) | The prod run of a 50-page export needs a signed-in prod account, so it waits on KR-1 |
-| KR-6 export | In review | |
-| KR-7 templates | Not started | |
+| KR-4 import jobs, Markdown folder | Done (#142) | Verified on stage 2026-12-22: a zip of 20 Markdown files in three folders with front matter, links and an image imported through Settings → Import with its tree (23 items, no problems), page links, backlinks and the image |
+| KR-5 Notion import, Settings → Import | Merged (#149); verified on stage | Stage 2026-12-22: the committed Notion fixture (wiki, sub-page with image, a database of 4 rows) imported with its tree and a table typed select, number, date (with a range), checkbox, multi_select, text. **The prod run of a 50-page export waits on KR-1** (nobody can sign in on prod) |
+| KR-6 export | Merged (#151); verified on stage | Stage 2026-12-22: the page menu's Export of a page with its sub-pages as Markdown answered a zip (200, 3.7 s) and downloaded |
+| KR-7 templates | Merged (#154); verified on stage, **slow** | Stage 2026-12-22: "Use as template" on the imported Team Wiki, then New page → Team Wiki made a copy with its sub-page and its database (4 rows, every value), links pointing at the copies. **The use took 13.9 s for 7 pages (~2 s a page)**: a 200-page template would not finish in one request. Follow-up: run a use as a job (like imports) and show progress, or lower the cap |
 | KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
 | KR-9 scan, name, public | Not started | The owner: the name (KR-B), approval of identity data, KS-6, and making the repository public |
 
@@ -65,3 +65,31 @@ the code departed from `design.md`.
 - **KR-6: a database's own document is not exported** in a subtree (it is a
   table: `Title.csv` and its rows), and a single page exported alone keeps
   `keeper://` file links, since its files are not in the download.
+- **KR-7: the chevron is on All pages' "New page", not on Home.** Home has
+  no "New page" button since KP-10 (its first thing is the write field,
+  which opens the composer); the sidebar's + and All pages' "New page" have
+  the chevron. It shows only when the workspace has a template the member
+  can open.
+- **KR-7: only a marked page can be used.** `POST …/templates/{id}/use` on a
+  page that is not marked answers 404, as for a page the caller cannot see.
+  A database row cannot be marked (422).
+- **KR-7: what the copy leaves out.** Sub-pages the caller cannot read, with
+  everything under them; trashed sub-pages; the reverse side of a relation
+  whose forward side is outside the template; links of a relation to a
+  database outside the template (the property is copied one-way, empty);
+  rollup and formula properties (keeper-databases-plus KA-3 landed them after this was built; copying them is a follow-up); files of pages
+  the caller cannot read (the reference stays). Comments, versions, grants,
+  restrictions and favourites are not copied. Copied blocks get new ids.
+- **KR-7: a use is online only and not an outbox op.** It copies on the
+  server; the app sends it with a random idempotency key and opens the copy
+  when it lands. Marking also goes straight to the server.
+- **KR-7: events.** Besides `template.used`, marking and unmarking append
+  `template.marked` and `template.unmarked` (only when something changed).
+- **KR-7: a copy takes its new parent's access.** A template's restrictions
+  and grants are not copied, so someone who can view a restricted template
+  can make a copy that its new parent's audience reads (as Notion does).
+  Use needs view on the template and edit where the copy goes.
+- **KR-7: limits per use.** At most 200 pages, 100 files and 500 MB of
+  files (413 `template_too_large`, nothing kept). A 200-page use is not yet
+  measured against the Worker's per-request limits on stage; moving the copy
+  into a job like imports is the fallback if it is too slow.

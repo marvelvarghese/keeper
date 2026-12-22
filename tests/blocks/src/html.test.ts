@@ -60,3 +60,19 @@ describe("blocksToHtml (KR-6, to KS-9's spec)", () => {
     expect(htmlDocument("<T>", "")).toContain("<title>&lt;T&gt;</title>");
   });
 });
+
+describe("anonymousMentions (KS-9: public pages)", () => {
+  it("shows a mention as @ alone, never the person's name", () => {
+    const blocks = [{ type: "paragraph", content: [{ type: "mention", props: { userId: "usr_1", name: "Ada Lovelace" } }] }];
+    expect(blocksToHtml(blocks)).toContain("Ada Lovelace");
+    const html = blocksToHtml(blocks, { anonymousMentions: true });
+    expect(html).toBe('<p><span class="mention">@</span></p>');
+  });
+
+  it("tricky hrefs never become a link", () => {
+    for (const href of ["java\tscript:alert(1)", " javascript:alert(1)", "data:text/html,x", "//evil.example", "/relative", "vbscript:x"]) {
+      const html = blocksToHtml([{ type: "paragraph", content: [{ type: "link", href, content: [{ type: "text", text: "x", styles: {} }] }] }]);
+      expect([href, html]).toEqual([href, "<p>x</p>"]);
+    }
+  });
+});

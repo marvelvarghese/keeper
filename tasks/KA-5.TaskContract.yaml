@@ -12,6 +12,7 @@ spec:
     - default/keeper/contracts
     - default/keeper/sdk
     - tasks/KA-5.TaskContract.yaml
+    - specs/epics/keeper-databases-plus/**
   doneWhen:
     - kp_db_views accepts timeline and gallery with the config in design 1.4, validated in code
     - on stage a timeline by a date range shows bars; dragging a bar or an edge changes the dates and survives reload
