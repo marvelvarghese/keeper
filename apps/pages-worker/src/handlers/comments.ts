@@ -236,7 +236,7 @@ export async function handleCreateComment(ctx: RouteContext, pageId: Uuid): Prom
       threadUuid ? `Replied to a comment on "${page.value.title || "Untitled"}"` : `Commented on "${page.value.title || "Untitled"}"`,
     );
     // KC-9: the people it mentions, and the thread's earlier participants.
-    await writeCommentInbox(executor, ctx, bindings, pageId, inserted.value, threadUuid !== null);
+    await writeCommentInbox(executor, ctx, bindings, pageId, inserted.value, threadUuid !== null, page.value.title);
     return successResponse({ comment: toPublicComment(inserted.value) }, requestId, 201);
   });
 }

@@ -25,7 +25,9 @@
       },
       "vars": {
         "ENVIRONMENT": "stage",
-        "PUBLIC_API_ORIGIN": "https://keeper-api-edge-stage.cookpool.workers.dev"
+        "PUBLIC_API_ORIGIN": "https://keeper-api-edge-stage.cookpool.workers.dev",
+        // KC-10: the links in inbox emails.
+        "APP_ORIGIN": "https://keeper-web-console-next-stage.cookpool.workers.dev"
       },
       "d1_databases": [
         {
@@ -55,6 +57,15 @@
         {
           "binding": "SYNC_WORKER",
           "service": "keeper-sync-worker-stage"
+        },
+        // KC-10: inbox emails, and the recipients' addresses.
+        {
+          "binding": "NOTIFICATIONS_WORKER",
+          "service": "keeper-notifications-worker-stage"
+        },
+        {
+          "binding": "IDENTITY_WORKER",
+          "service": "keeper-identity-worker-stage"
         }
       ]
     },
@@ -66,7 +77,8 @@
       },
       "vars": {
         "ENVIRONMENT": "prod",
-        "PUBLIC_API_ORIGIN": "https://keeper-api-edge-prod.cookpool.workers.dev"
+        "PUBLIC_API_ORIGIN": "https://keeper-api-edge-prod.cookpool.workers.dev",
+        "APP_ORIGIN": "https://keeper-web-console-next-prod.cookpool.workers.dev"
       },
       "d1_databases": [
         {
@@ -96,6 +108,15 @@
         {
           "binding": "SYNC_WORKER",
           "service": "keeper-sync-worker-prod"
+        },
+        // KC-10: inbox emails, and the recipients' addresses.
+        {
+          "binding": "NOTIFICATIONS_WORKER",
+          "service": "keeper-notifications-worker-prod"
+        },
+        {
+          "binding": "IDENTITY_WORKER",
+          "service": "keeper-identity-worker-prod"
         }
       ]
     }
