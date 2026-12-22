@@ -118,6 +118,11 @@ const DEFAULT_CALLOUT_EMOJI = "💡";
 
 const ID_COMMENT_RE = /^<!--\s*id:[^\s>]+\s*-->$/;
 const PLACEHOLDER_COMMENT_RE = /^<!--\s*keeper:block\s+type=[^\s>]+\s*-->$/;
+// KB-2: a column layout is its columns one after the other, between markers.
+const COLUMNS_OPEN_RE = /^<!--\s*columns\s*-->$/;
+const COLUMNS_CLOSE_RE = /^<!--\s*\/columns\s*-->$/;
+const COLUMN_RE = /^<!--\s*column(?:\s+width=([0-9]*\.?[0-9]+))?\s*-->$/;
+const TOC_MARKER = "[toc]";
 const VIDEO_EXT_RE = /\.(?:mp4|webm|mov|m4v|ogv|mkv)$/i;
 const EMOJI_PREFIX_RE =
   /^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s*/u;
@@ -510,6 +515,25 @@ function renderSingleBlock(
       } else {
         parts.push(`<!-- keeper:block type=database -->`);
       }
+      break;
+    }
+
+    case "columnList": {
+      // KB-2: each column's blocks in turn, column by column (reading order).
+      const lines = ["<!-- columns -->"];
+      for (const column of block.children ?? []) {
+        const width = typeof column.props?.width === "number" ? column.props.width : 1;
+        lines.push("", width === 1 ? "<!-- column -->" : `<!-- column width=${width} -->`);
+        const inner = renderBlockList(column.children ?? [], 0, options, false);
+        if (inner.length > 0) lines.push("", inner);
+      }
+      lines.push("", "<!-- /columns -->");
+      parts.push(lines.join("\n"));
+      return parts.join("\n");
+    }
+
+    case "tableOfContents": {
+      parts.push(TOC_MARKER);
       break;
     }
 
@@ -922,6 +946,17 @@ function listItemToBlock(
   };
 }
 
+function emptyParagraph(genId: () => string): MarkdownBlock {
+  return { id: genId(), type: "paragraph", props: {}, content: [], children: [] };
+}
+
+/** `[toc]` alone in a paragraph: a table of contents (KB-2). */
+function isTocParagraph(para: Paragraph): boolean {
+  if (para.children.length !== 1) return false;
+  const only = para.children[0]!;
+  return only.type === "text" && only.value.trim().toLowerCase() === TOC_MARKER;
+}
+
 function mdastNodesToBlocks(
   nodes: readonly RootContent[],
   genId: () => string,
@@ -938,6 +973,54 @@ function mdastNodesToBlocks(
 
         // Ignore block id comments and unknown block placeholders on input.
         if (ID_COMMENT_RE.test(trimmed) || PLACEHOLDER_COMMENT_RE.test(trimmed)) {
+          break;
+        }
+
+        // KB-2: <!-- columns --> … <!-- column --> … <!-- /columns -->.
+        if (COLUMNS_OPEN_RE.test(trimmed)) {
+          const groups: { width: number; nodes: RootContent[] }[] = [];
+          let loose: RootContent[] = [];
+          let j = i + 1;
+          for (; j < nodes.length; j += 1) {
+            const candidate = nodes[j]!;
+            const cTrim = candidate.type === "html" ? candidate.value.trim() : "";
+            if (COLUMNS_CLOSE_RE.test(cTrim)) break;
+            // Columns do not nest (a column never holds a columnList): an
+            // inner open marker is dropped, so this never recurses on itself.
+            if (COLUMNS_OPEN_RE.test(cTrim)) continue;
+            const column = COLUMN_RE.exec(cTrim);
+            if (column) {
+              const width = column[1] ? Number(column[1]) : 1;
+              groups.push({ width: Number.isFinite(width) && width > 0 ? width : 1, nodes: [] });
+              continue;
+            }
+            if (groups.length === 0) loose.push(candidate);
+            else groups[groups.length - 1]!.nodes.push(candidate);
+          }
+          i = j;
+          // Blocks before the first column marker are kept, ahead of the layout.
+          blocks.push(...mdastNodesToBlocks(loose, genId));
+          loose = [];
+          const columns = groups.map((g) => {
+            const children = mdastNodesToBlocks(g.nodes, genId);
+            return {
+              id: genId(),
+              type: "column",
+              props: { width: g.width },
+              // A column holds at least one block.
+              children: children.length > 0 ? children : [emptyParagraph(genId)],
+            };
+          });
+          if (columns.length >= 2) {
+            blocks.push({ id: genId(), type: "columnList", props: {}, children: columns });
+          } else {
+            // A layout needs two columns; one column is just its blocks.
+            for (const column of columns) blocks.push(...column.children);
+          }
+          break;
+        }
+        // A stray column marker outside a layout carries nothing.
+        if (COLUMN_RE.test(trimmed) || COLUMNS_CLOSE_RE.test(trimmed)) {
           break;
         }
 
@@ -1018,6 +1101,10 @@ function mdastNodesToBlocks(
       }
 
       case "paragraph": {
+        if (isTocParagraph(node)) {
+          blocks.push({ id: genId(), type: "tableOfContents", props: {}, children: [] });
+          break;
+        }
         const img = isStandaloneImageParagraph(node);
         if (img) {
           blocks.push({

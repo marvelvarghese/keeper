@@ -24,9 +24,11 @@
  * stands for (`tests/pages-worker/src/fixtures/schema-shape-v<N>.json`, from
  * `schemaShape`), so a shape change without a bump fails it.
  */
-export const BLOCKS_SCHEMA_VERSION = 3;
+export const BLOCKS_SCHEMA_VERSION = 4;
 
 // Version history: 1 — KB-1's schema. 2 — the `mention` inline type (KC-8).
+// 3 — the `database` block (KD-10). 4 — `columnList`, `column` (xl-multi-column)
+// and `tableOfContents` (KB-2).
 
 /** The language a new code block starts in, in both editors (BlockNote's default is "text"). */
 export const CODE_BLOCK_DEFAULT_LANGUAGE = "javascript";
@@ -87,6 +89,50 @@ export const DATABASE_BLOCK_CONFIG = {
 } as const;
 
 /**
+ * A live table of contents (KB-2): the page's headings, levels 1 to 3, as
+ * links. No props and no content: the headings are already blocks.
+ */
+export const TABLE_OF_CONTENTS_BLOCK_CONFIG = {
+  type: "tableOfContents",
+  propSchema: {},
+  content: "none",
+} as const;
+
+/**
+ * The layout blocks of `@blocknote/xl-multi-column` (KB-2): a `columnList`
+ * holds two or more `column`s, a `column` holds blocks (never another
+ * `columnList`) and has a `width` ratio. The app registers that package's
+ * own specs (with their renders, drop handling and resizing); the server,
+ * which must stay free of React, registers these configs, which are that
+ * package's (0.57.1). The parity test compares the two, ProseMirror content
+ * expressions included, so a package upgrade that changes them fails it.
+ */
+export const COLUMN_BLOCK_CONFIG = {
+  type: "column",
+  propSchema: {
+    width: { default: 1 },
+  },
+  content: "none",
+  layoutOnly: true,
+  placeable: "namedOnly",
+  children: { allow: "blocks", exclude: ["columnList"] },
+} as const;
+
+export const COLUMN_LIST_BLOCK_CONFIG = {
+  type: "columnList",
+  propSchema: {},
+  content: "none",
+  layoutOnly: true,
+  children: { allow: ["column"], min: 2 },
+} as const;
+
+/** The multi-column layout's block types (not Keeper's own: registered from xl-multi-column in the app). */
+export const MULTI_COLUMN_BLOCK_CONFIGS = {
+  column: COLUMN_BLOCK_CONFIG,
+  columnList: COLUMN_LIST_BLOCK_CONFIG,
+} as const;
+
+/**
  * Keeper's own block types, keyed by type. Each editor registers exactly
  * these on top of BlockNote's defaults (with its own render).
  */
@@ -94,6 +140,7 @@ export const KEEPER_CUSTOM_BLOCK_CONFIGS = {
   bookmark: BOOKMARK_BLOCK_CONFIG,
   callout: CALLOUT_BLOCK_CONFIG,
   database: DATABASE_BLOCK_CONFIG,
+  tableOfContents: TABLE_OF_CONTENTS_BLOCK_CONFIG,
 } as const;
 
 /** Keeper's own inline content types, keyed by type. */
@@ -118,6 +165,8 @@ export const KEEPER_BLOCK_TYPES = [
   "callout",
   "checkListItem",
   "codeBlock",
+  "column",
+  "columnList",
   "database",
   "divider",
   "file",
@@ -127,6 +176,7 @@ export const KEEPER_BLOCK_TYPES = [
   "paragraph",
   "quote",
   "table",
+  "tableOfContents",
   "toggleListItem",
   "video",
 ] as const;
@@ -248,7 +298,7 @@ export function keeperSchemaMismatches(schema: SchemaLike): string[] {
     for (const t of extra) problems.push(`${what} type "${t}" is in the schema but not declared in @saas/blocks`);
   }
 
-  for (const [type, declared] of Object.entries(KEEPER_CUSTOM_BLOCK_CONFIGS)) {
+  for (const [type, declared] of Object.entries({ ...KEEPER_CUSTOM_BLOCK_CONFIGS, ...MULTI_COLUMN_BLOCK_CONFIGS })) {
     const actual = schema.blockSchema[type];
     if (!actual) continue;
     if (actual.content !== declared.content) problems.push(`block "${type}" has content "${actual.content}", declared "${declared.content}"`);

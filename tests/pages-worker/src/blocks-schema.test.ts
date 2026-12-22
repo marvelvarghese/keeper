@@ -70,6 +70,15 @@ describe("one editor schema (KB-1)", () => {
     expect(names(app.editor.pmSchema.marks)).toEqual(names(server.editor.pmSchema.marks));
   });
 
+  it("both give every node the same content expression and group (the columns from xl-multi-column included)", async () => {
+    type Nodes = Record<string, { spec: { content?: string; group?: string } }>;
+    const server = (await getEditor()) as unknown as EditorLike;
+    const app = await serverEditorFor(await loadAppSchema());
+    const exprs = (nodes: Nodes) =>
+      Object.fromEntries(Object.keys(nodes).sort().map((n) => [n, [nodes[n]!.spec.content ?? "", nodes[n]!.spec.group ?? ""]]));
+    expect(exprs(app.editor.pmSchema.nodes as Nodes)).toEqual(exprs(server.editor.pmSchema.nodes as Nodes));
+  });
+
   it(`the shape is the one pinned for BLOCKS_SCHEMA_VERSION ${BLOCKS_SCHEMA_VERSION} (change the shape, bump the version)`, () => {
     const file = join(__dirname, "fixtures", `schema-shape-v${BLOCKS_SCHEMA_VERSION}.json`);
     const pinned = JSON.parse(readFileSync(file, "utf8")) as unknown;
@@ -165,6 +174,14 @@ describe("one editor schema (KB-1)", () => {
       { type: "callout", props: { emoji: "🚀", backgroundColor: "blue" }, content: "Callout" },
       { type: "bookmark", props: { url: "https://example.com", title: "Example", siteName: "Example" } },
       { type: "database", props: { databaseId: "pg_33333333333333333333333333333333", viewId: "view_44444444444444444444444444444444" } },
+      { type: "tableOfContents" },
+      {
+        type: "columnList",
+        children: [
+          { type: "column", props: { width: 1.5 }, children: [{ type: "heading", props: { level: 3 }, content: "Left" }] },
+          { type: "column", props: { width: 0.5 }, children: [{ type: "paragraph", content: "Right" }] },
+        ],
+      },
     ];
 
     const doc = new Y.Doc();
@@ -201,6 +218,47 @@ describe("one editor schema (KB-1)", () => {
     expect(bookmark.props).toMatchObject({ url: "https://example.com", title: "Example" });
     const code = out.find((b) => b.type === "codeBlock")!;
     expect(code.props.language).toBe("mermaid");
+    const columns = out.find((b) => b.type === "columnList")!;
+    expect(columns.children.map((c) => [c.type, (c as unknown as { props: { width: number } }).props.width])).toEqual([
+      ["column", 1.5],
+      ["column", 0.5],
+    ]);
+  });
+});
+
+// KB-2: a column layout projects as rows with no text, each column's blocks
+// nested under it, column by column (reading order).
+describe("columns and the table of contents in the projection (KB-2)", () => {
+  it("columnList and column are rows, their children nested in reading order", async () => {
+    const editor = await getEditor();
+    const doc = new Y.Doc();
+    editor.blocksToYXmlFragment(
+      [
+        { id: "toc", type: "tableOfContents" },
+        {
+          id: "cl",
+          type: "columnList",
+          children: [
+            { id: "c1", type: "column", children: [{ id: "a", type: "paragraph", content: "A1" }, { id: "b", type: "paragraph", content: "A2" }] },
+            { id: "c2", type: "column", children: [{ id: "c", type: "paragraph", content: "B1" }] },
+          ],
+        },
+        { id: "after", type: "paragraph", content: "After" },
+      ],
+      doc.getXmlFragment("document"),
+    );
+    const { projectBlocks } = await import("@pages-worker/doc/project");
+    const rows = projectBlocks(editor.yXmlFragmentToBlocks(doc.getXmlFragment("document")));
+    expect(rows.map((r) => [r.id, r.type, r.parentId, r.depth, r.text])).toEqual([
+      ["toc", "tableOfContents", null, 0, ""],
+      ["cl", "columnList", null, 0, ""],
+      ["c1", "column", "cl", 1, ""],
+      ["a", "paragraph", "c1", 2, "A1"],
+      ["b", "paragraph", "c1", 2, "A2"],
+      ["c2", "column", "cl", 1, ""],
+      ["c", "paragraph", "c2", 2, "B1"],
+      ["after", "paragraph", null, 0, "After"],
+    ]);
   });
 });
 

@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KB1 — one schema, columns and equations | KB-1 in review (one schema, parity test, schema-version guard) | KB-1: PR pending |
+| KB1 — one schema, columns and equations | KB-1 merged; KB-2 (columns, table of contents) first deploy in review | KB-1; KB-2: PR pending |
 | KB2 — synced blocks and embeds | | |
 | KB3 — buttons and reminders | | |
 
@@ -29,6 +29,34 @@ the code departed from `design.md`.
   (`wrangler deploy --dry-run`): 8143.18 KiB / 1737.24 KiB gzip before,
   8149.86 KiB / 1739.20 KiB gzip after.
 
+## KB-2 — as built
+
+- `columnList` and `column` are `@blocknote/xl-multi-column` 0.57.1's blocks
+  (licence `GPL-3.0 OR PROPRIETARY`, used under GPL-3.0 beside Keeper's
+  AGPL-3.0, design §2.1). The app registers that package's specs (renders,
+  side-by-side drop, resizing) and its `multiColumnDropCursor`; the server
+  registers the same configs from `packages/blocks/src/schema.ts`
+  (`COLUMN_BLOCK_CONFIG`, `COLUMN_LIST_BLOCK_CONFIG`) with stub frames,
+  because the package imports React and the seed bundle (KN-1) must stay
+  free of it. The parity test compares every ProseMirror node's content
+  expression and group between the two, so an upgrade that changes the
+  package's configs fails it.
+- `tableOfContents` (no props, no content) renders the page's headings 1 to 3
+  (`lib/table-of-contents.ts`, columns and toggles included, empty headings
+  skipped), indented 12px per level below the top level used, and follows
+  every change; a click scrolls to the heading.
+- `BLOCKS_SCHEMA_VERSION` 4 (`schema-shape-v4.json`); a page holding any of
+  the three needs 4 (`requiredSchemaVersion`). Projection: `columnList` and
+  `column` rows with empty text, each column's blocks nested under it, column
+  by column.
+- Markdown (get_page, append_blocks): `[toc]`, and a layout as
+  `<!-- columns -->`, `<!-- column -->` (or `<!-- column width=1.5 -->`) before
+  each column's blocks, `<!-- /columns -->`. One column reads as its blocks;
+  an empty column gets a paragraph; an inner open marker is dropped (columns
+  never nest), so the parser never recurses on a layout.
+- Shipped in two deploys: this one with "Two columns", "Three columns" and
+  "Table of contents" off (`COLUMNS_AND_CONTENTS_IN_SLASH_MENU`).
+
 ## Verified on stage
 
 - **KB-1 (2026-12-15).** A new page's `GET …/doc` answered `schemaVersion: 1`.
@@ -39,6 +67,13 @@ the code departed from `design.md`.
   page saved and survived a reload.
 
 ## Departures from the design
+
+- **KB-2: the server does not import `xl-multi-column`.** It declares the two
+  configs itself (see above); the app uses the package. Design §1 had
+  `withMultiColumn` on both sides.
+- **KB-2: the column layout's Markdown has a closing marker**
+  (`<!-- /columns -->`) and an opening one, so blocks after a layout are not
+  read into its last column.
 
 - **KB-1: the app sends its version in the save body, not a header.**
   `MergePageDocRequest.schemaVersion` instead of `x-keeper-schema`, so

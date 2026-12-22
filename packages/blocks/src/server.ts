@@ -8,7 +8,10 @@ import {
   BOOKMARK_BLOCK_CONFIG,
   CALLOUT_BLOCK_CONFIG,
   CODE_BLOCK_DEFAULT_LANGUAGE,
+  COLUMN_BLOCK_CONFIG,
+  COLUMN_LIST_BLOCK_CONFIG,
   DATABASE_BLOCK_CONFIG,
+  TABLE_OF_CONTENTS_BLOCK_CONFIG,
   MENTION_INLINE_CONFIG,
   PAGE_LINK_INLINE_CONFIG,
   assertKeeperSchema,
@@ -32,6 +35,21 @@ const databaseServerSpec = createBlockSpec(DATABASE_BLOCK_CONFIG, {
   render: stubRender,
 });
 
+const tableOfContentsServerSpec = createBlockSpec(TABLE_OF_CONTENTS_BLOCK_CONFIG, {
+  render: stubRender,
+});
+
+// A layout block draws only a frame (no `render`); never called here.
+const stubFrame = () => ({ dom: null as never, slot: null as never });
+
+const columnServerSpec = createBlockSpec(COLUMN_BLOCK_CONFIG, {
+  renderFrame: stubFrame,
+});
+
+const columnListServerSpec = createBlockSpec(COLUMN_LIST_BLOCK_CONFIG, {
+  renderFrame: stubFrame,
+});
+
 const pageLinkServerSpec = createInlineContentSpec(PAGE_LINK_INLINE_CONFIG, {
   render: stubRender,
 });
@@ -45,6 +63,7 @@ const customBlockSpecs = {
   callout: calloutServerSpec(),
   bookmark: bookmarkServerSpec(),
   database: databaseServerSpec(),
+  tableOfContents: tableOfContentsServerSpec(),
 } satisfies Record<KeeperCustomBlockType, unknown>;
 
 const customInlineSpecs = {
@@ -62,6 +81,10 @@ export const keeperServerSchema = assertKeeperSchema(
       // of the schema, and it is the same here.
       codeBlock: createCodeBlockSpec({ defaultLanguage: CODE_BLOCK_DEFAULT_LANGUAGE }),
       ...customBlockSpecs,
+      // KB-2: the app registers @blocknote/xl-multi-column's specs; the
+      // server the same configs without that package (it imports React).
+      column: columnServerSpec(),
+      columnList: columnListServerSpec(),
     },
     inlineContentSpecs: customInlineSpecs,
   }),

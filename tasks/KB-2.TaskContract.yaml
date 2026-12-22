@@ -13,6 +13,10 @@ spec:
     - default/keeper/web-console-next-tests
     - tasks/KB-2.TaskContract.yaml
     - pnpm-lock.yaml
+    - default/keeper/blocks-tests
+    - default/keeper/mcp-worker
+    - default/keeper/meetings-worker
+    - specs/epics/keeper-blocks/**
   doneWhen:
     - columnList, column and tableOfContents are registered in pages-worker's server editor schema via packages/blocks
     - the schema parity test passes and kp_blocks has rows for both columns with their children nested in reading order
