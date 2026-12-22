@@ -1103,6 +1103,74 @@ describe("@saas/mcp-worker", () => {
     });
   });
 
+  // KS-5: every tool that names a page, database or row answers "not found"
+  // for one outside the caller's access (pages-worker's one access function
+  // answers 404, and no tool reads around it). Tools that name no page are
+  // listed with why.
+  describe("tools on a page outside access (KS-5)", () => {
+    const HIDDEN = "pg_0000000000000000000000000000dead";
+    const NO_PAGE: Record<string, string> = {
+      whoami: "names no page",
+      search: "searches what the caller may open (pages-worker filters)",
+      list_pages: "covered below with a hidden parent",
+      list_meetings: "meetings-worker decides through the page's access",
+      list_meeting_templates: "names no page",
+      get_transcript: "names a meeting; meetings-worker answers 404 for one outside access",
+      enhance_meeting: "names a meeting; meetings-worker answers 404 for one outside access",
+      create_page: "covered below with a hidden parent",
+    };
+    const calls: Record<string, Record<string, unknown>> = {
+      list_pages: { parentId: HIDDEN },
+      get_page: { pageId: HIDDEN },
+      get_backlinks: { pageId: HIDDEN },
+      list_versions: { pageId: HIDDEN },
+      list_comments: { pageId: HIDDEN },
+      get_database: { databaseId: HIDDEN },
+      query_database: { databaseId: HIDDEN },
+      restore_version: { pageId: HIDDEN, versionId: "ver_00000000000000000000000000000001" },
+      add_comment: { pageId: HIDDEN, blockId: "b1", body: "x" },
+      resolve_comment: { pageId: HIDDEN, threadId: "cmt_00000000000000000000000000000001" },
+      create_row: { databaseId: HIDDEN, title: "x" },
+      update_row: { rowId: HIDDEN, values: { Status: "Done" } },
+      add_property: { databaseId: HIDDEN, name: "X", type: "text" },
+      create_page: { title: "x", parentId: HIDDEN },
+      append_blocks: { pageId: HIDDEN, markdown: "x" },
+      update_block: { pageId: HIDDEN, blockId: "b1", markdown: "x" },
+      delete_block: { pageId: HIDDEN, blockId: "b1" },
+      move_page: { pageId: HIDDEN, parentId: SAMPLE_PAGE.id },
+      trash_page: { pageId: HIDDEN },
+    };
+    it("every tool is either called here on a hidden page or named with why it names none", () => {
+      for (const name of ALL_TOOL_NAMES) {
+        expect([name, name in calls || name in NO_PAGE]).toEqual([name, true]);
+      }
+    });
+    it("each answers not found, and writes nothing", async () => {
+      const { env, pagesCalls } = createTestEnv({
+        onPagesRequest: (call) =>
+          call.url.includes(HIDDEN) || JSON.stringify(call.body ?? null).includes(HIDDEN)
+            ? new Response(JSON.stringify({ error: { code: "not_found", message: "Not found" } }), { status: 404, headers: { "content-type": "application/json" } })
+            : null,
+      });
+      const names = (c: { url: string; body?: unknown }) => c.url.includes(HIDDEN) || JSON.stringify(c.body ?? null).includes(HIDDEN);
+      let i = 0;
+      for (const [name, args] of Object.entries(calls)) {
+        const before = pagesCalls.length;
+        const res = await mcpRpc(env, "kpa_write_valid_token", "tools/call", { name, arguments: { ...args, idempotencyKey: `hidden-${i++}` } });
+        const result = res.json.result as { isError?: boolean; content?: Array<{ text: string }> } | undefined;
+        const text = (result?.content ?? []).map((c) => c.text).join("\n");
+        // (review) The tool asked pages-worker about the hidden page, was refused, and said so.
+        expect([name, pagesCalls.slice(before).some(names)]).toEqual([name, true]);
+        expect([name, res.json.error ?? null, result?.isError === true]).toEqual([name, null, true]);
+        expect([name, /not found/i.test(text)]).toEqual([name, true]);
+        // Nothing was written after the refusal.
+        const after = pagesCalls.slice(before);
+        const firstRefused = after.findIndex(names);
+        expect([name, after.slice(firstRefused + 1).filter((c) => c.method !== "GET" && !c.url.includes("/internal/")).length]).toEqual([name, 0]);
+      }
+    });
+  });
+
   describe("actor header forwarding & read tools", () => {
     it("resolves token via internal endpoint and forwards actor + agent-connection headers", async () => {
       const { env, pagesCalls } = createTestEnv();
