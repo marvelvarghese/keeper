@@ -469,16 +469,20 @@ export async function handleCreateProperty(ctx: RouteContext, databaseId: Uuid):
  * KA-3: after a property goes, its own dependency rows go, and the rollups
  * and formulas that read it are recomputed (they now answer an error).
  */
+async function readersStaleStatements(executor: SqlExecutor, orgId: string, ids: string[]): Promise<SqlStatement[]> {
+  const readers = await executor.execute<Record<string, unknown>>(
+    `SELECT DISTINCT d.property_id, p.database_id FROM kp_formula_deps d JOIN kp_db_properties p ON p.id = d.property_id AND p.org_id = d.org_id
+     WHERE d.org_id = $1 AND d.depends_on IN (SELECT value FROM json_each($2))`,
+    [orgId, JSON.stringify(ids)],
+  );
+  return readers.rows.flatMap((r) => staleDatabaseStatements(orgId, String(r.database_id), [String(r.property_id)]));
+}
+
 async function afterPropertyDeleted(executor: SqlExecutor, orgId: string, ids: string[]): Promise<void> {
   try {
-    const readers = await executor.execute<Record<string, unknown>>(
-      `SELECT DISTINCT d.property_id, p.database_id FROM kp_formula_deps d JOIN kp_db_properties p ON p.id = d.property_id
-       WHERE d.org_id = $1 AND d.depends_on IN (SELECT value FROM json_each($2))`,
-      [orgId, JSON.stringify(ids)],
-    );
     await executeBatch(executor, [
       { text: `DELETE FROM kp_formula_deps WHERE org_id = $1 AND property_id IN (SELECT value FROM json_each($2))`, params: [orgId, JSON.stringify(ids)] },
-      ...readers.rows.flatMap((r) => staleDatabaseStatements(orgId, String(r.database_id), [String(r.property_id)])),
+      ...(await readersStaleStatements(executor, orgId, ids)),
     ]);
   } catch {
     // Best effort: a reader left as it was recomputes at its next change.
@@ -570,6 +574,10 @@ export async function handleUpdateProperty(ctx: RouteContext, databaseId: Uuid, 
     const updated = await dbs.updateProperty(ctx.orgId, databaseId, current.id, change, new Date());
     if (!updated.ok) return updated.error.kind === "conflict" ? nameTaken(ctx.requestId) : unavailable(ctx.requestId);
     const followUp: SqlStatement[] = [];
+    if (change.config) {
+      // KA-3 review: what reads this property is computed again (its type, options or volatility may have changed).
+      followUp.push(...(await readersStaleStatements(executor, ctx.orgId, [current.id])));
+    }
     if (computedChange) {
       followUp.push(...depsStatements(ctx.orgId, current.id, computedChange.deps));
       if (updated.value.config.volatile) {
@@ -854,7 +862,15 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
     // A link change is computed right after it instead, since the links are
     // read from the table.
     const overlay: Overlay = new Map([[rowId, new Map(writes.map((w) => [w.property.id, w.value]))]]);
-    const computed = read.links.length === 0 ? await recomputeStatements(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }], { overlay }) : [];
+    // KA-3 review: only this row in the write's batch; the rows that read it follow right after.
+    let computed: SqlStatement[] = [];
+    if (read.links.length === 0) {
+      try {
+        computed = await recomputeStatements(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }], { overlay, fanout: false });
+      } catch {
+        computed = [];
+      }
+    }
     const now = new Date().toISOString();
     try {
       await executeBatch(executor, [
@@ -869,7 +885,7 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
     } catch {
       return unavailable(ctx.requestId);
     }
-    if (read.links.length > 0) await recomputeAfter(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }, ...touched]);
+    await recomputeAfter(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }, ...touched]);
     const values = await dbs.readValues(ctx.orgId, [rowId]);
     const out = values.ok ? publicValues(values.value.get(rowId)) : {};
     const filled: { rowId: string; values: typeof out; relations?: Record<string, { total: number; hidden: number }> } = { rowId, values: out };

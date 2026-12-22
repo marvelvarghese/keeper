@@ -40,6 +40,12 @@ export const FANOUT_MAX = 200;
 export const STALE_PER_QUERY = 500;
 /** Links read per row for a rollup or a formula over a relation. */
 const LINKS_READ = 1000;
+/** Links read in one request, across every rollup: past it, rows are marked stale. */
+const LINKS_BUDGET = 50_000;
+/** A list result keeps at most this many items. */
+const LIST_STORED = 200;
+/** A statement's JSON parameter stays under this many characters (D1 takes 2 MB a value). */
+const CHUNK_CHARS = 400_000;
 
 let evaluationCounter = 0;
 /** How many times a formula was evaluated in this isolate: tests read it to prove a query evaluates nothing. */
@@ -101,8 +107,10 @@ export function formulaTypeOf(p: Pick<DbProperty, "type" | "config">): FType {
 
 /** The schema a formula on this database is checked against: its properties, and the title as "Name" unless a property has that name. */
 export function schemaOf(databaseId: string, properties: readonly DbProperty[], excluding?: string): Schema {
+  // KA-3 review: a relation is not readable in a formula (design §1.5: a rollup
+  // walks a relation, with the target database's access checked when it is made).
   const props = properties
-    .filter((p) => p.id !== excluding)
+    .filter((p) => p.id !== excluding && p.type !== "relation")
     .map((p) => ({ id: p.id, name: p.name, type: formulaTypeOf(p), ...(p.type === "formula" && p.config.volatile ? { volatile: true } : {}) }));
   if (!props.some((p) => p.name.toLowerCase() === "name")) props.push({ id: titleKey(databaseId), name: "Name", type: T.text });
   return { properties: props };
@@ -156,6 +164,8 @@ interface LoadedRow {
   trashed: boolean;
   /** property id → stored JSON value. */
   stored: Map<string, PropertyValue>;
+  /** Computed properties whose stored value is waiting to be recomputed. */
+  stale: Set<string>;
 }
 
 /** Values being written in this request, by row: what the stored ones become (null clears). */
@@ -181,15 +191,17 @@ async function loadRows(executor: SqlExecutor, orgId: string, ids: readonly stri
         updatedAt: String(r.updated_at),
         trashed: r.trashed_at != null,
         stored: new Map(),
+        stale: new Set(),
       });
     }
     const values = await executor.execute<Record<string, unknown>>(
-      `SELECT page_id, property_id, value FROM kp_row_values WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))`,
+      `SELECT page_id, property_id, value, stale FROM kp_row_values WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))`,
       [orgId, slice],
     );
     for (const v of values.rows) {
       const row = out.get(String(v.page_id));
       if (!row) continue;
+      if (Number(v.stale) === 1) row.stale.add(String(v.property_id));
       try {
         row.stored.set(String(v.property_id), JSON.parse(String(v.value)) as PropertyValue);
       } catch {
@@ -201,6 +213,7 @@ async function loadRows(executor: SqlExecutor, orgId: string, ids: readonly stri
     const row = out.get(rowId);
     if (!row) continue;
     for (const [prop, value] of writes) {
+      row.stale.delete(prop);
       if (value === null) row.stored.delete(prop);
       else row.stored.set(prop, value);
     }
@@ -323,7 +336,7 @@ export function encode(v: Value, t: FormulaResultType): Encoded | null {
       };
     case "list": {
       if (v.t !== "list") return null;
-      const items = v.items.map((x) => format(x).slice(0, 200));
+      const items = v.items.slice(0, LIST_STORED).map((x) => format(x).slice(0, 200));
       return { value: JSON.stringify(items), sortText: items[0] ?? null, sortNum: items.length };
     }
     default: {
@@ -448,7 +461,9 @@ export interface Group {
 class Engine {
   private readonly props = new Map<string, DbProperty[]>();
   private readonly compiled = new Map<string, TypedFormula | { error: FormulaErrorCode }>();
-  private readonly done = new Set<string>();
+  /** How many times each row was computed in this request: a diamond recomputes a row once more, never more. */
+  private readonly done = new Map<string, number>();
+  private linksLoaded = 0;
   readonly statements: SqlStatement[] = [];
   private budget: number;
   /** The values written in this request, the computed ones included, so later hops read them. */
@@ -496,6 +511,7 @@ class Engine {
     if (!r) return out;
     const firsts = await relations.firstLinks(this.executor, this.orgId, r.relation, r.side, rowIds, LINKS_READ);
     const others = [...new Set([...firsts.values()].flat())];
+    this.linksLoaded += others.length;
     const rows = await loadRows(this.executor, this.orgId, others, this.overlay);
     for (const [rowId, ids] of firsts) {
       out.set(
@@ -511,16 +527,17 @@ class Engine {
 
   /** Computes these rows of one database, adds their statements, and answers who reads them next. */
   async computeGroup(group: Group): Promise<Group[]> {
-    const fresh = [...new Set(group.rowIds)].filter((id) => !this.done.has(id));
+    const fresh = [...new Set(group.rowIds)].filter((id) => (this.done.get(id) ?? 0) < 2);
     if (fresh.length === 0) return [];
-    const now = fresh.slice(0, Math.max(0, this.budget));
+    const room = this.linksLoaded > LINKS_BUDGET ? 0 : Math.max(0, this.budget);
+    const now = fresh.slice(0, room);
     const later = fresh.slice(now.length);
     this.budget -= now.length;
     const all = await this.properties(group.databaseId);
     const order = computeOrder(all);
     if (later.length > 0) this.statements.push(...staleStatements(this.orgId, group.databaseId, later, order));
     if (now.length === 0) return [];
-    for (const id of now) this.done.add(id);
+    for (const id of now) this.done.set(id, (this.done.get(id) ?? 0) + 1);
 
     if (order.length > 0) {
       const rows = await loadRows(this.executor, this.orgId, now, this.overlay);
@@ -535,25 +552,40 @@ class Engine {
 
       // Rollup targets: each related row's value of the target property.
       const targetValues = new Map<string, Map<string, Value>>(); // rollup id → related row id → value
+      const targetStale = new Map<string, Set<string>>(); // rollup id → related rows whose value waits
+      const targetMissing = new Set<string>(); // rollups whose relation or target is gone
       for (const p of order) {
         if (p.type !== "rollup") continue;
         const relId = parsePropertyPublicId(p.config.relationPropertyId ?? "");
         const rel = all.find((x) => x.id === relId);
         const r = rel ? relationOf(rel) : null;
-        if (!rel || !r) continue;
+        if (!rel || !r) {
+          if (p.type === "rollup") targetMissing.add(p.id);
+          continue;
+        }
         const linked = [...new Set([...(linkMaps.get(rel.id)?.values() ?? [])].flat().map((l) => l.id))];
         const targetDb = otherDatabase(r);
         const targetProps = await this.properties(targetDb);
         const targetRows = await loadRows(this.executor, this.orgId, linked, this.overlay);
         const tp = p.config.targetPropertyId === "title" ? null : targetProps.find((x) => x.id === parsePropertyPublicId(p.config.targetPropertyId ?? ""));
+        if (!tp && p.config.targetPropertyId !== "title") {
+          targetMissing.add(p.id);
+          continue;
+        }
+        // KA-3 review: rows restricted on their own page never show their values in a list rollup.
+        const hiddenRows = p.config.fn === "show_original" || p.config.fn === "show_unique" ? await restricted(this.executor, this.orgId, linked) : new Set<string>();
         const values = new Map<string, Value>();
+        const stale = new Set<string>();
         for (const [id, row] of targetRows) {
+          if (hiddenRows.has(id)) continue;
           values.set(id, tp ? toValue(tp, row) : { t: "text", v: clip(row.title) });
+          if (tp && row.stale.has(tp.id)) stale.add(id);
         }
         targetValues.set(p.id, values);
+        targetStale.set(p.id, stale);
       }
 
-      const upserts: Array<[string, string, string, string | null, number | null, string | null]> = [];
+      const upserts: Upsert[] = [];
       const clears: string[] = [];
       for (const id of now) {
         const row = rows.get(id);
@@ -563,29 +595,39 @@ class Engine {
           if (DERIVED.has(p.type)) continue;
           values[p.id] = toValue(p, row, linkMaps.get(p.id));
         }
+        const staleHere = new Set<string>();
         for (const p of order) {
           let value: Value = { t: "empty" };
           let error: string | null = null;
-          if (p.type === "rollup") {
+          if (p.type === "rollup" && targetMissing.has(p.id)) {
+            error = "unknown_property";
+          } else if (p.type === "rollup") {
             const relId = parsePropertyPublicId(p.config.relationPropertyId ?? "") ?? "";
-            const linked = linkMaps.get(relId)?.get(id) ?? [];
             const tv = targetValues.get(p.id);
-            value = rollupValue(p.config.fn ?? "count", linked.map((l) => tv?.get(l.id) ?? { t: "empty" }));
+            const linked = (linkMaps.get(relId)?.get(id) ?? []).filter((l) => tv?.has(l.id) ?? false);
+            value = rollupValue(p.config.fn ?? "count", linked.map((l) => tv!.get(l.id)!));
+            if (linked.some((l) => targetStale.get(p.id)?.has(l.id))) staleHere.add(p.id);
           } else {
             const f = this.formula(group.databaseId, p, all);
             if ("error" in f) {
               error = f.error;
+            } else if (f.resultType !== p.config.resultType || f.volatile !== (p.config.volatile === true)) {
+              // An input changed type (or became volatile) since this formula was saved.
+              error = "type_mismatch";
             } else {
               evaluationCounter += 1;
               const e = evaluate(f, values, { now: this.now });
               value = e.value;
               error = e.error;
+              if ((f.dependsOn ?? []).some((d) => row.stale.has(d) || staleHere.has(d))) staleHere.add(p.id);
             }
           }
           values[p.id] = value;
           const enc = encode(value, p.config.resultType ?? "text");
-          if (enc === null && error === null) clears.push(`${id}:${p.id}`);
-          else upserts.push([id, p.id, enc?.value ?? "null", enc?.sortText ?? null, enc?.sortNum ?? null, error]);
+          const waiting = staleHere.has(p.id) ? 1 : 0;
+          if (!waiting) row.stale.delete(p.id);
+          if (enc === null && error === null && !waiting) clears.push(`${id}:${p.id}`);
+          else upserts.push([id, p.id, enc?.value ?? "null", enc?.sortText ?? null, enc?.sortNum ?? null, error, waiting]);
           this.remember(id, p.id, enc ? (JSON.parse(enc.value) as PropertyValue) : null);
         }
       }
@@ -621,13 +663,20 @@ class Engine {
   }
 }
 
-function writeStatements(
-  orgId: string,
-  databaseId: string,
-  rowIds: string[],
-  upserts: Array<[string, string, string, string | null, number | null, string | null]>,
-  clears: string[],
-): SqlStatement[] {
+/** row, property, value JSON, sort_text, sort_num, error, stale. */
+type Upsert = [string, string, string, string | null, number | null, string | null, number];
+
+/** Restricted rows among these (a restriction on the row's own page). */
+async function restricted(executor: SqlExecutor, orgId: string, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await executor.execute<Record<string, unknown>>(
+    `SELECT page_id FROM kp_page_restrictions WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))`,
+    [orgId, JSON.stringify([...new Set(ids)])],
+  );
+  return new Set(rows.rows.map((r) => String(r.page_id)));
+}
+
+function writeStatements(orgId: string, databaseId: string, rowIds: string[], upserts: Upsert[], clears: string[]): SqlStatement[] {
   const out: SqlStatement[] = [];
   if (clears.length > 0) {
     out.push({
@@ -636,16 +685,31 @@ function writeStatements(
       params: [orgId, JSON.stringify(rowIds), JSON.stringify(clears)],
     });
   }
-  if (upserts.length > 0) {
+  // KA-3 review: chunked, so no one parameter nears D1's limit on a value.
+  const chunks: Upsert[][] = [];
+  let chunk: Upsert[] = [];
+  let size = 0;
+  for (const u of upserts) {
+    const n = JSON.stringify(u).length;
+    if (chunk.length > 0 && size + n > CHUNK_CHARS) {
+      chunks.push(chunk);
+      chunk = [];
+      size = 0;
+    }
+    chunk.push(u);
+    size += n;
+  }
+  if (chunk.length > 0) chunks.push(chunk);
+  for (const c of chunks) {
     out.push({
       text: `INSERT INTO kp_row_values (org_id, database_id, page_id, property_id, value, sort_text, sort_num, computed, stale, error)
              SELECT $1, $2, json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]'), json_extract(j.value, '$[2]'),
-                    json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'), 1, 0, json_extract(j.value, '$[5]')
+                    json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'), 1, json_extract(j.value, '$[6]'), json_extract(j.value, '$[5]')
              FROM json_each($3) j WHERE true
              ON CONFLICT (page_id, property_id) DO UPDATE SET
                value = excluded.value, sort_text = excluded.sort_text, sort_num = excluded.sort_num,
-               computed = 1, stale = 0, error = excluded.error`,
-      params: [orgId, databaseId, JSON.stringify(upserts)],
+               computed = 1, stale = excluded.stale, error = excluded.error`,
+      params: [orgId, databaseId, JSON.stringify(c)],
     });
   }
   return out;
@@ -687,12 +751,13 @@ export async function recomputeStatements(
   executor: SqlExecutor,
   orgId: string,
   groups: Group[],
-  opts: { overlay?: Overlay; budget?: number; now?: number } = {},
+  opts: { overlay?: Overlay; budget?: number; now?: number; fanout?: boolean } = {},
 ): Promise<SqlStatement[]> {
   const engine = new Engine(executor, orgId, opts.overlay, opts.budget ?? FANOUT_MAX, opts.now ?? Date.now());
   let queue = groups.filter((g) => g.rowIds.length > 0);
   // Three hops: a change, the rollups that read it, and the rollups that read those.
-  for (let hop = 0; hop < 4 && queue.length > 0; hop++) {
+  const hops = opts.fanout === false ? 1 : 4;
+  for (let hop = 0; hop < hops && queue.length > 0; hop++) {
     const next: Group[] = [];
     for (const g of queue) next.push(...(await engine.computeGroup(g)));
     queue = next;
@@ -703,7 +768,8 @@ export async function recomputeStatements(
 /** Up to STALE_PER_QUERY stale rows of a database, recomputed before a query reads it. Best effort. */
 export async function clearStale(executor: SqlExecutor, orgId: string, databaseId: string): Promise<number> {
   const rows = await executor.execute<Record<string, unknown>>(
-    `SELECT DISTINCT page_id FROM kp_row_values WHERE database_id = $2 AND stale = 1 AND org_id = $1 LIMIT ${STALE_PER_QUERY}`,
+    `SELECT DISTINCT page_id FROM kp_row_values WHERE database_id = $2 AND stale = 1 AND org_id = $1
+     AND EXISTS (SELECT 1 FROM kp_pages p WHERE p.id = kp_row_values.page_id) LIMIT ${STALE_PER_QUERY}`,
     [orgId, databaseId],
   );
   const ids = rows.rows.map((r) => String(r.page_id));

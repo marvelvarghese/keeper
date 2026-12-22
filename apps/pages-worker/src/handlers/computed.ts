@@ -136,7 +136,8 @@ export async function findCycle(executor: SqlExecutor, orgId: string, propertyId
   let frontier = [...new Set(deps.map((d) => d.dependsOn))];
   for (const f of frontier) parent.set(f, propertyId);
   let found = frontier.includes(propertyId);
-  for (let round = 0; round < 32 && !found && frontier.length > 0 && parent.size < 2000; round++) {
+  let round = 0;
+  for (; round < 256 && !found && frontier.length > 0 && parent.size < 20_000; round++) {
     const rows = await executor.execute<Record<string, unknown>>(
       `SELECT property_id, depends_on FROM kp_formula_deps WHERE org_id = $1 AND property_id IN (SELECT value FROM json_each($2))`,
       [orgId, JSON.stringify(frontier)],
@@ -157,6 +158,8 @@ export async function findCycle(executor: SqlExecutor, orgId: string, propertyId
     }
     frontier = next;
   }
+  // KA-3 review: a chain too long to follow to its end is refused, not assumed clear.
+  if (!found && frontier.length > 0) return [name, "…a chain too long to check…", name];
   if (!found) return null;
   // Walk back from the end to the property itself.
   const path: string[] = [];

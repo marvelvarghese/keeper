@@ -243,3 +243,73 @@ describe("rollups", () => {
     expect(OWNER).toBeTruthy();
   });
 });
+
+// Regressions from the independent review of KA-3 (PR #146).
+describe("review fixes", () => {
+  test("a formula cannot read a relation", async () => {
+    const { tasks, rev } = await setup();
+    const res = await addProperty(tasks.id, { name: "F", type: "formula", config: { source: `prop("${rev.name}")` } });
+    expect(res.status).toBe(422);
+    expect(res.body.error!.code).toBe("formula_invalid");
+  });
+
+  test("a list rollup leaves out rows restricted on their own page", async () => {
+    const { projects, tasks, fwd } = await setup();
+    const names = await prop(projects.id, { name: "Names", type: "rollup", config: { relationPropertyId: fwd.id, targetPropertyId: "title", fn: "show_original" } });
+    const open = await addRow(tasks.id, "Open");
+    const secret = await addRow(tasks.id, "Secret");
+    const p = await addRow(projects.id, "P", { [fwd.id]: [open, secret] });
+    expect((await query(projects.id))[0]!.values[names.id]).toEqual(["Open", "Secret"]);
+    const id = (world.database.db.prepare(`SELECT id, org_id FROM kp_pages WHERE title = 'Secret'`).get() as { id: string; org_id: string });
+    world.database.db.prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, ?, ?, '2026-12-22')`).run(id.id, id.org_id, OWNER.subjectId);
+    await world.call("PATCH", `/pages/${p}`, { body: { title: "P2" } });
+    const row = (await query(projects.id))[0]!;
+    expect(row.values[names.id]).toEqual(["Open"]);
+  });
+
+  test("a diamond is computed with the new values on both paths", async () => {
+    // Z (projects) sums X (task points) directly and through Y (a task formula).
+    const { projects, tasks, fwd } = await setup();
+    const points = await prop(tasks.id, { name: "Points", type: "number" });
+    const y = await prop(tasks.id, { name: "Y", type: "formula", config: { source: 'prop("Points") * 10' } });
+    const direct = await prop(projects.id, { name: "Direct", type: "rollup", config: { relationPropertyId: fwd.id, targetPropertyId: points.id, fn: "sum" } });
+    const through = await prop(projects.id, { name: "Through", type: "rollup", config: { relationPropertyId: fwd.id, targetPropertyId: y.id, fn: "sum" } });
+    const t = await addRow(tasks.id, "T", { [points.id]: 1 });
+    await addRow(projects.id, "P", { [fwd.id]: [t] });
+    await query(tasks.id);
+    await world.call("PATCH", `/pages/${t}/values`, { body: { [points.id]: 2 } });
+    expect(world.database.count("kp_row_values", "stale = 1")).toBe(0);
+    const row = (await query(projects.id))[0]!;
+    expect([row.values[direct.id], row.values[through.id]]).toEqual([2, 20]);
+  });
+
+  test("a rollup reading a value that waits stays waiting, and a changed input type is an error, not a wrong value", async () => {
+    const { projects, tasks, fwd } = await setup();
+    const points = await prop(tasks.id, { name: "Points", type: "number" });
+    const t = await addRow(tasks.id, "T", { [points.id]: 1 });
+    await addRow(projects.id, "P", { [fwd.id]: [t] });
+    // A new task formula is stale everywhere; a rollup over it must not store a fresh 0.
+    const y = await prop(tasks.id, { name: "Y", type: "formula", config: { source: 'prop("Points") + 1' } });
+    const sum = await prop(projects.id, { name: "S", type: "rollup", config: { relationPropertyId: fwd.id, targetPropertyId: y.id, fn: "sum" } });
+    const first = (await query(projects.id))[0]!;
+    expect(first.stale ?? []).toContain(sum.id);
+    await query(tasks.id);
+    await world.call("PATCH", `/pages/${t}/values`, { body: { [points.id]: 4 } });
+    expect((await query(projects.id))[0]!.values[sum.id]).toBe(5);
+    // Y becomes text: a formula reading it as a number now answers an error.
+    const z = await prop(tasks.id, { name: "Z", type: "formula", config: { source: 'prop("Y") * 2' } });
+    await world.call("PATCH", `/databases/${tasks.id}/properties/${y.id}`, { body: { config: { source: 'format(prop("Points"))' } } });
+    const row = (await query(tasks.id))[0]!;
+    expect(row.values[z.id]).toBeUndefined();
+    expect(row.errors![z.id]).toBe("type_mismatch");
+  });
+
+  test("a purged row leaves no values behind, stale or not", async () => {
+    const { tasks } = await setup();
+    const t = await addRow(tasks.id, "T");
+    await prop(tasks.id, { name: "L", type: "formula", config: { source: 'length(prop("Name"))' } });
+    await world.call("DELETE", `/pages/${t}`);
+    await world.call("DELETE", `/pages/${t}?permanent=1`);
+    expect(world.database.count("kp_row_values")).toBe(0);
+  });
+});

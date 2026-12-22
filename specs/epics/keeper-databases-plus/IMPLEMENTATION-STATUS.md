@@ -118,6 +118,21 @@ the code departed from `design.md`.
   `unknown_property`.
 - Events `database.property.created`, `.updated` and `.deleted` for every
   property change.
+- An independent review (PR #146) found one blocker, fixed: a formula could
+  read a relation (`prop("Rel")`) and so store the titles of rows its author
+  cannot read. A formula no longer sees relations (design §1.5: a rollup
+  walks a relation, and making one needs read on its database); list
+  rollups (`show_original`, `show_unique`) leave out rows restricted on
+  their own page. Should-fixes, fixed with tests: only the written row is
+  computed in the write's batch and the rows that read it follow right after
+  (so a big fan-out cannot fail the write); writes are chunked under D1's
+  value limit, lists keep 200 items and a request reads at most 50,000
+  links; a diamond computes a row twice so both paths see the new value; a
+  rollup over a value still waiting stays waiting instead of storing a
+  fresh wrong one; a formula whose input changed type answers
+  `type_mismatch`; any config change marks its readers stale; a rollup over
+  a deleted relation or target answers `unknown_property`; a purge deletes
+  the row's values; a dependency chain too long to follow is refused.
 
 ## Departures from the design
 
@@ -139,11 +154,16 @@ the code departed from `design.md`.
   changes.
 - **KA-3: the formula AST is not stored**: the source is compiled again when
   values are computed (cheap, and a stored AST could not drift from it).
-- **KA-3: a link change, a new row, a title change and trash or restore are
-  computed in a second batch right after the change** rather than in its
-  batch, since the computation reads the links and pages written; if that
-  batch fails the rows are marked stale for the next query. A value write
-  is computed in its own batch, as designed.
+- **KA-3: only a value write's own row is computed in its batch**; the rows
+  that read it, and everything after a link change, a new row, a title
+  change or trash/restore, are computed in a second batch right after, in
+  the same request. If that batch fails the rows are marked stale for the
+  next query.
+- **KA-3, accepted from the review:** a rollup's aggregate includes rows the
+  viewer cannot open (risk KA-F); two concurrent writes feeding one rollup
+  can leave it one change behind until its next input changes; the cycle
+  check can race with a second concurrent property change; renaming a
+  property to or from "Name" changes what `prop("Name")` reads.
 - **KA-3: the title is the property "Name"** in formulas (unless a property
   is named Name), and its dependency key is `title:<database>`.
 - **KA-3: on the server a person reads as their id** (`name()` gives the
