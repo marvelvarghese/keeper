@@ -155,7 +155,7 @@ export const SYNCED_BLOCKS_IN_SLASH_MENU = true;
  * KB-5: embeds ship to both schemas first, with "Embed" in the slash menu and
  * on a pasted link off; the deploy after turns them on.
  */
-export const EMBEDS_IN_SLASH_MENU = false;
+export const EMBEDS_IN_SLASH_MENU = true;
 
 /** KB-6: buttons ship to both schemas first, with "Button" off; the deploy after turns it on. */
 export const BUTTONS_IN_SLASH_MENU = false;

@@ -224,6 +224,7 @@ the code departed from `design.md`.
 - Shipped in two deploys: this one with "Embed" in the slash menu and on a
   pasted link off (`EMBEDS_IN_SLASH_MENU`).
 
+- **Second deploy:** "Embed" in the slash menu and on a pasted link turned on once #147 was live on stage and prod.
 ## KB-6 — as built
 
 - `button` (props `label` (default "Button"), `actions`: JSON text, content
