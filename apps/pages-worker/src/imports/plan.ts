@@ -19,7 +19,7 @@ import {
 } from "@saas/contracts/imports";
 import { normalizeEntryPath, ZipError, type ZipEntry } from "./zip.js";
 
-export type ItemKind = "page" | "folder" | "database" | "row" | "image" | "skip";
+export type ItemKind = "page" | "folder" | "database" | "row" | "image" | "file" | "skip";
 
 export interface PlannedItem {
   /** A page or file's path in the zip; a folder's ends with "/". */
