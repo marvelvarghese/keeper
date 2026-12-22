@@ -211,6 +211,22 @@ back notifies after the day's window.
   after the answer (`waitUntil`), so a failed lookup or send never fails the
   write. Links read the workspace's slug from membership-worker as the actor.
 
+## KC-13 — as built (asked for on 2026-12-22)
+
+- History no longer keeps a version at most every ten minutes. Every save
+  counts: while a person types, each save (every second or two, from the
+  room or the HTTP fallback) moves their newest autosave checkpoint forward
+  to the new state and time. After 30 seconds without a save from them
+  (`PAGE_VERSION_PAUSE_MS`), the next save starts a new checkpoint. So the
+  history holds one checkpoint per stretch of writing, at its last save.
+  Someone else's write in between starts a new one.
+- Cmd-S (Ctrl-S) in the editor sends the whole document with
+  `checkpoint: true`; the merge writes a `manual` checkpoint unless the
+  newest version already holds that state. The history panel marks it
+  "Saved".
+- Agents, Enhance and restores still write their versions as before.
+  Retention stays at 100 versions a page.
+
 ## Departures from the design
 
 - **KC-1: pending updates are storage keys, not a SQL table.** Each is a

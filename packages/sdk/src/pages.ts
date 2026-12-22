@@ -141,6 +141,8 @@ export interface SaveDocInput {
    * from a version lower than the document's fails with `SchemaTooNewError`.
    */
   schemaVersion?: number;
+  /** KC-13: a save the person asked for (Cmd-S): a history checkpoint of its own. */
+  checkpoint?: boolean;
 }
 
 /** What {@link PagesClient.saveDoc} returns. */
@@ -586,6 +588,7 @@ export class PagesClient {
     const body: MergePageDocRequest = { update: bytesToBase64(input.update) };
     if (input.stateVector !== undefined) body.stateVector = bytesToBase64(input.stateVector);
     if (input.schemaVersion !== undefined) body.schemaVersion = input.schemaVersion;
+    if (input.checkpoint) body.checkpoint = true;
     const raw = await this.saveDocRaw(orgId, pageId, body, opts);
     return { seq: raw.seq, update: base64ToBytes(raw.update) };
   }

@@ -97,7 +97,7 @@ export function HistoryPanel({
         {list.isPending ? <p className="px-2 py-2 text-faint">Loading…</p> : null}
         {list.isError ? <p className="px-2 py-2 text-faint">Couldn&apos;t load the history.</p> : null}
         {list.isSuccess && versions.length === 0 ? (
-          <p className="px-2 py-2 text-faint">No earlier versions yet. One is kept every ten minutes while you write.</p>
+          <p className="px-2 py-2 text-faint">No earlier versions yet. Each stretch of writing is kept when you pause, and Cmd-S keeps one now.</p>
         ) : null}
         {days.map((day) => (
           <section key={day.label} aria-label={day.label} className="mt-2">

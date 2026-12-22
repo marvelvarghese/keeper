@@ -5,6 +5,7 @@ import "./editor.css";
 
 import * as React from "react";
 import * as Y from "yjs";
+import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { Awareness } from "y-protocols/awareness";
 import { useTheme } from "next-themes";
 import { Bookmark, FileText, GitFork, MessageSquareQuote, Table2, Workflow } from "lucide-react";
@@ -472,6 +473,34 @@ function LoadedEditor({
   );
 
   const sync = useDocSync({ orgId, pageId, doc, enabled: editable, onStatus, onReadOnly, local, pending, userId, awareness });
+
+  // KC-13: Cmd-S (Ctrl-S) keeps a checkpoint in the page's history now. The
+  // whole document goes with it, so what was just typed is in the checkpoint
+  // even if the room has not saved it yet.
+  const saving = React.useRef(false);
+  React.useEffect(() => {
+    if (!editable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      if (saving.current) return;
+      saving.current = true;
+      client.pages
+        .saveDoc(orgId, pageId, {
+          update: Y.encodeStateAsUpdate(doc),
+          stateVector: Y.encodeStateVector(doc),
+          schemaVersion: APP_SCHEMA_VERSION,
+          checkpoint: true,
+        })
+        .then(() => toast("Saved to the page's history"))
+        .catch(() => toast("Couldn't save a checkpoint; your edits keep saving"))
+        .finally(() => {
+          saving.current = false;
+        });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editable, client, orgId, pageId, doc, toast]);
 
   React.useImperativeHandle(
     handleRef,

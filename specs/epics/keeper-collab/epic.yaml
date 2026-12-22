@@ -19,7 +19,7 @@ spec:
       exitCriteria:
         - "a member opens a page's history, previews an earlier version read-only, and restores it"
         - "the restore is itself a version, and the state before it can be restored in turn"
-      tasks: [KC-4, KC-5]
+      tasks: [KC-4, KC-5, KC-13]
     - name: "KC3 — comments and mentions"
       exitCriteria:
         - "a member comments on a block, another replies, and the thread is resolved and reopened"
