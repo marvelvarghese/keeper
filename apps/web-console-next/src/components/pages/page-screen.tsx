@@ -52,6 +52,7 @@ import { CommentsPanel } from "./comments-panel";
 import type { PublicPageVersion } from "@saas/contracts/pages";
 import type { VersionPreviewProps } from "@/components/editor/version-preview";
 import { versionTime } from "@/lib/history";
+import { DatabaseView } from "@/components/databases/database-view";
 import type { Present } from "@/lib/room-sync";
 
 const VersionPreview = dynamic<VersionPreviewProps>(() => import("@/components/editor/version-preview"), {
@@ -235,6 +236,18 @@ function LoadedPage({
     return child ? { id: child.id, href: pagePath(workspace.slug, child.id) } : null;
   }, [actions, page.id, workspace.slug]);
   const onSubpageLinked = React.useCallback((href: string) => router.push(href), [router]);
+  // KD-5: "Database" in the slash menu makes a database inside this page.
+  const onCreateDatabase = React.useCallback(async () => {
+    try {
+      const { page: created } = await historyClient.databases.create(workspace.id, { parentId: page.id });
+      void qc.invalidateQueries({ queryKey: qk.pages(workspace.id) });
+      return { id: created.id, href: pagePath(workspace.slug, created.id) };
+    } catch {
+      historyToast("Couldn't make a database");
+      return null;
+    }
+  }, [historyClient, qc, historyToast, workspace.id, workspace.slug, page.id]);
+  const isDatabase = page.kind === "database";
 
   // KG-5: a page that holds a meeting shows the meeting bar and the transcript.
   const meetingQ = useMeetingByPage(workspace.id, page.id);
@@ -388,8 +401,11 @@ function LoadedPage({
               confirmLabel="Restore"
               onConfirm={restorePreview}
             />
+            {isDatabase ? (
+              <DatabaseView orgId={workspace.id} slug={workspace.slug} databaseId={page.id} editable={editable} />
+            ) : null}
             {/* The editor stays mounted under a preview, so the live room and unsaved edits stay with it. */}
-            <div ref={notesScope} data-notes-scope="" hidden={preview !== null}>
+            <div ref={notesScope} data-notes-scope="" hidden={preview !== null || isDatabase}>
             <PageEditor
               orgId={workspace.id}
               pageId={page.id}
@@ -400,6 +416,7 @@ function LoadedPage({
               onReadOnly={onReadOnly}
               onCreateSubpage={onCreateSubpage}
               onSubpageLinked={onSubpageLinked}
+              onCreateDatabase={onCreateDatabase}
               handleRef={editorRef}
               onHasText={setHasNotes}
               onPresence={setPresent}

@@ -7,7 +7,7 @@ import * as React from "react";
 import * as Y from "yjs";
 import { Awareness } from "y-protocols/awareness";
 import { useTheme } from "next-themes";
-import { Bookmark, FileText, GitFork, MessageSquareQuote, Workflow } from "lucide-react";
+import { Bookmark, FileText, GitFork, MessageSquareQuote, Table2, Workflow } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { withCollaboration } from "@blocknote/core/yjs";
 import { syntaxHighlighter } from "@blocknote/code-block";
@@ -99,6 +99,8 @@ export interface PageEditorProps {
   onCreateSubpage: () => Promise<{ id: string; href: string } | null>;
   /** Called after the link to a new child page is in the document. */
   onSubpageLinked: (href: string) => void;
+  /** KD-5: the slash menu's "Database": make a child database; the editor links to it. */
+  onCreateDatabase?: () => Promise<{ id: string; href: string } | null>;
   handleRef?: React.Ref<PageEditorHandle>;
   /** Told whether the page holds any text, on load and after each change (KG-5: Enhance). */
   onHasText?: (hasText: boolean) => void;
@@ -267,6 +269,7 @@ function LoadedEditor({
   onReadOnly,
   onCreateSubpage,
   onSubpageLinked,
+  onCreateDatabase,
   handleRef,
   onHasText,
   onPresence,
@@ -597,13 +600,30 @@ function LoadedEditor({
           setBuilder({ mode: "insert", afterBlockId: current.id, model: starterFlowchart() });
         },
       };
-      // "Page", "Callout", "Bookmark", "Diagram" and "Flowchart" join Basic blocks.
-      const ours = [page, callout, bookmark, diagram, flowchart];
+      // KD-5: "Database" makes a full-page database inside this page.
+      const database: DefaultReactSuggestionItem | null = onCreateDatabase
+        ? {
+            title: "Database",
+            subtext: "Add a table inside this page",
+            aliases: ["database", "table", "db", "tasks", "tracker"],
+            group: "Basic blocks",
+            icon: <Table2 size={18} />,
+            onItemClick: () => {
+              void onCreateDatabase().then((created) => {
+                if (!created) return;
+                editor.insertInlineContent([{ type: "pageLink", props: { pageId: created.id } }, " "]);
+                onSubpageLinked(created.href);
+              });
+            },
+          }
+        : null;
+      // "Page", "Database", "Callout", "Bookmark", "Diagram" and "Flowchart" join Basic blocks.
+      const ours = [page, ...(database ? [database] : []), callout, bookmark, diagram, flowchart];
       const at = items.findIndex((i) => i.group !== items[0]?.group);
       const all = at < 0 ? [...items, ...ours] : [...items.slice(0, at), ...ours, ...items.slice(at)];
       return filterSuggestionItems(all, query);
     },
-    [editor, onCreateSubpage, onSubpageLinked],
+    [editor, onCreateSubpage, onSubpageLinked, onCreateDatabase],
   );
 
   const insertBookmarkBlock = React.useCallback(
