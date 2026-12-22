@@ -24,6 +24,8 @@ describe("query cache keys (qk)", () => {
     expect(Object.keys(qk).sort()).toEqual([
       "agents",
       "apiKeys",
+      "automationRuns",
+      "automations",
       "calendarAccounts",
       "calendarEvents",
       "calendarWeek",
