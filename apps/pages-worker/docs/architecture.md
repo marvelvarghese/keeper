@@ -242,7 +242,7 @@ appended. MCP `export_page` asks the same route for one page as the agent.
 
 ## Templates (KR-7)
 
-`kp_page_templates` (migration `430_pages_templates`) holds one row per page
+`kp_page_templates` (migration `460_pages_templates`) holds one row per page
 marked as a template; a purge deletes it with the page. The routes are in
 `src/handlers/templates.ts`:
 

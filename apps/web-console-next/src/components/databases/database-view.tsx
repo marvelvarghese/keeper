@@ -12,6 +12,12 @@ import { ListView } from "./list-view";
 import { CalendarView } from "./calendar-view";
 import { RowPeek } from "./row-peek";
 import { useDatabase, useDatabaseActions, useRows } from "./use-database";
+import { CellContext, type DatabaseCellContext } from "./computed-cells";
+import { GalleryView } from "./gallery-view";
+import { ChartView } from "./chart-view";
+import { FormBuilder } from "./form-builder";
+import { TimelineView } from "./timeline-view";
+import type { RelatedRow } from "@saas/contracts/databases";
 
 /** An inline database shows this many rows at a time. */
 const INLINE_ROWS = 10;
@@ -32,7 +38,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
   const [viewId, setViewId] = React.useState<string | undefined>(initialViewId);
   const view = database?.views.find((v) => v.id === viewId) ?? database?.views[0];
   // A calendar asks for its own months.
-  const rowsQ = useRows(orgId, databaseId, view?.id, view?.type !== "calendar");
+  const rowsQ = useRows(orgId, databaseId, view?.id, view?.type !== "calendar" && view?.type !== "timeline" && view?.type !== "gallery" && view?.type !== "chart" && view?.type !== "form");
   const actions = useDatabaseActions(orgId, databaseId);
   const membersQ = useMembers(orgId);
   const members = React.useMemo(
@@ -44,6 +50,12 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
   );
   const people = React.useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
   const rows = React.useMemo(() => rowsQ.data?.pages.flatMap((p) => p.rows) ?? [], [rowsQ.data]);
+  // KA-4: what relation and computed cells share.
+  const cellContext = React.useMemo<DatabaseCellContext>(() => {
+    const related = new Map<string, RelatedRow>();
+    for (const page of rowsQ.data?.pages ?? []) for (const [id, r] of Object.entries(page.related ?? {})) related.set(id, r);
+    return { database: database ?? null, related, rows: new Map(rows.map((r) => [r.id, r])), actions, people };
+  }, [rowsQ.data, rows, database, actions, people]);
   const total = rowsQ.data?.pages[0]?.total;
   const loadMore = React.useCallback(() => void rowsQ.fetchNextPage(), [rowsQ]);
 
@@ -73,6 +85,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
   if (!database || !view) return <p className="text-sm text-faint">Loading…</p>;
 
   return (
+    <CellContext.Provider value={cellContext}>
     <section aria-label="Database" className={inline ? "mb-2" : "mb-8"}>
       <ViewBar
         database={database}
@@ -84,7 +97,15 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
         members={members}
         actions={actions}
       />
-      {view.type === "calendar" ? (
+      {view.type === "form" ? (
+        <FormBuilder orgId={orgId} database={database} view={view} editable={editable} actions={actions} members={members} />
+      ) : view.type === "chart" ? (
+        <ChartView orgId={orgId} slug={slug} database={database} view={view} onOpenRow={openRow} />
+      ) : view.type === "timeline" ? (
+        <TimelineView orgId={orgId} slug={slug} database={database} view={view} editable={editable} actions={actions} onOpenRow={openRow} />
+      ) : view.type === "gallery" ? (
+        <GalleryView orgId={orgId} slug={slug} database={database} view={view} editable={editable} actions={actions} onOpenRow={openRow} people={people} />
+      ) : view.type === "calendar" ? (
         <CalendarView orgId={orgId} slug={slug} database={database} view={view} editable={editable} actions={actions} onOpenRow={openRow} />
       ) : view.type === "board" ? (
         <BoardView
@@ -148,5 +169,6 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
         <RowPeek orgId={orgId} slug={slug} databaseId={databaseId} rowId={peek} editable={editable} onClose={closePeek} />
       ) : null}
     </section>
+    </CellContext.Provider>
   );
 }

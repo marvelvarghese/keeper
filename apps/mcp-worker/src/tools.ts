@@ -48,6 +48,8 @@ export const READ_TOOL_NAMES = [
   // KD-12: databases.
   "get_database",
   "query_database",
+  // KA-4: grouped counts and sums.
+  "aggregate_database",
   // KR-6: a page as Markdown or HTML.
   "export_page",
 ] as const;
@@ -235,7 +237,7 @@ export const TOOL_INPUT_SCHEMAS = {
       .record(z.unknown())
       .optional()
       .describe(
-        'A filter: { and: [...] } or { or: [...] } of conditions { property, op, value }. Property and option by name or id, e.g. { and: [{ property: "Status", op: "is_not", value: "Done" }, { property: "Due", op: "before", value: "2026-12-22" }] }. Ops: text equals/contains/does_not_contain/starts_with; number = != > < >= <=; select/status is/is_not/is_any_of (status also group_is To-do|In progress|Complete); multi_select/person contains/contains_any; date on/before/after/within {start,end}; checkbox is; any is_empty/is_not_empty.',
+        'A filter: { and: [...] } or { or: [...] } of conditions { property, op, value }. Property and option by name or id, e.g. { and: [{ property: "Status", op: "is_not", value: "Done" }, { property: "Due", op: "before", value: "2026-12-22" }] }. Ops: text equals/contains/does_not_contain/starts_with; number = != > < >= <=; select/status is/is_not/is_any_of (status also group_is To-do|In progress|Complete); multi_select/person contains/contains_any; date on/before/after/within {start,end}; checkbox is; relation contains/does_not_contain/contains_any (row ids pg_…); a rollup or formula by the type of its result (one using now() cannot be filtered); any is_empty/is_not_empty.',
       ),
     sorts: z
       .array(z.object({ property: z.string().min(1).max(200), direction: z.enum(["asc", "desc"]).optional() }))
@@ -256,17 +258,34 @@ export const TOOL_INPUT_SCHEMAS = {
   },
   update_row: {
     rowId: z.string().min(1).max(128).describe("The row's page id (pg_…), from query_database."),
-    values: z.record(z.unknown()).describe("Values to set by property name or id; null clears one."),
+    values: z.record(z.unknown()).describe("Values to set by property name or id; null clears one. A relation takes a list of row ids (pg_…) and replaces its links."),
     idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
   },
   add_property: {
     databaseId: z.string().min(1).max(128).describe("The database's page id (pg_…)."),
     name: z.string().min(1).max(100).describe("The property's name, unique in the database."),
     type: z
-      .enum(["text", "number", "select", "multi_select", "status", "date", "person", "checkbox", "url", "email", "phone", "files", "created_time", "created_by", "last_edited_time"])
+      .enum(["text", "number", "select", "multi_select", "status", "date", "person", "checkbox", "url", "email", "phone", "files", "created_time", "created_by", "last_edited_time", "relation", "rollup", "formula"])
       .describe("The property's type."),
     options: z.array(z.string().min(1).max(100)).max(100).optional().describe("Option names, for select, multi_select or status."),
+    relatedDatabaseId: z.string().min(1).max(128).optional().describe("relation: the database it links to (pg_…)."),
+    twoWay: z.boolean().optional().describe("relation: also show it on the related database (default false)."),
+    relation: z.string().min(1).max(200).optional().describe("rollup: the relation property of this database it reads through, by name or id."),
+    rollupOf: z.string().min(1).max(200).optional().describe('rollup: the property of the related rows it reads, by name or id, or "title".'),
+    calculate: z.enum(["count", "count_values", "count_unique", "count_empty", "count_not_empty", "percent_empty", "percent_not_empty", "sum", "average", "median", "min", "max", "range", "earliest", "latest", "date_range", "checked", "unchecked", "percent_checked", "show_original", "show_unique"])
+      .optional()
+      .describe("rollup: what it calculates."),
+    formula: z.string().min(1).max(2000).optional().describe('formula: its source, e.g. if(prop("Status") == "Done", 1, 0). Read properties with prop("Name").'),
     idempotencyKey: IDEMPOTENCY_KEY_SCHEMA,
+  },
+  // KA-4
+  aggregate_database: {
+    databaseId: z.string().min(1).max(128).describe("The database's page id (pg_…)."),
+    groupBy: z.string().min(1).max(200).optional().describe("Group by this property (name or id; or title, created_time, created_by). Omit for one total."),
+    calculate: z.enum(["count", "sum", "average", "min", "max"]).optional().describe("count (default) rows, or sum/average/min/max of `of`."),
+    of: z.string().min(1).max(200).optional().describe("The number (or date, or checkbox) property to sum, average, min or max, by name or id."),
+    dateUnit: z.enum(["day", "week", "month", "year"]).optional().describe("When grouping by a date: the bucket (default month)."),
+    filter: z.record(z.unknown()).optional().describe("A filter as query_database takes it."),
   },
   list_meetings: {
     cursor: z

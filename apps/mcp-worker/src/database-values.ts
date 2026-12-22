@@ -22,6 +22,7 @@ export class ValueError extends Error {}
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
 const USER_ID_RE = /^usr_[0-9a-f]{32}$/;
+const ROW_ID_RE = /^pg_[0-9a-f]{32}$/;
 
 /** The property a key names: its id (`prop_…`), or its name in any case. */
 export function propertyByKey(database: PublicDatabase, key: string): PublicProperty {
@@ -58,7 +59,9 @@ function isoDate(property: PublicProperty, raw: unknown): string {
 /** One value, as the API takes it; null clears it. */
 export function resolveValue(property: PublicProperty, raw: unknown): PropertyValue {
   if (raw === null) return null;
-  if (COMPUTED_PROPERTY_TYPES.has(property.type)) throw new ValueError(`${n(property.name)} is computed and cannot be written.`);
+  if (COMPUTED_PROPERTY_TYPES.has(property.type) || property.type === "rollup" || property.type === "formula") {
+    throw new ValueError(`${n(property.name)} is computed and cannot be written.`);
+  }
   switch (property.type) {
     case "text":
     case "url":
@@ -100,6 +103,14 @@ export function resolveValue(property: PublicProperty, raw: unknown): PropertyVa
     }
     case "files":
       throw new ValueError(`${n(property.name)} holds files, which these tools do not write.`);
+    case "relation": {
+      // KA-4: the linked rows by id; the list replaces the row's links.
+      const list = Array.isArray(raw) ? raw : [raw];
+      if (!list.every((v) => typeof v === "string" && ROW_ID_RE.test(v))) {
+        throw new ValueError(`${n(property.name)} takes row ids (pg_…) of the related database; query_database shows them.`);
+      }
+      return [...new Set(list as string[])];
+    }
     default:
       throw new ValueError(`${n(property.name)} cannot be written here.`);
   }
@@ -192,7 +203,19 @@ export function showValue(property: PublicProperty, value: PropertyValue | undef
     }
     case "person":
     case "files":
+    case "relation":
       return Array.isArray(value) ? value.join(", ") : String(value);
+    case "rollup":
+    case "formula": {
+      // KA-4: a computed value by its result type.
+      if (Array.isArray(value)) return value.join(", ");
+      if (typeof value === "boolean") return value ? "yes" : "no";
+      if (value && typeof value === "object") {
+        const d = value as DateValue;
+        return d.end ? `${d.start} → ${d.end}` : d.start;
+      }
+      return String(value);
+    }
     default:
       return typeof value === "object" ? JSON.stringify(value) : String(value);
   }

@@ -144,7 +144,11 @@ export type PageEventType =
   // KA-3 (design §5): a database's schema changing.
   | "database.property.created"
   | "database.property.updated"
-  | "database.property.deleted";
+  | "database.property.deleted"
+  // KA-7: forms.
+  | "database.form.published"
+  | "database.form.unpublished"
+  | "database.row.created";
 
 /**
  * Append a page event and its audit entry (one atomic batch inside the events

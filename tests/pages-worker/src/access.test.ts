@@ -181,8 +181,11 @@ describe("every page route goes through the access function", () => {
       DATABASE_PROPERTY: [["PATCH", `/databases/${dbId}/properties/${prop}`, { name: "Y" }], ["DELETE", `/databases/${dbId}/properties/${prop}`]],
       DATABASE_VIEWS: [["GET", `/databases/${dbId}/views`], ["POST", `/databases/${dbId}/views`, { name: "V", type: "table" }]],
       DATABASE_VIEW: [["PATCH", `/databases/${dbId}/views/${view}`, { name: "W" }], ["DELETE", `/databases/${dbId}/views/${view}`]],
+      FORM_LINK: [["PUT", `/databases/${dbId}/views/${view}/form-link`], ["DELETE", `/databases/${dbId}/views/${view}/form-link`]],
+      FORM_SUBMISSIONS: [["POST", `/databases/${dbId}/views/${view}/submissions`, { answers: {} }]],
       DATABASE_ROWS: [["POST", `/databases/${dbId}/rows`, { title: "x" }]],
       DATABASE_QUERY: [["POST", `/databases/${dbId}/query`, {}]],
+      DATABASE_AGGREGATE: [["POST", `/databases/${dbId}/aggregate`, { aggregate: { fn: "count" } }]],
     };
 
     // The table covers every page route of the router, method for method.
