@@ -479,7 +479,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
               durationMs: c.durationMs,
               contentType: c.contentType,
               // KV-2: who was loud while this chunk ran.
-              ...(browserCapture.activity ? { activity: browserCapture.activity.between(c.startedAt, c.stoppedAt) } : {}),
+              ...(browserCapture.activity ? { activity: browserCapture.activity.between(c.startedAt, c.startedAt + c.durationMs) } : {}),
             }),
           onError: () => toast("A part of the recording failed. Recording goes on."),
         });

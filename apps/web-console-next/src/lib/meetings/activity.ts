@@ -25,6 +25,7 @@ export interface LevelFrame {
   atMs: number;
 }
 
+/** On the page's clock. */
 interface Heard {
   fromMs: number;
   toMs: number;
@@ -33,32 +34,38 @@ interface Heard {
 
 /** Frames kept: longer than a chunk runs, and than its recorder takes to stop. */
 const KEPT_MS = 5 * 60_000;
+/** Messages the clocks are compared over: two seconds. */
+const SKEW_FRAMES = 20;
 const ECHO_FRAMES = Math.round(ACTIVITY_ECHO_MS / ACTIVITY_FRAME_MS);
 
 export class ActivityTracker {
   private frames: Heard[] = [];
   private recentCall: number[] = [];
-  /** The page's clock less the context's: the smallest seen, so a late message moves nothing. */
-  private skewMs = Number.POSITIVE_INFINITY;
+  /** The page's clock less the context's, for the last messages. */
+  private skews: number[] = [];
 
   /** `nowMs`: when the frame's message arrived, on the clock `between` is asked in. */
   push(frame: LevelFrame, nowMs: number): void {
-    this.skewMs = Math.min(this.skewMs, nowMs - frame.atMs);
+    // The smallest of the last few: one late message moves nothing. Not the
+    // smallest ever: the context's clock stops while the machine sleeps or the
+    // audio is interrupted, and the page's does not.
+    this.skews.push(nowMs - frame.atMs);
+    if (this.skews.length > SKEW_FRAMES) this.skews.shift();
+    const toMs = frame.atMs + Math.min(...this.skews);
     this.recentCall.push(frame.call);
     if (this.recentCall.length > ECHO_FRAMES) this.recentCall.shift();
     const source = frameSource(frame.mic, frame.call, Math.max(...this.recentCall));
-    this.frames.push({ fromMs: frame.atMs - ACTIVITY_FRAME_MS, toMs: frame.atMs, source });
-    while (this.frames.length > 0 && this.frames[0]!.toMs < frame.atMs - KEPT_MS) this.frames.shift();
+    this.frames.push({ fromMs: toMs - ACTIVITY_FRAME_MS, toMs, source });
+    while (this.frames.length > 0 && this.frames[0]!.toMs < toMs - KEPT_MS) this.frames.shift();
   }
 
   /** What was active in `[fromMs, toMs)` of the page's clock, relative to `fromMs`. */
   between(fromMs: number, toMs: number): AudioActivity[] {
     const out: AudioActivity[] = [];
-    if (!Number.isFinite(this.skewMs)) return out;
     for (const frame of this.frames) {
       if (frame.source === null) continue;
-      const from = Math.round(Math.max(frame.fromMs + this.skewMs, fromMs) - fromMs);
-      const to = Math.round(Math.min(frame.toMs + this.skewMs, toMs) - fromMs);
+      const from = Math.round(Math.max(frame.fromMs, fromMs) - fromMs);
+      const to = Math.round(Math.min(frame.toMs, toMs) - fromMs);
       if (to <= from) continue;
       const last = out[out.length - 1];
       if (last && last.source === frame.source && from - last.toMs <= 1) last.toMs = to;

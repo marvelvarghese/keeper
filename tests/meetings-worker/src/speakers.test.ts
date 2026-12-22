@@ -15,7 +15,7 @@ import {
 import { buildUserMessage } from "@meetings-worker/llm/prompt";
 import { parseWhisperOutput } from "@meetings-worker/stt/workers-ai";
 import type { Transcriber } from "@meetings-worker/stt/transcriber";
-import { createWorld, uuidOf, type World } from "./harness.js";
+import { createWorld, type World } from "./harness.js";
 
 const mic = (fromMs: number, toMs: number): AudioActivity => ({ fromMs, toMs, source: "mic" });
 const call = (fromMs: number, toMs: number): AudioActivity => ({ fromMs, toMs, source: "call" });
@@ -34,7 +34,12 @@ describe("one frame's source", () => {
   });
 
   it("is the microphone when it is clearly louder than the call", () => {
-    expect(frameSource(0.3, 0.1, 0.1)).toBe("mic");
+    expect(frameSource(0.5, 0.1, 0.1)).toBe("mic");
+  });
+
+  it("is never the microphone for a quiet call from loud speakers", () => {
+    expect(frameSource(0.012, 0.008, 0.008)).toBeNull();
+    expect(frameSource(0.06, 0.02, 0.02)).toBe("call");
   });
 });
 
@@ -53,6 +58,7 @@ describe("the activity a chunk carries", () => {
 
   it("is never longer than what may be stored beside the audio", () => {
     const busy = Array.from({ length: 600 }, (_, i) => (i % 2 ? mic : call)(i * 100, i * 100 + 100));
+    expect(encodeActivity([mic(0, 100), mic(300, 400), mic(700, 800)])).toBe("m0-400,m700-800");
     const encoded = encodeActivity(busy);
     expect(encoded.length).toBeLessThanOrEqual(AUDIO_ACTIVITY_MAX_LENGTH);
     expect(parseActivity(encoded, 60_000)!.length).toBeGreaterThan(100);
@@ -66,6 +72,24 @@ describe("who said a segment", () => {
     expect(speakerOf([mic(0, 500), call(500, 1000)], 0, 1000)).toBeNull();
     expect(speakerOf([mic(0, 500)], 600, 1000)).toBeNull();
     expect(speakerOf([], 0, 1000)).toBeNull();
+  });
+
+  it("is not whoever pressed a key in someone else's quiet sentence; a short yes still counts", () => {
+    expect(speakerOf([mic(3000, 3100)], 0, 8000)).toBeNull();
+    expect(speakerOf([mic(3000, 3400)], 0, 6000)).toBe("me");
+    expect(speakerOf([mic(0, 150)], 0, 200)).toBe("me");
+  });
+
+  it("cuts text written without spaces without adding any, and leaves alone text its words do not cover", () => {
+    const segment = (text: string) => ({
+      startMs: 0,
+      endMs: 4000,
+      text,
+      words: words(["你", 0, 500], ["好吗", 500, 1500], ["我", 2000, 2500], ["很好", 2500, 4000]),
+    });
+    const activity = [mic(0, 1600), call(1900, 4000)];
+    expect(labelSegments([segment("你好吗我很好")], activity).map((s) => s.text)).toEqual(["你好吗", "我很好"]);
+    expect(labelSegments([segment("你好吗？我很好。")], activity).map((s) => s.text)).toEqual(["你好吗？我很好。"]);
   });
 
   const words = (...parts: Array<[string, number, number]>) => parts.map(([text, startMs, endMs]) => ({ text, startMs, endMs }));
@@ -160,11 +184,12 @@ describe("the transcript", () => {
     expect(world.audio.objects.size).toBe(0);
   });
 
-  it("refuses an activity that is not one, and stores nothing", async () => {
+  it("loses the labels, never the audio, to an activity it cannot read", async () => {
     const meeting = await create();
-    expect((await put(meeting, 0, "?activity=loud")).status).toBe(422);
-    expect((await put(meeting, 0, `?activity=${"m0-1,".repeat(1000)}m0-1`)).status).toBe(422);
-    expect(world.audio.objects.size).toBe(0);
+    expect((await put(meeting, 0, "?activity=loud", "kept")).status).toBe(201);
+    expect((await put(meeting, 1, `?activity=${"m0-1,".repeat(1000)}m0-1`, "too")).status).toBe(201);
+    await world.settle();
+    expect(await speakers(meeting)).toEqual([["kept", null], ["too", null]]);
   });
 
   it("labels a transcript made on the device, whose audio never came", async () => {
@@ -178,10 +203,11 @@ describe("the transcript", () => {
     expect((await send(0, [mic(0, 1000), call(1000, 2000)])).status).toBe(201);
     expect((await send(1)).status).toBe(201);
     expect(await speakers(meeting)).toEqual([["Hi", "me"], ["Hello", "them"], ["Hi", null], ["Hello", null]]);
-    for (const wrong of ["m0-1", [{ fromMs: 0, toMs: 5 }], [{ fromMs: 0, toMs: 5, source: "tab" }], [mic(5, 1)], [null]]) {
-      expect((await send(2, wrong)).status).toBe(422);
+    for (const wrong of ["m0-1", [{ fromMs: 0, toMs: 5 }], [{ fromMs: 0, toMs: 5, source: "tab" }], [mic(5, 1)], [null], null]) {
+      const seq = (await speakers(meeting)).length / 2;
+      expect((await send(seq, wrong)).status).toBe(201);
+      expect((await speakers(meeting)).slice(-2)).toEqual([["Hi", null], ["Hello", null]]);
     }
-    expect(world.database.count("kg_transcript_segments", `meeting_id = '${uuidOf(meeting.id)}'`)).toBe(4);
   });
 });
 

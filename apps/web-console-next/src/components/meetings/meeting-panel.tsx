@@ -33,7 +33,6 @@ import { pickerValue } from "@/lib/meetings/templates";
 import { outboxFor } from "@/lib/outbox-runtime";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
-import { useMembers } from "@/lib/use-members";
 import { useLiveSnapshot, useLiveViewer } from "./use-live-transcript";
 import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
@@ -701,11 +700,9 @@ export function TranscriptPanel({
     wasOnline.current = online;
   }, [online, t.error]);
 
-  // KV-2: "Me" is whoever recorded, so to anyone else it is that member's name.
-  const me = useQueryClient().getQueryData<AuthUser>(qk.profile())?.id;
-  const recorder = useMembers(orgId).data?.find((m) => m.subjectId === meeting.createdBy);
-  const speakerName = (speaker: string) =>
-    transcriptSpeaker(speaker, me === undefined || meeting.createdBy === me, recorder?.displayName ?? recorder?.email ?? null);
+  // KV-2: "Me" is whoever recorded. The server does not say who that was
+  // yet; it is taken to be who made the meeting, and named to no one else.
+  const mine = useQueryClient().getQueryData<AuthUser>(qk.profile())?.id === meeting.createdBy;
 
   // The stored transcript and the live segments, one per seq, in time order.
   const segments = React.useMemo(() => mergeTranscript(t.segments, snap.segments), [t.segments, snap.segments]);
@@ -779,7 +776,7 @@ export function TranscriptPanel({
             className={cn("-mx-2 rounded-lg px-2 transition-colors duration-700", marked === s.seq && "bg-[var(--ink-mark)]")}
           >
             <div className="mb-0.5 flex items-baseline gap-2.5 text-sm">
-              {s.speaker ? <span className="font-bold text-foreground">{speakerName(s.speaker)}</span> : null}
+              {s.speaker ? <span className="font-bold text-foreground">{transcriptSpeaker(s.speaker, mine)}</span> : null}
               <span className="tabular-nums text-muted-foreground">{formatStamp(s.startMs)}</span>
             </div>
             <p className="text-foreground">{s.text}</p>

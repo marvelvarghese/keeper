@@ -167,11 +167,11 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
       [MEETING_AUDIO_DURATION_HEADER]: [`Must be an integer from 1 to ${MEETING_AUDIO_MAX_DURATION_MS}`],
     });
   }
-  // KV-2: which source was loud when. Absent: one source, so no labels.
-  const activity = new URL(request.url).searchParams.get(AUDIO_ACTIVITY_PARAM);
-  if (activity !== null && parseActivity(activity, durationMs) === null) {
-    return validationError(requestId, { [AUDIO_ACTIVITY_PARAM]: ["Must be intervals such as m0-1200,c1300-2500"] });
-  }
+  // KV-2: which source was loud when. Absent: one source, so no labels. One
+  // that cannot be read costs the labels, never the audio: the app drops a
+  // chunk the server refuses.
+  const sentActivity = new URL(request.url).searchParams.get(AUDIO_ACTIVITY_PARAM);
+  const activity = sentActivity !== null && parseActivity(sentActivity, durationMs) ? sentActivity : null;
   const declared = request.headers.get("content-length");
   if (declared !== null && Number(declared) > MEETING_AUDIO_MAX_BYTES) return tooLarge(requestId);
 

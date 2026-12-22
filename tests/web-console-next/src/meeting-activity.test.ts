@@ -66,10 +66,19 @@ describe("ActivityTracker", () => {
   });
 
   it("is not moved by messages that arrive late", () => {
-    const tracker = track(measure([[0.2, 0, 1000], [0, 0.2, 1000]]), 1_000_000, (i) => (i % 3 === 0 ? 40 : 0));
+    const tracker = track(measure([[0.2, 0, 1000], [0, 0.2, 1000]]), 1_000_000, (i) => (i % 3 === 1 ? 40 : 0));
     expect(tracker.between(1_000_000, 1_002_000)).toEqual([
       { fromMs: 0, toMs: 1000, source: "mic" },
       { fromMs: 1000, toMs: 2000, source: "call" },
+    ]);
+  });
+
+  it("stays in step when the audio clock stops and the page's does not (sleep, an interruption)", () => {
+    const frames = measure([[0.2, 0, 60_000], [0.2, 0, 15_000], [0, 0.2, 15_000]]);
+    const tracker = track(frames, 0, (i) => (i < 600 ? 0 : 8_000));
+    expect(tracker.between(70_000, 98_000)).toEqual([
+      { fromMs: 0, toMs: 13_000, source: "mic" },
+      { fromMs: 13_000, toMs: 28_000, source: "call" },
     ]);
   });
 
@@ -84,7 +93,7 @@ describe("ActivityTracker", () => {
 
   it("two people at once: the call, unless the member is clearly louder", () => {
     expect(track(measure([[0.1, 0.1, 500]])).between(1_000_000, 1_000_500)).toEqual([{ fromMs: 0, toMs: 500, source: "call" }]);
-    expect(track(measure([[0.3, 0.1, 500]])).between(1_000_000, 1_000_500)).toEqual([{ fromMs: 0, toMs: 500, source: "mic" }]);
+    expect(track(measure([[0.5, 0.1, 500]])).between(1_000_000, 1_000_500)).toEqual([{ fromMs: 0, toMs: 500, source: "mic" }]);
   });
 
   it("gives a live frame the source of the last 250 ms", () => {
@@ -104,10 +113,9 @@ describe("ActivityTracker", () => {
 
 describe("a speaker, written for the reader", () => {
   it("is Me only to the member who recorded", () => {
-    expect(transcriptSpeaker("me", true, "Priya")).toBe("Me");
-    expect(transcriptSpeaker("me", false, "Priya")).toBe("Priya");
-    expect(transcriptSpeaker("me", false, null)).toBe("The recorder");
-    expect(transcriptSpeaker("them", false, "Priya")).toBe("Them");
-    expect(transcriptSpeaker("s2", true, null)).toBe("s2");
+    expect(transcriptSpeaker("me", true)).toBe("Me");
+    expect(transcriptSpeaker("me", false)).toBe("The recorder");
+    expect(transcriptSpeaker("them", false)).toBe("Them");
+    expect(transcriptSpeaker("s2", true)).toBe("s2");
   });
 });

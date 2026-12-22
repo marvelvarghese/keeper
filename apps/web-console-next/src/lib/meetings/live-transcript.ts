@@ -104,11 +104,10 @@ export function mergeTranscript(
 
 /**
  * How the panel writes a speaker (KV-2). `me` is the member who recorded: Me
- * to them, their name to everyone else who can open the page.
+ * to them, and to everyone else who can open the page, whoever recorded it.
  */
-export function transcriptSpeaker(speaker: string, recordedByReader: boolean, recorder: string | null): string {
-  if (speaker === SPEAKER_ME && !recordedByReader) return recorder ?? "The recorder";
-  return speakerLabel(speaker);
+export function transcriptSpeaker(speaker: string, recordedByReader: boolean): string {
+  return speaker === SPEAKER_ME && !recordedByReader ? "The recorder" : speakerLabel(speaker);
 }
 
 /** The panel's status line while a meeting records; null when there is nothing to say. */

@@ -122,12 +122,9 @@ export function parseDeviceTranscript(
       });
     });
   }
-  // KV-2: read through the same codec as an uploaded chunk's, so the same limits hold.
-  let activity: AudioActivity[] | null = null;
-  if (body.activity !== undefined) {
-    activity = readActivity(body.activity, isMs(durationMs) ? durationMs : MEETING_AUDIO_MAX_DURATION_MS);
-    if (!activity) fields.activity = ["Must be a list of { fromMs, toMs, source: \"mic\" | \"call\" }"];
-  }
+  // KV-2: read through the same codec as an uploaded chunk's, so the same limits
+  // hold; and, as there, one that cannot be read costs the labels, not the text.
+  const activity = readActivity(body.activity, isMs(durationMs) ? durationMs : MEETING_AUDIO_MAX_DURATION_MS);
   if (Object.keys(fields).length > 0) return { ok: false, fields };
   return { ok: true, durationMs: durationMs as number, segments, activity };
 }

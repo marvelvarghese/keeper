@@ -40,5 +40,7 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
 - **KV-2: the live session cuts its window where the other person starts**
   (once 1.5 s are buffered), and a batch segment is cut there by its word
   times. The design labels whole segments; one often holds both people.
-- **KV-2: "Me" is shown as the recorder's name to other members.** The
-  recorder is taken to be the member who made the meeting.
+- **KV-2: "Me" is written "The recorder" to other members.** The recorder is
+  taken to be the member who made the meeting: when another member presses
+  Record, the maker sees that member's words as Me. KV-4 stores who recorded.
+- **KV-2: an activity the server cannot read costs the labels, not the chunk.**

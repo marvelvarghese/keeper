@@ -37,18 +37,31 @@ export const ACTIVITY_FRAME_MS = 100;
 export const ACTIVITY_MIN_RMS = 0.01;
 
 /**
- * How much louder than the call the microphone must be to count while the
- * call is heard. Without headphones the microphone hears the call from the
- * speakers; a wrong Me is worse than no label, so the call wins unless the
- * microphone is clearly louder.
+ * How much louder than the call the microphone must be to count while there
+ * is anything on the call. Without headphones the microphone hears the call
+ * from the speakers, and may hear it louder than it was sent; a wrong Me is
+ * worse than no label, so the microphone must be clearly louder.
  */
-export const ACTIVITY_MIC_OVER_CALL = 2.5;
+export const ACTIVITY_MIC_OVER_CALL = 4;
+
+/**
+ * A call this loud can be heard from the speakers, even if it is too quiet
+ * to be called speech itself: about −54 dBFS.
+ */
+export const ACTIVITY_CALL_FLOOR = 0.002;
 
 /** The echo of the call outlasts it: the microphone is held against the loudest call frame of this long ago. */
 export const ACTIVITY_ECHO_MS = 300;
 
 /** A label needs this share of the active time; between two sources that both fall short there is none. */
 export const SPEAKER_SHARE = 0.65;
+
+/** …and at least this much active time (or this share of a shorter stretch): a key press names no one. */
+export const SPEAKER_MIN_ACTIVE_MS = 300;
+export const SPEAKER_MIN_ACTIVE_SHARE = 0.3;
+
+/** Pauses of one source up to this long are not worth an interval of their own. */
+const JOIN_GAP_MS = 200;
 
 /** Runs of words shorter than this do not make a segment of their own. */
 export const SPEAKER_RUN_MIN_MS = 500;
@@ -58,14 +71,20 @@ export const SPEAKER_RUN_MIN_MS = 500;
  * frame of the last ACTIVITY_ECHO_MS, this one included.
  */
 export function frameSource(mic: number, call: number, recentCall: number): AudioSource | null {
-  if (mic >= ACTIVITY_MIN_RMS && (recentCall < ACTIVITY_MIN_RMS || mic > recentCall * ACTIVITY_MIC_OVER_CALL)) return "mic";
+  if (mic >= ACTIVITY_MIN_RMS && (recentCall < ACTIVITY_CALL_FLOOR || mic > recentCall * ACTIVITY_MIC_OVER_CALL)) return "mic";
   return call >= ACTIVITY_MIN_RMS ? "call" : null;
 }
 
 /** `m0-1200,c1300-2500`: compact, and safe in a URL as it is. */
 export function encodeActivity(activity: readonly AudioActivity[]): string {
   let out = "";
-  for (const { fromMs, toMs, source } of activity) {
+  const joined: AudioActivity[] = [];
+  for (const interval of activity) {
+    const last = joined[joined.length - 1];
+    if (last && last.source === interval.source && interval.fromMs - last.toMs <= JOIN_GAP_MS) last.toMs = Math.max(last.toMs, interval.toMs);
+    else joined.push({ ...interval });
+  }
+  for (const { fromMs, toMs, source } of joined) {
     const part = `${out ? "," : ""}${source === "mic" ? "m" : "c"}${Math.round(fromMs)}-${Math.round(toMs)}`;
     // What does not fit is not sent: that stretch goes unlabelled.
     if (out.length + part.length > AUDIO_ACTIVITY_MAX_LENGTH) break;
@@ -106,7 +125,7 @@ export function speakerOf(activity: readonly AudioActivity[], fromMs: number, to
     else call += overlap;
   }
   const active = mic + call;
-  if (active === 0) return null;
+  if (active === 0 || active < Math.min(SPEAKER_MIN_ACTIVE_MS, (toMs - fromMs) * SPEAKER_MIN_ACTIVE_SHARE)) return null;
   if (mic >= active * SPEAKER_SHARE) return SPEAKER_ME;
   if (call >= active * SPEAKER_SHARE) return SPEAKER_THEM;
   return null;
@@ -151,18 +170,36 @@ export function labelSegments(segments: readonly LabelledText[], activity: reado
     if (!segment.words || segment.words.length < 2) return whole();
     const runs = speakerRuns(segment.words, activity);
     if (runs.length < 2) return whole();
-    return runs.map((run) => {
+    const texts = textsOf(segment.text, runs);
+    if (!texts) return whole();
+    return runs.map((run, i) => {
       const startMs = run[0]!.startMs;
       const endMs = run[run.length - 1]!.endMs;
-      return { startMs, endMs, text: joinWords(run), speaker: speakerOf(activity, startMs, endMs) };
+      return { startMs, endMs, text: texts[i]!, speaker: speakerOf(activity, startMs, endMs) };
     });
   });
 }
 
-/** Whisper's words carry their own leading spaces; other models' do not. */
-function joinWords(words: readonly TimedWord[]): string {
-  const spaced = words.some((word) => /^\s/.test(word.text));
-  return words.map((word) => word.text).join(spaced ? "" : " ").trim();
+/**
+ * The segment's own text, cut where each run starts, so nothing is lost or
+ * spaced differently (a language written without spaces has none between its
+ * words). Null when the words are not the text's: it then stays whole.
+ */
+function textsOf(text: string, runs: readonly (readonly TimedWord[])[]): string[] | null {
+  const starts: number[] = [];
+  let at = 0;
+  for (const run of runs) {
+    for (const [i, word] of run.entries()) {
+      const written = word.text.trim();
+      const found = text.indexOf(written, at);
+      // More than spaces skipped: the words do not cover the text.
+      if (found < 0 || text.slice(at, found).trim() !== "") return null;
+      if (i === 0) starts.push(found);
+      at = found + written.length;
+    }
+  }
+  if (text.slice(at).trim() !== "") return null;
+  return starts.map((start, i) => text.slice(start, starts[i + 1]).trim());
 }
 
 function speakerRuns(words: readonly TimedWord[], activity: readonly AudioActivity[]): TimedWord[][] {

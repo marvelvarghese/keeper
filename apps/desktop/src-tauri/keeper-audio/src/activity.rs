@@ -2,8 +2,8 @@
 //!
 //! The same rules as the browser's (`@saas/contracts/meetings-activity` and
 //! `lib/meetings/activity.ts`): frames of 100 ms; a source under
-//! [`MIN_RMS`] says nothing; the microphone counts beside the call only when
-//! it is clearly louder than the loudest call frame of the last 300 ms, since
+//! [`MIN_RMS`] says nothing; while there is anything on the call, the
+//! microphone counts only when it is clearly louder than the loudest call frame of the last 300 ms, since
 //! without headphones it hears the call. A test keeps the numbers equal.
 
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,9 @@ use crate::SAMPLE_RATE;
 /// Samples in one 100 ms frame.
 pub const FRAME: usize = SAMPLE_RATE as usize / 10;
 pub const MIN_RMS: f32 = 0.01;
-pub const MIC_OVER_CALL: f32 = 2.5;
+pub const MIC_OVER_CALL: f32 = 4.0;
+/// A call this loud can be heard from the speakers.
+pub const CALL_FLOOR: f32 = 0.002;
 /// Frames the call's echo may last: 300 ms.
 pub const ECHO_FRAMES: usize = 3;
 
@@ -78,7 +80,7 @@ impl ActivityMeter {
         self.recent.rotate_left(1);
         self.recent[ECHO_FRAMES - 1] = call;
         let recent = self.recent.iter().copied().fold(0.0, f32::max);
-        let source = if mic >= MIN_RMS && (recent < MIN_RMS || mic > recent * MIC_OVER_CALL) {
+        let source = if mic >= MIN_RMS && (recent < CALL_FLOOR || mic > recent * MIC_OVER_CALL) {
             Some(AudioSource::Mic)
         } else if call >= MIN_RMS {
             Some(AudioSource::Call)
@@ -169,8 +171,14 @@ mod tests {
     }
 
     #[test]
+    fn a_quiet_call_from_loud_speakers_is_no_one_not_the_member() {
+        assert_eq!(measure(&[(0.012, 0.008, 10)]), vec![]);
+        assert_eq!(measure(&[(0.06, 0.02, 10)]), vec![at(0, 1_000, AudioSource::Call)]);
+    }
+
+    #[test]
     fn a_mic_clearly_louder_than_the_call_wins() {
-        assert_eq!(measure(&[(0.3, 0.1, 10)]), vec![at(0, 1_000, AudioSource::Mic)]);
+        assert_eq!(measure(&[(0.5, 0.1, 10)]), vec![at(0, 1_000, AudioSource::Mic)]);
     }
 
     #[test]
@@ -193,6 +201,7 @@ mod tests {
             ("ACTIVITY_FRAME_MS", (FRAME * 1000 / SAMPLE_RATE as usize).to_string()),
             ("ACTIVITY_MIN_RMS", MIN_RMS.to_string()),
             ("ACTIVITY_MIC_OVER_CALL", MIC_OVER_CALL.to_string()),
+            ("ACTIVITY_CALL_FLOOR", CALL_FLOOR.to_string()),
             ("ACTIVITY_ECHO_MS", (ECHO_FRAMES * 100).to_string()),
         ] {
             assert!(ts.contains(&format!("export const {name} = {value};")), "{name} is not {value}");
