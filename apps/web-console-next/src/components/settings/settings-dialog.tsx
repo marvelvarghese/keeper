@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bot, Building2, CalendarDays, CircleUser, FileInput, KeyRound, Layers, Plug, Users, Webhook, type LucideIcon } from "lucide-react";
+import { Bot, Building2, CalendarDays, CircleUser, FileInput, KeyRound, Layers, Plug, Users, UsersRound, Webhook, type LucideIcon } from "lucide-react";
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useFrame } from "@/components/app/frame-context";
 import { cn } from "@/lib/cn";
@@ -9,6 +9,7 @@ import { SETTINGS_LABELS, settingsSectionsFor, type SettingsSection } from "@/li
 import { AccountSection } from "./account-section";
 import { AgentsSection } from "./agents-section";
 import { ApiKeysSection } from "./api-keys-section";
+import { GroupsSection } from "./groups-section";
 import { WebhooksSection } from "./webhooks-section";
 import { IntegrationsSection } from "./integrations-section";
 import { ImportSection } from "./import-section";
@@ -22,6 +23,7 @@ const ICONS: Record<SettingsSection, LucideIcon> = {
   meetings: CalendarDays,
   workspace: Building2,
   members: Users,
+  groups: UsersRound,
   teamspaces: Layers,
   agents: Bot,
   integrations: Plug,
@@ -101,6 +103,7 @@ export function SettingsDialog({
               {shown === "meetings" ? <MeetingsSection /> : null}
               {shown === "workspace" ? <WorkspaceSection /> : null}
               {shown === "members" ? <MembersSection focusInvite={focusInvite} /> : null}
+              {shown === "groups" ? <GroupsSection /> : null}
               {shown === "teamspaces" ? <TeamspacesSection /> : null}
               {shown === "agents" ? <AgentsSection /> : null}
               {shown === "integrations" ? <IntegrationsSection /> : null}

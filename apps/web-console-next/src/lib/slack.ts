@@ -16,7 +16,7 @@ export function slackStatusText(d: Pick<PublicSlackDestination, "enabled" | "dis
 /** What is wrong with the form, field by field; a URL may be left empty when one is stored already. */
 export function slackFormErrors(form: { name: string; url: string }, hasUrl: boolean): { name?: string; url?: string } {
   const errors: { name?: string; url?: string } = {};
-  if (!slackName(form.name)) errors.name = "Give it a name of up to 80 characters";
+  if (!slackName(form.name)) errors.name = "Give it a name of up to 80 characters, not its URL";
   if (!(hasUrl && form.url.trim() === "") && !slackWebhookUrl(form.url)) errors.url = "It starts with https://hooks.slack.com/services/";
   return errors;
 }

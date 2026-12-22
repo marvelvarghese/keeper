@@ -742,7 +742,7 @@ function PostToSlack({ orgId, database, action, onChange }: Shared & { action: E
         <span>Post to</span>
         <select aria-label="Slack channel" value={action.destinationId} onChange={(e) => onChange({ ...action, destinationId: e.target.value })} className={cn(selectClass, "max-w-full")}>
           <option value="">Choose a channel…</option>
-          {action.destinationId && query.data && !chosen ? <option value={action.destinationId}>A removed channel</option> : null}
+          {action.destinationId && !chosen ? <option value={action.destinationId}>{query.data ? "A removed channel" : query.isError ? "A channel" : "Loading…"}</option> : null}
           {channels.map((c) => (
             <option key={c.id} value={c.id} disabled={!c.enabled && c.id !== action.destinationId}>
               {c.enabled ? c.name : `${c.name} (off)`}

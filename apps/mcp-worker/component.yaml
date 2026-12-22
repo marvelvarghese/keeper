@@ -80,4 +80,4 @@ spec:
     layer: runtime
     surface: mcp
     runtime: cloudflare
-# orun: redeploy KU-6 20261224T060000Z
+# orun: redeploy KU-6 20261224T120000Z

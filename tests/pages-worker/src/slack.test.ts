@@ -1,12 +1,15 @@
 // keeper-automation KU-6: Slack channels and the `slack` action, on a real
 // schema, against a stand-in for hooks.slack.com.
 
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createSlackRepository } from "@saas/db/databases";
 import { runDueAutomations } from "@pages-worker/automations/run";
 import { openSecret } from "@pages-worker/secret-box";
 import { escapeSlack, slackPayload } from "@pages-worker/slack/send";
-import { BUILDER, createWorld, ORG_A, ORG_B, OUTSIDER, OWNER, VIEWER, type Actor, type World } from "./harness";
+import { BUILDER, createWorld, ORG_A, ORG_B, OUTSIDER, OWNER, READ_KEY, VIEWER, type Actor, type World } from "./harness";
 
 let world: World;
 let posts: Array<{ url: string; body: { text: string; blocks: Array<Record<string, never>> }; init: RequestInit }>;
@@ -98,7 +101,7 @@ describe("the channels", () => {
 
   test("owners and admins manage them; other members only see that they are there", async () => {
     const id = await channel();
-    for (const actor of [BUILDER, VIEWER]) {
+    for (const actor of [BUILDER, VIEWER, READ_KEY]) {
       expect(await channels(actor)).toHaveLength(1);
       expect((await world.call("POST", "/slack-destinations", { actor, body: { name: "x", url: URL_1 } })).status).toBe(404);
       expect((await world.call("PATCH", `/slack-destinations/${id}`, { actor, body: { name: "x" } })).status).toBe(404);
@@ -163,7 +166,7 @@ describe("posting", () => {
     expect(waits[1]!).toBeGreaterThan(waits[0]! + 500);
   });
 
-  test("404 and 410 turn the channel off with the reason, and the run fails at once", async () => {
+  test("404 and 410 turn the channel off with the reason, and what waits is skipped", async () => {
     for (const [code, reason] of [[404, "webhook_removed"], [410, "channel_archived"]] as const) {
       const id = await channel(`#${code}`);
       const db = await database();
@@ -176,7 +179,7 @@ describe("posting", () => {
       // The second did not ask Slack again.
       expect(posts.length).toBe(before + 1);
       expect((await channels()).find((c) => c.id === id)).toMatchObject({ enabled: false, disabledReason: reason });
-      expect(run().slice(-2).map((r) => [r.status, r.attempts])).toEqual([["failed", 1], ["failed", 1]]);
+      expect(run().slice(-2).map((r) => [r.status, r.attempts])).toEqual([["failed", 1], ["skipped", 1]]);
       expect(sql(`SELECT id FROM events_event_log WHERE type = 'slack.channel_turned_off' AND subject_id = ?`, id)).toHaveLength(1);
       expect((await automate(db, [{ type: "slack", destinationId: id, message: "x" }])).status).toBe(422);
       // A test that arrives turns it on again.
@@ -233,7 +236,96 @@ describe("posting", () => {
     await add(db, "One");
     await world.call("DELETE", `/slack-destinations/${id}`);
     await drain();
-    expect(run()[0]).toMatchObject({ status: "failed", error: "Slack: the channel was removed from Settings" });
+    expect(run()[0]).toMatchObject({ status: "skipped", error: "Slack: the channel was removed from Settings" });
     expect(posts).toHaveLength(0);
+  });
+});
+
+describe("after the review", () => {
+  test("a message that comes out empty says which row instead", async () => {
+    const id = await channel();
+    const db = await database();
+    expect((await automate(db, [{ type: "slack", destinationId: id, message: "{{prop:Renamed since}}" }])).status).toBe(201);
+    await add(db, "Ship it");
+    await drain();
+    expect(posts[0]!.body.text).toBe("Ship it");
+    expect(posts[0]!.body.blocks[0]).toMatchObject({ text: { text: "Ship it" } });
+    expect(run()[0]!.status).toBe("succeeded");
+  });
+
+  test("a message Slack refuses is not sent again", async () => {
+    const id = await channel();
+    const db = await database();
+    await automate(db, [{ type: "slack", destinationId: id, message: "x" }]);
+    for (const [status, after] of [[400, "failed"], [403, "failed"], [408, "queued"]] as const) {
+      await add(db, `S${status}`);
+      answer = () => new Response("invalid_payload", { status });
+      await drain();
+      expect(run().at(-1)).toMatchObject({ status: after, attempts: 1 });
+    }
+  });
+
+  test("a run behind Slack's wait comes back when it is over, without reading its row", async () => {
+    const id = await channel();
+    const db = await database();
+    await automate(db, [{ type: "slack", destinationId: id, message: "x" }]);
+    await add(db, "One");
+    const until = Date.now() + 200_000;
+    world.database.db.exec(`UPDATE kp_slack_destinations SET next_send_ms = ${until}`);
+    await drain();
+    expect(run()[0]).toMatchObject({ status: "queued" });
+    expect(Math.abs(Date.parse(run()[0]!.next_attempt_at) - until)).toBeLessThan(5_000);
+  });
+
+  test("a new URL does not wait for the old one's sake", async () => {
+    const id = await channel();
+    const repo = createSlackRepository(createSqlExecutor(world.env.PLATFORM_DB!));
+    const old = (await repo.get(ORG_A, id))!.urlEnc;
+    await repo.holdUntil(ORG_A, id, old, Date.now() + 300_000);
+    await world.call("PATCH", `/slack-destinations/${id}`, { body: { name: "#still" } });
+    expect((await repo.get(ORG_A, id))!.nextSendMs).toBeGreaterThan(Date.now());
+    await world.call("PATCH", `/slack-destinations/${id}`, { body: { url: URL_2 } });
+    // The old URL's answer, arriving late.
+    await repo.holdUntil(ORG_A, id, old, Date.now() + 300_000);
+    expect((await world.call("POST", `/slack-destinations/${id}/test`)).body.data).toMatchObject({ sent: true });
+  });
+
+  test("a channel changed or removed while a message waits its turn", async () => {
+    const id = await channel();
+    const test = () => world.call("POST", `/slack-destinations/${id}/test`);
+    await test();
+    env().SLEEP = async () => void (await world.call("PATCH", `/slack-destinations/${id}`, { body: { url: URL_2 } }));
+    await test();
+    expect(posts.map((p) => p.url)).toEqual([URL_1, URL_2]);
+    world.database.db.exec(`UPDATE kp_slack_destinations SET next_send_ms = ${Date.now() + 1000}`);
+    env().SLEEP = async () => void (await world.call("DELETE", `/slack-destinations/${id}`));
+    await test();
+    expect(posts).toHaveLength(2);
+  });
+
+  test("a message that arrived is not sent again because its record failed", async () => {
+    const id = await channel();
+    const db = await database();
+    await automate(db, [{ type: "slack", destinationId: id, message: "x" }]);
+    await add(db, "One");
+    world.database.db.exec(`CREATE TRIGGER no_record BEFORE UPDATE OF last_used_at ON kp_slack_destinations BEGIN SELECT RAISE(ABORT, 'down'); END`);
+    await drain();
+    expect(run()[0]).toMatchObject({ status: "succeeded" });
+    expect(posts).toHaveLength(1);
+  });
+
+  test("a URL pasted as the name is refused: a name is shown to everyone", async () => {
+    expect((await world.call("POST", "/slack-destinations", { body: { name: URL_1, url: URL_1 } })).status).toBe(422);
+    const id = await channel();
+    expect((await world.call("PATCH", `/slack-destinations/${id}`, { body: { name: URL_1.slice(8) } })).status).toBe(422);
+  });
+
+  test("the deploy makes the key for its own environment only, and nothing else can set it", () => {
+    const yaml = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../../apps/pages-worker/component.yaml"), "utf8");
+    const step = yaml.slice(yaml.indexOf("# KU-6: made once"), yaml.indexOf("migrationCommand:"));
+    expect(step).toContain('stage|prod) envs="$ORUN_ENVIRONMENT"');
+    expect(step).toContain("exit 1");
+    expect(yaml).not.toMatch(/runtimeSecrets:.*KEEPER_SECRET_KEY/);
+    expect(yaml).not.toMatch(/KEEPER_SECRET_KEY: "secret:/);
   });
 });

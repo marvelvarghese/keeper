@@ -13,7 +13,9 @@
 // `email:<address>` matches the caller's email (a guest, member or not);
 // `workspace` matches any member, at the grant's level capped by theirs;
 // `sp_…` (KU-2) matches an API key, capped by the key's workspace level too: a
-// key made to read never writes, whoever shares a page with it.
+// key made to read never writes, whoever shares a page with it;
+// `grp_…` (keeper-teams KT-4) matches a person who is in the group now and a
+// member of the workspace, at the grant's level, as a grant to them would.
 // keeper-teams KT-2 (design §1.2) changes only what applies at the top of the
 // walk. A page in a teamspace has the teamspace's base instead of the
 // workspace rule: its people by their role there; in an open teamspace every
@@ -72,6 +74,8 @@ export interface WorkspaceAccess {
   member: boolean;
   /** KT-2: the caller's level by their role in each teamspace they are in, by project UUID. */
   teamspaces?: ReadonlyMap<string, Level>;
+  /** KT-4: the groups (`grp_…`) the caller is in. Only a person is in one. */
+  groups?: ReadonlySet<string>;
 }
 
 /** KT-2: what a role in a teamspace gives on its pages. */
@@ -128,7 +132,10 @@ export function workspaceAccess(bindings: PageRouteEnv, actor: ActorContext, org
   if (cached) return cached;
   const computed = (async (): Promise<WorkspaceAccess> => {
     const context = await fetchAuthorizationContext(bindings.membership, actor.subjectId, actor.subjectType, orgId, requestId);
-    if (!context.ok) return { level: "none", member: false };
+    // Someone with no role gets an answer, an empty one. No answer is an outage:
+    // it opens nothing, but it is not "no access" either (a live room drops
+    // unsaved edits on a 404).
+    if (!context.ok) throw new AccessUnavailableError();
     const resource = { kind: "page", orgId };
     const allows = await Promise.all(
       (["page.purge", "page.update", "page.comment", "page.read"] as const).map((action) =>
@@ -141,7 +148,7 @@ export function workspaceAccess(bindings: PageRouteEnv, actor: ActorContext, org
       // KU-2 review: a viewer may comment, but the app sells a viewer's key as
       // "Read", so it only reads.
       const capped: Level = level === "comment" && actor.subjectType === "service_principal" ? "view" : level;
-      return { level: capped, member: level !== "none", teamspaces: teamspaceLevels(actor, orgId, context.memberships) };
+      return { level: capped, member: level !== "none", teamspaces: teamspaceLevels(actor, orgId, context.memberships), groups: new Set(actor.subjectType === "user" ? context.groups : []) };
   })();
   perRequest.set(key, computed);
   // A failed call is not remembered.
@@ -227,6 +234,7 @@ export function decideAccess(
         const role = grantLevel(row.role);
         if (row.principal === caller.subjectId && workspace.member) level = max(level, caller.isUser === false ? min(role, workspace.level) : role);
         else if (email !== null && row.principal === email) level = max(level, role);
+        else if (caller.isUser !== false && workspace.member && row.principal.startsWith("grp_") && workspace.groups?.has(row.principal)) level = max(level, role);
         else if (row.principal === "workspace" && workspace.member) level = max(level, min(role, workspace.level));
       }
       if (row.restricted && cutAt === null) cutAt = row.depth;

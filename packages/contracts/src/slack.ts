@@ -56,7 +56,8 @@ export function slackWebhookUrl(raw: unknown): string | null {
   return SLACK_URL_RE.test(url) ? url : null;
 }
 
+/** What it is called. Never its URL, pasted into the wrong field: a name is shown to everyone. */
 export function slackName(raw: unknown): string | null {
   const name = typeof raw === "string" ? raw.trim() : "";
-  return name.length > 0 && name.length <= SLACK_LIMITS.name ? name : null;
+  return name.length > 0 && name.length <= SLACK_LIMITS.name && !/hooks\.slack\.com/i.test(name) ? name : null;
 }

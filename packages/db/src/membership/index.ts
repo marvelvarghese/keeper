@@ -30,3 +30,16 @@ export {
   type SetProjectMemberMode,
   type SetProjectMemberResult,
 } from "./project-members.js";
+export {
+  GROUPS_MAX,
+  GROUP_MEMBERS_MAX,
+  createGroupsRepository,
+  higherRole,
+  type Group,
+  type GroupChange,
+  type GroupMember,
+  type GroupsRepository,
+  type ProjectGroup,
+  type RecordGroupChange,
+  type SubjectGroups,
+} from "./groups.js";

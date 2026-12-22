@@ -446,6 +446,7 @@ paths:
       description: Owners and admins. Answers 200 whether or not Slack took it, with `data.sent`, and `data.problem` when it did not.
       responses:
         "200": { $ref: "#/components/responses/Done" }
+        "429": { description: "`rate_limited`: others are waiting to post there. Try again in a moment, with a new `Idempotency-Key` if you send one." }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/organizations/{org}/databases/{database}/automations:
