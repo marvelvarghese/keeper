@@ -148,6 +148,12 @@ export interface PublicAuditEntry {
   environmentId: string | null;
   actorType: EventActorType;
   actorId: string;
+  /**
+   * KT-5: the person's name, or their email when they have none. api-edge adds
+   * it from identity-worker after events-worker authorized the list. Null for
+   * an actor that is not a person, and when identity could not be asked.
+   */
+  actorName?: string | null;
   eventType: string;
   source: string;
   category: string;
@@ -172,3 +178,53 @@ export interface ListAuditEntriesResponse {
     cursor: string | null;
   };
 }
+
+// ---------------------------------------------------------------------------
+// Audit kinds (keeper-teams KT-5): the Type filter of Settings → Audit log
+// ---------------------------------------------------------------------------
+
+export const AUDIT_KINDS = ["pages", "sharing", "members", "teamspaces", "security"] as const;
+export type AuditKind = (typeof AUDIT_KINDS)[number];
+
+/** Which entries a kind holds: those of its categories, but not `except`, and those of its event types. */
+export interface AuditKindRule {
+  categories: readonly string[];
+  eventTypes: readonly string[];
+  except: readonly string[];
+}
+
+const SHARING_EVENTS = [
+  "page.shared",
+  "page.unshared",
+  "page.restricted",
+  "page.unrestricted",
+  "page.published",
+  "page.unpublished",
+  "page.access.reclaimed",
+  "database.form.published",
+  "database.form.unpublished",
+  "workspace.unpublished",
+] as const;
+const AGENT_EVENTS = ["agent.connected", "agent.revoked"] as const;
+/** Changes to webhooks, not their deliveries: those have a log of their own. */
+const WEBHOOK_EVENTS = [
+  "webhook_endpoint.created",
+  "webhook_endpoint.updated",
+  "webhook_endpoint.enabled",
+  "webhook_endpoint.disabled",
+  "webhook_endpoint.deleted",
+  // Keeper turns an endpoint off after too many failures.
+  "webhook.disabled",
+  "webhook_endpoint.secret_rotated",
+  "webhook_subscription.created",
+  "webhook_subscription.updated",
+  "webhook_subscription.deleted",
+] as const;
+
+export const AUDIT_KIND_RULES: Readonly<Record<AuditKind, AuditKindRule>> = {
+  pages: { categories: ["pages"], eventTypes: [], except: [...SHARING_EVENTS, ...AGENT_EVENTS] },
+  sharing: { categories: [], eventTypes: SHARING_EVENTS, except: [] },
+  members: { categories: ["membership", "invitation", "groups"], eventTypes: [], except: [] },
+  teamspaces: { categories: ["teamspaces", "projects"], eventTypes: [], except: [] },
+  security: { categories: ["security", "api_keys", "support", "config", "integrations"], eventTypes: [...AGENT_EVENTS, ...WEBHOOK_EVENTS], except: [...SHARING_EVENTS] },
+};

@@ -7,6 +7,7 @@
 
 import type { PublicPage, PublicTeamspace, TeamspaceAccessMode, TeamspaceJoinRole } from "@saas/contracts/pages";
 import type { TeamspaceRole } from "@saas/contracts/membership";
+import { TEAMSPACES_OFF, isTurnedOff } from "./workspace-settings";
 
 export const ACCESS_OPTIONS: ReadonlyArray<{ value: TeamspaceAccessMode; label: string; hint: string }> = [
   { value: "open", label: "Open", hint: "Everyone in the workspace can read it and join." },
@@ -100,6 +101,7 @@ export function teamspaceErrorMessage(err: unknown, fallback: string): string {
   const e = (err ?? {}) as { status?: number; code?: string; details?: { reason?: string } };
   if (e.details?.reason === "last_owner") return "A teamspace keeps an owner. Make someone else an owner first.";
   if (e.details?.reason === "through_group") return "Their access comes from a group. Change the group instead.";
+  if (isTurnedOff(e)) return TEAMSPACES_OFF;
   if (e.status === 404 || e.code === "not_found") return "You can't change that teamspace any more.";
   if (e.status === 429 || e.code === "rate_limited") return "Too many changes at once. Try again in a moment.";
   return fallback;

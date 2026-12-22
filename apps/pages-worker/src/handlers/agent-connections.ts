@@ -123,7 +123,8 @@ export async function handleListAgentConnections(ctx: RouteContext): Promise<Res
   return withDatabase(bindings.db, ctx.requestId, async (repo) => {
     const res = await repo.listAgentConnections(
       ctx.orgId,
-      canManage ? undefined : { userId: ctx.actor.subjectId },
+      // KT-5: `?revoked=1` adds those that no longer work, so the audit log can name them.
+      canManage ? { revoked: new URL(ctx.request.url).searchParams.get("revoked") === "1" } : { userId: ctx.actor.subjectId },
     );
     if (!res.ok) return unavailable(ctx.requestId);
     const body: ListAgentConnectionsResponse = {

@@ -26,6 +26,8 @@
  * Dependency-free, so the DOM-less suite tests it (tests/web-console-next).
  */
 
+import { GUESTS_OFF, TURNED_OFF_CODE } from "./workspace-settings";
+
 export type AccessRole = "view" | "comment" | "edit" | "full";
 
 export const ACCESS_ROLES: readonly AccessRole[] = ["full", "edit", "comment", "view"];
@@ -357,6 +359,7 @@ export function invitee(
 
 /** The line an API refusal shows in the dialog. */
 export function shareErrorMessage(status: number, code?: string): string {
+  if (code === TURNED_OFF_CODE) return GUESTS_OFF;
   if (status === 409) return "A restricted page keeps someone with full access";
   if (status === 403) return "Only a member can restrict a page";
   if (status === 404) return "You can't change who has access to this page";

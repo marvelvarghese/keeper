@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KU1 — the public API and webhooks | Built | #171, #173, #176 |
 | KU2 — database automations | Built | [KU-4](https://github.com/marvelvarghese/keeper/pull/178), [KU-5](https://github.com/marvelvarghese/keeper/pull/180) |
-| KU3 — integrations and the web clipper | KU-6 and KU-7 built; KU-8 next | [KU-6](https://github.com/marvelvarghese/keeper/pull/181), [KU-7](https://github.com/marvelvarghese/keeper/pull/184) |
+| KU3 — integrations and the web clipper | Built, with checks on stage and prod pending | [KU-6](https://github.com/marvelvarghese/keeper/pull/181), [KU-7](https://github.com/marvelvarghese/keeper/pull/184) |
 
 ## Departures from the design
 
@@ -212,6 +212,27 @@ connection releases its installation. The App
 - **KU-7, `checks` puts all check runs of the last commit together**: any
   failed or cancelled is a failure, then any unfinished is pending. The older
   commit statuses are not read.
+- **KU-8, the clipper's session can do three things**: list workspaces, list and
+  search pages, and create a page (`isDelegatedRoute` in
+  `packages/contracts/src/auth.ts`, held at the edge). The design gives it all a
+  sign-in can do. It cannot make, list or end sessions either, only log itself
+  out.
+- **KU-8, the app looks for the extension before it makes a session**, and ends
+  the session if the extension doesn't say it kept it. In the design the token
+  is made and posted whether or not anyone is there.
+- **KU-8, the nonce is tied to the tab** the extension opened, works once and
+  for 30 minutes.
+- **KU-8, `GET /v1/auth/sessions`** lists delegated sessions only, so there is no
+  `?delegated=1`. "Sign out everywhere" does not exist in the app, so nothing
+  was added to it.
+- **KU-8, ending a session takes up to 30 seconds** at the edge, whose cache of
+  who a token is lasts that long, as for a sign-in.
+- **KU-8, a long article is cut** to what a page takes (about 180 blocks) with a
+  line that says so.
+- **KU-8, "Save to" offers pages**, not databases or their rows.
+- **KU-8, it is called "Memorize Web Clipper"**, the product's name in the app
+  and on the desktop, not "Keeper Web Clipper".
+- **KU-8, migration `560`** adds the label to `identity_sessions`.
 
 ## Pending checks (need a signed-in browser or a real key)
 
@@ -236,6 +257,20 @@ connection releases its installation. The App
   into a row and see its title and checks; merge it and see the chip turn
   "Merged" and an automation on it set Status to Done. The chip has not been
   seen in a browser.
+- KU-8 on stage: load the unpacked stage builds in Chrome and in Firefox,
+  connect, save an article under a chosen page and open it; see it in Connected
+  apps, Revoke, and see the next save ask to connect. So far the Chrome build
+  has done all of this but Revoke against a made-up API and the real app page,
+  in Chromium with a real toolbar action. **The Firefox build has not been run.**
+- Parity row 43 on prod (`specs/epics/keeper-core/parity-check.md`), once the
+  checks above have passed.
+
+## What the owner supplies
+
+- KU-6: a Slack incoming webhook URL for each channel.
+- KU-7: the GitHub App (KU-G) and its secrets.
+- KU-8: a Chrome Web Store account (a one-time fee) and a Firefox Add-ons
+  account. Publishing steps are in `apps/web-clipper/docs/runbook.md`.
 
 ## Found on the way, not fixed here
 

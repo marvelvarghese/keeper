@@ -31,6 +31,7 @@ import type { FileStore } from "../files/store.js";
 import { errorResponse, validationError } from "../http.js";
 import { filePublicId, orgPublicId, pagePublicId } from "../ids.js";
 import { pageNotFound, resolveFileStore, unavailable, withDatabase, type RouteContext } from "./shared.js";
+import { refusedBySetting } from "./workspace-settings.js";
 
 /** Pages one export may hold; past this, 413. */
 export const EXPORT_PAGES_MAX = 500;
@@ -66,6 +67,9 @@ export async function handleExportPage(ctx: RouteContext, pageId: Uuid): Promise
     const root = await repo.getPage(orgId, pageId);
     if (!root.ok) return root.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (root.value.trashedAt) return pageNotFound(requestId);
+    // KT-5: for everyone who can read the page: people, agents and API keys.
+    const refused = await refusedBySetting(executor, ctx, "exportAllowed");
+    if (refused) return refused;
 
     // The pages: the root alone, or its live subtree the caller can read.
     let pages: ExportPage[] = [

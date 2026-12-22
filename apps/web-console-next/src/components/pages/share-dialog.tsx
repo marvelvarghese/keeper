@@ -114,7 +114,7 @@ function PublishTab({ page }: { page: PublicPage }) {
   const access = usePageAccess(workspace.id, page.id);
   return (
     <div role="tabpanel" className="px-3">
-      <PublishPanel page={page} canPublish={access.data?.canShare === true && guest === null && page.kind === "page"} />
+      <PublishPanel page={page} canPublish={access.data?.canShare === true && guest === null && page.kind === "page"} turnedOff={access.data?.allowed?.publish === false} />
     </div>
   );
 }

@@ -9,6 +9,8 @@ import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 import { downloadBlob, exportFormatLabel, type ExportFormat } from "@/lib/export";
 import { useSession } from "@/lib/session";
+import { EXPORT_OFF, isTurnedOff } from "@/lib/workspace-settings";
+import { usePageAccess } from "./use-sharing";
 
 /**
  * KR-6: the page menu's Export — Markdown or HTML, with or without the pages
@@ -22,6 +24,9 @@ export function ExportDialog({ page, open, onOpenChange }: { page: PublicPage; o
   const [subtree, setSubtree] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
+  // KT-5: the workspace may have turned exporting off.
+  const turnedOff = usePageAccess(workspace.id, page.id, open).data?.allowed?.export === false;
+
   const run = async () => {
     setBusy(true);
     try {
@@ -30,7 +35,8 @@ export function ExportDialog({ page, open, onOpenChange }: { page: PublicPage; o
       onOpenChange(false);
     } catch (err) {
       const status = (err as { status?: number }).status;
-      toast(status === 413 ? "That's too much to export at once (500 pages, 200 MB of files)" : "Couldn't export the page");
+      if (isTurnedOff(err)) toast(EXPORT_OFF);
+      else toast(status === 413 ? "That's too much to export at once (500 pages, 200 MB of files)" : "Couldn't export the page");
     } finally {
       setBusy(false);
     }
@@ -40,6 +46,9 @@ export function ExportDialog({ page, open, onOpenChange }: { page: PublicPage; o
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-sm" aria-describedby={undefined}>
         <DialogTitle>Export</DialogTitle>
+        {turnedOff ? (
+          <p className="text-sm text-muted-foreground">{EXPORT_OFF}</p>
+        ) : (
         <div className="space-y-4 pt-1">
           <div role="radiogroup" aria-label="Format" className="grid grid-cols-2 gap-2">
             {(["markdown", "html"] as const).map((f) => (
@@ -71,6 +80,7 @@ export function ExportDialog({ page, open, onOpenChange }: { page: PublicPage; o
             </Button>
           </div>
         </div>
+        )}
       </DialogContent>
     </Dialog>
   );

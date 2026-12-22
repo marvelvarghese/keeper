@@ -732,6 +732,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           text: `${TRASHED_SUBTREE} DELETE FROM ${table} WHERE page_id IN (SELECT id FROM sub)`,
           params,
         }));
+        // KT-5 review: a purged database's form links go too, or they would still be counted as public.
+        statements.push({ text: `${TRASHED_SUBTREE} DELETE FROM kp_form_links WHERE org_id = $1 AND database_id IN (SELECT id FROM sub)`, params });
         // KU-4: a purged database's automations go with their runs, and a purged row's runs.
         statements.push(
           {
@@ -1639,7 +1641,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             )
           : await executor.execute<Row>(
               `SELECT * FROM kp_agent_connections
-               WHERE org_id = $1 AND revoked_at IS NULL
+               WHERE org_id = $1${opts?.revoked ? "" : " AND revoked_at IS NULL"}
                ORDER BY created_at DESC, id DESC`,
               [orgId],
             );

@@ -4,6 +4,7 @@
 // change any of it is pages-worker's decision (full access); this module
 // stores it, scoped by organization.
 
+import { settingOn } from "./workspace-settings.js";
 import type { SqlExecutor } from "../d1/executor.js";
 import { executeBatch } from "../d1/executor.js";
 import type { PagesResult } from "./types.js";
@@ -23,6 +24,9 @@ function lastFullHolder(g: string): string {
                      WHERE o.org_id = ${g}.org_id AND o.page_id = ${g}.page_id AND o.id <> ${g}.id
                        AND o.role = 'full' AND substr(o.principal, 1, 4) = 'usr_'))`;
 }
+
+/** KT-5: how much a role gives, to compare two in SQL. */
+const rank = (role: string) => `(CASE ${role} WHEN 'view' THEN 1 WHEN 'comment' THEN 2 WHEN 'edit' THEN 3 WHEN 'full' THEN 4 END)`;
 
 export type GrantRole = "view" | "comment" | "edit" | "full";
 
@@ -152,6 +156,8 @@ export function createSharingRepository(executor: SqlExecutor): SharingRepositor
           `INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at)
            SELECT $1, $2, $3, $4, $5, $6, $7, $7
             WHERE EXISTS (SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3)
+              AND (substr($4, 1, 6) <> 'email:' OR ${settingOn("guests_allowed", "$2")}
+                   OR EXISTS (SELECT 1 FROM kp_page_grants e WHERE e.org_id = $2 AND e.page_id = $3 AND e.principal = $4 AND ${rank("e.role")} >= ${rank("$5")}))
            ON CONFLICT (page_id, principal) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at
             WHERE excluded.role = 'full' OR NOT ${lastFullHolder("kp_page_grants")}
            RETURNING *`,

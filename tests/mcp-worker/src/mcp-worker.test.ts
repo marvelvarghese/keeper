@@ -1574,6 +1574,22 @@ describe("@saas/mcp-worker", () => {
       expect(result.isError).toBe(true);
       expect(result.content[0]?.text).toContain("in the trash");
     });
+
+    it("says the workspace turned it off, not that the connection may not (KT-5)", async () => {
+      const refuse = (code: string) =>
+        createTestEnv({
+          onPagesRequest: (call) =>
+            call.url.includes("/blocks") && call.method === "POST"
+              ? Response.json({ error: { code, message: "Exporting is turned off for this workspace" } }, { status: 403 })
+              : null,
+        }).env;
+      const said = async (code: string) => {
+        const res = await mcpRpc(refuse(code), "kpa_write_valid_token", "tools/call", { name: "append_blocks", arguments: { pageId: SAMPLE_PAGE.id, markdown: "Hi", idempotencyKey: `k-${code}` } });
+        return (res.json.result as { content: { text: string }[] }).content[0]!.text;
+      };
+      expect(await said("turned_off_by_workspace")).toContain("turned off for this workspace");
+      expect(await said("forbidden")).toContain("not authorized");
+    });
   });
 
   describe("meeting tools (KG-9)", () => {

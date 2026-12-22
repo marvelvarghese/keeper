@@ -55,6 +55,10 @@ New note and Settings (cmd-,).
 - `src/components/groups` (KT-4) — the hooks for groups. They are made in
   Settings → Groups and offered by name in the share dialog and in a
   teamspace's settings.
+- `src/components/settings/audit-section.tsx` and `security-section.tsx`
+  (KT-5) — for owners and admins. What an audit entry says, its filters and
+  the CSV are in `src/lib/audit.ts`; the words for what a workspace has turned
+  off are in `src/lib/workspace-settings.ts`.
 - `src/components/editor` — BlockNote 0.57 (Mantine UI) bound to the page's
   Yjs document (`PAGE_DOC_FRAGMENT`), loaded with `next/dynamic` by the page
   route only. Its schema is BlockNote's default, the one pages-worker reads.

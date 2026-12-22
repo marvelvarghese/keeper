@@ -1,3 +1,5 @@
+import { AUDIT_KINDS, AUDIT_KIND_RULES, type AuditKind, type AuditKindRule } from "@saas/contracts/events";
+
 const CURSOR_VERSION = 1;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -87,6 +89,8 @@ export interface AuditFilterParams {
   eventType?: string;
   from?: string;
   to?: string;
+  /** KT-5: one kind of entry: pages, sharing, members, teamspaces or security. */
+  kind?: AuditKindRule;
 }
 
 export type ParseAuditFiltersResult =
@@ -109,7 +113,7 @@ export type ParseAuditFiltersResult =
 export function parseAuditFilters(url: URL): ParseAuditFiltersResult {
   const value: AuditFilterParams = {};
 
-  const ident: Array<[keyof AuditFilterParams, string]> = [
+  const ident: Array<[Exclude<keyof AuditFilterParams, "kind">, string]> = [
     ["actorId", "actorId"],
     ["subjectKind", "subjectKind"],
     ["subjectId", "subjectId"],
@@ -138,6 +142,14 @@ export function parseAuditFilters(url: URL): ParseAuditFiltersResult {
       };
     }
     value.actorType = actorType;
+  }
+
+  const kind = url.searchParams.get("kind");
+  if (kind !== null && kind !== "") {
+    if (!(AUDIT_KINDS as readonly string[]).includes(kind)) {
+      return { ok: false, field: "kind", reason: `Must be one of: ${AUDIT_KINDS.join(", ")}` };
+    }
+    value.kind = AUDIT_KIND_RULES[kind as AuditKind];
   }
 
   for (const param of ["from", "to"] as const) {

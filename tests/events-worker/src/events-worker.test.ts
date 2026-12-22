@@ -1,3 +1,4 @@
+import { AUDIT_KIND_RULES } from "@saas/contracts/events";
 import { route } from "@events-worker/router";
 import type { Env } from "@events-worker/env";
 import type { EventsRepository } from "@saas/db/events";
@@ -238,6 +239,24 @@ describe("events-worker list-audit handler", () => {
     await handleListAudit(req, env, TEST_REQUEST_ID, { subjectId: TEST_ACTOR_ID, subjectType: "user" }, TEST_ORG_UUID, { eventsRepo: mockRepo });
 
     expect(capturedCategory).toBe("membership");
+  });
+
+  it("KT-5: passes a kind's rule to the repository, and refuses one there is not", async () => {
+    const { handleListAudit } = await import("@events-worker/handlers/list-audit");
+    const seen: unknown[] = [];
+    const mockRepo = {
+      queryAuditByOrg: async (_orgId: string, _params: unknown, _category?: string, filters?: { kind?: unknown }) => {
+        seen.push(filters?.kind);
+        return { ok: true as const, value: { items: [], nextCursor: null } };
+      },
+    } as unknown as EventsRepository;
+    const ask = (query: string) =>
+      handleListAudit(makeRequest(`/v1/organizations/${TEST_ORG_PUBLIC_ID}/audit?${query}`), createEnv(), TEST_REQUEST_ID, { subjectId: TEST_ACTOR_ID, subjectType: "user" }, TEST_ORG_UUID, { eventsRepo: mockRepo });
+    expect((await ask("kind=sharing")).status).toBe(200);
+    expect(seen).toEqual([AUDIT_KIND_RULES.sharing]);
+    expect((await ask("kind=toString")).status).toBe(422);
+    expect((await ask("kind=everything")).status).toBe(422);
+    expect(seen).toHaveLength(1);
   });
 
   it("returns 503 when repository fails", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bot, Building2, CalendarDays, CircleUser, FileInput, KeyRound, Layers, Plug, Users, UsersRound, Webhook, type LucideIcon } from "lucide-react";
+import { Bot, Building2, CalendarDays, CircleUser, FileInput, KeyRound, Layers, Plug, ScrollText, ShieldCheck, Users, UsersRound, Webhook, type LucideIcon } from "lucide-react";
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useFrame } from "@/components/app/frame-context";
 import { cn } from "@/lib/cn";
@@ -9,12 +9,14 @@ import { SETTINGS_LABELS, settingsSectionsFor, type SettingsSection } from "@/li
 import { AccountSection } from "./account-section";
 import { AgentsSection } from "./agents-section";
 import { ApiKeysSection } from "./api-keys-section";
+import { AuditSection } from "./audit-section";
 import { GroupsSection } from "./groups-section";
 import { WebhooksSection } from "./webhooks-section";
 import { IntegrationsSection } from "./integrations-section";
 import { ImportSection } from "./import-section";
 import { MeetingsSection } from "./meetings-section";
 import { MembersSection } from "./members-section";
+import { SecuritySection } from "./security-section";
 import { TeamspacesSection } from "./teamspaces-section";
 import { WorkspaceSection } from "./workspace-section";
 
@@ -25,6 +27,8 @@ const ICONS: Record<SettingsSection, LucideIcon> = {
   members: Users,
   groups: UsersRound,
   teamspaces: Layers,
+  security: ShieldCheck,
+  audit: ScrollText,
   agents: Bot,
   integrations: Plug,
   api: KeyRound,
@@ -105,6 +109,8 @@ export function SettingsDialog({
               {shown === "members" ? <MembersSection focusInvite={focusInvite} /> : null}
               {shown === "groups" ? <GroupsSection /> : null}
               {shown === "teamspaces" ? <TeamspacesSection /> : null}
+              {shown === "security" ? <SecuritySection /> : null}
+              {shown === "audit" ? <AuditSection /> : null}
               {shown === "agents" ? <AgentsSection /> : null}
               {shown === "integrations" ? <IntegrationsSection /> : null}
               {shown === "api" ? <ApiKeysSection /> : null}

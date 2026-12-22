@@ -327,6 +327,13 @@ export function createEventsRepository(executor: SqlExecutor): EventsRepository 
               paramIndex++;
             }
           }
+          if (filters.kind !== undefined) {
+            // Each list travels as one parameter.
+            const list = (offset: number) => `(SELECT value FROM json_each($${paramIndex + offset}))`;
+            filterClause += ` AND ((category IN ${list(0)} AND event_type NOT IN ${list(1)}) OR event_type IN ${list(2)})`;
+            baseParams.push(JSON.stringify(filters.kind.categories), JSON.stringify(filters.kind.except), JSON.stringify(filters.kind.eventTypes));
+            paramIndex += 3;
+          }
           if (filters.from !== undefined) {
             filterClause += ` AND occurred_at >= $${paramIndex}`;
             baseParams.push(filters.from);

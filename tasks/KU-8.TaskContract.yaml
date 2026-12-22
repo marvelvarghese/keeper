@@ -15,7 +15,14 @@ spec:
     - default/keeper/sdk
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
+    - default/keeper/web-clipper-tests
+    - tests/web-clipper/**
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - specs/epics/keeper-automation/**
     - specs/epics/keeper-core/parity-check.md
+    - docs/keeper/STATE.md
     - tasks/KU-8.TaskContract.yaml
     - pnpm-lock.yaml
   doneWhen:

@@ -37,6 +37,7 @@ import { PUBLIC_SLUG_RE, newPublicSlug, pagePublicId, parsePagePublicId } from "
 import { denied } from "../authz.js";
 import { appendPageEvent, pageNotFound, unavailable, type RouteContext } from "./shared.js";
 import { notAPerson, pageAt } from "./sharing.js";
+import { refusedBySetting } from "./workspace-settings.js";
 
 function toLinkBody(link: PublicLink | null): PublicLinkResponse {
   return { publicLink: link ? { slug: link.slug, indexable: link.indexable, createdAt: link.createdAt.toISOString() } : null };
@@ -90,15 +91,24 @@ export async function handlePutPublicLink(ctx: RouteContext, pageId: Uuid): Prom
   const links = createPublicLinksRepository(executor);
   const before = await links.get(orgId, pageId);
   if (!before.ok) return unavailable(requestId);
-  const written = await links.put({
-    orgId,
-    pageId,
-    slug: newPublicSlug(),
-    indexable: typeof body.indexable === "boolean" ? body.indexable : (before.value?.indexable ?? false),
-    actor: actor.subjectId,
-    at: new Date(),
-  });
-  if (!written.ok) return written.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
+  // KT-5: with publishing turned off there is no new link, and one that is
+  // there is not opened to search engines. Closing it to them is still allowed.
+  if (!before.value || (body.indexable === true && !before.value.indexable)) {
+    const refused = await refusedBySetting(executor, ctx, "publishAllowed");
+    if (refused) return refused;
+  }
+  // (KT-5 review) A link that is there is changed, never made again: it may
+  // have been removed since it was read. Both writes check the setting too.
+  const indexable = typeof body.indexable === "boolean" ? body.indexable : (before.value?.indexable ?? false);
+  const written = before.value
+    ? await links.setIndexable(orgId, pageId, indexable)
+    : await links.put({ orgId, pageId, slug: newPublicSlug(), indexable, actor: actor.subjectId, at: new Date() });
+  if (!written.ok && written.error.kind !== "not_found") return unavailable(requestId);
+  if (!written.ok || !written.value) {
+    const refused = await refusedBySetting(executor, ctx, "publishAllowed");
+    if (refused) return refused;
+    return before.value ? errorResponse("conflict", "The page was unpublished meanwhile", 409, requestId) : pageNotFound(requestId);
+  }
   if (!before.value)
     await appendPageEvent(executor, ctx, "page.published", at.page, `Published ${at.page.title || "Untitled"} to the web`, { indexable: written.value.indexable });
   return successResponse(toLinkBody(written.value), requestId);

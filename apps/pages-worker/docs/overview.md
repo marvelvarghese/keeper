@@ -61,9 +61,28 @@ A grant can also name a group (`{ groupId }`, KT-4): it is each of its people's
 while they are in it. The caller's groups come with their authorization context;
 when membership-worker cannot answer, pages are 503.
 
+### What the workspace allows (KT-5)
+
+`kp_workspace_settings` holds four settings, one row per workspace; no row
+means everything is allowed. `refusedBySetting` in
+`src/handlers/workspace-settings.ts` is asked by each route that a setting
+governs, after the access checks, so a 403 `turned_off_by_workspace` tells
+nothing to someone who would get a 404. A setting that cannot be read refuses
+the act (503).
+
+| Setting | Off refuses | Off leaves |
+|---|---|---|
+| `guestsAllowed` | sharing with an email, or raising a guest's level | the guests there are; lowering and removing them |
+| `publishAllowed` | a new link to a page or a form, opening one to search engines | the links there are, until "Unpublish all" |
+| `exportAllowed` | `GET …/pages/{id}/export`, by people, agents and API keys | reading and copying |
+| `teamspaceCreation: admins` | creating a teamspace, for all but owners and admins | joining |
+
+`GET`/`PATCH …/workspace-settings` and `POST …/workspace-settings/unpublish-all`
+are for people who hold `organization.security.manage`; 404 for anyone else.
+
 A database's rows stay in it, and go where it goes. Events about a page of a
-closed or private teamspace carry its ids and none of its words
-(`src/unnamed-events.ts`), since workspace owners read the audit log. A list
+closed or private teamspace, or under a restriction, carry its ids and none of
+its words (`src/unnamed-events.ts`), since workspace owners read the audit log. A list
 rollup leaves out rows of a closed or private teamspace its own database is not
 in. When the database cannot say who may open a page, the answer is 503.
 

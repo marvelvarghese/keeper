@@ -218,3 +218,52 @@ describe("api-edge audit facade", () => {
     });
   });
 });
+
+describe("KT-5: the audit log names its people", () => {
+  const entry = (actorType: string, actorId: string) => ({ id: `aud_${actorId}`, actorType, actorId, description: "Did something" });
+  const listed = [entry("user", "usr_1"), entry("user", "usr_2"), entry("user", "usr_gone"), entry("agent", "agc_1"), entry("user", "usr_1")];
+
+  async function read(lookup: () => Response | Promise<Response>, answer = Response.json({ data: { auditEntries: listed }, meta: { requestId: "req_test", cursor: "next" } })) {
+    const session = createSessionFetcher("usr_abc123");
+    const asked: Array<{ userIds: string[] }> = [];
+    const identity = {
+      fetch(input: string, init?: RequestInit) {
+        if (!String(input).includes("/internal/")) return session.fetcher.fetch(input, init);
+        asked.push(JSON.parse(String(init!.body)) as { userIds: string[] });
+        return Promise.resolve().then(lookup);
+      },
+    } as unknown as Fetcher;
+    const env = createEnv({ IDENTITY_WORKER: identity, EVENTS_WORKER: createFakeFetcher(answer).fetcher });
+    const req = new Request("https://api.test/v1/organizations/org_abc/audit", { headers: { authorization: "Bearer token123" } });
+    const res = await handleAuditRoute(req, env as any, "req_test", "/v1/organizations/org_abc/audit");
+    return { res, asked, body: (await res.json()) as { data?: { auditEntries: Array<{ actorName: string | null }> }; meta: { cursor: string | null } } };
+  }
+  const users = () =>
+    Response.json({ data: { users: [{ id: "usr_1", email: "rae@example.com", displayName: "Rae" }, { id: "usr_2", email: "sam@example.com", displayName: null }] }, meta: { requestId: "r", cursor: null } });
+
+  it("by name, else email; an agent and someone identity does not know stay unnamed; each person is asked once", async () => {
+    const { asked, body } = await read(users);
+    expect(body.data!.auditEntries.map((e) => e.actorName)).toEqual(["Rae", "sam@example.com", null, null, "Rae"]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.userIds).toEqual(["usr_1", "usr_2", "usr_gone"]);
+    expect(body.meta.cursor).toBe("next");
+  });
+
+  it("support staff are neither looked up nor named", async () => {
+    const answer = Response.json({ data: { auditEntries: [{ ...entry("user", "usr_1"), category: "support" }] }, meta: { requestId: "r", cursor: null } });
+    const { asked, body } = await read(users, answer);
+    expect([body.data!.auditEntries[0]!.actorName, asked.flatMap((a) => a.userIds)]).toEqual([null, []]);
+  });
+
+  it("goes out unnamed when identity cannot be asked", async () => {
+    for (const bad of [() => Promise.reject(new Error("down")), () => new Response("no", { status: 500 })]) {
+      const { res, body } = await read(bad);
+      expect([res.status, body.data!.auditEntries.map((e) => e.actorName)]).toEqual([200, [null, null, null, null, null]]);
+    }
+  });
+
+  it("asks identity for nobody when the reader is refused", async () => {
+    const { res, asked } = await read(users, Response.json({ error: { code: "not_found" } }, { status: 404 }));
+    expect([res.status, asked.length]).toEqual([404, 0]);
+  });
+});

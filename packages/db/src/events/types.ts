@@ -163,6 +163,8 @@ export interface AuditOrgFilters {
   eventType?: string;
   from?: string;
   to?: string;
+  /** KT-5: entries of these categories, less `except`, and entries of these event types. */
+  kind?: { categories: readonly string[]; eventTypes: readonly string[]; except: readonly string[] };
 }
 
 // ---------------------------------------------------------------------------

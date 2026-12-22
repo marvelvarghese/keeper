@@ -490,9 +490,18 @@ export const manifest: MigrationManifest = {
         "The GitHub pull request a row's URL property points at (kp_github_links) (keeper-automation KU-7)",
     },
     {
-      id: "550_identity_delegated_sessions",
+      id: "550_pages_workspace_settings",
+      context: "pages",
+      path: "550_pages_workspace_settings/up.sql",
+      checksum:
+        "19057bdb1ac61b019f86575b9eb07af2279b9e399309d393cc640c64e25b3659",
+      description:
+        "What a workspace lets its people do with pages: guests, publishing, export and who makes teamspaces (kp_workspace_settings), and indexes to count and remove its public links (keeper-teams KT-5)",
+    },
+    {
+      id: "560_identity_delegated_sessions",
       context: "identity",
-      path: "550_identity_delegated_sessions/up.sql",
+      path: "560_identity_delegated_sessions/up.sql",
       checksum:
         "2a5a5a587afd199e237a20e316cc0694ed454a092650fd6895445c2eca2c717a",
       description:

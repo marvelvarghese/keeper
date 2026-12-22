@@ -13,6 +13,7 @@
 // caller membership refused. Names are an addition, not a dependency: if
 // identity cannot be asked, the list is still returned, with nulls.
 
+import type { PublicAuditEntry } from "@saas/contracts/events";
 import type { ListMembersResponse, PublicMember } from "@saas/contracts/membership";
 import type { InternalUsersLookupRequest, InternalUsersLookupResponse } from "@saas/contracts/auth";
 import { INTERNAL_USERS_LOOKUP_MAX } from "@saas/contracts/auth";
@@ -51,6 +52,44 @@ async function lookupUsers(
   return names;
 }
 
+/** The people named; empty when identity is unreachable or answers badly, so a list goes out unnamed. */
+async function namesOf(identity: Fetcher, userIds: readonly string[], requestId: string): Promise<Map<string, Named>> {
+  const unique = [...new Set(userIds)];
+  if (unique.length === 0) return new Map();
+  try {
+    return await lookupUsers(identity, unique, requestId);
+  } catch {
+    return new Map();
+  }
+}
+
+/**
+ * KT-5: the audit log with each person named, on the same terms: only after
+ * events-worker authorized the reader, and only as an addition.
+ */
+export async function withAuditActorNames(downstream: Response, identity: Fetcher, requestId: string): Promise<Response> {
+  if (downstream.status !== 200) return downstream;
+  const text = await downstream.text();
+  let envelope: { data?: { auditEntries?: PublicAuditEntry[] }; meta?: unknown };
+  try {
+    envelope = JSON.parse(text) as typeof envelope;
+  } catch {
+    envelope = {};
+  }
+  const entries = envelope.data?.auditEntries;
+  if (!Array.isArray(entries)) return new Response(text, { status: 200, headers: downstream.headers });
+  // Support staff are not the workspace's people, and are not named to it.
+  const isNamed = (e: PublicAuditEntry) => e.actorType === "user" && e.category !== "support";
+  const names = await namesOf(identity, entries.filter(isNamed).map((e) => e.actorId), requestId);
+  const auditEntries = entries.map((e) => {
+    const who = isNamed(e) ? names.get(e.actorId) : undefined;
+    return { ...e, actorName: who?.displayName ?? who?.email ?? null };
+  });
+  const headers = new Headers(downstream.headers);
+  headers.delete("content-length");
+  return new Response(JSON.stringify({ ...envelope, data: { ...envelope.data, auditEntries } }), { status: 200, headers });
+}
+
 /**
  * The members response with each member named. `downstream` must be
  * membership-worker's answer to the members list; anything but a well-formed
@@ -75,16 +114,7 @@ export async function withMemberNames(
   const members = envelope.data?.members;
   if (!Array.isArray(members)) return passthrough();
 
-  const userIds = [...new Set(members.filter((m) => m.subjectType === "user").map((m) => m.subjectId))];
-  let names = new Map<string, Named>();
-  if (userIds.length > 0) {
-    try {
-      names = await lookupUsers(identity, userIds, requestId);
-    } catch {
-      // Identity is unreachable or answered badly: the list goes out unnamed.
-      names = new Map();
-    }
-  }
+  const names = await namesOf(identity, members.filter((m) => m.subjectType === "user").map((m) => m.subjectId), requestId);
 
   const named: PublicMember[] = members.map((m) => {
     const who = m.subjectType === "user" ? names.get(m.subjectId) : undefined;

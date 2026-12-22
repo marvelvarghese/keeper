@@ -1,4 +1,5 @@
 import type {
+  AuditKind,
   ListAuditEntriesResponse,
   PublicAuditEntry,
 } from "@saas/contracts/events";
@@ -32,6 +33,8 @@ export interface AuditEntryFilters {
   eventType?: string;
   from?: string;
   to?: string;
+  /** KT-5: one kind of entry: pages, sharing, members, teamspaces or security. */
+  kind?: AuditKind;
 }
 
 export type ListAuditEntriesQuery =
@@ -177,6 +180,7 @@ function buildAuditRequest(
     if (query.subjectKind !== undefined) params.subjectKind = query.subjectKind;
     if (query.subjectId !== undefined) params.subjectId = query.subjectId;
     if (query.eventType !== undefined) params.eventType = query.eventType;
+    if (query.kind !== undefined) params.kind = query.kind;
     if (query.from !== undefined) params.from = query.from;
     if (query.to !== undefined) params.to = query.to;
   } else {
@@ -241,6 +245,9 @@ function createAuditIterator(
                   : {}),
                 ...(initialQuery.eventType !== undefined
                   ? { eventType: initialQuery.eventType }
+                  : {}),
+                ...(initialQuery.kind !== undefined
+                  ? { kind: initialQuery.kind }
                   : {}),
                 ...(initialQuery.from !== undefined
                   ? { from: initialQuery.from }
