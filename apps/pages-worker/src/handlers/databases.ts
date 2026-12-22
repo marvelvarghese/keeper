@@ -982,7 +982,8 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
       executor,
       ctx,
       row.value,
-      changedValues(before.ok ? before.value.get(rowId) : undefined, writes),
+      // Not known, not "from nothing": a failed read reports no values.
+      before.ok ? changedValues(before.value.get(rowId), writes) : [],
       relinked,
     );
     const values = await dbs.readValues(ctx.orgId, [rowId]);

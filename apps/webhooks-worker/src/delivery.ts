@@ -15,7 +15,15 @@ import { isDeliverableUrl } from "./endpoint-url.js";
 
 // ── Constants ────────────────────────────────────────────────
 
-const MAX_EVENTS_PER_ORG = 50;
+const EVENTS_PER_BATCH = 50;
+/** Workspaces (or endpoints, for retries) served at the same time. */
+const ORGS_AT_ONCE = 4;
+/** What one workspace may take of a run, which starts every minute. */
+const ORG_BUDGET_MS = 20_000;
+/** An event is stamped a moment before it is written: younger ones wait for the next run. */
+const SETTLE_MS = 5_000;
+/** How far the cursor may fall behind while nothing matches. */
+const CURSOR_LAG_MS = 10 * 60_000;
 const MAX_RETRIES = 5;
 const RETRY_BASE_SECONDS = 30;
 const DELIVERY_TIMEOUT_MS = 10_000;
@@ -196,6 +204,29 @@ export interface DeliveryContext {
   webhookRepo: WebhookRepository;
   eventsRepo: EventsRepository;
   encryption: EncryptionAdapter | null;
+  /** Whether a page's name must stay out of what is sent, asked at the moment of sending. */
+  isPageHidden?: (orgId: string, pageId: string) => Promise<boolean>;
+}
+
+const PAGE_ID_RE = /^page_([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/;
+/** Payload fields that say what a page holds or is called. */
+const TELLING_FIELDS = ["title", "name", "fileName", "label", "changes"] as const;
+
+/**
+ * The payload as it may be sent now. Names were left out when the event was
+ * written if the page was restricted then; it may have been restricted since,
+ * and a retry or a replay can come weeks later. When that cannot be told,
+ * they are left out.
+ */
+async function payloadToSend(ctx: DeliveryContext, event: StoredEvent): Promise<Record<string, unknown>> {
+  const { payload } = event;
+  if (!ctx.isPageHidden || !TELLING_FIELDS.some((f) => payload[f] != null)) return payload;
+  const named = PAGE_ID_RE.exec(String(payload.pageId ?? payload.databaseId ?? payload.parentId ?? ""));
+  const pageId = event.subjectKind === "page" ? event.subjectId : named ? named.slice(1).join("-") : null;
+  if (!pageId) return payload;
+  const hidden = await ctx.isPageHidden(event.orgId, pageId).catch(() => true);
+  if (!hidden) return payload;
+  return Object.fromEntries(Object.entries(payload).map(([k, v]) => [k, (TELLING_FIELDS as readonly string[]).includes(k) ? null : v]));
 }
 
 async function deliverAttempt(
@@ -203,7 +234,7 @@ async function deliverAttempt(
   attempt: WebhookDeliveryAttempt,
   event: StoredEvent | null,
   endpoint: EndpointForDelivery | null,
-): Promise<void> {
+): Promise<"done" | "timeout"> {
   // Resolve endpoint if not pre-fetched
   if (!endpoint) {
     const epResult = await ctx.webhookRepo.getEndpointForDelivery(attempt.orgId, attempt.endpointId);
@@ -213,7 +244,7 @@ async function deliverAttempt(
         failureReason: "endpoint_not_found",
         completedAt: new Date(),
       });
-      return;
+      return "done";
     }
     endpoint = epResult.value;
   }
@@ -224,7 +255,7 @@ async function deliverAttempt(
       failureReason: "endpoint_disabled",
       completedAt: new Date(),
     });
-    return;
+    return "done";
   }
 
   // Build payload
@@ -241,7 +272,7 @@ async function deliverAttempt(
     id: attempt.eventId,
     type: attempt.eventType,
     occurred_at: event?.occurredAt.toISOString() ?? now.toISOString(),
-    data: event?.payload ?? {},
+    data: event ? await payloadToSend(ctx, event) : {},
   });
 
   // Sign if secret available
@@ -252,15 +283,15 @@ async function deliverAttempt(
     "X-Webhook-Timestamp": timestamp,
   };
 
-  if (endpoint.secretCiphertext && ctx.encryption) {
+  // An endpoint with a secret is never sent an unsigned event: the delivery fails and is tried again.
+  let unsigned = false;
+  if (endpoint.secretCiphertext) {
     try {
       const envelope = JSON.parse(endpoint.secretCiphertext) as CiphertextEnvelope;
-      const secret = await ctx.encryption.decrypt(envelope);
-      const signature = await computeSignature(secret, timestamp, payload);
-      headers["X-Webhook-Signature"] = signature;
+      const secret = await ctx.encryption!.decrypt(envelope);
+      headers["X-Webhook-Signature"] = await computeSignature(secret, timestamp, payload);
     } catch {
-      // If decryption fails, still deliver unsigned but log it
-      headers["X-Webhook-Signature-Error"] = "decryption_failed";
+      unsigned = true;
     }
 
     // Dual-signature grace window (B5): if the endpoint was rotated recently
@@ -275,7 +306,7 @@ async function deliverAttempt(
     ) {
       try {
         const prevEnvelope = JSON.parse(endpoint.previousSecretCiphertext) as CiphertextEnvelope;
-        const prevSecret = await ctx.encryption.decrypt(prevEnvelope);
+        const prevSecret = await ctx.encryption!.decrypt(prevEnvelope);
         const prevSignature = await computeSignature(prevSecret, timestamp, payload);
         headers["X-Webhook-Signature-Previous"] = prevSignature;
       } catch {
@@ -289,6 +320,7 @@ async function deliverAttempt(
   // was only checked for `https://`.
   try {
     if (!isDeliverableUrl(endpoint.url)) throw new Error("url_not_allowed");
+    if (unsigned) throw new Error("signing_unavailable");
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), DELIVERY_TIMEOUT_MS);
 
@@ -302,6 +334,8 @@ async function deliverAttempt(
     });
 
     clearTimeout(timeoutId);
+    // Nothing reads the answer; left open it would hold one of the run's connections.
+    await response.body?.cancel().catch(() => undefined);
 
     if (response.status >= 200 && response.status < 300) {
       const updatedResult = await ctx.webhookRepo.updateDeliveryAttempt(attempt.orgId, attempt.id, {
@@ -348,112 +382,167 @@ async function deliverAttempt(
       await emitDeliveryLifecycleEvent(ctx, updatedResult.value, "webhook.delivery_failed");
       await maybeAutoDisableEndpoint(ctx, attempt.orgId, attempt.endpointId);
     }
+    if (isTimeout) return "timeout";
   }
+  return "done";
 }
 
 // ── Fanout ────────────────────────────────────────────────────
 
-export async function dispatchNewEvents(ctx: DeliveryContext): Promise<{ dispatched: number; errors: number }> {
-  let dispatched = 0;
-  let errors = 0;
+/** Runs `work` over `items`, at most `width` at a time. A Worker has six connections to share. */
+async function pool<T>(items: readonly T[], width: number, work: (item: T) => Promise<void>): Promise<void> {
+  const queue = [...items];
+  await Promise.all(
+    Array.from({ length: Math.min(width, queue.length) }, async () => {
+      for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(item);
+    }),
+  );
+}
 
-  // 1. Find orgs with active subscriptions
+export async function dispatchNewEvents(ctx: DeliveryContext): Promise<{ dispatched: number; errors: number }> {
   const orgsResult = await ctx.webhookRepo.listActiveOrgIds();
   if (!orgsResult.ok) return { dispatched: 0, errors: 1 };
-
-  for (const orgId of orgsResult.value) {
-    // 2. Get dispatch cursor for this org
-    const cursorResult = await ctx.webhookRepo.getDispatchCursor(orgId);
-    if (!cursorResult.ok) { errors++; continue; }
-    const cursor = cursorResult.value;
-
-    // 3. Query new events since cursor
-    const eventsResult = await ctx.eventsRepo.queryEventsByOrg(
-      orgId,
-      cursor.lastOccurredAt,
-      cursor.lastEventId,
-      MAX_EVENTS_PER_ORG,
-    );
-    if (!eventsResult.ok) { errors++; continue; }
-    if (eventsResult.value.length === 0) continue;
-
-    let lastEvent: StoredEvent | null = null;
-
-    for (const event of eventsResult.value) {
-      // ── Recursion guard: skip webhook lifecycle events to prevent unbounded loops ──
-      // Delivering webhook.delivery_succeeded, webhook.delivery_failed, or webhook.disabled
-      // would create new delivery attempts → new lifecycle events → infinite recursion.
-      if (isWebhookLifecycleEvent(event.type)) {
-        lastEvent = event; // still advance cursor past lifecycle events
-        continue;
-      }
-
-      // 4. Find matching subscriptions
-      const subsResult = await ctx.webhookRepo.findMatchingSubscriptions(orgId, event.type, event.projectId);
-      if (!subsResult.ok) { errors++; continue; }
-
-      for (const sub of subsResult.value) {
-        // 5. Create delivery attempt
-        const attemptId = crypto.randomUUID();
-        const idempotencyKey = `${sub.id}:${event.id}:1`;
-        const createResult = await ctx.webhookRepo.createDeliveryAttempt({
-          id: attemptId,
-          orgId,
-          endpointId: sub.endpointId,
-          subscriptionId: sub.id,
-          eventId: event.id,
-          eventType: event.type,
-          idempotencyKey,
-        });
-
-        if (!createResult.ok) {
-          // Likely idempotency conflict — skip
-          continue;
-        }
-
-        // 6. Resolve endpoint and deliver
-        const epResult = await ctx.webhookRepo.getEndpointForDelivery(orgId, sub.endpointId);
-        if (!epResult.ok) { errors++; continue; }
-
-        await deliverAttempt(ctx, createResult.value, event, epResult.value);
-        dispatched++;
-      }
-
-      lastEvent = event;
+  const total = { dispatched: 0, errors: 0 };
+  await pool(orgsResult.value, ORGS_AT_ONCE, async (orgId) => {
+    try {
+      const { dispatched, errors } = await dispatchOrg(ctx, orgId);
+      total.dispatched += dispatched;
+      total.errors += errors;
+    } catch {
+      total.errors++;
     }
+  });
+  return total;
+}
 
-    // 7. Advance cursor
-    if (lastEvent) {
-      await ctx.webhookRepo.advanceDispatchCursor(
-        orgId,
-        lastEvent.id,
-        lastEvent.occurredAt.toISOString(),
-      );
+/** One workspace's new events, batch after batch until none is left or its time is up. */
+async function dispatchOrg(ctx: DeliveryContext, orgId: string): Promise<{ dispatched: number; errors: number }> {
+  let dispatched = 0;
+  const started = Date.now();
+  // An endpoint that did not answer is left alone for the rest of the run, so
+  // it cannot hold up the workspace's other endpoints.
+  const silent = new Set<string>();
+
+  const scope = await ctx.webhookRepo.getDispatchScope(orgId);
+  const cursor = await ctx.webhookRepo.getDispatchCursor(orgId);
+  if (!scope.ok || !cursor.ok) return { dispatched, errors: 1 };
+  if (scope.value.eventTypes.length === 0) return { dispatched, errors: 0 };
+
+  let after = { at: cursor.value.lastOccurredAt ?? "", id: cursor.value.lastEventId ?? "" };
+  // Nobody wants what happened before they subscribed.
+  if (after.at < scope.value.since) after = { at: scope.value.since, id: "" };
+  const until = new Date(started - SETTLE_MS).toISOString();
+
+  while (Date.now() - started < ORG_BUDGET_MS) {
+    const events = await ctx.eventsRepo.queryEventsByOrg(orgId, after.at, after.id, EVENTS_PER_BATCH, {
+      types: scope.value.eventTypes,
+      except: [...WEBHOOK_LIFECYCLE_EVENT_TYPES],
+      until,
+    });
+    if (!events.ok) return { dispatched, errors: 1 };
+
+    let last: StoredEvent | null = null;
+    let failed = false;
+    for (const event of events.value) {
+      if (Date.now() - started >= ORG_BUDGET_MS) break;
+      // The query leaves these out; delivering one would make another, without end.
+      if (!isWebhookLifecycleEvent(event.type)) {
+        const sent = await dispatchEvent(ctx, orgId, event, silent);
+        // The cursor stops before an event that could not be looked up, so the next run takes it again.
+        if (sent === null) {
+          failed = true;
+          break;
+        }
+        dispatched += sent;
+      }
+      last = event;
+    }
+    if (last) {
+      after = { at: last.occurredAt.toISOString(), id: last.id };
+      await ctx.webhookRepo.advanceDispatchCursor(orgId, after.id, after.at);
+    }
+    if (failed) return { dispatched, errors: 1 };
+    if (events.value.length < EVENTS_PER_BATCH) {
+      // Everything up to `until` has been looked at. Now and then the cursor
+      // says so, or a quiet subscription reads the same rows each minute.
+      if (!last && Date.parse(until) - (Date.parse(after.at) || 0) > CURSOR_LAG_MS && after.at < until) {
+        await ctx.webhookRepo.advanceDispatchCursor(orgId, "~", until);
+      }
+      break;
     }
   }
+  return { dispatched, errors: 0 };
+}
 
-  return { dispatched, errors };
+/** Sends one event to each endpoint that wants it, once. Null when that could not be told. */
+async function dispatchEvent(ctx: DeliveryContext, orgId: string, event: StoredEvent, silent: Set<string>): Promise<number | null> {
+  const subs = await ctx.webhookRepo.findMatchingSubscriptions(orgId, event.type, event.projectId, event.occurredAt.toISOString());
+  if (!subs.ok) return null;
+  let sent = 0;
+  const seen = new Set<string>();
+  for (const sub of subs.value) {
+    // `page.*` and `page.created` on one endpoint are one delivery.
+    if (seen.has(sub.endpointId)) continue;
+    seen.add(sub.endpointId);
+    const created = await ctx.webhookRepo.createDeliveryAttempt({
+      id: crypto.randomUUID(),
+      orgId,
+      endpointId: sub.endpointId,
+      subscriptionId: sub.id,
+      eventId: event.id,
+      eventType: event.type,
+      idempotencyKey: `${sub.endpointId}:${event.id}:1`,
+    });
+    if (!created.ok) {
+      if (created.error.kind === "conflict") continue; // an earlier run has it
+      return null;
+    }
+    if (silent.has(sub.endpointId)) await postpone(ctx, created.value);
+    else if ((await deliverAttempt(ctx, created.value, event, null)) === "timeout") silent.add(sub.endpointId);
+    sent++;
+  }
+  return sent;
+}
+
+/** Leaves a delivery for a later run without counting a try. */
+async function postpone(ctx: DeliveryContext, attempt: WebhookDeliveryAttempt): Promise<void> {
+  await ctx.webhookRepo.updateDeliveryAttempt(attempt.orgId, attempt.id, {
+    status: "retrying",
+    failureReason: "timeout",
+    nextRetryAt: new Date(Date.now() + RETRY_BASE_SECONDS * 1000),
+  });
 }
 
 // ── Retry ────────────────────────────────────────────────────
 
 export async function retryFailedDeliveries(ctx: DeliveryContext): Promise<{ retried: number; errors: number }> {
-  let retried = 0;
-  let errors = 0;
-
+  const total = { retried: 0, errors: 0 };
+  const started = Date.now();
   const result = await ctx.webhookRepo.listRetryableDeliveries(MAX_RETRY_BATCH);
   if (!result.ok) return { retried: 0, errors: 1 };
 
-  for (const attempt of result.value) {
-    try {
-      await deliverAttempt(ctx, attempt, null, null);
-      retried++;
-    } catch {
-      errors++;
+  // One endpoint's deliveries follow each other; endpoints do not wait for one another.
+  const byEndpoint = new Map<string, WebhookDeliveryAttempt[]>();
+  for (const a of result.value) byEndpoint.set(a.endpointId, [...(byEndpoint.get(a.endpointId) ?? []), a]);
+  await pool([...byEndpoint.values()], ORGS_AT_ONCE, async (attempts) => {
+    for (const attempt of attempts) {
+      if (Date.now() - started >= ORG_BUDGET_MS) return;
+      try {
+        // Two runs can overlap: only one may send it.
+        const claimed = await ctx.webhookRepo.claimDelivery(attempt);
+        if (!claimed.ok) {
+          total.errors++;
+          continue;
+        }
+        if (!claimed.value) continue;
+        total.retried++;
+        if ((await deliverAttempt(ctx, attempt, null, null)) === "timeout") return;
+      } catch {
+        total.errors++;
+      }
     }
-  }
-
-  return { retried, errors };
+  });
+  return total;
 }
 
 // ── Manual replay ─────────────────────────────────────────────

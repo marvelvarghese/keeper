@@ -326,6 +326,18 @@ describe("a Markdown folder", () => {
     expect((await world.call("GET", `/pages/${root}`)).body.data.page.title).toBe("Notes");
   });
 
+  it("keeps the archive's name out of its events under a restricted page", async () => {
+    const parentId = (await world.call("POST", "/pages", { body: { title: "Private" } })).body.data.page.id as string;
+    expect((await world.call("PUT", `/pages/${parentId}/restriction`)).status).toBe(200);
+    const res = await upload(zipSync({ "a.md": strToU8("hi") }), { query: `?source=markdown&parentId=${parentId}` });
+    await runToEnd(res.body.data.importJob.id as string);
+    const payloads = world.database.db.prepare("SELECT payload FROM events_event_log WHERE type LIKE 'import.%'").all() as Array<{ payload: string }>;
+    expect(payloads.map((p) => JSON.parse(p.payload) as unknown)).toEqual([
+      expect.objectContaining({ parentId, fileName: null }),
+      expect.objectContaining({ parentId, fileName: null }),
+    ]);
+  });
+
   it("can be canceled, and then drops the zip at once and stops", async () => {
     const res = await upload(markdownFolder());
     const id = res.body.data.importJob.id as string;

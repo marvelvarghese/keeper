@@ -76,7 +76,7 @@ Each carries `pageId`, `title`.
 
 ## Imports
 
-Each carries `importId`, `source`, `fileName`.
+Each carries `importId`, `source`, `parentId`, `fileName`.
 
 | Type | When | Also carries |
 |---|---|---|

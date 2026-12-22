@@ -145,7 +145,8 @@ export async function handleCreateWebhookEndpoint(
   const endpointId = crypto.randomUUID();
 
   const encrypted = await encryptSigningSecret(env);
-  const secretCiphertext = encrypted?.ciphertext;
+  // Without a secret nothing it is sent could be checked.
+  if (!encrypted) return errorResponse("internal_error", "Service unavailable", 503, requestId);
 
   const executor = createSqlExecutor(env.PLATFORM_DB!);
   try {
@@ -160,9 +161,7 @@ export async function handleCreateWebhookEndpoint(
       name: (name as string) ?? null,
       description: (description as string) ?? null,
     };
-    if (secretCiphertext !== undefined) {
-      createInput.secretCiphertext = secretCiphertext;
-    }
+    createInput.secretCiphertext = encrypted.ciphertext;
 
     const result = await repo.createEndpoint(createInput);
 
@@ -199,7 +198,7 @@ export async function handleCreateWebhookEndpoint(
 
     // KU-3: the signing secret, here once, as rotation shows it.
     return successResponse(
-      { endpoint: toPublicWebhookEndpoint(result.value), ...(encrypted ? { secret: `whsec_${encrypted.secret}` } : {}) },
+      { endpoint: toPublicWebhookEndpoint(result.value), secret: `whsec_${encrypted.secret}` },
       requestId,
       201,
     );

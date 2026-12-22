@@ -26,7 +26,7 @@ import {
   endpointStatusText,
   endpointUrlError,
   eventCountText,
-  normalizeSelection,
+  selectionOf,
   subscriptionChanges,
 } from "@/lib/webhooks";
 import { EventPicker } from "./event-picker";
@@ -353,15 +353,16 @@ function EditEventsDialog({
 }) {
   const { client } = useSession();
   const { toast } = useToast();
-  const [selected, setSelected] = React.useState<ReadonlySet<string>>(() => normalizeSelection(current.map((s) => s.eventType)));
+  const [selected, setSelected] = React.useState<ReadonlySet<string>>(() => selectionOf(current));
   const [saving, setSaving] = React.useState(false);
 
   const save = async () => {
     setSaving(true);
-    const { add, remove } = subscriptionChanges(current, selected);
+    const { add, enable, remove } = subscriptionChanges(current, selected);
     try {
       // The new ones first, so nothing kept is missed in between.
       for (const eventType of add) await client.webhooks.createSubscription(orgId, { endpointId, eventType });
+      for (const id of enable) await client.webhooks.updateSubscription(orgId, id, { enabled: true });
       for (const id of remove) await client.webhooks.deleteSubscription(orgId, id);
       await onSaved();
       toast("Events saved");

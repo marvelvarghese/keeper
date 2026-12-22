@@ -4,6 +4,7 @@ export type {
   AppendEventInput,
   AppendAuditInput,
   AppendEventWithAuditInput,
+  EventsOnly,
   EventsRepository,
   EventsResult,
   EventsRepositoryError,

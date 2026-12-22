@@ -31,6 +31,8 @@ export type {
 
 export { createPagesRepository, linkStatements, rebuildLinkStatements, searchRowStatements } from "./repository.js";
 
+export { isPageHidden } from "./hidden.js";
+
 export type { Comment, CommentThreadState, CommentsRepository, NewComment } from "./comments.js";
 export { createCommentsRepository } from "./comments.js";
 

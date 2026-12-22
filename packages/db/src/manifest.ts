@@ -417,5 +417,14 @@ export const manifest: MigrationManifest = {
       description:
         "Templates: one row per page marked as a template (kp_page_templates), copied with its sub-pages and databases when used (keeper-release KR-7)",
     },
+    {
+      id: "480_webhooks_delivery_repair",
+      context: "webhooks",
+      path: "480_webhooks_delivery_repair/up.sql",
+      checksum:
+        "4bf1e8af2b61f323ed6070b7c867926618b3add2117a96c9a39180fae9b9f446",
+      description:
+        "When an endpoint and a subscription were turned on, replays of a delivery that worked, and rows whose outcome was never written (keeper-automation KU-3)",
+    },
   ],
 };
