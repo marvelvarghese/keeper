@@ -38,6 +38,8 @@ export interface Meeting {
   recordedBy: string | null;
   /** KV-4: when its transcript was deleted; null while it is kept. */
   transcriptDeletedAt: Date | null;
+  /** KV-6: days its transcript is kept: the shorter of its recorder's and the workspace's; null keeps it. */
+  transcriptDays: number | null;
   /**
    * The calendar event the meeting was made from (KG-15), parsed from
    * `kg_meetings.calendar_event`; null for other meetings. Its shape is the
@@ -81,6 +83,8 @@ export interface MemberPrefs {
   language: string | null;
   /** KV-5: write the notes as soon as a recording of theirs is transcribed. */
   autoEnhance: boolean;
+  /** KV-6: days the transcripts of their recordings are kept; null keeps them. */
+  transcriptDays: number | null;
   updatedAt: Date | null;
 }
 
@@ -426,7 +430,7 @@ export interface MeetingsRepository extends TranscriptRepository {
   putMemberPrefs(
     orgId: Uuid,
     userId: string,
-    patch: Partial<Pick<MemberPrefs, "autoRecord" | "defaultTemplateId" | "dayBrief" | "language" | "autoEnhance">>,
+    patch: Partial<Pick<MemberPrefs, "autoRecord" | "defaultTemplateId" | "dayBrief" | "language" | "autoEnhance" | "transcriptDays">>,
     at: Date,
   ): Promise<MeetingsResult<MemberPrefs>>;
   /** The member's choices for these events (at most 100 keys); events with none are left out. */

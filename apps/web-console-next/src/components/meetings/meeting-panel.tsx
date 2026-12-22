@@ -39,6 +39,7 @@ import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } 
 import { hasPendingEnhance, onMeetingOpApplied, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import { needsScreenRecordingExplainer, SCREEN_RECORDING_EXPLAINER } from "@/lib/meetings/native-capture";
 import { awaitsNotes, runProblem, WATCH_NOTES_EVERY_MS } from "@/lib/meetings/auto-notes";
+import { deletesLine } from "@/lib/meetings/retention";
 import { findInTranscript, markText, nameSuggestions, stepMatch, transcriptText, type TranscriptMatch } from "@/lib/meetings/transcript-tools";
 import { DETECT, followLabel, languageOptions } from "@/lib/meetings/vocabulary";
 import { pickerValue } from "@/lib/meetings/templates";
@@ -823,6 +824,7 @@ export function TranscriptPanel({
     if (gone && !wasGone.current) window.setTimeout(() => closeButton.current?.focus(), 50);
     wasGone.current = gone;
   }, [gone]);
+  const deletes = segments.length > 0 ? deletesLine(meeting.transcriptDeletesAt, Date.now()) : null;
   const capturing = snap.recordingHere || meeting.state === "recording";
   const status = capturing ? liveStatusLine(snap) : null;
 
@@ -956,6 +958,7 @@ export function TranscriptPanel({
         </div>
       </div>
       {search.open && segments.length > 0 ? <TranscriptSearchBar search={search} /> : null}
+      {deletes ? <p className="px-6 pb-2 text-sm text-muted-foreground">{deletes}</p> : null}
       <div ref={scroller} onScroll={onScroll} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-live={capturing ? "polite" : "off"}>
         {body}
       </div>

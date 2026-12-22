@@ -4,10 +4,12 @@ import * as React from "react";
 import { useFrame } from "@/components/app/frame-context";
 import { useMeetingTemplates } from "@/components/meetings/use-meetings";
 import { useMeetingPrefs, useUpdateMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AUTO_RECORD_OPTIONS } from "@/lib/meeting-prefs";
 import { DETECT, languageOptions } from "@/lib/meetings/vocabulary";
+import { daysOf, deletesSooner, KEEP, keptFor, RETENTION_OPTIONS } from "@/lib/meetings/retention";
 import { CalendarSection } from "./calendar-section";
 import { DeviceTranscription } from "./device-transcription";
 import { Field } from "./field";
@@ -27,6 +29,7 @@ export function MeetingsSection() {
   const templates = useMeetingTemplates(orgId);
   const update = useUpdateMeetingPrefs(orgId);
   const current = prefs.data?.prefs;
+  const workspaceRule = prefs.data?.workspace;
 
   return (
     <div className="space-y-6">
@@ -113,6 +116,26 @@ export function MeetingsSection() {
             </p>
           </Field>
 
+          <RetentionField
+            label="Delete transcripts"
+            help="Of the meetings you record. The notes and the page stay."
+            days={current.transcriptDays}
+            onChange={(transcriptDays) => update.mutate({ transcriptDays })}
+          />
+          {workspaceRule?.canEdit ? (
+            <RetentionField
+              label="Delete transcripts in the workspace"
+              help="Of every meeting in it. When a member chose a shorter time for theirs, that one applies."
+              days={workspaceRule.transcriptDays}
+              everyone
+              onChange={(workspaceTranscriptDays) => update.mutate({ workspaceTranscriptDays })}
+            />
+          ) : workspaceRule && workspaceRule.transcriptDays !== null ? (
+            <p className="text-sm text-muted-foreground">
+              This workspace deletes every transcript {keptFor(workspaceRule.transcriptDays).toLowerCase()}.
+            </p>
+          ) : null}
+
           <Field label="Default notes template">
             <Select
               value={current.defaultTemplateId ?? GENERAL}
@@ -140,5 +163,54 @@ export function MeetingsSection() {
 
       <DeviceTranscription />
     </div>
+  );
+}
+
+/** KV-6: how long transcripts are kept. A shorter time asks first: it deletes what is already older. */
+function RetentionField({
+  label,
+  help,
+  days,
+  everyone = false,
+  onChange,
+}: {
+  label: string;
+  help: string;
+  days: number | null;
+  everyone?: boolean;
+  onChange: (days: number | null) => void;
+}) {
+  const [asked, setAsked] = React.useState<number | null>(null);
+  return (
+    <Field label={label}>
+      <Select
+        value={days === null ? KEEP : String(days)}
+        onValueChange={(value) => {
+          const next = daysOf(value);
+          if (deletesSooner(days, next)) setAsked(next);
+          else onChange(next);
+        }}
+      >
+        <SelectTrigger className="w-full max-w-[320px]" aria-label={label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {RETENTION_OPTIONS.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="mt-1.5 text-sm text-muted-foreground">{help}</p>
+      <ConfirmDialog
+        open={asked !== null}
+        onOpenChange={(open) => (open ? undefined : setAsked(null))}
+        title={asked === 1 ? "Delete transcripts after 1 day?" : `Delete transcripts after ${asked ?? ""} days?`}
+        description={`${everyone ? "Everyone's transcripts" : "Your transcripts"} that are older are deleted within minutes and can't be brought back. The notes stay.`}
+        confirmLabel="Delete older transcripts"
+        onConfirm={() => onChange(asked)}
+      />
+    </Field>
   );
 }

@@ -1,4 +1,4 @@
-import { isMeetingLanguage } from "@saas/contracts/meetings";
+import { isMeetingLanguage, TRANSCRIPT_DAYS_CHOICES } from "@saas/contracts/meetings";
 import type {
   GetMeetingPrefsResponse,
   PublicEventPrefs,
@@ -20,7 +20,7 @@ const EVENT_KEY_RE = /^(google|microsoft):.{1,1024}$/;
 const EVENTS_MAX = 100;
 
 function toPublicPrefs(prefs: MemberPrefs): PublicMeetingPrefs {
-  return { autoRecord: prefs.autoRecord, defaultTemplateId: prefs.defaultTemplateId, dayBrief: prefs.dayBrief, language: prefs.language, autoEnhance: prefs.autoEnhance };
+  return { autoRecord: prefs.autoRecord, defaultTemplateId: prefs.defaultTemplateId, dayBrief: prefs.dayBrief, language: prefs.language, autoEnhance: prefs.autoEnhance, transcriptDays: prefs.transcriptDays };
 }
 
 function toPublicEvent(prefs: EventPrefs): PublicEventPrefs {
@@ -63,12 +63,15 @@ export async function handleGetPrefs(ctx: RouteContext): Promise<Response> {
   }
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId))) return notFoundResponse(requestId);
   return withRepository(bindings.db, requestId, async (repo) => {
-    const [prefs, events] = await Promise.all([
+    const [prefs, events, workspaceDays, canEdit] = await Promise.all([
       repo.getMemberPrefs(orgId, actor.subjectId),
       repo.listEventPrefs(orgId, actor.subjectId, keys),
+      repo.getWorkspaceTranscriptDays(orgId),
+      isAllowed(bindings, actor, orgId, ["meeting.template.manage"], requestId),
     ]);
-    if (!prefs.ok || !events.ok) return unavailable(requestId);
-    const data: GetMeetingPrefsResponse = { prefs: toPublicPrefs(prefs.value), events: events.value.map(toPublicEvent) };
+    if (!prefs.ok || !events.ok || !workspaceDays.ok) return unavailable(requestId);
+    const workspace = { transcriptDays: workspaceDays.value, canEdit };
+    const data: GetMeetingPrefsResponse = { prefs: toPublicPrefs(prefs.value), workspace, events: events.value.map(toPublicEvent) };
     return successResponse(data, requestId);
   });
 }
@@ -84,18 +87,32 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
     fields.autoRecord = ["Must be off or accepted"];
   }
   if (body.dayBrief !== undefined && typeof body.dayBrief !== "boolean") fields.dayBrief = ["Must be true or false"];
+  for (const key of ["transcriptDays", "workspaceTranscriptDays"] as const) {
+    const days = body[key];
+    if (days !== undefined && days !== null && !(TRANSCRIPT_DAYS_CHOICES as readonly unknown[]).includes(days)) {
+      fields[key] = [`Must be one of ${TRANSCRIPT_DAYS_CHOICES.join(", ")}, or null`];
+    }
+  }
   if (body.autoEnhance !== undefined && typeof body.autoEnhance !== "boolean") fields.autoEnhance = ["Must be true or false"];
   if (body.language !== undefined && body.language !== null && !isMeetingLanguage(body.language)) {
     fields.language = ["Not a language meetings can be set to"];
   }
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId))) return notFoundResponse(requestId);
+  // KV-6: what a workspace sets for everyone's meetings needs what its templates need.
+  if (body.workspaceTranscriptDays !== undefined && !(await isAllowed(bindings, actor, orgId, ["meeting.template.manage"], requestId))) {
+    return notFoundResponse(requestId);
+  }
   return withRepository(bindings.db, requestId, async (repo) => {
     let defaultTemplateId: string | null | undefined;
     if (body.defaultTemplateId !== undefined) {
       const checked = await checkTemplate(repo, orgId, body.defaultTemplateId, requestId);
       if (!checked.ok) return checked.response;
       defaultTemplateId = checked.id;
+    }
+    if (body.workspaceTranscriptDays !== undefined) {
+      const set = await repo.setWorkspaceTranscriptDays(orgId, body.workspaceTranscriptDays as number | null, new Date());
+      if (!set.ok) return unavailable(requestId);
     }
     const saved = await repo.putMemberPrefs(
       orgId,
@@ -104,6 +121,7 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
         ...(body.autoRecord !== undefined ? { autoRecord: body.autoRecord as "off" | "accepted" } : {}),
         ...(defaultTemplateId !== undefined ? { defaultTemplateId } : {}),
         ...(body.dayBrief !== undefined ? { dayBrief: body.dayBrief as boolean } : {}),
+        ...(body.transcriptDays !== undefined ? { transcriptDays: body.transcriptDays as number | null } : {}),
         ...(body.autoEnhance !== undefined ? { autoEnhance: body.autoEnhance as boolean } : {}),
         ...(body.language !== undefined ? { language: body.language as string | null } : {}),
       },

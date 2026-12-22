@@ -59,6 +59,8 @@ export interface PublicMeeting {
   recordedBy?: string | null;
   /** KV-4: when its transcript was deleted; null while it is kept. Absent from older servers. */
   transcriptDeletedAt?: string | null;
+  /** KV-6: when its transcript will be deleted; null when it is kept, not finished, or gone. Absent from older servers. */
+  transcriptDeletesAt?: string | null;
   /** The calendar event the meeting was made from (KG-15), else null. */
   calendarEvent: MeetingCalendarEvent | null;
   createdAt: string;
@@ -512,7 +514,17 @@ export interface PublicMeetingPrefs {
   language: string | null;
   /** KV-5: notes are written as soon as a recording of theirs is transcribed. */
   autoEnhance: boolean;
+  /** KV-6: days the transcripts of their recordings are kept, one of TRANSCRIPT_DAYS_CHOICES; null keeps them. */
+  transcriptDays: number | null;
 }
+
+/**
+ * KV-6: how long transcripts can be kept, in days from the end of the
+ * recording. A member chooses for the meetings they record and an owner or
+ * admin for the workspace; the shorter applies, to transcripts that exist
+ * already too. The notes and the page are never deleted by it.
+ */
+export const TRANSCRIPT_DAYS_CHOICES = [1, 7, 30, 90, 365] as const;
 
 /**
  * The languages a meeting can be set to (KV-3): the ones Whisper transcribes
@@ -567,12 +579,17 @@ export interface PublicEventPrefs {
 /** `GET …/meeting-prefs[?events=<key>,<key>]` */
 export interface GetMeetingPrefsResponse {
   prefs: PublicMeetingPrefs;
+  /** KV-6: what the workspace chose, and whether the caller may change it. Absent from older servers. */
+  workspace?: { transcriptDays: number | null; canEdit: boolean };
   /** Only events that were asked for and have a choice. */
   events: PublicEventPrefs[];
 }
 
 /** `PATCH …/meeting-prefs` */
-export type UpdateMeetingPrefsRequest = Partial<PublicMeetingPrefs>;
+export interface UpdateMeetingPrefsRequest extends Partial<PublicMeetingPrefs> {
+  /** KV-6: the workspace's; an owner or admin only (404 to others). */
+  workspaceTranscriptDays?: number | null;
+}
 
 /** `PUT …/meeting-prefs/events/{eventKey}` (the key URL-encoded); both null clears it. */
 export interface PutEventPrefsRequest {

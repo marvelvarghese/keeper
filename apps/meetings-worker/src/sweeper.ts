@@ -12,7 +12,8 @@
 //   4. pending chunks of failed meetings → their audio deleted, not kept;
 //   5. finished meetings → their transcripts searchable, for questions across
 //      meetings (KG-17); trashed ones taken out;
-//   6. finished meetings whose notes are due → written (KV-5).
+//   6. finished meetings whose notes are due → written (KV-5);
+//   7. transcripts kept as long as was chosen → deleted (KV-6).
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
@@ -30,6 +31,7 @@ export const SWEEP_MAX_CHUNKS = 25;
 export const SWEEP_MAX_MEETINGS = 100;
 export const SWEEP_MAX_INDEXED = 20;
 export const SWEEP_MAX_NOTES = 20;
+export const SWEEP_MAX_EXPIRED = 50;
 /** A meeting is indexed once nothing about it has changed for this long. */
 export const SWEEP_INDEX_AFTER_MS = 60_000;
 /** Stop taking new chunks after this much of a run: a cron run is not a queue. */
@@ -44,10 +46,11 @@ export interface SweepSummary {
   purged: number;
   indexed: number;
   notes: number;
+  expired: number;
 }
 
 export async function sweep(env: Env, now: () => Date = () => new Date()): Promise<SweepSummary> {
-  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0 };
+  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0, expired: 0 };
   if (!env.PLATFORM_DB) return summary;
   const repo = createMeetingsRepository(createSqlExecutor(env.PLATFORM_DB));
   const store = resolveAudioStore(env);
@@ -95,6 +98,13 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
         if (marked.ok && marked.value) summary.purged += 1;
       }
     }
+  }
+
+  // 7. Transcripts kept as long as their member or workspace chose (KV-6).
+  const expired = await repo.listExpiredTranscripts(now(), SWEEP_MAX_EXPIRED);
+  for (const { orgId, meetingId } of expired.ok ? expired.value : []) {
+    const deleted = await repo.deleteTranscript(orgId, meetingId, now());
+    if (deleted.ok && deleted.value === "deleted") summary.expired += 1;
   }
 
   // 6. Notes that write themselves (KV-5): what Stop could not ask for yet.
