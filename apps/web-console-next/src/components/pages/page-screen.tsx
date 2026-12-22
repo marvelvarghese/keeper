@@ -448,10 +448,9 @@ function LoadedPage({
               handleRef={editorRef}
               onHasText={setHasNotes}
               onPresence={setPresent}
-              canComment={!trashed && workspace.role !== "billing_admin"}
+              canComment={!trashed && (guest ? guestComments : workspace.role !== "billing_admin")}
               pageKind={page.kind}
               databaseId={page.databaseId}
-              canComment={!trashed && (guest ? guestComments : workspace.role !== "billing_admin")}
             />
             </div>
             {notesView.show && notesView.view === "enhanced" ? <NotesViewFootnote /> : null}
