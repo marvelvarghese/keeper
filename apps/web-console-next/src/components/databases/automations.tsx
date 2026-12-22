@@ -79,6 +79,7 @@ export function AutomationsButton({ className, ...shared }: Shared & { className
   const [listOpen, setListOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<PublicAutomation | "new" | null>(null);
   const trigger = React.useRef<HTMLButtonElement>(null);
+  const opening = React.useRef(false);
   // Automations are the workspace's: a guest who can edit this database has none.
   if (guest) return null;
   return (
@@ -91,10 +92,19 @@ export function AutomationsButton({ className, ...shared }: Shared & { className
             </button>
           </PopoverTrigger>
         </Tooltip>
-        <PopoverContent align="end" className="w-[min(380px,calc(100vw-16px))] p-1">
+        <PopoverContent
+          align="end"
+          className="w-[min(380px,calc(100vw-16px))] p-1"
+          onCloseAutoFocus={(e) => {
+            // The dialog has the focus now; giving it back to the button would take it from there.
+            if (opening.current) e.preventDefault();
+            opening.current = false;
+          }}
+        >
           <AutomationList
             {...shared}
             onOpen={(a) => {
+              opening.current = true;
               setListOpen(false);
               setEditing(a);
             }}
@@ -260,7 +270,7 @@ function AutomationDialog({ automation, onClose, ...shared }: Shared & { automat
           </Block>
           <Block title="Then">
             {draft.actions.map((a, i) => (
-              <div key={i} role="group" aria-label={actionWords(a, database.properties, people)} className="flex items-start gap-1">
+              <div key={i} role="group" aria-label={actionWords(a, database.properties, people)} className="mb-2 flex items-start gap-1">
                 <div className="min-w-0 flex-1">
                   <ActionLine action={a} {...shared} onChange={(next) => change({ actions: draft.actions.map((x, j) => (j === i ? next : x)) })} />
                 </div>
@@ -269,8 +279,8 @@ function AutomationDialog({ automation, onClose, ...shared }: Shared & { automat
             ))}
             {draft.actions.length < AUTOMATION_LIMITS.actions ? <AddAction onAdd={(type) => change({ actions: [...draft.actions, newAction(type, database.properties)] })} /> : null}
           </Block>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 flex-1 basis-40 truncate text-xs text-muted-foreground">Runs as {mine ? "you" : (people.get(automation!.author) ?? "someone who left")}</span>
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Runs as {mine ? "you" : (people.get(automation!.author) ?? "someone who left")}</span>
             {automation ? (
               <Button variant="quiet" onClick={() => setDeleting(true)}>
                 Delete
@@ -508,7 +518,7 @@ function ValueLines({ properties, values, members, onChange }: { properties: rea
         const p = settable.find((x) => x.id === id);
         const name = id === TITLE_KEY ? "Name" : (p?.name ?? "A deleted property");
         return (
-          <div key={id} className="flex flex-wrap items-center gap-1">
+          <div key={id} className="flex flex-wrap items-center gap-1 pl-3">
             <span className="max-w-[10rem] truncate">{name}</span>
             <span className="text-muted-foreground">to</span>
             {id === TITLE_KEY ? (
@@ -518,19 +528,21 @@ function ValueLines({ properties, values, members, onChange }: { properties: rea
             ) : p ? (
               <ValueField property={p} value={v} members={members} tokens label={`Set ${name} to`} onChange={(next) => next !== undefined && onChange({ ...values, [id]: next })} />
             ) : null}
-            {p && p.type !== "checkbox" ? (
-              <button type="button" onClick={() => onChange({ ...values, [id]: v === null ? (p.type === "date" ? "@today" : startingValue(p)) : null })} className="h-7 rounded-sm px-1 text-xs text-muted-foreground hover:bg-hover hover:text-foreground">
-                {v === null ? "Set a value" : "Clear it"}
+            <span className="inline-flex shrink-0 items-center">
+              {p && p.type !== "checkbox" ? (
+                <button type="button" onClick={() => onChange({ ...values, [id]: v === null ? (p.type === "date" ? "@today" : startingValue(p)) : null })} className="h-7 rounded-sm px-1 text-xs text-muted-foreground hover:bg-hover hover:text-foreground">
+                  {v === null ? "Set a value" : "Clear it"}
+                </button>
+              ) : null}
+              <button type="button" aria-label={`Don't set ${name}`} onClick={() => onChange(without(id))} className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground">
+                <X className="h-3.5 w-3.5" aria-hidden />
               </button>
-            ) : null}
-            <button type="button" aria-label={`Don't set ${name}`} onClick={() => onChange(without(id))} className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground">
-              <X className="h-3.5 w-3.5" aria-hidden />
-            </button>
+            </span>
           </div>
         );
       })}
       {free.length > 0 || !(TITLE_KEY in values) ? (
-        <select aria-label="Add a property to set" value="" onChange={(e) => e.target.value && add(e.target.value)} className={cn(selectClass, "w-fit max-w-full text-muted-foreground")}>
+        <select aria-label="Add a property to set" value="" onChange={(e) => e.target.value && add(e.target.value)} className={cn(selectClass, "ml-3 w-fit max-w-[calc(100%-12px)] text-muted-foreground")}>
           <option value="">Choose a property…</option>
           {TITLE_KEY in values ? null : <option value={TITLE_KEY}>Name</option>}
           {free.map((p) => (
