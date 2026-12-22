@@ -10,8 +10,9 @@ for another site to get the token, and none past the edge's route gate.
 2. **Medium, run.** A link's `title` isn't escaped, so a site can put
    `<!-- synced syn_… -->` in it and make a synced block (`markdown.ts`). Fix:
    drop `title` from links and images in `absolute()`.
-3. **Suspected.** The same through an image's `alt` (newlines, `](`), and
-   `[button: …]` split over two elements. Fix: collapse and escape `alt`; break
+3. **Low to medium, run.** `[button: …]` split over two elements becomes a
+   button block (with no actions), and an image's `alt` with newlines or `](`
+   breaks out of the image, so its lines are read as Markdown of their own. Fix: collapse and escape `alt`; break
    `[button:` up in the finished Markdown, outside code.
 4. **Medium, run.** Nested tables take exponential time (depth 12: 9.5 s),
    because the `table` rule makes the cells before it looks for a table inside.
