@@ -33,11 +33,14 @@ import {
 import { speakerOf, type AudioActivity, type AudioSource } from "@saas/contracts/meetings-activity";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createLiveTranscriptRepository, type LiveSegmentRow } from "@saas/db/meetings";
+import { createLiveTranscriptRepository, createSpeechRepository, type LiveSegmentRow } from "@saas/db/meetings";
+import { runFinalPass } from "../final-pass.js";
+import { writeAutoNotes, type AutoNotesMember, type AutoNotesRequest } from "../auto-notes.js";
 import type { Env } from "../env.js";
 import { meetingPublicId } from "../ids.js";
 import { resolveLiveProvider, type LiveProvider, type StreamSegment, type TranscriberStream } from "../stt/stream.js";
 import type { Transcriber } from "../stt/transcriber.js";
+import { speechOptions } from "../transcription.js";
 import { nextLiveSeq, type LiveSeqState } from "./coverage.js";
 import { encodeWav, msToSamples, pcmFromBytes, PcmWindower, samplesToMs, WINDOW_MAX_MS, type PcmWindow } from "./pcm.js";
 
@@ -45,7 +48,6 @@ import { encodeWav, msToSamples, pcmFromBytes, PcmWindower, samplesToMs, WINDOW_
 export const LIVE_ORG_HEADER = "x-live-org-id";
 export const LIVE_MEETING_HEADER = "x-live-meeting-id";
 export const LIVE_ROLE_HEADER = "x-live-role";
-export const LIVE_LANGUAGE_HEADER = "x-live-language";
 /** The host of the worker's calls to the object. */
 export const LIVE_SESSION_HOST = "https://meeting-session.internal";
 
@@ -59,6 +61,8 @@ export const PARTIAL_FLUSH_MS = 2_000;
 export const MAX_QUEUED_MS = 6 * WINDOW_MAX_MS;
 /** KV-2: a change of speaker cuts the window once it holds this much. */
 export const SPEAKER_CUT_MIN_MS = 1_500;
+/** KV-3: how long the language and terms read are used before they are read again. */
+const SPEECH_SETTINGS_MS = 30_000;
 /** KV-2: how far back intervals are kept: longer than any audio waits for its text. */
 const ACTIVITY_KEPT_MS = 5 * 60_000;
 /** KG-7: at most 30 s of a stream's unfinalised audio is kept for the fallback (16 kHz × 2 bytes × 30 s). */
@@ -96,7 +100,6 @@ export const workersRuntime: LiveRuntime = {
 interface Meta {
   orgId: string;
   meetingId: string;
-  language: string | null;
 }
 
 interface Clock {
@@ -152,6 +155,9 @@ export class MeetingSession {
   private draining: Promise<void> | null = null;
   private cancelPartialFlush: (() => void) | null = null;
 
+  /** KV-3. */
+  private speech: { readAt: number; options: { language?: string; keyterms?: string[] } } | null = null;
+
   /** KV-2: which source was active when, on the meeting's clock; and the last one that was. */
   private activity: AudioActivity[] = [];
   private lastSource: AudioSource | null = null;
@@ -191,7 +197,36 @@ export class MeetingSession {
       await this.stop("stopped");
       return new Response(null, { status: 204 });
     }
+    if (url.pathname === "/notes" && request.method === "POST") {
+      return this.noteAutoNotes((await request.json()) as AutoNotesRequest);
+    }
     return new Response("not found", { status: 404 });
+  }
+
+  /** KV-5: remember who stopped the recording, and (`run`) write its notes from the alarm. */
+  private async noteAutoNotes(request: AutoNotesRequest): Promise<Response> {
+    if (request.member) await this.state.storage.put("notesMember", request.member);
+    if (request.run) {
+      await this.state.storage.put("notesDue", { orgId: request.orgId, meetingId: request.meetingId });
+      await this.state.storage.setAlarm(this.rt.now());
+    }
+    return new Response(null, { status: 204 });
+  }
+
+  private async writeDueNotes(): Promise<void> {
+    const due = await this.state.storage.get<{ orgId: string; meetingId: string }>("notesDue");
+    if (!due) return;
+    // Forgotten before it runs: an alarm that fails is run again, a run is not.
+    // The sweeper asks again when none was made.
+    await this.state.storage.delete("notesDue");
+    const member = await this.state.storage.get<AutoNotesMember>("notesMember");
+    try {
+      // KV-8: first who said what, so the notes can say it.
+      await runFinalPass(this.env, { orgId: due.orgId as Uuid, meetingId: due.meetingId as Uuid }, () => new Date(this.rt.now()));
+      if (await writeAutoNotes(this.env, due, member ?? null, new Date(this.rt.now()))) await this.state.storage.delete("notesMember");
+    } catch {
+      log("warn", "meetings.auto_notes.failed", { meetingId: meetingPublicId(due.meetingId as Uuid) });
+    }
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -245,6 +280,7 @@ export class MeetingSession {
   }
 
   async alarm(): Promise<void> {
+    await this.writeDueNotes();
     await this.load();
     if (this.state.getWebSockets().length === 0) {
       await this.endSession();
@@ -270,9 +306,8 @@ export class MeetingSession {
     if (this.meta && (this.meta.meetingId !== meetingId || this.meta.orgId !== orgId)) {
       return new Response("another meeting's session", { status: 409 });
     }
-    const language = request.headers.get(LIVE_LANGUAGE_HEADER) || null;
-    if (!this.meta || this.meta.language !== language) {
-      this.meta = { orgId, meetingId, language };
+    if (!this.meta) {
+      this.meta = { orgId, meetingId };
       await this.state.storage.put("meta", this.meta);
     }
 
@@ -425,6 +460,25 @@ export class MeetingSession {
     return this.provider;
   }
 
+  /**
+   * KV-3: the meeting's language and terms, read again every half minute, so
+   * a language chosen while it records applies to what follows. When they
+   * cannot be read, the last ones known are used.
+   */
+  private async speechOptions(): Promise<{ language?: string; keyterms?: string[] }> {
+    const now = this.rt.now();
+    if (this.meta && this.env.PLATFORM_DB && (!this.speech || now - this.speech.readAt >= SPEECH_SETTINGS_MS)) {
+      const executor = createSqlExecutor(this.env.PLATFORM_DB);
+      try {
+        const read = await createSpeechRepository(executor).getSpeechSettings(this.meta.orgId as Uuid, this.meta.meetingId as Uuid);
+        this.speech = { readAt: now, options: read.ok ? speechOptions(read.value) : (this.speech?.options ?? {}) };
+      } finally {
+        await executor.dispose();
+      }
+    }
+    return this.speech?.options ?? {};
+  }
+
   private windowTranscriber(): Transcriber | null {
     const provider = this.liveProvider();
     if (!provider) return null;
@@ -476,7 +530,7 @@ export class MeetingSession {
       try {
         const result = await transcriber.transcribe(encodeWav(window.samples), {
           contentType: "audio/wav",
-          ...(this.meta?.language ? { language: this.meta.language } : {}),
+          ...(await this.speechOptions()),
         });
         text = result.segments.map((segment) => segment.text.trim()).filter(Boolean).join(" ");
       } catch {
@@ -496,10 +550,11 @@ export class MeetingSession {
     if (!this.stream) {
       this.streamBase = samplesToMs(this.clock.samples);
       this.streamCovered = this.streamBase;
+      const { language } = await this.speechOptions();
       try {
         this.stream = await provider.transcriber.stream({
           sampleRate: MEETING_LIVE_SAMPLE_RATE,
-          ...(this.meta?.language ? { language: this.meta.language } : {}),
+          ...(language ? { language } : {}),
           onSegment: (segment) => void this.onStreamSegment(segment),
           onError: (detail) => this.onStreamError(detail),
         });

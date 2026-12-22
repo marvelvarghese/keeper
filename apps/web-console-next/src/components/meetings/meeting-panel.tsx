@@ -2,13 +2,23 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Mic, PanelRight, RotateCw, Sparkles, Square, X } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, ChevronUp, Copy, Mic, PanelRight, RotateCw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
+import { useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { AuthUser } from "@saas/contracts/auth";
-import type { PublicMeeting } from "@saas/contracts/meetings";
+import {
+  hasTimes,
+  SPEAKER_KEY_PATTERN,
+  SPEAKER_NAME_MAX_LENGTH,
+  type GetTranscriptResponse,
+  type PublicMeeting,
+  type TranscriptSegment,
+  type TranscriptSpeaker,
+} from "@saas/contracts/meetings";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
@@ -29,11 +39,16 @@ import {
 import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } from "@/lib/meetings/meeting-flow";
 import { hasPendingEnhance, onMeetingOpApplied, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import { needsScreenRecordingExplainer, SCREEN_RECORDING_EXPLAINER } from "@/lib/meetings/native-capture";
+import { awaitsNotes, runProblem, WATCH_NOTES_EVERY_MS } from "@/lib/meetings/auto-notes";
+import { deletesLine } from "@/lib/meetings/retention";
+import { findInTranscript, markText, nameSuggestions, stepMatch, transcriptText, type TranscriptMatch } from "@/lib/meetings/transcript-tools";
+import { DETECT, followLabel, languageOptions } from "@/lib/meetings/vocabulary";
 import { pickerValue } from "@/lib/meetings/templates";
 import { outboxFor } from "@/lib/outbox-runtime";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 import { useLiveSnapshot, useLiveViewer } from "./use-live-transcript";
+import { useMeetingPrefs } from "./use-meeting-prefs";
 import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
 import { takeRecordOnOpen } from "@/lib/calendar";
@@ -189,6 +204,7 @@ export function MeetingBar({
           </Button>
           {editable ? (
             <>
+              {waiting.created && canSetLanguage(rec.phase) ? <LanguagePicker orgId={orgId} meeting={meeting} /> : null}
               {waiting.created ? <TemplatePicker orgId={orgId} meeting={meeting} value={templateId} /> : null}
               <EnhanceButton
                 orgId={orgId}
@@ -421,6 +437,10 @@ function ConsentDialog({
         <div className="space-y-1">
           <DialogTitle className="text-sm">Before you record</DialogTitle>
           <DialogDescription>Some places require everyone&apos;s consent to record. Ask before you start.</DialogDescription>
+          <p className="text-xs text-muted-foreground">
+            A recording of one microphone is kept until it has ended and its speakers are told apart, 24 hours at most.
+            The sound of a call is deleted once it is written down.
+          </p>
         </div>
         <DialogFooter>
           <Button variant="secondary" onClick={() => onOpenChange(false)}>
@@ -519,6 +539,55 @@ function TemplatePicker({ orgId, meeting, value }: { orgId: string; meeting: Pub
   );
 }
 
+// --- The language ------------------------------------------------------------------
+
+/** Once the recording is over, a language would change nothing. */
+function canSetLanguage(phase: MeetingRecording["phase"]): boolean {
+  return phase === "idle" || phase === "recording" || phase === "interrupted";
+}
+
+/** The language this meeting is spoken in (KV-3), when it is not the member's default. */
+function LanguagePicker({ orgId, meeting }: { orgId: string; meeting: PublicMeeting }) {
+  const { client } = useSession();
+  const { toast } = useToast();
+  const setMeeting = useSetMeeting(orgId);
+  const preferred = useMeetingPrefs(orgId).data?.prefs.language;
+  const [saving, setSaving] = React.useState(false);
+
+  const choose = async (value: string) => {
+    const language = value === DETECT ? null : value;
+    if (language === meeting.language) return;
+    setMeeting({ ...meeting, language });
+    setSaving(true);
+    try {
+      setMeeting((await client.meetings.update(orgId, meeting.id, { language })).meeting);
+    } catch {
+      setMeeting(meeting);
+      toast("Couldn't change the language");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Select value={meeting.language ?? DETECT} onValueChange={(v) => void choose(v)} disabled={saving}>
+      <SelectTrigger quiet aria-label="Meeting language" className="max-w-[180px]">
+        <span className="truncate">
+          <SelectValue />
+        </span>
+      </SelectTrigger>
+      <SelectContent align="end" className="max-h-[320px]">
+        <SelectItem value={DETECT}>{followLabel(preferred)}</SelectItem>
+        {languageOptions().map((o) => (
+          <SelectItem key={o.value} value={o.value}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 // --- Enhance ---------------------------------------------------------------------
 
 function EnhanceButton({
@@ -547,6 +616,33 @@ function EnhanceButton({
   const [running, setRunning] = React.useState(false);
   const [confirm, setConfirm] = React.useState(false);
   const [problem, setProblem] = React.useState<{ text: string; retry: boolean } | null>(null);
+
+  // KV-5: the notes may be writing themselves, in answer to Stop.
+  const me = useQueryClient().getQueryData<AuthUser>(qk.profile())?.id;
+  const autoEnhance = useMeetingPrefs(orgId).data?.prefs.autoEnhance;
+  const runs = useQuery({
+    queryKey: qk.enhanceRuns(orgId, meeting.id),
+    queryFn: () => client.meetings.listEnhanceRuns(orgId, meeting.id),
+    enabled: !waiting,
+    retry: false,
+    refetchInterval: (q) =>
+      awaitsNotes(meeting, q.state.data?.runs[0], { id: me, autoEnhance }, Date.now()) ? WATCH_NOTES_EVERY_MS : false,
+  });
+  const latest = runs.data?.runs[0];
+  const refetchRuns = runs.refetch;
+  const writing = !running && latest?.state === "running";
+  const wrote = React.useRef(onEnhanced);
+  wrote.current = onEnhanced;
+  // Notes that arrived since the page opened: pull the document, so they show.
+  const known = React.useRef<string | null | undefined>(undefined);
+  const loaded = runs.data !== undefined;
+  const latestDone = latest?.state === "succeeded" ? latest.id : null;
+  React.useEffect(() => {
+    if (!loaded) return;
+    if (known.current !== undefined && latestDone !== null && latestDone !== known.current) void wrote.current();
+    known.current = latestDone;
+  }, [loaded, latestDone]);
+  const failed = problem === null && !running ? runProblem(latest) : null;
 
   const queued = hasPendingEnhance(outboxFor(orgId)?.waiting ?? [], meeting.id);
 
@@ -602,12 +698,13 @@ function EnhanceButton({
         else setProblem({ text: outcome.text, retry: true });
       } finally {
         setRunning(false);
+        void refetchRuns();
       }
     },
-    [client, meeting.id, onEnhanced, orgId, queue, setMeeting, templateId, toast, user?.displayName, waiting],
+    [client, meeting.id, onEnhanced, refetchRuns, orgId, queue, setMeeting, templateId, toast, user?.displayName, waiting],
   );
 
-  const enabled = canEnhance(meeting.state, hasNotes, waiting) && !busyElsewhere && !queued;
+  const enabled = canEnhance(meeting.state, hasNotes, waiting) && !busyElsewhere && !queued && !writing;
 
   return (
     <>
@@ -625,15 +722,20 @@ function EnhanceButton({
           Enhancing the notes
         </span>
       ) : null}
+      {failed ? (
+        <span className="min-w-0 truncate text-muted-foreground" role="status" title={failed}>
+          {failed}
+        </span>
+      ) : null}
       <Button
         className="ink-bar-action h-11 rounded-[14px] px-5 font-bold"
         disabled={!enabled}
-        loading={running}
+        loading={running || writing}
         onClick={() => void run(false)}
         title={enabled ? undefined : enhanceHint(meeting, hasNotes, busyElsewhere)}
       >
         <Sparkles aria-hidden />
-        {running ? "Enhancing…" : queued ? "Enhance queued" : "Enhance"}
+        {writing ? "Writing notes…" : running ? "Enhancing…" : queued ? "Enhance queued" : "Enhance"}
       </Button>
       <ConfirmDialog
         open={confirm}
@@ -661,10 +763,13 @@ export function TranscriptPanel({
   meeting,
   live,
   jump,
+  editable,
   onClose,
 }: {
   orgId: string;
   meeting: PublicMeeting;
+  /** KV-4: whether to offer naming a speaker and deleting; the server decides. */
+  editable: boolean;
   /** The page's live transcript (KG-7). */
   live: LiveTranscriptStore;
   /** KG-26: a moment a link in the notes asked for; `at` makes each click new. */
@@ -691,6 +796,19 @@ export function TranscriptPanel({
     seenState.current = meeting.state;
     reload.current();
   }, [meeting.state]);
+  // KV-8: once the speakers are told apart the transcript is a new one: ask for it.
+  const separating = meeting.separatingSpeakers ?? false;
+  const wasSeparating = React.useRef(separating);
+  React.useEffect(() => {
+    if (wasSeparating.current && !separating) reload.current();
+    wasSeparating.current = separating;
+  }, [separating]);
+  // A finished meeting's stored transcript has all that was heard live, and may
+  // be written anew: what this tab heard would stand beside it.
+  const stored = meeting.state === "ready" && !snap.recordingHere && t.segments.length > 0;
+  React.useEffect(() => {
+    if (stored) live.clearSegments();
+  }, [stored, live]);
   // Offline, a failed load is not an error to retry: it says so, and loads
   // again by itself once the browser is back online.
   const online = useBrowserOnline();
@@ -700,12 +818,33 @@ export function TranscriptPanel({
     wasOnline.current = online;
   }, [online, t.error]);
 
-  // KV-2: "Me" is whoever recorded. The server does not say who that was
-  // yet; it is taken to be who made the meeting, and named to no one else.
-  const mine = useQueryClient().getQueryData<AuthUser>(qk.profile())?.id === meeting.createdBy;
+  // KV-2: "Me" is whoever recorded; for a meeting older than KV-3, which does
+  // not say, whoever made it.
+  const mine = useQueryClient().getQueryData<AuthUser>(qk.profile())?.id === (meeting.recordedBy ?? meeting.createdBy);
+  const nameOf = (speaker: string) => transcriptSpeaker(speaker, mine, t.speakers);
 
   // The stored transcript and the live segments, one per seq, in time order.
   const segments = React.useMemo(() => mergeTranscript(t.segments, snap.segments), [t.segments, snap.segments]);
+  // KV-7: an imported text may not say when.
+  const timed = hasTimes(segments);
+  const search = useTranscriptSearch(segments, t.hasMore ? t.loadAll : null);
+  const { matches, current } = search;
+  React.useEffect(() => {
+    if (!current) return;
+    stick.current = false;
+    scroller.current?.querySelector(`[data-seq="${current.seq}"]`)?.scrollIntoView({ block: "center" });
+    // To the match once: new live segments make the same match anew.
+  }, [current?.seq, current?.start]);
+  const deleted = meeting.transcriptDeletedAt ?? null;
+  // The delete button goes with the transcript: focus moves to what is left.
+  const closeButton = React.useRef<HTMLButtonElement>(null);
+  const gone = deleted !== null && segments.length === 0;
+  const wasGone = React.useRef(gone);
+  React.useEffect(() => {
+    if (gone && !wasGone.current) window.setTimeout(() => closeButton.current?.focus(), 50);
+    wasGone.current = gone;
+  }, [gone]);
+  const deletes = segments.length > 0 ? deletesLine(meeting.transcriptDeletesAt, Date.now()) : null;
   const capturing = snap.recordingHere || meeting.state === "recording";
   const status = capturing ? liveStatusLine(snap) : null;
 
@@ -763,7 +902,9 @@ export function TranscriptPanel({
       <p className="px-6 py-4 text-[15px] text-faint">
         {waiting.pending && !snap.recordingHere
           ? "The transcript is made once the recording reaches the server"
-          : emptyLine(meeting.state, capturing, snap.status === "live")}
+          : deleted
+            ? `This transcript was deleted on ${new Date(deleted).toLocaleDateString()}. The notes are still on the page.`
+            : emptyLine(meeting.state, capturing, snap.status === "live")}
       </p>
     );
   } else {
@@ -776,10 +917,28 @@ export function TranscriptPanel({
             className={cn("-mx-2 rounded-lg px-2 transition-colors duration-700", marked === s.seq && "bg-[var(--ink-mark)]")}
           >
             <div className="mb-0.5 flex items-baseline gap-2.5 text-sm">
-              {s.speaker ? <span className="font-bold text-foreground">{transcriptSpeaker(s.speaker, mine)}</span> : null}
-              <span className="tabular-nums text-muted-foreground">{formatStamp(s.startMs)}</span>
+              {s.speaker ? (
+                editable && !capturing && SPEAKER_KEY_PATTERN.test(s.speaker) ? (
+                  <SpeakerName orgId={orgId} meeting={meeting} speaker={s.speaker} label={nameOf(s.speaker)} names={t.speakers} />
+                ) : (
+                  <span className="font-bold text-foreground">{nameOf(s.speaker)}</span>
+                )
+              ) : null}
+              {timed ? <span className="tabular-nums text-muted-foreground">{formatStamp(s.startMs)}</span> : null}
             </div>
-            <p className="text-foreground">{s.text}</p>
+            <p className="text-foreground">
+              {search.open && matches.length > 0
+                ? markText(s.text, matches.filter((m) => m.seq === s.seq), current).map((piece, i) =>
+                    piece.mark === "none" ? (
+                      piece.text
+                    ) : (
+                      <mark key={i} className={piece.mark === "current" ? "rounded-sm bg-primary text-primary-foreground" : "rounded-sm bg-[var(--ink-mark)] text-foreground"}>
+                        {piece.text}
+                      </mark>
+                    ),
+                  )
+                : s.text}
+            </p>
           </li>
         ))}
         {t.hasMore ? (
@@ -801,14 +960,289 @@ export function TranscriptPanel({
       <div className="flex h-14 shrink-0 items-center gap-2.5 pl-6 pr-3">
         <h2 className="shrink-0 text-lg font-bold">Transcript</h2>
         {status ? <LiveStatus text={status.text} tone={status.tone} /> : null}
-        <Button size="icon" variant="quiet" aria-label="Close transcript" onClick={onClose} className="ml-auto shrink-0">
-          <X aria-hidden />
-        </Button>
+        <div className="ml-auto flex shrink-0 items-center">
+          {segments.length > 0 ? (
+            <>
+              <Button size="icon" variant="quiet" aria-label="Search the transcript" aria-expanded={search.open} onClick={search.toggle}>
+                <Search aria-hidden />
+              </Button>
+              <CopyTranscript load={t.loadAll} live={snap.segments} nameOf={nameOf} />
+              {editable && !capturing && (meeting.state === "ready" || meeting.state === "failed") ? (
+                <DeleteTranscript orgId={orgId} meeting={meeting} onDeleted={() => live.clearSegments()} />
+              ) : null}
+            </>
+          ) : null}
+          <Button ref={closeButton} size="icon" variant="quiet" aria-label="Close transcript" onClick={onClose}>
+            <X aria-hidden />
+          </Button>
+        </div>
       </div>
-      <div ref={scroller} onScroll={onScroll} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-live="polite">
+      {search.open && segments.length > 0 ? <TranscriptSearchBar search={search} /> : null}
+      {separating && segments.length > 0 ? (
+        <p className="px-6 pb-2 text-sm text-muted-foreground" role="status">
+          Telling the speakers apart…
+        </p>
+      ) : null}
+      {deletes ? <p className="px-6 pb-2 text-sm text-muted-foreground">{deletes}</p> : null}
+      <div ref={scroller} onScroll={onScroll} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-live={capturing ? "polite" : "off"}>
         {body}
       </div>
     </aside>
+  );
+}
+
+// --- Using the transcript (KV-4) ----------------------------------------------------
+
+interface TranscriptSearch {
+  open: boolean;
+  toggle(): void;
+  query: string;
+  setQuery(query: string): void;
+  matches: TranscriptMatch[];
+  /** The match the reader is on. */
+  current: TranscriptMatch | undefined;
+  index: number;
+  step(by: 1 | -1): void;
+  rest: "here" | "loading" | "failed";
+  loadRest: () => void;
+}
+
+/** `loadAll` while part of the transcript is not loaded: opening the search loads it, so nothing is missed. */
+function useTranscriptSearch(segments: readonly TranscriptSegment[], loadAll: (() => Promise<unknown>) | null): TranscriptSearch {
+  const [open, setOpen] = React.useState(false);
+  const [query, setQuery] = React.useState("");
+  const [at, setAt] = React.useState(0);
+  // Whether the rest of a long transcript is here yet: "No matches" waits for it.
+  const [rest, setRest] = React.useState<"here" | "loading" | "failed">("here");
+  const loadRest = () => {
+    if (!loadAll) return;
+    setRest("loading");
+    loadAll().then(
+      () => setRest("here"),
+      () => setRest("failed"),
+    );
+  };
+  const matches = React.useMemo(() => (open ? findInTranscript(segments, query) : []), [open, segments, query]);
+  const index = matches.length === 0 ? 0 : Math.min(at, matches.length - 1);
+  return {
+    open,
+    toggle: () => {
+      if (!open) loadRest();
+      setOpen(!open);
+      setAt(0);
+    },
+    query,
+    setQuery: (next) => {
+      setQuery(next);
+      setAt(0);
+    },
+    matches,
+    current: matches[index],
+    index,
+    step: (by) => setAt(stepMatch(index, matches.length, by)),
+    rest,
+    loadRest,
+  };
+}
+
+function TranscriptSearchBar({ search }: { search: TranscriptSearch }) {
+  const { query, matches, index, step, rest } = search;
+  const none = query.trim().length > 0 && matches.length === 0;
+  return (
+    <div className="flex items-center gap-1 px-6 pb-2 pr-3" role="search">
+      <Input
+        autoFocus
+        type="search"
+        value={query}
+        onChange={(e) => search.setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            step(e.shiftKey ? -1 : 1);
+          } else if (e.key === "Escape") {
+            e.stopPropagation();
+            search.toggle();
+          }
+        }}
+        placeholder="Find in transcript"
+        aria-label="Find in transcript"
+        className="min-w-0 flex-1"
+      />
+      <span className="shrink-0 px-1 text-sm tabular-nums text-muted-foreground" role="status">
+        {none ? (rest === "loading" ? "Searching…" : rest === "failed" ? "" : "No matches") : matches.length > 0 ? `${index + 1} of ${matches.length}` : ""}
+      </span>
+      {rest === "failed" ? (
+        <Button size="sm" variant="quiet" onClick={search.loadRest}>
+          Couldn&apos;t load all of it. Retry
+        </Button>
+      ) : null}
+      <Button size="icon" variant="quiet" aria-label="Previous match" disabled={matches.length === 0} onClick={() => step(-1)}>
+        <ChevronUp aria-hidden />
+      </Button>
+      <Button size="icon" variant="quiet" aria-label="Next match" disabled={matches.length === 0} onClick={() => step(1)}>
+        <ChevronDown aria-hidden />
+      </Button>
+    </div>
+  );
+}
+
+/** Copies all of it, loaded or not, with who spoke and when. */
+function CopyTranscript({
+  load,
+  live,
+  nameOf,
+}: {
+  load: () => Promise<TranscriptSegment[]>;
+  live: readonly TranscriptSegment[];
+  nameOf: (speaker: string) => string;
+}) {
+  const { toast } = useToast();
+  const [copying, setCopying] = React.useState(false);
+  const copy = async () => {
+    setCopying(true);
+    try {
+      await navigator.clipboard.writeText(transcriptText(mergeTranscript(await load(), live), nameOf));
+      toast("Transcript copied");
+    } catch {
+      toast("Couldn't copy the transcript");
+    } finally {
+      setCopying(false);
+    }
+  };
+  return (
+    <Button size="icon" variant="quiet" aria-label="Copy the transcript" loading={copying} onClick={() => void copy()}>
+      <Copy aria-hidden />
+    </Button>
+  );
+}
+
+function DeleteTranscript({ orgId, meeting, onDeleted }: { orgId: string; meeting: PublicMeeting; onDeleted: () => void }) {
+  const { client } = useSession();
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const setMeeting = useSetMeeting(orgId);
+  const [asking, setAsking] = React.useState(false);
+  const remove = async () => {
+    try {
+      const res = await client.meetings.deleteTranscript(orgId, meeting.id);
+      onDeleted();
+      setMeeting(res.meeting);
+      await qc.resetQueries({ queryKey: qk.transcript(orgId, meeting.id) });
+    } catch {
+      toast("Couldn't delete the transcript");
+    }
+  };
+  return (
+    <>
+      <Button size="icon" variant="quiet" aria-label="Delete the transcript" onClick={() => setAsking(true)}>
+        <Trash2 aria-hidden />
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Delete this transcript?"
+        description="It is deleted for everyone and can't be brought back. The page and its notes stay."
+        confirmLabel="Delete"
+        onConfirm={remove}
+      />
+    </>
+  );
+}
+
+/** A speaker's name over their words; choosing it renames them in the whole transcript. */
+function SpeakerName({
+  orgId,
+  meeting,
+  speaker,
+  label,
+  names,
+}: {
+  orgId: string;
+  meeting: PublicMeeting;
+  speaker: string;
+  label: string;
+  names: readonly TranscriptSpeaker[];
+}) {
+  const { client } = useSession();
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [open, setOpen] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const named = names.find((n) => n.key === speaker)?.name ?? "";
+  const [draft, setDraft] = React.useState(named);
+  const id = React.useId();
+  // The event is the maker's own: to anyone else it is null, and nothing is suggested.
+  const suggestions = nameSuggestions(meeting.calendarEvent, names.map((n) => n.name));
+
+  const save = async (name: string | null) => {
+    setSaving(true);
+    try {
+      const { speakers } = await client.meetings.nameSpeaker(orgId, meeting.id, speaker, name);
+      qc.setQueryData<InfiniteData<GetTranscriptResponse, string | undefined>>(qk.transcript(orgId, meeting.id), (data) =>
+        data ? { ...data, pages: data.pages.map((page) => ({ ...page, speakers })) } : data,
+      );
+      setOpen(false);
+    } catch {
+      toast("Couldn't rename the speaker");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setDraft(named);
+        setOpen(next);
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Rename ${label}`}
+          className="rounded-sm font-bold text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {label}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[260px] p-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const name = draft.trim();
+            if (name !== named) void save(name.length > 0 ? name : null);
+            else setOpen(false);
+          }}
+        >
+          <label htmlFor={id} className="block text-xs font-medium text-muted-foreground">
+            Name in the whole transcript
+          </label>
+          <div className="mt-1.5 flex gap-1.5">
+            <Input id={id} value={draft} maxLength={SPEAKER_NAME_MAX_LENGTH} onChange={(e) => setDraft(e.target.value)} placeholder={label} className="min-w-0 flex-1" />
+            <Button size="sm" type="submit" loading={saving}>
+              Save
+            </Button>
+          </div>
+        </form>
+        {suggestions.length > 0 ? (
+          <ul className="scrollbar-thin mt-2 max-h-[180px] space-y-0.5 overflow-y-auto" aria-label="People on the calendar event">
+            {suggestions.map((name) => (
+              <li key={name}>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void save(name.slice(0, SPEAKER_NAME_MAX_LENGTH))}
+                  className="w-full truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-selected focus-visible:bg-selected focus-visible:outline-none"
+                >
+                  {name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   );
 }
 

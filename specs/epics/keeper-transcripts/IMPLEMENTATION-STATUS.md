@@ -5,9 +5,9 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KV1 — who spoke, in which language | KV-1 shipped; KV-2 in review (the web and the server; the desktop app's half is its own pull request) | #187, #190 |
-| KV2 — a transcript you can use | | |
-| KV3 — speakers by name, and transcripts from elsewhere | KV-8 may be built: see the probe | |
+| KV1 — who spoke, in which language | KV-1 and KV-2 shipped (KV-2's desktop half is its own pull request); KV-3 shipped | #187, #190, #191, #192 |
+| KV2 — a transcript you can use | Shipped; KV-5 is dormant without the LLM key | #193, #194, #195 |
+| KV3 — speakers by name, and transcripts from elsewhere | KV-7 shipped; KV-8 in review; KV-9 waits for KU-8's extension, KV-10 for signed desktop builds | #196 |
 
 ## KV-1: what Nova-3 accepts (probed on stage, 2026-12-22)
 
@@ -33,6 +33,34 @@ Synthetic voices are cleaner and more distinct than people in a room, so the
 speaker figures are a ceiling, not a promise. Whisper stays the default. It
 gives word times, which KV-2 uses. **KV-8 goes ahead.**
 
+## What was verified on stage
+
+- **KV-2 (2026-12-22).** The scripted two-person call, through the public API
+  with the activity the app's own capture measured: 17 of 17 segments right
+  with headphones, 17 of 17 with the call echoing into the microphone, and 17
+  of 17 live. The same call as one source has no labels. Not tried: a real
+  call between people, and the desktop app.
+- **KV-3 (2026-12-22).** With `Orunbase` and `Zyntriq` in the two
+  vocabularies, Whisper writes both right; without, the same chunk gave
+  "Oran Base" and "Zintric". A Spanish meeting is right with the language set
+  and with it detected. The limits hold. The settings and the transcript
+  panel were looked at in a browser. Not tried: the language menu of one
+  meeting in the browser (its request was).
+- **KV-4 (2026-12-22).** Through the API and in a browser: "Them" named
+  Priya for the whole meeting, the copied text carries it, search counts and
+  steps through its matches, a delete empties the transcript for good, a
+  second one keeps the first time, and a meeting still recording answers 409.
+  Not tried: Enhance, Ask and MCP with a named speaker (tests only), and a
+  transcript of more than 500 lines in the browser.
+- **KV-5: not verified.** `MEETINGS_LLM_API_KEY` is not set on stage, so no
+  notes can be written there, automatic or not. What was seen: the setting,
+  and that a recording of over a minute then ends ready, with no run and no
+  error.
+- **KV-6 (2026-12-22).** A member's 30 days and then the workspace's 7 move
+  the date a transcript will go, a value not offered is refused, and the
+  settings and the panel's line were looked at in a browser. Not tried: an
+  actual expiry on stage, which takes a day at least (tests only).
+
 ## Departures from the design
 
 - **KV-2: a chunk's activity is kept as its R2 object's metadata**, not in a
@@ -42,5 +70,26 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   times. The design labels whole segments; one often holds both people.
 - **KV-2: "Me" is written "The recorder" to other members.** The recorder is
   taken to be the member who made the meeting: when another member presses
-  Record, the maker sees that member's words as Me. KV-4 stores who recorded.
+  Record, the maker sees that member's words as Me. KV-3 stores who recorded.
 - **KV-2: an activity the server cannot read costs the labels, not the chunk.**
+- **KV-3: the workspace's vocabulary is written by whoever may manage meeting
+  templates** (`meeting.template.manage`: owners and admins), not under an
+  action of its own.
+- **KV-3: `kg_vocabulary` marks the workspace's list with an empty `user_id`**,
+  not NULL: SQLite lets a primary key repeat a NULL.
+- **KV-4: Enhance refuses once the transcript is deleted while the notes made
+  from it are on the page** (409 `transcript_deleted`): it would replace them
+  with notes made from less. Without them it works from the member's own notes.
+- **KV-7: an imported meeting has no start time**, as the text does not say
+  which day it was; lists show when it was brought in, and retention counts
+  from then. It gets no automatic notes. `source = import` is on its segments,
+  not on the meeting.
+- **KV-8: the pass replaces the transcript, not only its labels.** The live
+  and batch segments are cut every few seconds, across speakers; labels laid
+  over them would name the wrong person at each change. The new text stands
+  only if it is at least 70 % as long and reaches the end.
+- **KV-8: the app says a recording has one source** (`?sources=1`). The design
+  took it from the absence of activity, but an older desktop build recording a
+  call sends none either.
+- **KV-8: recordings of more than 32 MB**, about two hours and twenty minutes,
+  get no pass: the Worker holds the whole of it in memory.

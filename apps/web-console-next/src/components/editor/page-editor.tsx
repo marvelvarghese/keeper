@@ -104,6 +104,8 @@ export interface PageEditorProps {
   userId?: string | undefined;
   onStatus: (status: DocSyncStatus) => void;
   onReadOnly: (reason: ReadOnlyReason) => void;
+  /** KV-5: what to upload for a file put on the page; the file itself when absent. */
+  prepareUpload?: ((file: File) => Promise<File>) | undefined;
   /** The slash menu's "Page": make a child page; the editor links to it. */
   onCreateSubpage: () => Promise<{ id: string; href: string } | null>;
   /** Called after the link to a new child page is in the document. */
@@ -323,6 +325,7 @@ function LoadedEditor({
   userName,
   onStatus,
   onReadOnly,
+  prepareUpload,
   onCreateSubpage,
   onSubpageLinked,
   onCreateDatabase,
@@ -431,6 +434,8 @@ function LoadedEditor({
     [client],
   );
 
+  const prepareUploadRef = React.useRef(prepareUpload);
+  prepareUploadRef.current = prepareUpload;
   const uploadFile = React.useCallback(
     async (file: File, blockId?: string): Promise<string> => {
       const check = validateUploadSize(file);
@@ -439,7 +444,7 @@ function LoadedEditor({
         throw new Error(check.message);
       }
       try {
-        const res = await client.pages.uploadFile(orgId, pageId, file);
+        const res = await client.pages.uploadFile(orgId, pageId, (await prepareUploadRef.current?.(file)) ?? file);
         if (blockId) {
           setFailedUploads((prev) => prev.filter((item) => item.blockId !== blockId));
         }
@@ -513,7 +518,7 @@ function LoadedEditor({
         prev.map((entry) => (entry.key === item.key ? { ...entry, retrying: true } : entry)),
       );
       try {
-        const res = await client.pages.uploadFile(orgId, pageId, item.file);
+        const res = await client.pages.uploadFile(orgId, pageId, (await prepareUploadRef.current?.(item.file)) ?? item.file);
         if (item.blockId) {
           const existing = editor.getBlock(item.blockId);
           if (existing) {

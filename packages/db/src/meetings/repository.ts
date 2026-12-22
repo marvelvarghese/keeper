@@ -12,6 +12,7 @@ import type {
   MeetingTemplate,
   UpdateMeetingTemplateInput,
   EnhanceRun,
+  FinalPass,
   FailEnhanceRunInput,
   StartEnhanceRunInput,
   StartEnhanceRunOutcome,
@@ -34,6 +35,8 @@ import type {
   MeetingsResult,
   MeetingTimeCursor,
 } from "./types.js";
+import { createFinalPassRepository } from "./final-pass.js";
+import { createTranscriptRepository, TRANSCRIPT_DAYS } from "./transcripts.js";
 
 type Row = Record<string, unknown>;
 
@@ -42,12 +45,18 @@ type Row = Record<string, unknown>;
 // context's table in the same database; it is read here, never written.
 const MEETING_SELECT = `SELECT m.*, p.title AS page_title, p.trashed_at AS page_trashed_at,
   (SELECT MAX(r.updated_at) FROM kg_enhance_runs r
-    WHERE r.org_id = m.org_id AND r.meeting_id = m.id AND r.state = 'succeeded') AS notes_at
+    WHERE r.org_id = m.org_id AND r.meeting_id = m.id AND r.state = 'succeeded') AS notes_at,
+  ${TRANSCRIPT_DAYS} AS transcript_days,
+  EXISTS (SELECT 1 FROM kg_audio_chunks c WHERE c.org_id = m.org_id AND c.meeting_id = m.id AND c.final_pass = 'waiting') AS final_pass_waits
   FROM kg_meetings m
   JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id`;
 
 function date(value: unknown): Date | null {
   return value ? new Date(String(value)) : null;
+}
+
+function days(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value);
 }
 
 function text(value: unknown): string | null {
@@ -67,6 +76,10 @@ function mapMeeting(row: Row): Meeting {
     endedAt: date(row.ended_at),
     language: text(row.language),
     createdBy: String(row.created_by),
+    recordedBy: text(row.recorded_by),
+    transcriptDeletedAt: date(row.transcript_deleted_at),
+    transcriptDays: days(row.transcript_days),
+    finalPassWaits: Number(row.final_pass_waits ?? 0) === 1,
     calendarEvent: parseCalendarEvent(row.calendar_event),
     calendarEventKey: text(row.calendar_event_key),
     notesAt: date(row.notes_at),
@@ -76,11 +89,14 @@ function mapMeeting(row: Row): Meeting {
 }
 
 function mapMemberPrefs(row: Row | undefined): MemberPrefs {
-  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, updatedAt: null };
+  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, autoEnhance: true, transcriptDays: null, updatedAt: null };
   return {
     autoRecord: row.auto_record === "accepted" ? "accepted" : "off",
     defaultTemplateId: text(row.default_template_id),
     dayBrief: Number(row.day_brief ?? 1) === 1,
+    language: text(row.language),
+    autoEnhance: Number(row.auto_enhance ?? 1) === 1,
+    transcriptDays: days(row.transcript_days),
     updatedAt: date(row.updated_at),
   };
 }
@@ -146,6 +162,7 @@ function mapChunk(row: Row): AudioChunk {
     durationMs: Number(row.duration_ms),
     receivedAt: new Date(String(row.received_at)),
     deletedAt: date(row.deleted_at),
+    finalPass: (row.final_pass as FinalPass | null) ?? null,
   };
 }
 
@@ -212,6 +229,9 @@ const CHUNK_PENDING = `EXISTS (
   WHERE org_id = $1 AND meeting_id = $2 AND seq = $3 AND deleted_at IS NULL
 )`;
 
+/** KV-4: text that arrives after its transcript was deleted is not written. */
+const TRANSCRIPT_KEPT = `EXISTS (SELECT 1 FROM kg_meetings WHERE org_id = $1 AND id = $2 AND transcript_deleted_at IS NULL)`;
+
 function internal(message: string): MeetingsResult<never> {
   return { ok: false, error: { kind: "internal", message } };
 }
@@ -240,6 +260,9 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
   }
 
   return {
+    ...createTranscriptRepository(executor),
+    ...createFinalPassRepository(executor),
+
     async createMeeting(input: CreateMeetingInput): Promise<MeetingsResult<Meeting>> {
       try {
         // The page check rides in the insert: a page trashed or purged, or one
@@ -329,7 +352,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async getMemberPrefs(orgId, userId): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const result = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         return { ok: true, value: mapMemberPrefs(result.rows[0]) };
@@ -341,7 +364,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async putMemberPrefs(orgId, userId, patch, at): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const current = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         const before = mapMemberPrefs(current.rows[0]);
@@ -349,16 +372,22 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           autoRecord: patch.autoRecord ?? before.autoRecord,
           defaultTemplateId: patch.defaultTemplateId !== undefined ? patch.defaultTemplateId : before.defaultTemplateId,
           dayBrief: patch.dayBrief ?? before.dayBrief,
+          language: patch.language !== undefined ? patch.language : before.language,
+          autoEnhance: patch.autoEnhance ?? before.autoEnhance,
+          transcriptDays: patch.transcriptDays !== undefined ? patch.transcriptDays : before.transcriptDays,
         };
         await executor.execute(
-          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6)
+          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT (org_id, user_id) DO UPDATE SET
              auto_record = excluded.auto_record,
              default_template_id = excluded.default_template_id,
              day_brief = excluded.day_brief,
+             language = excluded.language,
+             auto_enhance = excluded.auto_enhance,
+             transcript_days = excluded.transcript_days,
              updated_at = excluded.updated_at`,
-          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, at.toISOString()],
+          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, next.language, next.autoEnhance ? 1 : 0, next.transcriptDays, at.toISOString()],
         );
         return { ok: true, value: { ...next, updatedAt: at } };
       } catch {
@@ -615,8 +644,8 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         // over a chunk already transcribed), then idle → recording.
         const [chunkResult] = await executeBatch(executor, [
           {
-            text: `INSERT INTO kg_audio_chunks (meeting_id, seq, org_id, r2_key, bytes, duration_ms, received_at)
-                   SELECT $1, $2, $3, $4, $5, $6, $7
+            text: `INSERT INTO kg_audio_chunks (meeting_id, seq, org_id, r2_key, bytes, duration_ms, received_at, final_pass)
+                   SELECT $1, $2, $3, $4, $5, $6, $7, $8
                    WHERE EXISTS (
                      SELECT 1 FROM kg_meetings
                      WHERE org_id = $3 AND id = $1 AND state IN ('idle', 'recording')
@@ -625,10 +654,11 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
                      r2_key = excluded.r2_key,
                      bytes = excluded.bytes,
                      duration_ms = excluded.duration_ms,
-                     received_at = excluded.received_at
+                     received_at = excluded.received_at,
+                     final_pass = excluded.final_pass
                    WHERE kg_audio_chunks.deleted_at IS NULL AND kg_audio_chunks.org_id = excluded.org_id
                    RETURNING seq`,
-            params: [input.meetingId, input.seq, input.orgId, input.r2Key, input.bytes, input.durationMs, at],
+            params: [input.meetingId, input.seq, input.orgId, input.r2Key, input.bytes, input.durationMs, at, input.finalPass ? "waiting" : null],
           },
           {
             text: `UPDATE kg_meetings
@@ -702,7 +732,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         text: `INSERT INTO kg_transcript_segments
                  (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source, created_at)
                SELECT $2, $4, $1, $5, $6, $7, $8, $9, $10
-               WHERE ${CHUNK_PENDING}
+               WHERE ${CHUNK_PENDING} AND ${TRANSCRIPT_KEPT}
                ON CONFLICT (meeting_id, seq) DO NOTHING`,
         params: [
           ...key,
@@ -785,7 +815,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         text: `INSERT INTO kg_transcript_segments
                  (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source, created_at)
                SELECT $2, $4, $1, $5, $6, $7, $8, $9, $10
-               WHERE ${CHUNK_PENDING}
+               WHERE ${CHUNK_PENDING} AND ${TRANSCRIPT_KEPT}
                ON CONFLICT (meeting_id, seq) DO NOTHING`,
         params: [...key, segment.seq, segment.startMs, segment.endMs, segment.speaker, segment.text, segment.source, at],
       })));
@@ -797,7 +827,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           params: [...key, at],
         },
         {
-          text: `UPDATE kg_audio_chunks SET deleted_at = $4
+          text: `UPDATE kg_audio_chunks SET deleted_at = $4, final_pass = NULL
                  WHERE org_id = $1 AND meeting_id = $2 AND seq = $3 AND deleted_at IS NULL
                  RETURNING seq`,
           params: [...key, at],
@@ -905,7 +935,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async listStalePendingChunks(receivedBefore, limit) {
       try {
         const result = await executor.execute<Row>(
-          `SELECT c.*, m.state AS meeting_state, m.language AS meeting_language
+          `SELECT c.*, m.state AS meeting_state
            FROM kg_audio_chunks c
            JOIN kg_meetings m ON m.org_id = c.org_id AND m.id = c.meeting_id
            WHERE c.deleted_at IS NULL AND c.received_at < $1
@@ -917,7 +947,6 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         const chunks: PendingAudioChunk[] = result.rows.map((row) => ({
           ...mapChunk(row),
           meetingState: String(row.meeting_state),
-          meetingLanguage: text(row.meeting_language),
         }));
         return { ok: true, value: chunks };
       } catch {
@@ -1000,7 +1029,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
                  SELECT $1, $2, $3, $4, 'running', $5, $6, $7, $7
                  WHERE NOT EXISTS (
                    SELECT 1 FROM kg_enhance_runs
-                   WHERE org_id = $3 AND meeting_id = $2 AND state = 'running'
+                   WHERE org_id = $3 AND meeting_id = $2${input.firstOnly ? "" : " AND state = 'running'"}
                  )
                  RETURNING *`,
           params: [input.id, input.meetingId, input.orgId, input.templateId, input.model, input.actor, now],
@@ -1012,6 +1041,34 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         return { ok: true, value: row ? { kind: "started", run: mapEnhanceRun(row as Row) } : { kind: "in_progress" } };
       } catch {
         return internal("Failed to start enhance run");
+      }
+    },
+
+    async listMeetingsDueNotes(since, minSpeechMs, limit, only) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT m.id, m.org_id, m.recorded_by FROM kg_meetings m
+           LEFT JOIN kg_member_prefs p ON p.org_id = m.org_id AND p.user_id = m.recorded_by
+           WHERE m.state = 'ready' AND m.ended_at >= $1 AND m.recorded_by LIKE 'usr_%' AND m.transcript_deleted_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM kg_audio_chunks c WHERE c.org_id = m.org_id AND c.meeting_id = m.id AND c.final_pass = 'waiting')
+             AND COALESCE(p.auto_enhance, 1) = 1
+             ${only ? "AND m.org_id = $4 AND m.id = $5" : ""}
+             AND NOT EXISTS (SELECT 1 FROM kg_enhance_runs r WHERE r.org_id = m.org_id AND r.meeting_id = m.id)
+             AND (SELECT COALESCE(SUM(s.end_ms - s.start_ms), 0) FROM kg_transcript_segments s
+                   WHERE s.meeting_id = m.id AND s.text <> '') >= $2
+           ORDER BY m.ended_at LIMIT $3`,
+          [since.toISOString(), minSpeechMs, limit, ...(only ? [only.orgId, only.meetingId] : [])],
+        );
+        return {
+          ok: true,
+          value: result.rows.map((row) => ({
+            orgId: String(row.org_id) as Uuid,
+            meetingId: String(row.id) as Uuid,
+            recordedBy: String(row.recorded_by),
+          })),
+        };
+      } catch {
+        return internal("Failed to list meetings due notes");
       }
     },
 

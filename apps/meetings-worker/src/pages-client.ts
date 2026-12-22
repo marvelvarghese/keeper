@@ -4,6 +4,7 @@ import type {
   AppendBlocksResponse,
   CreatePageRequest,
   CreatePageResponse,
+  GetFileResponse,
   GetPageContentResponse,
   PublicPage,
   ReadablePageContentsResponse,
@@ -211,6 +212,43 @@ export async function getPageContent(
     return { ok: true, value: { blocks, seq: result.value.seq } };
   } catch {
     return { ok: false, status: null, code: null };
+  }
+}
+
+/**
+ * KV-5: an uploaded file's bytes, read as the actor: pages-worker checks they
+ * may open the file's page and signs its address; the bytes are then read over
+ * the same binding. Null when it is not theirs, not one of `types`, larger
+ * than `maxBytes`, or cannot be read.
+ */
+export async function getFileBytes(
+  pages: Fetcher,
+  orgPublicId: string,
+  fileId: string,
+  actor: ActorContext,
+  requestId: string,
+  limit: { types: ReadonlySet<string>; maxBytes: number },
+): Promise<Uint8Array | null> {
+  try {
+    const found = await readEnvelope<GetFileResponse>(
+      await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/files/${encodeURIComponent(fileId)}`, {
+        method: "GET",
+        headers: actorHeaders(actor, requestId, false),
+      }),
+    );
+    if (!found.ok) return null;
+    const { file, downloadUrl } = found.value;
+    if (!limit.types.has(file.mime) || file.size > limit.maxBytes) return null;
+    const signed = new URL(downloadUrl);
+    const response = await pages.fetch(`${PAGES_ORIGIN}${signed.pathname}${signed.search}`, { headers: { "x-request-id": requestId } });
+    if (response.status !== 200) {
+      await response.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return bytes.byteLength > 0 && bytes.byteLength <= limit.maxBytes ? bytes : null;
+  } catch {
+    return null;
   }
 }
 

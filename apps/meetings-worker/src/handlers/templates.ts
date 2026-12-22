@@ -20,9 +20,11 @@ import {
   type MeetingTemplateResponse,
   type PublicMeetingTemplate,
   type UpdateMeetingResponse,
+  isMeetingLanguage,
 } from "@saas/contracts/meetings";
 import type { Uuid } from "@saas/db/ids";
-import type { MeetingsRepository } from "@saas/db/meetings";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createSpeechRepository, type MeetingsRepository } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseTemplatePublicId, templatePublicId } from "../ids.js";
@@ -256,9 +258,15 @@ export async function handleUpdateMeeting(ctx: RouteContext, meetingId: Uuid): P
 
   const body = await readJsonObject(ctx.request, requestId, MEETING_PATCH_MAX_BYTES);
   if (body instanceof Response) return body;
-  if (!("templateId" in body)) return validationError(requestId, { templateId: ["Required (null for General)"] });
+  const setsTemplate = "templateId" in body;
+  const setsLanguage = "language" in body;
+  if (!setsTemplate && !setsLanguage) {
+    return validationError(requestId, { templateId: ["Give templateId (null for General) or language (null for the default)"] });
+  }
+  const language = body.language ?? null;
+  if (language !== null && !isMeetingLanguage(language)) return validationError(requestId, { language: ["Not a language meetings can be set to"] });
   let templateId: string | null = null;
-  if (body.templateId !== null) {
+  if (setsTemplate && body.templateId !== null) {
     const read = readTemplateId(body.templateId);
     if (typeof read !== "string") return validationError(requestId, { templateId: [read.error] });
     templateId = read;
@@ -277,7 +285,13 @@ export async function handleUpdateMeeting(ctx: RouteContext, meetingId: Uuid): P
       if (template === "unavailable") return unavailable(requestId);
       if (template === "unknown") return unknownTemplate(requestId, templateId);
     }
-    const updated = await repo.setMeetingTemplate(orgId, meetingId, templateId, new Date());
+    if (setsLanguage) {
+      const set = await createSpeechRepository(createSqlExecutor(bindings.db)).setMeetingLanguage(orgId, meetingId, language, new Date());
+      if (!set.ok) return unavailable(requestId);
+    }
+    const updated = setsTemplate
+      ? await repo.setMeetingTemplate(orgId, meetingId, templateId, new Date())
+      : await repo.getMeetingById(orgId, meetingId);
     if (!updated.ok) return updated.error.kind === "not_found" ? notFoundResponse(requestId) : unavailable(requestId);
     const data: UpdateMeetingResponse = { meeting: toPublicMeeting(updated.value, ctx.actor.subjectId) };
     return successResponse(data, requestId);
