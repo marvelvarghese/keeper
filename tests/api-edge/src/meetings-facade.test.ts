@@ -185,6 +185,8 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meeting-vocabulary`,
     `${BASE}/meeting-vocabulary/own`,
     `${BASE}/meeting-vocabulary/workspace`,
+    // KV-7
+    `${BASE}/meeting-imports`,
     // KG-27
     `${BASE}/todos`,
     // KG-28
@@ -217,6 +219,7 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meeting-templates/${TEMPLATE}/x`,
     `${BASE}/meeting-prefs/events`,
     `${BASE}/meeting-prefs/other/x`,
+    `${BASE}/meeting-imports/x`,
     `${BASE}/meeting-vocabulary/others`,
     `${BASE}/meeting-vocabulary/own/x`,
     `${BASE}/todos/x/y`,

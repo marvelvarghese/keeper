@@ -5,7 +5,7 @@
 
 import { speakerLabel } from "@saas/contracts/meetings-activity";
 import type { NotesModelInput } from "../llm/model.js";
-import { formatOffset, type TranscriptLine } from "../llm/prompt.js";
+import { linePrefix, type TranscriptLine } from "../llm/prompt.js";
 
 /** Meetings one answer is written from, at most. */
 export const ASK_MAX_MEETINGS = 8;
@@ -145,7 +145,7 @@ export function askUserMessage(question: string, today: string, meetings: readon
     const notes = excerpt(neutralize(meeting.notesMarkdown.trim()).split("\n"), terms, NOTES_MAX_CHARS);
     const lines = meeting.transcript
       .filter((line) => line.text.trim().length > 0)
-      .map((line) => `${formatOffset(line.startMs)} ${oneLine(speakerLabel(line.speaker ?? "")) || "speaker"}: ${oneLine(line.text)}`);
+      .map((line) => `${linePrefix(line.startMs)}${oneLine(speakerLabel(line.speaker ?? "")) || "speaker"}: ${oneLine(line.text)}`);
     return [
       `<meeting id="m${i + 1}">`,
       `Title: ${oneLine(meeting.title) || "Untitled meeting"}`,

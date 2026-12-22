@@ -22,6 +22,7 @@ import {
   MEETING_ERROR_CODES,
   MEETING_LLM_TOKENS_METRIC,
   TRANSCRIPT_MAX_LIMIT,
+  hasTimes,
   type EnhanceMeetingResponse,
   type ListEnhanceRunsResponse,
 } from "@saas/contracts/meetings";
@@ -113,17 +114,20 @@ export async function readTranscript(repo: MeetingsRepository, orgId: Uuid, meet
   // KV-4: the speakers by name, where they have one.
   const names = await repo.listSpeakerNames(orgId, meetingId);
   if (!names.ok) return null;
+  // KV-7: a text without times has none to show or to link to.
+  let timed = false;
   let afterSeq: number | null = null;
   for (;;) {
     const page = await repo.listTranscript(orgId, meetingId, { limit: TRANSCRIPT_MAX_LIMIT, afterSeq });
     if (!page.ok) return null;
+    timed ||= hasTimes(page.value.items);
     for (const row of page.value.items) {
       lines.push({ startMs: row.startMs, speaker: row.speaker === null ? null : speakerLabel(row.speaker, names.value), text: row.text });
     }
     if (page.value.nextAfterSeq === null || lines.length >= ENHANCE_MAX_SEGMENTS) break;
     afterSeq = page.value.nextAfterSeq;
   }
-  return lines.slice(0, ENHANCE_MAX_SEGMENTS);
+  return lines.slice(0, ENHANCE_MAX_SEGMENTS).map((line) => (timed ? line : { ...line, startMs: null }));
 }
 
 function meetingDate(meeting: Meeting): string {
@@ -315,7 +319,7 @@ export async function enhanceMeeting(ctx: RouteContext, meetingId: Uuid, options
       meeting,
       runId,
       pageId,
-      lastLineMs: transcript.length > 0 ? Math.max(...transcript.map((line) => line.startMs)) : null,
+      lastLineMs: transcript.reduce<number | null>((last, line) => (line.startMs === null ? last : Math.max(last ?? 0, line.startMs)), null),
       todoDay,
       firstNames: memberFirstNames(names, actor.email),
       prompt: buildEnhancePrompt(

@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp, Copy, Mic, PanelRight, RotateCw, Search, Sparkl
 import { useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { AuthUser } from "@saas/contracts/auth";
 import {
+  hasTimes,
   SPEAKER_KEY_PATTERN,
   SPEAKER_NAME_MAX_LENGTH,
   type GetTranscriptResponse,
@@ -807,6 +808,8 @@ export function TranscriptPanel({
 
   // The stored transcript and the live segments, one per seq, in time order.
   const segments = React.useMemo(() => mergeTranscript(t.segments, snap.segments), [t.segments, snap.segments]);
+  // KV-7: an imported text may not say when.
+  const timed = hasTimes(segments);
   const search = useTranscriptSearch(segments, t.hasMore ? t.loadAll : null);
   const { matches, current } = search;
   React.useEffect(() => {
@@ -904,7 +907,7 @@ export function TranscriptPanel({
                   <span className="font-bold text-foreground">{nameOf(s.speaker)}</span>
                 )
               ) : null}
-              <span className="tabular-nums text-muted-foreground">{formatStamp(s.startMs)}</span>
+              {timed ? <span className="tabular-nums text-muted-foreground">{formatStamp(s.startMs)}</span> : null}
             </div>
             <p className="text-foreground">
               {search.open && matches.length > 0

@@ -14,6 +14,7 @@ import {
   type EnhanceMeetingRequest,
   type EnhanceMeetingResponse,
   type GetMeetingResponse,
+  type ImportTranscriptRequest,
   type ListEnhanceRunsResponse,
   type GetTranscriptResponse,
   type ListMeetingsResponse,
@@ -97,6 +98,18 @@ export class MeetingsClient {
   create(orgId: string, body: CreateMeetingRequest = {}, opts: RequestOptions = {}): Promise<CreateMeetingResponse> {
     return this.transport.request<CreateMeetingResponse>(
       { method: "POST", path: `${orgPath(orgId)}/meetings`, body },
+      opts,
+    );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/meeting-imports — a finished meeting from a
+   * transcript made elsewhere: the text of a .vtt or .srt file, or plain text
+   * (KV-7). 422 with the reason when it cannot be read; nothing is made then.
+   */
+  importTranscript(orgId: string, body: ImportTranscriptRequest, opts: RequestOptions = {}): Promise<CreateMeetingResponse> {
+    return this.transport.request<CreateMeetingResponse>(
+      { method: "POST", path: `${orgPath(orgId)}/meeting-imports`, body },
       opts,
     );
   }
