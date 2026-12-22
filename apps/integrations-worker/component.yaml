@@ -58,6 +58,7 @@ spec:
     GITHUB_APP_WEBHOOK_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/GITHUB_APP_WEBHOOK_SECRET"
     GITHUB_APP_CLIENT_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/GITHUB_APP_CLIENT_SECRET"
     GOOGLE_CALENDAR_CLIENT_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/GOOGLE_CALENDAR_CLIENT_SECRET"
+    MICROSOFT_CALENDAR_CLIENT_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/MICROSOFT_CALENDAR_CLIENT_SECRET"
 
   subscribe:
     environments:
@@ -99,7 +100,7 @@ spec:
 
     # Runtime worker secrets, pushed by the secrets-live step from the
     # values orun resolves for the optionalSecretEnv references below.
-    runtimeSecrets: "SECRET_ENCRYPTION_KEY,INTEGRATIONS_STATE_SECRET,GITHUB_APP_PRIVATE_KEY,GITHUB_APP_WEBHOOK_SECRET,GITHUB_APP_CLIENT_SECRET,GOOGLE_CALENDAR_CLIENT_SECRET"
+    runtimeSecrets: "SECRET_ENCRYPTION_KEY,INTEGRATIONS_STATE_SECRET,GITHUB_APP_PRIVATE_KEY,GITHUB_APP_WEBHOOK_SECRET,GITHUB_APP_CLIENT_SECRET,GOOGLE_CALENDAR_CLIENT_SECRET,MICROSOFT_CALENDAR_CLIENT_SECRET"
     turboFilter: "@saas/integrations-worker"
     wranglerConfig: wrangler.jsonc
     wranglerTemplate: wrangler.template.jsonc
@@ -121,4 +122,4 @@ spec:
     runtime: cloudflare
 
 # ci: re-trigger deploy (batch C — integrations + api-edge gateway, 20260622T141448Z)
-# orun: redeploy KG-15 20261216T120000Z
+# orun: redeploy KG-16 20261223T120000Z

@@ -49,6 +49,15 @@ export interface ActivateCalendarAccountInput {
   accessExpiresAt: Date | null;
 }
 
+export interface CacheCalendarTokensInput {
+  /** The stored envelope the refresh was made from. */
+  usedRefreshTokenCiphertext: string;
+  accessTokenCiphertext: string;
+  accessExpiresAt: Date;
+  /** The new refresh token's envelope, or null to keep the stored one. */
+  refreshTokenCiphertext: string | null;
+}
+
 export interface CalendarAccountsRepository {
   /**
    * Start (or restart) the connect flow: a pending row with the state hash.
@@ -73,7 +82,13 @@ export interface CalendarAccountsRepository {
   /** How many other active connections use the same provider account (for revocation). */
   countOtherActiveForAccount(id: string, provider: CalendarProvider, accountEmail: string): Promise<IntegrationsResult<number>>;
   activate(id: string, input: ActivateCalendarAccountInput): Promise<IntegrationsResult<CalendarAccount>>;
-  cacheAccessToken(id: string, ciphertext: string, expiresAt: Date): Promise<IntegrationsResult<{ updated: true }>>;
+  /**
+   * Keep what a refresh answered, only while the row still holds the refresh
+   * token it was made with: a member who reconnected (perhaps another
+   * account) meanwhile keeps the new connection's tokens. `refreshTokenCiphertext`
+   * is the replacement when the provider rotates refresh tokens (Microsoft).
+   */
+  cacheTokens(id: string, input: CacheCalendarTokensInput): Promise<IntegrationsResult<{ updated: boolean }>>;
   listForMember(orgId: Uuid, subjectId: string): Promise<IntegrationsResult<CalendarAccount[]>>;
   getForMember(orgId: Uuid, subjectId: string, provider: CalendarProvider): Promise<IntegrationsResult<CalendarAccount>>;
   /** Deletes the row and with it every stored token. */
@@ -228,17 +243,27 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
       }
     },
 
-    async cacheAccessToken(id, ciphertext, expiresAt) {
+    async cacheTokens(id, input) {
       try {
-        await executor.execute(
+        const result = await executor.execute(
           `UPDATE integrations_calendar_accounts
-              SET access_token_ciphertext = $2, access_expires_at = $3, updated_at = ${NOW_SQL}
-            WHERE id = $1`,
-          [id, ciphertext, expiresAt.toISOString()],
+              SET access_token_ciphertext = $2,
+                  access_expires_at = $3,
+                  refresh_token_ciphertext = COALESCE($4, refresh_token_ciphertext),
+                  updated_at = ${NOW_SQL}
+            WHERE id = $1 AND refresh_token_ciphertext = $5
+            RETURNING id`,
+          [
+            id,
+            input.accessTokenCiphertext,
+            input.accessExpiresAt.toISOString(),
+            input.refreshTokenCiphertext,
+            input.usedRefreshTokenCiphertext,
+          ],
         );
-        return { ok: true, value: { updated: true } };
+        return { ok: true, value: { updated: result.rowCount > 0 } };
       } catch {
-        return failure("Failed to cache the calendar access token");
+        return failure("Failed to cache the calendar tokens");
       }
     },
 

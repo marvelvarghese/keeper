@@ -15,12 +15,12 @@ import { localDay, tzOffsetMinutes } from "@/lib/todos";
  * the tab comes back; the server rewrites the brief only when what it is
  * written from changed.
  */
-export function useDay(orgId: string, now: Date, events: readonly CalendarEvent[] | undefined, ready: boolean) {
+export function useDay(orgId: string, now: Date, events: readonly CalendarEvent[] | undefined, unread: boolean, ready: boolean) {
   const { client } = useSession();
   const day = localDay(now);
   return useQuery<DayResponse>({
-    queryKey: qk.day(orgId, day, eventsSignature(events ?? [])),
-    queryFn: () => client.meetings.day(orgId, { day, tz: tzOffsetMinutes(now), events: dayEventsBody(events ?? []) }),
+    queryKey: qk.day(orgId, day, `${eventsSignature(events ?? [])}${unread ? "|unread" : ""}`),
+    queryFn: () => client.meetings.day(orgId, { day, tz: tzOffsetMinutes(now), events: dayEventsBody(events ?? []), ...(unread ? { calendarUnread: true } : {}) }),
     enabled: ready,
     staleTime: 30_000,
     refetchInterval: 2 * 60_000,

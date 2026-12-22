@@ -11,6 +11,7 @@ import {
   attendeeSummary,
   attendeesLine,
   dayWindow,
+  disconnectNote,
   dismissEvent,
   eventPhase,
   eventToAskAbout,
@@ -18,6 +19,8 @@ import {
   meetingCalendarEvent,
   meetingTitleFor,
   readDismissed,
+  refusalMessage,
+  problemMessage,
   requestRecordOnOpen,
   takeRecordOnOpen,
   todaysMeetings,
@@ -195,5 +198,25 @@ describe("Connecting", () => {
     expect(readConnectedFragment("#provider=google&state=s.t&code=c")).toEqual({ provider: "google", state: "s.t", code: "c", error: null });
     expect(readConnectedFragment("#provider=google&state=s&error=access_denied")?.error).toBe("access_denied");
     expect(readConnectedFragment("#code=c")).toBeNull();
+  });
+});
+
+describe("KG-16 Microsoft 365 beside Google", () => {
+  it("says what disconnecting does not do at Microsoft, and that an administrator may have to approve", () => {
+    expect(disconnectNote("microsoft")).toContain("Microsoft account");
+    expect(disconnectNote("google")).not.toContain("Microsoft");
+    expect(refusalMessage("microsoft")).toContain("administrator");
+    expect(refusalMessage("google")).not.toContain("administrator");
+  });
+
+  it("tells a calendar that failed from one that needs reconnecting", () => {
+    expect(problemMessage({ provider: "microsoft", reason: "unavailable" })).toBe("Keeper can't read Microsoft 365 right now. It will try again.");
+    expect(problemMessage({ provider: "google", reason: "reconnect" })).toBe("Keeper can't read Google Calendar any more.");
+    expect(problemMessage({ provider: "microsoft", reason: "partial" })).toContain("more events");
+  });
+
+  it("lists both providers' events in one day, in start order", () => {
+    const microsoft = { ...event({ id: "m1" }), provider: "microsoft" as const, key: "microsoft:m1", startsAt: "2026-12-16T08:00:00.000Z" };
+    expect(todaysMeetings([event(), microsoft]).map((e) => e.key)).toEqual(["microsoft:m1", "google:e1"]);
   });
 });
