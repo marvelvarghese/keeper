@@ -354,5 +354,50 @@ export const manifest: MigrationManifest = {
       description:
         "Page access beyond the workspace rule: grants to members, guests and the workspace (kp_page_grants), restrictions that stop inheritance (kp_page_restrictions), and public links (kp_public_links) (keeper-sharing KS-4)",
     },
+    {
+      id: "390_pages_relations",
+      context: "pages",
+      path: "390_pages_relations/up.sql",
+      checksum:
+        "ed4591d3db5b0f44f9f7fa0c71f90abe8a09839ce5abc80fc542a5bd918cbff1",
+      description:
+        "Relations between database rows (kp_row_relations, with the reverse index), what computed properties read (kp_formula_deps), and computed, stale and error on kp_row_values (keeper-databases-plus KA-2)",
+    },
+    {
+      id: "400_pages_imports",
+      context: "pages",
+      path: "400_pages_imports/up.sql",
+      checksum:
+        "ea03df98fca040dffdaa2837f0d1f5cc2a0f41ee1ff3052bf389a2cc884e6e53",
+      description:
+        "Import jobs: one row per uploaded zip (kp_import_jobs) and one per entry planned from it (kp_import_items), advanced by the ImportJob Durable Object (keeper-release KR-4)",
+    },
+    {
+      id: "410_pages_computed_stale",
+      context: "pages",
+      path: "410_pages_computed_stale/up.sql",
+      checksum:
+        "c2fb93071606b2a089ca9f74b57d377ff7f4f4d89ba242590184291b9f36233d",
+      description:
+        "A partial index on kp_row_values for the rows whose rollups and formulas wait to be recomputed (keeper-databases-plus KA-3)",
+    },
+    {
+      id: "450_pages_forms",
+      context: "pages",
+      path: "450_pages_forms/up.sql",
+      checksum:
+        "d622a8840b70687a4feadaeb9cff043d0c6b7691a2942ac10bf3d1926d7de890",
+      description:
+        "Public links to database forms (kp_form_links: the slug, its view and database, revocation, and the daily submission count) (keeper-databases-plus KA-7)",
+    },
+    {
+      id: "460_pages_templates",
+      context: "pages",
+      path: "460_pages_templates/up.sql",
+      checksum:
+        "754a43c65451b5a5ed4dbd424b3e742ba5059d303ea8ed035130bedbeaad11c8",
+      description:
+        "Templates: one row per page marked as a template (kp_page_templates), copied with its sub-pages and databases when used (keeper-release KR-7)",
+    },
   ],
 };

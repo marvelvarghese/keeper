@@ -1,6 +1,7 @@
 import type { SqlExecutor, SqlStatement } from "../d1/executor.js";
 import { executeBatch } from "../d1/executor.js";
 import { parseJsonColumn } from "../json.js";
+import { purgeCountStatements } from "../databases/relations.js";
 import type {
   AgentConnection,
   AgentConnectionAccess,
@@ -665,6 +666,11 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           "kp_page_versions",
           "kp_favorites",
           "kp_recents",
+          // KA-3 review: a purged row's values go too (a stale one would wait forever).
+          "kp_row_values",
+          "kp_row_people",
+          // KR-7: a purged template is no longer listed.
+          "kp_page_templates",
         ];
         const statements: SqlStatement[] = dependents.map((table) => ({
           text: `${TRASHED_SUBTREE} DELETE FROM ${table} WHERE page_id IN (SELECT id FROM sub)`,
@@ -682,6 +688,13 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             params,
           },
         );
+        // KA-2: a purged row's relation links go, both ways (trashing keeps them),
+        // and the rows that keep living lose them from their counts first.
+        statements.push(...purgeCountStatements(TRASHED_SUBTREE, params));
+        statements.push({
+          text: `${TRASHED_SUBTREE} DELETE FROM kp_row_relations WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR target_row_id IN (SELECT id FROM sub))`,
+          params,
+        });
         const filesIndex = statements.length;
         statements.push({
           text: `${TRASHED_SUBTREE} UPDATE kp_files SET deleted_at = $3
@@ -1125,7 +1138,32 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           now,
         ];
         let condition = "";
-        if (input.version.unlessNewerThan) {
+        if (input.version.continueWithin) {
+          // KC-13: the newest version, if it is this actor's autosave from the
+          // current stretch of typing, moves forward to this state and time.
+          // The insert below then finds it and writes nothing.
+          statements.push({
+            text: `UPDATE kp_page_versions SET state_b64 = $1, created_at = $2
+                   WHERE id = (
+                     SELECT id FROM kp_page_versions WHERE page_id = $3
+                     ORDER BY created_at DESC, id DESC LIMIT 1
+                   ) AND reason = 'autosave' AND actor = $4 AND created_at >= $5`,
+            params: [input.stateB64, now, input.pageId, input.actor, input.version.continueWithin.toISOString()],
+          });
+          versionParams.push(input.version.continueWithin.toISOString());
+          condition = ` WHERE NOT EXISTS (
+            SELECT 1 FROM kp_page_versions
+            WHERE id = (SELECT id FROM kp_page_versions WHERE page_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1)
+              AND reason = 'autosave' AND actor = $4 AND created_at >= $9
+          )`;
+        } else if (input.version.unlessSameAsNewest) {
+          // KC-13: a saved checkpoint, unless nothing changed since the newest one.
+          condition = ` WHERE NOT EXISTS (
+            SELECT 1 FROM kp_page_versions
+            WHERE id = (SELECT id FROM kp_page_versions WHERE page_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1)
+              AND state_b64 = $7
+          )`;
+        } else if (input.version.unlessNewerThan) {
           // Decided inside the batch, so two racing merges cannot both see
           // "no recent version" and each write one. `>=`: a version exactly at
           // the cutoff is not yet OLDER than the interval.

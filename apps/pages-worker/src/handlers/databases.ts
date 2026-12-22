@@ -18,6 +18,8 @@
 // write) on the database page, and an agent's scope.
 
 import {
+  AGGREGATE_FUNCTIONS,
+  CONFIGURED_PROPERTY_TYPES,
   COMPUTED_PROPERTY_TYPES,
   DATABASE_ERROR_CODES,
   OPTION_COLORS,
@@ -36,10 +38,11 @@ import {
   type ViewConfig,
   type ViewType,
 } from "@saas/contracts/databases";
-import { createSqlExecutor, executeBatch, type SqlExecutor } from "@saas/db/d1";
-import { checkValue, createDatabasesRepository, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
+import { createSqlExecutor, executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
+import { checkValue, createDatabasesRepository, insertPropertyStatement, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
+import { atLeast, resolveAccess } from "../access.js";
 import { effectiveActorId, isMethodAllowedForAgent, isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.js";
 import { seedDoc } from "../doc/merge.js";
@@ -56,6 +59,18 @@ import {
 import { keyAfter, keyBetween } from "../positions.js";
 import { compileQuery, decodeCursor, encodeCursor, fingerprint, InvalidFilter, type Compiled, type QueryProperty } from "../databases/query.js";
 import { toPublicPage } from "../present.js";
+import { normalizeFormConfig } from "./forms.js";
+import { cycleResponse, type Dep, depsStatements, findCycle, prepareFormula, prepareRollup, renameInSource } from "./computed.js";
+import { clearStale, recomputeAfter, recomputeStatements, staleDatabaseStatements, type Group, type Overlay } from "../databases/compute.js";
+import {
+  createRelationProperty,
+  deleteRelationStatements,
+  planLinks,
+  readRelationValue,
+  relationCells,
+  relationOf,
+  updateRelationConfig,
+} from "./relations.js";
 import { appendPageEvent, pageInTrash, pageNotFound, readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
 
 const NAME_MAX = 100;
@@ -189,8 +204,13 @@ export function normalizeConfig(type: PropertyType, raw: unknown, previous: Prop
   return out;
 }
 
+/** Property public id → type, for a form's questions. */
+function typesOf(properties: readonly DbProperty[]): Map<string, PropertyType> {
+  return new Map(properties.map((p) => [propertyPublicId(p.id), p.type]));
+}
+
 /** A view's config, with property ids checked against the database's. */
-function normalizeViewConfig(raw: unknown, properties: Set<string>): ViewConfig | null {
+function normalizeViewConfig(raw: unknown, properties: Set<string>, types: ReadonlyMap<string, PropertyType> = new Map()): ViewConfig | null {
   if (raw === undefined) return {};
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
   const c = raw as Record<string, unknown>;
@@ -209,13 +229,56 @@ function normalizeViewConfig(raw: unknown, properties: Set<string>): ViewConfig 
     }
     out.widths = widths;
   }
-  for (const key of ["groupBy", "dateProperty"] as const) {
+  for (const key of ["groupBy", "dateProperty", "startPropertyId"] as const) {
     if (c[key] !== undefined && c[key] !== null) {
       if (!isProp(c[key])) return null;
       out[key] = c[key] as string;
     }
   }
-  for (const key of ["hideEmptyGroups", "wrap"] as const) {
+  // KA-5: the timeline's end and its zoom; the gallery's card.
+  if (c.endPropertyId !== undefined) {
+    if (c.endPropertyId !== null && !isProp(c.endPropertyId)) return null;
+    out.endPropertyId = c.endPropertyId as string | null;
+  }
+  const oneOf = <T extends string>(key: "zoom" | "cardPreview" | "cardSize", allowed: readonly T[]): boolean => {
+    if (c[key] === undefined) return true;
+    if (!allowed.includes(c[key] as T)) return false;
+    (out as Record<string, unknown>)[key] = c[key];
+    return true;
+  };
+  if (!oneOf("zoom", ["week", "month", "quarter", "year"]) || !oneOf("cardPreview", ["cover", "content", "none"]) || !oneOf("cardSize", ["small", "medium", "large"])) {
+    return null;
+  }
+  // KA-7: a form's questions, checked against the properties' types.
+  if (c.form !== undefined) {
+    const form = normalizeFormConfig(c.form, types);
+    if (!form) return null;
+    out.form = form;
+  }
+  // KA-6: a chart's kind, group, value and order.
+  const chartKeys = [
+    ["chartType", ["bar", "line", "donut", "number"]],
+    ["dateUnit", ["day", "week", "month", "year"]],
+    ["orientation", ["vertical", "horizontal"]],
+    ["sortGroups", ["value", "label"]],
+  ] as const;
+  for (const [key, allowed] of chartKeys) {
+    if (c[key] === undefined) continue;
+    if (!(allowed as readonly string[]).includes(c[key] as string)) return null;
+    (out as Record<string, unknown>)[key] = c[key];
+  }
+  if (c.groupByPropertyId !== undefined) {
+    const ownField = ["title", "created_time", "last_edited_time", "created_by"];
+    if (c.groupByPropertyId !== null && !(isProp(c.groupByPropertyId) || ownField.includes(c.groupByPropertyId as string))) return null;
+    out.groupByPropertyId = c.groupByPropertyId as string | null;
+  }
+  if (c.aggregate !== undefined) {
+    const a = c.aggregate as { fn?: unknown; propertyId?: unknown } | null;
+    if (!a || typeof a !== "object" || !AGGREGATE_FUNCTIONS.includes(a.fn as never)) return null;
+    if (a.propertyId !== undefined && a.propertyId !== null && !isProp(a.propertyId)) return null;
+    out.aggregate = { fn: a.fn as (typeof AGGREGATE_FUNCTIONS)[number], ...(typeof a.propertyId === "string" ? { propertyId: a.propertyId } : {}) };
+  }
+  for (const key of ["hideEmptyGroups", "wrap", "showTable", "fitImage"] as const) {
     if (c[key] !== undefined) {
       if (typeof c[key] !== "boolean") return null;
       out[key] = c[key] as boolean;
@@ -245,16 +308,29 @@ function normalizeViewConfig(raw: unknown, properties: Set<string>): ViewConfig 
  * A Response when something is wrong: 422 `property_type_mismatch` naming
  * the property.
  */
-function readValues(raw: unknown, properties: DbProperty[], requestId: string): ValueWrite[] | Response {
-  if (raw === undefined) return [];
+interface ReadValues {
+  writes: ValueWrite[];
+  /** KA-2: relation values, each a replace of the row's links. */
+  links: Array<{ property: DbProperty; ids: Uuid[] }>;
+}
+
+function readValues(raw: unknown, properties: DbProperty[], requestId: string): ReadValues | Response {
+  if (raw === undefined) return { writes: [], links: [] };
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return validationError(requestId, { values: ["Must be an object of property id to value"] });
   }
   const byPublic = new Map(properties.map((p) => [propertyPublicId(p.id), p]));
   const writes: ValueWrite[] = [];
+  const links: ReadValues["links"] = [];
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const property = byPublic.get(key);
     if (!property) return validationError(requestId, { values: [`Unknown property ${key}`] });
+    if (property.type === "relation") {
+      const ids = readRelationValue(value, key, requestId);
+      if (ids instanceof Response) return ids;
+      links.push({ property, ids });
+      continue;
+    }
     if (value === null) {
       writes.push({ property, value: null });
       continue;
@@ -268,7 +344,7 @@ function readValues(raw: unknown, properties: DbProperty[], requestId: string): 
     }
     writes.push({ property, value: checked.value });
   }
-  return writes;
+  return { writes, links };
 }
 
 // ── Creating a database (from POST /pages) ───────────────────
@@ -373,12 +449,13 @@ export async function handleCreateProperty(ctx: RouteContext, databaseId: Uuid):
   const type = body.type as PropertyType;
   const fields: Record<string, string[]> = {};
   if (!name) fields.name = [`Must be 1 to ${NAME_MAX} characters`];
-  if (!PROPERTY_TYPES.includes(type)) fields.type = [`Must be one of ${PROPERTY_TYPES.join(", ")}`];
-  const config = PROPERTY_TYPES.includes(type) ? normalizeConfig(type, body.config ?? {}) : null;
-  if (PROPERTY_TYPES.includes(type) && !config) fields.config = ["Is not a config for this type"];
+  if (!ACCEPTED_TYPES.includes(type)) fields.type = [`Must be one of ${ACCEPTED_TYPES.join(", ")}`];
+  const plain = ACCEPTED_TYPES.includes(type) && !CONFIGURED_PROPERTY_TYPES.has(type);
+  const config = plain ? normalizeConfig(type, body.config ?? {}) : null;
+  if (plain && !config) fields.config = ["Is not a config for this type"];
   if (Object.keys(fields).length > 0) return validationError(ctx.requestId, fields);
 
-  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor, bindings, repo, page }) => {
     const dbs = createDatabasesRepository(executor);
     const listed = await dbs.listProperties(ctx.orgId, databaseId);
     if (!listed.ok) return unavailable(ctx.requestId);
@@ -391,6 +468,41 @@ export async function handleCreateProperty(ctx: RouteContext, databaseId: Uuid):
     const last = listed.value.at(-1)?.position ?? null;
     const next = after ? listed.value[listed.value.indexOf(after) + 1]?.position ?? null : null;
     const position = after ? (keyBetween(after.position, next) ?? keyAfter(after.position)) : keyAfter(last);
+    if (type === "relation") {
+      return createRelationProperty(ctx, bindings, repo, executor, {
+        databaseId,
+        databaseTitle: page.title || "Untitled",
+        name: name!,
+        position,
+        config: body.config,
+        existing: listed.value,
+      });
+    }
+    if (type === "rollup" || type === "formula") {
+      // KA-3: checked, its dependencies written, no cycle, and every row marked to compute.
+      const id = crypto.randomUUID();
+      const prepared =
+        type === "formula"
+          ? prepareFormula(databaseId, body.config, listed.value, null, ctx.requestId)
+          : await prepareRollup(ctx, bindings, repo, listed.value, loadPropertiesWith(executor, ctx.orgId), body.config);
+      if (prepared instanceof Response) return prepared;
+      const cycle = await findCycle(executor, ctx.orgId, id, name!, prepared.deps);
+      if (cycle) return cycleResponse(ctx.requestId, cycle);
+      const now = new Date().toISOString();
+      try {
+        await executeBatch(executor, [
+          insertPropertyStatement(ctx.orgId, databaseId, { id, name: name!, type, config: prepared.config, position }, now),
+          ...depsStatements(ctx.orgId, id, prepared.deps),
+          ...(prepared.config.volatile ? [] : staleDatabaseStatements(ctx.orgId, databaseId, [id])),
+        ]);
+      } catch (err) {
+        if (err instanceof Error && /UNIQUE constraint failed|SQLITE_CONSTRAINT/i.test(err.message)) return nameTaken(ctx.requestId);
+        return unavailable(ctx.requestId);
+      }
+      const property = { id: propertyPublicId(id), databaseId: pagePublicId(databaseId), name: name!, type, config: prepared.config, position };
+      await appendPageEvent(executor, ctx, "database.property.created", page, `Added the ${type} ${name}`, { property: property.id, type });
+      return successResponse({ property }, ctx.requestId, 201);
+    }
     const created = await dbs.insertProperty(
       ctx.orgId,
       databaseId,
@@ -398,8 +510,103 @@ export async function handleCreateProperty(ctx: RouteContext, databaseId: Uuid):
       new Date(),
     );
     if (!created.ok) return created.error.kind === "conflict" ? nameTaken(ctx.requestId) : unavailable(ctx.requestId);
+    await appendPageEvent(executor, ctx, "database.property.created", page, `Added the property ${name}`, { property: propertyPublicId(created.value.id), type });
     return successResponse({ property: toPublicProperty(created.value) }, ctx.requestId, 201);
   });
+}
+
+/**
+ * KA-3: after a property goes, its own dependency rows go, and the rollups
+ * and formulas that read it are recomputed (they now answer an error).
+ */
+async function readersStaleStatements(executor: SqlExecutor, orgId: string, ids: string[]): Promise<SqlStatement[]> {
+  const readers = await executor.execute<Record<string, unknown>>(
+    `SELECT DISTINCT d.property_id, p.database_id FROM kp_formula_deps d JOIN kp_db_properties p ON p.id = d.property_id AND p.org_id = d.org_id
+     WHERE d.org_id = $1 AND d.depends_on IN (SELECT value FROM json_each($2))`,
+    [orgId, JSON.stringify(ids)],
+  );
+  return readers.rows.flatMap((r) => staleDatabaseStatements(orgId, String(r.database_id), [String(r.property_id)]));
+}
+
+async function afterPropertyDeleted(executor: SqlExecutor, orgId: string, ids: string[]): Promise<void> {
+  try {
+    await executeBatch(executor, [
+      { text: `DELETE FROM kp_formula_deps WHERE org_id = $1 AND property_id IN (SELECT value FROM json_each($2))`, params: [orgId, JSON.stringify(ids)] },
+      ...(await readersStaleStatements(executor, orgId, ids)),
+    ]);
+  } catch {
+    // Best effort: a reader left as it was recomputes at its next change.
+  }
+}
+
+/**
+ * KA-3: a computed value stored empty (an error, or waiting) is left out of
+ * `values`; `errors` says why and `stale` which are waiting.
+ */
+async function fillComputed(
+  executor: SqlExecutor,
+  orgId: string,
+  properties: DbProperty[],
+  rows: Array<{ rowId: string; values: Record<string, PropertyValue>; errors?: Record<string, string>; stale?: string[] }>,
+): Promise<void> {
+  const derived = properties.filter((p) => p.type === "rollup" || p.type === "formula");
+  if (derived.length === 0 || rows.length === 0) return;
+  for (const row of rows) for (const p of derived) if (row.values[propertyPublicId(p.id)] === null) delete row.values[propertyPublicId(p.id)];
+  try {
+    const flags = await executor.execute<Record<string, unknown>>(
+      `SELECT page_id, property_id, error, stale FROM kp_row_values
+       WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2)) AND computed = 1 AND (error IS NOT NULL OR stale = 1)`,
+      [orgId, JSON.stringify(rows.map((r) => r.rowId))],
+    );
+    const byRow = new Map(rows.map((r) => [r.rowId, r]));
+    for (const f of flags.rows) {
+      const row = byRow.get(String(f.page_id));
+      if (!row) continue;
+      const key = propertyPublicId(String(f.property_id));
+      if (f.error != null) row.errors = { ...(row.errors ?? {}), [key]: String(f.error) };
+      if (Number(f.stale) === 1) row.stale = [...(row.stale ?? []), key];
+    }
+  } catch {
+    // The values stand without their flags.
+  }
+}
+
+/**
+ * KA-5: each row's cover, and the first image of its body (`kp_blocks`), for
+ * a gallery's cards.
+ */
+async function fillPreviews(
+  executor: SqlExecutor,
+  orgId: string,
+  rows: Array<{ rowId: string; cover?: string | null; preview?: { url: string } | null }>,
+  pageRows: Array<Record<string, unknown>>,
+): Promise<void> {
+  const covers = new Map(pageRows.map((r) => [String(r.id), r.cover == null ? null : String(r.cover)]));
+  let images = new Map<string, string>();
+  try {
+    const found = await executor.execute<Record<string, unknown>>(
+      `SELECT b.page_id, json_extract(b.props, '$.url') AS url FROM kp_blocks b
+       WHERE b.org_id = $1 AND b.page_id IN (SELECT value FROM json_each($2)) AND b.type = 'image'
+         AND b.position = (SELECT MIN(x.position) FROM kp_blocks x WHERE x.page_id = b.page_id AND x.type = 'image')`,
+      [orgId, JSON.stringify(rows.map((r) => r.rowId))],
+    );
+    images = new Map(found.rows.filter((r) => typeof r.url === "string" && r.url !== "").map((r) => [String(r.page_id), String(r.url)]));
+  } catch {
+    // Cards show without a preview.
+  }
+  for (const row of rows) {
+    row.cover = covers.get(row.rowId) ?? null;
+    const url = images.get(row.rowId);
+    row.preview = url ? { url } : null;
+  }
+}
+
+/** A loader of another database's properties, for a rollup. */
+function loadPropertiesWith(executor: SqlExecutor, orgId: string) {
+  return async (id: string) => {
+    const listed = await createDatabasesRepository(executor).listProperties(orgId, id);
+    return listed.ok ? listed.value : null;
+  };
 }
 
 export async function handleUpdateProperty(ctx: RouteContext, databaseId: Uuid, propertyPublic: string): Promise<Response> {
@@ -408,21 +615,34 @@ export async function handleUpdateProperty(ctx: RouteContext, databaseId: Uuid, 
   if (body.type !== undefined) return validationError(ctx.requestId, { type: ["A property's type cannot change"] });
   const propertyId = parsePropertyPublicId(propertyPublic);
 
-  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor, bindings, repo, page }) => {
     const dbs = createDatabasesRepository(executor);
     const listed = await dbs.listProperties(ctx.orgId, databaseId);
     if (!listed.ok) return unavailable(ctx.requestId);
     const current = listed.value.find((p) => p.id === propertyId);
     if (!current) return pageNotFound(ctx.requestId);
     const change: { name?: string; config?: PropertyConfig; position?: string } = {};
+    // KA-3: a rollup's or formula's new definition, checked like a new one.
+    let computedChange: { deps: Dep[] } | null = null;
+    if (body.config !== undefined && (current.type === "rollup" || current.type === "formula")) {
+      const prepared =
+        current.type === "formula"
+          ? prepareFormula(databaseId, body.config, listed.value, current.id, ctx.requestId)
+          : await prepareRollup(ctx, bindings, repo, listed.value, loadPropertiesWith(executor, ctx.orgId), body.config);
+      if (prepared instanceof Response) return prepared;
+      const cycle = await findCycle(executor, ctx.orgId, current.id, current.name, prepared.deps);
+      if (cycle) return cycleResponse(ctx.requestId, cycle);
+      change.config = prepared.config;
+      computedChange = { deps: prepared.deps };
+    }
     const fields: Record<string, string[]> = {};
     if (body.name !== undefined) {
       const name = readName(body.name);
       if (!name) fields.name = [`Must be 1 to ${NAME_MAX} characters`];
       else change.name = name;
     }
-    if (body.config !== undefined) {
-      const config = normalizeConfig(current.type, body.config, current.config);
+    if (body.config !== undefined && !computedChange) {
+      const config = current.type === "relation" ? updateRelationConfig(current.config, body.config) : normalizeConfig(current.type, body.config, current.config);
       if (!config) fields.config = ["Is not a config for this type"];
       else change.config = config;
     }
@@ -433,7 +653,42 @@ export async function handleUpdateProperty(ctx: RouteContext, databaseId: Uuid, 
     if (Object.keys(fields).length > 0) return validationError(ctx.requestId, fields);
     const updated = await dbs.updateProperty(ctx.orgId, databaseId, current.id, change, new Date());
     if (!updated.ok) return updated.error.kind === "conflict" ? nameTaken(ctx.requestId) : unavailable(ctx.requestId);
+    const followUp: SqlStatement[] = [];
     if (change.config) {
+      // KA-3 review: what reads this property is computed again (its type, options or volatility may have changed).
+      followUp.push(...(await readersStaleStatements(executor, ctx.orgId, [current.id])));
+    }
+    if (computedChange) {
+      followUp.push(...depsStatements(ctx.orgId, current.id, computedChange.deps));
+      if (updated.value.config.volatile) {
+        followUp.push({ text: `DELETE FROM kp_row_values WHERE org_id = $1 AND property_id = $2`, params: [ctx.orgId, current.id] });
+      } else {
+        followUp.push(...staleDatabaseStatements(ctx.orgId, databaseId, [current.id]));
+      }
+    }
+    if (change.name && change.name !== current.name) {
+      // KA-3: formulas that read it by name follow the rename.
+      const key = propertyPublicId(current.id);
+      for (const f of listed.value) {
+        if (f.type !== "formula" || !(f.config.dependsOn ?? []).includes(key) || !f.config.source) continue;
+        const source = renameInSource(f.config.source, current.name, change.name);
+        if (source !== f.config.source) {
+          followUp.push({
+            text: `UPDATE kp_db_properties SET config = json_set(config, '$.source', $3) WHERE org_id = $1 AND id = $2`,
+            params: [ctx.orgId, f.id, source],
+          });
+        }
+      }
+    }
+    if (followUp.length > 0) {
+      try {
+        await executeBatch(executor, followUp);
+      } catch {
+        return unavailable(ctx.requestId);
+      }
+    }
+    await appendPageEvent(executor, ctx, "database.property.updated", page, `Changed the property ${updated.value.name}`, { property: propertyPublic });
+    if (change.config && !computedChange) {
       // Renamed or removed options: the values and their typed copies follow.
       const rewrite = dbs.optionRewriteStatements(ctx.orgId, databaseId, updated.value);
       if (rewrite.length > 0) {
@@ -450,10 +705,33 @@ export async function handleUpdateProperty(ctx: RouteContext, databaseId: Uuid, 
 
 export function handleDeleteProperty(ctx: RouteContext, databaseId: Uuid, propertyPublic: string): Promise<Response> {
   const propertyId = parsePropertyPublicId(propertyPublic);
-  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor, bindings, page }) => {
     if (!propertyId) return pageNotFound(ctx.requestId);
-    const deleted = await createDatabasesRepository(executor).deleteProperty(ctx.orgId, databaseId, propertyId);
-    if (!deleted.ok) return deleted.error.kind === "not_found" ? pageNotFound(ctx.requestId) : unavailable(ctx.requestId);
+    const dbs = createDatabasesRepository(executor);
+    const listed = await dbs.listProperties(ctx.orgId, databaseId);
+    if (!listed.ok) return unavailable(ctx.requestId);
+    const property = listed.value.find((p) => p.id === propertyId);
+    const relationDelete = property ? deleteRelationStatements(ctx.orgId, property) : null;
+    const rel = property ? relationOf(property) : null;
+    if (rel && rel.side === "forward" && rel.relation.reverseId) {
+      // KA-2 review: it also removes the reverse property, so edit on that database too.
+      const level = (await resolveAccess(bindings, ctx.actor, ctx.orgId, [rel.relation.targetDatabaseId], ctx.requestId)).get(rel.relation.targetDatabaseId);
+      if (!atLeast(level ?? "none", "edit")) {
+        return errorResponse("conflict", "Deleting this relation also removes it from the related database, which you cannot edit", 409, ctx.requestId);
+      }
+    }
+    if (relationDelete) {
+      try {
+        await executeBatch(executor, relationDelete);
+      } catch {
+        return unavailable(ctx.requestId);
+      }
+    } else {
+      const deleted = await dbs.deleteProperty(ctx.orgId, databaseId, propertyId);
+      if (!deleted.ok) return deleted.error.kind === "not_found" ? pageNotFound(ctx.requestId) : unavailable(ctx.requestId);
+    }
+    await afterPropertyDeleted(executor, ctx.orgId, [propertyId, ...(rel?.side === "forward" && rel.relation.reverseId ? [rel.relation.reverseId] : [])]);
+    await appendPageEvent(executor, ctx, "database.property.deleted", page, `Deleted the property ${property?.name ?? ""}`, { property: propertyPublic });
     return successResponse({ id: propertyPublic, deleted: true }, ctx.requestId);
   });
 }
@@ -475,7 +753,7 @@ export async function handleCreateView(ctx: RouteContext, databaseId: Uuid): Pro
     const [properties, views] = await Promise.all([dbs.listProperties(ctx.orgId, databaseId), dbs.listViews(ctx.orgId, databaseId)]);
     if (!properties.ok || !views.ok) return unavailable(ctx.requestId);
     if (views.value.length >= VIEWS_MAX) return validationError(ctx.requestId, { name: [`A database holds at most ${VIEWS_MAX} views`] });
-    const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))));
+    const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))), typesOf(properties.value));
     if (!config) return validationError(ctx.requestId, { config: ["Is not a view config for this database"] });
     const created = await dbs.insertView(
       ctx.orgId,
@@ -505,7 +783,7 @@ export async function handleUpdateView(ctx: RouteContext, databaseId: Uuid, view
     if (body.config !== undefined) {
       const properties = await dbs.listProperties(ctx.orgId, databaseId);
       if (!properties.ok) return unavailable(ctx.requestId);
-      const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))));
+      const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))), typesOf(properties.value));
       if (!config) fields.config = ["Is not a view config for this database"];
       else change.config = config;
     }
@@ -516,6 +794,15 @@ export async function handleUpdateView(ctx: RouteContext, databaseId: Uuid, view
     if (Object.keys(fields).length > 0) return validationError(ctx.requestId, fields);
     const updated = await dbs.updateView(ctx.orgId, databaseId, viewId, change, new Date());
     if (!updated.ok) return updated.error.kind === "not_found" ? pageNotFound(ctx.requestId) : unavailable(ctx.requestId);
+    // KA-7 review: a form no longer public loses its link for good; making it
+    // public again makes a new one, so a leaked address never comes back.
+    if (updated.value.type === "form" && updated.value.config.form?.access !== "public") {
+      try {
+        await executor.execute(`UPDATE kp_form_links SET revoked_at = $3 WHERE org_id = $1 AND view_id = $2 AND revoked_at IS NULL`, [ctx.orgId, viewId, new Date().toISOString()]);
+      } catch {
+        return unavailable(ctx.requestId);
+      }
+    }
     return successResponse({ view: toPublicView(updated.value) }, ctx.requestId);
   });
 }
@@ -543,12 +830,24 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
   const title = body.title === undefined ? "" : typeof body.title === "string" ? body.title.slice(0, ROW_TITLE_MAX) : null;
   if (title === null) return validationError(ctx.requestId, { title: ["Must be text"] });
 
-  return requireDatabaseAccess(ctx, databaseId, "write", async ({ repo, executor }) => {
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ repo, executor, bindings }) => {
     const dbs = createDatabasesRepository(executor);
     const properties = await dbs.listProperties(ctx.orgId, databaseId);
     if (!properties.ok) return unavailable(ctx.requestId);
-    const writes = readValues(body.values, properties.value, ctx.requestId);
-    if (writes instanceof Response) return writes;
+    const read = readValues(body.values, properties.value, ctx.requestId);
+    if (read instanceof Response) return read;
+    const writes = read.writes;
+
+    // KA-2 review: links are checked before the row exists, so a refused one makes no row.
+    const rowId = crypto.randomUUID() as Uuid;
+    const linkStatements: SqlStatement[] = [];
+    const touched: Group[] = [];
+    for (const link of read.links) {
+      const plan = await planLinks(ctx, bindings, repo, executor, link.property, rowId, { replace: link.ids });
+      if (plan instanceof Response) return plan;
+      linkStatements.push(...plan.statements);
+      touched.push(plan.touched);
+    }
 
     let position: string;
     const afterId = typeof body.afterId === "string" ? parsePagePublicId(body.afterId) : null;
@@ -565,7 +864,6 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
       if (!last.ok) return unavailable(ctx.requestId);
       position = keyAfter(last.value);
     }
-    const rowId = crypto.randomUUID() as Uuid;
     const created = await repo.createPage({
       id: rowId,
       orgId: ctx.orgId,
@@ -585,6 +883,14 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
       const written = await dbs.writeValues(ctx.orgId, databaseId, rowId, writes);
       if (!written.ok) return unavailable(ctx.requestId);
     }
+    if (linkStatements.length > 0) {
+      try {
+        await executeBatch(executor, linkStatements);
+      } catch {
+        return unavailable(ctx.requestId);
+      }
+    }
+    await recomputeAfter(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }, ...touched]);
     await seedDoc(
       executor,
       {
@@ -596,8 +902,13 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
     ).catch(() => null);
     await appendPageEvent(executor, ctx, "page.created", created.value, "Added a row", { databaseId: pagePublicId(databaseId) });
     const values = await dbs.readValues(ctx.orgId, [rowId]);
+    const filled: { rowId: string; values: Record<string, PropertyValue>; relations?: Record<string, { total: number; hidden: number }> } = {
+      rowId,
+      values: values.ok ? publicValues(values.value.get(rowId)) : {},
+    };
+    const related = await fillRelations(ctx, bindings, repo, executor, properties.value, [filled]);
     return successResponse(
-      { page: toPublicPage(created.value), values: values.ok ? publicValues(values.value.get(rowId)) : {} },
+      { page: toPublicPage(created.value), values: filled.values, ...(filled.relations ? { relations: filled.relations } : {}), ...(related ? { related } : {}) },
       ctx.requestId,
       201,
     );
@@ -619,17 +930,42 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
   if (row.value.trashedAt) return pageInTrash(ctx.requestId);
   const databaseId = row.value.databaseId as Uuid;
 
-  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor, bindings, repo }) => {
     const dbs = createDatabasesRepository(executor);
     const properties = await dbs.listProperties(ctx.orgId, databaseId);
     if (!properties.ok) return unavailable(ctx.requestId);
-    const writes = readValues(body, properties.value, ctx.requestId);
-    if (writes instanceof Response) return writes;
-    if (writes.length === 0) return validationError(ctx.requestId, { body: ["Send at least one property value"] });
+    const read = readValues(body, properties.value, ctx.requestId);
+    if (read instanceof Response) return read;
+    const { writes } = read;
+    if (writes.length === 0 && read.links.length === 0) return validationError(ctx.requestId, { body: ["Send at least one property value"] });
+    const linkStatements: SqlStatement[] = [];
+    const touched: Group[] = [];
+    for (const link of read.links) {
+      const plan = await planLinks(ctx, bindings, repo, executor, link.property, rowId, { replace: link.ids });
+      if (plan instanceof Response) return plan;
+      linkStatements.push(...plan.statements);
+      touched.push(plan.touched);
+    }
+    // KA-3: the row's rollups and formulas, and the rows that read it, in the
+    // same batch as the write (an overlay carries the values being written).
+    // A link change is computed right after it instead, since the links are
+    // read from the table.
+    const overlay: Overlay = new Map([[rowId, new Map(writes.map((w) => [w.property.id, w.value]))]]);
+    // KA-3 review: only this row in the write's batch; the rows that read it follow right after.
+    let computed: SqlStatement[] = [];
+    if (read.links.length === 0) {
+      try {
+        computed = await recomputeStatements(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }], { overlay, fanout: false });
+      } catch {
+        computed = [];
+      }
+    }
     const now = new Date().toISOString();
     try {
       await executeBatch(executor, [
         ...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes),
+        ...linkStatements,
+        ...computed,
         {
           text: `UPDATE kp_pages SET updated_at = $3, updated_by = $4 WHERE org_id = $1 AND id = $2`,
           params: [ctx.orgId, rowId, now, effectiveActorId(ctx.actor)],
@@ -638,17 +974,76 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
     } catch {
       return unavailable(ctx.requestId);
     }
+    await recomputeAfter(executor, ctx.orgId, [{ databaseId, rowIds: [rowId] }, ...touched]);
     const values = await dbs.readValues(ctx.orgId, [rowId]);
-    return successResponse({ id: pagePublicId(rowId), values: values.ok ? publicValues(values.value.get(rowId)) : {} }, ctx.requestId);
+    const out = values.ok ? publicValues(values.value.get(rowId)) : {};
+    const filled: { rowId: string; values: typeof out; relations?: Record<string, { total: number; hidden: number }> } = { rowId, values: out };
+    const related = await fillRelations(ctx, bindings, repo, executor, properties.value, [filled]);
+    return successResponse(
+      { id: pagePublicId(rowId), values: out, ...(filled.relations ? { relations: filled.relations } : {}), ...(related ? { related } : {}) },
+      ctx.requestId,
+    );
   });
 }
 
 /** Types the API accepts on a property today; computed ones take no value. */
 export const WRITABLE_TYPES = PROPERTY_TYPES.filter((t) => !COMPUTED_PROPERTY_TYPES.has(t));
 
+/** Types a property may be made of. */
+export const ACCEPTED_TYPES: readonly PropertyType[] = PROPERTY_TYPES;
+
+/**
+ * KA-2: a relation's stored value is its count; the API shows the linked rows
+ * the caller can read instead, with `relations[prop]` saying how many there
+ * are and how many of the first shown are hidden. Returns the titles.
+ */
+async function fillRelations(
+  ctx: RouteContext,
+  bindings: PageRouteEnv,
+  repo: PagesRepository,
+  executor: SqlExecutor,
+  properties: DbProperty[],
+  rows: Array<{ rowId: string; values: Record<string, PropertyValue>; relations?: Record<string, { total: number; hidden: number }> }>,
+): Promise<QueryDatabaseResponse["related"]> {
+  const rels = properties.filter((p) => relationOf(p));
+  if (rels.length === 0) return undefined;
+  let cells;
+  try {
+    cells = await relationCells(ctx, bindings, repo, executor, rels, rows.map((r) => r.rowId));
+  } catch {
+    cells = null;
+  }
+  for (const row of rows) {
+    for (const p of rels) {
+      const key = propertyPublicId(p.id);
+      const total = typeof row.values[key] === "number" ? (row.values[key] as number) : 0;
+      delete row.values[key];
+      if (total === 0) continue;
+      const shown = cells?.values.get(row.rowId)?.get(p.id) ?? [];
+      if (shown.length > 0) row.values[key] = shown;
+      row.relations = { ...(row.relations ?? {}), [key]: { total, hidden: cells?.hidden.get(row.rowId)?.get(p.id) ?? 0 } };
+    }
+  }
+  return cells?.related ?? {};
+}
+
 // ── POST /databases/{id}/query (KD-3, design §1.2) ────────────
 
 const QUERY_DEFAULT_LIMIT = 100;
+
+/** A database's properties as the query compiler knows them. */
+export function queryPropertiesOf(properties: readonly DbProperty[]): QueryProperty[] {
+  return properties.map((p) => {
+    const r = relationOf(p);
+    return {
+      id: p.id,
+      publicId: propertyPublicId(p.id),
+      type: p.type,
+      ...(r ? { relation: { forwardId: r.relation.forwardId, side: r.side } } : {}),
+      ...(p.type === "rollup" || p.type === "formula" ? { result: p.config.resultType ?? "text", volatile: p.config.volatile === true } : {}),
+    };
+  });
+}
 
 export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): Promise<Response> {
   const body = await readSmallJsonObject(ctx.request, ctx.requestId);
@@ -659,7 +1054,7 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
   }
   if (body.count !== undefined && typeof body.count !== "boolean") return validationError(ctx.requestId, { count: ["Must be true or false"] });
 
-  return requireDatabaseAccess(ctx, databaseId, "read", async ({ executor }) => {
+  return requireDatabaseAccess(ctx, databaseId, "read", async ({ executor, bindings, repo }) => {
     const dbs = createDatabasesRepository(executor);
     const properties = await dbs.listProperties(ctx.orgId, databaseId);
     if (!properties.ok) return unavailable(ctx.requestId);
@@ -676,7 +1071,13 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
       sorts = view.config.sorts;
     }
 
-    const queryProps: QueryProperty[] = properties.value.map((p) => ({ id: p.id, publicId: propertyPublicId(p.id), type: p.type }));
+    // KA-3: stale computed values first, so the view is never more than one query behind.
+    try {
+      await clearStale(executor, ctx.orgId, databaseId);
+    } catch {
+      // Best effort: the query still runs on the values stored.
+    }
+    const queryProps = queryPropertiesOf(properties.value);
     let compiled: Compiled;
     try {
       compiled = compileQuery(filter, sorts, queryProps, 2);
@@ -703,7 +1104,7 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
     let total: number | undefined;
     try {
       const result = await executor.execute<Record<string, unknown>>(
-        `SELECT r.id, r.title, r.icon, r.created_at, r.created_by, r.updated_at, r.position
+        `SELECT r.id, r.title, r.icon, r.cover, r.created_at, r.created_by, r.updated_at, r.position
          FROM kp_pages r INDEXED BY kp_pages_database_rows_idx${compiled.joins}
          ${scope}${compiled.where}
          ORDER BY ${compiled.orderBy}
@@ -725,13 +1126,14 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
     const values = await dbs.readValues(ctx.orgId, page.map((r) => String(r.id)));
     if (!values.ok) return unavailable(ctx.requestId);
     const computed = properties.value.filter((p) => COMPUTED_PROPERTY_TYPES.has(p.type));
-    const out: PublicRow[] = page.map((r) => {
+    const out: Array<PublicRow & { rowId: string }> = page.map((r) => {
       const v = publicValues(values.value.get(String(r.id)));
       for (const p of computed) {
         v[propertyPublicId(p.id)] =
           p.type === "created_time" ? String(r.created_at) : p.type === "last_edited_time" ? String(r.updated_at) : [String(r.created_by)];
       }
       return {
+        rowId: String(r.id),
         id: pagePublicId(String(r.id)),
         title: String(r.title ?? ""),
         icon: r.icon == null ? null : String(r.icon),
@@ -742,8 +1144,16 @@ export async function handleQueryDatabase(ctx: RouteContext, databaseId: Uuid): 
         values: v,
       };
     });
+    const related = await fillRelations(ctx, bindings, repo, executor, properties.value, out);
+    if (body.previews === true) await fillPreviews(executor, ctx.orgId, out, page);
+    await fillComputed(executor, ctx.orgId, properties.value, out);
     const nextCursor = rows.length > limit ? encodeCursor(offset + limit, print) : null;
-    const data: QueryDatabaseResponse = { rows: out, nextCursor, ...(total !== undefined ? { total } : {}) };
+    const data: QueryDatabaseResponse = {
+      rows: out.map(({ rowId: _rowId, ...row }) => row),
+      nextCursor,
+      ...(total !== undefined ? { total } : {}),
+      ...(related ? { related } : {}),
+    };
     return successResponse(data, ctx.requestId);
   });
 }

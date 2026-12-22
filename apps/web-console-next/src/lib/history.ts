@@ -57,6 +57,8 @@ export function whoWrote(version: Pick<PublicPageVersion, "actor" | "actorType">
 
 function noteFor(version: PublicPageVersion): string | null {
   if (version.reason === "restore") return "Restored";
+  // KC-13: a checkpoint the person kept with Cmd-S.
+  if (version.reason === "manual") return "Saved";
   if (version.via === "meetings-worker") return "Enhance";
   return null;
 }

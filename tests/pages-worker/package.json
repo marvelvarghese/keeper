@@ -24,6 +24,7 @@
     "@saas/contracts": "workspace:*",
     "@saas/db": "workspace:*",
     "@saas/policy-engine": "workspace:*",
+    "fflate": "^0.8.4",
     "yjs": "^13.6.33"
   },
   "jest": {
@@ -46,6 +47,7 @@
       "^(\\.{1,2}/.*)\\.js$": "$1",
       "^@saas/blocks$": "<rootDir>/../../packages/blocks/src/index.ts",
       "^@saas/blocks/(.*)$": "<rootDir>/../../packages/blocks/src/$1.ts",
+      "^@saas/formula$": "<rootDir>/../../packages/formula/src/index.ts",
       "^@saas/contracts$": "<rootDir>/../../packages/contracts/src/index.ts",
       "^@saas/contracts/(.*)$": "<rootDir>/../../packages/contracts/src/$1.ts",
       "^@pages-worker/(.*)$": "<rootDir>/../../apps/pages-worker/src/$1.ts",

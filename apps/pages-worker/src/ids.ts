@@ -94,3 +94,8 @@ export function grantPublicId(uuid: string): string {
 export function parseGrantPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "grt");
 }
+
+/** KR-4: an import job's public id, `imp_<32 hex>`. */
+export function parseImportJobPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "imp");
+}

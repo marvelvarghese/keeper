@@ -101,3 +101,19 @@ document's `seq`, by `GET …/doc` after it answers.
   as each page is next opened or saved.
 - A page missing from search but present in `kp_pages`: its
   `kp_search_docs` row is absent. Saving the page (or renaming it) writes it.
+
+## Imports (KR-4)
+
+- **A job stays `queued`**: its Durable Object never ran. Check that the
+  deploy carried the `IMPORT_JOBS` binding and the `kr4-import-job`
+  migration (`wrangler deployments list`), then look for the job's errors in
+  Workers Logs (`runImportStep`). A job's state is all in D1:
+  `SELECT state, phase, total, done, failures, errors FROM kp_import_jobs WHERE id = '<uuid>'`.
+- **A job is stuck `running`** with `failures` rising: a step keeps throwing
+  (storage, or a bug). It fails itself after five in a row. To stop it at
+  once, `POST …/imports/{id}/cancel` as its owner, or set `state =
+  'canceled'` in D1; the next alarm deletes the zip and stops.
+- **Restarting a failed job** is not supported: the owner imports again
+  (pages from the first attempt stay; trash them if unwanted).
+- **Leftover zips**: a finished, failed or canceled job deletes its zip at
+  its next step. A zip under `imports/` with no running job can be deleted.

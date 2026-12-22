@@ -8,6 +8,17 @@
   "compatibility_flags": ["nodejs_compat"],
   "main": "src/index.ts",
   "minify": false,
+  // KR-4: one ImportJob Durable Object per import (SQLite-backed, like the
+  // edge's RateLimiterDO). Durable Objects are not inherited by an env: each
+  // env below repeats the binding and the migration.
+  "durable_objects": {
+    "bindings": [
+      { "name": "IMPORT_JOBS", "class_name": "ImportJob" }
+    ]
+  },
+  "migrations": [
+    { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] }
+  ],
   "vars": {
     "ENVIRONMENT": "local"
   },
@@ -15,10 +26,26 @@
     "dev": {
       "vars": {
         "ENVIRONMENT": "dev"
-      }
+      },
+      "durable_objects": {
+        "bindings": [
+          { "name": "IMPORT_JOBS", "class_name": "ImportJob" }
+        ]
+      },
+      "migrations": [
+        { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] }
+      ]
     },
     "stage": {
       "workers_dev": false,
+      "durable_objects": {
+        "bindings": [
+          { "name": "IMPORT_JOBS", "class_name": "ImportJob" }
+        ]
+      },
+      "migrations": [
+        { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] }
+      ],
       // KG-30: the daily trash purge (03:17 UTC).
       "triggers": {
         "crons": ["17 3 * * *"]
@@ -73,6 +100,14 @@
     },
     "prod": {
       "workers_dev": false,
+      "durable_objects": {
+        "bindings": [
+          { "name": "IMPORT_JOBS", "class_name": "ImportJob" }
+        ]
+      },
+      "migrations": [
+        { "tag": "kr4-import-job", "new_sqlite_classes": ["ImportJob"] }
+      ],
       // KG-30: the daily trash purge (03:17 UTC).
       "triggers": {
         "crons": ["17 3 * * *"]

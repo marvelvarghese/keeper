@@ -1,4 +1,11 @@
 import type {
+  FormLinkResponse,
+  FormSubmission,
+  PublicForm,
+  AggregateRequest,
+  AggregateResponse,
+  CheckFormulaResponse,
+  CreateRelationConfig,
   MyTasksResponse,
   PropertyConfig,
   PropertyType,
@@ -9,6 +16,7 @@ import type {
   PublicView,
   QueryDatabaseRequest,
   QueryDatabaseResponse,
+  RelationRowsResponse,
   ViewConfig,
   ViewType,
 } from "@saas/contracts/databases";
@@ -48,10 +56,10 @@ export class DatabasesClient {
   createProperty(
     orgId: string,
     databaseId: string,
-    body: { name: string; type: PropertyType; config?: PropertyConfig; afterId?: string },
+    body: { name: string; type: PropertyType; config?: PropertyConfig | CreateRelationConfig; afterId?: string },
     opts: RequestOptions = {},
-  ): Promise<{ property: PublicProperty }> {
-    return this.transport.request<{ property: PublicProperty }>(
+  ): Promise<{ property: PublicProperty; reverseProperty?: PublicProperty | null }> {
+    return this.transport.request<{ property: PublicProperty; reverseProperty?: PublicProperty | null }>(
       { method: "POST", path: `${dbPath(orgId, databaseId)}/properties`, body },
       opts,
     );
@@ -144,6 +152,66 @@ export class DatabasesClient {
     return this.transport.request<QueryDatabaseResponse>({ method: "POST", path: `${dbPath(orgId, databaseId)}/query`, body }, opts);
   }
 
+  /** GET …/pages/:rowId/relations/:propertyId — a page of the linked rows the caller can read, and how many are hidden (KA-2). */
+  relations(orgId: string, rowId: string, propertyId: string, query: { cursor?: string } = {}, opts: RequestOptions = {}): Promise<RelationRowsResponse> {
+    const qs = query.cursor ? `?cursor=${encodeURIComponent(query.cursor)}` : "";
+    return this.transport.request<RelationRowsResponse>({ method: "GET", path: `${relPath(orgId, rowId, propertyId)}${qs}` }, opts);
+  }
+
+  /** PUT …/relations/:propertyId — replaces the links the caller can read; rows they cannot read stay linked. */
+  replaceRelations(orgId: string, rowId: string, propertyId: string, targetRowIds: string[], opts: RequestOptions = {}): Promise<RelationRowsResponse> {
+    return this.transport.request<RelationRowsResponse>({ method: "PUT", path: relPath(orgId, rowId, propertyId), body: { targetRowIds } }, opts);
+  }
+
+  /** POST …/relations/:propertyId — adds and removes links; a row of another database is 422 `relation_target_mismatch`. */
+  changeRelations(
+    orgId: string,
+    rowId: string,
+    propertyId: string,
+    body: { add?: string[]; remove?: string[] },
+    opts: RequestOptions = {},
+  ): Promise<RelationRowsResponse> {
+    return this.transport.request<RelationRowsResponse>({ method: "POST", path: relPath(orgId, rowId, propertyId), body }, opts);
+  }
+
+  /** PUT …/views/:viewId/form-link — the form's public link, made once (KA-7). */
+  formLink(orgId: string, databaseId: string, viewId: string, opts: RequestOptions = {}): Promise<FormLinkResponse> {
+    return this.transport.request<FormLinkResponse>({ method: "PUT", path: `${dbPath(orgId, databaseId)}/views/${encodeURIComponent(viewId)}/form-link` }, opts);
+  }
+
+  /** DELETE …/views/:viewId/form-link — revokes it: the link answers 410 from then on. */
+  revokeFormLink(orgId: string, databaseId: string, viewId: string, opts: RequestOptions = {}): Promise<{ revoked: boolean }> {
+    return this.transport.request<{ revoked: boolean }>({ method: "DELETE", path: `${dbPath(orgId, databaseId)}/views/${encodeURIComponent(viewId)}/form-link` }, opts);
+  }
+
+  /** POST …/views/:viewId/submissions — a member answers a form; the row is theirs. */
+  submitForm(orgId: string, databaseId: string, viewId: string, body: FormSubmission, opts: RequestOptions = {}): Promise<{ submitted: true; id: string }> {
+    return this.transport.request<{ submitted: true; id: string }>(
+      { method: "POST", path: `${dbPath(orgId, databaseId)}/views/${encodeURIComponent(viewId)}/submissions`, body },
+      opts,
+    );
+  }
+
+  /** GET /v1/public/forms/:slug — a public form, with no session. */
+  publicForm(slug: string, opts: RequestOptions = {}): Promise<PublicForm> {
+    return this.transport.request<PublicForm>({ method: "GET", path: `/v1/public/forms/${encodeURIComponent(slug)}` }, opts);
+  }
+
+  /** POST /v1/public/forms/:slug/submissions — answers a public form; nothing about the row comes back. */
+  submitPublicForm(slug: string, body: FormSubmission, opts: RequestOptions = {}): Promise<{ submitted: true }> {
+    return this.transport.request<{ submitted: true }>({ method: "POST", path: `/v1/public/forms/${encodeURIComponent(slug)}/submissions`, body }, opts);
+  }
+
+  /** POST …/databases/:id/aggregate — rows grouped by a property and counted or summed on the server (KA-4). */
+  aggregate(orgId: string, databaseId: string, body: AggregateRequest, opts: RequestOptions = {}): Promise<AggregateResponse> {
+    return this.transport.request<AggregateResponse>({ method: "POST", path: `${dbPath(orgId, databaseId)}/aggregate`, body }, opts);
+  }
+
+  /** POST …/formulas/check — what a formula gives on this database, without saving it (KA-3). */
+  checkFormula(orgId: string, databaseId: string, source: string, opts: RequestOptions = {}): Promise<CheckFormulaResponse> {
+    return this.transport.request<CheckFormulaResponse>({ method: "POST", path: `${orgPath(orgId)}/formulas/check`, body: { databaseId, source } }, opts);
+  }
+
   /** GET …/my-tasks — rows naming the caller in a person property that are not done (KD-11). */
   myTasks(orgId: string, opts: RequestOptions = {}): Promise<MyTasksResponse> {
     return this.transport.request<MyTasksResponse>({ method: "GET", path: `${orgPath(orgId)}/my-tasks` }, opts);
@@ -152,6 +220,10 @@ export class DatabasesClient {
 
 function orgPath(orgId: string): string {
   return `/v1/organizations/${encodeURIComponent(orgId)}`;
+}
+
+function relPath(orgId: string, rowId: string, propertyId: string): string {
+  return `${orgPath(orgId)}/pages/${encodeURIComponent(rowId)}/relations/${encodeURIComponent(propertyId)}`;
 }
 
 function dbPath(orgId: string, databaseId: string): string {
