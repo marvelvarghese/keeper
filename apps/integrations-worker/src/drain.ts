@@ -5,7 +5,8 @@
 // independently; emission into event_log happens in the same transaction
 // that marks the delivery `emitted` (exactly-once by construction, R3).
 
-import { GITHUB_PULL_REQUESTS_CHANGED_PATH, type GithubPullRequestsChanged } from "@saas/contracts/github";
+import type { GithubChange } from "@saas/contracts/github";
+import { EVERYTHING, tellPages } from "./pages.js";
 import type { Env } from "./env.js";
 import {
   INTEGRATION_EVENT_TYPES,
@@ -30,6 +31,7 @@ import {
 
 const DEFAULT_BATCH_SIZE = 50;
 const MAX_ATTEMPTS = 5;
+const WORKSPACES_TOLD = 20;
 /** Retry backoff: 1m, 2m, 4m, 8m (then terminal `failed`). */
 function backoffMs(attempts: number): number {
   return Math.min(2 ** (attempts - 1), 16) * 60_000;
@@ -50,8 +52,8 @@ export interface DrainSummary {
 }
 
 interface ProcessCtx {
-  /** KU-7: pages-worker, when it is bound. */
-  pages?: Fetcher;
+  /** KU-7: what pages-worker is to be told of a workspace's pull requests, once all is processed. */
+  changed?: Map<string, GithubChange[]>;
   executor: SqlExecutor;
   repo: IntegrationsRepository;
   events: EventsRepository;
@@ -163,6 +165,15 @@ async function emitAndMark(
   }
 }
 
+function changed(ctx: ProcessCtx, orgId: string, changes: readonly GithubChange[]): void {
+  ctx.changed?.set(orgId, [...(ctx.changed.get(orgId) ?? []), ...changes]);
+}
+
+/** Says it all, a call for each workspace. The rest waits for the daily look. */
+export async function tellChanged(pages: Fetcher | undefined, all: ReadonlyMap<string, readonly GithubChange[]>): Promise<void> {
+  for (const [orgId, changes] of [...all].slice(0, WORKSPACES_TOLD)) await tellPages(pages, orgId, changes);
+}
+
 /** Provider lifecycle events: mutate connection/installation state + emit. */
 async function processLifecycle(
   ctx: ProcessCtx,
@@ -180,6 +191,7 @@ async function processLifecycle(
     if (action === "deleted") {
       await ctx.repo.updateConnectionStatus(orgId, connectionId, "revoked");
       await ctx.repo.deleteInstallationToken(connectionId);
+      changed(ctx, orgId, [EVERYTHING]);
       return emitAndMark(
         ctx,
         delivery,
@@ -197,6 +209,7 @@ async function processLifecycle(
     }
     if (action === "suspend") {
       await ctx.repo.updateConnectionStatus(orgId, connectionId, "suspended");
+      changed(ctx, orgId, [EVERYTHING]);
       return emitAndMark(
         ctx,
         delivery,
@@ -209,6 +222,7 @@ async function processLifecycle(
     }
     if (action === "unsuspend") {
       await ctx.repo.updateConnectionStatus(orgId, connectionId, "active");
+      changed(ctx, orgId, [EVERYTHING]);
       return emitAndMark(
         ctx,
         delivery,
@@ -243,6 +257,7 @@ async function processLifecycle(
   }
 
   if (delivery.eventType === "installation_repositories") {
+    changed(ctx, orgId, repositoriesOf(delivery.payload));
     await ctx.repo.upsertGithubInstallation({
       id: generateUuid(),
       connectionId,
@@ -355,35 +370,25 @@ export async function processDelivery(
       : [{ projectId: null, environment: null }];
 
   const outcome = await emitScmEvents(ctx, delivery, connection.value, normalized, targets);
-  if (outcome.kind === "emitted") await tellPages(ctx.pages, connection.value.orgId, normalized, delivery.payload);
+  if (outcome.kind === "emitted") changed(ctx, connection.value.orgId, pullRequestsOf(normalized, delivery.payload));
   return outcome;
 }
 
-/**
- * KU-7: which pull requests an event is about, for the database rows that
- * point at them; pages-worker asks what they are like. Best effort: the event
- * is stored, and pages-worker looks at open ones daily.
- */
-async function tellPages(pages: Fetcher | undefined, orgId: string, event: { type: ScmEventType; payload: Record<string, unknown>; repo: { fullName: string } }, raw: unknown): Promise<void> {
-  if (!pages || !(event.type.startsWith("scm.pull_request.") || event.type.startsWith("scm.check."))) return;
+/** KU-7: which pull requests an event is about, for the database rows that point at them. */
+function pullRequestsOf(event: { type: ScmEventType; payload: Record<string, unknown>; repo: { fullName: string } }, raw: unknown): GithubChange[] {
+  if (!(event.type.startsWith("scm.pull_request.") || event.type.startsWith("scm.check."))) return [];
   const check = (raw as { check_run?: { pull_requests?: Array<{ number?: unknown }> } } | null)?.check_run;
   const numbers = [event.payload.number, ...(Array.isArray(check?.pull_requests) ? check.pull_requests.map((p) => p?.number) : [])].filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0);
   // A check on a fork's branch names no pull request: it is found by its commit.
   const headSha = check && typeof event.payload.headSha === "string" && event.payload.headSha ? event.payload.headSha : undefined;
-  if (numbers.length === 0 && !headSha) return;
-  const body: GithubPullRequestsChanged = { orgId, repo: event.repo.fullName.toLowerCase(), numbers: numbers.slice(0, 100), ...(headSha ? { headSha } : {}) };
-  try {
-    const res = await pages.fetch(`https://pages.internal${GITHUB_PULL_REQUESTS_CHANGED_PATH}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-internal-caller": "integrations-worker" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(5_000),
-    });
-    await res.body?.cancel();
-    if (!res.ok) console.warn(JSON.stringify({ msg: "pages-worker did not take a pull request's change", status: res.status }));
-  } catch {
-    console.warn(JSON.stringify({ msg: "pages-worker could not be told of a pull request's change" }));
-  }
+  if (numbers.length === 0 && !headSha) return [];
+  return [{ repo: event.repo.fullName.toLowerCase(), numbers: numbers.slice(0, 100), ...(headSha ? { headSha } : {}) }];
+}
+
+/** The repositories an `installation_repositories` event adds or takes away. */
+function repositoriesOf(payload: Record<string, unknown>): GithubChange[] {
+  const lists = [payload.repositories_added, payload.repositories_removed].filter(Array.isArray).flat() as Array<{ full_name?: unknown } | null>;
+  return lists.flatMap((r) => (typeof r?.full_name === "string" ? [{ repo: r.full_name.toLowerCase(), numbers: null }] : []));
 }
 
 /** Branch the event refers to, for environment resolution. */
@@ -487,7 +492,7 @@ export async function drainInboundDeliveries(
     repo: createIntegrationsRepository(executor),
     events: createEventsRepository(executor),
     now: opts?.now ?? (() => new Date()),
-    ...(env.PAGES_WORKER ? { pages: env.PAGES_WORKER } : {}),
+    changed: new Map(),
   };
   const summary: DrainSummary = { processed: 0, emitted: 0, skipped: 0, retried: 0, failed: 0 };
 
@@ -509,5 +514,6 @@ export async function drainInboundDeliveries(
     }
   }
 
+  await tellChanged(env.PAGES_WORKER, ctx.changed!);
   return summary;
 }

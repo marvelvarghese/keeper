@@ -39,7 +39,7 @@ import {
   type ViewType,
 } from "@saas/contracts/databases";
 import { createSqlExecutor, executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
-import { checkValue, createAutomationsRepository, createDatabasesRepository, disableUsingStatements, insertPropertyStatement, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
+import { checkValue, createAutomationsRepository, createDatabasesRepository, disableUsingStatements, disableWithoutUrlStatements, insertPropertyStatement, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
 import { atLeast, resolveAccess } from "../access.js";
@@ -543,14 +543,16 @@ async function readersStaleStatements(executor: SqlExecutor, orgId: string, ids:
 async function afterPropertyDeleted(executor: SqlExecutor, ctx: RouteContext, ids: string[]): Promise<void> {
   const orgId = ctx.orgId;
   try {
+    const at = new Date().toISOString();
+    // KU-4: an automation that uses it no longer says what it said.
+    const off = [...disableUsingStatements(orgId, ids.map(propertyPublicId), at), ...disableWithoutUrlStatements(orgId, at)];
     const results = await executeBatch(executor, [
-      // KU-4: an automation that uses it no longer says what it said.
-      ...disableUsingStatements(orgId, ids.map(propertyPublicId), new Date().toISOString()),
+      ...off,
       { text: `DELETE FROM kp_formula_deps WHERE org_id = $1 AND property_id IN (SELECT value FROM json_each($2))`, params: [orgId, JSON.stringify(ids)] },
       ...(await readersStaleStatements(executor, orgId, ids)),
     ]);
-    for (const off of results.slice(0, ids.length * 2).flatMap((r) => r.rows)) {
-      const automation = { id: String(off.id), orgId, databaseId: String(off.database_id), name: String(off.name) };
+    for (const a of results.slice(0, off.length).flatMap((r) => r.rows)) {
+      const automation = { id: String(a.id), orgId, databaseId: String(a.database_id), name: String(a.name) };
       await appendAutomationEvent(executor, "automation.disabled", automation, { actorType: "system", actorId: "pages-worker", requestId: ctx.requestId }, `Turned off the automation ${automation.name}`, { reason: "property_changed" });
     }
   } catch {

@@ -28,7 +28,45 @@ export interface PullRequestDeps {
 }
 
 /** GitHub could not be asked, or would not say now: not the same as "no". */
-class Unavailable extends Error {}
+class Unavailable extends Error {
+  constructor(
+    message: string,
+    /** GitHub's limit is reached: seconds until it takes more. */
+    readonly retryAfter?: number,
+  ) {
+    super(message);
+  }
+}
+
+/** Which installation a repository belongs to rarely changes, and asking uses the App's own allowance, which every workspace draws on. */
+const COVERING_MS = 10 * 60_000;
+const covering = new Map<string, { id: number; until: number }>();
+
+/** For tests. */
+export function forgetInstallations(): void {
+  covering.clear();
+}
+
+async function installationOf(repoPath: string, appId: string, privateKey: string, fetchImpl: FetchLike): Promise<number | null> {
+  const known = covering.get(repoPath);
+  if (known && known.until > Date.now()) return known.id;
+  const jwt = await mintAppJwt(appId, privateKey, Date.now());
+  if (!jwt) throw new Unavailable("no app token");
+  const id = (await read(`${repoPath}/installation`, `Bearer ${jwt}`, fetchImpl))?.id;
+  if (typeof id !== "number") return null;
+  if (covering.size >= 500) covering.clear();
+  covering.set(repoPath, { id, until: Date.now() + COVERING_MS });
+  return id;
+}
+
+/** Seconds to wait when the answer is GitHub's limit, not a refusal. */
+function limited(res: Response): number | undefined {
+  if (res.status !== 403 && res.status !== 429) return undefined;
+  const after = Number(res.headers.get("retry-after"));
+  if (after > 0) return Math.ceil(after);
+  if (res.headers.get("x-ratelimit-remaining") === "0") return Math.max(60, Math.ceil(Number(res.headers.get("x-ratelimit-reset")) - Date.now() / 1000) || 60);
+  return res.status === 429 ? 60 : undefined;
+}
 
 type Json = Record<string, unknown>;
 
@@ -45,6 +83,8 @@ async function read(path: string, authorization: string, fetchImpl: FetchLike): 
     throw new Unavailable("no answer");
   }
   if (res.status === 404) return null;
+  const wait = limited(res);
+  if (wait !== undefined) throw new Unavailable("limit reached", wait);
   if (!res.ok) throw new Unavailable(`answered ${res.status}`);
   try {
     return (await res.json()) as Json;
@@ -79,18 +119,15 @@ async function checksOf(repoPath: string, sha: string, authorization: string, fe
 
 async function pullRequest(env: Env, executor: SqlExecutor, orgId: string, repo: string, number: number, fetchImpl: FetchLike): Promise<GithubPullRequestFacts | null> {
   const store = createIntegrationsRepository(executor);
-  const connections = await store.listConnections(asUuid(orgId), { limit: 50, cursor: null });
+  const connections = await store.listConnections(asUuid(orgId), { limit: 1, cursor: null }, { provider: "github", status: "active" });
   if (!connections.ok) throw new Unavailable("connections");
   // Nothing connected: GitHub is not asked.
-  if (!connections.value.items.some((c) => c.provider === "github" && c.status === "active")) return null;
+  if (connections.value.items.length === 0) return null;
   if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) throw new Unavailable("not configured");
-  const jwt = await mintAppJwt(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, Date.now());
-  if (!jwt) throw new Unavailable("no app token");
-
   const repoPath = `/repos/${repo}`;
-  const covering = await read(`${repoPath}/installation`, `Bearer ${jwt}`, fetchImpl);
-  if (typeof covering?.id !== "number") return null;
-  const installation = await store.getGithubInstallationByInstallationId(covering.id);
+  const installationId = await installationOf(repoPath, env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, fetchImpl);
+  if (installationId === null) return null;
+  const installation = await store.getGithubInstallationByInstallationId(installationId);
   if (!installation.ok) {
     if (installation.error.kind === "not_found") return null;
     throw new Unavailable("installation");
@@ -103,14 +140,15 @@ async function pullRequest(env: Env, executor: SqlExecutor, orgId: string, repo:
   }
   if (connection.value.status !== "active") return null;
 
-  const token = await getPlatformInstallationToken(env, store, connection.value.id, covering.id, Date.now(), fetchImpl);
+  const token = await getPlatformInstallationToken(env, store, connection.value.id, installationId, Date.now(), fetchImpl);
   if (!token) throw new Unavailable("no installation token");
   const pr = await read(`${repoPath}/pulls/${number}`, `token ${token}`, fetchImpl);
   if (!pr) return null;
   const headSha = (pr.head as Json | undefined)?.sha;
   if (typeof headSha !== "string" || !/^[0-9a-f]{40,64}$/.test(headSha)) throw new Unavailable("no head commit");
+  const now = String(((pr.base as Json | undefined)?.repo as Json | undefined)?.full_name ?? "").toLowerCase();
   return {
-    repo,
+    repo: isGithubRepo(now) ? now : repo,
     number,
     title: String(pr.title ?? "").slice(0, 300),
     state: pr.merged === true ? "merged" : pr.state === "closed" ? "closed" : pr.draft === true ? "draft" : "open",
@@ -140,6 +178,8 @@ export async function handleReadPullRequest(request: Request, env: Env, requestI
   } catch (err) {
     if (!(err instanceof Unavailable)) throw err;
     console.warn(JSON.stringify({ msg: "a pull request could not be read", reason: err.message }));
-    return errorResponse("internal_error", "GitHub could not be asked", 503, requestId);
+    const response = errorResponse("internal_error", "GitHub could not be asked", 503, requestId);
+    if (err.retryAfter !== undefined) response.headers.set("retry-after", String(err.retryAfter));
+    return response;
   }
 }

@@ -3,7 +3,7 @@
 
 import { drainInboundDeliveries } from "@integrations-worker/drain";
 import { normalizeScmEvent } from "@integrations-worker/normalize";
-import { handleReadPullRequest } from "@integrations-worker/handlers/pull-request";
+import { forgetInstallations, handleReadPullRequest } from "@integrations-worker/handlers/pull-request";
 import { route } from "@integrations-worker/router";
 import type { Env } from "@integrations-worker/env";
 import type { SqlExecutor, SqlExecutorResult, SqlRow } from "@saas/db/d1";
@@ -13,6 +13,8 @@ const CONNECTION = "33333333-3333-4333-8333-333333333333";
 const INSTALLATION = 9912345;
 const NOW = "2026-06-11T10:00:00.000Z";
 const SHA = "c".repeat(40);
+
+beforeEach(() => forgetInstallations());
 
 let pem = "";
 beforeAll(async () => {
@@ -39,7 +41,7 @@ function executor(connections: Array<Record<string, unknown>>, installs: Array<R
   };
 }
 
-type Answer = { status?: number; body?: unknown };
+type Answer = { status?: number; body?: unknown; headers?: Record<string, string> };
 function githubApi(answers: Record<string, Answer | ((url: URL) => Answer)>) {
   const calls: Array<{ path: string; authorization: string }> = [];
   const fetchImpl = async (input: string, init?: RequestInit): Promise<Response> => {
@@ -49,7 +51,7 @@ function githubApi(answers: Record<string, Answer | ((url: URL) => Answer)>) {
     if (url.pathname.endsWith("/access_tokens")) return Response.json({ token: "ghs_x", expires_at: new Date(Date.now() + 3_600_000).toISOString(), permissions: {} }, { status: 201 });
     const found = answers[url.pathname];
     const a = typeof found === "function" ? found(url) : (found ?? { status: 404, body: {} });
-    return Response.json(a.body ?? {}, { status: a.status ?? 200 });
+    return Response.json(a.body ?? {}, { status: a.status ?? 200, headers: a.headers ?? {} });
   };
   return { calls, fetchImpl };
 }
@@ -64,7 +66,7 @@ const request = (body: unknown = { orgId: ORG, repo: "acme/store", number: 7 }, 
 async function read(answers: Record<string, Answer | ((url: URL) => Answer)>, opts: { db?: SqlExecutor; env?: Env } = {}) {
   const api = githubApi(answers);
   const res = await handleReadPullRequest(request(), opts.env ?? env(), "req", { executor: opts.db ?? executor([connection()]), fetchImpl: api.fetchImpl });
-  return { status: res.status, pullRequest: ((await res.json()) as { data?: { pullRequest: unknown } }).data?.pullRequest, calls: api.calls };
+  return { status: res.status, retryAfter: res.headers.get("retry-after"), pullRequest: ((await res.json()) as { data?: { pullRequest: unknown } }).data?.pullRequest, calls: api.calls };
 }
 
 describe("reading one", () => {
@@ -120,10 +122,38 @@ describe("reading one", () => {
 
   it("no answer is not a no", async () => {
     for (const status of [401, 403, 429, 500]) {
+      forgetInstallations();
       expect((await read({ ...base(), [`${REPO}/installation`]: { status } })).status).toBe(503);
       expect((await read({ ...base(), [`${REPO}/pulls/7`]: { status } })).status).toBe(503);
     }
     expect((await read(base(), { env: env({ GITHUB_APP_PRIVATE_KEY: undefined }) })).status).toBe(503);
+  });
+
+  it("GitHub's limit is no answer either, and says how long to wait", async () => {
+    const checks = `${REPO}/commits/${SHA}/check-runs`;
+    for (const path of [`${REPO}/installation`, `${REPO}/pulls/7`, checks]) {
+      forgetInstallations();
+      const at = async (status: number, headers: Record<string, string>) => read({ ...base(), [path]: { status, headers } });
+      expect(await at(403, { "retry-after": "90" })).toMatchObject({ status: 503, retryAfter: "90" });
+      const reset = await at(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 1200) });
+      expect(reset.status).toBe(503);
+      expect(Math.abs(Number(reset.retryAfter) - 1200)).toBeLessThan(5);
+      expect(await at(429, {})).toMatchObject({ status: 503, retryAfter: "60" });
+    }
+  });
+
+  it("asks once in a while which installation covers a repository, but never keeps a no", async () => {
+    await read(base());
+    expect((await read(base())).calls.map((c) => c.path)).not.toContain(`${REPO}/installation`);
+    forgetInstallations();
+    expect((await read({})).pullRequest).toBeNull();
+    expect((await read(base())).pullRequest).toMatchObject({ number: 7 });
+    // Kept or not, another workspace still gets nothing.
+    expect((await read(base(), { db: executor([connection({ id: "44444444-4444-4444-8444-444444444444" })]) })).pullRequest).toBeNull();
+  });
+
+  it("says what a renamed repository is called now", async () => {
+    expect((await read(base({ base: { repo: { full_name: "Acme/Shop" } } }))).pullRequest).toMatchObject({ repo: "acme/shop", number: 7 });
   });
 
   it("is for pages-worker over its binding, and takes only a repository's name", async () => {
@@ -143,12 +173,12 @@ describe("telling pages-worker what changed", () => {
   const prEvent = { event_type: "pull_request", action: "closed", payload: { ...repo, pull_request: { number: 7, title: "t", merged: true, head: { ref: "f", sha: SHA }, base: { ref: "main" } } } };
   const checkEvent = (prs: unknown[]) => ({ event_type: "check_run", action: "completed", payload: { ...repo, check_run: { name: "ci", conclusion: "success", head_sha: SHA, pull_requests: prs } } });
 
-  async function drain(row: Record<string, unknown>, pages: (body: unknown) => Response | Promise<Response>, appendFails = false) {
+  async function drain(row: Record<string, unknown> | Array<Record<string, unknown>>, pages: (body: unknown) => Response | Promise<Response>, appendFails = false) {
     const told: Array<{ url: string; caller: string | null; body: unknown }> = [];
     const db: SqlExecutor = {
       async execute<T extends SqlRow = SqlRow>(text: string): Promise<SqlExecutorResult<T>> {
         let rows: Array<Record<string, unknown>> = [];
-        if (text.includes("FROM integrations_inbound_deliveries") || text.includes("UPDATE integrations_inbound_deliveries")) rows = [delivery(row)];
+        if (text.includes("FROM integrations_inbound_deliveries") || text.includes("UPDATE integrations_inbound_deliveries")) rows = [row].flat().map((r, i) => delivery({ ...r, id: `55555555-5555-4555-8555-55555555555${i}` }));
         else if (text.includes("integrations_github_installations")) rows = [installation()];
         else if (text.includes("FROM integrations_connections")) rows = [connection()];
         else if (text.includes("events_")) {
@@ -172,9 +202,27 @@ describe("telling pages-worker what changed", () => {
   it("after a pull request's or a check's event is stored", async () => {
     const pr = await drain(prEvent, ok);
     expect(pr.summary.emitted).toBe(1);
-    expect(pr.told).toEqual([{ url: "https://pages.internal/v1/internal/pages/github/pull-requests", caller: "integrations-worker", body: { orgId: ORG, repo: "acme/store", numbers: [7] } }]);
-    expect((await drain(checkEvent([{ number: 7 }, { number: 9 }]), ok)).told[0]!.body).toEqual({ orgId: ORG, repo: "acme/store", numbers: [7, 9], headSha: SHA });
-    expect((await drain(checkEvent([]), ok)).told[0]!.body).toEqual({ orgId: ORG, repo: "acme/store", numbers: [], headSha: SHA });
+    expect(pr.told).toEqual([{ url: "https://pages.internal/v1/internal/pages/github/pull-requests", caller: "integrations-worker", body: { orgId: ORG, changes: [{ repo: "acme/store", numbers: [7] }] } }]);
+    expect((await drain(checkEvent([{ number: 7 }, { number: 9 }]), ok)).told[0]!.body).toEqual({ orgId: ORG, changes: [{ repo: "acme/store", numbers: [7, 9], headSha: SHA }] });
+    expect((await drain(checkEvent([]), ok)).told[0]!.body).toEqual({ orgId: ORG, changes: [{ repo: "acme/store", numbers: [], headSha: SHA }] });
+  });
+
+  it("and after what the App can see changed", async () => {
+    const everything = { orgId: ORG, changes: [{ repo: null, numbers: null }] };
+    for (const action of ["deleted", "suspend", "unsuspend"]) {
+      const { told } = await drain({ event_type: "installation", action, payload: { installation: { id: INSTALLATION } } }, ok);
+      expect([action, told.map((t) => t.body)]).toEqual([action, [everything]]);
+    }
+    const repos = (added: unknown[], removed: unknown[]) => drain({ event_type: "installation_repositories", action: "added", payload: { installation: { id: INSTALLATION }, repositories_added: added, repositories_removed: removed } }, ok);
+    expect((await repos([{ full_name: "Acme/New" }], [{ full_name: "Acme/Store" }])).told[0]!.body).toEqual({ orgId: ORG, changes: [{ repo: "acme/new", numbers: null }, { repo: "acme/store", numbers: null }] });
+    expect((await repos(Array.from({ length: 101 }, (_, i) => ({ full_name: `acme/r${i}` })), [])).told[0]!.body).toEqual(everything);
+  });
+
+  it("in one call for a workspace, however many events", async () => {
+    const { told, summary } = await drain([prEvent, checkEvent([{ number: 9 }])], ok);
+    expect(summary.emitted).toBe(2);
+    expect(told).toHaveLength(1);
+    expect((told[0]!.body as { changes: unknown[] }).changes).toHaveLength(2);
   });
 
   it("not for other events, nor for one that was not stored", async () => {

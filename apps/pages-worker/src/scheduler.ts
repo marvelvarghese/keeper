@@ -86,9 +86,10 @@ export class WorkspaceScheduler {
     // All draw on what one invocation may call.
     const meter = metered(this.env);
     const work = {
-      reminders: () => sendDueReminders(meter.env, orgId as Uuid, new Date()),
-      github: () => checkDueLinks(meter.env, orgId as Uuid, new Date(), meter),
+      reminders: () => sendDueReminders(meter.env, orgId as Uuid, new Date(), meter),
       automations: () => runDueAutomations(meter.env, orgId as Uuid, new Date(), meter),
+      // Last: it waits for GitHub, and nothing should wait for it. What it sets off is run at once by the next alarm.
+      github: () => checkDueLinks(meter.env, orgId as Uuid, new Date(), meter),
     };
     for (const [name, run] of Object.entries(work)) {
       try {
@@ -136,11 +137,20 @@ export async function wakeOverdue(env: Env, now: Date): Promise<number> {
 
 /** A pull request still open is asked about at least this often: a little under the daily cron's round. */
 const GITHUB_STALE_MS = 20 * 60 * 60_000;
+/** One GitHub said nothing of, weekly: connecting GitHub or adding a repository asks about them at once. */
+const GITHUB_HIDDEN_MS = 7 * 24 * 60 * 60_000;
 
 /** KU-7: the daily look at open pull requests, in case GitHub's word of a change was lost. Returns how many workspaces have some. */
 export async function wakeGithub(env: Env, now: Date): Promise<number> {
   if (!env.PLATFORM_DB || !env.INTEGRATIONS_WORKER) return 0;
-  const orgs = await refreshGithubLinks(createSqlExecutor(env.PLATFORM_DB), now.toISOString(), new Date(now.getTime() - GITHUB_STALE_MS).toISOString(), 5000);
+  const orgs = await refreshGithubLinks(
+    createSqlExecutor(env.PLATFORM_DB),
+    now.toISOString(),
+    new Date(now.getTime() - GITHUB_STALE_MS).toISOString(),
+    new Date(now.getTime() - GITHUB_HIDDEN_MS).toISOString(),
+    5000,
+    200,
+  );
   for (const orgId of orgs) await wakeScheduler(env, orgId as Uuid);
   return orgs.length;
 }
