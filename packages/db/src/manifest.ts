@@ -426,5 +426,14 @@ export const manifest: MigrationManifest = {
       description:
         "Teamspaces are projects and every plan allows any number of them: the plan-derived limit.projects rows become unlimited (keeper-teams KT-1)",
     },
+    {
+      id: "480_pages_teamspaces",
+      context: "pages",
+      path: "480_pages_teamspaces/up.sql",
+      checksum:
+        "5d950ae2ea28d421e911ff949da7b1cc9f90253d4c96410570969573f32569f7",
+      description:
+        "Teamspaces: Keeper's settings for a project (kp_teamspaces), the teamspace each page is in, and sibling positions unique per section (keeper-teams KT-2)",
+    },
   ],
 };
