@@ -13,9 +13,16 @@ export function effectiveActorType(actor: ActorContext): string {
 }
 
 /** Read-only connections may call GET routes only. */
-export function isMethodAllowedForAgent(actor: ActorContext, method: string): boolean {
+/**
+ * KD-12: POST routes that only read. A read connection may call these; the
+ * handler still checks read access and the connection's scope.
+ */
+const READ_ONLY_POST_RE = /^\/v1\/organizations\/[^/]+\/databases\/[^/]+\/query$/;
+
+export function isMethodAllowedForAgent(actor: ActorContext, method: string, pathname?: string): boolean {
   if (!actor.agent) return true;
   if (actor.agent.access === "write") return true;
+  if (method === "POST" && pathname !== undefined && READ_ONLY_POST_RE.test(pathname)) return true;
   return method === "GET";
 }
 

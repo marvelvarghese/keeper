@@ -253,6 +253,16 @@ describe("@saas/blocks/markdown", () => {
       expect(blocksToMarkdown([cellFormBlock])).toBe(md);
     });
 
+    it("KD-10: writes an inline database as a link to its database page", () => {
+      const blocks: MarkdownBlock[] = [
+        { id: "db-1", type: "database", props: { databaseId: "pg_0123456789abcdef", viewId: "view_1" }, children: [] },
+        { id: "db-2", type: "database", props: { databaseId: "", viewId: "" }, children: [] },
+      ];
+      const md = blocksToMarkdown(blocks, { pageTitles: { pg_0123456789abcdef: "Tasks" }, includeBlockIds: false });
+      expect(md).toContain("[Tasks](keeper://page/pg_0123456789abcdef)");
+      expect(md).toContain("<!-- keeper:block type=database -->");
+    });
+
     it("round-trips image, video, file, and bookmark blocks", () => {
       const blocks: MarkdownBlock[] = [
         {

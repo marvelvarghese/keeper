@@ -99,6 +99,7 @@ export interface TableViewProps {
   people: ReadonlyMap<string, string>;
   members: ReadonlyArray<{ id: string; name: string }>;
   actions: ReturnType<typeof useDatabaseActions>;
+  onOpenRow?: ((rowId: string) => void) | undefined;
 }
 
 export function TableView(props: TableViewProps) {
@@ -200,6 +201,7 @@ function RowLine({
   members,
   actions,
   database,
+  onOpenRow,
 }: TableViewProps & {
   index: number;
   row: PublicRow;
@@ -221,14 +223,26 @@ function RowLine({
     >
       <div role="gridcell" style={{ width: TITLE_WIDTH }} className="relative flex shrink-0 items-center border-r border-border">
         <TitleCell row={row} editable={editable} onRename={(title) => actions.setTitle.mutate({ rowId: row.id, title })} />
-        <Link
-          href={pagePath(slug, row.id)}
-          aria-label={`Open ${row.title || "Untitled"}`}
-          className="absolute right-1 hidden h-6 items-center gap-1 rounded-sm border border-border bg-background px-1.5 text-xs text-muted-foreground hover:text-foreground group-hover/row:flex [@media(pointer:coarse)]:flex"
-        >
-          <Maximize2 className="h-3 w-3" aria-hidden />
-          Open
-        </Link>
+        {onOpenRow ? (
+          <button
+            type="button"
+            onClick={() => onOpenRow(row.id)}
+            aria-label={`Open ${row.title || "Untitled"}`}
+            className="absolute right-1 hidden h-6 items-center gap-1 rounded-sm border border-border bg-background px-1.5 text-xs text-muted-foreground hover:text-foreground group-hover/row:flex [@media(pointer:coarse)]:flex"
+          >
+            <Maximize2 className="h-3 w-3" aria-hidden />
+            Open
+          </button>
+        ) : (
+          <Link
+            href={pagePath(slug, row.id)}
+            aria-label={`Open ${row.title || "Untitled"}`}
+            className="absolute right-1 hidden h-6 items-center gap-1 rounded-sm border border-border bg-background px-1.5 text-xs text-muted-foreground hover:text-foreground group-hover/row:flex [@media(pointer:coarse)]:flex"
+          >
+            <Maximize2 className="h-3 w-3" aria-hidden />
+            Open
+          </Link>
+        )}
       </div>
       {columns.map((p) => (
         <div key={p.id} role="gridcell" style={{ width: width(p) }} className="flex shrink-0 items-center border-r border-border">

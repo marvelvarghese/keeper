@@ -31,12 +31,12 @@ request that closes the milestone updates this file.
 | 19 | see a page's history and restore a version | KC |  |
 | 20 | comment on a block, reply, resolve | KC |  |
 | 21 | mention a person or a page, and get an inbox notification | KC |  |
-| 22 | create a database with typed properties | KD |  |
-| 23 | view it as a table, a board, a list and a calendar | KD |  |
-| 24 | filter, sort and group a view, and keep several views | KD |  |
-| 25 | open a row as a page with its own body | KD |  |
-| 26 | put a database inline inside a page | KD |  |
-| 27 | have an agent query a database and add or change rows | KD |  |
+| 22 | create a database with typed properties | KD | built (KD-1–KD-5) · stage check pending (signed-in browser) · prod blocked (owner sign-in, KR1) |
+| 23 | view it as a table, a board, a list and a calendar | KD | built (KD-5, KD-7, KD-8) · stage check pending (signed-in browser) · prod blocked (owner sign-in, KR1) |
+| 24 | filter, sort and group a view, and keep several views | KD | built (KD-6, KD-7) · stage check pending (signed-in browser) · prod blocked (owner sign-in, KR1) |
+| 25 | open a row as a page with its own body | KD | built (KD-9) · stage check pending (signed-in browser) · prod blocked (owner sign-in, KR1) |
+| 26 | put a database inline inside a page | KD | built (KD-10; slash item after its second deploy) · stage check pending (signed-in browser) · prod blocked (owner sign-in, KR1) |
+| 27 | have an agent query a database and add or change rows | KD | built (KD-12) · stage check pending (an MCP client on the deployed tools) · prod blocked (owner sign-in, KR1) |
 | 28 | share a page with a member or a guest at view, comment or edit | KS |  |
 | 29 | restrict a page so other members cannot find it | KS |  |
 | 30 | publish a page to the web and unpublish it | KS |  |
