@@ -147,6 +147,22 @@ export function rewriteBlocks(blocks: readonly MarkdownBlock[], resolve: Resolve
     } else if (block.type === "bookmark" && typeof block.props?.url === "string" && !/^https?:\/\//i.test(block.props.url)) {
       continue;
     }
+    // A paragraph that is only a link to an imported file is that file's block.
+    if (block.type === "paragraph" && Array.isArray(block.content) && block.content.length === 1 && block.content[0]!.type === "link") {
+      const link = block.content[0] as { href?: unknown; content?: Array<{ text?: unknown }> };
+      const target = typeof link.href === "string" ? resolve(link.href) : null;
+      if (target?.kind === "file") {
+        const name = (link.content ?? []).map((t) => String(t.text ?? "")).join("") || "file";
+        const kind = /\.(mp4|webm|mov|m4v)$/i.test(name) ? "video" : /\.(mp3|wav|m4a)$/i.test(name) ? "audio" : "file";
+        out.push({
+          ...(block.id !== undefined ? { id: block.id } : {}),
+          type: kind,
+          props: { url: `${FILE_URL_PREFIX}${target.fileId}`, name, caption: "" },
+          children: [],
+        });
+        continue;
+      }
+    }
     if (Array.isArray(block.content)) {
       next.content = rewriteInline(block.content, resolve);
     } else if (block.content && typeof block.content === "object") {
