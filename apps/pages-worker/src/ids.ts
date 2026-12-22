@@ -62,3 +62,26 @@ export function commentPublicId(uuid: string): string {
 export function parseCommentPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "cmt");
 }
+
+/** KD-2: a database property's public id, `prop_<32 hex>`. */
+export function propertyPublicId(uuid: string): string {
+  return `prop_${uuidToHex(uuid)}`;
+}
+
+export function parsePropertyPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "prop");
+}
+
+/** KD-2: a database view's public id, `view_<32 hex>`. */
+export function viewPublicId(uuid: string): string {
+  return `view_${uuidToHex(uuid)}`;
+}
+
+export function parseViewPublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "view");
+}
+
+/** KD-2: a select or status option's id, `opt_<32 hex>`; options live in a property's config. */
+export function newOptionId(): string {
+  return `opt_${crypto.randomUUID().replace(/-/g, "")}`;
+}

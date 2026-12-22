@@ -10,6 +10,7 @@ spec:
     - default/keeper/db
     - default/keeper/contracts
     - tasks/KD-2.TaskContract.yaml
+    - specs/epics/keeper-databases/**
   doneWhen:
     - POST pages with kind database makes a database with a Status property and a Table view, in one batch
     - property, view, row and value routes create, read, update and delete as design.md section 2 says, each with tests

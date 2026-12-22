@@ -168,7 +168,8 @@ describe("POST /pages", () => {
 
   it("validates the body", async () => {
     const bad = await world.call("POST", "/pages", {
-      body: { title: 7, parentId: "prj_123", afterId: 4, kind: "database" },
+      // KD-2: a database is a kind of page now; a row is not made here.
+      body: { title: 7, parentId: "prj_123", afterId: 4, kind: "row" },
     });
     expect(bad.status).toBe(422);
     expect(bad.body.error?.code).toBe("validation_failed");

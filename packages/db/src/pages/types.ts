@@ -83,6 +83,8 @@ export interface CreatePageInput {
   /** Public subject id of the creating actor. */
   actor: string;
   createdAt: Date;
+  /** KD-2: the database a `row` belongs to (its parent). */
+  databaseId?: Uuid | null;
 }
 
 /** `undefined` leaves a column alone; `null` clears a nullable one. */

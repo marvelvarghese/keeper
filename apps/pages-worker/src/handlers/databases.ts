@@ -1,0 +1,641 @@
+// Databases (keeper-databases KD-2, design §2): a database is a page of kind
+// `database`; its rows are pages of kind `row` under it.
+//
+//   GET    /databases/{id}                       the database: page, properties, views      read
+//   GET    /databases/{id}/properties                                                         read
+//   POST   /databases/{id}/properties            { name, type, config?, afterId? }            write
+//   PATCH  /databases/{id}/properties/{prop}     { name?, config?, position? }               write
+//   DELETE /databases/{id}/properties/{prop}     with its values, in one batch               write
+//   GET    /databases/{id}/views                                                              read
+//   POST   /databases/{id}/views                 { name, type, config? }                       write
+//   PATCH  /databases/{id}/views/{view}          { name?, config?, position? }               write
+//   DELETE /databases/{id}/views/{view}          not the last one                             write
+//   POST   /databases/{id}/rows                  { title?, values?, afterId? }                 write
+//   PATCH  /pages/{rowId}/values                 { [prop]: value | null }                      write
+//
+// Every route asks `requireDatabaseAccess`, the one function keeper-sharing
+// replaces: until then, the workspace role (page.read to read, page.update to
+// write) on the database page, and an agent's scope.
+
+import {
+  COMPUTED_PROPERTY_TYPES,
+  DATABASE_ERROR_CODES,
+  OPTION_COLORS,
+  PROPERTY_TYPES,
+  STATUS_GROUPS,
+  VIEW_TYPES,
+  type PropertyConfig,
+  type PropertyType,
+  type PropertyValue,
+  type PublicDatabase,
+  type PublicProperty,
+  type PublicView,
+  type SelectOption,
+  type ViewConfig,
+  type ViewType,
+} from "@saas/contracts/databases";
+import { createSqlExecutor, executeBatch, type SqlExecutor } from "@saas/db/d1";
+import { checkValue, createDatabasesRepository, type DbProperty, type DbView, type ValueWrite } from "@saas/db/databases";
+import type { Uuid } from "@saas/db/ids";
+import { createPagesRepository, type Page, type PagesRepository } from "@saas/db/pages";
+import { effectiveActorId, isMethodAllowedForAgent, isPageAllowedForAgent } from "../agent-scope.js";
+import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.js";
+import { seedDoc } from "../doc/merge.js";
+import { errorResponse, successResponse, validationError } from "../http.js";
+import {
+  newOptionId,
+  pagePublicId,
+  parsePagePublicId,
+  parsePropertyPublicId,
+  parseViewPublicId,
+  propertyPublicId,
+  viewPublicId,
+} from "../ids.js";
+import { keyAfter, keyBetween } from "../positions.js";
+import { toPublicPage } from "../present.js";
+import { appendPageEvent, pageInTrash, pageNotFound, readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
+
+const NAME_MAX = 100;
+const OPTIONS_MAX = 200;
+const PROPERTIES_MAX = 100;
+const VIEWS_MAX = 50;
+const ROW_TITLE_MAX = 2000;
+
+type Access = "read" | "write";
+
+interface DatabaseContext {
+  bindings: PageRouteEnv;
+  repo: PagesRepository;
+  executor: SqlExecutor;
+  page: Page;
+}
+
+/**
+ * The one access check of every database route (design §2). 404 for absent
+ * and for not allowed alike; for a write, the database must not be in the
+ * trash. keeper-sharing replaces the body with the page's effective access.
+ */
+export async function requireDatabaseAccess(
+  ctx: RouteContext,
+  databaseId: Uuid,
+  access: Access,
+  run: (db: DatabaseContext) => Promise<Response>,
+): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+  if (access === "write" && !isMethodAllowedForAgent(actor, "POST")) return denied(requestId);
+  return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    const [allowed, inScope, page] = await Promise.all([
+      isAllowed(bindings, actor, orgId, access === "read" ? "page.read" : "page.update", requestId, databaseId),
+      isPageAllowedForAgent(repo, orgId, actor, databaseId),
+      repo.getPage(orgId, databaseId),
+    ]);
+    if (!allowed || !inScope) return denied(requestId);
+    if (!page.ok) return page.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
+    if (page.value.kind !== "database") return pageNotFound(requestId);
+    if (access === "write" && page.value.trashedAt) return pageInTrash(requestId);
+    return run({ bindings, repo, executor, page: page.value });
+  });
+}
+
+// ── Presenting ───────────────────────────────────────────────
+
+function toPublicProperty(p: DbProperty): PublicProperty {
+  return {
+    id: propertyPublicId(p.id),
+    databaseId: pagePublicId(p.databaseId),
+    name: p.name,
+    type: p.type,
+    config: p.config,
+    position: p.position,
+  };
+}
+
+function toPublicView(v: DbView): PublicView {
+  return {
+    id: viewPublicId(v.id),
+    databaseId: pagePublicId(v.databaseId),
+    name: v.name,
+    type: v.type,
+    config: v.config,
+    position: v.position,
+  };
+}
+
+/** Values keyed by public property ids, stored values only. */
+export function publicValues(values: Map<string, PropertyValue> | undefined): Record<string, PropertyValue> {
+  const out: Record<string, PropertyValue> = {};
+  for (const [id, value] of values ?? []) out[propertyPublicId(id)] = value;
+  return out;
+}
+
+// ── Reading input ────────────────────────────────────────────
+
+function readName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const name = value.replace(/\s+/g, " ").trim();
+  return name.length > 0 && name.length <= NAME_MAX ? name : null;
+}
+
+/**
+ * A property's config for its type: options get ids, colours and (status)
+ * groups; unknown keys go. Null when it cannot be one.
+ */
+export function normalizeConfig(type: PropertyType, raw: unknown, previous: PropertyConfig = {}): PropertyConfig | null {
+  const input = raw === undefined ? previous : raw;
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  const c = input as Record<string, unknown>;
+  const out: PropertyConfig = {};
+  if (type === "select" || type === "multi_select" || type === "status") {
+    const list = c.options === undefined ? (previous.options ?? []) : c.options;
+    if (!Array.isArray(list) || list.length > OPTIONS_MAX) return null;
+    const options: SelectOption[] = [];
+    const names = new Set<string>();
+    for (const item of list) {
+      if (!item || typeof item !== "object") return null;
+      const o = item as Record<string, unknown>;
+      const name = readName(o.name);
+      if (!name || names.has(name.toLowerCase())) return null;
+      names.add(name.toLowerCase());
+      const id = typeof o.id === "string" && /^opt_[0-9a-f]{32}$/.test(o.id) ? o.id : newOptionId();
+      const color = OPTION_COLORS.includes(o.color as never) ? (o.color as SelectOption["color"]) : "default";
+      const option: SelectOption = { id, name, color };
+      if (type === "status") {
+        option.group = STATUS_GROUPS.includes(o.group as never) ? (o.group as (typeof STATUS_GROUPS)[number]) : "To-do";
+      }
+      options.push(option);
+    }
+    if (type === "status") options.sort((a, b) => STATUS_GROUPS.indexOf(a.group!) - STATUS_GROUPS.indexOf(b.group!));
+    out.options = options;
+  }
+  if (type === "number") {
+    const f = c.numberFormat ?? previous.numberFormat;
+    if (f !== undefined) {
+      if (f !== "number" && f !== "percent" && f !== "currency") return null;
+      out.numberFormat = f;
+    }
+  }
+  if (type === "date") {
+    const f = c.dateFormat ?? previous.dateFormat;
+    if (f !== undefined) {
+      if (f !== "relative" && f !== "short" && f !== "long" && f !== "iso") return null;
+      out.dateFormat = f;
+    }
+  }
+  return out;
+}
+
+/** A view's config, with property ids checked against the database's. */
+function normalizeViewConfig(raw: unknown, properties: Set<string>): ViewConfig | null {
+  if (raw === undefined) return {};
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const c = raw as Record<string, unknown>;
+  const out: ViewConfig = {};
+  const isProp = (v: unknown) => typeof v === "string" && (properties.has(v) || v === "title");
+  if (c.visible !== undefined) {
+    if (!Array.isArray(c.visible) || c.visible.length > PROPERTIES_MAX || !c.visible.every(isProp)) return null;
+    out.visible = [...new Set(c.visible as string[])];
+  }
+  if (c.widths !== undefined) {
+    if (!c.widths || typeof c.widths !== "object") return null;
+    const widths: Record<string, number> = {};
+    for (const [k, v] of Object.entries(c.widths as Record<string, unknown>)) {
+      if (!isProp(k) || typeof v !== "number" || v < 40 || v > 2000) return null;
+      widths[k] = Math.round(v);
+    }
+    out.widths = widths;
+  }
+  for (const key of ["groupBy", "dateProperty"] as const) {
+    if (c[key] !== undefined && c[key] !== null) {
+      if (!isProp(c[key])) return null;
+      out[key] = c[key] as string;
+    }
+  }
+  for (const key of ["hideEmptyGroups", "wrap"] as const) {
+    if (c[key] !== undefined) {
+      if (typeof c[key] !== "boolean") return null;
+      out[key] = c[key] as boolean;
+    }
+  }
+  if (c.sorts !== undefined) {
+    if (!Array.isArray(c.sorts) || c.sorts.length > 3) return null;
+    const sorts: NonNullable<ViewConfig["sorts"]> = [];
+    for (const s of c.sorts) {
+      const so = s as { property?: unknown; direction?: unknown } | null;
+      if (!so || !(isProp(so.property) || so.property === "created_time" || so.property === "last_edited_time")) return null;
+      if (so.direction !== "asc" && so.direction !== "desc") return null;
+      sorts.push({ property: so.property as string, direction: so.direction as "asc" | "desc" });
+    }
+    out.sorts = sorts;
+  }
+  if (c.filter !== undefined && c.filter !== null) {
+    // Checked in full by the query (KD-3); stored as given, bounded in size.
+    if (typeof c.filter !== "object" || JSON.stringify(c.filter).length > 16_384) return null;
+    out.filter = c.filter as NonNullable<ViewConfig["filter"]>;
+  }
+  return out;
+}
+
+/**
+ * `{ [prop_…]: value | null }` checked against the database's properties.
+ * A Response when something is wrong: 422 `property_type_mismatch` naming
+ * the property.
+ */
+function readValues(raw: unknown, properties: DbProperty[], requestId: string): ValueWrite[] | Response {
+  if (raw === undefined) return [];
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return validationError(requestId, { values: ["Must be an object of property id to value"] });
+  }
+  const byPublic = new Map(properties.map((p) => [propertyPublicId(p.id), p]));
+  const writes: ValueWrite[] = [];
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const property = byPublic.get(key);
+    if (!property) return validationError(requestId, { values: [`Unknown property ${key}`] });
+    if (value === null) {
+      writes.push({ property, value: null });
+      continue;
+    }
+    const checked = checkValue(property.type, property.config, value);
+    if (!checked.ok) {
+      return errorResponse(DATABASE_ERROR_CODES.PROPERTY_TYPE_MISMATCH, checked.reason, 422, requestId, {
+        property: key,
+        type: property.type,
+      });
+    }
+    writes.push({ property, value: checked.value });
+  }
+  return writes;
+}
+
+// ── Creating a database (from POST /pages) ───────────────────
+
+/** The Status property and Table view a database starts with (design §1.3). */
+export function defaultDatabaseShape() {
+  const statusId = crypto.randomUUID();
+  return {
+    properties: [
+      {
+        id: statusId,
+        name: "Status",
+        type: "status" as const,
+        config: {
+          options: [
+            { id: newOptionId(), name: "Not started", color: "gray" as const, group: "To-do" as const },
+            { id: newOptionId(), name: "In progress", color: "blue" as const, group: "In progress" as const },
+            { id: newOptionId(), name: "Done", color: "green" as const, group: "Complete" as const },
+          ],
+        },
+        position: keyAfter(null),
+      },
+    ],
+    views: [
+      {
+        id: crypto.randomUUID(),
+        name: "Table",
+        type: "table" as const,
+        config: { visible: ["title", propertyPublicId(statusId)] },
+        position: keyAfter(null),
+      },
+    ],
+  };
+}
+
+/** Writes the kp_databases row and its first property and view, for a page just made of kind database. */
+export async function createDatabaseFor(executor: SqlExecutor, orgId: Uuid, pageId: Uuid, inline: boolean): Promise<boolean> {
+  const shape = defaultDatabaseShape();
+  const created = await createDatabasesRepository(executor).createDatabase(orgId, pageId, {
+    inline,
+    now: new Date(),
+    properties: shape.properties,
+    views: shape.views,
+  });
+  return created.ok;
+}
+
+// ── GET /databases/{id} and the lists ────────────────────────
+
+async function loadShape(executor: SqlExecutor, orgId: Uuid, databaseId: Uuid) {
+  const dbs = createDatabasesRepository(executor);
+  const [database, properties, views] = await Promise.all([
+    dbs.getDatabase(orgId, databaseId),
+    dbs.listProperties(orgId, databaseId),
+    dbs.listViews(orgId, databaseId),
+  ]);
+  return { database, properties, views };
+}
+
+export function handleGetDatabase(ctx: RouteContext, databaseId: Uuid): Promise<Response> {
+  return requireDatabaseAccess(ctx, databaseId, "read", async ({ executor, page }) => {
+    const { database, properties, views } = await loadShape(executor, ctx.orgId, databaseId);
+    if (!database.ok || !properties.ok || !views.ok) return unavailable(ctx.requestId);
+    const out: PublicDatabase = {
+      id: pagePublicId(page.id),
+      title: page.title,
+      icon: page.icon,
+      inline: database.value.inline,
+      properties: properties.value.map(toPublicProperty),
+      views: views.value.map(toPublicView),
+    };
+    return successResponse({ database: out }, ctx.requestId);
+  });
+}
+
+export function handleListProperties(ctx: RouteContext, databaseId: Uuid): Promise<Response> {
+  return requireDatabaseAccess(ctx, databaseId, "read", async ({ executor }) => {
+    const listed = await createDatabasesRepository(executor).listProperties(ctx.orgId, databaseId);
+    if (!listed.ok) return unavailable(ctx.requestId);
+    return successResponse({ properties: listed.value.map(toPublicProperty) }, ctx.requestId);
+  });
+}
+
+export function handleListViews(ctx: RouteContext, databaseId: Uuid): Promise<Response> {
+  return requireDatabaseAccess(ctx, databaseId, "read", async ({ executor }) => {
+    const listed = await createDatabasesRepository(executor).listViews(ctx.orgId, databaseId);
+    if (!listed.ok) return unavailable(ctx.requestId);
+    return successResponse({ views: listed.value.map(toPublicView) }, ctx.requestId);
+  });
+}
+
+// ── Properties ───────────────────────────────────────────────
+
+function nameTaken(requestId: string): Response {
+  return errorResponse("conflict", "A property with that name already exists", 409, requestId, { field: "name" });
+}
+
+export async function handleCreateProperty(ctx: RouteContext, databaseId: Uuid): Promise<Response> {
+  const body = await readSmallJsonObject(ctx.request, ctx.requestId);
+  if (body instanceof Response) return body;
+  const name = readName(body.name);
+  const type = body.type as PropertyType;
+  const fields: Record<string, string[]> = {};
+  if (!name) fields.name = [`Must be 1 to ${NAME_MAX} characters`];
+  if (!PROPERTY_TYPES.includes(type)) fields.type = [`Must be one of ${PROPERTY_TYPES.join(", ")}`];
+  const config = PROPERTY_TYPES.includes(type) ? normalizeConfig(type, body.config ?? {}) : null;
+  if (PROPERTY_TYPES.includes(type) && !config) fields.config = ["Is not a config for this type"];
+  if (Object.keys(fields).length > 0) return validationError(ctx.requestId, fields);
+
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+    const dbs = createDatabasesRepository(executor);
+    const listed = await dbs.listProperties(ctx.orgId, databaseId);
+    if (!listed.ok) return unavailable(ctx.requestId);
+    if (listed.value.length >= PROPERTIES_MAX) {
+      return validationError(ctx.requestId, { name: [`A database holds at most ${PROPERTIES_MAX} properties`] });
+    }
+    const afterKey = typeof body.afterId === "string" ? parsePropertyPublicId(body.afterId) : null;
+    const after = afterKey ? listed.value.find((p) => p.id === afterKey) : undefined;
+    if (body.afterId !== undefined && !after) return validationError(ctx.requestId, { afterId: ["Must be a property of this database"] });
+    const last = listed.value.at(-1)?.position ?? null;
+    const next = after ? listed.value[listed.value.indexOf(after) + 1]?.position ?? null : null;
+    const position = after ? (keyBetween(after.position, next) ?? keyAfter(after.position)) : keyAfter(last);
+    const created = await dbs.insertProperty(
+      ctx.orgId,
+      databaseId,
+      { id: crypto.randomUUID(), name: name!, type, config: config!, position },
+      new Date(),
+    );
+    if (!created.ok) return created.error.kind === "conflict" ? nameTaken(ctx.requestId) : unavailable(ctx.requestId);
+    return successResponse({ property: toPublicProperty(created.value) }, ctx.requestId, 201);
+  });
+}
+
+export async function handleUpdateProperty(ctx: RouteContext, databaseId: Uuid, propertyPublic: string): Promise<Response> {
+  const body = await readSmallJsonObject(ctx.request, ctx.requestId);
+  if (body instanceof Response) return body;
+  if (body.type !== undefined) return validationError(ctx.requestId, { type: ["A property's type cannot change"] });
+  const propertyId = parsePropertyPublicId(propertyPublic);
+
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+    const dbs = createDatabasesRepository(executor);
+    const listed = await dbs.listProperties(ctx.orgId, databaseId);
+    if (!listed.ok) return unavailable(ctx.requestId);
+    const current = listed.value.find((p) => p.id === propertyId);
+    if (!current) return pageNotFound(ctx.requestId);
+    const change: { name?: string; config?: PropertyConfig; position?: string } = {};
+    const fields: Record<string, string[]> = {};
+    if (body.name !== undefined) {
+      const name = readName(body.name);
+      if (!name) fields.name = [`Must be 1 to ${NAME_MAX} characters`];
+      else change.name = name;
+    }
+    if (body.config !== undefined) {
+      const config = normalizeConfig(current.type, body.config, current.config);
+      if (!config) fields.config = ["Is not a config for this type"];
+      else change.config = config;
+    }
+    if (body.position !== undefined) {
+      if (typeof body.position !== "string" || body.position.length === 0 || body.position.length > 64) fields.position = ["Must be a position key"];
+      else change.position = body.position;
+    }
+    if (Object.keys(fields).length > 0) return validationError(ctx.requestId, fields);
+    const updated = await dbs.updateProperty(ctx.orgId, databaseId, current.id, change, new Date());
+    if (!updated.ok) return updated.error.kind === "conflict" ? nameTaken(ctx.requestId) : unavailable(ctx.requestId);
+    if (change.config) {
+      // Renamed or removed options: the values and their typed copies follow.
+      const rewrite = dbs.optionRewriteStatements(ctx.orgId, databaseId, updated.value);
+      if (rewrite.length > 0) {
+        try {
+          await executeBatch(executor, rewrite);
+        } catch {
+          return unavailable(ctx.requestId);
+        }
+      }
+    }
+    return successResponse({ property: toPublicProperty(updated.value) }, ctx.requestId);
+  });
+}
+
+export function handleDeleteProperty(ctx: RouteContext, databaseId: Uuid, propertyPublic: string): Promise<Response> {
+  const propertyId = parsePropertyPublicId(propertyPublic);
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+    if (!propertyId) return pageNotFound(ctx.requestId);
+    const deleted = await createDatabasesRepository(executor).deleteProperty(ctx.orgId, databaseId, propertyId);
+    if (!deleted.ok) return deleted.error.kind === "not_found" ? pageNotFound(ctx.requestId) : unavailable(ctx.requestId);
+    return successResponse({ id: propertyPublic, deleted: true }, ctx.requestId);
+  });
+}
+
+// ── Views ────────────────────────────────────────────────────
+
+export async function handleCreateView(ctx: RouteContext, databaseId: Uuid): Promise<Response> {
+  const body = await readSmallJsonObject(ctx.request, ctx.requestId);
+  if (body instanceof Response) return body;
+  const name = readName(body.name);
+  const type = body.type as ViewType;
+  const fields: Record<string, string[]> = {};
+  if (!name) fields.name = [`Must be 1 to ${NAME_MAX} characters`];
+  if (!VIEW_TYPES.includes(type)) fields.type = [`Must be one of ${VIEW_TYPES.join(", ")}`];
+  if (Object.keys(fields).length > 0) return validationError(ctx.requestId, fields);
+
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+    const dbs = createDatabasesRepository(executor);
+    const [properties, views] = await Promise.all([dbs.listProperties(ctx.orgId, databaseId), dbs.listViews(ctx.orgId, databaseId)]);
+    if (!properties.ok || !views.ok) return unavailable(ctx.requestId);
+    if (views.value.length >= VIEWS_MAX) return validationError(ctx.requestId, { name: [`A database holds at most ${VIEWS_MAX} views`] });
+    const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))));
+    if (!config) return validationError(ctx.requestId, { config: ["Is not a view config for this database"] });
+    const created = await dbs.insertView(
+      ctx.orgId,
+      databaseId,
+      { id: crypto.randomUUID(), name: name!, type, config, position: keyAfter(views.value.at(-1)?.position ?? null) },
+      new Date(),
+    );
+    if (!created.ok) return unavailable(ctx.requestId);
+    return successResponse({ view: toPublicView(created.value) }, ctx.requestId, 201);
+  });
+}
+
+export async function handleUpdateView(ctx: RouteContext, databaseId: Uuid, viewPublic: string): Promise<Response> {
+  const body = await readSmallJsonObject(ctx.request, ctx.requestId);
+  if (body instanceof Response) return body;
+  const viewId = parseViewPublicId(viewPublic);
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+    if (!viewId) return pageNotFound(ctx.requestId);
+    const dbs = createDatabasesRepository(executor);
+    const change: { name?: string; config?: ViewConfig; position?: string } = {};
+    const fields: Record<string, string[]> = {};
+    if (body.name !== undefined) {
+      const name = readName(body.name);
+      if (!name) fields.name = [`Must be 1 to ${NAME_MAX} characters`];
+      else change.name = name;
+    }
+    if (body.config !== undefined) {
+      const properties = await dbs.listProperties(ctx.orgId, databaseId);
+      if (!properties.ok) return unavailable(ctx.requestId);
+      const config = normalizeViewConfig(body.config, new Set(properties.value.map((p) => propertyPublicId(p.id))));
+      if (!config) fields.config = ["Is not a view config for this database"];
+      else change.config = config;
+    }
+    if (body.position !== undefined) {
+      if (typeof body.position !== "string" || body.position.length === 0 || body.position.length > 64) fields.position = ["Must be a position key"];
+      else change.position = body.position;
+    }
+    if (Object.keys(fields).length > 0) return validationError(ctx.requestId, fields);
+    const updated = await dbs.updateView(ctx.orgId, databaseId, viewId, change, new Date());
+    if (!updated.ok) return updated.error.kind === "not_found" ? pageNotFound(ctx.requestId) : unavailable(ctx.requestId);
+    return successResponse({ view: toPublicView(updated.value) }, ctx.requestId);
+  });
+}
+
+export function handleDeleteView(ctx: RouteContext, databaseId: Uuid, viewPublic: string): Promise<Response> {
+  const viewId = parseViewPublicId(viewPublic);
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+    if (!viewId) return pageNotFound(ctx.requestId);
+    const dbs = createDatabasesRepository(executor);
+    const views = await dbs.listViews(ctx.orgId, databaseId);
+    if (!views.ok) return unavailable(ctx.requestId);
+    if (!views.value.some((v) => v.id === viewId)) return pageNotFound(ctx.requestId);
+    if (views.value.length === 1) return errorResponse("conflict", "A database keeps at least one view", 409, ctx.requestId);
+    const deleted = await dbs.deleteView(ctx.orgId, databaseId, viewId);
+    if (!deleted.ok) return unavailable(ctx.requestId);
+    return successResponse({ id: viewPublic, deleted: true }, ctx.requestId);
+  });
+}
+
+// ── Rows and values ──────────────────────────────────────────
+
+export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Promise<Response> {
+  const body = await readSmallJsonObject(ctx.request, ctx.requestId);
+  if (body instanceof Response) return body;
+  const title = body.title === undefined ? "" : typeof body.title === "string" ? body.title.slice(0, ROW_TITLE_MAX) : null;
+  if (title === null) return validationError(ctx.requestId, { title: ["Must be text"] });
+
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ repo, executor }) => {
+    const dbs = createDatabasesRepository(executor);
+    const properties = await dbs.listProperties(ctx.orgId, databaseId);
+    if (!properties.ok) return unavailable(ctx.requestId);
+    const writes = readValues(body.values, properties.value, ctx.requestId);
+    if (writes instanceof Response) return writes;
+
+    let position: string;
+    const afterId = typeof body.afterId === "string" ? parsePagePublicId(body.afterId) : null;
+    if (body.afterId !== undefined) {
+      const after = afterId ? await repo.getPage(ctx.orgId, afterId) : null;
+      if (!after || !after.ok || after.value.parentId !== databaseId || after.value.trashedAt) {
+        return validationError(ctx.requestId, { afterId: ["Must be a row of this database"] });
+      }
+      const next = await repo.nextSiblingPosition(ctx.orgId, databaseId, after.value.position);
+      if (!next.ok) return unavailable(ctx.requestId);
+      position = keyBetween(after.value.position, next.value) ?? keyAfter(after.value.position);
+    } else {
+      const last = await repo.lastChildPosition(ctx.orgId, databaseId);
+      if (!last.ok) return unavailable(ctx.requestId);
+      position = keyAfter(last.value);
+    }
+    const rowId = crypto.randomUUID() as Uuid;
+    const created = await repo.createPage({
+      id: rowId,
+      orgId: ctx.orgId,
+      parentId: databaseId,
+      databaseId,
+      kind: "row",
+      title,
+      icon: null,
+      position,
+      actor: effectiveActorId(ctx.actor),
+      createdAt: new Date(),
+    });
+    if (!created.ok) {
+      return created.error.kind === "conflict" ? errorResponse("conflict", "Try again", 409, ctx.requestId) : unavailable(ctx.requestId);
+    }
+    if (writes.length > 0) {
+      const written = await dbs.writeValues(ctx.orgId, databaseId, rowId, writes);
+      if (!written.ok) return unavailable(ctx.requestId);
+    }
+    await seedDoc(
+      executor,
+      {
+        orgId: ctx.orgId,
+        pageId: rowId,
+        actor: { subjectId: ctx.actor.subjectId, subjectType: ctx.actor.subjectType, agentConnectionId: ctx.actor.agent?.connectionId },
+      },
+      { repo },
+    ).catch(() => null);
+    await appendPageEvent(executor, ctx, "page.created", created.value, "Added a row", { databaseId: pagePublicId(databaseId) });
+    const values = await dbs.readValues(ctx.orgId, [rowId]);
+    return successResponse(
+      { page: toPublicPage(created.value), values: values.ok ? publicValues(values.value.get(rowId)) : {} },
+      ctx.requestId,
+      201,
+    );
+  });
+}
+
+/** `PATCH /pages/{rowId}/values` — the row's database decides who may. */
+export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promise<Response> {
+  const body = await readSmallJsonObject(ctx.request, ctx.requestId);
+  if (body instanceof Response) return body;
+  const bindings = requireBindings(ctx.env, ctx.requestId);
+  if (bindings instanceof Response) return bindings;
+  const row = await createPagesRepository(createSqlExecutor(bindings.db)).getPage(ctx.orgId, rowId);
+  if (!row.ok) return row.error.kind === "not_found" ? pageNotFound(ctx.requestId) : unavailable(ctx.requestId);
+  if (row.value.kind !== "row" || !row.value.databaseId) return pageNotFound(ctx.requestId);
+  if (row.value.trashedAt) return pageInTrash(ctx.requestId);
+  const databaseId = row.value.databaseId as Uuid;
+
+  return requireDatabaseAccess(ctx, databaseId, "write", async ({ executor }) => {
+    const dbs = createDatabasesRepository(executor);
+    const properties = await dbs.listProperties(ctx.orgId, databaseId);
+    if (!properties.ok) return unavailable(ctx.requestId);
+    const writes = readValues(body, properties.value, ctx.requestId);
+    if (writes instanceof Response) return writes;
+    if (writes.length === 0) return validationError(ctx.requestId, { body: ["Send at least one property value"] });
+    const now = new Date().toISOString();
+    try {
+      await executeBatch(executor, [
+        ...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes),
+        {
+          text: `UPDATE kp_pages SET updated_at = $3, updated_by = $4 WHERE org_id = $1 AND id = $2`,
+          params: [ctx.orgId, rowId, now, effectiveActorId(ctx.actor)],
+        },
+      ]);
+    } catch {
+      return unavailable(ctx.requestId);
+    }
+    const values = await dbs.readValues(ctx.orgId, [rowId]);
+    return successResponse({ id: pagePublicId(rowId), values: values.ok ? publicValues(values.value.get(rowId)) : {} }, ctx.requestId);
+  });
+}
+
+/** Types the API accepts on a property today; computed ones take no value. */
+export const WRITABLE_TYPES = PROPERTY_TYPES.filter((t) => !COMPUTED_PROPERTY_TYPES.has(t));

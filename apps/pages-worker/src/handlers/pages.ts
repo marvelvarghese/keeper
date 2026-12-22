@@ -20,6 +20,7 @@ import {
   parsePageParams,
 } from "../pagination.js";
 import { keyAfter, keyBetween } from "../positions.js";
+import { createDatabaseFor } from "./databases.js";
 import { toPublicCrumb, toPublicLibraryPage, toPublicPage } from "../present.js";
 import {
   appendFileEvent,
@@ -118,9 +119,13 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
   if (parentId === false) fields.parentId = ["Must be a page id, or null for a top-level page"];
   const afterId = readPageId(body.afterId, false);
   if (afterId === false) fields.afterId = ["Must be a page id"];
-  if (body.kind !== undefined && body.kind !== "page") {
-    fields.kind = ["Only a page of kind \"page\" can be created"];
+  // KD-2: a database too; a row is made by POST /databases/{id}/rows.
+  if (body.kind !== undefined && body.kind !== "page" && body.kind !== "database") {
+    fields.kind = ["Must be page or database"];
   }
+  const kind: "page" | "database" = body.kind === "database" ? "database" : "page";
+  if (body.inline !== undefined && typeof body.inline !== "boolean") fields.inline = ["Must be true or false"];
+  if (kind === "database" && clientId) fields.id = ["A database's id is chosen by the server"];
   if (Object.keys(fields).length > 0 || parentId === false || afterId === false) {
     return validationError(requestId, fields);
   }
@@ -175,7 +180,7 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
         id: clientId ?? (crypto.randomUUID() as Uuid),
         orgId,
         parentId: parent,
-        kind: "page",
+        kind,
         title,
         icon,
         position,
@@ -200,6 +205,16 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
       return created.error.kind === "conflict"
         ? pageInTrash(requestId, "The parent page is no longer available")
         : unavailable(requestId);
+    }
+
+    // KD-2: a database gets its kp_databases row, a Status property and a
+    // Table view. Without them it is no database: the page goes back out.
+    if (kind === "database") {
+      const made = await createDatabaseFor(executor, orgId, created.value.id as Uuid, body.inline === true);
+      if (!made) {
+        await repo.trashPage(orgId, created.value.id as Uuid, new Date()).catch(() => null);
+        return unavailable(requestId);
+      }
     }
 
     // Every reader of the new page must start from the same document root

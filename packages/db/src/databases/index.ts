@@ -4,6 +4,7 @@
 // decision; this module stores it, with the typed copies of every value.
 
 import type { PropertyConfig, PropertyType, PropertyValue, ViewConfig, ViewType } from "@saas/contracts/databases";
+import { STATUS_GROUPS } from "@saas/contracts/databases";
 import type { SqlExecutor, SqlStatement } from "../d1/executor.js";
 import { executeBatch } from "../d1/executor.js";
 import { selectWhereIn } from "../d1/in-list.js";
@@ -86,6 +87,13 @@ export interface DatabasesRepository {
     change: { name?: string; config?: PropertyConfig; position?: string },
     now: Date,
   ): Promise<PagesResult<DbProperty>>;
+  /**
+   * KD-2: after a select, multi_select or status property's options changed —
+   * a value naming a removed option loses it (a select or status value goes),
+   * and every value's typed copies follow the new names and order. A few SQL
+   * statements, whatever the number of rows.
+   */
+  optionRewriteStatements(orgId: string, databaseId: string, property: Pick<DbProperty, "id" | "type" | "config">): SqlStatement[];
   /** The property, its values and the people it names, in one batch. */
   deleteProperty(orgId: string, databaseId: string, id: string): Promise<PagesResult<void>>;
   listViews(orgId: string, databaseId: string): Promise<PagesResult<DbView[]>>;
@@ -323,6 +331,51 @@ export function createDatabasesRepository(executor: SqlExecutor): DatabasesRepos
       } catch {
         return internal("Failed to delete the view");
       }
+    },
+
+    optionRewriteStatements(orgId, databaseId, property) {
+      if (property.type !== "select" && property.type !== "status" && property.type !== "multi_select") return [];
+      const options = property.config.options ?? [];
+      const table = JSON.stringify(
+        options.map((o, i) => ({
+          id: o.id,
+          name: o.name.slice(0, 200),
+          num: property.type === "status" ? Math.max(0, STATUS_GROUPS.indexOf(o.group ?? "To-do")) * 1000 + i : i,
+        })),
+      );
+      const scope = "org_id = $1 AND database_id = $2 AND property_id = $3";
+      const ids = "SELECT json_extract(o.value, '$.id') FROM json_each($4) o";
+      const params = [orgId, databaseId, property.id, table];
+      if (property.type === "multi_select") {
+        return [
+          {
+            text: `UPDATE kp_row_values SET value = (
+                     SELECT json_group_array(j.value) FROM json_each(kp_row_values.value) j WHERE j.value IN (${ids})
+                   ) WHERE ${scope}`,
+            params,
+          },
+          { text: `DELETE FROM kp_row_values WHERE ${scope} AND json_array_length(value) = 0 AND $4 IS NOT NULL`, params },
+          {
+            text: `UPDATE kp_row_values SET sort_num = json_array_length(value), sort_text = (
+                     SELECT json_extract(o.value, '$.name') FROM json_each($4) o
+                     WHERE json_extract(o.value, '$.id') = json_extract(kp_row_values.value, '$[0]')
+                   ) WHERE ${scope}`,
+            params,
+          },
+        ];
+      }
+      return [
+        { text: `DELETE FROM kp_row_values WHERE ${scope} AND json_extract(value, '$') NOT IN (${ids})`, params },
+        {
+          text: `UPDATE kp_row_values SET
+                   sort_text = (SELECT json_extract(o.value, '$.name') FROM json_each($4) o
+                                WHERE json_extract(o.value, '$.id') = json_extract(kp_row_values.value, '$')),
+                   sort_num = (SELECT json_extract(o.value, '$.num') FROM json_each($4) o
+                               WHERE json_extract(o.value, '$.id') = json_extract(kp_row_values.value, '$'))
+                 WHERE ${scope}`,
+          params,
+        },
+      ];
     },
 
     valueStatements(orgId, databaseId, pageId, writes) {
