@@ -9,8 +9,8 @@ Base URL: `https://keeper-api-edge-prod.cookpool.workers.dev`
 
 ## A first request
 
-An owner or admin of the workspace creates an API key in the app. Keep the key
-in an environment variable; it is shown once.
+In the app, an owner or admin opens Settings → API keys and chooses New key.
+The key is shown once: keep it in an environment variable.
 
 ```bash
 export KEEPER_URL=https://keeper-api-edge-prod.cookpool.workers.dev
@@ -40,8 +40,10 @@ curl -s "$KEEPER_URL/v1/organizations/$KEEPER_ORG/pages/$PAGE/content?format=mar
 
 Send the key as `Authorization: Bearer <key>`. A key is a member of one
 workspace, with a role of its own, and does not depend on the person who made
-it. A key with the `viewer` role reads; `builder` also writes. Neither sees a
-page that was restricted without it. Revoking a key ends it for good.
+it. A Read key (`viewer`) reads; a Read and write key (`builder`) also writes.
+Neither sees a restricted page until someone with full access shares the page
+with the key, from the page's Share menu. A page's share never gives a key
+more than its own access. Revoking a key ends it for good, within 30 seconds.
 
 A key can do whatever its role allows, so treat it as a password: keep it on a
 server, out of a repository and out of a browser.

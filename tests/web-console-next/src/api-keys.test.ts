@@ -1,0 +1,59 @@
+// KU-2: Settings → API keys, and keys as Connections in the Share dialog.
+import { connectionsOf, expiresAtOf, expiryText, keyAccessLabel, KEY_ROLES, type ApiKeyLike } from "@web-console-next/lib/api-keys";
+import { accessRows, suggestConnections, type AccessEntryLike, type AccessLike } from "@web-console-next/lib/sharing";
+
+const NOW = new Date("2026-12-23T12:00:00.000Z");
+const key = (over: Partial<ApiKeyLike> & { role?: string; sp?: string } = {}): ApiKeyLike => ({
+  label: "Nightly export",
+  expiresAt: null,
+  revokedAt: null,
+  servicePrincipal: { subjectId: over.sp ?? "sp_1", role: over.role ?? "builder" },
+  ...over,
+});
+
+describe("lib/api-keys", () => {
+  it("offers viewer and builder only, and names what a script made", () => {
+    expect(Object.values(KEY_ROLES)).toEqual(["viewer", "builder"]);
+    expect(["viewer", "builder", "admin", "owner", "project_viewer"].map(keyAccessLabel)).toEqual([
+      "Read", "Read and write", "Everything", "Everything", "Limited",
+    ]);
+  });
+
+  it("works out and words the expiry", () => {
+    expect(expiresAtOf(null, NOW)).toBeNull();
+    expect(expiresAtOf(30, NOW)).toBe("2027-01-22T12:00:00.000Z");
+    expect(expiryText({ expiresAt: null }, NOW)).toBe("No expiry");
+    expect(expiryText({ expiresAt: "2027-03-05T12:00:00.000Z" }, NOW)).toBe("Expires 5 Mar 2027");
+    expect(expiryText({ expiresAt: "2026-12-23T12:00:00.000Z" }, NOW)).toBe("Expired");
+  });
+
+  it("offers working keys as connections, a read key to view only", () => {
+    const list = connectionsOf(
+      [key({ role: "viewer" }), key({ sp: "sp_2" }), key({ revokedAt: "2026-12-01T00:00:00Z" }), key({ expiresAt: "2026-12-01T00:00:00Z" })],
+      NOW,
+    );
+    expect(list.map((c) => [c.serviceId, c.roles])).toEqual([["sp_1", ["view"]], ["sp_2", ["edit", "comment", "view"]]]);
+  });
+});
+
+describe("connections in the access list", () => {
+  const connections = connectionsOf([key()], NOW);
+  const grant: AccessEntryLike = {
+    grantId: "grt_1", principal: { serviceId: "sp_1" }, role: "view", from: "pg_1", fromTitle: "Plans", inherited: false,
+  };
+  const access: AccessLike = { level: "full", canShare: true, restricted: null, entries: [grant] };
+
+  it("come last, named when the caller can list keys, and can always be removed", () => {
+    const [, row] = accessRows(access, "Acme", [], { connections });
+    expect(row).toMatchObject({ kind: "connection", label: "Nightly export", menu: { kind: "change", remove: true } });
+    const [, unnamed] = accessRows(access, "Acme", []);
+    expect(unnamed).toMatchObject({ label: "A connection", menu: { kind: "change", options: [], remove: true } });
+    expect(accessRows({ ...access, canShare: false }, "Acme", [])[1]!.menu.kind).toBe("none");
+  });
+
+  it("are suggested by name until the page is shared with them", () => {
+    expect(suggestConnections("night", connections, null).map((c) => c.name)).toEqual(["Nightly export"]);
+    expect(suggestConnections("", connections, null)).toEqual([]);
+    expect(suggestConnections("night", connections, access)).toEqual([]);
+  });
+});
