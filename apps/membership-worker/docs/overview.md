@@ -29,7 +29,7 @@ Owners and admins change roles, invite and remove (policy:
 change or invitation, or change the role of someone who holds it or remove
 them; an admin gets 403 `forbidden`. The policy decides on the action
 alone, so the handlers check the role (`isOrganizationOwner`). An API key for
-an owner is held to the same in identity-worker, and a person let in by domain,
+an owner is held to the same in identity-worker, SCIM removes no owner, and a person let in by domain,
 single sign-on or SCIM gets `viewer` or `builder`, or what they were invited as.
 
 ## Teamspaces (keeper-teams)
@@ -93,7 +93,7 @@ admin removing them, takes them out. identity-worker, which answers `Users`, ask
 Worker for who is a member (`POST /v1/internal/membership/members/standing`),
 to add someone (`…/members`, `via: "scim"`, which also brings back a removed
 person, at the role given) and to remove them (`…/members/remove`, the same
-code as removing a member in the app).
+code as removing a member in the app, except that no owner goes).
 
 ## Leaving the workspace
 

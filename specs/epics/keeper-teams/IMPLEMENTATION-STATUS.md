@@ -171,6 +171,8 @@ the code departed from `design.md`.
   looked up; the design had `scim` alone.
 - **Sessions end only while the person's email is at a domain the workspace has
   verified.** Otherwise a workspace could sign out people who are not its own.
+- **SCIM does not remove an owner** (409). KT-7 shipped with only the last one
+  kept. Another owner changes their role first.
 - **An email (`userName`) cannot be changed over SCIM** (400 `mutability`), and a
   name only applies to an account SCIM makes: it is the person's afterwards.
   Somebody whose address changes at the provider is refused at each of its syncs

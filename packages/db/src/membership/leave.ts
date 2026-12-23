@@ -22,13 +22,18 @@ export interface Leaving {
   ownerless: string[];
 }
 
-/** `since` marks the removal: it stays the same until they are let in again. */
+/**
+ * `since` marks the removal: it stays the same until they are let in again.
+ * `last_owner`: they stay a member, as the only owner, or as any owner with `keepOwner`.
+ */
 export type LeaveOutcome = { kind: "left"; was: Leaving; since: string } | { kind: "last_owner" } | { kind: "not_a_member"; since: string };
 
 export interface LeaveInput {
   orgId: Uuid;
   subjectId: string;
   at: Date;
+  /** An owner stays, even when there is another. */
+  keepOwner?: boolean;
   /** Leave their rows in the groups SCIM manages: the directory still has them there. A row counts only for a member. */
   keepManagedGroups?: boolean;
   /** Revokes the invitations waiting for this email. */
@@ -50,9 +55,12 @@ const ENTRIES_MAX = 200;
 const OWNER = `ra.role = 'owner' AND ra.scope_kind = 'organization' AND ra.revoked_at IS NULL`;
 const member = (n: number) => `EXISTS (SELECT 1 FROM membership_organization_members WHERE org_id = $${n} AND subject_id = $${n + 1} AND status = 'active')`;
 const gone = (n: number) => `NOT ${member(n)}`;
+const noOwner = (n: number) => `NOT EXISTS (SELECT 1 FROM membership_role_assignments ra WHERE ra.org_id = $${n} AND ra.subject_id = $${n + 1} AND ${OWNER})`;
+/** They are a member, and not an owner. Asked in the batch, so somebody made an owner meanwhile stays. */
+const memberNotOwner = (n: number) => `${member(n)} AND ${noOwner(n)}`;
 /** They are a member, and not the only owner. Asked in the batch, so of two owners who go at once one stays. */
-const mayLeave = (n: number) => `${member(n)}
-      AND (NOT EXISTS (SELECT 1 FROM membership_role_assignments ra WHERE ra.org_id = $${n} AND ra.subject_id = $${n + 1} AND ${OWNER})
+const memberNotOnlyOwner = (n: number) => `${member(n)}
+      AND (${noOwner(n)}
            OR EXISTS (SELECT 1 FROM membership_role_assignments ra
                         JOIN membership_organization_members om ON om.org_id = ra.org_id AND om.subject_id = ra.subject_id AND om.status = 'active'
                        WHERE ra.org_id = $${n} AND ra.subject_id <> $${n + 1} AND ${OWNER}))`;
@@ -75,6 +83,7 @@ export async function leaveOrganization(executor: SqlExecutor, input: LeaveInput
 /** `changed`: they were let in, or taken out by somebody else, after this read, so what it wrote asked the wrong thing. */
 async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<MembershipResult<LeaveOutcome> | "changed"> {
   const { orgId, subjectId, keepManagedGroups = false } = input;
+  const mayLeave = input.keepOwner ? memberNotOwner : memberNotOnlyOwner;
   const at = input.at.toISOString();
   const email = input.email?.trim().toLowerCase() ?? "";
   const who = [orgId, subjectId];
