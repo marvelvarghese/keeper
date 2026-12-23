@@ -30,6 +30,7 @@ import type {
   CreateMeetingInput,
   ListMeetingsParams,
   Meeting,
+  MeetingRef,
   MeetingsPage,
   MeetingsRepository,
   MeetingsResult,
@@ -52,6 +53,25 @@ const MEETING_SELECT = `SELECT m.*, p.title AS page_title, p.trashed_at AS page_
   ${PARTICIPANT_STOPPED} AS participant_stopped
   FROM kg_meetings m
   JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id`;
+
+/** The list's conditions after `$1` (the organization) and `$2` (one row over the limit). */
+function listWhere(orgId: Uuid, params: ListMeetingsParams): { extra: string; values: unknown[] } {
+  const values: unknown[] = [orgId, params.limit + 1];
+  let extra = "";
+  if (params.cursor) {
+    extra = ` AND (m.created_at, m.id) < ($3, $4)`;
+    values.push(params.cursor.at, params.cursor.id);
+  }
+  if (params.from) {
+    values.push(params.from.toISOString());
+    extra += ` AND COALESCE(m.started_at, m.created_at) >= $${values.length}`;
+  }
+  if (params.to) {
+    values.push(params.to.toISOString());
+    extra += ` AND COALESCE(m.started_at, m.created_at) < $${values.length}`;
+  }
+  return { extra, values };
+}
 
 function date(value: unknown): Date | null {
   return value ? new Date(String(value)) : null;
@@ -318,20 +338,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
 
     async listMeetings(orgId: Uuid, params: ListMeetingsParams): Promise<MeetingsResult<MeetingsPage>> {
       try {
-        const values: unknown[] = [orgId, params.limit + 1];
-        let extra = "";
-        if (params.cursor) {
-          extra = ` AND (m.created_at, m.id) < ($3, $4)`;
-          values.push(params.cursor.at, params.cursor.id);
-        }
-        if (params.from) {
-          values.push(params.from.toISOString());
-          extra += ` AND COALESCE(m.started_at, m.created_at) >= $${values.length}`;
-        }
-        if (params.to) {
-          values.push(params.to.toISOString());
-          extra += ` AND COALESCE(m.started_at, m.created_at) < $${values.length}`;
-        }
+        const { extra, values } = listWhere(orgId, params);
         const result = await executor.execute<Row>(
           `${MEETING_SELECT}
            WHERE m.org_id = $1 AND p.trashed_at IS NULL${extra}
@@ -347,6 +354,38 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           nextCursor = { at: last.createdAt.toISOString(), id: last.id };
         }
         return { ok: true, value: { items, nextCursor } };
+      } catch {
+        return internal("Failed to list meetings");
+      }
+    },
+
+    async listMeetingRefs(orgId, params): Promise<MeetingsResult<{ items: MeetingRef[]; more: boolean }>> {
+      try {
+        const { extra, values } = listWhere(orgId, params);
+        const result = await executor.execute<Row>(
+          `SELECT m.id, m.page_id, m.created_at FROM kg_meetings m JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id
+           WHERE m.org_id = $1 AND p.trashed_at IS NULL${extra}
+           ORDER BY m.created_at DESC, m.id DESC
+           LIMIT $2`,
+          values,
+        );
+        const items = result.rows.map((row) => ({ id: String(row.id), pageId: String(row.page_id), createdAt: new Date(String(row.created_at)) }));
+        return { ok: true, value: { items: items.slice(0, params.limit), more: items.length > params.limit } };
+      } catch {
+        return internal("Failed to list meetings");
+      }
+    },
+
+    async listMeetingsByIds(orgId, ids): Promise<MeetingsResult<Meeting[]>> {
+      if (ids.length === 0) return { ok: true, value: [] };
+      try {
+        const result = await executor.execute<Row>(
+          `${MEETING_SELECT}
+           WHERE m.org_id = $1 AND m.id IN (SELECT value FROM json_each($2)) AND p.trashed_at IS NULL
+           ORDER BY m.created_at DESC, m.id DESC`,
+          [orgId, JSON.stringify(ids)],
+        );
+        return { ok: true, value: result.rows.map(mapMeeting) };
       } catch {
         return internal("Failed to list meetings");
       }

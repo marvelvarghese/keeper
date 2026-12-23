@@ -38,7 +38,26 @@ test("answers only the pages the caller may open, in the order asked", async () 
   expect(JSON.stringify(full.body)).not.toMatch(/Secret|Under/);
 });
 
-test("refuses strangers, agents, other methods and bad lists", async () => {
+test("answers an agent, a read-only one too, within its member's access and its root; never with content (KG-31)", async () => {
+  const root = await page("Root");
+  const inside = await page("Inside", root);
+  const secret = await page("Secret", root);
+  const outside = await page("Outside");
+  world.database.db
+    .prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) SELECT id, org_id, ?, '2026-12-22' FROM kp_pages WHERE id = ?`)
+    .run(OWNER.subjectId, pageUuid(secret));
+  const pageIds = [outside, secret, inside, root];
+  for (const access of ["read", "write"]) {
+    const connect = async (rootPageId?: string) =>
+      ({ headers: { "x-agent-connection-id": (await world.call("POST", "/agent-connections", { actor: BUILDER, body: { name: "A", access, ...(rootPageId ? { rootPageId } : {}) } })).body.data.connection.id as string } });
+    const [whole, confined] = [await connect(), await connect(root)];
+    expect((await ask({ pageIds }, BUILDER, whole)).body.data).toEqual({ pageIds: [outside, inside, root] });
+    expect((await ask({ pageIds }, BUILDER, confined)).body.data).toEqual({ pageIds: [inside, root] });
+    expect((await ask({ pageIds: [root], content: true }, BUILDER, whole)).status).toBe(404);
+  }
+});
+
+test("refuses strangers, unknown connections, other methods and bad lists", async () => {
   const open = await page("Open");
   expect((await ask({ pageIds: [open] }, OUTSIDER)).status).toBe(404);
   expect((await ask({ pageIds: [open] }, BUILDER, { headers: { "x-agent-connection-id": `agc_${"1".repeat(32)}` } })).status).toBe(404);
