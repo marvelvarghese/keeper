@@ -20,12 +20,18 @@ the code departed from `design.md`.
 | KR-11 sign-in history kept 12 months | Built; not merged | Checks, the merge, and stage: a run on back-dated rows of a throwaway account. Migration `760_identity_sign_in_history` (indexes only), a daily cron on identity-worker, `src/sign-in-history.ts`. Before 2027-12-09 nothing is old enough, so every real run should count 0 |
 | KR-12 every suite runs on every pull request | In review | `.github/workflows/tests.yml`. Before it, CI ran 7 of the 24 suites under `tests/`, and those only when their own files changed; two assertions in `tests/contracts` had gone stale unnoticed |
 | KR-13 sign-in codes | In review | Stage: a normal sign-in, a used-up code refused, an expired code refused. Migration `780_identity_login_attempts` (one column, one index) |
-| KR-16 who creates a workspace, who removes an owner | In review | Stage: a person creates a workspace, an API key gets 403, an admin removes a member. No migration |
+| KR-16 who creates a workspace, who removes an owner | Merged (#240); verified on stage | Verified on stage 2026-12-23: a person creates a workspace, an API key gets 403, an admin removes a member but not an owner, an owner removes an owner, and the last owner stays. No migration |
+| KR-17 diagrams load nothing from other sites | Merged (#242); verified on stage | Verified on stage 2026-12-23, in Chromium at desktop and phone size, light and dark: 20 kinds of diagram and the flowchart builder draw, and the browser sends nothing to another site. **Not checked: Safari, Firefox, and the desktop and phone apps**. No migration |
+| KR-18 an Idempotency-Key belongs to its caller | Merged (#244); verified on stage | Verified on stage 2026-12-23: a repeat gets the first answer, another person with the same key gets their own, signed out is 401. The store's key format is new (v2). No migration |
+| KR-19 search's cursor is sealed | Merged (#245); verified on stage | Verified on stage 2026-12-23: a search with 26 results read to its end in two pages; a changed cursor answers 422. No migration |
+| KR-20 the projects routes agree with teamspaces | Merged (#246); verified on stage | Verified on stage 2026-12-23: the projects list of an owner, a builder and a viewer beside a private, a closed and an open teamspace; a member sees the private one once in it; a teamspace archived by its own route. No migration |
+| KR-21 limits per client address | Merged (#247); verified on stage | Verified on stage 2026-12-23: `/health` answers, with its limit in the headers. The limits themselves are checked by the tests, not on stage. No migration |
 | KR-4 import jobs, Markdown folder | Done (#142) | Verified on stage 2026-12-22: a zip of 20 Markdown files in three folders with front matter, links and an image imported through Settings → Import with its tree (23 items, no problems), page links, backlinks and the image |
 | KR-5 Notion import, Settings → Import | Merged (#149); verified on stage | Stage 2026-12-22: the committed Notion fixture (wiki, sub-page with image, a database of 4 rows) imported with its tree and a table typed select, number, date (with a range), checkbox, multi_select, text. **The prod run of a 50-page export waits on KR-1** (nobody can sign in on prod) |
 | KR-6 export | Merged (#151); verified on stage | Stage 2026-12-22: the page menu's Export of a page with its sub-pages as Markdown answered a zip (200, 3.7 s) and downloaded |
 | KR-7 templates | Merged (#154); verified on stage, **slow** | Stage 2026-12-22: "Use as template" on the imported Team Wiki, then New page → Team Wiki made a copy with its sub-page and its database (4 rows, every value), links pointing at the copies. **The use took 13.9 s for 7 pages (~2 s a page)**: a 200-page template would not finish in one request. Follow-up: run a use as a job (like imports) and show progress, or lower the cap |
-| KR-15 a copy keeps the privacy of the page it was made from | In review | Stage: a copy of a restricted template, and of one in a private teamspace, opens for the person who made it. No migration |
+| KR-15 a copy keeps the privacy of the page it was made from | Merged (#241); verified on stage | Verified on stage 2026-12-23: a copy of a restricted template, with its sub-page, opens for the person who made it, and for others once shared; a copy from a private teamspace is its maker's; an open template makes an open copy. No migration |
+| KR-22 a copy brings along the files that are for the same people | Merged (#250); verified on stage | Verified on stage 2026-12-23: a template's own file and one kept on an open page come along; one kept on a restricted page stays with that page. No migration |
 | KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
 | KR-9 scan, name, public | Not started | The owner: the name (KR-B), approval of identity data, KS-6, and making the repository public |
 
@@ -90,10 +96,11 @@ the code departed from `design.md`.
   when it lands. Marking also goes straight to the server.
 - **KR-7: events.** Besides `template.used`, marking and unmarking append
   `template.marked` and `template.unmarked` (only when something changed).
-- **KR-7: a copy takes its new parent's access.** A template's restrictions
-  and grants are not copied, so someone who can view a restricted template
-  can make a copy that its new parent's audience reads (as Notion does).
-  Use needs view on the template and edit where the copy goes.
+- **KR-7: a copy takes its new parent's access**, and since KR-15 keeps the
+  privacy of the page it was made from: where the copy would go to other
+  people than the template is for, it is restricted to the person who made it.
+  A template's grants are not copied. Use needs view on the template and edit
+  where the copy goes.
 - **KR-7: limits per use.** At most 200 pages, 100 files and 500 MB of
   files (413 `template_too_large`, nothing kept). A 200-page use is not yet
   measured against the Worker's per-request limits on stage; moving the copy

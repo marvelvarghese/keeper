@@ -51,11 +51,10 @@ connection releases its installation. The App
 - **KU-2, who sees Connections.** Listing keys needs an owner or admin, so
   only they are offered keys to share with. Another person with full access
   sees a shared key as "A connection" and can remove it.
-- **KU-2, two fixes in the baseline's routes.** `POST …/api-keys` was answered
-  through the idempotency store, which kept the secret in KV for a day and
-  would replay it to anyone sending the same key, before the caller was
-  checked; it is out of the store. And an admin could create an `owner` key;
-  only an owner can now.
+- **KU-2, two rules in the baseline's routes.** `POST …/api-keys` stays out of
+  the idempotency store, since its answer holds a secret; for every other
+  route an `Idempotency-Key` belongs to its caller (KR-18). And only an owner
+  creates an `owner` key.
 - **KU-2, keys and agents.** A key could create an agent connection, whose
   token kept working after the key was revoked or expired. A key makes no
   connection now, and one made earlier does not resolve. Revoking a key also
