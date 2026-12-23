@@ -36,9 +36,10 @@ export async function postToChat(text: string): Promise<Exclude<MeetNoticeOutcom
     opened = true;
     found = await until(field, 6_000);
   }
+  let wrote = false;
   const leave = <T>(outcome: T): T => {
-    // Closed by the person since, or written in: left as it is.
-    if (opened && field()?.value === "") chat()?.click();
+    // Once we wrote: closed by the person since, or written in, it is left as it is.
+    if (opened && (!wrote || field()?.value === "")) chat()?.click();
     return outcome;
   };
   const box = found;
@@ -47,10 +48,16 @@ export async function postToChat(text: string): Promise<Exclude<MeetNoticeOutcom
   if (box.value !== "") return leave("draft");
   if (box.maxLength > 0 && text.length > box.maxLength) return leave("too_long");
 
+  /** The person did something in the field: whether our text was sent is then not to be told from it. */
+  let touched = false;
+  let writing = false;
+  for (const kind of ["input", "keydown"]) box.addEventListener(kind, () => void (touched ||= !writing));
   const write = (value: string) => {
+    writing = wrote = true;
     // Past whatever the page put on the field itself.
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, value);
     box.dispatchEvent(new Event("input", { bubbles: true }));
+    writing = false;
   };
   write(text);
   // As the field has it. Whatever else is in there from now on is the person's.
@@ -67,15 +74,18 @@ export async function postToChat(text: string): Promise<Exclude<MeetNoticeOutcom
     return null;
   }, 3_000);
   // The chat was closed meanwhile.
-  if (!box.isConnected) return leave("failed");
+  if (!box.isConnected) return leave(touched ? "unsure" : "failed");
+  // Changed, or sent with Enter.
+  if (!box.value.includes(ours)) return leave("unsure");
   if (!send || box.value !== ours) {
     const typed = box.value !== ours;
     takeBack();
     return leave(typed ? "draft" : "failed");
   }
+  touched = false;
   send.click();
   // Meet empties the field when it takes the message; the person may already write the next.
-  if (await until(() => !box.value.includes(ours), 5_000)) return leave("posted");
+  if (await until(() => !box.value.includes(ours), 5_000)) return leave(touched ? "unsure" : "posted");
   takeBack();
   return leave("unsure");
 }

@@ -221,6 +221,31 @@ describe("in the call", () => {
     expect([await postToChat("NOTICE"), next.sent, next.box()!.value]).toEqual(["posted", ["NOTICE"], "And I"]);
   }, 20_000);
 
+  test("when the person sends, changes or clears it, whether it went is not known, and is not said", async () => {
+    const doing = async (over: Parameters<typeof call>[0], after: number, change: (box: HTMLTextAreaElement) => void) => {
+      const it = call({ open: true, ...over });
+      const going = postToChat("NOTICE");
+      setTimeout(() => {
+        const box = it.box()!;
+        change(box);
+        box.dispatchEvent(new (box.ownerDocument.defaultView!.Event)("input", { bubbles: true }));
+      }, after);
+      return [await going, it.sent, it.box()!.value];
+    };
+    // Enter, before Send comes alive.
+    expect(await doing({ ready: 400 }, 50, (box) => (box.value = ""))).toEqual(["unsure", [], ""]);
+    // Send was clicked, and the call does not take it.
+    expect(await doing({ takes: false }, 400, (box) => (box.value = ""))).toEqual(["unsure", [], ""]);
+    expect(await doing({ takes: false }, 400, (box) => (box.value = "NOTIC"))).toEqual(["unsure", [], "NOTIC"]);
+  }, 10_000);
+
+  test("a chat it opened for nothing is closed again", async () => {
+    const draft = call({ value: "I think" });
+    expect([await postToChat("NOTICE"), draft.isOpen()]).toEqual(["draft", false]);
+    const long = call({ max: 3 });
+    expect([await postToChat("NOTICE"), long.isOpen()]).toEqual(["too_long", false]);
+  });
+
   test("when Send never comes alive the text is taken back", async () => {
     const it = call({ ready: 4_000 });
     expect(await postToChat("NOTICE")).toBe("failed");
