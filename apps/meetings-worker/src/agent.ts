@@ -5,8 +5,8 @@
 // the path's organization, owned by the actor; a read-only one may only GET.
 // Root-page confinement is pages-worker's: every page call this worker makes
 // carries the same header, so a meeting whose page lies outside the
-// connection's tree answers 404 there, and so here. The list, which reads no
-// page per meeting, filters with the pages repository's own subtree check.
+// connection's tree answers 404 there, and so here, and is left out of the
+// list (`filterReadable` in pages-client.ts, for agents and members alike).
 //
 // Only mcp-worker sends the header, and only over the service binding: a
 // request on another host, or without `x-internal-caller: mcp-worker`, that
@@ -14,7 +14,6 @@
 
 import { createSqlExecutor } from "@saas/db/d1";
 import { uuidFromPublicId, uuidToHex, type Uuid } from "@saas/db/ids";
-import type { Meeting } from "@saas/db/meetings";
 import { createPagesRepository } from "@saas/db/pages";
 import type { ActorContext } from "./authz.js";
 import type { Env } from "./env.js";
@@ -27,7 +26,7 @@ export const INTERNAL_HOST = "meetings.internal";
 /** The only worker that may send an agent connection. */
 export const AGENT_INTERNAL_CALLER = "mcp-worker";
 
-/** The most meetings one agent list reads (each may cost a subtree check). */
+/** The most meetings one page of an agent's list holds. */
 export const AGENT_LIST_MAX_LIMIT = 50;
 
 /** The connection, as this worker needs it. */
@@ -133,36 +132,4 @@ export async function attachAgent(
 /** The list's limit for an agent: at most {@link AGENT_LIST_MAX_LIMIT}. */
 export function agentListLimit(actor: ActorContext, limit: number): number {
   return actor.agent ? Math.min(limit, AGENT_LIST_MAX_LIMIT) : limit;
-}
-
-/**
- * The meetings a confined agent may see: those whose page is its root or
- * under it (and the root not in the trash), checked with the same recursive
- * statement pages-worker confines with. One check per meeting, at most
- * {@link AGENT_LIST_MAX_LIMIT}. Unconfined actors get the list unchanged.
- * Null when a check could not be made.
- */
-export async function filterToAgentScope(
-  db: D1Database,
-  orgId: Uuid,
-  actor: ActorContext,
-  meetings: Meeting[],
-): Promise<Meeting[] | null> {
-  const root = actor.agent?.rootPageId;
-  if (!root || meetings.length === 0) return meetings;
-  const executor = createSqlExecutor(db);
-  try {
-    const repo = createPagesRepository(executor);
-    const kept: Meeting[] = [];
-    for (const meeting of meetings) {
-      const inTree = await repo.isPageInSubtree(orgId, root, meeting.pageId as Uuid);
-      if (!inTree.ok) return null;
-      if (inTree.value) kept.push(meeting);
-    }
-    return kept;
-  } catch {
-    return null;
-  } finally {
-    await executor.dispose();
-  }
 }
