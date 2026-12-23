@@ -58,7 +58,9 @@ export function Topbar({
         </button>
       </Tooltip>
       <div ref={titleSlotRef} className="flex min-w-0 flex-1 items-center truncate px-1 text-sm">
-        {title}
+        {/* In an element of its own: a screen portals its breadcrumb into this
+            box, and React writes a bare string by replacing all the box holds. */}
+        {title ? <span className="truncate">{title}</span> : null}
       </div>
       <SyncIndicator unsynced={unsynced} {...(onOpenUnsynced ? { onOpenUnsynced } : {})} />
       <div ref={actionsSlotRef} className="flex shrink-0 items-center gap-0.5 empty:hidden">

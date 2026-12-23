@@ -6,8 +6,8 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KW1 — everyone knows | Shipped | KW-1 #200, KW-2 #201 |
-| KW2 — a workspace's rules | KW-3 shipped, KW-4 in review | KW-3 #202, KW-4 #203 |
-| KW3 — less to leak | | |
+| KW2 — a workspace's rules | Shipped | KW-3 #202, KW-4 #203 |
+| KW3 — less to leak | KW-5 in review; KW-6 in review | KW-5 #204 |
 
 ## What was verified on stage
 
@@ -26,6 +26,17 @@ the code departed from `design.md`.
   409 `recording_unconfirmed` under a rule that asks; recording went on once
   confirmed; a new block ended it after 28 seconds; every change was in the
   audit log. Not tried: rules on people from outside with a verified domain.
+- **KW-4** (#203, 2026-12-23), with two throwaway members of one workspace: with
+  notes and questions switched off in Settings, Enhance and a chat question were
+  answered 403 `turned_off_by_workspace` and the page had no Enhance button;
+  switched on, they got as far as the missing model key. With transcripts kept
+  to who recorded, the other member got 403 for one they had read before, the
+  recorder still read it, and it came back when the choice did. A builder could
+  not change any of it; every change was in the audit log. Not tried: that
+  notes, answers, the day and the points before a meeting really stop, and that
+  a question over all meetings is refused, since stage has no
+  `MEETINGS_LLM_API_KEY`; a viewer losing a live transcript; retention's daily
+  deletion.
 
 ## Departures from the design
 
@@ -114,3 +125,34 @@ the code departed from `design.md`.
   recorded the meeting, in the panel, live, through Enhance, Ask and agents.
 - **KW-4: every change to these, to retention and to the notice is in the audit
   log**, also those KV-6 and KW-1 made without an entry.
+- **KW-5: hiding is off until chosen**, by a member for the meetings they make or
+  record, or by an owner or admin for everyone. Transcripts already stored are
+  not changed, nor are notes people write themselves.
+- **KW-5: what is looked for:** cards (Luhn and the issuer's prefix; or 8 digits
+  or more just after the word "card", since a misheard digit fails the check),
+  their security codes, IBANs, US social security numbers, phone numbers, email
+  addresses, and numbers just after "account", "routing", "passport" and the
+  like. An order number of 16 digits stays unless it happens to pass. Now and
+  then an ordinary number goes: ten digits said in pairs from "05" on look like
+  a phone number.
+- **KW-5: a number is found across lines**, with "okay" or "um" between its
+  parts, and by what was said in the 45 seconds before; it may itself take two
+  minutes to say. Live, each line is stored and shown at once, with "…" where it
+  ends in a number of three digits or more, and is put right when something
+  follows, or nothing does for 8 seconds. A piece of a number is hidden from five
+  digits on where the audio is cut (`[number]`), or from three when what was said
+  before tells what it is; up to four can stay, and an unbroken group of six.
+  After 8 quiet seconds such a piece is shown, and hidden again if the rest
+  comes. Between two uploaded chunks only pieces are looked for: "my mobile is"
+  in one does not tell what the next begins with.
+- **KW-5: "…" stays for good** where the recording is stopped by a participant or
+  refused, or the live session restarts, just after a number: it was not known
+  yet whether it was one to hide.
+- **KW-5: names from Google Meet (KV-9) and from an import pass through too**: a
+  caller's name can be their number. Two such callers then share one label.
+- **KW-5: while the setting cannot be read, nothing is stored**; the audio is
+  transcribed again later.
+- **KW-5: the audio itself is not touched.** The transcription provider hears it,
+  and it is deleted as before. A transcript made on the device passes through
+  on the server: until then the device's own screen, and its queue when
+  offline, have it as it was said.

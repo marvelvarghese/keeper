@@ -903,6 +903,206 @@ describe("live providers", () => {
     ]);
   });
 
+  describe("KW-5: numbers hidden", () => {
+    const hide = () => world.call("PATCH", "/meeting-prefs", { body: { hideNumbers: true } });
+    const sentTo = (socket: FakeSocket) => JSON.stringify(socket.messages());
+
+    /** Each text said for six seconds, one after another; "" is silence. */
+    async function talk(meeting: PublicMeeting, socket: FakeSocket, says: string[]): Promise<void> {
+      for (const text of says) {
+        const before = stt.calls.length;
+        await sendAudio(meeting, socket, text === "" ? silence(6_000) : tone(6_000));
+        await settle();
+        if (text !== "") stt.calls[before]!.release(text);
+        await settle();
+      }
+    }
+    const texts = (meeting: PublicMeeting) => liveRows(meeting).map((row) => row.text);
+    const stop = (meeting: PublicMeeting, socket: FakeSocket) => objectOf(meeting).webSocketMessage(socket as unknown as WebSocket, JSON.stringify({ type: "stop" }));
+    async function begin(): Promise<{ meeting: PublicMeeting; socket: FakeSocket }> {
+      await hide();
+      liveUsesGated();
+      const meeting = await createMeeting();
+      return { meeting, socket: (await openLive(meeting)).socket! };
+    }
+
+    it("one said across several windows is in neither the store nor what the app is sent; every line is there at once", async () => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, ["We agreed. It is four two four two,"]);
+      expect(texts(meeting)).toEqual(["We agreed. It is …,"]);
+      await talk(meeting, socket, ["4242 4242", "4242, and it's Jo", "Call 415 555"]);
+      await stop(meeting, socket);
+      expect(texts(meeting)).toEqual(["We agreed. It is [card number]", "", ", and it's Jo", "Call [number]"]);
+      expect(liveRows(meeting).map((row) => row.start_ms)).toEqual([0, 6_000, 12_000, 18_000]);
+      expect(sentTo(socket)).not.toMatch(/\d{4} \d{4}|four two|415/);
+      expect(sentTo(socket)).toContain("[card number]");
+    });
+
+    it("read out in pieces, with okays between and an um at the end, it is found", async () => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, ["It is 4242 4242 uh", "Okay.", "4242 4242", "Thanks."]);
+      expect(texts(meeting)).toEqual(["It is [card number] uh", "Okay.", "", "Thanks."]);
+      expect(sentTo(socket)).not.toMatch(/4242/);
+    });
+
+    // Each plays a minute or more of talk.
+    it.each([
+      [["call me on 415 555", "0123 thanks"], ["call me on [phone number]", "thanks"]],
+      [["it's 4242 4242 4242", "4242 thanks"], ["it's [card number]", "thanks"]],
+      [["my card is", "4242", "4242", "4242", "4242 thanks"], ["my card is", "[card number]", "", "", "thanks"]],
+      // Read out over a minute.
+      [["it's 4242", "Yes.", "Okay.", "4242", "Yes.", "Okay.", "4242", "Yes.", "Okay.", "4242 thanks"], ["it's [card number]", "Yes.", "Okay.", "", "Yes.", "Okay.", "", "Yes.", "Okay.", "thanks"]],
+    ])("long into a talk it is the same: %j", async (says, stored) => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, [...Array.from({ length: 9 }, () => "So we go on about the plan"), ...says]);
+      expect(texts(meeting).slice(9)).toEqual(stored);
+      expect(sentTo(socket)).not.toMatch(/4242|415|0123/);
+    }, 30_000);
+
+    it("a piece hidden after a silence stays hidden, unless the rest makes it a whole", async () => {
+      for (const [rest, stored] of [
+        [["let me find the rest"], ["it's [number]", "let me find the rest"]],
+        [["4242 4242 thanks"], ["it's [card number]", "thanks"]],
+      ] as const) {
+        const { meeting, socket } = await begin();
+        await talk(meeting, socket, ["it's 4242 4242", "", "", ...rest]);
+        expect(texts(meeting).filter(Boolean)).toEqual(stored);
+        expect(sentTo(socket)).not.toMatch(/4242/);
+      }
+    }, 30_000);
+
+    it("digits without an end are in neither", async () => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, [...Array.from({ length: 25 }, () => "4242 4242"), "thanks"]);
+      expect(texts(meeting).join()).not.toMatch(/\d/);
+      expect(sentTo(socket)).not.toMatch(/4242/);
+    }, 30_000);
+
+    it("turned on in the middle of one, what is left of it is hidden", async () => {
+      liveUsesGated();
+      const meeting = await createMeeting();
+      const { socket } = await openLive(meeting);
+      await talk(meeting, socket!, ["it's 4242 4242"]);
+      await hide();
+      rt.time += 31_000;
+      await talk(meeting, socket!, ["4242 4242 thanks"]);
+      expect(texts(meeting)).toEqual(["it's 4242 4242", "[number] thanks"]);
+    });
+
+    it("what was said in the window before tells what a number is", async () => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, ["My mobile number is", "555 0123 thanks", "write to jo dot smith at", "acme dot com please"]);
+      expect(texts(meeting)).toEqual(["My mobile number is", "[phone number] thanks", "write to [email address]", "please"]);
+    });
+
+    it("a number that is none is said as soon as something follows, or nothing does", async () => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, ["We sold it in 2026"]);
+      expect(texts(meeting)).toEqual(["We sold it in …"]);
+      await talk(meeting, socket, ["to Acme", "for the year 2027", "", ""]);
+      expect(texts(meeting).filter(Boolean)).toEqual(["We sold it in 2026", "to Acme", "for the year 2027"]);
+      const last = socket.messages().filter((m) => m.type === "segment").map((m) => (m as { text: string }).text);
+      expect(last).toEqual(["We sold it in …", "to Acme", "We sold it in 2026", "for the year …", "for the year 2027"]);
+    });
+
+    it("a pause leaves nothing waiting: an object that is put to sleep and woken loses no text and no time", async () => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, ["Hello there", "we sold 2026", "and 415"]);
+      for (let n = 0; n < 2; n += 1) {
+        expect(texts(meeting).at(-1)).toBe("and …");
+        rt.time += 6_000;
+        rt.fire();
+        await settle();
+      }
+      expect(texts(meeting)).toEqual(["Hello there", "we sold 2026", "and 415"]);
+      const woken = new MeetingSession(stateOf(meeting) as unknown as DurableObjectState, world.env);
+      sessions.objects.set(uuidOf(meeting.id), woken);
+      await talk(meeting, socket, ["after the pause"]);
+      expect(liveRows(meeting).at(-1)).toMatchObject({ start_ms: 18_000, text: "after the pause" });
+    });
+
+    it("a meeting that begins with a number is written down once, not by the batch pass too", async () => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, ["Testing, one two, one two", "", "", "", ""]);
+      const put = await world.call("PUT", `/meetings/${meeting.id}/audio/0`, { bytes: "Testing, one two, one two", headers: { "content-type": "audio/webm", "x-audio-duration-ms": "30000" } });
+      expect(put.status).toBe(201);
+      await world.settle();
+      await talk(meeting, socket, ["Shall we begin?"]);
+      await stop(meeting, socket);
+      expect(liveRows(meeting).filter((row) => row.text.startsWith("Testing")).map((row) => row.source)).toEqual(["live"]);
+    });
+
+    it("turned on while it records, and then not to be read: nothing more is stored", async () => {
+      liveUsesGated();
+      const meeting = await createMeeting();
+      const { socket } = await openLive(meeting);
+      await talk(meeting, socket!, ["Hello"]);
+      await hide();
+      rt.time += 40_000;
+      world.database.intercept = (query) => {
+        if (query.includes("hide_numbers")) throw new Error("d1 down");
+      };
+      await talk(meeting, socket!, ["4242 4242 4242 4242"]);
+      expect(texts(meeting)).toEqual(["Hello"]);
+      expect(sentTo(socket!)).not.toMatch(/4242/);
+      world.database.intercept = null;
+    });
+
+    it("a stream's unfinished text shows no part of one", async () => {
+      await hide();
+      const meeting = await createMeeting();
+      let options: Parameters<NonNullable<Transcriber["stream"]>>[0] | null = null;
+      world.env.MEETINGS_LIVE_PROVIDER = "workers-ai-stream";
+      world.env.TRANSCRIBER = {
+        transcribe: () => Promise.resolve({ segments: [] }),
+        stream: (opts) => {
+          options = opts;
+          return Promise.resolve({ send: () => undefined, finish: () => Promise.resolve() });
+        },
+      };
+      const writer = (await openLive(meeting)).socket!;
+      await sendAudio(meeting, writer, tone(5_000));
+      options!.onSegment({ startMs: 0, endMs: 1_000, text: "it's 4242 42", final: false });
+      options!.onSegment({ startMs: 0, endMs: 2_000, text: "it's 4242 4242", final: true });
+      await settle();
+      options!.onSegment({ startMs: 2_000, endMs: 3_000, text: "4242 4242 yes thanks", final: false });
+      options!.onSegment({ startMs: 2_000, endMs: 4_000, text: "4242 4242 yes thanks", final: true });
+      await settle();
+      options!.onSegment({ startMs: 4_000, endMs: 5_000, text: "my mobile number is", final: true });
+      options!.onSegment({ startMs: 5_000, endMs: 6_000, text: "555 0123 thanks", final: false });
+      await settle();
+      expect(writer.messages().filter((m) => m.type === "interim").map((m) => (m as { text: string }).text)).toEqual(["it's …", "yes thanks", "[phone number] thanks"]);
+      expect(liveRows(meeting).map((r) => r.text)).toEqual(["it's [card number]", "yes thanks", "my mobile number is"]);
+    });
+
+    it("while it cannot be read whether to, nothing is stored or shown: the chunks are transcribed instead", async () => {
+      liveUsesGated();
+      stt.auto = true;
+      const meeting = await createMeeting();
+      world.database.intercept = (query) => {
+        if (query.includes("hide_numbers")) throw new Error("d1 down");
+      };
+      const { socket } = await openLive(meeting);
+      await sendAudio(meeting, socket!, tone(6_000));
+      await settle();
+      expect(liveRows(meeting)).toEqual([]);
+      expect(socket!.messages().filter((m) => m.type === "segment")).toEqual([]);
+      world.database.intercept = null;
+      await sendAudio(meeting, socket!, tone(6_000));
+      await settle();
+      expect(liveRows(meeting)).toHaveLength(1);
+    });
+
+    it("an unfinished number stays unsaid when someone in the meeting stops it", async () => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, ["The code is 4242"]);
+      const { token } = (await world.call("POST", `/meetings/${meeting.id}/participant-link`)).body.data as { token: string };
+      await route(new Request(`https://meetings.internal/v1/public/recordings/${token}/stop`, { method: "POST", headers: { "x-internal-caller": "api-edge" } }), world.env, { waitUntil: () => undefined });
+      await settle();
+      expect(texts(meeting)).toEqual(["The code is …"]);
+    });
+  });
+
   it("KG-7: a stream that dies mid-turn hands its unfinalised audio to the windows, with the reason", async () => {
     const meeting = await createMeeting();
     let options: Parameters<NonNullable<Transcriber["stream"]>>[0] | null = null;
