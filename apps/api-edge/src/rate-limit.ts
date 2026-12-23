@@ -313,9 +313,8 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 60, windowSec: 60 },
     org: { limit: 600, windowSec: 60 },
   },
-  // `GET /health` (KR-21): monitors ask every few seconds, and each answer asks
-  // the database. Per client IP, as is the provider's webhook, which sends a
-  // burst when it retries and tries again after a 429.
+  // `GET /health` (KR-21): monitors ask every few seconds. Per client IP, as is
+  // the provider's webhook, which sends a burst when it retries.
   health: {
     identity: { limit: 120, windowSec: 60 },
     org: { limit: 1200, windowSec: 60 },
