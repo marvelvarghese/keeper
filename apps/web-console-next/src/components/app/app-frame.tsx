@@ -20,6 +20,7 @@ import { SIDEBAR_ATTRIBUTE, type SidebarState } from "@/lib/sidebar-state";
 import { useDropExpiredSession, useProfile, useWorkspaces } from "@/lib/use-account";
 import { useRequireAuth } from "@/lib/use-require-auth";
 import { FrameProvider, type Frame } from "./frame-context";
+import { LaunchAction } from "./launch-action";
 import { SearchDialog } from "./search-dialog";
 import { Sidebar, SidebarSkeleton } from "./sidebar";
 import { SidebarPages } from "@/components/pages/sidebar-pages";
@@ -219,6 +220,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             </SheetContent>
           </Sheet>
           <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
+          <LaunchAction />
           <SettingsDialog
             section={section}
             focusInvite={focusInvite}

@@ -123,6 +123,14 @@ then the later parity epics.
   workspace), online or offline, shown optimistically and rolled back with
   one toast on a refusal; pages are created with client ids and seeded on
   the device with the deterministic seed.
+  Installable (KN-5): the manifest (`src/lib/web-manifest.ts`, served per
+  request by `/manifest.webmanifest` with the configured product name) has
+  PNG icons 192, 512 and maskable 512 plus an apple-touch-icon, drawn from
+  the mark by `scripts/icons.mjs` and committed in `public/icons/`;
+  `start_url` `/?source=pwa`, shortcuts `/?action=new-page|search`. The
+  workspace menu shows "Install app" only where the browser can install
+  (`src/lib/install.ts`), and a deploy's waiting worker raises "A new version
+  of <product> is ready" with Reload (`src/lib/sw-update.ts`).
   The app reads its workspace slug and page id from the pathname, not
   `useParams()` (see §7).
   The UI language is [`docs/keeper/ui-brief.md`](ui-brief.md).
@@ -257,8 +265,20 @@ One task, one branch, one pull request. Everything below is done with `git`,
   It never intercepts another origin (the edge API), `Authorization`
   requests, non-GETs or RSC fetches; offline data comes from IndexedDB only.
   `_headers` serves `sw.js` and `sw-manifest.js` with `no-cache`. A new
-  worker waits for the next load; KN-5 posts `SKIP_WAITING`. The in-app
-  Browser pane refuses to register service workers; test in Chrome.
+  worker waits; the update toast's Reload (KN-5) posts `SKIP_WAITING` and
+  reloads once on `controllerchange`, only for a switch this tab asked for
+  (another tab's switch never reloads this one). The in-app Browser pane
+  refuses to register service workers; test in Chrome.
+- **The PWA's icons are committed, not built (KN-5).** `public/icons/*.png`
+  come from `pnpm -F @saas/web-console-next icons` (sharp, a devDependency
+  used by that script only); change the mark, run it, commit the PNGs. The
+  worker precaches them and `/` (the installed app's start_url). Setting
+  `icons` in the layout's metadata drops Next's file-convention favicon
+  link, so `/icon.svg` is listed there by hand; Next 15 renders
+  `appleWebApp.capable` as `mobile-web-app-capable` only, so
+  `apple-mobile-web-app-capable` is added through `other`. Keep
+  `applicationName`: the deploy smoke greps `/` for
+  `name="application-name" content="Memorize"`.
 - **Cached HTML for another URL (KN-2, risk KN-B).** A cached App Router
   document served for another address hydrates without errors and keeps the
   URL, but `useParams()` and server-passed props carry the cached address's

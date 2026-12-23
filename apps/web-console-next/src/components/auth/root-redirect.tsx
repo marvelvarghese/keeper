@@ -6,6 +6,7 @@ import { useSession, readStoredToken } from "@/lib/session";
 import { readLastWorkspaceSlug } from "@/lib/local-state";
 import { resolveLanding } from "@/lib/resolve-landing";
 import { workspaceHomePath } from "@/lib/routes";
+import { parseLaunchAction, withLaunchAction } from "@/lib/launch-action";
 
 /**
  * `/`. Signed out stays on the landing page beside it. Signed in goes to the workspace this
@@ -31,14 +32,17 @@ export function RootRedirect() {
       document.documentElement.removeAttribute("data-mz-session");
       return;
     }
+    // KN-5: the installed app's shortcuts (`/?action=new-page`, `/?action=search`)
+    // are done in the workspace this opens.
+    const action = parseLaunchAction(window.location.search);
     const remembered = readLastWorkspaceSlug();
     if (remembered) {
-      router.replace(workspaceHomePath(remembered));
+      router.replace(withLaunchAction(workspaceHomePath(remembered), action));
       return;
     }
     let cancelled = false;
     void resolveLanding(client).then((path) => {
-      if (!cancelled) router.replace(path);
+      if (!cancelled) router.replace(withLaunchAction(path, action));
     });
     return () => {
       cancelled = true;

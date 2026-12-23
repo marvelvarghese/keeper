@@ -4,6 +4,7 @@ import { Providers } from "./providers";
 import { headers } from "next/headers";
 import { appName, rememberRequestHost, resolveAppConfig, type AppConfig } from "@/lib/app-config";
 import { sidebarBootScript } from "@/lib/sidebar-state";
+import { APPLE_TOUCH_ICON, THEME_COLOR_DARK, THEME_COLOR_LIGHT } from "@/lib/web-manifest";
 
 // The product's identity for this request, from the Worker's `vars` (OpenNext
 // copies them into process.env per request), falling back to the compiled-in
@@ -28,7 +29,18 @@ export async function generateMetadata(): Promise<Metadata> {
     applicationName: name,
     description: config.productDescription,
     manifest: "/manifest.webmanifest",
+    // KN-5, iOS's Add to Home Screen: apple-mobile-web-app-capable (the app
+    // opens without Safari's bars), the title is the name under the icon, and
+    // the touch icon is full bleed (iOS
+    // rounds it). Next 15 renders `capable` as mobile-web-app-capable only,
+    // so the apple- name is added by hand. Setting `icons` replaces the
+    // file-convention favicon link, so src/app/icon.svg is named here too.
     appleWebApp: { capable: true, title: name, statusBarStyle: "default" },
+    icons: {
+      icon: [{ url: "/icon.svg", type: "image/svg+xml", sizes: "any" }],
+      apple: [{ url: APPLE_TOUCH_ICON, sizes: "180x180", type: "image/png" }],
+    },
+    other: { "apple-mobile-web-app-capable": "yes" },
   };
 }
 
@@ -39,8 +51,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#191919" },
+    { media: "(prefers-color-scheme: light)", color: THEME_COLOR_LIGHT },
+    { media: "(prefers-color-scheme: dark)", color: THEME_COLOR_DARK },
   ],
 };
 

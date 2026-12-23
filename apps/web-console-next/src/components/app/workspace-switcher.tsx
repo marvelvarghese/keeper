@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronsUpDown, LogOut, Plus, Settings } from "lucide-react";
+import { Check, ChevronsUpDown, Download, LogOut, Plus, Settings } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,7 +15,9 @@ import { cn } from "@/lib/cn";
 import { CREATE_WORKSPACE_PATH, workspaceHomePath } from "@/lib/routes";
 import { useSignOut } from "@/lib/use-account";
 import { workspaceInitial } from "@/lib/workspace";
+import { showsInstallRow } from "@/lib/install";
 import { useFrame } from "./frame-context";
+import { IosInstallSheet, promptInstall, useInstallState } from "./install-app";
 
 /** The workspace's letter in a rounded square. */
 export function WorkspaceSquare({ name, className }: { name: string; className?: string }) {
@@ -34,12 +36,15 @@ export function WorkspaceSquare({ name, className }: { name: string; className?:
 
 /**
  * The top of the sidebar: the current workspace, and a menu of the others
- * with "Create workspace", "Settings" and "Log out".
+ * with "Create workspace", "Settings", "Install app" (only where this browser
+ * can install it, KN-5) and "Log out".
  */
 export function WorkspaceSwitcher({ onNavigate }: { onNavigate: (() => void) | undefined }) {
   const router = useRouter();
   const { workspace, workspaces, user, openSettings } = useFrame();
   const signOut = useSignOut();
+  const install = useInstallState();
+  const [iosSheet, setIosSheet] = React.useState(false);
 
   const go = (path: string) => {
     onNavigate?.();
@@ -47,6 +52,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate: (() => void) | u
   };
 
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger
         className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left transition-colors hover:bg-hover active:bg-selected data-[state=open]:bg-hover"
@@ -84,6 +90,17 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate: (() => void) | u
           <Settings aria-hidden />
           Settings
         </DropdownMenuItem>
+        {showsInstallRow(install) ? (
+          <DropdownMenuItem
+            onSelect={() => {
+              if (install === "prompt") promptInstall();
+              else setIosSheet(true);
+            }}
+          >
+            <Download aria-hidden />
+            Install app
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void signOut()}>
           <LogOut aria-hidden />
@@ -91,5 +108,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate: (() => void) | u
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    <IosInstallSheet open={iosSheet} onOpenChange={setIosSheet} />
+    </>
   );
 }
