@@ -355,6 +355,14 @@ describe("the answer as it is kept", () => {
     expect(textOf("[1](https://evil.example)")).toBe("[1]");
   });
 
+  it("leaves nothing of how it tells its own citations, however deep made-up ones are", () => {
+    for (const depth of [3, 11, 12, 30]) {
+      const text = textOf(`Agreed [1]. ${"[9".repeat(depth)}${"]".repeat(depth)}`);
+      expect(text).toMatch(/^Agreed \[?1\]?\. 9*$/);
+      expect(text).not.toContain("@");
+    }
+  });
+
   it("leaves code as it is", () => {
     expect(textOf("`b[0](c)` and `a[3]`, says [3]")).toBe("`b[0](c)` and `a[3]`, says [1]");
   });

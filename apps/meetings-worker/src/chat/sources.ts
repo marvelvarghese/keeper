@@ -60,7 +60,8 @@ export function finishParts(parts: readonly ChatPart[], sources: readonly Source
   // Ours are told from what the model wrote, until the end, by a moment nobody can write ahead.
   const ours = `@${100_000_000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 900_000_000)}]`;
   const cite = (words: string): string => words.replace(CHAT_CITATION_RE, (_all, refs: string) => refs.split(",").map(number).join("").replaceAll("]", ours));
-  const text = (part: ChatTextPart): ChatTextPart => ({ type: "text", text: withoutLinks(part.text, cite).replaceAll(ours, "]") });
+  // Text past all limits loses its brackets, ours too: then only the number is left of a citation.
+  const text = (part: ChatTextPart): ChatTextPart => ({ type: "text", text: withoutLinks(part.text, cite).replaceAll(ours, "]").replaceAll(ours.slice(0, -1), "") });
   return [...parts.map((part) => (part.type === "text" ? text(part) : part)), ...cited];
 }
 

@@ -160,6 +160,7 @@ test.each([
   `${WORDS}\n- 2. \`\`\`![p](/\\evil.example/a)`,
   `    ${WORDS}\n\n10.     [click](/\\evil.example/a)`,
   `    ${WORDS}\n\n2. ~~~![p](/\\evil.example/a)`,
+  `    ${WORDS}\n\n2.     <1?bcc=x@evil.example>`,
   // Past what is read whole.
   `${WORDS.repeat(5)}\n- 2.     [click](/\\evil.example/a) <img src=x> https&colon;//evil.example`,
 ])("pieces are clean together too (%#)", (text) => {
@@ -173,6 +174,8 @@ test("long lists, numbered ones too, and long code keep what they are", () => {
     expect(text.length).toBeGreaterThan(9_000);
     expect(withoutLinks(text)).toBe(text);
   }
+  const alone = `\`\`\`\n${"const a = 2;\n".repeat(800)}\`\`\`\n`;
+  expect(withoutLinks(alone)).toBe(alone);
   expect(withoutLinks(code.replace("- x", "https://evil.example/a"))).toBe(code.replace("- x", "(link left out)"));
 });
 

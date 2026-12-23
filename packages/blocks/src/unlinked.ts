@@ -288,7 +288,7 @@ function flat(piece: string, change: Change): string {
 
 /** One piece with its Markdown kept, or null when it is past what is parsed. */
 function clean(piece: string, change: Change): string | null {
-  if (piece.length > PIECE_MAX && isFence(piece)) return withoutAddresses(piece);
+  if (piece.length > PIECE_MAX && isFence(trimmed(piece))) return withoutAddresses(piece);
   try {
     let source = piece;
     for (let pass = 0; pass < PASSES; pass++) {
@@ -318,7 +318,7 @@ function clean(piece: string, change: Change): string | null {
 
 // What every link, image, definition and tag is made of, exactly as it has to
 // stand in the text, and an entity, which could spell one.
-const MADE_OF_RE = /\](?=[(:])|<(?=[a-z/!?])|&(?=[#a-z])/gi;
+const MADE_OF_RE = /\](?=[(:])|<(?=[^\s<>]*@|[a-z/!?])|&(?=[#a-z])/gi;
 const SPELLED_RE = /(?:(?:https?|ftp)\\?:\\?\/\\?\/|www\\?\.|(?:mailto|xmpp)\\?:)\S*/gi;
 
 /**

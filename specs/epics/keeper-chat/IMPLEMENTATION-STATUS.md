@@ -79,6 +79,12 @@ they are taken apart with a space, so `b[0](c)` in such an answer reads
 before wrong 425 times in 146,000 texts, and this one never. Of some 57,000
 patterns the slowest took under 3 seconds. Footnotes define nothing.
 
+**Its sixth round** tried to break that and found no web link, image, definition
+or tag in over a million random texts. It found two small things, both fixed: an
+e-mail link with a recipient hidden in it, and our own mark for a citation left
+in a text with made-up ones nested twelve deep. In a long text a number may stay
+where its context turned code into words; the app shows none without a source.
+
 **For KH-3 (a gate):** the text of an answer still being written has not been
 through `withoutLinks`. The screen must not load or link anything in it.
 
