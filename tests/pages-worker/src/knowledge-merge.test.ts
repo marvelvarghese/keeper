@@ -701,7 +701,7 @@ test("an icon and a cover come along where there is none", async () => {
 });
 const put = (page: string, id: string, text: string) => ok("PATCH", `/pages/${page}/blocks/${id}`, { block: para(text) });
 const find = async (page: string, text: string) => (await blocksOf(page)).find((b) => JSON.stringify(b).includes(text))?.id as string;
-test("someone types in one line all along: refused three times, then merged, it is there once", async () => {
+test("someone types in one line all along: each request leaves one wording, and the last is there", async () => {
   const [keep, other] = await T2();
   await write(other, "Stays");
   await write(other, "Typing0x");
@@ -711,9 +711,9 @@ test("someone types in one line all along: refused three times, then merged, it 
   for (let i = 0; i < 3; i++) expect(await G(keep, other)).toEqual([409, "cannot_merge"]);
   during({});
   expect(await G(keep, other)).toEqual([200, undefined]);
-  expect([await count(keep, /Stays/g), await count(keep, /Typing/g), await count(keep, new RegExp(`Typing${n}x`, "g"))]).toEqual([1, 1, 1]);
+  expect([await count(keep, /Stays/g), await count(keep, /Typing/g), await count(keep, new RegExp(`Typing${n}x`, "g"))]).toEqual([1, 4, 1]);
 });
-test("a line removed meanwhile is not left behind; a copy someone changed is", async () => {
+test("nothing is taken off the page, and a copy someone changed stands beside the new wording", async () => {
   const [keep, other] = await T2();
   await write(other, "Removed");
   await write(other, "Reworded");
@@ -726,7 +726,7 @@ test("a line removed meanwhile is not left behind; a copy someone changed is", a
     },
   });
   expect(await G(keep, other)).toEqual([200, undefined]);
-  expect([await count(keep, /Removed/g), await count(keep, /Reworded there/g), await count(keep, /Reworded here/g)]).toEqual([0, 1, 1]);
+  expect([await count(keep, /Removed/g), await count(keep, /Reworded there/g), await count(keep, /Reworded here/g)]).toEqual([1, 1, 1]);
 });
 test("words the live room still holds when the other is in the trash bring it back", async () => {
   const [keep, other] = await T2();
@@ -773,6 +773,15 @@ test("stopped with the other in the trash and not all of it copied: asking again
   expect(trashed(other)).toBe(false);
   expect(await G(keep, other, { [C().role!]: "theirs" })).toEqual([200, undefined]);
   expect([(await kept(keep)).values[C().role!], trashed(other)]).toEqual(["CEO", true]);
+  // The dialog's own question brings it back as well, and says so while it is under way.
+  await ok("POST", `/pages/${other}/restore`);
+  await ok("DELETE", `/pages/${other}`);
+  db().prepare(`INSERT INTO kp_row_merges (org_id, from_row, into_row, merged_at, going) SELECT org_id, id, ?, '2099-01-01T00:00:00.000Z', 1 FROM kp_pages WHERE id = ?`).run(pageUuid(keep), pageUuid(other));
+  expect(await refused("GET", `/pages/${keep}/merge/${other}`)).toEqual([409, "cannot_merge"]);
+  db().prepare(`UPDATE kp_row_merges SET merged_at = ''`).run();
+  expect((await refused("GET", `/pages/${keep}/merge/${other}`))[0]).toBe(200);
+  expect(trashed(other)).toBe(false);
+  expect(await G(keep, other)).toEqual([200, undefined]);
   // Done, it is not brought back by asking once more.
   expect((await G(keep, other))[0]).toBe(404);
   expect(trashed(other)).toBe(true);
@@ -788,4 +797,50 @@ test("a copied comment changed after an undo stands", async () => {
   await ok("DELETE", `/pages/${other}/comments/${comment}`);
   await ok("POST", `/pages/${keep}/merge/${other}`, {});
   expect([on().body, on().d]).toEqual(["Changed here", null]);
+});
+const refuse = async (keep: string, other: string) => {
+  let n = 0;
+  during({ 0: () => ok("PATCH", `/pages/${other}/values`, { [C().role!]: `R${(n += 1)}` }) });
+  expect(await G(keep, other)).toEqual([409, "cannot_merge"]);
+  delete (world.env as { SYNC_WORKER?: Fetcher }).SYNC_WORKER;
+};
+const role = async (keep: string) => ({ [C().role!]: (await kept(keep)).values[C().role!] ? "theirs" : "mine" });
+test("tidied up after a refused merge: a line taken off or shortened on the other stays on the page", async () => {
+  const [keep, other] = await T2();
+  await write(other, "Alpha");
+  await write(other, "Long precious text");
+  await refuse(keep, other);
+  expect([await count(keep, /Alpha/g), await count(keep, /Long precious/g)]).toEqual([1, 1]);
+  await ok("DELETE", `/pages/${other}/blocks/${await find(other, "Alpha")}`);
+  await put(other, await find(other, "Long precious"), "Short");
+  expect(await G(keep, other, await role(keep))).toEqual([200, undefined]);
+  expect([await count(keep, /Alpha/g), await count(keep, /Long precious/g), await count(keep, /Short/g)]).toEqual([1, 1, 1]);
+});
+test("a line in columns changed after a refused merge, or during one, does not stop it", async () => {
+  const column = (t: string) => ({ type: "column", props: { width: 1 }, children: [para(t)] });
+  for (const meanwhile of [false, true]) {
+    const [keep, other] = await T2();
+    await ok("POST", `/pages/${other}/blocks`, { blocks: [{ type: "columnList", children: [column("Left"), column("Right")] }] });
+    const id = (await blocksOf(other)).flatMap((b) => b.children ?? []).flatMap((c: any) => c.children).find((b: any) => JSON.stringify(b).includes("Left")).id;
+    const set = () => db().prepare(`SELECT 1`).get() && write(other, "After");
+    if (meanwhile) during({ [COPIED]: async () => (await world.call("PATCH", `/pages/${other}/blocks/${id}`, { actor: BUILDER, body: { block: para("Left two") } }), await set()) });
+    else {
+      await refuse(keep, other);
+      await world.call("PATCH", `/pages/${other}/blocks/${id}`, { actor: BUILDER, body: { block: para("Left two") } });
+      await set();
+    }
+    expect(await G(keep, other, await role(keep))).toEqual([200, undefined]);
+    expect([await count(keep, /Right/g), await count(keep, /After/g)].every((x) => x >= 1)).toBe(true);
+  }
+});
+test("the page is written on just before the copy would be changed: the new wording is added", async () => {
+  const [keep, other] = await T2();
+  await write(other, "Alpha");
+  const id = await find(other, "Alpha");
+  during({ [COPIED]: async () => (await put(other, id, "Alpha two"), F("f77", other)) });
+  // Files are copied after the page was read and before its lines are changed.
+  db().exec(`CREATE TRIGGER wrote AFTER INSERT ON kp_files WHEN NEW.page_id = '${pageUuid(keep)}' BEGIN UPDATE kp_page_docs SET seq = seq + 1 WHERE page_id = NEW.page_id; END`);
+  expect(await G(keep, other)).toEqual([200, undefined]);
+  db().exec("DROP TRIGGER wrote");
+  expect([await count(keep, /Alpha/g), await count(keep, /Alpha two/g)]).toEqual([2, 1]);
 });

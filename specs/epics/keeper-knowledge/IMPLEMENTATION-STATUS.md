@@ -76,7 +76,10 @@ the code departed from `design.md`.
   copied is held against what is there before and after the other goes to the
   trash. If it changed, the other comes back and it goes round again, up to four
   times, then says to try later. A line changed in between is changed in its copy
-  too, unless someone changed the copy: then both are there. A value of either
+  too when this same request made the copy and nobody touched it; else the new
+  wording is added. Merging never takes anything off the page that stays, so
+  after a refused merge a line may be there in two wordings, or although it was
+  taken off the other. Merging the other way round after a refusal doubles notes. A value of either
   row that changed since the dialog showed it is asked about again.
 - A merge that stopped with the other in the trash, not all of it copied, brings
   it back when it is asked for again.
@@ -96,8 +99,9 @@ the code departed from `design.md`.
   one at once, and other people's reminders. Checking those fixes, the same
   reviewer found five more medium: a line being typed was doubled, the last
   words in the live room, a page made inside the row meanwhile, a value changed
-  while the dialog was open, and a stop with the row in the trash. All are fixed
-  and tested.
+  while the dialog was open, and a stop with the row in the trash. One of those
+  fixes could take a line off the page that stays (high); it was found in the
+  next check and is gone, with four medium ones. All are fixed and tested.
   Left, all low: a
   member who can edit in a teamspace is told that its People is closed to them
   (on purpose); links to rows in the trash, above; a link refused late leaves the

@@ -269,8 +269,8 @@ export async function copyFiles(executor: SqlExecutor, orgId: string, pageId: st
   return made.map((f) => f.as);
 }
 
-/** Which copy each block of a row's notes has on the row it goes to: its id there, a hash of what was copied, and whether the merge made it. */
-export type CopiedNotes = Record<string, [as: string, hash: string, ours: boolean]>;
+/** Which copy each block of a row's notes has on the row it goes to: its id there, and a hash of what was copied. */
+export type CopiedNotes = Record<string, [as: string, hash: string]>;
 
 /** Says that a merge is under way, or null when one of the two is in another. `copied` is what an earlier try left, if any. */
 export async function beginMerge(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string, at: Date, since: Date): Promise<{ copied: CopiedNotes | null } | null> {
@@ -294,14 +294,14 @@ export async function setGoing(executor: SqlExecutor, orgId: string, fromRow: st
   await executor.execute(`UPDATE kp_row_merges SET going = $3 WHERE org_id = $1 AND from_row = $2`, [orgId, fromRow, going ? 1 : 0]);
 }
 
-/** Whether a merge into `intoRow` stopped with the row in the trash, before it was known that all of it was copied. */
-export async function leftGoing(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string, since: Date): Promise<boolean> {
+/** Whether the row is in the trash by a merge into `intoRow` that does not know yet that all of it was copied, and whether that one is still at it. */
+export async function leftGoing(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string, since: Date): Promise<"under way" | "stopped" | null> {
   const { rows } = await executor.execute<Row>(
-    `SELECT 1 AS hit FROM kp_row_merges m JOIN kp_pages p ON p.id = m.from_row AND p.org_id = m.org_id AND p.trashed_root = p.id
-      WHERE m.org_id = $1 AND m.from_row = $2 AND m.into_row = $3 AND m.going = 1 AND m.merged_at <= $4`,
+    `SELECT m.merged_at > $4 AS busy FROM kp_row_merges m JOIN kp_pages p ON p.id = m.from_row AND p.org_id = m.org_id AND p.trashed_root = p.id
+      WHERE m.org_id = $1 AND m.from_row = $2 AND m.into_row = $3 AND m.going = 1`,
     [orgId, fromRow, intoRow, since.toISOString()],
   );
-  return rows.length > 0;
+  return rows.length === 0 ? null : Number(rows[0]!.busy) === 1 ? "under way" : "stopped";
 }
 
 /** The merge is not under way any more, whether it was done or stopped. */
@@ -371,8 +371,8 @@ export async function copyReminders(executor: SqlExecutor, orgId: string, pageId
 export function moveToRowStatements(orgId: string, fromRow: string, intoRow: string, comments: readonly CopiedComment[], keyIds: readonly string[], again: boolean): SqlStatement[] {
   const params = [orgId, fromRow, intoRow];
   // A copy from an earlier merge may have been changed since, and then stands.
-  // One made a moment ago, by this same merge, follows the comment it is of.
-  const state = again ? "1" : "kp_comments.deleted_at IS NOT NULL";
+  // One made a moment ago, by this same merge, follows the comment it is of, unless someone changed it.
+  const state = again ? "COALESCE(kp_comments.edited_at, '') <= COALESCE(excluded.edited_at, '')" : "kp_comments.deleted_at IS NOT NULL";
   const theirs = `(kp_comments.deleted_at IS NOT NULL OR COALESCE(excluded.edited_at, '') > COALESCE(kp_comments.edited_at, ''))`;
   return [
     {

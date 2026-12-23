@@ -1113,6 +1113,8 @@ export async function replaceBlock(
     blockId: string;
     block: PageBlockInput;
     actor: MergeActor;
+    /** Only while the page is as it was at this seq; else `conflict`. */
+    atSeq?: number;
   },
   options: MergeOptions = {},
 ): Promise<MergeResult<{ seq: number }>> {
@@ -1155,6 +1157,7 @@ export async function replaceBlock(
     if (!loaded.ok) return loaded;
     if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
     if (loaded.value.seq === 0) return { ok: false, error: "block_not_found" };
+    if (input.atSeq !== undefined && loaded.value.seq !== input.atSeq) return { ok: false, error: "conflict" };
 
     const doc = new Y.Doc();
     Y.applyUpdate(doc, loaded.value.state);

@@ -25,7 +25,7 @@ import { accessTo, atLeast, filterReadable, resolveAccess } from "../access.js";
 import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.js";
 import { stableUuid } from "../automations/run.js";
 import { recomputeAfter } from "../databases/compute.js";
-import { appendBlocks, deleteBlock, replaceBlock } from "../doc/merge.js";
+import { appendBlocks, replaceBlock } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { filePublicId, orgPublicId, pagePublicId, parsePagePublicId, propertyPublicId } from "../ids.js";
 import { readUsers } from "../inbox-email.js";
@@ -55,6 +55,8 @@ const VALUES_AT_ONCE = 12_000;
 /** What is left when a link was refused: the other is still there, with all it had. */
 const LINKS_LEFT = "Some links could not be moved, so the other one was kept.";
 
+const UNDER_WAY = "One of these is being merged already. Try again in a minute.";
+
 interface Merging {
   bindings: PageRouteEnv;
   repo: PagesRepository;
@@ -72,7 +74,9 @@ async function merging(ctx: RouteContext, keepId: Uuid, otherPublic: string, run
   const [a, b, mayDelete] = await Promise.all([accessTo(bindings, actor, orgId, keepId, requestId), accessTo(bindings, actor, orgId, otherId, requestId), isAllowed(bindings, actor, orgId, "page.delete", requestId, otherId)]);
   if (!atLeast(a, "edit") || !atLeast(b, "edit") || !mayDelete) return denied(requestId);
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
-    if (ctx.request.method === "POST" && (await fills.leftGoing(executor, orgId, otherId, keepId, new Date(Date.now() - UNDER_WAY_MS)))) await bringBack(ctx, repo, executor, otherId);
+    const left = await fills.leftGoing(executor, orgId, otherId, keepId, new Date(Date.now() - UNDER_WAY_MS));
+    if (left === "under way") return errorResponse(SHARE_ERROR_CODES.CANNOT_MERGE, UNDER_WAY, 409, requestId);
+    if (left === "stopped") await bringBack(ctx, repo, executor, otherId);
     const [keep, other] = await Promise.all([knownRow(executor, repo, orgId, keepId), knownRow(executor, repo, orgId, otherId)]);
     if (!keep || !other || keep.databaseId !== other.databaseId) return denied(requestId);
     const m: Merging = { bindings, repo, executor, keep, other };
@@ -198,13 +202,10 @@ const withoutIds = (b: PageBlockInput): unknown => ({ type: b.type, props: b.pro
 interface Copying {
   /** To add at the end of the page, as new blocks. */
   missing: PageBlockInput[];
-  /** Copies whose original was changed since, while nobody changed the copy: to be as the original is now. */
-  changed: PageBlockInput[];
-  /** Copies whose original is gone since, while nobody changed the copy. */
-  gone: string[];
-  /** What to remember before the blocks are added, and once the changes are made. */
-  before: fills.CopiedNotes;
-  after: fills.CopiedNotes;
+  /** Copies made by this same request, changed by nobody, whose original was changed since: the copy as it should be. */
+  changed: Array<{ block: PageBlockInput; addInstead: () => void }>;
+  /** Which block is the copy of which. */
+  copied: fills.CopiedNotes;
 }
 
 /**
@@ -212,8 +213,12 @@ interface Copying {
  * `ids` becomes what each block of the other is there. The first time the page
  * has all of them, one after another, or none counts; a line that both happen
  * to have is copied. After that `was` says which block is the copy of which.
+ *
+ * Nothing is ever taken off the page. A copy from an earlier request belongs to
+ * whoever has seen it there: if its original was changed since, the new wording
+ * is added. Only those in `justAdded` are changed in place.
  */
-async function toCopy(theirs: readonly PageBlockInput[], mine: readonly PageBlockInput[], was: fills.CopiedNotes | null, ids: Map<string, string>): Promise<Copying> {
+async function toCopy(theirs: readonly PageBlockInput[], mine: readonly PageBlockInput[], was: fills.CopiedNotes | null, ids: Map<string, string>, justAdded: Set<string>): Promise<Copying> {
   const same = (from: PageBlockInput, to: PageBlockInput) => {
     if (from.id && to.id) ids.set(from.id, to.id);
     from.children?.forEach((c, i) => to.children?.[i] && same(c, to.children[i]!));
@@ -222,11 +227,12 @@ async function toCopy(theirs: readonly PageBlockInput[], mine: readonly PageBloc
     if (b.id) ids.set(b.id, id);
     return { ...b, id, children: (b.children ?? []).map((c) => fresh(c)) };
   };
-  const out: Copying = { missing: [], changed: [], gone: [], before: {}, after: {} };
+  const out: Copying = { missing: [], changed: [], copied: { ...was } };
   const add = (b: PageBlockInput, hash: string) => {
     const copy = fresh(b);
+    justAdded.add(copy.id!);
     out.missing.push(copy);
-    out.before[b.id!] = out.after[b.id!] = [copy.id!, hash, true];
+    out.copied[b.id!] = [copy.id!, hash];
   };
   const hashes = await Promise.all(theirs.map((b) => hashOf(withoutIds(b))));
   if (!was) {
@@ -235,30 +241,25 @@ async function toCopy(theirs: readonly PageBlockInput[], mine: readonly PageBloc
     theirs.forEach((b, i) => {
       if (at < 0) return add(b, hashes[i]!);
       same(b, mine[at + i]!);
-      out.before[b.id!] = out.after[b.id!] = [mine[at + i]!.id!, hashes[i]!, false];
+      out.copied[b.id!] = [mine[at + i]!.id!, hashes[i]!];
     });
     return out;
   }
   const there = new Map<string, PageBlockInput>();
   const walk = (blocks: readonly PageBlockInput[]) => blocks.forEach((b) => (there.set(b.id ?? "", b), walk(b.children ?? [])));
   walk(mine);
-  const untouched = async ([as, hash, ours]: fills.CopiedNotes[string]) => ours && there.has(as) && (await hashOf(withoutIds(there.get(as)!))) === hash;
   for (const [i, b] of theirs.entries()) {
     const [known, hash] = [was[b.id!], hashes[i]!];
-    if (known && there.has(known[0]) && known[1] === hash) {
-      same(b, there.get(known[0])!);
-      out.before[b.id!] = out.after[b.id!] = known;
-    } else if (known && (await untouched(known))) {
-      out.changed.push(fresh(b, known[0]));
-      out.before[b.id!] = known;
-      out.after[b.id!] = [known[0], hash, true];
+    const copy = known && there.get(known[0]);
+    const now = copy && (await hashOf(withoutIds(copy)));
+    // As it was copied, or already as the original is now: a stop came before that was noted.
+    if (copy && (known[1] === hash || now === hash)) {
+      same(b, copy);
+      out.copied[b.id!] = [known[0], hash];
+    } else if (copy && now === known[1] && justAdded.has(known[0])) {
+      out.changed.push({ block: fresh(b, known[0]), addInstead: () => add(b, hash) });
+      out.copied[b.id!] = [known[0], hash];
     } else add(b, hash);
-  }
-  const left = new Set(theirs.map((b) => b.id));
-  for (const [id, known] of Object.entries(was)) {
-    if (left.has(id)) continue;
-    if (await untouched(known)) out.gone.push(known[0]);
-    out.before[id] = known;
   }
   return out;
 }
@@ -301,12 +302,12 @@ export async function handleMergeRows(ctx: RouteContext, keepId: Uuid, otherPubl
     const open = [...first.open, ...other.flat()];
     if (open.length > 0) return choose(open);
 
-    const notesOf = async (id: Uuid): Promise<PageBlockInput[]> => {
+    const notesOf = async (id: Uuid): Promise<{ blocks: PageBlockInput[]; seq: number }> => {
       const response = await handleGetContent({ ...ctx, request: new Request("https://pages.internal/merge", { method: "GET" }) }, id);
       if (!response.ok) throw new FillLater();
-      const blocks = ((await response.json()) as { data: { blocks: PageBlockInput[] } }).data.blocks;
+      const { blocks, seq } = ((await response.json()) as { data: { blocks: PageBlockInput[]; seq: number } }).data;
       while (blocks.length > 0 && isBlank(blocks.at(-1)!)) blocks.pop();
-      return blocks;
+      return { blocks, seq };
     };
     const roomSaved = (id: Uuid) => roomSave(ctx, orgPublicId(orgId), pagePublicId(id));
     const saved = async (...ids: Uuid[]) => {
@@ -314,9 +315,10 @@ export async function handleMergeRows(ctx: RouteContext, keepId: Uuid, otherPubl
     };
     await saved(otherId);
     const begun = await fills.beginMerge(executor, orgId, otherId, keepId, new Date(), new Date(Date.now() - UNDER_WAY_MS));
-    if (begun === null) return cannot("One of these is being merged already. Try again in a minute.");
+    if (begun === null) return cannot(UNDER_WAY);
     const seen: Seen = { chosen: new Map(first.found.map((f) => [f.key, both(f)])), wrote: new Map() };
     const ids = new Map<string, string>();
+    const justAdded = new Set<string>();
     let { copied } = begun;
     let going = false;
     try {
@@ -337,31 +339,36 @@ export async function handleMergeRows(ctx: RouteContext, keepId: Uuid, otherPubl
         const { write, open } = await settle(ctx, m, choices, renamed, seen);
         if (open.length > 0) return choose(open);
 
-        const notes = renamed(await notesOf(otherId));
-        const copying = await toCopy(notes, await notesOf(keepId), copied, ids);
+        const notes = renamed((await notesOf(otherId)).blocks);
+        const onKeep = await notesOf(keepId);
+        const copying = await toCopy(notes, onKeep.blocks, copied, ids, justAdded);
         const newFiles = await fills.copyFiles(executor, orgId, keepId, files);
         const firstTime = copied === null;
-        await fills.setCopied(executor, orgId, otherId, copying.before);
         // People who are mentioned were told when it was written.
         const by = { orgId, pageId: keepId, actor: { subjectId: actor.subjectId, subjectType: actor.subjectType, via: actor.via } };
         const how = { repo, onApplied: roomBroadcast(ctx), syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), onReminders: remindersChanged(ctx) };
-        const writes = [
-          // All of them or none.
-          ...(copying.missing.length > 0 ? [() => appendBlocks(executor, { ...by, blocks: copying.missing }, how)] : []),
-          ...copying.changed.map((block) => () => replaceBlock(executor, { ...by, blockId: block.id!, block }, how)),
-          ...copying.gone.map((blockId) => () => deleteBlock(executor, { ...by, blockId }, how)),
-        ];
-        for (const write of writes) {
-          const wrote = await write();
-          if (wrote.ok) continue;
-          if (wrote.error !== "doc_too_large") throw new FillLater();
-          // Only what this request added: an earlier merge's are shown by the notes it copied.
-          await fills.deleteFileCopies(executor, orgId, keepId, newFiles);
-          if (firstTime) await executeBatch(executor, fills.undoMergeStatements(orgId, otherId));
-          return cannot("The notes of both are too long for one page.");
+        let atSeq = onKeep.seq;
+        for (const { block, addInstead } of copying.changed) {
+          const replaced = await replaceBlock(executor, { ...by, blockId: block.id!, block, atSeq }, how);
+          // Someone wrote on the page since it was read, or it is not a line that can be changed in place.
+          if (!replaced.ok) addInstead();
+          else atSeq = replaced.value.seq;
         }
-        copied = copying.after;
+        copied = copying.copied;
         await fills.setCopied(executor, orgId, otherId, copied);
+        if (copying.missing.length > 0) {
+          // All of them or none.
+          const added = await appendBlocks(executor, { ...by, blocks: copying.missing }, how);
+          if (!added.ok && added.error !== "doc_too_large") throw new FillLater();
+          if (!added.ok) {
+            // Only what this request added: an earlier merge's are shown by the notes it copied.
+            if (firstTime) {
+              await fills.deleteFileCopies(executor, orgId, keepId, newFiles);
+              await executeBatch(executor, fills.undoMergeStatements(orgId, otherId));
+            }
+            return cannot("The notes of both are too long for one page.");
+          }
+        }
         // The writer's own came with the notes; other people's are theirs still.
         await fills.copyReminders(executor, orgId, keepId, reminders.map((r) => ({ ...r, blockId: ids.get(r.blockId) ?? r.blockId })), new Date());
         if (reminders.length > 0) remindersChanged(ctx)();
@@ -394,9 +401,15 @@ export async function handleMergeRows(ctx: RouteContext, keepId: Uuid, otherPubl
 
         await saved(otherId);
         if ((await fills.stateOfRow(executor, orgId, otherId)) !== state) continue;
-        going = true;
         await fills.setGoing(executor, orgId, otherId, true);
-        await done(handleDeletePage({ ...ctx, request: new Request("https://pages.internal/merge", { method: "DELETE" }) }, otherId));
+        const went = await handleDeletePage({ ...ctx, request: new Request("https://pages.internal/merge", { method: "DELETE" }) }, otherId);
+        if (went.status >= 400 && went.status < 500) {
+          // Someone else put it there, or may no longer let the caller: not ours to bring back.
+          await fills.setGoing(executor, orgId, otherId, false);
+          return cannot("The other one could not be put in the trash.");
+        }
+        going = true;
+        if (!went.ok) throw new FillLater();
         const stays = await repo.getPage(orgId, keepId);
         const left = (await fills.relationsOfRow(executor, orgId, otherId, LINKS_MAX)).into.some((l) => l.rowId !== otherId);
         const all = stays.ok && !stays.value.trashedAt && !left && (await roomSaved(otherId)) && (await fills.stateOfRow(executor, orgId, otherId)) === state;

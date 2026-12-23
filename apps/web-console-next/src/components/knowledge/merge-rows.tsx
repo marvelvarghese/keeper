@@ -80,7 +80,17 @@ function Choose({ orgId, rowId, otherId, onDone }: { orgId: string; rowId: strin
   });
   const [choices, setChoices] = React.useState<Record<string, Choice>>({});
   const [busy, setBusy] = React.useState(false);
-  if (preview.isError) return <p className="text-sm text-muted-foreground">{mergeProblem(preview.error)}</p>;
+  if (preview.isError)
+    return (
+      <>
+        <p className="text-sm text-muted-foreground">{mergeProblem(preview.error)}</p>
+        <DialogFooter>
+          <Button variant="secondary" loading={preview.isFetching} onClick={() => void preview.refetch()}>
+            Try again
+          </Button>
+        </DialogFooter>
+      </>
+    );
   if (!preview.data) return <Skeleton className="h-32 w-full" />;
   const { keep, other, fields } = preview.data;
   const merge = async () => {
