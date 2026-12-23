@@ -43,7 +43,7 @@ the code departed from `design.md`.
 - Which teamspace's meetings use a teamspace database is set in the teamspace's
   settings, by someone who can edit there, not per meeting (KE-4).
 
-- The brief needs a table (migration 720), so KE-6 touches db, db-migrate,
+- The brief needs a table (migration 740), so KE-6 touches db, db-migrate,
   pages-worker, api-edge and the SDK as well as what its contract lists.
 - On Home it is under the **next** meeting, not every meeting of the day (KE-6).
 - Your day counts tasks as well as to-dos, since action items go to Tasks (KE-6).

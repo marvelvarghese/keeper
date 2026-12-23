@@ -616,11 +616,11 @@ export const manifest: MigrationManifest = {
         "SCIM tokens, and the people an identity provider provisioned",
     },
     {
-      id: "720_meetings_briefs",
+      id: "740_meetings_briefs",
       context: "meetings",
-      path: "720_meetings_briefs/up.sql",
+      path: "740_meetings_briefs/up.sql",
       checksum:
-        "0171ff23b54fd7b40f2924c1db8621f03a58869fe67686ec3960d466ec2caba2",
+        "e8accef5ac6a0fdd686808ffe6d7452a1da27568befa78ebd4118b66941824d7",
       description:
         "The points written for a member before a meeting (kg_meeting_briefs) (keeper-knowledge KE-6)",
     },

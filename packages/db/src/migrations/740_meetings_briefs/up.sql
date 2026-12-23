@@ -1,4 +1,4 @@
--- 720_meetings_briefs
+-- 740_meetings_briefs
 -- The points written for a member before a meeting (keeper-knowledge KE-6, design 5).
 -- Bounded context: meetings
 --

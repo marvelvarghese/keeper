@@ -1,5 +1,5 @@
 // keeper-knowledge KE-6 (design §5): the points of a brief, one row for a
-// member and a calendar event (kg_meeting_briefs, migration 720).
+// member and a calendar event (kg_meeting_briefs, migration 740).
 
 import type { SqlExecutor } from "../d1/executor.js";
 
