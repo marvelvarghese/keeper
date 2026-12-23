@@ -115,6 +115,23 @@ describe("removing", () => {
     expect(standing(OWNER)).toBe("removed");
   });
 
+  it("somebody who is an owner by the time they are removed stays, for an admin", async () => {
+    const batch = world.env.PLATFORM_DB!.batch.bind(world.env.PLATFORM_DB);
+    let reads = 0;
+    // The removal reads what they have, then removes them: the role changes in between.
+    world.env.PLATFORM_DB!.batch = (async (statements: never) => {
+      const done = await batch(statements);
+      if (++reads === 1) world.rows(`UPDATE membership_role_assignments SET role = 'owner' WHERE org_id = ? AND subject_id = ?`, ORG, BUILDER);
+      return done;
+    }) as never;
+    const res = await remove(ADMIN, BUILDER);
+    expect(reads).toBeGreaterThan(1);
+    expect([res.status, res.body.error?.code]).toEqual([403, "forbidden"]);
+    expect([standing(BUILDER), rolesOf(BUILDER)]).toEqual(["active", ["owner"]]);
+    expect(count("events_audit_entries")).toBe(0);
+    expect((await remove(OWNER, BUILDER)).status).toBe(200);
+  });
+
   it("an admin still removes everyone else, and a member nobody", async () => {
     for (const subject of [OTHER, VIEWER]) expect((await remove(ADMIN, subject)).status).toBe(200);
     expect((await remove(BUILDER, SECOND_OWNER)).status).toBe(404);

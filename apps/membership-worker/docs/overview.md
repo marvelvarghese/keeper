@@ -21,6 +21,11 @@ Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage
 - **projects-worker** — Cloudflare Worker for the Projects runtime
 - **webhooks-worker** — Cloudflare Worker for webhook endpoint, subscription, and delivery-attempt management
 
+## Who creates a workspace
+
+A signed-in person (`POST /v1/organizations`), who becomes its owner. Any
+other caller, an API key included, gets 403 `forbidden`.
+
 ## Who may make or remove an owner
 
 Owners and admins change roles, invite and remove (policy:
@@ -121,5 +126,6 @@ code as removing a member in the app, except that no owner goes).
 one D1 batch: the member's row, their roles, their groups, the API keys they
 made (identity's tables, in the same database) and the audit entries, all or
 none. Whether they are the only owner is asked inside it, so of
-two owners removed at once one stays. pages-worker is then told who left, and
+two owners removed at once one stays, and so is whether they are an owner at
+all when whoever removes them is not one. pages-worker is then told who left, and
 the live rooms check again.

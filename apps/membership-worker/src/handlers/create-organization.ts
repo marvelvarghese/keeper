@@ -267,6 +267,9 @@ export async function handleCreateOrganization(
   actor: ActorContext,
   deps?: CreateOrganizationDeps,
 ): Promise<Response> {
+  // KR-16: a workspace is a person's. An API key is a member of the one it was made in.
+  if (actor.subjectType !== "user") return errorResponse("forbidden", "Only a signed-in person can create a workspace", 403, requestId);
+
   let body: CreateOrgBody;
   try {
     body = (await request.json()) as CreateOrgBody;
