@@ -8,10 +8,13 @@ spec:
     - default/keeper/projects-worker
     - default/keeper/projects-worker-tests
     - default/keeper/db
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
     - tasks/KR-20.TaskContract.yaml
   doneWhen:
     - the projects list has the private teamspaces a person is in, and all of them for owners and admins
-    - one project answers as the list does
+    - one project, and its environments, answer as the list does
+    - a person's teamspaces come with positions that follow one another, and are moved by them
     - a teamspace is archived by its own route only, and stays one
     - projects that are not teamspaces, and making a teamspace, work as before
     - stage shows the list for a member and for an owner, and a teamspace made and archived

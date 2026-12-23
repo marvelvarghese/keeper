@@ -6,6 +6,7 @@ import { createProjectsRepository } from "@saas/db/projects";
 import { createSqlExecutor } from "@saas/db/d1";
 import { fetchAuthorizationContext } from "../membership-client.js";
 import { authorizeViaPolicy } from "../policy-client.js";
+import { notThere } from "../teamspaces.js";
 import { errorResponse, validationError } from "../http.js";
 import { toPublicEnvironment } from "./create-environment.js";
 import { parsePageParams, encodeCursor } from "../pagination.js";
@@ -69,6 +70,9 @@ export async function handleListEnvironments(
   const executor = createSqlExecutor(env.PLATFORM_DB);
   try {
     const repo = deps?.projectsRepo ?? createProjectsRepository(executor);
+
+    const absent = await notThere(repo, env.POLICY_WORKER, actor, orgId, projectId, contextResult.memberships, requestId);
+    if (absent) return absent;
 
     const parentResult = await repo.getProjectById(orgId, projectId);
     if (!parentResult.ok || parentResult.value.status !== "active") {

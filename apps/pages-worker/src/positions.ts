@@ -1,4 +1,4 @@
-import { generateKeyBetween } from "fractional-indexing";
+import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 // Sibling order is a fractional index: a short base-62 string that sorts
 // between its neighbours, so a move rewrites one row instead of renumbering a
@@ -21,4 +21,9 @@ export function keyBetween(previous: string | null, next: string | null): string
 /** A key after `last`, for appending to the end of a list. */
 export function keyAfter(last: string | null): string {
   return keyBetween(last, null) ?? generateKeyBetween(null, null);
+}
+
+/** The first `count` keys of a list. */
+export function firstKeys(count: number): string[] {
+  return generateNKeysBetween(null, null, count);
 }

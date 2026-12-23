@@ -6,6 +6,7 @@
 import type { MembershipFact } from "@saas/contracts/policy";
 import type { ProjectsRepository } from "@saas/db/projects";
 import type { Uuid } from "@saas/db/ids";
+import { errorResponse } from "./http.js";
 import { authorizeViaPolicy } from "./policy-client.js";
 import type { ActorContext } from "./router.js";
 
@@ -31,6 +32,14 @@ export async function privateTeamspacesOf(
     if (kind === "role_assignment" && scope.kind === "project" && scope.orgId === orgId && scope.projectId) own.push(scope.projectId);
   }
   return own;
+}
+
+/** The answer when the project of an environment is not there for the caller (or could not be asked about); null when it is. */
+export async function notThere(...asked: Parameters<typeof projectFor>): Promise<Response | null> {
+  const requestId = asked[6];
+  const shown = await projectFor(...asked);
+  if (shown === "unavailable") return errorResponse("internal_error", "Service unavailable", 503, requestId);
+  return shown === "hidden" ? errorResponse("not_found", "Not found", 404, requestId) : null;
 }
 
 /** What a project is for the caller; "hidden" when it is not there for them. */

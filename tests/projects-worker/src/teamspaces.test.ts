@@ -61,6 +61,7 @@ beforeEach(() => {
       fetch: async (_url: string, init: RequestInit) => Response.json({ data: { memberships: PEOPLE[(JSON.parse(String(init.body)) as { subject: { id: string } }).subject.id] ?? [] } }),
     },
     POLICY_WORKER: { fetch: async (_url: string, init: RequestInit) => Response.json({ data: authorize(JSON.parse(String(init.body)) as AuthorizationRequest) }) },
+    BILLING_WORKER: { fetch: async () => Response.json({ data: { allowed: true, orgId: "org_x", entitlementKey: "limit.environments", valueType: "quantity", limitValue: null, source: "plan", subscriptionId: null } }) },
     ENVIRONMENT: "test",
   } as unknown as Env;
 
@@ -76,11 +77,12 @@ beforeEach(() => {
 });
 afterEach(() => db.close());
 
-async function call(method: string, path: string, who: string) {
+async function call(method: string, path: string, who: string, send?: unknown) {
   const response = await route(
     new Request(`https://projects.internal/v1/organizations/${pub("org", ORG)}/projects${path}`, {
       method,
       headers: { "x-actor-subject-id": who, "x-actor-subject-type": who === "key" ? "service_principal" : "user" },
+      ...(send === undefined ? {} : { body: JSON.stringify(send) }),
     }),
     env,
   );
@@ -121,4 +123,17 @@ it("archives a project, and leaves a teamspace to its own route", async () => {
   expect((await archive(PRIVATE, "key")).status).toBe(404);
   expect((await archive(PLAIN, "owner")).status).toBe(200);
   expect(state(PLAIN)).toBe("archived");
+});
+
+it("answers about a project's environments as about the project", async () => {
+  const ENV = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  db.prepare(`INSERT INTO projects_environments (id, org_id, project_id, name, slug, slug_lower) VALUES (?, ?, ?, 'E', 'e', 'e')`).all(ENV, ORG, PRIVATE);
+  const at = `/${pub("prj", PRIVATE)}/environments`;
+  for (const who of ["viewer", "builder"]) expect([(await call("GET", at, who)).status, (await call("GET", `${at}/${pub("env", ENV)}`, who)).status]).toEqual([404, 404]);
+  expect((await call("POST", at, "builder", { name: "New", slug: "new" })).status).toBe(404);
+  expect((await call("DELETE", `${at}/${pub("env", ENV)}`, "key")).status).toBe(404);
+  expect(db.prepare(`SELECT COUNT(*) AS n FROM projects_environments WHERE status = 'active'`).all()[0]!.n).toBe(1);
+  expect([(await call("GET", at, "owner")).status, (await call("GET", `${at}/${pub("env", ENV)}`, "owner")).status]).toEqual([200, 200]);
+  expect((await call("POST", `/${pub("prj", THEIRS)}/environments`, "builder", { name: "New", slug: "new" })).status).toBe(201);
+  expect((await call("GET", `/${pub("prj", PLAIN)}/environments`, "viewer")).status).toBe(200);
 });
