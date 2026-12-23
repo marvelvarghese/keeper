@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-12
+  title: "Every test suite runs on every pull request"
+spec:
+  goal: A pull request is green only when every test suite in the repository has run and passed, whatever the change touched.
+  affects:
+    - .github/workflows/tests.yml
+    - default/keeper/contracts-tests
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-12.TaskContract.yaml
+  doneWhen:
+    - a pull request runs every jest suite under tests/ and every vitest suite under packages/ in one check, also when only a Worker's or a package's source changed
+    - one failing test turns that check red, and the other suites still run and report
+    - the two outdated assertions in tests/contracts match what KC-13, KB-5 and KT-5 shipped
+  gates: []

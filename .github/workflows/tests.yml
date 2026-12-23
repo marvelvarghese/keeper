@@ -1,0 +1,50 @@
+# Every test suite, on every pull request and on main (KR-12).
+#
+# ci.yml plans components: a suite under tests/ runs there only when a file
+# of that suite changed, and most of them are `quick-check`, which installs
+# and runs nothing. So a change to a Worker, to packages/db or to the app
+# could be green without one of its tests having run. This job does not ask
+# what changed: it runs them all, the packages' vitest suites included.
+#
+# On main it reports; it does not hold back a deploy (ci.yml deploys).
+
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  suites:
+    name: every test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TURBO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # 22: the suites that run real migrations use node:sqlite.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+      # Some suites read the wrangler.jsonc a deploy renders; the fixtures
+      # stand in for the live wiring.
+      - name: Render the Workers' configs from their fixtures
+        run: pnpm -r --if-present run wire:fixture
+      # --continue: one failing suite does not hide the others.
+      - name: Test
+        run: pnpm exec turbo run test --continue --concurrency=2 --output-logs=errors-only
