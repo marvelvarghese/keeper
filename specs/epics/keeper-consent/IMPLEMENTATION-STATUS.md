@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KW1 — everyone knows | Shipped | KW-1 #200, KW-2 #201 |
 | KW2 — a workspace's rules | Shipped | KW-3 #202, KW-4 #203 |
-| KW3 — less to leak | KW-5 in review; KW-6 in review | KW-5 #204 |
+| KW3 — less to leak | KW-5 shipped, KW-6 in review | KW-5 #204, KW-6 #207 |
 
 ## What was verified on stage
 
@@ -156,3 +156,25 @@ the code departed from `design.md`.
   and it is deleted as before. A transcript made on the device passes through
   on the server: until then the device's own screen, and its queue when
   offline, have it as it was said.
+- **KW-6: turned on in the extension, once for all meetings.** Its popup has the
+  switch, beside KV-9's for names. Both need the same access to Google Meet's
+  pages, so having it no longer means names are on: each is a choice of its own,
+  and turning on one never turns on the other. Then the notice is posted when a
+  recording starts for which the app offers it, once a meeting.
+- **KW-6: only a recording that hears a call hands its notice over**: with a
+  tab's or the computer's sound, or started from a call the desktop app noticed.
+  A meeting in a room would otherwise tell whoever is in the Meet call that
+  happens to be open. So one recorded with the microphone alone is not posted,
+  also when it is of that call; Copy is there. A Zoom call recorded while one
+  other Meet call is open still posts there.
+- **KW-6: it never says "posted" unless Meet took the message.** When that is not
+  known it says so, also after a reload, and does not try again.
+- **KW-6: only when exactly one Meet call is open in that browser.** With two it
+  does not guess. A call in another browser or in an app gets nothing, and the
+  card says so beside Copy.
+- **KW-6: Meet is known by its page**, which Google can change at any time and
+  which is not a public interface: the icon names of its buttons and the field a
+  message is written in. When they are not found, the card says it was not
+  posted. Tried only on a stand-in for that page, not yet in a real call.
+- **KW-6: the extension is not in the stores** (KU-8), so today this reaches
+  only who loads it unpacked. The store listing must name the optional access.

@@ -32,3 +32,40 @@ export function isClipperMessage<T extends ClipperMessage["type"]>(
   if (typeof data !== "object" || data === null || data.type !== type || data.nonce !== nonce) return false;
   return type !== "keeper-clipper" || (typeof data.token === "string" && data.token.length > 0);
 }
+
+// ── The recording notice in a Google Meet chat (keeper-consent KW-6) ─────────
+//
+// The same way of talking, on any of the app's pages. A recording with others
+// has started and the app offers a notice for them: it hands the extension the
+// text. Only where the person turned this on in the extension is there an
+// answer.
+
+/** Why it was not posted, or that it was; `already`: earlier, for this meeting. */
+export const MEET_NOTICE_OUTCOMES = ["posted", "already", "no_call", "several_calls", "no_chat", "draft", "too_long", "failed", "unsure"] as const;
+export type MeetNoticeOutcome = (typeof MEET_NOTICE_OUTCOMES)[number];
+
+/** heard: it is there and turned on, and tries. done: how it went. */
+export type MeetNoticeMessage =
+  | { type: "keeper-notice"; nonce: string; meetingId: string; text: string }
+  | { type: "keeper-notice-heard"; nonce: string }
+  | { type: "keeper-notice-done"; nonce: string; outcome: MeetNoticeOutcome };
+
+/** The longest notice it takes: a member's own text, and the link. */
+export const MEET_NOTICE_MAX_LENGTH = 1_200;
+
+/** One of these messages, whole, sent by the page's own window; else null. */
+export function readMeetNoticeMessage(event: { data: unknown; origin: string; source: unknown }, win: { location: { origin: string } }): MeetNoticeMessage | null {
+  if (event.source !== win || event.origin !== win.location.origin) return null;
+  const data = event.data as Record<string, unknown> | null;
+  if (typeof data !== "object" || data === null || !isClipperNonce(data.nonce)) return null;
+  const { type, nonce } = data;
+  if (type === "keeper-notice-heard") return { type, nonce };
+  if (type === "keeper-notice-done" && (MEET_NOTICE_OUTCOMES as readonly unknown[]).includes(data.outcome)) return { type, nonce, outcome: data.outcome as MeetNoticeOutcome };
+  if (type === "keeper-notice" && isNoticeFor(data)) return { type, nonce, meetingId: data.meetingId, text: data.text };
+  return null;
+}
+
+/** A meeting and a text that can be posted for it. */
+export function isNoticeFor(raw: { meetingId?: unknown; text?: unknown }): raw is { meetingId: string; text: string } {
+  return typeof raw.meetingId === "string" && /^mtg_[0-9a-f]{32}$/.test(raw.meetingId) && typeof raw.text === "string" && raw.text.trim().length > 0 && raw.text.length <= MEET_NOTICE_MAX_LENGTH;
+}
