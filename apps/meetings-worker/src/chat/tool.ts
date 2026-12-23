@@ -85,6 +85,21 @@ export function partOf(text: string, part: number, max = RESULT_MAX): { text: st
   return { text: parts[part - 1] ?? "", parts: parts.length };
 }
 
+/** As `partOf`, from the end: part 1 is the last of the text, in its own order. Lines, so that none is cut. */
+export function partFromEnd(lines: readonly string[], part: number, max = RESULT_MAX): { text: string; parts: number } {
+  const parts: string[][] = [[]];
+  let size = 0;
+  for (const text of [...lines].reverse()) {
+    if (size + text.length + 1 > max && size > 0) {
+      parts.push([]);
+      size = 0;
+    }
+    parts[parts.length - 1]!.unshift(text);
+    size += text.length + 1;
+  }
+  return { text: (parts[part - 1] ?? []).join("\n"), parts: parts.length };
+}
+
 export function readPart(input: Record<string, unknown>): number | null {
   const part = input.part ?? 1;
   return typeof part === "number" && Number.isInteger(part) && part >= 1 ? part : null;

@@ -271,7 +271,8 @@ marked as a template; a purge deletes it with the page. The routes are in
      cover, a `files` value): the R2 object and the `kp_files` row are
      copied, owned by the copy of the page that owned the file, so purging
      the template never breaks a copy. A file of a page the caller cannot
-     read is not copied and its reference stays;
+     read, or of a page outside the template that is for other people than the
+     copy (KR-22), is not copied and its reference stays;
   4. covers, then row values (relation, computed and derived types are not
      copied as values) and relation links whose two rows are both copies,
      with the link counts recomputed;

@@ -109,6 +109,7 @@ function createFakeProjectsRepo(overrides?: Partial<Record<keyof ProjectsReposit
     },
     async getProjectBySlug() { return { ok: true, value: fakeProject }; },
     async listProjectsPaged() { return { ok: true, value: { items: [fakeProject], nextCursor: null } }; },
+    async teamspaceAccess() { return { ok: true, value: null }; },
     async archiveProject() { return { ok: true, value: fakeProject }; },
     async countActiveProjects() { return { ok: true as const, value: 0 }; },
     async createEnvironment(input: unknown) {

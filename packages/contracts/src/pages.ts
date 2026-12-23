@@ -273,7 +273,7 @@ export interface PublicTeamspace {
   icon: string | null;
   access: TeamspaceAccessMode;
   defaultRole: TeamspaceJoinRole;
-  /** Fractional index in the sidebar; compare as plain strings. */
+  /** Fractional index in the sidebar, among the teamspaces the caller may know of; compare as plain strings. A move takes one from the same list. */
   position: string;
   createdAt: string;
   archivedAt: string | null;

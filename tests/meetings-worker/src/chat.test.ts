@@ -904,3 +904,57 @@ describe("a workspace that turned AI questions off (KW-4)", () => {
     expect((await ask()).status).toBe(202);
   });
 });
+
+describe("asked while the page's meeting is recorded (KH-6)", () => {
+  async function recorded(actor: Actor = OWNER): Promise<{ id: string; pageId: string }> {
+    const made = (await world.call("POST", "/meetings", { actor, body: { title: "Weekly" } })).body.data.meeting as { id: string; pageId: string };
+    world.database.db.prepare(`UPDATE kg_meetings SET state = 'recording', recorded_by = ? WHERE id = ?`).run(actor.subjectId, uuidOf(made.id));
+    world.database.db.prepare(`INSERT INTO kg_transcript_segments (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source) VALUES (?, 0, ?, 5000, 6000, 'me', 'We ship on Friday', 'live')`).run(uuidOf(made.id), ORG_A);
+    return made;
+  }
+  async function askOver(pageId: string, actor: Actor = OWNER): Promise<PublicChatMessage> {
+    const chat = (await world.call("POST", "/chats", { actor, body: { scope: { kind: "page", pageId } } })).body.data.chat.id as string;
+    expect((await world.call("POST", `/chats/${chat}/messages`, { actor, body: { text: "What did I miss?" } })).status).toBe(202);
+    await settle(chat);
+    return ((await world.call("GET", `/chats/${chat}`, { actor })).body.data as GetChatResponse).messages.at(-1)!;
+  }
+
+  it("the model knows which meeting it is, reads it, and the answer cites the moment", async () => {
+    const m = await recorded();
+    turns = [call(["read_transcript", { meeting_id: m.id }]), say("You ship on Friday [1@0:05].")];
+    const answer = await askOver(m.pageId);
+    expect(inputs[0]!.context).toContain(m.id);
+    expect(inputs[0]!.context).toContain("being recorded as they ask");
+    expect(JSON.stringify(inputs[1]!.messages)).toContain("We ship on Friday");
+    expect(answer.parts.at(-1)).toMatchObject({ type: "source", ms: 5_000, pageId: m.pageId });
+  });
+
+  it("nothing is said of it to someone who may not read it, nor of a meeting that is over", async () => {
+    const m = await recorded();
+    expect((await world.call("PATCH", "/meeting-prefs", { actor: OWNER, body: { workspaceTranscriptSharing: "recorder" } })).status).toBe(200);
+    turns = [say("I don't know.")];
+    await askOver(m.pageId, BUILDER);
+    expect(inputs[0]!.context).not.toContain(m.id);
+    world.database.db.prepare(`UPDATE kg_meetings SET state = 'ready' WHERE id = ?`).run(uuidOf(m.id));
+    turns = [say("I don't know.")];
+    await askOver(m.pageId);
+    expect(inputs[1]!.context).not.toContain(m.id);
+  });
+
+  it("a chat that fails touches nothing of the recording", async () => {
+    const m = await recorded();
+    let asked = 0;
+    world.env.MEETING_SESSION = { idFromName: () => (asked += 1), get: () => ({ fetch: () => ((asked += 1), Promise.reject(new Error("no"))) }) } as unknown as DurableObjectNamespace;
+    const rows = () => JSON.stringify([world.database.db.prepare(`SELECT * FROM kg_meetings`).all(), world.database.db.prepare(`SELECT * FROM kg_transcript_segments`).all()]);
+    const before = rows();
+    turns = [
+      call(["read_transcript", { meeting_id: m.id }]),
+      () => {
+        throw new ChatModelError("provider_error", "down");
+      },
+    ];
+    expect(await askOver(m.pageId)).toMatchObject({ status: "failed" });
+    expect(asked).toBe(0);
+    expect(rows()).toBe(before);
+  });
+});

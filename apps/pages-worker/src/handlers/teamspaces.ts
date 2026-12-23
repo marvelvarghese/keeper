@@ -9,9 +9,8 @@
 //
 // A teamspace is a project (projects-worker) with people (membership-worker)
 // and settings (kp_teamspaces, here). Creating one goes through all three, so
-// the app makes one call. Its name is kept here only: every member may list
-// the workspace's projects, and a private teamspace's name is not theirs to
-// read, so the project carries a neutral one.
+// the app makes one call. Its name is kept here only: a private teamspace's
+// name is for its people, so the project carries a neutral one.
 //
 // Making, changing and joining a teamspace is a person's act: never an agent
 // connection's or an API key's, as sharing a page is (keeper-sharing KS-7).
@@ -30,7 +29,7 @@ import { errorResponse, successResponse, validationError } from "../http.js";
 import { orgPublicId, pagePublicId, parseTeamspacePublicId, teamspacePublicId } from "../ids.js";
 import { fetchAuthorizationContext } from "../membership-client.js";
 import { authorizeViaPolicy } from "../policy-client.js";
-import { keyAfter, keyBetween } from "../positions.js";
+import { firstKeys, keyAfter, keyBetween } from "../positions.js";
 import { roomRecheck } from "../room-broadcast.js";
 import { INTERNAL_CALLER_HEADER, INTERNAL_HOST } from "./agent-connections.js";
 import { readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
@@ -69,7 +68,33 @@ async function allowed(
   return (await authorizeViaPolicy(bindings.policy, subjectId, subjectType, action, resource, context.memberships, ctx.requestId)).allow;
 }
 
-function toPublicTeamspace(t: Teamspace, ctx: RouteContext, workspace: WorkspaceAccess, canManage: boolean): PublicTeamspace {
+/**
+ * KR-20: positions as the caller counts them: the first keys of a list of the
+ * teamspaces they may know of. Whoever manages every teamspace has them as
+ * they are stored. `stored` turns one the caller sends into one to keep.
+ */
+function positionsFor(teamspaces: readonly Teamspace[], workspace: WorkspaceAccess, managesAll: boolean) {
+  const known = teamspaces.filter((t) => managesAll || workspace.teamspaces?.has(t.projectId) || (t.access !== "private" && !t.archivedAt));
+  const keys = managesAll ? known.map((t) => t.position) : firstKeys(known.length);
+  const shown = new Map(known.map((t, i) => [t.projectId, keys[i]!]));
+  return {
+    of: (t: Teamspace) => shown.get(t.projectId) ?? keys[0] ?? t.position,
+    stored(position: string, moved: Teamspace): string {
+      if (managesAll) return position;
+      const others = known.filter((t) => t.projectId !== moved.projectId);
+      if (others.length === 0) return moved.position;
+      const next = others.findIndex((t) => shown.get(t.projectId)! > position);
+      const before = others[next === -1 ? others.length - 1 : next - 1]?.position ?? null;
+      // Right after the one before it, or right before the first: no other has the key.
+      const keys = teamspaces.filter((t) => t.projectId !== moved.projectId).map((t) => t.position).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      if (before !== null) return keyBetween(before, keys.find((key) => key > before) ?? null) ?? moved.position;
+      const first = others[next]?.position ?? null;
+      return keyBetween(first === null ? null : (keys.filter((key) => key < first).pop() ?? null), first) ?? moved.position;
+    },
+  };
+}
+
+function toPublicTeamspace(t: Teamspace, ctx: RouteContext, workspace: WorkspaceAccess, canManage: boolean, position: string): PublicTeamspace {
   let level: Level = sectionBase(workspace, t.projectId, t.access);
   const { agent } = ctx.actor;
   if (agent && atLeast(level, "edit")) level = agent.access === "write" ? "edit" : "view";
@@ -79,7 +104,7 @@ function toPublicTeamspace(t: Teamspace, ctx: RouteContext, workspace: Workspace
     icon: t.icon,
     access: t.access,
     defaultRole: t.defaultRole,
-    position: t.position,
+    position,
     createdAt: t.createdAt.toISOString(),
     archivedAt: t.archivedAt ? t.archivedAt.toISOString() : null,
     joined: workspace.teamspaces?.has(t.projectId) ?? false,
@@ -154,10 +179,11 @@ export async function handleListTeamspaces(ctx: RouteContext): Promise<Response>
     if (t.archivedAt) return archived && (joined || managesAll) && (joined || t.access !== "private" || all);
     return joined || t.access !== "private" || all;
   });
+  const positions = positionsFor(listed.value, workspace, managesAll);
   const data: ListTeamspacesResponse = {
     canCreate: mayCreate && settings.ok && (managesAll || settings.value.teamspaceCreation === "members"),
     teamspaces: shown.map((t) =>
-      toPublicTeamspace(t, ctx, workspace, managesAll || (!notAPerson(actor) && workspace.teamspaces?.get(t.projectId) === "full")),
+      toPublicTeamspace(t, ctx, workspace, managesAll || (!notAPerson(actor) && workspace.teamspaces?.get(t.projectId) === "full"), positions.of(t)),
     ),
   };
   return successResponse(data, requestId);
@@ -286,11 +312,15 @@ export async function handleCreateTeamspace(ctx: RouteContext): Promise<Response
 async function answer(ctx: RouteContext, teamspace: Teamspace, status = 200): Promise<Response> {
   const bindings = requireBindings(ctx.env, ctx.requestId);
   if (bindings instanceof Response) return bindings;
-  const [workspace, canManage] = await Promise.all([
+  const [workspace, canManage, managesAll, listed] = await Promise.all([
     workspaceAccess(bindings, ctx.actor, ctx.orgId, ctx.requestId),
     mayManage(bindings, ctx, teamspace.projectId),
+    mayManage(bindings, ctx, NO_TEAMSPACE),
+    createTeamspacesRepository(createSqlExecutor(bindings.db)).list(ctx.orgId),
   ]);
-  return successResponse({ teamspace: toPublicTeamspace(teamspace, ctx, workspace, canManage) } satisfies TeamspaceResponse, ctx.requestId, status);
+  if (!listed.ok) return unavailable(ctx.requestId);
+  const position = positionsFor(listed.value, workspace, managesAll).of(teamspace);
+  return successResponse({ teamspace: toPublicTeamspace(teamspace, ctx, workspace, canManage, position) } satisfies TeamspaceResponse, ctx.requestId, status);
 }
 
 // ── PATCH /teamspaces/{prj}, archive, unarchive ──────────────
@@ -321,6 +351,17 @@ export async function handleUpdateTeamspace(ctx: RouteContext, projectId: Uuid):
   const fields: Fields = {};
   const settings = readSettings(body, fields);
   if (Object.keys(fields).length > 0) return validationError(ctx.requestId, fields);
+  if (settings.position !== undefined) {
+    const [workspace, managesAll, listed] = await Promise.all([
+      workspaceAccess(bindings, ctx.actor, ctx.orgId, ctx.requestId),
+      mayManage(bindings, ctx, NO_TEAMSPACE),
+      createTeamspacesRepository(createSqlExecutor(bindings.db)).list(ctx.orgId),
+    ]);
+    if (!listed.ok) return unavailable(ctx.requestId);
+    const positions = positionsFor(listed.value, workspace, managesAll);
+    // Sent back as it was given, it stays where it is.
+    settings.position = settings.position === positions.of(teamspace) ? teamspace.position : positions.stored(settings.position, teamspace);
+  }
   const changed = (Object.keys(settings) as Array<keyof Settings>).filter((key) => settings[key] !== teamspace[key]);
   if (changed.length === 0) return answer(ctx, teamspace);
   const pick = (from: Settings) => Object.fromEntries(changed.map((key) => [key, from[key] ?? null]));

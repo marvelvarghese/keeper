@@ -5,9 +5,29 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KE1 — people and companies fill themselves | KE-1, KE-2 and KE-3 merged; KE-2's filling is off in prod | #189, #211, #214 |
-| KE2 — tasks in one place | KE-4 merged; KE-5 waits for the owner's word | #215 |
-| KE3 — used and shared | KE-6 and KE-7 merged; KE-8 | #216, #225 |
+| KE1 — people and companies fill themselves | KE-1, KE-2 and KE-3 merged and checked on stage; KE-2's filling is off in prod | #189, #211, #214, #251 |
+| KE2 — tasks in one place | KE-4 merged and checked on stage; KE-5 not started: it waits for the owner's word | #215 |
+| KE3 — used and shared | KE-6, KE-7 and KE-8 merged and checked on stage | #216, #225, #230 |
+
+No milestone is closed: that needs prod, where nobody can sign in yet.
+
+## What was seen on stage, and what was not
+
+Stage, 2026-12-23, throwaway accounts and made-up people.
+
+| "Done when" | Seen | Not seen |
+|---|---|---|
+| Two outside attendees add two people and a company, linked to each other and the meeting | Three people and one company from one recording | |
+| The next meeting adds nothing new, and a typed job title stays | Yes | |
+| Another member, the owner included, cannot find the rows by search, link or chat | Search and link | Chat: it needs a model key on stage |
+| An action item becomes a row with owner, due date and a link to where it was said | From notes written by hand | Enhance adding them by itself: it needs a model key |
+| Every open to-do is in Tasks, and Home shows one list | | KE-5, not started |
+| A brief shows who is coming, the last meeting and what is open | Yes | Points written by a model |
+| Two members share one person to a teamspace: one row, no private notes | Yes | |
+
+A person's page shows their meetings, the pages that mention them and their
+company. Their tasks are in Tasks, by *Person*; only a company's page has a
+column for its tasks.
 
 ## Departures from the design
 
@@ -88,6 +108,12 @@ the code departed from `design.md`.
   overlooked the member's meetings in a busy workspace), and one more medium in
   the next check. All are fixed and tested, with most of the low ones. Left: finding someone takes many small
   queries when a database has many relation columns.
+- **Checked on stage**: another member can neither open nor find it, also after
+  Knowledge is shared with them and in a copy made as a template; Settings turns
+  it on and off at 1280 and 375 px; an agent finds a person by name or address
+  and a company by domain, one limited to a page tree finds nothing outside it,
+  and a teammate's finds nothing. Not checked: what a model makes of it, and a
+  draft, which answers that no model is set up.
 
 ## KE-7 — as built
 
@@ -187,6 +213,8 @@ the code departed from `design.md`.
 - The list says nothing of links the reader may not open, not even how many.
 - It takes the place of the backlinks on those rows only.
 - Last met is filled by KE-2, by the same rule as every value.
+- Links on a row's own page said "Untitled" and could not be changed there. That
+  was so for every database, and is fixed (#251), checked on stage.
 
 ## KE-2 — as built
 
@@ -238,5 +266,5 @@ No high-severity finding. Each one fixed has a test.
   the owner's search and audit log named none of it; a renamed column was found, a
   deleted one skipped, a deleted database off and on again when restored; an open
   database was refused until restricted. In the app: Home's offer, the page and
-  Tasks. **Not checked:** Settings → People and tasks signed in on stage (it was
-  looked at locally with the route mocked), and prod, where nobody can sign in.
+  Tasks. Settings → People and tasks was
+  opened there with KE-8. **Not checked:** prod, where nobody can sign in.

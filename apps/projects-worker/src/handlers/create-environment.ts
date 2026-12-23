@@ -9,6 +9,7 @@ import { createEventsRepository } from "@saas/db/events";
 import { createSqlExecutor } from "@saas/db/d1";
 import { fetchAuthorizationContext } from "../membership-client.js";
 import { authorizeViaPolicy } from "../policy-client.js";
+import { notThere } from "../teamspaces.js";
 import {
   checkBillingEntitlement,
   decideEnvironmentsLimit,
@@ -146,6 +147,9 @@ export async function handleCreateEnvironment(
   if (!policyResult.allow) {
     return errorResponse("not_found", "Not found", 404, requestId);
   }
+
+  const absent = await notThere(deps?.projectsRepo ?? createProjectsRepository(createSqlExecutor(env.PLATFORM_DB)), env.POLICY_WORKER, actor, orgId, projectId, contextResult.memberships, requestId);
+  if (absent) return absent;
 
   // ── Billing entitlement gate (Task 0081) ──────────────────────
   // Environment creation is gated on `limit.environments` after auth/

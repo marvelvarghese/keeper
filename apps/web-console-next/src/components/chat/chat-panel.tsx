@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import { ArrowUp, Check, ChevronDown, History, Plus, Square, Trash2, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import type { PublicMeeting } from "@saas/contracts/meetings";
 import { CHAT_TEXT_MAX_LENGTH, type ChatScope, type PublicChat } from "@saas/contracts/chat";
 import type { ChatAsk } from "@/components/app/frame-context";
 import { useFrame } from "@/components/app/frame-context";
@@ -14,6 +16,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useToast } from "@/components/ui/toast";
 import { CHAT_OFF, defaultScope, sameScope, suggestions, textOf } from "@/lib/chat/chat";
 import { cn } from "@/lib/cn";
+import { qk } from "@/lib/query-keys";
 import { formatAgo } from "@/lib/relative-time";
 import { sidebarTeamspaces } from "@/lib/teamspaces";
 import { promptScope } from "@/lib/chat/prompts";
@@ -49,6 +52,9 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
   const [chosen, setChosen] = React.useState<ChatScope | null>(null);
   const online = React.useSyncExternalStore(subscribeOnline, () => navigator.onLine !== false, () => true);
   const scope = chosen ?? chat.chat?.scope ?? defaultScope(pageId);
+  // KH-6: what the page itself knows of its meeting; nothing is asked for it here.
+  const here = useQuery<PublicMeeting | null>({ queryKey: qk.meetingByPage(orgId, pageId ?? ""), queryFn: () => null, enabled: false }).data;
+  const live = here?.state === "recording" && scope.kind === "page" && scope.pageId === here.pageId;
   const input = React.useRef<HTMLTextAreaElement>(null);
   const panel = React.useRef<HTMLElement>(null);
   const historyButton = React.useRef<HTMLButtonElement>(null);
@@ -197,7 +203,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
           </div>
           {empty && canAsk ? (
             <ul className="shrink-0 space-y-1 px-2 pb-2">
-              {suggestions(scope).map((s) => (
+              {suggestions(scope, live).map((s) => (
                 <li key={s}>
                   <button type="button" onClick={() => void send(s)} className="w-full rounded-[10px] px-2 py-2 text-left text-muted-foreground hover:bg-hover hover:text-foreground touch:min-h-11">
                     {s}
