@@ -213,6 +213,31 @@ describe("an answer", () => {
     expect(result).toContain('"is_error":true');
   });
 
+  it("takes slides back from the next step on when the workspace turns them off (KY-2)", async () => {
+    const meeting = (await world.call("POST", "/meetings", { body: { title: "Demo" } })).body.data.meeting as { id: string };
+    const webp = new Uint8Array(60);
+    webp.set(new TextEncoder().encode("RIFF\x34\0\0\0WEBPVP8 "), 0);
+    webp.set([0x9d, 0x01, 0x2a, 0, 5, 0xd0, 2], 23);
+    expect((await world.call("POST", `/meetings/${meeting.id}/snapshots?atMs=3000&hash=0123456789abcdef`, { bytes: webp, headers: { "content-type": "image/webp" } })).status).toBe(201);
+    await world.call("POST", `/meetings/${meeting.id}/stop`);
+    await world.settle();
+    const chat = await newChat();
+    turns = [
+      call(["look_at_slides", { meeting_id: meeting.id, at: ["00:03"] }]),
+      async (input) => {
+        await world.call("PATCH", "/meeting-prefs", { body: { workspaceSnapshots: false } });
+        return call(["read_page", { page_id: "pg_x" }])(input);
+      },
+      say("ok"),
+    ];
+    await ask(chat, "What was on screen?");
+    await settle(chat);
+    expect(JSON.stringify(inputs[1]!.messages)).toContain('"type":"image"');
+    expect(inputs).toHaveLength(3);
+    expect(JSON.stringify(inputs[2]!.messages)).not.toContain('"type":"image"');
+    expect(JSON.stringify(inputs[2]!.messages)).toContain("turned slides off");
+  });
+
   it("runs three calls of a step and asks for the rest again", async () => {
     const page = await newPage("x");
     const chat = await newChat();

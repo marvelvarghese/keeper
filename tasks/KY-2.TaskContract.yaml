@@ -9,6 +9,12 @@ spec:
     - "default/keeper/meetings-worker-tests"
     - "default/keeper/web-console-next"
     - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/db"
+    - "default/keeper/sdk"
+    - "docs/keeper/STATE.md"
     - "specs/epics/keeper-capture/IMPLEMENTATION-STATUS.md"
     - "tasks/KY-2.TaskContract.yaml"
   doneWhen:

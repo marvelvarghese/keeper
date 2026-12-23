@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KY1 — what was on screen | KY-1 in review | #254 |
+| KY1 — what was on screen | KY-1 merged; KY-2 in review | #254 |
 | KY2 — speak instead of type | | |
 
 ## What was measured
@@ -45,5 +45,19 @@ the code departed from `design.md`.
 - **KY-1: a copy is a copy.** A page someone who may see the slides copies takes
   its own copy of those shown on it, which stays when the transcript is deleted.
 - **KY-1: numbers are not hidden in pictures** (KW-5 is about transcripts).
-- **KY-1: "deleting one that a block shows asks first" comes with KY-2**, which
-  is what puts them in blocks.
+- **KY-2: slides leave the notes with the transcript**, by hand and by retention:
+  what was recorded is not kept in the notes past the time chosen for it. The
+  words stay. The dialogs and settings say so.
+- **KY-2: only the meeting's own page is asked** whether it shows a slide. One a
+  member moved to another page shows there that it is gone.
+- **KY-2: a slide the member put in their own notes is sent as their image**, not
+  as a slide too.
+- **KY-2: notes load nothing from an address the model wrote**, and link to none
+  that is not in the member's notes or the transcript, whatever a slide told it.
+  The words stay.
+- **KY-2: 20 pictures in all**, the member's own images first: past that the
+  provider refuses larger ones.
+- **KY-2: a slide the AI placed is for everyone who can open the page**, also
+  where transcripts are kept to who recorded. The setting says so.
+- **KY-2: where a workspace turned slides off, those it has are given to no
+  model** either.

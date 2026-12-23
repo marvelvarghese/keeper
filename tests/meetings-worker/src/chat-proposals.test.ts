@@ -91,7 +91,7 @@ async function tool(name: string, input: Record<string, unknown>, more: { actor?
   const proposals = more.proposals ?? [];
   const ctx: ToolContext = {
     pages, db: world.env.PLATFORM_DB!, orgId: ORG_A, orgPublicId: ORG_A_PUBLIC, actor: { ...(more.actor ?? BUILDER), email: null }, requestId: "req_test",
-    scope: more.scope ?? { kind: "all" }, sources: new Sources(), question: more.question ?? "", proposals,
+    scope: more.scope ?? { kind: "all" }, sources: new Sources(), store: null, question: more.question ?? "", proposals,
   };
   requests = 0;
   const result = await runTool(ctx, name, input);

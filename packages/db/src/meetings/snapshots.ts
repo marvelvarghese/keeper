@@ -21,11 +21,20 @@ export interface Snapshot {
   createdAt: Date;
 }
 
+/** With where its bytes are, for a model to look at (KY-2). */
+export interface SnapshotPicture extends Snapshot {
+  r2Key: string;
+  size: number;
+}
+
 /** One whose file is still to go. */
 export interface GoneSnapshot {
   id: string;
   orgId: Uuid;
+  meetingId: string;
   fileId: string;
+  /** Who recorded it. */
+  actor: string;
 }
 
 export interface SnapshotsRepository {
@@ -41,6 +50,10 @@ export interface SnapshotsRepository {
   drop(id: string, at: Date): Promise<MeetingsResult<void>>;
   /** In the order they were shown. */
   list(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<Snapshot[]>>;
+  /** The same, those whose file is there, with where it is. */
+  pictures(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<SnapshotPicture[]>>;
+  /** The ids of those the meeting's page shows (KY-2). */
+  shown(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<Set<string>>>;
   /** How many the meeting has. */
   count(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<number>>;
   /** Take one away. False when there is none. */
@@ -77,6 +90,13 @@ export async function withheldSnapshotFiles(executor: SqlExecutor, orgId: string
         AND NOT EXISTS (SELECT 1 FROM kp_blocks b WHERE b.page_id = m.page_id AND instr(b.props, 'file_' || replace(s.file_id, '-', '')) > 0)`,
     [orgId, subjectId, JSON.stringify(fileIds)],
   );
+  return new Set(rows.map((row) => row.file_id));
+}
+
+/** KY-2: which of these files are slides of a recording, of any meeting. */
+export async function snapshotFiles(executor: SqlExecutor, orgId: string, fileIds: readonly string[]): Promise<Set<string>> {
+  if (fileIds.length === 0) return new Set();
+  const { rows } = await executor.execute<{ file_id: string }>("SELECT file_id FROM kg_snapshots WHERE org_id = $1 AND file_id IN (SELECT value FROM json_each($2))", [orgId, JSON.stringify(fileIds)]);
   return new Set(rows.map((row) => row.file_id));
 }
 
@@ -148,6 +168,35 @@ export function createSnapshotsRepository(executor: SqlExecutor): SnapshotsRepos
       }
     },
 
+    async pictures(orgId, meetingId) {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT s.*, f.r2_key, f.size FROM kg_snapshots s JOIN kp_files f ON f.id = s.file_id AND f.org_id = s.org_id AND f.deleted_at IS NULL
+           WHERE s.org_id = $1 AND s.meeting_id = $2 AND s.deleted_at IS NULL ORDER BY s.at_ms, s.created_at, s.id`,
+          [orgId, meetingId],
+        );
+        return { ok: true, value: result.rows.map((row) => ({ ...map(row), r2Key: String(row.r2_key), size: Number(row.size) })) };
+      } catch {
+        return internal("Failed to list snapshots");
+      }
+    },
+
+    async shown(orgId, meetingId) {
+      try {
+        const result = await executor.execute<{ id: string }>(
+          `SELECT DISTINCT s.id FROM kg_meetings m
+           JOIN kp_blocks b ON b.page_id = m.page_id AND b.type = 'image'
+           JOIN kg_snapshots s ON s.org_id = m.org_id AND s.meeting_id = m.id AND s.deleted_at IS NULL
+             AND instr(b.props, 'file_' || replace(s.file_id, '-', '')) > 0
+           WHERE m.org_id = $1 AND m.id = $2`,
+          [orgId, meetingId],
+        );
+        return { ok: true, value: new Set(result.rows.map((row) => row.id)) };
+      } catch {
+        return internal("Failed to find snapshots on the page");
+      }
+    },
+
     async count(orgId, meetingId) {
       try {
         const result = await executor.execute<{ n: number }>(`SELECT COUNT(*) AS n FROM kg_snapshots WHERE org_id = $1 AND meeting_id = $2 AND deleted_at IS NULL`, [orgId, meetingId]);
@@ -195,11 +244,11 @@ export function createSnapshotsRepository(executor: SqlExecutor): SnapshotsRepos
 
     async listGone(at, limit, of) {
       try {
-        const result = await executor.execute<{ id: string; org_id: string; file_id: string }>(
-          `SELECT id, org_id, file_id FROM kg_snapshots WHERE deleted_at IS NOT NULL AND deleted_at <= $1${of ? " AND org_id = $3 AND meeting_id = $4" : ""} ORDER BY deleted_at LIMIT $2`,
+        const result = await executor.execute<{ id: string; org_id: string; meeting_id: string; file_id: string; created_by: string }>(
+          `SELECT id, org_id, meeting_id, file_id, created_by FROM kg_snapshots WHERE deleted_at IS NOT NULL AND deleted_at <= $1${of ? " AND org_id = $3 AND meeting_id = $4" : ""} ORDER BY deleted_at LIMIT $2`,
           of ? [at.toISOString(), limit, of.orgId, of.meetingId] : [at.toISOString(), limit],
         );
-        return { ok: true, value: result.rows.map((row) => ({ id: row.id, orgId: row.org_id as Uuid, fileId: row.file_id })) };
+        return { ok: true, value: result.rows.map((row) => ({ id: row.id, orgId: row.org_id as Uuid, meetingId: row.meeting_id, fileId: row.file_id, actor: row.created_by })) };
       } catch {
         return internal("Failed to list deleted snapshots");
       }

@@ -692,6 +692,14 @@ export interface DeleteFilesRequest {
   /** `org_…` */
   orgId: string;
   fileIds: readonly string[];
+  /** KY-2: take them out of their page as well, as this person (`usr_…`), who deleted or kept them. */
+  by?: string;
+}
+
+export interface DeleteFilesResponse {
+  deleted: number;
+  /** KY-2: they are out of their page too. Absent from a pages-worker that does not know `by`. */
+  outOfPage?: true;
 }
 
 export interface GetFileResponse {
