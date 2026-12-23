@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { formatLastUsed } from "@/lib/agents";
+import { wrap } from "@/lib/api";
 import { qk } from "@/lib/query-keys";
 import { scimBaseUrl } from "@/lib/scim";
 import { useSession } from "@/lib/session";
@@ -142,15 +143,12 @@ function NewTokenDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
     }
     setBusy(true);
     setError(null);
-    try {
-      const { token } = await client.scim.createToken(workspace.id, { label: name });
-      setSecret(token.secret);
-      void qc.invalidateQueries({ queryKey: qk.scimTokens(workspace.id) });
-    } catch {
-      setError("Couldn't create the token. Try again.");
-    } finally {
-      setBusy(false);
-    }
+    const made = await wrap(() => client.scim.createToken(workspace.id, { label: name }));
+    setBusy(false);
+    // Somebody else may have made the last one there is room for: the list behind says so too.
+    void qc.invalidateQueries({ queryKey: qk.scimTokens(workspace.id) });
+    if (made.ok) setSecret(made.data.token.secret);
+    else setError(made.error.code === "precondition_failed" ? `The workspace has ${SCIM_TOKENS_MAX} tokens, the most it can. Revoke one first.` : "Couldn't create the token. Try again.");
   };
   // The token shows once: a stray click outside or Escape must not lose it.
   const keep = (e: Event) => {
@@ -186,6 +184,7 @@ function NewTokenDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
                 placeholder="Okta"
                 value={label}
                 aria-invalid={error && !label.trim() ? true : undefined}
+                aria-describedby={error ? `${id}-error` : undefined}
                 onChange={(e) => {
                   setLabel(e.target.value);
                   setError(null);
@@ -193,7 +192,7 @@ function NewTokenDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
               />
             </Field>
             {error ? (
-              <p role="alert" className="text-xs text-destructive-strong">
+              <p id={`${id}-error`} role="alert" className="text-xs text-destructive-strong">
                 {error}
               </p>
             ) : null}

@@ -75,8 +75,9 @@ export class Keeper {
   readonly teamspaces: TeamspacesClient;
   /** KT-4: groups — list, create, change, their people, and their roles in teamspaces. */
   readonly groups: GroupsClient;
-  /** KT-6: the workspace's email domains and identity provider. */
+  /** KT-7: the tokens the workspace's identity provider provisions people with. */
   readonly scim: ScimClient;
+  /** KT-6: the workspace's email domains and identity provider. */
   readonly sso: SsoClient;
   /** KT-5: what the workspace lets its people do. */
   readonly workspaceSettings: WorkspaceSettingsClient;
