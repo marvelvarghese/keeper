@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { snippetRuns } from "@/lib/search-snippet";
 import { useRouter } from "next/navigation";
 import { AudioLines, FileText, Search, SquarePen } from "lucide-react";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
@@ -11,6 +10,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui
 import { cn } from "@/lib/cn";
 import { CommandEmpty, CommandInput, CommandItem, CommandList, CommandRoot } from "@/components/ui/command";
 import { useFrame } from "./frame-context";
+import { SnippetText } from "./snippet-text";
 import { useSearchResults } from "./search-source";
 
 /** Quick find (cmd-K): a field and its results. */
@@ -148,21 +148,4 @@ export function SearchDialog({
 
 function Kbd({ children }: { children: React.ReactNode }) {
   return <kbd className="rounded-[5px] bg-selected px-1.5 py-px font-sans text-xs font-semibold">{children}</kbd>;
-}
-
-/** KS-3: a result's snippet, its matched words highlighted; plain text, never HTML. */
-function SnippetText({ snippet }: { snippet: string }) {
-  return (
-    <span className="truncate text-xs text-muted-foreground">
-      {snippetRuns(snippet).map((run, i) =>
-        run.match ? (
-          <mark key={i} className="rounded-[2px] bg-[var(--ink-mark)] px-px text-foreground">
-            {run.text}
-          </mark>
-        ) : (
-          <React.Fragment key={i}>{run.text}</React.Fragment>
-        ),
-      )}
-    </span>
-  );
 }

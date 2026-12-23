@@ -16,7 +16,7 @@ the code departed from `design.md`.
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | KG-31 (the list of meetings says nothing of those the caller cannot open) in review; KG-17 (a question across the meetings a member can open, answered with links to their pages) built — dormant until the owner sets the model key (`MEETINGS_LLM_API_KEY`); not yet looked at in a signed-in browser | |
 | KG11 — your day, the meetings calendar and the library | built: KG-22 to KG-30 merged. On stage the day brief is written by the fixed template until the owner sets the model key (`MEETINGS_LLM_API_KEY`), and the calendar parts wait on the calendar OAuth secrets (KG-15) | #73, #74, #75, #77, #78, #79, #80, #81, #82 |
-| KG12 — a place for meetings | planned 2026-12-23: KG-32, KG-33; starts after KW-4 and KH-3 | |
+| KG12 — a place for meetings | KG-32 (every meeting on the Meetings screen) in review; KG-33 (the sidebar, filing) follows it | |
 
 ## Verified on stage
 
@@ -935,3 +935,43 @@ the code departed from `design.md`.
 - Departure from the contract: `@saas/contracts` and `@saas/db` were added to
   KG-30's paths (the retention constant and the cross-organization query);
   integrations-worker was not changed.
+
+## KG-32 as built (every meeting on the Meetings screen)
+
+- `GET …/meetings` takes `mine=1`: what the member made or recorded, for an
+  agent its member's. It is a condition in the list's SQL, ahead of KG-31's
+  access check, so a short page or a cursor still says nothing of hidden
+  meetings. Each meeting listed has `filedUnder`, the page it is under, or
+  null when there is none or the caller cannot open that page: its title is
+  read only after pages-worker says it is open to them.
+- The app's *All meetings*, under the week: `lib/meetings/all-meetings.ts`,
+  `components/meetings/all-meetings.tsx`, `use-all-meetings.ts`. By month,
+  50 at a time. *Mine* or *Everyone* is kept in `localStorage`
+  (`<prefix>.meetings-show`). A meeting made on this device is in the list at
+  once, laid over it from the outbox, and stays there while its create lands.
+- The list last seen is kept on the device with the page tree's cache, so it
+  is there offline.
+- The order is by when a meeting was made on the server, and by when it
+  happened within what is loaded: one made in November and recorded in January
+  moves up to January once its page is loaded.
+- **Departures from design §17**
+  - Search needed the server. KG-30's knows only the newest 100 meetings as
+    meetings, so an older one found by its notes was left out. pages-worker's
+    `GET /search` takes `only=meetings`, in SQL: the best 20 and never a
+    cursor. Quick find still works as KG-30 left it.
+  - The task had said that the API reference documents `mine`. It does not:
+    `GET …/meetings` is not in the public reference, and promising it is the
+    owner's decision. The SDK and meetings-worker's docs describe it.
+- **Known limits**: *Mine* reads the workspace's meetings by time until it has
+  a page, so a member with few of 20,000 makes it read them all (some 7 ms in
+  SQLite; not measured on D1). Search looks at up to 660 matching meetings.
+- **Also fixed**: leaving a page for Home or Meetings replaced the app with
+  "Something went wrong". The top bar wrote its title as a bare string into
+  the box the page's breadcrumb is portaled into.
+- **Tests**: `tests/meetings-worker/src/list-access.test.ts` (two members, a
+  restricted page and a private teamspace, and an agent),
+  `tests/pages-worker/src/search.test.ts`,
+  `tests/web-console-next/src/all-meetings.test.ts`. The screen was driven in
+  Chromium on a production build with a stand-in for the API, wide and at
+  375 px, light and dark, by keyboard, with axe on the list.
+- **Pending**: not checked signed in on stage.

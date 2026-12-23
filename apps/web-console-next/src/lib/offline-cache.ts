@@ -35,7 +35,8 @@ export const OFFLINE_CACHE_BUSTER = "kn2-1";
  * day's events and which event already has a meeting — so Today's meetings,
  * the "starting now" ask and Take notes work offline (the meeting itself is
  * made through the outbox, KG-10). keeper-chat KH-3: the member's own chats, those
- * opened here, to read offline. It is the member's own data, in their own
+ * opened here, to read offline. KG-32: the list of meetings last seen on
+ * Meetings, as the page tree's is. It is the member's own data, in their own
  * per-person database, wiped at sign-out like the rest.
  */
 export function isPersistedQueryKey(key: readonly unknown[]): boolean {
@@ -43,7 +44,7 @@ export function isPersistedQueryKey(key: readonly unknown[]): boolean {
   if (head === "workspaces" || head === "profile") return true;
   if (head === "chats") return true;
   if (head === "calendar") return kind === "accounts" || kind === "events";
-  if (head === "meetings" && kind === "calendar-event") return true;
+  if (head === "meetings" && (kind === "calendar-event" || kind === "all")) return true;
   return head === "pages" && (kind === "page" || kind === "children" || kind === "favorites" || kind === "recents" || kind === "teamspaces");
 }
 

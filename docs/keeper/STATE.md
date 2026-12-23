@@ -98,6 +98,7 @@ with throwaway `…@example.com` addresses.
 | The chat's loop: `GET`/`POST …/chats`, `GET`/`PATCH`/`DELETE …/chats/{chat}`, `POST …/chats/{chat}/messages` (202; edge family `chat_ask` 10/100), `/stop`, and `GET …/chats/{chat}/live` (WebSocket as the live transcript's; family `chat_live` 30/300). A conversation is one member's. A `Conversation` Durable Object runs one model turn and at most three tool calls per alarm, 12 steps at most; a dropped socket gets the answer so far. A `script` in the question (never on prod) replaces the model, not the tools: how the chat is checked on stage without `MEETINGS_LLM_API_KEY` | `apps/meetings-worker/src/chat/`, `src/handlers/chat.ts`, migration `570_meetings_chat`, `packages/contracts/src/chat.ts`, api-edge `src/meetings-facade.ts`, `packages/sdk/src/chats.ts` | KH-1 |
 | What the chat reads: pages, databases and transcripts, each call as the member and decided by pages-worker when it runs; results numbered, and an answer keeps only citations of those numbers, no other link or address | meetings-worker `src/chat/tools*.ts`, `sources.ts`, pages-worker `src/handlers/readable.ts` (`readable-databases`), `packages/contracts/src/database-values.ts` (shared with mcp-worker) | KH-2 |
 | The chat panel, from the sidebar and cmd-J: beside the screen, over it under 1280px, all of it on a phone; what it asks over (this page, a teamspace, everything) above the input; earlier chats, kept on the device to read offline. An answer is drawn from nodes that have no links or images (`@saas/blocks/answer`), so only its sources can be opened. Ask your meetings asks here | web-console-next `src/components/chat/`, `src/lib/chat/`, `packages/blocks/src/answer.ts` | KH-3 |
+| All meetings under the week on Meetings: by month with Load more, Mine or Everyone, search by title and notes, offline too; `GET …/meetings?mine=1` and `filedUnder`, `GET …/search?only=meetings` | meetings-worker, pages-worker, `apps/web-console-next` (`components/meetings/all-meetings.tsx`) | KG-32 (in review) |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -522,6 +523,11 @@ One task, one branch, one pull request. Everything below is done with `git`,
   arrive unencoded, so the container's browser route appears to decode them.
   To check stage from there, fulfil those requests with `route.fetch()`.
   Not yet confirmed in a real Chrome.
+- **A box that is portaled into holds elements, never a bare string (KG-32):**
+  React writes a lone string with `textContent`, which wipes the portal's
+  nodes, and then throws `removeChild` as the portal leaves. The top bar's
+  title did this, and every way from a page to Home or Meetings ended in
+  "Something went wrong". Wrap the string in a `<span>`.
 - **Atomic file cleanup on purge:** mark `kp_files.deleted_at` via
   `UPDATE ... RETURNING *` inside the same D1 batch as page deletion
   (`purgePageWithFiles`) rather than pre-reading files before the batch.

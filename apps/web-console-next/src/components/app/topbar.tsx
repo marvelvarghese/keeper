@@ -58,7 +58,10 @@ export function Topbar({
         </button>
       </Tooltip>
       <div ref={titleSlotRef} className="flex min-w-0 flex-1 items-center truncate px-1 text-sm">
-        {title}
+        {/* In its own element: a bare string here is written with textContent,
+            which wipes a breadcrumb still portaled in, and React then throws
+            as the page leaves (KG-32). */}
+        {title ? <span className="truncate">{title}</span> : null}
       </div>
       <SyncIndicator unsynced={unsynced} {...(onOpenUnsynced ? { onOpenUnsynced } : {})} />
       <div ref={actionsSlotRef} className="flex shrink-0 items-center gap-0.5 empty:hidden">

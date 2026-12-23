@@ -108,6 +108,10 @@ export const qk = {
   meetingPrefs: (orgId: string, eventKeys: string) => ["meetings", orgId, "prefs", eventKeys] as const,
   /** KG-24: the workspace's meetings in one week (`from` as ISO). */
   meetingsWeek: (orgId: string, from: string) => ["meetings", orgId, "week", from] as const,
+  /** KG-32: every meeting, or only the member's own; without `show`, both lists. */
+  allMeetings: (orgId: string, show?: "mine" | "everyone") => (show ? (["meetings", orgId, "all", show] as const) : (["meetings", orgId, "all"] as const)),
+  /** KG-32: meetings by their title and notes. */
+  meetingSearch: (orgId: string, q: string) => ["meetings", orgId, "find", q] as const,
   /** KG-24: the member's events of one week (`from` as ISO). */
   calendarWeek: (orgId: string, from: string) => ["calendar", orgId, "week", from] as const,
   /** KG-15: the member's own calendar connections. */

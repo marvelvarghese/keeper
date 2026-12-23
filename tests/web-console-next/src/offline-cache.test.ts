@@ -61,6 +61,9 @@ describe("what is kept on the device", () => {
     expect(isPersistedQueryKey(qk.calendarEvents("org_1", "2026-12-16"))).toBe(true);
     expect(isPersistedQueryKey(qk.meetingByCalendarEvent("org_1", "google:e1"))).toBe(true);
     expect(isPersistedQueryKey(qk.meetings("org_1"))).toBe(false);
+    // KG-32: the list of meetings last seen, but no search.
+    expect(isPersistedQueryKey(qk.allMeetings("org_1", "mine"))).toBe(true);
+    expect(isPersistedQueryKey(qk.meetingSearch("org_1", "plan"))).toBe(false);
     expect(isPersistedQueryKey(qk.meetingTemplates("org_1"))).toBe(false);
     expect(OFFLINE_CACHE_MAX_AGE_MS).toBe(7 * 24 * 3600 * 1000);
   });

@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/toast";
 import type { PublicMeeting } from "@saas/contracts/meetings";
 import { audioStoreFor, sweepOrphans } from "@/lib/meetings/audio-store";
+import { insertMeeting, type MeetingPages } from "@/lib/meetings/all-meetings";
 import { emitMeetingOpApplied, emitRecordingRefused, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import {
   InProcessLocks,
@@ -100,7 +101,15 @@ export function useOutbox(orgId: string | undefined, userId: string | undefined)
             const meeting = result.meeting as PublicMeeting;
             qc.setQueryData(qk.meetingByPage(orgId, op.pageId), overlayMeeting(meeting, outbox.waiting, op.pageId));
           }
-          if (op.kind === "meeting.create") void qc.invalidateQueries({ queryKey: qk.meetings(orgId), refetchType: "none" });
+          if (op.kind === "meeting.create") {
+            void qc.invalidateQueries({ queryKey: qk.meetings(orgId), refetchType: "none" });
+            // KG-32: it no longer waits here, so the lists hold it themselves.
+            if ("meeting" in result) {
+              const made = result.meeting as PublicMeeting;
+              qc.setQueriesData<MeetingPages>({ queryKey: qk.allMeetings(orgId) }, (data) => insertMeeting(data, made));
+            }
+            void qc.invalidateQueries({ queryKey: qk.allMeetings(orgId) });
+          }
           if (op.kind === "meeting.enhance") toast("Enhanced notes added");
           emitMeetingOpApplied(op);
           return;
