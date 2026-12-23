@@ -549,7 +549,17 @@ export interface PublicMeetingPrefs {
   autoEnhance: boolean;
   /** KV-6: days the transcripts of their recordings are kept, one of TRANSCRIPT_DAYS_CHOICES; null keeps them. */
   transcriptDays: number | null;
+  /** KW-1: offer a notice to paste when a recording with others starts. */
+  noticeOffer: boolean;
+  /** KW-1: their own text of it, with `RECORDING_NOTICE_LINK` where the participants' link goes; null uses the app's. */
+  noticeText: string | null;
 }
+
+/** KW-1: the longest text of a recording notice. */
+export const RECORDING_NOTICE_MAX_LENGTH = 1000;
+
+/** KW-1: what the link for the people in the meeting takes the place of, in a notice's own text; without it the link goes at the end. */
+export const RECORDING_NOTICE_LINK = "{link}";
 
 /**
  * KV-6: how long transcripts can be kept, in days from the end of the
@@ -613,7 +623,14 @@ export interface PublicEventPrefs {
 export interface GetMeetingPrefsResponse {
   prefs: PublicMeetingPrefs;
   /** KV-6: what the workspace chose, and whether the caller may change it. Absent from older servers. */
-  workspace?: { transcriptDays: number | null; canEdit: boolean };
+  workspace?: {
+    transcriptDays: number | null;
+    /** KW-1: the notice is offered at every recording, whatever `noticeOffer` says. Absent from older servers. */
+    noticeRequired?: boolean;
+    /** KW-1: the notice's text for everyone, before a member's own. Absent from older servers. */
+    noticeText?: string | null;
+    canEdit: boolean;
+  };
   /** Only events that were asked for and have a choice. */
   events: PublicEventPrefs[];
 }
@@ -622,6 +639,9 @@ export interface GetMeetingPrefsResponse {
 export interface UpdateMeetingPrefsRequest extends Partial<PublicMeetingPrefs> {
   /** KV-6: the workspace's; an owner or admin only (404 to others). */
   workspaceTranscriptDays?: number | null;
+  /** KW-1: the workspace's, on the same terms. */
+  workspaceNoticeRequired?: boolean;
+  workspaceNoticeText?: string | null;
 }
 
 /** `PUT …/meeting-prefs/events/{eventKey}` (the key URL-encoded); both null clears it. */

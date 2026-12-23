@@ -88,6 +88,10 @@ export interface MemberPrefs {
   autoEnhance: boolean;
   /** KV-6: days the transcripts of their recordings are kept; null keeps them. */
   transcriptDays: number | null;
+  /** KW-1: offer the notice to paste when a recording with others starts. */
+  noticeOffer: boolean;
+  /** KW-1: the member's own text of it; null uses the app's. */
+  noticeText: string | null;
   updatedAt: Date | null;
 }
 
@@ -439,7 +443,7 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
   putMemberPrefs(
     orgId: Uuid,
     userId: string,
-    patch: Partial<Pick<MemberPrefs, "autoRecord" | "defaultTemplateId" | "dayBrief" | "language" | "autoEnhance" | "transcriptDays">>,
+    patch: Partial<Pick<MemberPrefs, "autoRecord" | "defaultTemplateId" | "dayBrief" | "language" | "autoEnhance" | "transcriptDays" | "noticeOffer" | "noticeText">>,
     at: Date,
   ): Promise<MeetingsResult<MemberPrefs>>;
   /** The member's choices for these events (at most 100 keys); events with none are left out. */

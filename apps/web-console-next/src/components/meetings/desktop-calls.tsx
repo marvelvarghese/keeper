@@ -66,7 +66,7 @@ export function DesktopCallListener() {
             .catch(() => null));
       }
       if (event) await takeNotes(event, { record: true });
-      else await create({ title: `${payload.app.charAt(0).toUpperCase()}${payload.app.slice(1)} call`, record: true });
+      else await create({ title: `${payload.app.charAt(0).toUpperCase()}${payload.app.slice(1)} call`, record: true, call: true });
     })();
   });
   return null;

@@ -543,5 +543,14 @@ export const manifest: MigrationManifest = {
       description:
         "Audio of a one-source recording kept until its speakers are told apart (kg_audio_chunks.final_pass, kg_meetings.final_pass_tries) (keeper-transcripts KV-8)",
     },
+    {
+      id: "630_meetings_notice",
+      context: "meetings",
+      path: "630_meetings_notice/up.sql",
+      checksum:
+        "fe07a2ae3ac7b7f6bd3e10daf9263c5225d04944322735cc009a67fa35c951f0",
+      description:
+        "The notice a member can paste when they record: whether it is offered or required, and its text (kg_member_prefs, kg_workspace_prefs) (keeper-consent KW-1)",
+    },
   ],
 };

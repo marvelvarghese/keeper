@@ -13,6 +13,7 @@ import { daysOf, deletesSooner, KEEP, keptFor, RETENTION_OPTIONS } from "@/lib/m
 import { CalendarSection } from "./calendar-section";
 import { DeviceTranscription } from "./device-transcription";
 import { Field } from "./field";
+import { RecordingNoticeSettings } from "./recording-notice";
 import { VocabularySettings } from "./vocabulary";
 
 const GENERAL = "builtin:general";
@@ -115,6 +116,8 @@ export function MeetingsSection() {
               Enhance writes them when you ask.
             </p>
           </Field>
+
+          {prefs.data ? <RecordingNoticeSettings orgId={orgId} data={prefs.data} /> : null}
 
           <RetentionField
             label="Delete transcripts"

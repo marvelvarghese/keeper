@@ -56,6 +56,7 @@ import { segmentAt } from "@/lib/meetings/stamps";
 import { localDay } from "@/lib/todos";
 import { useFrame } from "@/components/app/frame-context";
 import { useCallEnded } from "./desktop-calls";
+import { RecordingNotice } from "./recording-notice";
 
 /**
  * The meeting screen's parts (KG-5), on a page that holds a meeting:
@@ -159,6 +160,7 @@ export function MeetingBar({
       {indicatorSlot && rec.phase === "recording"
         ? createPortal(<RecordingIndicator elapsedMs={rec.elapsedMs} />, indicatorSlot)
         : null}
+      {rec.phase === "recording" ? <RecordingNotice orgId={orgId} meeting={meeting} hearsCall={rec.hasTabAudio} /> : null}
       {callEnded.ended ? (
         <div role="status" className="mb-4 flex flex-wrap items-center gap-2 text-[15px]">
           <span>The call ended. Stop recording?</span>
