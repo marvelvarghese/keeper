@@ -12,8 +12,8 @@ import type {
   ReadablePagesResponse,
   SearchPagesResponse,
 } from "@saas/contracts/pages";
-import type { PublicDatabase, QueryDatabaseRequest, QueryDatabaseResponse } from "@saas/contracts/databases";
-import type { FillKnowledgeRequest, FillKnowledgeResponse, FillTasksRequest, FillTasksResponse } from "@saas/contracts/knowledge";
+import type { MyTask, MyTasksResponse, PublicDatabase, QueryDatabaseRequest, QueryDatabaseResponse } from "@saas/contracts/databases";
+import type { BriefSourcesRequest, BriefSourcesResponse, FillKnowledgeRequest, FillKnowledgeResponse, FillTasksRequest, FillTasksResponse } from "@saas/contracts/knowledge";
 import type { ActorContext } from "./authz.js";
 
 // pages-worker over the PAGES_WORKER service binding. Its internal paths are
@@ -402,6 +402,17 @@ export async function readablePageContents(
   return { blocks: new Map(result.value.pages.map((p) => [p.pageId, p.blocks as MarkdownBlock[]])), failed: result.value.failed };
 }
 
+/** The member's open tasks, soonest due first (`GET …/my-tasks`); null when they could not be read. */
+export async function myTasks(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string): Promise<MyTask[] | null> {
+  try {
+    const response = await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/my-tasks`, { method: "GET", headers: actorHeaders(actor, requestId, false) });
+    const result = await readEnvelope<MyTasksResponse>(response);
+    return result.ok && Array.isArray(result.value.tasks) ? result.value.tasks : null;
+  } catch {
+    return null;
+  }
+}
+
 // ── People and companies (KE-2) ──────────────────────────────
 
 /** One meeting's people, to the member's own databases (`POST …/knowledge/fill`, which has no edge route), as that member. */
@@ -414,7 +425,12 @@ export function fillTasks(pages: Fetcher, orgPublicId: string, actor: ActorConte
   return postKnowledge(pages, orgPublicId, "tasks", actor, requestId, body);
 }
 
-async function postKnowledge<T>(pages: Fetcher, orgPublicId: string, what: "fill" | "tasks", actor: ActorContext, requestId: string, body: unknown): Promise<PagesCallResult<T>> {
+/** What the member's own databases hold on the people of an invite (KE-6). */
+export function briefSources(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string, body: BriefSourcesRequest): Promise<PagesCallResult<BriefSourcesResponse>> {
+  return postKnowledge(pages, orgPublicId, "brief", actor, requestId, body);
+}
+
+async function postKnowledge<T>(pages: Fetcher, orgPublicId: string, what: "fill" | "tasks" | "brief", actor: ActorContext, requestId: string, body: unknown): Promise<PagesCallResult<T>> {
   try {
     const headers = actorHeaders(actor, requestId, true);
     headers.set("x-internal-caller", INTERNAL_CALLER);
