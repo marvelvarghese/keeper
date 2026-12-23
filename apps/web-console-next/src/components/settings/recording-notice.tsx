@@ -18,51 +18,54 @@ export function RecordingNoticeSettings({ orgId, data }: { orgId: string; data: 
   const ours = noticeText({ workspace: null, own: null, languages: [prefs.language, navigator.language], app: appName(), link: null });
 
   return (
-    <>
-      <Field label="Recording notice">
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={required || prefs.noticeOffer !== false}
-            disabled={required}
-            onChange={(e) => update.mutate({ noticeOffer: e.target.checked })}
-            className="h-3.5 w-3.5 accent-primary"
-          />
-          Offer a notice to paste when I record others
-        </label>
-        {required ? <p className="mt-1.5 text-sm text-muted-foreground">Your workspace has it offered at every recording.</p> : null}
-        {workspace?.noticeText ? (
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Your workspace wrote the text: <span className="whitespace-pre-wrap">{workspace.noticeText}</span>
-          </p>
-        ) : (
-          <NoticeTextField label="Your notice" help={LINK_HELP} saved={prefs.noticeText} ours={ours} onSave={(text) => update.mutateAsync({ noticeText: text })} />
-        )}
-      </Field>
-      {workspace?.canEdit ? (
-        <Field label="Recording notice in the workspace">
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={required}
-              onChange={(e) => update.mutate({ workspaceNoticeRequired: e.target.checked })}
-              className="h-3.5 w-3.5 accent-primary"
-            />
-            Offer it at every recording, to everyone
-          </label>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Members can&apos;t turn it off then. Whether they paste it is up to them.
-          </p>
-          <NoticeTextField
-            label="The workspace's notice"
-            help={LINK_HELP}
-            saved={workspace.noticeText ?? null}
-            ours="Leave empty to use each member's own"
-            onSave={(text) => update.mutateAsync({ workspaceNoticeText: text })}
-          />
-        </Field>
-      ) : null}
-    </>
+    <Field label="Recording notice">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={required || prefs.noticeOffer !== false}
+          disabled={required}
+          onChange={(e) => update.mutate({ noticeOffer: e.target.checked })}
+          className="h-3.5 w-3.5 accent-primary"
+        />
+        Offer a notice to paste when I record others
+      </label>
+      {required ? <p className="mt-1.5 text-sm text-muted-foreground">Your workspace has it offered at every recording.</p> : null}
+      {workspace?.noticeText ? (
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          Your workspace wrote the text: <span className="whitespace-pre-wrap">{workspace.noticeText}</span>
+        </p>
+      ) : (
+        <NoticeTextField label="Your notice" help={LINK_HELP} saved={prefs.noticeText} ours={ours} onSave={(text) => update.mutateAsync({ noticeText: text })} />
+      )}
+    </Field>
+  );
+}
+
+/** The workspace's, for its owners and admins (Settings → Recording and AI). */
+export function WorkspaceNoticeSettings({ orgId, workspace }: { orgId: string; workspace: NonNullable<GetMeetingPrefsResponse["workspace"]> }) {
+  const update = useUpdateMeetingPrefs(orgId);
+  return (
+    <Field label="Recording notice in the workspace">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={workspace.noticeRequired ?? false}
+          onChange={(e) => update.mutate({ workspaceNoticeRequired: e.target.checked })}
+          className="h-3.5 w-3.5 accent-primary"
+        />
+        Offer it at every recording, to everyone
+      </label>
+      <p className="mt-1.5 text-sm text-muted-foreground">
+        Members can&apos;t turn it off then. Whether they paste it is up to them.
+      </p>
+      <NoticeTextField
+        label="The workspace's notice"
+        help={LINK_HELP}
+        saved={workspace.noticeText ?? null}
+        ours="Leave empty to use each member's own"
+        onSave={(text) => update.mutateAsync({ workspaceNoticeText: text })}
+      />
+    </Field>
   );
 }
 

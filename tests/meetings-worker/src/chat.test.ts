@@ -570,3 +570,22 @@ it("an answer is never started for a conversation that is not there", async () =
   const id = crypto.randomUUID() as never;
   expect(await chats.ask({ orgId: ORG_A, userId: OWNER.subjectId }, id, { questionId: crypto.randomUUID() as never, answerId: crypto.randomUUID() as never, parts: [], title: "" }, new Date())).toMatchObject({ ok: false, error: { kind: "not_found" } });
 });
+
+describe("a workspace that turned AI questions off (KW-4)", () => {
+  it("has new questions refused, before anything is written or a model asked; what was said stays", async () => {
+    const chat = ((await world.call("POST", "/chats", { body: {} })).body.data.chat as { id: string }).id;
+    const ask = () => world.call("POST", `/chats/${chat}/messages`, { body: { text: "When is the launch?" } });
+    await world.call("PATCH", "/meeting-prefs", { body: { workspaceAiChat: false } });
+    const refused = await ask();
+    expect([refused.status, refused.body.error?.code]).toEqual([403, "turned_off_by_workspace"]);
+    world.database.intercept = (query) => {
+      if (/SELECT \* FROM kg_workspace_prefs/.test(query)) throw new Error("d1 down");
+    };
+    expect((await ask()).status).toBe(503);
+    world.database.intercept = null;
+    expect([world.database.count("kh_messages"), inputs.length]).toEqual([0, 0]);
+    expect((await world.call("GET", `/chats/${chat}`)).status).toBe(200);
+    await world.call("PATCH", "/meeting-prefs", { body: { workspaceAiChat: true } });
+    expect((await ask()).status).toBe(202);
+  });
+});

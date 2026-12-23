@@ -28,6 +28,8 @@ export function askFailure(err: unknown): string {
   switch ((err as { code?: unknown } | null)?.code) {
     case "llm_not_configured":
       return "Questions aren't set up for this workspace yet.";
+    case "turned_off_by_workspace":
+      return "Your workspace has turned AI questions off.";
     case "rate_limited":
       return "Too many questions at once. Try again in a moment.";
     default:

@@ -38,6 +38,14 @@ export interface WorkspaceMeetingPrefs {
   noticeRequired: boolean;
   /** KW-1: the notice's text, before any member's; null leaves it to them. */
   noticeText: string | null;
+  /** KW-4: Enhance, automatic notes, and a model's brief of the day. */
+  aiNotes: boolean;
+  /** KW-4: questions a model answers. */
+  aiChat: boolean;
+  /** KW-4: for keeper-capture; nothing reads it yet. */
+  snapshots: boolean;
+  /** KW-4: `page`: whoever can open the page reads the transcript. `recorder`: only who made or recorded the meeting. */
+  transcriptSharing: "page" | "recorder";
 }
 
 export interface TranscriptRepository {
@@ -66,8 +74,8 @@ export interface TranscriptRepository {
   deleteTranscript(orgId: Uuid, meetingId: Uuid, at: Date): Promise<MeetingsResult<DeleteTranscriptOutcome>>;
   /** What the workspace chose for everyone's meetings; the defaults when it chose nothing. */
   getWorkspacePrefs(orgId: Uuid): Promise<MeetingsResult<WorkspaceMeetingPrefs>>;
-  /** Change those named; the others stay as they are. */
-  putWorkspacePrefs(orgId: Uuid, patch: Partial<WorkspaceMeetingPrefs>, at: Date): Promise<MeetingsResult<void>>;
+  /** Change those named; the others stay as they are. `record` (the audit entry) lands with it, or neither does. */
+  putWorkspacePrefs(orgId: Uuid, patch: Partial<WorkspaceMeetingPrefs>, at: Date, record?: readonly SqlStatement[]): Promise<MeetingsResult<void>>;
   /** KV-6, all organizations: transcripts kept longer than was chosen, the oldest first. */
   listExpiredTranscripts(at: Date, limit: number): Promise<MeetingsResult<Array<{ orgId: Uuid; meetingId: Uuid }>>>;
 }
@@ -80,6 +88,9 @@ export const TRANSCRIPT_DAYS = `(SELECT MIN(k.days) FROM (
     SELECT p.transcript_days AS days FROM kg_member_prefs p WHERE p.org_id = m.org_id AND p.user_id = COALESCE(m.recorded_by, m.created_by)
     UNION ALL SELECT w.transcript_days FROM kg_workspace_prefs w WHERE w.org_id = m.org_id
   ) k)`;
+
+/** Whether meeting `m`'s transcript is for its maker and its recorder alone (KW-4), as SQL. */
+export const TRANSCRIPT_PRIVATE = `EXISTS (SELECT 1 FROM kg_workspace_prefs tp WHERE tp.org_id = m.org_id AND tp.transcript_sharing <> 'page')`;
 
 /** Rows are sent as JSON. D1 binds no string over 2 MB, and a character is up to 3 bytes. */
 const IMPORT_JSON_CHARS = 300_000;
@@ -215,8 +226,11 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
 
     async getWorkspacePrefs(orgId) {
       try {
-        const result = await executor.execute<{ transcript_days: number | null; notice_required: number; notice_text: string | null }>(
-          `SELECT transcript_days, notice_required, notice_text FROM kg_workspace_prefs WHERE org_id = $1`,
+        const result = await executor.execute<{
+          transcript_days: number | null; notice_required: number; notice_text: string | null;
+          ai_notes: number; ai_chat: number; snapshots: number; transcript_sharing: string;
+        }>(
+          `SELECT * FROM kg_workspace_prefs WHERE org_id = $1`,
           [orgId],
         );
         const row = result.rows[0];
@@ -226,6 +240,11 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
             transcriptDays: row?.transcript_days ?? null,
             noticeRequired: Number(row?.notice_required ?? 0) === 1,
             noticeText: row?.notice_text ?? null,
+            aiNotes: Number(row?.ai_notes ?? 1) === 1,
+            aiChat: Number(row?.ai_chat ?? 1) === 1,
+            snapshots: Number(row?.snapshots ?? 1) === 1,
+            // A value this code does not know is read as the narrower one.
+            transcriptSharing: (row?.transcript_sharing ?? "page") === "page" ? "page" : "recorder",
           },
         };
       } catch {
@@ -233,19 +252,26 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
       }
     },
 
-    async putWorkspacePrefs(orgId, patch, at) {
+    async putWorkspacePrefs(orgId, patch, at, record = []) {
       const named: Array<[column: string, value: unknown]> = [];
       if (patch.transcriptDays !== undefined) named.push(["transcript_days", patch.transcriptDays]);
       if (patch.noticeRequired !== undefined) named.push(["notice_required", patch.noticeRequired ? 1 : 0]);
       if (patch.noticeText !== undefined) named.push(["notice_text", patch.noticeText]);
+      if (patch.aiNotes !== undefined) named.push(["ai_notes", patch.aiNotes ? 1 : 0]);
+      if (patch.aiChat !== undefined) named.push(["ai_chat", patch.aiChat ? 1 : 0]);
+      if (patch.snapshots !== undefined) named.push(["snapshots", patch.snapshots ? 1 : 0]);
+      if (patch.transcriptSharing !== undefined) named.push(["transcript_sharing", patch.transcriptSharing]);
       if (named.length === 0) return { ok: true, value: undefined };
       const columns = [...named.map(([column]) => column), "updated_at"];
       try {
-        await executor.execute(
-          `INSERT INTO kg_workspace_prefs (org_id, ${columns.join(", ")}) VALUES ($1, ${columns.map((_, i) => `$${i + 2}`).join(", ")})
-           ON CONFLICT (org_id) DO UPDATE SET ${columns.map((column) => `${column} = excluded.${column}`).join(", ")}`,
-          [orgId, ...named.map(([, value]) => value), at.toISOString()],
-        );
+        await executeBatch(executor, [
+          {
+            text: `INSERT INTO kg_workspace_prefs (org_id, ${columns.join(", ")}) VALUES ($1, ${columns.map((_, i) => `$${i + 2}`).join(", ")})
+                   ON CONFLICT (org_id) DO UPDATE SET ${columns.map((column) => `${column} = excluded.${column}`).join(", ")}`,
+            params: [orgId, ...named.map(([, value]) => value), at.toISOString()],
+          },
+          ...record,
+        ]);
         return { ok: true, value: undefined };
       } catch {
         return internal("Failed to save the workspace's meeting settings");

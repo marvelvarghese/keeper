@@ -165,3 +165,27 @@ test("the sweeper deletes points of meetings long past", async () => {
   await sweep(world.env, () => new Date(Date.parse(EVENT.startsAt) + BRIEF_KEEP_MS + 1000));
   expect(left()).toBe(0);
 });
+
+test("KW-4: with AI notes off no model is asked and none of its points are shown; the rest of the brief stands", async () => {
+  const set = (workspaceAiNotes: boolean) => world.call("PATCH", "/meeting-prefs", { body: { workspaceAiNotes } });
+  await read();
+  await world.settle();
+  expect((await read()).points).toHaveLength(1);
+  await set(false);
+  expect(await read()).toEqual({ people: found.people, lastTime: { ...found.meetings[0], decisions: ["Start in March"] }, tasks: found.tasks, points: [], writing: false });
+  expect(await read({}, { eventId: "evt_2" })).toMatchObject({ points: [], writing: false });
+  await world.settle();
+  expect(world.notes.inputs).toHaveLength(1);
+  // What was written is kept, and shown again without asking the model anew.
+  await set(true);
+  expect((await read()).points).toHaveLength(1);
+  // Not known whether it is on: none is asked.
+  world.database.intercept = (query) => {
+    if (/SELECT \* FROM kg_workspace_prefs/.test(query)) throw new Error("d1 down");
+  };
+  expect(await read({}, { eventId: "evt_3" })).toMatchObject({ points: [], writing: false });
+  expect((await read()).points).toEqual([]);
+  world.database.intercept = null;
+  await world.settle();
+  expect(world.notes.inputs).toHaveLength(1);
+});
