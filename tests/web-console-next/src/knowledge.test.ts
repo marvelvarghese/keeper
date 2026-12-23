@@ -1,5 +1,5 @@
 import type { KnowledgeResponse, PublicKnowledgeRole } from "@saas/contracts/knowledge";
-import { fillingLine, offersKnowledge, offersPast, pastQuestion, roleLine, startLabel } from "@web-console-next/lib/knowledge";
+import { fillingLine, linkedDay, offersKnowledge, offersPast, pastQuestion, roleLine, startLabel } from "@web-console-next/lib/knowledge";
 
 const role = (more: Partial<PublicKnowledgeRole> = {}): PublicKnowledgeRole => ({ state: "none", databaseId: null, title: "", columns: {}, shared: false, waiting: false, ...more });
 const data = (more: Partial<KnowledgeResponse> = {}): KnowledgeResponse => ({ pageId: null, canSetUp: true, roles: { people: role(), companies: role(), tasks: role() }, ...more });
@@ -43,5 +43,13 @@ describe("past meetings (KE-2)", () => {
     expect(fillingLine(on, { enabled: false, past: 0, waiting: 0 })).toBeNull();
     expect(fillingLine(on, { enabled: true, past: 0, waiting: 2 })).toBe("Reading 2 past meetings for people.");
     expect(fillingLine(on, { enabled: true, past: 0, waiting: 0 })).toContain("name, address and company");
+  });
+});
+
+describe("a linked page's day (KE-3)", () => {
+  it("has its year only when it is another", () => {
+    const now = new Date("2026-12-22T12:00:00Z");
+    expect(linkedDay("2026-12-01T12:00:00Z", now)).not.toContain("2026");
+    expect(linkedDay("2025-12-01T12:00:00Z", now)).toContain("2025");
   });
 });

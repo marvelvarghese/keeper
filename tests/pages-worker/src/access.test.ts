@@ -203,6 +203,9 @@ describe("every page route goes through the access function", () => {
       ],
       PAGE_FILES: [["POST", `/pages/${secret}/files`]],
       PAGE_BACKLINKS: [["GET", `/pages/${secret}/backlinks`]],
+      // KE-3: a person's or company's row and what is linked to it.
+      PAGE_LINKED: [["GET", `/pages/${row}/linked`]],
+      PAGE_LINK: [["DELETE", `/pages/${row}/linked/${secret}`]],
       FAVORITE: [["PUT", `/favorites/${secret}`], ["DELETE", `/favorites/${secret}`]],
       // KR-7: marking needs edit on the page, a use read on the template.
       PAGE_TEMPLATE: [["PUT", `/pages/${secret}/template`], ["DELETE", `/pages/${secret}/template`]],
