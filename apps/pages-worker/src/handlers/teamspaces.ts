@@ -74,7 +74,7 @@ async function allowed(
  * they are stored. `stored` turns one the caller sends into one to keep.
  */
 function positionsFor(teamspaces: readonly Teamspace[], workspace: WorkspaceAccess, managesAll: boolean) {
-  const known = teamspaces.filter((t) => managesAll || t.access !== "private" || workspace.teamspaces?.has(t.projectId));
+  const known = teamspaces.filter((t) => managesAll || workspace.teamspaces?.has(t.projectId) || (t.access !== "private" && !t.archivedAt));
   const keys = managesAll ? known.map((t) => t.position) : firstKeys(known.length);
   const shown = new Map(known.map((t, i) => [t.projectId, keys[i]!]));
   return {
@@ -84,8 +84,11 @@ function positionsFor(teamspaces: readonly Teamspace[], workspace: WorkspaceAcce
       const others = known.filter((t) => t.projectId !== moved.projectId);
       const next = others.findIndex((t) => shown.get(t.projectId)! > position);
       const before = others[next === -1 ? others.length - 1 : next - 1]?.position ?? null;
-      const after = next === -1 ? null : others[next]!.position;
-      return keyBetween(before, after) ?? keyAfter(before);
+      // Right after the one before it, or right before the first: no other has the key.
+      const keys = teamspaces.filter((t) => t.projectId !== moved.projectId).map((t) => t.position).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      if (before !== null) return keyBetween(before, keys.find((key) => key > before) ?? null) ?? moved.position;
+      const first = others[next]?.position ?? null;
+      return keyBetween(first === null ? null : (keys.filter((key) => key < first).pop() ?? null), first) ?? moved.position;
     },
   };
 }
