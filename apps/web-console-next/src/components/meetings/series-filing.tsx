@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { readSeriesDeclined, writeSeriesDeclined } from "@/lib/local-state";
 import { onMeetingOpApplied } from "@/lib/meetings/offline-meeting";
+import { refreshMeetingLists } from "@/lib/meetings/all-meetings-cache";
 import { seriesLine, type SeriesLine } from "@/lib/meetings/series";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
@@ -43,6 +44,7 @@ export function useMeetingSeries(orgId: string, meeting: PublicMeeting | null, p
     staleTime: 30_000,
     retry: 1,
   });
+  const series = q.data?.series ?? null;
   const [busy, setBusy] = React.useState(false);
   const [declined, setDeclined] = React.useState(0);
 
@@ -56,10 +58,21 @@ export function useMeetingSeries(orgId: string, meeting: PublicMeeting | null, p
     [meetingId, orgId, qc, seriesId],
   );
 
-  const act = async (action: "remember" | "forget", failed: string) => {
+  const line = React.useMemo(() => {
+    const found = seriesLine(series);
+    return found?.kind === "offer" && readSeriesDeclined(orgId, seriesId ?? "", found.placeId) ? null : found;
+    // `declined`: what was read from the device has changed.
+  }, [series, orgId, seriesId, declined]);
+
+  const act = async (action: "forget" | { remember: { others: boolean } }, failed: string) => {
     setBusy(true);
     try {
       qc.setQueryData(key, await client.meetings.series(orgId, meetingId, action));
+      // Agreed to, this one goes there too: its page is somewhere else then.
+      if (action !== "forget" && line?.kind === "shared") {
+        void qc.invalidateQueries({ queryKey: qk.pages(orgId) });
+        void refreshMeetingLists(qc, orgId);
+      }
     } catch {
       toast(failed);
       void q.refetch();
@@ -67,17 +80,12 @@ export function useMeetingSeries(orgId: string, meeting: PublicMeeting | null, p
       setBusy(false);
     }
   };
-  const series = q.data?.series ?? null;
-  const line = React.useMemo(() => {
-    const found = seriesLine(series);
-    return found?.kind === "offer" && readSeriesDeclined(orgId, seriesId ?? "", found.placeId) ? null : found;
-    // `declined`: what was read from the device has changed.
-  }, [series, orgId, seriesId, declined]);
 
   return {
     line,
     filedHere: series?.state === "here",
-    remember: () => act("remember", "Couldn't save where they go"),
+    // With what the line said: the server holds them to no more than that.
+    remember: () => act({ remember: { others: line?.kind === "shared" || (line?.kind === "offer" && line.others) } }, "Couldn't save where they go"),
     forget: () => act("forget", "Couldn't change where they go"),
     decline: () => {
       if (line?.kind === "offer") writeSeriesDeclined(orgId, seriesId ?? "", line.placeId);
@@ -104,6 +112,15 @@ export function SeriesFiling({ series }: { series: MeetingSeriesState }) {
             </Button>
             <Button size="sm" variant="quiet" disabled={series.busy} onClick={series.decline}>
               Not now
+            </Button>
+          </>
+        ) : line.kind === "shared" ? (
+          <>
+            <Button size="sm" variant="secondary" loading={series.busy} onClick={() => void series.remember()}>
+              File them there
+            </Button>
+            <Button size="sm" variant="quiet" disabled={series.busy} onClick={() => void series.forget()}>
+              Stop filing them
             </Button>
           </>
         ) : (

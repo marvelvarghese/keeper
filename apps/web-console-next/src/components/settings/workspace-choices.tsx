@@ -94,7 +94,7 @@ export function WorkspaceChoices() {
         <Field label="Slides">
           <Toggle
             label="Let members keep the slides of a shared tab or window"
-            hint="While they record, and only when they ask for it: a picture of each slide, never of a whole screen. Slides are for whoever can open the meeting's page, or for whoever reads its transcript when that is fewer, and are deleted with the transcript. Off stops new ones at once; those already kept stay."
+            hint="While they record, and only when they ask for it: a picture of each slide, never of a whole screen. Slides are for whoever can open the meeting's page, or for whoever reads its transcript when that is fewer, and are deleted with the transcript, also from the notes. AI may put some in the notes it writes: those are for everyone who can open the page. Off stops new ones and their use by AI at once; those already kept stay."
             checked={chosen.snapshots !== false}
             disabled={busy}
             onChange={(workspaceSnapshots) => update.mutate({ workspaceSnapshots })}
@@ -111,7 +111,7 @@ export function WorkspaceChoices() {
         </Field>
         <RetentionField
           label="Delete transcripts"
-          help="Of every meeting in the workspace. When a member chose a shorter time for theirs, that one applies. The notes and the page stay, and so does what was copied or exported."
+          help="Of every meeting in the workspace. When a member chose a shorter time for theirs, that one applies. Slides kept with them go too, also those in the notes. The rest of the notes and the page stay, and so does what was copied or exported."
           days={chosen.transcriptDays}
           everyone
           onChange={(workspaceTranscriptDays) => update.mutate({ workspaceTranscriptDays })}

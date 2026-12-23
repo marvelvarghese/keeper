@@ -1263,6 +1263,77 @@ export async function deleteBlock(
   return { ok: true, value: { seq: merged.value.seq } };
 }
 
+/**
+ * KY-2: take every picture that shows one of these addresses out of the page,
+ * in one merge. What is nested under one stays, and so does the column one
+ * stood alone in: an empty paragraph takes its place there. Null `seq`: the
+ * page shows none.
+ *
+ * Which of the two it is depends on what stands beside it, so it is written
+ * only over the document it was read from, and read again when that changed:
+ * else two at once leave a column empty, or two contents in one block, and the
+ * reader drops what holds them. `settle`: have what people typed saved first;
+ * false when that is not known.
+ */
+export async function takePicturesOut(
+  db: SqlExecutor,
+  input: { orgId: Uuid; pageId: Uuid; urls: ReadonlySet<string>; actor: MergeActor; settle?: () => Promise<boolean> },
+  options: MergeOptions = {},
+): Promise<MergeResult<{ seq: number | null }>> {
+  let settled = input.settle === undefined;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const loaded = await loadDoc(db, input, options);
+    if (!loaded.ok) return loaded;
+    if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
+    if (loaded.value.seq === 0) return { ok: true, value: { seq: null } };
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, loaded.value.state);
+    } catch {
+      return { ok: false, error: "invalid_update" };
+    }
+    const baseline = Y.encodeStateVector(doc);
+
+    const found: Y.XmlElement[] = [];
+    const look = (node: Y.XmlElement | Y.XmlFragment) => {
+      for (const child of node.toArray()) {
+        if (!(child instanceof Y.XmlElement)) continue;
+        if (child.nodeName === "image" && input.urls.has(String(child.getAttribute("url") ?? ""))) found.push(child);
+        else look(child);
+      }
+    };
+    look(doc.getXmlFragment(PAGE_DOC_FRAGMENT));
+    if (found.length === 0) return { ok: true, value: { seq: null } };
+    if (!settled) {
+      if (!(await input.settle!())) return { ok: false, error: "conflict" };
+      settled = true;
+      attempt -= 1;
+      continue;
+    }
+
+    doc.transact(() => {
+      for (const image of found) {
+        const container = image.parent as Y.XmlElement;
+        const group = container.parent as Y.XmlElement;
+        if (container.length > 1 || group.length === 1) {
+          container.delete(container.toArray().indexOf(image), 1);
+          container.insert(0, [new Y.XmlElement("paragraph")]);
+        } else {
+          group.delete(group.toArray().indexOf(container), 1);
+        }
+      }
+    });
+    const merged = await mergeUpdate(
+      db,
+      { orgId: input.orgId, pageId: input.pageId, update: Y.encodeStateAsUpdate(doc, baseline), actor: input.actor },
+      { ...options, expectedSeq: loaded.value.seq },
+    );
+    if (merged.ok) return { ok: true, value: { seq: merged.value.seq } };
+    if (merged.error !== "conflict") return merged;
+  }
+  return { ok: false, error: "conflict" };
+}
+
 function idsIn(blocks: readonly unknown[], into: Set<string> = new Set()): Set<string> {
   for (const block of blocks as Array<{ id?: unknown; children?: unknown[] }>) {
     if (typeof block.id === "string") into.add(block.id);

@@ -82,7 +82,7 @@ async function finish(m: { id: string }, state = "running"): Promise<void> {
   const run = crypto.randomUUID();
   exec(`INSERT INTO kg_enhance_runs (id, org_id, meeting_id, created_by, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, run, ORG_A, m.id, BUILDER.subjectId, state, `2026-12-23T00:00:${String(n++ % 60).padStart(2, "0")}Z`, "2026-12-23");
   await executeBatch(createSqlExecutor(world.database.binding), [queueNotePosts(ORG_A, m.id, run, new Date().toISOString())]);
-  exec(`UPDATE kg_enhance_runs SET state = 'succeeded' WHERE id = ?`, run);
+  exec(`UPDATE kg_enhance_runs SET state = 'succeeded', updated_at = ? WHERE id = ?`, new Date().toISOString(), run);
 }
 const choose = (scope: Record<string, string>, destinationId: string | null, actor: Actor = BUILDER) => world.call("PUT", "/note-posts", { actor, body: { ...scope, destinationId } });
 const look = (scope: Record<string, string>, actor: Actor = BUILDER) => world.call("GET", `/note-posts?${new URLSearchParams(scope)}`, { actor });
@@ -96,7 +96,7 @@ describe("choosing a channel", () => {
     const [slack, team] = [await channel(), await teamspace("closed")];
     world.people.get(pageUuid(team))!.set(VIEWER.subjectId, "project_builder");
     await set({ teamspace: team }, slack);
-    expect((await look({ teamspace: team })).body.data).toEqual({ destinationId: slack, canEdit: true, posts: [] });
+    expect((await look({ teamspace: team })).body.data).toEqual({ destinationId: slack, canEdit: true, paused: null, posts: [] });
     expect((await look({ teamspace: team }, VIEWER)).body.data).toMatchObject({ destinationId: slack, canEdit: false });
     expect((await choose({ teamspace: team }, null, VIEWER)).status).toBe(404);
     for (const actor of [OUTSIDER, OWNER_KEY, AGENT]) {
@@ -164,6 +164,83 @@ describe("posting", () => {
     await finish(await meeting());
     await finish(await meeting({ in: team }), "failed");
     expect(queue()).toEqual([]);
+  });
+
+  test("not from a page someone else made, though the meeting is the member's", async () => {
+    const slack = await channel();
+    await set({ series: "google:weekly" }, slack);
+    const m = await meeting({ series: "weekly" });
+    exec(`UPDATE kp_pages SET created_by = ? WHERE id = ?`, OWNER.subjectId, pageUuid(m.page));
+    await finish(m);
+    expect(queue()).toEqual([]);
+  });
+
+  test("an old meeting whose notes are written again is not posted; one still without notes is, and pressing the same channel again changes neither", async () => {
+    const [a, b, team] = [await channel(), await channel("#other", hook("two")), await teamspace()];
+    const [old, open] = [await meeting({ in: team }), await meeting({ in: team })];
+    await finish(old);
+    await new Promise((done) => setTimeout(done, 5));
+    await set({ teamspace: team }, a);
+    await finish(old);
+    expect(queue()).toEqual([]);
+    await finish(open);
+    expect(queue()).toHaveLength(1);
+    // The same channel again: a meeting since the first choice is still a new one.
+    const since = await meeting({ in: team });
+    await finish(since);
+    exec(`DELETE FROM kx_note_posts`);
+    await new Promise((done) => setTimeout(done, 5));
+    await set({ teamspace: team }, a);
+    await finish(old);
+    await finish(since);
+    expect(queue().map((p) => p.page_id)).toEqual([pageUuid(since.page)]);
+    // Another channel: those before it are old to it.
+    await new Promise((done) => setTimeout(done, 5));
+    await set({ teamspace: team }, b);
+    await finish(open);
+    await finish(since);
+    expect(queue()).toHaveLength(1);
+  });
+
+  test("a channel with a new webhook is paused for a series and a teamspace until it is chosen again; a new name is not", async () => {
+    const [slack, team] = [await channel(), await teamspace()];
+    await set({ series: "google:weekly" }, slack);
+    expect((await world.call("PATCH", `/slack-destinations/${slack}`, { body: { name: "#renamed" } })).status).toBe(200);
+    await finish(await meeting({ series: "weekly" }));
+    await drain();
+    expect(posts).toHaveLength(1);
+    await set({ teamspace: team }, slack);
+    // Whoever replaces the URL has not chosen for them.
+    expect((await world.call("PATCH", `/slack-destinations/${slack}`, { body: { url: hook("elsewhere") } })).status).toBe(200);
+    await finish(await meeting({ series: "weekly" }));
+    await finish(await meeting({ in: team }));
+    await drain(later(1));
+    expect(posts).toHaveLength(1);
+    expect(queue().slice(1)).toMatchObject([1, 2].map(() => ({ status: "skipped", error: "#renamed has a new webhook, and was not chosen again since" })));
+    for (const scope of [{ series: "google:weekly" }, { teamspace: team }] as Array<Record<string, string>>) {
+      expect((await look(scope)).body.data.paused).toBe("channel");
+      await set(scope, slack);
+      expect((await look(scope)).body.data.paused).toBeNull();
+    }
+    await finish(await meeting({ series: "weekly" }));
+    await drain(later(2));
+    expect(posts.map((p) => p.url)).toEqual([hook("one"), hook("elsewhere")]);
+  });
+
+  test("a teamspace closed after the channel was chosen is paused; one opened since is not", async () => {
+    const [slack, team] = [await channel(), await teamspace()];
+    await set({ teamspace: team }, slack);
+    const access = (to: string) => exec(`UPDATE kp_teamspaces SET access = ? WHERE project_id = ?`, to, pageUuid(team));
+    access("private");
+    await finish(await meeting({ in: team }));
+    await drain();
+    expect(queue()).toMatchObject([{ status: "skipped", error: "The teamspace is less open than when the channel was chosen" }]);
+    expect((await look({ teamspace: team })).body.data.paused).toBe("teamspace");
+    await set({ teamspace: team }, slack);
+    await finish(await meeting({ in: team }));
+    access("closed");
+    await drain(later(1));
+    expect(posts).toHaveLength(1);
   });
 
   test("whoever can't open a page in the log is not told its name", async () => {

@@ -267,7 +267,7 @@ it("someone who may only look makes no event", async () => {
 
 describe("notes for Slack (KX-6)", () => {
   const rule = (scope: string, scopeId: string, owner: string, channel = "slk_1") =>
-    world.database.db.prepare("INSERT INTO kx_note_rules (id, org_id, scope, scope_id, owner, destination_id, author, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '2026', '2026')").run(crypto.randomUUID(), ORG_A, scope, scopeId, owner, channel, OWNER.subjectId);
+    world.database.db.prepare("INSERT INTO kx_note_rules (id, org_id, scope, scope_id, owner, destination_id, author, channel_seen, chosen_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'x', '2026', '2026')").run(crypto.randomUUID(), ORG_A, scope, scopeId, owner, channel, OWNER.subjectId);
   const queued = () => world.database.db.prepare("SELECT meeting_id, destination_id, status FROM kx_note_posts").all();
   const wakes = () => world.pages.calls.filter((c) => c.path.endsWith("/note-posts/wake"));
   async function enhanced(body: Record<string, unknown>) {

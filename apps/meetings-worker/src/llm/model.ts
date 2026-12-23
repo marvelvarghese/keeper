@@ -22,8 +22,12 @@ export interface NotesModelInput {
 }
 
 export interface NotesImage {
-  /** `Image 1` */
+  /** `Image 1`, or (KY-2) `Slide 1` */
   label: string;
+  /** Where it is from, after its label: the member's notes when absent. */
+  from?: string;
+  /** KY-2: a slide: left out first when the provider refuses the pictures. */
+  slide?: boolean;
   mediaType: "image/jpeg" | "image/png" | "image/gif" | "image/webp";
   bytes: Uint8Array;
 }
@@ -31,6 +35,8 @@ export interface NotesImage {
 export interface NotesModelOutput {
   /** The notes, Markdown only. */
   markdown: string;
+  /** KY-2: it was written without the slides, which the provider refused. */
+  withoutSlides?: boolean;
   /** The model that wrote them, as the provider reports it. */
   model: string;
   /** Every input token billed, cache reads and writes included. */

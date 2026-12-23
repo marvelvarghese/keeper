@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { notePostText, scopeKey } from "@/lib/meetings/note-posts";
+import { notePostText, pausedText, scopeKey } from "@/lib/meetings/note-posts";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
@@ -50,7 +50,7 @@ export function NotePosts({ scope, onOpen }: { scope: NotePostScope; onOpen: () 
     ) : null;
   }
   if (!q.data) return own ? <Skeleton className="h-9 w-full" /> : null;
-  const { destinationId, canEdit, posts } = q.data;
+  const { destinationId, canEdit, paused, posts } = q.data;
   if (!canEdit && !destinationId) return null;
   const chosen = channels.find((c) => c.id === destinationId);
 
@@ -87,6 +87,16 @@ export function NotePosts({ scope, onOpen }: { scope: NotePostScope; onOpen: () 
       ) : (
         <p className="text-sm">{chosen?.name ?? missing}</p>
       )}
+      {paused && destinationId ? (
+        <div role="status" className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-hover px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">{pausedText(paused, chosen?.name ?? "the channel")}</span>
+          {canEdit ? (
+            <Button size="sm" variant="secondary" loading={busy} onClick={() => void choose(destinationId)}>
+              Keep posting
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <p id={hintId} className="mt-1.5 text-xs text-muted-foreground">
         {channelsQ.isError
           ? "Couldn't load the channels."
@@ -125,7 +135,7 @@ export function NotePostsDialog({ series, open, onOpenChange }: { series: string
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[440px] grid-cols-[minmax(0,1fr)]">
         <DialogTitle className="pr-8">Post this recurring meeting&apos;s notes</DialogTitle>
-        <DialogDescription>Each time you make notes for one of these meetings, Keeper posts them. Only yours, not other people&apos;s.</DialogDescription>
+        <DialogDescription>Each time you make notes for one of these meetings, Keeper posts them. Only from pages you made.</DialogDescription>
         <NotePosts scope={{ series }} onOpen={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>

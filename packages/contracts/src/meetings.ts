@@ -321,7 +321,7 @@ export interface DeleteTranscriptResponse {
 //
 //   POST   …/meetings/{id}/snapshots?atMs=…&hash=…   one picture, as image/webp
 //   GET    …/meetings/{id}/snapshots                 in the order they were shown
-//   DELETE …/meetings/{id}/snapshots/{snapshotId}
+//   DELETE …/meetings/{id}/snapshots/{snapshotId}    with ?notes=1 when the page shows it
 //
 // Each is a file of the meeting's page, with its access, trash and purge. A
 // workspace can switch them off (KW-4), and then they answer 403; whatever
@@ -351,6 +351,8 @@ export interface PublicSnapshot {
   atMs: number;
   width: number;
   height: number;
+  /** KY-2: the meeting's page shows it. Deleting it then needs `?notes=1`, and takes it out of the page. */
+  inNotes?: boolean;
 }
 
 export interface AddSnapshotResponse {
@@ -483,6 +485,8 @@ export const MEETING_ERROR_CODES = {
   TEMPLATE_LIMIT_REACHED: "template_limit_reached",
   /** 409: the meeting has `SNAPSHOTS_MAX_PER_MEETING` pictures (KY-1). */
   SNAPSHOT_LIMIT_REACHED: "snapshot_limit_reached",
+  /** 409: the meeting's page shows this picture: send `?notes=1` to delete it there too (KY-2). */
+  SNAPSHOT_IN_NOTES: "snapshot_in_notes",
   /** 502 — the model failed or refused a question across meetings (`details.reason` says why). */
   ASK_FAILED: "ask_failed",
 } as const;
@@ -1057,6 +1061,13 @@ export interface SeriesResponse {
     here: PublicPlace | null;
     /** Where the next ones go; null when none is remembered, or it is gone or no longer theirs to edit. */
     place: PublicPlace | null;
-    state: "none" | "here" | "elsewhere" | "gone";
+    /** `shared`: this one stayed at the top, as others can read in the place now and the member was not told. */
+    state: "none" | "here" | "elsewhere" | "gone" | "shared";
   } | null;
+}
+
+/** `PUT …/meetings/{id}/series`. */
+export interface RememberSeriesRequest {
+  /** What the member was shown: others can read there. Left out, or false, a place that others can read later is asked about again. */
+  others?: boolean;
 }

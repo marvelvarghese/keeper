@@ -1,7 +1,7 @@
 //! Native recording for the hosted page (keeper-meetings KG-11), and
 //! on-device transcription (KG-12): the only IPC the page has.
 //!
-//! Ten commands and four events, granted by one capability (`lib.rs`,
+//! Thirteen commands and four events, granted by one capability (`lib.rs`,
 //! [`capability`]) to the main window, and only while it shows the app's own
 //! origin:
 //!
@@ -17,6 +17,7 @@
 //! | `whisper_model_status` | KG-12: the model on this device (`whisper.rs`) |
 //! | `whisper_model_download` | KG-12: download it (the URL is fixed in Rust), verify, keep |
 //! | `whisper_model_remove` | KG-12: delete it |
+//! | `dictation_start`, `dictation_stop`, `dictation_cancel` | KY-4: voice typing (`dictation.rs`) |
 //!
 //! | event (to the main window) | payload |
 //! |---|---|
@@ -52,6 +53,8 @@ use keeper_audio::outbox::{Outbox, PendingChunk};
 use keeper_audio::recorder::{Recorder, RecorderEvents, RecordingOptions, TranscribeTap};
 use keeper_audio::transcribe::{ChunkTranscript, TranscriptEvents};
 #[cfg(desktop)]
+use keeper_audio::dictation::Dictation;
+#[cfg(desktop)]
 use keeper_audio::transcribe::TranscribeWorker;
 use keeper_audio::{CHUNK_CONTENT_TYPE, CHUNK_MS, SAMPLE_RATE};
 #[cfg(desktop)]
@@ -80,6 +83,10 @@ pub const COMMANDS: &[&str] = &[
     "whisper_model_status",
     "whisper_model_download",
     "whisper_model_remove",
+    // KY-4 (dictation.rs).
+    "dictation_start",
+    "dictation_stop",
+    "dictation_cancel",
 ];
 
 /// The capability's identifier.
@@ -119,6 +126,9 @@ pub(crate) struct Inner {
     pub(crate) models: ModelStore,
     #[cfg(desktop)]
     pub(crate) worker: Arc<TranscribeWorker>,
+    /// KY-4: voice typing, with the same model.
+    #[cfg(desktop)]
+    pub(crate) dictation: Dictation,
     #[cfg(desktop)]
     pub(crate) downloading: AtomicBool,
     #[cfg(desktop)]
@@ -148,6 +158,10 @@ impl AudioState {
             outbox,
             active: Mutex::new(None),
             capture: Arc::new(|| Box::new(MixedCapture::new()) as Box<dyn Capture>),
+            dictation: Dictation::new(
+                Arc::new(|| Box::new(MixedCapture::new()) as Box<dyn Capture>),
+                Arc::new(WhisperProvider::new(models.clone())),
+            ),
             models,
             worker,
             downloading: AtomicBool::new(false),
@@ -182,6 +196,12 @@ impl AudioState {
     #[cfg(desktop)]
     pub fn is_recording(&self) -> bool {
         self.0.active.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    /// KY-4: someone is dictating, so the busy microphone is ours.
+    #[cfg(desktop)]
+    pub fn is_dictating(&self) -> bool {
+        self.0.dictation.is_running()
     }
 
     fn take_active(&self) -> Option<Recorder> {
@@ -268,6 +288,9 @@ pub async fn audio_start(
     if state.0.active.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
         return Err("a recording is already running".into());
     }
+    // KY-4: the recording has the microphone; what was being dictated is dropped.
+    #[cfg(desktop)]
+    end_dictation(&state).await?;
     let events = Arc::new(Emit { app, window: window.label().to_string(), meeting_id: meeting_id.clone() });
     let outbox = state.0.outbox.clone();
     // KG-12: only with the model on disk; otherwise the audio goes up as before.
@@ -290,15 +313,33 @@ pub async fn audio_start(
     .map_err(err)?
     .map_err(err)?;
     let report = recorder.report().clone();
-    let mut active = state.0.active.lock().unwrap_or_else(|e| e.into_inner());
-    if active.is_some() {
-        // Two starts raced: keep the first.
-        drop(active);
+    // Two starts raced: keep the first.
+    let second = {
+        let mut active = state.0.active.lock().unwrap_or_else(|e| e.into_inner());
+        if active.is_some() {
+            Some(recorder)
+        } else {
+            *active = Some(recorder);
+            None
+        }
+    };
+    if let Some(recorder) = second {
         let _ = tauri::async_runtime::spawn_blocking(move || recorder.stop());
         return Err("a recording is already running".into());
     }
-    *active = Some(recorder);
+    // And one that began while the devices were opened, when nothing was
+    // recorded yet; from here on none does.
+    #[cfg(desktop)]
+    end_dictation(&state).await?;
     Ok(report)
+}
+
+/// KY-4. It may wait for a microphone that is being opened, so not on the runtime's threads.
+#[cfg(desktop)]
+async fn end_dictation(state: &AudioState) -> Result<(), String> {
+    let state = state.clone();
+    tauri::async_runtime::spawn_blocking(move || state.0.dictation.cancel(None)).await.map_err(err)?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -335,6 +376,8 @@ pub struct Status {
     device_transcription: bool,
     /// KG-12: the running recording is being transcribed here.
     transcribing: bool,
+    /// KY-4: this build has the dictation commands.
+    dictation: bool,
 }
 
 #[tauri::command]
@@ -352,6 +395,7 @@ pub fn audio_status(state: State<'_, AudioState>) -> Status {
         chunk_ms: CHUNK_MS,
         device_transcription: device_transcription(&state),
         transcribing: active.as_ref().is_some_and(|r| r.transcribing()),
+        dictation: cfg!(desktop),
     }
 }
 
@@ -393,6 +437,8 @@ pub async fn audio_chunk_done(state: State<'_, AudioState>, meeting_id: String, 
 /// data and stays (Settings removes it).
 #[tauri::command]
 pub async fn audio_wipe(state: State<'_, AudioState>) -> Result<(), String> {
+    #[cfg(desktop)]
+    end_dictation(state.inner()).await?;
     if let Some(recorder) = state.take_active() {
         tauri::async_runtime::spawn_blocking(move || recorder.stop()).await.map_err(err)?;
     }
@@ -425,7 +471,11 @@ mod tests {
     fn every_command_is_registered_with_the_handler() {
         let lib_rs = include_str!("lib.rs");
         for command in COMMANDS {
-            let module = if command.starts_with("whisper_") { "whisper" } else { "audio" };
+            let module = match command.split('_').next() {
+                Some("whisper") => "whisper",
+                Some("dictation") => "dictation",
+                _ => "audio",
+            };
             assert!(lib_rs.contains(&format!("{module}::{command},")), "{command} missing from the invoke handler");
         }
     }

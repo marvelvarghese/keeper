@@ -236,8 +236,14 @@ export interface PagesStub extends Fetcher {
   failAppend: boolean;
   /** KV-5: uploaded files, by public id; `readers` (when set) are the only subjects who may open one. */
   files: Map<string, { mime: string; bytes: Uint8Array; size?: number; readers?: string[] }>;
+  /** KY-2: where an uploaded file's bytes go as well. */
+  bucket: AudioStore | null;
   /** KY-1: when true, deleting files answers 503. */
   failDelete: boolean;
+  /** KY-2: a pages-worker from before it: files go, blocks stay. */
+  beforeKy2: boolean;
+  /** Runs before blocks are put on a page. */
+  onAppend: (() => Promise<void>) | null;
   /** KY-1: when true, a file is made and its answer lost. */
   loseUpload: boolean | "no answer";
   /** KY-1: runs while a file is on its way. */
@@ -309,6 +315,8 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       const id = headers["x-file-id"] ? uuidOf(headers["x-file-id"]) : crypto.randomUUID();
       const mime = headers["content-type"]!;
       stub.files.set(publicOf("file", id), { mime, bytes: uploaded });
+      // KY-2: the bucket is the one the audio goes to.
+      await stub.bucket?.put(`files/${id}`, uploaded, mime);
       database.db
         .prepare(`INSERT INTO kp_files (id, org_id, page_id, r2_key, name, mime, size, kind, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'image', ?)`)
         .run(id, uuidOf(upload[1]!), uuidOf(upload[2]!), `files/${id}`, decodeURIComponent(headers["x-file-name"] ?? ""), mime, uploaded.byteLength, headers["x-actor-subject-id"] ?? "");
@@ -321,8 +329,13 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       for (const id of (JSON.parse(text) as { fileIds: string[] }).fileIds) {
         stub.files.delete(id);
         database.db.prepare(`UPDATE kp_files SET deleted_at = '2026-12-23T00:00:00.000Z' WHERE id = ?`).run(uuidOf(id));
+        // KY-2: out of the page as well.
+        if (!stub.beforeKy2) for (const [pageId, blocks] of stub.blocks) {
+          stub.blocks.set(pageId, blocks.filter((b) => b.props?.url !== `keeper://file/${id}`));
+          project(pageId);
+        }
       }
-      return jsonResponse({ data: { deleted: 1 } });
+      return jsonResponse({ data: { deleted: 1, ...(stub.beforeKy2 ? {} : { outOfPage: true }) } });
     }
 
     // KG-17: many pages at once, those the caller can open.
@@ -363,6 +376,7 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     }
 
     const sub = url.pathname.match(PAGE_SUB_RE);
+    if (sub && sub[3] === "blocks" && request.method === "POST") await stub.onAppend?.();
     if (sub) return blocksRoute(request.method, sub[2]!, sub[3]!, text);
 
     // KT-2 review: the caller's level on one page.
@@ -371,7 +385,7 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       const row = database.db.prepare(`SELECT id, trashed_at FROM kp_pages WHERE org_id = ? AND id = ?`).get(uuidOf(asked[1]!), uuidOf(asked[2]!)) as { trashed_at: string | null } | undefined;
       if (!row || stub.unreadable.has(asked[2]!)) return jsonResponse({ error: { code: "not_found" } }, 404);
       if (stub.failAccess) return jsonResponse({ error: { code: "internal_error" } }, 503);
-      return jsonResponse({ data: { read: true, level: stub.viewOnly.has(asked[2]!) ? "view" : stub.sharable.has(asked[2]!) ? "full" : "edit", canShare: stub.sharable.has(asked[2]!), write: !stub.viewOnly.has(asked[2]!) && row.trashed_at === null, restricted: stub.restricted.has(asked[2]!) ? { pageId: asked[2], title: "", inherited: false } : null, entries: stub.shared.has(asked[2]!) ? [{ principal: { email: "x@y.example" } }] : [{ principal: { userId: headers["x-actor-subject-id"] } }] } });
+      return jsonResponse({ data: { read: true, level: stub.viewOnly.has(asked[2]!) ? "view" : stub.sharable.has(asked[2]!) ? "full" : "edit", canShare: stub.sharable.has(asked[2]!), write: !stub.viewOnly.has(asked[2]!) && row.trashed_at === null, restricted: stub.restricted.has(asked[2]!) ? { pageId: asked[2], title: "", inherited: false } : null, published: false, entries: stub.shared.has(asked[2]!) ? [{ principal: { email: "x@y.example" } }] : [{ principal: { userId: headers["x-actor-subject-id"] } }] } });
     }
 
     if (url.pathname.endsWith("/teamspaces")) return jsonResponse({ data: { teamspaces: stub.teamspaces } });
@@ -456,6 +470,16 @@ export function pagesWorker(database: TestDatabase): PagesStub {
   // KG-4: the page's blocks. A read answers them with their ids; an append
   // inserts at the end (or where `replaceBlockIds` were, removing them) and
   // answers the new ids and a version id.
+  /** kp_blocks as pages-worker keeps it beside the document: the images, which are what is read here. */
+  function project(pageId: string): void {
+    const page = database.db.prepare(`SELECT org_id FROM kp_pages WHERE id = ?`).get(uuidOf(pageId)) as { org_id: string } | undefined;
+    if (!page) return;
+    database.db.prepare(`DELETE FROM kp_blocks WHERE page_id = ?`).run(uuidOf(pageId));
+    (stub.blocks.get(pageId) ?? []).forEach((b, i) =>
+      database.db.prepare(`INSERT INTO kp_blocks (page_id, id, org_id, position, type, props) VALUES (?, ?, ?, ?, ?, ?)`).run(uuidOf(pageId), b.id, page.org_id, i, b.type, JSON.stringify(b.props ?? {})),
+    );
+  }
+
   function blocksRoute(method: string, pageId: string, what: string, text: string): Response {
     if (stub.unreadable.has(pageId)) return jsonResponse({ error: { code: "not_found" } }, 404);
     const current = stub.blocks.get(pageId) ?? [];
@@ -472,6 +496,7 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       const insertAt = at < 0 ? kept.length : current.slice(0, at).filter((block) => !replace.has(block.id)).length;
       kept.splice(insertAt, 0, ...added);
       stub.blocks.set(pageId, kept);
+      project(pageId);
       const versionId = `ver_${crypto.randomUUID().replace(/-/g, "")}`;
       return jsonResponse({ data: { seq: kept.length, blockIds: added.map((block) => block.id), versionId } }, 201);
     }
@@ -493,6 +518,9 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     failAppend: false,
     files: new Map<string, { mime: string; bytes: Uint8Array; size?: number; readers?: string[] }>(),
     failDelete: false,
+    beforeKy2: false,
+    onAppend: null,
+    bucket: null as AudioStore | null,
     loseUpload: false as boolean | "no answer",
     onUpload: null as (() => void) | null,
   });
@@ -601,6 +629,7 @@ export function createWorld(): World {
   const policy = policyWorker();
   const roles: TeamspaceRole[] = [];
   const audio = memoryAudioStore();
+  pages.bucket = audio;
   const transcriber = testTranscriber();
   const notes = createFakeNotesModel();
   const env = {

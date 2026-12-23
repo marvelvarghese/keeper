@@ -737,7 +737,7 @@ export const manifest: MigrationManifest = {
       context: "meetings",
       path: "830_meetings_series/up.sql",
       checksum:
-        "842631d61b6135c8cfe80f1a574a95006a46eb005abfbce61b390d96259c071b",
+        "888720007ab778cbd42508588f9cdb39498cf362e9834525c7858b4180138aa4",
       description:
         "Where a member files a recurring meeting, and the template its notes follow (kg_series) (keeper-followup KX-5)",
     },
@@ -746,7 +746,7 @@ export const manifest: MigrationManifest = {
       context: "pages",
       path: "840_pages_note_posts/up.sql",
       checksum:
-        "0c7cc64bf586d4ca354aea6599d6dfc8c00e7519546af95e716e9cc0ac018555",
+        "2a5da5f5ff4371ae3369e2ac720f9543c57d584061b5f955642709ee197bd34b",
       description:
         "Which Slack channel the meeting notes of a teamspace or of a member's recurring meeting are posted to (kx_note_rules), and each post (kx_note_posts) (keeper-followup KX-6)",
     },

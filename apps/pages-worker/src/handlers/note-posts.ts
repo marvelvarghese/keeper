@@ -20,6 +20,7 @@ import { successResponse, validationError } from "../http.js";
 import { pagePublicId, parseTeamspacePublicId, teamspacePublicId } from "../ids.js";
 import { wakeScheduler } from "../scheduler.js";
 import { appendSlackEvent } from "../slack/events.js";
+import { pausedFor, seenNow } from "../slack/notes.js";
 import { mayManage } from "./teamspaces.js";
 import { readSmallJsonObject, unavailable, type RouteContext } from "./shared.js";
 import { notAPerson } from "./sharing.js";
@@ -48,7 +49,9 @@ async function answer(ctx: RouteContext, bindings: PageRouteEnv, repo: NotePosts
   const rule = await repo.rule(ctx.orgId, s);
   const posts = rule ? await repo.log(ctx.orgId, rule.id, LOG_MAX) : [];
   const open = new Set(await filterReadable(bindings, ctx.actor, ctx.orgId, posts.map((p) => p.pageId), (id) => id, ctx.requestId));
-  const pages = createPagesRepository(createSqlExecutor(bindings.db));
+  const executor = createSqlExecutor(bindings.db);
+  const pages = createPagesRepository(executor);
+  const destination = rule ? await createSlackRepository(executor).get(ctx.orgId, rule.destinationId) : null;
   const titles = new Map(await Promise.all([...open].map(async (id) => {
     const page = await pages.getPage(ctx.orgId, id as Uuid);
     return [id, page.ok ? page.value.title : ""] as const;
@@ -56,6 +59,7 @@ async function answer(ctx: RouteContext, bindings: PageRouteEnv, repo: NotePosts
   const body: NotePostsResponse = {
     destinationId: rule?.destinationId ?? null,
     canEdit,
+    paused: rule && destination ? await pausedFor(repo, rule, destination) : null,
     posts: posts.map((p) => ({ id: p.id, pageId: open.has(p.pageId) ? pagePublicId(p.pageId) : null, title: titles.get(p.pageId) ?? null, status: p.status, error: p.error, createdAt: p.createdAt, finishedAt: p.finishedAt })),
   };
   return successResponse(body, ctx.requestId);
@@ -105,8 +109,9 @@ export async function handlePutNotePosts(ctx: RouteContext): Promise<Response> {
     } else {
       const destination = await channels.get(ctx.orgId, destinationId);
       if (!destination) return validationError(ctx.requestId, { destinationId: ["Is not a Slack channel of this workspace"] });
-      await repo.putRule({ ...scope, id: before?.id ?? `nrl_${crypto.randomUUID().replace(/-/g, "")}`, orgId: ctx.orgId, destinationId, author: ctx.actor.subjectId }, at);
-      if (before?.destinationId !== destinationId) await appendSlackEvent(executor, "slack.notes_started", destination, by, `Started posting ${what} to ${destination.name}`, about);
+      const paused = before?.destinationId === destinationId && (await pausedFor(repo, before, destination)) !== null;
+      await repo.putRule({ ...scope, ...(await seenNow(repo, ctx.orgId, scope, destination)), id: before?.id ?? `nrl_${crypto.randomUUID().replace(/-/g, "")}`, orgId: ctx.orgId, destinationId, author: ctx.actor.subjectId }, at);
+      if (paused || before?.destinationId !== destinationId) await appendSlackEvent(executor, "slack.notes_started", destination, by, `Started posting ${what} to ${destination.name}`, about);
     }
     return await answer(ctx, bindings, repo, scope, true);
   } catch {
