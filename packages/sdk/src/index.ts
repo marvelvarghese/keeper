@@ -31,6 +31,7 @@ import { ImportsClient } from "./imports.js";
 import { GroupsClient } from "./groups.js";
 import { SsoClient } from "./sso.js";
 import { TeamspacesClient } from "./teamspaces.js";
+import { KnowledgeClient } from "./knowledge.js";
 import { WorkspaceSettingsClient } from "./workspace-settings.js";
 import { TemplatesClient } from "./templates.js";
 import { PublicPagesClient } from "./public-pages.js";
@@ -80,6 +81,8 @@ export class Keeper {
   readonly sso: SsoClient;
   /** KT-5: what the workspace lets its people do. */
   readonly workspaceSettings: WorkspaceSettingsClient;
+  /** KE-1: the member's own People, Companies and Tasks. */
+  readonly knowledge: KnowledgeClient;
   /** Underlying HTTP transport. Exposed for advanced extension. */
   readonly transport: Transport;
 
@@ -114,6 +117,7 @@ export class Keeper {
     this.groups = new GroupsClient(this.transport);
     this.sso = new SsoClient(this.transport);
     this.workspaceSettings = new WorkspaceSettingsClient(this.transport);
+    this.knowledge = new KnowledgeClient(this.transport);
   }
 }
 
@@ -157,6 +161,7 @@ export { ImportsClient, type CreateImportOptions } from "./imports.js";
 export { TemplatesClient } from "./templates.js";
 export { GroupsClient } from "./groups.js";
 export { SsoClient } from "./sso.js";
+export { KnowledgeClient } from "./knowledge.js";
 export { WorkspaceSettingsClient } from "./workspace-settings.js";
 export { TeamspacesClient, type ListTeamspacesQuery } from "./teamspaces.js";
 export type {
