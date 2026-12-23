@@ -10,7 +10,25 @@ describe("normalizeCode", () => {
   });
 });
 
+describe("a code of eight digits (KR-14)", () => {
+  it("fits whole, and no longer", () => {
+    expect(normalizeCode("1234 5678", 8)).toBe("12345678");
+    expect(normalizeCode("1234567890", 8)).toBe("12345678");
+  });
+  it("is what the field asks for", () => {
+    expect(signInErrorMessage({ code: "validation_failed", message: "" }, "code", 8)).toBe("Enter the eight-digit code.");
+    expect(signInErrorMessage({ code: "validation_failed", message: "" }, "code")).toBe("Enter the six-digit code.");
+  });
+});
+
 describe("signInErrorMessage", () => {
+  it("shows the API's sentence when codes were sent recently, and keeps the code there is", () => {
+    const recent = { code: "too_many_codes", message: "Codes were sent to this email recently. You can ask for another in 12 minutes." };
+    expect(signInErrorMessage(recent, "email")).toBe(recent.message);
+    expect(signInErrorMessage(recent, "code", 8)).toBe(recent.message);
+    expect(needsNewCode(recent)).toBe(false);
+  });
+
   it("says the API's own sentence for a refused code", () => {
     expect(signInErrorMessage({ code: "invalid_code", message: "Invalid or expired code" }, "code")).toBe(
       "Invalid or expired code",

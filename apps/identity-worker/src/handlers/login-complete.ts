@@ -7,7 +7,8 @@ import { extractRequestContext } from "../request-context.js";
 import { ensureFirstWorkspace, parseSignInIntent } from "../first-workspace.js";
 import { ssoRequired, ssoRequiredResponse } from "../sso/membership.js";
 
-const CODE_RE = /^\d{6}$/;
+// KR-14: which of the two the challenge was sent is checked with the code.
+const CODE_RE = /^(?:\d{6}|\d{8})$/;
 
 export async function handleLoginComplete(request: Request, env: Env, requestId: string): Promise<Response> {
   let body: unknown;
@@ -35,7 +36,7 @@ export async function handleLoginComplete(request: Request, env: Env, requestId:
     errors["challengeId"] = ["challengeId is required"];
   }
   if (typeof code !== "string" || !CODE_RE.test(code)) {
-    errors["code"] = ["A valid 6-digit code is required"];
+    errors["code"] = ["A valid code of 6 or 8 digits is required"];
   }
 
   if (Object.keys(errors).length > 0) {
@@ -60,6 +61,7 @@ export async function handleLoginComplete(request: Request, env: Env, requestId:
       const statusMap: Record<string, number> = {
         not_found: 404,
         precondition_failed: 422,
+        wrong_code_length: 422,
         internal_error: 500,
       };
       return errorResponse(result.error, result.message, statusMap[result.error] ?? 500, requestId);

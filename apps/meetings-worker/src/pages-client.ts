@@ -2,6 +2,7 @@ import type { MarkdownBlock } from "@saas/blocks/markdown";
 import { INTERNAL_FILES_DELETE_PATH } from "@saas/contracts/pages";
 import type {
   DeleteFilesRequest,
+  DeleteFilesResponse,
   PublicFile,
   UploadFileResponse,
   AppendBlocksRequest,
@@ -9,7 +10,9 @@ import type {
   CreatePageRequest,
   CreatePageResponse,
   GetFileResponse,
+  GetPageAccessResponse,
   GetPageContentResponse,
+  ListTeamspacesResponse,
   PublicPage,
   ReadableDatabasesResponse,
   ReadablePageContentsResponse,
@@ -18,6 +21,7 @@ import type {
   RowChangesRequest,
   RowChangesResponse,
   SearchPagesResponse,
+  UpdatePageRequest,
 } from "@saas/contracts/pages";
 import type { MyTask, MyTasksResponse, PublicDatabase, QueryDatabaseRequest, QueryDatabaseResponse } from "@saas/contracts/databases";
 import type { AboutMeTextResponse, BriefSourcesRequest, BriefSourcesResponse, FillKnowledgeRequest, FillKnowledgeResponse, FillTasksRequest, FillTasksResponse, KnowledgeResponse } from "@saas/contracts/knowledge";
@@ -145,6 +149,33 @@ export async function canEditPage(
   } catch {
     return null;
   }
+}
+
+/** KX-5: the actor's access to a page, and who else has it. 404 when they cannot open it. */
+export function pageAccess(pages: Fetcher, orgPublicId: string, pagePublicId: string, actor: ActorContext, requestId: string) {
+  return getOrPost<GetPageAccessResponse>(pages, orgPublicId, `pages/${encodeURIComponent(pagePublicId)}/access`, actor, requestId);
+}
+
+/** KX-5: the teamspaces the actor knows of, with their level in each. */
+export function listTeamspaces(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string) {
+  return getOrPost<ListTeamspacesResponse>(pages, orgPublicId, "teamspaces", actor, requestId);
+}
+
+/** KX-5: move a page, as the actor. False when pages-worker refused or failed. */
+export async function movePage(pages: Fetcher, orgPublicId: string, pagePublicId: string, to: Pick<UpdatePageRequest, "parentId" | "teamspaceId">, actor: ActorContext, requestId: string): Promise<boolean> {
+  try {
+    const response = await pages.fetch(pagesUrl(orgPublicId, `/${encodeURIComponent(pagePublicId)}`), { method: "PATCH", headers: actorHeaders(actor, requestId, true), body: JSON.stringify(to) });
+    await response.body?.cancel().catch(() => undefined);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** KX-4: may the actor change who has access to the page (full access)? Null when pages-worker could not say. */
+export async function canSharePage(pages: Fetcher, orgPublicId: string, pagePublicId: string, actor: ActorContext, requestId: string): Promise<boolean | null> {
+  const asked = await pageAccess(pages, orgPublicId, pagePublicId, actor, requestId);
+  return asked.ok ? asked.value.canShare === true : asked.status === 404 ? false : null;
 }
 
 /**
@@ -290,17 +321,23 @@ export async function uploadFile(
 /**
  * KY-1: delete files this worker made, for good, whoever asked or nobody did
  * (retention). No member's access is checked: whoever may delete what was
- * recorded was checked here. The edge has no such route.
+ * recorded was checked here. They leave their page too (KY-2), as `by`: with
+ * the files, so that what fails is asked for again whole. The edge has no such
+ * route.
  */
-export async function deleteFiles(pages: Fetcher, orgPublicId: string, fileIds: readonly string[], requestId: string): Promise<boolean> {
+export async function deleteFiles(pages: Fetcher, orgPublicId: string, fileIds: readonly string[], by: string, requestId: string): Promise<boolean> {
   try {
     const response = await pages.fetch(`${PAGES_ORIGIN}${INTERNAL_FILES_DELETE_PATH}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-request-id": requestId, "x-internal-caller": INTERNAL_CALLER },
-      body: JSON.stringify({ orgId: orgPublicId, fileIds } satisfies DeleteFilesRequest),
+      body: JSON.stringify({ orgId: orgPublicId, fileIds, by } satisfies DeleteFilesRequest),
     });
-    await response.body?.cancel().catch(() => undefined);
-    return response.status === 200;
+    if (response.status !== 200) {
+      await response.body?.cancel().catch(() => undefined);
+      return false;
+    }
+    // One from before KY-2, in the minutes of a deploy, leaves them on the page: asked again later.
+    return ((await response.json()) as { data?: DeleteFilesResponse }).data?.outOfPage === true;
   } catch {
     return false;
   }

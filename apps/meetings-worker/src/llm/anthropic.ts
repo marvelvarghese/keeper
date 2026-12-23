@@ -69,7 +69,7 @@ export function notesFromMessage(message: Anthropic.Beta.BetaMessage): NotesMode
 function withImages(images: readonly NotesImage[], user: string): Anthropic.Beta.BetaContentBlockParam[] {
   return [
     ...images.flatMap((image): Anthropic.Beta.BetaContentBlockParam[] => [
-      { type: "text", text: `${image.label}, from the member's notes:` },
+      { type: "text", text: `${image.label}, ${image.from ?? "from the member's notes"}:` },
       { type: "image", source: { type: "base64", media_type: image.mediaType, data: toBase64(image.bytes) } },
     ]),
     { type: "text", text: user },
@@ -81,14 +81,21 @@ export function createAnthropicNotesModel(options: AnthropicNotesModelOptions): 
   return {
     model: options.model,
     async write(input: NotesModelInput): Promise<NotesModelOutput> {
-      try {
-        return await ask(input);
-      } catch (err) {
-        // An image the API will not take (its dimensions, a damaged file) is a
-        // 400 for the whole request: the notes are written without them.
-        if (!(err instanceof NotesModelError && err.detail === "400" && input.images?.length)) throw err;
-        return ask({ system: input.system, template: input.template, user: input.user });
+      // A picture the API will not take (its dimensions, a damaged file) is a
+      // 400 for the whole request: then without the slides, which are the most
+      // and the least of them, and then without any.
+      const images = input.images ?? [];
+      const own = images.filter((image) => !image.slide);
+      const tries = [images, ...(own.length < images.length ? [own] : []), ...(own.length > 0 ? [[]] : [])];
+      for (const [i, some] of tries.entries()) {
+        try {
+          const output = await ask({ system: input.system, template: input.template, user: input.user, ...(some.length > 0 ? { images: some } : {}) });
+          return some.length < images.length && own.length < images.length ? { ...output, withoutSlides: true } : output;
+        } catch (err) {
+          if (!(err instanceof NotesModelError && err.detail === "400" && i < tries.length - 1)) throw err;
+        }
       }
+      throw new NotesModelError("provider_error", "The model provider failed");
     },
   };
 

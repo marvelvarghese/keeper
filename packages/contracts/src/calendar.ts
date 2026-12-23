@@ -112,6 +112,8 @@ export interface CalendarEvent {
   provider: CalendarProviderId;
   /** The provider's event id (for a recurring event, this occurrence's id). */
   id: string;
+  /** KX-5: the provider's id of the recurring event this is one of; null or absent for a single one. */
+  seriesId?: string | null;
   /** `<provider>:<id>`: what a meeting made from it remembers. */
   key: string;
   title: string;
@@ -153,6 +155,8 @@ export interface MeetingCalendarEvent {
   ownAddress?: string;
   /** KE-2: the day it was on for the member, `YYYY-MM-DD`. */
   day?: string;
+  /** KX-5: the recurring event it is one of. */
+  seriesId?: string;
 }
 
 /** The most attendees a meeting keeps from its event. */

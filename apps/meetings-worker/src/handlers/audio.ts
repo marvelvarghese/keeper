@@ -39,7 +39,7 @@ import {
 } from "@saas/db/meetings";
 import { requestAutoNotes, type AutoNotesMember } from "../auto-notes.js";
 import { audioKey, resolveAudioStore, type AudioStore } from "../audio/store.js";
-import { eventBy, isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
+import { eventBy, isAllowed, mayBeGuest, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
@@ -49,7 +49,7 @@ import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
 import { canEditPage, canReadPage } from "../pages-client.js";
 import { toPublicMeeting } from "../present.js";
 import { refusedByRule } from "../rules.js";
-import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
+import { mayReadTranscript, openToGuests, turnedOff } from "../workspace-choices.js";
 import { meetNamesOn } from "../spoken-names.js";
 import { resolveTranscriber } from "../stt/transcriber.js";
 import { transcribePending, transcribeUploadedChunk, type TranscriptionDeps } from "../transcription.js";
@@ -417,14 +417,15 @@ export async function handleGetTranscript(ctx: RouteContext, meetingId: Uuid): P
     if (afterSeq === null) return validationError(requestId, { cursor: ["Invalid cursor"] });
   }
 
-  if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId, meetingId))) {
-    return notFoundResponse(requestId);
-  }
+  const role = await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId, meetingId);
+  if (!role && !mayBeGuest(actor)) return notFoundResponse(requestId);
 
   return withRepository(bindings.db, requestId, async (repo) => {
     const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "read");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
+    // KX-4: a guest of the page, where it was opened to them.
+    if (!role && !openToGuests(meeting)) return notFoundResponse(requestId);
     if (!mayReadTranscript(meeting, actor.subjectId)) return turnedOff(requestId, "transcriptSharing");
 
     const [page, names] = await Promise.all([

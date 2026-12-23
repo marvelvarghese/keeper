@@ -128,6 +128,7 @@ export function meetingCalendarEvent(event: CalendarEvent): MeetingCalendarEvent
     // KE-2: which of them is the member, and the day it was for them.
     ...(own ? { ownAddress: own } : {}),
     day: localDate(event.startsAt),
+    ...(event.seriesId ? { seriesId: event.seriesId } : {}),
   };
 }
 

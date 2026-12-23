@@ -33,8 +33,7 @@ test("every event type in the workers' source is in the catalogue, and the other
     }
   }
   expect([...found].filter((t) => !listed.has(t) && !NOT_EVENTS.has(t))).toEqual([]);
-  // Until KX-4 lets notes be shared with who was there, nothing sends it.
-  expect([...listed].filter((t) => !found.has(t))).toEqual(["meeting.shared"]);
+  expect([...listed].filter((t) => !found.has(t))).toEqual([]);
 });
 
 test("docs/api/events.md is what the catalogue renders", () => {

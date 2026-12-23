@@ -56,7 +56,7 @@ export { createRecordingRulesRepository, type RecordingRule, type RecordingRules
 export type { FinalPassAudio, FinalPassRepository } from "./final-pass.js";
 export type { SpokenNamesRepository } from "./spoken-names.js";
 // KY-1: pictures of what was shown.
-export { createSnapshotsRepository, withheldSnapshotFiles, type GoneSnapshot, type Snapshot, type SnapshotsRepository } from "./snapshots.js";
+export { createSnapshotsRepository, snapshotFiles, withheldSnapshotFiles, type GoneSnapshot, type Snapshot, type SnapshotPicture, type SnapshotsRepository } from "./snapshots.js";
 export { deleteTranscriptStatements, type SpeakerName, type SpeakerNameSource, type TranscriptRepository, type WorkspaceMeetingPrefs } from "./transcripts.js";
 
 // KH-1: the chat's conversations.
@@ -65,6 +65,9 @@ export { createChatRepository } from "./chat.js";
 
 // KE-2: which meetings have been read for people and companies.
 export { createMeetingFillsRepository, type FillState, type MeetingFillsRepository, type MeetingToFill } from "./fills.js";
+
+// KX-5: where a recurring meeting is filed.
+export { createMeetingSeriesRepository, type MeetingSeries, type MeetingSeriesRepository, type PagePlace, type SeriesKey } from "./series.js";
 
 // KX-2: the drafts of follow-ups.
 export { createFollowUpsRepository, type FollowUpOwner, type FollowUpRow, type FollowUpsRepository } from "./follow-ups.js";

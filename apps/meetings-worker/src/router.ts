@@ -36,6 +36,8 @@ import {
   handleListMeetings,
   type RouteContext,
 } from "./handlers/meetings.js";
+import { handleMeetingSeries } from "./handlers/series.js";
+import { handleShareMeeting } from "./handlers/share.js";
 import { routeFollowUps } from "./handlers/follow-ups.js";
 import { errorResponse, methodNotAllowed, notFound } from "./http.js";
 import { generateRequestId, parseMeetingPublicId, parseOrgPublicId, parseTodoPublicId } from "./ids.js";
@@ -138,6 +140,16 @@ const MEETING_ROUTES: readonly MeetingRoute[] = [
     // KW-2: a link for the people in the meeting.
     matches: (rest) => rest.length === 1 && rest[0] === "participant-link",
     methods: { POST: (ctx, id) => handleCreateParticipantLink(ctx, id) },
+  },
+  {
+    // KX-5: where a recurring meeting is filed.
+    matches: (rest) => rest.length === 1 && rest[0] === "series",
+    methods: { GET: (ctx, id) => handleMeetingSeries(ctx, id), PUT: (ctx, id) => handleMeetingSeries(ctx, id), DELETE: (ctx, id) => handleMeetingSeries(ctx, id) },
+  },
+  {
+    // KX-4: notes shared with the people who were there.
+    matches: (rest) => rest.length === 1 && rest[0] === "share",
+    methods: { POST: (ctx, id) => handleShareMeeting(ctx, id) },
   },
   {
     // KW-3: which of the workspace's rules applies, and its confirmation.

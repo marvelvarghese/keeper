@@ -2,7 +2,7 @@
 //
 //   POST   …/meetings/{id}/snapshots?atMs=…&hash=…   keep one, sent as image/webp
 //   GET    …/meetings/{id}/snapshots                 in the order they were shown
-//   DELETE …/meetings/{id}/snapshots/{snapshotId}    for good, with its file
+//   DELETE …/meetings/{id}/snapshots/{snapshotId}    for good, with its file; ?notes=1 when the page shows it
 //
 // The app decides what is a slide, and never sends a whole screen. Whether one
 // may be kept is decided here, on every one: by all that refuses a recording's
@@ -123,7 +123,7 @@ export async function handleAddSnapshot(ctx: RouteContext, meetingId: Uuid): Pro
     // An older pages-worker chose an id of its own: that file is to go too.
     const other = file.ok ? parseFilePublicId(file.value.id) : null;
     if (other && other !== snapshot.fileId) await snapshots.expect({ ...snapshot, id: crypto.randomUUID(), fileId: other }, at);
-    await deleteGoneSnapshots(ctx.env, snapshots, requestId, at, { orgId, meetingId });
+    await deleteGoneSnapshots(ctx.env, snapshots, requestId, at, { orgId, meetingId, by: actor.subjectId });
     if (!file.ok) return file.status === 404 ? notFoundResponse(requestId) : file.status === 409 ? errorResponse(PAGE_ERROR_CODES.PAGE_IN_TRASH, "The meeting's page is in the trash", 409, requestId) : unavailable(requestId);
     if (!kept?.ok) return unavailable(requestId);
     const now = await repo.getMeetingById(orgId, meetingId);
@@ -144,9 +144,10 @@ export async function handleListSnapshots(ctx: RouteContext, meetingId: Uuid): P
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
     if (!mayReadTranscript(meeting, actor.subjectId)) return turnedOff(requestId, "transcriptSharing");
-    const listed = await createSnapshotsRepository(createSqlExecutor(bindings.db)).list(orgId, meetingId);
-    if (!listed.ok) return unavailable(requestId);
-    return successResponse({ snapshots: listed.value.map(toPublicSnapshot) } satisfies ListSnapshotsResponse, requestId);
+    const snapshots = createSnapshotsRepository(createSqlExecutor(bindings.db));
+    const [listed, shown] = await Promise.all([snapshots.list(orgId, meetingId), snapshots.shown(orgId, meetingId)]);
+    if (!listed.ok || !shown.ok) return unavailable(requestId);
+    return successResponse({ snapshots: listed.value.map((s) => ({ ...toPublicSnapshot(s), ...(shown.value.has(s.id) ? { inNotes: true } : {}) })) } satisfies ListSnapshotsResponse, requestId);
   });
 }
 
@@ -162,10 +163,16 @@ export async function handleDeleteSnapshot(ctx: RouteContext, meetingId: Uuid, r
     if (meeting === "unavailable") return unavailable(requestId);
     if (!mayReadTranscript(meeting, actor.subjectId)) return turnedOff(requestId, "transcriptSharing");
     const snapshots = createSnapshotsRepository(createSqlExecutor(bindings.db));
+    // KY-2: one the notes show goes from there too, and only when that was asked for.
+    const shown = await snapshots.shown(orgId, meetingId);
+    if (!shown.ok) return unavailable(requestId);
+    if (shown.value.has(id) && new URL(ctx.request.url).searchParams.get("notes") !== "1") {
+      return errorResponse(MEETING_ERROR_CODES.SNAPSHOT_IN_NOTES, "This picture is in the meeting's notes: send notes=1 to delete it there too", 409, requestId);
+    }
     const removed = await snapshots.remove(orgId, meetingId, id, new Date());
     if (!removed.ok) return unavailable(requestId);
     if (!removed.value) return notFoundResponse(requestId);
-    await deleteGoneSnapshots(ctx.env, snapshots, requestId, new Date(), { orgId, meetingId });
+    await deleteGoneSnapshots(ctx.env, snapshots, requestId, new Date(), { orgId, meetingId, by: actor.subjectId });
     return successResponse({ deleted: true } satisfies DeleteSnapshotResponse, requestId);
   });
 }

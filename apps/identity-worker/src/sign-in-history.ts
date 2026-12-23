@@ -20,6 +20,22 @@ export interface SignInHistoryRun {
   failed: SignInHistoryTable[];
 }
 
+/** KR-14: the limits on codes look a day back, so a network is of no use after it. */
+export const CODE_NETWORK_HOURS = 24;
+
+/** Forgets the client networks of older codes. Answers whether it could. */
+export async function clearOldCodeNetworks(env: Env, now: Date): Promise<boolean> {
+  if (!env.PLATFORM_DB) throw new Error("PLATFORM_DB is not bound");
+  const repo = createSignInHistoryRepository(createSqlExecutor(env.PLATFORM_DB));
+  const before = new Date(now.getTime() - CODE_NETWORK_HOURS * 60 * 60 * 1000);
+  for (let batch = 0; batch < DELETE_MAX_BATCHES; batch++) {
+    const cleared = await repo.clearCodeNetworks(before, DELETE_BATCH);
+    if (!cleared.ok) return false;
+    if (cleared.value < DELETE_BATCH) break;
+  }
+  return true;
+}
+
 export async function deleteOldSignInHistory(env: Env, now: Date): Promise<SignInHistoryRun> {
   if (!env.PLATFORM_DB) throw new Error("PLATFORM_DB is not bound");
   const repo = createSignInHistoryRepository(createSqlExecutor(env.PLATFORM_DB));

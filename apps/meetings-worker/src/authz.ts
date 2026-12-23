@@ -29,6 +29,11 @@ export function eventBy(ctx: { actor: ActorContext; requestId: string }): Meetin
   return actor.agent ? { actorType: "agent", actorId: actor.agent.connectionId, requestId } : { actorType: actor.subjectType, actorId: actor.subjectId, requestId };
 }
 
+/** KX-4: a signed-in person, not an agent or a key: with no role here they may still be a guest of a page. */
+export function mayBeGuest(actor: ActorContext): boolean {
+  return actor.subjectType === "user" && !actor.agent && Boolean(actor.email);
+}
+
 /** The bindings a meeting route needs, proven present. */
 export interface MeetingRouteEnv {
   db: D1Database;

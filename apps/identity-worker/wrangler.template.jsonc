@@ -24,6 +24,9 @@
   //   - Each OAuth app's authorized redirect/callback URL must be:
   //       {OAUTH_REDIRECT_BASE_URL}/v1/auth/oauth/{github|google}/callback
   //
+  // SIGN_IN_CODE_LENGTH (KR-14): how many digits a new sign-in code has, "6" or
+  // "8". Codes of both lengths are taken whatever it says.
+  //
   // Workspace provisioning at sign-in (KP-2):
   //   - SOLO_MODE "false": Keeper is a multi-member workspace product. Must
   //     match api-edge and membership-worker.
@@ -33,6 +36,7 @@
   "vars": {
     "ENVIRONMENT": "local",
     "DEBUG_DELIVERY": "true",
+    "SIGN_IN_CODE_LENGTH": "6",
     "GITHUB_OAUTH_CLIENT_ID": "",
     "GOOGLE_OAUTH_CLIENT_ID": "",
     "OAUTH_REDIRECT_BASE_URL": "http://localhost:8787",
@@ -45,6 +49,7 @@
       "vars": {
         "ENVIRONMENT": "dev",
         "DEBUG_DELIVERY": "true",
+        "SIGN_IN_CODE_LENGTH": "6",
         "GITHUB_OAUTH_CLIENT_ID": "",
         "GOOGLE_OAUTH_CLIENT_ID": "",
         "OAUTH_REDIRECT_BASE_URL": "",
@@ -65,6 +70,7 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "DEBUG_DELIVERY": "true",
+        "SIGN_IN_CODE_LENGTH": "6",
         "GITHUB_OAUTH_CLIENT_ID": "Ov23liKBsjAqJJsmBavV",
         "GOOGLE_OAUTH_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
         "OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-stage.cookpool.workers.dev",
@@ -106,6 +112,7 @@
       "vars": {
         "ENVIRONMENT": "prod",
         "DEBUG_DELIVERY": "false",
+        "SIGN_IN_CODE_LENGTH": "6",
         "GITHUB_OAUTH_CLIENT_ID": "Ov23lilp2aoyeBDVU8Vc",
         "GOOGLE_OAUTH_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
         "OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-prod.cookpool.workers.dev",

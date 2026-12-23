@@ -23,7 +23,7 @@ const answerable = QUESTIONS.filter((q) => q.sources.length > 0);
 async function look(name: string, input: Record<string, unknown>): Promise<{ text: string; pages: Set<string> }> {
   const sources = new Sources();
   const result = await runTool(
-    { pages: workspace.pages, db: workspace.world.env.PLATFORM_DB!, orgId: ORG_A, orgPublicId: ORG_A_PUBLIC, actor: { ...ASKER, email: null }, requestId: "req_q", scope: { kind: "all" }, sources, question: "", proposals: [] },
+    { pages: workspace.pages, db: workspace.world.env.PLATFORM_DB!, store: null, orgId: ORG_A, orgPublicId: ORG_A_PUBLIC, actor: { ...ASKER, email: null }, requestId: "req_q", scope: { kind: "all" }, sources, question: "", proposals: [] },
     name,
     input,
   );

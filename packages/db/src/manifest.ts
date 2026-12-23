@@ -706,6 +706,15 @@ export const manifest: MigrationManifest = {
         "How many wrong codes were tried on a sign-in code (keeper-release KR-13)",
     },
     {
+      id: "790_identity_code_sends",
+      context: "identity",
+      path: "790_identity_code_sends/up.sql",
+      checksum:
+        "65d01225431a60bda249ff17abcfd6b824351a04058fb3cd7bfcc782a0bf6d5d",
+      description:
+        "How long a sign-in code is and which client network asked for it, to limit the codes sent (keeper-release KR-14)",
+    },
+    {
       id: "800_meetings_chat_depth",
       context: "meetings",
       path: "800_meetings_chat_depth/up.sql",
@@ -722,6 +731,24 @@ export const manifest: MigrationManifest = {
         "31c8c79d341dd78e9a171fb9aba67976a89962d1c1df393b6b47ffabe0373f67",
       description:
         "Drafts of the message that follows a meeting (kx_drafts), each its member's alone and kept 30 days (keeper-followup KX-2)",
+    },
+    {
+      id: "820_meetings_guest_transcripts",
+      context: "meetings",
+      path: "820_meetings_guest_transcripts/up.sql",
+      checksum:
+        "d98fbcf090ca86247ceca472d2f32ac66334cca67076f6ce0b315c946e390b60",
+      description:
+        "Whether a meeting's transcript is open to guests of its page, off by default, and when it was last shared with attendees (keeper-followup KX-4)",
+    },
+    {
+      id: "830_meetings_series",
+      context: "meetings",
+      path: "830_meetings_series/up.sql",
+      checksum:
+        "888720007ab778cbd42508588f9cdb39498cf362e9834525c7858b4180138aa4",
+      description:
+        "Where a member files a recurring meeting, and the template its notes follow (kg_series) (keeper-followup KX-5)",
     },
     {
       id: "870_meetings_snapshots",

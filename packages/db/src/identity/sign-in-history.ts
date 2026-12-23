@@ -19,6 +19,8 @@ export interface SignInHistoryBatch {
 export interface SignInHistoryRepository {
   /** Deletes up to `limit` of a table's old rows, oldest first. Answers how many went. */
   deleteBatch(table: SignInHistoryTable, batch: SignInHistoryBatch): Promise<IdentityResult<number>>;
+  /** KR-14: forgets which networks asked for codes before `before`, up to `limit` rows. Answers how many. */
+  clearCodeNetworks(before: Date, limit: number): Promise<IdentityResult<number>>;
 }
 
 function statement(table: SignInHistoryTable, { before, now, limit }: SignInHistoryBatch): { text: string; params: unknown[] } {
@@ -62,6 +64,21 @@ export function createSignInHistoryRepository(executor: SqlExecutor): SignInHist
         return { ok: true, value: rowCount };
       } catch {
         return { ok: false, error: { kind: "internal", message: "Failed to delete old sign-in history" } };
+      }
+    },
+
+    async clearCodeNetworks(before, limit) {
+      try {
+        // By the index that holds only the rows with a network: a day or two of codes, not a year.
+        const { rowCount } = await executor.execute(
+          `UPDATE identity_login_challenges SET client_network = NULL WHERE id IN (
+             SELECT id FROM identity_login_challenges WHERE client_network > '' AND +created_at < $1 LIMIT $2)
+           RETURNING 1 AS cleared`,
+          [before.toISOString(), limit],
+        );
+        return { ok: true, value: rowCount };
+      } catch {
+        return { ok: false, error: { kind: "internal", message: "Failed to clear the networks of old codes" } };
       }
     },
   };

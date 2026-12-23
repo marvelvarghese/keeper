@@ -5,9 +5,24 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KX1 — the follow-up | KX-1 merged, its deploy not yet checked; KX-2 in review | #237 |
+| KX1 — the follow-up | KX-1 and KX-2 live; KX-4 in review | #237, #243 |
 | KX2 — it files and posts itself | | |
 | KX3 — other tools | | |
+
+## Checked on a deployed environment
+
+- **KX-1**, stage, 2026-12-23: making a meeting, sending audio and pressing Stop
+  twice still work. **Not seen:** any of its events arriving at a webhook. No
+  endpoint can be made on stage while `SECRET_ENCRYPTION_KEY` is not set there
+  (503), and `meeting.notes_ready` needs `MEETINGS_LLM_API_KEY` as well.
+- **KX-2**, stage, 2026-12-23, throwaway accounts and made-up notes: a draft from a
+  meeting and from an ordinary page; a page with no notes refused; the invitee
+  offered, and in it only once pressed; changing, reading again after a reload,
+  Copy, the mail app's link with both people, deleting. Another admin of the
+  workspace, who can open the page, sees no draft and can't change or delete it;
+  someone outside gets 404; an agent's token is refused by the API. With AI notes
+  off a draft is still made, from the notes' own lines. **Not seen:** a draft a
+  model wrote (`MEETINGS_LLM_API_KEY`), nor a real mail app taking the link.
 
 ## Departures from the design
 
@@ -39,3 +54,16 @@ the code departed from `design.md`.
   as an invite is theirs. Anyone else who can open the page types them in.
 - **KX-2: the draft's row has a `state`** that nothing changes yet: it is there for
   KX-3, which sends it.
+- **KX-2 does not read About me** (KE-8): it was turned on for Enhance and the
+  chat, it is private, and a follow-up goes to other people.
+- **KX-4: closing a transcript comes before sharing, opening it after**, so no
+  guest reads it in between.
+- **KX-4: guests lose the transcript when the workspace turns guests off, keeps
+  transcripts to who recorded, or the page goes to the trash**, whatever was
+  ticked.
+- **KX-4: sharing with attendees never lowers what someone already has.** An
+  attendee who can edit the page keeps that.
+- **KX-4: `meeting.shared` can count too few** when two members share the same
+  meeting at the same moment. Accepted: the sharing itself is not affected.
+- **KX-4: anyone who can share the page sees that guests read its transcript**, and
+  can stop it.

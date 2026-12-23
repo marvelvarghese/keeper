@@ -81,7 +81,7 @@ export interface SharingRepository {
    * `conflict` when it would lower the last member's full grant on a
    * restricted page.
    */
-  putGrant(input: { id: string; orgId: string; pageId: string; principal: string; role: GrantRole; actor: string; at: Date }): Promise<PagesResult<PageGrant>>;
+  putGrant(input: { id: string; orgId: string; pageId: string; principal: string; role: GrantRole; actor: string; at: Date; onlyRaise?: boolean }): Promise<PagesResult<PageGrant>>;
   getGrant(orgId: string, grantId: string): Promise<PagesResult<PageGrant | null>>;
   /** False when there was no such grant; `conflict` when it is the last member's full grant on a restricted page. */
   deleteGrant(orgId: string, grantId: string): Promise<PagesResult<boolean>>;
@@ -198,8 +198,14 @@ export function createSharingRepository(executor: SqlExecutor): SharingRepositor
             WHERE EXISTS (SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3)
               AND (substr($4, 1, 6) <> 'email:' OR ${settingOn("guests_allowed", "$2")}
                    OR EXISTS (SELECT 1 FROM kp_page_grants e WHERE e.org_id = $2 AND e.page_id = $3 AND e.principal = $4 AND ${rank("e.role")} >= ${rank("$5")}))
-           ON CONFLICT (page_id, principal) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at
-            WHERE excluded.role = 'full' OR NOT ${lastFullHolder("kp_page_grants")}
+           ON CONFLICT (page_id, principal) DO UPDATE SET ${
+             // KX-4: the one they have stays, with its time, when it is as high.
+             input.onlyRaise
+               ? `role = CASE WHEN ${rank("kp_page_grants.role")} >= ${rank("excluded.role")} THEN kp_page_grants.role ELSE excluded.role END,
+                  updated_at = CASE WHEN ${rank("kp_page_grants.role")} >= ${rank("excluded.role")} THEN kp_page_grants.updated_at ELSE excluded.updated_at END`
+               : "role = excluded.role, updated_at = excluded.updated_at"
+           }
+            WHERE excluded.role = 'full' OR ${input.onlyRaise ? "1 = 1" : `NOT ${lastFullHolder("kp_page_grants")}`}
            RETURNING *`,
           [input.id, input.orgId, input.pageId, input.principal, input.role, input.actor, at],
         );

@@ -44,16 +44,18 @@ import { MEETING_LLM_TOKENS_METRIC } from "@saas/contracts/meetings";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createChatRepository, createMeetingSearch, createMeetingsRepository, type ConversationMessage } from "@saas/db/meetings";
+import { resolveAudioStore } from "../audio/store.js";
 import type { ActorContext } from "../authz.js";
 import type { Env } from "../env.js";
 import { chatMessagePublicId, parseMeetingPublicId } from "../ids.js";
+import { toBase64 } from "../stt/workers-ai.js";
 import { mayReadTranscript } from "../workspace-choices.js";
 import { workersRuntime, type LiveRuntime } from "../live/session.js";
-import { ChatModelError, resolveChatModel, type ChatModel, type ChatModelMessage, type ChatTurnOutput, type ChatUsage } from "./model.js";
+import { ChatModelError, resolveChatModel, type ChatModel, type ChatModelMessage, type ToolResultContent, type ChatTurnOutput, type ChatUsage } from "./model.js";
 import { CHAT_SYSTEM, chatContext } from "./prompt.js";
 import { createScriptedModel } from "./script.js";
 import { finishParts, Sources, withoutCitations, type Source } from "./sources.js";
-import { asData, line, plain } from "./tool.js";
+import { asData, line, plain, STEP_PICTURES_BYTES, type ToolResult } from "./tool.js";
 import { CHAT_TOOLS, runTool, shownLabel, toolLabel, toolRequests } from "./tools.js";
 
 /** The host of the worker's calls to the object. */
@@ -100,6 +102,8 @@ export interface StartRun {
 }
 
 interface Run extends Omit<StartRun, "history"> {
+  /** KY-2: a step gave the model slides: they are taken back when the workspace turns slides off. */
+  slides?: boolean;
   step: number;
   attempt: number;
   /** Model messages in storage, one key each. */
@@ -181,6 +185,8 @@ export class Conversation {
   private parts: ChatPart[] = [];
   private abort: AbortController | null = null;
   private stopping = false;
+  /** KY-2: the workspace has slides turned off, as last asked. */
+  private slidesOff = false;
   /** Set when the workspace no longer lets this answer be written (KW-4). */
   private barred: Barred | null = null;
   /** The step under way, if an alarm is running: it ends the answer, not the request that asked it to. */
@@ -272,6 +278,7 @@ export class Conversation {
       // One that is gone, or in the trash, is not known to be theirs.
       if (!heard.every((id) => theirs.has(id))) return "transcript";
     }
+    this.slidesOff = !chosen.value.snapshots;
     return chosen.value.aiChat ? null : "chat";
   }
 
@@ -400,7 +407,7 @@ export class Conversation {
       calls.map(async (call, i) => {
         if (i >= allowed) return { ok: false, content: "Too much at once. Ask for this one again." };
         const result = await runTool(
-          { pages: counted.fetcher, db, orgId: run.orgId, orgPublicId: run.orgPublicId, actor: run.actor, requestId: run.requestId, scope: run.scope, sources, question: run.question, proposals },
+          { pages: counted.fetcher, db, orgId: run.orgId, orgPublicId: run.orgPublicId, actor: run.actor, requestId: run.requestId, scope: run.scope, sources, store: resolveAudioStore(this.env), question: run.question, proposals },
           call.name,
           call.input,
         );
@@ -414,6 +421,7 @@ export class Conversation {
     // KH-4: shown with the answer; the member applies them once it is over.
     if (proposals.length > made.length) this.show([...this.parts, ...proposals.slice(made.length)]);
 
+    const contents = withPictures(results);
     // The step is over: what the next one needs is stored in one write.
     const next: Run = {
       ...run,
@@ -422,6 +430,7 @@ export class Conversation {
       messages: run.messages + 2,
       parts: this.parts,
       sources: sources.list,
+      ...(run.slides || results.some((r) => r.pictures?.length) ? { slides: true } : {}),
       trace: run.script
         ? [...run.trace, { step: run.step, ms: this.rt.now() - started, calls: Math.min(calls.length, allowed), bindingCalls: counted.results.length, results: counted.results, output: results.map((r) => r.content.slice(0, TRACE_OUTPUT_MAX)) }]
         : run.trace,
@@ -434,7 +443,7 @@ export class Conversation {
         content: calls.map((call, i) => ({
           type: "tool_result",
           tool_use_id: call.id,
-          content: results[i]!.content,
+          content: contents[i]!,
           ...(results[i]!.ok ? {} : { is_error: true }),
         })),
       },
@@ -447,7 +456,8 @@ export class Conversation {
 
   private async messages(run: Run): Promise<ChatModelMessage[]> {
     const stored = await this.state.storage.list<ChatModelMessage>({ prefix: "message:" });
-    return [...stored.values()].slice(0, run.messages);
+    const messages = [...stored.values()].slice(0, run.messages);
+    return run.slides && this.slidesOff ? messages.map(withoutPictures) : messages;
   }
 
   /** Every turn is counted, a stopped or failed one too; one that did not reach the provider has no usage. */
@@ -574,6 +584,35 @@ export class Conversation {
     // eslint-disable-next-line no-console -- structured operational line; ids and codes only, never text
     console.warn(JSON.stringify({ level: "warn", msg, requestId: run.requestId, messageId: chatMessagePublicId(run.answerId), step: run.step, ...(error ? { error } : {}) }));
   }
+}
+
+/** KY-2: each result with its pictures, while one step's room for them lasts; one left out is said to be. */
+export function withPictures(results: readonly ToolResult[]): Array<string | ToolResultContent[]> {
+  let left = STEP_PICTURES_BYTES;
+  return results.map((result) => {
+    if (!result.pictures?.length) return result.content;
+    const content: ToolResultContent[] = [{ type: "text", text: result.content }];
+    for (const { label, bytes } of result.pictures) {
+      const fits = bytes.byteLength <= left;
+      if (fits) left -= bytes.byteLength;
+      content.push({ type: "text", text: fits ? label : `${label} This picture did not fit beside the others. Ask for it by itself.` });
+      if (fits) content.push({ type: "image", source: { type: "base64", media_type: "image/webp", data: toBase64(bytes) } });
+    }
+    return content;
+  });
+}
+
+/** A message of tool results without its pictures. */
+function withoutPictures(message: ChatModelMessage): ChatModelMessage {
+  if (!Array.isArray(message.content)) return message;
+  return {
+    ...message,
+    content: message.content.map((part) =>
+      part.type === "tool_result" && Array.isArray(part.content)
+        ? { ...part, content: part.content.map((c) => (c.type === "image" ? { type: "text" as const, text: "(This workspace has turned slides off.)" } : c)) }
+        : part,
+    ),
+  } as ChatModelMessage;
 }
 
 /** A Worker's binding that remembers what each request answered: a step's invocations, for the trace. */

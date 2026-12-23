@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, ChevronLeft, Download, FileText, FolderInput, History, ImagePlus, LayoutTemplate, Link2, Mail, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, Download, FileText, FolderInput, History, ImagePlus, LayoutTemplate, Link2, Mail, MessageSquare, MoreHorizontal, Repeat, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import type { PublicChatPrompt } from "@saas/contracts/chat";
 import { useFrame } from "@/components/app/frame-context";
@@ -45,6 +45,7 @@ import { useMeetingByPage } from "@/components/meetings/use-meetings";
 import { meetingLine } from "@/lib/meetings/meeting-line";
 import { MeetingBrief } from "@/components/meetings/meeting-brief";
 import { MeetingTasks } from "@/components/meetings/meeting-tasks";
+import { SeriesFiling, useMeetingSeries } from "@/components/meetings/series-filing";
 import { FollowUpDialog } from "@/components/meetings/follow-up";
 import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/meetings/notes-view";
 import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
@@ -302,6 +303,8 @@ function LoadedPage({
   const [jump, setJump] = React.useState<{ ms: number; at: number } | null>(null);
   const pageColumn = React.useRef<HTMLDivElement>(null);
   const isMeetingPage = meeting !== null;
+  // KX-5: a recurring meeting goes where the last one was filed.
+  const series = useMeetingSeries(workspace.id, meeting, page, guest === null);
   // KP-16: once Enhance has written, the Enhanced / My notes switch.
   const notesScope = React.useRef<HTMLDivElement>(null);
   const notesView = useNotesView(workspace.id, meeting, notesScope, "[data-notes-scope]");
@@ -398,6 +401,7 @@ function LoadedPage({
               }}
               commentsOpen={commentsOpen}
               onFollowUp={onFollowUp}
+              onStopFiling={series.filedHere ? () => void series.forget() : null}
             />,
             topbar.actions,
           )
@@ -430,6 +434,7 @@ function LoadedPage({
               />
             ) : null}
             {meeting?.calendarEvent && meeting.state === "idle" && !guest && !preview ? <MeetingBrief event={meeting.calendarEvent} pageId={page.id} className="mb-6 border-b border-border pb-5" /> : null}
+            {!preview ? <SeriesFiling series={series} /> : null}
             {notesView.css ? <style>{notesView.css}</style> : null}
             {preview ? (
               <div
@@ -501,7 +506,7 @@ function LoadedPage({
               <MeetingBar
                 orgId={workspace.id}
                 meeting={meeting}
-                editable={editable}
+                editable={editable && !guest}
                 hasNotes={hasNotes}
                 transcriptOpen={transcriptOpen}
                 onToggleTranscript={() => setTranscriptOpen((o) => !o)}
@@ -541,7 +546,7 @@ function LoadedPage({
             meeting={meeting}
             live={liveStore}
             jump={jump}
-            editable={editable}
+            editable={editable && !guest}
             onClose={() => setTranscriptOpen(false)}
           />
         ) : null}
@@ -880,6 +885,7 @@ function PageActions({
   onComments,
   commentsOpen,
   onFollowUp,
+  onStopFiling,
 }: {
   page: PublicPage;
   present: Present[];
@@ -889,6 +895,8 @@ function PageActions({
   commentsOpen: boolean;
   /** KX-2; null where there is none to draft. */
   onFollowUp: (() => void) | null;
+  /** KX-5: while every meeting of this series is filed where this one is. */
+  onStopFiling: (() => void) | null;
 }) {
   const { workspace, guest } = useFrame();
   const { toast } = useToast();
@@ -996,6 +1004,12 @@ function PageActions({
             <DropdownMenuItem onSelect={() => void filing.toMeetings(page)}>
               <CalendarDays aria-hidden />
               Move to Meetings
+            </DropdownMenuItem>
+          ) : null}
+          {onStopFiling ? (
+            <DropdownMenuItem onSelect={onStopFiling}>
+              <Repeat aria-hidden />
+              Stop filing the others here
             </DropdownMenuItem>
           ) : null}
           {onFollowUp ? (

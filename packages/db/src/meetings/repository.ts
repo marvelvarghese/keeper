@@ -2,6 +2,8 @@ import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executo
 import { isUniqueViolation } from "../d1/errors.js";
 import type { Uuid } from "../ids/index.js";
 import { meetingEventStatement, recordingStopped } from "./events.js";
+import { createMeetingSharingRepository } from "./sharing.js";
+import { settingOn } from "../pages/workspace-settings.js";
 import type {
   CreateMeetingTemplateInput,
   EventPrefs,
@@ -54,7 +56,8 @@ const MEETING_SELECT = `SELECT m.*, p.title AS page_title, p.trashed_at AS page_
   ${TRANSCRIPT_DAYS} AS transcript_days,
   EXISTS (SELECT 1 FROM kg_audio_chunks c WHERE c.org_id = m.org_id AND c.meeting_id = m.id AND c.final_pass = 'waiting') AS final_pass_waits,
   ${PARTICIPANT_STOPPED} AS participant_stopped,
-  ${TRANSCRIPT_PRIVATE} AS transcript_private
+  ${TRANSCRIPT_PRIVATE} AS transcript_private,
+  ${settingOn("guests_allowed", "m.org_id")} AS guests_allowed
   FROM kg_meetings m
   JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id`;
 
@@ -112,6 +115,8 @@ function mapMeeting(row: Row): Meeting {
     finalPassWaits: Number(row.final_pass_waits ?? 0) === 1,
     participantStopped: Number(row.participant_stopped ?? 0) === 1,
     transcriptPrivate: Number(row.transcript_private ?? 0) === 1,
+    transcriptForGuests: Number(row.transcript_for_guests ?? 0) === 1,
+    guestsAllowed: Number(row.guests_allowed ?? 0) === 1,
     calendarEvent: parseCalendarEvent(row.calendar_event),
     calendarEventKey: text(row.calendar_event_key),
     notesAt: date(row.notes_at),
@@ -298,6 +303,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     ...createTranscriptRepository(executor),
     ...createFinalPassRepository(executor),
     ...createSpokenNamesRepository(executor),
+    ...createMeetingSharingRepository(executor),
 
     async createMeeting(input: CreateMeetingInput): Promise<MeetingsResult<Meeting>> {
       try {

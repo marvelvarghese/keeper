@@ -80,7 +80,7 @@ export function Landing({ name, storagePrefix }: { name: string; storagePrefix: 
             </p>
 
             <div className="mz-callout">
-              <p>Sign up with just your email. There&apos;s no password: we send you a six-digit code.</p>
+              <p>Sign up with just your email. There&apos;s no password: we email you a code.</p>
               <div className="mz-callout-actions">
                 <Link href={SIGNUP_PATH} className="mz-btn mz-btn-primary">
                   Create your account
@@ -188,7 +188,7 @@ export function Landing({ name, storagePrefix }: { name: string; storagePrefix: 
 
             <section id="start" className="mz-section mz-end" aria-labelledby="start-h">
               <h2 id="start-h">Start a page.</h2>
-              <p>It takes an email address and a six-digit code.</p>
+              <p>It takes an email address and the code we send to it.</p>
               <Link href={SIGNUP_PATH} className="mz-btn mz-btn-primary">
                 Create your account
               </Link>
