@@ -52,17 +52,14 @@ connection releases its installation. The App
   only they are offered keys to share with. Another person with full access
   sees a shared key as "A connection" and can remove it.
 - **KU-2, two rules in the baseline's routes.** `POST …/api-keys` stays out of
-  the idempotency store, since its answer holds a secret; for every other
-  route an `Idempotency-Key` belongs to its caller (KR-18). And only an owner
-  creates an `owner` key.
-- **KU-2, keys and agents.** A key could create an agent connection, whose
-  token kept working after the key was revoked or expired. A key makes no
-  connection now, and one made earlier does not resolve. Revoking a key also
-  removes its role. A Read key does not comment, though a viewer does.
+  the idempotency store, as other answers that hold a secret do; where answers
+  are stored, an `Idempotency-Key` belongs to its caller (KR-18). And only an
+  owner creates an `owner` key.
+- **KU-2, keys and agents.** A key makes no agent connection. Revoking a key
+  also removes its role. A Read key does not comment, though a viewer does.
 - **KU-2, "last used"** was never written. It is, at most once a minute.
-- **KU-2, still open.** An admin can still make a *person* an owner through
-  the members and invitations routes, so the owner-key rule alone does not
-  keep an admin from becoming one. Those routes belong to membership-worker.
+- **KU-2, owners.** Only an owner makes or invites an owner; the members and
+  invitations routes belong to membership-worker.
 - **KU-2, "Limit to a teamspace"** waits for keeper-teams.
 - **KU-3 changes the delivery engine**, which the design left alone, because
   it did not work. A real delivery failed `webhook-verifier` (an ISO timestamp,
