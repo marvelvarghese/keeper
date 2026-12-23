@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KE1 — people and companies fill themselves | | |
+| KE1 — people and companies fill themselves | KE-1 on stage and prod; KE-2 in review; KE-3 to do | #189 |
 | KE2 — tasks in one place | | |
 | KE3 — used and shared | | |
 
@@ -78,3 +78,11 @@ No high-severity finding. Each one fixed has a test.
   Nothing is filled yet: that is KE-2.
 - A builder cannot restrict a workspace page they made, but does have full
   access to their own *Knowledge* page: it is made restricted to them.
+- **Verified on stage, 2026-12-23**, with throwaway accounts: two set-ups at
+  once made one set; a person linked to a company showed on both; the
+  workspace's owner and someone outside it got a 404 for the page and People, and
+  the owner's search and audit log named none of it; a renamed column was found, a
+  deleted one skipped, a deleted database off and on again when restored; an open
+  database was refused until restricted. In the app: Home's offer, the page and
+  Tasks. **Not checked:** Settings → People and tasks signed in on stage (it was
+  looked at locally with the route mocked), and prod, where nobody can sign in.
