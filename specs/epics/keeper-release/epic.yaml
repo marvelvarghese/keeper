@@ -15,13 +15,19 @@ spec:
         - "a sign-in code expires after 10 minutes and stops after a few wrong tries, on stage and prod"
         - "sign-in history older than 12 months is deleted every day, on stage and prod"
         - "a workspace is created only by a signed-in person, and an owner is removed only by an owner"
-      tasks: [KR-1, KR-2, KR-3, KR-10, KR-11, KR-12, KR-13, KR-16]
+        - "a diagram loads nothing from another site"
+        - "an Idempotency-Key belongs to the caller who sent it"
+        - "search's cursor is sealed as the other lists' are"
+        - "a private teamspace is listed for its people and for who manages every teamspace"
+        - "the health check and the billing webhook are limited per client address"
+      tasks: [KR-1, KR-2, KR-3, KR-10, KR-11, KR-12, KR-13, KR-16, KR-17, KR-18, KR-19, KR-20, KR-21, KR-23]
     - name: "KR2 — import, export and templates"
       exitCriteria:
         - "a Notion export zip of 50 pages with nested pages, images and one database imports on prod with its tree and content intact"
         - "a page exported to Markdown and re-imported is the same page, and New from template copies a template with its sub-pages"
         - "a copy made from a template keeps the privacy of the page it was made from"
-      tasks: [KR-4, KR-5, KR-6, KR-7, KR-15]
+        - "a copy made from a template brings along the files that are for the same people"
+      tasks: [KR-4, KR-5, KR-6, KR-7, KR-15, KR-22]
     - name: "KR3 — the open-source release"
       exitCriteria:
         - "LICENSE, CONTRIBUTING.md and docs/self-host.md are on main, and a clean account following the guide reaches a working stage"

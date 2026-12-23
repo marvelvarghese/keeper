@@ -19,12 +19,14 @@ export interface MeetingCandidate {
   recordedBy: string | null;
   /** KW-4: its transcript is for those two alone. */
   transcriptPrivate: boolean;
+  /** KH-6: it is being recorded, so what was said is still coming in. */
+  recording: boolean;
 }
 
 /** Characters of a transcript the index keeps: D1's row limit is 2 MB. */
 const INDEX_MAX_CHARS = 450_000;
 
-const CANDIDATE = `m.id AS meeting_id, m.page_id, p.title, COALESCE(m.started_at, m.created_at) AS at, m.created_by, m.recorded_by, ${TRANSCRIPT_PRIVATE} AS transcript_private`;
+const CANDIDATE = `m.id AS meeting_id, m.page_id, p.title, COALESCE(m.started_at, m.created_at) AS at, m.created_by, m.recorded_by, m.state = 'recording' AS recording, ${TRANSCRIPT_PRIVATE} AS transcript_private`;
 const DAY = `substr(COALESCE(m.started_at, m.created_at), 1, 10)`;
 /** The meeting's day within the two days bound at `$n` and the next, null for no bound. */
 const inDays = (n: number): string => `($${n} IS NULL OR ${DAY} >= $${n}) AND ($${n + 1} IS NULL OR ${DAY} <= $${n + 1})`;
@@ -39,6 +41,7 @@ function mapCandidate(row: Row): MeetingCandidate {
     at: new Date(String(row.at)),
     createdBy: String(row.created_by),
     recordedBy: row.recorded_by ? String(row.recorded_by) : null,
+    recording: Number(row.recording) === 1,
     transcriptPrivate: Number(row.transcript_private) === 1,
   };
 }
@@ -75,6 +78,8 @@ export interface MeetingDays {
 export interface MeetingSearch {
   /** KH-2: the meeting and its page, live, by id. Null when there is none. */
   byId(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<MeetingCandidate | null>>;
+  /** KH-6: the meeting on this page, while it is being recorded; else null. */
+  recordingOnPage(orgId: Uuid, pageId: Uuid): Promise<MeetingsResult<MeetingCandidate | null>>;
   /** Those of the meetings that are there and on a live page. */
   byIds(orgId: Uuid, meetingIds: readonly string[]): Promise<MeetingsResult<MeetingCandidate[]>>;
   /** KH-2: of these pages, the ones in the teamspace. */
@@ -148,6 +153,11 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
 
     async byId(orgId, meetingId) {
       const found = await candidates(`SELECT ${CANDIDATE} FROM kg_meetings m ${LIVE_PAGE} WHERE m.org_id = $1 AND m.id = $2`, [orgId, meetingId]);
+      return found.ok ? { ok: true, value: found.value[0] ?? null } : found;
+    },
+
+    async recordingOnPage(orgId, pageId) {
+      const found = await candidates(`SELECT ${CANDIDATE} FROM kg_meetings m ${LIVE_PAGE} WHERE m.org_id = $1 AND m.page_id = $2 AND m.state = 'recording'`, [orgId, pageId]);
       return found.ok ? { ok: true, value: found.value[0] ?? null } : found;
     },
 

@@ -24,10 +24,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 import {
+  readKeepSlides,
   readRecordingConsent,
   readScreenRecordingExplained,
+  writeKeepSlides,
   writeRecordingConsent,
   writeScreenRecordingExplained,
+  writeSlidesOffFor,
 } from "@/lib/local-state";
 import {
   isNearBottom,
@@ -42,6 +45,7 @@ import { needsScreenRecordingExplainer, SCREEN_RECORDING_EXPLAINER } from "@/lib
 import { awaitsNotes, runProblem, WATCH_NOTES_EVERY_MS } from "@/lib/meetings/auto-notes";
 import { TRANSCRIPT_PRIVATE } from "@/lib/meetings/workspace-choices";
 import { deletesLine } from "@/lib/meetings/retention";
+import { slidesLine, withSlides } from "@/lib/meetings/slides";
 import { findInTranscript, markText, nameSuggestions, stepMatch, transcriptText, type TranscriptMatch } from "@/lib/meetings/transcript-tools";
 import { DETECT, followLabel, languageOptions } from "@/lib/meetings/vocabulary";
 import { pickerValue } from "@/lib/meetings/templates";
@@ -58,6 +62,7 @@ import { segmentAt } from "@/lib/meetings/stamps";
 import { localDay } from "@/lib/todos";
 import { useFrame } from "@/components/app/frame-context";
 import { useCallEnded } from "./desktop-calls";
+import { SlideCard, useSnapshots } from "./slide-card";
 import { RecordingNotice } from "./recording-notice";
 import { RecordingEndedDialog, useRecordingGate } from "./recording-gate";
 
@@ -130,6 +135,11 @@ export function MeetingBar({
   // the server uses the meeting's.
   const templateId = templates.data ? pickerValue(meeting.templateId, templates.data) : undefined;
   const [shareTab, setShareTab] = React.useState(false);
+  // KY-1: only of a shared tab or window, in a browser, and where the workspace keeps slides.
+  const workspaceChoices = useMeetingPrefs(orgId).data?.workspace;
+  const slidesOffered = rec.support.tabAudio && !rec.support.native && workspaceChoices?.snapshots === true;
+  const [keepSlides, setKeepSlides] = React.useState(false);
+  React.useEffect(() => setKeepSlides(readKeepSlides(meeting.id)), [meeting.id]);
   const [consentOpen, setConsentOpen] = React.useState(false);
   const [screenExplainerOpen, setScreenExplainerOpen] = React.useState(false);
 
@@ -141,7 +151,7 @@ export function MeetingBar({
       setScreenExplainerOpen(true);
       return;
     }
-    void rec.start({ shareTab: wantsCallAudio });
+    void rec.start({ shareTab: wantsCallAudio, slides: wantsCallAudio && slidesOffered && keepSlides });
   };
 
   // KW-3: what the workspace's rules say comes before anything else.
@@ -171,7 +181,7 @@ export function MeetingBar({
   return (
     <>
       {indicatorSlot && rec.phase === "recording"
-        ? createPortal(<RecordingIndicator elapsedMs={rec.elapsedMs} />, indicatorSlot)
+        ? createPortal(<RecordingIndicator elapsedMs={rec.elapsedMs} slides={rec.slides.kind === "on"} />, indicatorSlot)
         : null}
       {callEnded.ended ? (
         <div role="status" className="mb-4 flex flex-wrap items-center gap-2 text-[15px]">
@@ -194,7 +204,7 @@ export function MeetingBar({
       {/* Floats at the foot of the page, so Stop and Enhance (KP-13) and the
           notice (KW-1) stay in reach while the notes grow. */}
       <div className="pointer-events-none sticky bottom-5 z-20 mb-5 mt-10 [&>*]:pointer-events-auto">
-        {rec.phase === "recording" ? <RecordingNotice orgId={orgId} meeting={meeting} hearsCall={rec.hasTabAudio} covered={transcriptOpen} /> : null}
+        {rec.phase === "recording" ? <RecordingNotice orgId={orgId} meeting={meeting} hearsCall={rec.hasTabAudio} slides={rec.slides.kind === "on" || (rec.slides.kind === "none" && rec.slides.kept > 0)} covered={transcriptOpen} /> : null}
         <div
           role="region"
           aria-label="Meeting"
@@ -208,6 +218,16 @@ export function MeetingBar({
             editable={editable}
             shareTab={shareTab}
             onShareTab={setShareTab}
+            keepSlides={slidesOffered ? keepSlides : null}
+            onKeepSlides={(on) => {
+              setKeepSlides(on);
+              writeKeepSlides(meeting.id, on);
+            }}
+            onStopSlides={() => {
+              rec.stopSlides();
+              setKeepSlides(false);
+              writeSlidesOffFor(meeting.id);
+            }}
             checking={gate.busy}
           onRecord={record}
           />
@@ -280,6 +300,9 @@ function RecordControls({
   editable,
   shareTab,
   onShareTab,
+  keepSlides,
+  onKeepSlides,
+  onStopSlides,
   checking,
   onRecord,
 }: {
@@ -291,6 +314,10 @@ function RecordControls({
   editable: boolean;
   shareTab: boolean;
   onShareTab: (v: boolean) => void;
+  /** KY-1: whether slides are to be kept; null where they are not offered. */
+  keepSlides: boolean | null;
+  onKeepSlides: (v: boolean) => void;
+  onStopSlides: () => void;
   /** KW-3: the workspace's rules are being asked. */
   checking: boolean;
   onRecord: () => void;
@@ -309,6 +336,16 @@ function RecordControls({
         <span className="text-sm text-muted-foreground" aria-live="polite">
           {uploadLine(summary, rec.hasTabAudio, rec.deferred, rec.support.native !== null)}
         </span>
+        {rec.slides.kind !== "off" ? (
+          <span className="inline-flex max-w-[380px] items-center gap-1 text-sm text-muted-foreground">
+            <span role="status">{slidesLine(rec.slides)}</span>
+            {rec.slides.kind === "on" ? (
+              <Button size="sm" variant="quiet" onClick={onStopSlides}>
+                Turn slides off
+              </Button>
+            ) : null}
+          </span>
+        ) : null}
         <Button className="ink-bar-action h-11 rounded-[14px] px-5 font-bold" onClick={() => void rec.stop()}>
           <span className="h-[11px] w-[11px] rounded-[3px] bg-destructive-strong" aria-hidden />
           Stop
@@ -411,7 +448,22 @@ function RecordControls({
           />
           {rec.support.native ? "Include the call's audio" : "Share a tab's audio"}
         </label>
-      ) : (
+      ) : null}
+      {rec.support.tabAudio && shareTab && keepSlides !== null ? (
+        <label
+          className="inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground touch:min-h-10"
+          title="A picture of each slide in the shared tab or window, beside the transcript and for who reads it. Never of a whole screen."
+        >
+          <input
+            type="checkbox"
+            checked={keepSlides}
+            onChange={(e) => onKeepSlides(e.target.checked)}
+            className="h-4 w-4 accent-white touch:h-5 touch:w-5"
+          />
+          Keep its slides
+        </label>
+      ) : null}
+      {rec.support.tabAudio ? null : (
         <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
           <Mic className="h-4 w-4" aria-hidden />
           Microphone
@@ -450,15 +502,15 @@ function LevelMeter({ level }: { level: number }) {
 }
 
 /** In the top bar, beside the breadcrumb, for the whole recording. */
-function RecordingIndicator({ elapsedMs }: { elapsedMs: number }) {
+function RecordingIndicator({ elapsedMs, slides }: { elapsedMs: number; slides: boolean }) {
   return (
     <span
       className="ml-2 inline-flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 text-xs font-medium text-destructive"
       role="status"
-      aria-label={`Recording, ${formatElapsed(elapsedMs)}`}
+      aria-label={`Recording${slides ? " and keeping slides" : ""}, ${formatElapsed(elapsedMs)}`}
     >
       <span className="h-2 w-2 animate-pulse rounded-full bg-destructive" aria-hidden />
-      Recording
+      {slides ? "Recording and keeping slides" : "Recording"}
       <span className="tabular-nums">{formatElapsed(elapsedMs)}</span>
     </span>
   );
@@ -876,6 +928,9 @@ export function TranscriptPanel({
   const segments = React.useMemo(() => (visible ? mergeTranscript(t.segments, snap.segments) : []), [visible, t.segments, snap.segments]);
   // KV-7: an imported text may not say when.
   const timed = hasTimes(segments);
+  // KY-1: what was shown, for who reads the transcript.
+  const slides = useSnapshots(orgId, meeting.id, waiting.created && shared, meeting.state === "recording");
+  const rows = React.useMemo(() => withSlides(segments, slides, t.hasMore), [segments, slides, t.hasMore]);
   const search = useTranscriptSearch(segments, t.hasMore ? t.loadAll : null);
   const { matches, current } = search;
   React.useEffect(() => {
@@ -920,7 +975,7 @@ export function TranscriptPanel({
   React.useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current && capturing) el.scrollTop = el.scrollHeight;
-  }, [segments.length, capturing]);
+  }, [rows.length, capturing]);
 
   let body: React.ReactNode;
   if (!visible) body = <p className="px-6 py-4 text-muted-foreground">{TRANSCRIPT_PRIVATE}</p>;
@@ -960,7 +1015,10 @@ export function TranscriptPanel({
   } else {
     body = (
       <ol className="space-y-5 px-6 pb-[calc(env(safe-area-inset-bottom)+20px)] pt-2 text-[15.5px] leading-normal">
-        {segments.map((s) => (
+        {rows.map((row) => {
+          if (row.kind === "slide") return <SlideCard key={row.slide.id} orgId={orgId} meetingId={meeting.id} slide={row.slide} editable={editable} />;
+          const s = row.segment;
+          return (
           <li
             key={s.seq}
             data-seq={s.seq}
@@ -990,7 +1048,8 @@ export function TranscriptPanel({
                 : s.text}
             </p>
           </li>
-        ))}
+          );
+        })}
         {visible && t.hasMore ? (
           <li>
             <Button size="sm" variant="quiet" onClick={t.loadMore} loading={t.loadingMore}>
@@ -999,6 +1058,20 @@ export function TranscriptPanel({
           </li>
         ) : null}
       </ol>
+    );
+  }
+
+  // Slides stand by themselves where nothing was said, or not yet written down.
+  if (visible && segments.length === 0 && slides.length > 0) {
+    body = (
+      <>
+        {body}
+        <ol className="space-y-5 px-6 pb-[calc(env(safe-area-inset-bottom)+20px)] pt-2">
+          {slides.map((slide) => (
+            <SlideCard key={slide.id} orgId={orgId} meetingId={meeting.id} slide={slide} editable={editable} />
+          ))}
+        </ol>
+      </>
     );
   }
 
@@ -1182,7 +1255,7 @@ function DeleteTranscript({ orgId, meeting, onDeleted }: { orgId: string; meetin
       const res = await client.meetings.deleteTranscript(orgId, meeting.id);
       onDeleted();
       setMeeting(res.meeting);
-      await qc.resetQueries({ queryKey: qk.transcript(orgId, meeting.id) });
+      await Promise.all([qc.resetQueries({ queryKey: qk.transcript(orgId, meeting.id) }), qc.resetQueries({ queryKey: qk.snapshots(orgId, meeting.id) })]);
     } catch {
       toast("Couldn't delete the transcript");
     }
@@ -1196,7 +1269,7 @@ function DeleteTranscript({ orgId, meeting, onDeleted }: { orgId: string; meetin
         open={asking}
         onOpenChange={setAsking}
         title="Delete this transcript?"
-        description="It is deleted for everyone and can't be brought back. The page and its notes stay."
+        description="It is deleted for everyone and can't be brought back, and so are the slides kept with it. The page and its notes stay."
         confirmLabel="Delete"
         onConfirm={remove}
       />

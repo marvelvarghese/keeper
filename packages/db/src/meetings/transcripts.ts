@@ -45,12 +45,14 @@ export interface WorkspaceMeetingPrefs {
   aiNotes: boolean;
   /** KW-4: questions a model answers. */
   aiChat: boolean;
-  /** KW-4: for keeper-capture; nothing reads it yet. */
+  /** KW-4: pictures of a shared tab or window may be kept (KY-1). */
   snapshots: boolean;
   /** KW-4: `page`: whoever can open the page reads the transcript. `recorder`: only who made or recorded the meeting. */
   transcriptSharing: "page" | "recorder";
   /** KW-5: take card, bank and ID numbers out of every transcript, whatever its members chose. */
   hideNumbers: boolean;
+  /** KH-7: what every question in the chat is asked at; null leaves it to who asks. */
+  chatDepth: "fast" | "deep" | null;
 }
 
 export interface TranscriptRepository {
@@ -73,8 +75,8 @@ export interface TranscriptRepository {
     at: Date,
   ): Promise<MeetingsResult<void>>;
   /**
-   * Delete a meeting's transcript: its segments, its speakers' names and its
-   * place in the search index, in one batch. The page and its notes stay.
+   * Delete a meeting's transcript: its segments, its speakers' names, its
+   * place in the search index and its snapshots (KY-1), in one batch. The page and its notes stay.
    */
   deleteTranscript(orgId: Uuid, meetingId: Uuid, at: Date): Promise<MeetingsResult<DeleteTranscriptOutcome>>;
   /** What the workspace chose for everyone's meetings; the defaults when it chose nothing. */
@@ -146,6 +148,8 @@ export function deleteTranscriptStatements(orgId: string, meetingId: string, at:
     { text: `DELETE FROM kg_meeting_speakers WHERE org_id = $1 AND meeting_id = $2 AND ${marked}`, params },
     // KV-8: and the audio kept for telling its speakers apart.
     { text: `UPDATE kg_audio_chunks SET final_pass = 'over' WHERE org_id = $1 AND meeting_id = $2 AND final_pass = 'waiting' AND ${marked}`, params },
+    // KY-1: and the pictures of what was shown. Their files follow (meetings-worker).
+    { text: `UPDATE kg_snapshots SET deleted_at = $3 WHERE org_id = $1 AND meeting_id = $2 AND deleted_at IS NULL AND ${marked}`, params: [...params, at.toISOString()] },
   ];
 }
 
@@ -234,7 +238,7 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
       try {
         const result = await executor.execute<{
           transcript_days: number | null; notice_required: number; notice_text: string | null;
-          ai_notes: number; ai_chat: number; snapshots: number; transcript_sharing: string; hide_numbers: number;
+          ai_notes: number; ai_chat: number; snapshots: number; transcript_sharing: string; hide_numbers: number; chat_depth: string | null;
         }>(
           `SELECT * FROM kg_workspace_prefs WHERE org_id = $1`,
           [orgId],
@@ -252,6 +256,7 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
             // A value this code does not know is read as the narrower one.
             transcriptSharing: (row?.transcript_sharing ?? "page") === "page" ? "page" : "recorder",
             hideNumbers: Number(row?.hide_numbers ?? 0) === 1,
+            chatDepth: row?.chat_depth === "fast" || row?.chat_depth === "deep" ? row.chat_depth : null,
           },
         };
       } catch {
@@ -269,6 +274,7 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
       if (patch.snapshots !== undefined) named.push(["snapshots", patch.snapshots ? 1 : 0]);
       if (patch.transcriptSharing !== undefined) named.push(["transcript_sharing", patch.transcriptSharing]);
       if (patch.hideNumbers !== undefined) named.push(["hide_numbers", patch.hideNumbers ? 1 : 0]);
+      if (patch.chatDepth !== undefined) named.push(["chat_depth", patch.chatDepth]);
       if (named.length === 0) return { ok: true, value: undefined };
       const columns = [...named.map(([column]) => column), "updated_at"];
       try {

@@ -7,7 +7,7 @@ import { meetingPublicId, pagePublicId, parseMeetingPublicId, parseTeamspacePubl
 import { formatOffset } from "../llm/prompt.js";
 import { readablePageIds } from "../pages-client.js";
 import { mayReadTranscript } from "../workspace-choices.js";
-import { asData, FAILED, line, partOf, readPart, refused, type Tool } from "./tool.js";
+import { asData, FAILED, line, partFromEnd, partOf, readPart, refused, type Tool } from "./tool.js";
 
 /** Ids each search gives: high, since those the member cannot open are taken out after it. */
 const CANDIDATES = 1_000;
@@ -86,12 +86,18 @@ export const searchMeetings: Tool = {
   },
 };
 
+/** What the model must know of a transcript that is still growing. */
+function liveNote(said: ReadonlyArray<{ startMs: number | null }>, part: number, parts: number): string {
+  const last = said.at(-1)!.startMs;
+  return `\nThis meeting is being recorded now${last === null ? "" : `; the last line is from ${formatOffset(last)}`}. The words come in as they are heard: some may be wrong, and the speakers are not told apart yet.${part < parts ? ` This is the ${part === 1 ? "latest" : "later"} part: the next one is of before it.` : ""}`;
+}
+
 export const readTranscriptPart: Tool = {
   requests: 1,
   definition: {
     name: "read_transcript",
     description:
-      'What was said in a meeting, by its meeting id (mtg_…), as "[mm:ss] speaker: text" lines. A long one comes in parts: ask for the next with `part`. "Me" is whoever recorded it, who may not be the member asking.',
+      'What was said in a meeting, by its meeting id (mtg_…), as "[mm:ss] speaker: text" lines. A long one comes in parts: ask for the next with `part`. "Me" is whoever recorded it, who may not be the member asking. Of a meeting that is being recorded now, part 1 is the last of what was said so far.',
     input_schema: {
       type: "object",
       properties: { meeting_id: { type: "string" }, part: { type: "integer", description: "1, the default, is the start" } },
@@ -121,8 +127,10 @@ export const readTranscriptPart: Tool = {
     const label = `Reading the transcript of ${meeting.title ? `“${meeting.title.slice(0, 80)}”` : "a meeting"}`;
     const said = lines.filter((l) => l.text.trim());
     const source = { kind: "meeting" as const, pageId, meetingId: meetingPublicId(id), title: meeting.title };
-    if (said.length === 0) return { ok: true, label, content: `Cite as [${ctx.sources.add(source)}].\nIt has no transcript; its page may have notes.` };
-    const { text, parts } = partOf(said.map((l) => `${l.startMs === null ? "" : `${formatOffset(l.startMs)} `}${line(l.speaker ?? "speaker", 60)}: ${line(l.text, 2_000)}`).join("\n"), part);
+    if (said.length === 0) return { ok: true, label, content: `Cite as [${ctx.sources.add(source)}].\n${meeting.recording ? "It is being recorded now, and nothing that was said has come in yet." : "It has no transcript; its page may have notes."}` };
+    const heard = said.map((l) => `${l.startMs === null ? "" : `${formatOffset(l.startMs)} `}${line(l.speaker ?? "speaker", 60)}: ${line(l.text, 2_000)}`);
+    // KH-6: while it is recorded, what was just said is what is asked about.
+    const { text, parts } = meeting.recording ? partFromEnd(heard, part) : partOf(heard.join("\n"), part);
     if (part > parts) return refused(`The transcript has ${parts} part${parts === 1 ? "" : "s"}.`);
     const seconds = said.flatMap((l) => (l.startMs !== null && text.includes(`${formatOffset(l.startMs)} `) ? [Math.floor(l.startMs / 1000)] : []));
     const n = ctx.sources.add({ ...source, seconds, heard: true });
@@ -130,7 +138,7 @@ export const readTranscriptPart: Tool = {
     return {
       ok: true,
       label,
-      content: `Cite as [${n}], or [${n}@mm:ss] for the moment of a line.\n${asData({ meeting: source.meetingId, title: meeting.title || "Untitled", date: meeting.at.toISOString().slice(0, 10), part: `${part} of ${parts}` }, text)}${cut}`,
+      content: `Cite as [${n}], or [${n}@mm:ss] for the moment of a line.\n${asData({ meeting: source.meetingId, title: meeting.title || "Untitled", date: meeting.at.toISOString().slice(0, 10), part: `${part} of ${parts}` }, text)}${cut}${meeting.recording ? liveNote(said, part, parts) : ""}`,
     };
   },
 };

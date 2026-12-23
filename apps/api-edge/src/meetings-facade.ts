@@ -28,6 +28,9 @@ const ORG_MEETING_STOP_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/stop$`);
 const ORG_MEETING_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/transcript$`);
 // KV-4: a speaker's name.
 const ORG_MEETING_SPEAKER_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/speakers\\/[^/]+$`);
+// KY-1: pictures of what a shared tab or window showed.
+const ORG_MEETING_SNAPSHOTS_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/snapshots$`);
+const ORG_MEETING_SNAPSHOT_ID_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/snapshots\\/[^/]+$`);
 // KE-4: the notes' action items, as tasks.
 const ORG_MEETING_ACTION_ITEMS_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/action-items$`);
 // KG-4.
@@ -101,6 +104,8 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_STOP_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_TRANSCRIPT_RE, methods: new Set(["GET", "DELETE"]) },
   { pattern: ORG_MEETING_SPEAKER_RE, methods: new Set(["PUT"]) },
+  { pattern: ORG_MEETING_SNAPSHOTS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_MEETING_SNAPSHOT_ID_RE, methods: new Set(["DELETE"]) },
   { pattern: ORG_MEETING_DEVICE_TRANSCRIPT_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_ACTION_ITEMS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_ENHANCE_RE, methods: new Set(["POST"]) },

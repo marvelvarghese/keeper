@@ -96,7 +96,8 @@ import { handleGetNotePosts, handlePutNotePosts, handleWakeNotePosts } from "./h
 const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
 /** KD-11: the caller's open tasks, from every database. */
 const MY_TASKS_RE = /^\/v1\/organizations\/([^/]+)\/my-tasks$/;
-import { handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
+import { INTERNAL_FILES_DELETE_PATH } from "@saas/contracts/pages";
+import { handleDeleteFiles, handleGetFile, handleGetFileContent, handleUploadFile } from "./handlers/files.js";
 import { handleExportPage } from "./handlers/export.js";
 import { handleGetWorkspaceSettings, handleUnpublishAll, handleUpdateWorkspaceSettings } from "./handlers/workspace-settings.js";
 import { handleCancelImport, handleCreateImport, handleGetImport, handleListImports } from "./handlers/imports.js";
@@ -622,6 +623,12 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
       if (!isInternalMcpRequest(request, url)) return notFound(requestId, url.pathname);
       if (request.method !== "POST") return methodNotAllowed(requestId);
       return await handleResolveAgentToken(request, env, requestId);
+    }
+
+    // KY-1: pictures of a recording, deleted with it (meetings-worker).
+    if (url.pathname === INTERNAL_FILES_DELETE_PATH) {
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return await handleDeleteFiles(request, env, requestId);
     }
 
     // KT-2: a teamspace's people changed (membership-worker).

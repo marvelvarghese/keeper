@@ -91,6 +91,7 @@ export function mapPage(row: Row): Page {
     trashedRoot: (row.trashed_root as string | null) ?? null,
     hasChildren: Number(row.has_children ?? 0) === 1,
     teamspaceId: (row.teamspace_id as string | null) ?? null,
+    ...(Number(row.holds_meeting ?? 0) === 1 ? { holdsMeeting: true } : {}),
   };
 }
 
@@ -435,13 +436,17 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
     async listChildren(orgId, parentId, params): Promise<PagesResult<PagedResult<Page, PositionCursor>>> {
       try {
         const fetchLimit = params.limit + 1;
-        let sql = `${PAGE_SELECT} FROM kp_pages p
+        // KG-33: whether the page holds a meeting. meetings-worker's table in
+        // the same database, with a unique index on the page; read, never written.
+        const holdsMeeting = "EXISTS (SELECT 1 FROM kg_meetings m WHERE m.page_id = p.id AND m.org_id = p.org_id)";
+        let sql = `${PAGE_SELECT}${params.filedMeetings ? `, ${holdsMeeting} AS holds_meeting` : ""} FROM kp_pages p
           WHERE p.org_id = $1 AND p.parent_id IS $2 AND p.trashed_at IS NULL AND p.kind <> 'row'`;
         const values: unknown[] = [orgId, parentId, fetchLimit];
         if (params.teamspaceId !== undefined) {
           values.push(params.teamspaceId);
           sql += ` AND p.teamspace_id IS $${values.length}`;
         }
+        if (params.filedMeetings && parentId === null) sql += ` AND NOT (p.teamspace_id IS NULL AND ${holdsMeeting})`;
         if (params.cursor) {
           values.push(params.cursor.position, params.cursor.id);
           sql += ` AND (p.position, p.id) > ($${values.length - 1}, $${values.length})`;
@@ -786,6 +791,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_aliases WHERE org_id = $1 AND row_id IN (SELECT id FROM sub)`, params },
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_merges WHERE org_id = $1 AND into_row IN (SELECT id FROM sub)`, params },
         );
+        // KY-1: what says a file is a picture of a recording goes with the file.
+        statements.push({ text: `${TRASHED_SUBTREE} DELETE FROM kg_snapshots WHERE org_id = $1 AND file_id IN (SELECT id FROM kp_files WHERE org_id = $1 AND page_id IN (SELECT id FROM sub))`, params });
         const filesIndex = statements.length;
         statements.push({
           text: `${TRASHED_SUBTREE} UPDATE kp_files SET deleted_at = $3
@@ -1378,7 +1385,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       }
     },
 
-    async searchPages(orgId, match, limit, offset, teamspaceId = null, onlyMeetings = false) {
+    async searchPages(orgId, match, limit, offset, teamspaceId = null, { onlyMeetings = false, onlyPlainPages = false } = {}) {
       try {
         const result = await executor.execute<Row>(
           `SELECT p.*, snippet(kp_search_fts, 2, char(57344), char(57345), '…', 12) AS search_snippet
@@ -1387,9 +1394,10 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
            JOIN kp_pages p ON p.id = d.page_id AND p.org_id = $1 AND p.trashed_at IS NULL
            WHERE kp_search_fts MATCH $2 AND ($5 IS NULL OR p.teamspace_id = $5)
              AND ($6 = 0 OR EXISTS (SELECT 1 FROM kg_meetings m WHERE m.page_id = p.id AND m.org_id = $1))
+             AND ($7 = 0 OR p.kind = 'page')
            ORDER BY bm25(kp_search_fts, 0.0, 5.0, 1.0), p.id
            LIMIT $3 OFFSET $4`,
-          [orgId, match, limit, offset, teamspaceId, onlyMeetings ? 1 : 0],
+          [orgId, match, limit, offset, teamspaceId, onlyMeetings ? 1 : 0, onlyPlainPages ? 1 : 0],
         );
         return {
           ok: true,
@@ -1581,6 +1589,29 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         return { ok: true, value: mapFile(result.rows[0]!) };
       } catch {
         return internal("Failed to get file");
+      }
+    },
+
+    async deleteFiles(orgId, fileIds, at): Promise<PagesResult<string[]>> {
+      // One JSON parameter: D1 binds at most 100.
+      const params = [orgId, JSON.stringify(fileIds)];
+      const these = `org_id = $1 AND id IN (SELECT value FROM json_each($2))`;
+      try {
+        const results = await executeBatch(executor, [
+          { text: `UPDATE kp_files SET deleted_at = $3 WHERE ${these} AND deleted_at IS NULL`, params: [...params, at.toISOString()] },
+          // Also of one marked before: its bytes may still be there. Never those a copy shows too.
+          {
+            text: `SELECT DISTINCT own.r2_key FROM kp_files own WHERE own.org_id = $1 AND own.id IN (SELECT value FROM json_each($2))
+                   AND NOT EXISTS (SELECT 1 FROM kp_files f WHERE f.org_id = $1 AND f.r2_key = own.r2_key AND f.deleted_at IS NULL)`,
+            params,
+          },
+          { text: `SELECT value AS id FROM json_each($2) WHERE NOT EXISTS (SELECT 1 FROM kp_files WHERE id = value) AND $1 <> ''`, params },
+        ]);
+        // One without a row was cut off after its bytes were stored: they are where its id says.
+        const bare = (results[2]?.rows ?? []).map((row) => `files/${orgId}/${String(row.id)}`);
+        return { ok: true, value: [...(results[1]?.rows ?? []).map((row) => String(row.r2_key)), ...bare] };
+      } catch {
+        return internal("Failed to delete files");
       }
     },
 

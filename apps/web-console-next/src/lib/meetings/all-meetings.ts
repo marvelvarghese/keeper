@@ -57,6 +57,10 @@ export function withDevice(meetings: readonly PublicMeeting[], waiting: readonly
     if (local) byId.set(local.id, local);
   }
   const { trashed, titles } = waitingPages(waiting);
+  for (const { op } of waiting) {
+    if (op.kind !== "page.move") continue;
+    for (const [id, m] of byId) if (m.pageId === op.id) byId.set(id, movedMeeting(m, op));
+  }
   return [...byId.values()]
     .filter((m) => !trashed.has(m.pageId) && !(m.filedUnder && trashed.has(m.filedUnder.pageId)))
     .map((m) => {
@@ -64,6 +68,22 @@ export function withDevice(meetings: readonly PublicMeeting[], waiting: readonly
       const title = titles.get(m.pageId);
       return title === undefined ? meeting : { ...meeting, title };
     });
+}
+
+/** KG-33: a meeting whose page was moved. The new page's title is the next answer's to say. */
+export function movedMeeting(meeting: PublicMeeting, to: { parentId: string | null; teamspaceId?: string | null }): PublicMeeting {
+  const { page, filedUnder } = meeting;
+  return {
+    ...meeting,
+    ...(filedUnder !== undefined ? { filedUnder: filedUnder && filedUnder.pageId === to.parentId ? filedUnder : null } : {}),
+    page: {
+      icon: null,
+      hasChildren: false,
+      ...page,
+      parentId: to.parentId,
+      teamspaceId: to.teamspaceId !== undefined ? to.teamspaceId : to.parentId ? null : (page?.teamspaceId ?? null),
+    },
+  };
 }
 
 /** The pages waiting to go to the trash, and the titles waiting to be saved. */

@@ -706,6 +706,15 @@ export const manifest: MigrationManifest = {
         "How many wrong codes were tried on a sign-in code (keeper-release KR-13)",
     },
     {
+      id: "800_meetings_chat_depth",
+      context: "meetings",
+      path: "800_meetings_chat_depth/up.sql",
+      checksum:
+        "1e8f1c258d8e2766aad2c7abc14ab741b05280dba6e7fd63d1b5b49cf16fd29c",
+      description:
+        "Whether a workspace fixed the chat to Fast or Deep (kg_workspace_prefs.chat_depth) (keeper-chat KH-7)",
+    },
+    {
       id: "810_meetings_follow_ups",
       context: "meetings",
       path: "810_meetings_follow_ups/up.sql",
@@ -758,6 +767,15 @@ export const manifest: MigrationManifest = {
         "5d4cd18b5894190ff9840616e3191b685cec8b0d168faffbcbf442234afac20c",
       description:
         "A member's own Gmail or Outlook, to send with and not to read (integrations_mail_accounts) (keeper-followup KX-3)",
+    },
+    {
+      id: "870_meetings_snapshots",
+      context: "meetings",
+      path: "870_meetings_snapshots/up.sql",
+      checksum:
+        "2577ae8b57440bfe01f4445683c67474af63e09c0b7068dc6f16dfe9cacdb525",
+      description:
+        "Pictures of what a shared tab or window showed while a meeting was recorded (kg_snapshots) (keeper-capture KY-1)",
     },
   ],
 };

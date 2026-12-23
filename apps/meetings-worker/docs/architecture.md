@@ -248,9 +248,9 @@ actor, about the page.
   few of 20,000 meetings makes it read all 20,000 rows, some 7 ms in SQLite.
   No index serves `recorded_by`; add one if workspaces grow far past that.
 - `filedUnder` (KG-32): the page above a meeting's page may be closed to
-  someone who can open the meeting. It is asked about in one more
-  `readable-pages` call, made only when a meeting shown has such a page, and
-  its title is read only after the answer. Null does not say which of the two
+  someone who can open the meeting. It is asked about with the meetings' own
+  pages, in the same `readable-pages` call (in one more only past the first
+  hundred), and its title is read only after the answer. Null does not say which of the two
   it was: no page above, or one the actor cannot open.
 
 ## Nothing half-made
@@ -410,7 +410,33 @@ read refuses with 503, which the app retries; a live session goes on through one
 and asks again a minute later. "Confirm" holds only until the recording starts,
 and a confirmation names the rule's `updated_at` it was read at.
 
-A new way for speech to reach this worker must call `refusedByRule` as well.
+A new way for speech, or a picture, to reach this worker must call
+`refusedByRule` as well.
+
+## What was shown (keeper-capture KY-1)
+
+`src/handlers/snapshots.ts` takes a picture of each slide of a shared tab or
+window. The app decides what is a slide and never sends a whole screen
+(web-console-next `src/lib/meetings/slides.ts`); whether one may be kept is
+decided here before its body is read, by what refuses audio, by the workspace's
+`snapshots`, and by the hundred a meeting has; and, all but the workspace's
+rules, again in the statement that keeps it. The bytes must be a still WebP file (`src/snapshots/webp.ts`
+reads its size; the app's word is not taken). They go to pages-worker as the
+member's own upload, so a picture is a file of the page, with its access, trash
+and purge.
+
+Deleting marks the row (`deleted_at`) first: one by itself, or all of a meeting
+in the batch that deletes its transcript, by hand or by retention.
+`src/snapshots/files.ts` then has pages-worker delete the files
+(`POST /v1/internal/pages/files/delete`, which the edge does not have) and
+forgets the rows; what fails, the sweeper tries again. A row is there
+before its file, with an id chosen here and `deleted_at` five minutes ahead,
+and keeping it clears that: an upload cut off anywhere is cleaned up as well.
+Pictures of a meeting nobody stopped expire by their own age.
+
+Who reads the list is who reads the transcript. Where a workspace keeps that to
+who recorded, pages-worker also withholds the file and leaves it out of exports
+(`withheldSnapshotFiles`), unless the picture is on the page.
 
 ## Numbers hidden (KW-5)
 

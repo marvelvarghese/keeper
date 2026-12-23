@@ -5,11 +5,13 @@
 
 import { aboutMe } from "../pages-client.js";
 import {
+  CHAT_DEPTHS,
   CHAT_ERROR_CODES,
   CHAT_LIVE_PROTOCOL,
   CHAT_TEXT_MAX_LENGTH,
   CHAT_TITLE_MAX_LENGTH,
   parseChatScope,
+  type ChatDepth,
   type ChatPart,
   type ChatProposalOutcome,
   type ChatProposalPart,
@@ -25,16 +27,17 @@ import {
 } from "@saas/contracts/chat";
 import { createSqlExecutor } from "@saas/db/d1";
 import { asUuid, type Uuid } from "@saas/db/ids";
-import { createChatRepository, createMeetingsRepository, type ChatRepository, type Conversation, type ConversationMessage, type ConversationOwner } from "@saas/db/meetings";
+import { createChatRepository, createMeetingSearch, createMeetingsRepository, type ChatRepository, type Conversation, type ConversationMessage, type ConversationOwner } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } from "../authz.js";
 import { CONVERSATION_HOST, HISTORY_MESSAGES, historyMessages, type StartRun } from "../chat/conversation.js";
 import { resolveChatModel } from "../chat/model.js";
 import { applyProposal, undoProposal } from "../chat/proposals.js";
 import { parseScript } from "../chat/script.js";
 import { errorResponse, methodNotAllowed, notFound, successResponse, validationError } from "../http.js";
-import { chatMessagePublicId, chatPublicId, parseChatMessagePublicId, parseChatPublicId } from "../ids.js";
+import { readablePageIds } from "../pages-client.js";
+import { chatMessagePublicId, chatPublicId, meetingPublicId, parsePagePublicId, parseChatMessagePublicId, parseChatPublicId } from "../ids.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
-import { turnedOff } from "../workspace-choices.js";
+import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
 import { readJsonObject, unavailable, type RouteContext } from "./meetings.js";
 
 const BODY_MAX_BYTES = 64 * 1024;
@@ -203,6 +206,7 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
   const scope = body.scope === undefined ? undefined : parseChatScope(body.scope);
   if (scope === null) fields.scope = ["Must be everything, a page or a teamspace"];
   if (body.day !== undefined && (typeof body.day !== "string" || !DAY_RE.test(body.day))) fields.day = ["Must be YYYY-MM-DD, the member's own day"];
+  if (body.depth !== undefined && !(CHAT_DEPTHS as readonly unknown[]).includes(body.depth)) fields.depth = [`Must be ${CHAT_DEPTHS.join(" or ")}`];
   let script: ReturnType<typeof parseScript> = null;
   if (body.script !== undefined) {
     script = ctx.env.ENVIRONMENT === "prod" ? null : parseScript(body.script);
@@ -243,7 +247,8 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
   const started = await (async (): Promise<boolean> => {
     const [history, names] = await Promise.all([ctx.chats.messages(ctx.owner, id, HISTORY_MESSAGES + 1), ctx.chats.memberNames(ctx.orgId, [ctx.owner.userId])]);
     if (!history.ok) return false;
-    const about = ctx.env.PAGES_WORKER ? await aboutMe(ctx.env.PAGES_WORKER, ctx.orgPublicId, ctx.actor, requestId) : null;
+    const over = scope ?? (mine.value.scope as ChatScope);
+    const [live, about] = await Promise.all([liveMeeting(ctx, over), ctx.env.PAGES_WORKER ? aboutMe(ctx.env.PAGES_WORKER, ctx.orgPublicId, ctx.actor, requestId) : null]);
     const run: StartRun = {
       orgId: ctx.orgId,
       orgPublicId: ctx.orgPublicId,
@@ -255,7 +260,9 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
       history: historyMessages(history.value),
       memberName: names.ok ? (names.value.get(ctx.owner.userId) ?? null) : null,
       day: typeof body.day === "string" ? body.day : now.toISOString().slice(0, 10),
-      scope: scope ?? (mine.value.scope as ChatScope),
+      scope: over,
+      ...(live ? { liveMeetingId: live } : {}),
+      depth: chosen.value.chatDepth ?? (body.depth as ChatDepth | undefined) ?? "fast",
       question: text,
       ...(about ? { about } : {}),
       ...(script ? { script } : {}),
@@ -269,6 +276,19 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
   }
   const data: SendChatMessageResponse = { question, answer };
   return successResponse(data, requestId, 202);
+}
+
+/**
+ * KH-6: the meeting being recorded on the page asked about, when the member may
+ * read what is said in it. It only helps the answer: not known is none.
+ */
+async function liveMeeting(ctx: ChatContext, scope: ChatScope): Promise<string | null> {
+  const pageId = scope.kind === "page" ? parsePagePublicId(scope.pageId) : null;
+  if (scope.kind !== "page" || !pageId || !ctx.env.PAGES_WORKER) return null;
+  const found = await createMeetingSearch(createSqlExecutor(ctx.bindings.db)).recordingOnPage(ctx.orgId, pageId);
+  if (!found.ok || !found.value || !mayReadTranscript(found.value, ctx.owner.userId)) return null;
+  const open = await readablePageIds(ctx.env.PAGES_WORKER, ctx.orgPublicId, [scope.pageId], ctx.actor, ctx.requestId);
+  return open?.has(scope.pageId) ? meetingPublicId(found.value.meetingId) : null;
 }
 
 function titleOf(text: string): string {

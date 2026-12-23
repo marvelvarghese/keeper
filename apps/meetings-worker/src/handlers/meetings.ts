@@ -5,6 +5,7 @@ import {
   type GetMeetingResponse,
   type ListMeetingsResponse,
   type MeetingFiledUnder,
+  type MeetingPagePlace,
 } from "@saas/contracts/meetings";
 import { READABLE_PAGES_MAX, type CreatePageRequest } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
@@ -14,7 +15,7 @@ import { agentListLimit } from "../agent.js";
 import { eventBy, isAllowed, mayBeGuest, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { parseMeetingPublicId, pagePublicId, parsePagePublicId } from "../ids.js";
+import { parseMeetingPublicId, pagePublicId, parsePagePublicId, teamspacePublicId } from "../ids.js";
 import { canEditPage, canReadPage, createPage, filterReadable, readablePageIds, trashPage } from "../pages-client.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
 import { toPublicMeeting } from "../present.js";
@@ -427,11 +428,21 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     const kept: MeetingRef[] = [];
     let cursor = params.value.cursor;
     let more = true;
+    // KG-33: the pages above the first ones are asked about in the same call.
+    const openParents = new Set<string>();
+    const askedParents = new Set<string>();
     for (const size of [limit + 1, ...LIST_FILL_SIZES]) {
       const listed = await repo.listMeetingRefs(orgId, { ...window.value, ...mine, limit: size, cursor });
       if (!listed.ok) return unavailable(requestId);
-      const items = await visible(listed.value.items);
-      if (!items) return unavailable(requestId);
+      const above = [...new Set(listed.value.items.flatMap((m) => (m.parentPageId ? [m.parentPageId] : [])))];
+      const together = listed.value.items.length + above.length <= READABLE_PAGES_MAX ? above : [];
+      const readable = await readablePageIds(bindings.pages, ctx.orgPublicId, [...new Set([...listed.value.items.map((m) => m.pageId), ...together])].map(pagePublicId), actor, requestId);
+      if (!readable) return unavailable(requestId);
+      for (const id of together) {
+        askedParents.add(id);
+        if (readable.has(pagePublicId(id))) openParents.add(id);
+      }
+      const items = listed.value.items.filter((m) => readable.has(pagePublicId(m.pageId)));
       kept.push(...items);
       more = listed.value.more;
       if (kept.length > limit || !more) break;
@@ -448,10 +459,31 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     // title is read only once it is known to be open to them.
     const parentOf = new Map(shown.flatMap((m) => (m.parentPageId ? [[m.id, m.parentPageId] as const] : [])));
     const parents = [...new Set(parentOf.values())];
-    const open = await readablePageIds(bindings.pages, ctx.orgPublicId, parents.map(pagePublicId), actor, requestId);
-    if (!open) return unavailable(requestId);
+    const rest = parents.filter((id) => !askedParents.has(id));
+    const late = await readablePageIds(bindings.pages, ctx.orgPublicId, rest.map(pagePublicId), actor, requestId);
+    if (!late) return unavailable(requestId);
+    const open = new Set([...[...openParents].map(pagePublicId), ...late]);
     const titles = await repo.getPageTitles(orgId, parents.filter((id) => open.has(pagePublicId(id))));
     if (!titles.ok) return unavailable(requestId);
+    // KG-33: where each page is, for the app's sidebar. Under a page the caller
+    // cannot open it is nowhere, as `filedUnder` has it: neither says that
+    // there is one. Not for an agent, whose root page's parent is kept from it.
+    const places = actor.agent ? null : await repo.getPagePlaces(orgId, shown.map((m) => m.pageId));
+    if (places && !places.ok) return unavailable(requestId);
+    const placeOf = (pageId: string): { page?: MeetingPagePlace } => {
+      const place = places?.value.get(pageId);
+      if (!place) return {};
+      const parentId = place.parentId ? pagePublicId(place.parentId) : null;
+      const hidden = parentId !== null && !open.has(parentId);
+      return {
+        page: {
+          parentId: hidden ? null : parentId,
+          teamspaceId: place.teamspaceId && !hidden ? teamspacePublicId(place.teamspaceId) : null,
+          icon: place.icon,
+          hasChildren: place.hasChildren,
+        },
+      };
+    };
     const filedUnder = (meetingId: string): MeetingFiledUnder | null => {
       const parent = parentOf.get(meetingId);
       const title = parent === undefined ? undefined : titles.value.get(parent);
@@ -459,7 +491,7 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     };
     return successResponse(
       {
-        meetings: meetings.value.map((m) => ({ ...toPublicMeeting(m, actor.subjectId), filedUnder: filedUnder(m.id) })),
+        meetings: meetings.value.map((m) => ({ ...toPublicMeeting(m, actor.subjectId), filedUnder: filedUnder(m.id), ...placeOf(m.pageId) })),
         nextCursor: last && (kept.length > limit || more) ? encodeTimeCursor(last.createdAt.toISOString(), last.id) : null,
       } satisfies ListMeetingsResponse,
       requestId,

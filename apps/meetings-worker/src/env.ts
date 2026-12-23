@@ -35,6 +35,9 @@ export interface Env {
   MEETINGS_LLM_PROVIDER?: string;
   /** The model Enhance asks for; default `claude-opus-5-5`. */
   MEETINGS_LLM_MODEL?: string;
+  /** KH-7: the chat's models for Fast and Deep; MEETINGS_LLM_MODEL for one that is not set. */
+  MEETINGS_CHAT_FAST_MODEL?: string;
+  MEETINGS_CHAT_DEEP_MODEL?: string;
   /**
    * The LLM provider's API key: a runtime secret the owner sets with
    * `orun secrets set MEETINGS_LLM_API_KEY`. Read by name only, never logged.

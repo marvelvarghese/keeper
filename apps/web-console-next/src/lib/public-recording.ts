@@ -18,7 +18,7 @@ const QUIET_AFTER_MS = 5 * 60_000;
 
 /** What the page shows. `ask` is one step on from `recording`: nothing stops without it. */
 export type RecordingView =
-  | { kind: "recording" | "quiet" | "ask"; recorder: string; since: string; heardAt: string; failed: boolean }
+  | { kind: "recording" | "quiet" | "ask"; recorder: string; since: string; heardAt: string; failed: boolean; pictures: boolean }
   /** The server could not say: Stop is offered all the same. */
   | { kind: "unknown"; failed: boolean }
   | { kind: "stopped" }
@@ -36,7 +36,7 @@ export function recordingView(data: PublicRecordingResponse | null | "unknown", 
   // A name is one line of someone else's text: flattened, and never empty.
   const recorder = data.recorder?.replace(/\s+/g, " ").trim().slice(0, 80) || "Someone";
   const quiet = now - Date.parse(data.heardAt) >= QUIET_AFTER_MS;
-  return { kind: query.stop === "1" || failed ? "ask" : quiet ? "quiet" : "recording", recorder, since: data.since, heardAt: data.heardAt, failed };
+  return { kind: query.stop === "1" || failed ? "ask" : quiet ? "quiet" : "recording", recorder, since: data.since, heardAt: data.heardAt, failed, pictures: data.pictures === true };
 }
 
 /** `Started 12 minutes ago, at 14:05 UTC.` The page runs no script, so it cannot know the reader's clock. */
