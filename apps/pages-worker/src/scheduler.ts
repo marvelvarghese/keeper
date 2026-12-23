@@ -11,17 +11,19 @@
 // keeper-automation KU-4 adds its run queue to the same object: rows of
 // kp_automation_runs, run as they come due after the reminders. KU-7 adds the
 // pull requests rows point at (kp_github_links), asked about when due, before
-// the runs they may set off.
+// the runs they may set off. keeper-followup KX-6 adds the meeting notes to be
+// posted to Slack (kx_note_posts).
 
 import type { Uuid } from "@saas/db/ids";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createAutomationsRepository, createGithubLinksRepository, refreshGithubLinks, workspacesWithOverdueRuns } from "@saas/db/databases";
+import { createAutomationsRepository, createGithubLinksRepository, createNotePostsRepository, refreshGithubLinks, workspacesWithOverdueRuns } from "@saas/db/databases";
 import { createRemindersRepository } from "@saas/db/pages";
 import type { Env } from "./env.js";
 import { metered } from "./automations/meter.js";
 import { runDueAutomations } from "./automations/run.js";
 import { checkDueLinks } from "./github/links.js";
 import { sendDueReminders } from "./reminders.js";
+import { runDueNotePosts } from "./slack/notes.js";
 
 const ORG_KEY = "org";
 /** An alarm set in the past fires at once; never sooner than this from now. */
@@ -88,6 +90,7 @@ export class WorkspaceScheduler {
     const work = {
       reminders: () => sendDueReminders(meter.env, orgId as Uuid, new Date(), meter),
       automations: () => runDueAutomations(meter.env, orgId as Uuid, new Date(), meter),
+      notePosts: () => runDueNotePosts(meter.env, orgId as Uuid, new Date(), meter),
       // Last: it waits for GitHub, and nothing should wait for it. What it sets off is run at once by the next alarm.
       github: () => checkDueLinks(meter.env, orgId as Uuid, new Date(), meter),
     };
@@ -112,10 +115,11 @@ export class WorkspaceScheduler {
       const reminder = await createRemindersRepository(executor).nextDue(orgId);
       if (!reminder.ok) throw new Error("the next reminder could not be read");
       const run = await createAutomationsRepository(executor).nextDue(orgId);
+      const post = await createNotePostsRepository(executor).nextDue(orgId);
       const link = this.env.INTEGRATIONS_WORKER ? await createGithubLinksRepository(executor).nextDue(orgId) : null;
       // A wake since then reads what this one may have missed, and sets the alarm itself.
       if (wake !== this.wakes) return;
-      const times = [reminder.value, run, link].map((due) => alarmFor(due, Date.now(), minDelay)).filter((t): t is number => t !== null);
+      const times = [reminder.value, run, post, link].map((due) => alarmFor(due, Date.now(), minDelay)).filter((t): t is number => t !== null);
       if (times.length === 0) await this.state.storage.deleteAlarm();
       else await this.state.storage.setAlarm(Math.min(...times));
     } finally {

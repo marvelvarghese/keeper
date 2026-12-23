@@ -21,9 +21,11 @@
 //  10. finished meetings of a calendar event → their people, to the member's
 //      own People and Companies (KE-2);
 //  11. points written for meetings long past → deleted (KE-6);
-//  12. drafts of follow-ups past their time → deleted (KX-2).
+//  12. drafts of follow-ups past their time → deleted (KX-2);
+//  13. notes to post to Slack whose wake was lost → pages-worker woken (KX-6).
 
 import { createSqlExecutor } from "@saas/db/d1";
+import { workspacesWithOverduePosts } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createChatRepository, createFollowUpsRepository, createMeetingBriefsRepository, createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
 import { AUTO_NOTES_MIN_SPEECH_MS, AUTO_NOTES_WITHIN_MS, requestAutoNotes } from "./auto-notes.js";
@@ -32,7 +34,9 @@ import { fillPeople } from "./fill-people.js";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
 import { deleteGivenUpAudio, FINAL_PASS_ASK_AFTER_MS, FINAL_PASS_KEEP_MS, speakerPassOn } from "./final-pass.js";
+import { generateRequestId, orgPublicId } from "./ids.js";
 import { resolveNotesModel } from "./llm/model.js";
+import { wakeNotePosts } from "./pages-client.js";
 import { meetNamesOn, useSpokenNames } from "./spoken-names.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
 import { transcribeChunk, transcribeIfInOrder, type ChunkOutcome, type TranscriptionDeps } from "./transcription.js";
@@ -52,6 +56,9 @@ export const SWEEP_INDEX_AFTER_MS = 60_000;
 /** Longer than any answer: 13 turns of at most five minutes, each tried three times, never take this long. */
 export const SWEEP_CHAT_STALE_MS = 4 * 60 * 60_000;
 export const SWEEP_MAX_CHATS = 200;
+/** A post to Slack this overdue has lost its wake. */
+export const SWEEP_POSTS_AFTER_MS = 5 * 60_000;
+export const SWEEP_MAX_POSTS = 5;
 /** Stop taking new chunks after this much of a run: a cron run is not a queue. */
 export const SWEEP_BUDGET_MS = 60_000;
 
@@ -167,6 +174,12 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
 
   // 12. Drafts past their 30 days, or of a page deleted for good (KX-2), once an hour.
   if (now().getUTCMinutes() < 2) await createFollowUpsRepository(createSqlExecutor(env.PLATFORM_DB)).deleteOld(now()).catch(() => undefined);
+
+  // 13. Notes to post to Slack that nobody was told of (KX-6).
+  if (env.PAGES_WORKER) {
+    const overdue = await workspacesWithOverduePosts(createSqlExecutor(env.PLATFORM_DB), new Date(now().getTime() - SWEEP_POSTS_AFTER_MS).toISOString(), SWEEP_MAX_POSTS).catch(() => []);
+    for (const orgId of overdue) await wakeNotePosts(env.PAGES_WORKER, orgPublicId(orgId), generateRequestId());
+  }
 
   // 5. Searchable.
   const indexed = await createMeetingSearch(createSqlExecutor(env.PLATFORM_DB)).indexPending(

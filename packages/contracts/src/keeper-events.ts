@@ -89,6 +89,8 @@ export const KEEPER_EVENTS = [
   { type: "slack.channel_changed", when: "A Slack channel's name or URL was changed", data: ["newUrl"] },
   { type: "slack.channel_removed", when: "A Slack channel was removed", data: [] },
   { type: "slack.channel_turned_off", when: "Slack said a channel's webhook is gone, and Keeper turned it off", data: ["reason"] },
+  { type: "slack.notes_started", when: "Meeting notes began to be posted to a channel, for a teamspace or a recurring meeting", data: ["teamspaceId"] },
+  { type: "slack.notes_stopped", when: "Meeting notes stopped being posted to a channel", data: ["teamspaceId"] },
 ] as const satisfies readonly KeeperEvent[];
 
 export type KeeperEventType = (typeof KEEPER_EVENTS)[number]["type"];

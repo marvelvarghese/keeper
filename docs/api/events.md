@@ -126,6 +126,8 @@ Each carries `destinationId`, `name`.
 | `slack.channel_changed` | A Slack channel's name or URL was changed | `newUrl` |
 | `slack.channel_removed` | A Slack channel was removed |  |
 | `slack.channel_turned_off` | Slack said a channel's webhook is gone, and Keeper turned it off | `reason` |
+| `slack.notes_started` | Meeting notes began to be posted to a channel, for a teamspace or a recurring meeting | `teamspaceId` |
+| `slack.notes_stopped` | Meeting notes stopped being posted to a channel | `teamspaceId` |
 
 `changes`, on `database.row.updated`, is `{ [propertyId]: { from, to } }` for
 select, status, checkbox, date and person properties. Any other property that

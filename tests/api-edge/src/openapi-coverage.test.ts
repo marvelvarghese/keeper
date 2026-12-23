@@ -95,6 +95,8 @@ const UNDOCUMENTED: Record<string, string> = {
   "POST knowledge": PERSON,
   "PUT knowledge/*": PERSON,
   "DELETE knowledge/*": PERSON,
+  "GET note-posts": PERSON,
+  "PUT note-posts": PERSON,
   "GET teamspaces": PERSON,
   "POST teamspaces": PERSON,
   "PATCH teamspaces/*": PERSON,

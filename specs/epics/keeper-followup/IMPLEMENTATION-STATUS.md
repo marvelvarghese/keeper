@@ -29,3 +29,20 @@ the code departed from `design.md`.
 - **KX-1: the automation trigger *notes are ready* comes with KX-6.** Automations
   belong to a database today (KU-4); one on a teamspace or a series has nothing
   to do until it can post somewhere.
+- **KX-6: it is not an automation.** Automations belong to a database (KU-4), so
+  a teamspace or a series has a channel of its own instead (`kx_note_rules`),
+  and there is no trigger *notes are ready* to choose elsewhere. It uses KU-6's
+  channels, sender and scheduler. The log is shown where the channel is chosen.
+- **KX-6: the points come from the Enhanced notes only**: decisions, then action
+  items, then the rest. What the member typed themselves is not posted, nor the
+  times in the transcript. Notes written without Enhance are not posted.
+- **KX-6: a series is its member's own**, and is posted only when its page is
+  where the whole workspace may read it: one filed in a closed or private
+  teamspace is skipped. A closed or private teamspace's own managers may choose
+  a channel for it.
+- **KX-6: a message Slack did not answer for is not sent again**, unlike an
+  automation's: it may have arrived, and a meeting is posted once.
+- **KX-6: when a teamspace and a series name one channel**, the one post is in
+  the teamspace's log.
+- **KX-6 also touches api-edge** (the route) and the SDK, which its contract does
+  not list.

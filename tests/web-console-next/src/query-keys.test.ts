@@ -64,6 +64,7 @@ describe("query cache keys (qk)", () => {
       "meetings",
       "meetingsWeek",
       "members",
+      "notePosts",
       "orgDomains",
       "page",
       "pageAccess",

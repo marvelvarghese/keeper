@@ -82,6 +82,14 @@ class Pause extends Error {
 /** The automation's actions were changed while the run did the old ones. */
 class Changed extends Error {}
 
+/** A person as they would be signed in, with the email they have now; null when that could not be asked. */
+export async function personAs(env: Env, id: string, requestId: string): Promise<ActorContext | null> {
+  const known = await readUsers(env, [id], requestId);
+  if (!known) return null;
+  const email = known.get(id)?.email;
+  return { subjectId: id, subjectType: "user", ...(email ? { email } : {}) };
+}
+
 /**
  * The automation's author as they would be signed in: a person with the email
  * they have now, since a page may be shared with that. Null for a key that is
@@ -90,10 +98,9 @@ class Changed extends Error {}
 async function authorOf(env: Env, repo: AutomationsRepository, automation: Automation, requestId: string): Promise<ActorContext | null> {
   const id = automation.author;
   if (id.startsWith("usr_")) {
-    const known = await readUsers(env, [id], requestId);
-    if (!known) throw new ActionFailed("Keeper could not check who it runs as");
-    const email = known.get(id)?.email;
-    return { subjectId: id, subjectType: "user", ...(email ? { email } : {}) };
+    const person = await personAs(env, id, requestId);
+    if (!person) throw new ActionFailed("Keeper could not check who it runs as");
+    return person;
   }
   const hex = /^sp_([0-9a-f]{32})$/.exec(id)?.[1];
   if (!hex) return null;
@@ -111,7 +118,7 @@ interface Watched {
  * access", and an automation must not be turned off because a sibling worker
  * was restarting.
  */
-function watched(env: Env): Watched | null {
+export function watched(env: Env): Watched | null {
   if (!env.PLATFORM_DB || !env.MEMBERSHIP_WORKER || !env.POLICY_WORKER) return null;
   let failed = false;
   const watch = (inner: Fetcher): Fetcher =>

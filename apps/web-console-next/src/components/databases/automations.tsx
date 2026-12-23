@@ -46,6 +46,7 @@ import {
 } from "@/lib/automations";
 import { cn } from "@/lib/cn";
 import { qk } from "@/lib/query-keys";
+import { useSlackChannels } from "@/lib/use-slack-channels";
 import { formatAgo } from "@/lib/relative-time";
 import { useSession } from "@/lib/session";
 import { useProfile } from "@/lib/use-account";
@@ -751,11 +752,6 @@ function MessageField({ database, message, onChange }: { database: PublicDatabas
 }
 
 /** The workspace's channels: none can be added here, since a URL is a manager's to give. */
-function useSlackChannels(orgId: string) {
-  const { client } = useSession();
-  return useQuery({ queryKey: qk.slackDestinations(orgId), queryFn: async () => (await client.slack.list(orgId)).destinations });
-}
-
 function PostToSlack({ orgId, database, action, onChange }: Shared & { action: Extract<AutomationAction, { type: "slack" }>; onChange: (a: AutomationAction) => void }) {
   const query = useSlackChannels(orgId);
   const channels = query.data ?? [];

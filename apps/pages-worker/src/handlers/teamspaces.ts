@@ -52,7 +52,7 @@ export function recheckBudget(count: number): number {
 
 type Fields = Record<string, string[]>;
 
-async function mayManage(bindings: PageRouteEnv, ctx: RouteContext, projectId: string): Promise<boolean> {
+export async function mayManage(bindings: PageRouteEnv, ctx: RouteContext, projectId: string): Promise<boolean> {
   return allowed(bindings, ctx, "teamspace.manage", { kind: "teamspace", id: projectId, orgId: ctx.orgId, projectId });
 }
 

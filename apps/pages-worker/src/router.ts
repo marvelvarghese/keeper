@@ -90,6 +90,7 @@ import {
   handleTestSlackDestination,
   handleUpdateSlackDestination,
 } from "./handlers/slack.js";
+import { handleGetNotePosts, handlePutNotePosts, handleWakeNotePosts } from "./handlers/note-posts.js";
 
 /** KC-9: a member's own inbox. */
 const INBOX_RE = /^\/v1\/organizations\/([^/]+)\/inbox(?:\/([^/]+))?$/;
@@ -257,7 +258,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces|readable-pages|workspace-settings|slack-destinations|knowledge|readable-databases|row-changes)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces|readable-pages|workspace-settings|slack-destinations|note-posts|knowledge|readable-databases|row-changes)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -524,6 +525,11 @@ function match(resource: string, rest: string | undefined): Matched | null {
         DELETE: (ctx: RouteContext) => handleDeleteSlackDestination(ctx, id),
       },
     };
+  }
+  // KX-6: which channel meeting notes are posted to.
+  if (resource === "note-posts") {
+    if (first === undefined) return { collection: { GET: handleGetNotePosts, PUT: handlePutNotePosts } };
+    return first === "wake" && second === undefined ? { collection: { POST: handleWakeNotePosts } } : null;
   }
   if (resource === "guests") {
     if (first === undefined) return { collection: GUESTS };

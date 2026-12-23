@@ -12,6 +12,7 @@
     "./follow-ups": "./src/follow-ups.ts",
     "./github": "./src/github.ts",
     "./slack": "./src/slack.ts",
+    "./note-posts": "./src/note-posts.ts",
     "./billing": "./src/billing.ts",
     "./calendar": "./src/calendar.ts",
     "./chat": "./src/chat.ts",
