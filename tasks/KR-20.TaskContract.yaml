@@ -8,8 +8,6 @@ spec:
     - default/keeper/projects-worker
     - default/keeper/projects-worker-tests
     - default/keeper/db
-    - specs/epics/keeper-release/epic.yaml
-    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
     - tasks/KR-20.TaskContract.yaml
   doneWhen:
     - the projects list has the private teamspaces a person is in, and all of them for owners and admins
