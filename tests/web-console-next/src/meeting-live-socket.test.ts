@@ -304,6 +304,8 @@ describe("LiveSocket — the writer", () => {
     [4002, "max_duration"],
     // KW-2: for good: a reconnect would only be refused.
     [4003, "participant_stopped"],
+    // KW-3.
+    [4005, "recording_refused"],
   ] as const)("stops trying on %i (%s)", (code, reason) => {
     const h = harness();
     h.live.open();

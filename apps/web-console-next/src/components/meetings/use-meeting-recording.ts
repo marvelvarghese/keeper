@@ -5,7 +5,7 @@ import { MeetNamesReader } from "@/lib/meetings/meet-names";
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AuthUser } from "@saas/contracts/auth";
-import type { PublicMeeting } from "@saas/contracts/meetings";
+import type { PublicMeeting, RecordingVerdict } from "@saas/contracts/meetings";
 import { useToast } from "@/components/ui/toast";
 import { AudioStoreFullError, audioStoreFor, hasRoomFor, keepChunk } from "@/lib/meetings/audio-store";
 import { captureErrorText, CaptureError, createMediaRecorder, recordingSupport, startCapture, type Capture } from "@/lib/meetings/capture";
@@ -42,7 +42,8 @@ import {
   type MeetingEvent,
   type MeetingPhase,
 } from "@/lib/meetings/meeting-flow";
-import { deferRecording, isNetworkError, isRecordingStopped, maxPendingSeq, overlayMeeting } from "@/lib/meetings/offline-meeting";
+import { recordingRefusal, type RecordingRefusal } from "@/lib/meetings/rules";
+import { deferRecording, isNetworkError, onRecordingRefused, maxPendingSeq, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import { UploadQueue, type ChunkView, type RecordedChunk } from "@/lib/meetings/upload-queue";
 import { audioStoreOf, outboxFor } from "@/lib/outbox-runtime";
 import { qk } from "@/lib/query-keys";
@@ -152,6 +153,12 @@ const CREATE_WAIT_MS = 5_000;
 /** KW-2: how often a recording without a live socket asks whether it was stopped. */
 const STOPPED_POLL_MS = 10_000;
 
+/** Whether the meeting's create, or (KW-3) what its member confirmed, still waits here: the recording follows it. */
+function mustGoFirst(outbox: ReturnType<typeof outboxFor>, meetingId: string): boolean {
+  if (!outbox) return false;
+  return outbox.isPendingCreate(meetingId) || outbox.waiting.some((e) => e.op.kind === "meeting.confirm" && e.op.id === meetingId);
+}
+
 export interface MeetingRecording {
   phase: MeetingPhase;
   /**
@@ -172,6 +179,9 @@ export interface MeetingRecording {
   stopBlocked: boolean;
   /** KG-10: this recording's chunks are kept on the device until the network is back. */
   deferred: boolean;
+  /** KW-3: the rule that ended this recording, until it has been read. */
+  refusedBy: RecordingVerdict | null;
+  readRefusal(): void;
   start(opts: { shareTab: boolean }): Promise<void>;
   stop(): Promise<void>;
   retryChunk(seq: number): void;
@@ -291,13 +301,25 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     [meetingId, orgId, pageId, title, toast],
   );
 
-  // --- Stopped by someone in the meeting (KW-2) -----------------------------
+  // False once the screen is gone: a microphone opened after that is nobody's.
+  const here = React.useRef(true);
+  React.useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
+  // --- Refused by the server: stopped by someone in the meeting (KW-2), or by a rule (KW-3) ---
+
+  const stopOnServerRef = React.useRef<(viaOutbox: boolean) => Promise<PublicMeeting | null>>(async () => null);
+  const [refusedBy, setRefusedBy] = React.useState<RecordingVerdict | null>(null);
 
   /**
    * Let go of the microphone at once, and of everything not yet sent: the
    * server takes none of it. Then show what the server says of the meeting.
    */
-  const halt = React.useCallback(async () => {
+  const halt = React.useCallback(async (refusal: RecordingRefusal) => {
     const s = session.current;
     if (!s || s.flags.halted) return;
     s.flags.halted = true;
@@ -318,22 +340,34 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     stoppedAt.current = Date.now();
     dispatch({ type: "halted", state: "transcribing" });
     const current = qc.getQueryData<PublicMeeting | null>(qk.meetingByPage(orgId, pageId));
-    if (current) setMeeting({ ...current, state: "transcribing", stoppedByParticipant: true });
+    if (refusal.by === "rule") setRefusedBy(refusal.rule);
+    else if (current) setMeeting({ ...current, state: "transcribing", stoppedByParticipant: true });
     await Promise.all([endLive(s), ...unsent.map((seq) => s.discard(seq).catch(() => undefined))]);
     live.setRecordingHere(false);
-    await client.meetings.get(orgId, meetingId).then(
-      (r) => showMeeting(r.meeting),
-      () => undefined,
-    );
+    let fresh: PublicMeeting | null = null;
+    for (let tries = 0; !fresh && tries < 3; tries += 1) {
+      if (tries > 0) await new Promise((resolve) => setTimeout(resolve, 2_000 * tries));
+      fresh = await client.meetings.get(orgId, meetingId).then((r) => r.meeting, () => null);
+    }
+    // A rule ends no meeting: what was taken before it is finished here. One
+    // with nothing taken stays as it was, for when the rule is gone.
+    if (refusal.by === "rule" && fresh?.state === "recording") fresh = (await stopOnServerRef.current(false)) ?? fresh;
+    if (fresh) showMeeting(fresh);
+    // Not reached: back to where Record and Stop are offered.
+    const state = fresh?.state ?? (refusal.by === "rule" ? (current?.state ?? "recording") : null);
+    if (state) dispatch({ type: "server", state });
   }, [client, dispatch, live, meetingId, orgId, pageId, qc, setMeeting, showMeeting]);
   const haltRef = React.useRef(halt);
   haltRef.current = halt;
+
+  // KW-3: a chunk that went through the outbox is refused there.
+  React.useEffect(() => onRecordingRefused((e) => (e.meetingId === meetingId ? void haltRef.current(e.refusal) : undefined)), [meetingId]);
 
   // However the app hears of it: a chunk that went through the outbox is
   // refused there, and the meeting read again says it was stopped.
   const stoppedForUs = meeting.stoppedByParticipant ?? false;
   React.useEffect(() => {
-    if (stoppedForUs && phase === "recording") void haltRef.current();
+    if (stoppedForUs && phase === "recording") void haltRef.current({ by: "participant" });
   }, [stoppedForUs, phase]);
 
   // The live socket says it at once. Without one (offline before, transcribed
@@ -346,7 +380,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       asking = true;
       void client.meetings
         .get(orgId, meetingId)
-        .then((r) => (r.meeting.stoppedByParticipant ? haltRef.current() : undefined), () => undefined)
+        .then((r) => (r.meeting.stoppedByParticipant ? haltRef.current({ by: "participant" }) : undefined), () => undefined)
         .finally(() => {
           asking = false;
         });
@@ -358,7 +392,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
 
   const start = React.useCallback(
     async ({ shareTab }: { shareTab: boolean }) => {
-      if (session.current || starting) return;
+      if (session.current || starting || !here.current) return;
       if (phaseRef.current !== "idle" && phaseRef.current !== "interrupted") return;
       setStarting(true);
 
@@ -371,7 +405,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           new Promise((resolve) => setTimeout(resolve, CREATE_WAIT_MS)),
         ]);
       }
-      const meetingPending = outbox?.isPendingCreate(meetingId) ?? false;
+      const meetingPending = mustGoFirst(outbox, meetingId);
       const startDeferred = deferRecording({ online: browserOnline(), meetingPending, latched: false });
       if (startDeferred) {
         const usage = await (audioStoreOf(orgId) ?? audioStoreFor(userId(), orgId))
@@ -398,9 +432,9 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         if (bridge) await ackNativeChunk(bridge, meetingId, seq);
       };
       /** KW-2: the meeting takes no more: the chunk goes, here too, and the recording ends. */
-      const refusedForGood = async (seq: number) => {
+      const refusedForGood = async (seq: number, refusal: RecordingRefusal) => {
         await handedOff(seq).catch(() => undefined);
-        await haltRef.current();
+        await haltRef.current(refusal);
       };
       /** KW-2: an upload lost to the network while the recording was being stopped is not kept for later. */
       const dropHalted = async (seq: number): Promise<never> => {
@@ -415,7 +449,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         chunk: RecordedChunk & { device: NonNullable<RecordedChunk["device"]> },
       ): Promise<void | "saved"> => {
         const key = deviceTranscriptKey(meetingId, nonce, seq);
-        const pending = outboxFor(orgId)?.isPendingCreate(meetingId) ?? false;
+        const pending = mustGoFirst(outboxFor(orgId), meetingId);
         if (!deferRecording({ online: browserOnline(), meetingPending: pending, latched: state.deferred })) {
           try {
             const res = await client.meetings.putDeviceTranscript(
@@ -429,7 +463,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
             await handedOff(seq);
             return;
           } catch (err) {
-            if (isRecordingStopped(err)) void refusedForGood(seq);
+            const refusal = recordingRefusal(err);
+            if (refusal) void refusedForGood(seq, refusal);
             if (!isNetworkError(err)) throw err;
           }
         }
@@ -473,7 +508,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         {
           // (A block of its own: this was the queue's upload before KG-12.)
           const key = `audio-${meetingId}-${nonce}-${seq}`;
-          const pending = outboxFor(orgId)?.isPendingCreate(meetingId) ?? false;
+          const pending = mustGoFirst(outboxFor(orgId), meetingId);
           if (!deferRecording({ online: browserOnline(), meetingPending: pending, latched: state.deferred })) {
             try {
               const res = await client.meetings.uploadAudio(
@@ -488,7 +523,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
               await handedOff(seq);
               return;
             } catch (err) {
-              if (isRecordingStopped(err)) void refusedForGood(seq);
+              const refusal = recordingRefusal(err);
+            if (refusal) void refusedForGood(seq, refusal);
               // The server's answer stands; only a lost network sends it to the device.
               if (!isNetworkError(err)) throw err;
             }
@@ -598,6 +634,16 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         }
       }
 
+      /** The member left while it opened: nothing is recorded. */
+      const letGo = () => {
+        state.halted = true;
+        queue.dispose();
+        void Promise.resolve(recorder.stop())
+          .catch(() => undefined)
+          .finally(() => capture.release());
+      };
+      if (!here.current) return letGo();
+
       // The live transcript (KG-7): this tab is the writer. Its segments go
       // to the store; the panel shows them. Not for a meeting the server does
       // not have yet (KG-10): there is no session to join.
@@ -616,11 +662,23 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           online: browserOnline,
           onState: (state, reason) => {
             live.setConnection("writer", state, reason);
-            if (reason === "participant_stopped") void haltRef.current();
+            if (reason === "participant_stopped") void haltRef.current({ by: "participant" });
+            // The socket does not say which rule: ask.
+            if (reason === "recording_refused") {
+              void client.meetings.checkRecording(orgId, meetingId).then(
+                ({ rule }) => (rule && rule.action !== "warn" ? haltRef.current({ by: "rule", rule }) : undefined),
+                () => undefined,
+              );
+            }
           },
           onSegment: (m) => live.addSegment(liveToSegment(m)),
         });
         stopTap = await capture.tapPcm((bytes, source) => socket.send(bytes, source)).catch(() => null);
+        if (!here.current) {
+          await stopTap?.().catch(() => undefined);
+          live.setRecordingHere(false);
+          return letGo();
+        }
         if (stopTap) {
           liveSocket = socket;
           live.setConnection("writer", "connecting", null);
@@ -847,7 +905,6 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
   }, [capturing, uploading]);
 
   // Leaving the screen: finish the recording in the background, free the mic.
-  const stopOnServerRef = React.useRef(stopOnServer);
   stopOnServerRef.current = stopOnServer;
   React.useEffect(
     () => () => {
@@ -887,6 +944,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     starting,
     stopBlocked,
     deferred,
+    refusedBy,
+    readRefusal: () => setRefusedBy(null),
     start,
     stop,
     retryChunk,

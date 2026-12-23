@@ -63,6 +63,8 @@ describe("query cache keys (qk)", () => {
       "pages",
       "profile",
       "recents",
+      "recordingCheck",
+      "recordingRules",
       "scimTokens",
       "sharedPages",
       "sharedWithMe",

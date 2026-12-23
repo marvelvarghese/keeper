@@ -25,6 +25,7 @@ import {
   LIVE_ROLE_HEADER,
   LIVE_SESSION_HOST,
 } from "../live/session.js";
+import { refusedByRule } from "../rules.js";
 import { accessibleMeeting, noteRecorder, refusesRecording } from "./audio.js";
 import { unavailable, type RouteContext } from "./meetings.js";
 
@@ -85,6 +86,8 @@ async function checkMeeting(
     if (role === "writer") {
       const refused = refusesRecording(requestId, meeting);
       if (refused) return refused;
+      const notAllowed = await refusedByRule(bindings.db, meeting, requestId);
+      if (notAllowed) return notAllowed;
       if (meeting.state === "idle") {
         const started = await createLiveTranscriptRepository(executor).startRecording(orgId, meetingId, new Date());
         if (!started.ok) return unavailable(requestId);

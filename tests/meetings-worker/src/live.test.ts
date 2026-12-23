@@ -634,6 +634,60 @@ describe("MeetingSession", () => {
     expect(upgrade.status).toBe(409);
   });
 
+  it("KW-3: a rule made while it records closes the session within a minute, and refuses the next", async () => {
+    liveUsesGated();
+    stt.auto = true;
+    const meeting = await createMeeting();
+    const { socket } = await openLive(meeting);
+    await sendAudio(meeting, socket!, tone(6000));
+    const added = await world.call("POST", "/recording-rules", { body: { action: "block", when: { kind: "no_event" } } });
+    expect(added.status).toBe(201);
+    rt.time += 59_000;
+    await sendAudio(meeting, socket!, tone(250));
+    await settle();
+    expect(socket!.closed).toBeNull();
+    rt.time += 1_000;
+    await sendAudio(meeting, socket!, tone(250));
+    await settle();
+    expect(socket!.closed).toEqual({ code: MEETING_LIVE_CLOSE_CODES.recording_refused, reason: "recording_refused" });
+    expect((await openLive(meeting)).status).toBe(409);
+    // A client that goes on sending, and does not answer the close, is not heard.
+    const [heard, rows] = [stt.calls.length, liveRows(meeting).length];
+    for (let ms = 0; ms < 8_000; ms += 250) await objectOf(meeting).webSocketMessage(socket as unknown as WebSocket, tone(250));
+    await settle();
+    expect([stt.calls.length, liveRows(meeting).length]).toEqual([heard, rows]);
+    // Not for good, as a participant's stop is: the rule goes, and it may go on.
+    await world.call("DELETE", `/recording-rules/${(added.body.data.rule as { id: string }).id}`);
+    const next = await openLive(meeting);
+    expect(next.status).toBe(101);
+    await sendAudio(meeting, next.socket!, tone(6_000));
+    await settle();
+    expect(liveRows(meeting).length).toBeGreaterThan(rows);
+  });
+
+  it("KW-3: what was being written down when a rule refused is not kept; rules that cannot be read end nothing", async () => {
+    liveUsesGated();
+    const meeting = await createMeeting();
+    const { socket } = await openLive(meeting);
+    world.database.intercept = (query) => {
+      if (query.includes("kw_rules")) throw new Error("d1 down");
+    };
+    rt.time += 61_000;
+    await sendAudio(meeting, socket!, tone(6_000));
+    await settle();
+    expect(socket!.closed).toBeNull();
+    expect(stt.calls).toHaveLength(1);
+    world.database.intercept = null;
+    await world.call("POST", "/recording-rules", { body: { action: "block", when: { kind: "no_event" } } });
+    rt.time += 61_000;
+    await sendAudio(meeting, socket!, tone(250));
+    await settle();
+    expect(socket!.closed?.reason).toBe("recording_refused");
+    stt.calls[0]!.release("after");
+    await settle();
+    expect(liveRows(meeting).map((row) => row.text).filter(Boolean)).toEqual([]);
+  });
+
   it("a 2 s pause in the frames cuts the partial window", async () => {
     liveUsesGated();
     stt.auto = true;

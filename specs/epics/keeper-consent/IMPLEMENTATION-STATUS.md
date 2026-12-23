@@ -5,8 +5,8 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KW1 — everyone knows | In review | KW-1 #200, KW-2 |
-| KW2 — a workspace's rules | | |
+| KW1 — everyone knows | In review | KW-1 #200, KW-2 #201 |
+| KW2 — a workspace's rules | In review | KW-3 #202 |
 | KW3 — less to leak | | |
 
 ## What was verified on stage
@@ -15,6 +15,12 @@ the code departed from `design.md`.
   someone else invited offers the notice, Copy puts it on the clipboard, and
   Close takes it away. The workspace's and the member's own text, and the notice
   required for everyone, are saved and read back through the API.
+- **KW-2** (#201, 2026-12-23): the copied notice has a link; opened signed out
+  and without scripts it says who records and since when, and nothing of the
+  meeting; Stop there ended the recording in the recorder's browser in under a
+  second; a later chunk was answered 409 `recording_stopped`, and what was
+  recorded before was transcribed. Not tried: the desktop and phone apps, and a
+  recorder who is offline.
 
 ## Departures from the design
 
@@ -47,3 +53,29 @@ the code departed from `design.md`.
   meeting that was then stopped stay there until sign-out. They are never sent.
 - **KW-2: a link's token is told once**, so the app asks for another after a
   reload that lost it. A meeting has 50 links at most, and all of them work.
+- **KW-3: a rule has one condition**, not several at once: two rules do what
+  "or" would, and nobody has asked for "and".
+- **KW-3: "from outside" is anyone who is neither an active member nor on one of
+  the workspace's verified domains (KT-6)**, and anyone whose address the
+  calendar hides. A workspace with no verified domain counts a colleague who is
+  not a member as outside.
+- **KW-3: a confirmation is a row for the meeting and the rule**, not on the
+  session. One given before the rule last changed is asked for again, but not of
+  a recording already under way: a "confirm" rule is about starting. What is
+  confirmed is the wording that was read (its `version`).
+- **KW-3: a rule made while a meeting records ends it within a minute** when it is transcribed live, with
+  the next 30-second chunk and up to a minute when not, and the app then stops it: what was taken before stays. The rules can be read by
+  owners and admins only; a member sees the message of the one that applies.
+- **KW-3: a recording made offline that a rule asks to confirm is refused like a
+  blocked one**, unless the app had the rule from before and could ask. The app
+  says so before it records when it could not check.
+- **KW-3, known limits.** Rules go by the title and by the event as it was when
+  the note was made. A member who renames the page, or starts a note without
+  the event, gets round them; a "no calendar event" rule covers the second. A
+  guest list the calendar withholds altogether cannot be judged; one of 100 or
+  more, the most a meeting keeps, counts as having someone from outside. The
+  settings screen says the first two, as KW-B asks.
+- **KW-3: a live session goes on when the rules cannot be read**, and asks again
+  within a minute; its uploads are refused meanwhile (503, tried again).
+- **KW-3: rules do not cover a transcript brought from elsewhere** (KV-7): that
+  is not recorded here.

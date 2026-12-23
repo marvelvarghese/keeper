@@ -144,6 +144,8 @@ export const MEETING_LIVE_CLOSE_REASONS = [
   "token_revoked",
   /** KW-2: someone in the meeting stopped the recording. It cannot be resumed. */
   "participant_stopped",
+  /** KW-3: a rule of the workspace does not let this meeting be recorded, or asks for a confirmation first. */
+  "recording_refused",
 ] as const;
 
 export type MeetingLiveCloseReason = (typeof MEETING_LIVE_CLOSE_REASONS)[number];
@@ -168,4 +170,5 @@ export const MEETING_LIVE_CLOSE_CODES: Record<MeetingLiveCloseReason, number> = 
   max_duration: 4002,
   token_revoked: 4401,
   participant_stopped: 4003,
+  recording_refused: 4005,
 };

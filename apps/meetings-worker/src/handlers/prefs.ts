@@ -7,6 +7,8 @@ import type {
   PutEventPrefsResponse,
 } from "@saas/contracts/meetings";
 import type { EventPrefs, MeetingsRepository, MemberPrefs, WorkspaceMeetingPrefs } from "@saas/db/meetings";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createRecordingRulesRepository } from "@saas/db/meetings";
 import type { Uuid } from "@saas/db/ids";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
@@ -74,14 +76,15 @@ export async function handleGetPrefs(ctx: RouteContext): Promise<Response> {
   }
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId))) return notFoundResponse(requestId);
   return withRepository(bindings.db, requestId, async (repo) => {
-    const [prefs, events, chosen, canEdit] = await Promise.all([
+    const [prefs, events, chosen, rules, canEdit] = await Promise.all([
       repo.getMemberPrefs(orgId, actor.subjectId),
       repo.listEventPrefs(orgId, actor.subjectId, keys),
       repo.getWorkspacePrefs(orgId),
+      createRecordingRulesRepository(createSqlExecutor(bindings.db)).listRules(orgId),
       isAllowed(bindings, actor, orgId, ["meeting.template.manage"], requestId),
     ]);
-    if (!prefs.ok || !events.ok || !chosen.ok) return unavailable(requestId);
-    const workspace = { ...chosen.value, canEdit };
+    if (!prefs.ok || !events.ok || !chosen.ok || !rules.ok) return unavailable(requestId);
+    const workspace = { ...chosen.value, hasRecordingRules: rules.value.length > 0, canEdit };
     const data: GetMeetingPrefsResponse = { prefs: toPublicPrefs(prefs.value), workspace, events: events.value.map(toPublicEvent), meetNames: meetNamesOn(ctx.env) };
     return successResponse(data, requestId);
   });

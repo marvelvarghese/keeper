@@ -31,7 +31,14 @@ import {
   type UpdateMeetingPrefsRequest,
   type DeleteTranscriptResponse,
   type NameSpeakerResponse,
+  type ConfirmRecordingRequest,
+  type CreateRecordingRuleRequest,
+  type DeleteRecordingRuleResponse,
+  type ListRecordingRulesResponse,
   type ParticipantLinkResponse,
+  type RecordingCheckResponse,
+  type RecordingRuleResponse,
+  type UpdateRecordingRuleRequest,
   type StopMeetingRequest,
   type VocabularyResponse,
   type CreateTodoRequest,
@@ -80,7 +87,11 @@ export class MeetingsClient {
   /** The member's own to-dos (KG-27): `client.meetings.todos`. */
   readonly todos: TodosClient;
 
+  /** Which meetings may be recorded (KW-3), for owners and admins: `client.meetings.rules`. */
+  readonly rules: RecordingRulesClient;
+
   constructor(private readonly transport: Transport) {
+    this.rules = new RecordingRulesClient(transport);
     this.templates = new MeetingTemplatesClient(transport);
     this.prefs = new MeetingPrefsClient(transport);
     this.todos = new TodosClient(transport);
@@ -136,6 +147,19 @@ export class MeetingsClient {
   createParticipantLink(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<ParticipantLinkResponse> {
     return this.transport.request<ParticipantLinkResponse>(
       { method: "POST", path: `${meetingPath(orgId, meetingId)}/participant-link` },
+      opts,
+    );
+  }
+
+  /** GET …/meetings/:meetingId/recording-check: which of the workspace's rules applies to recording it (KW-3); null when none does. */
+  checkRecording(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<RecordingCheckResponse> {
+    return this.transport.request<RecordingCheckResponse>({ method: "GET", path: `${meetingPath(orgId, meetingId)}/recording-check` }, opts);
+  }
+
+  /** POST …/meetings/:meetingId/recording-check: the member confirms what a rule asks (KW-3). Answers what applies then. */
+  confirmRecording(orgId: string, meetingId: string, body: ConfirmRecordingRequest, opts: RequestOptions = {}): Promise<RecordingCheckResponse> {
+    return this.transport.request<RecordingCheckResponse>(
+      { method: "POST", path: `${meetingPath(orgId, meetingId)}/recording-check`, body },
       opts,
     );
   }
@@ -479,6 +503,31 @@ function meetingPath(orgId: string, meetingId: string): string {
 
 function orgPath(orgId: string): string {
   return `/v1/organizations/${encodeURIComponent(orgId)}`;
+}
+
+/** Which meetings the workspace's people may record (`client.meetings.rules`, KW-3). 404 to all but owners and admins. */
+export class RecordingRulesClient {
+  constructor(private readonly transport: Transport) {}
+
+  list(orgId: string, opts: RequestOptions = {}): Promise<ListRecordingRulesResponse> {
+    return this.transport.request<ListRecordingRulesResponse>({ method: "GET", path: rulesPath(orgId) }, opts);
+  }
+
+  create(orgId: string, body: CreateRecordingRuleRequest, opts: RequestOptions = {}): Promise<RecordingRuleResponse> {
+    return this.transport.request<RecordingRuleResponse>({ method: "POST", path: rulesPath(orgId), body }, opts);
+  }
+
+  update(orgId: string, ruleId: string, body: UpdateRecordingRuleRequest, opts: RequestOptions = {}): Promise<RecordingRuleResponse> {
+    return this.transport.request<RecordingRuleResponse>({ method: "PATCH", path: `${rulesPath(orgId)}/${encodeURIComponent(ruleId)}`, body }, opts);
+  }
+
+  delete(orgId: string, ruleId: string, opts: RequestOptions = {}): Promise<DeleteRecordingRuleResponse> {
+    return this.transport.request<DeleteRecordingRuleResponse>({ method: "DELETE", path: `${rulesPath(orgId)}/${encodeURIComponent(ruleId)}` }, opts);
+  }
+}
+
+function rulesPath(orgId: string): string {
+  return `${orgPath(orgId)}/recording-rules`;
 }
 
 /**
