@@ -1,4 +1,4 @@
-import type { ActionItemsResponse, AddActionItemsRequest, MeetingBriefRequest, MeetingBriefResponse, MeetingPeopleResponse } from "@saas/contracts/knowledge";
+import type { ActionItemsResponse, AddActionItemsRequest, AboutMeDraftResponse, MeetingBriefRequest, MeetingBriefResponse, MeetingPeopleResponse } from "@saas/contracts/knowledge";
 import {
   MEETING_AUDIO_DURATION_HEADER,
   MEETING_AUDIO_SOURCES_PARAM,
@@ -223,6 +223,11 @@ export class MeetingsClient {
   /** POST …/meetings/{id}/share: once its page was given to these people, says so, and whether guests read the transcript (KX-4). */
   share(orgId: string, meetingId: string, body: ShareMeetingRequest, opts: RequestOptions = {}): Promise<ShareMeetingResponse> {
     return this.transport.request<ShareMeetingResponse>({ method: "POST", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/share`, body }, opts);
+  }
+
+  /** POST …/about-me-draft: writes a first About me from the member's own meetings. 503 without a notes model (KE-8). */
+  draftAboutMe(orgId: string, opts: RequestOptions = {}): Promise<AboutMeDraftResponse> {
+    return this.transport.request<AboutMeDraftResponse>({ method: "POST", path: `${orgPath(orgId)}/about-me-draft`, body: {} }, opts);
   }
 
   /** POST …/meeting-briefs: what the member's own notes say of the people of an invite (KE-6). */

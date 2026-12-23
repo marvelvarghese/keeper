@@ -73,7 +73,10 @@ export interface ProjectsRepository {
   createProject(input: CreateProjectInput): Promise<ProjectsResult<Project>>;
   getProjectById(orgId: Uuid, projectId: Uuid): Promise<ProjectsResult<Project>>;
   getProjectBySlug(orgId: Uuid, slugLower: string): Promise<ProjectsResult<Project>>;
-  listProjectsPaged(orgId: Uuid, params: PageQueryParams): Promise<ProjectsResult<PagedResult<Project>>>;
+  /** `privateIn` (KR-20): of the private teamspaces, only these projects. Left out, all of them. */
+  listProjectsPaged(orgId: Uuid, params: PageQueryParams & { privateIn?: readonly string[] }): Promise<ProjectsResult<PagedResult<Project>>>;
+  /** Who a teamspace is for, when the project is one (keeper-teams KT-2); null when it is not. */
+  teamspaceAccess(orgId: Uuid, projectId: Uuid): Promise<ProjectsResult<"open" | "closed" | "private" | null>>;
   archiveProject(orgId: Uuid, projectId: Uuid, archivedAt: Date): Promise<ProjectsResult<Project>>;
   /**
    * Count of active (non-archived) projects for an organization. Used by

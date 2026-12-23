@@ -894,6 +894,8 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
       const next = await repo.nextSiblingPosition(ctx.orgId, databaseId, after.value.position);
       if (!next.ok) return unavailable(ctx.requestId);
       position = keyBetween(after.value.position, next.value) ?? keyAfter(after.value.position);
+    } else if (ctx.rowPosition !== undefined) {
+      position = ctx.rowPosition;
     } else {
       const last = await repo.lastChildPosition(ctx.orgId, databaseId);
       if (!last.ok) return unavailable(ctx.requestId);

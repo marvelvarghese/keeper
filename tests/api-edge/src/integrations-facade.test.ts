@@ -155,6 +155,22 @@ describe("integrations facade — authenticated surface", () => {
     expect(headers.get("x-request-id")).toBe("req_1");
   });
 
+  it("makes a GitHub token fresh each time, and replays other writes", async () => {
+    const kept = new Map<string, string>();
+    const kv = { get: async (key: string) => kept.get(key) ?? null, put: async (key: string, value: string) => void kept.set(key, value) } as unknown as KVNamespace;
+    const send = async (path: string) => {
+      const { fetcher, calls } = createFakeFetcher();
+      for (let i = 0; i < 2; i += 1) {
+        const request = new Request(`https://api.test${path}`, { method: "POST", body: "{}", headers: { authorization: "Bearer sps_ses_x.y", "idempotency-key": "key-1", "content-type": "application/json" } });
+        await handleIntegrationsRoute(request, { IDENTITY_WORKER: createSessionFetcher("usr_1"), INTEGRATIONS_WORKER: fetcher, IDEMPOTENCY_KV: kv, ENVIRONMENT: "test" } as never, "req_1", path);
+      }
+      return calls.length;
+    };
+    expect(await send(`${ORG_PATH}/github/token`)).toBe(2);
+    expect([...kept.keys()].filter((key) => key.startsWith("idem:"))).toEqual([]);
+    expect(await send(`${ORG_PATH}/github/connect`)).toBe(1);
+  });
+
   it("503s when the integrations binding is missing", async () => {
     const { env } = createEnv({ INTEGRATIONS_WORKER: undefined });
     const res = await handleIntegrationsRoute(

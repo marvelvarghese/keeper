@@ -191,6 +191,7 @@ describe("isMeetingsRoute", () => {
     // KG-27
     `${BASE}/meeting-people`,
     `${BASE}/meeting-briefs`,
+    `${BASE}/about-me-draft`,
     `${BASE}/meetings/mtg_1/action-items`,
     `${BASE}/todos`,
     // KG-28

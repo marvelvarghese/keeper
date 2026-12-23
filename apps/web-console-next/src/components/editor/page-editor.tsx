@@ -9,7 +9,7 @@ import * as Y from "yjs";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { Awareness } from "y-protocols/awareness";
 import { useTheme } from "next-themes";
-import { Bookmark, CalendarDays, Columns2, Columns3, FileText, GitFork, ListTree, MessageSquareQuote, MonitorPlay, MousePointerClick, Radical, RefreshCcw, Sigma, Table2, Workflow } from "lucide-react";
+import { Bookmark, CalendarDays, Columns2, Columns3, FileText, GitFork, ListTree, MessageCircle, MessageSquareQuote, MonitorPlay, MousePointerClick, Radical, RefreshCcw, Sigma, Table2, Workflow } from "lucide-react";
 import { filterSuggestionItems, type BlockNoteEditor } from "@blocknote/core";
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { withCollaboration } from "@blocknote/core/yjs";
@@ -29,6 +29,7 @@ import {
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
 } from "@blocknote/react";
+import type { PublicChatPrompt } from "@saas/contracts/chat";
 import { PAGE_DOC_FRAGMENT } from "@saas/contracts/pages";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
@@ -114,6 +115,9 @@ export interface PageEditorProps {
   onCreateDatabase?: () => Promise<{ id: string; href: string } | null>;
   /** KD-10: the slash menu's "Database – inline": make an inline child database; the editor holds it as a block. */
   onCreateInlineDatabase?: () => Promise<{ databaseId: string; viewId: string } | null>;
+  /** KH-5: the chat's prompts, asked about this page from the slash menu. None where there is no chat. */
+  prompts?: readonly PublicChatPrompt[] | undefined;
+  onPrompt?: ((prompt: PublicChatPrompt) => void) | undefined;
   handleRef?: React.Ref<PageEditorHandle>;
   /** Told whether the page holds any text, on load and after each change (KG-5: Enhance). */
   onHasText?: (hasText: boolean) => void;
@@ -330,6 +334,8 @@ function LoadedEditor({
   onSubpageLinked,
   onCreateDatabase,
   onCreateInlineDatabase,
+  prompts,
+  onPrompt,
   handleRef,
   onHasText,
   onPresence,
@@ -875,9 +881,20 @@ function LoadedEditor({
       const all = at < 0 ? [...items, ...ours] : [...items.slice(0, at), ...ours, ...items.slice(at)];
       // The "Inline" group goes last.
       all.push(...equations.filter((i) => i.group === "Inline"), ...dateItem);
+      if (onPrompt) {
+        all.push(
+          ...(prompts ?? []).map((p) => ({
+            title: p.name,
+            aliases: ["ask", "chat", "ai", "prompt"],
+            group: "Ask the chat",
+            icon: <MessageCircle size={18} />,
+            onItemClick: () => onPrompt(p),
+          })),
+        );
+      }
       return filterSuggestionItems(all, query);
     },
-    [editor, onCreateSubpage, onSubpageLinked, onCreateDatabase, onCreateInlineDatabase, client, orgId, pageId, toast],
+    [prompts, onPrompt, editor, onCreateSubpage, onSubpageLinked, onCreateDatabase, onCreateInlineDatabase, client, orgId, pageId, toast],
   );
 
   const insertBookmarkBlock = React.useCallback(

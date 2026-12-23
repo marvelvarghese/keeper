@@ -16,6 +16,9 @@ const PROJECT_REPO_LINKS_RE = /^\/v1\/organizations\/[^/]+\/projects\/[^/]+\/rep
 // request authenticates via the signed single-use state inside the query
 // string, which integrations-worker (owner of the state secret) verifies.
 // Allowlist-routed: exactly this one path, GET only, rate-limited.
+/** Answers with a token, made fresh each time: never kept for a replay (KR-18). */
+const GITHUB_TOKEN_RE = /^\/v1\/organizations\/[^/]+\/integrations\/github\/token$/;
+
 const GITHUB_SETUP_PATH = "/ingress/github/setup";
 
 // Public inbound webhook ingress (design §5): GitHub POSTs signed deliveries
@@ -212,5 +215,5 @@ export async function handleIntegrationsRoute(
         rateHeaders,
       );
     }
-  });
+  }, GITHUB_TOKEN_RE.test(pathname) ? { idempotency: "off" } : {});
 }

@@ -5,9 +5,16 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KX1 — the follow-up | KX-1 in review | |
+| KX1 — the follow-up | KX-1 live; KX-2, KX-4 in review | #237, #243 |
 | KX2 — it files and posts itself | | |
 | KX3 — other tools | | |
+
+## Checked on a deployed environment
+
+- **KX-1**, stage, 2026-12-23: making a meeting, sending audio and pressing Stop
+  twice still work. **Not seen:** any of its events arriving at a webhook. No
+  endpoint can be made on stage while `SECRET_ENCRYPTION_KEY` is not set there
+  (503), and `meeting.notes_ready` needs `MEETINGS_LLM_API_KEY` as well.
 
 ## Departures from the design
 
@@ -26,12 +33,41 @@ the code departed from `design.md`.
   and the audit log is for what shapes the workspace.
 - **KX-1: `meeting.shared` is in the catalogue, and nothing sends it before
   KX-4**, which is where notes can first be shared with attendees.
-- **KX-1: the automation trigger *notes are ready* comes with KX-6.** Automations
-  belong to a database today (KU-4); one on a teamspace or a series has nothing
-  to do until it can post somewhere.
-- **KX-6: it is not an automation.** Automations belong to a database (KU-4), so
-  a teamspace or a series has a channel of its own instead (`kx_note_rules`),
-  and there is no trigger *notes are ready* to choose elsewhere. It uses KU-6's
+- **KX-1: there is no automation trigger *notes are ready*.** Automations belong to
+  a database (KU-4). KX-6 posts the notes without one.
+- **KX-2: a draft never waits for a model.** Without one, or with the
+  workspace's AI notes off, or when it fails and the member asks for it, the
+  draft is put together from the notes' own lines.
+- **KX-2: a member has one draft for a page**, kept for 30 days after it was last
+  changed. Writing it again replaces it. When the page is closed to them the
+  draft can't be read either.
+- **KX-2: only the member who made the meeting is offered its guests' addresses**,
+  as an invite is theirs. Anyone else who can open the page types them in.
+- **KX-2: the draft's row has a `state`** that nothing changes yet: it is there for
+  KX-3, which sends it.
+- **KX-2 does not read About me** (KE-8): it was turned on for Enhance and the
+  chat, it is private, and a follow-up goes to other people.
+- **KX-4: closing a transcript comes before sharing, opening it after**, so no
+  guest reads it in between.
+- **KX-4: guests lose the transcript when the workspace turns guests off, keeps
+  transcripts to who recorded, or the page goes to the trash**, whatever was
+  ticked.
+- **KX-4: sharing with attendees never lowers what someone already has.** An
+  attendee who can edit the page keeps that.
+- **KX-4: `meeting.shared` can count too few** when two members share the same
+  meeting at the same moment. Accepted: the sharing itself is not affected.
+- **KX-4: anyone who can share the page sees that guests read its transcript**, and
+  can stop it.
+- **KX-5: the server moves the page once it is made**, as the member who made the
+  meeting, so what they may no longer do is not done.
+- **KX-5: the top of a teamspace is a place too**, beside a page.
+- **KX-5 also touches integrations-worker, api-edge** and the SDK, which its
+  contract does not list: a series is known by Google's `recurringEventId` or
+  Microsoft's `seriesMasterId`.
+- **KX-5: `kg_series` has no Slack channel.** KX-6 keeps those apart, as a
+  teamspace has one too.
+- **KX-6: it is not an automation**, so a teamspace or a series has a channel of its own instead (`kx_note_rules`).
+  It uses KU-6's
   channels, sender and scheduler. The log is shown where the channel is chosen.
 - **KX-6: the points come from the Enhanced notes only**: decisions, then action
   items, then the rest. What the member typed themselves is not posted, nor the
@@ -64,5 +100,3 @@ the code departed from `design.md`.
 - **KX-3: reviewed independently**; its seven findings are fixed, each with a test
   where one can show it. Left for when a client exists: how Google's revoking and
   Outlook's named sender behave for real (integrations-worker's runbook).
-- **KX-2 does not read About me** (KE-8): it was turned on for Enhance and the
-  chat, it is private, and a follow-up goes to other people.

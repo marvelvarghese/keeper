@@ -7,13 +7,15 @@
 import type { AttendeeRow } from "./attendees";
 
 export interface ShareSteps {
+  /** Whether guests can read the transcript is still as the member was shown it; throws when that can't be asked. */
+  asShown(): Promise<boolean>;
   /** Give one person the page; throws when it could not be. */
   grant(row: AttendeeRow): Promise<unknown>;
   /** Say who was given it, and what becomes of the transcript; throws likewise. */
   finish(people: readonly AttendeeRow[], transcript: boolean | undefined): Promise<unknown>;
 }
 
-export type ShareFailure = { step: "transcript"; error: unknown } | { step: "person"; row: AttendeeRow; error: unknown };
+export type ShareFailure = { step: "transcript"; error: unknown } | { step: "changed"; error: unknown } | { step: "person"; row: AttendeeRow; error: unknown };
 
 export interface ShareResult {
   given: AttendeeRow[];
@@ -28,6 +30,14 @@ export async function runShare(steps: ShareSteps, chosen: readonly AttendeeRow[]
       await steps.finish([], false);
     } catch (error) {
       return { given, failure: { step: "transcript", error } };
+    }
+  }
+  // Left as it is, it has to be what they saw: a colleague may have opened it since.
+  if (transcript === undefined && chosen.length > 0) {
+    try {
+      if (!(await steps.asShown())) return { given, failure: { step: "changed", error: null } };
+    } catch (error) {
+      return { given, failure: { step: "changed", error } };
     }
   }
   let failure: ShareFailure | null = null;
