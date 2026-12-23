@@ -650,6 +650,23 @@ describe("handleListApiKeys", () => {
     expect(json.data.apiKeys[0]!.id).toBe("key_1");
     expect(json.data.apiKeys[0]!.label).toBe("test-key");
   });
+
+  // KT-7: a key goes on working when its maker leaves, so an admin must see whose it was.
+  it("says who made each key: a person, or another key", async () => {
+    const { membershipFetcher, policyFetcher } = createApprovingFetchers();
+    const repo = createFakeRepository();
+    const [first, second] = [asUuid("11111111-1111-4111-8111-111111111111"), asUuid("22222222-2222-4222-8222-222222222222")];
+    for (const [sp, by] of [[first, ACTOR_UUID], [second, first]] as const) {
+      await repo.createServicePrincipal({ id: sp, orgId: ORG_UUID, projectId: null, displayName: "k", createdBy: by, createdAt: new Date() });
+      await repo.createApiKey({ id: `key_${sp[0]}`, servicePrincipalId: sp, orgId: ORG_UUID, keyPrefix: "p", keyHash: `h${sp}`, label: "k", expiresAt: null, createdBy: by, createdAt: new Date() });
+    }
+    const response = await handleListApiKeys(makeListRequest(ORG_PUB), makeEnv(membershipFetcher, policyFetcher), "req_l4", { identityRepo: repo });
+    const json = (await response.json()) as { data: { apiKeys: Array<{ id: string; createdBy: string }> } };
+    expect(Object.fromEntries(json.data.apiKeys.map((k) => [k.id, k.createdBy]))).toEqual({
+      key_1: `usr_${ACTOR_UUID.replace(/-/g, "")}`,
+      key_2: `sp_${first.replace(/-/g, "")}`,
+    });
+  });
 });
 
 describe("handleRevokeApiKey", () => {

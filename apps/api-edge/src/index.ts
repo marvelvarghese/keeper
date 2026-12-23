@@ -32,6 +32,7 @@ import {
   handleIntegrationsRoute,
   handleIntegrationsIngressRoute,
 } from "./integrations-facade";
+import { isScimRoute, handleScimRoute } from "./scim-facade";
 import { isSoloMode, isSoloSuppressed } from "./solo-mode";
 
 // Durable Object class backing the PERF5 Stage B rate-limit counters. Must be
@@ -60,6 +61,12 @@ export default {
     // its socket survives, and without CORS (src/room-facade.ts).
     if (isRoomSocketRoute(url.pathname)) {
       return handleRoomSocket(request, env, requestId);
+    }
+
+    // KT-7: an identity provider's SCIM client, with a token of its own and no
+    // CORS (src/scim-facade.ts). Letting people in is no part of Solo.
+    if (isScimRoute(url.pathname)) {
+      return isSoloMode(env) ? notFound(requestId, url.pathname) : handleScimRoute(request, env, requestId);
     }
 
     const preflight = handlePreflight(request, env);

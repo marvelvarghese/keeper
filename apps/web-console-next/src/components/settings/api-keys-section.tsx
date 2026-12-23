@@ -24,8 +24,10 @@ import {
   keyAccessLabel,
   type KeyAccess,
 } from "@/lib/api-keys";
+import { madeBy } from "@/lib/members";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
+import { useMembers } from "@/lib/use-members";
 import { SecretField } from "./secret-field";
 import { useApiKeys } from "./use-api-keys";
 
@@ -40,6 +42,7 @@ export function ApiKeysSection() {
   const orgId = workspace.id;
   const keysQuery = useApiKeys(orgId);
   const keys = keysQuery.data ?? [];
+  const members = useMembers(orgId, keys.length > 0).data;
   const [createOpen, setCreateOpen] = React.useState(false);
   const [revoking, setRevoking] = React.useState<PublicApiKey | null>(null);
 
@@ -105,7 +108,10 @@ export function ApiKeysSection() {
                     keyAccessLabel(key.servicePrincipal.role),
                     key.lastUsedAt ? `Used ${formatLastUsed(key.lastUsedAt).toLowerCase()}` : "Never used",
                     expiryText(key),
-                  ].join(" · ")}
+                    madeBy(key.createdBy, members)?.text,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
               </div>
               <DropdownMenu>
@@ -125,6 +131,9 @@ export function ApiKeysSection() {
           ))}
         </ul>
       )}
+      {keys.some((key) => madeBy(key.createdBy, members)?.left) ? (
+        <p className="text-sm text-muted-foreground">Someone who has left may still have a key, and it still works. Make a new one, then revoke theirs.</p>
+      ) : null}
 
       <NewKeyDialog open={createOpen} onOpenChange={setCreateOpen} orgId={orgId} onCreated={() => void refresh()} />
 

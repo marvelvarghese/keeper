@@ -579,5 +579,14 @@ export const manifest: MigrationManifest = {
       description:
         "A session made for an app of the person's, such as the web clipper: its label (keeper-automation KU-8)",
     },
+    {
+      id: "710_identity_scim",
+      context: "identity",
+      path: "710_identity_scim/up.sql",
+      checksum:
+        "014e62b1b8d90a10a95a3fd7388c6252c5ffacd0af8d33c3532e5611b92d2b1b",
+      description:
+        "SCIM tokens, and the people an identity provider provisioned",
+    },
   ],
 };

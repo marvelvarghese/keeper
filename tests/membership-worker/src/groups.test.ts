@@ -163,7 +163,7 @@ describe("the authorization context", () => {
     rechecks = [];
     expect((await world.call("DELETE", `/members/${people.find((p) => p.subjectId === OTHER)!.id}`)).status).toBe(200);
     expect(await context(OTHER)).toEqual({ memberships: [], groups: [] });
-    expect(rechecks).toEqual([{ orgId: ORG, projectIds: [TEAM], groupIds: [id] }]);
+    expect(rechecks).toEqual([{ orgId: ORG, projectIds: [TEAM], groupIds: [id], left: OTHER }]);
     world.rows(`UPDATE membership_organization_members SET status = 'active' WHERE subject_id = ?`, OTHER);
     expect((await context(OTHER)).groups).toEqual([]);
   });
