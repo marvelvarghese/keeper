@@ -17,6 +17,7 @@ describe("the sections of Settings", () => {
       "Groups",
       "Teamspaces",
       "Security",
+      "Recording",
       "Audit log",
       "Agents",
       "Integrations",
@@ -30,7 +31,7 @@ describe("the sections of Settings", () => {
 describe("settingsSectionsFor (KU-2)", () => {
   it("keeps API keys, Groups (KT-4), Teamspaces (KT-3), Security and the audit log (KT-5) to owners and admins", () => {
     expect(settingsSectionsFor("owner")).toEqual([...SETTINGS_SECTIONS]);
-    for (const section of ["api", "audit", "groups", "security", "teamspaces", "webhooks"]) {
+    for (const section of ["api", "audit", "groups", "recording", "security", "teamspaces", "webhooks"]) {
       expect(settingsSectionsFor("admin")).toContain(section);
       for (const role of ["builder", "viewer", "billing_admin", null, undefined]) expect(settingsSectionsFor(role)).not.toContain(section);
     }

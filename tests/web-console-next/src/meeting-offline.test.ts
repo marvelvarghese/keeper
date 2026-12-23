@@ -23,7 +23,8 @@ import {
   deferRecording,
   hasPendingEnhance,
   isNetworkError,
-  isRecordingStopped,
+  emitRecordingRefused,
+  onRecordingRefused,
   maxPendingSeq,
   meetingRefusalMessage,
   overlayMeeting,
@@ -43,6 +44,7 @@ import {
   nextReady,
   outboxDbName,
   outboxLockName,
+  sendOp,
   type OutboxClock,
   type OutboxEntry,
   type OutboxMeetingsClient,
@@ -208,6 +210,10 @@ class FakeServer implements OutboxPagesClient, OutboxMeetingsClient {
       return { chunk: { seq }, meeting: m };
     });
   }
+  confirmRecording() {
+    return Promise.resolve({ rule: null });
+  }
+
   putDeviceTranscript(_o: string, id: string, seq: number, body: unknown, opts: OutboxRequestOptions) {
     return this.call({ what: "transcript.device", id, seq, key: opts.idempotencyKey, body }, () => {
       const m = { ...(this.meetings.get(id) ?? meetingOf(id, "pg_x")), state: "recording" as const };
@@ -236,6 +242,7 @@ function meetingsClient(server: FakeServer): OutboxMeetingsClient {
     create: (o, b, opts) => server.meetingsCreate(o, b, opts),
     uploadAudio: (...a) => server.uploadAudio(...a),
     putDeviceTranscript: (...a) => server.putDeviceTranscript(...a),
+    confirmRecording: () => server.confirmRecording(),
     stop: (...a) => server.stop(...a),
     enhance: (...a) => server.enhance(...a),
   } as OutboxMeetingsClient;
@@ -435,12 +442,28 @@ describe("a refused meeting op", () => {
     const e = (seq: number, op: OutboxOp): OutboxEntry => ({ seq, op, idempotencyKey: `k${seq}`, createdAt: 0, attempts: 0, lastError: null, context: { label: "Weekly" } });
     const chunk = (seq: number) => e(seq, { kind: "audio.upload", id: meetingId, pageId, seq, durationMs: 1, contentType: "audio/webm" });
     const error = httpError(409, "recording_stopped", { state: "ready" });
-    expect(isRecordingStopped(error)).toBe(true);
-    expect(isRecordingStopped(httpError(409, "conflict"))).toBe(false);
+    const heard: string[] = [];
+    const off = onRecordingRefused((r) => heard.push(`${r.meetingId === meetingId} ${r.refusal.by}`));
+    emitRecordingRefused(meetingId, { by: "participant" });
+    off();
+    emitRecordingRefused(meetingId, { by: "participant" });
+    expect(heard).toEqual(["true participant"]);
     expect(classifyEntryError(chunk(1), error, 1)).toMatchObject({ kind: "refused" });
     expect(meetingRefusalMessage(chunk(1), dependentsOf(chunk(1), [chunk(2), chunk(3)], 409), error)).toBe(
       "Someone in the meeting stopped the recording of 'Weekly'. What hadn't been sent wasn't kept",
     );
+  });
+
+  test("KW-3: a confirmation made offline goes ahead of the recording, and is a meeting's op", () => {
+    const meetingId = newClientMeetingId();
+    const op = { kind: "meeting.confirm" as const, id: meetingId, pageId: newClientPageId(), ruleId: "rul_1", version: "v" };
+    const entry: OutboxEntry = { seq: 1, op, idempotencyKey: "k", createdAt: 0, attempts: 0, lastError: null, context: {} };
+    const sent: unknown[][] = [];
+    const meetings = { confirmRecording: (...args: unknown[]) => (sent.push(args), Promise.resolve({ rule: null })) } as unknown as OutboxMeetingsClient;
+    void sendOp({ pages: {} as OutboxPagesClient, meetings }, "org_1", entry);
+    expect(sent).toEqual([["org_1", meetingId, { ruleId: "rul_1", version: "v" }, { idempotencyKey: "k" }]]);
+    // With its meeting refused, it goes too.
+    expect(dependentsOf({ ...entry, seq: 0, op: { kind: "meeting.create", id: meetingId, pageId: op.pageId } }, [entry], 409)).toEqual([entry]);
   });
 
   test("a chunk refused with 409 takes the later chunks, not Stop; a 422 only itself", () => {
