@@ -231,7 +231,7 @@ export interface PagesStub extends Fetcher {
   /** KY-1: when true, deleting files answers 503. */
   failDelete: boolean;
   /** KY-1: when true, a file is made and its answer lost. */
-  loseUpload: boolean;
+  loseUpload: boolean | "no answer";
   /** KY-1: runs while a file is on its way. */
   onUpload: (() => void) | null;
 }
@@ -304,6 +304,7 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       database.db
         .prepare(`INSERT INTO kp_files (id, org_id, page_id, r2_key, name, mime, size, kind, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'image', ?)`)
         .run(id, uuidOf(upload[1]!), uuidOf(upload[2]!), `files/${id}`, decodeURIComponent(headers["x-file-name"] ?? ""), mime, uploaded.byteLength, headers["x-actor-subject-id"] ?? "");
+      if (stub.loseUpload === "no answer") throw new Error("network");
       if (stub.loseUpload) return jsonResponse({ error: { code: "internal_error" } }, 503);
       return jsonResponse({ data: { file: { id: publicOf("file", id) } } }, 201);
     }
@@ -470,7 +471,7 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     failAppend: false,
     files: new Map<string, { mime: string; bytes: Uint8Array; size?: number; readers?: string[] }>(),
     failDelete: false,
-    loseUpload: false,
+    loseUpload: false as boolean | "no answer",
     onUpload: null as (() => void) | null,
   });
   return stub;

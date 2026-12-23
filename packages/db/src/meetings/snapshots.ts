@@ -182,7 +182,7 @@ export function createSnapshotsRepository(executor: SqlExecutor): SnapshotsRepos
       try {
         const result = await executor.execute<{ id: string; org_id: string }>(
           `SELECT m.id, m.org_id FROM kg_meetings m
-           WHERE m.state NOT IN ('ready', 'failed') AND ${TRANSCRIPT_DAYS} IS NOT NULL
+           WHERE m.ended_at IS NULL AND m.state IN ('idle', 'recording') AND ${TRANSCRIPT_DAYS} IS NOT NULL
              AND julianday((SELECT MAX(s.created_at) FROM kg_snapshots s WHERE s.org_id = m.org_id AND s.meeting_id = m.id AND s.deleted_at IS NULL)) + ${TRANSCRIPT_DAYS} <= julianday($1)
            LIMIT $2`,
           [at.toISOString(), limit],

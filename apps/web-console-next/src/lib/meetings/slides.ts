@@ -146,7 +146,7 @@ export type SlidesState =
   | { kind: "off" }
   | { kind: "on"; kept: number }
   /** Turned on, and nothing is kept: why. */
-  | { kind: "none"; why: "screen" | "unknown" | "not_shared" | "workspace" | "ended" | "full" | "turned_off" | "refused"; kept: number };
+  | { kind: "none"; why: "screen" | "unknown" | "unreadable" | "not_shared" | "workspace" | "ended" | "full" | "turned_off" | "refused"; kept: number };
 
 export function slidesLine(state: SlidesState): string | null {
   const kept = state.kind === "off" || state.kept === 0 ? "" : state.kept === 1 ? " 1 slide kept." : ` ${state.kept} slides kept.`;
@@ -157,6 +157,8 @@ export function slidesLine(state: SlidesState): string | null {
       return `No slides: a whole screen is shared, and may show anything. Share a tab or a window.${kept}`;
     case "unknown":
       return `No slides: this browser doesn't say what is shared.${kept}`;
+    case "unreadable":
+      return `No slides: this browser can't read the picture of what is shared.${kept}`;
     case "not_shared":
       return "No slides: nothing was shared.";
     case "workspace":

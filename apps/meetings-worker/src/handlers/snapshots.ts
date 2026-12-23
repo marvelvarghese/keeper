@@ -29,7 +29,7 @@ import type { Uuid } from "@saas/db/ids";
 import { createSnapshotsRepository, type Snapshot } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { filePublicId, pagePublicId, parseSnapshotPublicId, snapshotPublicId } from "../ids.js";
+import { filePublicId, pagePublicId, parseFilePublicId, parseSnapshotPublicId, snapshotPublicId } from "../ids.js";
 import { uploadFile } from "../pages-client.js";
 import { refusedByRule } from "../rules.js";
 import { deleteGoneSnapshots, EXPECTED_WITHIN_MS } from "../snapshots/files.js";
@@ -117,7 +117,12 @@ export async function handleAddSnapshot(ctx: RouteContext, meetingId: Uuid): Pro
     const kept = file.ok && file.value.id === filePublicId(snapshot.fileId) ? await snapshots.keep(snapshot, SNAPSHOTS_MAX_PER_MEETING, new Date()) : null;
     if (kept?.ok && kept.value) return successResponse({ snapshot: toPublicSnapshot(snapshot) } satisfies AddSnapshotResponse, requestId, 201);
     const at = new Date();
+    // No answer: the file may be made yet, so its row stays until its time is up.
+    if (!file.ok && file.status === null) return unavailable(requestId);
     await snapshots.drop(snapshot.id, at);
+    // An older pages-worker chose an id of its own: that file is to go too.
+    const other = file.ok ? parseFilePublicId(file.value.id) : null;
+    if (other && other !== snapshot.fileId) await snapshots.expect({ ...snapshot, id: crypto.randomUUID(), fileId: other }, at);
     await deleteGoneSnapshots(ctx.env, snapshots, requestId, at, { orgId, meetingId });
     if (!file.ok) return file.status === 404 ? notFoundResponse(requestId) : file.status === 409 ? errorResponse(PAGE_ERROR_CODES.PAGE_IN_TRASH, "The meeting's page is in the trash", 409, requestId) : unavailable(requestId);
     if (!kept?.ok) return unavailable(requestId);

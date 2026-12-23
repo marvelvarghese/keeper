@@ -86,7 +86,12 @@ export class SlideQueue {
         await this.send(slide);
         if (this.waiting[0] === slide) this.waiting.shift();
         this.kept += 1;
-        if (!this.closed) this.on.kept(this.kept);
+        if (this.closed) continue;
+        this.on.kept(this.kept);
+        if (this.kept >= SNAPSHOTS_MAX_PER_MEETING) {
+          this.dispose();
+          this.on.refused("full");
+        }
       } catch (err) {
         const why = slideRefusal(err);
         if (why === "retry" && !this.closed) this.again ??= setTimeout(() => {

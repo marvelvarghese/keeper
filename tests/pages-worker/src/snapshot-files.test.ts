@@ -70,6 +70,16 @@ describe("deleting files for meetings-worker", () => {
     expect((await remove([fileId])).status).toBe(200);
   });
 
+  it("takes the bytes of one that was cut off before it had a row", async () => {
+    const id = crypto.randomUUID();
+    const bytes = new Response(new Uint8Array(1)).body!;
+    await world.files.put(`files/${ORG_A}/${id}`, bytes, 1, "image/webp");
+    await remove([`file_${id.replace(/-/g, "")}`], { org: ORG_B_PUBLIC });
+    expect(world.files.objects.size).toBe(1);
+    await remove([`file_${id.replace(/-/g, "")}`]);
+    expect(world.files.objects.size).toBe(0);
+  });
+
   it("leaves the bytes while a copy of the page shows them, and takes them when it failed before", async () => {
     const { fileId } = await pictured();
     run("INSERT INTO kp_files (id, org_id, page_id, r2_key, name, mime, size, kind, created_by) SELECT ?, org_id, page_id, r2_key, name, mime, size, kind, created_by FROM kp_files WHERE id = ?", "99999999-9999-4999-8999-999999999999", uuid(fileId));

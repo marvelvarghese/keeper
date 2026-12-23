@@ -1605,8 +1605,11 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
                    AND NOT EXISTS (SELECT 1 FROM kp_files f WHERE f.org_id = $1 AND f.r2_key = own.r2_key AND f.deleted_at IS NULL)`,
             params,
           },
+          { text: `SELECT value AS id FROM json_each($2) WHERE NOT EXISTS (SELECT 1 FROM kp_files WHERE id = value) AND $1 <> ''`, params },
         ]);
-        return { ok: true, value: (results[1]?.rows ?? []).map((row) => String(row.r2_key)) };
+        // One without a row was cut off after its bytes were stored: they are where its id says.
+        const bare = (results[2]?.rows ?? []).map((row) => `files/${orgId}/${String(row.id)}`);
+        return { ok: true, value: [...(results[1]?.rows ?? []).map((row) => String(row.r2_key)), ...bare] };
       } catch {
         return internal("Failed to delete files");
       }

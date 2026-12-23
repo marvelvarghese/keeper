@@ -227,6 +227,16 @@ describe("nothing is left behind", () => {
     expect(world.database.count("kg_snapshots")).toBe(0);
   });
 
+  it("with no answer at all it waits: the file may be made yet", async () => {
+    const meeting = await make();
+    world.pages.loseUpload = "no answer";
+    expect((await add(meeting)).status).toBe(503);
+    expect((await sweep(world.env)).pictures).toBe(0);
+    expect(world.database.count("kg_snapshots")).toBe(1);
+    expect((await sweep(world.env, later(1))).pictures).toBe(1);
+    expect(fileIds()).toEqual([]);
+  });
+
   it("sent again, it is the same picture", async () => {
     const meeting = await make();
     const first = (await add(meeting)).body.data.snapshot as PublicSnapshot;

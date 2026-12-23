@@ -124,7 +124,7 @@ export function createSlideCapture(
   on: {
     slide: (slide: Slide) => void;
     /** Nothing more is taken: what is shared may not be looked at, or is not shared any more. */
-    over: (why: "screen" | "unknown" | "ended") => void;
+    over: (why: "screen" | "unknown" | "ended" | "unreadable") => void;
   },
 ): SlideCapture {
   let stopped = false;
@@ -192,7 +192,8 @@ export function createSlideCapture(
       try {
         frames = framesOf(track);
       } catch {
-        return ended();
+        stop();
+        return on.over("unreadable");
       }
       let next = startedAt;
       let looking = false;

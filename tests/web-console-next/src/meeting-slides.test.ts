@@ -164,6 +164,16 @@ describe("the way up", () => {
     expect(["retry", "retry", "retry"]).toEqual([slideRefusal(new TypeError("fetch")), slideRefusal({ status: 503 }), slideRefusal({ status: 401 })]);
   });
 
+  it("says when the meeting has all it keeps", async () => {
+    const { q, sent, heard } = queue([]);
+    for (let i = 0; i < 101; i += 1) {
+      q.add(picture(i));
+      await q.flush();
+    }
+    expect(sent).toHaveLength(100);
+    expect(heard.slice(-2)).toEqual([100, "full"]);
+  });
+
   it("holds no more than a meeting keeps", () => {
     const { q } = queue([], () => false);
     for (let i = 0; i < 130; i += 1) q.add(picture(i));
