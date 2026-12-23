@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KW1 — everyone knows | In review | KW-1 #200, KW-2 #201 |
-| KW2 — a workspace's rules | In review | KW-3 |
+| KW2 — a workspace's rules | In review | KW-3 #202, KW-4 |
 | KW3 — less to leak | | |
 
 ## What was verified on stage
@@ -61,3 +61,22 @@ Nothing yet: no part of this epic is merged.
   says so before it records when it could not check.
 - **KW-3: rules do not cover a transcript brought from elsewhere** (KV-7): that
   is not recorded here.
+- **KW-4: the choices are columns of `kg_workspace_prefs`**, not of KT-5's
+  `kp_workspace_settings`, and there is no internal route to pages-worker.
+  Everything they govern is in meetings-worker, which already keeps the
+  workspace's retention there, so a choice holds at once, not within a minute.
+- **KW-4: the longest life of a transcript is KV-6's workspace retention.**
+  There is no second setting for it. It is null, which keeps transcripts,
+  until an owner or admin chooses.
+- **KW-4: "AI off" is two switches.** *Write notes* stops Enhance, automatic
+  notes and the model's brief of the day (Home then shows the one put together
+  without a model). *Answer questions* stops Ask. keeper-chat (KH) must ask
+  `aiChat`, and `mayReadTranscript` for what it reads, when it lands.
+- **KW-4: `snapshots` is stored and can be set through the API, and is not in
+  Settings**: nothing takes a picture yet, and a switch for nothing would be
+  untrue. KY-1 reads it and shows it.
+- **KW-4: "who may share transcripts" is who reads them.** A transcript has no
+  sharing of its own: it goes with its page. `recorder` keeps it to who made or
+  recorded the meeting, in the panel, live, through Enhance, Ask and agents.
+- **KW-4: every change to these, to retention and to the notice is in the audit
+  log**, also those KV-6 and KW-1 made without an entry.

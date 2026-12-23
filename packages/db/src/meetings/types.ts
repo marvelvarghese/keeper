@@ -45,6 +45,8 @@ export interface Meeting {
   finalPassWaits: boolean;
   /** KW-2: someone in the meeting stopped its recording: it takes no more, whatever its state. */
   participantStopped: boolean;
+  /** KW-4: its transcript is for its maker and its recorder alone. */
+  transcriptPrivate: boolean;
   /**
    * The calendar event the meeting was made from (KG-15), parsed from
    * `kg_meetings.calendar_event`; null for other meetings. Its shape is the

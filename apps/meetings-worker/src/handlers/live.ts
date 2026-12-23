@@ -26,6 +26,7 @@ import {
   LIVE_SESSION_HOST,
 } from "../live/session.js";
 import { refusedByRule } from "../rules.js";
+import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
 import { accessibleMeeting, noteRecorder, refusesRecording } from "./audio.js";
 import { unavailable, type RouteContext } from "./meetings.js";
 
@@ -83,6 +84,8 @@ async function checkMeeting(
     const meeting = await accessibleMeeting(ctx, bindings, createMeetingsRepository(executor), meetingId, role === "writer" ? "write" : "read");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
+    // KW-4: a second writer is made a viewer, so neither may be someone the text is not for.
+    if (!mayReadTranscript(meeting, ctx.actor.subjectId)) return turnedOff(requestId, "transcriptSharing");
     if (role === "writer") {
       const refused = refusesRecording(requestId, meeting);
       if (refused) return refused;

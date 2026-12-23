@@ -65,6 +65,8 @@ export interface PublicMeeting {
   separatingSpeakers?: boolean;
   /** KW-2: someone in the meeting stopped the recording: it cannot be resumed. Absent from older servers. */
   stoppedByParticipant?: boolean;
+  /** KW-4: false: the workspace keeps transcripts to who made or recorded the meeting, and the caller is neither. Absent from older servers. */
+  transcriptShared?: boolean;
   /** The calendar event the meeting was made from (KG-15), else null. */
   calendarEvent: MeetingCalendarEvent | null;
   createdAt: string;
@@ -754,6 +756,10 @@ export interface PublicEventPrefs {
   templateId: string | null;
 }
 
+/** KW-4: who may read the transcripts of a workspace's meetings. */
+export const TRANSCRIPT_SHARING = ["page", "recorder"] as const;
+export type TranscriptSharing = (typeof TRANSCRIPT_SHARING)[number];
+
 /** `GET …/meeting-prefs[?events=<key>,<key>]` */
 export interface GetMeetingPrefsResponse {
   prefs: PublicMeetingPrefs;
@@ -766,6 +772,14 @@ export interface GetMeetingPrefsResponse {
     noticeText?: string | null;
     /** KW-3: it has rules on what may be recorded. Absent from older servers. */
     hasRecordingRules?: boolean;
+    /** KW-4: Enhance, notes that write themselves and the AI-written day; off refuses them with 403 `turned_off_by_workspace`. Absent from older servers. */
+    aiNotes?: boolean;
+    /** KW-4: questions across meetings; the same. */
+    aiChat?: boolean;
+    /** KW-4: pictures of a shared screen, for when there are any (keeper-capture). */
+    snapshots?: boolean;
+    /** KW-4: who reads a transcript: whoever can open the page, or only who made or recorded the meeting. */
+    transcriptSharing?: TranscriptSharing;
     canEdit: boolean;
   };
   /** Only events that were asked for and have a choice. */
@@ -779,6 +793,11 @@ export interface UpdateMeetingPrefsRequest extends Partial<PublicMeetingPrefs> {
   /** KW-1: the workspace's, on the same terms. */
   workspaceNoticeRequired?: boolean;
   workspaceNoticeText?: string | null;
+  /** KW-4: the same. */
+  workspaceAiNotes?: boolean;
+  workspaceAiChat?: boolean;
+  workspaceSnapshots?: boolean;
+  workspaceTranscriptSharing?: TranscriptSharing;
 }
 
 /** `PUT …/meeting-prefs/events/{eventKey}` (the key URL-encoded); both null clears it. */

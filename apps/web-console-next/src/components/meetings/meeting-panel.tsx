@@ -40,6 +40,7 @@ import { canEnhance, chunkSummary, enhanceOutcome, formatElapsed, formatStamp } 
 import { hasPendingEnhance, onMeetingOpApplied, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import { needsScreenRecordingExplainer, SCREEN_RECORDING_EXPLAINER } from "@/lib/meetings/native-capture";
 import { awaitsNotes, runProblem, WATCH_NOTES_EVERY_MS } from "@/lib/meetings/auto-notes";
+import { TRANSCRIPT_PRIVATE } from "@/lib/meetings/workspace-choices";
 import { deletesLine } from "@/lib/meetings/retention";
 import { findInTranscript, markText, nameSuggestions, stepMatch, transcriptText, type TranscriptMatch } from "@/lib/meetings/transcript-tools";
 import { DETECT, followLabel, languageOptions } from "@/lib/meetings/vocabulary";
@@ -108,6 +109,8 @@ export function MeetingBar({
   const callEnded = useCallEnded(rec.phase === "recording");
   const waiting = useMeetingWaiting(orgId, meeting.id);
   const templates = useMeetingTemplates(orgId);
+  // KW-4: AI notes are off here, or their transcript is not for this member.
+  const notesOff = useMeetingPrefs(orgId).data?.workspace?.aiNotes === false || meeting.transcriptShared === false;
   // KG-10: an Enhance the outbox ran: pull the document so the editor shows it.
   const enhanced = React.useRef(onEnhanced);
   enhanced.current = onEnhanced;
@@ -217,16 +220,18 @@ export function MeetingBar({
             {editable ? (
               <>
                 {waiting.created && canSetLanguage(rec.phase) ? <LanguagePicker orgId={orgId} meeting={meeting} /> : null}
-                {waiting.created ? <TemplatePicker orgId={orgId} meeting={meeting} value={templateId} /> : null}
-                <EnhanceButton
-                  orgId={orgId}
-                  meeting={meeting}
-                  waiting={waiting.pending}
-                  templateId={templateId}
-                  hasNotes={hasNotes}
-                  busyElsewhere={rec.phase === "recording" || rec.phase === "stopping"}
-                  onEnhanced={onEnhanced}
-                />
+                {waiting.created && !notesOff ? <TemplatePicker orgId={orgId} meeting={meeting} value={templateId} /> : null}
+                {notesOff ? null : (
+                  <EnhanceButton
+                    orgId={orgId}
+                    meeting={meeting}
+                    waiting={waiting.pending}
+                    templateId={templateId}
+                    hasNotes={hasNotes}
+                    busyElsewhere={rec.phase === "recording" || rec.phase === "stopping"}
+                    onEnhanced={onEnhanced}
+                  />
+                )}
               </>
             ) : null}
           </div>
@@ -813,9 +818,11 @@ export function TranscriptPanel({
   // elsewhere: nothing to watch; and one the server does not know yet has no
   // transcript to ask for.
   const waiting = useMeetingWaiting(orgId, meeting.id);
-  useLiveViewer(orgId, meeting.id, meeting.state, live, snap.recordingHere || waiting.pending);
+  // KW-4: the workspace may keep it to who made or recorded the meeting.
+  const shared = meeting.transcriptShared !== false;
+  useLiveViewer(orgId, meeting.id, meeting.state, live, snap.recordingHere || waiting.pending || !shared);
   const watching = meeting.state === "recording" && !snap.recordingHere && !waiting.pending;
-  const t = useTranscript(orgId, meeting.id, waiting.created, watching && snap.status !== "live" ? 5_000 : false);
+  const t = useTranscript(orgId, meeting.id, waiting.created && shared, watching && snap.status !== "live" ? 5_000 : false);
   // The meeting moved on (another tab stopped it, the transcript finished): ask again.
   const reload = React.useRef(t.reload);
   reload.current = t.reload;
@@ -903,7 +910,8 @@ export function TranscriptPanel({
   }, [segments.length, capturing]);
 
   let body: React.ReactNode;
-  if (t.loading && segments.length === 0) {
+  if (!shared && segments.length === 0) body = <p className="px-6 py-4 text-muted-foreground">{TRANSCRIPT_PRIVATE}</p>;
+  else if (t.loading && segments.length === 0) {
     body = (
       <div aria-busy className="space-y-3 p-4">
         <Skeleton className="h-3 w-[80%]" />

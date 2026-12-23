@@ -4,6 +4,7 @@
 
 import { executeBatch, type SqlExecutor } from "../d1/executor.js";
 import type { Uuid } from "../ids/index.js";
+import { TRANSCRIPT_PRIVATE } from "./transcripts.js";
 import type { MeetingsResult } from "./types.js";
 
 type Row = Record<string, unknown>;
@@ -14,12 +15,16 @@ export interface MeetingCandidate {
   title: string;
   /** When it happened: when recording started, else when it was made. */
   at: Date;
+  createdBy: string;
+  recordedBy: string | null;
+  /** KW-4: its transcript is for those two alone. */
+  transcriptPrivate: boolean;
 }
 
 /** Characters of a transcript the index keeps: D1's row limit is 2 MB. */
 const INDEX_MAX_CHARS = 450_000;
 
-const CANDIDATE = `m.id AS meeting_id, m.page_id, p.title, COALESCE(m.started_at, m.created_at) AS at`;
+const CANDIDATE = `m.id AS meeting_id, m.page_id, p.title, COALESCE(m.started_at, m.created_at) AS at, m.created_by, m.recorded_by, ${TRANSCRIPT_PRIVATE} AS transcript_private`;
 /** A live page of the organization: a meeting in the trash is never a candidate. */
 const LIVE_PAGE = `JOIN kp_pages p ON p.id = m.page_id AND p.org_id = $1 AND p.trashed_at IS NULL`;
 
@@ -29,6 +34,9 @@ function mapCandidate(row: Row): MeetingCandidate {
     pageId: String(row.page_id) as Uuid,
     title: String(row.title ?? ""),
     at: new Date(String(row.at)),
+    createdBy: String(row.created_by),
+    recordedBy: row.recorded_by ? String(row.recorded_by) : null,
+    transcriptPrivate: Number(row.transcript_private) === 1,
   };
 }
 

@@ -1,4 +1,4 @@
-import { isMeetingLanguage, RECORDING_NOTICE_MAX_LENGTH, TRANSCRIPT_DAYS_CHOICES } from "@saas/contracts/meetings";
+import { isMeetingLanguage, RECORDING_NOTICE_MAX_LENGTH, TRANSCRIPT_DAYS_CHOICES, TRANSCRIPT_SHARING, type TranscriptSharing } from "@saas/contracts/meetings";
 import type {
   GetMeetingPrefsResponse,
   PublicEventPrefs,
@@ -11,6 +11,7 @@ import { createRecordingRulesRepository } from "@saas/db/meetings";
 import type { Uuid } from "@saas/db/ids";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
+import { auditChoices, changed } from "../workspace-choices.js";
 import { unavailable, withRepository, type RouteContext } from "./meetings.js";
 import { readTemplateId, resolveTemplate, unknownTemplate } from "./templates.js";
 
@@ -106,8 +107,11 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
       fields[key] = [`Must be one of ${TRANSCRIPT_DAYS_CHOICES.join(", ")}, or null`];
     }
   }
-  for (const key of ["noticeOffer", "workspaceNoticeRequired"] as const) {
+  for (const key of ["noticeOffer", "workspaceNoticeRequired", "workspaceAiNotes", "workspaceAiChat", "workspaceSnapshots"] as const) {
     if (body[key] !== undefined && typeof body[key] !== "boolean") fields[key] = ["Must be true or false"];
+  }
+  if (body.workspaceTranscriptSharing !== undefined && !(TRANSCRIPT_SHARING as readonly unknown[]).includes(body.workspaceTranscriptSharing)) {
+    fields.workspaceTranscriptSharing = [`Must be one of ${TRANSCRIPT_SHARING.join(", ")}`];
   }
   const noticeText = readNoticeText(body.noticeText);
   const workspaceNoticeText = readNoticeText(body.workspaceNoticeText);
@@ -123,6 +127,10 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
   const forEveryone: Partial<WorkspaceMeetingPrefs> = {
     ...(body.workspaceTranscriptDays !== undefined ? { transcriptDays: body.workspaceTranscriptDays as number | null } : {}),
     ...(body.workspaceNoticeRequired !== undefined ? { noticeRequired: body.workspaceNoticeRequired as boolean } : {}),
+    ...(body.workspaceAiNotes !== undefined ? { aiNotes: body.workspaceAiNotes as boolean } : {}),
+    ...(body.workspaceAiChat !== undefined ? { aiChat: body.workspaceAiChat as boolean } : {}),
+    ...(body.workspaceSnapshots !== undefined ? { snapshots: body.workspaceSnapshots as boolean } : {}),
+    ...(body.workspaceTranscriptSharing !== undefined ? { transcriptSharing: body.workspaceTranscriptSharing as TranscriptSharing } : {}),
     ...(typeof workspaceNoticeText === "object" ? { noticeText: workspaceNoticeText.text } : {}),
   };
   if (Object.keys(forEveryone).length > 0 && !(await isAllowed(bindings, actor, orgId, ["meeting.template.manage"], requestId))) {
@@ -135,8 +143,13 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
       if (!checked.ok) return checked.response;
       defaultTemplateId = checked.id;
     }
-    const set = await repo.putWorkspacePrefs(orgId, forEveryone, new Date());
-    if (!set.ok) return unavailable(requestId);
+    if (Object.keys(forEveryone).length > 0) {
+      const before = await repo.getWorkspacePrefs(orgId);
+      if (!before.ok) return unavailable(requestId);
+      const changes = changed(before.value, forEveryone);
+      const set = await repo.putWorkspacePrefs(orgId, changes, new Date(), Object.keys(changes).length > 0 ? auditChoices(ctx, before.value, changes) : []);
+      if (!set.ok) return unavailable(requestId);
+    }
     const saved = await repo.putMemberPrefs(
       orgId,
       actor.subjectId,

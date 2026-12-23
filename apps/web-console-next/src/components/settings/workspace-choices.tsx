@@ -1,0 +1,87 @@
+"use client";
+
+import * as React from "react";
+import type { TranscriptSharing } from "@saas/contracts/meetings";
+import { useFrame } from "@/components/app/frame-context";
+import { useMeetingPrefs, useUpdateMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SHARING_OPTIONS } from "@/lib/meetings/workspace-choices";
+import { Field } from "./field";
+import { WorkspaceNoticeSettings } from "./recording-notice";
+import { RetentionField } from "./retention-field";
+import { Toggle } from "./toggle";
+
+/** KW-4: what AI may do and what is kept, for everyone's meetings. Each says what it does not reach (KW-B). */
+export function WorkspaceChoices() {
+  const { workspace } = useFrame();
+  const prefs = useMeetingPrefs(workspace.id);
+  const update = useUpdateMeetingPrefs(workspace.id);
+  const chosen = prefs.data?.workspace;
+
+  if (prefs.isLoading) return <Skeleton className="h-40 w-full" aria-busy />;
+  if (!chosen)
+    return (
+      <div>
+        <p className="text-muted-foreground">Couldn&apos;t load what the workspace chose.</p>
+        <Button variant="secondary" className="mt-3" onClick={() => void prefs.refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  const busy = update.isPending;
+
+  return (
+    <>
+      <div>
+        <h3 className="text-sm font-medium">What AI may do</h3>
+        <div className="mt-1">
+          <Toggle
+            label="Write notes"
+            hint="Enhance, notes that write themselves after a meeting, and the written day on Home. Off stops them for everyone at once. Notes already written stay, and recordings are still transcribed."
+            checked={chosen.aiNotes !== false}
+            disabled={busy}
+            onChange={(workspaceAiNotes) => update.mutate({ workspaceAiNotes })}
+          />
+          <Toggle
+            label="Answer questions about meetings"
+            hint="Off stops new answers. It doesn't reach AI tools people connect themselves: those are under Agents."
+            checked={chosen.aiChat !== false}
+            disabled={busy}
+            onChange={(workspaceAiChat) => update.mutate({ workspaceAiChat })}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-6">
+        <h3 className="text-sm font-medium">What is kept, and for whom</h3>
+        <Field label="Who reads a transcript">
+          <Select value={chosen.transcriptSharing ?? "page"} disabled={busy} onValueChange={(v) => update.mutate({ workspaceTranscriptSharing: v as TranscriptSharing })}>
+            <SelectTrigger className="w-full max-w-[420px]" aria-label="Who reads a transcript">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SHARING_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Notes on the page are read by everyone who can open it, also those written from the transcript. Text someone has copied is out of reach.
+          </p>
+        </Field>
+        <RetentionField
+          label="Delete transcripts"
+          help="Of every meeting in the workspace. When a member chose a shorter time for theirs, that one applies. The notes and the page stay, and so does what was copied or exported."
+          days={chosen.transcriptDays}
+          everyone
+          onChange={(workspaceTranscriptDays) => update.mutate({ workspaceTranscriptDays })}
+        />
+        <WorkspaceNoticeSettings orgId={workspace.id} workspace={chosen} />
+      </div>
+    </>
+  );
+}

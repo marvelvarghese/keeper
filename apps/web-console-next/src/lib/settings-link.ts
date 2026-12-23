@@ -17,7 +17,7 @@ export const SETTINGS_LABELS: Record<SettingsSection, string> = {
   groups: "Groups",
   teamspaces: "Teamspaces",
   security: "Security",
-  recording: "Recording",
+  recording: "Recording and AI",
   audit: "Audit log",
   agents: "Agents",
   integrations: "Integrations",

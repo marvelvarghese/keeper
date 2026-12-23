@@ -28,6 +28,7 @@ import { meetingPublicId, pagePublicId } from "../ids.js";
 import { NotesModelError, resolveNotesModel } from "../llm/model.js";
 import { readablePageContents, readablePageIds } from "../pages-client.js";
 import { readTranscript } from "./enhance.js";
+import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 const BODY_MAX_BYTES = 8 * 1024;
@@ -71,7 +72,7 @@ async function openMeetings(
         const blocks = contents.blocks.get(pagePublicId(candidate.pageId));
         if (!blocks) return null;
         // Only now, with the page open to the member, is its transcript read.
-        const transcript = await readTranscript(repo, ctx.orgId, candidate.meetingId);
+        const transcript = mayReadTranscript(candidate, ctx.actor.subjectId) ? await readTranscript(repo, ctx.orgId, candidate.meetingId) : [];
         if (!transcript) {
           failed = true;
           return null;
@@ -127,6 +128,10 @@ export async function handleAskMeetings(ctx: RouteContext): Promise<Response> {
   }
 
   return withRepository(bindings.db, requestId, async (repo) => {
+    // KW-4.
+    const chosen = await repo.getWorkspacePrefs(orgId);
+    if (!chosen.ok) return unavailable(requestId);
+    if (!chosen.value.aiChat) return turnedOff(requestId, "aiChat");
     const terms = questionTerms(question);
     const executor = createSqlExecutor(bindings.db);
     let candidates: MeetingCandidate[];
@@ -147,7 +152,8 @@ export async function handleAskMeetings(ctx: RouteContext): Promise<Response> {
       candidates = fuse(
         [
           { items: theirs(written.value), weight: 1 },
-          { items: theirs(spoken.value), weight: 1 },
+          // KW-4: found by what was said, only for whom that may be read by.
+          { items: theirs(spoken.value).filter((c) => mayReadTranscript(c, actor.subjectId)), weight: 1 },
           { items: theirs(latest.value).slice(0, LATEST), weight: 0.5 },
         ],
         (c) => c.meetingId,

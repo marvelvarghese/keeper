@@ -212,7 +212,9 @@ async function currentBrief(
   // template writes it, so a member (or a script) changing the events in a
   // loop cannot run the model without end.
   const written = await repo.countDayBriefWrites(orgId, actor.subjectId, inputs.day);
-  const model = written.ok && written.value < MODEL_WRITES_PER_DAY ? resolveNotesModel(ctx.env) : null;
+  // KW-4: with AI off the template writes it too, as when nothing could be read.
+  const chosen = await repo.getWorkspacePrefs(orgId);
+  const model = chosen.ok && chosen.value.aiNotes && written.ok && written.value < MODEL_WRITES_PER_DAY ? resolveNotesModel(ctx.env) : null;
   if (model) {
     try {
       const output = await model.write({ system: briefSystemPrompt(), template: "", user: briefUserMessage(inputs, now, tz) });

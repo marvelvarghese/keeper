@@ -47,6 +47,7 @@ import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
 import { canEditPage, canReadPage } from "../pages-client.js";
 import { toPublicMeeting } from "../present.js";
 import { refusedByRule } from "../rules.js";
+import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
 import { resolveTranscriber } from "../stt/transcriber.js";
 import { transcribePending, transcribeUploadedChunk, type TranscriptionDeps } from "../transcription.js";
 import { unavailable, withRepository, type RouteContext } from "./meetings.js";
@@ -408,6 +409,7 @@ export async function handleGetTranscript(ctx: RouteContext, meetingId: Uuid): P
     const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "read");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
+    if (!mayReadTranscript(meeting, actor.subjectId)) return turnedOff(requestId, "transcriptSharing");
 
     const [page, names] = await Promise.all([
       repo.listTranscript(orgId, meetingId, { limit, afterSeq }),

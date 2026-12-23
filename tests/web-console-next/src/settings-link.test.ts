@@ -16,7 +16,7 @@ describe("the sections of Settings", () => {
       "Groups",
       "Teamspaces",
       "Security",
-      "Recording",
+      "Recording and AI",
       "Audit log",
       "Agents",
       "Integrations",

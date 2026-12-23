@@ -358,3 +358,12 @@ allows is kept a minute per isolate; one that refuses is not kept. A failed
 read refuses with 503, which the app retries.
 
 A new way for speech to reach this worker must call `refusedByRule` as well.
+
+## What a workspace chose (KW-4)
+
+`kg_workspace_prefs` holds a workspace's choices; no row means the defaults.
+Whatever sends text to a model asks `aiNotes` or `aiChat` first and answers
+403 `turned_off_by_workspace` (`turnedOff` in `src/workspace-choices.ts`; the
+day falls back to its template instead). Whatever shows or uses a transcript
+asks `mayReadTranscript`: with `transcript_sharing = 'recorder'` it is for who
+made or recorded the meeting. A new route that does either must ask too.
