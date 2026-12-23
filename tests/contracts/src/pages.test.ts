@@ -7,7 +7,7 @@ import {
   PAGE_ERROR_CODES,
   PAGE_JSON_BODY_MAX_BYTES,
   PAGE_KINDS,
-  PAGE_VERSION_AUTOSAVE_INTERVAL_MS,
+  PAGE_VERSION_PAUSE_MS,
   PAGE_VERSION_REASONS,
   PAGE_VERSION_RETENTION,
   isClientPageId,
@@ -57,9 +57,9 @@ describe("contracts: pages constants", () => {
     expect(PAGE_DOC_FRAGMENT).toBe("document");
   });
 
-  it("caps a document at 1 MB and snapshots a person's edits every ten minutes", () => {
+  it("caps a document at 1 MB and starts a new checkpoint after thirty seconds without a save", () => {
     expect(PAGE_DOC_MAX_BYTES).toBe(1024 * 1024);
-    expect(PAGE_VERSION_AUTOSAVE_INTERVAL_MS).toBe(600_000);
+    expect(PAGE_VERSION_PAUSE_MS).toBe(30_000);
   });
 
   it("lists the kinds and version reasons the migration's CHECK constraints allow", () => {
@@ -83,6 +83,8 @@ describe("contracts: pages constants", () => {
       SCHEMA_TOO_NEW: "schema_too_new",
       VERSION_NOT_FOUND: "version_not_found",
       COMMENT_NOT_FOUND: "comment_not_found",
+      NOT_EMBEDDABLE: "not_embeddable",
+      TURNED_OFF: "turned_off_by_workspace",
     });
     const baseline = Object.values(ERROR_CODES) as string[];
     for (const code of Object.values(PAGE_ERROR_CODES)) expect(baseline).not.toContain(code);
