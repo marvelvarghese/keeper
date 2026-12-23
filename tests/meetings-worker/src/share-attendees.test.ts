@@ -54,6 +54,8 @@ describe("a guest", () => {
     const other = await finished();
     await share(m, { transcript: true });
     expect((await transcript(other)).status).toBe(404);
+    // A live session no guest gets to.
+    world.env.MEETING_SESSION = { idFromName: () => { throw new Error("a guest reached the live session"); } } as unknown as DurableObjectNamespace;
     for (const [method, path] of [["GET", ""], ["PATCH", ""], ["DELETE", "/transcript"], ["GET", "/enhance-runs"], ["POST", "/enhance"], ["GET", "/live?role=viewer"], ["POST", "/stop"], ["GET", "/action-items"], ["PUT", "/speakers/them"], ["POST", "/share"]] as const) {
       expect([path, (await world.call(method, `/meetings/${m.id}${path}`, { actor: GUEST, ...(path.startsWith("/live") ? { headers: { upgrade: "websocket" } } : {}), ...(method === "GET" || method === "DELETE" ? {} : { body: path === "" ? { templateId: null } : path === "/speakers/them" ? { name: "x" } : {} }) })).status]).toEqual([path, 404]);
     }
