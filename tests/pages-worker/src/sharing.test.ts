@@ -72,6 +72,22 @@ describe("grants and the access list", () => {
     expect((await world.call("GET", `/pages/${page}/access`, { actor: VIEWER })).body.data.level).toBe("comment");
   });
 
+  test("with onlyRaise nobody is given less than they have, and nothing is said of it (KX-4)", async () => {
+    const page = await createPage("Plans");
+    const raise = (principal: unknown, role: string) => world.call("PUT", `/pages/${page}/grants`, { actor: OWNER, body: { principal, role, onlyRaise: true } });
+    const said = () => (world.database.db.prepare("SELECT COUNT(*) AS n FROM events_event_log WHERE type = 'page.shared'").get() as { n: number }).n;
+    await share(page, { email: GUEST_EMAIL }, "edit");
+    await new Promise((done) => setTimeout(done, 5));
+    const before = said();
+    const kept = await raise({ email: GUEST_EMAIL }, "view");
+    expect([kept.status, kept.body.data.grant.role]).toEqual([200, "edit"]);
+    expect(said()).toBe(before);
+    expect((await raise({ email: GUEST_EMAIL }, "full")).body.data.grant.role).toBe("full");
+    expect((await raise({ userId: VIEWER.subjectId }, "view")).body.data.grant.role).toBe("view");
+    expect(said()).toBe(before + 2);
+    expect((await world.call("PUT", `/pages/${page}/grants`, { actor: OWNER, body: { principal: { email: GUEST_EMAIL }, role: "view", onlyRaise: "yes" } })).status).toBe(422);
+  });
+
   test("only full access may share; a member id must be a member; bad input is 422", async () => {
     const page = await createPage("Plans");
     expect((await share(page, { userId: VIEWER.subjectId }, "view", BUILDER)).status).toBe(404);

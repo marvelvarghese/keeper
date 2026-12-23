@@ -216,6 +216,8 @@ export interface PagesStub extends Fetcher {
   unreadable: Set<string>;
   /** Pages the caller may open and not change. */
   viewOnly: Set<string>;
+  /** Pages the caller has full access to. */
+  sharable: Set<string>;
   /** When true, the access question answers 503. */
   failAccess: boolean;
   /** When set, the next create answers with this instead of making a page. */
@@ -363,7 +365,7 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       const row = database.db.prepare(`SELECT id FROM kp_pages WHERE org_id = ? AND id = ?`).get(uuidOf(asked[1]!), uuidOf(asked[2]!));
       if (!row || stub.unreadable.has(asked[2]!)) return jsonResponse({ error: { code: "not_found" } }, 404);
       if (stub.failAccess) return jsonResponse({ error: { code: "internal_error" } }, 503);
-      return jsonResponse({ data: { read: true, level: stub.viewOnly.has(asked[2]!) ? "view" : "edit" } });
+      return jsonResponse({ data: { read: true, level: stub.viewOnly.has(asked[2]!) ? "view" : stub.sharable.has(asked[2]!) ? "full" : "edit", canShare: stub.sharable.has(asked[2]!) } });
     }
 
     const match = url.pathname.match(PAGE_PATH_RE);
@@ -464,6 +466,7 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     calls: [] as PagesCall[],
     unreadable: new Set<string>(),
     viewOnly: new Set<string>(),
+    sharable: new Set<string>(),
     failAccess: false,
     refuseCreate: null as Response | null,
     failCreate: false,

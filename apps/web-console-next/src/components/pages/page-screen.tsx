@@ -500,7 +500,7 @@ function LoadedPage({
               <MeetingBar
                 orgId={workspace.id}
                 meeting={meeting}
-                editable={editable}
+                editable={editable && !guest}
                 hasNotes={hasNotes}
                 transcriptOpen={transcriptOpen}
                 onToggleTranscript={() => setTranscriptOpen((o) => !o)}
@@ -540,7 +540,7 @@ function LoadedPage({
             meeting={meeting}
             live={liveStore}
             jump={jump}
-            editable={editable}
+            editable={editable && !guest}
             onClose={() => setTranscriptOpen(false)}
           />
         ) : null}

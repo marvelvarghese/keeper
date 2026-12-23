@@ -12,13 +12,14 @@ import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createMeetingsRepository, type Meeting, type MeetingRef, type MeetingsRepository, type MeetingsResult } from "@saas/db/meetings";
 import { agentListLimit } from "../agent.js";
-import { eventBy, isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
+import { eventBy, isAllowed, mayBeGuest, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseMeetingPublicId, pagePublicId, parsePagePublicId, teamspacePublicId } from "../ids.js";
 import { canEditPage, canReadPage, createPage, filterReadable, readablePageIds, trashPage } from "../pages-client.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
 import { toPublicMeeting } from "../present.js";
+import { openToGuests } from "../workspace-choices.js";
 import { parseMeetingCalendarEvent } from "../calendar-event.js";
 
 /** What the router hands every handler. */
@@ -353,8 +354,18 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
   // The gate of the list: a member who may read meetings and pages. Which
   // meetings they see is decided page by page below (`visible`), by
   // pages-worker: a page may be restricted, or in a teamspace they are not in.
-  if (!(await isAllowed(bindings, actor, orgId, ["meeting.read", "page.read"], requestId))) {
-    return notFoundResponse(requestId);
+  // KX-4: someone with no role here may ask for the meeting of one page alone,
+  // and is told of it when its transcript is open to guests and the page to them.
+  const role = await isAllowed(bindings, actor, orgId, ["meeting.read", "page.read"], requestId);
+  if (!role) {
+    const only = parsePagePublicId(new URL(ctx.request.url).searchParams.get("pageId") ?? "");
+    if (!only || !mayBeGuest(actor)) return notFoundResponse(requestId);
+    return withRepository(bindings.db, requestId, async (repo) => {
+      const found = await repo.getMeetingByPageId(orgId, only);
+      if (!found.ok) return found.error.kind === "not_found" ? notFoundResponse(requestId) : unavailable(requestId);
+      if (!openToGuests(found.value) || !(await canReadPage(bindings.pages, ctx.orgPublicId, pagePublicId(only), actor, requestId))) return notFoundResponse(requestId);
+      return successResponse({ meetings: [toPublicMeeting(found.value, actor.subjectId)], nextCursor: null } satisfies ListMeetingsResponse, requestId);
+    });
   }
 
   // Those whose page the caller can open: for an agent, what its member can
