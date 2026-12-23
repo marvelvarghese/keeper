@@ -22,7 +22,8 @@ export interface Leaving {
   ownerless: string[];
 }
 
-export type LeaveOutcome = { kind: "left"; was: Leaving } | { kind: "last_owner" } | { kind: "not_a_member" };
+/** `since` marks the removal: it stays the same until they are let in again. */
+export type LeaveOutcome = { kind: "left"; was: Leaving; since: string } | { kind: "last_owner" } | { kind: "not_a_member"; since: string };
 
 export interface LeaveInput {
   orgId: Uuid;
@@ -32,6 +33,8 @@ export interface LeaveInput {
   keepManagedGroups?: boolean;
   /** Revokes the invitations waiting for this email. */
   email?: string | null;
+  /** The `since` this answered before. While it still holds, an invitation is from after it: somebody's own decision, which stays. */
+  done?: string | null;
   /** The id of a row for somebody who has none. It says they are out, so only an invitation or the directory lets them in. */
   barAs?: string;
   /** The entries of the removal. The first ones are written with it whatever happens; put its own first. */
@@ -39,6 +42,8 @@ export interface LeaveInput {
   recordInvitation?: (invitation: { id: string; role: string }) => RecordGroupChange;
 }
 
+/** How often somebody may be let in while they are being taken out, before this says it could not. */
+const TRIES = 3;
 /** Entries written in the batch. A person with more groups and teamspaces than this has the rest written after it. */
 const ENTRIES_MAX = 200;
 
@@ -60,13 +65,22 @@ type Row = Record<string, unknown>;
  * somebody who is out already it only clears what an earlier removal left.
  */
 export async function leaveOrganization(executor: SqlExecutor, input: LeaveInput): Promise<MembershipResult<LeaveOutcome>> {
+  for (let attempt = 1; attempt <= TRIES; attempt++) {
+    const left = await leaveOnce(executor, input);
+    if (left !== "let_in") return left;
+  }
+  return { ok: false, error: { kind: "internal", message: "Failed to remove the member" } };
+}
+
+/** `let_in`: they were out when this read, and are in now. */
+async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<MembershipResult<LeaveOutcome> | "let_in"> {
   const { orgId, subjectId, keepManagedGroups = false } = input;
   const at = input.at.toISOString();
   const email = input.email?.trim().toLowerCase() ?? "";
   const who = [orgId, subjectId];
   try {
     const read = await executeBatch(executor, [
-      { text: `SELECT id, subject_type, status, created_at FROM membership_organization_members WHERE org_id = $1 AND subject_id = $2`, params: who },
+      { text: `SELECT id, subject_type, status, created_at, updated_at FROM membership_organization_members WHERE org_id = $1 AND subject_id = $2`, params: who },
       {
         text: `SELECT r.role, r.scope_kind, r.scope_ref,
                       (r.scope_kind = 'project' AND r.subject_type = 'user' AND r.role = 'project_admin' AND NOT EXISTS (
@@ -91,6 +105,7 @@ export async function leaveOrganization(executor: SqlExecutor, input: LeaveInput
 
     const row = members[0];
     const active = row?.status === "active";
+    const again = !active && row !== undefined && row.updated_at === input.done;
     const was: Leaving = {
       memberId: String(row?.id ?? ""),
       subjectType: String(row?.subject_type ?? "user"),
@@ -105,7 +120,7 @@ export async function leaveOrganization(executor: SqlExecutor, input: LeaveInput
     const holds = active ? mayLeave : gone;
     const entries = active ? input.record(was) : [];
     const { recordInvitation } = input;
-    const invitations: SqlStatement[] = waiting.flatMap((r) => {
+    const invitations: SqlStatement[] = (again ? [] : waiting).flatMap((r) => {
       const id = String(r.id);
       const waits = (n: number) => `EXISTS (SELECT 1 FROM membership_organization_invitations WHERE id = $${n} AND ${PENDING}) AND ${holds(n + 1)}`;
       return [
@@ -135,17 +150,17 @@ export async function leaveOrganization(executor: SqlExecutor, input: LeaveInput
         }`,
         params: who,
       },
+      { text: `SELECT status, updated_at FROM membership_organization_members WHERE org_id = $1 AND subject_id = $2`, params: who },
     ]);
-    if (!active) return { ok: true, value: { kind: "not_a_member" } };
-    if ((results.at(-3)?.rows.length ?? 0) === 0) {
-      const { rows } = await executor.execute<Row>(`SELECT status FROM membership_organization_members WHERE org_id = $1 AND subject_id = $2`, who);
-      return { ok: true, value: { kind: rows[0]?.status === "active" ? "last_owner" : "not_a_member" } };
-    }
+    const now = results.at(-1)?.rows[0] as Row | undefined;
+    const since = String(now?.updated_at ?? at);
+    if (now?.status === "active") return active ? { ok: true, value: { kind: "last_owner" } } : "let_in";
+    if (!active || (results.at(-4)?.rows.length ?? 0) === 0) return { ok: true, value: { kind: "not_a_member", since } };
     for (let i = ENTRIES_MAX; i < entries.length; i += 25) {
       // They are out: an entry that fails here must not make it look as if they were not.
       await executeBatch(executor, entries.slice(i, i + 25).flatMap((record) => record((n) => ({ where: `$${n} = 1`, params: [1] })))).catch(() => undefined);
     }
-    return { ok: true, value: { kind: "left", was } };
+    return { ok: true, value: { kind: "left", was, since } };
   } catch (err) {
     console.error("[membership] Failed to remove a member", { name: typeof (err as { name?: unknown })?.name === "string" ? (err as Error).name : undefined });
     return { ok: false, error: { kind: "internal", message: "Failed to remove the member" } };

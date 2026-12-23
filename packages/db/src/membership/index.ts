@@ -38,6 +38,7 @@ export {
   type Group,
   type GroupChange,
   type GroupMember,
+  type ManagedGroupFilter,
   type GroupsRepository,
   type ProjectGroup,
   type RecordGroupChange,

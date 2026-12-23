@@ -281,3 +281,115 @@ it("nobody else's workspace is touched", async () => {
   expect(world.rows(`SELECT status FROM membership_organization_members WHERE id = 'm9'`)).toEqual([{ status: "active" }]);
   expect(world.rows(`SELECT revoked_at FROM membership_role_assignments WHERE id = 'r9'`)).toEqual([{ revoked_at: null }]);
 });
+
+// The second review, of the fixes to the first.
+describe("the second review", () => {
+  const removeInKeeper = async (who: string) => {
+    const member = String(world.rows(`SELECT id FROM membership_organization_members WHERE org_id = ? AND subject_id = ?`, ORG, who)[0]!.id);
+    const gone = await world.call("DELETE", `/v1/organizations/${orgPublic(ORG)}/members/mem_${member.replace(/-/g, "")}`, world.owner);
+    if (gone.status !== 200) throw new Error(JSON.stringify(gone.body));
+  };
+  const letIn = (who: string) => {
+    world.rows(`INSERT INTO membership_organization_members (id, org_id, subject_id, subject_type) VALUES (?, ?, ?, 'user') ON CONFLICT (org_id, subject_id) DO UPDATE SET status = 'active'`, crypto.randomUUID(), ORG, who);
+    world.rows(`INSERT INTO membership_role_assignments (id, org_id, subject_id, subject_type, role, scope_kind) VALUES (?, ?, ?, 'user', 'viewer', 'organization')`, crypto.randomUUID(), ORG, who);
+  };
+
+  it("reads the people of a page of groups in one query, by the group", async () => {
+    const rae = await add("rae@acme.com");
+    for (const displayName of ["A", "B", "C"]) await world.scim("POST", "/Groups", { displayName, externalId: `x-${displayName}`, members: [{ value: rae }] });
+    const seen: string[] = [];
+    world.breakSql = { test: (sql: string) => (/FROM membership_group_members gm/.test(sql) && seen.push(sql), false) } as unknown as RegExp;
+    const all = await world.scim("GET", "/Groups");
+    expect(all.body.Resources.map((g: { displayName: string; members: Array<{ value: string }> }) => [g.displayName, g.members.map((m) => m.value)])).toEqual([["A", [rae]], ["B", [rae]], ["C", [rae]]]);
+    expect(seen).toHaveLength(1);
+    await world.scim("GET", `/Groups/${all.body.Resources[0].id}`);
+    world.breakSql = null;
+    const people = seen.filter((sql) => /SELECT gm\.(group_id, gm\.)?user_id/.test(sql));
+    expect(people).toHaveLength(2);
+    for (const sql of people) expect(JSON.stringify(world.rows(`EXPLAIN QUERY PLAN ${sql}`))).not.toContain("membership_group_members_user_idx");
+    const find = async (filter: string, more = "") => (await world.scim("GET", `/Groups?filter=${encodeURIComponent(filter)}${more}`)).body;
+    expect((await find('displayName eq "b"')).Resources.map((g: { displayName: string }) => g.displayName)).toEqual(["B"]);
+    expect((await find('externalId eq "x-C"')).Resources.map((g: { displayName: string }) => g.displayName)).toEqual(["C"]);
+    expect((await find('displayName eq "b"', "&count=0"))).toMatchObject({ totalResults: 1, itemsPerPage: 0 });
+    expect((await world.scim("GET", "/Groups?startIndex=2&count=1")).body).toMatchObject({ totalResults: 3, itemsPerPage: 1, Resources: [{ displayName: "B" }] });
+  });
+
+  it("takes out somebody who joins while they are being turned off", async () => {
+    const id = `usr_${"2".repeat(32)}`;
+    world.rows(`INSERT INTO identity_users (id, email, email_lower, created_at, updated_at) VALUES ('22222222-2222-2222-2222-222222222222', 'rae@acme.com', 'rae@acme.com', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`);
+    const joins = { sql: /DELETE FROM membership_group_members/, run: () => letIn(id) };
+    world.meanwhile = joins;
+    const made = await world.scim("POST", "/Users", person("rae@acme.com", { active: false }));
+    expect([made.status, made.body.active, standing(id), roles(id)]).toEqual([201, false, "removed", []]);
+    world.meanwhile = joins;
+    expect((await patch(`/Users/${id}`, OFF)).body.active).toBe(false);
+    expect([standing(id), roles(id)]).toEqual(["removed", []]);
+  });
+
+  it("makes a group with its people or not at all", async () => {
+    const rae = await add("rae@acme.com");
+    const design = { displayName: "Design", members: [{ value: rae }] };
+    world.breakSql = /INSERT INTO membership_group_members/;
+    expect((await world.scim("POST", "/Groups", design)).status).toBe(503);
+    world.breakSql = null;
+    const made = await world.scim("POST", "/Groups", design);
+    expect([made.status, made.body.members.length]).toEqual([201, 1]);
+    expect(audit().filter((type) => String(type).startsWith("group."))).toEqual(["group.created", "group.member.added"]);
+    const many = Array.from({ length: 2001 }, (_, i) => `usr_f${String(i).padStart(31, "0")}`);
+    world.rows(`INSERT INTO membership_organization_members (id, org_id, subject_id, subject_type) SELECT 'many-' || value, ?, value, 'user' FROM json_each(?)`, ORG, JSON.stringify(many));
+    const big = (n: number) => world.scim("POST", "/Groups", { displayName: "Everyone", members: many.slice(0, n).map((value) => ({ value })) });
+    expect((await big(2001)).status).toBe(400);
+    const fits = await big(2000);
+    expect([fits.status, fits.body.members.length]).toEqual([201, 2000]);
+  });
+
+  it("does not take back an admin's invitation at every sync, whoever's the domain is", async () => {
+    const rae = await add("rae@acme.com");
+    const session = await world.signIn("rae@acme.com");
+    world.rows(`DELETE FROM identity_org_domains`);
+    await patch(`/Users/${rae}`, OFF);
+    invite("rae@acme.com", "builder");
+    await patch(`/Users/${rae}`, OFF);
+    expect(invitations("rae@acme.com")).toEqual(["pending"]);
+    expect(await sessionOf(session)).toBe(200);
+    // The domain is the workspace's again, and so is their account.
+    await world.verified("acme.com");
+    await patch(`/Users/${rae}`, OFF);
+    expect([invitations("rae@acme.com"), await sessionOf(session)]).toEqual([["pending"], 401]);
+  });
+
+  it("signs out somebody who came back and was removed in Keeper before the directory turned them off again", async () => {
+    await letTheDomainJoin();
+    const rae = await add("rae@acme.com");
+    await patch(`/Users/${rae}`, OFF);
+    invite("rae@acme.com", "builder");
+    const session = await world.signIn("rae@acme.com");
+    expect((await join(session)).status).toBe(200);
+    await removeInKeeper(rae);
+    invite("rae@acme.com", "builder");
+    expect((await patch(`/Users/${rae}`, OFF)).status).toBe(200);
+    expect(await sessionOf(session)).toBe(401);
+    expect(invitations("rae@acme.com")).toEqual(["accepted", "revoked"]);
+  });
+
+  it.each<[string, object[]]>([
+    ["a list of one", [{ op: "replace", path: "active", value: [{ value: "False" }] }]],
+    ["a number", [{ op: "replace", path: "active", value: 0 }]],
+    ["under the schema's name", [{ op: "replace", value: { "urn:ietf:params:scim:schemas:core:2.0:User": { active: false } } }]],
+    ["with the schema as the path", [{ op: "replace", path: "urn:ietf:params:scim:schemas:core:2.0:User", value: { active: false } }]],
+    ["before an operation that is none", [OFF, { op: "move", path: "title", value: "x" }]],
+    ["after a removal without a path", [{ op: "remove" }, OFF]],
+    ["before one that says nothing", [OFF, { op: "replace", path: "active", value: "maybe" }]],
+  ])("turns somebody off however it is said: %s", async (_name, operations) => {
+    const rae = await add("rae@acme.com");
+    const off = await patch(`/Users/${rae}`, ...operations);
+    expect([off.status, off.body.active, standing(rae)]).toEqual([200, false, "removed"]);
+  });
+
+  it("while a request it cannot read whole changes nothing else", async () => {
+    const rae = await add("rae@acme.com", { externalId: "a" });
+    expect((await patch(`/Users/${rae}`, { op: "replace", path: "externalId", value: "b" }, { op: "move" })).status).toBe(400);
+    expect((await patch(`/Users/${rae}`, { op: "replace", path: "active", value: "maybe" })).status).toBe(400);
+    expect((await world.scim("GET", `/Users/${rae}`)).body).toMatchObject({ active: true, externalId: "a" });
+  });
+});

@@ -23,11 +23,13 @@ CREATE TABLE IF NOT EXISTS identity_scim_users (
   org_id      TEXT NOT NULL,
   user_id     TEXT NOT NULL REFERENCES identity_users(id),
   external_id TEXT,
-  signed_out_at TEXT,
+  off_since   TEXT,
+  signed_out_since TEXT,
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL,
   PRIMARY KEY (org_id, user_id)
 );
--- column identity_scim_users.signed_out_at: when their sessions were ended after they were last deactivated; null while that is still to do, or they are active.
+-- column identity_scim_users.off_since: updated_at of their row in membership_organization_members when the provider's last deactivation was finished. That row changes when they are let in or taken out again, so a value that is not the row's is of an earlier time.
+-- column identity_scim_users.signed_out_since: the same, for when their sessions were ended. Apart from off_since because a workspace that no longer has their email's domain does not end them.
 CREATE UNIQUE INDEX IF NOT EXISTS identity_scim_users_external_idx
   ON identity_scim_users (org_id, external_id) WHERE external_id IS NOT NULL;

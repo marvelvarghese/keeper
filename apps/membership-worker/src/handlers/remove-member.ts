@@ -188,14 +188,16 @@ export async function handleRemoveMember(
 }
 
 type Removed =
-  | { error: "removed" | "internal" | "last_owner" }
-  | { was: Leaving; teamspacesWithoutOwner: string[] };
+  | { error: "internal" | "last_owner" }
+  | { error: "removed"; since: string }
+  | { was: Leaving; since: string; teamspacesWithoutOwner: string[] };
 
 export interface RemovalOptions {
   description: string;
   /** KT-7: see `LeaveInput`. */
   keepManagedGroups?: boolean;
   email?: string | null;
+  done?: string | null;
   bar?: boolean;
   genId?: () => string;
 }
@@ -213,7 +215,7 @@ export async function removeFromOrganization(
   orgUuid: Uuid,
   subjectId: string,
   now: Date,
-  { description, keepManagedGroups = false, email = null, bar = false, genId = () => randomHex(16) }: RemovalOptions,
+  { description, keepManagedGroups = false, email = null, done = null, bar = false, genId = () => randomHex(16) }: RemovalOptions,
 ): Promise<Removed> {
   const entry = (type: string, subject: { kind: string; id: string }, payload: Record<string, unknown>, text: string): RecordGroupChange => {
     const input = {
@@ -231,6 +233,7 @@ export async function removeFromOrganization(
     at: now,
     keepManagedGroups,
     email,
+    done,
     ...(bar ? { barAs: crypto.randomUUID() } : {}),
     record: (was) => [
       entry(
@@ -251,9 +254,10 @@ export async function removeFromOrganization(
       entry("invite.revoked", { kind: "invitation", id }, { invitationId: invitationPublicId(id), role }, `Invitation ${invitationPublicId(id)} revoked`),
   });
   if (!left.ok) return { error: "internal" };
-  if (left.value.kind !== "left") return { error: left.value.kind === "last_owner" ? "last_owner" : "removed" };
-  const { was } = left.value;
+  if (left.value.kind === "last_owner") return { error: "last_owner" };
+  if (left.value.kind === "not_a_member") return { error: "removed", since: left.value.since };
+  const { was, since } = left.value;
   const projects = [...was.roles.flatMap((r) => (r.scopeKind === "project" && r.scopeRef ? [r.scopeRef] : [])), ...was.projectRoles.map((r) => r.projectId)];
-  await recheckTeamspaces(env, requestId, orgUuid, [...new Set(projects)], was.groups.map((g) => g.id), subjectId);
-  return { was, teamspacesWithoutOwner: was.ownerless.map(projectPublicId) };
+  await recheckTeamspaces(env, requestId, orgUuid, [...new Set(projects)], was.groups.map((g) => g.id), subjectId.startsWith("usr_") ? subjectId : undefined);
+  return { was, since, teamspacesWithoutOwner: was.ownerless.map(projectPublicId) };
 }

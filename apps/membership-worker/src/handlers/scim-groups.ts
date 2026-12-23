@@ -7,14 +7,14 @@
 // workspace's. SCIM sees and changes the groups it made; one made in Keeper
 // stays Keeper's, and its name is taken. A group holds people who are off too,
 // who have nothing of it until they are back in the workspace. A provider that
-// names somebody it never provisioned is not told, and they are left out until
-// they are provisioned and the group is sent again.
+// names somebody who has never been in the workspace is not told, and they are
+// left out until they are provisioned and the group is sent again.
 
 import { readScimBody, readScimCaller, readScimPatch, readScimQuery, SCIM_GROUP, scimError, scimField, scimLeavesOut, scimList, scimReply, scimValues, type ScimBody, type ScimCaller, type ScimReply } from "@saas/contracts/scim";
 import { createSqlExecutor } from "@saas/db/d1";
 import { EVENT_PARAMS, eventWithAuditStatements } from "@saas/db/events";
 import { asUuid, type Uuid } from "@saas/db/ids";
-import { createGroupsRepository, type Group, type GroupChange, type GroupsRepository } from "@saas/db/membership";
+import { createGroupsRepository, type Group, type GroupChange, type GroupMember, type GroupsRepository, type RecordGroupChange } from "@saas/db/membership";
 import type { Env } from "../env.js";
 import { notFound as noRoute } from "../http.js";
 import { parseOrgPublicId } from "../ids.js";
@@ -104,26 +104,25 @@ function refused(ctx: Ctx, change: GroupChange): ScimReply | null {
 
 // ── Reading ─────────────────────────────────────────────────────────────────
 
-async function resource(ctx: Ctx, group: Group): Promise<Record<string, unknown> | null> {
-  const resource: Record<string, unknown> = {
+const leavesMembersOut = (ctx: Ctx) => scimLeavesOut(ctx.params, "members");
+
+/** `members`: null when the provider does not want them. */
+function resource(ctx: Ctx, group: Group, members: readonly GroupMember[] | null): Record<string, unknown> {
+  return {
     schemas: [SCIM_GROUP],
     id: group.id,
     // Without one of the provider's, Keeper's own id stands in.
     ...(group.scimId !== null && group.scimId !== group.id ? { externalId: group.scimId } : {}),
     displayName: group.name,
+    ...(members ? { members: members.map((m) => ({ value: m.userId, $ref: `${ctx.base}/Users/${m.userId}` })) } : {}),
     meta: { resourceType: "Group", created: group.createdAt.toISOString(), lastModified: group.updatedAt.toISOString(), location: `${ctx.base}/Groups/${group.id}` },
   };
-  if (!scimLeavesOut(ctx.params, "members")) {
-    const members = await ctx.repo.members(ctx.orgId, group.id);
-    if (!members.ok) return null;
-    resource.members = members.value.map((m) => ({ value: m.userId, $ref: `${ctx.base}/Users/${m.userId}` }));
-  }
-  return resource;
 }
 
 async function show(ctx: Ctx, group: Group, status = 200): Promise<ScimReply> {
-  const body = await resource(ctx, group);
-  return body ? scimReply(body, ctx.requestId, status, status === 201 ? { location: `${ctx.base}/Groups/${group.id}` } : {}) : unavailable(ctx.requestId);
+  const members = leavesMembersOut(ctx) ? null : await ctx.repo.members(ctx.orgId, group.id);
+  if (members && !members.ok) return unavailable(ctx.requestId);
+  return scimReply(resource(ctx, group, members && members.value), ctx.requestId, status, status === 201 ? { location: `${ctx.base}/Groups/${group.id}` } : {});
 }
 
 /** The group as it is now. */
@@ -136,19 +135,14 @@ async function showAgain(ctx: Ctx, groupId: string, status = 200): Promise<ScimR
 async function list(ctx: Ctx): Promise<ScimReply> {
   const query = readScimQuery(ctx.params, ["displayName", "externalId", "id"]);
   if (!query) return scimError(ctx.requestId, 400, "Only displayName, externalId or id eq \"…\" is supported", "invalidFilter");
-  const groups = await ctx.repo.list(ctx.orgId);
-  if (!groups.ok) return unavailable(ctx.requestId);
   const { filter } = query;
-  const found = groups.value.filter(
-    (g) =>
-      g.scimId !== null &&
-      (!filter || (filter.attribute === "displayName" ? g.name.toLowerCase() === filter.value.toLowerCase() : filter.attribute === "id" ? g.id === filter.value : g.scimId === filter.value && g.scimId !== g.id)),
-  );
-  const page = found.slice(query.startIndex - 1, query.startIndex - 1 + query.count);
-  const read = await Promise.all(page.map((group) => resource(ctx, group)));
-  const resources = read.filter((one) => one !== null);
-  if (resources.length < page.length) return unavailable(ctx.requestId);
-  return scimList(resources, found.length, query.startIndex, ctx.requestId);
+  const by = { displayName: "name", externalId: "scimId", id: "id" } as const;
+  const found = await ctx.repo.listManaged(ctx.orgId, filter && { by: by[filter.attribute as keyof typeof by], value: filter.value }, query.startIndex - 1, query.count);
+  if (!found.ok) return unavailable(ctx.requestId);
+  const { groups, total } = found.value;
+  const members = leavesMembersOut(ctx) ? null : await ctx.repo.membersOf(ctx.orgId, groups.map((g) => g.id));
+  if (members && !members.ok) return unavailable(ctx.requestId);
+  return scimList(groups.map((g) => resource(ctx, g, members && (members.value.get(g.id) ?? []))), total, query.startIndex, ctx.requestId);
 }
 
 // ── What a request says ─────────────────────────────────────────────────────
@@ -182,9 +176,19 @@ async function create(ctx: Ctx, body: ScimBody | null): Promise<ScimReply> {
   const made = await ctx.repo.create({
     id, orgId: ctx.orgId, name, description: null, scimId: externalId ?? id, actor: ctx.tokenId, at: new Date(),
     record: recordGroupChange(ctx.requestId, ctx.actor, ctx.orgId, { id, name }, "group.created", `Created the group "${name}"`),
+    people: { userIds: people(members), record: (subjectIds) => recordPeople(ctx, { id, name }, subjectIds, true) },
   });
   if (!made.ok) return unavailable(ctx.requestId);
-  return refused(ctx, made.value) ?? (await changePeople(ctx, { id, name }, members, [])) ?? showAgain(ctx, id, 201);
+  return refused(ctx, made.value) ?? showAgain(ctx, id, 201);
+}
+
+function recordPeople(ctx: Ctx, group: { id: string; name: string }, subjectIds: string[], added: boolean): RecordGroupChange {
+  const who = subjectIds.length === 1 ? "a person" : `${subjectIds.length} people`;
+  return recordGroupChange(
+    ctx.requestId, ctx.actor, ctx.orgId, group, added ? "group.member.added" : "group.member.removed",
+    added ? `Added ${who} to the group "${group.name}"` : `Removed ${who} from the group "${group.name}"`,
+    subjectIds.length === 1 ? { subjectId: subjectIds[0] } : { subjectIds },
+  );
 }
 
 /** Null when it is done. */
@@ -192,14 +196,7 @@ async function changePeople(ctx: Ctx, group: { id: string; name: string }, add: 
   if (add.length === 0 && drop.length === 0) return null;
   const changed = await ctx.repo.changeMembers({
     groupId: group.id, orgId: ctx.orgId, add: people(add), remove: people(drop), actor: ctx.tokenId, at: new Date(),
-    record: (subjectIds, added) => {
-      const who = subjectIds.length === 1 ? "a person" : `${subjectIds.length} people`;
-      return recordGroupChange(
-        ctx.requestId, ctx.actor, ctx.orgId, group, added ? "group.member.added" : "group.member.removed",
-        added ? `Added ${who} to the group "${group.name}"` : `Removed ${who} from the group "${group.name}"`,
-        subjectIds.length === 1 ? { subjectId: subjectIds[0] } : { subjectIds },
-      );
-    },
+    record: (subjectIds, added) => recordPeople(ctx, group, subjectIds, added),
   });
   // What was written before a failure stands, so whoever it touched is checked again either way.
   if (!changed.ok || changed.value.kind === "done") {

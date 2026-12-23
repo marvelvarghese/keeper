@@ -27,8 +27,9 @@ export interface ScimUser {
   externalId: string | null;
   email: string;
   displayName: string | null;
-  /** When their sessions were ended after they were last deactivated. */
-  signedOutAt: Date | null;
+  /** The removal (membership-worker's `since`) that the provider's last deactivation was finished for, and the one their sessions were ended for. */
+  offSince: string | null;
+  signedOutSince: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -47,15 +48,15 @@ export interface ScimRepository {
 
   getUser(orgId: Uuid, userId: string): Promise<IdentityResult<ScimUser | null>>;
   listUsers(orgId: Uuid, filter: ScimUserFilter, offset: number, limit: number): Promise<IdentityResult<{ users: ScimUser[]; total: number }>>;
-  /** Puts a person in the provider's hands. False when they are already, or the external id is somebody else's. */
-  addUser(input: { orgId: Uuid; userId: string; externalId: string | null; signedOutAt: Date | null; at: Date; record: RecordSsoChange | null }): Promise<IdentityResult<boolean>>;
+  /** Puts a person in the provider's hands; `offSince` when they are turned off, and signed out, already. False when they are already, or the external id is somebody else's. */
+  addUser(input: { orgId: Uuid; userId: string; externalId: string | null; offSince: string | null; at: Date; record: RecordSsoChange | null }): Promise<IdentityResult<boolean>>;
   /** False when the external id is somebody else's. */
   setExternalId(orgId: Uuid, userId: string, externalId: string | null, at: Date): Promise<IdentityResult<boolean>>;
   removeUser(orgId: Uuid, userId: string): Promise<IdentityResult<void>>;
-  /** They are active again: the next deactivation signs them out again. */
-  clearSignedOut(orgId: Uuid, userId: string): Promise<IdentityResult<void>>;
-  /** Ends every session they have, and notes that it was done. `record` is written when they had one. */
-  signOut(orgId: Uuid, userId: string, at: Date, record: RecordSsoChange): Promise<IdentityResult<void>>;
+  /** Notes a deactivation that left them signed in. */
+  setOff(orgId: Uuid, userId: string, since: string): Promise<IdentityResult<void>>;
+  /** Ends every session they have, and notes the deactivation it was for. `record` is written when they had one. */
+  signOut(orgId: Uuid, userId: string, since: string, at: Date, record: RecordSsoChange): Promise<IdentityResult<void>>;
 }
 
 type Row = Record<string, unknown>;
@@ -74,13 +75,14 @@ const mapUser = (row: Row): ScimUser => ({
   externalId: (row.external_id as string | null) ?? null,
   email: String(row.email),
   displayName: (row.display_name as string | null) ?? null,
-  signedOutAt: date(row.signed_out_at),
+  offSince: (row.off_since as string | null) ?? null,
+  signedOutSince: (row.signed_out_since as string | null) ?? null,
   createdAt: new Date(String(row.created_at)),
   updatedAt: new Date(String(row.updated_at)),
 });
 
 const USERS = `identity_scim_users su JOIN identity_users u ON u.id = su.user_id`;
-const USER_COLUMNS = `su.user_id, su.external_id, su.signed_out_at, su.created_at, su.updated_at, u.email, u.display_name`;
+const USER_COLUMNS = `su.user_id, su.external_id, su.off_since, su.signed_out_since, su.created_at, su.updated_at, u.email, u.display_name`;
 
 export function createScimRepository(executor: SqlExecutor): ScimRepository {
   async function attempt<T>(message: string, run: () => Promise<T>, onTaken?: T): Promise<IdentityResult<T>> {
@@ -155,14 +157,14 @@ export function createScimRepository(executor: SqlExecutor): ScimRepository {
         return { total: Number((count?.rows[0] as Row | undefined)?.n ?? 0), users: ((page?.rows ?? []) as Row[]).map(mapUser) };
       }),
 
-    addUser: ({ orgId, userId, externalId, signedOutAt, at, record }) =>
+    addUser: ({ orgId, userId, externalId, offSince, at, record }) =>
       attempt(
         "Failed to add a person",
         async () => {
           await executeBatch(executor, [
             {
-              text: `INSERT INTO identity_scim_users (org_id, user_id, external_id, signed_out_at, created_at, updated_at) VALUES ($1, $2, $3, $5, $4, $4)`,
-              params: [orgId, userId, externalId, at.toISOString(), signedOutAt?.toISOString() ?? null],
+              text: `INSERT INTO identity_scim_users (org_id, user_id, external_id, off_since, signed_out_since, created_at, updated_at) VALUES ($1, $2, $3, $5, $5, $4, $4)`,
+              params: [orgId, userId, externalId, at.toISOString(), offSince],
             },
             ...(record ? record((n) => ({ where: `EXISTS (SELECT 1 FROM identity_scim_users WHERE org_id = $${n} AND user_id = $${n + 1})`, params: [orgId, userId] })) : []),
           ]);
@@ -186,17 +188,17 @@ export function createScimRepository(executor: SqlExecutor): ScimRepository {
         await executor.execute(`DELETE FROM identity_scim_users WHERE org_id = $1 AND user_id = $2`, [orgId, userId]);
       }),
 
-    clearSignedOut: (orgId, userId) =>
+    setOff: (orgId, userId, since) =>
       attempt("Failed to change a person", async () => {
-        await executor.execute(`UPDATE identity_scim_users SET signed_out_at = NULL WHERE org_id = $1 AND user_id = $2 AND signed_out_at IS NOT NULL`, [orgId, userId]);
+        await executor.execute(`UPDATE identity_scim_users SET off_since = $3 WHERE org_id = $1 AND user_id = $2`, [orgId, userId, since]);
       }),
 
-    signOut: (orgId, userId, at, record) =>
+    signOut: (orgId, userId, since, at, record) =>
       attempt("Failed to sign a person out", async () => {
         await executeBatch(executor, [
           ...record((n) => ({ where: `EXISTS (SELECT 1 FROM identity_sessions WHERE user_id = $${n} AND revoked_at IS NULL AND expires_at > $${n + 1})`, params: [userId, at.toISOString()] })),
           { text: `UPDATE identity_sessions SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL`, params: [userId, at.toISOString()] },
-          { text: `UPDATE identity_scim_users SET signed_out_at = $3 WHERE org_id = $1 AND user_id = $2`, params: [orgId, userId, at.toISOString()] },
+          { text: `UPDATE identity_scim_users SET off_since = $3, signed_out_since = $3 WHERE org_id = $1 AND user_id = $2`, params: [orgId, userId, since] },
         ]);
       }),
   };

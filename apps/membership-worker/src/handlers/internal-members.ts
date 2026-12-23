@@ -127,16 +127,16 @@ export async function handleInternalRemove(request: Request, env: Env, requestId
   if (!MEMBER_JOIN_CALLERS.has(request.headers.get("x-internal-caller") ?? "")) return errorResponse("not_found", "Not found", 404, requestId);
   const unavailable = () => errorResponse("internal_error", "Service unavailable", 503, requestId);
   if (!env.PLATFORM_DB) return unavailable();
-  const { orgId: org, subjectId, by, email, forget } = ((await request.json().catch(() => null)) as Record<string, unknown> | null) ?? {};
+  const { orgId: org, subjectId, by, email, done, forget } = ((await request.json().catch(() => null)) as Record<string, unknown> | null) ?? {};
   if (typeof org !== "string" || !isUuid(org) || typeof subjectId !== "string" || !USER_ID_RE.test(subjectId) || !isScimToken(by))
     return validationError(requestId, { body: ["orgId, subjectId (usr_…) and by (scim_…) are required"] });
   const orgId = asUuid(org);
   const executor = createSqlExecutor(env.PLATFORM_DB);
-  const answer = (outcome: InternalRemoveMemberResponse["outcome"]) => successResponse({ outcome } satisfies InternalRemoveMemberResponse, requestId);
+  const answer = (removal: InternalRemoveMemberResponse) => successResponse(removal, requestId);
   const removed = await removeFromOrganization(env, executor, requestId, { subjectId: by, subjectType: "scim" }, orgId, subjectId, new Date(), {
-    description: "Removed a person from the workspace", keepManagedGroups: forget !== true, email: typeof email === "string" ? email : null, bar: true,
+    description: "Removed a person from the workspace", keepManagedGroups: forget !== true, email: typeof email === "string" ? email : null, done: typeof done === "string" ? done : null, bar: true,
   });
-  if (!("error" in removed)) return answer("removed");
+  if (!("error" in removed)) return answer({ outcome: "removed", since: removed.since });
   if (removed.error === "internal") return unavailable();
-  return answer(removed.error === "last_owner" ? "last_owner" : "not_a_member");
+  return answer(removed.error === "removed" ? { outcome: "not_a_member", since: removed.since } : { outcome: "last_owner" });
 }

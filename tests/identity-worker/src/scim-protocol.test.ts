@@ -26,7 +26,8 @@ describe("contracts: scim", () => {
   });
 
   it("reads values and booleans, and nothing it would have to guess", () => {
-    expect([true, "False", "TRUE", "yes", 1, null].map(scimBoolean)).toEqual([true, false, true, null, null, null]);
+    expect([true, "False", "TRUE", 0, 1, [{ value: "False" }], { Value: true }].map(scimBoolean)).toEqual([true, false, true, false, true, false, true]);
+    for (const none of ["yes", 2, null, undefined, [], [true, true], {}, [[true]]]) expect(scimBoolean(none)).toBeNull();
     expect(scimValues([{ value: "a" }, "b", { Value: "a" }])).toEqual(["a", "b"]);
     expect(scimValues([{ value: "a" }, { display: "b" }])).toBeNull();
   });

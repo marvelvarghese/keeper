@@ -277,6 +277,14 @@ describe("telling pages-worker to check its rooms", () => {
     expect(told.map((t) => t.body)).toEqual([{ orgId: ORG, projectIds: [TEAM], left: OTHER }]);
   });
 
+  it("names only a person as having left: pages-worker refuses a key's id, and the teamspaces with it", async () => {
+    const id = crypto.randomUUID();
+    world.rows(`INSERT INTO membership_organization_members (id, org_id, subject_id, subject_type) VALUES (?, ?, ?, 'service_principal')`, id, ORG, sp(7));
+    world.give(sp(7), "project_admin");
+    expect((await world.call("DELETE", `/members/mem_${id.replace(/-/g, "")}`, { actor: ADMIN })).status).toBe(200);
+    expect(told.map((t) => t.body)).toEqual([{ orgId: ORG, projectIds: [TEAM] }]);
+  });
+
   it("not for a refused change, and a failure there does not undo the change", async () => {
     expect((await put(OUTSIDER, "project_viewer")).status).not.toBe(200);
     expect(told).toEqual([]);

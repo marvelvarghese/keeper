@@ -16,7 +16,7 @@
 // Keeper would refuse of the rest is left as it was, not a reason to keep them.
 
 import {
-  readScimBody, readScimCaller, readScimPatch, readScimQuery, SCIM_USER, scimBoolean, scimError, scimField, scimList, scimReply,
+  readScimBody, readScimCaller, readScimChanges, readScimQuery, SCIM_USER, scimBoolean, scimError, scimField, scimList, scimReply,
   type InternalRemoveMemberRequest, type InternalRemoveMemberResponse, type MembersStandingResponse, type ScimBody, type ScimCaller, type ScimReply,
 } from "@saas/contracts/scim";
 import { createSqlExecutor } from "@saas/db/d1";
@@ -238,19 +238,20 @@ async function create(ctx: Ctx, body: ScimBody | null): Promise<ScimReply> {
   // Joining comes first: a try that fails between the two is made whole by the next one.
   // So does leaving, and being signed out: once they are provisioned this is not asked again.
   let record: RecordSsoChange | null;
-  let signedOutAt: Date | null = null;
+  let offSince: string | null = null;
   if (active) {
     const joined = await activate(ctx, account);
     if (typeof joined !== "string") return joined;
     // Joining has an entry of its own. This one is for somebody here before.
     record = joined === "member" ? recordPerson(ctx, account.id, "scim.user.linked", "membership", "The identity provider manages a member of the workspace from now on") : null;
   } else {
-    if ((await leave(ctx, { subjectId: userPublicId(account.id), email: account.email })) === "last_owner") return onlyOwner(ctx);
-    signedOutAt = new Date();
-    await signOut(ctx, account.id, signedOutAt);
+    const left = await leave(ctx, { subjectId: userPublicId(account.id), email: account.email });
+    if (left.outcome === "last_owner") return onlyOwner(ctx);
+    offSince = left.since;
+    await signOut(ctx, account.id, offSince);
     record = recordPerson(ctx, account.id, "scim.user.added", "membership", "Added a person who is turned off at the identity provider");
   }
-  const added = must(ctx, await ctx.scim.addUser({ orgId: ctx.orgId, userId: account.id, externalId, signedOutAt, at: new Date(), record }));
+  const added = must(ctx, await ctx.scim.addUser({ orgId: ctx.orgId, userId: account.id, externalId, offSince, at: new Date(), record }));
   if (!added) return scimError(ctx.requestId, 409, "This user is provisioned already", "uniqueness");
   return showAgain(ctx, account.id, 201);
 }
@@ -289,32 +290,31 @@ async function activate(ctx: Ctx, account: { id: string; email: string }): Promi
   if (!joined) return unavailable(ctx.requestId);
   if (joined.outcome === "full") return scimError(ctx.requestId, 403, "The workspace has as many members as its plan allows");
   if (joined.outcome !== "joined" && joined.outcome !== "member") return unavailable(ctx.requestId);
-  must(ctx, await ctx.scim.clearSignedOut(ctx.orgId, account.id));
   return joined.outcome;
 }
 
 const onlyOwner = (ctx: Ctx) => scimError(ctx.requestId, 409, "This is the workspace's only owner. Make somebody else an owner first");
 
-async function leave(ctx: Ctx, who: Omit<InternalRemoveMemberRequest, "orgId" | "by">): Promise<InternalRemoveMemberResponse["outcome"]> {
-  return (await membership<InternalRemoveMemberResponse>(ctx, "remove", { ...who, by: ctx.tokenId })).outcome;
+async function leave(ctx: Ctx, who: Omit<InternalRemoveMemberRequest, "orgId" | "by">): Promise<InternalRemoveMemberResponse> {
+  return membership<InternalRemoveMemberResponse>(ctx, "remove", { ...who, by: ctx.tokenId });
 }
 
 /** Ends every session of theirs, with an entry when there was one. */
-async function signOut(ctx: Ctx, userId: string, at: Date): Promise<void> {
-  must(ctx, await ctx.scim.signOut(ctx.orgId, userId, at, recordPerson(ctx, userId, "scim.user.signed_out", "security", "Signed a person out everywhere")));
+async function signOut(ctx: Ctx, userId: string, since: string): Promise<void> {
+  must(ctx, await ctx.scim.signOut(ctx.orgId, userId, since, new Date(), recordPerson(ctx, userId, "scim.user.signed_out", "security", "Signed a person out everywhere")));
 }
 
 /** Takes them out of the workspace and signs them out. Null when it is done. `forget`: the provider deleted them. */
 async function deactivate(ctx: Ctx, user: ScimUser, forget = false): Promise<ScimReply | null> {
   const subjectId = userPublicId(user.userId);
-  // Somebody let back in from Keeper since is turned off anew. That they were signed out before is forgotten first, so that a try which fails after this is finished by the next.
-  const again = user.signedOutAt !== null && !(await activeAmong(ctx, [user])).has(subjectId);
-  if (user.signedOutAt && !again) must(ctx, await ctx.scim.clearSignedOut(ctx.orgId, user.userId));
-  if ((await leave(ctx, { subjectId, ...(again ? {} : { email: user.email }), ...(forget ? { forget } : {}) })) === "last_owner") return onlyOwner(ctx);
-  // A provider says it again on every sync: once is enough. A try that failed here is made whole by the next.
-  if (again) return null;
+  const left = await leave(ctx, { subjectId, email: user.email, done: user.offSince, ...(forget ? { forget } : {}) });
+  if (left.outcome === "last_owner") return onlyOwner(ctx);
+  // A provider says it again on every sync: once is enough. A try that failed here is made whole by the next,
+  // and somebody let back in since, by whoever it was, is turned off anew.
+  if (user.signedOutSince === left.since) return null;
   // The account is theirs in every workspace. This one speaks for it only while their email is at its domain.
-  if (await ownDomain(ctx, user.email)) await signOut(ctx, user.userId, new Date());
+  if (await ownDomain(ctx, user.email)) await signOut(ctx, user.userId, left.since);
+  else if (user.offSince !== left.since) must(ctx, await ctx.scim.setOff(ctx.orgId, user.userId, left.since));
   return null;
 }
 
@@ -356,14 +356,14 @@ async function replace(ctx: Ctx, user: ScimUser, body: ScimBody | null): Promise
 }
 
 async function patch(ctx: Ctx, user: ScimUser, body: ScimBody | null): Promise<ScimReply> {
-  const changes = body ? readScimPatch(body) : null;
-  if (!changes) return badBody(ctx.requestId);
-  const wanted: Wanted = { active: null, externalId: undefined, no: null };
+  if (!body) return badBody(ctx.requestId);
+  const { changes, whole } = readScimChanges(body);
+  const wanted: Wanted = { active: null, externalId: undefined, no: whole ? null : badBody(ctx.requestId) };
   for (const { op, path, value } of changes) {
     if (path === "active") {
       const active = op === "remove" ? null : scimBoolean(value);
-      if (active === null) return badActive(ctx);
-      wanted.active = active;
+      if (active === null) wanted.no ??= badActive(ctx);
+      else wanted.active = active;
     } else if (path === "externalid") {
       wanted.externalId = op === "remove" ? null : readExternalId(value);
       if (wanted.externalId === undefined) wanted.no ??= badExternalId(ctx);

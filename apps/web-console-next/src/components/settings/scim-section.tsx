@@ -14,9 +14,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { formatLastUsed } from "@/lib/agents";
 import { wrap } from "@/lib/api";
+import { madeBy } from "@/lib/members";
 import { qk } from "@/lib/query-keys";
 import { scimBaseUrl } from "@/lib/scim";
 import { useSession } from "@/lib/session";
+import { useMembers } from "@/lib/use-members";
 import { Field } from "./field";
 import { SecretField } from "./secret-field";
 
@@ -31,6 +33,7 @@ export function ScimSection() {
   const [creating, setCreating] = React.useState(false);
   const [revoking, setRevoking] = React.useState<PublicScimToken | null>(null);
   const tokens = query.data?.tokens ?? [];
+  const members = useMembers(workspace.id, tokens.length > 0).data;
   const full = tokens.length >= SCIM_TOKENS_MAX;
 
   const revoke = async () => {
@@ -75,7 +78,9 @@ export function ScimSection() {
                   <li key={t.id} className="flex items-center gap-3 py-3 text-sm">
                     <div className="min-w-0 flex-1">
                       <p className="truncate">{t.label}</p>
-                      <p className="text-xs text-muted-foreground">{t.lastUsedAt ? `Used ${formatLastUsed(t.lastUsedAt).toLowerCase()}` : "Never used"}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {[t.lastUsedAt ? `Used ${formatLastUsed(t.lastUsedAt).toLowerCase()}` : "Never used", madeBy(t.createdBy, members)?.text].filter(Boolean).join(" · ")}
+                      </p>
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger
@@ -93,6 +98,9 @@ export function ScimSection() {
                   </li>
                 ))}
               </ul>
+              {tokens.some((t) => madeBy(t.createdBy, members)?.left) ? (
+                <p className="mt-2 text-sm text-muted-foreground">Someone who has left may still have a token, and could let themselves back in. Make a new one, then revoke theirs.</p>
+              ) : null}
             </>
           ) : null}
           <div className="mt-3 flex flex-wrap items-center gap-3">

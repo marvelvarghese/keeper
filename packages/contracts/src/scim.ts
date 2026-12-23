@@ -65,14 +65,15 @@ export interface InternalRemoveMemberRequest {
   subjectId: string;
   /** The SCIM token that did it. */
   by: string;
-  /** Invitations waiting for it are revoked. Not sent when the provider only says again what was done, or it would undo an admin's. */
+  /** Invitations waiting for it are revoked. */
   email?: string;
+  /** The `since` of an earlier answer. While they have been out since then, the provider only says again what was done, and an admin's invitation stays. */
+  done?: string | null;
   /** The provider deleted them: they leave its groups too. */
   forget?: boolean;
 }
-export interface InternalRemoveMemberResponse {
-  outcome: "removed" | "not_a_member" | "last_owner";
-}
+/** `since` marks this time of being out: it is another once somebody has let them in and they are taken out again. */
+export type InternalRemoveMemberResponse = { outcome: "removed" | "not_a_member"; since: string } | { outcome: "last_owner" };
 
 export type ScimErrorType = "invalidFilter" | "invalidSyntax" | "invalidPath" | "invalidValue" | "mutability" | "uniqueness" | "tooMany";
 
@@ -148,9 +149,12 @@ export function scimField(body: ScimBody, name: string): unknown {
   return key === undefined ? undefined : body[key];
 }
 
-/** True, false, or the strings "True" and "False", which Entra ID sends; null for anything else. */
-export function scimBoolean(value: unknown): boolean | null {
+/** True, false, or another way of saying one: the strings "True" and "False", which Entra ID sends, 1 and 0, or a list of one. Null for anything else. */
+export function scimBoolean(given: unknown): boolean | null {
+  const one: unknown = Array.isArray(given) && given.length === 1 ? given[0] : given;
+  const value = typeof one === "object" && one !== null && !Array.isArray(one) ? scimField(one as ScimBody, "value") : one;
   if (typeof value === "boolean") return value;
+  if (value === 0 || value === 1) return value === 1;
   const text = typeof value === "string" ? value.toLowerCase() : "";
   return text === "true" ? true : text === "false" ? false : null;
 }
@@ -171,31 +175,42 @@ export interface ScimChange {
   only: string | null;
 }
 
-/** A PATCH's operations, one an attribute; null when it is not a PATCH. */
+/** A PATCH's operations, one an attribute; null when it is not a PATCH, or one of them cannot be read. */
 export function readScimPatch(body: ScimBody): ScimChange[] | null {
+  const { changes, whole } = readScimChanges(body);
+  return whole ? changes : null;
+}
+
+/** The operations of a PATCH that can be read, and whether that is all of them. */
+export function readScimChanges(body: ScimBody): { changes: ScimChange[]; whole: boolean } {
   const operations = scimField(body, "Operations");
-  if (!Array.isArray(operations) || operations.length === 0) return null;
-  const changes: ScimChange[] = [];
-  for (const operation of operations as unknown[]) {
-    if (typeof operation !== "object" || operation === null) return null;
-    const op = String(scimField(operation as ScimBody, "op") ?? "").toLowerCase();
-    if (op !== "add" && op !== "remove" && op !== "replace") return null;
-    const path = scimField(operation as ScimBody, "path");
-    const value = scimField(operation as ScimBody, "value");
-    if (path === undefined || path === null || path === "") {
-      // Without a path the value holds the attributes.
-      if (op === "remove" || typeof value !== "object" || value === null || Array.isArray(value)) return null;
-      for (const [name, v] of Object.entries(value)) changes.push({ op, path: attributeName(name), value: v, only: null });
-      continue;
-    }
-    if (typeof path !== "string") return null;
-    const filtered = /^([^[\]]+)\[(.+)\]$/.exec(path.trim());
-    const equals = filtered ? readEquals(filtered[2]!) : null;
-    if (filtered && equals?.attribute.toLowerCase() === "value") changes.push({ op, path: attributeName(filtered[1]!), value, only: equals.value });
-    // Any other, such as `emails[type eq "work"].value`, is of an attribute Keeper does not keep.
-    else changes.push({ op, path: attributeName(path), value, only: null });
+  if (!Array.isArray(operations) || operations.length === 0) return { changes: [], whole: false };
+  const read = (operations as unknown[]).map(readOperation);
+  return { changes: read.flatMap((changes) => changes ?? []), whole: read.every((changes) => changes !== null) };
+}
+
+const isObject = (value: unknown): value is ScimBody => typeof value === "object" && value !== null && !Array.isArray(value);
+const CORE = /^urn:ietf:params:scim:schemas:core:2\.0:(?:user|group)$/i;
+
+function readOperation(operation: unknown): ScimChange[] | null {
+  if (!isObject(operation)) return null;
+  const op = String(scimField(operation, "op") ?? "").toLowerCase();
+  if (op !== "add" && op !== "remove" && op !== "replace") return null;
+  const path = scimField(operation, "path");
+  const value = scimField(operation, "value");
+  if (path === undefined || path === null || path === "" || (typeof path === "string" && CORE.test(path.trim()))) {
+    // Without a path the value holds the attributes, under the schema's name or not.
+    if (op === "remove" || !isObject(value)) return null;
+    return Object.entries(value)
+      .flatMap(([name, v]) => (CORE.test(name.trim()) && isObject(v) ? Object.entries(v) : [[name, v] as const]))
+      .map(([name, v]) => ({ op, path: attributeName(name), value: v, only: null }));
   }
-  return changes;
+  if (typeof path !== "string") return null;
+  const filtered = /^([^[\]]+)\[(.+)\]$/.exec(path.trim());
+  const equals = filtered ? readEquals(filtered[2]!) : null;
+  if (filtered && equals?.attribute.toLowerCase() === "value") return [{ op, path: attributeName(filtered[1]!), value, only: equals.value }];
+  // Any other, such as `emails[type eq "work"].value`, is of an attribute Keeper does not keep.
+  return [{ op, path: attributeName(path), value, only: null }];
 }
 
 function attributeName(name: string): string {
