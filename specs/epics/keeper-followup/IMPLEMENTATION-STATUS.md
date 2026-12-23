@@ -5,9 +5,16 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KX1 — the follow-up | KX-1 merged, its deploy not yet checked; KX-2 in review | #237 |
+| KX1 — the follow-up | KX-1 live; KX-2, KX-4 in review | #237, #243 |
 | KX2 — it files and posts itself | | |
 | KX3 — other tools | | |
+
+## Checked on a deployed environment
+
+- **KX-1**, stage, 2026-12-23: making a meeting, sending audio and pressing Stop
+  twice still work. **Not seen:** any of its events arriving at a webhook. No
+  endpoint can be made on stage while `SECRET_ENCRYPTION_KEY` is not set there
+  (503), and `meeting.notes_ready` needs `MEETINGS_LLM_API_KEY` as well.
 
 ## Departures from the design
 
