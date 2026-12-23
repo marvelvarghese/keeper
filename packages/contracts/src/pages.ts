@@ -929,6 +929,8 @@ export interface RowChangesRequest {
   databaseId: string;
   /** Who from outside the member was shown can open it, for `add` and `update`: when more can by now, the answer is `changed`. */
   openTo?: PageOutsiders;
+  /** This `update` puts back what was there before: nothing new to show anyone, so who can open it does not matter. */
+  undo?: boolean;
   /** Checks access and values, and answers the rows as they are. Writes nothing. */
   check?: boolean;
   /** `id`: a page id made from a v4 UUID, so that the same request adds a row once. */

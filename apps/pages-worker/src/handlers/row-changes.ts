@@ -54,7 +54,7 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
   if (actor.via !== CALLER || actor.subjectType !== "user") return denied(requestId);
   const read = await readJsonBody(request, BODY_MAX_BYTES);
   if (!read.ok) return validationError(requestId, { body: ["Must be a JSON object"] });
-  const { databaseId: databasePublic, check, add, update, remove, openTo: shownTo } = read.value;
+  const { databaseId: databasePublic, check, add, update, remove, openTo: shownTo, undo } = read.value;
   const databaseId = typeof databasePublic === "string" ? parsePagePublicId(databasePublic) : null;
   const items = readItems(add ?? update ?? remove);
   if (!databaseId || !items || [add, update, remove].filter((v) => v !== undefined).length !== 1) {
@@ -68,7 +68,7 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
       successResponse({ outcome, title: page.title, rows, openTo } satisfies RowChangesResponse, requestId);
     // It was opened to people outside since the member was shown who reads it.
     const was = (shownTo ?? {}) as Partial<PageOutsiders>;
-    const opened = check !== true && ((openTo.public && was.public !== true) || (openTo.guests && was.guests !== true));
+    const opened = check !== true && undo !== true && ((openTo.public && was.public !== true) || (openTo.guests && was.guests !== true));
     const each: RouteContext = { ...ctx, env: shareBindings(ctx.env, bindings) };
     const dbs = createDatabasesRepository(executor);
     const properties = await dbs.listProperties(orgId, databaseId);
