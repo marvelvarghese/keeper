@@ -80,7 +80,10 @@ What the provider's log shows, and what it means:
   not change emails; remove the person there and add them with the new one.
   Turning somebody off works all the same.
 - **403**: the workspace is at its plan's member limit.
-- **409** when removing someone: they are the workspace's last owner.
+- **409** when removing someone: they are an owner of the workspace. An owner
+  changes their role in Settings → Members, and the provider tries again. If
+  they are the only owner, make somebody else one first.
+  Until then they are still a member and signed in.
 - **409 `uniqueness`** for a group: a group of that name was made in Keeper.
   Rename one of them.
 - **400 `invalidValue`** for a group: it has more than 2,000 people, or the

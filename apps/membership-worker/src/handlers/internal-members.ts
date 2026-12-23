@@ -119,7 +119,8 @@ export async function handleMembersStanding(request: Request, env: Env, requestI
 /**
  * KT-7. POST /v1/internal/membership/members/remove `InternalRemoveMemberRequest`:
  * the directory took a person out. The same as an admin removing them, but
- * they keep their place in its groups unless it lets go of them; that the
+ * they keep their place in its groups unless it lets go of them, and no owner
+ * goes: admins make the tokens, and only an owner removes an owner. That the
  * token may is identity-worker's to know. Somebody who is out already is
  * kept out, and what an earlier removal left behind is cleared.
  */
@@ -134,7 +135,7 @@ export async function handleInternalRemove(request: Request, env: Env, requestId
   const executor = createSqlExecutor(env.PLATFORM_DB);
   const answer = (removal: InternalRemoveMemberResponse) => successResponse(removal, requestId);
   const removed = await removeFromOrganization(env, executor, requestId, { subjectId: by, subjectType: "scim" }, orgId, subjectId, new Date(), {
-    description: "Removed a person from the workspace", keepManagedGroups: forget !== true, email: typeof email === "string" ? email : null, done: typeof done === "string" ? done : null, bar: true,
+    description: "Removed a person from the workspace", keepOwner: true, keepManagedGroups: forget !== true, email: typeof email === "string" ? email : null, done: typeof done === "string" ? done : null, bar: true,
   });
   if (!("error" in removed)) return answer({ outcome: "removed", since: removed.since });
   if (removed.error === "internal") return unavailable();
