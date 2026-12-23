@@ -62,3 +62,9 @@ spec:
         - "the Meetings page shows the week from the connected calendar beside the workspace's meetings, and the meetings still waiting for notes"
         - "All pages lists, filters, sorts, favourites and trashes pages; Enhance's lines are grey with timestamps that open the transcript"
       tasks: [KG-22, KG-23, KG-24, KG-25, KG-26, KG-27, KG-28, KG-29, KG-30]
+    - name: "KG12 — a place for meetings"
+      exitCriteria:
+        - "a member's meetings are listed under Meetings in the sidebar and on the Meetings screen, however old, and an unfiled meeting is not among their pages"
+        - "a meeting moved under a page shows there and under Meetings as the same page, and can be taken out again, on a computer and on a phone"
+        - "nobody can open or see the name of a meeting they could not before"
+      tasks: [KG-32, KG-33]
