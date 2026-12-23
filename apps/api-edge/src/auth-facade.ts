@@ -58,6 +58,9 @@ const FORWARDED_HEADERS = [
   // Forwarded so the OAuth callback can read the state cookie set by `start`
   // (double-submit CSRF defense). Cookies are first-party to api-edge.
   "cookie",
+  // Where a sign-in came from, for the person's own sign-in history, which is
+  // kept 12 months (KR-11). Cloudflare sets it on every request.
+  "cf-connecting-ip",
 ];
 
 export function isAuthRoute(pathname: string): boolean {

@@ -122,6 +122,18 @@ describe("api-edge auth facade", () => {
       expect(calls[0]!.url).toContain("/v1/auth/login/complete");
     });
 
+    it("says where a sign-in came from, as Cloudflare does (KR-21)", async () => {
+      const { fetcher, calls } = createFakeFetcher();
+      const request = new Request("https://api.example.com/v1/auth/login/complete", {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.7", "x-forwarded-for": "198.51.100.1" },
+        body: "{}",
+      });
+      await handleAuthRoute(request, { IDENTITY_WORKER: fetcher, ENVIRONMENT: "test" }, "req_abc", "/v1/auth/login/complete");
+      const headers = new Headers(calls[0]!.init.headers);
+      expect([headers.get("cf-connecting-ip"), headers.get("x-forwarded-for")]).toEqual(["203.0.113.7", null]);
+    });
+
     it("forwards GET /v1/auth/session to IDENTITY_WORKER", async () => {
       const { fetcher, calls } = createFakeFetcher();
       const request = new Request("https://api.example.com/v1/auth/session", {
