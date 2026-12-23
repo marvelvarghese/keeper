@@ -132,4 +132,4 @@ spec:
     runtime: cloudflare
 # ci: re-trigger deploy (batch C — integrations + api-edge gateway, 20260622T141448Z)
 # ci: re-trigger deploy (batch C — integrations + api-edge gateway, 20260622T141448Z)
-# orun: redeploy KU-8 20261226T090000Z
+# orun: redeploy KH-1 20261223T040000Z
