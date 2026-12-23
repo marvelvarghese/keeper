@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KH-4
+spec:
+  goal: "The chat edits pages and rows when asked, after showing the change."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-chat/IMPLEMENTATION-STATUS.md"
+    - "tasks/KH-4.TaskContract.yaml"
+  doneWhen:
+    - "propose tools for appending, replacing blocks, creating a page and adding or changing rows; none applies by itself"
+    - "applying checks access and the page's version again; a page changed since is shown again, not overwritten"
+    - "each applied change is one version with Undo; injection tests from a page, a row and a transcript pass"
+  gates: []

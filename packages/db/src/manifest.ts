@@ -498,5 +498,59 @@ export const manifest: MigrationManifest = {
       description:
         "What a workspace lets its people do with pages: guests, publishing, export and who makes teamspaces (kp_workspace_settings), and indexes to count and remove its public links (keeper-teams KT-5)",
     },
+    {
+      id: "560_identity_sso",
+      context: "identity",
+      path: "560_identity_sso/up.sql",
+      checksum:
+        "5344a7b5c5ff70c7216812824c68cec0b1d58532279691dff2ae761067874c99",
+      description:
+        "Email domains a workspace has verified, its identity provider connections and one-time sign-in keys (identity_org_domains, identity_sso_connections, identity_sso_once) (keeper-teams KT-6)",
+    },
+    {
+      id: "590_meetings_vocabulary",
+      context: "meetings",
+      path: "590_meetings_vocabulary/up.sql",
+      checksum:
+        "8582e20eeaa4e3c3d58b02d0b170336e64f31d865742efb1368a8b130a99ee91",
+      description:
+        "Terms the speech model spells as given (kg_vocabulary), a member's language, automatic notes and transcript retention (kg_member_prefs), and who recorded a meeting (kg_meetings.recorded_by) (keeper-transcripts KV-3)",
+    },
+    {
+      id: "600_meetings_speakers",
+      context: "meetings",
+      path: "600_meetings_speakers/up.sql",
+      checksum:
+        "b15abc30816bd88a47749fbc4d77ecf95824045228821c2a67a9bcacb6ffceac",
+      description:
+        "Names for a transcript's speakers (kg_meeting_speakers) and when a transcript was deleted (kg_meetings.transcript_deleted_at) (keeper-transcripts KV-4)",
+    },
+    {
+      id: "610_meetings_retention",
+      context: "meetings",
+      path: "610_meetings_retention/up.sql",
+      checksum:
+        "0c4a6f466eb0d80c22115c6304c0cd70c2757a722ba9dcc62ba37d0a97509876",
+      description:
+        "How many days a workspace keeps its transcripts (kg_workspace_prefs) (keeper-transcripts KV-6)",
+    },
+    {
+      id: "620_meetings_final_pass",
+      context: "meetings",
+      path: "620_meetings_final_pass/up.sql",
+      checksum:
+        "2a15833d5989944ba6a94c95f0959978834e6393ae41c7eb827b739837b5c1f3",
+      description:
+        "Audio of a one-source recording kept until its speakers are told apart (kg_audio_chunks.final_pass, kg_meetings.final_pass_tries) (keeper-transcripts KV-8)",
+    },
+    {
+      id: "630_meetings_notice",
+      context: "meetings",
+      path: "630_meetings_notice/up.sql",
+      checksum:
+        "fe07a2ae3ac7b7f6bd3e10daf9263c5225d04944322735cc009a67fa35c951f0",
+      description:
+        "The notice a member can paste when they record: whether it is offered or required, and its text (kg_member_prefs, kg_workspace_prefs) (keeper-consent KW-1)",
+    },
   ],
 };

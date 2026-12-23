@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KE-4
+spec:
+  goal: "Action items from notes become rows in a tasks database."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-knowledge/IMPLEMENTATION-STATUS.md"
+    - "tasks/KE-4.TaskContract.yaml"
+  doneWhen:
+    - "the member's own items are added; others' are offered with a tick each, before they are added"
+    - "a meeting in a teamspace can use that teamspace's tasks database, if the member can edit it"
+    - "enhancing again adds no duplicates and never reopens or rewrites a task a person changed"
+  gates: []

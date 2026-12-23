@@ -59,6 +59,11 @@ New note and Settings (cmd-,).
   (KT-5) — for owners and admins. What an audit entry says, its filters and
   the CSV are in `src/lib/audit.ts`; the words for what a workspace has turned
   off are in `src/lib/workspace-settings.ts`.
+- `src/components/settings/sso-section.tsx` (KT-6) — email domains and single
+  sign-on, inside Settings → Security. `/login` asks whether the email has an
+  identity provider before it asks for a code; the words for a sign-in that
+  failed are in `src/lib/auth-errors.ts`, those for a refused setting in
+  `src/lib/sso.ts`.
 - `src/components/editor` — BlockNote 0.57 (Mantine UI) bound to the page's
   Yjs document (`PAGE_DOC_FRAGMENT`), loaded with `next/dynamic` by the page
   route only. Its schema is BlockNote's default, the one pages-worker reads.

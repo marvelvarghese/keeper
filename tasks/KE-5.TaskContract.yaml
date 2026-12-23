@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KE-5
+spec:
+  goal: "The to-do list becomes the Tasks database."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "specs/epics/keeper-knowledge/IMPLEMENTATION-STATUS.md"
+    - "tasks/KE-5.TaskContract.yaml"
+  doneWhen:
+    - "each member's to-dos are copied once, with done state, due day and source, and counted before and after"
+    - "Home shows one list, with quick add and tick as fast as today; the old routes answer from Tasks for one release"
+    - "kg_todos is dropped in a later migration, after a check on prod"
+  gates: []

@@ -20,13 +20,12 @@ import { createLiveTranscriptRepository, createMeetingsRepository } from "@saas/
 import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } from "../authz.js";
 import { errorResponse, validationError } from "../http.js";
 import {
-  LIVE_LANGUAGE_HEADER,
   LIVE_MEETING_HEADER,
   LIVE_ORG_HEADER,
   LIVE_ROLE_HEADER,
   LIVE_SESSION_HOST,
 } from "../live/session.js";
-import { accessibleMeeting } from "./audio.js";
+import { accessibleMeeting, noteRecorder } from "./audio.js";
 import { unavailable, type RouteContext } from "./meetings.js";
 
 const WRITER_STATES: ReadonlySet<string> = new Set(["idle", "recording"]);
@@ -52,9 +51,8 @@ export async function handleLiveSession(ctx: RouteContext, meetingId: Uuid): Pro
     return notFoundResponse(requestId);
   }
 
-  const checked = await checkMeeting(ctx, bindings, meetingId, role);
-  if (checked instanceof Response) return checked;
-  const { language } = checked;
+  const refused = await checkMeeting(ctx, bindings, meetingId, role);
+  if (refused) return refused;
 
   const headers = new Headers({
     upgrade: "websocket",
@@ -62,7 +60,6 @@ export async function handleLiveSession(ctx: RouteContext, meetingId: Uuid): Pro
     [LIVE_MEETING_HEADER]: meetingId,
     [LIVE_ROLE_HEADER]: role,
   });
-  if (language) headers.set(LIVE_LANGUAGE_HEADER, language);
   const offered = (request.headers.get("sec-websocket-protocol") ?? "").split(",").map((p) => p.trim());
   if (offered.includes(MEETING_LIVE_PROTOCOL)) headers.set("sec-websocket-protocol", MEETING_LIVE_PROTOCOL);
 
@@ -74,13 +71,13 @@ export async function handleLiveSession(ctx: RouteContext, meetingId: Uuid): Pro
   }
 }
 
-/** The meeting's language if the socket may open; the refusal otherwise. */
+/** Null if the socket may open; the refusal otherwise. */
 async function checkMeeting(
   ctx: RouteContext,
   bindings: MeetingRouteEnv,
   meetingId: Uuid,
   role: "writer" | "viewer",
-): Promise<{ language: string | null } | Response> {
+): Promise<Response | null> {
   const { requestId, orgId } = ctx;
   const executor = createSqlExecutor(bindings.db);
   try {
@@ -95,8 +92,9 @@ async function checkMeeting(
         const started = await createLiveTranscriptRepository(executor).startRecording(orgId, meetingId, new Date());
         if (!started.ok) return unavailable(requestId);
       }
+      await noteRecorder(bindings.db, meeting, ctx.actor);
     }
-    return { language: meeting.language };
+    return null;
   } catch {
     return unavailable(requestId);
   } finally {

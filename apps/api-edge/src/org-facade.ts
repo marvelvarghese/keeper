@@ -34,6 +34,15 @@ const GROUP_ROUTES: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
   [/^\/v1\/organizations\/[^/]+\/projects\/prj_[0-9a-f]{32}\/groups\/grp_[0-9a-f]{32}$/, ["PUT", "DELETE"]],
 ];
 
+// KT-6: a workspace's email domains and identity provider; identity-worker's.
+const SSO_ROUTES: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
+  [/^\/v1\/organizations\/[^/]+\/domains$/, ["GET", "POST"]],
+  [/^\/v1\/organizations\/[^/]+\/domains\/dom_[0-9a-f]{32}$/, ["PATCH", "DELETE"]],
+  [/^\/v1\/organizations\/[^/]+\/domains\/dom_[0-9a-f]{32}\/verify$/, ["POST"]],
+  [/^\/v1\/organizations\/[^/]+\/sso\/connections$/, ["GET", "POST"]],
+  [/^\/v1\/organizations\/[^/]+\/sso\/connections\/sso_[0-9a-f]{32}$/, ["GET", "PATCH", "DELETE"]],
+];
+
 const FORWARDED_HEADERS = [
   "content-type",
   "x-request-id",
@@ -42,7 +51,7 @@ const FORWARDED_HEADERS = [
 ];
 
 export function isOrgRoute(pathname: string): boolean {
-  return pathname in ORG_ROUTES || ORG_ID_RE.test(pathname) || ORG_MEMBERS_RE.test(pathname) || ORG_MEMBER_ID_RE.test(pathname) || ORG_INVITATIONS_ACCEPT_RE.test(pathname) || ORG_INVITATIONS_RE.test(pathname) || ORG_INVITATION_ID_RE.test(pathname) || ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname) || TEAMSPACE_MEMBERS_RE.test(pathname) || TEAMSPACE_MEMBER_ID_RE.test(pathname) || GROUP_ROUTES.some(([re]) => re.test(pathname));
+  return pathname in ORG_ROUTES || ORG_ID_RE.test(pathname) || ORG_MEMBERS_RE.test(pathname) || ORG_MEMBER_ID_RE.test(pathname) || ORG_INVITATIONS_ACCEPT_RE.test(pathname) || ORG_INVITATIONS_RE.test(pathname) || ORG_INVITATION_ID_RE.test(pathname) || ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname) || TEAMSPACE_MEMBERS_RE.test(pathname) || TEAMSPACE_MEMBER_ID_RE.test(pathname) || GROUP_ROUTES.some(([re]) => re.test(pathname)) || SSO_ROUTES.some(([re]) => re.test(pathname));
 }
 
 export async function handleOrgRoute(
@@ -94,6 +103,11 @@ export async function handleOrgRoute(
 
   const group = GROUP_ROUTES.find(([re]) => re.test(pathname));
   if (group && !group[1].includes(request.method)) {
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  }
+
+  const sso = SSO_ROUTES.find(([re]) => re.test(pathname));
+  if (sso && !sso[1].includes(request.method)) {
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
@@ -154,9 +168,9 @@ export async function handleOrgRoute(
     }
 
     const url = new URL(request.url);
-    const isApiKeyRoute = ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname);
-    const targetWorker = isApiKeyRoute ? env.IDENTITY_WORKER! : env.MEMBERSHIP_WORKER!;
-    const targetHost = isApiKeyRoute ? "https://identity.internal" : "https://membership.internal";
+    const isIdentityRoute = ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname) || sso !== undefined;
+    const targetWorker = isIdentityRoute ? env.IDENTITY_WORKER! : env.MEMBERSHIP_WORKER!;
+    const targetHost = isIdentityRoute ? "https://identity.internal" : "https://membership.internal";
     const target = new URL(pathname + url.search, targetHost);
 
     const init: RequestInit = {

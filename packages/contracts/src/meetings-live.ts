@@ -24,6 +24,8 @@
 // sends `resume` with its recording clock before its first frame, so the live
 // clock skips the gap instead of sliding back.
 
+import type { AudioSource } from "./meetings-activity.js";
+
 /** The only subprotocol the server accepts. */
 export const MEETING_LIVE_PROTOCOL = "keeper.v1";
 
@@ -62,7 +64,18 @@ export interface MeetingLiveResumeMessage {
   offsetMs: number;
 }
 
-export type MeetingLiveClientMessage = MeetingLiveStopMessage | MeetingLiveResumeMessage;
+/**
+ * KV-2: which source the audio that follows comes from, for a recording of
+ * the microphone and a call: sent when it changes, and before the first frame
+ * of a connection. `null`: neither is active. A recording of one source never
+ * sends it, and its segments have no speaker.
+ */
+export interface MeetingLiveSourceMessage {
+  type: "source";
+  source: AudioSource | null;
+}
+
+export type MeetingLiveClientMessage = MeetingLiveStopMessage | MeetingLiveResumeMessage | MeetingLiveSourceMessage;
 
 // ── Server → client ──────────────────────────────────────────
 
@@ -91,6 +104,8 @@ export interface MeetingLiveSegmentMessage {
   startMs: number;
   endMs: number;
   text: string;
+  /** KV-2: `me`, `them` or null; absent from an older server. */
+  speaker?: string | null;
   source: "live";
 }
 

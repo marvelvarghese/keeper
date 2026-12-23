@@ -14,6 +14,8 @@ export interface ErrorLike {
   message: string;
 }
 
+const SSO_REQUIRED = "Your workspace signs in through its identity provider, which isn't available right now. Try again, or ask an admin of the workspace.";
+
 /** The line under the field when a sign-in request fails. */
 export function signInErrorMessage(error: ErrorLike, step: "email" | "code"): string {
   switch (error.code) {
@@ -26,6 +28,8 @@ export function signInErrorMessage(error: ErrorLike, step: "email" | "code"): st
       return step === "email" ? "Enter a valid email address." : "Enter the six-digit code.";
     case "internal_error":
       return "Something went wrong. Try again.";
+    case "sso_required":
+      return SSO_REQUIRED;
     default:
       // The identity worker's own sentence ("Invalid or expired code", …).
       return error.message || "Something went wrong. Try again.";
@@ -42,7 +46,21 @@ const OAUTH_ERRORS: Record<string, string> = {
   identity_failed: "The provider didn't share your profile. Try again.",
   missing_code: "The provider didn't finish signing you in. Try again.",
   provider_unavailable: "That way of signing in isn't available right now.",
+  not_started_here: "This sign-in didn't start in this tab, so it wasn't used. Log in again.",
+  // KT-6: a workspace's own identity provider.
+  sso_unavailable: "Your workspace's sign-in isn't available right now. Try again, or ask an admin of the workspace.",
+  sso_failed: "Your identity provider didn't sign you in, or its answer couldn't be trusted. Try again.",
+  sso_expired: "That took too long. Try again.",
+  sso_email_missing: "Your identity provider didn't share your email. Ask an admin of the workspace.",
+  sso_email_unverified: "Your identity provider didn't say that your email is confirmed. Ask an admin of the workspace.",
+  sso_email_domain: "Your identity provider gave an email that isn't at one of the workspace's domains.",
+  sso_required: SSO_REQUIRED,
 };
+
+/** After these, an email code may still work: a workspace does not have to require its provider. */
+export function offersEmailCode(code: string | null | undefined): boolean {
+  return !!code && code.startsWith("sso_") && code !== "sso_required";
+}
 
 /** The line the callback screen shows for an OAuth error code. */
 export function oauthErrorMessage(code: string | null | undefined): string {

@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KY-1
+spec:
+  goal: "The browser keeps the slides shown in a shared tab."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-capture/IMPLEMENTATION-STATUS.md"
+    - "tasks/KY-1.TaskContract.yaml"
+  doneWhen:
+    - "one frame every 5 seconds is compared on the device; only a changed picture is uploaded, at most 100 a meeting"
+    - "only a tab or window share is sampled, never a whole screen; the indicator says snapshots are on"
+    - "stored as files of the page, shown in the panel by time, each can be deleted"
+  gates: []

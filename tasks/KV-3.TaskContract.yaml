@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KV-3
+spec:
+  goal: "A member sets a language and a vocabulary, and an admin a workspace vocabulary."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-transcripts/IMPLEMENTATION-STATUS.md"
+    - "tasks/KV-3.TaskContract.yaml"
+  doneWhen:
+    - "Settings, Meetings has a default language and up to 50 terms; a meeting's menu overrides the language"
+    - "admins keep up to 100 workspace terms; both lists reach the provider as key terms, or Whisper's prompt"
+    - "terms are data in the prompt, never instructions; limits are enforced by the server"
+  gates: []

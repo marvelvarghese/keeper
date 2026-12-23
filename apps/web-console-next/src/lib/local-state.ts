@@ -70,6 +70,30 @@ export function takeReturnTo(): string | null {
   return value;
 }
 
+/** The attempt this tab left for a provider with (sign-in-attempt.ts). */
+export function stashAttempt(attempt: string): void {
+  write("sessionStorage", key("sign-in-attempt"), attempt);
+}
+
+export function takeAttempt(): string | null {
+  const value = read("sessionStorage", key("sign-in-attempt"));
+  write("sessionStorage", key("sign-in-attempt"), null);
+  return value;
+}
+
+/**
+ * KT-6: this browser was sent to a workspace's identity provider and has not
+ * come back from it. For every tab: a provider that is down is often left by
+ * closing the one it was in.
+ */
+export function writeAtProvider(at: boolean): void {
+  write("localStorage", key("at-provider"), at ? "1" : null);
+}
+
+export function readAtProvider(): boolean {
+  return read("localStorage", key("at-provider")) !== null;
+}
+
 // --- The sidebar ----------------------------------------------------------
 
 export function readSidebarState(): SidebarState {
@@ -83,13 +107,15 @@ export function writeSidebarState(state: SidebarState): void {
 // --- Recording consent (KG-5) -----------------------------------------------
 // The first recording in a workspace shows a consent notice; once the person
 // continues past it, it is not shown again in that workspace on this browser.
+// KV-8 changed how long the audio is kept, and so what the notice says: the
+// key is new, and everyone sees it once more.
 
 export function readRecordingConsent(orgId: string): boolean {
-  return read("localStorage", key(`recording-consent.${orgId}`)) === "1";
+  return read("localStorage", key(`recording-consent-2.${orgId}`)) === "1";
 }
 
 export function writeRecordingConsent(orgId: string): void {
-  write("localStorage", key(`recording-consent.${orgId}`), "1");
+  write("localStorage", key(`recording-consent-2.${orgId}`), "1");
 }
 
 // --- Which notes a meeting page shows (KP-16) -------------------------------

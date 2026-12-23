@@ -598,3 +598,24 @@ describe("on-device transcription (KG-12)", () => {
     expect(await bytesOf(received[0]!)).toEqual([0x1a, 0x45, 0xdf, 0]);
   });
 });
+
+describe("who was loud (KV-2)", () => {
+  const activity = [{ fromMs: 0, toMs: 900, source: "mic" as const }, { fromMs: 1000, toMs: 2000, source: "call" as const }];
+
+  it("goes with each chunk and each live frame the shell measured, and is absent where it did not", async () => {
+    const shell = new FakeShell();
+    const chunks: NativeChunk[] = [];
+    const heard: unknown[] = [];
+    const session = await startNativeSession({ bridge: shell, meetingId: MTG, firstSeq: 0, mic: true, system: true, onChunk: (c) => chunks.push(c) });
+    await session.tapPcm((_bytes, source) => heard.push(source));
+    const kept = shell.keep(MTG, 0, 2_000, false);
+    shell.emit(CHUNK_EVENT, { ...kept, activity });
+    shell.emit(CHUNK_EVENT, { ...kept, seq: 1, transcript: "done", segments: [], activity });
+    shell.keep(MTG, 2);
+    await flush();
+    await flush();
+    expect(chunks.map((c) => [c.seq, c.activity])).toEqual([[0, activity], [1, activity], [2, undefined]]);
+    for (const source of ["mic", null, undefined]) shell.emit(PCM_EVENT, { meetingId: MTG, data: "AAA=", ...(source === undefined ? {} : { source }) });
+    expect(heard).toEqual(["mic", null, undefined]);
+  });
+});

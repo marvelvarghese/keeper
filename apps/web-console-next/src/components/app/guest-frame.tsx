@@ -26,7 +26,8 @@ import { pageTitle } from "@/lib/page-tree";
 import { pageIdFromPath, pagePath, workspaceHomePath } from "@/lib/routes";
 import { useSignOut } from "@/lib/use-account";
 import { useFrame } from "./frame-context";
-import { WorkspaceSquare } from "./workspace-switcher";
+import { JoinableWorkspaces } from "./joinable-workspaces";
+import { WorkspaceSquare } from "./workspace-square";
 
 const ROW =
   "flex h-[34px] w-full touch:h-11 touch:gap-3 touch:text-[15px] items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm font-semibold text-muted-foreground transition-colors hover:bg-[var(--sidebar-hover)] hover:text-foreground";
@@ -128,6 +129,7 @@ function GuestSwitcher({ onNavigate }: { onNavigate: (() => void) | undefined })
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
+        <JoinableWorkspaces go={go} />
         <DropdownMenuItem onSelect={() => void signOut()}>
           <LogOut aria-hidden />
           Log out

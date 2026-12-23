@@ -6,6 +6,7 @@
 // exist, answer with the same 404 `not_found`.
 
 import type { MeetingCalendarEvent } from "./calendar.js";
+import type { AudioActivity } from "./meetings-activity.js";
 
 /** Where a meeting is in its life: recorded, then transcribed, then ready. */
 export const MEETING_STATES = ["idle", "recording", "transcribing", "ready", "failed"] as const;
@@ -47,10 +48,21 @@ export interface PublicMeeting {
   templateId: string | null;
   startedAt: string | null;
   endedAt: string | null;
-  /** BCP 47; null means detect it from the audio. */
+  /**
+   * One of MEETING_LANGUAGES, chosen for this meeting; null follows the
+   * default of the member who records it, else detects it from the audio.
+   */
   language: string | null;
   /** Public subject id of the actor (`usr_…`, or a service principal's). */
   createdBy: string;
+  /** KV-3: who recorded it (`usr_…`), the `me` of its transcript; null until it is recorded. Absent from older servers. */
+  recordedBy?: string | null;
+  /** KV-4: when its transcript was deleted; null while it is kept. Absent from older servers. */
+  transcriptDeletedAt?: string | null;
+  /** KV-6: when its transcript will be deleted; null when it is kept, not finished, or gone. Absent from older servers. */
+  transcriptDeletesAt?: string | null;
+  /** KV-8: the transcript is there, and its speakers are still being told apart. Absent from older servers. */
+  separatingSpeakers?: boolean;
   /** The calendar event the meeting was made from (KG-15), else null. */
   calendarEvent: MeetingCalendarEvent | null;
   createdAt: string;
@@ -101,9 +113,12 @@ export interface CreateMeetingRequest {
   calendarEvent?: MeetingCalendarEvent;
 }
 
-/** `PATCH …/meetings/{id}` (KG-8): the meeting's default template; null clears it (General). */
+/** `PATCH …/meetings/{id}`: at least one of these. */
 export interface UpdateMeetingRequest {
-  templateId: string | null;
+  /** KG-8: the meeting's default template; null clears it (General). */
+  templateId?: string | null;
+  /** KV-3: one of MEETING_LANGUAGES; null follows the recorder's default. Applies to what is transcribed from then on. */
+  language?: string | null;
 }
 
 export interface UpdateMeetingResponse {
@@ -160,12 +175,22 @@ export const MEETING_AUDIO_DURATION_HEADER = "x-audio-duration-ms";
 /** The usage metric recorded per transcribed chunk, in whole seconds, per workspace. */
 export const MEETING_AUDIO_SECONDS_METRIC = "meeting.audio_seconds";
 
+/**
+ * KV-8: `?sources=1` on a chunk's upload: the recording has one source, the
+ * microphone, so its speakers can only be told apart from the whole of it,
+ * and its audio is kept until then. Absent: it is deleted once transcribed.
+ */
+export const MEETING_AUDIO_SOURCES_PARAM = "sources";
+
+/** KV-8: seconds of audio whose speakers were told apart, on top of `meeting.audio_seconds`. */
+export const MEETING_SPEAKER_SECONDS_METRIC = "meeting.speaker_seconds";
+
 /** `GET …/transcript` page size: default and maximum. */
 export const TRANSCRIPT_DEFAULT_LIMIT = 500;
 export const TRANSCRIPT_MAX_LIMIT = 2000;
 
-/** Where a segment came from: the server's batch pass, the live stream (KG2) or the device (KG4; KG-12's desktop whisper.cpp). */
-export type TranscriptSource = "batch" | "live" | "device";
+/** Where a segment came from: the server's batch pass, the live stream (KG2) or the device (KG4; KG-12's desktop whisper.cpp), or a file or text the member brought (KV-7). */
+export type TranscriptSource = "batch" | "live" | "device" | "import";
 
 export interface TranscriptSegment {
   /** Orders the transcript; not contiguous (chunk seq × 1000 + index in the chunk). */
@@ -173,7 +198,11 @@ export interface TranscriptSegment {
   /** Milliseconds from the start of the recording. */
   startMs: number;
   endMs: number;
-  /** A label such as `speaker 1`, or null when the provider gives none. */
+  /**
+   * Who spoke: `me` (the member who recorded) or `them` (the call), from
+   * which source was loud (KV-2, meetings-activity.ts), or null when nothing
+   * tells: a recording of one source, or both at once.
+   */
   speaker: string | null;
   text: string;
   source: TranscriptSource;
@@ -193,6 +222,13 @@ export interface UploadAudioChunkResponse {
   meeting: PublicMeeting;
 }
 
+/** `POST …/meetings/{id}/stop`; the body is optional. */
+export interface StopMeetingRequest {
+  /** KV-5: the member's own day (YYYY-MM-DD) and the names they go by, for notes that write themselves: as in EnhanceMeetingRequest. */
+  day?: string;
+  names?: string[];
+}
+
 export interface StopMeetingResponse {
   /** `transcribing` while chunks remain, `ready` when the transcript is complete. */
   meeting: PublicMeeting;
@@ -203,6 +239,60 @@ export interface GetTranscriptResponse {
   segments: TranscriptSegment[];
   /** Pass back as `cursor` for the next page; null on the last one. */
   nextCursor: string | null;
+  /** KV-4: the speakers that have a name, for the whole transcript; absent from older servers. */
+  speakers?: TranscriptSpeaker[];
+}
+
+/** A speaker of a transcript, by name (KV-4). */
+export interface TranscriptSpeaker {
+  /** What `TranscriptSegment.speaker` holds: `me`, `them`, `s1`… */
+  key: string;
+  name: string;
+}
+
+/** A speaker key that can be named: `me`, `them`, or a voice the model told apart. */
+export const SPEAKER_KEY_PATTERN = /^(me|them|s[1-9][0-9]{0,2})$/;
+
+/** The longest name a speaker can have. */
+export const SPEAKER_NAME_MAX_LENGTH = 80;
+
+/** `PUT …/meetings/{id}/speakers/{key}`: name a speaker, in the whole transcript; null takes the name away. */
+export interface NameSpeakerRequest {
+  name: string | null;
+}
+
+export interface NameSpeakerResponse {
+  speakers: TranscriptSpeaker[];
+}
+
+/**
+ * `DELETE …/meetings/{id}/transcript`: the text, the speakers' names and the
+ * transcript's place in search, for good. The page and its notes stay. 409
+ * while the meeting is recorded or transcribed.
+ */
+export interface DeleteTranscriptResponse {
+  meeting: PublicMeeting;
+}
+
+// ── A transcript from elsewhere (KV-7) ───────────────────────
+
+/** A transcript to bring in, in UTF-8 bytes. */
+export const IMPORT_TRANSCRIPT_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * `POST …/meeting-imports`: a finished meeting, and its page, from the text of
+ * a .vtt or .srt file, or plain text with or without `Name:` in front of what
+ * was said. What the text is, is read from the text. 201 with the meeting;
+ * 422 with the reason, and nothing made, when it cannot be read.
+ */
+export interface ImportTranscriptRequest {
+  text: string;
+  title?: string;
+}
+
+/** Whether a transcript says when things were said: imported plain text may not, and is then all at 0. */
+export function hasTimes(segments: readonly { endMs: number; source: string }[]): boolean {
+  return segments.some((s) => s.source !== "import" || s.endMs > 0);
 }
 
 // ── Transcribed on the device (KG-12) ────────────────────────
@@ -242,6 +332,11 @@ export interface PutDeviceTranscriptRequest {
    * recording, exactly as it does for a chunk it transcribed itself.
    */
   segments: DeviceTranscriptSegment[];
+  /**
+   * KV-2: which source was active when, relative to the chunk. Only for a
+   * recording of two sources; without it the segments get no speaker.
+   */
+  activity?: AudioActivity[];
 }
 
 export interface PutDeviceTranscriptResponse {
@@ -279,6 +374,8 @@ export const MEETING_ERROR_CODES = {
   NOTHING_TO_ENHANCE: "nothing_to_enhance",
   /** 409 — the member edited the last run's Enhanced notes; send again with `confirm: true` to replace them. */
   ENHANCED_NOTES_EDITED: "enhanced_notes_edited",
+  /** 409: the transcript was deleted, so the Enhanced notes on the page could not be written as well again. */
+  TRANSCRIPT_DELETED: "transcript_deleted",
   /** 409 — another Enhance run of this meeting is still running. */
   ENHANCE_IN_PROGRESS: "enhance_in_progress",
   /** 502 — the model failed, refused, or wrote something that could not go in the page. The run says why. */
@@ -446,6 +543,71 @@ export interface PublicMeetingPrefs {
   defaultTemplateId: string | null;
   /** Home writes the member's day (KG-28). */
   dayBrief: boolean;
+  /** KV-3: the language of the meetings they record, one of MEETING_LANGUAGES; null detects it. */
+  language: string | null;
+  /** KV-5: notes are written as soon as a recording of theirs is transcribed. */
+  autoEnhance: boolean;
+  /** KV-6: days the transcripts of their recordings are kept, one of TRANSCRIPT_DAYS_CHOICES; null keeps them. */
+  transcriptDays: number | null;
+  /** KW-1: offer a notice to paste when a recording with others starts. */
+  noticeOffer: boolean;
+  /** KW-1: their own text of it, with `RECORDING_NOTICE_LINK` where the participants' link goes; null uses the app's. */
+  noticeText: string | null;
+}
+
+/** KW-1: the longest text of a recording notice. */
+export const RECORDING_NOTICE_MAX_LENGTH = 1000;
+
+/** KW-1: what the link for the people in the meeting takes the place of, in a notice's own text; without it the link goes at the end. */
+export const RECORDING_NOTICE_LINK = "{link}";
+
+/**
+ * KV-6: how long transcripts can be kept, in days from the end of the
+ * recording. A member chooses for the meetings they record and an owner or
+ * admin for the workspace; the shorter applies, to transcripts that exist
+ * already too. The notes and the page are never deleted by it.
+ */
+export const TRANSCRIPT_DAYS_CHOICES = [1, 7, 30, 90, 365] as const;
+
+/**
+ * The languages a meeting can be set to (KV-3): the ones Whisper transcribes
+ * well enough to be worth choosing, as ISO 639-1 codes.
+ */
+export const MEETING_LANGUAGES = [
+  "af", "ar", "az", "be", "bg", "bn", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fr",
+  "gl", "gu", "he", "hi", "hr", "hu", "hy", "id", "is", "it", "ja", "ka", "kk", "kn", "ko", "lt", "lv", "mk", "ml", "mr",
+  "ms", "ne", "nl", "no", "pa", "pl", "pt", "ro", "ru", "sk", "sl", "sq", "sr", "sv", "sw", "ta", "te", "th", "tl", "tr",
+  "uk", "ur", "vi", "zh",
+] as const;
+
+export function isMeetingLanguage(value: unknown): value is string {
+  return (MEETING_LANGUAGES as readonly unknown[]).includes(value);
+}
+
+// ── Vocabulary (KV-3) ────────────────────────────────────────
+//
+// Names and terms to spell as given: a member's own, for the meetings they
+// record, and the workspace's, for everyone's. They reach the speech model
+// and Enhance as data.
+//
+//   GET …/meeting-vocabulary             both lists
+//   PUT …/meeting-vocabulary/own         replace the member's
+//   PUT …/meeting-vocabulary/workspace   replace the workspace's (owner, admin)
+
+export const VOCABULARY_OWN_MAX = 50;
+export const VOCABULARY_WORKSPACE_MAX = 100;
+export const VOCABULARY_TERM_MAX_LENGTH = 60;
+
+export interface PutVocabularyRequest {
+  /** Each cleaned of line breaks, blanks and repeats dropped; too many or too long answers 422. */
+  terms: string[];
+}
+
+export interface VocabularyResponse {
+  own: string[];
+  workspace: string[];
+  /** The caller may replace the workspace's. */
+  canEditWorkspace: boolean;
 }
 
 /** What a member chose for one calendar event. */
@@ -460,12 +622,27 @@ export interface PublicEventPrefs {
 /** `GET …/meeting-prefs[?events=<key>,<key>]` */
 export interface GetMeetingPrefsResponse {
   prefs: PublicMeetingPrefs;
+  /** KV-6: what the workspace chose, and whether the caller may change it. Absent from older servers. */
+  workspace?: {
+    transcriptDays: number | null;
+    /** KW-1: the notice is offered at every recording, whatever `noticeOffer` says. Absent from older servers. */
+    noticeRequired?: boolean;
+    /** KW-1: the notice's text for everyone, before a member's own. Absent from older servers. */
+    noticeText?: string | null;
+    canEdit: boolean;
+  };
   /** Only events that were asked for and have a choice. */
   events: PublicEventPrefs[];
 }
 
 /** `PATCH …/meeting-prefs` */
-export type UpdateMeetingPrefsRequest = Partial<PublicMeetingPrefs>;
+export interface UpdateMeetingPrefsRequest extends Partial<PublicMeetingPrefs> {
+  /** KV-6: the workspace's; an owner or admin only (404 to others). */
+  workspaceTranscriptDays?: number | null;
+  /** KW-1: the workspace's, on the same terms. */
+  workspaceNoticeRequired?: boolean;
+  workspaceNoticeText?: string | null;
+}
 
 /** `PUT …/meeting-prefs/events/{eventKey}` (the key URL-encoded); both null clears it. */
 export interface PutEventPrefsRequest {

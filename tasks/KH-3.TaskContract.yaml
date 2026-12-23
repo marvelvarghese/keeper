@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KH-3
+spec:
+  goal: "A member chats from any page, about it or about everything."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "specs/epics/keeper-chat/IMPLEMENTATION-STATUS.md"
+    - "tasks/KH-3.TaskContract.yaml"
+  doneWhen:
+    - "a panel opens from the sidebar and a shortcut, with the scope shown: this page, a teamspace or all"
+    - "answers stream, cite pages as links, and say when nothing was found; history can be reopened and deleted"
+    - "Ask your meetings and its links lead here; empty, slow, stopped, over-limit and offline states exist"
+  gates: []

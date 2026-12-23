@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KE-1
+spec:
+  goal: "A member gets private People, Companies and Tasks databases that Keeper can find again."
+  affects:
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-knowledge/IMPLEMENTATION-STATUS.md"
+    - "tasks/KE-1.TaskContract.yaml"
+  doneWhen:
+    - "created on first use or from Home, under one restricted page, with starting columns, relations and views"
+    - "a table maps each role and column to its id; renaming works, deleting a column or database turns that part off"
+    - "a member can point a role at a database they already have, by matching columns"
+  gates: []

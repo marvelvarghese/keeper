@@ -55,6 +55,10 @@ export const qk = {
   auditActors: (orgId: string) => ["audit-actors", orgId] as const,
   /** KT-5: Settings → Security. */
   workspaceSettings: (orgId: string) => ["workspace-settings", orgId] as const,
+  /** KT-6: Settings → Security, email domains and identity providers; and what the person may join by email. */
+  orgDomains: (orgId: string) => ["org-domains", orgId] as const,
+  ssoConnections: (orgId: string) => ["sso-connections", orgId] as const,
+  joinableWorkspaces: () => ["joinable-workspaces"] as const,
   webhooks: (orgId: string) => ["webhooks", orgId] as const,
   /** KU-6: the Slack channels automations can post to. */
   slackDestinations: (orgId: string) => ["slack-destinations", orgId] as const,
@@ -80,6 +84,7 @@ export const qk = {
   /** KG-27: the member's to-dos for one of their days (YYYY-MM-DD). */
   todos: (orgId: string, day: string) => ["meetings", orgId, "todos", day] as const,
   /** KG-25: the member's meeting settings, with the choices for these events (sorted keys, comma joined). */
+  meetingVocabulary: (orgId: string) => ["meetings", orgId, "vocabulary"] as const,
   meetingPrefs: (orgId: string, eventKeys: string) => ["meetings", orgId, "prefs", eventKeys] as const,
   /** KG-24: the workspace's meetings in one week (`from` as ISO). */
   meetingsWeek: (orgId: string, from: string) => ["meetings", orgId, "week", from] as const,

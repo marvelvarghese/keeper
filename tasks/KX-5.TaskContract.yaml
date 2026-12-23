@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KX-5
+spec:
+  goal: "Recurring meetings are filed where the last one was."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-followup/IMPLEMENTATION-STATUS.md"
+    - "tasks/KX-5.TaskContract.yaml"
+  doneWhen:
+    - "filing one instance offers to do so for the series; a series remembers its place and template"
+    - "filing where others can read says so once, before the first time"
+    - "if the place is gone or no longer editable the page stays in the default place, with a note"
+  gates: []

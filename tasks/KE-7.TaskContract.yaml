@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KE-7
+spec:
+  goal: "A member shares a person or company with a teamspace, and duplicates merge."
+  affects:
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-knowledge/IMPLEMENTATION-STATUS.md"
+    - "tasks/KE-7.TaskContract.yaml"
+  doneWhen:
+    - "sharing copies the columns ticked, never the page body or linked private pages; the private row stays"
+    - "a match by email or domain offers one merge, with a choice for each value that differs"
+    - "two-account tests show nothing private in the shared row, its history, search or events; reviewed independently"
+  gates: []

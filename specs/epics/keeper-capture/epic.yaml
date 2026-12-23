@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-capture
+  key: KY
+spec:
+  title: "Keeper capture: what was on screen, and typing by voice"
+  summary: "Slides shown in a call are saved beside the transcript and used in the notes, and a member can speak instead of type, in Keeper and in other apps."
+  state: backlog
+  milestones:
+    - name: "KY1 — what was on screen"
+      exitCriteria:
+        - "a 20-slide talk in a shared tab gives 18 to 25 snapshots, each at the right moment"
+        - "the notes place a slide where it was discussed, and the member can remove it"
+      tasks: [KY-1, KY-2, KY-3]
+    - name: "KY2 — speak instead of type"
+      exitCriteria:
+        - "holding a key and speaking puts text at the cursor within two seconds of release, offline"
+        - "the same works in another app, and nothing is typed when the permission is missing"
+      tasks: [KY-4, KY-5]

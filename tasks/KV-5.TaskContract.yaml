@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KV-5
+spec:
+  goal: "Notes write themselves when a recording ends, and read the page's images."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-transcripts/IMPLEMENTATION-STATUS.md"
+    - "tasks/KV-5.TaskContract.yaml"
+  doneWhen:
+    - "a member setting, on by default, runs Enhance once when the last chunk is transcribed; no run if there is under a minute of speech"
+    - "up to 10 images on the page go to the model with their position; the member's own blocks are untouched"
+    - "a failed run shows the Enhance button and the reason; a run never repeats itself"
+  gates: []

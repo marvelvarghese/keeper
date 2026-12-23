@@ -190,6 +190,31 @@ describe("LiveSocket — the writer", () => {
     expect(h.states.map((s) => s[0])).toEqual(["live", "reconnecting", "live"]);
   });
 
+  it("KV-2: says which source a frame holds when it changes, and again on a new connection", () => {
+    const { live, timers, last } = harness();
+    live.open();
+    live.send(frame(1), "mic");
+    last().accept();
+    live.send(frame(2), "mic");
+    live.send(frame(3), null);
+    live.send(frame(4), "call");
+    const source = (value: string | null) => JSON.stringify({ type: "source", source: value });
+    expect(last().sent.map((d) => (typeof d === "string" ? d : new Uint8Array(d)[0]))).toEqual([source("mic"), 1, 2, source(null), 3, source("call"), 4]);
+    last().drop(1006);
+    timers.advance(1_000);
+    last().accept({ clockMs: 1000 });
+    live.send(frame(5), "call");
+    expect(last().texts).toEqual([{ type: "source", source: "call" }]);
+  });
+
+  it("KV-2: a recording of one source says nothing about sources", () => {
+    const { live, last } = harness();
+    live.open();
+    last().accept();
+    live.send(frame(1));
+    expect(last().texts).toEqual([]);
+  });
+
   it("sends no resume when the server heard everything", () => {
     const h = harness();
     h.live.open();
