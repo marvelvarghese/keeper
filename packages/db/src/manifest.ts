@@ -706,6 +706,15 @@ export const manifest: MigrationManifest = {
         "How many wrong codes were tried on a sign-in code (keeper-release KR-13)",
     },
     {
+      id: "800_meetings_chat_depth",
+      context: "meetings",
+      path: "800_meetings_chat_depth/up.sql",
+      checksum:
+        "1e8f1c258d8e2766aad2c7abc14ab741b05280dba6e7fd63d1b5b49cf16fd29c",
+      description:
+        "Whether a workspace fixed the chat to Fast or Deep (kg_workspace_prefs.chat_depth) (keeper-chat KH-7)",
+    },
+    {
       id: "810_meetings_follow_ups",
       context: "meetings",
       path: "810_meetings_follow_ups/up.sql",

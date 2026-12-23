@@ -161,6 +161,14 @@ export interface PublicPage {
    * for the workspace section. A page is always in its parent's teamspace.
    */
   teamspaceId?: string | null;
+  /**
+   * KG-33: the page holds a meeting. Only in `GET …/pages?meetings=filed`,
+   * which lists one level of the tree without the meetings at the top of the
+   * workspace section (those are under Meetings in the app). Absent otherwise,
+   * and for an agent kept to one page, whose top level is that page: absent
+   * says nothing either way.
+   */
+  meeting?: boolean;
 }
 
 /** One step of a breadcrumb: an ancestor, outermost first. */
@@ -972,7 +980,8 @@ export interface PublicSearchResult {
 /**
  * `GET …/search?q=&cursor=` — 20 at a time. With `only=meetings` (KG-32) only
  * pages that hold a meeting: the best 20, `nextCursor` always null, and a
- * `cursor` is refused.
+ * `cursor` is refused. With `can=edit` (KG-33) only pages
+ * the caller may change, no databases or rows: again the best 20 and no more.
  */
 export interface SearchPagesResponse {
   results: PublicSearchResult[];
@@ -1090,6 +1099,10 @@ export interface GetPageAccessResponse {
   /** The nearest restricted page at or above, or null when everyone in the workspace inherits. */
   restricted: { pageId: string; title: string; inherited: boolean } | null;
   entries: PublicAccessEntry[];
+  /** KG-33: anyone on the web can read it: it is published, or a page above it is. Missing when that could not be read, for an agent, and from older servers. */
+  published?: boolean;
+  /** KG-33: where the page is, as `PublicPage` has it, at the moment of this answer. Missing for an agent and from older servers. */
+  place?: { parentId: string | null; teamspaceId: string | null };
   /** KT-5: what the workspace's settings allow here; missing when they could not be read. */
   allowed?: { guests: boolean; publish: boolean; export: boolean };
 }

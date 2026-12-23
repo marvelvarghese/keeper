@@ -34,7 +34,21 @@ export interface MeetingFiledUnder {
   title: string;
 }
 
+/** KG-33: where a meeting's page is. Both null at the top of the workspace section, and equally under a page the caller cannot open. */
+export interface MeetingPagePlace {
+  parentId: string | null;
+  teamspaceId: string | null;
+  icon: string | null;
+  hasChildren: boolean;
+}
+
 export interface PublicMeeting {
+  /**
+   * KG-33, in the list only: where the page is. With neither a parent nor a
+   * teamspace the meeting is unfiled. Absent for an agent, from every other
+   * answer and from older servers.
+   */
+  page?: MeetingPagePlace;
   /**
    * KG-32, in the list only: the page this meeting is filed under. Null when
    * it is under none, and equally when the caller cannot open that page.
@@ -809,6 +823,8 @@ export interface GetMeetingPrefsResponse {
     transcriptSharing?: TranscriptSharing;
     /** KW-5: numbers are taken out of every transcript, whatever `hideNumbers` says. Absent from older servers. */
     hideNumbers?: boolean;
+    /** KH-7: Fast or Deep for every question in the chat; null leaves it to who asks. Absent from older servers. */
+    chatDepth?: "fast" | "deep" | null;
     canEdit: boolean;
   };
   /** KV-9: the names Google Meet shows are taken, from the browser extension. Absent from older servers. */
@@ -831,6 +847,8 @@ export interface UpdateMeetingPrefsRequest extends Partial<PublicMeetingPrefs> {
   workspaceTranscriptSharing?: TranscriptSharing;
   /** KW-5: the same. */
   workspaceHideNumbers?: boolean;
+  /** KH-7: the same. */
+  workspaceChatDepth?: "fast" | "deep" | null;
 }
 
 /** `PUT …/meeting-prefs/events/{eventKey}` (the key URL-encoded); both null clears it. */

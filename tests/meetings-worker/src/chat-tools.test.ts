@@ -4,7 +4,7 @@
 
 import type { ChatPart, ChatScope } from "@saas/contracts/chat";
 import { finishParts, Sources } from "@meetings-worker/chat/sources";
-import { partOf, type ToolContext, type ToolResult } from "@meetings-worker/chat/tool";
+import { partFromEnd, partOf, type ToolContext, type ToolResult } from "@meetings-worker/chat/tool";
 import { CHAT_TOOLS, runTool, toolRequests } from "@meetings-worker/chat/tools";
 import { sweep } from "@meetings-worker/sweeper";
 import { route as pagesRoute } from "@pages-worker/router";
@@ -590,5 +590,40 @@ describe("what the review of KH-2 found", () => {
     const b = await page("Beta one", "x");
     await Promise.all([call(BUILDER, "search_pages", { query: "alpha" }), call(BUILDER, "search_pages", { query: "beta" }), call(BUILDER, "search_pages", { query: "one" })].map((p) => p.catch(() => undefined)));
     expect(sources.list.map((s) => s.pageId).sort()).toEqual([a, b].sort());
+  });
+});
+
+describe("a meeting being recorded (KH-6)", () => {
+  const record = (id: string) => world.database.db.prepare(`UPDATE kg_meetings SET state = 'recording' WHERE id = ?`).run(uuidOf(id));
+
+  it("is read from its last minutes, with the moment of each line, and what is said next is there at once", async () => {
+    const long = Array.from({ length: 900 }, (_, i): [number, string, string] => [i * 4_000, "speaker 1", `Line ${i} ${"word ".repeat(12)}`]);
+    const m = await meeting("Weekly", long);
+    record(m.id);
+    const latest = await call(BUILDER, "read_transcript", { meeting_id: m.id });
+    expect(latest.content).toContain("Line 899");
+    expect(latest.content).not.toContain("Line 0 ");
+    expect(latest.content.indexOf("Line 898")).toBeLessThan(latest.content.indexOf("Line 899"));
+    expect(latest.content).toMatch(/part="1 of 2"/);
+    expect(latest.content).toContain("being recorded now; the last line is from [59:56]");
+    expect((await call(BUILDER, "read_transcript", { meeting_id: m.id, part: 2 })).content).toContain("Line 0 ");
+    expect(finishParts([{ type: "text", text: "It was agreed [1@59:56]." }], sources.list)[1]).toMatchObject({ type: "source", kind: "meeting", meetingId: m.id, ms: 3_596_000 });
+    world.database.db.prepare(`INSERT INTO kg_transcript_segments (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source) VALUES (?, 900, ?, 3600000, 3601000, 'me', 'One more thing', 'live')`).run(uuidOf(m.id), ORG_A);
+    expect((await call(BUILDER, "read_transcript", { meeting_id: m.id })).content).toContain("One more thing");
+    // Over: from its start again.
+    world.database.db.prepare(`UPDATE kg_meetings SET state = 'ready' WHERE id = ?`).run(uuidOf(m.id));
+    const over = await call(BUILDER, "read_transcript", { meeting_id: m.id });
+    expect(over.content).toContain("Line 0 ");
+    expect(over.content).not.toContain("being recorded");
+  });
+
+  it("with nothing heard yet says so; one kept to who records it is not read by others", async () => {
+    const m = await meeting("Weekly", []);
+    record(m.id);
+    expect((await call(BUILDER, "read_transcript", { meeting_id: m.id })).content).toContain("nothing that was said has come in yet");
+    const lines = Array.from({ length: 5 }, (_, i) => `line ${i}`);
+    expect(partFromEnd(lines, 1, 14)).toEqual({ text: "line 3\nline 4", parts: 3 });
+    expect(partFromEnd(lines, 3, 14)).toEqual({ text: "line 0", parts: 3 });
+    expect(partFromEnd(["x".repeat(50)], 1, 14)).toEqual({ text: "x".repeat(50), parts: 1 });
   });
 });

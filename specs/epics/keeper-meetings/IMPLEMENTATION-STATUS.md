@@ -16,7 +16,7 @@ the code departed from `design.md`.
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | KG-31 (the list of meetings says nothing of those the caller cannot open) in review; KG-17 (a question across the meetings a member can open, answered with links to their pages) built — dormant until the owner sets the model key (`MEETINGS_LLM_API_KEY`); not yet looked at in a signed-in browser | |
 | KG11 — your day, the meetings calendar and the library | built: KG-22 to KG-30 merged. On stage the day brief is written by the fixed template until the owner sets the model key (`MEETINGS_LLM_API_KEY`), and the calendar parts wait on the calendar OAuth secrets (KG-15) | #73, #74, #75, #77, #78, #79, #80, #81, #82 |
-| KG12 — a place for meetings | KG-32 (every meeting on the Meetings screen) in review; KG-33 (the sidebar, filing) follows it | |
+| KG12 — a place for meetings | KG-32 (every meeting on the Meetings screen) merged (#236); KG-33 (the sidebar, filing) in review | #236 |
 
 ## Verified on stage
 
@@ -987,4 +987,73 @@ the code departed from `design.md`.
   `tests/web-console-next/src/all-meetings.test.ts`. The screen was driven in
   Chromium on a production build with a stand-in for the API, wide and at
   375 px, light and dark, by keyboard, with axe on the list.
-- **Pending**: not checked signed in on stage.
+- **Checked on stage** with two throwaway accounts and made-up meetings, by API
+  and in Chromium, wide and at 375 px: Mine and Everyone, the months, search by
+  title, filed under a page and not named to a member who cannot open it. A
+  list took some 1.1 s where a list of pages takes 0.3 s, whatever was asked.
+  Not checked there: offline, search by the text of notes, an agent.
+
+## KG-33 as built (meetings in the sidebar, and filing one)
+
+- **The tree.** `GET …/pages` takes `meetings=filed`: `NOT EXISTS` on
+  `kg_meetings.page_id` for the top of the workspace's own section, so a level
+  is never short or empty with more behind it. It works on every level: a page
+  listed that holds a meeting has `meeting: true`, which the app needs to know
+  what can go back to Meetings. Without it the answer is what it was.
+- **The sidebar.** The Meetings row opens to the five latest of *Mine* (the
+  list of KG-32, one query for both), the meeting being read, and *See all*
+  (`components/meetings/sidebar-meetings.tsx`). Rows are the tree's own;
+  `SidebarTree` holds what rows share around the whole sidebar, so a meeting
+  can be dragged between the two.
+- **Made on this device.** `page.create` in the outbox carries `meeting: true`
+  (never sent), and a waiting `meeting.create` marks its page again after every
+  answer, so the page is not in the tree at any point. A refused meeting loses
+  the mark and its page is an ordinary one, among the pages.
+- **Filing.** `lib/meetings/filing.ts` and `use-filing.ts`: dragging, *Move to*
+  with *Under a page…* for every page, *Move to Meetings*, and a drop on the
+  Meetings row. The toast has Undo, and says who can read the page now when
+  more people can: from what `GET …/pages/{id}/access` says of the two places,
+  whoever they are shared with. That answer has `published` now: a page under
+  a published one is on the web too, and the toast says that first. An ordinary
+  page that is dragged says something only when more people can read it, or may.
+- **A move is stored and sent at once**; only the words wait for the answers, at
+  most two seconds, so a second move, a trash or a closed tab cannot overtake
+  it. The page's own answer has its `place` in it, which tells an answer from
+  before the move from one after. Without the answers the toast says that who
+  can read it follows its new place. An agent gets neither `published` nor
+  `place`.
+- **Under a page the member cannot open** a meeting's row says it is at the top.
+  So its row is not believed: Undo is offered only once the server has said
+  where it was and the member can open that. Otherwise the toast says "This
+  can't be undone here.", the same words whether it is hidden or not known.
+- **The list of meetings** asks about the pages above in the call that asks
+  about the meetings' own.
+- **Departures from design §17**
+  - The list of meetings has `page` (parent, teamspace, icon, whether anything
+    is inside), which the rows need. Under a page the caller cannot open it
+    says the same as at the top, and an agent does not get it.
+  - *Under a page…* finds pages the member can change with `can=edit` on
+    `GET …/search`: the best 20, no databases or rows. Before anything is typed
+    it shows recent pages, which can hold one they only read; the server
+    refuses that move and it is taken back.
+  - *Move to* now confirms every move, an ordinary page's too.
+- **Also here, left from KG-32**: a change that lands during *Load more* no
+  longer flickers, leaving a long list while offline trims it, and the first
+  meeting *Load more* brings takes the focus on a slow device too.
+- **Known limits**: the pages *New note* and quick find know without the network
+  no longer hold unfiled meetings from the tree, only the ones in the lists of
+  meetings and recents. A server from before this ignores the parameter, so for
+  the minutes of a deploy the tree can still show meetings. Offline, a tree
+  kept by the version before shows the meetings this device does not know as
+  such, until it is asked for again. Offline, moving an unfiled meeting that was
+  not made or moved here a moment ago has no Undo, as where it was is not known.
+  The server does not say who a page above that the member cannot open is
+  shared with, so the toast can miss those people.
+- **Reviewed** by a fresh reviewer, who blocked it: the sidebar could overwrite
+  the open page's data, and the toast said nothing of people, groups and the
+  whole workspace a page is shared with. Both are fixed with tests, as are its
+  other findings. The published page was found while fixing the second. The
+  second look blocked it again: the move waited for the answers before it was
+  stored. That, and what else it found, is fixed as said above. The last look
+  cleared it; a page someone else had just moved is now compared with, and put
+  back to, where the server says it was, not where this screen last had it.

@@ -26,7 +26,7 @@ import { unsyncedListFor } from "@/lib/offline-runtime";
 import { docHasText } from "@/lib/unsynced";
 import { notifyOutbox, registerAudioStore, registerOutbox } from "@/lib/outbox-runtime";
 import { recordingRefusal } from "@/lib/meetings/rules";
-import { reapplyPending, refusalMessage, settleApplied, undoRefused } from "@/lib/page-cache";
+import { reapplyPending, refusalMessage, settleApplied, undoRefused, settleMeetingPage } from "@/lib/page-cache";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 import { syncStatus } from "@/lib/sync-status";
@@ -101,7 +101,10 @@ export function useOutbox(orgId: string | undefined, userId: string | undefined)
             const meeting = result.meeting as PublicMeeting;
             qc.setQueryData(qk.meetingByPage(orgId, op.pageId), overlayMeeting(meeting, outbox.waiting, op.pageId));
           }
-          if (op.kind === "meeting.create") void qc.invalidateQueries({ queryKey: qk.meetings(orgId), refetchType: "none" });
+          if (op.kind === "meeting.create") {
+            void qc.invalidateQueries({ queryKey: qk.meetings(orgId), refetchType: "none" });
+            settleMeetingPage(qc, orgId, op.pageId, true);
+          }
           settleMeetingLists(qc, orgId, op, result);
           if (op.kind === "meeting.enhance") toast("Enhanced notes added");
           emitMeetingOpApplied(op);
@@ -117,7 +120,10 @@ export function useOutbox(orgId: string | undefined, userId: string | undefined)
         // KG-10: a meeting whose create was refused is an ordinary page again;
         // any other refused meeting op goes back to the server's word.
         for (const { op } of [failed, ...dropped]) {
-          if (op.kind === "meeting.create") qc.setQueryData(qk.meetingByPage(orgId, op.pageId), null);
+          if (op.kind === "meeting.create") {
+            qc.setQueryData(qk.meetingByPage(orgId, op.pageId), null);
+            settleMeetingPage(qc, orgId, op.pageId, false);
+          }
           else if (isMeetingOp(op)) void qc.invalidateQueries({ queryKey: qk.meetingByPage(orgId, op.pageId) });
         }
         if (!isMeetingOp(failed.op)) undoRefused(qc, orgId, [failed, ...dropped]);

@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, FileText, Plus } from "lucide-react";
 import type { PublicAgentConnection, PublicMember, PublicPage } from "@saas/sdk";
 import { useFrame } from "@/components/app/frame-context";
-import { cachedTreePages, useChildren } from "@/components/pages/use-pages";
+import { cachedTreePages } from "@/components/pages/use-pages";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -46,13 +46,17 @@ export function AgentsSection() {
     enabled: showMembers,
   });
 
-  const topPages = useChildren(orgId, null);
+  // Every page at the top, meetings too (KG-33): one can be an agent's root.
+  const topPages = useQuery({
+    queryKey: [...qk.pages(orgId), "top-with-meetings"],
+    queryFn: async () => (await client.pages.list(orgId, { parent: null, teamspace: null, limit: 100 })).pages,
+  });
   const knownPages = React.useMemo(() => {
     const byId = new Map<string, PublicPage>();
-    for (const p of topPages.pages ?? []) byId.set(p.id, p);
+    for (const p of topPages.data ?? []) byId.set(p.id, p);
     for (const p of cachedTreePages(qc, orgId)) byId.set(p.id, p);
     return [...byId.values()];
-  }, [orgId, qc, topPages.pages]);
+  }, [orgId, qc, topPages.data]);
 
   const pageById = React.useMemo(() => {
     const map = new Map<string, PublicPage>();

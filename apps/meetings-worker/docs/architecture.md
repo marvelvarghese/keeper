@@ -248,9 +248,9 @@ actor, about the page.
   few of 20,000 meetings makes it read all 20,000 rows, some 7 ms in SQLite.
   No index serves `recorded_by`; add one if workspaces grow far past that.
 - `filedUnder` (KG-32): the page above a meeting's page may be closed to
-  someone who can open the meeting. It is asked about in one more
-  `readable-pages` call, made only when a meeting shown has such a page, and
-  its title is read only after the answer. Null does not say which of the two
+  someone who can open the meeting. It is asked about with the meetings' own
+  pages, in the same `readable-pages` call (in one more only past the first
+  hundred), and its title is read only after the answer. Null does not say which of the two
   it was: no page above, or one the actor cannot open.
 
 ## Nothing half-made
