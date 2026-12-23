@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KH1 — ask everything | KH-1 shipped; KH-2 and KH-3 in review | #188 |
 | KH2 — act when asked | KH-4 and KH-5 in review | |
-| KH3 — in the meeting, and good enough to trust | | |
+| KH3 — in the meeting, and good enough to trust | KH-6 in review | |
 
 ## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
 
@@ -172,6 +172,18 @@ Any can be copied to change. At most 50 of a member's own, and 50 shared.
 They run from *Prompts* above the chat's input, and from the slash menu of a page,
 where the question goes to the chat over that page. Seen in a browser against a
 stand-in for the API (2026-12-23), at 390px and 1440px; not yet on stage.
+
+## KH-6 — while a meeting is recorded
+
+`read_transcript` of a meeting that is being recorded begins with its last
+minutes. When the page asked about is of such a meeting, and the member may read
+it, the model is told which one it is and to read it again at each question. The
+panel then offers "What did I miss?" and two more like it. A source opens the
+transcript at that moment and stops it following along.
+
+The chat reads the lines the recording has stored, as they come in, and asks the
+recording nothing: a failing chat leaves the meeting's rows as they were (a test).
+Not yet tried in a real recording.
 
 ## Departures from the design
 

@@ -1,5 +1,5 @@
 import type { ChatSourcePart, PublicChatMessage } from "@saas/contracts/chat";
-import { applyLive, defaultScope, isRunning, runFailure, sameScope, sendFailure, sourceHref, sourceTitle, textOf } from "@web-console-next/lib/chat/chat";
+import { applyLive, defaultScope, isRunning, runFailure, sameScope, sendFailure, sourceHref, sourceTitle, textOf, suggestions } from "@web-console-next/lib/chat/chat";
 import { ChatSocket, chatSocketUrl } from "@web-console-next/lib/chat/chat-socket";
 import type { SocketLike } from "@web-console-next/lib/meetings/live-socket";
 
@@ -117,4 +117,10 @@ describe("the socket", () => {
     say(closed.sockets[0]!, { type: "idle" });
     expect([closed.ends, closed.events]).toEqual([[], []]);
   });
+});
+
+it("while the page's meeting is recorded, it offers what is asked then (KH-6)", () => {
+  const page = { kind: "page" as const, pageId: "pg_" + "a".repeat(32) };
+  expect(suggestions(page, true)[0]).toBe("What did I miss?");
+  expect(suggestions({ kind: "all" }, true)).toEqual(suggestions({ kind: "all" }));
 });
