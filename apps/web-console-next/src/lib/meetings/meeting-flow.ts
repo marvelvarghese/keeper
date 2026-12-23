@@ -6,6 +6,7 @@
  */
 
 import type { MeetingState } from "@saas/contracts/meetings";
+import { AI_NOTES_OFF, TRANSCRIPT_PRIVATE } from "./workspace-choices";
 
 // --- The phase ----------------------------------------------------------------
 //
@@ -113,7 +114,7 @@ export type EnhanceOutcome =
 
 /** What to do about an error from Enhance. */
 export function enhanceOutcome(err: unknown): EnhanceOutcome {
-  const e = (err ?? {}) as { code?: unknown; status?: unknown };
+  const e = (err ?? {}) as { code?: unknown; status?: unknown; details?: unknown };
   switch (e.code) {
     case "enhanced_notes_edited":
       return { kind: "confirm" };
@@ -121,6 +122,12 @@ export function enhanceOutcome(err: unknown): EnhanceOutcome {
       return { kind: "message", text: "The transcript was deleted, so its notes are kept. Delete them from the page to enhance your own.", retry: false };
     case "llm_not_configured":
       return { kind: "message", text: "Enhance isn't set up for this workspace yet.", retry: false };
+    case "turned_off_by_workspace":
+      return {
+        kind: "message",
+        text: (e.details as { setting?: unknown } | undefined)?.setting === "transcriptSharing" ? TRANSCRIPT_PRIVATE : AI_NOTES_OFF,
+        retry: false,
+      };
     case "enhance_in_progress":
       return { kind: "message", text: "Enhance is already running for this meeting.", retry: false };
     case "nothing_to_enhance":

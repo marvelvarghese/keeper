@@ -589,6 +589,15 @@ export const manifest: MigrationManifest = {
         "Which meetings a workspace lets its people record (kw_rules), and what was confirmed before one was (kw_rule_confirmations) (keeper-consent KW-3)",
     },
     {
+      id: "660_meetings_workspace_ai",
+      context: "meetings",
+      path: "660_meetings_workspace_ai/up.sql",
+      checksum:
+        "3eda72f684e761d9b0c2960b2ef226d3f55246c6a883a9bf25b1bcefe52a4fdb",
+      description:
+        "What AI may do in a workspace and who reads its transcripts (kg_workspace_prefs) (keeper-consent KW-4)",
+    },
+    {
       id: "680_pages_row_fills",
       context: "pages",
       path: "680_pages_row_fills/up.sql",
