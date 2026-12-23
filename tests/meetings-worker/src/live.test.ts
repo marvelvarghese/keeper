@@ -971,6 +971,26 @@ describe("live providers", () => {
       }
     }, 30_000);
 
+    it("one the audio is cut in, and misheard, leaves neither piece, as seen on stage", async () => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, ["And my phone number is 4143", "I'm, I'm, I'm, I'm, 0, 1, 2, 3.", "We sold 4143 of them, in room 4143"]);
+      await stop(meeting, socket);
+      expect(texts(meeting)).toEqual(["And my phone number is [number]", "I'm, I'm, I'm, I'm, [number].", "We sold 4143 of them, in room 4143"]);
+      expect(sentTo(socket)).not.toMatch(/is 4143|0, 1/);
+    });
+
+    it.each([
+      [["The new phone number is 999", "dollars at launch"]],
+      [["Call me on 12 5", "2026 in the morning"]],
+      [["My number is 450", "for the quarter"]],
+      [["On mobile it's 400", "milliseconds slower"]],
+    ])("an ordinary number is written out once the next line tells: %j", async (says) => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, says);
+      expect(texts(meeting)).toEqual(says);
+      expect(sentTo(socket)).not.toContain("[number]");
+    });
+
     it("digits without an end are in neither", async () => {
       const { meeting, socket } = await begin();
       await talk(meeting, socket, [...Array.from({ length: 25 }, () => "4242 4242"), "thanks"]);

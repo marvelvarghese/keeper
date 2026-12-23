@@ -51,6 +51,15 @@ function restrict(pageId: string): void {
   ).run(crypto.randomUUID(), ORG_A, uuidOf(pageId), OWNER.subjectId, OWNER.subjectId);
 }
 
+/** Puts pages in a private teamspace that neither of them is in. */
+function intoPrivateTeamspace(...pageIds: string[]): void {
+  const id = crypto.randomUUID();
+  world.database.db
+    .prepare(`INSERT INTO kp_teamspaces (project_id, org_id, name, access, position, created_by, created_at, updated_at) VALUES (?, ?, 'Board', 'private', 'a', ?, '2026-12-01', '2026-12-01')`)
+    .run(id, ORG_A, OWNER.subjectId);
+  for (const pageId of pageIds) world.database.db.prepare("UPDATE kp_pages SET teamspace_id = ? WHERE id = ?").run(id, uuidOf(pageId));
+}
+
 function connect(user: Actor, rootPageId: string | null = null): Record<string, string> {
   const id = crypto.randomUUID();
   world.database.db
@@ -150,6 +159,102 @@ describe.each(callers)("the list for %s", (_name, as) => {
         expect([query, (await world.call("GET", `/meetings${query}`, caller)).status]).toEqual([query, 503]);
       }
     }
+  });
+});
+
+describe.each(callers)("mine=1 for %s (KG-32)", (_name, as) => {
+  /** Marks the meeting recorded by `actor`, whoever made it. */
+  const recordedBy = (m: PublicMeeting, actor: Actor) =>
+    world.database.db.prepare("UPDATE kg_meetings SET recorded_by = ? WHERE id = ?").run(actor.subjectId, uuidOf(m.id));
+
+  it("has the meetings the member made or recorded, and no others", async () => {
+    await meeting("Made by the builder", { actor: BUILDER });
+    recordedBy(await meeting("Recorded by the builder"), BUILDER);
+    recordedBy(await meeting("Made by the builder, recorded by the owner", { actor: BUILDER }), OWNER);
+    recordedBy(await meeting("The owner's"), OWNER);
+    for (const query of ["?mine=1", `${WINDOW}&mine=1`]) {
+      expect(titles(await list(as(BUILDER), query))).toEqual(["Made by the builder, recorded by the owner", "Recorded by the builder", "Made by the builder"]);
+      expect(titles(await list(as(OWNER), query))).toEqual(["The owner's", "Made by the builder, recorded by the owner", "Recorded by the builder"]);
+    }
+  });
+
+  it("neither lists nor hints at their own meetings once the page is closed to them", async () => {
+    const hidden: PublicMeeting[] = [];
+    for (const title of ["one", "two", "three"]) {
+      await meeting(title, { actor: BUILDER });
+      await meeting(`The owner's ${title}`);
+      for (let i = 0; i < 3; i++) hidden.push(await meeting(`Secret ${title} ${i}`, { actor: BUILDER }));
+    }
+    for (const m of hidden) restrict(m.pageId);
+    const caller = as(BUILDER);
+    const walk = async () => {
+      const pages: ListMeetingsResponse[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: ListMeetingsResponse = await list(caller, `?mine=1&limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+        pages.push(page);
+        cursor = page.nextCursor;
+      } while (cursor);
+      return pages;
+    };
+    const withHidden = await walk();
+    expect(withHidden.map(titles)).toEqual([["three", "two"], ["one"]]);
+    for (const page of withHidden) {
+      for (const m of hidden) {
+        for (const said of [m.title!, m.id, m.pageId, uuidOf(m.id), m.createdAt]) expect(spelledOut(page)).not.toContain(said);
+      }
+    }
+    for (const m of hidden) world.database.db.prepare("DELETE FROM kg_meetings WHERE id = ?").run(uuidOf(m.id));
+    expect(await walk()).toEqual(withHidden);
+  });
+
+  it("leaves out their meeting in a teamspace they are no longer in", async () => {
+    await meeting("Still open", { actor: BUILDER });
+    intoPrivateTeamspace((await meeting("In the teamspace", { actor: BUILDER })).pageId);
+    expect(await list(as(BUILDER), "?mine=1&limit=1")).toMatchObject({ meetings: [{ title: "Still open" }], nextCursor: null });
+  });
+
+  it("refuses any other value", async () => {
+    for (const value of ["", "0", "true"]) expect([value, (await world.call("GET", `/meetings?mine=${value}`, as(BUILDER))).status]).toEqual([value, 422]);
+  });
+});
+
+describe.each(callers)("the page a meeting is filed under, for %s (KG-32)", (_name, as) => {
+  const filed = (data: ListMeetingsResponse) => data.meetings.map((m) => [m.title, m.filedUnder]);
+  /** Opens one page, and what is under it, to a member, whatever is above it. */
+  const share = (pageId: string, actor: Actor = BUILDER) =>
+    world.database.db
+      .prepare(`INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'view', ?, '2026-12-01', '2026-12-01')`)
+      .run(crypto.randomUUID(), ORG_A, uuidOf(pageId), actor.subjectId, OWNER.subjectId);
+
+  it("is named, and is null at the top", async () => {
+    const project = await meeting("Project");
+    await meeting("Kick-off", { parentId: project.pageId });
+    expect(filed(await list(as(BUILDER)))).toEqual([
+      ["Kick-off", { pageId: project.pageId, title: "Project" }],
+      ["Project", null],
+    ]);
+  });
+
+  it("is not named to someone who can open the meeting but not that page", async () => {
+    const restricted = await meeting("Restructuring");
+    const one = await meeting("Shared one", { parentId: restricted.pageId });
+    restrict(restricted.pageId);
+    share(one.pageId);
+    const teamspace = await meeting("Board");
+    const two = await meeting("Shared two", { parentId: teamspace.pageId });
+    intoPrivateTeamspace(teamspace.pageId, two.pageId);
+    share(two.pageId);
+    share(teamspace.pageId, OWNER);
+    const theirs = await list(as(BUILDER));
+    expect(filed(theirs)).toEqual([["Shared two", null], ["Shared one", null]]);
+    for (const said of ["Restructuring", "Board", restricted.pageId, teamspace.pageId]) expect(spelledOut(theirs)).not.toContain(said);
+    expect(filed(await list(as(OWNER)))).toEqual([
+      ["Shared two", { pageId: teamspace.pageId, title: "Board" }],
+      ["Board", null],
+      ["Shared one", { pageId: restricted.pageId, title: "Restructuring" }],
+      ["Restructuring", null],
+    ]);
   });
 });
 

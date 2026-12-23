@@ -1,3 +1,4 @@
+import type { MeetingEventBy } from "./events.js";
 import type { FinalPassRepository } from "./final-pass.js";
 import type { SpokenNamesRepository } from "./spoken-names.js";
 import type { TranscriptRepository } from "./transcripts.js";
@@ -72,6 +73,8 @@ export interface CreateMeetingInput {
   createdAt: Date;
   /** KG-15: the event this meeting is for, as validated JSON-able data, with its key. */
   calendarEvent?: { key: string; event: unknown };
+  /** KX-1: for `meeting.created`, appended with the row. */
+  by: MeetingEventBy;
 }
 
 export interface MeetingTimeCursor {
@@ -181,10 +184,15 @@ export interface ListMeetingsParams {
    */
   from?: Date;
   to?: Date;
+  /** KG-32: only meetings this subject made or recorded. */
+  mineOf?: string;
 }
 
 /** KG-31: what deciding who sees a meeting, and where a page of the list ends, needs. */
-export type MeetingRef = Pick<Meeting, "id" | "pageId" | "createdAt">;
+export interface MeetingRef extends Pick<Meeting, "id" | "pageId" | "createdAt"> {
+  /** KG-32: the page the meeting's page is under, for whoever may open that one; null at the top. */
+  parentPageId: string | null;
+}
 
 export interface MeetingsPage {
   items: Meeting[];
@@ -381,6 +389,8 @@ export interface SucceedEnhanceRunInput {
   now: Date;
   /** Recorded in the same batch, only if the run moved to `succeeded`. */
   usage: ChunkUsage;
+  /** KX-1: for `meeting.notes_ready`, appended in the same batch under the same condition. */
+  by: MeetingEventBy;
 }
 
 export interface FailEnhanceRunInput {
@@ -450,6 +460,8 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
   listMeetingRefs(orgId: Uuid, params: ListMeetingsParams): Promise<MeetingsResult<{ items: MeetingRef[]; more: boolean }>>;
   /** These meetings in the list's order, without those whose page is trashed or gone. */
   listMeetingsByIds(orgId: Uuid, ids: readonly string[]): Promise<MeetingsResult<Meeting[]>>;
+  /** KG-32: the titles of these pages by id, without those in the trash. Ask only for pages the caller may open. */
+  getPageTitles(orgId: Uuid, pageIds: readonly string[]): Promise<MeetingsResult<Map<string, string>>>;
 
   // ── Settings (KG-25) ──
   /** The member's settings; the defaults when they have changed none. */
@@ -534,12 +546,14 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
   markChunkDeleted(orgId: Uuid, meetingId: Uuid, seq: number, at: Date): Promise<MeetingsResult<boolean>>;
   /**
    * `idle | recording` → `transcribing`, setting `ended_at`. `closed` when the
-   * meeting is in another state (it is returned as it is).
+   * meeting is in another state (it is returned as it is). With it,
+   * `meeting.recording_stopped` when it was being recorded (KX-1).
    */
   stopMeeting(
     orgId: Uuid,
     meetingId: Uuid,
     at: Date,
+    by: MeetingEventBy,
   ): Promise<MeetingsResult<{ kind: "stopped" | "closed"; meeting: Meeting }>>;
   /** `transcribing` → `ready` when no chunk is pending. True when it moved. */
   finishIfTranscribed(orgId: Uuid, meetingId: Uuid, at: Date): Promise<MeetingsResult<boolean>>;

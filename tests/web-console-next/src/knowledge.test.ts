@@ -1,5 +1,5 @@
 import type { KnowledgeResponse, PublicKnowledgeRole } from "@saas/contracts/knowledge";
-import { addTasksLabel, fillingLine, hasOthers, inviteSignature, linkedDay, mergeProblem, offersKnowledge, offersPast, pastQuestion, roleLine, startingFields, startLabel, thereLine, unchosen } from "@web-console-next/lib/knowledge";
+import { addTasksLabel, draftProblem, fillingLine, hasOthers, inviteSignature, linkedDay, mergeProblem, offersKnowledge, offersPast, pastQuestion, roleLine, startingFields, startLabel, thereLine, unchosen } from "@web-console-next/lib/knowledge";
 
 const role = (more: Partial<PublicKnowledgeRole> = {}): PublicKnowledgeRole => ({ state: "none", databaseId: null, title: "", columns: {}, shared: false, waiting: false, ...more });
 const data = (more: Partial<KnowledgeResponse> = {}): KnowledgeResponse => ({ pageId: null, canSetUp: true, roles: { people: role(), companies: role(), tasks: role() }, ...more });
@@ -91,5 +91,15 @@ describe("sharing and merging (KE-7)", () => {
   it("says why a merge was refused only when the server did", () => {
     expect(mergeProblem({ code: "cannot_merge", message: "Ada has pages inside it." })).toBe("Ada has pages inside it.");
     expect(mergeProblem({ code: "internal_error", message: "boom" })).toBe("Couldn't merge them. Try again.");
+  });
+});
+
+describe("an About me draft (KE-8)", () => {
+  it("says why there is none", () => {
+    expect(draftProblem("llm_not_configured")).toContain("aren't set up");
+    expect(draftProblem("nothing_to_enhance")).toContain("no notes");
+    expect(draftProblem("turned_off_by_workspace")).toContain("turned AI notes off");
+    expect(draftProblem("conflict")).toContain("Others can open");
+    expect(draftProblem(null)).toContain("Try again");
   });
 });

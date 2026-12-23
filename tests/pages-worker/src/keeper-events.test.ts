@@ -15,22 +15,26 @@ const listed = new Set<string>(KEEPER_EVENTS.map((e) => e.type));
 const NOT_EVENTS = new Set([
   // policy actions
   "page.read", "page.create", "page.update", "page.delete", "page.comment", "page.purge",
+  "meeting.read", "meeting.write", "meeting.enhance", "meeting.template.manage",
   // inbox email templates
   "page.mentioned", "page.reminder", "automation.notify",
   // the uploaded file's fallback name
   "import.zip",
 ]);
 
-test("every event type in pages-worker's source is in the catalogue, and the other way round", () => {
-  const src = resolve(root, "apps/pages-worker/src");
+test("every event type in the workers' source is in the catalogue, and the other way round", () => {
   const found = new Set<string>();
   const areas = Object.keys(KEEPER_EVENT_AREAS).join("|");
-  for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
-    if (!file.endsWith(".ts")) continue;
-    for (const m of readFileSync(resolve(src, file), "utf8").matchAll(new RegExp(`"((?:${areas})\\.[a-z_.]+)"`, "g"))) found.add(m[1]!);
+  // A meeting's events are written with its rows, in the repository (KX-1).
+  for (const src of ["apps/pages-worker/src", "apps/meetings-worker/src", "packages/db/src/meetings"]) {
+    for (const file of readdirSync(resolve(root, src), { recursive: true, encoding: "utf8" })) {
+      if (!file.endsWith(".ts")) continue;
+      for (const m of readFileSync(resolve(root, src, file), "utf8").matchAll(new RegExp(`"((?:${areas})\\.[a-z_.]+)"`, "g"))) found.add(m[1]!);
+    }
   }
   expect([...found].filter((t) => !listed.has(t) && !NOT_EVENTS.has(t))).toEqual([]);
-  expect([...listed].filter((t) => !found.has(t))).toEqual([]);
+  // Until KX-4 lets notes be shared with who was there, nothing sends it.
+  expect([...listed].filter((t) => !found.has(t))).toEqual(["meeting.shared"]);
 });
 
 test("docs/api/events.md is what the catalogue renders", () => {
