@@ -537,13 +537,16 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         if (input.position !== undefined) sets.push(`position = ${bind(input.position)}`);
 
         let guard = "";
+        for (const field of ["title", "icon", "cover"] as const) {
+          if (input.was?.[field] !== undefined) guard += ` AND ${field} IS ${bind(input.was[field])}`;
+        }
         if (input.parentId !== undefined) {
           const parent = bind(input.parentId);
           sets.push(`parent_id = ${parent}`);
           if (input.parentId !== null) {
             // Checked in the statement that moves, so two crossing moves
             // cannot both pass a separate read and tie the tree into a loop.
-            guard = ` AND EXISTS (
+            guard += ` AND EXISTS (
                 SELECT 1 FROM kp_pages np WHERE np.org_id = $1 AND np.id = ${parent} AND np.trashed_at IS NULL
               ) AND NOT EXISTS (
                 WITH RECURSIVE anc(id, parent_id) AS (

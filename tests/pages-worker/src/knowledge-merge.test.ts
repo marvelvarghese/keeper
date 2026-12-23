@@ -876,3 +876,26 @@ test("a reminder with another date after a refused merge is one of its own", asy
   const due = db().prepare(`SELECT due_at d FROM kp_reminders WHERE page_id = ? AND status = 'scheduled' ORDER BY due_at`).all(pageUuid(keep)) as any[];
   expect(due.map((r) => r.d.slice(0, 10))).toEqual(["2099-06-01", "2099-12-24"]);
 });
+const propUuid = (id: string) => id.replace(/^[a-z]+_/, "").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+test("a name, a company or an icon set on the page right before each is written stands", async () => {
+  // Written from inside the database, at the last moment there is: when the copy of the notes has just been noted.
+  const at = async (sql: (keep: string, firm: string) => string, given: { title?: string; look?: object } = {}) => {
+    const [mineCo, firm] = [await row(mine.companies, "Mine co", {}), await row(mine.companies, "Their co", {})];
+    const [keep, other] = [await row(mine.people, given.title ?? "", {}), await row(mine.people, "Theirs", { company: [firm] })];
+    if (given.look) await ok("PATCH", `/pages/${other}`, given.look);
+    db().exec(`CREATE TRIGGER moment AFTER UPDATE OF copied ON kp_row_merges WHEN OLD.copied IS NULL BEGIN ${sql(pageUuid(keep), pageUuid(mineCo))}; END`);
+    const answer = await G(keep, other);
+    db().exec("DROP TRIGGER moment");
+    const now = await kept(keep);
+    return { answer, title: now.title, company: (db().prepare(`SELECT target_row_id t FROM kp_row_relations WHERE row_id = ? AND property_id = ?`).all(pageUuid(keep), propUuid(C().company!)) as any[]).map((r) => r.t), icon: (await ok("GET", `/pages/${keep}`)).page.icon, mineCo, gone: trashed(other) };
+  };
+  const named = await at((keep) => `UPDATE kp_pages SET title = 'LATE' WHERE id = '${keep}'`);
+  expect([named.answer, named.title, named.gone]).toEqual([[409, "choose_values"], "LATE", false]);
+  const iconed = await at((keep) => `UPDATE kp_pages SET icon = '🐙' WHERE id = '${keep}'`, { title: "Theirs", look: { icon: "🦊" } });
+  expect([iconed.answer, iconed.icon, iconed.gone]).toEqual([[200, undefined], "🐙", true]);
+  const linked = await at(
+    (keep, co) => `INSERT INTO kp_row_relations (org_id, property_id, row_id, target_row_id, position, created_at) SELECT org_id, '${propUuid(C().company!)}', '${keep}', '${co}', 'a0', created_at FROM kp_pages WHERE id = '${keep}'`,
+    { title: "Theirs" },
+  );
+  expect([linked.answer, linked.company, linked.gone]).toEqual([[409, "choose_values"], [pageUuid(linked.mineCo)], false]);
+});

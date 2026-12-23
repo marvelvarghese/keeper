@@ -86,7 +86,8 @@ the code departed from `design.md`.
 - Reminders come along for whoever set them. An icon or a cover comes along
   where the row that stays has none.
 - Not carried: the other's version history, its icon or cover where both have
-  one. Restored after a merge, the other has its reminders again, as their copies
+  one. Of a comment edited in both places after a refused merge, the later edit
+  stands. Restored after a merge, the other has its reminders again, as their copies
   do: both are sent.
 - A link between the row that goes and a row in the trash stays with them.
 - **Independent review**, four rounds before the merge: no leak in sharing, and
@@ -102,8 +103,10 @@ the code departed from `design.md`.
   while the dialog was open, and a stop with the row in the trash. One of those
   fixes could take a line off the page that stays (high); it was found in the
   next check and is gone, with four medium ones; the check after that found one
-  more medium, a line emptied on the page that stays after a refused merge. All
-  are fixed and tested.
+  more medium, a line emptied on the page that stays after a refused merge. The
+  last full round found nothing that loses or hides notes, and one medium: a
+  name, company or icon set in the same moment was replaced. All are fixed and
+  tested.
   Left, all low: a
   member who can edit in a teamspace is told that its People is closed to them
   (on purpose); links to rows in the trash, above; a link refused late leaves the
