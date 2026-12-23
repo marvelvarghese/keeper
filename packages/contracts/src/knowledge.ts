@@ -189,6 +189,17 @@ export type LinkedKind = "meeting" | "mention";
 export interface LinkedPagesResponse {
   /** False for a row that is no one's person or company: it has backlinks, as any page has. */
   listed: boolean;
+  /** KE-7: what else can be said and done with a person or company; left out for any other row. */
+  about?: {
+    role: "people" | "companies";
+    databaseId: string;
+    /** It is in the caller's own People or Companies, so they may share it with a teamspace. */
+    own: boolean;
+    /** Where the caller shared it, as far as they can open that row. */
+    shares: Array<{ teamspaceId: string; pageId: string; title: string }>;
+    /** Other rows here with the same address or domain. */
+    same: Array<{ pageId: string; title: string }>;
+  };
   links: Array<{
     page: PublicPage;
     kind: LinkedKind;
@@ -318,4 +329,67 @@ export interface BriefSourcesResponse {
   meetings: Array<{ pageId: string; title: string; at: string }>;
   tasks: BriefTask[];
   pages: Array<{ pageId: string; title: string }>;
+}
+
+// ── Sharing with a teamspace, and merging (KE-7) ─────────────
+
+export const SHARE_ERROR_CODES = {
+  /** A value differs and no choice was sent for it: `details.fields` names them. */
+  CHOOSE: "choose_values",
+  /** The row that would go has pages inside it, or access of its own. */
+  CANNOT_MERGE: "cannot_merge",
+} as const;
+
+export interface ShareField {
+  /** `title`, or the key of one of Keeper's columns. */
+  key: string;
+  name: string;
+  /** As text; null for none. */
+  mine: string | null;
+  theirs: string | null;
+  /** Always sent: it is how the row is found again. */
+  fixed?: true;
+  /** Both have one and they are not the same: sharing it needs a choice. */
+  differs: boolean;
+}
+
+/** `GET …/pages/{row}/share?teamspace=prj_…`: what sharing this person or company there would do. */
+export interface SharePreviewResponse {
+  /** The teamspace has the database already; else sharing makes it. */
+  ready: boolean;
+  /** The row there with the same address or domain. */
+  match: { pageId: string; title: string } | null;
+  fields: ShareField[];
+}
+
+/** Which value stays where two differ. */
+export type ValueChoice = "mine" | "theirs";
+
+/** `POST …/pages/{row}/share`: copies the fields named to the teamspace's row. The row itself stays private. */
+export interface ShareRowRequest {
+  teamspaceId: string;
+  fields: string[];
+  choices?: Record<string, ValueChoice>;
+}
+
+export interface ShareRowResponse {
+  pageId: string;
+  teamspaceId: string;
+}
+
+/** `GET …/pages/{row}/merge/{other}`: the values that differ between two rows of one database. */
+export interface MergePreviewResponse {
+  keep: { pageId: string; title: string };
+  other: { pageId: string; title: string };
+  /** `mine` is the row that stays, `theirs` the one that goes. */
+  fields: Array<{ key: string; name: string; mine: string; theirs: string }>;
+}
+
+/** `POST …/pages/{row}/merge/{other}`: the other's values, notes and links go to the row; the other goes to the trash. */
+export interface MergeRowsRequest {
+  choices?: Record<string, ValueChoice>;
+}
+
+export interface MergeRowsResponse {
+  pageId: string;
 }

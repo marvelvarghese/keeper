@@ -624,5 +624,14 @@ export const manifest: MigrationManifest = {
       description:
         "The points written for a member before a meeting (kg_meeting_briefs) (keeper-knowledge KE-6)",
     },
+    {
+      id: "730_pages_row_shares",
+      context: "pages",
+      path: "730_pages_row_shares/up.sql",
+      checksum:
+        "aa7fb56c49117f8f10909d72956bdf5583fd4ac50a5aabc494f304d6833a8f21",
+      description:
+        "Rows shared with a teamspace (kp_row_shares) and rows merged into another (kp_row_merges) (keeper-knowledge KE-7)",
+    },
   ],
 };

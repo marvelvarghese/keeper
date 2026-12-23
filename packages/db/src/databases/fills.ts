@@ -97,7 +97,9 @@ export async function linkedPages(executor: SqlExecutor, orgId: string, rowId: s
        SELECT page_id, 'meeting' AS kind, at FROM meetings
        UNION ALL
        SELECT DISTINCT l.source_page_id, 'mention', NULL FROM kp_links l
-        WHERE l.org_id = $1 AND l.target_page_id = $2 AND l.source_page_id <> $2
+        WHERE l.org_id = $1 AND l.source_page_id <> $2
+          AND (l.target_page_id = $2 OR l.target_page_id IN (
+            SELECT g.from_row FROM kp_row_merges g JOIN kp_pages t ON t.id = g.from_row AND t.org_id = $1 AND t.trashed_at IS NOT NULL WHERE g.org_id = $1 AND g.into_row = $2))
           AND l.source_page_id NOT IN (SELECT page_id FROM meetings)
           AND NOT EXISTS (SELECT 1 FROM kp_row_page_links r WHERE r.row_id = $2 AND r.page_id = l.source_page_id AND r.removed_at IS NOT NULL)
      )
@@ -170,4 +172,108 @@ export async function openTasksLinkedTo(
     [orgId, via.relation.forwardId, databaseId, JSON.stringify(rowIds), columns.status, columns.due, columns.completeFrom, limit],
   );
   return rows.map((r) => ({ id: String(r.id), title: String(r.title ?? ""), due: r.due == null ? null : String(r.due).slice(0, 10) }));
+}
+
+// ── Shared and merged rows (KE-7, migration 730) ─────────────
+
+/** The role a database plays for someone, or null when it is no one's People or Companies. */
+export async function peopleOrCompanies(executor: SqlExecutor, orgId: string, databaseId: string): Promise<{ role: "people" | "companies"; owners: string[]; key: string | null } | null> {
+  const { rows } = await executor.execute<Row>(
+    `SELECT role, owner, COALESCE(json_extract(columns, '$.email'), json_extract(columns, '$.domain')) AS key_column FROM kp_role_databases
+      WHERE org_id = $1 AND page_id = $2 AND role IN ('people', 'companies') ORDER BY created_at`,
+    [orgId, databaseId],
+  );
+  if (!rows[0]) return null;
+  const role = String(rows[0].role) as "people" | "companies";
+  return { role, owners: rows.filter((r) => r.role === role).map((r) => String(r.owner)), key: rows[0].key_column == null ? null : String(rows[0].key_column) };
+}
+
+export function shareStatement(orgId: string, rowId: string, teamspaceId: string, sharedRowId: string, by: string, at: Date): SqlStatement {
+  return {
+    text: `INSERT INTO kp_row_shares (org_id, row_id, teamspace_id, shared_row_id, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (row_id, teamspace_id) DO UPDATE SET shared_row_id = excluded.shared_row_id, created_by = excluded.created_by, created_at = excluded.created_at`,
+    params: [orgId, rowId, teamspaceId, sharedRowId, by, at.toISOString()],
+  };
+}
+
+/** The live teamspace rows a row was copied to. */
+export async function sharesOf(executor: SqlExecutor, orgId: string, rowId: string): Promise<Array<{ teamspaceId: string; id: string; title: string; databaseId: string }>> {
+  const { rows } = await executor.execute<Row>(
+    `SELECT s.teamspace_id, p.id, p.title, p.database_id FROM kp_row_shares s JOIN kp_pages p ON p.org_id = s.org_id AND p.id = s.shared_row_id AND p.trashed_at IS NULL
+      WHERE s.org_id = $1 AND s.row_id = $2 ORDER BY s.created_at`,
+    [orgId, rowId],
+  );
+  return rows.map((r) => ({ teamspaceId: String(r.teamspace_id), id: String(r.id), title: String(r.title ?? ""), databaseId: String(r.database_id) }));
+}
+
+/** The live row that took the place of the one a key's id stands for. */
+export async function mergedInto(executor: SqlExecutor, orgId: string, databaseId: string, keyId: string): Promise<string | null> {
+  const { rows } = await executor.execute<Row>(
+    `SELECT m.into_row FROM kp_row_merges m JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.into_row AND p.database_id = $2 AND p.trashed_at IS NULL
+      WHERE m.org_id = $1 AND m.key_id = $3 ORDER BY m.merged_at DESC LIMIT 1`,
+    [orgId, databaseId, keyId],
+  );
+  return rows[0] ? String(rows[0].into_row) : null;
+}
+
+export async function mergedBody(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string): Promise<string | null> {
+  const { rows } = await executor.execute<Row>(`SELECT body_hash FROM kp_row_merges WHERE org_id = $1 AND from_row = $2 AND into_row = $3`, [orgId, fromRow, intoRow]);
+  return rows[0] ? String(rows[0].body_hash) : null;
+}
+
+/** Notes a merge; what was merged into the row that goes now leads to the one that stays. */
+export function mergeStatements(orgId: string, fromRow: string, intoRow: string, keyId: string | null, bodyHash: string, at: Date): SqlStatement[] {
+  return [
+    {
+      text: `INSERT INTO kp_row_merges (org_id, from_row, into_row, key_id, body_hash, merged_at) VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (from_row) DO UPDATE SET into_row = excluded.into_row, key_id = excluded.key_id, body_hash = excluded.body_hash, merged_at = excluded.merged_at`,
+      params: [orgId, fromRow, intoRow, keyId, bodyHash, at.toISOString()],
+    },
+    // Merged there and back: the row that stays is not part of another.
+    { text: `DELETE FROM kp_row_merges WHERE org_id = $1 AND from_row = $2`, params: [orgId, intoRow] },
+    { text: `UPDATE kp_row_merges SET into_row = $3 WHERE org_id = $1 AND into_row = $2`, params: [orgId, fromRow, intoRow] },
+  ];
+}
+
+/** Gives the row that stays what the other was linked to and shared as, and the files its notes show. */
+export function moveLinksStatements(orgId: string, fromRow: string, intoRow: string): SqlStatement[] {
+  const params = [orgId, fromRow, intoRow];
+  return [
+    {
+      text: `INSERT INTO kp_row_page_links (org_id, row_id, page_id, kind, source, at, removed_at)
+             SELECT org_id, $3, page_id, kind, source, at, removed_at FROM kp_row_page_links WHERE org_id = $1 AND row_id = $2 AND page_id <> $3
+             ON CONFLICT (row_id, page_id, kind) DO NOTHING`,
+      params,
+    },
+    { text: `INSERT INTO kp_row_shares (org_id, row_id, teamspace_id, shared_row_id, created_by, created_at) SELECT org_id, $3, teamspace_id, shared_row_id, created_by, created_at FROM kp_row_shares WHERE org_id = $1 AND row_id = $2 ON CONFLICT (row_id, teamspace_id) DO NOTHING`, params },
+    { text: `UPDATE kp_row_shares SET shared_row_id = $3 WHERE org_id = $1 AND shared_row_id = $2`, params },
+    { text: `UPDATE kp_files SET page_id = $3 WHERE org_id = $1 AND page_id = $2`, params },
+  ];
+}
+
+/** Every link to and from a row, as the relation columns that own them have it. */
+export async function relationsOfRow(executor: SqlExecutor, orgId: string, rowId: string, limit: number): Promise<{ into: Array<{ propertyId: string; rowId: string }>; from: Array<{ propertyId: string; targetId: string }> }> {
+  const into = await executor.execute<Row>(
+    `SELECT r.property_id, r.row_id FROM kp_row_relations r JOIN kp_pages p ON p.org_id = r.org_id AND p.id = r.row_id AND p.trashed_at IS NULL WHERE r.org_id = $1 AND r.target_row_id = $2 ORDER BY r.property_id, r.row_id LIMIT $3`,
+    [orgId, rowId, limit],
+  );
+  const from = await executor.execute<Row>(
+    `SELECT r.property_id, r.target_row_id FROM kp_row_relations r JOIN kp_pages p ON p.org_id = r.org_id AND p.id = r.target_row_id AND p.trashed_at IS NULL WHERE r.org_id = $1 AND r.row_id = $2 ORDER BY r.property_id, r.position LIMIT $3`,
+    [orgId, rowId, limit],
+  );
+  return {
+    into: into.rows.map((r) => ({ propertyId: String(r.property_id), rowId: String(r.row_id) })),
+    from: from.rows.map((r) => ({ propertyId: String(r.property_id), targetId: String(r.target_row_id) })),
+  };
+}
+
+export async function hasPagesInside(executor: SqlExecutor, orgId: string, pageId: string): Promise<boolean> {
+  const { rows } = await executor.execute<Row>(`SELECT 1 AS hit FROM kp_pages WHERE org_id = $1 AND parent_id = $2 AND trashed_at IS NULL LIMIT 1`, [orgId, pageId]);
+  return rows.length > 0;
+}
+
+/** The property a column key stands for in a database that plays a role, or null. */
+export async function columnOfDatabase(executor: SqlExecutor, orgId: string, databaseId: string, key: string): Promise<string | null> {
+  const { rows } = await executor.execute<Row>(`SELECT json_extract(columns, '$.' || $3) AS id FROM kp_role_databases WHERE org_id = $1 AND page_id = $2 ORDER BY created_at LIMIT 1`, [orgId, databaseId, key]);
+  return rows[0]?.id == null ? null : String(rows[0].id);
 }

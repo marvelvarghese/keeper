@@ -767,6 +767,9 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         statements.push(
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_fills WHERE org_id = $1 AND property_id <> 'row' AND row_id IN (SELECT id FROM sub)`, params },
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_page_links WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR page_id IN (SELECT id FROM sub))`, params },
+          // KE-7: a share ends with either row; a merge with the row that stayed.
+          { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_shares WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR shared_row_id IN (SELECT id FROM sub))`, params },
+          { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_merges WHERE org_id = $1 AND into_row IN (SELECT id FROM sub)`, params },
         );
         const filesIndex = statements.length;
         statements.push({
