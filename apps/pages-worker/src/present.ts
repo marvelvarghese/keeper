@@ -44,6 +44,7 @@ export function toPublicPage(page: Page, confinedRootId?: string | null): Public
     trashedRoot: page.trashedRoot ? pagePublicId(page.trashedRoot) : null,
     hasChildren: page.hasChildren,
     teamspaceId: page.teamspaceId ? teamspacePublicId(page.teamspaceId) : null,
+    ...(page.holdsMeeting ? { meeting: true as const } : {}),
   };
 }
 

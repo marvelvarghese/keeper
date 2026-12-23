@@ -465,6 +465,12 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
     if (teamspaceParam !== "none" && !teamspaceId) return validationError(requestId, { teamspace: ["Must be a teamspace id, or none"] });
     teamspaceFilter = { teamspaceId };
   }
+  // KG-33: the app's tree. A meeting at the top of the workspace's own section
+  // is under Meetings there, not among the pages; and a page that holds a
+  // meeting says so. Without it the answer is what it always was.
+  const meetingsParam = url.searchParams.get("meetings");
+  if (meetingsParam !== null && meetingsParam !== "filed") return validationError(requestId, { meetings: ["Must be filed"] });
+  const filedMeetings = meetingsParam === "filed";
 
   return withDatabase(bindings.db, requestId, async (repo) => {
     const confinedRoot = actor.agent?.rootPageId ?? null;
@@ -493,7 +499,7 @@ export async function handleListPages(ctx: RouteContext): Promise<Response> {
       isAllowed(bindings, actor, orgId, "page.read", requestId, parent ?? undefined),
       parent ? isPageAllowedForAgent(repo, orgId, actor, parent) : true,
       parent ? repo.getPage(orgId, parent) : null,
-      repo.listChildren(orgId, parent, { ...paging.value, ...teamspaceFilter }),
+      repo.listChildren(orgId, parent, { ...paging.value, ...teamspaceFilter, filedMeetings }),
     ]);
     if (!allowed || !inScope) return denied(requestId);
     if (parentPage && !parentPage.ok) {

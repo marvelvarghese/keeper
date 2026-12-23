@@ -31,6 +31,14 @@ describe("client.pages.search and backlinks (KS-2)", () => {
     const url = new URL(fetchImpl.mock.calls[0]![0]);
     expect([url.pathname, url.searchParams.get("q"), url.searchParams.get("only")]).toEqual(["/v1/organizations/org_1/search", "stand up", "meetings"]);
   });
+  it("searchEditable asks for pages that can be changed, and the tree for filed meetings (KG-33)", async () => {
+    const { k, fetchImpl } = client({ results: [], pages: [], nextCursor: null });
+    await k.pages.searchEditable("org_1", "plan");
+    await k.pages.list("org_1", { parent: null, teamspace: "none", meetings: "filed" });
+    await k.pages.list("org_1", { parent: null });
+    const params = fetchImpl.mock.calls.map((c) => Object.fromEntries(new URL(c[0]).searchParams));
+    expect(params).toEqual([{ q: "plan", can: "edit" }, { parent: "root", teamspace: "none", meetings: "filed" }, { parent: "root" }]);
+  });
   it("backlinks reads the page's backlinks", async () => {
     const { k, fetchImpl } = client({ pages: [{ id: "pg_2" }] });
     const res = await k.pages.backlinks("org_1", "pg_1");

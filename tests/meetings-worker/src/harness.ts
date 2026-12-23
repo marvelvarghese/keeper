@@ -236,6 +236,12 @@ export interface PagesStub extends Fetcher {
   failAppend: boolean;
   /** KV-5: uploaded files, by public id; `readers` (when set) are the only subjects who may open one. */
   files: Map<string, { mime: string; bytes: Uint8Array; size?: number; readers?: string[] }>;
+  /** KY-1: when true, deleting files answers 503. */
+  failDelete: boolean;
+  /** KY-1: when true, a file is made and its answer lost. */
+  loseUpload: boolean | "no answer";
+  /** KY-1: runs while a file is on its way. */
+  onUpload: (() => void) | null;
 }
 
 /** A block as the stub stores and reads it back. */
@@ -276,7 +282,10 @@ export function pagesWorker(database: TestDatabase): PagesStub {
   let stub!: PagesStub;
   const fetcher = fetcherOf(async (request) => {
     const url = new URL(request.url);
-    const text = request.method === "POST" || request.method === "PATCH" ? await request.text() : "";
+    // KY-1: a file's bytes are no text.
+    const upload = request.method === "POST" ? url.pathname.match(/^\/v1\/organizations\/([^/]+)\/pages\/([^/]+)\/files$/) : null;
+    const uploaded = upload ? new Uint8Array(await request.arrayBuffer()) : null;
+    const text = (request.method === "POST" && !upload) || request.method === "PATCH" ? await request.text() : "";
     const headers: Record<string, string> = {};
     request.headers.forEach((value, key) => {
       headers[key] = value;
@@ -289,6 +298,31 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     const pageInPath = url.pathname.match(PAGE_SUB_RE)?.[2] ?? url.pathname.match(PAGE_PATH_RE)?.[2];
     if (agentId !== undefined && agentRefuses(agentId, url.pathname.endsWith("/readable-pages") ? "GET" : request.method, pageInPath)) {
       return jsonResponse({ error: { code: "not_found" } }, 404);
+    }
+
+    // KY-1: a file added to a page, and files deleted for a recording.
+    if (upload && uploaded) {
+      stub.onUpload?.();
+      const page = database.db.prepare(`SELECT trashed_at FROM kp_pages WHERE org_id = ? AND id = ?`).get(uuidOf(upload[1]!), uuidOf(upload[2]!)) as { trashed_at: string | null } | undefined;
+      if (!page || stub.unreadable.has(upload[2]!)) return jsonResponse({ error: { code: "not_found" } }, 404);
+      if (page.trashed_at) return jsonResponse({ error: { code: "page_in_trash" } }, 409);
+      const id = headers["x-file-id"] ? uuidOf(headers["x-file-id"]) : crypto.randomUUID();
+      const mime = headers["content-type"]!;
+      stub.files.set(publicOf("file", id), { mime, bytes: uploaded });
+      database.db
+        .prepare(`INSERT INTO kp_files (id, org_id, page_id, r2_key, name, mime, size, kind, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'image', ?)`)
+        .run(id, uuidOf(upload[1]!), uuidOf(upload[2]!), `files/${id}`, decodeURIComponent(headers["x-file-name"] ?? ""), mime, uploaded.byteLength, headers["x-actor-subject-id"] ?? "");
+      if (stub.loseUpload === "no answer") throw new Error("network");
+      if (stub.loseUpload) return jsonResponse({ error: { code: "internal_error" } }, 503);
+      return jsonResponse({ data: { file: { id: publicOf("file", id) } } }, 201);
+    }
+    if (url.pathname === "/v1/internal/pages/files/delete") {
+      if (stub.failDelete || headers["x-internal-caller"] !== "meetings-worker") return jsonResponse({ error: { code: "internal_error" } }, 503);
+      for (const id of (JSON.parse(text) as { fileIds: string[] }).fileIds) {
+        stub.files.delete(id);
+        database.db.prepare(`UPDATE kp_files SET deleted_at = '2026-12-23T00:00:00.000Z' WHERE id = ?`).run(uuidOf(id));
+      }
+      return jsonResponse({ data: { deleted: 1 } });
     }
 
     // KG-17: many pages at once, those the caller can open.
@@ -458,6 +492,9 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     blocks: new Map<string, StubBlock[]>(),
     failAppend: false,
     files: new Map<string, { mime: string; bytes: Uint8Array; size?: number; readers?: string[] }>(),
+    failDelete: false,
+    loseUpload: false as boolean | "no answer",
+    onUpload: null as (() => void) | null,
   });
   return stub;
 }

@@ -150,6 +150,26 @@ export function writeMeetingsShow(show: MeetingsShow): void {
   write("localStorage", key("meetings-show"), show);
 }
 
+// --- Meetings in the sidebar (KG-33) ----------------------------------------
+// Open or closed; open until it is closed. And whether this person has seen
+// the line that says where a workspace's meetings went.
+
+export function readMeetingsOpen(): boolean {
+  return read("localStorage", key("meetings-open")) !== "0";
+}
+
+export function writeMeetingsOpen(open: boolean): void {
+  write("localStorage", key("meetings-open"), open ? "1" : "0");
+}
+
+export function readMeetingsMovedSeen(userId: string, orgId: string): boolean {
+  return read("localStorage", key(`meetings-moved.${userId}.${orgId}`)) === "1";
+}
+
+export function writeMeetingsMovedSeen(userId: string, orgId: string): void {
+  write("localStorage", key(`meetings-moved.${userId}.${orgId}`), "1");
+}
+
 // --- Screen Recording, explained (KG-11) ---------------------------------------
 // The desktop app on macOS explains why it needs the Screen Recording
 // permission before macOS asks; once on this device (risk KG-K).
@@ -173,6 +193,29 @@ export function readDeviceTranscription(): boolean {
 
 export function writeDeviceTranscription(on: boolean): void {
   write("localStorage", key("device-transcription"), on ? "1" : "0");
+}
+
+// --- Slides of what is shared (KY-1) -----------------------------------------------
+// Off until the member turns it on; then on for their recordings here. Turned
+// off in a meeting, it stays off for that one, also after Resume.
+
+const SLIDES_OFF_KEPT = 50;
+
+function slidesOff(): string[] {
+  return (read("localStorage", key("slides-off")) ?? "").split(",").filter(Boolean);
+}
+
+export function readKeepSlides(meetingId: string): boolean {
+  return read("localStorage", key("keep-slides")) === "1" && !slidesOff().includes(meetingId);
+}
+
+export function writeKeepSlides(meetingId: string, on: boolean): void {
+  write("localStorage", key("keep-slides"), on ? "1" : null);
+  if (on) write("localStorage", key("slides-off"), slidesOff().filter((id) => id !== meetingId).join(","));
+}
+
+export function writeSlidesOffFor(meetingId: string): void {
+  write("localStorage", key("slides-off"), [meetingId, ...slidesOff().filter((id) => id !== meetingId)].slice(0, SLIDES_OFF_KEPT).join(","));
 }
 
 // --- New note (KP-10) ------------------------------------------------------------

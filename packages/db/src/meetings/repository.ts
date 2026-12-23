@@ -35,6 +35,7 @@ import type {
   Meeting,
   MeetingRef,
   MeetingsPage,
+  PagePlace,
   MeetingsRepository,
   MeetingsResult,
   MeetingTimeCursor,
@@ -424,6 +425,29 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         return { ok: true, value: new Map(result.rows.map((row) => [String(row.id), String(row.title ?? "")])) };
       } catch {
         return internal("Failed to read page titles");
+      }
+    },
+
+    async getPagePlaces(orgId, pageIds): Promise<MeetingsResult<Map<string, PagePlace>>> {
+      if (pageIds.length === 0) return { ok: true, value: new Map() };
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT p.id, p.parent_id, p.teamspace_id, p.icon,
+             EXISTS (SELECT 1 FROM kp_pages c WHERE c.org_id = p.org_id AND c.parent_id = p.id AND c.trashed_at IS NULL AND c.kind <> 'row') AS has_children
+           FROM kp_pages p WHERE p.org_id = $1 AND p.id IN (SELECT value FROM json_each($2))`,
+          [orgId, JSON.stringify(pageIds)],
+        );
+        return {
+          ok: true,
+          value: new Map(
+            result.rows.map((row) => [
+              String(row.id),
+              { parentId: text(row.parent_id), teamspaceId: text(row.teamspace_id), icon: text(row.icon), hasChildren: Number(row.has_children) === 1 },
+            ]),
+          ),
+        };
+      } catch {
+        return internal("Failed to read where pages are");
       }
     },
 

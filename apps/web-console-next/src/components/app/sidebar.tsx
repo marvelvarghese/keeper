@@ -102,10 +102,13 @@ function Row({
  */
 export function Sidebar({
   pages,
+  meetings,
   onCollapse,
   onNavigate,
 }: {
   pages?: React.ReactNode;
+  /** The Meetings row with what opens under it (KG-33, components/meetings/sidebar-meetings.tsx). */
+  meetings?: (row: React.ReactNode) => React.ReactNode;
   /** Collapse the docked sidebar; leave unset in the drawer. */
   onCollapse?: () => void;
   /** Called when a row leaves the sidebar (the drawer closes itself on it). */
@@ -156,11 +159,10 @@ export function Sidebar({
         className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-[calc(env(safe-area-inset-bottom)+8px)] pt-1"
       >
         <ul className="space-y-0.5">
-          {nav.top.map((item) => (
-            <li key={item.id}>
-              <Row item={item} onAction={onAction} onNavigate={onNavigate} />
-            </li>
-          ))}
+          {nav.top.map((item) => {
+            const row = <Row item={item} onAction={onAction} onNavigate={onNavigate} />;
+            return <li key={item.id}>{item.id === "meetings" && meetings ? meetings(row) : row}</li>;
+          })}
         </ul>
         {pages}
         <ul className="mt-5 space-y-0.5">

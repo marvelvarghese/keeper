@@ -122,7 +122,7 @@ export async function accessibleMeeting(
 }
 
 /** The body, counted as it arrives: the bytes, or a refusal past the cap. */
-async function readCapped(request: Request, maxBytes: number): Promise<Uint8Array | "too_large" | "unreadable"> {
+export async function readCapped(request: Request, maxBytes: number): Promise<Uint8Array | "too_large" | "unreadable"> {
   if (!request.body) return new Uint8Array(0);
   const reader = request.body.getReader();
   const parts: Uint8Array[] = [];

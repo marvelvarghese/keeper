@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ChatProposalOutcome, ChatScope, GetChatResponse, ListChatsResponse, PublicChatMessage } from "@saas/contracts/chat";
+import type { ChatDepth, ChatProposalOutcome, ChatScope, GetChatResponse, ListChatsResponse, PublicChatMessage } from "@saas/contracts/chat";
 import { browserSocket } from "@/components/meetings/use-live-transcript";
 import { applyLive, isRunning, sendFailure } from "@/lib/chat/chat";
 import { ChatSocket, chatSocketUrl } from "@/lib/chat/chat-socket";
@@ -80,7 +80,7 @@ export function useChat(orgId: string) {
   const busy = React.useRef(false);
   /** Asks, in this conversation or a new one. False when it was not taken: the words are still the member's. */
   const ask = React.useCallback(
-    async (text: string, scope: ChatScope, fresh = false): Promise<boolean> => {
+    async (text: string, scope: ChatScope, depth: ChatDepth, fresh = false): Promise<boolean> => {
       if (busy.current) return false;
       busy.current = true;
       setFailure(null);
@@ -94,7 +94,7 @@ export function useChat(orgId: string) {
           made = true;
           qc.setQueryData<GetChatResponse>(qk.chat(orgId, id), { chat, messages: [] });
         }
-        const { question, answer } = await client.chats.send(orgId, id, { text, scope, day: localDay(new Date()) });
+        const { question, answer } = await client.chats.send(orgId, id, { text, scope, day: localDay(new Date()), depth });
         qc.setQueryData<GetChatResponse>(qk.chat(orgId, id), (data) =>
           data ? { chat: { ...data.chat, scope }, messages: [...data.messages.filter((m) => m.id !== question.id && m.id !== answer.id), question, answer] } : data,
         );

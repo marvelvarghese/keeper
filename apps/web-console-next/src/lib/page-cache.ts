@@ -14,6 +14,7 @@ import type { PagesPage } from "@saas/sdk";
 import type { GetPageResponse, PublicFavorite, PublicPage, PublicRecent } from "@saas/contracts/pages";
 import { insertSibling, patchInList, removeFromList, settleInList, sortSiblings } from "./page-tree";
 import { qk } from "./query-keys";
+import { isMeetingPage } from "./meetings/filing";
 import { meetingRefusalMessage } from "./meetings/offline-meeting";
 import { isMeetingOp, type OutboxContext, type OutboxEntry, type OutboxOp, type OutboxResult, type PageOutboxOp } from "./outbox";
 
@@ -185,8 +186,11 @@ export function localPageRecord(args: {
   userId: string | null;
   now: string;
   teamspaceId?: string | null;
+  /** KG-33: a meeting is made on it next. */
+  meeting?: boolean;
 }): PublicPage {
   return {
+    ...(args.meeting ? { meeting: true as const } : {}),
     teamspaceId: args.teamspaceId ?? null,
     id: args.id,
     orgId: args.orgId,
@@ -274,12 +278,18 @@ export function applyOptimistic(
   extra: { page?: PublicPage } = {},
 ): void {
   switch (op.kind) {
+    // KG-33: until the server has the meeting, its page comes back from there
+    // as an ordinary one; the tree is told that it is not.
+    case "meeting.create": {
+      patchEverywhere(qc, orgId, op.pageId, { meeting: true });
+      return;
+    }
     case "page.create": {
       const section = sectionUnder(qc, orgId, op.parentId, op.teamspaceId ?? null);
       const page =
         findCached(qc, orgId, op.id) ??
         extra.page ??
-        localPageRecord({ id: op.id, orgId, parentId: op.parentId, title: op.title, userId: null, now: new Date().toISOString(), teamspaceId: section });
+        localPageRecord({ id: op.id, orgId, parentId: op.parentId, title: op.title, userId: null, now: new Date().toISOString(), teamspaceId: section, ...(op.meeting ? { meeting: true } : {}) });
       knownEmptyList(qc, orgId, op.parentId);
       editChildren(qc, orgId, op.parentId, (list) =>
         list.some((p) => p.id === op.id) ? list : insertSibling(list, page, op.afterId !== undefined ? { afterId: op.afterId } : {}),
@@ -311,7 +321,9 @@ export function applyOptimistic(
       const current = findCached(qc, orgId, op.id);
       if (!current) return;
       const section = sectionUnder(qc, orgId, op.parentId, op.teamspaceId !== undefined ? op.teamspaceId : (current.teamspaceId ?? null));
-      const moved: PublicPage = { ...current, parentId: op.parentId, teamspaceId: section };
+      // A record asked for since does not say that it holds a meeting (KG-33).
+      const meeting = op.meeting === true || isMeetingPage(qc, orgId, current);
+      const moved: PublicPage = { ...current, parentId: op.parentId, teamspaceId: section, ...(meeting ? { meeting } : {}) };
       // Out of every other list (a re-laid create may have put it back in
       // its first parent's), into the new parent's unless already there.
       const left = removeFromTree(qc, orgId, op.id, qk.pageChildren(orgId, op.parentId, section));
@@ -321,7 +333,7 @@ export function applyOptimistic(
         list.some((p) => p.id === op.id) ? list : insertSibling(list, moved, placement),
         section,
       );
-      patchEverywhere(qc, orgId, op.id, { parentId: op.parentId });
+      patchEverywhere(qc, orgId, op.id, { parentId: op.parentId, ...(meeting ? { meeting } : {}) });
       patchSection(qc, orgId, op.id, section);
       noteEmptied(
         qc,
@@ -367,7 +379,10 @@ export function reapplyPending(qc: QueryClient, orgId: string, entries: readonly
 
 /** Bring the cache in line with the server's answer to an op. */
 export function settleApplied(qc: QueryClient, orgId: string, op: OutboxOp, result: OutboxResult): void {
-  const page = "page" in result ? result.page : null;
+  const answered = "page" in result ? result.page : null;
+  // An answer about one page does not say whether it holds a meeting (KG-33).
+  const known = answered && (((op.kind === "page.create" || op.kind === "page.move") && op.meeting) || findCached(qc, orgId, answered.id)?.meeting || isMeetingPage(qc, orgId, answered));
+  const page: PublicPage | null = answered && known ? { ...answered, meeting: true } : answered;
   switch (op.kind) {
     case "page.create":
     case "page.move": {
@@ -469,6 +484,13 @@ function beforeOf(context: OutboxContext): Partial<PublicPage> | null {
   if (b.icon !== undefined) patch.icon = b.icon;
   if (b.cover !== undefined) patch.cover = b.cover;
   return Object.keys(patch).length > 0 ? patch : null;
+}
+
+/** KG-33: the server took a meeting, or refused it: its page leaves the tree's top, or is an ordinary page there. */
+export function settleMeetingPage(qc: QueryClient, orgId: string, pageId: string, made: boolean): void {
+  patchEverywhere(qc, orgId, pageId, { meeting: made });
+  // An answer on its way may be from before.
+  void qc.invalidateQueries({ queryKey: qk.pageChildren(orgId, null) });
 }
 
 /** The one line a refusal says: "Couldn't move 'Trip plan'". */

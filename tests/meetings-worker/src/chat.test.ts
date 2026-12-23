@@ -2,85 +2,20 @@
 // fake state whose alarm the test fires, against the harness's real router,
 // repository and SQLite. The model is a fake the test scripts turn by turn.
 
-import type { ChatLiveServerMessage, ChatPart, GetChatResponse, PublicChatMessage } from "@saas/contracts/chat";
+import type { GetChatResponse, PublicChatMessage } from "@saas/contracts/chat";
 import { CHAT_MAX_STEPS } from "@saas/contracts/chat";
 import { MEETING_LLM_TOKENS_METRIC } from "@saas/contracts/meetings";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createChatRepository } from "@saas/db/meetings";
-import { turnFromMessage } from "@meetings-worker/chat/anthropic";
+import { createAnthropicChatModel, turnFromMessage } from "@meetings-worker/chat/anthropic";
 import { CHOICES_EVERY_MS, Conversation, HISTORY_CHARS, MAX_ATTEMPTS } from "@meetings-worker/chat/conversation";
-import { ChatModelError, type ChatModel, type ChatTurnInput, type ChatTurnOutput } from "@meetings-worker/chat/model";
+import { ChatModelError, chatModelOptions, type ChatModel, type ChatTurnInput, type ChatTurnOutput } from "@meetings-worker/chat/model";
 import { asData, plain } from "@meetings-worker/chat/tool";
 import type { Env } from "@meetings-worker/env";
-import type { LiveRuntime } from "@meetings-worker/live/session";
 import { route } from "@meetings-worker/router";
 import { SWEEP_CHAT_STALE_MS, sweep } from "@meetings-worker/sweeper";
+import { FakeSocket, FakeState, runtime } from "./conversation-fakes.js";
 import { BUILDER, createWorld, ORG_A, ORG_A_PUBLIC, ORG_B_PUBLIC, OUTSIDER, OWNER, uuidOf, VIEWER, type Actor, type World } from "./harness.js";
-
-class FakeSocket {
-  sent: ChatLiveServerMessage[] = [];
-  closed: number | null = null;
-  send(data: string): void {
-    if (this.closed !== null) throw new Error("closed");
-    this.sent.push(JSON.parse(data) as ChatLiveServerMessage);
-  }
-  close(code: number): void {
-    this.closed ??= code;
-  }
-  /** What the member sees: each `message` replaces, each `text` adds. */
-  get shown(): PublicChatMessage | null {
-    let message: PublicChatMessage | null = null;
-    for (const event of this.sent) {
-      if (event.type === "message") message = event.message;
-      if (event.type === "text" && message) {
-        const last = message.parts[message.parts.length - 1];
-        const parts: ChatPart[] = last?.type === "text" ? [...message.parts.slice(0, -1), { type: "text", text: last.text + event.text }] : [...message.parts, { type: "text", text: event.text }];
-        message = { ...message, parts };
-      }
-    }
-    return message;
-  }
-}
-
-class FakeState {
-  sockets: FakeSocket[] = [];
-  data = new Map<string, unknown>();
-  alarm: number | null = null;
-  storage = {
-    get: <T>(key: string) => Promise.resolve(structuredClone(this.data.get(key)) as T | undefined),
-    put: (key: string | Record<string, unknown>, value?: unknown) => {
-      for (const [k, v] of typeof key === "string" ? [[key, value] as const] : Object.entries(key)) this.data.set(k, structuredClone(v));
-      return Promise.resolve();
-    },
-    list: ({ prefix }: { prefix: string }) =>
-      Promise.resolve(new Map([...this.data].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, structuredClone(v)]))),
-    deleteAll: () => {
-      this.data.clear();
-      return Promise.resolve();
-    },
-    setAlarm: (at: number) => {
-      this.alarm = at;
-      return Promise.resolve();
-    },
-    deleteAlarm: () => {
-      this.alarm = null;
-      return Promise.resolve();
-    },
-  };
-  acceptWebSocket(ws: FakeSocket): void {
-    this.sockets.push(ws);
-  }
-  getWebSockets(): FakeSocket[] {
-    return this.sockets.filter((s) => s.closed === null);
-  }
-}
-
-const runtime: LiveRuntime = {
-  pair: () => ({ client: new FakeSocket() as unknown as WebSocket, server: new FakeSocket() as unknown as WebSocket }),
-  upgrade: (client, protocol) => ({ status: 101, webSocket: client, headers: new Headers(protocol ? { "sec-websocket-protocol": protocol } : {}) }) as unknown as Response,
-  now: () => Date.now(),
-  setTimer: () => () => undefined,
-};
 
 type Turn = (input: ChatTurnInput) => Promise<ChatTurnOutput> | ChatTurnOutput;
 const usage = { model: "fake", inputTokens: 100, outputTokens: 10 };
@@ -902,5 +837,98 @@ describe("a workspace that turned AI questions off (KW-4)", () => {
     expect((await world.call("GET", `/chats/${chat}`)).status).toBe(200);
     await world.call("PATCH", "/meeting-prefs", { body: { workspaceAiChat: true } });
     expect((await ask()).status).toBe(202);
+  });
+});
+
+describe("asked while the page's meeting is recorded (KH-6)", () => {
+  async function recorded(actor: Actor = OWNER): Promise<{ id: string; pageId: string }> {
+    const made = (await world.call("POST", "/meetings", { actor, body: { title: "Weekly" } })).body.data.meeting as { id: string; pageId: string };
+    world.database.db.prepare(`UPDATE kg_meetings SET state = 'recording', recorded_by = ? WHERE id = ?`).run(actor.subjectId, uuidOf(made.id));
+    world.database.db.prepare(`INSERT INTO kg_transcript_segments (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source) VALUES (?, 0, ?, 5000, 6000, 'me', 'We ship on Friday', 'live')`).run(uuidOf(made.id), ORG_A);
+    return made;
+  }
+  async function askOver(pageId: string, actor: Actor = OWNER): Promise<PublicChatMessage> {
+    const chat = (await world.call("POST", "/chats", { actor, body: { scope: { kind: "page", pageId } } })).body.data.chat.id as string;
+    expect((await world.call("POST", `/chats/${chat}/messages`, { actor, body: { text: "What did I miss?" } })).status).toBe(202);
+    await settle(chat);
+    return ((await world.call("GET", `/chats/${chat}`, { actor })).body.data as GetChatResponse).messages.at(-1)!;
+  }
+
+  it("the model knows which meeting it is, reads it, and the answer cites the moment", async () => {
+    const m = await recorded();
+    turns = [call(["read_transcript", { meeting_id: m.id }]), say("You ship on Friday [1@0:05].")];
+    const answer = await askOver(m.pageId);
+    expect(inputs[0]!.context).toContain(m.id);
+    expect(inputs[0]!.context).toContain("being recorded as they ask");
+    expect(JSON.stringify(inputs[1]!.messages)).toContain("We ship on Friday");
+    expect(answer.parts.at(-1)).toMatchObject({ type: "source", ms: 5_000, pageId: m.pageId });
+  });
+
+  it("nothing is said of it to someone who may not read it, nor of a meeting that is over", async () => {
+    const m = await recorded();
+    expect((await world.call("PATCH", "/meeting-prefs", { actor: OWNER, body: { workspaceTranscriptSharing: "recorder" } })).status).toBe(200);
+    turns = [say("I don't know.")];
+    await askOver(m.pageId, BUILDER);
+    expect(inputs[0]!.context).not.toContain(m.id);
+    world.database.db.prepare(`UPDATE kg_meetings SET state = 'ready' WHERE id = ?`).run(uuidOf(m.id));
+    turns = [say("I don't know.")];
+    await askOver(m.pageId);
+    expect(inputs[1]!.context).not.toContain(m.id);
+  });
+
+  it("a chat that fails touches nothing of the recording", async () => {
+    const m = await recorded();
+    let asked = 0;
+    world.env.MEETING_SESSION = { idFromName: () => (asked += 1), get: () => ({ fetch: () => ((asked += 1), Promise.reject(new Error("no"))) }) } as unknown as DurableObjectNamespace;
+    const rows = () => JSON.stringify([world.database.db.prepare(`SELECT * FROM kg_meetings`).all(), world.database.db.prepare(`SELECT * FROM kg_transcript_segments`).all()]);
+    const before = rows();
+    turns = [
+      call(["read_transcript", { meeting_id: m.id }]),
+      () => {
+        throw new ChatModelError("provider_error", "down");
+      },
+    ];
+    expect(await askOver(m.pageId)).toMatchObject({ status: "failed" });
+    expect(asked).toBe(0);
+    expect(rows()).toBe(before);
+  });
+});
+
+describe("Fast and Deep (KH-7)", () => {
+  /** What the provider would be asked, at each depth. */
+  async function depthOf(body: Record<string, unknown>): Promise<unknown> {
+    const chat = (await world.call("POST", "/chats", { body: {} })).body.data.chat.id as string;
+    turns = [say("Yes.")];
+    expect((await world.call("POST", `/chats/${chat}/messages`, { body: { text: "?", ...body } })).status).toBe(202);
+    const run = stateOf(chat).data.get("run") as { depth: string };
+    await settle(chat);
+    return run.depth;
+  }
+
+  it("is as asked, Fast when not said, and as the workspace fixed it for everyone", async () => {
+    expect(await depthOf({})).toBe("fast");
+    expect(await depthOf({ depth: "deep" })).toBe("deep");
+    const set = (workspaceChatDepth: unknown, actor: Actor = OWNER) => world.call("PATCH", "/meeting-prefs", { actor, body: { workspaceChatDepth } });
+    expect((await set("deep", BUILDER)).status).toBe(404);
+    expect((await set("slow")).status).toBe(422);
+    expect((await set("fast")).status).toBe(200);
+    expect((await world.call("GET", "/meeting-prefs", { actor: VIEWER })).body.data.workspace.chatDepth).toBe("fast");
+    expect(await depthOf({ depth: "deep" })).toBe("fast");
+    expect((await set(null)).status).toBe(200);
+    expect(await depthOf({ depth: "deep" })).toBe("deep");
+    const chat = (await world.call("POST", "/chats", { body: {} })).body.data.chat.id as string;
+    expect((await world.call("POST", `/chats/${chat}/messages`, { body: { text: "?", depth: "slow" } })).status).toBe(422);
+  });
+
+  it("each asks its own model where one is set, else the notes model, and Deep thinks longer", async () => {
+    const asked: Array<{ model: string; effort: string }> = [];
+    const client = { beta: { messages: { stream: (body: { model: string; output_config: { effort: string } }) => (asked.push({ model: body.model, effort: body.output_config.effort }), { on: () => undefined, finalMessage: () => Promise.reject(new Error("stop")) }) } } };
+    const input: ChatTurnInput = { system: "", context: "", tools: [], messages: [], mayUseTools: true, signal: new AbortController().signal, onText: () => undefined };
+    for (const depth of ["fast", "deep"] as const) {
+      const options = chatModelOptions({ MEETINGS_LLM_API_KEY: "k", MEETINGS_LLM_MODEL: "notes", MEETINGS_CHAT_DEEP_MODEL: "deeper" } as Env, depth)!;
+      await createAnthropicChatModel({ ...options, client: client as never }).turn(input).catch(() => undefined);
+    }
+    expect(asked).toEqual([{ model: "notes", effort: "medium" }, { model: "deeper", effort: "high" }]);
+    expect(chatModelOptions({} as Env, "fast")).toBeNull();
   });
 });
