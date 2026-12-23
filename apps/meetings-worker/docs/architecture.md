@@ -396,7 +396,9 @@ Whatever sends text to a model asks `aiNotes` or `aiChat` first and answers
 403 `turned_off_by_workspace` (`turnedOff` in `src/workspace-choices.ts`; the
 day falls back to its template instead). Whatever shows or uses a transcript
 asks `mayReadTranscript`: with `transcript_sharing = 'recorder'` it is for who
-made or recorded the meeting. A new route that does either must ask too.
+made or recorded the meeting. The `MeetingSession` asks again once a minute and
+closes the sockets it is no longer for (4403). A new route that does either must
+ask too.
 
 ## The chat (keeper-chat KH-1)
 

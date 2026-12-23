@@ -23,10 +23,11 @@ import {
   LIVE_MEETING_HEADER,
   LIVE_ORG_HEADER,
   LIVE_ROLE_HEADER,
+  LIVE_SUBJECT_HEADER,
   LIVE_SESSION_HOST,
 } from "../live/session.js";
 import { refusedByRule } from "../rules.js";
-import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
+import { isUnrecorded, mayReadTranscript, turnedOff } from "../workspace-choices.js";
 import { accessibleMeeting, noteRecorder, refusesRecording } from "./audio.js";
 import { unavailable, type RouteContext } from "./meetings.js";
 
@@ -59,6 +60,7 @@ export async function handleLiveSession(ctx: RouteContext, meetingId: Uuid): Pro
     [LIVE_ORG_HEADER]: orgId,
     [LIVE_MEETING_HEADER]: meetingId,
     [LIVE_ROLE_HEADER]: role,
+    [LIVE_SUBJECT_HEADER]: actor.subjectId,
   });
   const offered = (request.headers.get("sec-websocket-protocol") ?? "").split(",").map((p) => p.trim());
   if (offered.includes(MEETING_LIVE_PROTOCOL)) headers.set("sec-websocket-protocol", MEETING_LIVE_PROTOCOL);
@@ -85,7 +87,7 @@ async function checkMeeting(
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
     // KW-4: a second writer is made a viewer, so neither may be someone the text is not for.
-    if (!mayReadTranscript(meeting, ctx.actor.subjectId)) return turnedOff(requestId, "transcriptSharing");
+    if (!mayReadTranscript(meeting, ctx.actor.subjectId) && !(role === "writer" && isUnrecorded(meeting))) return turnedOff(requestId, "transcriptSharing");
     if (role === "writer") {
       const refused = refusesRecording(requestId, meeting);
       if (refused) return refused;
@@ -96,6 +98,12 @@ async function checkMeeting(
         if (!started.ok) return unavailable(requestId);
       }
       await noteRecorder(bindings.db, meeting, ctx.actor);
+      if (meeting.transcriptPrivate) {
+        // Two may start at once, and the first is the recorder: ask who it is.
+        const now = await createMeetingsRepository(executor).getMeetingById(orgId, meetingId);
+        if (!now.ok) return unavailable(requestId);
+        if (!mayReadTranscript(now.value, ctx.actor.subjectId)) return turnedOff(requestId, "transcriptSharing");
+      }
     }
     return null;
   } catch {

@@ -116,6 +116,10 @@ export function mapMeetingsError(status: number, body: ApiErrorEnvelope | null, 
       code ?? "conflict",
     );
   }
+  // KW-4: the workspace turned it off; the connection is not what is wrong.
+  if (status === 403 && code === "turned_off_by_workspace") {
+    return new MeetingsClientError(body?.error?.message ?? "The workspace has this turned off.", status, code);
+  }
   if (status === 422) {
     if (code === "nothing_to_enhance") {
       return new MeetingsClientError(

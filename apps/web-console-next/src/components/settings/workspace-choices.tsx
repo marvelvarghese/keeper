@@ -70,7 +70,8 @@ export function WorkspaceChoices() {
             </SelectContent>
           </Select>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Notes on the page are read by everyone who can open it, also those written from the transcript. Text someone has copied is out of reach.
+            Notes and chat answers already written are not changed, also where they quote a transcript. Notes on the page are read by everyone who can open it,
+            and text someone has copied is out of reach.
           </p>
         </Field>
         <Field label="Numbers in transcripts">

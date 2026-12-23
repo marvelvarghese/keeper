@@ -79,6 +79,8 @@ describe("AI notes off", () => {
     const before = world.notes.inputs.length;
     expect(before).toBeGreaterThan(0);
     await set({ workspaceAiNotes: false });
+    // What a model wrote this morning goes as well.
+    expect((await day("google:1")).brief.source).toBe("template");
     expect((await day("google:2")).brief.source).toBe("template");
     expect(world.notes.inputs).toHaveLength(before);
   });
@@ -133,6 +135,34 @@ describe("transcripts kept to who made or recorded the meeting", () => {
     world.pages.unreadable.clear();
     await set({ workspaceTranscriptSharing: "page" });
     expect((await read(meeting, VIEWER)).status).toBe(200);
+  });
+
+  it("one brought from elsewhere, or from before recorders were noted, is its maker's alone", async () => {
+    const brought = (await world.call("POST", "/meeting-imports", { body: { text: "Ada: The codename is Zyntriq." } })).body.data.meeting as PublicMeeting;
+    const old = await recorded();
+    world.database.db.prepare("UPDATE kg_meetings SET recorded_by = NULL WHERE id = ?").run(uuidOf(old.id));
+    for (const meeting of [brought, old]) expect((await read(meeting, VIEWER)).status).toBe(200);
+    await set({ workspaceTranscriptSharing: "recorder" });
+    for (const meeting of [brought, old]) {
+      expect((await read(meeting, OWNER)).status).toBe(200);
+      for (const actor of [ADMIN, BUILDER, VIEWER]) {
+        expect(refusal(await read(meeting, actor))).toEqual([403, "turned_off_by_workspace", "transcriptSharing"]);
+        expect(await shared(meeting, actor)).toBe(false);
+      }
+    }
+    world.notes.inputs.length = 0;
+    await world.call("POST", "/meeting-questions", { body: { question: "What is the codename?" }, actor: ADMIN });
+    expect(JSON.stringify(world.notes.inputs)).not.toContain("Zyntriq");
+  });
+
+  it("one nobody has recorded is anyone's to start; its speakers are named by who reads it", async () => {
+    await set({ workspaceTranscriptSharing: "recorder" });
+    const idle = (await world.call("POST", "/meetings", { body: { title: "Later" } })).body.data.meeting as PublicMeeting;
+    expect(await shared(idle, BUILDER)).toBe(true);
+    const meeting = await recorded();
+    const name = (actor: Actor) => world.call("PUT", `/meetings/${meeting.id}/speakers/s1`, { body: { name: "Priya" }, actor });
+    expect(refusal(await name(ADMIN))).toEqual([403, "turned_off_by_workspace", "transcriptSharing"]);
+    expect((await name(BUILDER)).status).toBe(200);
   });
 
   it("are not reached another way: live, by Enhance, or through a question", async () => {

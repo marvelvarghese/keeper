@@ -6,8 +6,13 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KW1 — everyone knows | In review | KW-1 #200, KW-2 #201 |
+<<<<<<< HEAD
 | KW2 — a workspace's rules | In review | KW-3 #202, KW-4 #203 |
 | KW3 — less to leak | KW-5 in review; KW-6 waits for KU-8 | KW-5 #204 |
+=======
+| KW2 — a workspace's rules | KW-3 shipped, KW-4 in review | KW-3 #202, KW-4 #203 |
+| KW3 — less to leak | | |
+>>>>>>> orun/KW-4-what-is-kept
 
 ## What was verified on stage
 
@@ -21,6 +26,11 @@ the code departed from `design.md`.
   second; a later chunk was answered 409 `recording_stopped`, and what was
   recorded before was transcribed. Not tried: the desktop and phone apps, and a
   recorder who is offline.
+- **KW-3** (#202, 2026-12-23): a rule made in Settings blocked Record with the
+  admin's words; a chunk sent anyway was answered 409 `recording_blocked`, and
+  409 `recording_unconfirmed` under a rule that asks; recording went on once
+  confirmed; a new block ended it after 28 seconds; every change was in the
+  audit log. Not tried: rules on people from outside with a verified domain.
 
 ## Departures from the design
 
@@ -91,6 +101,14 @@ the code departed from `design.md`.
   without a model). *Answer questions* stops Ask and new questions to the
   chat (KH-1); an answer already under way ends as it would. What the chat reads
   must ask `mayReadTranscript` once it reads transcripts (KH-2).
+- **KW-4: transcripts kept to "who made or recorded the meeting"** means its
+  maker and the first to record it. Someone who goes on with another's recording
+  is not a second recorder. An imported transcript, and one from before
+  recorders were noted (KV-3), is its maker's alone. People already watching a
+  live transcript stop hearing it within a minute.
+- **KW-4: answers already given stay** (the owner's decision, 2026-12-23): notes
+  and chat answers written before a workspace kept its transcripts to who
+  recorded keep what they quoted. The setting says so.
 - **KW-4: `snapshots` is stored and can be set through the API, and is not in
   Settings**: nothing takes a picture yet, and a switch for nothing would be
   untrue. KY-1 reads it and shows it.

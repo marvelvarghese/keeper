@@ -201,7 +201,10 @@ async function currentBrief(
   const hash = await hashInputs(inputs);
   const stored = await repo.getDayBrief(orgId, actor.subjectId, inputs.day);
   if (!stored.ok) return null;
-  if (stored.value && stored.value.inputsHash === hash) {
+  // KW-4: with AI off the template writes it, as when nothing could be read,
+  // and what a model wrote before that is not shown again.
+  const chosen = await repo.getWorkspacePrefs(orgId);
+  if (stored.value && stored.value.inputsHash === hash && !(stored.value.source === "llm" && chosen.ok && !chosen.value.aiNotes)) {
     const sentences = readStoredSentences(stored.value.brief);
     if (sentences) return { sentences, source: stored.value.source, writtenAt: stored.value.writtenAt.toISOString() };
   }
@@ -212,8 +215,6 @@ async function currentBrief(
   // template writes it, so a member (or a script) changing the events in a
   // loop cannot run the model without end.
   const written = await repo.countDayBriefWrites(orgId, actor.subjectId, inputs.day);
-  // KW-4: with AI off the template writes it too, as when nothing could be read.
-  const chosen = await repo.getWorkspacePrefs(orgId);
   const model = chosen.ok && chosen.value.aiNotes && written.ok && written.value < MODEL_WRITES_PER_DAY ? resolveNotesModel(ctx.env) : null;
   if (model) {
     try {
