@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KH1 — ask everything | KH-1 shipped; KH-2 and KH-3 in review | #188 |
+| KH1 — ask everything | KH-1 and KH-2 shipped; KH-3 in review | #188, #210 |
 | KH2 — act when asked | KH-4 in review | |
 | KH3 — in the meeting, and good enough to trust | | |
 

@@ -483,7 +483,8 @@ One task, one branch, one pull request. Everything below is done with `git`,
   with a new Idempotency-Key (the edge replays a stored 4xx for 24 hours).
   `POST …/meetings` with `pageId` never trashes the page on failure.
 - **Cron triggers and Workers AI:** crons exist on integrations-worker,
-  metering-worker, webhooks-worker and (KG-3) meetings-worker. The account
+  metering-worker, webhooks-worker, (KG-3) meetings-worker, pages-worker and
+  (KR-11) identity-worker. The account
   was once at the free plan's 5-cron limit; it is on Workers Paid now. An
   `ai` binding (meetings-worker) is the first in the fleet; whether the
   brokered `workers-deploy` token may deploy it was not verified before
