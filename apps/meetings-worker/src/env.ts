@@ -34,6 +34,8 @@ export interface Env {
    * Absent → Enhance answers 503 `llm_not_configured`.
    */
   MEETINGS_LLM_API_KEY?: string;
+  /** `on` puts the people of recorded meetings in their member's People and Companies (KE-2). Off in prod until the privacy page says so. */
+  KNOWLEDGE_FILL?: string;
   ENVIRONMENT: string;
   /**
    * KG-6: the live transcript. `MeetingSession` Durable Objects, one per

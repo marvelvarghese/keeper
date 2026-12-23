@@ -589,6 +589,24 @@ export const manifest: MigrationManifest = {
         "Which meetings a workspace lets its people record (kw_rules), and what was confirmed before one was (kw_rule_confirmations) (keeper-consent KW-3)",
     },
     {
+      id: "680_pages_row_fills",
+      context: "pages",
+      path: "680_pages_row_fills/up.sql",
+      checksum:
+        "b924754a2b6d853c299b5315b1305706486bb1d7ef96a2924efa08a289b26c8a",
+      description:
+        "What Keeper filled into a member's rows, as hashes (kp_row_fills), and the pages a row is linked to (kp_row_page_links) (keeper-knowledge KE-2)",
+    },
+    {
+      id: "690_meetings_fills",
+      context: "meetings",
+      path: "690_meetings_fills/up.sql",
+      checksum:
+        "4d8ad0deb4ca6c97f39dca6ac8d46f73a459b7c92992fff1923eb5e6c881496a",
+      description:
+        "Which meetings have filled their member's people and companies (kg_meeting_fills) (keeper-knowledge KE-2)",
+    },
+    {
       id: "700_identity_delegated_sessions",
       context: "identity",
       path: "700_identity_delegated_sessions/up.sql",
@@ -596,6 +614,15 @@ export const manifest: MigrationManifest = {
         "2a5a5a587afd199e237a20e316cc0694ed454a092650fd6895445c2eca2c717a",
       description:
         "A session made for an app of the person's, such as the web clipper: its label (keeper-automation KU-8)",
+    },
+    {
+      id: "710_identity_scim",
+      context: "identity",
+      path: "710_identity_scim/up.sql",
+      checksum:
+        "014e62b1b8d90a10a95a3fd7388c6252c5ffacd0af8d33c3532e5611b92d2b1b",
+      description:
+        "SCIM tokens, and the people an identity provider provisioned",
     },
   ],
 };

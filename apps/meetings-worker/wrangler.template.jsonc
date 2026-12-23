@@ -20,6 +20,8 @@
     "stage": {
       "workers_dev": false,
       "vars": {
+        // KE-2: people and companies from meetings. Off in prod until the privacy page says so (risk KE-A).
+        "KNOWLEDGE_FILL": "on",
         "ENVIRONMENT": "stage",
         "MEETINGS_STT_PROVIDER": "workers-ai",
         // KV-8: tell the speakers of a one-source recording apart after Stop; "off" keeps no audio for it.
@@ -84,6 +86,7 @@
     "prod": {
       "workers_dev": false,
       "vars": {
+        "KNOWLEDGE_FILL": "off",
         "ENVIRONMENT": "prod",
         "MEETINGS_STT_PROVIDER": "workers-ai",
         // KV-8: tell the speakers of a one-source recording apart after Stop; "off" keeps no audio for it.

@@ -148,7 +148,10 @@ export interface InternalJoinRequest {
   /** Shown to be theirs. An invitation waiting for it gives them its role instead, and is used up. */
   email: string;
   role: SsoRole;
-  via: "domain" | "sso";
+  /** `scim` (KT-7): the directory has them, so it brings back somebody who was removed. */
+  via: "domain" | "sso" | "scim";
+  /** The SCIM token that did it, with `scim`. */
+  by?: string;
   /** They are on their way to accept their invitation: do nothing when there is one. */
   leaveInvitation?: boolean;
   /** Only say what would happen. */

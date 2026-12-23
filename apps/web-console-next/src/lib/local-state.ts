@@ -167,12 +167,13 @@ export function writeCaptureAuto(on: boolean): void {
 }
 
 // --- People, companies and tasks (KE-1) ------------------------------------------
-// Home's offer to make them, once the member has said "Not now" to it.
+// Home's offer to make them, and to add people from past meetings (KE-2), once
+// the member has said "Not now".
 
-export function readKnowledgeOfferDismissed(orgId: string): boolean {
-  return read("localStorage", key(`knowledge-offer.${orgId}`)) === "0";
+export function readKnowledgeOfferDismissed(orgId: string, offer: "make" | "past" = "make"): boolean {
+  return read("localStorage", key(`knowledge-offer${offer === "past" ? "-past" : ""}.${orgId}`)) === "0";
 }
 
-export function writeKnowledgeOfferDismissed(orgId: string): void {
-  write("localStorage", key(`knowledge-offer.${orgId}`), "0");
+export function writeKnowledgeOfferDismissed(orgId: string, offer: "make" | "past" = "make"): void {
+  write("localStorage", key(`knowledge-offer${offer === "past" ? "-past" : ""}.${orgId}`), "0");
 }

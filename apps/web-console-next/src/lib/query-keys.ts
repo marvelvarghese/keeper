@@ -59,10 +59,13 @@ export const qk = {
   workspaceSettings: (orgId: string) => ["workspace-settings", orgId] as const,
   /** KT-6: Settings → Security, email domains and identity providers; and what the person may join by email. */
   orgDomains: (orgId: string) => ["org-domains", orgId] as const,
+  scimTokens: (orgId: string) => ["scim-tokens", orgId] as const,
   ssoConnections: (orgId: string) => ["sso-connections", orgId] as const,
   joinableWorkspaces: () => ["joinable-workspaces"] as const,
   /** KE-1: the member's own People, Companies and Tasks. */
   knowledge: (orgId: string) => ["knowledge", orgId] as const,
+  /** KE-2: past meetings whose people could be added. */
+  meetingPeople: (orgId: string) => ["knowledge", orgId, "past-meetings"] as const,
   webhooks: (orgId: string) => ["webhooks", orgId] as const,
   /** KU-6: the Slack channels automations can post to. */
   slackDestinations: (orgId: string) => ["slack-destinations", orgId] as const,
