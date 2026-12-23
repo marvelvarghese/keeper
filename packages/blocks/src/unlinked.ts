@@ -20,8 +20,14 @@ export const LINK_LEFT_OUT = "(link left out)";
 // Wider than what any renderer links: any scheme with `//`, `www.` wherever it
 // is, `http:` and `mailto:` without slashes too, and an address that takes the
 // page's own scheme (`//host.name`).
-const ADDRESS_RE = /(?:[a-z][a-z0-9+.-]{0,20}:\/\/|www\.|(?:https?|ftp|mailto|xmpp):(?=\S)|(?<![^\s"'=(<])\/\/(?=[\w-]+\.))[^\s<>"'`)\]]*/gi;
+const ADDRESS_RE = /(?:[a-z][a-z0-9+.-]{0,20}:\/\/|www\.|(?:https?|ftp|mailto|xmpp):(?=\S)|(?<![^\s"'=(<])\/\/(?=[\w-]+\.))[^\s<>"'`)\]“”‘’«»]*/gi;
 const PASSES = 12;
+// The parser's time grows with the square of these, and of containers opened on one line.
+const MARKS_RE = /[[\]*_~<!`&\\]/g;
+const MARKS_MAX = 4_000;
+const OPENERS_RE = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))+/gm;
+const OPENER_RE = />|[-*+]|\d+[.)]/g;
+const OPENERS_MAX = 20;
 
 /** Addresses in plain words taken out. An e-mail address stays: it is words, and leads to no page. */
 export function withoutAddresses(text: string): string {
@@ -30,8 +36,11 @@ export function withoutAddresses(text: string): string {
 
 /** Every ASCII mark that could mean something in Markdown, escaped. */
 function literally(text: string): string {
-  // Not a citation's brackets: `[3]` alone means nothing in Markdown.
-  return text.replace(/[\\`*_{}[\]<>()#+!|~&$^]/g, "\\$&").replace(/\\\[(\d{1,5}(?:@[\d:]{1,9})?)\\\]/g, "[$1]");
+  // Not a citation's brackets: `[3]` alone means nothing in Markdown. `[3]:`
+  // starts a definition, so there the colon is escaped.
+  return text
+    .replace(/[\\`*_{}[\]<>()#+!|~&$^]/g, "\\$&")
+    .replace(/\\\[(\d{1,5}(?:@[\d:]{1,9})?)\\\](:?)/g, (_all, ref: string, colon: string) => `[${ref}]${colon && "\\:"}`);
 }
 
 /** Words as they are, their addresses out, meaning nothing in Markdown. */
@@ -43,7 +52,11 @@ function words(text: string): string {
 // carry no position. They are left as text here, and read as text below.
 const extensions = gfmFromMarkdown().map((extension) => ({ ...extension, transforms: [] }));
 
+/** Throws for what the parser would nest too deep in, or take seconds over. */
 function parse(markdown: string): Root {
+  assertSafeMarkdownInput(markdown);
+  if ((markdown.match(MARKS_RE)?.length ?? 0) > MARKS_MAX) throw new Error("too many marks");
+  for (const [openers] of markdown.matchAll(OPENERS_RE)) if (openers.match(OPENER_RE)!.length > OPENERS_MAX) throw new Error("nested too deep");
   return fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: extensions });
 }
 
@@ -80,7 +93,8 @@ function editsOf(root: Root, source: string): Edit[] {
           edits.push({ from, to, text: words(node.alt ?? "") });
           return;
         case "definition":
-          edits.push({ from, to, text: "" });
+          // `[Owner]: Sam` is one too. Its words stay, and define nothing.
+          edits.push({ from, to, text: `${/^\[(?:\\[^]|[^\]\\])*\]/.exec(whole)?.[0] ?? words(node.label ?? "")}\\: ${words([node.url, node.title ?? ""].join(" ").trim())}` });
           return;
         case "html":
           // A line break in a table is the one a model writes.
@@ -90,7 +104,14 @@ function editsOf(root: Root, source: string): Edit[] {
         case "link":
         case "linkReference": {
           const label = plainText(node);
-          const bare = EMAIL_RE.test(label) ? label : withoutAddresses(label);
+          // `www.x@host` looks like one and is a web address: what it was read as decides.
+          const email = EMAIL_RE.test(label) && (node.type !== "link" || node.url === `mailto:${label}`);
+          const bare = email ? label : withoutAddresses(label);
+          // Linked for what it says, though ADDRESS_RE sees nothing in it: `www.` alone.
+          if (whole === label && bare === label && !email) {
+            edits.push({ from, to, text: LINK_LEFT_OUT });
+            return;
+          }
           // Its own words, marks and all, when they are not an address themselves.
           const first = node.children[0] && slice(node.children[0]);
           const last = node.children.length > 0 ? slice(node.children[node.children.length - 1]!) : null;
@@ -123,7 +144,6 @@ export function withoutLinks(markdown: string): string {
   try {
     let source = markdown;
     for (let pass = 0; pass < PASSES; pass++) {
-      assertSafeMarkdownInput(source);
       const edits = editsOf(parse(source), source);
       if (edits.length === 0) return source;
       let out = "";
@@ -139,4 +159,29 @@ export function withoutLinks(markdown: string): string {
     // Past the parser's limits: read as no Markdown at all.
   }
   return words(markdown);
+}
+
+/** `markdown` with `change` made to all of it but its code, where nothing is a citation. */
+export function outsideCode(markdown: string, change: (text: string) => string): string {
+  const code: Array<[number, number]> = [];
+  const visit = (node: Nodes): void => {
+    if (node.type === "code" || node.type === "inlineCode") {
+      const from = node.position?.start.offset;
+      const to = node.position?.end.offset;
+      if (from !== undefined && to !== undefined) code.push([from, to]);
+    } else if ("children" in node) for (const child of (node as Parents).children) visit(child);
+  };
+  try {
+    visit(parse(markdown));
+  } catch {
+    // Read as no Markdown, as above: then none of it is code.
+    return change(markdown);
+  }
+  let out = "";
+  let at = 0;
+  for (const [from, to] of code) {
+    out += change(markdown.slice(at, from)) + markdown.slice(from, to);
+    at = to;
+  }
+  return out + change(markdown.slice(at));
 }

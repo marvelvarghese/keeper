@@ -355,6 +355,10 @@ describe("the answer as it is kept", () => {
     expect(textOf("[1](https://evil.example)")).toBe("[1]");
   });
 
+  it("leaves code as it is", () => {
+    expect(textOf("`b[0](c)` and `a[3]`, says [3]")).toBe("`b[0](c)` and `a[3]`, says [1]");
+  });
+
   it("cuts titles, so that a long run fits where it is stored", () => {
     const many = new Sources();
     for (let i = 0; i < 1_800; i++) many.add({ kind: "row", pageId: `pg_${i}`, title: "\u6f22".repeat(2_000) });
@@ -397,6 +401,43 @@ describe("what the review of KH-2 found", () => {
     expect(first.content).not.toContain("7421");
     expect((await call(BUILDER, "query_database", { database_id: db.id, full: true, filter: { property: "Name", op: "equals", value: "Acme" } })).content).toContain("the code is 7421");
     for (const sorts of [[null], "Name", [{ direction: "asc" }]]) expect((await call(BUILDER, "query_database", { database_id: db.id, sorts })).content).toContain("sorts must be");
+  });
+
+  it("query_database keeps a row of long values within what one call gives, and says which it cut", async () => {
+    const db = await database("Long");
+    const values: Record<string, unknown> = {};
+    for (let i = 0; i < 12; i++) {
+      const added = await api("POST", `/databases/${db.id}/properties`, { name: `Text ${i}`, type: "text" });
+      db.props[`Text ${i}`] = { id: added.data.property.id, options: {} };
+      values[`Text ${i}`] = `${"<".repeat(4_900)}${"|".repeat(4_900)} end ${i}`;
+    }
+    const acme = await row(db, "Acme", { Notes: "short" });
+    for (const [name, value] of Object.entries(values)) expect((await api("PATCH", `/pages/${acme}/values`, { [db.props[name]!.id]: value })).status).toBe(200);
+    const all = (await call(BUILDER, "query_database", { database_id: db.id, full: true })).content;
+    expect(all.length).toBeLessThan(45_000);
+    expect(all).toContain("| short |");
+    expect(all).toMatch(/so cut, ending in …: Text 0, Text 1,/);
+    const text = `${"word ".repeat(1_990)}the end`;
+    expect((await api("PATCH", `/pages/${await row(db, "Beta", {})}/values`, { [db.props["Text 3"]!.id]: text })).status).toBe(200);
+    const one = (await call(BUILDER, "query_database", { database_id: db.id, full: true, properties: ["text 3"], filter: { property: "Name", op: "equals", value: "Beta" } })).content;
+    expect(one).toContain(text);
+    expect(one).not.toContain("Text 4");
+    expect(one).not.toContain("so cut");
+    expect((await call(BUILDER, "query_database", { database_id: db.id, properties: ["Nope"] })).content).toContain("is not a property");
+    expect((await call(BUILDER, "query_database", { database_id: db.id, properties: "Notes" })).content).toContain("properties must be");
+  });
+
+  it("does not count a linked row in the trash as one more", async () => {
+    const companies = await database("Companies");
+    const [live, gone] = [await row(companies, "Live Co", {}), await row(companies, "Gone Co", {})];
+    const contacts = await database("Contacts");
+    const added = await api("POST", `/databases/${contacts.id}/properties`, { name: "Company", type: "relation", config: { targetDatabaseId: companies.id } });
+    const contact = await row(contacts, "Sam", {});
+    expect((await api("PUT", `/pages/${contact}/relations/${added.data.property.id}`, { targetRowIds: [live, gone] })).status).toBeLessThan(300);
+    expect((await api("DELETE", `/pages/${gone}`)).status).toBe(200);
+    const { content } = await call(BUILDER, "query_database", { database_id: contacts.id });
+    expect(content).toContain("Live Co");
+    expect(content).not.toMatch(/Gone Co|more/);
   });
 
   it("says of a relation what is left out of it, and never the title of a row the member cannot open", async () => {

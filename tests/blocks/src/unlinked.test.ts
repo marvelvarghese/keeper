@@ -4,7 +4,7 @@ import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
-import { withoutLinks } from "@saas/blocks/unlinked";
+import { outsideCode, withoutLinks } from "@saas/blocks/unlinked";
 
 /** Everything in it that leads somewhere, as a renderer would find it. */
 function leads(markdown: string): string[] {
@@ -62,7 +62,22 @@ const HOSTILE = [
   "HTTPS://EVIL.EXAMPLE ftp://evil.example",
   "https:**//evil.example/a**",
   "**https://**evil.example/a",
+  "]www.<br>&",
+  "www.x@evil.example",
+  "www.x@evil.example/a?q=1",
+  "[www.x@evil.example](mailto:www.x@evil.example)",
+  "www. /a",
+  "x [1]\n\n[1]: /\\evil.example/?d=1",
+  "![1]\n\n[1]: /\\evil.example/p.png",
+  "[a [1]: b]: /\\evil.example\n\n[a [1]: b]",
 ];
+
+// What the parser is not given: nested too deep, too long, or with too many marks.
+const TOO_MUCH = [">".repeat(22) + " a\n\n", "\n".repeat(4_001), "1. ".repeat(30) + "a\n\n", "*_".repeat(2_001) + "\n\n"];
+test.each(TOO_MUCH.map((start, i) => [i, start] as const))("nothing leads anywhere in what is not parsed (%i)", (_i, start) => {
+  for (const text of HOSTILE) expect(leads(withoutLinks(start + text).slice(-1_000))).toEqual([]);
+  expect(withoutLinks(`${start}It is late [3], [4@1:20].`)).toMatch(/It is late \[3\], \[4@1:20\]\.$/);
+});
 
 test.each(HOSTILE)("nothing leads anywhere in %j", (text) => {
   const out = withoutLinks(text);
@@ -100,8 +115,23 @@ test("everything else stays as it was written", () => {
   expect(withoutLinks("a<br>b")).toBe("a b");
 });
 
-test("hostile text costs little", () => {
-  const started = performance.now();
-  for (const bit of ["[", "![", "[a](", "[1,", "a://", " //", "<a", "> ", "&#58;", "[a](https://e.example)", "*_"]) withoutLinks(bit.repeat(4_000));
-  expect(performance.now() - started).toBeLessThan(20_000);
+test("a line shaped like a definition keeps its words", () => {
+  expect(withoutLinks("[Owner]: Sam\n\n[1]: Roadmap")).toBe("[Owner]\\: Sam\n\n[1]\\: Roadmap");
+  expect(withoutLinks("“see https://a.example/x”")).toBe("“see (link left out)”");
 });
+
+test("code is told from the words around it", () => {
+  const out = outsideCode("a[0] `b[0](c)` d[0]\n\n```\ne[0]\n```\n\nf[0]", (text) => text.replaceAll("[0]", ""));
+  expect(out).toBe("a `b[0](c)` d\n\n```\ne[0]\n```\n\nf");
+});
+
+test("hostile text of an answer's length costs little", () => {
+  for (const bit of ["[", "![", "]", "[a](", "](", "[x]", "[1,", "a://", " //", "<a", "<b><", "<!--", "> ", "1. ", "- ", "&#58;", "[a](https://e.example)", "*_", "a*b_", "**[a", "~~a", "|a", "`", "a\n", "\\"]) {
+    for (const length of [4_000, 64_000]) {
+      const started = performance.now();
+      withoutLinks(bit.repeat(length / bit.length));
+      // A few hundred milliseconds here: the room is for a busy machine.
+      expect([bit, length, performance.now() - started < 5_000]).toEqual([bit, length, true]);
+    }
+  }
+}, 60_000);

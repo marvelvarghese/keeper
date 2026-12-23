@@ -1,5 +1,5 @@
-import { cell, resolveFilter, resolveSorts, showValue, ValueError } from "@saas/contracts/database-values";
-import type { PropertyValue, PublicDatabase, PublicRow, QueryDatabaseRequest, QueryDatabaseResponse } from "@saas/contracts/databases";
+import { cell, propertyByKey, resolveFilter, resolveSorts, showValue, ValueError } from "@saas/contracts/database-values";
+import { RELATION_LIMITS, type PropertyValue, type PublicDatabase, type PublicRow, type QueryDatabaseRequest, type QueryDatabaseResponse } from "@saas/contracts/databases";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createChatRepository, createMeetingSearch } from "@saas/db/meetings";
 import { parsePagePublicId } from "../ids.js";
@@ -10,9 +10,8 @@ const PAGE_ID_RE = /^pg_[0-9a-f]{32}$/;
 /** Rows one call reads. */
 export const QUERY_ROWS = 50;
 const CELL_MAX = 300;
-/** With `full`: fewer rows, their values whole. */
+/** With `full`: fewer rows, their values whole while a row fits RESULT_MAX. */
 const FULL_ROWS = 5;
-const FULL_CELL_MAX = 8_000;
 /** What pages-worker's query takes (src/databases/query.ts there). */
 const OPS =
   'A condition is {"property","op","value"}, e.g. {"and":[{"property":"Status","op":"group_is","value":"To-do"},{"property":"Due","op":"before","value":"2026-12-31"}]}. Ops: text equals, contains, does_not_contain, starts_with; number = != > < >= <=; select and status is, is_not, is_any_of, and status also group_is To-do, In progress or Complete; multi_select and person contains, contains_any; date on, before, after, within {"start","end"}; checkbox is; relation contains, does_not_contain, contains_any; any is_empty, is_not_empty.';
@@ -56,7 +55,7 @@ export const queryDatabase: Tool = {
   requests: 2,
   definition: {
     name: "query_database",
-    description: `A database's rows as a table, ${QUERY_ROWS} at a time, filtered and sorted. Each row has a number to cite. Filters name properties and options as the member does. ${OPS} A person is filtered by member id (usr_…), a relation by row id. "Name" is the row's title. A long value is cut and ends in …: ask again with full, and a filter for the row, to read it whole.`,
+    description: `A database's rows as a table, ${QUERY_ROWS} at a time, filtered and sorted. Each row has a number to cite. Filters name properties and options as the member does. ${OPS} A person is filtered by member id (usr_…), a relation by row id. "Name" is the row's title. A long value is cut and ends in …: ask again with full, its property in properties and a filter for the row, to read it whole.`,
     input_schema: {
       type: "object",
       properties: {
@@ -66,6 +65,7 @@ export const queryDatabase: Tool = {
           type: "array",
           items: { type: "object", properties: { property: { type: "string" }, direction: { type: "string", enum: ["asc", "desc"] } }, required: ["property"] },
         },
+        properties: { type: "array", items: { type: "string" }, description: "Only these properties are shown, by name; all of them when left out" },
         full: { type: "boolean", description: `Values whole, ${FULL_ROWS} rows at a time` },
         cursor: { type: "string", description: "From the last call, for the next rows, with the same filter and sorts" },
       },
@@ -82,7 +82,15 @@ export const queryDatabase: Tool = {
     const { database } = shape.value;
     const full = input.full === true;
     const request: QueryDatabaseRequest = { limit: full ? FULL_ROWS : QUERY_ROWS, count: input.cursor === undefined };
+    let columns = database.properties;
     try {
+      if (input.properties !== undefined) {
+        const keys = input.properties;
+        if (!Array.isArray(keys) || !keys.every((k) => typeof k === "string")) return refused("properties must be a list of names");
+        // The row's title is always there.
+        const chosen = new Set((keys as string[]).filter((k) => !/^(?:name|title)$/i.test(k.trim())).map((k) => propertyByKey(database, k)));
+        if (keys.length > 0) columns = database.properties.filter((p) => chosen.has(p));
+      }
       if (input.filter && Object.keys(input.filter as object).length > 0) request.filter = resolveFilter(database, input.filter);
       if (input.sorts !== undefined) {
         const sorts = input.sorts as Array<{ property: string; direction?: "asc" | "desc" }>;
@@ -107,26 +115,43 @@ export const queryDatabase: Tool = {
     const head = `Cite the database as [${n}], a row by its own number.${total !== undefined ? ` ${total} rows match.` : ""}`;
     if (rows.length === 0) return { ok: true, label, content: `${head}\nNo rows.` };
     const names = await peopleIn(ctx, database, found.value);
-    const show = (text: string): string => cell(line(text, full ? FULL_CELL_MAX : CELL_MAX));
-    const table = [
-      `| | Row id | Name | ${database.properties.map((p) => show(p.name)).join(" | ")} |`,
-      `|---|---|---|${database.properties.map(() => "---").join("|")}|`,
-    ];
+    const show = (text: string, max = CELL_MAX): string => cell(line(text, max));
+    const table = [`| ${["", "Row id", "Name", ...columns.map((p) => show(p.name))].join(" | ")} |`, `|${"---|".repeat(columns.length + 3)}`];
     let size = 0;
     let shown = 0;
+    const shortened = new Set<string>();
     for (const row of rows) {
-      const values = database.properties.map((p) => show(valueText(p, row, names, found.value)));
-      const text = `${row.id} | ${show(row.title || "Untitled")} | ${values.join(" | ")} |`;
+      const values = columns.map((p) => show(valueText(p, row, names, found.value), full ? RESULT_MAX : CELL_MAX));
+      const max = full ? shareOf(values, RESULT_MAX) : RESULT_MAX;
+      const fitted = values.map((value, i) => {
+        if (value.length <= max) return value;
+        shortened.add(columns[i]!.name);
+        return `${value.slice(0, max)}…`;
+      });
+      const text = [row.id, show(row.title || "Untitled"), ...fitted].join(" | ");
       size += text.length;
       if (size > RESULT_MAX && shown > 0) break;
-      table.push(`| [${ctx.sources.add({ kind: "row", pageId: row.id, title: row.title })}] | ${text}`);
+      table.push(`| [${ctx.sources.add({ kind: "row", pageId: row.id, title: row.title })}] | ${text} |`);
       shown += 1;
     }
+    const short = shortened.size > 0 ? `\nToo long together, so cut, ending in …: ${[...shortened].map((name) => line(name, 80)).join(", ")}. Ask for one of them alone in properties to read it whole.` : "";
     const cut = shown < rows.length ? `\nOnly the first ${shown} of these rows fit: filter for fewer.` : "";
     const more = nextCursor && !cut ? `\nMore rows: the same call with cursor "${nextCursor}".` : "";
-    return { ok: true, label, content: `${head}\n${asData({ database: database.id, title: database.title || "Untitled" }, table.join("\n"))}${cut}${more}` };
+    return { ok: true, label, content: `${head}\n${asData({ database: database.id, title: database.title || "Untitled" }, table.join("\n"))}${short}${cut}${more}` };
   },
 };
+
+/** The most characters each value may have so that together they have no more than `room`: short ones leave theirs to the long. */
+function shareOf(values: readonly string[], room: number): number {
+  const lengths = values.map((v) => v.length).sort((a, b) => a - b);
+  let left = room;
+  for (const [i, length] of lengths.entries()) {
+    const share = Math.floor(left / (lengths.length - i));
+    if (length > share) return share;
+    left -= length;
+  }
+  return room;
+}
 
 type Property = PublicDatabase["properties"][number];
 const PEOPLE = new Set(["person", "created_by"]);
@@ -135,10 +160,10 @@ function valueText(property: Property, row: PublicRow, names: ReadonlyMap<string
   const value = row.values[property.id];
   if (PEOPLE.has(property.type)) return ids(value).map((id) => (names.has(id) ? `${names.get(id)} (${id})` : id)).join(", ");
   if (property.type === "relation") {
-    // A cell holds the first links only, less those the member cannot open: both are said, as the app says them.
+    // A cell holds the first links only, less those the member cannot open: both are said. What else is missing of the first is in the trash.
     const shown = ids(value);
     const { total = shown.length, hidden = 0 } = row.relations?.[property.id] ?? {};
-    const more = total - shown.length - hidden;
+    const more = total - RELATION_LIMITS.shownPerCell;
     return [...shown.map((id) => found.related?.[id]?.title || id), ...(hidden > 0 ? [`${hidden} without access`] : []), ...(more > 0 ? [`and ${more} more`] : [])].join(", ");
   }
   return showValue(property, value);

@@ -54,6 +54,17 @@ off as matches; dates applied after the latest thousand; a long run outgrowing
 its storage; long values, further relations and rows in the trash that were cut
 without a word.
 
+**Its second round** found that text too deep or too long for the parser took
+another path, on which a link definition survived, and that some texts of an
+answer's length took up to 39 seconds to clean. Text past the parser's limits,
+now a limit on marks too, is kept as plain words that define nothing; each of
+some 25 repeated patterns, up to 64,000 characters, took under a quarter of a
+second. A random search of some 100,000 texts, run while fixing that, found one
+more: `www.x@host` read as an e-mail address and linked as a web address. After
+the fix the same search found none. Also fixed: a row of many long values went
+past what one call may give (`properties` now picks which to read whole), code
+lost its `[0]`, and a linked row in the trash counted as "1 more".
+
 **For KH-3 (a gate):** the text of an answer still being written has not been
 through `withoutLinks`. The screen must not load or link anything in it.
 

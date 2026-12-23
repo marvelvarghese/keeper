@@ -4,7 +4,7 @@
 // goes to something this member could open when it was read, whatever a page
 // tells the model to write. No other link, address or image is left in it.
 
-import { withoutLinks } from "@saas/blocks/unlinked";
+import { outsideCode, withoutLinks } from "@saas/blocks/unlinked";
 import { CHAT_CITATION_RE, type ChatPart, type ChatSourcePart, type ChatTextPart } from "@saas/contracts/chat";
 
 export type Source = Omit<ChatSourcePart, "type" | "n" | "ms"> & {
@@ -60,12 +60,12 @@ export function finishParts(parts: readonly ChatPart[], sources: readonly Source
   const text = (part: ChatTextPart): ChatTextPart => ({
     type: "text",
     // The links last: a citation taken out can put an address back together.
-    text: withoutLinks(part.text.replace(CHAT_CITATION_RE, (_all, refs: string) => refs.split(",").map(number).join(""))),
+    text: withoutLinks(outsideCode(part.text, (words) => words.replace(CHAT_CITATION_RE, (_all, refs: string) => refs.split(",").map(number).join("")))),
   });
   return [...parts.map((part) => (part.type === "text" ? text(part) : part)), ...cited];
 }
 
 /** An earlier answer's text for the model: its numbers mean nothing in the next one. */
 export function withoutCitations(text: string): string {
-  return text.replace(CHAT_CITATION_RE, "");
+  return outsideCode(text, (words) => words.replace(CHAT_CITATION_RE, ""));
 }
