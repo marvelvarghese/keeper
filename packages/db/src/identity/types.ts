@@ -173,6 +173,8 @@ export interface CreateApiKeyInput {
   label?: string;
   expiresAt?: Date | null;
   createdBy: Uuid;
+  /** The maker's public id. With it, the key is made only while they have a role in the workspace: one who leaves meanwhile leaves none (KT-7). */
+  makerSubjectId?: string;
   createdAt: Date;
 }
 

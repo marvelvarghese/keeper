@@ -181,10 +181,14 @@ the code departed from `design.md`.
   groups too, until the provider sends them again.
 - **People in a pushed group who have never been in the workspace** are left
   out, not refused.
-- **Tokens and API keys go on working when whoever made them leaves**: they are
-  the workspace's, and provisioning must not stop with an admin. So somebody
-  who kept one can let themselves back in. Settings says who made each, and
-  when that person has left, asks for it to be replaced.
+- **API keys stop working when whoever made them leaves** (the owner's
+  decision, 2026-12-23), and so do the keys made with these; they stay revoked if
+  the person comes back. Keys of people who left before that are not touched:
+  Settings points them out.
+- **SCIM tokens go on working**: they are the workspace's, and provisioning
+  must not stop with an admin. So somebody who kept one can let themselves back
+  in. Settings says who made each, and when that person has left, asks for it to
+  be replaced.
 - **At most five tokens** a workspace.
 - **A signed-out session can work for up to 30 seconds more**, as long as the
   edge keeps what it knows of one.
@@ -468,7 +472,7 @@ The second: none high, 3 medium, 8 low.
 |---|---|
 | Medium: `GET /Groups` read every group's people by the whole workspace's index, 11.5 s for 500 groups of 1,000 | One query a page, by the group; the filter is in the SQL |
 | Medium: a token outlives its maker, who can use it to come back | Kept, and shown: see the departures (`tests/web-console-next/src/members.test.ts`) |
-| Medium: so does an API key, and an admin's can send its maker an invitation. Older than KT-7 | The same; keys now have `createdBy` (`tests/identity-worker/src/api-key-admin.test.ts`) |
+| Medium: so does an API key, and an admin's can send its maker an invitation. Older than KT-7 | Keys have `createdBy` (`tests/identity-worker/src/api-key-admin.test.ts`), and since the change after this one end when their maker leaves (`keys-on-leaving.test.ts`) |
 | Low: somebody who joined while they were being turned off stayed in | Taken out again |
 | Low: a group whose people could not be written was left behind, empty, and the retry refused | One batch |
 | Low: without the domain, each sync revoked an admin's new invitation | Once a removal |

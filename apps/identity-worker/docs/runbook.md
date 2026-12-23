@@ -89,10 +89,13 @@ What the provider's log shows, and what it means:
 
 What a provider did is in the workspace's audit log, by "SCIM".
 
-**When an admin leaves**, look at the SCIM tokens (Settings → Security) and the
-API keys they made: both go on working, and with one they could let themselves
-back in. Make a new one, give it to the provider or the script, and revoke
-theirs.
+**When an admin leaves**, the API keys they made stop working, within 30
+seconds, and stay revoked if they come back. A script that used one needs a new
+key; the audit log has "its maker left the workspace" for each. The SCIM tokens
+they made (Settings → Security) go on working, and with one they could let
+themselves back in: make a new one, give it to the provider, and revoke theirs.
+The same goes for the API keys of somebody who left before this was so
+(December 2026), which Settings → API keys points out.
 
 ## Common failures
 
