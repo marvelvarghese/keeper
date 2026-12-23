@@ -24,6 +24,7 @@ the code departed from `design.md`.
 | KR-5 Notion import, Settings → Import | Merged (#149); verified on stage | Stage 2026-12-22: the committed Notion fixture (wiki, sub-page with image, a database of 4 rows) imported with its tree and a table typed select, number, date (with a range), checkbox, multi_select, text. **The prod run of a 50-page export waits on KR-1** (nobody can sign in on prod) |
 | KR-6 export | Merged (#151); verified on stage | Stage 2026-12-22: the page menu's Export of a page with its sub-pages as Markdown answered a zip (200, 3.7 s) and downloaded |
 | KR-7 templates | Merged (#154); verified on stage, **slow** | Stage 2026-12-22: "Use as template" on the imported Team Wiki, then New page → Team Wiki made a copy with its sub-page and its database (4 rows, every value), links pointing at the copies. **The use took 13.9 s for 7 pages (~2 s a page)**: a 200-page template would not finish in one request. Follow-up: run a use as a job (like imports) and show progress, or lower the cap |
+| KR-15 a copy keeps the privacy of the page it was made from | In review | Stage: a copy of a restricted template, and of one in a private teamspace, opens for the person who made it. No migration |
 | KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
 | KR-9 scan, name, public | Not started | The owner: the name (KR-B), approval of identity data, KS-6, and making the repository public |
 

@@ -13,7 +13,8 @@
 // function at expectedSeq 0 — never on top of a seed; a copy with no content
 // is seeded at the end. Inside the copies, page links, inline databases,
 // relation links and files that point into the template's subtree point at
-// the copies; anything pointing outside it stays as it was.
+// the copies; anything pointing outside it stays as it was. A copy keeps the
+// privacy of the page it was made from, for the person copying (KR-15).
 
 import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import { appendEventAboutPage, isRestricted, isUnnamed } from "../unnamed-events.js";
@@ -25,7 +26,7 @@ import { createDatabasesRepository, relations, type DbProperty, type DbView, typ
 import type { Uuid } from "@saas/db/ids";
 import { restrictStatements } from "@saas/db/pages";
 import type { Page, PagesRepository } from "@saas/db/pages";
-import { atLeast, resolveAccess, SUBTREE_MAX } from "../access.js";
+import { atLeast, MAX_DEPTH, resolveAccess, SUBTREE_MAX, workspaceAccess } from "../access.js";
 import { effectiveActorId, effectiveActorType, isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.js";
 import { buildAppendBlocksUpdate, ensureSeeded, mergeUpdate, readPageContent, type MergeActor } from "../doc/merge.js";
@@ -197,6 +198,33 @@ interface IdMaps {
   files: Map<string, string>;
 }
 
+/**
+ * KR-15: who a page is for before any grant: `page:<id>` for the nearest
+ * restricted page of its chain (itself included), `teamspace:<id>` in a
+ * teamspace that is not open to everyone, null for the whole workspace.
+ */
+async function audienceOf(executor: SqlExecutor, orgId: Uuid, pageId: Uuid): Promise<string | null> {
+  const { rows } = await executor.execute<Record<string, unknown>>(
+    `WITH RECURSIVE chain(page_id, parent_id, teamspace_id, depth) AS (
+       SELECT id, parent_id, teamspace_id, 0 FROM kp_pages WHERE org_id = $1 AND id = $2
+       UNION ALL
+       SELECT p.id, p.parent_id, p.teamspace_id, c.depth + 1 FROM chain c JOIN kp_pages p ON p.org_id = $1 AND p.id = c.parent_id
+        WHERE c.depth < ${MAX_DEPTH})
+     SELECT c.page_id, c.parent_id, c.teamspace_id, t.access, r.page_id AS restricted
+       FROM chain c
+       LEFT JOIN kp_teamspaces t ON t.org_id = $1 AND t.project_id = c.teamspace_id
+       LEFT JOIN kp_page_restrictions r ON r.org_id = $1 AND r.page_id = c.page_id
+      ORDER BY c.depth`,
+    [orgId, pageId],
+  );
+  const nearest = rows.find((r) => r.restricted != null);
+  if (nearest) return `page:${String(nearest.page_id)}`;
+  // A chain cut short has not shown who its top is for: the page stands alone.
+  if (rows.length === 0 || rows[rows.length - 1]!.parent_id != null) return `page:${pageId}`;
+  const section = rows.find((r) => r.teamspace_id != null && r.access !== "open");
+  return section ? `teamspace:${String(section.teamspace_id)}` : null;
+}
+
 export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
@@ -268,10 +296,20 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
     }
 
     // A page inside with a restriction of its own keeps one in the copy, for the
-    // person copying (KE-8).
+    // person copying (KE-8). So does the top (KR-15), when the template is not
+    // for the whole workspace and the copy goes among other people: inside the
+    // same restricted page or teamspace it is for the same ones already.
     const closed = new Set(
       (await executor.execute<{ page_id: string }>(`SELECT page_id FROM kp_page_restrictions WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))`, [orgId, JSON.stringify([...keptIds])])).rows.map((r) => r.page_id),
     );
+    const audience = await audienceOf(executor, orgId, templateId);
+    if (audience !== null && (parent === null || audience !== (await audienceOf(executor, orgId, parent)))) closed.add(templateId);
+    else closed.delete(templateId);
+    // As when restricting a page: it is held by a member, never by a guest.
+    if (closed.size > 0 && !(await workspaceAccess(bindings, actor, orgId, requestId)).member)
+      return errorResponse("forbidden", "Only members of the workspace can copy a restricted template", 403, requestId);
+    const restriction = (row: SubtreeRow, id: Uuid) =>
+      closed.has(row.id) ? { with: restrictStatements({ orgId, pageId: id, actor: actor.subjectId, grantId: crypto.randomUUID(), at: new Date() }) } : {};
 
     const maps: IdMaps = { pages: new Map(), properties: new Map(), views: new Map(), files: new Map() };
     for (const row of kept) maps.pages.set(row.id, crypto.randomUUID());
@@ -302,7 +340,7 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
         const original = originals.get(row.id)!;
         const id = maps.pages.get(row.id)! as Uuid;
         if (row.id === templateId) {
-          const made = await createTop(repo, orgId, id, parent, original, title ?? original.title, actorId);
+          const made = await createTop(repo, orgId, id, parent, original, title ?? original.title, actorId, restriction(row, id));
           if (made !== "ok") return made === "position" ? positionConflict(requestId) : made === "parent_gone" ? pageInTrash(requestId, "The parent page is no longer available") : unavailable(requestId);
           topMade = true;
           continue;
@@ -317,7 +355,7 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
           position: original.position,
           actor: actorId,
           createdAt: new Date(),
-          ...(closed.has(row.id) ? { with: restrictStatements({ orgId, pageId: id, actor: actor.subjectId, grantId: crypto.randomUUID(), at: new Date() }) } : {}),
+          ...restriction(row, id),
           ...(original.databaseId ? { databaseId: (maps.pages.get(original.databaseId) ?? null) as Uuid | null } : {}),
         });
         if (!created.ok) throw new Error("create page");
@@ -412,6 +450,7 @@ async function createTop(
   original: Page,
   title: string,
   actorId: string,
+  restriction: { with?: SqlStatement[] },
 ): Promise<"ok" | "position" | "parent_gone" | "error"> {
   for (let attempt = 0; attempt < POSITION_ATTEMPTS; attempt++) {
     const last = await repo.lastChildPosition(orgId, parent);
@@ -426,6 +465,7 @@ async function createTop(
       position: keyAfter(last.value),
       actor: actorId,
       createdAt: new Date(),
+      ...restriction,
     });
     if (created.ok) return "ok";
     if (created.error.kind === "conflict" && created.error.entity === "position") continue;

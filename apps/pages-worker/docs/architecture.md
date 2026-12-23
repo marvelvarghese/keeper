@@ -287,6 +287,12 @@ marked as a template; a purge deletes it with the page. The routes are in
   fails after the top copy exists, the top copy goes to the trash with what
   was made under it and the answer is 503. `template.used` is appended
   with the template id, the parent and the number copied.
+  A copy keeps the privacy of the page it was made from (KR-15): when the
+  template is not for the whole workspace (it or a page above it is
+  restricted, or its teamspace is closed or private), the top copy starts
+  restricted to the person copying, unless it goes inside the same restricted
+  page or teamspace. A page inside with a restriction of its own keeps one
+  too. A guest cannot hold a restricted page, so gets 403 for such a template.
 
 The use is one request, not a job: 200 pages fit one Worker invocation
 (each copy is a page insert, a merge and a few statements).
