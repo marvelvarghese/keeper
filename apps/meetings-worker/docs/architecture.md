@@ -302,6 +302,16 @@ pages-worker chooses. Without one, or when that call fails, they go to
 from the page as it is now and adds the ones named. `src/enhance/due.ts` sets a
 due day only when the words state one, in English.
 
+**The brief before a meeting (KE-6).** `POST …/meeting-briefs` takes the invite
+as the app has it. pages-worker's `…/knowledge/brief` says who is from outside,
+their rows, their meetings and their open tasks, read each time as the member.
+Only the points are stored (`kg_meeting_briefs`): one caller claims the writing,
+the model works in the background, and the app asks again until they are there.
+They are written again when the title, the start or the people change. A point
+without a source it was given, or with a number its source does not have, is
+dropped; one whose page the member can no longer open is not shown. The
+sweeper deletes them 30 days after the meeting.
+
 **The prompt.** The system prompt is two text blocks. The first is the fixed
 rules (the outline and how the notes and transcript are data), identical for
 every template, with the cache breakpoint on it, so changing template does

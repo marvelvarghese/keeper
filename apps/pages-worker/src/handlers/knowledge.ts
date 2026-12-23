@@ -6,6 +6,7 @@
 //   DELETE /knowledge/{role}      Keeper stops filling it; the database stays
 //   POST   /knowledge/fill        one meeting's people, from meetings-worker only (KE-2)
 //   POST   /knowledge/tasks       one meeting's action items, likewise (KE-4)
+//   POST   /knowledge/brief       what is known of an invite's people, likewise (KE-6)
 //
 // With `?teamspace=prj_…` they are a teamspace's (KE-4: its Tasks), for the
 // people who can edit there. Without it they are the caller's own: no one else's can be named here, by an owner of
@@ -22,11 +23,13 @@ import {
   fitsColumn,
   matchColumns,
   missingRequired,
+  type BriefSourcesRequest,
   type FillKnowledgeRequest,
   type FillTasksRequest,
   type KnowledgeColumn,
   type KnowledgeRole,
 } from "@saas/contracts/knowledge";
+import { MEETING_CALENDAR_ATTENDEES_MAX } from "@saas/contracts/calendar";
 import type { PropertyConfig, PropertyType, ViewConfig, ViewType } from "@saas/contracts/databases";
 import type { PageBlockInput } from "@saas/contracts/pages";
 import { seedBlockIdForPage } from "@saas/blocks/seed";
@@ -50,6 +53,7 @@ import { stableUuid } from "../automations/run.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { newOptionId, pagePublicId, parsePagePublicId, parsePropertyPublicId, parseTeamspacePublicId, propertyPublicId, teamspacePublicId } from "../ids.js";
+import { briefSources } from "../knowledge/brief.js";
 import { fillMeeting } from "../knowledge/fill.js";
 import { fillTasks } from "../knowledge/tasks.js";
 import { asMatchable, HOME, isShared, liveDatabases, presentKnowledge, readKnowledge, type Knowledge, type RoleNow } from "../knowledge/roles.js";
@@ -524,4 +528,32 @@ export async function handleFillTasks(ctx: RouteContext): Promise<Response> {
     const filled = await fillTasks(ctx, bindings, repo, executor, meetingId, tasks);
     return filled ? successResponse(filled, requestId) : denied(requestId);
   });
+}
+
+const BRIEF_PAGES_MAX = 3;
+
+function readBrief(body: Record<string, unknown>): BriefSourcesRequest | null {
+  const { attendees, ownAddress, before, exceptPageId, ask, pages } = body;
+  if (!Array.isArray(attendees) || attendees.length > MEETING_CALENDAR_ATTENDEES_MAX) return null;
+  if (typeof before !== "string" || Number.isNaN(Date.parse(before))) return null;
+  if (pages !== undefined && !(Array.isArray(pages) && pages.length <= BRIEF_PAGES_MAX && pages.every((p) => typeof p === "string"))) return null;
+  const text = (v: unknown) => (typeof v === "string" ? v : null);
+  return {
+    attendees: attendees.map((a: { name?: unknown; email?: unknown } | null) => ({ name: text(a?.name), email: text(a?.email) })),
+    before: new Date(before).toISOString(),
+    ...(typeof ownAddress === "string" ? { ownAddress } : {}),
+    ...(typeof exceptPageId === "string" ? { exceptPageId } : {}),
+    ...(ask === true ? { ask } : {}),
+    ...(pages ? { pages: pages as string[] } : {}),
+  };
+}
+
+export async function handleBriefSources(ctx: RouteContext): Promise<Response> {
+  const { requestId } = ctx;
+  if (!fromMeetings(ctx)) return denied(requestId);
+  const body = await readSmallJsonObject(ctx.request, requestId);
+  if (body instanceof Response) return body;
+  const brief = readBrief(body);
+  if (!brief) return validationError(requestId, { body: ["Is not an invite"] });
+  return asMember(ctx, async ({ bindings, repo, executor }) => successResponse(await briefSources(ctx, bindings, repo, executor, brief), requestId));
 }

@@ -633,5 +633,23 @@ export const manifest: MigrationManifest = {
       description:
         "Who a call showed as speaking, held until its transcript is finished (kg_spoken_names) (keeper-transcripts KV-9)",
     },
+    {
+      id: "740_meetings_briefs",
+      context: "meetings",
+      path: "740_meetings_briefs/up.sql",
+      checksum:
+        "e8accef5ac6a0fdd686808ffe6d7452a1da27568befa78ebd4118b66941824d7",
+      description:
+        "The points written for a member before a meeting (kg_meeting_briefs) (keeper-knowledge KE-6)",
+    },
+    {
+      id: "770_identity_key_makers",
+      context: "identity",
+      path: "770_identity_key_makers/up.sql",
+      checksum:
+        "8640c01226e044b403b8d21ea20c5150a7dcc473eefa844185e04227bcd457c8",
+      description:
+        "Finds the API keys somebody made, to end them when they leave the workspace (keeper-teams KT-7)",
+    },
   ],
 };

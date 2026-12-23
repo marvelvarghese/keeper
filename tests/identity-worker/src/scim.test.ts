@@ -179,10 +179,62 @@ describe("Users", () => {
     expect(roles(rae)).toEqual(["viewer"]);
   });
 
-  it("keeps the last owner", async () => {
-    const owner = await add(EMAIL[OWNER]!);
-    for (const refused of [await patch(`/Users/${owner}`, { op: "replace", path: "active", value: false }), await world.scim("DELETE", `/Users/${owner}`)]) expect(refused.status).toBe(409);
-    expect([roles(OWNER), await sessionOf(world.owner)]).toEqual([["owner"], 200]);
+  describe("an owner", () => {
+    const off = { op: "replace", path: "active", value: false };
+    const makeOwner = (who: string) => world.rows(`UPDATE membership_role_assignments SET role = 'owner' WHERE org_id = ? AND subject_id = ? AND revoked_at IS NULL`, ORG, who);
+    const refuses = (res: { status: number; body: { status: string; detail: string } }) => {
+      expect([res.status, res.body.status]).toEqual([409, "409"]);
+      expect(res.body.detail).toMatch(/owner.*change their role/i);
+    };
+
+    it.each([["the only one", false], ["one of two", true]])("stays, being %s, however the provider takes them out", async (_which, two) => {
+      if (two) makeOwner(ADMIN);
+      const session = await world.signIn(EMAIL[OWNER]!);
+      world.rows(
+        `INSERT INTO membership_organization_invitations (id, org_id, email, email_lower, role, token_hash, invited_by, expires_at) VALUES (?, ?, ?, ?, 'viewer', 'hash', ?, '2099-01-01T00:00:00.000Z')`,
+        crypto.randomUUID(), ORG, EMAIL[OWNER]!, EMAIL[OWNER]!, ADMIN,
+      );
+      const entries = () => world.rows(`SELECT event_type FROM events_audit_entries WHERE actor_type = 'scim'`).map((r) => r.event_type);
+      refuses(await world.scim("POST", "/Users", person(EMAIL[OWNER]!, { active: false })));
+      const owner = await add(EMAIL[OWNER]!);
+      refuses(await patch(`/Users/${owner}`, off));
+      refuses(await patch(`/Users/${owner}`, { op: "replace", value: { active: "False" } }));
+      refuses(await world.scim("PUT", `/Users/${owner}`, person(EMAIL[OWNER]!, { active: false, externalId: "x" })));
+      refuses(await world.scim("DELETE", `/Users/${owner}`));
+      expect([roles(OWNER), await sessionOf(session), await sessionOf(world.owner)]).toEqual([["owner"], 200, 200]);
+      expect(world.rows(`SELECT status, revoked_at FROM membership_organization_invitations`)).toEqual([{ status: "pending", revoked_at: null }]);
+      // Only that the provider looks after them now, from the add that was not refused.
+      expect(entries()).toEqual(["scim.user.linked"]);
+      // Still looked after, active, and with nothing of a refused request kept.
+      const shown = (await world.scim("GET", `/Users/${owner}`)).body;
+      expect([shown.active, shown.externalId]).toEqual([true, undefined]);
+    });
+
+    it("keeps their role when the provider adds them or turns them on", async () => {
+      makeOwner(ADMIN);
+      const admin = await add(EMAIL[ADMIN]!);
+      expect((await patch(`/Users/${admin}`, { op: "replace", path: "active", value: true })).status).toBe(200);
+      expect((await world.scim("PUT", `/Users/${admin}`, person(EMAIL[ADMIN]!))).status).toBe(200);
+      expect(roles(ADMIN)).toEqual(["owner"]);
+    });
+
+    it("stays when they become one while they are being taken out", async () => {
+      const admin = await add(EMAIL[ADMIN]!);
+      world.meanwhile = { sql: /SET status = 'removed'/, run: () => makeOwner(ADMIN) };
+      refuses(await patch(`/Users/${admin}`, off));
+      expect([world.meanwhile, roles(ADMIN)]).toEqual([null, ["owner"]]);
+      expect(world.rows(`SELECT 1 FROM events_audit_entries WHERE event_type = 'membership.removed'`)).toEqual([]);
+    });
+
+    it("goes once another owner has changed their role", async () => {
+      makeOwner(ADMIN);
+      const admin = await add(EMAIL[ADMIN]!);
+      refuses(await patch(`/Users/${admin}`, off));
+      const member = world.rows(`SELECT id FROM membership_organization_members WHERE org_id = ? AND subject_id = ?`, ORG, ADMIN)[0]!.id as string;
+      expect((await world.call("PATCH", `/v1/organizations/${orgPublic(ORG)}/members/mem_${member.replace(/-/g, "")}`, world.owner, { role: "viewer" })).status).toBe(200);
+      expect((await patch(`/Users/${admin}`, off)).body.active).toBe(false);
+      expect(roles(ADMIN)).toEqual([]);
+    });
   });
 
   it("shows somebody an admin removed as inactive, and brings them back when the provider says so", async () => {

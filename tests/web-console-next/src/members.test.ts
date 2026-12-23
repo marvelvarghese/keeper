@@ -149,7 +149,7 @@ describe("isEmail", () => {
   });
 });
 
-// KT-7: API keys and SCIM tokens go on working when whoever made them leaves.
+// KT-7: SCIM tokens, and older API keys, go on working when whoever made them has left.
 describe("madeBy", () => {
   const people = [
     { ...member("mem_1", "usr_a", "admin", "2026-01-01T00:00:00Z"), displayName: "Ada Example", email: "ada@example.test" },
