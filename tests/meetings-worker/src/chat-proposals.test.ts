@@ -618,25 +618,30 @@ describe("what the independent review found", () => {
     const [one] = await blocksOf(id);
     const { decide } = await answered([await proposal("propose_replace", { page_id: id, block_ids: [one.id], markdown: "1" })]);
     const asked: string[] = [];
-    let status = 503;
+    let answer: Record<string, boolean> | null = null;
     let typed = true;
     real.SYNC_WORKER = {
       fetch: async (input: string) => {
         asked.push(new URL(input).pathname.split("/").at(-1)!);
-        if (!input.endsWith("/save") || status !== 204) return new Response(null, { status: input.endsWith("/save") ? status : 204 });
+        if (!input.endsWith("/save")) return new Response(null, { status: 204 });
+        if (!answer?.typed && !answer?.saved) return answer ? Response.json(answer) : new Response(null, { status: 503 });
         if (typed) await api("PATCH", `/pages/${id}/blocks/${one.id}`, { block: { type: "paragraph", content: "One, and more" } });
         typed = false;
-        return new Response(null, { status });
+        return Response.json(answer);
       },
     };
     expect((await decide("apply")).status).toBe(503);
-    status = 204;
+    answer = { saved: false, typed: false };
+    expect((await decide("apply")).status).toBe(503);
+    // Someone goes on typing: what was there when asked is saved, and is compared.
+    answer = { saved: false, typed: true };
     expect(await decide("apply")).toMatchObject({ outcome: "changed", part: { change: { before: [{ content: [{ text: "One, and more" }] }] } } });
     expect(await markdownOf(id)).toBe("One, and more");
     expect(await decide("apply")).toMatchObject({ outcome: "done" });
     expect(await decide("undo")).toMatchObject({ outcome: "done" });
-    expect(asked.filter((what) => what === "save")).toHaveLength(4);
-    status = 404;
+    expect(asked.filter((what) => what === "save")).toHaveLength(5);
+    // From before KH-4.
+    answer = { saved: true };
     const old = await answered([await proposal("propose_append", { page_id: id, markdown: "2" })]);
     expect(await old.decide("apply")).toMatchObject({ outcome: "done" });
   });
@@ -775,7 +780,7 @@ describe("what the independent review found", () => {
         if (what === "save") {
           real.SYNC_WORKER = undefined;
           await append(id!, "just typed");
-          return new Response(null, { status: 204 });
+          return Response.json({ saved: true, typed: true });
         }
         return new Response(null, { status: 204 });
       },

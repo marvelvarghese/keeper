@@ -184,11 +184,11 @@ describe("a teamspace's Tasks", () => {
     expect(await rows(tasks.databaseId)).toEqual([]);
   });
 
-  test("a private teamspace is not found from outside, and takes only Tasks, of its own", async () => {
+  test("a private teamspace is not found from outside, and takes only databases of its own", async () => {
     const id = await team();
     for (const actor of [OWNER, OUTSIDER]) expect((await world.call("GET", `/knowledge?teamspace=${id}`, { actor })).status).toBe(404);
     expect((await world.call("GET", "/knowledge?teamspace=nonsense", { actor: BUILDER })).status).toBe(404);
-    expect((await world.call("POST", `/knowledge?teamspace=${id}`, { actor: BUILDER, body: { roles: ["people"] } })).status).toBe(422);
+    expect((await world.call("POST", `/knowledge?teamspace=${id}`, { actor: BUILDER, body: { roles: ["friends"] } })).status).toBe(422);
     const outside = await page({ kind: "database" });
     expect((await world.call("PUT", `/knowledge/tasks?teamspace=${id}`, { actor: BUILDER, body: { databaseId: outside } })).status).toBe(422);
     const inside = await page({ kind: "database", teamspaceId: id });

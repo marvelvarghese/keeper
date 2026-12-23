@@ -11,6 +11,9 @@ import type { LinkedPagesResponse } from "@saas/contracts/knowledge";
 import { Backlinks } from "@/components/pages/backlinks";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { useTeamspaces } from "@/components/teamspaces/use-teamspaces";
+import { MergeRowsDialog } from "./merge-rows";
+import { ShareRowDialog } from "./share-row";
 import { linkedDay } from "@/lib/knowledge";
 import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
@@ -20,7 +23,7 @@ import { useSession } from "@/lib/session";
 /** Shown until "Show all". */
 const FIRST = 5;
 
-export function Linked({ orgId, slug, rowId, editable }: { orgId: string; slug: string; rowId: string; editable: boolean }) {
+export function Linked({ orgId, slug, rowId, title, editable }: { orgId: string; slug: string; rowId: string; title: string; editable: boolean }) {
   const { client } = useSession();
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -29,8 +32,9 @@ export function Linked({ orgId, slug, rowId, editable }: { orgId: string; slug: 
   const [all, setAll] = React.useState(false);
   if (!q.data) return null;
   if (!q.data.listed) return <Backlinks orgId={orgId} slug={slug} pageId={rowId} />;
-  const { links } = q.data;
-  if (links.length === 0) return null;
+  const { links, about } = q.data;
+  const actions = about && editable ? <RowActions orgId={orgId} slug={slug} rowId={rowId} title={title} about={about} /> : null;
+  if (links.length === 0) return actions;
 
   const remove = async (pageId: string) => {
     qc.setQueryData<LinkedPagesResponse>(key, (was) => (was ? { ...was, links: was.links.filter((l) => l.page.id !== pageId) } : was));
@@ -43,6 +47,8 @@ export function Linked({ orgId, slug, rowId, editable }: { orgId: string; slug: 
   };
   const now = new Date();
   return (
+    <>
+    {actions}
     <section aria-labelledby={`linked-${rowId}`} className="mb-6 text-sm">
       <h2 id={`linked-${rowId}`} className="mb-1 text-xs font-medium text-muted-foreground">
         Linked
@@ -85,5 +91,60 @@ export function Linked({ orgId, slug, rowId, editable }: { orgId: string; slug: 
         </Button>
       ) : null}
     </section>
+    </>
+  );
+}
+
+/** KE-7: where it is shared, and what the member may do with it. */
+function RowActions({ orgId, slug, rowId, title, about }: { orgId: string; slug: string; rowId: string; title: string; about: NonNullable<LinkedPagesResponse["about"]> }) {
+  const teamspaces = useTeamspaces(orgId, about.shares.length > 0);
+  const [dialog, setDialog] = React.useState<"share" | "merge" | null>(null);
+  const [other, setOther] = React.useState<string | null>(null);
+  const merge = (id: string | null) => {
+    setOther(id);
+    setDialog("merge");
+  };
+  const same = about.same[0];
+  return (
+    <div className="mb-5 text-sm">
+      {same ? (
+        <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span>
+            <Link href={pagePath(slug, same.pageId)} className="underline decoration-input underline-offset-[3px] hover:decoration-foreground">
+              {same.title || "Untitled"}
+            </Link>{" "}
+            has the same {about.role === "people" ? "address" : "domain"}.
+          </span>
+          <Button size="sm" variant="secondary" onClick={() => merge(same.pageId)}>
+            Merge the two
+          </Button>
+        </p>
+      ) : null}
+      {about.shares.length > 0 ? (
+        <p className="mb-1 text-muted-foreground">
+          Shared with{" "}
+          {about.shares.map((s, i) => (
+            <React.Fragment key={s.pageId}>
+              {i > 0 ? ", " : ""}
+              <Link href={pagePath(slug, s.pageId)} className="text-foreground underline decoration-input underline-offset-[3px] hover:decoration-foreground">
+                {teamspaces.data?.find((t) => t.id === s.teamspaceId)?.name ?? "a teamspace"}
+              </Link>
+            </React.Fragment>
+          ))}
+        </p>
+      ) : null}
+      <div className="-ml-2 flex flex-wrap gap-1">
+        {about.own ? (
+          <Button size="sm" variant="quiet" onClick={() => setDialog("share")}>
+            Share with a teamspace
+          </Button>
+        ) : null}
+        <Button size="sm" variant="quiet" onClick={() => merge(null)}>
+          Merge with another
+        </Button>
+      </div>
+      <ShareRowDialog orgId={orgId} rowId={rowId} title={title} open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
+      <MergeRowsDialog orgId={orgId} rowId={rowId} databaseId={about.databaseId} title={title} other={other} open={dialog === "merge"} onOpenChange={(o) => setDialog(o ? "merge" : null)} />
+    </div>
   );
 }

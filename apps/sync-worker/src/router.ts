@@ -4,7 +4,7 @@
 //   GET  /v1/organizations/{org}/pages/{id}/room?ticket=  from api-edge, the WebSocket upgrade, passed whole
 //   POST /internal/rooms/{org}/{page}/apply               from pages-worker: a write not made by the room
 //   POST /internal/rooms/{org}/{page}/recheck             from pages-worker: who may open the page changed (KS-5)
-//   POST /internal/rooms/{org}/{page}/save                from pages-worker: save what the room holds, now (KH-4)
+//   POST /internal/rooms/{org}/{page}/save                from pages-worker: saves what was typed now (KE-7, KH-4)
 //   GET  /health
 //
 // The worker has no public address; api-edge forwards only the first two

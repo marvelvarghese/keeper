@@ -15,6 +15,8 @@ spec:
     - "default/keeper/db-tests"
     - "default/keeper/db-migrate"
     - "default/keeper/contracts"
+    - "default/keeper/sdk"
+    - "docs/keeper/STATE.md"
     - "specs/epics/keeper-knowledge/IMPLEMENTATION-STATUS.md"
     - "tasks/KE-7.TaskContract.yaml"
   doneWhen:
