@@ -16,10 +16,10 @@ import { useSession } from "@/lib/session";
 /** How long the words after a move wait for the server to say who can read it. */
 const WAIT_MS = 2000;
 
-/** The answer, or undefined when it failed or did not come in time. */
-function within<T>(asked: Promise<T>): Promise<T | undefined> {
+/** From now on: the answer to each, or undefined when it failed or did not come in time. */
+function waiting(): <T>(asked: Promise<T>) => Promise<T | undefined> {
   const late = new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), WAIT_MS));
-  return Promise.race([asked.catch(() => undefined), late]);
+  return (asked) => Promise.race([asked.catch(() => undefined), late]);
 }
 
 /**
@@ -53,21 +53,26 @@ export function useFiling() {
       // A meeting's row says "at the top" also for one under a page the member
       // cannot open. Not so for one this device made or moved a moment ago.
       const pending = (outboxFor(orgId)?.waiting ?? []).some(({ op }) => (op.kind === "page.create" || op.kind === "page.move") && op.id === row.id);
-      const trusted = !isUnfiled(row) || pending || !isMeetingPage(qc, orgId, row);
+      const atTop = isUnfiled(row) && isMeetingPage(qc, orgId, row);
       const siblings = (parentId: string | null, teamspaceId: string | null) => cachedChildren(qc, orgId, parentId, teamspaceId) ?? [];
       const level = [...siblings(row.parentId, row.teamspaceId ?? null)];
 
       // Asked as the move is sent; the page's own answer has its place in it,
       // so one from after the move is told from one before.
       const accessOf = (id: string | null) => (id ? client.pages.access(orgId, id) : Promise.resolve(null));
-      const answers = Promise.all([within(accessOf(row.id)), within(accessOf(row.parentId)), within(accessOf(intent.parentId))]);
+      const within = waiting();
+      const asked = accessOf(row.id);
+      // Under another page than the row says: can this person open that one?
+      const other = asked.then((own) => {
+        const id = own?.place?.parentId ?? null;
+        return !pending && id !== null && id !== row.parentId && id !== to.parentId ? accessOf(id).then(() => true) : false;
+      });
+      const answers = Promise.all([within(asked), within(accessOf(row.parentId)), within(accessOf(intent.parentId)), within(other)]);
       if (!(await move(intent, row))) return;
-      const [ownOrNull, above, into] = await answers;
+      const [ownOrNull, above, into, canOpen = false] = await answers;
       const own = ownOrNull ?? undefined;
-      const named = !trusted ? (own?.place?.parentId ?? null) : null;
-      const canOpen = named !== null && named !== to.parentId && (await within(accessOf(named))) !== undefined;
 
-      const { sentence, unknown, from } = moveOutcome({ row, trusted, to, own, above, into, canOpen, teamspaces: teamspaces ?? [], workspace: workspace.name });
+      const { sentence, unknown, from } = moveOutcome({ row, pending, atTop, to, own, above, into, canOpen, teamspaces: teamspaces ?? [], workspace: workspace.name });
       if (quiet && !sentence && !unknown) return;
       const back = from && moveBack({ id: row.id, ...from }, from.parentId === row.parentId ? level : siblings(from.parentId, from.teamspaceId));
       toast([`Moved to ${where}.`, sentence ?? (unknown ? "Who can read it follows its new place." : ""), back ? "" : "This can't be undone here."].filter(Boolean).join(" "), {

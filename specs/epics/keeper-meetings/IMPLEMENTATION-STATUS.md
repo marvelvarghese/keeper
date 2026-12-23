@@ -1054,4 +1054,6 @@ the code departed from `design.md`.
   whole workspace a page is shared with. Both are fixed with tests, as are its
   other findings. The published page was found while fixing the second. The
   second look blocked it again: the move waited for the answers before it was
-  stored. That, and what else it found, is fixed as said above.
+  stored. That, and what else it found, is fixed as said above. The last look
+  cleared it; a page someone else had just moved is now compared with, and put
+  back to, where the server says it was, not where this screen last had it.

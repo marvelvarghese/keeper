@@ -218,7 +218,7 @@ describe("what a move did", () => {
   const by = (title: string, inherited = true) => ({ pageId: `pg_${title}`, title, inherited }) as GetPageAccessResponse["restricted"];
   const guest = (from: string) => ({ from, principal: { email: "g@example.com" } }) as unknown as GetPageAccessResponse["entries"][number];
   const run = (over: Partial<Args>) =>
-    moveOutcome({ row: { id: "pg_m", kind: "page", ...TOP }, trusted: true, to: under("pg_b"), own: access({ place: TOP }), above: null, into: access(), canOpen: false, teamspaces: [], workspace: "Alder", ...over });
+    moveOutcome({ row: { id: "pg_m", kind: "page", ...TOP }, pending: false, atTop: false, to: under("pg_b"), own: access({ place: TOP }), above: null, into: access(), canOpen: false, teamspaces: [], workspace: "Alder", ...over });
   const EVERYONE = "Everyone in Alder can read it now.";
 
   it("lets in nobody new, and can be undone", () => {
@@ -238,13 +238,24 @@ describe("what a move did", () => {
     expect(run({ ...late, own: access({ place: under("pg_b"), entries: [guest("pg_b")] }) }).sentence).toMatch(/^Others/);
   });
   it("a meeting's row that says the top is not believed: no Undo to a page this person cannot open, nor when it is not known", () => {
-    const hidden = { trusted: false, own: access({ place: under("pg_secret"), restricted: by("") }) };
+    const hidden = { atTop: true, own: access({ place: under("pg_secret"), restricted: by("") }) };
     expect(run(hidden)).toEqual({ sentence: EVERYONE, unknown: false, from: null });
     expect(run({ ...hidden, canOpen: true }).from).toEqual(under("pg_secret"));
-    expect(run({ trusted: false })).toEqual({ sentence: null, unknown: false, from: TOP });
+    expect(run({ atTop: true })).toEqual({ sentence: null, unknown: false, from: TOP });
     // Answered after the move, and not at all.
-    expect(run({ trusted: false, own: access({ place: under("pg_b") }) })).toEqual({ sentence: null, unknown: true, from: null });
-    expect(run({ trusted: false, own: undefined })).toEqual({ sentence: null, unknown: true, from: null });
+    expect(run({ atTop: true, own: access({ place: under("pg_b") }) })).toEqual({ sentence: null, unknown: true, from: null });
+    expect(run({ atTop: true, own: undefined })).toEqual({ sentence: null, unknown: true, from: null });
+  });
+  it("someone else moved it since the row was drawn: where the server says it was counts, for who and for Undo", () => {
+    const moved = { row: { id: "pg_m", kind: "page" as const, ...under("pg_a") }, above: access(), own: access({ place: under("pg_r"), restricted: by("r") }) };
+    expect(run({ ...moved, canOpen: true })).toEqual({ sentence: EVERYONE, unknown: false, from: under("pg_r") });
+    expect(run(moved)).toEqual({ sentence: EVERYONE, unknown: false, from: null });
+    // Still being sent from here: the row is the newer one.
+    expect(run({ ...moved, pending: true })).toEqual({ sentence: null, unknown: false, from: under("pg_a") });
+    expect(run({ pending: true, atTop: true, own: access({ place: under("pg_r"), restricted: by("r") }) }).from).toEqual(TOP);
+  });
+  it("takes the place it left over the page's own answer, which the move can have changed halfway", () => {
+    expect(run({ row: { id: "pg_m", kind: "page", ...under("pg_a") }, own: access({ place: under("pg_a") }), above: access({ restricted: by("a", false) }) }).sentence).toBe(EVERYONE);
   });
   it("names no page above that the server does not name", () => {
     expect(run({ own: access({ place: { parentId: null, teamspaceId: "prj_1" } }), row: { id: "pg_m", kind: "page", parentId: null, teamspaceId: "prj_1" }, into: access({ restricted: by("") }) }).sentence).toBe("Others that page is shared with can read it now.");

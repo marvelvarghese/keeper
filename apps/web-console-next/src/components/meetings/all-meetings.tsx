@@ -148,10 +148,10 @@ function Listed({
   React.useEffect(() => {
     if (!focusOn) return;
     const first = [...(list.current?.querySelectorAll<HTMLElement>("[data-meeting]") ?? [])].find((el) => focusOn.has(el.dataset.meeting!));
-    if (!first) return;
-    first.focus({ preventScroll: true });
-    setFocusOn(null);
-  }, [focusOn, meetings]);
+    first?.focus({ preventScroll: true });
+    // In the list but not drawn (all of them waiting for the trash): not later either.
+    if (first || query.data?.pages.some((p) => p.meetings.some((m) => focusOn.has(m.id)))) setFocusOn(null);
+  }, [focusOn, meetings, query.data]);
 
   return (
     <div ref={list} aria-busy={notice === "loading"}>

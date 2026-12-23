@@ -141,16 +141,18 @@ export interface MoveOutcome {
  * KG-33: what a move did, from answers asked for as it was sent.
  *
  *   row       the page as it was on screen
- *   trusted   the row's place is the server's too, or one still being sent; a
- *             meeting's row says "at the top" also for one under a page this
- *             person cannot open
+ *   pending   it was made or moved here and that is still being sent: the row
+ *             is newer than anything the server says
+ *   atTop     the row is a meeting's and says "at the top", which it also does
+ *             for one under a page this person cannot open: alone it says nothing
  *   own       the page's access, with its place at that moment
  *   above     the access of the row's parent; `into`: of the new one
- *   canOpen   whether the parent `own` names can be opened
+ *   canOpen   whether the parent `own` names can be opened, when it is not the row's
  */
 export function moveOutcome(a: {
   row: Pick<PublicPage, "id" | "kind" | "parentId" | "teamspaceId">;
-  trusted: boolean;
+  pending: boolean;
+  atTop: boolean;
   to: { parentId: string | null; teamspaceId: string | null };
   own: GetPageAccessResponse | undefined;
   above: GetPageAccessResponse | null | undefined;
@@ -164,20 +166,26 @@ export function moveOutcome(a: {
   const same = (x: typeof shown, y: typeof shown) => x.parentId === y.parentId && (x.parentId !== null || x.teamspaceId === y.teamspaceId);
   // Answered before the move was taken in, or after?
   const was = own?.place && !same(own.place, to) ? own.place : null;
-  const from = a.trusted ? shown : was && (was.parentId === null || a.canOpen) ? was : null;
+  // Someone else moved it since the row was drawn: the server's word counts.
+  const elsewhere = !a.pending && was !== null && !same(was, shown) ? was : null;
+  const believed = a.pending || !a.atTop || (was !== null && !elsewhere);
+  const from = elsewhere ? (elsewhere.parentId === null || a.canOpen ? elsewhere : null) : believed ? shown : null;
   const unknown: MoveOutcome = { sentence: null, unknown: true, from };
   if (!own || a.into === undefined || (a.into && a.into.published === undefined)) return unknown;
   // Restricted itself, it takes that along: nobody new reads it.
   if (own.restricted?.inherited === false) return { sentence: null, unknown: false, from };
 
   let before: Audience;
-  if (was && (!a.trusted || same(was, shown))) before = audienceOf(was.teamspaceId, own);
-  else if (a.trusted && a.above !== undefined) {
-    // What it is shared with itself goes with it, and is not new.
+  if (elsewhere) before = audienceOf(elsewhere.teamspaceId, own);
+  else if (!believed) return unknown;
+  else if (a.above !== undefined) {
+    // The place it left says it best: the move does not change that answer.
+    // What the page is shared with itself goes with it, and is not new.
     const kept = own.entries.filter((e) => e.from === row.id).map((e) => principalKey(e.principal));
     const place = audienceOf(shown.teamspaceId, a.above);
-    before = { ...place, shared: [...place.shared, ...kept] };
-  } else return unknown;
+    before = { ...place, shared: [...place.shared, ...kept], published: place.published || (was !== null && own.published === true) };
+  } else if (was && same(was, shown)) before = audienceOf(was.teamspaceId, own);
+  else return unknown;
   const after = audienceOf(to.teamspaceId, a.into);
   // A published tree holds pages, no databases.
   return { sentence: nowReadableBy(before, row.kind === "database" ? { ...after, published: false } : after, a.teamspaces, a.workspace), unknown: false, from };
