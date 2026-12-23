@@ -77,6 +77,10 @@ describe("what is kept on the device", () => {
     for (const error of [new Error("network"), { status: 503 }, { status: 429 }]) expect(stored(list, error)).toBe(true);
     for (const error of [{ status: 401 }, { status: 404 }]) expect(stored(list, error)).toBe(false);
     expect(stored(list, new Error("network"), false)).toBe(false);
+    // Seven days from its answer, however often the store is written; the pages' rule is their own.
+    const aged = (queryKey: readonly unknown[], days: number) => isStoredQuery({ queryKey, state: { status: "success", data: {}, dataUpdatedAt: 1e12 } }, 1e12 + days * 86_400_000);
+    for (const queryKey of [list, qk.calendarEvents("org_1", "2026-12-16"), qk.chats("org_1")]) expect([aged(queryKey, 6), aged(queryKey, 8)]).toEqual([true, false]);
+    expect(aged(qk.page("org_1", "pg_1"), 60)).toBe(true);
     // Everything else as before.
     expect(stored(qk.page("org_1", "pg_1"), { status: 503 })).toBe(false);
     expect(isOfflineStorageKey("keeper.next.meetings-show", "usr_a", "keeper.next")).toBe(true);

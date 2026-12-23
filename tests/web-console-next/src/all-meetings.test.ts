@@ -13,7 +13,7 @@ import {
   withDevice,
   type MeetingPages,
 } from "@web-console-next/lib/meetings/all-meetings";
-import { KEPT_PAGES, settleMeetingLists, trimMeetingList } from "@web-console-next/lib/meetings/all-meetings-cache";
+import { KEPT_PAGES, landedSince, leaveMeetingList, settleMeetingLists, type LandedMeeting } from "@web-console-next/lib/meetings/all-meetings-cache";
 import { qk } from "@web-console-next/lib/query-keys";
 import type { OutboxContext, OutboxEntry, OutboxOp } from "@web-console-next/lib/outbox";
 
@@ -139,14 +139,76 @@ describe("the cached lists when an op lands", () => {
     qc.clear();
   });
 
-  it("keep their first pages when the list is left, and go on from there", () => {
+  it("shows a meeting that landed before any list did, until one asked for since has answered", () => {
     const qc = new QueryClient();
-    const pages = Array.from({ length: 9 }, (_, i) => ({ meetings: [meeting(`m${i}`)], nextCursor: `c${i}` }));
-    qc.setQueryData<MeetingPages>(key, { pages, pageParams: [null, ...pages.slice(1).map((p) => p.nextCursor)] }, { updatedAt: 5 });
-    trimMeetingList(qc, key);
-    const kept = qc.getQueryData<MeetingPages>(key)!;
-    expect([kept.pages.length, kept.pageParams.length, kept.pages.at(-1)!.nextCursor, qc.getQueryState(key)!.dataUpdatedAt]).toEqual([KEPT_PAGES, KEPT_PAGES, "c3", 5]);
+    settleMeetingLists(qc, ORG, { kind: "meeting.create", id: "mtg_new", pageId: "pg_new" }, { meeting: meeting("new") });
+    settleMeetingLists(qc, ORG, { kind: "page.update", id: "pg_new", title: "Renamed" }, {});
+    const landed = () => qc.getQueryData<LandedMeeting[]>(qk.landedMeetings(ORG))!;
+    expect(landedSince(landed(), 0)).toMatchObject([{ id: "mtg_new", title: "Renamed" }]);
+    expect(landedSince(landed(), Date.now() + 1)).toEqual([]);
+    settleMeetingLists(qc, ORG, { kind: "page.trash", id: "pg_new" }, {});
+    expect(landedSince(landed(), 0)).toEqual([]);
     qc.clear();
+  });
+
+  it("the search's results follow a trash and a rename too", () => {
+    const qc = new QueryClient();
+    const found = qk.meetingSearch(ORG, "plan");
+    qc.setQueryData(found, { results: ["a", "b"].map((id) => ({ page: { id: `pg_${id}`, title: id }, snippet: "", blockId: null })), nextCursor: null });
+    settleMeetingLists(qc, ORG, { kind: "page.trash", id: "pg_a" }, {});
+    settleMeetingLists(qc, ORG, { kind: "page.update", id: "pg_b", title: "Renamed" }, {});
+    expect(qc.getQueryData(found)).toMatchObject({ results: [{ page: { id: "pg_b", title: "Renamed" } }] });
+    expect(qc.getQueryData<{ results: unknown[] }>(found)!.results).toHaveLength(1);
+    qc.clear();
+  });
+
+  it("a Load more on its way is not dropped when an op lands", async () => {
+    const qc = new QueryClient();
+    const observer = new InfiniteQueryObserver(qc, {
+      queryKey: key,
+      queryFn: async ({ pageParam }) => {
+        await new Promise((r) => setTimeout(r, 15));
+        return pageParam ? { meetings: [meeting("old")], nextCursor: null } : { meetings: [meeting("a")], nextCursor: "c" };
+      },
+      initialPageParam: null as string | null,
+      getNextPageParam: (last: { nextCursor: string | null }) => last.nextCursor,
+    });
+    const stop = observer.subscribe(() => undefined);
+    await new Promise((r) => setTimeout(r, 30));
+    const more = observer.fetchNextPage();
+    settleMeetingLists(qc, ORG, { kind: "page.move", id: "pg_a", parentId: null }, {});
+    await more;
+    expect(ids(listed(qc))).toEqual(["mtg_a", "mtg_old"]);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(ids(listed(qc))).toEqual(["mtg_a", "mtg_old"]);
+    stop();
+    qc.clear();
+  });
+
+  describe("when the list is left", () => {
+    const long = Array.from({ length: 9 }, (_, i) => ({ meetings: [meeting(`m${i}`)], nextCursor: `c${i}` }));
+    const data = { pages: long, pageParams: [null, ...long.slice(1).map((p) => p.nextCursor)] };
+
+    it("its first pages stay, with where to go on from", async () => {
+      const qc = new QueryClient();
+      qc.setQueryData<MeetingPages>(key, data, { updatedAt: 5 });
+      await leaveMeetingList(qc, key);
+      const kept = qc.getQueryData<MeetingPages>(key)!;
+      expect([kept.pages.length, kept.pageParams.length, kept.pages.at(-1)!.nextCursor, qc.getQueryState(key)!.dataUpdatedAt]).toEqual([KEPT_PAGES, KEPT_PAGES, "c3", 5]);
+      qc.clear();
+    });
+
+    it("one the server refused goes, and one that failed on the way stays as it was", async () => {
+      for (const [status, left] of [[404, undefined], [503, 9]] as const) {
+        const qc = new QueryClient();
+        qc.setQueryData<MeetingPages>(key, data);
+        await qc.prefetchQuery({ queryKey: key, queryFn: () => Promise.reject(Object.assign(new Error("no"), { status })), retry: false, staleTime: 0 });
+        expect(qc.getQueryState(key)!.status).toBe("error");
+        await leaveMeetingList(qc, key);
+        expect([status, qc.getQueryData<MeetingPages>(key)?.pages.length, qc.getQueryState(key)?.status]).toEqual([status, left, left && "error"]);
+        qc.clear();
+      }
+    });
   });
 });
 

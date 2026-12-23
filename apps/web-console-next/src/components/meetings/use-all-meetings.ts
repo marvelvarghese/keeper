@@ -8,7 +8,7 @@ import type { OutboxEntry } from "@/lib/outbox";
 import { OFFLINE_CACHE_MAX_AGE_MS } from "@/lib/offline-cache";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
-import { trimMeetingList } from "@/lib/meetings/all-meetings-cache";
+import { landedSince, leaveMeetingList, type LandedMeeting } from "@/lib/meetings/all-meetings-cache";
 import { waitingPages, withDevice, type MeetingPages, type MeetingsShow } from "@/lib/meetings/all-meetings";
 
 function subscribeOnline(onChange: () => void): () => void {
@@ -52,13 +52,16 @@ export function useAllMeetings(orgId: string, show: MeetingsShow, userId: string
     refetchOnWindowFocus: true,
   });
   const qc = useQueryClient();
-  React.useEffect(() => () => trimMeetingList(qc, qk.allMeetings(orgId, show)), [qc, orgId, show]);
+  React.useEffect(() => () => void leaveMeetingList(qc, qk.allMeetings(orgId, show)), [qc, orgId, show]);
+  // Written as meetings land (all-meetings-cache.ts), never asked for.
+  const landed = useQuery<LandedMeeting[]>({ queryKey: qk.landedMeetings(orgId), queryFn: () => [], enabled: false }).data;
   const meetings = React.useMemo(() => {
     const listed = (query.data?.pages ?? []).flatMap((p) => p.meetings);
     // A server from before `mine` answers with everyone's.
     const theirs = show === "mine" && userId ? listed.filter((m) => m.createdBy === userId || m.recordedBy === userId) : listed;
-    return withDevice(theirs, waiting, userId);
-  }, [query.data, waiting, userId, show]);
+    // The list's own come last: a meeting in both is the server's.
+    return withDevice([...landedSince(landed ?? [], query.dataUpdatedAt), ...theirs], waiting, userId);
+  }, [query.data, query.dataUpdatedAt, landed, waiting, userId, show]);
   return { query, meetings };
 }
 

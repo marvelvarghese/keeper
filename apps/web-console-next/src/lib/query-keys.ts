@@ -110,8 +110,10 @@ export const qk = {
   meetingsWeek: (orgId: string, from: string) => ["meetings", orgId, "week", from] as const,
   /** KG-32: every meeting, or only the member's own; without `show`, both lists. */
   allMeetings: (orgId: string, show?: "mine" | "everyone") => (show ? (["meetings", orgId, "all", show] as const) : (["meetings", orgId, "all"] as const)),
-  /** KG-32: meetings by their title and notes. */
-  meetingSearch: (orgId: string, q: string) => ["meetings", orgId, "find", q] as const,
+  /** KG-32: meetings by their title and notes; without `q`, every search. */
+  meetingSearch: (orgId: string, q?: string) => (q === undefined ? (["meetings", orgId, "find"] as const) : (["meetings", orgId, "find", q] as const)),
+  /** KG-32: meetings that landed while no list was loaded; nothing is asked. */
+  landedMeetings: (orgId: string) => ["meetings", orgId, "landed"] as const,
   /** KG-24: the member's events of one week (`from` as ISO). */
   calendarWeek: (orgId: string, from: string) => ["calendar", orgId, "week", from] as const,
   /** KG-15: the member's own calendar connections. */

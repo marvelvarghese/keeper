@@ -954,8 +954,9 @@ the code departed from `design.md`.
 - The list last seen is kept on the device with the page tree's cache (its
   first 200 once the screen is left), also when asking again failed on the
   way; not when the server refused. Offline search is over those titles.
-  What is restored from the device now stays for its seven days: it used to be
-  dropped after five minutes unless its screen was opened, the calendar's too.
+  What is restored from the device now stays until seven days after it was
+  answered (meetings, calendar, chats): it used to be dropped after five
+  minutes unless its screen was opened.
 - The order is by when a meeting was made on the server, and by when it
   happened within what is loaded: one made in November and recorded in January
   moves up to January once its page is loaded.

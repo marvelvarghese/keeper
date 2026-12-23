@@ -49,7 +49,7 @@ export function isPersistedQueryKey(key: readonly unknown[]): boolean {
 }
 
 /** An answer the API gave on purpose: what was kept before it is not the person's to read any more, or is gone. */
-function isFinalAnswer(error: unknown): boolean {
+export function isFinalAnswer(error: unknown): boolean {
   const status = (error as { status?: unknown } | null)?.status;
   return typeof status === "number" && status >= 400 && status < 500 && status !== 429;
 }
@@ -58,8 +58,13 @@ function isFinalAnswer(error: unknown): boolean {
  * Whether a query is stored now. KG-32: the list of meetings also when asking
  * for more of it, or again, failed on the way: it still holds the last answer.
  */
-export function isStoredQuery(q: { queryKey: readonly unknown[]; state: { status: string; data?: unknown; error?: unknown } }): boolean {
+export function isStoredQuery(q: { queryKey: readonly unknown[]; state: { status: string; data?: unknown; error?: unknown; dataUpdatedAt?: number } }, now = Date.now()): boolean {
   if (!isPersistedQueryKey(q.queryKey)) return false;
+  // Writing the store again renews its own age, so each answer's is looked at:
+  // a day's events do not stay for good. Not the pages': the offline set's
+  // records are made to look old on purpose, so that opening one asks.
+  const [head] = q.queryKey;
+  if ((head === "calendar" || head === "meetings" || head === "chats") && q.state.dataUpdatedAt !== undefined && now - q.state.dataUpdatedAt > OFFLINE_CACHE_MAX_AGE_MS) return false;
   if (q.state.status === "success") return true;
   return q.queryKey[0] === "meetings" && q.queryKey[2] === "all" && q.state.data !== undefined && !isFinalAnswer(q.state.error);
 }
