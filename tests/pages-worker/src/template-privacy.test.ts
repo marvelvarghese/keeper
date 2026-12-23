@@ -1,7 +1,7 @@
 // keeper-release KR-15: a copy keeps the privacy of the page it was made
 // from, for the person who made it.
 
-import { BUILDER, OWNER, ORG_A, createWorld, pageUuid, type Actor, type World } from "./harness.js";
+import { AGENT, BUILDER, OWNER, ORG_A, createWorld, pageUuid, type Actor, type World } from "./harness.js";
 
 const GUEST: Actor = { subjectId: `usr_${"9".repeat(32)}`, subjectType: "user" };
 const GUEST_EMAIL = { "x-actor-email": "guest@example.com" };
@@ -132,6 +132,90 @@ describe("a copy keeps the privacy of the page it was made from", () => {
     const second = await use(inOpen);
     expect(restricted(second)).toBe(false);
     expect(await opens(second, BUILDER)).toBe(true);
+  });
+
+  test("under a page shared with others than the template is, it is the copier's", async () => {
+    const above = await page("Private");
+    const template = await page("Review", { parentId: above });
+    const shared = await page("For Ada", { parentId: above });
+    const web = await page("On the web", { parentId: above });
+    await restrict(above);
+    await mark(template);
+    await ok("PUT", `/pages/${shared}/grants`, { principal: { userId: BUILDER.subjectId }, role: "edit" });
+    await ok("PUT", `/pages/${web}/public-link`, {});
+    for (const parentId of [shared, web, await page("Below", { parentId: shared })]) {
+      const copy = await use(template, { parentId });
+      expect(restricted(copy)).toBe(true);
+      expect(await opens(copy, BUILDER)).toBe(false);
+    }
+    // Shared with the same person, it goes to them again.
+    await ok("PUT", `/pages/${template}/grants`, { principal: { userId: BUILDER.subjectId }, role: "view" });
+    expect(await opens(await use(template, { parentId: shared }), BUILDER)).toBe(true);
+  });
+
+  test("a restricted template everyone may read makes a copy everyone may open", async () => {
+    const template = await page("Weekly");
+    await restrict(template);
+    await ok("PUT", `/pages/${template}/grants`, { principal: { workspace: true }, role: "view" });
+    await mark(template);
+    const copy = await use(template, {}, BUILDER);
+    expect(restricted(copy)).toBe(false);
+    expect(await opens(copy, OWNER)).toBe(true);
+  });
+
+  test.each(["the template", "a page inside"])("%s restricted while it is copied is not copied", async (which) => {
+    const template = await page("Weekly");
+    const sub = await page("Notes", { parentId: template });
+    await mark(template);
+    const at = pageUuid(which === "the template" ? template : sub);
+    let done = false;
+    world.database.intercept = (sql) => {
+      if (done || !sql.includes("INSERT INTO kp_pages")) return;
+      done = true;
+      world.database.db.prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, ?, ?, '2026-12-23')`).run(at, ORG_A, OWNER.subjectId);
+    };
+    expect((await world.call("POST", `/templates/${template}/use`, { body: {} })).status).toBe(503);
+    world.database.intercept = null;
+    expect(done).toBe(true);
+    // What was begun is in the trash, with none of the content.
+    expect(world.database.count("kp_pages", "trashed_at IS NOT NULL")).toBe(2);
+    expect(world.database.count("kp_pages", "trashed_at IS NULL")).toBe(2);
+    expect(world.database.count("kp_page_docs", "page_id IN (SELECT id FROM kp_pages WHERE trashed_at IS NOT NULL)")).toBe(0);
+  });
+
+  test("through an agent, the copy is the member's", async () => {
+    const template = await page("Review");
+    await restrict(template);
+    await mark(template);
+    const { connection } = await ok("POST", "/agent-connections", { name: "Bot", access: "write" });
+    const headers = { "x-agent-connection-id": connection.id as string };
+    const used = await world.call("POST", `/templates/${template}/use`, { body: {}, headers });
+    expect(used.status).toBe(201);
+    const copy = used.body.data.page.id as string;
+    expect((await world.call("GET", `/pages/${copy}`, { headers })).status).toBe(200);
+    expect(await opens(copy, OWNER)).toBe(true);
+    expect(await opens(copy, BUILDER)).toBe(false);
+  });
+
+  test("an API key copies an open template, and not a restricted one", async () => {
+    const template = await page("Weekly");
+    await mark(template);
+    expect(await opens(await use(template, {}, AGENT), BUILDER)).toBe(true);
+    await restrict(template);
+    await ok("PUT", `/pages/${template}/grants`, { principal: { serviceId: AGENT.subjectId }, role: "view" });
+    expect((await world.call("POST", `/templates/${template}/use`, { actor: AGENT, body: {} })).status).toBe(403);
+  });
+
+  test("a guest is not given a restricted page inside, and copies the rest", async () => {
+    const template = await page("Weekly");
+    const sub = await page("Notes", { parentId: template });
+    await page("Open", { parentId: template });
+    const folder = await page("Shared");
+    await restrict(sub);
+    await mark(template);
+    for (const id of [template, sub, folder]) await ok("PUT", `/pages/${id}/grants`, { principal: { email: "guest@example.com" }, role: "edit" });
+    const res = await world.call("POST", `/templates/${template}/use`, { actor: GUEST, headers: GUEST_EMAIL, body: { parentId: folder } });
+    expect([res.status, res.body.data.copied]).toEqual([201, 2]);
   });
 
   test("a guest copies an open template, and not a restricted one", async () => {

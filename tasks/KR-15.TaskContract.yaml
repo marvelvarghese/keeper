@@ -14,7 +14,7 @@ spec:
   doneWhen:
     - a copy of a restricted template, and the pages inside it, open for the person copying and for whoever they share it with
     - a template under a restricted page, or in a closed or private teamspace, does the same
-    - a copy placed beside its template, in the same restricted page or teamspace, is for the same people
+    - a copy placed in the same restricted page or teamspace, under pages shared with nobody else, is for the same people
     - a template open to the workspace makes an open copy, as before
     - stage shows each of these with throwaway accounts
   gates: []
