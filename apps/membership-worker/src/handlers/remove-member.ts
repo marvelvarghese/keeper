@@ -205,6 +205,7 @@ type Removed =
 export interface RemovalOptions {
   description: string;
   /** KT-7: see `LeaveInput`. */
+  keepOwner?: boolean;
   keepManagedGroups?: boolean;
   email?: string | null;
   done?: string | null;
@@ -225,7 +226,7 @@ export async function removeFromOrganization(
   orgUuid: Uuid,
   subjectId: string,
   now: Date,
-  { description, keepManagedGroups = false, email = null, done = null, bar = false, genId = () => randomHex(16) }: RemovalOptions,
+  { description, keepOwner = false, keepManagedGroups = false, email = null, done = null, bar = false, genId = () => randomHex(16) }: RemovalOptions,
 ): Promise<Removed> {
   const entry = (type: string, subject: { kind: string; id: string }, payload: Record<string, unknown>, text: string): RecordGroupChange => {
     const input = {
@@ -241,6 +242,7 @@ export async function removeFromOrganization(
     orgId: orgUuid,
     subjectId,
     at: now,
+    keepOwner,
     keepManagedGroups,
     email,
     done,
