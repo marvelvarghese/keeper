@@ -204,7 +204,7 @@ describe("Auth Service", () => {
       const result = await auth.completeLogin(start.challengeId, "000000");
       expect("error" in result).toBe(true);
       if (!("error" in result)) return;
-      expect(result.error).toBe("precondition_failed");
+      expect(result.error).toBe("not_found");
     });
 
     it("returns error for already consumed challenge", async () => {
@@ -219,7 +219,8 @@ describe("Auth Service", () => {
       expect("error" in result).toBe(true);
       if (!("error" in result)) return;
       expect(result.error).toBe("precondition_failed");
-      expect(result.message).toContain("already been used");
+      // KR-13: the same words as for an expired code; the security event says which.
+      expect(result.message).toBe("That code has expired or can't be used any more. Ask for a new one.");
     });
 
     it("returns error for expired challenge", async () => {
@@ -246,7 +247,7 @@ describe("Auth Service", () => {
       const result = await auth.completeLogin("chl_00000000000000000000000000000000", "123456");
       expect("error" in result).toBe(true);
       if (!("error" in result)) return;
-      expect(result.error).toBe("precondition_failed");
+      expect(result.error).toBe("not_found");
     });
 
     it("returns error for invalid challenge ID format", async () => {
@@ -340,7 +341,7 @@ describe("Auth Service", () => {
 
       const failEvent = repo._securityEvents.find((e) => e.eventType === "login.complete.failed");
       expect(failEvent).toBeDefined();
-      expect(failEvent!.outcome).toBe("already_consumed");
+      expect(failEvent!.outcome).toBe("invalid_code_or_challenge");
       expect(failEvent!.challengeId).toBe(parseChallengePublicId(start.challengeId));
     });
 

@@ -127,4 +127,4 @@ spec:
     surface: identity
     runtime: cloudflare
 # ci: re-trigger deploy (batch B — membership-dependents, 20260622T140838Z)
-# orun: redeploy expired-sign-in-code 20261223T090000Z
+# orun: redeploy KR-13 20261223T120000Z

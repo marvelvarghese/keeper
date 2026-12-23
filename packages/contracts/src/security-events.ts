@@ -23,6 +23,7 @@ export interface PublicSecurityEvent {
   metadata: Record<string, unknown>;
 }
 
+/** GET /v1/auth/security-events. Goes back 12 months at most: older events are deleted, once a day. */
 export interface SecurityEventListResponse {
   securityEvents: PublicSecurityEvent[];
 }
