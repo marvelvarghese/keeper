@@ -1,20 +1,21 @@
 import {
   BlockNoteSchema,
   createBlockSpec,
+  createCodeBlockSpec,
   createInlineContentSpec,
-  defaultBlockSpecs,
-  defaultInlineContentSpecs,
 } from "@blocknote/core";
 import {
   BOOKMARK_BLOCK_CONFIG,
   CALLOUT_BLOCK_CONFIG,
+  CODE_BLOCK_DEFAULT_LANGUAGE,
   PAGE_LINK_INLINE_CONFIG,
-  type KeeperBlockType,
-  type KeeperInlineType,
+  assertKeeperSchema,
+  type KeeperCustomBlockType,
+  type KeeperCustomInlineType,
 } from "./schema.js";
 
-// Stub renderers: the server editor only converts Yjs ↔ blocks and never
-// renders to a DOM.
+// The server editor's schema: the declarations in ./schema.ts with stub
+// renders. pages-worker only converts Yjs ↔ blocks and never renders to a DOM.
 const stubRender = () => ({ dom: null as never });
 
 const calloutServerSpec = createBlockSpec(CALLOUT_BLOCK_CONFIG, {
@@ -29,29 +30,30 @@ const pageLinkServerSpec = createInlineContentSpec(PAGE_LINK_INLINE_CONFIG, {
   render: stubRender,
 });
 
-// Compile-time exhaustiveness check against KEEPER_BLOCK_TYPES / KEEPER_INLINE_TYPES.
-const _allBlockSpecs = {
-  ...defaultBlockSpecs,
+// One spec per declared custom type: a missing or extra key fails typecheck.
+const customBlockSpecs = {
   callout: calloutServerSpec(),
   bookmark: bookmarkServerSpec(),
-} satisfies Record<KeeperBlockType, unknown>;
+} satisfies Record<KeeperCustomBlockType, unknown>;
 
-const _allInlineSpecs = {
-  ...defaultInlineContentSpecs,
+const customInlineSpecs = {
   pageLink: pageLinkServerSpec,
-} satisfies Record<KeeperInlineType, unknown>;
+} satisfies Record<KeeperCustomInlineType, unknown>;
 
-void _allBlockSpecs;
-void _allInlineSpecs;
-
-export const keeperServerSchema = BlockNoteSchema.create().extend({
-  blockSpecs: {
-    callout: calloutServerSpec(),
-    bookmark: bookmarkServerSpec(),
-  },
-  inlineContentSpecs: {
-    pageLink: pageLinkServerSpec,
-  },
-});
+// Checked against ./schema.ts when the module is evaluated: a schema that is
+// not Keeper's throws here rather than converting a document wrongly.
+export const keeperServerSchema = assertKeeperSchema(
+  BlockNoteSchema.create().extend({
+    blockSpecs: {
+      // The app builds its code block with @blocknote/code-block's options
+      // (highlighting, the language list); only the default language is part
+      // of the schema, and it is the same here.
+      codeBlock: createCodeBlockSpec({ defaultLanguage: CODE_BLOCK_DEFAULT_LANGUAGE }),
+      ...customBlockSpecs,
+    },
+    inlineContentSpecs: customInlineSpecs,
+  }),
+  "server",
+);
 
 export type KeeperServerSchema = typeof keeperServerSchema;

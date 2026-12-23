@@ -46,6 +46,14 @@ pnpm --filter @saas/pages-worker-tests test
 - **409 `conflict` from `POST …/doc`**: more than five merges raced on one
   page. Nothing was written for that request; the caller sends the same update
   again.
+- **409 `schema_too_new` from `POST …/doc`** (KB-1): the page was written
+  by an app with a newer editor schema than the caller's. Nothing was merged;
+  the app shows "Reload to edit". Many of them right after a deploy means the
+  app and pages-worker are on different `BLOCKS_SCHEMA_VERSION`s: deploy both.
+- **The worker throws "The server editor's schema is not Keeper's"** on a
+  document route: `@saas/blocks/server` no longer matches
+  `@saas/blocks/schema`. `tests/pages-worker` (`blocks-schema.test.ts`) fails
+  on the same thing; fix the package, not the check.
 - **409 `conflict` from create, move, reorder, restore or a favorite**: eight
   attempts in a row lost their sibling position (or, for restore, their
   parent) to another writer. Nothing was written; the caller sends it again.

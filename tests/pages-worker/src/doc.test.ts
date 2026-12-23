@@ -94,7 +94,7 @@ describe("the document over HTTP", () => {
     world.database.db.exec("DELETE FROM kp_page_docs; DELETE FROM kp_blocks;");
     const res = await world.call("GET", `/pages/${page}/doc`);
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ state: toBase64(Y.encodeStateAsUpdate(new Y.Doc())), seq: 0 });
+    expect(res.body.data).toEqual({ state: toBase64(Y.encodeStateAsUpdate(new Y.Doc())), seq: 0, schemaVersion: 1 });
     const blocks = await world.call("GET", `/pages/${page}/blocks`);
     expect(blocks.body.data).toEqual({ blocks: [], seq: 0 });
 

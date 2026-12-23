@@ -3,20 +3,17 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  BlockNoteSchema,
-  createCodeBlockSpec,
-  defaultBlockSpecs,
-  defaultInlineContentSpecs,
-} from "@blocknote/core";
+import { BlockNoteSchema, createCodeBlockSpec } from "@blocknote/core";
 import { codeBlockOptions } from "@blocknote/code-block";
 import { createReactBlockSpec, createReactInlineContentSpec } from "@blocknote/react";
 import {
   BOOKMARK_BLOCK_CONFIG,
   CALLOUT_BLOCK_CONFIG,
+  CODE_BLOCK_DEFAULT_LANGUAGE,
   PAGE_LINK_INLINE_CONFIG,
-  type KeeperBlockType,
-  type KeeperInlineType,
+  assertKeeperSchema,
+  type KeeperCustomBlockType,
+  type KeeperCustomInlineType,
 } from "@saas/blocks/schema";
 import type { GetPageResponse } from "@saas/contracts/pages";
 import { FileText, Globe } from "lucide-react";
@@ -207,34 +204,31 @@ const PageLinkInline = createReactInlineContentSpec(PAGE_LINK_INLINE_CONFIG, {
   },
 });
 
-// Exhaustiveness check against `@saas/blocks/schema`: adding a block or inline
-// type to `KEEPER_BLOCK_TYPES` / `KEEPER_INLINE_TYPES` without registering it
-// here fails `typecheck`.
+// The browser editor's schema: BlockNote's defaults plus the types declared
+// in `@saas/blocks/schema`, built from the same configs as pages-worker's
+// server editor (`@saas/blocks/server`). One spec per declared custom type (a
+// missing or extra key fails typecheck), and the whole schema is checked
+// against the declaration when this module is evaluated, so a type in one
+// editor and not the other cannot ship: `tests/pages-worker`'s parity test
+// loads this module and the server's and compares them. Never `.extend()` the
+// result elsewhere; add the block to `@saas/blocks` and here.
 const customBlockSpecs = {
   // A code block in `mermaid` also draws its diagram (lib/mermaid.ts).
-  codeBlock: withMermaidPreview(createCodeBlockSpec(codeBlockOptions)),
+  codeBlock: withMermaidPreview(
+    createCodeBlockSpec({ ...codeBlockOptions, defaultLanguage: CODE_BLOCK_DEFAULT_LANGUAGE }),
+  ),
   callout: CalloutBlock(),
   bookmark: BookmarkBlock(),
-};
+} satisfies Record<KeeperCustomBlockType | "codeBlock", unknown>;
 
 const customInlineContentSpecs = {
   pageLink: PageLinkInline,
-};
+} satisfies Record<KeeperCustomInlineType, unknown>;
 
-const _allBlockSpecs = {
-  ...defaultBlockSpecs,
-  ...customBlockSpecs,
-} satisfies Record<KeeperBlockType, unknown>;
-
-const _allInlineSpecs = {
-  ...defaultInlineContentSpecs,
-  ...customInlineContentSpecs,
-} satisfies Record<KeeperInlineType, unknown>;
-
-void _allBlockSpecs;
-void _allInlineSpecs;
-
-export const keeperAppSchema = BlockNoteSchema.create().extend({
-  blockSpecs: customBlockSpecs,
-  inlineContentSpecs: customInlineContentSpecs,
-});
+export const keeperAppSchema = assertKeeperSchema(
+  BlockNoteSchema.create().extend({
+    blockSpecs: customBlockSpecs,
+    inlineContentSpecs: customInlineContentSpecs,
+  }),
+  "browser",
+);

@@ -737,7 +737,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
     async getPageDoc(orgId, pageId): Promise<PagesResult<StoredPageDoc>> {
       try {
         const result = await executor.execute<Row>(
-          `SELECT p.id, p.trashed_at, p.updated_by, d.state_b64, d.seq
+          `SELECT p.id, p.trashed_at, p.updated_by, d.state_b64, d.seq, d.schema_version
            FROM kp_pages p LEFT JOIN kp_page_docs d ON d.page_id = p.id AND d.org_id = p.org_id
            WHERE p.org_id = $1 AND p.id = $2`,
           [orgId, pageId],
@@ -754,6 +754,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
             },
             stateB64: (row.state_b64 as string | null) ?? null,
             seq: row.seq === null || row.seq === undefined ? 0 : Number(row.seq),
+            schemaVersion:
+              row.schema_version === null || row.schema_version === undefined ? 1 : Number(row.schema_version),
           },
         };
       } catch {
@@ -783,18 +785,31 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         // Either way: "NOT NULL constraint failed: kp_page_docs.seq", nothing
         // is written, and the caller re-reads and merges again.
         {
-          text: `INSERT INTO kp_page_docs (page_id, org_id, state_b64, seq, updated_at)
+          //
+          // The schema version only rises (KB-1): MAX of the stored one and the
+          // writer's. A writer that names none leaves it as it is (1 for a new
+          // document).
+          text: `INSERT INTO kp_page_docs (page_id, org_id, state_b64, seq, updated_at, schema_version)
                  VALUES (
                    $1, $2, $3,
                    (SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $1 AND trashed_at IS NULL),
-                   $4
+                   $4,
+                   COALESCE($6, 1)
                  )
                  ON CONFLICT (page_id) DO UPDATE SET
                    state_b64 = excluded.state_b64,
                    updated_at = excluded.updated_at,
+                   schema_version = MAX(kp_page_docs.schema_version, COALESCE($6, kp_page_docs.schema_version)),
                    seq = CASE WHEN kp_page_docs.seq = $5 THEN kp_page_docs.seq + 1 ELSE NULL END
                  RETURNING seq`,
-          params: [input.pageId, input.orgId, input.stateB64, now, input.expectedSeq],
+          params: [
+            input.pageId,
+            input.orgId,
+            input.stateB64,
+            now,
+            input.expectedSeq,
+            input.schemaVersion ?? null,
+          ],
         },
         {
           text: `UPDATE kp_pages SET updated_at = $3, updated_by = $4 WHERE org_id = $1 AND id = $2`,

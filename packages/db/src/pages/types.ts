@@ -138,6 +138,11 @@ export interface StoredPageDoc {
   stateB64: string | null;
   /** 0 until the first merge. */
   seq: number;
+  /**
+   * The highest editor schema version (`BLOCKS_SCHEMA_VERSION`) that wrote
+   * the document; 1 for a page with no document yet (KB-1).
+   */
+  schemaVersion: number;
 }
 
 export interface BlockRow {
@@ -210,6 +215,12 @@ export interface SaveDocInput {
   actorType: string;
   now: Date;
   version: SaveDocVersionInput | null;
+  /**
+   * The editor schema version of the writer. The stored version becomes the
+   * larger of the two; it never goes down. Absent, a new document starts at 1
+   * and an existing one keeps its version.
+   */
+  schemaVersion?: number;
 }
 
 export interface PagesRepository {

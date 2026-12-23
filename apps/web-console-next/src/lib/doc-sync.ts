@@ -15,6 +15,7 @@
  *   rate_limited    wait `retryAfterSeconds`, then send again
  *   doc_too_large   stop saving; the edits stay in this tab only
  *   page_in_trash   read-only
+ *   schema_too_new  read-only: the page was written by a newer app (KB-1)
  *   forbidden / not_found / unauthenticated   stop
  *   anything else (network, 5xx)   back off 1 s, 2 s, 4 s … 30 s, keep the queue
  *
@@ -36,6 +37,47 @@ export interface DocSyncAnswer {
 export interface DocSyncClient {
   save(input: { update: Uint8Array; stateVector: Uint8Array }, opts?: { keepalive?: boolean }): Promise<DocSyncAnswer>;
   pull(stateVector: Uint8Array): Promise<DocSyncAnswer>;
+}
+
+/**
+ * Why a page turned read-only on what the server said: in the trash, not
+ * the person's to edit, or written by a newer app than this one (KB-1).
+ */
+export type ReadOnlyReason = "trashed" | "forbidden" | "schema";
+
+/** The part of the SDK's `client.pages` the loop saves through. */
+export interface DocSyncPages {
+  saveDoc(
+    orgId: string,
+    pageId: string,
+    input: { update: Uint8Array; stateVector?: Uint8Array; schemaVersion?: number },
+    opts?: { keepalive?: boolean },
+  ): Promise<DocSyncAnswer>;
+  pullDoc(
+    orgId: string,
+    pageId: string,
+    stateVector?: Uint8Array,
+    opts?: { keepalive?: boolean },
+    schemaVersion?: number,
+  ): Promise<DocSyncAnswer>;
+}
+
+/**
+ * The loop's client for one page: every save and pull names the app's
+ * editor schema version, so the server can refuse an app older than the
+ * page (409 `schema_too_new`) before it deletes blocks it does not know.
+ */
+export function createDocSyncClient(
+  pages: DocSyncPages,
+  orgId: string,
+  pageId: string,
+  schemaVersion: number,
+): DocSyncClient {
+  return {
+    save: (input, opts) =>
+      pages.saveDoc(orgId, pageId, { ...input, schemaVersion }, opts?.keepalive ? { keepalive: true } : {}),
+    pull: (stateVector) => pages.pullDoc(orgId, pageId, stateVector, {}, schemaVersion),
+  };
 }
 
 export interface DocSyncClock {
@@ -67,8 +109,8 @@ export interface DocSyncOptions {
   backoffMs?: number;
   maxBackoffMs?: number;
   onStatus?: (status: DocSyncStatus) => void;
-  /** Read-only because of what the server said (`page_in_trash`, `forbidden`). */
-  onReadOnly?: (reason: "trashed" | "forbidden") => void;
+  /** Read-only because of what the server said (`page_in_trash`, `forbidden`, `schema_too_new`). */
+  onReadOnly?: (reason: ReadOnlyReason) => void;
 }
 
 const DEFAULTS = {
@@ -89,7 +131,7 @@ export type SaveFailure =
   | { kind: "wait"; ms: number }
   | { kind: "backoff" }
   | { kind: "too-large" }
-  | { kind: "read-only"; reason: "trashed" | "forbidden" }
+  | { kind: "read-only"; reason: ReadOnlyReason }
   | { kind: "stop" };
 
 /** What to do about an error from a save, by its `code` (see the table above). */
@@ -108,6 +150,8 @@ export function classifySaveError(err: unknown): SaveFailure {
       return { kind: "read-only", reason: "trashed" };
     case "forbidden":
       return { kind: "read-only", reason: "forbidden" };
+    case "schema_too_new":
+      return { kind: "read-only", reason: "schema" };
     case "not_found":
     case "unauthenticated":
       return { kind: "stop" };

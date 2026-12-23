@@ -146,6 +146,7 @@ describe("classifySaveError", () => {
     expect(classifySaveError(err("doc_too_large"))).toEqual({ kind: "too-large" });
     expect(classifySaveError(err("page_in_trash"))).toEqual({ kind: "read-only", reason: "trashed" });
     expect(classifySaveError(err("forbidden"))).toEqual({ kind: "read-only", reason: "forbidden" });
+    expect(classifySaveError(err("schema_too_new"))).toEqual({ kind: "read-only", reason: "schema" });
     expect(classifySaveError(err("unauthenticated"))).toEqual({ kind: "stop" });
     expect(classifySaveError(new TypeError("Failed to fetch"))).toEqual({ kind: "backoff" });
     expect(classifySaveError(err("internal_error"))).toEqual({ kind: "backoff" });
@@ -296,6 +297,21 @@ describe("DocSync", () => {
     await t.clock.advance(1000);
     expect(t.readOnly).toEqual(["trashed"]);
     expect(t.sync.currentStatus).toBe("read-only");
+  });
+
+  it("turns read-only, keeping the edit unsent, when the page is too new for this app (KB-1)", async () => {
+    const t = setup();
+    t.failures.push(err("schema_too_new", { schemaVersion: 2 }));
+    t.type("x");
+    await t.clock.advance(1000);
+    expect(t.readOnly).toEqual(["schema"]);
+    expect(t.sync.currentStatus).toBe("read-only");
+    expect(t.server.doc.getText("t").toString()).toBe("seed");
+    // Halted: nothing more is sent, even when more is typed or the page is left.
+    t.type("y");
+    await t.sync.flush({ keepalive: true });
+    await t.clock.advance(60_000);
+    expect(t.sent).toHaveLength(1);
   });
 
   it("flushes at once, with keepalive, when the page is left", async () => {

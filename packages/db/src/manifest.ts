@@ -246,5 +246,14 @@ export const manifest: MigrationManifest = {
       description:
         "Workspace meeting templates (kg_templates: a name and Markdown instructions, soft-deleted) that Enhance follows; the built-in templates live in meetings-worker's code",
     },
+    {
+      id: "270_pages_schema_version",
+      context: "pages",
+      path: "270_pages_schema_version/up.sql",
+      checksum:
+        "25a29e511617ada3918e8228c1af710e71e9d61a865320e31d1de1d81d66e5e4",
+      description:
+        "Page documents record the highest editor schema version that wrote them (kp_page_docs.schema_version, default 1), so pages-worker can refuse a save from an older app (409 schema_too_new) before it deletes a block type it does not know",
+    },
   ],
 };

@@ -78,6 +78,7 @@ describe("contracts: pages constants", () => {
       FILE_TOO_LARGE: "file_too_large",
       UNSUPPORTED_MEDIA: "unsupported_media",
       BLOCK_NOT_FOUND: "block_not_found",
+      SCHEMA_TOO_NEW: "schema_too_new",
     });
     const baseline = Object.values(ERROR_CODES) as string[];
     for (const code of Object.values(PAGE_ERROR_CODES)) expect(baseline).not.toContain(code);
@@ -133,7 +134,7 @@ describe("contracts: page types", () => {
   });
 
   it("the document crosses the wire as base64 with a seq", () => {
-    const doc: GetPageDocResponse = { state: "AAA=", seq: 0 };
+    const doc: GetPageDocResponse = { state: "AAA=", seq: 0, schemaVersion: 1 };
     const request: MergePageDocRequest = { update: "AAA=" };
     const withVector: MergePageDocRequest = { update: "AAA=", stateVector: "AA==" };
     const response: MergePageDocResponse = { seq: 1, update: "AAA=" };
