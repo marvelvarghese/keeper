@@ -11,6 +11,7 @@ describe("the sections of Settings", () => {
     expect(SETTINGS_SECTIONS.map((s) => SETTINGS_LABELS[s])).toEqual([
       "My account",
       "Meetings and calendars",
+      "People and tasks",
       "Workspace",
       "Members",
       "Groups",

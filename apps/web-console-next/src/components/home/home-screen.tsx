@@ -6,6 +6,7 @@ import { useFrame } from "@/components/app/frame-context";
 import { formatToday, greetingLine } from "@/lib/greeting";
 import { HomeDay } from "./home-day";
 import { HomeTodos } from "./home-todos";
+import { HomeKnowledge } from "./home-knowledge";
 import { HomePages, useHomePages } from "./home-pages";
 import { HomeTasks } from "./home-tasks";
 import { HomeView } from "./home-view";
@@ -60,6 +61,7 @@ export function HomeScreen() {
       <WriteField />
       <HomeDay now={now} />
       <HomeTodos now={now} />
+      <HomeKnowledge />
       <HomePages state={pages} />
       <HomeTasks now={now} />
     </HomeView>

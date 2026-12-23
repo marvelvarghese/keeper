@@ -101,6 +101,9 @@ const ORG_AGENT_CONNECTION_ID_RE = new RegExp(`^${ORG}\\/agent-connections\\/[^/
 
 const ORG_WORKSPACE_SETTINGS_RE = /^\/v1\/organizations\/[^/]+\/workspace-settings$/;
 const ORG_UNPUBLISH_ALL_RE = /^\/v1\/organizations\/[^/]+\/workspace-settings\/unpublish-all$/;
+// KE-1: the member's People, Companies and Tasks.
+const ORG_KNOWLEDGE_RE = new RegExp(`^${ORG}\\/knowledge$`);
+const ORG_KNOWLEDGE_ROLE_RE = new RegExp(`^${ORG}\\/knowledge\\/[^/]+$`);
 const ORG_TEAMSPACES_RE = /^\/v1\/organizations\/[^/]+\/teamspaces$/;
 const ORG_TEAMSPACE_ID_RE = /^\/v1\/organizations\/[^/]+\/teamspaces\/[^/]+$/;
 const ORG_TEAMSPACE_ACTION_RE = /^\/v1\/organizations\/[^/]+\/teamspaces\/[^/]+\/(archive|unarchive|join)$/;
@@ -183,6 +186,9 @@ export const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<strin
   // KT-5: what the workspace lets its people do.
   { pattern: ORG_WORKSPACE_SETTINGS_RE, methods: new Set(["GET", "PATCH"]) },
   { pattern: ORG_UNPUBLISH_ALL_RE, methods: new Set(["POST"]) },
+  // KE-1: the member's People, Companies and Tasks.
+  { pattern: ORG_KNOWLEDGE_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_KNOWLEDGE_ROLE_RE, methods: new Set(["PUT", "DELETE"]) },
   // KT-2: teamspaces.
   { pattern: ORG_TEAMSPACES_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_TEAMSPACE_ID_RE, methods: new Set(["PATCH"]) },
@@ -200,9 +206,10 @@ const FORWARDED_HEADERS = [
 ];
 
 // The methods whose body pages-worker reads. PUT /favorites/{id} and PUT
-// …/restriction carry none; PUT …/grants (KS-7) and …/public-link (KS-9) do.
+// …/restriction carry none; PUT …/grants (KS-7), …/public-link (KS-9) and
+// …/knowledge/{role} (KE-1) do.
 const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH"]);
-const PUT_WITH_BODY: readonly RegExp[] = [ORG_PAGE_GRANTS_RE, ORG_PAGE_PUBLIC_LINK_RE];
+const PUT_WITH_BODY: readonly RegExp[] = [ORG_PAGE_GRANTS_RE, ORG_PAGE_PUBLIC_LINK_RE, ORG_KNOWLEDGE_ROLE_RE];
 
 function forwardsBody(method: string, pathname: string): boolean {
   if (BODY_METHODS.has(method)) return true;

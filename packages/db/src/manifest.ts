@@ -517,6 +517,15 @@ export const manifest: MigrationManifest = {
         "A member's conversations with the chat over their workspace, and their messages (kh_conversations, kh_messages) (keeper-chat KH-1)",
     },
     {
+      id: "580_pages_knowledge",
+      context: "pages",
+      path: "580_pages_knowledge/up.sql",
+      checksum:
+        "63fc34b625db906df8adc1f43f822bf6c8a951df56cbcad738062d4ec151ada9",
+      description:
+        "Which databases hold a member's people, companies and tasks, and which columns Keeper fills (kp_role_databases) (keeper-knowledge KE-1)",
+    },
+    {
       id: "590_meetings_vocabulary",
       context: "meetings",
       path: "590_meetings_vocabulary/up.sql",
