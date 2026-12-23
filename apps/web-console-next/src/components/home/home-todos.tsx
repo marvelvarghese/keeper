@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 import { pagePath } from "@/lib/routes";
 import { isLate, leftLabel, localDay, momentHash, nextDay, orderTodos } from "@/lib/todos";
+import { HOME_HEADING } from "./home-view";
 import { useTodoActions, useTodos } from "./use-todos";
 
 /**
@@ -18,7 +19,7 @@ import { useTodoActions, useTodos } from "./use-todos";
  * and those finished today. Each one from a meeting opens it at the moment it
  * was said; one can be ticked off, moved to tomorrow (with Undo), or added.
  */
-export function HomeTodos({ now, highlight = null }: { now: Date; highlight?: string | null }) {
+export function HomeTodos({ now }: { now: Date }) {
   const { workspace } = useFrame();
   const orgId = workspace.id;
   const today = localDay(now);
@@ -28,11 +29,6 @@ export function HomeTodos({ now, highlight = null }: { now: Date; highlight?: st
   const [draft, setDraft] = React.useState("");
 
   const list = orderTodos(todos.data?.todos ?? []);
-  // KG-29: bring the to-do picked on the day strip into view.
-  React.useEffect(() => {
-    if (!highlight) return;
-    document.getElementById(`todo-${highlight}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [highlight]);
   if (todos.isError) return null;
 
   const moveToTomorrow = (todo: PublicTodo) => {
@@ -53,7 +49,7 @@ export function HomeTodos({ now, highlight = null }: { now: Date; highlight?: st
   return (
     <section className="mt-12" aria-labelledby="todos-heading">
       <div className="mb-2 flex items-baseline justify-between gap-3">
-        <h2 id="todos-heading" className="text-xs font-medium text-muted-foreground">
+        <h2 id="todos-heading" className={HOME_HEADING}>
           To do today
         </h2>
         {list.length > 0 ? <span className="text-xs text-faint">{leftLabel(list)}</span> : null}
@@ -70,10 +66,7 @@ export function HomeTodos({ now, highlight = null }: { now: Date; highlight?: st
             <li
               key={todo.id}
               id={`todo-${todo.id}`}
-              className={cn(
-                "group/todo flex items-start gap-2.5 rounded-sm px-2 py-1.5 hover:bg-hover",
-                highlight === todo.id && "bg-selected ring-1 ring-primary/40",
-              )}
+              className="group/todo flex items-start gap-2.5 rounded-sm px-2 py-1.5 hover:bg-hover"
             >
               <input
                 type="checkbox"

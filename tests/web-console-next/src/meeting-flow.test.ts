@@ -226,10 +226,17 @@ describe("blocksHaveText", () => {
 });
 
 describe("quick find's commands", () => {
-  it("shows New meeting on an empty field and for what it is called", () => {
-    expect(matchCommands("").map((c) => c.id)).toEqual(["new-meeting"]);
-    for (const q of ["new", "meet", "New meeting", "record", " MEETING "]) {
+  it("shows New note (KP-10) and New meeting on an empty field, and both for \"new\"", () => {
+    expect(matchCommands("").map((c) => c.id)).toEqual(["new-note", "new-meeting"]);
+    expect(matchCommands("new").map((c) => c.id)).toEqual(["new-note", "new-meeting"]);
+  });
+
+  it("shows each for what it is called", () => {
+    for (const q of ["meet", "New meeting", "record", " MEETING "]) {
       expect(matchCommands(q).map((c) => c.id)).toEqual(["new-meeting"]);
+    }
+    for (const q of ["note", "New note", "write", " CAPTURE "]) {
+      expect(matchCommands(q).map((c) => c.id)).toEqual(["new-note"]);
     }
   });
 

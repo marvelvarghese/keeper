@@ -1,7 +1,7 @@
 /**
  * The sidebar as data. Two groups, with the page tree's slot between them:
  *
- *   Search, Home, New meeting, Meetings ← `top`
+ *   New note, Search, Home, New meeting, Meetings ← `top`
  *   (Favorites, Pages)      ← mounted by components/app/sidebar-pages.tsx
  *   Settings, Invite members ← `bottom` (inviting, for those who may)
  *
@@ -11,11 +11,11 @@
 
 import { workspaceHomePath, workspaceMeetingsPath } from "./routes";
 
-export type NavIcon = "search" | "home" | "meeting" | "meetings" | "settings" | "invite";
+export type NavIcon = "note" | "search" | "home" | "meeting" | "meetings" | "settings" | "invite";
 
 export type NavItem =
   | { id: "home" | "meetings"; kind: "link"; label: string; icon: NavIcon; href: string }
-  | { id: "search" | "meeting" | "settings" | "invite"; kind: "action"; label: string; icon: NavIcon };
+  | { id: "note" | "search" | "meeting" | "settings" | "invite"; kind: "action"; label: string; icon: NavIcon };
 
 export interface SidebarNav {
   top: NavItem[];
@@ -32,6 +32,8 @@ export function buildSidebarNav(workspaceSlug: string, { canInvite }: SidebarNav
   if (canInvite) bottom.push({ id: "invite", kind: "action", label: "Invite members", icon: "invite" });
   return {
     top: [
+      // KP-10: the composer. First, because writing something down is what the app is for.
+      { id: "note", kind: "action", label: "New note", icon: "note" },
       { id: "search", kind: "action", label: "Search", icon: "search" },
       { id: "home", kind: "link", label: "Home", icon: "home", href: workspaceHomePath(workspaceSlug) },
       // KG-5: makes a meeting page and opens it.
