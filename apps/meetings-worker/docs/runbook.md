@@ -86,3 +86,46 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
 - **A meeting left `recording`** (the app closed without Stop) stays so;
   its chunks are still transcribed by the sweeper once in order. Nothing
   stops it automatically yet.
+
+## Enhance (KG-4)
+
+- **The key**: `MEETINGS_LLM_API_KEY`, a runtime secret the owner provides —
+  nothing generates it. Set it per environment with
+  `orun secrets set MEETINGS_LLM_API_KEY --org <workspace> --env <env>` (an
+  Anthropic API key); the next deploy's secrets step pushes it to the Worker
+  (`optionalSecretEnv` + `runtimeSecrets` in `component.yaml`). Inspect it by
+  name only. Without it the worker still deploys and Enhance answers 503
+  `llm_not_configured`; nothing else is affected.
+- **Provider and model**: vars in `wrangler.template.jsonc` —
+  `MEETINGS_LLM_PROVIDER` (`anthropic`; `fake` writes canned notes and is
+  refused in stage and prod) and `MEETINGS_LLM_MODEL` (`claude-opus-5-5`).
+  Changing the model is a template edit and a deploy.
+- **The request**: one streamed call per run (`max_tokens` 16000, effort
+  `medium`, no sampling parameters, thinking left to the model's default),
+  the instructions as a cached system prompt and the meeting as the user
+  message, with the member's notes and the transcript inside
+  `<member_notes>` / `<transcript>` tags as data.
+- **Refusal fallback**: the request opts into the API's server-side fallback
+  (beta `server-side-fallback-2026-07-01`, `fallbacks: "default"`): if the
+  model declines, the API retries the same request on a fallback model
+  within the same call. The run's `model` is the model that answered.
+- **Refusals and cut-offs**: a final `stop_reason` of `refusal` fails the
+  run with `error = refusal` (or `refusal:<category>`); `max_tokens` fails it
+  with `output_too_long`. Both answer 502 `enhance_failed`, write nothing to
+  the page and are not metered (the provider still bills their tokens; the
+  run records them). Other run errors: `rate_limited`, `auth_failed` (a bad
+  or revoked key — set it again), `provider_error`, `empty_output`,
+  `output_invalid` (Markdown past the guard's 200-block/depth-20 limits),
+  `page_write_failed`. `GET …/enhance-runs` lists them; the worker logs
+  `meetings.enhance.failed` with the meeting and run ids only.
+- **A run stuck `running`** (the worker died mid-call) blocks the meeting's
+  next run with 409 `enhance_in_progress` for 10 minutes; the next call after
+  that marks it `failed` with `abandoned` and goes ahead.
+- **Undoing an Enhance**: pages-worker keeps the page as it was before the
+  write as its own version, and the write's version names `meetings-worker`
+  in `kp_page_versions.via`. There is no restore route yet: until one ships,
+  the member deletes the section, or an operator restores from that version.
+- **Metering**: `meeting.llm_tokens` (input, cache reads and writes included,
+  plus output) per successful run, idempotency key
+  `meeting.llm_tokens:<run id>`, in the same batch that marks the run
+  `succeeded`.

@@ -10,9 +10,13 @@ import { createTimings } from "@saas/contracts/timing";
 // its path and query string unchanged, with the actor headers the edge sets.
 //
 // Every pattern is anchored at both ends: a path under `/meetings` that is not
-// listed here does not match, and `index.ts` answers it 404. Enhance and the
-// live socket arrive later, the socket with its own family (`meetings_live`;
-// design §9).
+// listed here does not match, and `index.ts` answers it 404. Enhance (KG-4)
+// counts in its own family (`meetings_enhance`); the live socket arrives
+// later, with its own family too (`meetings_live`; design §9).
+//
+// Only the headers in FORWARDED_HEADERS cross: an `x-internal-caller` (or any
+// `x-actor-*`) a client sends is never forwarded, so a request from outside
+// can never be attributed as an internal worker's write.
 
 const ORG = "\\/v1\\/organizations\\/[^/]+";
 const ORG_MEETINGS_RE = new RegExp(`^${ORG}\\/meetings$`);
@@ -21,6 +25,9 @@ const ORG_MEETING_ID_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+$`);
 const ORG_MEETING_AUDIO_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/audio\\/[^/]+$`);
 const ORG_MEETING_STOP_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/stop$`);
 const ORG_MEETING_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/transcript$`);
+// KG-4.
+const ORG_MEETING_ENHANCE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance$`);
+const ORG_MEETING_ENHANCE_RUNS_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance-runs$`);
 
 /** Each route with the methods meetings-worker answers on it. */
 const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> = [
@@ -29,6 +36,8 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_AUDIO_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_STOP_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_TRANSCRIPT_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_MEETING_ENHANCE_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_MEETING_ENHANCE_RUNS_RE, methods: new Set(["GET"]) },
 ];
 
 const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms"];
@@ -44,9 +53,16 @@ export function isMeetingAudioUpload(pathname: string, method: string): boolean 
   return method === "PUT" && ORG_MEETING_AUDIO_RE.test(pathname);
 }
 
+/** An Enhance run: `POST …/meetings/{id}/enhance` (one LLM call each). */
+export function isMeetingEnhance(pathname: string, method: string): boolean {
+  return method === "POST" && ORG_MEETING_ENHANCE_RE.test(pathname);
+}
+
 /** The rate-limit family a meetings request is counted under. */
 export function meetingsRouteFamily(pathname: string, method: string): RouteFamily {
-  return isMeetingAudioUpload(pathname, method) ? "meetings_audio" : "meetings";
+  if (isMeetingAudioUpload(pathname, method)) return "meetings_audio";
+  if (isMeetingEnhance(pathname, method)) return "meetings_enhance";
+  return "meetings";
 }
 
 export async function handleMeetingsRoute(
@@ -109,7 +125,12 @@ export async function handleMeetingsRoute(
         headers: downstream.headers,
       });
       endTotal();
-      return withEdgeTimings(res, requestId, audioUpload ? "edge.meetings_audio" : "edge.meetings", timings);
+      const label = audioUpload
+        ? "edge.meetings_audio"
+        : isMeetingEnhance(pathname, request.method)
+          ? "edge.meetings_enhance"
+          : "edge.meetings";
+      return withEdgeTimings(res, requestId, label, timings);
     } catch {
       return errorResponse("internal_error", "Meetings service unavailable", 503, requestId);
     }

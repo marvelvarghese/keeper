@@ -39,3 +39,41 @@ the code departed from `design.md`.
   always `.webm`; `audio/ogg` is accepted beside `audio/webm`.
 - **KG-3 — offsets are cumulative durations** of the chunks before, not
   seq × 30 s. Segment seq is `chunk seq × 1000 + index`.
+- **KG-4 — no version restore route.** pages-worker had no route to list or
+  restore page versions. Enhance's write is versioned like an agent's: the
+  state before it is stored as its own version, then the write's version
+  (reason `agent`, actor the member) with the new column
+  `kp_page_versions.via = 'meetings-worker'` (migration
+  `240_pages_version_via`; the `reason` CHECK cannot take a new value without
+  a table rebuild). The repository can list versions
+  (`listPageVersions`) and the append answers the `versionId`, recorded on
+  the run as `page_version`; a member-facing restore is still to build.
+- **KG-4 — attribution by `x-internal-caller`.** pages-worker attributes a
+  write only when the header names a caller on
+  `PAGE_ATTRIBUTED_INTERNAL_CALLERS` (`meetings-worker`), the request came to
+  `pages.internal` (a service binding) and no agent connection is named. The
+  edge forwards an allow-list of headers, so a client cannot send it (tests
+  in tests/api-edge). Attribution is not authority: the member's access is
+  checked as for any write.
+- **KG-4 — a re-run is one write.** The append route takes
+  `replaceBlockIds`: the new section goes where the last run's first block
+  still is and those blocks are removed in the same merge, so a re-run makes
+  one version pair rather than one per deleted block. "Edited" is a SHA-256
+  of each block as pages-worker read it back right after the write
+  (`kg_enhance_runs.block_hashes`, with `block_ids`, migration
+  `250_meetings_enhance_blocks`); a changed block, or some but not all of
+  them deleted, asks for `confirm`. All of them deleted: a fresh section at
+  the end.
+- **KG-4 — the heading is level 1, the outline's sections level 2.** The
+  member's notes are sent to the model as Markdown (the shared converter,
+  without block ids), minus the last run's section.
+- **KG-4 — metering only on success, written directly** like KG-3's
+  (`meeting.llm_tokens:<run id>`). A refusal or cut-off answer is billed by
+  the provider but not metered to the organization; the run records its
+  tokens.
+- **KG-4 — no attendees yet.** The prompt has an attendees line, empty until
+  KG7 brings the calendar. Templates other than the built-in General one
+  arrive with KG-8; `template_id` is carried to the run.
+- **KG-4 — the Markdown guard is copied** from mcp-worker
+  (`src/enhance/markdown-guard.ts`): a Worker cannot import another
+  Worker's source. Both should move to `@saas/blocks` together.

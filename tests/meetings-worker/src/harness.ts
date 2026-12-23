@@ -22,6 +22,7 @@ import type { Env } from "@meetings-worker/env";
 import { route } from "@meetings-worker/router";
 import { createFakeTranscriber } from "@meetings-worker/stt/fake";
 import type { Transcriber } from "@meetings-worker/stt/transcriber";
+import { createFakeNotesModel, type FakeNotesModel } from "@meetings-worker/llm/fake";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_ROOT = resolve(__dirname, "../../..", "packages/db/src/migrations");
@@ -205,9 +206,38 @@ export interface PagesStub extends Fetcher {
   refuseCreate: Response | null;
   /** When true, a create answers 500. */
   failCreate: boolean;
+  /** KG-4: each page's blocks, by page public id, as `GET …/content` reads them. */
+  blocks: Map<string, StubBlock[]>;
+  /** When true, a block append answers 500. */
+  failAppend: boolean;
+}
+
+/** A block as the stub stores and reads it back. */
+export interface StubBlock {
+  id: string;
+  type: string;
+  props?: Record<string, unknown>;
+  content?: unknown;
+  children?: StubBlock[];
+}
+
+interface StubBlockInput {
+  id?: string;
+  type: string;
+  props?: Record<string, unknown>;
+  content?: unknown;
+  children?: StubBlockInput[];
+}
+
+function withIds(blocks: StubBlockInput[]): StubBlock[] {
+  return blocks.map((block) => {
+    const { children, ...rest } = block;
+    return { ...rest, id: block.id ?? crypto.randomUUID(), ...(children ? { children: withIds(children) } : {}) };
+  });
 }
 
 const PAGE_PATH_RE = /^\/v1\/organizations\/([^/]+)\/pages(?:\/([^/]+))?$/;
+const PAGE_SUB_RE = /^\/v1\/organizations\/([^/]+)\/pages\/([^/]+)\/(content|blocks)$/;
 
 /**
  * pages-worker as meetings-worker sees it. A create writes a live `kp_pages`
@@ -226,6 +256,9 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       headers[key] = value;
     });
     stub.calls.push({ method: request.method, path: url.pathname, headers, body: text ? JSON.parse(text) : null });
+
+    const sub = url.pathname.match(PAGE_SUB_RE);
+    if (sub) return blocksRoute(request.method, sub[2]!, sub[3]!, text);
 
     const match = url.pathname.match(PAGE_PATH_RE);
     if (!match) return jsonResponse({ error: { code: "not_found" } }, 404);
@@ -275,11 +308,38 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     }
     return jsonResponse({ error: { code: "unsupported" } }, 405);
   });
+  // KG-4: the page's blocks. A read answers them with their ids; an append
+  // inserts at the end (or where `replaceBlockIds` were, removing them) and
+  // answers the new ids and a version id.
+  function blocksRoute(method: string, pageId: string, what: string, text: string): Response {
+    if (stub.unreadable.has(pageId)) return jsonResponse({ error: { code: "not_found" } }, 404);
+    const current = stub.blocks.get(pageId) ?? [];
+    if (what === "content" && method === "GET") {
+      return jsonResponse({ data: { blocks: structuredClone(current), seq: current.length } });
+    }
+    if (what === "blocks" && method === "POST") {
+      if (stub.failAppend) return jsonResponse({ error: { code: "internal_error" } }, 500);
+      const body = JSON.parse(text) as { blocks: StubBlockInput[]; replaceBlockIds?: string[] };
+      const added = withIds(body.blocks);
+      const replace = new Set(body.replaceBlockIds ?? []);
+      const at = current.findIndex((block) => replace.has(block.id));
+      const kept = current.filter((block) => !replace.has(block.id));
+      const insertAt = at < 0 ? kept.length : current.slice(0, at).filter((block) => !replace.has(block.id)).length;
+      kept.splice(insertAt, 0, ...added);
+      stub.blocks.set(pageId, kept);
+      const versionId = `ver_${crypto.randomUUID().replace(/-/g, "")}`;
+      return jsonResponse({ data: { seq: kept.length, blockIds: added.map((block) => block.id), versionId } }, 201);
+    }
+    return jsonResponse({ error: { code: "unsupported" } }, 405);
+  }
+
   stub = Object.assign(fetcher, {
     calls: [] as PagesCall[],
     unreadable: new Set<string>(),
     refuseCreate: null as Response | null,
     failCreate: false,
+    blocks: new Map<string, StubBlock[]>(),
+    failAppend: false,
   });
   return stub;
 }
@@ -358,6 +418,8 @@ export interface World {
   policy: Fetcher & { actions: string[] };
   audio: MemoryAudioStore;
   transcriber: TestTranscriber;
+  /** KG-4: the notes model Enhance calls. */
+  notes: FakeNotesModel;
   /** Call the worker the way api-edge does: the public path, plus actor headers. */
   call(
     method: string,
@@ -383,6 +445,7 @@ export function createWorld(): World {
   const policy = policyWorker();
   const audio = memoryAudioStore();
   const transcriber = testTranscriber();
+  const notes = createFakeNotesModel();
   const env = {
     PLATFORM_DB: database.binding,
     PAGES_WORKER: pages,
@@ -390,6 +453,7 @@ export function createWorld(): World {
     POLICY_WORKER: policy,
     AUDIO_STORE: audio,
     TRANSCRIBER: transcriber,
+    NOTES_MODEL: notes,
     ENVIRONMENT: "test",
   } as unknown as Env;
   const background: Promise<unknown>[] = [];
@@ -406,6 +470,7 @@ export function createWorld(): World {
     policy,
     audio,
     transcriber,
+    notes,
     async settle() {
       while (background.length > 0) await background.shift();
     },

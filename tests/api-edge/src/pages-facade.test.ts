@@ -35,8 +35,31 @@ const BEARER = "Bearer sps_ses_abc.secret";
 // Longer than the 255 characters an Idempotency-Key may have.
 const TOO_LONG_KEY = "k".repeat(300);
 
+// String-aware (as in meetings-facade.test.ts): a `//` inside a value, such as
+// an https:// origin, is not a comment. The line-regex version this replaced
+// cut such a value and kept the whole suite from running.
 function stripJsoncComments(text: string): string {
-  return text.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (inString) {
+      out += c;
+      if (c === "\\") out += text[++i] ?? "";
+      else if (c === '"') inString = false;
+    } else if (c === '"') {
+      inString = true;
+      out += c;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === "/" && text[i + 1] === "*") {
+      i = text.indexOf("*/", i + 2) + 1;
+    } else {
+      out += c;
+    }
+  }
+  return out;
 }
 
 interface FetchCall {
@@ -311,6 +334,25 @@ describe("handlePagesRoute forwarding", () => {
       expect(forwarded.get("content-type")).toBeNull();
       expect(calls[0]!.init.body ?? null).toBeNull();
     }
+  });
+
+  it("never forwards a client's x-internal-caller (KG-4: pages-worker attributes writes by it)", async () => {
+    const path = `${BASE}/pages`;
+    const { fetcher: identity } = createIdentityFetcher("usr_abc123");
+    const { fetcher: pages, calls } = createFakeFetcher(() => okEnvelope({ page: { id: PAGE } }, 201));
+    await handlePagesRoute(
+      makeRequest("POST", path, {
+        body: JSON.stringify({ title: "Notes" }),
+        headers: { "x-internal-caller": "meetings-worker", "x-actor-subject-id": "usr_forged" },
+      }),
+      { IDENTITY_WORKER: identity, PAGES_WORKER: pages, ENVIRONMENT: "test" },
+      "req_edge_1",
+      path,
+    );
+    expect(calls).toHaveLength(1);
+    const forwarded = new Headers(calls[0]!.init.headers as HeadersInit);
+    expect(forwarded.get("x-internal-caller")).toBeNull();
+    expect(forwarded.get("x-actor-subject-id")).toBe("usr_abc123");
   });
 
   it("sends no body on PUT or DELETE even when the caller supplies one", async () => {

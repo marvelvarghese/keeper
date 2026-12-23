@@ -19,6 +19,8 @@
     "wrangler": "^4.14.4"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@saas/blocks": "workspace:*",
     "@saas/contracts": "workspace:*",
     "@saas/db": "workspace:*"
   }

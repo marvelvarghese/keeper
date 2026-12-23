@@ -1,0 +1,101 @@
+// Enhance through the Anthropic API (KG-C), with the official TypeScript SDK.
+//
+// - Streamed, then `finalMessage()`: the input (a long transcript) and the
+//   output can both be long, and a stream does not time out the way one long
+//   request can.
+// - Server-side refusal fallback (`fallbacks: "default"`, beta
+//   `server-side-fallback-2026-07-01`): if the model declines, the API runs
+//   the same request on a fallback model inside the same call. A
+//   `stop_reason` of `refusal` on the final message means the whole chain
+//   declined.
+// - No `thinking` (adaptive by default on this model; disabling it or a
+//   budget is a 400), no sampling parameters, no assistant prefill. Effort is
+//   `medium`.
+// - The instructions are the system prompt, cached; the meeting is the user
+//   message.
+
+import Anthropic from "@anthropic-ai/sdk";
+import { NotesModelError, type NotesModel, type NotesModelInput, type NotesModelOutput } from "./model.js";
+
+/** The longest notes the model may write, in tokens. */
+export const NOTES_MAX_TOKENS = 16_000;
+
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+
+/** The slice of the SDK client this module calls; tests pass their own. */
+export type AnthropicClient = Pick<Anthropic, "beta">;
+
+export interface AnthropicNotesModelOptions {
+  apiKey: string;
+  model: string;
+  /** Test seam: replaces the client built from `apiKey`. */
+  client?: AnthropicClient;
+}
+
+function usageOf(message: Anthropic.Beta.BetaMessage): { model: string; inputTokens: number; outputTokens: number } {
+  const usage = message.usage;
+  return {
+    model: message.model,
+    // Cache reads and writes are input too: all of it is metered.
+    inputTokens:
+      (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
+    outputTokens: usage.output_tokens ?? 0,
+  };
+}
+
+/** Turn the final message into notes, or the run's error. Reads `stop_reason` before any content. */
+export function notesFromMessage(message: Anthropic.Beta.BetaMessage): NotesModelOutput {
+  const usage = usageOf(message);
+  if (message.stop_reason === "refusal") {
+    const category = message.stop_details?.category ?? null;
+    throw new NotesModelError("refusal", "The model declined to write these notes", category, usage);
+  }
+  if (message.stop_reason === "max_tokens") {
+    throw new NotesModelError("output_too_long", "The notes did not fit the output limit", null, usage);
+  }
+  let markdown = "";
+  for (const block of message.content) {
+    if (block.type === "text") markdown += block.text;
+  }
+  markdown = markdown.trim();
+  if (markdown.length === 0) {
+    throw new NotesModelError("empty_output", "The model wrote no notes", null, usage);
+  }
+  return { markdown, ...usage };
+}
+
+export function createAnthropicNotesModel(options: AnthropicNotesModelOptions): NotesModel {
+  const client: AnthropicClient = options.client ?? new Anthropic({ apiKey: options.apiKey });
+  return {
+    model: options.model,
+    async write(input: NotesModelInput): Promise<NotesModelOutput> {
+      let message: Anthropic.Beta.BetaMessage;
+      try {
+        const stream = client.beta.messages.stream({
+          model: options.model,
+          max_tokens: NOTES_MAX_TOKENS,
+          betas: [FALLBACK_BETA],
+          fallbacks: "default",
+          output_config: { effort: "medium" },
+          system: [{ type: "text", text: input.system, cache_control: { type: "ephemeral" } }],
+          messages: [{ role: "user", content: input.user }],
+        });
+        message = await stream.finalMessage();
+      } catch (err) {
+        // Most specific first. The SDK has already retried what retrying helps.
+        if (err instanceof Anthropic.RateLimitError) {
+          throw new NotesModelError("rate_limited", "The model provider is rate limiting this key");
+        }
+        if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
+          throw new NotesModelError("auth_failed", "The model provider rejected MEETINGS_LLM_API_KEY");
+        }
+        if (err instanceof Anthropic.APIError) {
+          const status = typeof err.status === "number" ? String(err.status) : null;
+          throw new NotesModelError("provider_error", "The model provider failed", status);
+        }
+        throw new NotesModelError("provider_error", "The model provider could not be reached");
+      }
+      return notesFromMessage(message);
+    },
+  };
+}

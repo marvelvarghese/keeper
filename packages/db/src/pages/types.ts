@@ -174,10 +174,28 @@ export interface SaveDocVersionInput {
    */
   beforeVersion?: SaveDocBeforeVersionInput;
   /**
+   * The internal caller the write came through (`meetings-worker` for
+   * Enhance), written to `kp_page_versions.via`. Absent for every other
+   * write, which then does not name the column at all.
+   */
+  via?: string;
+  /**
    * Retention: after this write the page keeps only its newest `keep`
    * versions (at least 1); older ones are deleted in the same batch.
    */
   keep: number;
+}
+
+/** A `kp_page_versions` row without its document. */
+export interface PageVersionSummary {
+  id: string;
+  /** Public subject id (`usr_…`), or `agc_…` for an agent connection. */
+  actor: string;
+  actorType: string;
+  reason: string;
+  /** The internal caller the write came through, or null. */
+  via: string | null;
+  createdAt: Date;
 }
 
 export interface SaveDocInput {
@@ -298,6 +316,8 @@ export interface PagesRepository {
    * not fit that one batch.
    */
   saveDoc(input: SaveDocInput): Promise<PagesResult<{ seq: number }>>;
+  /** A page's versions, newest first, without their documents. */
+  listPageVersions(orgId: Uuid, pageId: Uuid, limit: number): Promise<PagesResult<PageVersionSummary[]>>;
   /** The block projection in document order, with the `seq` it was built from. */
   listBlocks(orgId: Uuid, pageId: Uuid): Promise<PagesResult<{ blocks: BlockRow[]; seq: number }>>;
 

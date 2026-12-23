@@ -132,3 +132,101 @@ export interface GetTranscriptResponse {
   /** Pass back as `cursor` for the next page; null on the last one. */
   nextCursor: string | null;
 }
+
+// ── Enhance (KG-4) ───────────────────────────────────────────
+//
+// `POST …/meetings/{id}/enhance` turns the member's notes and the transcript
+// into notes in a fixed outline and writes them into the meeting's page,
+// under a heading "Enhanced notes", after the member's notes. The member's
+// notes are never rewritten. The write goes through pages-worker as the
+// member, attributed to meetings-worker, so the page's versions show it and
+// keep the version before it. Running Enhance again replaces the blocks the
+// last successful run wrote; if the member edited them since, the answer is
+// 409 `enhanced_notes_edited` unless the request says `confirm: true`.
+
+/** The heading Enhance writes above its notes. */
+export const ENHANCED_NOTES_HEADING = "Enhanced notes";
+
+/** The usage metric recorded per successful run: input + output tokens, per workspace. */
+export const MEETING_LLM_TOKENS_METRIC = "meeting.llm_tokens";
+
+/** Where an Enhance run is. A run that cannot finish is `failed` with an error code. */
+export const ENHANCE_RUN_STATES = ["running", "succeeded", "failed"] as const;
+
+export type EnhanceRunState = (typeof ENHANCE_RUN_STATES)[number];
+
+/** Error codes the meetings routes answer with, beyond the baseline's. */
+export const MEETING_ERROR_CODES = {
+  /** 503 — no LLM key (`MEETINGS_LLM_API_KEY`) or an unknown provider in this environment. */
+  LLM_NOT_CONFIGURED: "llm_not_configured",
+  /** 422 — the meeting has no transcript and the page no notes: nothing to write from. */
+  NOTHING_TO_ENHANCE: "nothing_to_enhance",
+  /** 409 — the member edited the last run's Enhanced notes; send again with `confirm: true` to replace them. */
+  ENHANCED_NOTES_EDITED: "enhanced_notes_edited",
+  /** 409 — another Enhance run of this meeting is still running. */
+  ENHANCE_IN_PROGRESS: "enhance_in_progress",
+  /** 502 — the model failed, refused, or wrote something that could not go in the page. The run says why. */
+  ENHANCE_FAILED: "enhance_failed",
+} as const;
+
+export type MeetingErrorCode = (typeof MEETING_ERROR_CODES)[keyof typeof MEETING_ERROR_CODES];
+
+/** Why a run failed (`PublicEnhanceRun.error`; a refusal may carry `:<category>`). */
+export const ENHANCE_RUN_ERRORS = [
+  /** The model declined (a safety refusal, after the server-side fallback). */
+  "refusal",
+  /** The notes did not fit the output limit. */
+  "output_too_long",
+  "rate_limited",
+  /** The provider rejected the key. */
+  "auth_failed",
+  "provider_error",
+  /** The model answered with no text. */
+  "empty_output",
+  /** The Markdown could not be turned into blocks within the limits. */
+  "output_invalid",
+  /** pages-worker refused or failed the write. */
+  "page_write_failed",
+] as const;
+
+export type EnhanceRunError = (typeof ENHANCE_RUN_ERRORS)[number];
+
+export interface PublicEnhanceRun {
+  /** `enh_<32 hex>` */
+  id: string;
+  /** `mtg_<32 hex>` */
+  meetingId: string;
+  state: EnhanceRunState;
+  /** The model that wrote the notes, as the provider reports it, or the one asked for. */
+  model: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  /** The page version the write made (`ver_…`); restore the one before it to undo Enhance. */
+  pageVersion: string | null;
+  /** The top-level blocks the run wrote, heading first; empty unless it succeeded. */
+  blockIds: string[];
+  /** Set when `failed`: one of `ENHANCE_RUN_ERRORS`, or `refusal:<category>`. */
+  error: string | null;
+  /** Public subject id of the member who ran it. */
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EnhanceMeetingRequest {
+  /** Replace the last run's Enhanced notes even though the member edited them. */
+  confirm?: boolean;
+}
+
+export interface EnhanceMeetingResponse {
+  run: PublicEnhanceRun;
+  meeting: PublicMeeting;
+}
+
+/** How many runs `GET …/enhance-runs` returns. */
+export const ENHANCE_RUNS_LIST_LIMIT = 20;
+
+export interface ListEnhanceRunsResponse {
+  /** Newest first, at most `ENHANCE_RUNS_LIST_LIMIT`. */
+  runs: PublicEnhanceRun[];
+}

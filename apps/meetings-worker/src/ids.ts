@@ -28,6 +28,11 @@ export function parseMeetingPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "mtg");
 }
 
+/** An Enhance run's public id: `enh_<32 hex>`. */
+export function enhanceRunPublicId(uuid: string): string {
+  return `enh_${uuidToHex(uuid)}`;
+}
+
 /** A page's public id: `pg_<32 hex>`. */
 export function pagePublicId(uuid: string): string {
   return `pg_${uuidToHex(uuid)}`;
