@@ -423,6 +423,11 @@ conversation's `Conversation` Durable Object (`src/chat/conversation.ts`).
   Everything the next step needs is in the object's storage before its alarm is
   set. A step cut off by the platform starts over, three times at most. After
   12 steps the model must answer.
+- **Its tools** (`src/chat/tools*.ts`) search and read pages, databases and
+  transcripts. Results are bounded, inside `<keeper-data>` tags their text
+  cannot close, and numbered (`src/chat/sources.ts`). When the answer ends, its
+  `[n]` become sources with a page, a block or a moment; numbers never handed
+  out, links, images and addresses are taken out.
 - **Access is asked when a tool runs**, by pages-worker, as the member. The run
   stores who the member is and nothing about what they may open.
 - **The socket only carries the answer.** It sends the whole answer when it

@@ -5,6 +5,9 @@
 // to the Task 0122 console security page and a pure SDK consumer of the
 // `client.securityEvents.listPage` shape (Task 0122 SDK addition).
 //
+// The list goes back 12 months at most: the server deletes older events, once a
+// day (KR-11).
+//
 // Pagination mirrors `webhook deliveries` (webhook-deliveries.ts) / `audit
 // list` (cross-reads.ts) exactly, which are the established cursor-pagination
 // prior-art in this CLI:

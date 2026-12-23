@@ -3,10 +3,11 @@
 // the member's sockets. The worker authorizes every request and hands it on
 // (src/handlers/chat.ts); nothing reaches this object any other way.
 //
-// One request may make 32 Worker invocations, and a page read costs six. So
-// each step — one model turn and the tools it asks for, at most three — runs
-// in an alarm of its own, which starts a count of its own, and everything the
-// next step needs is in storage before it is scheduled. An alarm that dies is
+// Cloudflare documents 32 Worker invocations a request, and a page read costs
+// six. So each step — one model turn and the tools it asks for, at most three —
+// runs in an alarm of its own, and everything the next step needs is in storage
+// before it is scheduled. (On stage no count was ever met in an alarm; see the
+// epic's IMPLEMENTATION-STATUS.) An alarm that dies is
 // run again by the platform: its step starts over, and after MAX_ATTEMPTS the
 // answer fails as `interrupted`.
 //
@@ -23,6 +24,7 @@ import {
   CHAT_LIVE_CLOSE_DONE,
   CHAT_LIVE_PROTOCOL,
   CHAT_MAX_CALLS_PER_STEP,
+  CHAT_MAX_PAGE_REQUESTS_PER_STEP,
   CHAT_MAX_STEPS,
   type ChatLiveServerMessage,
   type ChatPart,
@@ -36,15 +38,18 @@ import {
 import { MEETING_LLM_TOKENS_METRIC } from "@saas/contracts/meetings";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createChatRepository, createMeetingsRepository, type ConversationMessage } from "@saas/db/meetings";
+import { createChatRepository, createMeetingSearch, createMeetingsRepository, type ConversationMessage } from "@saas/db/meetings";
 import type { ActorContext } from "../authz.js";
 import type { Env } from "../env.js";
-import { chatMessagePublicId } from "../ids.js";
+import { chatMessagePublicId, parseMeetingPublicId } from "../ids.js";
+import { mayReadTranscript } from "../workspace-choices.js";
 import { workersRuntime, type LiveRuntime } from "../live/session.js";
 import { ChatModelError, resolveChatModel, type ChatModel, type ChatModelMessage, type ChatTurnOutput, type ChatUsage } from "./model.js";
 import { CHAT_SYSTEM, chatContext } from "./prompt.js";
 import { createScriptedModel } from "./script.js";
-import { CHAT_TOOLS, runTool, toolLabel } from "./tools.js";
+import { finishParts, Sources, withoutCitations, type Source } from "./sources.js";
+import { asData, line } from "./tool.js";
+import { CHAT_TOOLS, runTool, shownLabel, toolLabel, toolRequests } from "./tools.js";
 
 /** The host of the worker's calls to the object. */
 export const CONVERSATION_HOST = "https://conversation.internal";
@@ -52,9 +57,13 @@ export const CONVERSATION_HOST = "https://conversation.internal";
 export const MAX_ATTEMPTS = 3;
 /** The longest one turn of the model may take. */
 export const TURN_TIMEOUT_MS = 5 * 60_000;
+/** How often the workspace's choices are asked again while the model writes. */
+export const CHOICES_EVERY_MS = 10_000;
 /** Earlier messages the model is given: the latest, up to this many and this much. */
 export const HISTORY_MESSAGES = 20;
 export const HISTORY_CHARS = 60_000;
+/** What a scripted run's trace keeps of each result. */
+const TRACE_OUTPUT_MAX = 6_000;
 
 /** What the worker sends to start an answer; the rows are already in D1. */
 export interface StartRun {
@@ -67,6 +76,8 @@ export interface StartRun {
   /** The answer's own UUID. */
   answerId: Uuid;
   history: ChatModelMessage[];
+  /** The member as others see them, for "my tasks". */
+  memberName: string | null;
   /** The member's day, YYYY-MM-DD. */
   day: string;
   scope: ChatScope;
@@ -80,13 +91,22 @@ interface Run extends Omit<StartRun, "history"> {
   messages: number;
   /** The answer's parts from the steps that are over. */
   parts: ChatPart[];
+  /** What the tools handed out, by number. */
+  sources: Source[];
   tokens: number;
   trace: ChatTraceStep[];
 }
 
+/** `chat`: turned off. `transcript`: one the answer was given is now kept to who recorded it. */
+type Barred = "chat" | "transcript";
+
 const messageKey = (index: number): string => `message:${String(index).padStart(4, "0")}`;
 
-/** The conversation so far as the model reads it: text only, whole messages, the oldest left out first. */
+/**
+ * The conversation so far as the model reads it: text only, whole messages, the
+ * oldest left out first. What an answer cited goes before the next question,
+ * as data, so "and who owns that?" can look at it again.
+ */
 export function historyMessages(messages: readonly ConversationMessage[]): ChatModelMessage[] {
   const out: ChatModelMessage[] = [];
   let room = HISTORY_CHARS;
@@ -99,7 +119,14 @@ export function historyMessages(messages: readonly ConversationMessage[]): ChatM
     // The question itself always fits: it is shorter than the room.
     if (text.length > room) break;
     room -= text.length;
-    out.unshift({ role: message.role, content: text });
+    if (message.role === "assistant") {
+      out.unshift({ role: "assistant", content: withoutCitations(text) || "…" });
+      const cited = (message.parts as ChatPart[]).flatMap((part) => (part.type === "source" ? [`${line(part.title || "Untitled")} — ${part.kind}, ${part.pageId}${part.meetingId ? `, ${part.meetingId}` : ""}`] : []));
+      const next = out[1];
+      if (cited.length > 0 && next?.role === "user") {
+        out[1] = { role: "user", content: `${asData({ kind: "cited in your last answer" }, [...new Set(cited)].join("\n"))}\n\n${String(next.content)}` };
+      }
+    } else out.unshift({ role: "user", content: text });
   }
   // The first message must be the member's.
   while (out[0]?.role === "assistant") out.shift();
@@ -113,6 +140,8 @@ export class Conversation {
   private parts: ChatPart[] = [];
   private abort: AbortController | null = null;
   private stopping = false;
+  /** Set when the workspace no longer lets this answer be written (KW-4). */
+  private barred: Barred | null = null;
   /** The step under way, if an alarm is running: it ends the answer, not the request that asked it to. */
   private stepping: Promise<void> | null = null;
 
@@ -142,7 +171,7 @@ export class Conversation {
     this.abort?.abort();
     await this.stepping?.catch(() => undefined);
     const { history, ...rest } = input;
-    const run: Run = { ...rest, step: 0, attempt: 0, messages: history.length, parts: [], tokens: 0, trace: [] };
+    const run: Run = { ...rest, step: 0, attempt: 0, messages: history.length, parts: [], sources: [], tokens: 0, trace: [] };
     await this.state.storage.deleteAll();
     const entries: Record<string, unknown> = { run };
     history.forEach((message, i) => (entries[messageKey(i)] = message));
@@ -150,6 +179,7 @@ export class Conversation {
     this.run = run;
     this.parts = [];
     this.stopping = false;
+    this.barred = null;
     this.broadcast({ type: "message", message: this.message() });
     await this.state.storage.setAlarm(this.rt.now());
     return new Response(null, { status: 204 });
@@ -187,20 +217,76 @@ export class Conversation {
     }
   }
 
+  /** Whether the workspace still lets this answer be written. Throws when that is not known, which is not a yes: the step is tried again. */
+  private async barredBy(run: Run, db: D1Database): Promise<Barred | null> {
+    const executor = createSqlExecutor(db);
+    const chosen = await createMeetingsRepository(executor).getWorkspacePrefs(run.orgId);
+    if (!chosen.ok) throw new Error("the workspace's choices could not be read");
+    // The transcripts first: they decide what of the answer is kept.
+    const heard = run.sources.flatMap((s) => (s.heard && s.meetingId ? [parseMeetingPublicId(s.meetingId)!] : []));
+    if (chosen.value.transcriptSharing !== "page" && heard.length > 0) {
+      const meetings = await createMeetingSearch(executor).byIds(run.orgId, heard);
+      if (!meetings.ok) throw new Error("the meetings could not be read");
+      const theirs = new Set(meetings.value.filter((m) => mayReadTranscript(m, run.actor.subjectId)).map((m) => m.meetingId as string));
+      // One that is gone, or in the trash, is not known to be theirs.
+      if (!heard.every((id) => theirs.has(id))) return "transcript";
+    }
+    return chosen.value.aiChat ? null : "chat";
+  }
+
+  /**
+   * Whether the answer may quote a transcript that is no longer the member's to
+   * read. Asked however it ends; not known is yes.
+   */
+  private async quotesKept(run: Run, db: D1Database): Promise<boolean> {
+    if (!run.sources.some((s) => s.heard)) return false;
+    return this.barred === "transcript" || (await this.barredBy(run, db).catch(() => "transcript" as const)) === "transcript";
+  }
+
+  /** Asks again while the model writes, and cuts it off when the answer is no. */
+  private watchChoices(run: Run, db: D1Database, abort: AbortController): () => void {
+    let over = false;
+    let cancel = (): void => undefined;
+    const wait = (): void => {
+      cancel = this.rt.setTimer(() => {
+        void this.barredBy(run, db)
+          // Not known just now: it is asked again, and once more before anything is kept.
+          .catch(() => null)
+          .then((by) => {
+            if (over || this.run !== run) return;
+            if (!by) return wait();
+            this.barred = by;
+            abort.abort();
+          });
+      }, CHOICES_EVERY_MS);
+    };
+    wait();
+    return () => {
+      over = true;
+      cancel();
+    };
+  }
+
   private async step(run: Run): Promise<void> {
     if (this.stopping) return this.finish("stopped", null);
     run.attempt += 1;
     if (run.attempt > MAX_ATTEMPTS) return this.finish("failed", "interrupted");
     await this.state.storage.put("run", run);
+
+    const model: ChatModel | null = run.script ? createScriptedModel(run.script, run.step) : resolveChatModel(this.env);
+    const { PAGES_WORKER: pages, PLATFORM_DB: db } = this.env;
+    if (!model || !pages || !db) return this.finish("failed", "provider_error");
+    // KW-4: what a workspace turns off is off at once: asked before the model is
+    // given anything, now and then while it writes, and before what it wrote is kept.
+    this.barred = await this.barredBy(run, db);
+    // Deleted meanwhile.
+    if (this.run !== run) return;
+    if (this.barred) return this.finish("stopped", null);
     // A step that starts over takes back what it had shown.
     if (run.attempt > 1) {
       this.parts = run.parts;
       this.broadcast({ type: "message", message: this.message() });
     }
-
-    const model: ChatModel | null = run.script ? createScriptedModel(run.script, run.step) : resolveChatModel(this.env);
-    const { PAGES_WORKER: pages, PLATFORM_DB: db } = this.env;
-    if (!model || !pages || !db) return this.finish("failed", "provider_error");
 
     const started = this.rt.now();
     const messages = await this.messages(run);
@@ -209,11 +295,12 @@ export class Conversation {
     // Stopped, or deleted, while the storage was read.
     if (this.stopping) abort.abort();
     const cancelTimeout = this.rt.setTimer(() => abort.abort(), TURN_TIMEOUT_MS);
+    const cancelChoices = this.watchChoices(run, db, abort);
     let turn: ChatTurnOutput;
     try {
       turn = await model.turn({
         system: CHAT_SYSTEM,
-        context: chatContext(run.day, run.scope),
+        context: chatContext({ day: run.day, scope: run.scope, memberId: run.actor.subjectId, memberName: run.memberName }),
         tools: CHAT_TOOLS,
         messages,
         mayUseTools: run.step < CHAT_MAX_STEPS,
@@ -228,14 +315,18 @@ export class Conversation {
       const failure = err instanceof ChatModelError ? err : null;
       await this.meter(run, failure?.usage ?? null);
       if (this.run !== run) return;
-      if (this.stopping) return this.finish("stopped", null);
+      if (this.stopping || this.barred) return this.finish("stopped", null);
       const code = failure?.code ?? "provider_error";
       return this.finish("failed", code === "aborted" ? "provider_error" : code);
     } finally {
       cancelTimeout();
+      cancelChoices();
     }
     await this.meter(run, turn.usage);
     if (this.run !== run) return;
+    this.barred ??= await this.barredBy(run, db);
+    if (this.run !== run) return;
+    if (this.barred) return this.finish("stopped", null);
     if (this.stopping) return this.finish("stopped", null);
 
     const calls = turn.wantsTools ? turn.content.flatMap((block) => (block.type === "tool_use" ? [block] : [])) : [];
@@ -244,7 +335,12 @@ export class Conversation {
       return answered ? this.finish("done", null) : this.finish("failed", "empty_output");
     }
 
-    const allowed = run.script?.uncapped ? calls.length : CHAT_MAX_CALLS_PER_STEP;
+    // The first calls that fit the step; the rest are asked for again.
+    let allowed = 0;
+    for (let requests = 0; allowed < calls.length; allowed++) {
+      requests += toolRequests(calls[allowed]!.name);
+      if (!run.script?.uncapped && (allowed >= CHAT_MAX_CALLS_PER_STEP || requests > CHAT_MAX_PAGE_REQUESTS_PER_STEP)) break;
+    }
     const base = this.parts;
     const shown: ChatToolPart[] = calls.slice(0, allowed).map((call) => ({
       type: "tool",
@@ -256,11 +352,16 @@ export class Conversation {
     this.show([...base, ...shown]);
 
     const counted = countingFetcher(pages);
+    const sources = new Sources(structuredClone(run.sources));
     const results = await Promise.all(
       calls.map(async (call, i) => {
-        if (i >= allowed) return { ok: false, content: `Only ${CHAT_MAX_CALLS_PER_STEP} at once. Ask for this one again.` };
-        const result = await runTool({ pages: counted.fetcher, db, orgPublicId: run.orgPublicId, actor: run.actor, requestId: run.requestId }, call.name, call.input);
-        shown[i] = { ...shown[i]!, status: result.ok ? "done" : "failed" };
+        if (i >= allowed) return { ok: false, content: "Too much at once. Ask for this one again." };
+        const result = await runTool(
+          { pages: counted.fetcher, db, orgId: run.orgId, orgPublicId: run.orgPublicId, actor: run.actor, requestId: run.requestId, scope: run.scope, sources },
+          call.name,
+          call.input,
+        );
+        shown[i] = { ...shown[i]!, ...(result.label ? { label: shownLabel(result.label) } : {}), status: result.ok ? "done" : "failed" };
         if (this.run === run && !this.stopping) this.show([...base, ...shown]);
         return result;
       }),
@@ -275,8 +376,9 @@ export class Conversation {
       attempt: 0,
       messages: run.messages + 2,
       parts: this.parts,
+      sources: sources.list,
       trace: run.script
-        ? [...run.trace, { step: run.step, ms: this.rt.now() - started, calls: Math.min(calls.length, allowed), bindingCalls: counted.results.length, results: counted.results }]
+        ? [...run.trace, { step: run.step, ms: this.rt.now() - started, calls: Math.min(calls.length, allowed), bindingCalls: counted.results.length, results: counted.results, output: results.map((r) => r.content.slice(0, TRACE_OUTPUT_MAX)) }]
         : run.trace,
     };
     await this.state.storage.put({
@@ -328,7 +430,18 @@ export class Conversation {
     if (!run || !this.env.PLATFORM_DB) return;
     // Nothing is still being read once the answer is over.
     let parts = this.parts.map((part): ChatPart => (part.type === "tool" && part.status === "running" ? { ...part, status: "failed" } : part));
-    if (run.script) parts = [...parts, { type: "trace", steps: run.trace }];
+    // KW-4: then no word of it is kept: what it looked at, without what it looked for, and that it stopped.
+    const bare = await this.quotesKept(run, this.env.PLATFORM_DB);
+    if (this.run !== run) return;
+    if (bare) {
+      parts = parts.flatMap((part): ChatPart[] => (part.type === "tool" ? [{ ...part, label: toolLabel(part.name, {}) }] : []));
+      if (status === "done") status = "stopped";
+      // Should it not be saved now, a socket opened before it is gets no more than this.
+      this.parts = parts;
+    }
+    // Its citations as links to what was read, and no other link.
+    parts = finishParts(parts, run.sources);
+    if (run.script && !bare) parts = [...parts, { type: "trace", steps: run.trace }];
     const executor = createSqlExecutor(this.env.PLATFORM_DB);
     const saved = await createChatRepository(executor).finish(run.orgId, run.answerId, { parts, status, error, tokens: run.tokens }, new Date(this.rt.now()));
     if (!saved.ok) {

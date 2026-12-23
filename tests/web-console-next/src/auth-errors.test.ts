@@ -1,4 +1,4 @@
-import { CODE_LENGTH, normalizeCode, oauthErrorMessage, signInErrorMessage } from "@web-console-next/lib/auth-errors";
+import { CODE_LENGTH, needsNewCode, normalizeCode, oauthErrorMessage, signInErrorMessage } from "@web-console-next/lib/auth-errors";
 
 describe("normalizeCode", () => {
   it("keeps six digits out of whatever was typed or pasted", () => {
@@ -15,6 +15,15 @@ describe("signInErrorMessage", () => {
     expect(signInErrorMessage({ code: "invalid_code", message: "Invalid or expired code" }, "code")).toBe(
       "Invalid or expired code",
     );
+  });
+  it("asks for a new code only when the old one is no use, and says why codes are paused", () => {
+    const dead = { code: "precondition_failed", message: "That code has expired or can't be used any more. Ask for a new one." };
+    expect(needsNewCode(dead)).toBe(true);
+    expect(signInErrorMessage(dead, "code")).toBe(dead.message);
+    expect(needsNewCode({ code: "not_found", message: "That code isn't right." })).toBe(false);
+    expect(needsNewCode({ code: "rate_limited", message: "" })).toBe(false);
+    const paused = { code: "sign_in_paused", message: "Too many wrong codes were entered for this email. Try again later, or sign in another way." };
+    expect(signInErrorMessage(paused, "email")).toBe(paused.message);
   });
   it("has its own line for the ways a request fails", () => {
     expect(signInErrorMessage({ code: "network_error", message: "Failed to fetch" }, "email")).toMatch(/connect/);

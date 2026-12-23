@@ -81,7 +81,7 @@ export async function handleLoginStart(
     const result = await auth.startLogin(email);
 
     if ("error" in result) {
-      return errorResponse(result.error, result.message, 500, requestId);
+      return errorResponse(result.error, result.message, result.error === "sign_in_paused" ? 429 : 500, requestId);
     }
 
     const isDebug = env.DEBUG_DELIVERY === "true";

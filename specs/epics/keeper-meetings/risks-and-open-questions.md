@@ -85,3 +85,20 @@ the system prompt. Linux capture through PipeWire is best effort.
 Rows 44 and 45 said built-in AI and calendar were not planned because an
 agent over MCP covers AI. Meetings are the exception: an agent cannot hear
 a call. The reversal is scoped: meeting notes and a read-only calendar only.
+
+## KG-M — who can read a new meeting (OPEN: the owner)
+
+A new meeting is made in the workspace's own section, where every member of
+the workspace can open it unless its page is restricted. It was so before
+KG12, and KG12 does not change it, but *Everyone* on the Meetings screen
+makes it easier to notice. The other way is to restrict a new meeting to the
+person who made it until they share it. That changes what teams see and
+needs the owner's decision. Until then the Meetings screen says, beside
+*Everyone*, that it lists meetings the member can open.
+
+## KG-N — a meeting that seems to have gone (RISK)
+
+Someone used to finding meetings in Pages may think theirs were deleted. On
+the first load after KG-33, Meetings is open in the sidebar, and one
+dismissible line under Pages says that meetings are now under Meetings. All
+pages and search still list them.

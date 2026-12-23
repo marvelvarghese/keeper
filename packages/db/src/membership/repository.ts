@@ -18,6 +18,7 @@ import type {
 } from "./types.js";
 import { isUniqueViolation } from "../d1/errors.js";
 import { selectWhereIn } from "../d1/in-list.js";
+import { keyRoleRows } from "./key-roles.js";
 
 function mapOrganization(row: Record<string, unknown>): Organization {
   return {
@@ -679,6 +680,8 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
 
     async listRoleAssignments(orgId: string, subjectId: string): Promise<MembershipResult<RoleAssignment[]>> {
       try {
+        // An API key has no more than its maker does now.
+        if (subjectId.startsWith("sp_")) return { ok: true, value: (await keyRoleRows(executor, orgId, subjectId)).map(mapRoleAssignment) };
         const result = await executor.execute<Record<string, unknown>>(
           `SELECT * FROM membership_role_assignments WHERE org_id = $1 AND subject_id = $2 AND revoked_at IS NULL`,
           [orgId, subjectId],

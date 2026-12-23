@@ -138,7 +138,7 @@ export async function handleAskMeetings(ctx: RouteContext): Promise<Response> {
     try {
       const search = createMeetingSearch(executor);
       const [spoken, written, latest] = await Promise.all([
-        search.byTranscript(orgId, terms, CANDIDATES),
+        search.byTranscript(orgId, terms, CANDIDATES, undefined, actor.subjectId),
         search.byPage(orgId, terms, CANDIDATES),
         search.latest(orgId, CANDIDATES),
       ]);
