@@ -69,3 +69,6 @@ export { createFollowUpsRepository, type FollowUpOwner, type FollowUpRow, type F
 
 // KE-6: the points of a brief before a meeting.
 export { createMeetingBriefsRepository, type BriefKey, type MeetingBriefsRepository, type StoredBrief } from "./briefs.js";
+
+// KH-5: prompts saved for the chat.
+export { createChatPromptsRepository, type ChatPrompt, type ChatPromptsRepository, type PromptOwner } from "./prompts.js";

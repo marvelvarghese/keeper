@@ -35,6 +35,7 @@ describe("query cache keys (qk)", () => {
       "calendarEvents",
       "calendarWeek",
       "chat",
+      "chatPrompts",
       "chats",
       "connectedApps",
       "day",

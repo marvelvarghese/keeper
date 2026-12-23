@@ -16,7 +16,9 @@ import { CHAT_OFF, defaultScope, sameScope, suggestions, textOf } from "@/lib/ch
 import { cn } from "@/lib/cn";
 import { formatAgo } from "@/lib/relative-time";
 import { sidebarTeamspaces } from "@/lib/teamspaces";
+import { promptScope } from "@/lib/chat/prompts";
 import { Answer } from "./answer";
+import { PromptMenu } from "./prompts";
 import { useChat, useChats } from "./use-chat";
 
 const PHONE = "(max-width: 767px)";
@@ -229,7 +231,18 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
           </p>
         ) : null}
         <div hidden={off && !chat.running} className="rounded-[14px] border border-input bg-background p-1.5 focus-within:border-ring">
-          <ScopePicker orgId={orgId} pageId={pageId} scope={scope} onChange={setChosen} />
+          <div className="flex items-center gap-1">
+            <ScopePicker orgId={orgId} pageId={pageId} scope={scope} onChange={setChosen} />
+            <PromptMenu
+              orgId={orgId}
+              disabled={!canAsk || busy}
+              onRun={(prompt) => {
+                const over = promptScope(prompt, pageId);
+                setChosen(over);
+                void send(prompt.text, over);
+              }}
+            />
+          </div>
           <div className="flex items-end gap-1.5">
             <textarea
               ref={input}

@@ -104,6 +104,7 @@ with throwaway `…@example.com` addresses.
 | About me: a private page in Knowledge that Enhance and the chat read once the member turns it on in Settings → People and tasks (`PUT …/knowledge/about`), with a first draft from their own meetings (`POST …/about-me-draft`, needs `MEETINGS_LLM_API_KEY`). MCP tools `find_person` and `find_company`: by name, address or domain, with values and linked pages, within the connection's page tree | pages-worker `src/handlers/{knowledge,find-known}.ts`, meetings-worker `src/handlers/about-me.ts`, mcp-worker `src/database-tools.ts`, web-console-next `src/components/settings/about-me.tsx` | KE-8 |
 | All meetings under the week on Meetings: by month with Load more, Mine or Everyone, search by title and notes, offline too; `GET …/meetings?mine=1` and `filedUnder`, `GET …/search?only=meetings` | meetings-worker, pages-worker, `apps/web-console-next` (`components/meetings/all-meetings.tsx`) | KG-32 (in review) |
 | What the chat proposes to change: an addition to a page, blocks replaced, a new page, rows added or changed. Kept in the answer as the blocks and values that would be written; `POST …/chats/{chat}/messages/{msg}/proposals/{id}/apply` and `/undo` write them as the member, and only while what they change is as it was shown. `POST …/pages/{id}/blocks` takes `expectedSeq` (409 `page_changed`), a restore `?expectedSeq=`, a page's delete `?untouchedSince=&title=`; `row-changes` is internal, and so is sync-worker's `/internal/rooms/{org}/{page}/save`, which has the room save what is typed before such a write. A page's history names the chat (`via` `keeper-chat`) | meetings-worker `src/chat/tools-propose.ts`, `proposals.ts`, pages-worker `src/handlers/row-changes.ts`, `packages/blocks/src/proposed.ts`, web-console-next `src/components/chat/proposal.tsx` | KH-4 |
+| Prompts saved for the chat: `GET`/`POST …/chat-prompts`, `PATCH`/`DELETE …/chat-prompts/{id}`. A member's own, or the workspace's (made by who holds `meeting.template.manage`), and six in code; run from the chat's input and a page's slash menu | meetings-worker `src/handlers/chat-prompts.ts`, `src/chat/prompts.ts`, migration `750_meetings_chat_prompts`, web-console-next `src/components/chat/prompts.tsx` | KH-5 |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -372,7 +373,8 @@ One task, one branch, one pull request. Everything below is done with `git`,
   The seed chunk (`@saas/blocks/seed`, imported on demand at create) is in
   the service worker's precache; drop it and a page made offline opens as
   "Not available offline" until the network is back. The edge's replay store
-  is keyed by workspace, route and key, not by actor: keys must stay random.
+  is keyed by caller, method, address and key (KR-18): a retry must go to the
+  address the first try went to.
 - **Local databases and the wipe (KN-4).** Every new `keeper:<usr>:*`
   IndexedDB database must be opened through code that calls `noteLocalDb`
   (`src/lib/local-registry.ts`) first — `bindLocalDoc`, `idbOutboxStore`,

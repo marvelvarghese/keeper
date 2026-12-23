@@ -265,11 +265,57 @@ export interface StopChatResponse {
   stopped: boolean;
 }
 
+// ── Saved prompts (KH-5) ─────────────────────────────────────
+//
+//   GET    /v1/organizations/{org}/chat-prompts
+//   POST   /v1/organizations/{org}/chat-prompts        { name, text, scope?, shared? }
+//   PATCH  /v1/organizations/{org}/chat-prompts/{id}   { name?, text?, scope? }
+//   DELETE /v1/organizations/{org}/chat-prompts/{id}
+
+export const CHAT_PROMPT_NAME_MAX_LENGTH = 80;
+/** A member's own, and the same again for the workspace's. */
+export const CHAT_PROMPTS_MAX = 50;
+
+/** What it asks over by itself: the page or meeting on screen, where there is one, or everything. */
+export type ChatPromptScope = "page" | "all";
+
+export interface PublicChatPrompt {
+  /** `prm_<32 hex>`, or `builtin:<name>`. */
+  id: string;
+  name: string;
+  /** The question it asks. */
+  text: string;
+  scope: ChatPromptScope;
+  /** `own`: this member's, seen by no one else. `workspace`: everyone's here, changed by admins. */
+  kind: "builtin" | "own" | "workspace";
+}
+export interface ListChatPromptsResponse {
+  prompts: PublicChatPrompt[];
+  /** Whether the member may share one with the workspace, and change those that are. */
+  canShare: boolean;
+}
+export interface CreateChatPromptRequest {
+  name: string;
+  text: string;
+  scope?: ChatPromptScope;
+  shared?: boolean;
+}
+export interface UpdateChatPromptRequest {
+  name?: string;
+  text?: string;
+  scope?: ChatPromptScope;
+}
+export interface ChatPromptResponse {
+  prompt: PublicChatPrompt;
+}
+
 export const CHAT_ERROR_CODES = {
   /** 503: no model key in this environment. */
   LLM_NOT_CONFIGURED: "llm_not_configured",
   /** 409: the last question is still being answered. */
   CHAT_BUSY: "chat_busy",
+  /** 422: the member, or the workspace, has CHAT_PROMPTS_MAX prompts. */
+  PROMPT_LIMIT_REACHED: "prompt_limit_reached",
 } as const;
 
 // ── The socket, server to client ─────────────────────────────

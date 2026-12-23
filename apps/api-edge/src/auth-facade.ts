@@ -105,8 +105,7 @@ export async function handleAuthRoute(
   // An office signs in from one address, and each of these is one of several
   // steps: they have a budget of their own, and leave the codes' alone.
   //
-  // No answer from here is stored for a replay. The store keeps them by key and
-  // path, whoever asks and whatever they send, and these are a person's own: a
+  // No answer from here is stored for a replay: these are a person's own, a
   // session token, a code, a profile, or a logout that has to happen.
   return replayOrExecute(request, requestId, env, sso ? "sso" : "auth", async () => {
     if (!env.IDENTITY_WORKER) {

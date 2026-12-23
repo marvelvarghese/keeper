@@ -5,9 +5,9 @@
 //
 // An update is one batch. Its first statements abort it unless every value it
 // replaces is still the one the member was shown, so a change made meanwhile
-// is never written over. Rows are added and put in the trash one at a time, by
-// the handlers the app's own requests go to; both can be sent again and do
-// what is left. All is checked before the first of them is written.
+// is never written over. Rows are added and put in the trash a few at a time, by
+// the handlers the app's own requests go to (one after another, ten took 16 s
+// on stage); both can be sent again and do what is left. All is checked before the first of them is written.
 
 import { COMPUTED_PROPERTY_TYPES, type PropertyValue } from "@saas/contracts/databases";
 import { isClientPageId, PAGE_JSON_BODY_MAX_BYTES, ROW_CHANGES_MAX, type PageOutsiders, type RowChangesResponse } from "@saas/contracts/pages";
@@ -23,6 +23,7 @@ import { recomputeAfter, recomputeStatements, type Overlay } from "../databases/
 import { githubModeFor, githubQueued } from "../github/links.js";
 import { successResponse, validationError } from "../http.js";
 import { pagePublicId, parsePagePublicId, propertyPublicId } from "../ids.js";
+import { keyAfter } from "../positions.js";
 import { handleCreateRow, readValues, requireDatabaseAccess } from "./databases.js";
 import { handleDeletePage } from "./pages.js";
 import { roomSaved } from "../room-broadcast.js";
@@ -31,7 +32,9 @@ import { appendRowUpdated, changedValues, readJsonBody, unavailable, type RouteC
 
 const BODY_MAX_BYTES = 524_288;
 const CALLER = "keeper-chat";
-const ADD_ATTEMPTS = 3;
+const ADD_ATTEMPTS = 5;
+/** Rows written at once: a Worker may have six connections open. */
+const AT_ONCE = 5;
 
 type Item = Record<string, unknown>;
 
@@ -97,12 +100,13 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
       if ([...items.values()].some((item) => new TextEncoder().encode(bodyOf(item)).byteLength > PAGE_JSON_BODY_MAX_BYTES)) return validationError(requestId, { add: ["A row is too long"] });
       if (check === true) return answer("checked");
       if (opened) return answer("changed");
-      for (const [id, item] of items) {
-        // There already, by this same request: in the trash too, where the member put it since.
-        if (found.has(id)) continue;
-        const refused = await addRow(each, repo, databaseId, id, bodyOf(item));
-        if (refused) return refused;
-      }
+      const last = await repo.lastChildPosition(orgId, databaseId);
+      if (!last.ok) return unavailable(requestId);
+      let position = last.value;
+      // Not one that is there already, by this same request: in the trash too, where the member put it since.
+      const left = [...items].filter(([id]) => !found.has(id)).map(([id, item]) => ({ id, item, position: (position = keyAfter(position)) }));
+      const refused = await aFewAtOnce(left, (row) => addRow(each, repo, databaseId, row.id, bodyOf(row.item), row.position));
+      if (refused) return refused;
       const made = await pagesOf(repo, orgId, ids);
       return made ? answer("done", ids.flatMap((id) => (made.has(id) ? [shown(made.get(id)!)] : []))) : unavailable(requestId);
     }
@@ -115,21 +119,22 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
       if (!(await Promise.all(live.map((id) => roomSaved(ctx, pagePublicId(id))))).every(Boolean)) return unavailable(requestId);
       const [values, now] = [await dbs.readValues(orgId, live), await pagesOf(repo, orgId, live)];
       if (!values.ok || !now) return unavailable(requestId);
-      for (const id of live) {
+      const asAdded = await Promise.all(live.map(async (id) => {
         const given = new Map(writes.get(id)!.map((w) => [w.property.id, w.value]));
-        const asAdded =
+        return (
           now.has(id) &&
           // Its first document is all it ever had.
           (await untouched(repo, executor, orgId, now.get(id)!, { title: String(items.get(id)!.title), seq: 1 })) &&
-          properties.value.every((p) => COMPUTED_PROPERTY_TYPES.has(p.type) || p.type === "formula" || p.type === "rollup" || same(values.value.get(id)?.get(p.id) || null, given.get(p.id) || null));
-        if (!asAdded) return answer("changed", live.map((row) => shown(found.get(row)!)));
-      }
+          properties.value.every((p) => COMPUTED_PROPERTY_TYPES.has(p.type) || p.type === "formula" || p.type === "rollup" || same(values.value.get(id)?.get(p.id) || null, given.get(p.id) || null))
+        );
+      }));
+      if (!asAdded.every(Boolean)) return answer("changed", live.map((row) => shown(found.get(row)!)));
       if (check === true) return answer("checked");
-      for (const id of live) {
+      const refused = await aFewAtOnce(live, async (id) => {
         const gone = await handleDeletePage({ ...each, request: new Request("https://pages.internal/", { method: "DELETE" }) }, id);
-        if (!gone.ok) return gone;
-      }
-      return answer("done");
+        return gone.ok ? null : gone;
+      });
+      return refused ?? answer("done");
     }
 
     // Rows that are there: each may be closed to the member by itself.
@@ -200,17 +205,31 @@ async function pagesOf(repo: PagesRepository, orgId: Uuid, ids: readonly Uuid[])
 
 const bodyOf = (item: Item): string => JSON.stringify({ title: item.title, values: item.values });
 
+/** Runs `write` for each, a few at once, and starts no more once one is refused. The first refusal, or null. */
+async function aFewAtOnce<T>(items: readonly T[], write: (item: T) => Promise<Response | null>): Promise<Response | null> {
+  let refused: Response | null = null;
+  const queue = [...items];
+  await Promise.all(
+    Array.from({ length: AT_ONCE }, async () => {
+      while (queue.length > 0 && !refused) refused = (await write(queue.shift()!)) ?? refused;
+    }),
+  );
+  return refused;
+}
+
 /** The refusal, or null once the row is there. */
-async function addRow(ctx: RouteContext, repo: PagesRepository, databaseId: Uuid, id: Uuid, body: string): Promise<Response | null> {
+async function addRow(ctx: RouteContext, repo: PagesRepository, databaseId: Uuid, id: Uuid, body: string, position: string): Promise<Response | null> {
   let refused: Response = unavailable(ctx.requestId);
   for (let attempt = 0; attempt < ADD_ATTEMPTS; attempt += 1) {
     const request = new Request("https://pages.internal/", { method: "POST", headers: { "content-type": "application/json" }, body });
-    refused = await handleCreateRow({ ...ctx, request, rowId: id }, databaseId);
+    // The place worked out for it; when someone took that meanwhile, the next free one.
+    refused = await handleCreateRow({ ...ctx, request, rowId: id, ...(attempt === 0 ? { rowPosition: position } : {}) }, databaseId);
     // 409: another row took its place in the list, or this one is there by now.
     if (refused.ok || (await repo.getPage(ctx.orgId, id)).ok) return null;
     if (refused.status !== 409) return refused;
   }
-  return refused;
+  // Its place was taken each time: worth asking again, so not a refusal for good.
+  return unavailable(ctx.requestId);
 }
 
 /** Stamps the row while it is live and holds exactly these values; aborts the batch when it does not. */
