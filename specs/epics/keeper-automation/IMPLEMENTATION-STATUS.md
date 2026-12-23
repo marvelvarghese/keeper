@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KU1 — the public API and webhooks | Built | #171, #173, #176 |
 | KU2 — database automations | Built | [KU-4](https://github.com/marvelvarghese/keeper/pull/178), [KU-5](https://github.com/marvelvarghese/keeper/pull/180) |
-| KU3 — integrations and the web clipper | KU-6 and KU-7 built; KU-8 next | [KU-6](https://github.com/marvelvarghese/keeper/pull/181), [KU-7](https://github.com/marvelvarghese/keeper/pull/184) |
+| KU3 — integrations and the web clipper | Built, with checks on stage and prod pending | [KU-6](https://github.com/marvelvarghese/keeper/pull/181), [KU-7](https://github.com/marvelvarghese/keeper/pull/184), [KU-8](https://github.com/marvelvarghese/keeper/pull/206) |
 
 ## Departures from the design
 
@@ -212,6 +212,36 @@ connection releases its installation. The App
 - **KU-7, `checks` puts all check runs of the last commit together**: any
   failed or cancelled is a failure, then any unfinished is pending. The older
   commit statuses are not read.
+- **KU-8, the clipper's session can do three things**: list workspaces, list and
+  search pages, and create a page (`isDelegatedRoute` in
+  `packages/contracts/src/auth.ts`, held at the edge). The design gives it all a
+  sign-in can do. It cannot make, list or end sessions either, only log itself
+  out.
+- **KU-8, the app looks for the extension before it makes a session**, and ends
+  the session if the extension doesn't say it kept it. In the design the token
+  is made and posted whether or not anyone is there.
+- **KU-8, the nonce is tied to the tab** the extension opened, works once and
+  for 30 minutes.
+- **KU-8, `GET /v1/auth/sessions`** lists delegated sessions only, so there is no
+  `?delegated=1`. "Sign out everywhere" does not exist in the app, so nothing
+  was added to it.
+- **KU-8, ending a session takes up to 30 seconds** at the edge, whose cache of
+  who a token is lasts that long, as for a sign-in.
+- **KU-8, a long article is cut** to what a page takes (about 180 blocks) with a
+  line that says so.
+- **KU-8, where a workspace requires single sign-on (KT-6)** a clipper's session
+  ends with the sign-in it came from, 30 days at most, so the provider is asked
+  as often as without one. Turning the requirement on ends no session there
+  already is, a clipper's (up to 90 days) included.
+- **KU-8, `/v1/auth/joinable-workspaces` (KT-6) refuses a delegated session.** It
+  goes to identity past the edge's gate, and would have let a clipper join a
+  workspace. A new route of that kind must ask for the session's label itself.
+- **KU-8, `GET /v1/auth/resolve` and the edge answer 401 when identity's
+  database fails**, as before. The clipper therefore keeps its token on a 401.
+- **KU-8, "Save to" offers pages**, not databases or their rows.
+- **KU-8, it is called "Memorize Web Clipper"**, the product's name in the app
+  and on the desktop, not "Keeper Web Clipper".
+- **KU-8, migration `700`** adds the label to `identity_sessions`.
 
 ## Pending checks (need a signed-in browser or a real key)
 
@@ -236,6 +266,20 @@ connection releases its installation. The App
   into a row and see its title and checks; merge it and see the chip turn
   "Merged" and an automation on it set Status to Done. The chip has not been
   seen in a browser.
+- KU-8 on stage: load the unpacked stage builds in Chrome and in Firefox,
+  connect, save an article under a chosen page and open it; see it in Connected
+  apps, Revoke, and see the next save ask to connect. So far both builds have
+  connected through the real app page, saved an article under a chosen page and
+  disconnected, against a made-up API, in Chromium and in Firefox 159.
+- Parity row 43 on prod (`specs/epics/keeper-core/parity-check.md`), once the
+  checks above have passed.
+
+## What the owner supplies
+
+- KU-6: a Slack incoming webhook URL for each channel.
+- KU-7: the GitHub App (KU-G) and its secrets.
+- KU-8: a Chrome Web Store account (a one-time fee) and a Firefox Add-ons
+  account. Publishing steps are in `apps/web-clipper/docs/runbook.md`.
 
 ## Found on the way, not fixed here
 

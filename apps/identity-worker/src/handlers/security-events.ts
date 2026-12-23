@@ -112,6 +112,10 @@ export async function handleSecurityEvents(
       return errorResponse(sessionResult.error, sessionResult.message, 401, requestId);
     }
 
+    if (sessionResult.session.label !== null) {
+      return errorResponse("forbidden", "A connected app cannot do this", 403, requestId);
+    }
+
     const userId = sessionResult.user.id;
     const { limit, cursor } = pageResult.value;
     const dbCursor = cursor ? { occurredAt: cursor.occurredAt, id: cursor.id } : null;

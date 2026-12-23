@@ -907,10 +907,16 @@ describe("the Durable Object's declaration", () => {
   it.each([
     ["stage", "whisper-window"],
     ["prod", "whisper-window"],
-  ])("%s binds MEETING_SESSION to the SQLite-backed MeetingSession, live provider %s", (name, provider) => {
+  ])("%s binds the SQLite-backed MeetingSession and Conversation, live provider %s", (name, provider) => {
     const env = template.env[name]!;
-    expect(env.durable_objects?.bindings).toEqual([{ name: "MEETING_SESSION", class_name: "MeetingSession" }]);
-    expect(env.migrations).toEqual([{ tag: "v1", new_sqlite_classes: ["MeetingSession"] }]);
+    expect(env.durable_objects?.bindings).toEqual([
+      { name: "MEETING_SESSION", class_name: "MeetingSession" },
+      { name: "CONVERSATION", class_name: "Conversation" },
+    ]);
+    expect(env.migrations).toEqual([
+      { tag: "v1", new_sqlite_classes: ["MeetingSession"] },
+      { tag: "v2", new_sqlite_classes: ["Conversation"] },
+    ]);
     expect(env.vars?.MEETINGS_LIVE_PROVIDER).toBe(provider);
   });
 

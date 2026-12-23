@@ -51,3 +51,7 @@ export { createSpeechRepository, type SpeechRepository, type SpeechSettings, typ
 export { createParticipantLinksRepository, PARTICIPANT_LINKS_MAX, type ParticipantLink, type ParticipantLinksRepository } from "./participant-links.js";
 export type { FinalPassAudio, FinalPassRepository } from "./final-pass.js";
 export { deleteTranscriptStatements, type SpeakerName, type SpeakerNameSource, type TranscriptRepository, type WorkspaceMeetingPrefs } from "./transcripts.js";
+
+// KH-1: the chat's conversations.
+export type { ChatRepository, Conversation, ConversationMessage, ConversationOwner, FinishMessageInput } from "./chat.js";
+export { createChatRepository } from "./chat.js";

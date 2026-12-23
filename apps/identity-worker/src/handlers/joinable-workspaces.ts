@@ -25,6 +25,8 @@ export async function handleJoinableWorkspaces(request: Request, env: Env, reque
   try {
     const session = await createAuthService({ repo: createIdentityRepository(executor), now: () => new Date() }).getSession(token);
     if ("error" in session) return errorResponse("unauthenticated", session.message, 401, requestId);
+    // KU-8: nor is this for the person's web clipper.
+    if (session.session.label !== null) return errorResponse("forbidden", "A connected app cannot do this", 403, requestId);
     const domain = await joinableDomain(createSsoRepository(executor), session.user.email);
     const ask = (check: boolean) => joinWorkspace(env, requestId, { orgId: domain!.orgId, subjectId: session.user.id, email: session.user.email, role: domain!.autoJoinRole, via: "domain", check });
 
