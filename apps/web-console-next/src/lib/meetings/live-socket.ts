@@ -94,6 +94,8 @@ export type LiveOfflineReason =
   | "no_network"
   /** KW-2: 4003: someone in the meeting stopped the recording, for good. */
   | "participant_stopped"
+  /** KW-3: 4005: a rule of the workspace no longer lets this meeting be recorded. */
+  | "recording_refused"
   /** KG-12: not opened: this computer transcribes the recording itself. */
   | "on_device";
 
@@ -451,6 +453,7 @@ export class LiveSocket {
     if (code === closeCode("stopped")) return this.setState("ended", null);
     if (code === closeCode("token_revoked")) return this.setState("offline", "revoked");
     if (code === closeCode("participant_stopped")) return this.setState("offline", "participant_stopped");
+    if (code === closeCode("recording_refused")) return this.setState("offline", "recording_refused");
     if (code === 4403 || code === 4404) return this.setState("offline", "refused");
     if (code === closeCode("max_duration")) return this.setState("offline", "max_duration");
     if (code === closeCode("idle") && this.options.role === "viewer") return this.setState("offline", "idle");

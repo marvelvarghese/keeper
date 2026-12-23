@@ -512,3 +512,51 @@ test("two merges, the row in the middle purged: addresses, mentions and shares l
   expect((await ok("GET", `/pages/${bo}/linked`)).links.map((l: any) => l.page.title).sort()).toEqual(["Call", "Plan"]);
   expect((await about(bo)).shares).toHaveLength(1);
 });
+
+// ── What a fourth found ──────────────────────────────────────
+
+const orgOf = (p: string) => (world.database.db.prepare(`SELECT org_id o FROM kp_pages WHERE id = ?`).get(pageUuid(p)) as any).o;
+test("an image from an earlier merge survives a refused second", async () => {
+  const [k, o] = await T2(); const id = crypto.randomUUID();
+  world.database.db.prepare(`INSERT INTO kp_files (id, org_id, page_id, r2_key, name, mime, size, kind, created_by, created_at) VALUES (?, ?, ?, 'k1', 'a.png', 'image/png', 1, 'image', 'u', '2026-12-01')`).run(id, orgOf(o), pageUuid(o));
+  await ok("POST", `/pages/${o}/blocks`, { blocks: [{ type: "image", props: { url: `keeper-file://file_${id.replace(/-/g, "")}` } }] });
+  expect((await G(k, o))[0]).toBe(200);
+  const now = /file_[0-9a-f]{32}/.exec(JSON.stringify((await ok("GET", `/pages/${k}/content`)).blocks))![0];
+  expect((await refused("GET", `/files/${now}`))[0]).toBe(200);
+  await ok("POST", `/pages/${o}/restore`);
+  const long = "words ".repeat(20_000);
+  for (const p of [k, o]) for (let i = 0; i < 5; i += 1) await ok("POST", `/pages/${p}/blocks`, { blocks: [para(`${long}${i}${p}`)] });
+  expect((await G(k, o))[0]).toBe(409);
+  expect((await refused("GET", `/files/${now}`))[0]).toBe(200);
+});
+test("the first of two merges undone takes its share along", async () => {
+  const e = C().email!;
+  const [x, a, b] = [await row(mine.people, "X", { email: "x@x.example" }), await row(mine.people, "A", { email: "a@x.example" }), await row(mine.people, "B", { email: "b@x.example" })];
+  await share(x, ["title"]);
+  await G(a, x, { [e]: "mine", title: "mine" }); await G(b, a, { [e]: "mine", title: "mine" });
+  await ok("POST", `/pages/${x}/restore`);
+  expect((await preview(b)).match).toBeNull();
+});
+test("stopped before anything was copied, a line both have is still copied", async () => {
+  const [k, o] = await T2();
+  await write(k, "Approved"); await write(k, "Berlin");
+  await write(o, "Approved"); await write(o, "Paris");
+  const db = world.database.db;
+  db.exec(`CREATE TRIGGER stop BEFORE UPDATE ON kp_page_docs BEGIN SELECT RAISE(ABORT, 'stop'); END`);
+  const first = await G(k, o); db.exec("DROP TRIGGER stop");
+  await G(k, o);
+  expect([first[0], (await textOf(k)).match(/Approved|Berlin|Paris/g)]).toEqual([503, ["Approved", "Berlin", "Approved", "Paris"]]);
+});
+test("asked for twice, and once the other way round", async () => {
+  const [k, o] = await T2(); await write(o, "Only once");
+  const r = await Promise.all([G(k, o), G(k, o), G(o, k)]);
+  expect([await count(k, /Only once/g), (await rows(mine.people)).length]).toEqual([1, 1]);
+});
+test("a share is found through the merge, also when the row it was made from is purged", async () => {
+  const [x, a] = await T2();
+  await share(x, ["title"]);
+  await G(a, x);
+  expect((await about(a)).shares).toHaveLength(1);
+  await ok("DELETE", `/pages/${x}?permanent=1`);
+  expect((await about(a)).shares).toHaveLength(1);
+});

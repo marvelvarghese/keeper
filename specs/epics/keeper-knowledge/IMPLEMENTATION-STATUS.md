@@ -88,15 +88,16 @@ the code departed from `design.md`.
   trash keeps its own. Restoring it undoes what the merge remembered: addresses,
   shares and mentions. What was copied stays.
 - A link between the row that goes and a row in the trash stays with them.
-- **Independent review**, three rounds before the merge: no leak in sharing. In
-  merging, five high, fourteen medium and a number of low findings, most of them
-  after an undo or a stop half way. Every high and medium one is fixed, with a
-  test in `tests/pages-worker/src/knowledge-merge.test.ts`. The fixes of the
-  third round were tested, not reviewed again. Left, all low: a member who can
-  edit in a teamspace is told that its People is closed to them (on purpose);
-  links to rows in the trash, above; a link refused late leaves the other row
-  there with some values copied already; and a company restored from the trash
-  may count a person who has moved on.
+- **Independent review**, four rounds before the merge: no leak in sharing, and
+  the purge is as it was for pages never merged. In merging, five high, sixteen
+  medium and a number of low findings, most of them after an undo or a stop half
+  way. Every high and medium one is fixed, with a test in
+  `tests/pages-worker/src/knowledge-merge.test.ts`. The fixes of the fourth
+  round, which were small, were tested and not reviewed again. Left, all low: a
+  member who can edit in a teamspace is told that its People is closed to them
+  (on purpose); links to rows in the trash, above; a link refused late leaves the
+  other row there with some values copied already; and a company restored from
+  the trash may count a person who has moved on.
 
 ## KE-6 — as built
 

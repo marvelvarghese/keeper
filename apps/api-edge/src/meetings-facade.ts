@@ -63,6 +63,10 @@ const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
 const ORG_MEETING_DEVICE_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/transcript\\/device\\/[^/]+$`);
 // KW-2: a link for the people in the meeting.
 const ORG_MEETING_PARTICIPANT_LINK_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/participant-link$`);
+// KW-3: which meetings may be recorded, and what applies to one.
+const ORG_RECORDING_RULES_RE = new RegExp(`^${ORG}\\/recording-rules$`);
+const ORG_RECORDING_RULE_ID_RE = new RegExp(`^${ORG}\\/recording-rules\\/[^/]+$`);
+const ORG_MEETING_RECORDING_CHECK_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/recording-check$`);
 // KG-6.
 const ORG_MEETING_LIVE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/live$`);
 
@@ -90,6 +94,9 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_TEMPLATES_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_TEMPLATE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_PARTICIPANT_LINK_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_RECORDING_RULES_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_RECORDING_RULE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
+  { pattern: ORG_MEETING_RECORDING_CHECK_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_LIVE_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_PREFS_RE, methods: new Set(["GET", "PATCH"]) },
   { pattern: ORG_MEETING_VOCABULARY_RE, methods: new Set(["GET"]) },
@@ -110,7 +117,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_CHAT_LIVE_RE, methods: new Set(["GET"]) },
 ];
 
-const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms"];
+const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms", "x-meeting-names"];
 
 const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
 

@@ -378,6 +378,21 @@ store refuses live segments (`storeLiveSegments`). `Meeting.participantStopped`
 (`PARTICIPANT_STOPPED` in `packages/db/src/meetings/participant-links.ts`) is
 what they read.
 
+## What may be recorded (KW-3)
+
+`kw_rules` holds a workspace's rules, one condition and one action each.
+`mayRecord` (`src/rules.ts`) answers which applies to a meeting, the strictest,
+and `refusedByRule` turns `block` and an unconfirmed `confirm` into 409
+`recording_blocked` and `recording_unconfirmed`. Uploads ask before the body is
+read, so refused audio is never stored; device transcripts, the live route, and
+the `MeetingSession` once a minute (close code 4005) ask too. An answer that
+allows is kept a minute per isolate; one that refuses is not kept. A failed
+read refuses with 503, which the app retries; a live session goes on through one
+and asks again a minute later. "Confirm" holds only until the recording starts,
+and a confirmation names the rule's `updated_at` it was read at.
+
+A new way for speech to reach this worker must call `refusedByRule` as well.
+
 ## The chat (keeper-chat KH-1)
 
 `…/chats` (`src/handlers/chat.ts`) keeps a member's conversations in

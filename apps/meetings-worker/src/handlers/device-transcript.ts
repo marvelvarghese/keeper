@@ -47,6 +47,7 @@ import { resolveAudioStore } from "../audio/store.js";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
 import { toPublicMeeting } from "../present.js";
+import { refusedByRule } from "../rules.js";
 import { SEGMENTS_PER_CHUNK } from "../transcription.js";
 import { accessibleMeeting, meetingClosed, noteRecorder } from "./audio.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
@@ -183,6 +184,8 @@ export async function handlePutDeviceTranscript(ctx: RouteContext, meetingId: Uu
     }
 
     if (meeting.participantStopped) return meetingClosed(requestId, meeting);
+    const notAllowed = await refusedByRule(bindings.db, meeting, requestId);
+    if (notAllowed) return notAllowed;
 
     // Where the chunk starts: the durations of the chunks before it, as the
     // server's own pass computes it.

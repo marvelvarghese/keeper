@@ -771,8 +771,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_fills WHERE org_id = $1 AND property_id <> 'row' AND row_id IN (SELECT id FROM sub)`, params },
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_page_links WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR page_id IN (SELECT id FROM sub))`, params },
           // KE-7: what led to a row that was itself merged leads to where that one went.
-          ...([["kp_row_aliases", "row_id"], ["kp_row_shares", "shared_row_id"], ["kp_row_merges", "into_row"]] as const).map(([table, column]) => ({
-            text: `${TRASHED_SUBTREE} UPDATE ${table} SET ${column} = (SELECT n.into_row FROM kp_row_merges n WHERE n.from_row = ${table}.${column})
+          ...([["kp_row_aliases", "row_id"], ["kp_row_shares", "shared_row_id"], ["kp_row_shares", "row_id"], ["kp_row_merges", "into_row"]] as const).map(([table, column]) => ({
+            text: `${TRASHED_SUBTREE} UPDATE OR IGNORE ${table} SET ${column} = (SELECT n.into_row FROM kp_row_merges n WHERE n.from_row = ${table}.${column})
                    WHERE org_id = $1 AND ${column} IN (SELECT id FROM sub) AND EXISTS (SELECT 1 FROM kp_row_merges n WHERE n.org_id = $1 AND n.from_row = ${table}.${column})`,
             params,
           })),
@@ -791,7 +791,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           params: [orgId, pageId, deletedAt],
         });
         const keptIndex = statements.length;
-        statements.push({ text: `${TRASHED_SUBTREE} SELECT DISTINCT f.r2_key FROM kp_files f WHERE f.org_id = $1 AND f.deleted_at IS NULL AND f.r2_key IN (SELECT r2_key FROM kp_files WHERE org_id = $1 AND page_id IN (SELECT id FROM sub))`, params });
+        statements.push({ text: `${TRASHED_SUBTREE} SELECT DISTINCT f.r2_key FROM kp_files own JOIN kp_files f ON f.r2_key = own.r2_key AND f.org_id = $1 AND f.deleted_at IS NULL WHERE own.org_id = $1 AND own.page_id IN (SELECT id FROM sub)`, params });
         statements.push({
           text: `${TRASHED_SUBTREE} DELETE FROM kp_pages WHERE org_id = $1 AND id IN (SELECT id FROM sub) RETURNING id`,
           params,

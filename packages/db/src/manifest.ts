@@ -580,6 +580,15 @@ export const manifest: MigrationManifest = {
         "Links with which the people in a meeting see who records it and stop it (kw_session_links) (keeper-consent KW-2)",
     },
     {
+      id: "650_meetings_recording_rules",
+      context: "meetings",
+      path: "650_meetings_recording_rules/up.sql",
+      checksum:
+        "0520b14b84c4b20577afde4d3dd1a65a079708a940fd483c21a049ae524d1f41",
+      description:
+        "Which meetings a workspace lets its people record (kw_rules), and what was confirmed before one was (kw_rule_confirmations) (keeper-consent KW-3)",
+    },
+    {
       id: "680_pages_row_fills",
       context: "pages",
       path: "680_pages_row_fills/up.sql",
@@ -616,11 +625,20 @@ export const manifest: MigrationManifest = {
         "SCIM tokens, and the people an identity provider provisioned",
     },
     {
+      id: "720_meetings_spoken_names",
+      context: "meetings",
+      path: "720_meetings_spoken_names/up.sql",
+      checksum:
+        "05f69edd097348e6e1fc86a45d26733dde706cd70e4bb5e895fcfcd6193c23e1",
+      description:
+        "Who a call showed as speaking, held until its transcript is finished (kg_spoken_names) (keeper-transcripts KV-9)",
+    },
+    {
       id: "730_pages_row_shares",
       context: "pages",
       path: "730_pages_row_shares/up.sql",
       checksum:
-        "160a29f3e3f64531cff723f683e9650c497e0fdd987aff532e0e0fb4f47fbd8b",
+        "530235c581290d6f0779ddbc4cad8d64dcd87477eab8aee81dd0fd0ad0993b9c",
       description:
         "Rows shared with a teamspace (kp_row_shares) and rows merged into another (kp_row_merges) (keeper-knowledge KE-7)",
     },
