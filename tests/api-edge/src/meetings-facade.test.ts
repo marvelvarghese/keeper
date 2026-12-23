@@ -674,6 +674,7 @@ function audioRequest(bytes: Uint8Array, headers: Record<string, string> = {}): 
       authorization: BEARER,
       "content-type": "audio/webm;codecs=opus",
       "x-audio-duration-ms": "30000",
+      "x-meeting-names": "%5B%5D",
       ...headers,
     },
     body: bytes,
@@ -709,6 +710,7 @@ describe("meetings audio upload at the edge", () => {
     const forwarded = new Headers(calls[0]!.init.headers as HeadersInit);
     expect(forwarded.get("content-type")).toBe("audio/webm;codecs=opus");
     expect(forwarded.get("x-audio-duration-ms")).toBe("30000");
+    expect(forwarded.get("x-meeting-names")).toBe("%5B%5D");
     expect(forwarded.get("x-actor-subject-id")).toBe("usr_abc123");
     const received = new Uint8Array(await new Response(calls[0]!.init.body as BodyInit).arrayBuffer());
     expect(received).toEqual(bytes);
@@ -796,19 +798,19 @@ describe("meetings audio upload at the edge", () => {
     expect(await second.json()).toEqual({ data: { chunk: { seq: 7 } }, meta: { requestId: "req_inner", cursor: null } });
   });
 
-  it("the preflight lets the app send x-audio-duration-ms", () => {
+  it.each(["x-audio-duration-ms", "x-meeting-names"])("the preflight lets the app send %s", (header) => {
     const preflight = handlePreflight(
       new Request(`https://api.example.com${AUDIO_PATH}`, {
         method: "OPTIONS",
         headers: {
           origin: "http://localhost:3000",
           "access-control-request-method": "PUT",
-          "access-control-request-headers": "x-audio-duration-ms",
+          "access-control-request-headers": header,
         },
       }),
       { ENVIRONMENT: "test" },
     );
-    expect(preflight?.headers.get("access-control-allow-headers")).toContain("x-audio-duration-ms");
+    expect(preflight?.headers.get("access-control-allow-headers")).toContain(header);
     expect(preflight?.headers.get("access-control-allow-methods")).toContain("PUT");
   });
 

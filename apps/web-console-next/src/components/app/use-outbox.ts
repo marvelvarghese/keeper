@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/toast";
 import type { PublicMeeting } from "@saas/contracts/meetings";
 import { audioStoreFor, sweepOrphans } from "@/lib/meetings/audio-store";
-import { emitMeetingOpApplied, overlayMeeting } from "@/lib/meetings/offline-meeting";
+import { emitMeetingOpApplied, emitRecordingRefused, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import {
   InProcessLocks,
   MemoryOutboxStore,
@@ -24,6 +24,7 @@ import { bindLocalDoc, localDocName } from "@/lib/local-doc";
 import { unsyncedListFor } from "@/lib/offline-runtime";
 import { docHasText } from "@/lib/unsynced";
 import { notifyOutbox, registerAudioStore, registerOutbox } from "@/lib/outbox-runtime";
+import { recordingRefusal } from "@/lib/meetings/rules";
 import { reapplyPending, refusalMessage, settleApplied, undoRefused } from "@/lib/page-cache";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
@@ -117,6 +118,8 @@ export function useOutbox(orgId: string | undefined, userId: string | undefined)
           else if (isMeetingOp(op)) void qc.invalidateQueries({ queryKey: qk.meetingByPage(orgId, op.pageId) });
         }
         if (!isMeetingOp(failed.op)) undoRefused(qc, orgId, [failed, ...dropped]);
+        const refusal = isMeetingOp(failed.op) ? recordingRefusal(error) : null;
+        if (refusal) emitRecordingRefused(failed.op.id, refusal);
         toast(refusalMessage(failed, dropped, error));
         // A page made here and refused keeps what was written in it, for
         // export: listed under Unsynced changes when it holds text (KN-4).
