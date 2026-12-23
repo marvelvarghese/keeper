@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-13
+spec:
+  goal: Sign-in codes expire after 10 minutes and stop after a few wrong tries, and the app offers a new code when one can't be used any more.
+  affects:
+    - default/keeper/identity-worker
+    - default/keeper/identity-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-13.TaskContract.yaml
+  doneWhen:
+    - a code works at 9:59 and not at 10:01, works once, and stops after five wrong tries however they are sent
+    - wrong tries are bounded per address over an hour and a day, and that ends by itself without touching open sessions or other ways of signing in
+    - signing in is limited per client IP; signed-in auth routes keep their limits per token
+    - the app says when a code can't be used any more and sends a new one; answers are the same with and without an account
+    - sign-in, sign-up, invitations and OAuth pass their tests, and stage shows a normal sign-in, a used-up code refused and an expired one refused
+  gates: []

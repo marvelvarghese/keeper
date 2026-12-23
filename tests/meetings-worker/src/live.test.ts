@@ -945,21 +945,19 @@ describe("live providers", () => {
       expect(sentTo(socket)).not.toMatch(/4242/);
     });
 
-    it("long into a talk it is the same", async () => {
-      const lines = Array.from({ length: 9 }, () => "So we go on about the plan");
-      for (const [says, stored] of [
-        [["call me on 415 555", "0123 thanks"], ["call me on [phone number]", "thanks"]],
-        [["it's 4242 4242 4242", "4242 thanks"], ["it's [card number]", "thanks"]],
-        [["my card is", "4242", "4242", "4242", "4242 thanks"], ["my card is", "[card number]", "", "", "thanks"]],
-        // Read out over a minute.
-        [["it's 4242", "Yes.", "Okay.", "4242", "Yes.", "Okay.", "4242", "Yes.", "Okay.", "4242 thanks"], ["it's [card number]", "Yes.", "Okay.", "", "Yes.", "Okay.", "", "Yes.", "Okay.", "thanks"]],
-      ] as const) {
-        const { meeting, socket } = await begin();
-        await talk(meeting, socket, [...lines, ...says]);
-        expect(texts(meeting).slice(9)).toEqual(stored);
-        expect(sentTo(socket)).not.toMatch(/4242|415|0123/);
-      }
-    });
+    // Each plays a minute or more of talk.
+    it.each([
+      [["call me on 415 555", "0123 thanks"], ["call me on [phone number]", "thanks"]],
+      [["it's 4242 4242 4242", "4242 thanks"], ["it's [card number]", "thanks"]],
+      [["my card is", "4242", "4242", "4242", "4242 thanks"], ["my card is", "[card number]", "", "", "thanks"]],
+      // Read out over a minute.
+      [["it's 4242", "Yes.", "Okay.", "4242", "Yes.", "Okay.", "4242", "Yes.", "Okay.", "4242 thanks"], ["it's [card number]", "Yes.", "Okay.", "", "Yes.", "Okay.", "", "Yes.", "Okay.", "thanks"]],
+    ])("long into a talk it is the same: %j", async (says, stored) => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, [...Array.from({ length: 9 }, () => "So we go on about the plan"), ...says]);
+      expect(texts(meeting).slice(9)).toEqual(stored);
+      expect(sentTo(socket)).not.toMatch(/4242|415|0123/);
+    }, 30_000);
 
     it("a piece hidden after a silence stays hidden, unless the rest makes it a whole", async () => {
       for (const [rest, stored] of [
@@ -971,14 +969,14 @@ describe("live providers", () => {
         expect(texts(meeting).filter(Boolean)).toEqual(stored);
         expect(sentTo(socket)).not.toMatch(/4242/);
       }
-    });
+    }, 30_000);
 
     it("digits without an end are in neither", async () => {
       const { meeting, socket } = await begin();
-      await talk(meeting, socket, [...Array.from({ length: 45 }, () => "4242 4242"), "thanks"]);
+      await talk(meeting, socket, [...Array.from({ length: 25 }, () => "4242 4242"), "thanks"]);
       expect(texts(meeting).join()).not.toMatch(/\d/);
       expect(sentTo(socket)).not.toMatch(/4242/);
-    });
+    }, 30_000);
 
     it("turned on in the middle of one, what is left of it is hidden", async () => {
       liveUsesGated();

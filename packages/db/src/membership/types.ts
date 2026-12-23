@@ -180,6 +180,7 @@ export interface MembershipRepository {
   acceptInvitation(input: AcceptInvitationInput): Promise<MembershipResult<{ invitation: OrganizationInvitation; member: OrganizationMember; roleAssignment: RoleAssignment }>>;
 
   createRoleAssignment(input: CreateRoleAssignmentInput): Promise<MembershipResult<RoleAssignment>>;
+  /** Active role assignments. For an API key each has the role it has now: never more than its maker holds (key-roles.ts). */
   listRoleAssignments(orgId: Uuid, subjectId: string): Promise<MembershipResult<RoleAssignment[]>>;
   /**
    * Batched reverse lookup: all active role assignments for a set of subjects in

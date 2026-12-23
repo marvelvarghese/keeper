@@ -139,8 +139,18 @@ export async function handleListServicePrincipalBindings(
       return errorResponse("internal_error", "Failed to list role assignments", 500, requestId);
     }
 
+    // Each row has the role the key has now, which is never more than its maker
+    // holds. A key left with none is still listed, as "none": whoever revokes
+    // the key ends its row by the id here.
+    const now = new Map(result.value.map((ra) => [ra.id, ra]));
+    const stored = await repo.listRoleAssignmentsForSubjects?.(asUuid(orgId), [subjectId]);
+    if (stored && !stored.ok) {
+      return errorResponse("internal_error", "Failed to list role assignments", 500, requestId);
+    }
+    const all = stored?.value.get(subjectId)?.map((ra) => now.get(ra.id) ?? { ...ra, role: "none" }) ?? result.value;
+
     // Filter to only active (non-revoked) service_principal bindings
-    const active = result.value.filter(
+    const active = all.filter(
       (ra) => ra.subjectType === "service_principal" && ra.revokedAt === null,
     );
 

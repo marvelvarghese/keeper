@@ -5,10 +5,117 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KH1 — ask everything | | |
+| KH1 — ask everything | KH-1 shipped; KH-2 in review; KH-3 not started | #188 |
 | KH2 — act when asked | | |
 | KH3 — in the meeting, and good enough to trust | | |
 
+## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
+
+**The platform probe, on stage, 2026-12-23.** A scripted run (no model) made
+real page reads as a throwaway member; each read is a request to pages-worker,
+which by its code makes five more (the roles and four policy decisions), so six
+Worker invocations a read.
+
+| Run | Reads | Invocations, by that count | Result |
+|---|---|---|---|
+| 12 steps of 3 reads, four times | 36 | 18 a step, 216 a run | every read 200 |
+| control: 1 step of 4, 5, 6, 8, 12 and 16 reads | 4–16 | 24–96 in one alarm | every read 200 |
+| control: 12 steps of 16 reads | 192 | 96 a step, 1,152 a run | every read 200 |
+
+So a run of 12 steps fits, with room (KH-B). What the probe did **not** show is
+that an alarm starts a fresh count: the documented limit of 32 was never met,
+in one alarm or across a run, so nothing here says whether it is reset, counted
+another way, or not enforced in a Durable Object's alarm. The design keeps the
+cap that would fit it (three calls and five requests to pages-worker a step).
+
+Also seen on stage: text streamed over the socket, a dropped socket resumed the
+answer from where it was, Stop kept what was written, a second account got 404
+on every route and no socket, and read nothing of the first one's page.
+
+**Not verified:** a real model's answer. `MEETINGS_LLM_API_KEY` is not set on
+stage, where a question answers 503 `llm_not_configured`. On prod nobody can
+sign in, so only its deploy and health were seen.
+
+## KH-2 — reading
+
+Six tools: `search_pages`, `read_page`, `list_databases`, `query_database`,
+`search_meetings`, `read_transcript`. Checked by tests against the real
+pages-worker for two members; the stage check follows its deploy.
+
+**The independent review** (2026-12-23) found no way to read, list or count
+what a member cannot open. It did find that an outside link could be left in a
+stored answer, by an entity, an escape, or a made-up citation whose removal put
+the address back together. Answers now go through `withoutLinks`
+(`@saas/blocks/unlinked`), which works on what a Markdown parser makes of the
+text and repeats until nothing leads anywhere; every trick it listed is a test.
+Also fixed from it: a teamspace search that missed its page when many others
+matched; a meeting search of only common words that passed the latest meetings
+off as matches; dates applied after the latest thousand; a long run outgrowing
+its storage; long values, further relations and rows in the trash that were cut
+without a word.
+
+**Its second and third rounds** found that text past the parser's limits took
+another path, on which a link definition survived; that some texts of an
+answer's length took up to 83 seconds to clean; and that taking a link or a
+citation out could turn code into words, with a number in it that has no source.
+The parser takes time by the square of what it is given, so a long answer is now
+cleaned in pieces of about 4,000 characters, cut where a block ends, which the
+parser confirms; what it still cannot take is kept as plain words. Random texts (over 160,000 short ones, 5,000 long ones) left no link; one such
+search had found that `www.x@host` read as an e-mail address and was linked as a
+web address. Also fixed: a row of many long values went past what one call may
+give (`properties` now picks which to read whole), and a linked row in the trash
+counted as "1 more". A single quote, table or paragraph over 8,000
+characters loses its formatting, not its words.
+
+**Its fourth and fifth rounds** found more ways that pieces, each clean, were not
+clean together: what is cut off can change what is code in the rest. Each fix
+left another, so safety no longer rests on where the cuts are. Every link, image,
+definition and tag is made of a few exact characters (`](`, `]:`, `<` before a
+letter, an entity, an address). A long answer with none of them left leads
+nowhere however it is read. One that has some, in code say, is read whole; when
+it is too long for that (16,000 characters, 1,000 lines) or something is found,
+they are taken apart with a space, so `b[0](c)` in such an answer reads
+`b[0] (c)`. A random search that cuts every dozen characters found the version
+before wrong 425 times in 146,000 texts, and this one never. Of some 57,000
+patterns the slowest took under 3 seconds. Footnotes define nothing.
+
+**Its sixth round** tried to break that and found no web link, image, definition
+or tag in over a million random texts. It found two small things, both fixed: an
+e-mail link with a recipient hidden in it, and our own mark for a citation left
+in a text with made-up ones nested twelve deep. In a long text a number may stay
+where its context turned code into words; the app shows none without a source.
+
+**What a workspace chooses (KW-4) holds in the chat.** A transcript kept to who
+made or recorded the meeting is neither read nor searched for anyone else, and a
+search that matched only what was said answers as one that matched nothing. The
+choices are asked before each turn of the model, every ten seconds while it
+writes, and before what it wrote is kept. A workspace that turns chat off ends an
+answer being written; one that restricts transcripts ends an answer that had read
+one. However such an answer ends, none of its words are kept: that is asked once
+more where every answer is saved, and not knowing counts as restricted.
+Decided by the owner on 2026-12-23: an answer a member already has keeps what it
+quoted when transcripts are restricted later. It is in their own chat, and goes
+back to the model as that chat's history; the transcript is not read again.
+
+**For KH-3 (a gate):** the text of an answer still being written has not been
+through `withoutLinks`. The screen must not load or link anything in it.
+
 ## Departures from the design
 
-None yet.
+- **A `script` stands in for the model** (KH-1), refused on prod: the probe, and
+  how tools are checked on an environment without a key. Its calls run as the
+  member who sent it, through the same tools and access checks.
+- **Columns the design did not list:** `org_id`, `error` on `kh_messages`.
+- **A teamspace scope narrows searches and lists, not reads by id** (KH-2). A
+  scope is what the member asked about, not what they may open.
+- **"This page" is told to the model, not enforced**: it reads that page first
+  and may look further.
+- **An e-mail address in an answer stays, as words.** It is often what was
+  asked for, and opens no page. No other address does.
+- **`search_pages` falls back to any of the words** when nothing the member can
+  open has all of them.
+- **People's names** come from the workspace's members in the same database, so
+  "my tasks" and "who owns it" can be answered without another Worker.
+- **pages-worker gained two internal answers** (KH-2): `readable-databases`,
+  and a title, kind and version beside `readable-pages`' content. Neither is at
+  the edge.

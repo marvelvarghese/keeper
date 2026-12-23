@@ -36,6 +36,11 @@ export function signInErrorMessage(error: ErrorLike, step: "email" | "code"): st
   }
 }
 
+/** KR-13: whether the code can't be used any more, so only a new one will do. */
+export function needsNewCode(error: ErrorLike): boolean {
+  return error.code === "precondition_failed";
+}
+
 // The `error` codes the identity worker's OAuth callback may put in the URL
 // fragment.
 const OAUTH_ERRORS: Record<string, string> = {
