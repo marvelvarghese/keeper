@@ -184,10 +184,15 @@ export interface ListMeetingsParams {
    */
   from?: Date;
   to?: Date;
+  /** KG-32: only meetings this subject made or recorded. */
+  mineOf?: string;
 }
 
 /** KG-31: what deciding who sees a meeting, and where a page of the list ends, needs. */
-export type MeetingRef = Pick<Meeting, "id" | "pageId" | "createdAt">;
+export interface MeetingRef extends Pick<Meeting, "id" | "pageId" | "createdAt"> {
+  /** KG-32: the page the meeting's page is under, for whoever may open that one; null at the top. */
+  parentPageId: string | null;
+}
 
 export interface MeetingsPage {
   items: Meeting[];
@@ -455,6 +460,8 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
   listMeetingRefs(orgId: Uuid, params: ListMeetingsParams): Promise<MeetingsResult<{ items: MeetingRef[]; more: boolean }>>;
   /** These meetings in the list's order, without those whose page is trashed or gone. */
   listMeetingsByIds(orgId: Uuid, ids: readonly string[]): Promise<MeetingsResult<Meeting[]>>;
+  /** KG-32: the titles of these pages by id, without those in the trash. Ask only for pages the caller may open. */
+  getPageTitles(orgId: Uuid, pageIds: readonly string[]): Promise<MeetingsResult<Map<string, string>>>;
 
   // ── Settings (KG-25) ──
   /** The member's settings; the defaults when they have changed none. */

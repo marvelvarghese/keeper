@@ -98,6 +98,14 @@ describe("client.meetings", () => {
     expect(init?.method).toBe("GET");
   });
 
+  it("asks for only the caller's own meetings with mine (KG-32)", async () => {
+    for (const [query, sent] of [[{ mine: true }, "1"], [{ mine: false }, null], [{}, null]] as const) {
+      const fetchImpl = mockFetch(200, { meetings: [], nextCursor: null });
+      await client(fetchImpl).meetings.list("org_1", query);
+      expect(new URL(fetchImpl.mock.calls[0]![0]).searchParams.get("mine")).toBe(sent);
+    }
+  });
+
   it("finds the meeting a page holds, or null (KG-5)", async () => {
     const found = mockFetch(200, { meetings: [meeting], nextCursor: null });
     expect(await client(found).meetings.getByPage("org_1", meeting.pageId)).toEqual(meeting);
