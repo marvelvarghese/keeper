@@ -183,7 +183,8 @@ kp_page_templates
   covers, documents (the template's stored state as the new page's first
   update, never on top of a seed), database properties, views and rows with
   their values. Links inside the copy that point into the template's subtree
-  point at the copies.
+  point at the copies. A copy keeps the privacy of the page it was made from,
+  for the person copying (KR-15).
 - The template page itself stays a normal page in the tree, where people
   edit it.
 

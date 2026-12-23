@@ -44,7 +44,7 @@ workspace, with a role of its own, and never does more than the role of the
 person who made it allows. A Read key (`viewer`) reads; a Read and write key (`builder`) also writes.
 Neither sees a restricted page until someone with full access shares the page
 with the key, from the page's Share menu. A page's share never gives a key
-more than its own access, and a key cannot connect an agent. Revoking a key ends it for good, within 30 seconds.
+more than its own access, and a key cannot connect an agent or create a workspace. Revoking a key ends it for good, within 30 seconds.
 
 A key can do whatever its role allows, so treat it as a password: keep it on a
 server, out of a repository and out of a browser.
@@ -103,8 +103,8 @@ and `X-RateLimit-Reset-identity` for the key, and the same three ending in
 ## Idempotency
 
 Give a `POST` an `Idempotency-Key` of your own, at most 255 characters. The
-same key on the same route within 24 hours gets the first answer again and
-writes nothing. File uploads are not replayed.
+same request with the same key within 24 hours gets the first answer again and
+writes nothing. A key is yours alone, and for one method and address. File uploads are not replayed.
 
 ## Webhooks
 

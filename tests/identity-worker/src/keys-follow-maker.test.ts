@@ -123,11 +123,15 @@ it("a project's key follows the maker's role in the workspace or in the project,
   expect(await facts(key)).toEqual(["project_admin@project"]);
 });
 
-it("in a workspace made with a key, that key is the maker: keys it makes work while it is in it", async () => {
+it("in a workspace a key is a member of, that key is the maker: keys it makes work while it is in it", async () => {
   const key = await make(second, "admin");
-  const made = await world.call("POST", "/v1/organizations", key.secret, { name: "Made by a key" });
-  expect(made.status).toBe(201);
-  const there = made.body.data.organization.id as string;
+  // KR-16: only a person makes a workspace, so this one is written as it stands.
+  expect((await world.call("POST", "/v1/organizations", key.secret, { name: "A key's" })).status).toBe(403);
+  const id = crypto.randomUUID();
+  world.rows(`INSERT INTO membership_organizations (id, name, slug, slug_lower) VALUES (?, 'A key''s', 'a-keys', 'a-keys')`, id);
+  world.rows(`INSERT INTO membership_organization_members (id, org_id, subject_id, subject_type) VALUES (?, ?, ?, 'service_principal')`, crypto.randomUUID(), id, key.sp);
+  world.rows(`INSERT INTO membership_role_assignments (id, org_id, subject_id, subject_type, role, scope_kind) VALUES (?, ?, ?, 'service_principal', 'owner', 'organization')`, crypto.randomUUID(), id, key.sp);
+  const there = orgPublic(id);
   const inner = (await world.call("POST", `/v1/organizations/${there}/api-keys`, key.secret, { label: "x", role: "admin" })).body.data.apiKey;
   const last = (await world.call("POST", `/v1/organizations/${there}/api-keys`, inner.secret, { label: "y", role: "viewer" })).body.data.apiKey;
   const read = async (secret: string) => (await world.call("GET", `/v1/organizations/${there}/members`, secret)).status;

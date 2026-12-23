@@ -21,6 +21,9 @@ export interface ResolveActorDeps {
   cache?: ActorCacheStore;
 }
 
+/** Who sent each request, once it is known: the replay store and then the facade ask (KR-18). */
+const resolved = new WeakMap<Request, ActorInfo>();
+
 /**
  * Resolves bearer token to actor context via IDENTITY_WORKER /v1/auth/resolve.
  * Supports both user sessions (sps_ses_ tokens) and API keys (service_principal).
@@ -58,9 +61,15 @@ export async function resolveActor(
     };
   }
 
+  const known = resolved.get(request);
+  if (known) return allowed(request, known, requestId);
+
   const cache = deps?.cache ?? cacheApiStore();
   const cached = await cache.get(token);
-  if (cached) return allowed(request, cached, requestId);
+  if (cached) {
+    resolved.set(request, cached);
+    return allowed(request, cached, requestId);
+  }
 
   const headers = new Headers();
   headers.set("authorization", authorization);
@@ -112,6 +121,7 @@ export async function resolveActor(
     };
     // Cache only successful resolutions (best-effort; never cache a denial).
     await cache.set(token, info);
+    resolved.set(request, info);
     return allowed(request, info, requestId);
   } catch {
     return {
