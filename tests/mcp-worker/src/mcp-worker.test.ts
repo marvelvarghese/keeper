@@ -1,6 +1,7 @@
 import type { PublicEnhanceRun, PublicMeeting, PublicMeetingTemplate, TranscriptSegment } from "@saas/contracts/meetings";
 import type { PublicAgentConnection, PublicPage } from "@saas/contracts/pages";
-import { MAX_MCP_BODY_BYTES, route } from "@mcp-worker/index.js";
+import { route } from "@mcp-worker/index.js";
+import { MAX_MCP_BODY_BYTES } from "@mcp-worker/limits.js";
 import type { Env } from "@mcp-worker/env.js";
 import { ALL_TOOL_NAMES, READ_TOOL_NAMES } from "@mcp-worker/tools.js";
 

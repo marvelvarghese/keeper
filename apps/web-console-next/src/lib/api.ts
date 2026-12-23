@@ -22,9 +22,18 @@ export interface ApiTarget {
   url: string;
 }
 
+declare const process: { env: Record<string, string | undefined> } | undefined;
+
+const LOCAL_API_URL: string | undefined =
+  typeof process !== "undefined" ? process.env.NEXT_PUBLIC_LOCAL_API_URL || undefined : undefined;
+
 /** Every API target this console can talk to, under the config in force. */
 export function allTargets(config: AppConfig = appConfig()): ApiTarget[] {
-  return DEPLOY_ENVIRONMENTS.map((name) => ({ name, url: apiEdgeWorkersDevUrl(name, config) }));
+  const deployed = DEPLOY_ENVIRONMENTS.map((name) => ({ name, url: apiEdgeWorkersDevUrl(name, config) }));
+  if (LOCAL_API_URL && !config.deployEnv) {
+    return [{ name: "local", url: LOCAL_API_URL }, ...deployed];
+  }
+  return deployed;
 }
 
 /** The single environment this deploy serves, when it is locked to one. */

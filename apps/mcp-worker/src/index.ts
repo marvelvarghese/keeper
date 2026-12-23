@@ -11,6 +11,7 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import type { PublicAgentConnection } from "@saas/contracts/pages";
 import type { Env } from "./env.js";
+import { MAX_MCP_BODY_BYTES } from "./limits.js";
 import {
   handleAgentConnectRoute,
   handleOAuthAuthorize,
@@ -22,8 +23,6 @@ import {
   resolveAgentToken,
 } from "./pages-client.js";
 import { handleMcpPost } from "./server.js";
-
-export const MAX_MCP_BODY_BYTES = 524_288; // 512 KiB
 
 function jsonResponse(
   body: unknown,
