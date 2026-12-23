@@ -321,7 +321,7 @@ function Found({ orgId, typed, online }: { orgId: string; typed: string; online:
                 <Link href={resultHref(pagePath(workspace.slug, page.id), blockId)} className={TITLE}>
                   {pageTitle(page)}
                 </Link>
-                {snippet ? <SnippetText snippet={snippet} /> : null}
+                {snippet ? <SnippetText snippet={snippet} lines={2} /> : null}
                 <p className="truncate text-[13px] text-muted-foreground">
                   <time dateTime={at.toISOString()}>{at.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</time>
                   {" · "}

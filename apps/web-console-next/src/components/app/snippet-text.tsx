@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { cn } from "@/lib/cn";
 import { snippetRuns } from "@/lib/search-snippet";
 
 /** KS-3: a result's snippet, its matched words highlighted; plain text, never HTML. */
-export function SnippetText({ snippet }: { snippet: string }) {
+export function SnippetText({ snippet, lines = 1 }: { snippet: string; lines?: 1 | 2 }) {
   return (
-    <span className="block truncate text-xs text-muted-foreground">
+    <span className={cn("text-xs text-muted-foreground", lines === 1 ? "block truncate" : "line-clamp-2")}>
       {snippetRuns(snippet).map((run, i) =>
         run.match ? (
           <mark key={i} className="rounded-[2px] bg-[var(--ink-mark)] px-px text-foreground">
