@@ -3,6 +3,7 @@
  * People, Companies and Tasks. Dependency-free.
  */
 
+import type { MeetingCalendarEvent } from "@saas/contracts/calendar";
 import { KNOWLEDGE_COLUMNS, KNOWLEDGE_ROLES, type KnowledgeResponse, type MeetingPeopleResponse, type KnowledgeRole, type PublicKnowledgeRole } from "@saas/contracts/knowledge";
 
 export const ROLE_LABELS: Record<KnowledgeRole, string> = { people: "People", companies: "Companies", tasks: "Tasks" };
@@ -58,4 +59,15 @@ export function addTasksLabel(count: number, title: string): string {
 /** How many of a meeting's items are tasks already; null for none. */
 export function thereLine(count: number): string | null {
   return count === 0 ? null : count === 1 ? "1 is there already" : `${count} are there already`;
+}
+
+/** KE-6: what of an invite, when it changes, asks for the brief again. */
+export function inviteSignature(event: Pick<MeetingCalendarEvent, "title" | "startsAt" | "attendees">): string {
+  return [event.title, event.startsAt, ...event.attendees.map((a) => a.email ?? a.name ?? "").sort()].join("|");
+}
+
+/** Whether there is anyone else to be reminded of. */
+export function hasOthers(event: Pick<MeetingCalendarEvent, "attendees" | "ownAddress">, selfEmail: string | null | undefined): boolean {
+  const own = [selfEmail, event.ownAddress].filter(Boolean).map((e) => e!.toLowerCase());
+  return event.attendees.some((a) => a.email && !own.includes(a.email.toLowerCase()));
 }
