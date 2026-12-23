@@ -107,13 +107,39 @@ key; the audit log has "its maker left the workspace" for each. The SCIM tokens
 they made (Settings → Security) go on working, and with one they could let
 themselves back in: make a new one, give it to the provider, and revoke theirs.
 
-Keys of somebody who left before this was so (December 2026) still work, until
-their provider turns them off over SCIM once more. Settings → API keys points
-out those they made themselves, not those made with one of their keys: revoke
-both by hand.
+Keys of somebody who left before this was so (December 2026) are not revoked,
+and have no access: a key does no more than its maker's role allows. Settings →
+API keys lists them as "No access". If the person comes back they work again,
+within the role they come back with, so revoke them by hand.
+
+## The daily deletion of sign-in history
+
+Every run writes one line, `identity.sign_in_history`, with how many rows went
+from each table (`deleted`) and the tables that failed (`failed`). It never
+names a row. A run in which a table failed also shows as failed in the past
+events of the Worker's cron trigger in Cloudflare.
+
+- **No line for a day**: the run did not start, or it threw. Check the Worker's
+  cron triggers and their past events in Cloudflare.
+- **`failed` names a table**: what is left goes the next day. If it fails again,
+  check that D1 is well. Without migration `760_identity_sign_in_history` the
+  deletion still works, but reads the whole table.
+- **20,000 from a table, day after day**: more is due than a run may take. The
+  limits are in `src/sign-in-history.ts`.
+- **Too much was deleted**: remove the cron first, then restore from D1 Time
+  Travel, which goes back 30 days. It restores the whole database, so ask the
+  owner before.
+
+Before 2027-12-09 nothing in Keeper is 12 months old, so any count but 0
+on prod is a bug. On stage the exception is rows back-dated for a check; write
+their times as `2025-01-01T00:00:00.000Z`, the format they are compared in.
 
 ## Common failures
 
+- **An API key does less than it did, or nothing**: the role of whoever made it
+  went down, or they left the workspace. A key never holds more than its maker
+  does now (membership-worker's overview says how). Settings → API keys shows
+  what each may do. Somebody with the role makes a new key for the script.
 - **Missing `WIRING_*` secret at deploy**: the infrastructure terraform
   upstream has not applied — check that lane first; within one
   convergence run the DAG guarantees order.

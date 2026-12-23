@@ -120,6 +120,20 @@ five) and tells api-edge whose one is. `src/scim/users.ts` is
 - The edge keeps a session's answer for up to 30 seconds, so a session can work
   that much longer.
 
+## Sign-in history is kept 12 months (keeper-release KR-11)
+
+A cron, `43 3 * * *` in stage and prod, runs `src/sign-in-history.ts`. It
+deletes what is older than 365 days (`SIGN_IN_HISTORY_DAYS`):
+
+- **every row of `identity_security_events`**, by `occurred_at`. So
+  `GET /v1/auth/security-events` goes back 12 months at most;
+- **rows of `identity_sessions` and `identity_login_challenges` that have also
+  expired**, by `created_at`. A session that still works is never deleted.
+
+Each run takes at most 20 batches of 1,000 rows a table, oldest first; the next
+day's run takes the rest. A table that fails does not stop the others. People,
+API keys and the workspace's audit log (`events_*`) are not touched.
+
 ## Boundaries
 
 This Worker owns its bounded context: its data, its invariants, its

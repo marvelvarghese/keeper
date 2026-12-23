@@ -652,6 +652,15 @@ export const manifest: MigrationManifest = {
         "The points written for a member before a meeting (kg_meeting_briefs) (keeper-knowledge KE-6)",
     },
     {
+      id: "760_identity_sign_in_history",
+      context: "identity",
+      path: "760_identity_sign_in_history/up.sql",
+      checksum:
+        "d2c8be79d1d0c82968c961d32ac940c10df9145d5fce0761a80e36bbee4a702d",
+      description:
+        "Indexes that find the oldest security events, sessions and sign-in codes, for their deletion after 12 months (keeper-release KR-11)",
+    },
+    {
       id: "770_identity_key_makers",
       context: "identity",
       path: "770_identity_key_makers/up.sql",

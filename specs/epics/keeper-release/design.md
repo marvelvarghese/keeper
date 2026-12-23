@@ -270,3 +270,49 @@ Confluence, Evernote, AFFiNE or AppFlowy; PDF and Word export; workspace-wide
 export as a scheduled backup; a template gallery; a non-Orun self-host path
 (plain `wrangler` deploys) unless the owner asks for it (KR-C); a
 "Keeper Cloud" hosted signup page.
+
+## 12. Sign-in history is kept 12 months (KR-11)
+
+**Why.** `identity_security_events` gets a row each time somebody asks for a
+sign-in code, signs in, fails to, ends a session, makes or removes an API key,
+or changes their profile. A row can hold the IP address and the browser. It is
+the only table that does: `events_event_log` has an `actor_ip` column and
+nothing sets it. Nothing deletes these rows today, so a privacy page would have
+to say they are kept without end.
+
+**What is deleted**, once older than 365 days:
+
+| Table | Row | Condition |
+|---|---|---|
+| `identity_security_events` | every event, whatever its type | `occurred_at` before the cutoff |
+| `identity_sessions` | a session that is over (no IP, but when somebody signed in and was last seen) | `created_at` before the cutoff **and** `expires_at` in the past |
+| `identity_login_challenges` | a sign-in code that is over | `created_at` before the cutoff **and** `expires_at` in the past |
+
+A session that still works is never deleted, however old, so nobody is signed
+out. No table has a foreign key to any of the three.
+
+**What is not touched:** pages, meetings, files, people, accounts, API keys
+themselves, and the workspace's audit log (`events_event_log`,
+`events_audit_entries`), which its owners rely on.
+
+**How.** identity-worker gets its first cron, once a day on stage and prod
+(`43 3 * * *`), and a `scheduled` handler. Each run deletes in batches of 1,000
+by id, oldest first, at most 20 batches a table; what is left goes the next
+day. A failed table is logged and does not stop the others. The log line has
+counts only: no ids and no addresses. The period is one constant
+(`SIGN_IN_HISTORY_DAYS = 365`), not a setting.
+
+**Schema.** One additive migration: an index on
+`identity_security_events (occurred_at)`, and on `created_at` of the other two.
+The indexes there now start with the user or the event type, so without these
+every run would read the whole table. It takes the next free number when the
+task lands.
+
+**What a person sees.** Nothing in the app. `GET /v1/auth/security-events` and
+the CLI's `security events` go back 12 months at most; their docs say so.
+
+**Backups.** D1's Time Travel can still restore a deleted row for up to 30 days
+on Workers Paid. The privacy page says so.
+
+**Not in this task:** deleting an account or a workspace, which the owner put
+off; until then it is done by hand on request.
