@@ -60,7 +60,7 @@ export interface ListMeetingsQuery {
   from?: string;
   /** …to this one, at most 31 days later. */
   to?: string;
-  /** KG-32: only meetings the caller made or recorded. */
+  /** KG-32: only meetings the caller made or recorded; for an agent, its member. Goes with every option but `pageId` and `calendarEvent`. */
   mine?: boolean;
   /** `nextCursor` from the previous page. */
   cursor?: string;

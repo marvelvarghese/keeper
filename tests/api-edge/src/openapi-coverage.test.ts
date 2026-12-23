@@ -10,7 +10,6 @@ import worker from "@api-edge/index";
 import { isAuthRoute } from "@api-edge/auth-facade";
 import type { Env } from "@api-edge/env";
 import { isOrgRoute } from "@api-edge/org-facade";
-import { isMeetingsRoute } from "@api-edge/meetings-facade";
 import { ROUTES } from "@api-edge/pages-facade";
 import { isWebhooksRoute } from "@api-edge/webhooks-facade";
 import { __resetRateLimitMemoryForTest } from "@api-edge/rate-limit";
@@ -115,7 +114,7 @@ describe("the OpenAPI document and the edge", () => {
     const missing = documented.filter(({ sample, method }) => {
       const page = ROUTES.find((r) => r.pattern.test(sample));
       if (page) return !page.methods.has(method);
-      return !(isOrgRoute(sample) || isMeetingsRoute(sample) || isWebhooksRoute(sample) || isAuthRoute(sample));
+      return !(isOrgRoute(sample) || isWebhooksRoute(sample) || isAuthRoute(sample));
     });
     expect(missing.map((m) => `${m.method} ${m.path}`)).toEqual([]);
   });

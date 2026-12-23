@@ -23,5 +23,5 @@ spec:
     - "search on the screen finds a meeting by its title and its notes"
     - "loading, empty, failed and offline states are drawn; a failure is never shown as no meetings"
     - "it works at 375 px and with a keyboard, and passes the axe checks"
-    - "the API reference documents mine"
+    - "meetings-worker's docs and the SDK document mine and filedUnder; GET /meetings stays out of the public API reference"
   gates: []

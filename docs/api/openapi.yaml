@@ -29,7 +29,6 @@ tags:
   - name: Comments
   - name: Files
   - name: Search
-  - name: Meetings
   - name: Members
   - name: Webhooks
 paths:
@@ -965,40 +964,6 @@ paths:
                       nextCursor: { type: [string, "null"] }
         "422": { $ref: "#/components/responses/Invalid" }
 
-  /v1/organizations/{org}/meetings:
-    parameters: [{ $ref: "#/components/parameters/org" }]
-    get:
-      tags: [Meetings]
-      operationId: listMeetings
-      summary: List meetings
-      description: >-
-        Newest first, by when they were made. A meeting is a page plus a
-        recording: only meetings whose page the caller can open are listed,
-        and nothing says that others exist.
-      parameters:
-        - { name: mine, in: query, schema: { type: string, enum: ["1"] }, description: "Only meetings the caller made or recorded. A key's own are the ones made with it." }
-        - { name: from, in: query, schema: { type: string, format: date-time }, description: "With `to`: only meetings that happened from this instant, by when recording started, or when the meeting was made if it was not recorded." }
-        - { name: to, in: query, schema: { type: string, format: date-time }, description: "With `from`: to this instant, at most 31 days later." }
-        - { name: pageId, in: query, schema: { type: string }, description: "The meeting this page holds, as none or one. The other parameters are then ignored." }
-        - { $ref: "#/components/parameters/limit" }
-        - { $ref: "#/components/parameters/cursor" }
-      responses:
-        "200":
-          description: The meetings. `nextCursor` is in `data`.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
-                    properties:
-                      meetings: { type: array, items: { $ref: "#/components/schemas/Meeting" } }
-                      nextCursor: { type: [string, "null"] }
-        "401": { $ref: "#/components/responses/Unauthenticated" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "422": { $ref: "#/components/responses/Invalid" }
-
   /v1/organizations/{org}/members:
     parameters: [{ $ref: "#/components/parameters/org" }]
     get:
@@ -1223,24 +1188,6 @@ components:
         updatedAt: { type: string, format: date-time }
         trashedAt: { type: [string, "null"], format: date-time }
         hasChildren: { type: boolean }
-    Meeting:
-      type: object
-      properties:
-        id: { type: string }
-        pageId: { type: string, description: The page that holds its notes. }
-        title: { type: string, description: "The page's title." }
-        state: { type: string, enum: [idle, recording, transcribing, ready, failed] }
-        startedAt: { type: [string, "null"], format: date-time }
-        endedAt: { type: [string, "null"], format: date-time }
-        createdBy: { type: string }
-        recordedBy: { type: [string, "null"], description: Null until it is recorded. }
-        notesAt: { type: [string, "null"], format: date-time, description: When its notes were last written from the recording. }
-        filedUnder:
-          type: [object, "null"]
-          description: The page it is filed under. Null when there is none, or when the caller cannot open that page. Absent when asked by `pageId`.
-          properties: { pageId: { type: string }, title: { type: string } }
-        createdAt: { type: string, format: date-time }
-        updatedAt: { type: string, format: date-time }
     PropertyType:
       type: string
       enum: [text, number, select, multi_select, status, date, person, checkbox, url, email, phone, files, created_time, created_by, last_edited_time, relation, rollup, formula]
