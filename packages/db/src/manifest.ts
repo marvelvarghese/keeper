@@ -652,6 +652,15 @@ export const manifest: MigrationManifest = {
         "Who a call showed as speaking, held until its transcript is finished (kg_spoken_names) (keeper-transcripts KV-9)",
     },
     {
+      id: "730_pages_row_shares",
+      context: "pages",
+      path: "730_pages_row_shares/up.sql",
+      checksum:
+        "f922e49a3d09dc9fa3629afdea1daa635f73edbb423a71a1b923649dab3fe961",
+      description:
+        "Rows shared with a teamspace (kp_row_shares) and rows merged into another (kp_row_merges) (keeper-knowledge KE-7)",
+    },
+    {
       id: "740_meetings_briefs",
       context: "meetings",
       path: "740_meetings_briefs/up.sql",

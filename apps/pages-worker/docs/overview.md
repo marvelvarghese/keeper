@@ -103,6 +103,16 @@ task this meeting made is that task. A task that is there is never changed, and
 one a person deleted is not added again. A teamspace's Tasks is set with
 `…/knowledge?teamspace=prj_…`.
 
+**Sharing and merging (KE-7).** `…/pages/{row}/share` copies the fields named
+of a member's own person or company to a teamspace's row, through the row
+routes' own handlers. `kp_row_shares` (migration 730) links the two and is read
+for the private row only. A meeting whose page everyone in the teamspace can
+open moves on the last-met day of rows that are there; it adds nobody.
+`…/pages/{row}/merge/{other}` brings the other's notes, values, relations,
+links and files to the row and puts the other in the trash. `kp_row_merges`
+remembers it, so a mention of the other, or a meeting with its address, finds
+the row that stayed.
+
 Agents and API keys get a 404 from `…/knowledge`. The ids of the pages and columns are written
 before the pages are made, so a set-up that stopped goes on when asked again.
 

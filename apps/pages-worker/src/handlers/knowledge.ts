@@ -80,8 +80,8 @@ interface Around {
   teamspaceId: Uuid | null;
 }
 
-/** What a teamspace can have of its own today. */
-const TEAMSPACE_ROLES: readonly KnowledgeRole[] = ["tasks"];
+/** What a teamspace gets when the request does not say: its People and Companies come with the first one shared (KE-7). */
+const TEAMSPACE_DEFAULT: readonly KnowledgeRole[] = ["tasks"];
 
 /** A member of the workspace, in person; anyone else finds nothing. */
 async function asMember(ctx: RouteContext, run: (around: Around) => Promise<Response>): Promise<Response> {
@@ -265,7 +265,9 @@ async function setUp(around: Around, wanted: readonly KnowledgeRole[]): Promise<
   const before = await read(around);
   const at = new Date();
   for (const role of wanted) if (before.roles[role]?.live && !before.roles[role].row.on) await table.setOn(orgId, owner, role, true, at);
-  const making = wanted.filter((role) => !before.roles[role]?.live);
+  // A teamspace's that this member may not open is still everyone else's: it is not replaced.
+  const closed = (now: RoleNow | undefined) => teamspaceId !== null && Boolean(now?.page && !now.live && !now.page.trashedAt);
+  const making = wanted.filter((role) => !before.roles[role]?.live && !closed(before.roles[role]));
   if (making.length === 0) return;
 
   // A page that was never made keeps the id it was given; one that is in the
@@ -353,16 +355,20 @@ async function makeDatabase(around: Around, knowledge: Knowledge, now: RoleNow, 
 export async function handleSetUpKnowledge(ctx: RouteContext): Promise<Response> {
   const body = await readSmallJsonObject(ctx.request, ctx.requestId);
   if (body instanceof Response) return body;
-  const allowed = new URL(ctx.request.url).searchParams.has("teamspace") ? TEAMSPACE_ROLES : KNOWLEDGE_ROLES;
-  const roles = body.roles ?? allowed;
-  if (!Array.isArray(roles) || roles.length === 0 || !roles.every((r) => allowed.includes(r as KnowledgeRole))) {
-    return validationError(ctx.requestId, { roles: [`Must be some of ${allowed.join(", ")}`] });
+  const roles = body.roles ?? (new URL(ctx.request.url).searchParams.has("teamspace") ? TEAMSPACE_DEFAULT : KNOWLEDGE_ROLES);
+  if (!Array.isArray(roles) || roles.length === 0 || !roles.every((r) => KNOWLEDGE_ROLES.includes(r as KnowledgeRole))) {
+    return validationError(ctx.requestId, { roles: [`Must be some of ${KNOWLEDGE_ROLES.join(", ")}`] });
   }
   return asMember(ctx, async (around) => {
     if (!around.canSetUp) return errorResponse("forbidden", "Your role here cannot create pages", 403, ctx.requestId);
     await setUp(around, KNOWLEDGE_ROLES.filter((r) => roles.includes(r)));
     return answer(around);
   });
+}
+
+/** Makes the People and Companies of a teamspace the caller can edit in, for the first person shared there (KE-7). */
+export function setUpTeamspacePeople(ctx: RouteContext, bindings: PageRouteEnv, repo: PagesRepository, executor: SqlExecutor, teamspaceId: Uuid): Promise<void> {
+  return setUp({ ctx, bindings, repo, executor, canSetUp: true, owner: teamspacePublicId(teamspaceId), teamspaceId }, ["people", "companies"]);
 }
 
 // ── PUT and DELETE /knowledge/{role} ─────────────────────────
@@ -394,7 +400,7 @@ export async function handleUseDatabase(ctx: RouteContext, role: KnowledgeRole):
 
   return asMember(ctx, async (around) => {
     const { bindings, repo, executor, owner, teamspaceId } = around;
-    if (teamspaceId && (!around.canSetUp || !TEAMSPACE_ROLES.includes(role))) return denied(requestId);
+    if (teamspaceId && !around.canSetUp) return denied(requestId);
     if (!atLeast(await accessTo(bindings, actor, orgId, databaseId, requestId), "edit")) return denied(requestId);
     const page = await repo.getPage(orgId, databaseId);
     if (!page.ok && page.error.kind !== "not_found") return unavailable(requestId);

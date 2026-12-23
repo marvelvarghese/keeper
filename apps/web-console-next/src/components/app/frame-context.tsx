@@ -3,6 +3,7 @@
 import * as React from "react";
 import type { AuthUser } from "@saas/contracts/auth";
 import type { PublicOrganization } from "@saas/contracts/membership";
+import type { ChatScope } from "@saas/contracts/chat";
 import type { SettingsSection } from "@/lib/settings-link";
 
 /**
@@ -17,6 +18,8 @@ export interface Frame {
   openSearch: () => void;
   /** New note (KP-10): the composer, over any screen. */
   openCapture: () => void;
+  /** KH-3: the chat panel, and a question to ask in a new conversation at once. */
+  openChat: (ask?: ChatAsk) => void;
   openSettings: (section?: SettingsSection, opts?: { focusInvite?: boolean }) => void;
   /**
    * The top bar's two slots, for a screen to portal into: `title` (the
@@ -33,6 +36,11 @@ export interface Frame {
   guest: { pages: ReadonlyArray<{ id: string; title: string; icon: string | null; role: string }> } | null;
   /** KS-8: workspaces where the person is a guest only, for the switcher's "Guest" group. */
   guestWorkspaces: ReadonlyArray<{ orgId: string; name: string; slug: string; pages: ReadonlyArray<{ id: string }> }>;
+}
+
+export interface ChatAsk {
+  question: string;
+  scope: ChatScope;
 }
 
 const Ctx = React.createContext<Frame | null>(null);

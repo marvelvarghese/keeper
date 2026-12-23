@@ -16,6 +16,7 @@ import { pagePublicId, parsePagePublicId } from "../ids.js";
 import { readUsers } from "../inbox-email.js";
 import { companyName, domainOf, outsiders, type Person } from "./attendees.js";
 import { FillLater, colleagues, domainForms } from "./fill.js";
+import { keyedRowId } from "./removed.js";
 import { readKnowledge, type RoleNow } from "./roles.js";
 
 /** A brief of more people than this is a list nobody reads. */
@@ -31,7 +32,9 @@ async function rowBy(executor: SqlExecutor, orgId: string, now: RoleNow | undefi
   const key = now?.live ? now.columns.get(column) : undefined;
   if (!now || !key) return null;
   const found = await fills.rowsByText(executor, orgId, now.row.pageId, key.id, keys);
-  return found[0] && !found[0].trashed ? (found[0].id as Uuid) : null;
+  if (found[0] && !found[0].trashed) return found[0].id as Uuid;
+  const merged = await fills.mergedInto(executor, orgId, now.row.pageId, await keyedRowId(now.row.pageId, keys[0]!));
+  return merged && !merged.trashed ? (merged.id as Uuid) : null;
 }
 
 export async function briefSources(ctx: RouteContext, bindings: PageRouteEnv, repo: PagesRepository, executor: SqlExecutor, request: BriefSourcesRequest): Promise<BriefSourcesResponse> {

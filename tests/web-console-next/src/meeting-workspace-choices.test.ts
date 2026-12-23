@@ -1,6 +1,6 @@
 import type { OutboxEntry, OutboxOp } from "@web-console-next/lib/outbox";
 import { dependentsOf } from "@web-console-next/lib/outbox";
-import { askFailure } from "@web-console-next/lib/meetings/ask";
+import { sendFailure } from "@web-console-next/lib/chat/chat";
 import { enhanceOutcome } from "@web-console-next/lib/meetings/meeting-flow";
 import { meetingRefusalMessage } from "@web-console-next/lib/meetings/offline-meeting";
 import { AI_NOTES_OFF, SHARING_OPTIONS, TRANSCRIPT_PRIVATE } from "@web-console-next/lib/meetings/workspace-choices";
@@ -16,7 +16,7 @@ it("Enhance says which choice stopped it, and offers no retry", () => {
 });
 
 it("a question says so too", () => {
-  expect(askFailure(off("aiChat"))).toBe("Your workspace has turned AI questions off.");
+  expect(sendFailure(off("aiChat"))).toBe("Your workspace has turned AI questions off.");
 });
 
 it("an Enhance queued offline is dropped alone: the meeting's recording still goes up", () => {
