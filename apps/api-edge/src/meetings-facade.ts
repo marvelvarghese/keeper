@@ -52,6 +52,8 @@ const ORG_MEETING_IMPORTS_RE = new RegExp(`^${ORG}\\/meeting-imports$`);
 const ORG_MEETING_PEOPLE_RE = new RegExp(`^${ORG}\\/meeting-people$`);
 // KE-6: what the member's notes say before a meeting.
 const ORG_MEETING_BRIEFS_RE = new RegExp(`^${ORG}\\/meeting-briefs$`);
+// KE-8: a first version of the member's About me page.
+const ORG_ABOUT_ME_DRAFT_RE = new RegExp(`^${ORG}\\/about-me-draft$`);
 // KX-2: the member's drafts of follow-ups.
 const ORG_FOLLOW_UPS_RE = new RegExp(`^${ORG}\\/follow-ups$`);
 const ORG_FOLLOW_UP_ID_RE = new RegExp(`^${ORG}\\/follow-ups\\/[^/]+$`);
@@ -80,6 +82,9 @@ const ORG_MEETING_LIVE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/live$`);
 const ORG_CHATS_RE = new RegExp(`^${ORG}\\/chats$`);
 const ORG_CHAT_ID_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+$`);
 const ORG_CHAT_MESSAGES_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+\\/messages$`);
+// KH-5: the prompts members save.
+const ORG_CHAT_PROMPTS_RE = new RegExp(`^${ORG}\\/chat-prompts$`);
+const ORG_CHAT_PROMPT_ID_RE = new RegExp(`^${ORG}\\/chat-prompts\\/[^/]+$`);
 // KH-4: the member applies what an answer proposed, or undoes it.
 const ORG_CHAT_PROPOSAL_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+\\/messages\\/[^/]+\\/proposals\\/[^/]+\\/(?:apply|undo)$`);
 const ORG_CHAT_STOP_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+\\/stop$`);
@@ -113,6 +118,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_TODOS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_PEOPLE_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_BRIEFS_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_ABOUT_ME_DRAFT_RE, methods: new Set(["POST"]) },
   { pattern: ORG_FOLLOW_UPS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_FOLLOW_UP_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_DAY_RE, methods: new Set(["POST"]) },
@@ -123,6 +129,8 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_CHATS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_CHAT_ID_RE, methods: new Set(["GET", "PATCH", "DELETE"]) },
   { pattern: ORG_CHAT_MESSAGES_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_CHAT_PROMPTS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_CHAT_PROMPT_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_CHAT_PROPOSAL_RE, methods: new Set(["POST"]) },
   { pattern: ORG_CHAT_STOP_RE, methods: new Set(["POST"]) },
   { pattern: ORG_CHAT_LIVE_RE, methods: new Set(["GET"]) },
@@ -177,7 +185,7 @@ export function meetingsRouteFamily(pathname: string, method: string): RouteFami
   if (isChatLive(pathname, method)) return "chat_live";
   if (isChatQuestion(pathname, method)) return "chat_ask";
   if (isMeetingAudioUpload(pathname, method)) return "meetings_audio";
-  if (isMeetingEnhance(pathname, method) || isMeetingQuestion(pathname, method) || isFollowUpWrite(pathname, method)) return "meetings_enhance";
+  if (isMeetingEnhance(pathname, method) || isMeetingQuestion(pathname, method) || isFollowUpWrite(pathname, method) || ORG_ABOUT_ME_DRAFT_RE.test(pathname)) return "meetings_enhance";
   return "meetings";
 }
 
@@ -256,7 +264,7 @@ export async function handleMeetingsRoute(
     // stored, nor replayed to whoever sends the same key. A question to the
     // chat is the member's own words: kept in their conversation only. And a
     // participants' link (KW-2) is told once, and kept nowhere. A draft (KX-2)
-    // is its member's, and this store knows a key by its workspace only: so
-    // for a share's answer (KX-4), which has the maker's invite.
+    // is its member's, and a share's answer (KX-4) has the maker's invite:
+    // neither is kept.
   }, isMeetingQuestion(pathname, request.method) || ORG_MEETING_BRIEFS_RE.test(pathname) || isChatQuestion(pathname, request.method) || ORG_MEETING_PARTICIPANT_LINK_RE.test(pathname) || ORG_MEETING_SHARE_RE.test(pathname) || ORG_FOLLOW_UPS_RE.test(pathname) || ORG_FOLLOW_UP_ID_RE.test(pathname) ? { idempotency: "off" } : {});
 }

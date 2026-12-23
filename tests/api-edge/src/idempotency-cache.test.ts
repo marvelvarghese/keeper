@@ -43,10 +43,11 @@ function countingKv() {
 }
 
 const KEY = "550e8400-e29b-41d4-a716-446655440000";
+const identity = { fetch: async () => Response.json({ data: { actor: { actorType: "user", actorId: "usr_1" } } }) } as unknown as Fetcher;
 function postReq(): Request {
   return new Request("https://api.example.com/v1/organizations/org_idem/projects", {
     method: "POST",
-    headers: { "content-type": "application/json", "idempotency-key": KEY },
+    headers: { "content-type": "application/json", authorization: "Bearer sps_ses_abc.secret", "idempotency-key": KEY },
     body: "{}",
   });
 }
@@ -65,7 +66,7 @@ describe("idempotency Cache API L1 (tiered in front of KV)", () => {
     const { caches } = makeFakeCaches();
     (globalThis as unknown as { caches: unknown }).caches = caches;
     const kv = countingKv();
-    const env = { IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" } as Env;
+    const env = { IDEMPOTENCY_KV: kv.binding, IDENTITY_WORKER: identity, ENVIRONMENT: "test" } as Env;
 
     let downstreamCalls = 0;
     const downstream = () => {
@@ -96,7 +97,7 @@ describe("idempotency Cache API L1 (tiered in front of KV)", () => {
   it("falls back to KV (global) when there is no L1 — cross-colo correctness", async () => {
     (globalThis as unknown as { caches?: unknown }).caches = undefined; // no Cache API
     const kv = countingKv();
-    const env = { IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" } as Env;
+    const env = { IDEMPOTENCY_KV: kv.binding, IDENTITY_WORKER: identity, ENVIRONMENT: "test" } as Env;
 
     let calls = 0;
     const downstream = () => {

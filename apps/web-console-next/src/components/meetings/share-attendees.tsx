@@ -13,7 +13,7 @@ import { useFrame } from "@/components/app/frame-context";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
-import { attendeeRows, guestTranscriptLine, isGuestRow, sharedToast, shareLabel, type AttendeeRow } from "@/lib/meetings/attendees";
+import { attendeeRows, guestTranscriptLine, guestTranscriptPaused, isGuestRow, sharedToast, shareLabel, type AttendeeRow } from "@/lib/meetings/attendees";
 import { runShare } from "@/lib/meetings/share-run";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
@@ -51,12 +51,13 @@ export function ShareWithAttendees({ page, meeting, members, access }: { page: P
 }
 
 /** Whether people from outside may read the transcript; for everyone who may share the page, not only who has the invite. */
-export function GuestTranscript({ page, meeting }: { page: PublicPage; meeting: PublicMeeting | null }) {
+export function GuestTranscript({ page, meeting, access }: { page: PublicPage; meeting: PublicMeeting | null; access: GetPageAccessResponse | undefined }) {
   const { workspace } = useFrame();
   const { client } = useSession();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [busy, setBusy] = React.useState(false);
+  const kept = useMeetingPrefs(workspace.id).data?.workspace?.transcriptSharing === "recorder";
   if (!meeting?.transcriptForGuests || meeting.transcriptDeletedAt) return null;
   const close = async () => {
     setBusy(true);
@@ -71,7 +72,7 @@ export function GuestTranscript({ page, meeting }: { page: PublicPage; meeting: 
   };
   return (
     <div className="mx-3 mt-2 flex items-center gap-2 rounded-sm bg-hover px-2 py-1.5 text-xs">
-      <span className="min-w-0 flex-1">{guestTranscriptLine(workspace.name)}</span>
+      <span className="min-w-0 flex-1">{kept || access?.allowed?.guests === false ? guestTranscriptPaused() : guestTranscriptLine(workspace.name)}</span>
       <Button size="sm" variant="secondary" loading={busy} onClick={() => void close()}>
         Stop
       </Button>
@@ -108,12 +109,14 @@ function Attendees({ page, meeting, rows, guestsOff, busy, onBusy, onClose }: { 
     setProblem(null);
     const { given, failure } = await runShare(
       {
+        asShown: async () => ((await client.meetings.getByPage(orgId, page.id))?.transcriptForGuests ?? false) === was,
         // Never less than they have, whoever gave it since this was opened.
         grant: (row) => client.pages.grant(orgId, page.id, row.principal, "view", { onlyRaise: true }),
         finish: (people, open) => client.meetings.share(orgId, meeting.id, { people: people.map((r) => r.principal), ...(open === undefined ? {} : { transcript: open }) }),
       },
       chosen,
-      changes ? transcript : undefined,
+      // Unticked is said even where it looked shut: it is what they want, whatever a colleague did since.
+      wanted === false ? false : changes ? true : undefined,
     );
     await Promise.all([...keysAfterSharingChange(orgId), qk.meetingByPage(orgId, page.id)].map((queryKey) => qc.invalidateQueries({ queryKey })));
     onBusy(false);
@@ -123,9 +126,12 @@ function Attendees({ page, meeting, rows, guestsOff, busy, onBusy, onClose }: { 
       return;
     }
     setTicked((before) => new Set([...before].filter((e) => !given.some((r) => r.email === e))));
-    const e = failure.error as { status?: number; code?: string };
+    const e = (failure.error ?? {}) as { status?: number; code?: string };
     if (failure.step === "transcript") setProblem(e.code === TURNED_OFF_CODE ? "This workspace doesn't let guests read transcripts." : "Couldn't save the choice about the transcript. Try again.");
-    else setProblem(e.code === "rate_limited" ? "That's all for this minute. Share with the rest in a moment." : `${failure.row.name ?? failure.row.email}: ${shareErrorMessage(e.status ?? 0, e.code)}`);
+    else if (failure.step === "changed") {
+      setWanted(null);
+      setProblem(failure.error ? "Couldn't check who can read the transcript, so nothing was shared. Try again." : "Someone just changed whether guests can read the transcript, so nothing was shared. Look at it, then share again.");
+    } else setProblem(e.code === "rate_limited" ? "That's all for this minute. Share with the rest in a moment." : `${failure.row.name ?? failure.row.email}: ${shareErrorMessage(e.status ?? 0, e.code)}`);
   };
 
   return (
@@ -154,7 +160,7 @@ function Attendees({ page, meeting, rows, guestsOff, busy, onBusy, onClose }: { 
           {guestsOff && !was ? null : (
             <label className="flex min-h-8 cursor-pointer items-center gap-2.5 px-1">
               <input type="checkbox" className="h-4 w-4 shrink-0 touch:h-5 touch:w-5" checked={transcript} disabled={busy} onChange={(e) => setWanted(e.target.checked)} />
-              {guestTranscriptLine(workspace.name)}
+              {guestsOff ? guestTranscriptPaused() : guestTranscriptLine(workspace.name)}
             </label>
           )}
           <p className="px-1 text-muted-foreground">Members who can open this page can read it too.</p>

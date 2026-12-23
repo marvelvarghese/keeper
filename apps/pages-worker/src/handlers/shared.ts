@@ -28,6 +28,8 @@ export interface RouteContext {
   origin?: "automation";
   /** KU-4: the id of the row to add, so an automation's retry adds it once. In process only. */
   rowId?: Uuid;
+  /** KH-4: that row's place among the database's rows, already worked out. In process only. */
+  rowPosition?: string;
   /** KE-2: statements that land with the row's own write, or stop it: they run first. In process only. */
   withRow?: readonly SqlStatement[];
 }

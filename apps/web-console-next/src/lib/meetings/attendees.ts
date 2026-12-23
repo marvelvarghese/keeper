@@ -60,3 +60,8 @@ export function sharedToast(people: number): string {
 export function guestTranscriptLine(workspaceName: string): string {
   return `Anyone outside ${workspaceName} who has this page, now or later, can read the transcript`;
 }
+
+/** The same, where it was ticked but the workspace has it off for now: turned on again, it is open again. */
+export function guestTranscriptPaused(): string {
+  return "Guests can't read the transcript while this workspace has that turned off. They can again if it's turned back on.";
+}

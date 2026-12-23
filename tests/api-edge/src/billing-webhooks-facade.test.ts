@@ -1,3 +1,4 @@
+import { __resetRateLimitMemoryForTest } from "@api-edge/rate-limit";
 import {
   isBillingWebhookRoute,
   handleBillingWebhookRoute,
@@ -74,5 +75,32 @@ describe("handleBillingWebhookRoute", () => {
     const env = { ENVIRONMENT: "test" } as unknown as Parameters<typeof handleBillingWebhookRoute>[1];
     const res = await handleBillingWebhookRoute(webhookReq(), env, "req_t", "/v1/billing/webhooks/polar");
     expect(res.status).toBe(503);
+  });
+});
+
+describe("how often the provider may call (KR-21)", () => {
+  beforeEach(() => __resetRateLimitMemoryForTest());
+
+  it("a burst goes through, and more than 600 a minute from one address waits", async () => {
+    const { fetcher, calls } = createFakeFetcher();
+    // The bucket is kept as on a deployed edge without its Durable Object: in KV.
+    const store = new Map<string, string>();
+    const kv = { get: async (key: string) => store.get(key) ?? null, put: async (key: string, value: string) => void store.set(key, value) };
+    const env = { ENVIRONMENT: "test", BILLING_WORKER: fetcher, IDEMPOTENCY_KV: kv } as unknown as Parameters<typeof handleBillingWebhookRoute>[1];
+    const send = (ip: string) => {
+      const request = webhookReq();
+      request.headers.set("CF-Connecting-IP", ip);
+      return handleBillingWebhookRoute(request, env, "req_t", "/v1/billing/webhooks/polar");
+    };
+    const clock = Date.now;
+    Date.now = () => 1_800_000_000_000;
+    try {
+      for (let i = 0; i < 600; i += 1) expect((await send("203.0.113.1")).status).toBe(200);
+      const waits = await send("203.0.113.1");
+      expect([waits.status, waits.headers.has("retry-after"), calls.length]).toEqual([429, true, 600]);
+      expect((await send("203.0.113.2")).status).toBe(200);
+    } finally {
+      Date.now = clock;
+    }
   });
 });

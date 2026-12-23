@@ -237,7 +237,7 @@ function ShareTab({ page }: { page: PublicPage }) {
           onError={setError}
         />
       ) : null}
-      {canShare && !guest ? <GuestTranscript page={page} meeting={meeting} /> : null}
+      {canShare && !guest ? <GuestTranscript page={page} meeting={meeting} access={data} /> : null}
       {data && !guest ? <ShareWithAttendees page={page} meeting={meeting} members={membersQ.data ? members : null} access={data} /> : null}
       {error ? (
         <p role="alert" className="px-3 pt-2 text-xs text-destructive-strong">

@@ -207,7 +207,7 @@ Public, session-less precedents to copy: `src/billing-webhooks-facade.ts` (strea
 - `type RouteFamily = "auth" | "org" | "project" | "config" | "webhooks" | "metering" | "billing" | "audit" | "notifications" | "integrations"`; `LIMITS: Record<RouteFamily, {identity, org}>`. Per 60 s window: every family identity 60 / org 300, except `auth` identity 10 / org 60 and `audit` identity 120 / org 600.
 - Buckets: `org` keyed on the `/v1/organizations/{id}` segment; `identity` keyed on SHA-256 of the bearer token (else `anon:<family>:<CF-Connecting-IP>`).
 - POST/PATCH/PUT/DELETE → `RATE_LIMITER_DO` (one DO per bucket key, in-memory token bucket) → fallback `IDEMPOTENCY_KV` (`rl:v1:` prefix) → fail open. GET → in-isolate map, no I/O. Denied = 429 `rate_limited` + `Retry-After`.
-- Idempotency: unsafe method + valid `Idempotency-Key` → key `idem:v1:{orgScope}:{canonical route}:{key}` in `IDEMPOTENCY_KV` (24 h TTL) with a Cache-API L1; responses < 500 are stored whole (text as utf8, anything else base64). A malformed key on an unsafe method = 400 `validation_failed`. No key = straight through. Do not send a key on large document posts (each stored response is a KV write).
+- Idempotency: unsafe method + valid `Idempotency-Key` → key `idem:v2:{sha256 of caller, method, address, key}` (KR-18) in `IDEMPOTENCY_KV` (24 h TTL) with a Cache-API L1; responses < 500 are stored whole (text as utf8, anything else base64). A malformed key on an unsafe method = 400 `validation_failed`. No key = straight through. Do not send a key on large document posts (each stored response is a KV write).
 - Tests assert on `__rateLimitConfigForTest.project.*` — add a family, do not edit an existing one.
 
 ### Files to touch for `/v1/organizations/{org}/pages…` + `PAGES_WORKER`

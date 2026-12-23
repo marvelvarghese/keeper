@@ -1,0 +1,15 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-21
+spec:
+  goal: The health check and the billing webhook have a limit per client address.
+  affects:
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - tasks/KR-21.TaskContract.yaml
+  doneWhen:
+    - a monitor that asks every few seconds, and a burst of billing events, are answered
+    - more than that from one address in a minute gets 429, and other addresses are not affected
+    - stage answers `/health`, and the deploy checks that ask it pass
+  gates: []

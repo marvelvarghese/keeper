@@ -271,7 +271,8 @@ marked as a template; a purge deletes it with the page. The routes are in
      cover, a `files` value): the R2 object and the `kp_files` row are
      copied, owned by the copy of the page that owned the file, so purging
      the template never breaks a copy. A file of a page the caller cannot
-     read is not copied and its reference stays;
+     read, or of a page outside the template that is for other people than the
+     copy (KR-22), is not copied and its reference stays;
   4. covers, then row values (relation, computed and derived types are not
      copied as values) and relation links whose two rows are both copies,
      with the link counts recomputed;
@@ -287,6 +288,16 @@ marked as a template; a purge deletes it with the page. The routes are in
   fails after the top copy exists, the top copy goes to the trash with what
   was made under it and the answer is 503. `template.used` is appended
   with the template id, the parent and the number copied.
+  A copy keeps the privacy of the page it was made from (KR-15): when the
+  template is not for the whole workspace (it or a page above it is
+  restricted and not shared with everyone, or its teamspace is closed or
+  private), the top copy starts restricted to the person copying. It does not
+  when it goes inside the same restricted page or teamspace, under pages
+  shared with nobody the template is not shared with. A page inside with a restriction of its own keeps
+  one too, for the person copying whomever it was shared with. Only a member holds a restricted page: for a guest or an API key
+  such a page inside is left out, and a copy that would have to start
+  restricted answers 403. This is asked again once the contents are read; a
+  template closed, moved or trashed meanwhile is not copied (503).
 
 The use is one request, not a job: 200 pages fit one Worker invocation
 (each copy is a page insert, a merge and a few statements).

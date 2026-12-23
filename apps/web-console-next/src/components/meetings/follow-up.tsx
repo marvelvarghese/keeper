@@ -193,6 +193,11 @@ function Editor({ page, draft, suggestions, onAgain, onClose }: { page: PublicPa
     if (people.length > to.length) put(people);
     return people;
   };
+  // Leaving the field adds a line above, and a button that moves while it is
+  // pressed is not pressed: so a press leaves the field where it is.
+  const stay = (e: React.MouseEvent) => {
+    if ((e.target as Element).closest("button, a")) e.preventDefault();
+  };
   const offered = stillToSuggest(suggestions, to);
   const notesUrl = `${window.location.origin}${pagePath(workspace.slug, page.id)}`;
 
@@ -265,9 +270,9 @@ function Editor({ page, draft, suggestions, onAgain, onClose }: { page: PublicPa
           </p>
         ) : null}
         {offered.length > 0 ? (
-          <div role="group" aria-label="Invited" className="mt-1.5 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+          <div role="group" aria-label="Invited" onMouseDown={stay} className="mt-1.5 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
             {offered.map((s) => (
-              <Button key={s.email} size="sm" variant="secondary" className="max-w-full" title={s.email} aria-label={`Add ${s.name ? `${s.name}, ` : ""}${s.email}`} onClick={() => put(addPeople(to, [s.email]))}>
+              <Button key={s.email} size="sm" variant="secondary" className="max-w-full" title={s.email} aria-label={`Add ${s.name ? `${s.name}, ` : ""}${s.email}`} onClick={() => put(addPeople(take(typed), [s.email]))}>
                 <Plus aria-hidden />
                 <span className="truncate">{s.name ?? s.email}</span>
               </Button>
@@ -309,7 +314,7 @@ function Editor({ page, draft, suggestions, onAgain, onClose }: { page: PublicPa
           </Button>
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2" onMouseDown={stay}>
         <Button variant="quiet" onClick={() => (changed ? setAsking("again") : onAgain())}>
           <RotateCcw aria-hidden />
           Write again
@@ -323,7 +328,13 @@ function Editor({ page, draft, suggestions, onAgain, onClose }: { page: PublicPa
             Copy
           </Button>
           <Button asChild>
-            <a href={mailtoLink({ to, subject, body }, notesUrl)}>
+            <a
+              href={mailtoLink({ to, subject, body }, notesUrl)}
+              onClick={(e) => {
+                // With what is still in the field.
+                e.currentTarget.href = mailtoLink({ to: take(typed), subject, body }, notesUrl);
+              }}
+            >
               <Mail aria-hidden />
               Open in mail app
             </a>

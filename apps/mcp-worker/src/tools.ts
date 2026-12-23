@@ -49,6 +49,9 @@ export const READ_TOOL_NAMES = [
   // KD-12: databases.
   "get_database",
   "query_database",
+  // KE-8: who someone is.
+  "find_person",
+  "find_company",
   // KA-4: grouped counts and sums.
   "aggregate_database",
   // KR-6: a page as Markdown or HTML.
@@ -257,6 +260,8 @@ export const TOOL_INPUT_SCHEMAS = {
   get_database: {
     databaseId: z.string().min(1).max(128).describe("The database's page id (pg_…)."),
   },
+  find_person: { name: z.string().min(1).max(200).describe("A person's name or email address, or part of one.") },
+  find_company: { name: z.string().min(1).max(200).describe("A company's name or web domain, or part of one.") },
   query_database: {
     databaseId: z.string().min(1).max(128).describe("The database's page id (pg_…)."),
     viewId: z.string().min(1).max(128).optional().describe("A view (view_…) whose saved filter and sorts to use; overrides filter and sorts."),

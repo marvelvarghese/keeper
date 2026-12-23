@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KW1 — everyone knows | Shipped | KW-1 #200, KW-2 #201 |
 | KW2 — a workspace's rules | Shipped | KW-3 #202, KW-4 #203 |
-| KW3 — less to leak | KW-5 shipped; KW-6 shipped, not tried in a real call | KW-5 #204, KW-6 #207 |
+| KW3 — less to leak | KW-5 shipped; KW-6 shipped, not tried in a real call | KW-5 #204 and #239, KW-6 #207 |
 
 All of it was tried on stage only: nobody can sign in on prod yet (keeper-release,
 KR1). There the deploys and the migrations (650, 660, 670) were checked.
@@ -50,7 +50,12 @@ KR1). There the deploys and the migrations (650, 660, 670) were checked.
   and a social security number. Live, neither the socket nor the store had any
   digit of the card number. **The phone number was only partly hidden live:**
   the audio was cut in its middle and the transcriber misheard it, so
-  "my phone number is 4143" and "0, 1, 2, 3" stayed. Not tried: a real voice, a
+  "my phone number is 4143" and "0, 1, 2, 3" stayed. After #239 (2026-12-23) the
+  same audio and five other readings of it, three of them cut inside the phone
+  number, left no digit of it or of the card in the store; "room 4143" and "12
+  people" stayed. In the slowest, "four one" was seen live until the rest came.
+  That mishearing did not happen again, so the two lines it left are covered by
+  tests only. Not tried: a real voice, a
   language other than English, the desktop app's own transcripts.
 - **KW-6** (#207, 2026-12-23): the app's side only. Recording with a tab's sound
   hands the notice over once, for that meeting and with its link; with the
@@ -166,11 +171,10 @@ KR1). There the deploys and the migrations (650, 660, 670) were checked.
   digits on where the audio is cut (`[number]`), or from three when what was said
   before tells what it is; up to four can stay, and an unbroken group of six.
   Live, the audio is cut every few seconds and the transcriber can mishear what
-  is cut, so two such pieces of one number can stay in two lines (seen on
-  stage).
-  After 8 quiet seconds such a piece is shown, and hidden again if the rest
-  comes. Between two uploaded chunks only pieces are looked for: "my mobile is"
-  in one does not tell what the next begins with.
+  is cut, so there such a piece of three digits or more goes at the end of every
+  line, and the piece the next line begins with goes too ("my phone number is
+  4143", "I'm, I'm, 0, 1, 2, 3."). It must follow words that say it is one; a
+  piece after other misheard words still stays.
 - **KW-5: "…" stays for good** where the recording is stopped by a participant or
   refused, or the live session restarts, just after a number: it was not known
   yet whether it was one to hide.

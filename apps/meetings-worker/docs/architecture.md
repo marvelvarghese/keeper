@@ -331,6 +331,11 @@ without a source it was given, or with a number its source does not have, is
 dropped; one whose page the member can no longer open is not shown. The
 sweeper deletes them 30 days after the meeting.
 
+**About me (KE-8).** Enhance and the chat ask pages-worker for the member's own
+page about themselves and put it in the prompt as data. Enhance is told never to
+repeat it, since the notes may be read by others. `POST …/about-me-draft` writes
+a first version from the member's last eight recorded meetings with notes.
+
 **The prompt.** The system prompt is two text blocks. The first is the fixed
 rules (the outline and how the notes and transcript are data), identical for
 every template, with the cache breakpoint on it, so changing template does
