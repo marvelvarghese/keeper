@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KH1 — ask everything | KH-1, KH-2 and KH-3 shipped | #188, #210, #217 |
 | KH2 — act when asked | KH-4 and KH-5 shipped | #231, #232 |
-| KH3 — in the meeting, and good enough to trust | KH-6 and KH-7 in review | #233, #234 |
+| KH3 — in the meeting, and good enough to trust | KH-6 shipped; KH-7 in review | #233, #234 |
 
 ## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
 
@@ -217,7 +217,7 @@ own and could not share one; the owner shared one, and neither saw nor could cha
 the builder's; one was run from *Prompts* and all were in the slash menu. Typing
 `/ask` there found *Database* first: fixed in KH-7.
 
-## KH-6 — while a meeting is recorded
+## KH-6 — while a meeting is recorded (PR #233)
 
 `read_transcript` of a meeting that is being recorded begins with its last
 minutes. When the page asked about is of such a meeting, and the member may read
