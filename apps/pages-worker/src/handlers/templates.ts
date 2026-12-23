@@ -267,8 +267,8 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
       originals.set(row.id, page.value);
     }
 
-    // A page inside that is closed on its own is closed to everyone but the
-    // copier in the copy: they may not notice it is there (KE-8, About me).
+    // A page inside with a restriction of its own keeps one in the copy, for the
+    // person copying (KE-8).
     const closed = new Set(
       (await executor.execute<{ page_id: string }>(`SELECT page_id FROM kp_page_restrictions WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))`, [orgId, JSON.stringify([...keptIds])])).rows.map((r) => r.page_id),
     );
