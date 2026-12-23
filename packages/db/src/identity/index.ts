@@ -25,7 +25,7 @@ export type {
   UpdateUserProfileInput,
 } from "./types.js";
 
-export { createIdentityRepository } from "./repository.js";
+export { CODES_PER_ADDRESS, CODES_PER_ADDRESS_FROM_ONE_NETWORK, CODES_PER_NETWORK, createIdentityRepository } from "./repository.js";
 export type {
   DomainChanges,
   DomainSignIn,

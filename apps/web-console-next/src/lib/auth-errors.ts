@@ -2,11 +2,17 @@
  * Sign-in, in words. One short line per way it can fail. Dependency-free.
  */
 
+/** KR-14: a code's length where the API doesn't say it. It says 6 or 8. */
 export const CODE_LENGTH = 6;
 
 /** What was typed or pasted into the code field, reduced to its digits. */
-export function normalizeCode(raw: string): string {
-  return raw.replace(/\D+/g, "").slice(0, CODE_LENGTH);
+export function normalizeCode(raw: string, length: number = CODE_LENGTH): string {
+  return raw.replace(/\D+/g, "").slice(0, length);
+}
+
+/** Said when the field holds fewer digits than the code has. */
+export function enterTheCode(length: number = CODE_LENGTH): string {
+  return `Enter the ${length === 8 ? "eight" : "six"}-digit code.`;
 }
 
 export interface ErrorLike {
@@ -17,7 +23,7 @@ export interface ErrorLike {
 const SSO_REQUIRED = "Your workspace signs in through its identity provider, which isn't available right now. Try again, or ask an admin of the workspace.";
 
 /** The line under the field when a sign-in request fails. */
-export function signInErrorMessage(error: ErrorLike, step: "email" | "code"): string {
+export function signInErrorMessage(error: ErrorLike, step: "email" | "code", codeLength: number = CODE_LENGTH): string {
   switch (error.code) {
     case "network_error":
       return "Couldn't connect. Check your connection and try again.";
@@ -25,7 +31,7 @@ export function signInErrorMessage(error: ErrorLike, step: "email" | "code"): st
       return "Too many attempts. Wait a minute and try again.";
     case "validation_failed":
     case "validation_error":
-      return step === "email" ? "Enter a valid email address." : "Enter the six-digit code.";
+      return step === "email" ? "Enter a valid email address." : enterTheCode(codeLength);
     case "internal_error":
       return "Something went wrong. Try again.";
     case "sso_required":

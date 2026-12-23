@@ -25,7 +25,7 @@ the task is done when the owner has acted and the result is observable.
   themselves (KR-3).
 
 **Done when**
-- a new person, using a real address, receives the six-digit code on prod and signs in, or signs in with Google on prod
+- a new person, using a real address, receives the code on prod and signs in, or signs in with Google on prod
 - an invitation email sent on prod arrives
 - `https://prod.<domain>` and `https://stage.<domain>` serve the console, and sign-in works from both
 - `ai/context/deployment.md` lists the custom-domain URLs, written by the docs phase

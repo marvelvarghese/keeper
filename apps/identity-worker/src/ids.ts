@@ -1,3 +1,4 @@
+import type { SignInCodeLength } from "@saas/contracts/auth";
 import { hexToUuid, uuidFromPublicId, uuidToHex, type Uuid } from "@saas/db/ids";
 function randomHex(bytes: number): string {
   const buf = new Uint8Array(bytes);
@@ -35,11 +36,14 @@ export function generateSecurityEventId(): string {
   return crypto.randomUUID();
 }
 
-export function generateCode(): string {
-  const buf = new Uint8Array(4);
-  crypto.getRandomValues(buf);
-  const num = ((buf[0]! << 24) | (buf[1]! << 16) | (buf[2]! << 8) | buf[3]!) >>> 0;
-  return String(num % 1000000).padStart(6, "0");
+export function generateCode(length: SignInCodeLength = 6): string {
+  const codes = 10 ** length;
+  // Drawn again past the last whole range, so that every code is as likely.
+  const usable = Math.floor(2 ** 32 / codes) * codes;
+  const buf = new Uint32Array(1);
+  do crypto.getRandomValues(buf);
+  while (buf[0]! >= usable);
+  return String(buf[0]! % codes).padStart(length, "0");
 }
 
 export function generateTokenSecret(): string {

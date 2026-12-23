@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-14
+spec:
+  goal: Sign-in codes have eight digits, and the codes sent to an address and asked for from a client network are limited over an hour and a day.
+  affects:
+    - default/keeper/identity-worker
+    - default/keeper/identity-worker-tests
+    - default/keeper/api-edge
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - default/keeper/contracts
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-14.TaskContract.yaml
+  doneWhen:
+    - everything that takes a code takes six and eight digits, and the app's field is as long as the API says
+    - a code on its way works through the change of length, and an old copy of the app is told to open anew without using up a try
+    - codes sent are limited per address and per client network over an hour and a day, also when asked for together
+    - past the limit the answer says when to ask again, is the same with and without an account, and codes already sent still work
+    - stage shows a sign-in with eight digits and the limit per address; both steps are live before sign-in opens on prod
+  gates: []
