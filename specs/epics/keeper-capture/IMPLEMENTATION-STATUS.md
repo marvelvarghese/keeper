@@ -5,8 +5,8 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KY1 — what was on screen | KY-1 merged | #254 |
-| KY2 — speak instead of type | KY-4 in review | #257 |
+| KY1 — what was on screen | KY-1 and KY-2 merged and on stage; KY-3 is a draft, off until it was tried in real calls (#258) | #254, #260 |
+| KY2 — speak instead of type | KY-4 merged, and not yet tried with a microphone; KY-5 is a draft that waits for KN-7 (#259) | #257 |
 
 ## What was measured
 
@@ -15,6 +15,33 @@ the code departed from `design.md`.
   20 slides
   gave 20 pictures of 20 to 40 KB, the first a second after it was shown and
   the others within 30 ms. A real talk, and one inside a call, were not tried.
+
+## Seen on stage (2026-12-23)
+
+With throwaway accounts and made-up pictures; the app in a container's Chromium.
+
+- **KY-1.** Recording with a made-up deck in a shared tab: "Keep its slides" is
+  off until asked; the indicator and the notice for the others say that slides
+  are kept; 4 slides of 11 seconds each gave 4 pictures, twice, the later ones 11
+  seconds apart as they were shown; they stand in the transcript panel by their moments, and
+  one was deleted there. **With 9 seconds a slide, 1 of 4 was missed**: by the
+  design's rule one may need 10 seconds on screen. Over the API: a deleted one is
+  gone with its file and an address signed before; a stranger gets nothing; the
+  workspace's switch stops new ones; none after Stop; all go with the transcript.
+- **KY-2, without a model** (`MEETINGS_LLM_API_KEY` is not set: Enhance answers
+  503). Slides put in the page as the editor would: each says it is in the notes;
+  deleting one answers 409 first, then takes it out of both, and what was nested
+  under it stays; deleting the transcript takes the rest out and leaves the words.
+  In a workspace that keeps transcripts to who recorded, a second member sees the
+  page and no slide, until it is on the page.
+- **KY-4, with a stand-in for the desktop app:** a browser shows nothing of it;
+  with the stand-in the words land at the cursor, one undo takes them and only
+  them, the member's language and vocabulary go with them, and it says why it does
+  not start during a recording or without the model.
+
+**Not seen anywhere:** a real talk or a slide show in a real call; a model that
+was given a slide; any browser but Chromium; dictation with a microphone, on a
+Mac or on Windows; anything signed in on prod.
 
 ## Departures from the design
 
@@ -45,8 +72,22 @@ the code departed from `design.md`.
 - **KY-1: a copy is a copy.** A page someone who may see the slides copies takes
   its own copy of those shown on it, which stays when the transcript is deleted.
 - **KY-1: numbers are not hidden in pictures** (KW-5 is about transcripts).
-- **KY-1: "deleting one that a block shows asks first" comes with KY-2**, which
-  is what puts them in blocks.
+- **KY-2: slides leave the notes with the transcript**, by hand and by retention:
+  what was recorded is not kept in the notes past the time chosen for it. The
+  words stay. The dialogs and settings say so.
+- **KY-2: only the meeting's own page is asked** whether it shows a slide. One a
+  member moved to another page shows there that it is gone.
+- **KY-2: a slide the member put in their own notes is sent as their image**, not
+  as a slide too.
+- **KY-2: notes load nothing from an address the model wrote**, and link to none
+  that is not in the member's notes or the transcript, whatever a slide told it.
+  The words stay.
+- **KY-2: 20 pictures in all**, the member's own images first: past that the
+  provider refuses larger ones.
+- **KY-2: a slide the AI placed is for everyone who can open the page**, also
+  where transcripts are kept to who recorded. The setting says so.
+- **KY-2: where a workspace turned slides off, those it has are given to no
+  model** either.
 
 ## KY-4
 
