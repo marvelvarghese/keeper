@@ -373,7 +373,7 @@ function noOverlap(spans: Span[]): Span[] {
  * between may go over a line's end, not over a sentence's.
  */
 const TOLD = new RegExp(
-  String.raw`\b(?:(?:phone|telephone|mobile|cell|whatsapp|fax|card|visa|mastercard|amex|account|routing|passport|social security|national insurance|licen[cs]e|tax id|id|identity)\s+number|cvv|cvc|security code|verification code|pin(?:\s+(?:code|number))?|sort code|(?:call|text|reach|ring)\s+me\s+(?:on|at))\b(?:[\s,:'"#(-]|\b(?:is|it'?s|again|uh|um|erm|so|then|okay|ok|yes|yeah)\b)*$`,
+  String.raw`\b(?:(?:phone|telephone|mobile|cell|whatsapp|fax|card|visa|mastercard|amex|account|routing|passport|social security|national insurance|licen[cs]e|tax id|id|identity)\s+number(?:['’]?s)?|(?:my|your)\s+(?:phone|mobile|cell|card)\s+is|cvv|cvc|security code|verification code|pin(?:\s+(?:code|number))?|sort code|(?:call|text|reach|ring)\s+me\s+(?:on|at))\b(?:[\s,:'"#(+-]|\bplus\b|\b(?:is|it'?s|again|uh|um|erm|so|then|okay|ok|yes|yeah)\b)*$`,
   "i",
 );
 const isTold = (before: string): boolean => TOLD.test(before.replace(LETTERS_BEFORE, ""));
@@ -382,6 +382,8 @@ const isClock = (before: string, digits: string): boolean => /^(?:[01]?\d|2[0-3]
 /** One word over and over: what the transcriber makes of half a word. */
 const STUTTER = /^[\s\p{P}]*([\p{L}'’]+)(?:[\s\p{P}]+\1)+[\s\p{P}]*$/iu;
 const ENDS_THERE = /^\s*(?:[.,;!?]|$)/;
+/** Nor is it so many of something: "300 people", "one more thing". */
+const NO_COUNT = new RegExp(String.raw`^\s*(?:[\p{P}]|$|(?:and|thanks?|thank|${FILLER}|${HEARD})\b)`, "iu");
 const TOLD_AND_HIDDEN = /\[number\][\s\p{P}]*$/u;
 
 /**
@@ -404,20 +406,22 @@ function findCut(texts: readonly string[], text: string, runs: readonly Digits[]
     for (let n = next; n < runs.length && runs[n]![0]!.start < end; n += 1) {
       const run = runs[n]!;
       const [from, to] = [run[0]!.start, run.at(-1)!.end];
-      const digits = digitsOf(run);
+      // Cut within it: heard well, it goes on in the next line. What was told is what the line holds of it.
+      const over = to > end;
+      const here = over ? run.filter((part) => part.end <= end) : run;
+      const digits = digitsOf(here);
       while (hidden < taken.length && taken[hidden]!.end <= from) hidden += 1;
       if (from < offset || digits.length < TOLD_PIECE_MIN || isDate(run) || (taken[hidden] && taken[hidden]!.start < to)) continue;
       const before = text.slice(Math.max(0, from - BEFORE), from);
       if (MONEY_BEFORE.test(before) || MONEY_AFTER.test(text.slice(to, to + 12))) continue;
-      // Cut within it: heard well, it goes on in the next line.
-      const over = to > end;
       const lead = text.slice(offset, from);
+      const counts = !NO_COUNT.test(text.slice(to, to + 16).split("\n")[0]!);
       const inParts = run.length > 2 || over;
       const continues =
-        goesOn && (NOTHING_LOOSE.test(lead) || STUTTER.test(lead)) && (inParts || ENDS_THERE.test(text.slice(to, Math.min(end, to + 12)))) && (!okay || inParts || digits.length > 3);
+        goesOn && (NOTHING_LOOSE.test(lead) || STUTTER.test(lead)) && (inParts || ENDS_THERE.test(text.slice(to, Math.min(end, to + 12)))) && (!okay || (inParts && !counts) || digits.length > 3);
       const told = (over || NOTHING_LOOSE.test(text.slice(to, end))) && isTold(before) && !isClock(before, digits);
       if (!continues && !told) continue;
-      spans.push({ start: from, end: to, label: "[number]" });
+      spans.push({ start: from, end: over && counts ? here.at(-1)!.end : to, label: "[number]" });
       cut ||= told;
     }
     const label = TOLD_AND_HIDDEN.exec(line);

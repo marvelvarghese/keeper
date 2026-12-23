@@ -164,6 +164,15 @@ describe("a number the audio was cut in", () => {
     [["My phone number is 415", "555", "I'm, I'm, 0123, thanks"], ["My phone number is [number]", "", "I'm, I'm, [number], thanks"]],
     [["My phone number is 415", "555 and then I forget the rest"], ["My phone number is [number]", "and then I forget the rest"]],
     [["My phone number is", "415", "I'm, I'm, 0123."], ["My phone number is", "[number]", "I'm, I'm, [number]."]],
+    // The next line begins with a number of its own.
+    [["The account number is 5577", "One more thing before we go"], ["The account number is [number]", "One more thing before we go"]],
+    [["My phone number is 415", "300 people came to the launch"], ["My phone number is [number]", "300 people came to the launch"]],
+    [["Call me on 415.", "Okay.", "Two, three, four people came"], ["Call me on [number].", "Okay.", "Two, three, four people came"]],
+    // Other ways to say it.
+    [["My mobile is 415", "I'm, I'm, 0123."], ["My mobile is [number]", "I'm, I'm, [number]."]],
+    [["My card is 4242", "the the the 4242."], ["My card is [number]", "the the the [number]."]],
+    [["My phone number's 415", "I'm, I'm, 0123."], ["My phone number's [number]", "I'm, I'm, [number]."]],
+    [["My phone number is +44 77", "I'm, I'm, 0123."], ["My phone number is +[number]", "I'm, I'm, [number]."]],
     // Heard whole after all.
     [["my phone number is 415", "555 0123 thanks"], ["my phone number is [phone number]", "thanks"]],
   ])("%j", (said, kept) => {
@@ -195,6 +204,8 @@ describe("a number the audio was cut in", () => {
     [["On my phone it's 1130", "so let's stop here"]],
     [["Call me on 1130", "or so"]],
     [["The new phone is 999", "dollars at launch"]],
+    [["Call me at 9", "500 people will be there"]],
+    [["Text me at 8", "100 invites are left"]],
   ])("left alone: %j", (said) => {
     expect(live(...said)).toEqual(said);
   });
