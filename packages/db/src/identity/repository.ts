@@ -62,6 +62,29 @@ function mapLoginChallenge(row: Record<string, unknown>): LoginChallenge {
   };
 }
 
+/** Wrong tries a sign-in code takes before it stops working. */
+export const LOGIN_TRIES_PER_CODE = 5;
+/**
+ * Wrong tries an address takes over all its codes before they pause. Far more
+ * than a person mistypes. They age out by themselves, and a pause touches
+ * email codes only: open sessions and the other ways in stay.
+ */
+export const LOGIN_TRIES_PER_HOUR = 20;
+export const LOGIN_TRIES_PER_DAY = 50;
+const HOUR_MS = 60 * 60 * 1000;
+
+/** SQL: whether the user's codes from the last hour, or day, had too many wrong tries. */
+function addressPaused(userId: string, hourAgo: string, dayAgo: string): string {
+  const tries = (since: string) =>
+    `(SELECT COALESCE(SUM(c.failed_attempts), 0) FROM identity_login_challenges c WHERE c.user_id = ${userId} AND c.created_at > ${since})`;
+  return `(${tries(hourAgo)} >= ${LOGIN_TRIES_PER_HOUR} OR ${tries(dayAgo)} >= ${LOGIN_TRIES_PER_DAY})`;
+}
+
+const pauseWindows = (now: Date): [string, string] => [
+  new Date(now.getTime() - HOUR_MS).toISOString(),
+  new Date(now.getTime() - 24 * HOUR_MS).toISOString(),
+];
+
 function mapSession(row: Record<string, unknown>): Session {
   return {
     id: row.id as string,
@@ -305,28 +328,56 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
       }
     },
 
+    /**
+     * One try of a code, in one statement: D1 runs statements one at a time,
+     * so tries sent together are each counted and each see the ones before.
+     * The right code uses the challenge up; a wrong one is counted. Neither
+     * happens once the challenge has expired, was used, or has had its wrong
+     * tries, or while its address has had too many (loginPaused).
+     */
     async consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date): Promise<IdentityResult<LoginChallenge>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
           `UPDATE identity_login_challenges
-           SET consumed_at = $3
-           WHERE id = $1 AND code_hash = $2 AND consumed_at IS NULL AND expires_at > $3
+           SET consumed_at = CASE WHEN code_hash = $2 THEN $3 ELSE NULL END,
+               failed_attempts = failed_attempts + CASE WHEN code_hash = $2 THEN 0 ELSE 1 END
+           WHERE id = $1 AND consumed_at IS NULL AND expires_at > $3
+             AND failed_attempts < ${LOGIN_TRIES_PER_CODE}
+             AND NOT ${addressPaused("identity_login_challenges.user_id", "$4", "$5")}
            RETURNING *`,
-          [id, codeHash, consumedAt.toISOString()],
+          [id, codeHash, consumedAt.toISOString(), ...pauseWindows(consumedAt)],
         );
-        if (result.rowCount === 0) {
-          // Only somebody with the right code learns that it expired; every
-          // other miss gets one answer.
-          const expired = await executor.execute<Record<string, unknown>>(
-            `SELECT id FROM identity_login_challenges
-             WHERE id = $1 AND code_hash = $2 AND consumed_at IS NULL AND expires_at <= $3`,
-            [id, codeHash, consumedAt.toISOString()],
-          );
-          return { ok: false, error: { kind: expired.rowCount === 0 ? "already_consumed" : "expired" } };
+        const row = result.rows[0];
+        if (row) {
+          if (row.consumed_at) return { ok: true, value: mapLoginChallenge(row) };
+          return { ok: false, error: { kind: "wrong_code", lastTry: Number(row.failed_attempts) >= LOGIN_TRIES_PER_CODE } };
         }
-        return { ok: true, value: mapLoginChallenge(result.rows[0]!) };
+
+        // Nothing was tried. Why is for the security event alone.
+        const found = await executor.execute<Record<string, unknown>>(
+          `SELECT expires_at, consumed_at, failed_attempts FROM identity_login_challenges WHERE id = $1`,
+          [id],
+        );
+        const challenge = found.rows[0];
+        if (!challenge) return { ok: false, error: { kind: "not_found" } };
+        if (challenge.consumed_at) return { ok: false, error: { kind: "already_consumed" } };
+        if (new Date(challenge.expires_at as string) <= consumedAt) return { ok: false, error: { kind: "expired" } };
+        if (Number(challenge.failed_attempts) >= LOGIN_TRIES_PER_CODE) return { ok: false, error: { kind: "too_many_tries" } };
+        return { ok: false, error: { kind: "address_paused" } };
       } catch {
         return safeError("Failed to consume login challenge");
+      }
+    },
+
+    async loginPaused(userId: string, now: Date): Promise<IdentityResult<boolean>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT ${addressPaused("$1", "$2", "$3")} AS paused`,
+          [userId, ...pauseWindows(now)],
+        );
+        return { ok: true, value: Number(result.rows[0]?.paused ?? 0) === 1 };
+      } catch {
+        return safeError("Failed to read login tries");
       }
     },
 
