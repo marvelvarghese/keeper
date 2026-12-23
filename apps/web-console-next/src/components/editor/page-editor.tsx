@@ -56,6 +56,7 @@ import { isDocTooNewForApp } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
 import { presenceColour, presentPeople, type Present } from "@/lib/room-sync";
 import { equationInputRules } from "./equation";
+import { DictationControl } from "./dictation";
 import { EditorPageContext } from "./editor-page-context";
 import { keeperAppSchema } from "./schema";
 import { useDocSync } from "./use-doc-sync";
@@ -1196,6 +1197,7 @@ function LoadedEditor({
         />
       </BlockNoteView>
       </EditorPageContext.Provider>
+      {editable ? <DictationControl editor={editor} root={rootEl} orgId={orgId} /> : null}
       <CommentMargin
         root={rootEl}
         counts={commentCounts}

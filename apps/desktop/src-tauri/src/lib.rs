@@ -24,7 +24,8 @@
 //! supersedes that with one narrow grant: the `keeper-audio` capability,
 //! added at start, lets the MAIN window call the seven `audio_*` commands
 //! (and KG-12's three `whisper_model_*` ones: status, download from a URL
-//! fixed in Rust, remove) and listen to events, and only while it shows the
+//! fixed in Rust, remove; and KY-4's three `dictation_*` ones, which answer
+//! text and never audio) and listen to events, and only while it shows the
 //! app's own origin
 //! (`remote.urls` = `<app origin>/*`, `local` off). The quick-note window,
 //! any other site the main window navigates to, and the bundled placeholder
@@ -50,6 +51,8 @@ mod audio;
 mod call_watch;
 #[cfg(desktop)]
 mod calls;
+#[cfg(desktop)]
+mod dictation;
 mod links;
 #[cfg(mobile)]
 mod mobile_audio;
@@ -227,6 +230,9 @@ pub fn run() {
             whisper::whisper_model_status,
             whisper::whisper_model_download,
             whisper::whisper_model_remove,
+            dictation::dictation_start,
+            dictation::dictation_stop,
+            dictation::dictation_cancel,
         ]);
     }
 
@@ -352,8 +358,13 @@ pub fn run() {
                     }
                     if let Some(main) = app.get_webview_window(MAIN_LABEL) {
                         let window = main.clone();
+                        let audio = app.try_state::<audio::AudioState>().map(|s| s.inner().clone());
                         main.on_window_event(move |event| {
                             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                                // KY-4: nobody is listened to without a window that says so.
+                                if let Some(audio) = audio.clone() {
+                                    std::thread::spawn(move || audio.0.dictation.cancel(None));
+                                }
                                 if watch.settings().watch {
                                     api.prevent_close();
                                     let _ = window.hide();
