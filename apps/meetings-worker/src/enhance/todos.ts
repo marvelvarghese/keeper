@@ -29,7 +29,7 @@ export function actionItems(markdown: string): ActionItem[] {
     if (NEXT_SECTION_RE.test(line.trim())) break;
     const bullet = BULLET_RE.exec(line);
     if (!bullet) continue;
-    let rest = bullet[1]!.replace(/\*\*/g, "").trim();
+    let rest = bullet[1]!.replace(/^\[[ xX]\]\s+/, "").replace(/\*\*/g, "").trim();
     let ms: number | null = null;
     const stamp = STAMP_RE.exec(rest);
     if (stamp) {
@@ -58,11 +58,13 @@ export function memberFirstNames(names: readonly string[], email: string | null)
   return [...out];
 }
 
+/** Whether an owner is the member. `me`: they recorded the meeting, so the transcript's "Me" is them (KV-2). */
+export function isMine(owner: string, firstNames: readonly string[], me: boolean): boolean {
+  const first = owner.trim().split(/[\s,]+/)[0]?.toLowerCase() ?? "";
+  return first !== "unassigned" && (firstNames.includes(first) || (me && owner.trim().toLowerCase() === "me"));
+}
+
 /** The items whose owner is the member. */
-export function itemsFor(items: readonly ActionItem[], firstNames: readonly string[]): ActionItem[] {
-  if (firstNames.length === 0) return [];
-  return items.filter((item) => {
-    const first = item.owner.trim().split(/[\s,]+/)[0]?.toLowerCase() ?? "";
-    return first !== "unassigned" && firstNames.includes(first);
-  });
+export function itemsFor(items: readonly ActionItem[], firstNames: readonly string[], me = false): ActionItem[] {
+  return items.filter((item) => isMine(item.owner, firstNames, me));
 }

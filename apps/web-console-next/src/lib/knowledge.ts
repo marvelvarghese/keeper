@@ -49,3 +49,13 @@ export function linkedDay(at: string, now: Date): string {
   const day = new Date(at);
   return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", ...(day.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) }).format(day);
 }
+
+/** KE-4: the button under the ticked items. */
+export function addTasksLabel(count: number, title: string): string {
+  return count === 0 ? `Add to ${title || "Tasks"}` : `Add ${count} to ${title || "Tasks"}`;
+}
+
+/** How many of a meeting's items are tasks already; null for none. */
+export function thereLine(count: number): string | null {
+  return count === 0 ? null : count === 1 ? "1 is there already" : `${count} are there already`;
+}
