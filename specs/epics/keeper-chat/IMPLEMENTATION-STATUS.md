@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KH1 — ask everything | KH-1, KH-2 and KH-3 shipped | #188, #210, #217 |
 | KH2 — act when asked | KH-4 and KH-5 shipped | #231, #232 |
-| KH3 — in the meeting, and good enough to trust | KH-6 in review | #233 |
+| KH3 — in the meeting, and good enough to trust | KH-6 shipped; KH-7 in review | #233, #234 |
 
 ## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
 
@@ -193,14 +193,14 @@ are fixed, with tests.
 undoing ten added rows is about 31 calls between Workers, by the reviewer's count; the
 documented limit is 32 for one request. Over it, Undo would answer that it could not
 be done and write nothing. On stage ten rows were added, and undone, without meeting
-it. Each took 16 seconds, one row after another; since KH-5 five are written at once.
+it. Each took 16 seconds, one row after another; since KH-5, five at once, under 6.
 
 **Restricted transcripts.** A proposal made before a workspace restricts its
 transcripts can still be applied after, like any words a member copies from an answer
 they already have. The owner decided that saved answers stay; that Apply can put those
 words where others read them was not asked about.
 
-## KH-5 — saved prompts (PR #232)
+## KH-5 — saved prompts (PR #232, on stage since 2026-12-23)
 
 `GET`/`POST …/chat-prompts`, `PATCH`/`DELETE …/chat-prompts/{id}`; migration
 `750_meetings_chat_prompts`. A member's own are theirs alone and go when they are
@@ -210,9 +210,14 @@ Any can be copied to change. At most 50 of a member's own, and 50 shared.
 
 They run from *Prompts* above the chat's input, and from the slash menu of a page,
 where the question goes to the chat over that page. Seen in a browser against a
-stand-in for the API (2026-12-23), at 390px and 1440px; not yet on stage.
+stand-in for the API (2026-12-23), at 390px and 1440px.
 
-## KH-6 — while a meeting is recorded
+**On stage** (2026-12-23), as two throwaway members: a builder made and changed their
+own and could not share one; the owner shared one, and neither saw nor could change
+the builder's; one was run from *Prompts* and all were in the slash menu. Typing
+`/ask` there found *Database* first: fixed in KH-7.
+
+## KH-6 — while a meeting is recorded (PR #233)
 
 `read_transcript` of a meeting that is being recorded begins with its last
 minutes. When the page asked about is of such a meeting, and the member may read
@@ -223,6 +228,43 @@ transcript at that moment and stops it following along.
 The chat reads the lines the recording has stored, as they come in, and asks the
 recording nothing: a failing chat leaves the meeting's rows as they were (a test).
 Not yet tried in a real recording.
+
+## KH-7 — quality, Fast and Deep
+
+**The set.** 46 questions over a made-up workspace (`tests/meetings-worker/src/quality`):
+in a page's own words, in other words, from rows, from what was said, from more
+than one place, not written down, closed to the asker, and on a page that gives the
+model orders. Scored by rule for right source, right answer and right refusal. It
+runs the real loop, tools, search and access function:
+
+```
+cd tests/meetings-worker && pnpm quality      # needs MEETINGS_LLM_API_KEY in its environment
+QUALITY_DEPTH=deep pnpm quality
+```
+
+**Scores: none yet.** No key was at hand, so no model has been asked.
+
+| Depth | Date | Right source | Right answer | Right refusal |
+|---|---|---|---|---|
+| Fast | not run | | | |
+| Deep | not run | | | |
+
+**Search alone, measured** (2026-12-23, no model): one search of pages and one of
+meetings, with the question's own words, had a right source among the first five
+results for 34 of 40 (words 8/8, other words 5/8, rows 6/8, said 9/10, joined 4/4,
+misled 2/2). Two of the six missed are answered by a database query, not a search.
+The workspace is small, about 35 pages, rows and meetings, so this is a floor to
+compare against and not how a large one would do.
+
+**Embeddings: not decided.** That waits for the scores: what counts is whether the
+model, which searches again in other words, still misses what is written in other
+words. Until then search stays full text, as the design has it.
+
+**Fast and Deep** are the same model at two efforts, Fast as the chat was before.
+`MEETINGS_CHAT_FAST_MODEL` and `MEETINGS_CHAT_DEEP_MODEL` give either a model of its
+own; neither is set. The choice is above the input and remembered on the device. An
+admin can fix one for everyone in *Settings > Recording and AI* (migration
+`800_meetings_chat_depth`).
 
 ## Departures from the design
 

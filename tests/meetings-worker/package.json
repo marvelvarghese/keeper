@@ -7,6 +7,7 @@
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "quality": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testMatch '<rootDir>/src/quality/run.quality.ts' --silent=false",
     "lint": "eslint src"
   },
   "devDependencies": {

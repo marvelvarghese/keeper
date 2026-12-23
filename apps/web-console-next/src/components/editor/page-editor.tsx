@@ -6,6 +6,7 @@ import "./editor.css";
 
 import * as React from "react";
 import * as Y from "yjs";
+import { PROMPT_ALIASES, PROMPT_GROUP, promptGroups, promptsFirst } from "@/lib/chat/prompts";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { Awareness } from "y-protocols/awareness";
 import { useTheme } from "next-themes";
@@ -883,16 +884,16 @@ function LoadedEditor({
       all.push(...equations.filter((i) => i.group === "Inline"), ...dateItem);
       if (onPrompt) {
         all.push(
-          ...(prompts ?? []).map((p) => ({
+          ...promptGroups(prompts ?? []).flatMap((g) => g.prompts).map((p) => ({
             title: p.name,
-            aliases: ["ask", "chat", "ai", "prompt"],
-            group: "Ask the chat",
+            aliases: PROMPT_ALIASES,
+            group: PROMPT_GROUP,
             icon: <MessageCircle size={18} />,
             onItemClick: () => onPrompt(p),
           })),
         );
       }
-      return filterSuggestionItems(all, query);
+      return promptsFirst(filterSuggestionItems(all, query), query);
     },
     [prompts, onPrompt, editor, onCreateSubpage, onSubpageLinked, onCreateDatabase, onCreateInlineDatabase, client, orgId, pageId, toast],
   );

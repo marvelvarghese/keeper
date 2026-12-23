@@ -5,11 +5,13 @@
 
 import { aboutMe } from "../pages-client.js";
 import {
+  CHAT_DEPTHS,
   CHAT_ERROR_CODES,
   CHAT_LIVE_PROTOCOL,
   CHAT_TEXT_MAX_LENGTH,
   CHAT_TITLE_MAX_LENGTH,
   parseChatScope,
+  type ChatDepth,
   type ChatPart,
   type ChatProposalOutcome,
   type ChatProposalPart,
@@ -204,6 +206,7 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
   const scope = body.scope === undefined ? undefined : parseChatScope(body.scope);
   if (scope === null) fields.scope = ["Must be everything, a page or a teamspace"];
   if (body.day !== undefined && (typeof body.day !== "string" || !DAY_RE.test(body.day))) fields.day = ["Must be YYYY-MM-DD, the member's own day"];
+  if (body.depth !== undefined && !(CHAT_DEPTHS as readonly unknown[]).includes(body.depth)) fields.depth = [`Must be ${CHAT_DEPTHS.join(" or ")}`];
   let script: ReturnType<typeof parseScript> = null;
   if (body.script !== undefined) {
     script = ctx.env.ENVIRONMENT === "prod" ? null : parseScript(body.script);
@@ -259,6 +262,7 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
       day: typeof body.day === "string" ? body.day : now.toISOString().slice(0, 10),
       scope: over,
       ...(live ? { liveMeetingId: live } : {}),
+      depth: chosen.value.chatDepth ?? (body.depth as ChatDepth | undefined) ?? "fast",
       question: text,
       ...(about ? { about } : {}),
       ...(script ? { script } : {}),
