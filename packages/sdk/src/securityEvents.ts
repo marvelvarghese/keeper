@@ -41,6 +41,8 @@ export interface SecurityEventsPage {
  * via the `auth-facade`). Returns the public security-event projection
  * with secrets, codes, and credential material already stripped by the
  * worker.
+ *
+ * The list goes back 12 months at most: older events are deleted, once a day.
  */
 export class SecurityEventsClient {
   constructor(private readonly transport: Transport) {}

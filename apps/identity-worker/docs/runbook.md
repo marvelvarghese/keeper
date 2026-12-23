@@ -94,6 +94,26 @@ API keys they made: both go on working, and with one they could let themselves
 back in. Make a new one, give it to the provider or the script, and revoke
 theirs.
 
+## The daily deletion of sign-in history
+
+Every run writes one line, `identity.sign_in_history`, with how many rows went
+from each table (`deleted`) and the tables that failed (`failed`). It never
+names a row.
+
+- **No line for a day**: the run did not start, or it threw. Check the Worker's
+  cron triggers and their past events in Cloudflare.
+- **`failed` names a table**: what is left goes the next day. If it fails again,
+  check that migration `760_identity_sign_in_history` was applied and that D1
+  is well.
+- **20,000 from a table, day after day**: more is due than a run may take. The
+  limits are in `src/sign-in-history.ts`.
+- **Too much was deleted**: remove the cron first, then restore from D1 Time
+  Travel, which goes back 30 days. It restores the whole database, so ask the
+  owner before.
+
+Before 2027-12-09 nothing in Keeper is 12 months old, so any other count than 0
+is a bug.
+
 ## Common failures
 
 - **Missing `WIRING_*` secret at deploy**: the infrastructure terraform

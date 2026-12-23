@@ -633,5 +633,14 @@ export const manifest: MigrationManifest = {
       description:
         "Who a call showed as speaking, held until its transcript is finished (kg_spoken_names) (keeper-transcripts KV-9)",
     },
+    {
+      id: "760_identity_sign_in_history",
+      context: "identity",
+      path: "760_identity_sign_in_history/up.sql",
+      checksum:
+        "d2c8be79d1d0c82968c961d32ac940c10df9145d5fce0761a80e36bbee4a702d",
+      description:
+        "Indexes that find the oldest security events, sessions and sign-in codes, for their deletion after 12 months (keeper-release KR-11)",
+    },
   ],
 };

@@ -17,7 +17,7 @@ the code departed from `design.md`.
 | KR-2 custom domain | **Blocked on the owner** | The domain's DNS zone in the Cloudflare account Keeper deploys into. Then one pull request by the "Setting the domain later" procedure. |
 | KR-3 notepool deletion | **Blocked on the owner** | The owner's go-ahead and the deletions themselves (repository, workspace `ws_E6DGPGYZ`, the notepool Workers, D1 `notepool-stage` and `notepool-prod`). An agent may list them read-only first. |
 | KR-10 Memorize name, landing, sign-up | Done | #36 |
-| KR-11 sign-in history kept 12 months | Planned | Nothing. The owner asked for the plan on 2026-12-23; the build has not started |
+| KR-11 sign-in history kept 12 months | Built; not merged | Checks, the merge, and stage: a run on back-dated rows of a throwaway account. Migration `760_identity_sign_in_history` (indexes only), a daily cron on identity-worker, `src/sign-in-history.ts`. Before 2027-12-09 nothing is old enough, so every real run should count 0 |
 | KR-4 import jobs, Markdown folder | Done (#142) | Verified on stage 2026-12-22: a zip of 20 Markdown files in three folders with front matter, links and an image imported through Settings → Import with its tree (23 items, no problems), page links, backlinks and the image |
 | KR-5 Notion import, Settings → Import | Merged (#149); verified on stage | Stage 2026-12-22: the committed Notion fixture (wiki, sub-page with image, a database of 4 rows) imported with its tree and a table typed select, number, date (with a range), checkbox, multi_select, text. **The prod run of a 50-page export waits on KR-1** (nobody can sign in on prod) |
 | KR-6 export | Merged (#151); verified on stage | Stage 2026-12-22: the page menu's Export of a page with its sub-pages as Markdown answered a zip (200, 3.7 s) and downloaded |
@@ -94,3 +94,6 @@ the code departed from `design.md`.
   files (413 `template_too_large`, nothing kept). A 200-page use is not yet
   measured against the Worker's per-request limits on stage; moving the copy
   into a job like imports is the fallback if it is too slow.
+- **KR-11: a record can outlive the 12 months by up to a day**, until the next
+  daily run, or by a few days if more than 20,000 of a table fall due at once.
+  `GET /v1/auth/security-events` shows it until then: the list is not filtered.
