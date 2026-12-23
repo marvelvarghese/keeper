@@ -208,7 +208,7 @@ export function MeetingBar({
             checking={gate.busy}
           onRecord={record}
           />
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
             <Button
               variant="quiet"
               aria-pressed={transcriptOpen}

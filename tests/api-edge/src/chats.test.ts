@@ -34,8 +34,8 @@ const request = (method: string, path: string, headers: Record<string, string> =
 beforeEach(() => __resetRateLimitMemoryForTest());
 
 it("serves the chat's routes and no other under them", () => {
-  for (const path of [`${BASE}/chats`, CHAT, `${CHAT}/messages`, `${CHAT}/stop`, `${CHAT}/live`, `${CHAT}/messages/msg_1/proposals/p1/apply`, `${CHAT}/messages/msg_1/proposals/p1/undo`]) expect(isMeetingsRoute(path)).toBe(true);
-  for (const path of [`${BASE}/chats/`, `${CHAT}/start`, `${CHAT}/forget`, `${CHAT}/messages/x`, `${CHAT}/messages/msg_1/proposals/p1`, `${CHAT}/messages/msg_1/proposals/p1/check`, `${BASE}/chat`, `${BASE}/row-changes`]) expect(isMeetingsRoute(path)).toBe(false);
+  for (const path of [`${BASE}/chats`, CHAT, `${CHAT}/messages`, `${CHAT}/stop`, `${CHAT}/live`, `${CHAT}/messages/msg_1/proposals/p1/apply`, `${CHAT}/messages/msg_1/proposals/p1/undo`, `${BASE}/chat-prompts`, `${BASE}/chat-prompts/prm_1`]) expect(isMeetingsRoute(path)).toBe(true);
+  for (const path of [`${BASE}/chats/`, `${CHAT}/start`, `${CHAT}/forget`, `${CHAT}/messages/x`, `${CHAT}/messages/msg_1/proposals/p1`, `${CHAT}/messages/msg_1/proposals/p1/check`, `${BASE}/chat`, `${BASE}/row-changes`, `${BASE}/chat-prompts/prm_1/run`]) expect(isMeetingsRoute(path)).toBe(false);
 });
 
 it("counts a question and a socket in families of their own", () => {

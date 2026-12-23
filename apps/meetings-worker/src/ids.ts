@@ -77,6 +77,15 @@ export function parseChatMessagePublicId(publicId: string): Uuid | null {
   return /^msg_[0-9a-f]{32}$/.test(publicId) ? uuidFromPublicId(publicId, "msg") : null;
 }
 
+/** KH-5: a saved prompt's public id: `prm_<32 hex>`. */
+export function chatPromptPublicId(uuid: string): string {
+  return `prm_${uuidToHex(uuid)}`;
+}
+
+export function parseChatPromptPublicId(publicId: string): Uuid | null {
+  return /^prm_[0-9a-f]{32}$/.test(publicId) ? uuidFromPublicId(publicId, "prm") : null;
+}
+
 /** An Enhance run's public id: `enh_<32 hex>`. */
 export function enhanceRunPublicId(uuid: string): string {
   return `enh_${uuidToHex(uuid)}`;

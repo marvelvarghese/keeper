@@ -9,7 +9,11 @@ import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, Download, FileText, FolderInput, History, ImagePlus, LayoutTemplate, Link2, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
+import type { PublicChatPrompt } from "@saas/contracts/chat";
 import { useFrame } from "@/components/app/frame-context";
+import { useChatPrompts } from "@/components/chat/use-prompts";
+import { useMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
+import { promptScope } from "@/lib/chat/prompts";
 import type { PageEditorHandle, PageEditorProps } from "@/components/editor/page-editor";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -164,7 +168,7 @@ function Column({ children, hasCover = false, className }: { children: React.Rea
   return (
     <div
       className={cn(
-        "mx-auto w-full max-w-[900px] px-6 pb-40 md:px-24",
+        "mx-auto w-full max-w-[900px] px-6 pb-40 md:px-[clamp(48px,calc(50%-180px),96px)]",
         className,
         hasCover ? "pt-8" : "pt-10 md:pt-20",
       )}
@@ -181,7 +185,11 @@ function LoadedPage({
   data: GetPageResponse;
   topbar: { title: HTMLElement | null; actions: HTMLElement | null };
 }) {
-  const { workspace, user, guest } = useFrame();
+  const { workspace, user, guest, openChat } = useFrame();
+  // KH-5: the chat's prompts in the slash menu, where the member has a chat.
+  const canChat = useMeetingPrefs(workspace.id).data?.workspace?.aiChat !== false && guest === null;
+  const prompts = useChatPrompts(workspace.id, canChat);
+  const onPrompt = React.useCallback((prompt: PublicChatPrompt) => openChat({ question: prompt.text, scope: promptScope(prompt, data.page.id) }), [openChat, data.page.id]);
   // KS-8: a guest's comments follow the page's own access (a view grant
   // reads only); a member's, their workspace role as before.
   const guestAccess = usePageAccess(workspace.id, data.page.id, guest !== null);
@@ -465,6 +473,8 @@ function LoadedPage({
               onSubpageLinked={onSubpageLinked}
               onCreateDatabase={onCreateDatabase}
               onCreateInlineDatabase={onCreateInlineDatabase}
+              prompts={prompts.data?.prompts}
+              onPrompt={canChat ? onPrompt : undefined}
               handleRef={editorRef}
               onHasText={setHasNotes}
               onPresence={setPresent}

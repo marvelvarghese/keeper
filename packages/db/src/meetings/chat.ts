@@ -78,7 +78,7 @@ export interface ChatRepository {
   memberNames(orgId: Uuid, userIds: readonly string[]): Promise<MeetingsResult<Map<string, string>>>;
   /** Answers running since before `before` have no run left: failed, `interrupted`. */
   failStale(before: Date): Promise<MeetingsResult<number>>;
-  /** KH-F: the conversations of people no longer in the workspace, removed. */
+  /** KH-F: the conversations of people no longer in the workspace, removed, and the prompts they saved for themselves (KH-5). */
   removeFormerMembers(limit: number): Promise<MeetingsResult<number>>;
 }
 
@@ -326,6 +326,13 @@ export function createChatRepository(executor: SqlExecutor): ChatRepository {
         const results = await executeBatch(executor, [
           { text: `DELETE FROM kh_messages WHERE conversation_id IN (${former})`, params: [limit] },
           { text: `DELETE FROM kh_conversations WHERE id IN (${former}) RETURNING id`, params: [limit] },
+          {
+            text: `DELETE FROM kh_prompts WHERE id IN (
+                     SELECT p.id FROM kh_prompts p
+                       JOIN membership_organization_members m ON m.org_id = p.org_id AND m.subject_id = p.user_id AND m.status = 'removed'
+                      LIMIT $1)`,
+            params: [limit],
+          },
         ]);
         return { ok: true, value: results[1]?.rows.length ?? 0 };
       } catch {
