@@ -17,7 +17,7 @@ import { GalleryView } from "./gallery-view";
 import { ChartView } from "./chart-view";
 import { FormBuilder } from "./form-builder";
 import { TimelineView } from "./timeline-view";
-import type { RelatedRow } from "@saas/contracts/databases";
+import { relatedOf } from "@/lib/database-row";
 
 /** An inline database shows this many rows at a time. */
 const INLINE_ROWS = 10;
@@ -52,9 +52,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
   const rows = React.useMemo(() => rowsQ.data?.pages.flatMap((p) => p.rows) ?? [], [rowsQ.data]);
   // KA-4: what relation and computed cells share.
   const cellContext = React.useMemo<DatabaseCellContext>(() => {
-    const related = new Map<string, RelatedRow>();
-    for (const page of rowsQ.data?.pages ?? []) for (const [id, r] of Object.entries(page.related ?? {})) related.set(id, r);
-    return { database: database ?? null, related, rows: new Map(rows.map((r) => [r.id, r])), actions, people };
+    return { database: database ?? null, related: relatedOf(rowsQ.data), rows: new Map(rows.map((r) => [r.id, r])), actions, people };
   }, [rowsQ.data, rows, database, actions, people]);
   const total = rowsQ.data?.pages[0]?.total;
   const loadMore = React.useCallback(() => void rowsQ.fetchNextPage(), [rowsQ]);
