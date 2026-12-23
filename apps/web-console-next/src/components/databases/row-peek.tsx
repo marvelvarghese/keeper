@@ -20,7 +20,9 @@ import { useMembers } from "@/lib/use-members";
 import { pagePath } from "@/lib/routes";
 import { cn } from "@/lib/cn";
 import { Linked } from "@/components/knowledge/linked";
+import { relatedOf } from "@/lib/database-row";
 import { Cell } from "./cells";
+import { CellContext, type DatabaseCellContext } from "./computed-cells";
 import { TYPE_ICONS } from "./table-view";
 import { useDatabase, useDatabaseActions, useRow } from "./use-database";
 
@@ -66,6 +68,11 @@ export function RowProperties({
   const { members, people } = useMemberList(orgId);
   const row = rowQ.data?.pages[0]?.rows[0];
   const database = db.data;
+  // Its cells name what they link to, and change it, as those of a view do.
+  const cellContext = React.useMemo<DatabaseCellContext>(
+    () => ({ database: database ?? null, related: relatedOf(rowQ.data), rows: new Map(row ? [[row.id, row]] : []), actions, people }),
+    [database, rowQ.data, row, actions, people],
+  );
   if (!database) return null;
   const onCreateOption = (propertyId: string) => async (draft: Omit<SelectOption, "id">) => {
     const property = database.properties.find((p) => p.id === propertyId);
@@ -76,34 +83,36 @@ export function RowProperties({
     return res?.property.config.options?.find((o) => !before.has(o.id)) ?? null;
   };
   return (
-    <dl className={cn("mb-4 flex flex-col text-sm", className)} aria-label="Properties">
-      {database.properties.map((p) => {
-        const Icon = TYPE_ICONS[p.type];
-        return (
-          <div key={p.id} className="flex min-h-[33px] items-center gap-2">
-            <dt className="flex w-36 shrink-0 items-center gap-1.5 truncate text-muted-foreground max-sm:w-28">
-              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span className="truncate">{p.name}</span>
-            </dt>
-            <dd className="min-w-0 flex-1 rounded-sm">
-              <Cell
-                property={p}
-                value={row?.values[p.id]}
-                rowId={rowId}
-                orgId={orgId}
-                editable={editable && row !== undefined}
-                people={people}
-                members={members}
-                onChange={(value) => actions.setValue.mutate({ rowId, propertyId: p.id, value })}
-                onCreateOption={onCreateOption(p.id)}
-                row={row}
-                github={row?.github?.[p.id]}
-              />
-            </dd>
-          </div>
-        );
-      })}
-    </dl>
+    <CellContext.Provider value={cellContext}>
+      <dl className={cn("mb-4 flex flex-col text-sm", className)} aria-label="Properties">
+        {database.properties.map((p) => {
+          const Icon = TYPE_ICONS[p.type];
+          return (
+            <div key={p.id} className="flex min-h-[33px] items-center gap-2">
+              <dt className="flex w-36 shrink-0 items-center gap-1.5 truncate text-muted-foreground max-sm:w-28">
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{p.name}</span>
+              </dt>
+              <dd className="min-w-0 flex-1 rounded-sm">
+                <Cell
+                  property={p}
+                  value={row?.values[p.id]}
+                  rowId={rowId}
+                  orgId={orgId}
+                  editable={editable && row !== undefined}
+                  people={people}
+                  members={members}
+                  onChange={(value) => actions.setValue.mutate({ rowId, propertyId: p.id, value })}
+                  onCreateOption={onCreateOption(p.id)}
+                  row={row}
+                  github={row?.github?.[p.id]}
+                />
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+    </CellContext.Provider>
   );
 }
 
