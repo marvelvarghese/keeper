@@ -35,6 +35,7 @@ import { MEETING_LLM_TOKENS_METRIC } from "@saas/contracts/meetings";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createFollowUpsRepository, type FollowUpRow, type FollowUpsRepository, type MeetingsRepository } from "@saas/db/meetings";
+import { AGENT_CONNECTION_HEADER } from "../agent.js";
 import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } from "../authz.js";
 import { storedCalendarEvent } from "../calendar-event.js";
 import { renderSafeMarkdown } from "../enhance/markdown-guard.js";
@@ -71,6 +72,8 @@ const toSent = (d: FollowUpRow): SentFollowUp => ({ id: followUpPublicId(d.id), 
 
 export async function routeFollowUps(ctx: RouteContext, segments: readonly string[]): Promise<Response> {
   const { request, requestId, actor, orgId } = ctx;
+  // The router refuses an agent connection before this. It is asked again here: this sends mail in the member's name.
+  if (actor.agent || request.headers.get(AGENT_CONNECTION_HEADER)) return notFoundResponse(requestId);
   const step = segments[1];
   if (segments.length > 2 || (step !== undefined && step !== "send" && step !== "settle")) return notFoundResponse(requestId);
   const methods = step ? ["POST"] : segments.length === 0 ? ["GET", "POST"] : ["PATCH", "DELETE"];

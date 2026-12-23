@@ -87,6 +87,21 @@ describe("pressing Send", () => {
     expect(sends).toEqual([]);
   });
 
+  it("is never an agent's or a key's, nor is saying what became of it", async () => {
+    const d = await draft();
+    const agent = { "x-agent-connection-id": `agc_${"0".repeat(32)}`, "x-internal-caller": "mcp-worker" };
+    const key: Actor = { subjectId: OWNER.subjectId, subjectType: "service_principal" };
+    const settling = (actor: Actor, headers: Record<string, string>) => world.call("POST", `/follow-ups/${d.id}/settle`, { actor, headers, body: { sent: false } });
+    setSending(60);
+    for (const [actor, headers] of [[OWNER, agent], [OWNER, { "x-agent-connection-id": "anything" }], [key, {}]] as Array<[Actor, Record<string, string>]>) {
+      expect((await send(d, {}, actor, headers)).status).toBe(404);
+      expect((await settling(actor, headers)).status).toBe(404);
+    }
+    expect(sends).toEqual([]);
+    // It was there to settle: for the member it is.
+    expect((await settling(OWNER, {})).status).toBe(200);
+  });
+
   it("needs someone to send to, something to say, and to know from where", async () => {
     const d = await draft([]);
     expect((await send(d)).status).toBe(422);
