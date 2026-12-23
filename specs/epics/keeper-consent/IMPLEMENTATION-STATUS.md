@@ -5,9 +5,9 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KW1 — everyone knows | In review | KW-1 #200, KW-2 #201 |
-| KW2 — a workspace's rules | In review | KW-3 #202, KW-4 #203 |
-| KW3 — less to leak | In review | KW-5 #204, KW-6 #207 |
+| KW1 — everyone knows | Shipped | KW-1 #200, KW-2 #201 |
+| KW2 — a workspace's rules | KW-3 shipped, KW-4 in review | KW-3 #202, KW-4 #203 |
+| KW3 — less to leak | KW-5 in review; KW-6 in review | KW-5 #204, KW-6 #207 |
 
 ## What was verified on stage
 
@@ -21,6 +21,11 @@ the code departed from `design.md`.
   second; a later chunk was answered 409 `recording_stopped`, and what was
   recorded before was transcribed. Not tried: the desktop and phone apps, and a
   recorder who is offline.
+- **KW-3** (#202, 2026-12-23): a rule made in Settings blocked Record with the
+  admin's words; a chunk sent anyway was answered 409 `recording_blocked`, and
+  409 `recording_unconfirmed` under a rule that asks; recording went on once
+  confirmed; a new block ended it after 28 seconds; every change was in the
+  audit log. Not tried: rules on people from outside with a verified domain.
 
 ## Departures from the design
 
@@ -88,9 +93,19 @@ the code departed from `design.md`.
   until an owner or admin chooses.
 - **KW-4: "AI off" is two switches.** *Write notes* stops Enhance, automatic
   notes and the model's brief of the day (Home then shows the one put together
-  without a model). *Answer questions* stops Ask and new questions to the
+  without a model), and the points a model writes in a meeting's brief (KE-6).
+  A day or points it wrote before are not shown while it is off; both are
+  kept, and come back when it is on. *Answer questions* stops Ask and new questions to the
   chat (KH-1); an answer already under way ends as it would. What the chat reads
   must ask `mayReadTranscript` once it reads transcripts (KH-2).
+- **KW-4: transcripts kept to "who made or recorded the meeting"** means its
+  maker and the first to record it. Someone who goes on with another's recording
+  is not a second recorder. An imported transcript, and one from before
+  recorders were noted (KV-3), is its maker's alone. People already watching a
+  live transcript stop hearing it within a minute.
+- **KW-4: answers already given stay** (the owner's decision, 2026-12-23): notes
+  and chat answers written before a workspace kept its transcripts to who
+  recorded keep what they quoted. The setting says so.
 - **KW-4: `snapshots` is stored and can be set through the API, and is not in
   Settings**: nothing takes a picture yet, and a switch for nothing would be
   untrue. KY-1 reads it and shows it.
@@ -102,15 +117,26 @@ the code departed from `design.md`.
 - **KW-5: hiding is off until chosen**, by a member for the meetings they make or
   record, or by an owner or admin for everyone. Transcripts already stored are
   not changed, nor are notes people write themselves.
-- **KW-5: what is looked for:** cards (Luhn and the issuer's prefix; or 12 digits
+- **KW-5: what is looked for:** cards (Luhn and the issuer's prefix; or 8 digits
   or more just after the word "card", since a misheard digit fails the check),
   their security codes, IBANs, US social security numbers, phone numbers, email
-  addresses, and numbers just after "account number", "routing", "passport" and
-  the like. An order number of 16 digits stays unless it happens to pass.
-- **KW-5: a number is found across segments.** Live text that ends in a number
-  waits up to 45 seconds for what follows, so it shows a little later. At the
-  end of an uploaded chunk or a live session, where the audio is cut, five
-  digits or more become `[number]`; a piece of up to four can stay.
+  addresses, and numbers just after "account", "routing", "passport" and the
+  like. An order number of 16 digits stays unless it happens to pass. Now and
+  then an ordinary number goes: ten digits said in pairs from "05" on look like
+  a phone number.
+- **KW-5: a number is found across lines**, with "okay" or "um" between its
+  parts, and by what was said in the 45 seconds before; it may itself take two
+  minutes to say. Live, each line is stored and shown at once, with "…" where it
+  ends in a number of three digits or more, and is put right when something
+  follows, or nothing does for 8 seconds. A piece of a number is hidden from five
+  digits on where the audio is cut (`[number]`), or from three when what was said
+  before tells what it is; up to four can stay, and an unbroken group of six.
+  After 8 quiet seconds such a piece is shown, and hidden again if the rest
+  comes. Between two uploaded chunks only pieces are looked for: "my mobile is"
+  in one does not tell what the next begins with.
+- **KW-5: "…" stays for good** where the recording is stopped by a participant or
+  refused, or the live session restarts, just after a number: it was not known
+  yet whether it was one to hide.
 - **KW-5: names from Google Meet (KV-9) and from an import pass through too**: a
   caller's name can be their number. Two such callers then share one label.
 - **KW-5: while the setting cannot be read, nothing is stored**; the audio is

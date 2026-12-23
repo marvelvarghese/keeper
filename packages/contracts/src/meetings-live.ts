@@ -97,7 +97,10 @@ export interface MeetingLiveInterimMessage {
   text: string;
 }
 
-/** A final segment, stored in the transcript with `source = live`. */
+/**
+ * A final segment, stored in the transcript with `source = live`. One with a
+ * `seq` that came before says that line again: its text was put right (KW-5).
+ */
 export interface MeetingLiveSegmentMessage {
   type: "segment";
   seq: number;
@@ -146,6 +149,8 @@ export const MEETING_LIVE_CLOSE_REASONS = [
   "participant_stopped",
   /** KW-3: a rule of the workspace does not let this meeting be recorded, or asks for a confirmation first. */
   "recording_refused",
+  /** KW-4: the workspace keeps the transcript to who made or recorded the meeting, and this is not them. */
+  "transcript_private",
 ] as const;
 
 export type MeetingLiveCloseReason = (typeof MEETING_LIVE_CLOSE_REASONS)[number];
@@ -171,4 +176,6 @@ export const MEETING_LIVE_CLOSE_CODES: Record<MeetingLiveCloseReason, number> = 
   token_revoked: 4401,
   participant_stopped: 4003,
   recording_refused: 4005,
+  // Not allowed, as the edge says it: clients stop there already.
+  transcript_private: 4403,
 };

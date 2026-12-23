@@ -20,7 +20,7 @@ export interface PublicApiKey {
   expiresAt: string | null;
   lastUsedAt: string | null;
   revokedAt: string | null;
-  /** Who made it: `usr_…`, or `sp_…` for another key. It goes on working when they leave the workspace. */
+  /** Who made it: `usr_…`, or `sp_…` for another key. The key ends when that person leaves the workspace; one of somebody who left before December 2026 may still work. */
   createdBy: string;
   servicePrincipal: PublicApiKeyServicePrincipal;
 }

@@ -302,6 +302,16 @@ pages-worker chooses. Without one, or when that call fails, they go to
 from the page as it is now and adds the ones named. `src/enhance/due.ts` sets a
 due day only when the words state one, in English.
 
+**The brief before a meeting (KE-6).** `POST …/meeting-briefs` takes the invite
+as the app has it. pages-worker's `…/knowledge/brief` says who is from outside,
+their rows, their meetings and their open tasks, read each time as the member.
+Only the points are stored (`kg_meeting_briefs`): one caller claims the writing,
+the model works in the background, and the app asks again until they are there.
+They are written again when the title, the start or the people change. A point
+without a source it was given, or with a number its source does not have, is
+dropped; one whose page the member can no longer open is not shown. The
+sweeper deletes them 30 days after the meeting.
+
 **The prompt.** The system prompt is two text blocks. The first is the fixed
 rules (the outline and how the notes and transcript are data), identical for
 every template, with the cache breakpoint on it, so changing template does
@@ -384,8 +394,10 @@ A new way for speech to reach this worker must call `refusedByRule` as well.
 and the store. `SpeechSettings.hideNumbers` (the workspace's choice, or that of
 who made or records the meeting) says when. It runs in `transcribeChunk`, the
 device transcript's route, the import, the final pass (before it measures), and
-the `MeetingSession`, which holds back finals that end in a number (`held`) and
-cleans interims. What it removes is kept nowhere. A new way into
+the `MeetingSession`. There each final is stored at once, without a number that
+may still go on (`hideLive`), and rewritten (`rewriteLiveSegment`, and the same
+segment sent again) once what follows tells what it was; the last 45 seconds, or the whole of a number that is being read out,
+are kept in memory for that (`recent`), and interims are cleaned too. What it removes is kept nowhere. A new way into
 `kg_transcript_segments` must call it too, and store nothing while the setting
 cannot be read.
 
@@ -396,7 +408,9 @@ Whatever sends text to a model asks `aiNotes` or `aiChat` first and answers
 403 `turned_off_by_workspace` (`turnedOff` in `src/workspace-choices.ts`; the
 day falls back to its template instead). Whatever shows or uses a transcript
 asks `mayReadTranscript`: with `transcript_sharing = 'recorder'` it is for who
-made or recorded the meeting. A new route that does either must ask too.
+made or recorded the meeting. The `MeetingSession` asks again once a minute and
+closes the sockets it is no longer for (4403). A new route that does either must
+ask too.
 
 ## The chat (keeper-chat KH-1)
 

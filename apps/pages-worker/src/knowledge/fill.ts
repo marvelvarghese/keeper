@@ -151,7 +151,7 @@ function isNewer(value: PropertyValue, current: PropertyValue): boolean {
 
 // ── A company, a person ──────────────────────────────────────
 
-const domainForms = (domain: string) => [domain, `www.${domain}`, `https://${domain}`, `http://${domain}`, `https://www.${domain}`, `https://${domain}/`, `https://www.${domain}/`, `@${domain}`];
+export const domainForms = (domain: string) => [domain, `www.${domain}`, `https://${domain}`, `http://${domain}`, `https://www.${domain}`, `https://${domain}/`, `https://www.${domain}/`, `@${domain}`];
 
 async function company(f: Filling, now: RoleNow, domain: string): Promise<Uuid | null> {
   const key = now.columns.get("domain");
@@ -191,7 +191,7 @@ async function link(f: Filling, rowId: Uuid): Promise<void> {
 // ── One meeting ──────────────────────────────────────────────
 
 /** The addresses of everyone in the workspace; null when there are too many to read. Not knowing them is not the same as there being none. */
-async function colleagues(ctx: RouteContext, bindings: PageRouteEnv): Promise<Set<string> | null> {
+export async function colleagues(ctx: RouteContext, bindings: PageRouteEnv): Promise<Set<string> | null> {
   const ids: string[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < MEMBER_PAGES_MAX; page += 1) {

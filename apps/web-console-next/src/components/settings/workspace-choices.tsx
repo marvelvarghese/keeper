@@ -39,7 +39,7 @@ export function WorkspaceChoices() {
         <div className="mt-1">
           <Toggle
             label="Write notes"
-            hint="Enhance, notes that write themselves after a meeting, and the written day on Home. Off stops them for everyone at once. Notes already written stay, and recordings are still transcribed."
+            hint="Enhance, notes that write themselves after a meeting, the points before one, and the written day on Home. Off stops them for everyone at once. Notes already written stay, and recordings are still transcribed."
             checked={chosen.aiNotes !== false}
             disabled={busy}
             onChange={(workspaceAiNotes) => update.mutate({ workspaceAiNotes })}
@@ -70,7 +70,8 @@ export function WorkspaceChoices() {
             </SelectContent>
           </Select>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Notes on the page are read by everyone who can open it, also those written from the transcript. Text someone has copied is out of reach.
+            Notes and chat answers already written are not changed, also where they quote a transcript. Notes on the page are read by everyone who can open it,
+            and text someone has copied is out of reach.
           </p>
         </Field>
         <Field label="Numbers in transcripts">

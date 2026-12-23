@@ -69,7 +69,13 @@ export class LiveTranscriptStore {
 
   /** A final segment; one already held (same seq) is ignored. Returns true when added. */
   addSegment(segment: TranscriptSegment): boolean {
-    if (this.seqs.has(segment.seq)) return false;
+    if (this.seqs.has(segment.seq)) {
+      // KW-5: the server says a line again once it knows whether it held a number.
+      const said = this.snapshot.segments.find((s) => s.seq === segment.seq);
+      if (segment.source !== "live" || !said || said.text === segment.text) return false;
+      this.update({ segments: this.snapshot.segments.map((s) => (s === said ? segment : s)) });
+      return true;
+    }
     this.seqs.add(segment.seq);
     this.update({ segments: [...this.snapshot.segments, segment] });
     return true;
@@ -89,8 +95,21 @@ export class LiveTranscriptStore {
 }
 
 /**
- * The stored segments and the live ones as one list: one per seq (stored
- * first, so a live segment the server has since listed is not shown twice),
+ * KW-5: whether `a` is the later text of a line than `b`. The server says a
+ * line again when it knows whether it held a number, and either copy may have
+ * missed that. From "…" it goes to what was said, or to a label; never back.
+ */
+function hidesMore(a: string, b: string): boolean {
+  const steps = (text: string) => [text.includes("…") ? 1 : 0, text.match(/\d/g)?.length ?? 0, -(text.match(/\[[a-z ]+\]/gi)?.length ?? 0), text.length];
+  const [x, y] = [steps(a), steps(b)];
+  const differs = x.findIndex((step, n) => step !== y[n]);
+  return differs >= 0 && x[differs]! < y[differs]!;
+}
+
+/**
+ * The stored segments and the live ones as one list: one per seq (a live
+ * segment the server has since listed is not shown twice; the listed one
+ * stands, unless the live one hides a number it still has),
  * no empty text (a live window Whisper heard nothing in is stored as a
  * coverage marker; the server never lists it, the socket still sends it), in
  * order of `startMs`, then seq. A live seq and a batch seq never collide
@@ -103,7 +122,11 @@ export function mergeTranscript(
 ): TranscriptSegment[] {
   const bySeq = new Map<number, TranscriptSegment>();
   for (const s of stored) if (!bySeq.has(s.seq)) bySeq.set(s.seq, s);
-  for (const s of live) if (!bySeq.has(s.seq)) bySeq.set(s.seq, s);
+  for (const s of live) {
+    const listed = bySeq.get(s.seq);
+    if (!listed) bySeq.set(s.seq, s);
+    else if (s.source === "live" && hidesMore(s.text, listed.text)) bySeq.set(s.seq, { ...listed, text: s.text });
+  }
   return [...bySeq.values()]
     .filter((s) => s.text.trim().length > 0)
     .sort((a, b) => a.startMs - b.startMs || a.seq - b.seq);

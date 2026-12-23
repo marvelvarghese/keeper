@@ -142,6 +142,20 @@ describe("POST /day", () => {
     expect(after.brief?.sentences.flat().map((p) => p.text).join("")).toContain("Reply to Sam");
   });
 
+  it("counts the member's tasks: those due are to do, and the others keep it from saying there is nothing (KE-6)", async () => {
+    const pages = world.env.PAGES_WORKER!;
+    let tasks: object[] = [{ id: "pg_later", title: "Renew the lease", due: { start: "2199-01-01" } }, { id: "pg_none", title: "Someday", due: null }];
+    world.env.PAGES_WORKER = {
+      fetch: (input: string, init?: RequestInit) => (String(input).endsWith("/my-tasks") ? Promise.resolve(Response.json({ data: { tasks } })) : pages.fetch(input, init)),
+    } as unknown as Fetcher;
+    const text = async () => ((await world.call("POST", "/day", { body: body([]) })).body.data as DayResponse).brief!.sentences.flat();
+    expect((await text()).map((p) => p.text).join(" ")).toContain("2 tasks open, none due today.");
+    tasks = [{ id: "pg_late", title: "Send the price", due: { start: "2020-01-01" } }, ...tasks];
+    const late = await text();
+    expect(late.map((p) => p.text).join("")).toContain("1 to-do open, 1 late: Send the price first.");
+    expect(late).toContainEqual({ text: "Send the price", pageId: "pg_late" });
+  });
+
   it("takes the app's word that a calendar could not be read", async () => {
     const res = await world.call("POST", "/day", { body: { ...body([]), calendarUnread: true } });
     const text = (res.body.data as DayResponse).brief!.sentences.flat().map((p) => p.text).join(" ");
