@@ -12,6 +12,8 @@ export type MeetNamesStatus = MeetNamesState | "silent";
 
 /** This much of the call heard with nobody named: Meet's page has changed. */
 const SILENT_AFTER_ASKS = 30;
+/** An extension that has answered and is silent for this many asks is gone. */
+const GONE_AFTER_ASKS = 5;
 /** How long Stop waits for the last names. */
 const FINISH_MS = 400;
 /** Pauses up to this long are not worth an interval of their own. */
@@ -23,6 +25,9 @@ export class MeetNamesReader {
   private spoken: SpokenName[] = [];
   private timer: number | null = null;
   private unnamed = 0;
+  private unanswered = 0;
+  /** A call was read in this recording. */
+  private seen = false;
   private answered: (() => void) | null = null;
 
   constructor(
@@ -63,13 +68,19 @@ export class MeetNamesReader {
     return names.length > 0 ? { names } : {};
   }
 
-  private readonly ask = () => this.page.postMessage({ type: MEET_NAMES_ASK }, this.page.location.origin);
+  private readonly ask = () => {
+    this.unanswered += 1;
+    if (this.seen && this.unanswered > GONE_AFTER_ASKS) this.onStatus("lost");
+    this.page.postMessage({ type: MEET_NAMES_ASK }, this.page.location.origin);
+  };
 
   private readonly onMessage = (event: MessageEvent) => {
     if (event.source !== (this.page as unknown) || event.origin !== this.page.location.origin) return;
     const data = event.data as { type?: unknown; answer?: unknown } | null;
     if (typeof data !== "object" || data === null || data.type !== MEET_NAMES_ANSWER || !isMeetNames(data.answer)) return;
     const { state, spoken } = data.answer;
+    this.unanswered = 0;
+    this.seen ||= state === "meet";
     for (const interval of spoken) {
       const last = [...this.spoken].reverse().find((other) => other.name === interval.name);
       if (last && interval.fromMs - last.toMs <= JOIN_MS && interval.fromMs >= last.fromMs) last.toMs = Math.max(last.toMs, interval.toMs);
@@ -77,7 +88,9 @@ export class MeetNamesReader {
     }
     if (spoken.length > 0) this.unnamed = 0;
     else if (state === "meet" && this.callHeard()) this.unnamed += 1;
-    this.onStatus(state === "meet" && this.unnamed >= SILENT_AFTER_ASKS ? "silent" : state);
+    if (state === "meet") this.onStatus(this.unnamed >= SILENT_AFTER_ASKS ? "silent" : "meet");
+    // A call that was read and is not there any more has no names to give.
+    else this.onStatus(state === "none" && this.seen ? "lost" : state);
     this.answered?.();
   };
 }

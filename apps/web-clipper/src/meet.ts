@@ -3,8 +3,8 @@
 // records, and stops MEET_NAMES_LEASE_MS after the last time it was asked.
 
 import { cleanName, MEET_NAMES_LEASE_MS, type SpokenName } from "@saas/contracts/meetings-names";
-import { inCall, readable, Speaking } from "./meet-page.js";
-import type { MeetTabAnswer } from "./messages.js";
+import { inCall, people, readable, Speaking } from "./meet-page.js";
+import type { MeetTabAnswer, MeetTabCall } from "./messages.js";
 
 const STEP_MS = 250;
 /** A call whose tiles cannot be read for this long: Meet's page has changed. */
@@ -65,16 +65,15 @@ if (window === window.top && !globalThis.keeperMeet) {
   };
 
   chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
-    if (sender.id !== chrome.runtime.id || (message as { type?: unknown } | null)?.type !== "meet-names") return false;
-    if (!inCall(location.pathname)) {
-      end();
-      respond({ call: false } satisfies MeetTabAnswer);
-      return false;
+    if (sender.id !== chrome.runtime.id) return false;
+    const { type } = (message ?? {}) as { type?: unknown };
+    if (type === "meet-call") respond({ call: inCall(location.pathname), people: people(document) } satisfies MeetTabCall);
+    else if (type === "meet-names") {
+      if (!watch) begin();
+      watch!.until = Date.now() + MEET_NAMES_LEASE_MS;
+      const spoken = watch!.take();
+      respond({ lost: Date.now() - watch!.readAt > LOST_AFTER_MS, spoken } satisfies MeetTabAnswer);
     }
-    if (!watch) begin();
-    watch!.until = Date.now() + MEET_NAMES_LEASE_MS;
-    const spoken = watch!.take();
-    respond({ call: true, lost: Date.now() - watch!.readAt > LOST_AFTER_MS, spoken } satisfies MeetTabAnswer);
     return false;
   });
 }

@@ -37,17 +37,30 @@ function tileOf(el: Element): Element | null {
   return tile;
 }
 
+/** Whether anyone's tile is there. */
+export const people = (doc: Document): boolean => doc.querySelector(TILE) !== null;
+
+/** Icons are words too ("mic_off"), and are marked not to be translated as names are. */
+const ICON = "i, [aria-hidden='true'], [class*='icon'], [class*='symbols']";
+const LIGATURE_RE = /^[a-z]+(_[a-z0-9]+)+$/;
+
+function shownName(tile: Element): { el: Element; text: string } | null {
+  for (const el of [...tile.querySelectorAll("[data-self-name]"), ...tile.querySelectorAll(".notranslate, [translate='no']")]) {
+    const text = el.textContent?.trim() ?? "";
+    if (text !== "" && !el.closest(ICON) && !el.querySelector(ICON) && !LIGATURE_RE.test(text)) return { el, text };
+  }
+  return null;
+}
+
 /** Whose tile it is; null for the member's own, and for one that shows no name. */
 export function nameOn(tile: Element): string | null {
-  const own = tile.querySelector("[data-self-name]");
-  const text = (own ?? tile.querySelector(".notranslate, [translate='no']"))?.textContent?.trim() ?? "";
-  if (text === "" || text === own?.getAttribute("data-self-name")?.trim()) return null;
-  return text;
+  const shown = shownName(tile);
+  return shown && shown.text !== shown.el.getAttribute("data-self-name")?.trim() ? shown.text : null;
 }
 
 /** Whether any tile on the page shows a name, the member's own included. */
 export function readable(doc: Document): boolean {
-  return [...doc.querySelectorAll(TILE)].some((tile) => (tile.querySelector("[data-self-name], .notranslate, [translate='no']")?.textContent?.trim() ?? "") !== "");
+  return [...doc.querySelectorAll(TILE)].some((tile) => shownName(tile) !== null);
 }
 
 /** Follows the marks that move, and says who speaks. */

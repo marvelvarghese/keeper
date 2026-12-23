@@ -173,18 +173,19 @@ names.addEventListener("change", () => {
   work.then(
     (on) => void (names.checked = on),
     (err: Error) => {
-      names.checked = !names.checked;
       say(err.message);
+      // As it is, not as it was: the permission may have been given.
+      void showNames();
     },
   );
 });
-void ask<boolean>({ type: "names" }).then(
-  (on) => {
-    names.checked = on;
-    $("names").hidden = false;
-  },
-  () => undefined,
-);
+async function showNames(): Promise<void> {
+  // Not in Firefox: a tab's sound can't be recorded there, so names are never asked for.
+  if (!chrome.runtime.getManifest().optional_host_permissions) return;
+  names.checked = await ask<boolean>({ type: "names" });
+  $("names").hidden = false;
+}
+void showNames().catch(() => undefined);
 
 /** Reads the tab. Null where a clipper may not: the browser's own pages, and its shop. */
 async function captureTab(): Promise<Captured | null> {

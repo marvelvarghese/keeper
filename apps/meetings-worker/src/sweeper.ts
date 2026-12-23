@@ -27,7 +27,7 @@ import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
 import { deleteGivenUpAudio, FINAL_PASS_ASK_AFTER_MS, FINAL_PASS_KEEP_MS, speakerPassOn } from "./final-pass.js";
 import { resolveNotesModel } from "./llm/model.js";
-import { useSpokenNames } from "./spoken-names.js";
+import { meetNamesOn, useSpokenNames } from "./spoken-names.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
 import { transcribeChunk, transcribeIfInOrder, type ChunkOutcome, type TranscriptionDeps } from "./transcription.js";
 
@@ -93,7 +93,10 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
 
   // 2. Finished. First the names their calls showed (KV-9).
   const named = await repo.listMeetingsToName(SWEEP_MAX_MEETINGS);
-  for (const { orgId, meetingId } of named.ok ? named.value : []) await useSpokenNames(repo, orgId, meetingId, now());
+  for (const { orgId, meetingId } of named.ok ? named.value : []) {
+    if (Date.now() - started >= SWEEP_BUDGET_MS) break;
+    await useSpokenNames(repo, orgId, meetingId, meetNamesOn(env), now());
+  }
   const ready = await repo.finishTranscribedMeetings(now(), SWEEP_MAX_MEETINGS);
   if (ready.ok) summary.ready = ready.value;
 

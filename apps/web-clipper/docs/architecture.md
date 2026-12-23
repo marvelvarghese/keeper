@@ -53,7 +53,13 @@ leave the page, to the app's own page, and nothing else is read: no captions,
 chat, addresses or pictures. No token is involved: the app sends the names
 itself, beside its audio (`x-meeting-names`).
 
-With two calls open, none is read: which one is recorded can't be told.
+Every Meet tab is first asked only whether it shows a call. With two of them
+none is read: which one is recorded can't be told. The server also drops names
+that don't fit when the recording heard the call. Two people who show the same
+name are one speaker, and someone who calls themselves Me or Them stays Them.
+
+It is in the Chrome build only: Firefox can't record a tab's sound, so there is
+no call to name.
 
 Meet has no way to ask who speaks, so `meet-page.ts` reads what it shows, and
 is the only file to change when Meet does. It has been tried against a page

@@ -1,9 +1,9 @@
 // KV-9: the call's lines given to who Google Meet showed speaking.
 
 import type { PublicMeeting, TranscriptSegment, TranscriptSpeaker } from "@saas/contracts/meetings";
-import { encodeSpokenNames, MEETING_NAMES_HEADER, MEETING_NAMES_MAX_LENGTH, nameOfLine, parseSpokenNames, type SpokenName } from "@saas/contracts/meetings-names";
+import { encodeSpokenNames, fitsCall, MEETING_NAMES_HEADER, MEETING_NAMES_MAX_INTERVALS, MEETING_NAMES_MAX_LENGTH, namesOfLines, parseSpokenNames, type SpokenName } from "@saas/contracts/meetings-names";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createMeetingsRepository } from "@saas/db/meetings";
+import { createLiveTranscriptRepository, createMeetingsRepository } from "@saas/db/meetings";
 import { sweep } from "@meetings-worker/sweeper";
 import { createWorld, ORG_A, uuidOf, type World } from "./harness.js";
 
@@ -19,7 +19,7 @@ describe("the header", () => {
     const names = Array.from({ length: 2_000 }, (_, i) => said("Priya", i * 10, i * 10 + 5));
     const header = encodeSpokenNames(names);
     expect(header.length).toBeLessThanOrEqual(MEETING_NAMES_MAX_LENGTH);
-    expect(parseSpokenNames(header, 30_000)!.length).toBeGreaterThan(100);
+    expect(parseSpokenNames(header, 30_000)).toHaveLength(MEETING_NAMES_MAX_INTERVALS);
   });
 
   it("cleans names and holds times near their chunk", () => {
@@ -27,20 +27,39 @@ describe("the header", () => {
     expect(parseSpokenNames(raw, 1_000)).toEqual([said("Priya Shah", -60_000, 5), said("x".repeat(80), 0, 9)]);
   });
 
+  it("does not let someone call themselves what Keeper calls people", () => {
+    const names = ["Me", "THEM", "you", "Speaker 2", "speaker", "The recorder", "Mel"].map((name) => said(name, 0, 9));
+    expect(parseSpokenNames(encodeSpokenNames(names), 1_000)).toEqual([said("Mel", 0, 9)]);
+  });
+
   it("is nothing when it cannot be read", () => {
+    expect(parseSpokenNames(encodeURIComponent(JSON.stringify([["a", ...Array.from({ length: 122 }, (_, i) => i)]])), 1_000)).toBeNull();
     const bad = ["", "%", "x", "%7B%7D", "a".repeat(MEETING_NAMES_MAX_LENGTH + 1), ...[[["a", 1]], [[5, 1, 2]], [["a", 1, "2"]], [["a", 1, null]], Array.from({ length: 41 }, () => ["a", 1, 2])].map((v) => encodeURIComponent(JSON.stringify(v)))];
     for (const raw of bad) expect(parseSpokenNames(raw, 1_000)).toBeNull();
   });
 });
 
 it("a line is whose who was shown for most of it, and nobody's when that is not clear", () => {
-  const spoken = [said("Priya", 0, 3_000), said("Tom", 3_000, 6_000), said("Ana", 9_000, 9_100)];
-  expect(nameOfLine(spoken, 0, 2_900)).toBe("Priya");
-  expect(nameOfLine(spoken, 200, 3_400)).toBe("Priya");
-  expect(nameOfLine(spoken, 1_500, 4_500)).toBeNull();
-  expect(nameOfLine(spoken, 8_000, 12_000)).toBeNull();
-  expect(nameOfLine(spoken, 20_000, 21_000)).toBeNull();
-  expect(nameOfLine([], 0, 0)).toBeNull();
+  const spoken = [said("Ana", 9_000, 9_100), said("Tom", 3_000, 6_000), said("Priya", 0, 3_000)];
+  const lines = [[20_000, 21_000], [0, 2_900], [200, 3_400], [1_500, 4_500], [8_000, 12_000]].map(([startMs, endMs]) => ({ startMs: startMs!, endMs: endMs! }));
+  expect(namesOfLines(spoken, lines)).toEqual([null, "Priya", "Priya", null, null]);
+  expect(namesOfLines([], [{ startMs: 0, endMs: 0 }])).toEqual([null]);
+});
+
+it("naming the longest meeting there can be takes no time to speak of", () => {
+  const spoken = Array.from({ length: 2_000 * MEETING_NAMES_MAX_INTERVALS }, (_, i) => said(`P${i % 7}`, i * 500, i * 500 + 450));
+  const lines = Array.from({ length: 5_000 }, (_, i) => ({ startMs: i * 12_000, endMs: i * 12_000 + 400 }));
+  const started = Date.now();
+  expect(namesOfLines(spoken, lines).filter(Boolean)).toHaveLength(5_000);
+  expect(Date.now() - started).toBeLessThan(2_000);
+});
+
+it("names of a call that is not the one heard do not fit", () => {
+  const call = [{ fromMs: 0, toMs: 5_000, source: "call" }, { fromMs: 5_000, toMs: 10_000, source: "mic" }];
+  expect(fitsCall([said("Priya", 0, 5_500)], call, 10_000)).toBe(true);
+  expect(fitsCall([said("Priya", 5_000, 10_000)], call, 10_000)).toBe(false);
+  expect(fitsCall([said("Priya", 5_000, 7_000)], call, 10_000)).toBe(true); // too little to say
+  expect(fitsCall([said("Priya", 0, 9_000)], [], 10_000)).toBe(false);
 });
 
 describe("a recorded call", () => {
@@ -122,5 +141,48 @@ describe("a recorded call", () => {
     expect(held()).toBe(1);
     await sweep(world.env, () => new Date(Date.now() + 49 * 3_600_000));
     expect(held()).toBe(0);
+  });
+
+  it("past a chunk that never came, what was heard live stays Them; the rest is named", async () => {
+    const meeting = (await world.call("POST", "/meetings", { body: {} })).body.data.meeting as PublicMeeting;
+    const id = uuidOf(meeting.id);
+    const live = createLiveTranscriptRepository(createSqlExecutor(world.database.binding));
+    const people = ["Ana", "Ben", "Cy", "Dee"];
+    // Ten seconds each, all heard live; Ben's chunk is lost.
+    await live.storeLiveSegments(ORG_A, id, people.map((who, i) => ({ seq: i * 1000 + 500, startMs: i * 10_000, endMs: (i + 1) * 10_000, speaker: "them", text: `said by ${who}` })), new Date());
+    for (const seq of [0, 2, 3]) {
+      const put = await world.call("PUT", `/meetings/${meeting.id}/audio/${seq}?activity=c0-10000`, {
+        bytes: "x",
+        headers: { "content-type": "audio/webm", "x-audio-duration-ms": "10000", [MEETING_NAMES_HEADER]: encodeSpokenNames([said(people[seq]!, 0, 10_000)]) },
+      });
+      expect(put.status).toBe(201);
+    }
+    await world.settle();
+    await world.call("POST", `/meetings/${meeting.id}/stop`);
+    expect(await read(meeting)).toEqual(["Ana: said by Ana", "them: said by Ben", "them: said by Cy", "them: said by Dee"]);
+  });
+
+  it("a name a member gave Them stays on every line", async () => {
+    const meeting = await record([{ text: "a", activity: "c0-1000", names: [said("Priya", 0, 1_000)] }], false);
+    await world.call("PUT", `/meetings/${meeting.id}/speakers/them`, { body: { name: "Customer" } });
+    await world.call("POST", `/meetings/${meeting.id}/stop`);
+    expect(await read(meeting)).toEqual(["Customer: a"]);
+  });
+
+  it("names held when the flag is turned off are dropped, not used", async () => {
+    const meeting = await record([{ text: "a", activity: "c0-1000", names: [said("Priya", 0, 1_000)] }], false);
+    world.env.MEETINGS_NAMES = "off";
+    await world.call("POST", `/meetings/${meeting.id}/stop`);
+    expect(await read(meeting)).toEqual(["them: a"]);
+    expect(held()).toBe(0);
+  });
+
+  it("names are gone before they are used, so what they break is broken once", async () => {
+    const meeting = await record([{ text: "a", activity: "c0-1000", names: [said("Priya", 0, 1_000)] }], false);
+    const repo = createMeetingsRepository(createSqlExecutor(world.database.binding));
+    expect((await repo.takeSpokenNames(ORG_A, uuidOf(meeting.id))).ok).toBe(true);
+    expect(held()).toBe(0);
+    await world.call("POST", `/meetings/${meeting.id}/stop`);
+    expect(await read(meeting)).toEqual(["them: a"]);
   });
 });

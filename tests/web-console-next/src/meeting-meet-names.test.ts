@@ -93,6 +93,27 @@ it("says so when a call is heard and nobody is named, and stops saying so when s
   names.stop();
 });
 
+it("says so when the call or the extension goes away", () => {
+  let said: MeetNames | null = { state: "none", spoken: [] };
+  const { win } = page(() => said);
+  const names = reader(win);
+  names.start();
+  expect(meetNamesLine(statuses.at(-1)!)).toBeNull();
+  said = { state: "meet", spoken: [] };
+  advance(1_000);
+  said = { state: "none", spoken: [] };
+  advance(1_000);
+  expect(statuses.at(-1)).toBe("lost");
+  said = { state: "meet", spoken: [] };
+  advance(1_000);
+  said = null;
+  advance(4_000);
+  expect(statuses.at(-1)).toBe("meet");
+  advance(3_000);
+  expect(statuses.at(-1)).toBe("lost");
+  names.stop();
+});
+
 it("listens to its own page only, and to nothing that is not an answer", () => {
   const { win, say } = page(() => null);
   const names = reader(win);

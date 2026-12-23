@@ -132,3 +132,6 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   machine-readable instructions, reverse engineering, and other people's
   privacy. This is a reading, not legal advice: the owner decides before it is
   published.
+- **KV-9: after a chunk that never arrived, lines heard live stay Them.** The
+  live clock counts the sound that chunk had and the chunks' own does not, so
+  a name could land on the next person. Lines made from chunks are named.

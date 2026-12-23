@@ -55,6 +55,8 @@ export interface TranscriptionDeps {
    * chunk is.
    */
   live?: LiveTranscriptRepository;
+  /** KV-9: names from the call's app are used. */
+  names?: boolean;
 }
 
 export type ChunkOutcome =
@@ -269,7 +271,7 @@ export async function transcribePending(
     if (outcome !== "failed") remaining -= 1;
   }
   // KV-9: before it is ready, so that notes know who spoke.
-  if (remaining === 0) await useSpokenNames(deps.repo, orgId, meetingId, deps.now());
+  if (remaining === 0) await useSpokenNames(deps.repo, orgId, meetingId, deps.names ?? false, deps.now());
   if (remaining === 0) await deps.repo.finishIfTranscribed(orgId, meetingId, deps.now());
   return { remaining };
 }

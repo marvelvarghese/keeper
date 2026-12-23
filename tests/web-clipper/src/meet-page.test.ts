@@ -1,5 +1,5 @@
 import { page } from "./dom";
-import { inCall, nameOn, readable, Speaking } from "@web-clipper/meet-page";
+import { inCall, nameOn, people, readable, Speaking } from "@web-clipper/meet-page";
 
 // A page shaped as meet-page.ts says Meet's is. It is made up: Meet's own page
 // can only be tried in a call.
@@ -16,9 +16,16 @@ test("knows a call's address from Meet's other pages", () => {
 test("reads the name on a tile, and never the member's own", () => {
   const doc = meet(tile("1", "Priya Shah") + tile("2", "", true) + `<div data-participant-id="3"><span class="notranslate">Tom</span></div><div data-participant-id="4"><video></video></div>`);
   expect([...doc.querySelectorAll("[data-participant-id]")].map(nameOn)).toEqual(["Priya Shah", null, "Tom", null]);
-  expect(readable(doc)).toBe(true);
+  expect([readable(doc), people(doc), people(meet(""))]).toEqual([true, true, false]);
   expect(readable(meet(`<div data-participant-id="4"><video></video></div>`))).toBe(false);
   expect(readable(meet(""))).toBe(false);
+});
+
+test("an icon is not a name, though it is marked as one", () => {
+  const icon = `<i class="google-material-icons notranslate">mic_off</i><span class="notranslate" aria-hidden="true">push_pin</span><span class="notranslate">more_vert</span>`;
+  const doc = meet(`<div data-participant-id="1">${icon}</div><div data-participant-id="2">${icon}<span class="notranslate">Tom</span></div>`);
+  expect([...doc.querySelectorAll("[data-participant-id]")].map(nameOn)).toEqual([null, "Tom"]);
+  expect(readable(meet(`<div data-participant-id="1">${icon}</div>`))).toBe(false);
 });
 
 test("who speaks is whose mark keeps moving", () => {

@@ -38,6 +38,12 @@ export interface Saved {
 export type ConnectRequest = { type: "opened"; nonce: string } | { type: "token"; nonce: string; token: string };
 
 /** What the script on a Meet page says when it is asked. */
-export type MeetTabAnswer = { call: false } | { call: true; lost: boolean; spoken: SpokenName[] };
+export type MeetTabAnswer = { lost: boolean; spoken: SpokenName[] };
+/** Asked of every Meet tab first, and nothing is read for it: whether it is at a call's address, and shows people. */
+export interface MeetTabCall {
+  call: boolean;
+  people: boolean;
+}
+export type MeetTabRequest = { type: "meet-call" } | { type: "meet-names" };
 
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; signedOut?: true };

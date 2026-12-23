@@ -5,7 +5,7 @@
 
 import type { MeetNames } from "@saas/contracts/meetings-names";
 import { APP_ORIGIN } from "./config.js";
-import type { MeetTabAnswer } from "./messages.js";
+import type { MeetTabAnswer, MeetTabCall, MeetTabRequest } from "./messages.js";
 
 const MEET = "https://meet.google.com/*";
 export const NAMES_ORIGINS = [MEET, `${APP_ORIGIN}/*`];
@@ -16,8 +16,20 @@ const SCRIPTS: chrome.scripting.RegisteredContentScript[] = [
 
 export const namesOn = (): Promise<boolean> => chrome.permissions.contains({ origins: NAMES_ORIGINS });
 
-/** Puts the scripts where they belong, in pages that are open too; or takes them away. */
-export async function setNames(): Promise<boolean> {
+let working: Promise<unknown> = Promise.resolve();
+
+/**
+ * Puts the scripts where they belong, in pages that are open too; or takes
+ * them away. One at a time: the popup asks for it, and so does the browser
+ * when the permission changes, at the same moment.
+ */
+export function setNames(): Promise<boolean> {
+  const next = working.then(apply, apply);
+  working = next.catch(() => undefined);
+  return next;
+}
+
+async function apply(): Promise<boolean> {
   const on = await namesOn();
   const ids = SCRIPTS.map(({ id }) => id);
   const there = await chrome.scripting.getRegisteredContentScripts({ ids });
@@ -37,16 +49,19 @@ export async function turnNamesOff(): Promise<boolean> {
   return setNames();
 }
 
-/** What the call's tab heard since it was last asked. */
+const ask = <T>(tab: chrome.tabs.Tab, request: MeetTabRequest): Promise<T | undefined> =>
+  tab.id === undefined ? Promise.resolve(undefined) : (chrome.tabs.sendMessage(tab.id, request) as Promise<T | undefined>).catch(() => undefined);
+
+/** What the call's tab heard since it was last asked. Only a call that is the only one is read. */
 export async function meetNames(): Promise<MeetNames> {
-  if (!(await namesOn())) return { state: "none", spoken: [] };
-  const tabs = await chrome.tabs.query({ url: MEET });
-  const answers = await Promise.all(
-    tabs.map(({ id }) => (id === undefined ? undefined : (chrome.tabs.sendMessage(id, { type: "meet-names" }) as Promise<MeetTabAnswer | undefined>).catch(() => undefined))),
-  );
-  const calls = answers.filter((answer) => answer?.call === true) as Array<Extract<MeetTabAnswer, { call: true }>>;
-  if (calls.length === 0) return { state: "none", spoken: [] };
+  const nothing = (state: MeetNames["state"]): MeetNames => ({ state, spoken: [] });
+  if (!(await namesOn())) return nothing("none");
+  const tabs = await Promise.all((await chrome.tabs.query({ url: MEET })).map(async (tab) => ({ tab, is: await ask<MeetTabCall>(tab, { type: "meet-call" }) })));
+  // A call's address stays when the call is left: what shows people is a call.
+  const calls = tabs.filter(({ is }) => is?.call && is.people);
   // Which of them is recorded cannot be told: a wrong name is worse than none.
-  if (calls.length > 1) return { state: "several", spoken: [] };
-  return { state: calls[0]!.lost ? "lost" : "meet", spoken: calls[0]!.spoken };
+  if (calls.length > 1) return nothing("several");
+  if (calls.length === 0) return nothing(tabs.some(({ tab, is }) => is?.call && tab.audible) ? "lost" : "none");
+  const answer = await ask<MeetTabAnswer>(calls[0]!.tab, { type: "meet-names" });
+  return answer ? { state: answer.lost ? "lost" : "meet", spoken: answer.spoken } : nothing("none");
 }

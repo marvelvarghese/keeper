@@ -24,7 +24,7 @@ import {
   type UploadAudioChunkResponse,
 } from "@saas/contracts/meetings";
 import { AUDIO_ACTIVITY_PARAM, parseActivity } from "@saas/contracts/meetings-activity";
-import { MEETING_NAMES_HEADER, parseSpokenNames } from "@saas/contracts/meetings-names";
+import { fitsCall, MEETING_NAMES_HEADER, parseSpokenNames } from "@saas/contracts/meetings-names";
 import { PAGE_ERROR_CODES } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
@@ -153,6 +153,7 @@ function transcriptionDeps(db: D1Database, store: AudioStore, ctx: RouteContext)
     repo: createMeetingsRepository(createSqlExecutor(db)),
     live: createLiveTranscriptRepository(createSqlExecutor(db)),
     speech: createSpeechRepository(createSqlExecutor(db)),
+    names: meetNamesOn(ctx.env),
     store,
     transcriber,
     now: () => new Date(),
@@ -194,7 +195,9 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
   const oneSource = query.get(MEETING_AUDIO_SOURCES_PARAM) === "1" && sentActivity === null;
   const activity = sentActivity !== null && parseActivity(sentActivity, durationMs) ? sentActivity : null;
   const sentNames = meetNamesOn(ctx.env) && activity !== null ? request.headers.get(MEETING_NAMES_HEADER) : null;
-  const names = sentNames !== null ? parseSpokenNames(sentNames, durationMs) : null;
+  const parsedNames = sentNames !== null ? parseSpokenNames(sentNames, durationMs) : null;
+  // Those of a call that is not the one recorded are left out.
+  const names = parsedNames && fitsCall(parsedNames, parseActivity(activity!, durationMs)!, durationMs) ? parsedNames : null;
   const declared = request.headers.get("content-length");
   if (declared !== null && Number(declared) > MEETING_AUDIO_MAX_BYTES) return tooLarge(requestId);
 

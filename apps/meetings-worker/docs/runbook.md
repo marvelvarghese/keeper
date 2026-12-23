@@ -97,7 +97,8 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   COUNT(*) FROM kg_audio_chunks WHERE final_pass IS NOT NULL GROUP BY 1, 2`;
   nothing there should be older than 24 hours after its meeting ended.
 - **Names from Google Meet (KV-9)**: `MEETINGS_NAMES=meet` takes them, `off`
-  drops what is sent and the app stops asking. `meet` on stage; `off` on prod
+  drops what is sent or still held; a recording under way asks the extension
+  until it ends. `meet` on stage; `off` on prod
   until they have been seen right in a real call (web-clipper runbook). They
   are held in `kg_spoken_names` until the transcript is finished, two days at
   most.

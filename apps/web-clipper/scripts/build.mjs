@@ -29,7 +29,8 @@ const manifest = (browser) => ({
   // Firefox grants the connect page's script only with its address here too.
   host_permissions: [`${api}/*`, ...(browser === "firefox" ? [`${app}/clipper/connect*`] : [])],
   // Asked for only when the member turns names on (src/names.ts).
-  optional_host_permissions: ["https://meet.google.com/*", `${app}/*`],
+  // Not in Firefox, where a tab's sound can't be recorded.
+  ...(browser === "chrome" ? { optional_host_permissions: ["https://meet.google.com/*", `${app}/*`] } : {}),
   content_scripts: [{ matches: [`${app}/clipper/connect*`], js: ["connect.js"], run_at: "document_start" }],
   content_security_policy: { extension_pages: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ${api}` },
   ...(browser === "chrome"
