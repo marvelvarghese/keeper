@@ -41,6 +41,7 @@ describe("query cache keys (qk)", () => {
       "day",
       "enhanceRuns",
       "favorites",
+      "followUp",
       "group",
       "groups",
       "guests",

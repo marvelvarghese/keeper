@@ -33,6 +33,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const ORG = "org_0123456789abcdef0123456789abcdef";
 const MEETING = "mtg_abcdef0123456789abcdef0123456789";
 const TEMPLATE = "tpl_0123456789abcdef0123456789abcdef";
+const FOLLOW_UP = "fup_0123456789abcdef0123456789abcdef";
 const BASE = `/v1/organizations/${ORG}`;
 const BEARER = "Bearer sps_ses_abc.secret";
 
@@ -198,6 +199,9 @@ describe("isMeetingsRoute", () => {
     // KG-17
     `${BASE}/meeting-questions`,
     `${BASE}/todos/todo_0123456789abcdef0123456789abcdef`,
+    // KX-2
+    `${BASE}/follow-ups`,
+    `${BASE}/follow-ups/${FOLLOW_UP}`,
   ])("matches %s", (path) => {
     expect(isMeetingsRoute(path)).toBe(true);
   });
@@ -229,6 +233,7 @@ describe("isMeetingsRoute", () => {
     `${BASE}/todos/x/y`,
     `${BASE}/day/x`,
     `${BASE}/meeting-questions/x`,
+    `${BASE}/follow-ups/${FOLLOW_UP}/send`,
     `${BASE}/meeting-templatesx`,
     `/v1/meeting-templates`,
     `/v1/meetings`,
@@ -293,6 +298,11 @@ const ROUTE_CASES = [
   },
   { name: "edit a template", method: "PATCH", path: `${BASE}/meeting-templates/${TEMPLATE}`, body: JSON.stringify({ name: "Retro 2" }) },
   { name: "delete a template", method: "DELETE", path: `${BASE}/meeting-templates/${TEMPLATE}` },
+  // KX-2.
+  { name: "read a follow-up", method: "GET", path: `${BASE}/follow-ups?pageId=pg_1` },
+  { name: "write a follow-up", method: "POST", path: `${BASE}/follow-ups`, body: JSON.stringify({ pageId: "pg_1" }) },
+  { name: "change a follow-up", method: "PATCH", path: `${BASE}/follow-ups/${FOLLOW_UP}`, body: JSON.stringify({ subject: "Hi" }) },
+  { name: "delete a follow-up", method: "DELETE", path: `${BASE}/follow-ups/${FOLLOW_UP}` },
 ] as const;
 
 describe("handleMeetingsRoute forwarding", () => {
@@ -852,6 +862,22 @@ describe("meetings Enhance at the edge", () => {
     expect(calls).toHaveLength(2);
     expect([...kv.store.keys()].filter((k) => k.startsWith("idem:"))).toEqual([]);
     expect((await handleMeetingsRoute(makeRequest("GET", path), env, "r", path)).status).toBe(405);
+  });
+
+  it("counts writing a follow-up with Enhance, and never stores or replays a member's draft (KX-2)", async () => {
+    const path = `${BASE}/follow-ups`;
+    expect(meetingsRouteFamily(path, "POST")).toBe("meetings_enhance");
+    expect(meetingsRouteFamily(path, "GET")).toBe("meetings");
+    expect(meetingsRouteFamily(`${path}/${FOLLOW_UP}`, "PATCH")).toBe("meetings");
+    const kv = createFakeKv();
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({ draft: { body: "secret" } }));
+    const env: Env = { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" };
+    for (const [method, to] of [["POST", path], ["POST", path], ["PATCH", `${path}/${FOLLOW_UP}`]] as const) {
+      expect((await handleMeetingsRoute(makeRequest(method, to, { body: "{}", headers: { "idempotency-key": "same-key" } }), env, "r", to)).status).toBe(200);
+    }
+    expect(calls).toHaveLength(3);
+    expect([...kv.store.keys()].filter((k) => k.startsWith("idem:"))).toEqual([]);
   });
 
   it("has no route to pages-worker's readable-pages, which is between Workers only (KG-17)", async () => {

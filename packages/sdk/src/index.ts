@@ -15,6 +15,7 @@ import { ApiKeysClient } from "./apiKeys.js";
 import { AuthClient } from "./auth.js";
 import { IntegrationsClient } from "./integrations.js";
 import { ChatsClient } from "./chats.js";
+import { FollowUpsClient } from "./followUps.js";
 import { MeetingsClient } from "./meetings.js";
 import { DatabasesClient } from "./databases.js";
 import { BillingClient } from "./billing.js";
@@ -67,6 +68,7 @@ export class Keeper {
   readonly agents: AgentsClient;
   readonly agentConnect: AgentConnectClient;
   readonly chats: ChatsClient;
+  readonly followUps: FollowUpsClient;
   readonly meetings: MeetingsClient;
   /** KD-4: databases, their properties, views, rows and the query. */
   readonly databases: DatabasesClient;
@@ -112,6 +114,7 @@ export class Keeper {
     this.agents = new AgentsClient(this.transport);
     this.agentConnect = new AgentConnectClient(this.transport);
     this.chats = new ChatsClient(this.transport);
+    this.followUps = new FollowUpsClient(this.transport);
     this.meetings = new MeetingsClient(this.transport);
     this.databases = new DatabasesClient(this.transport);
     this.imports = new ImportsClient(this.transport);

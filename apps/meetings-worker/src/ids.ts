@@ -91,6 +91,18 @@ export function enhanceRunPublicId(uuid: string): string {
   return `enh_${uuidToHex(uuid)}`;
 }
 
+/** KX-2: a follow-up draft's public id: `fup_<32 hex>`. */
+export function followUpPublicId(uuid: string): string {
+  return `fup_${uuidToHex(uuid)}`;
+}
+
+const FOLLOW_UP_PUBLIC_ID_RE = /^fup_[0-9a-f]{32}$/;
+
+export function parseFollowUpPublicId(publicId: string): Uuid | null {
+  if (!FOLLOW_UP_PUBLIC_ID_RE.test(publicId)) return null;
+  return uuidFromPublicId(publicId, "fup");
+}
+
 /** A page's public id: `pg_<32 hex>`. */
 export function pagePublicId(uuid: string): string {
   return `pg_${uuidToHex(uuid)}`;
