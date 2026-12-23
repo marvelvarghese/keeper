@@ -51,24 +51,31 @@ export function withDevice(meetings: readonly PublicMeeting[], waiting: readonly
   const byId = new Map(meetings.map((m) => [m.id, m]));
   if (waiting.length === 0) return [...byId.values()];
 
-  const trashed = new Map<string, boolean>();
-  const titles = new Map<string, string>();
   for (const { op } of waiting) {
-    if (op.kind === "page.trash") trashed.set(op.id, true);
-    else if (op.kind === "page.restore") trashed.set(op.id, false);
-    else if (op.kind === "page.update" && op.title !== undefined) titles.set(op.id, op.title);
-    else if (op.kind === "meeting.create" && !byId.has(op.id)) {
-      const local = overlayMeeting(null, waiting, op.pageId, userId);
-      if (local) byId.set(local.id, local);
-    }
+    if (op.kind !== "meeting.create" || byId.has(op.id)) continue;
+    const local = overlayMeeting(null, waiting, op.pageId, userId);
+    if (local) byId.set(local.id, local);
   }
+  const { trashed, titles } = waitingPages(waiting);
   return [...byId.values()]
-    .filter((m) => !trashed.get(m.pageId))
+    .filter((m) => !trashed.has(m.pageId) && !(m.filedUnder && trashed.has(m.filedUnder.pageId)))
     .map((m) => {
       const meeting = overlayMeeting(m, waiting, m.pageId, userId) ?? m;
       const title = titles.get(m.pageId);
       return title === undefined ? meeting : { ...meeting, title };
     });
+}
+
+/** The pages waiting to go to the trash, and the titles waiting to be saved. */
+export function waitingPages(waiting: readonly OutboxEntry[]): { trashed: ReadonlySet<string>; titles: ReadonlyMap<string, string> } {
+  const trashed = new Set<string>();
+  const titles = new Map<string, string>();
+  for (const { op } of waiting) {
+    if (op.kind === "page.trash") trashed.add(op.id);
+    else if (op.kind === "page.restore") trashed.delete(op.id);
+    else if (op.kind === "page.update" && op.title !== undefined) titles.set(op.id, op.title);
+  }
+  return { trashed, titles };
 }
 
 /** The list as its query keeps it: pages of answers. */
@@ -78,10 +85,15 @@ export interface MeetingPages {
 }
 
 /** A meeting the server just made, put in the list, so it is there until the list is asked for again. */
-export function insertMeeting<T extends MeetingPages | undefined>(data: T, meeting: PublicMeeting): T {
-  const [first, ...rest] = data?.pages ?? [];
-  if (!data || !first || data.pages.some((p) => p.meetings.some((m) => m.id === meeting.id))) return data;
+export function insertMeeting(data: MeetingPages, meeting: PublicMeeting): MeetingPages {
+  const [first, ...rest] = data.pages;
+  if (!first || data.pages.some((p) => p.meetings.some((m) => m.id === meeting.id))) return data;
   return { ...data, pages: [{ ...first, meetings: [meeting, ...first.meetings] }, ...rest] };
+}
+
+/** Every meeting of the list changed by `fn`; null takes one out. */
+export function mapMeetings(data: MeetingPages, fn: (meeting: PublicMeeting) => PublicMeeting | null): MeetingPages {
+  return { ...data, pages: data.pages.map((p) => ({ ...p, meetings: p.meetings.map(fn).filter((m): m is PublicMeeting => m !== null) })) };
 }
 
 export interface MeetingMonth {
@@ -131,6 +143,8 @@ export type ListNotice =
   | "empty"
   /** No network, and nothing kept on this device. */
   | "offline-empty"
+  /** No network, and the list is not on this device: any rows are meetings made here and not sent yet. */
+  | "offline-new"
   /** No network: the rows are the ones kept. */
   | "offline"
   /** Asked, and it failed, with nothing to show. */
@@ -141,8 +155,8 @@ export type ListNotice =
 
 /** `more`: older ones follow, so no rows is not yet "none". */
 export function listNotice(s: { online: boolean; loaded: boolean; failed: boolean; rows: number; more: boolean }): ListNotice {
-  if (!s.online) return s.loaded || s.rows > 0 ? "offline" : "offline-empty";
-  if (s.failed) return s.loaded || s.rows > 0 ? "stale" : "failed";
+  if (!s.online) return s.loaded ? "offline" : s.rows > 0 ? "offline-new" : "offline-empty";
+  if (s.failed) return s.loaded ? "stale" : "failed";
   if (!s.loaded) return "loading";
   return s.rows === 0 && !s.more ? "empty" : null;
 }

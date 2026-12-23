@@ -48,6 +48,22 @@ export function isPersistedQueryKey(key: readonly unknown[]): boolean {
   return head === "pages" && (kind === "page" || kind === "children" || kind === "favorites" || kind === "recents" || kind === "teamspaces");
 }
 
+/** An answer the API gave on purpose: what was kept before it is not the person's to read any more, or is gone. */
+function isFinalAnswer(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status >= 400 && status < 500 && status !== 429;
+}
+
+/**
+ * Whether a query is stored now. KG-32: the list of meetings also when asking
+ * for more of it, or again, failed on the way: it still holds the last answer.
+ */
+export function isStoredQuery(q: { queryKey: readonly unknown[]; state: { status: string; data?: unknown; error?: unknown } }): boolean {
+  if (!isPersistedQueryKey(q.queryKey)) return false;
+  if (q.state.status === "success") return true;
+  return q.queryKey[0] === "meetings" && q.queryKey[2] === "all" && q.state.data !== undefined && !isFinalAnswer(q.state.error);
+}
+
 /** A short, non-secret tag of a token: FNV-1a, 32 bits, hex. */
 export function tokenTag(token: string): string {
   let h = 0x811c9dc5;
@@ -216,6 +232,8 @@ export interface WipeOptions {
 export function isOfflineStorageKey(key: string, userId: string, prefix: string): boolean {
   return (
     key === `${prefix}.offline-account` ||
+    // KG-32: whose meetings the list shows; the next person starts at Mine.
+    key === `${prefix}.meetings-show` ||
     key.startsWith(`${prefix}.unsent.${userId}.`) ||
     key.startsWith(`keeper:${userId}:`)
   );

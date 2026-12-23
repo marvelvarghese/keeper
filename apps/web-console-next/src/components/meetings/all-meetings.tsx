@@ -25,7 +25,7 @@ import { pageTitle } from "@/lib/page-tree";
 import { pagePath } from "@/lib/routes";
 import { resultHref } from "@/lib/search-snippet";
 import { useMembers } from "@/lib/use-members";
-import { useAllMeetings, useIsOnline, useMeetingSearch } from "./use-all-meetings";
+import { useAllMeetings, useIsOnline, useKnownMeetings, useMeetingSearch } from "./use-all-meetings";
 
 const SHOW: ReadonlyArray<{ id: MeetingsShow; label: string }> = [
   { id: "mine", label: "Mine" },
@@ -94,7 +94,7 @@ export function AllMeetings() {
         {typed || show === "everyone" ? `Every meeting you can open in ${workspace.name}` : "Meetings you made or recorded"}
       </p>
       {typed ? (
-        <Found orgId={orgId} typed={typed} online={online} known={meetings} />
+        <Found orgId={orgId} typed={typed} online={online} />
       ) : (
         <Listed key={show} show={show} online={online} query={query} meetings={meetings} onEveryone={() => choose("everyone")} />
       )}
@@ -139,7 +139,8 @@ function Listed({
     const result = await query.fetchNextPage();
     const brought = result.data?.pages[before]?.meetings ?? [];
     if (brought.length === 0) return;
-    setSaid(brought.length === 1 ? "1 more meeting" : `${brought.length} more meetings`);
+    // How many there are now: "50 more" twice would be said once.
+    setSaid(`${result.data!.pages.reduce((n, p) => n + p.meetings.length, 0)} meetings shown`);
     requestAnimationFrame(() => {
       const ids = new Set(brought.map((m) => m.id));
       const links = list.current?.querySelectorAll<HTMLElement>("[data-meeting]") ?? [];
@@ -149,8 +150,10 @@ function Listed({
 
   return (
     <div ref={list} aria-busy={notice === "loading"}>
-      <p className="mt-4 text-[15px] text-muted-foreground empty:hidden" role={notice === "failed" ? "alert" : "status"}>
+      {/* Always there, so what comes into it is announced. */}
+      <p className="pt-4 text-[15px] text-muted-foreground empty:pt-0" role="status">
         {notice === "offline" ? "You're offline. These are the meetings kept on this device." : null}
+        {notice === "offline-new" ? "You're offline. Only meetings not sent yet are on this device; the rest show here once you're back online." : null}
         {notice === "offline-empty" ? "You're offline, and no meetings are kept on this device. They show here once you're back online." : null}
         {notice === "failed" ? <>Couldn&apos;t load your meetings. {retry}</> : null}
         {notice === "stale" ? <>Couldn&apos;t check for newer meetings. {retry}</> : null}
@@ -258,14 +261,15 @@ function Row({ meeting }: { meeting: PublicMeeting }) {
 }
 
 /** What the search found; without the network, the titles this device knows. */
-function Found({ orgId, typed, online, known }: { orgId: string; typed: string; online: boolean; known: PublicMeeting[] }) {
+function Found({ orgId, typed, online }: { orgId: string; typed: string; online: boolean }) {
   const { workspace, user } = useFrame();
   const members = useMembers(orgId);
-  const { query, current } = useMeetingSearch(orgId, typed);
+  const known = useKnownMeetings(orgId, user?.id ?? null);
+  const { query, results: found, current } = useMeetingSearch(orgId, typed);
   const failed = !online || (current && query.isError);
   const waiting = !failed && (!current || query.data === undefined);
-  const results = !failed && query.data ? query.data.results.filter((r) => !r.page.trashedAt) : [];
-  const titles = failed ? matchTitles(known, typed) : [];
+  const results = failed ? [] : found;
+  const titles = failed ? matchTitles(known(), typed) : [];
 
   if (failed) {
     return (

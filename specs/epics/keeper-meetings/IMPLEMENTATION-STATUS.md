@@ -948,9 +948,14 @@ the code departed from `design.md`.
   `components/meetings/all-meetings.tsx`, `use-all-meetings.ts`. By month,
   50 at a time. *Mine* or *Everyone* is kept in `localStorage`
   (`<prefix>.meetings-show`). A meeting made on this device is in the list at
-  once, laid over it from the outbox, and stays there while its create lands.
-- The list last seen is kept on the device with the page tree's cache, so it
-  is there offline.
+  once, laid over it from the outbox. When an op lands (a create, a rename, a
+  trash, a Stop), `lib/meetings/all-meetings-cache.ts` puts it in the cached
+  lists and asks again, so nothing goes back to what it was.
+- The list last seen is kept on the device with the page tree's cache (its
+  first 200 once the screen is left), also when asking again failed on the
+  way; not when the server refused. Offline search is over those titles.
+  What is restored from the device now stays for its seven days: it used to be
+  dropped after five minutes unless its screen was opened, the calendar's too.
 - The order is by when a meeting was made on the server, and by when it
   happened within what is loaded: one made in November and recorded in January
   moves up to January once its page is loaded.
@@ -965,6 +970,14 @@ the code departed from `design.md`.
 - **Known limits**: *Mine* reads the workspace's meetings by time until it has
   a page, so a member with few of 20,000 makes it read them all (some 7 ms in
   SQLite; not measured on D1). Search looks at up to 660 matching meetings.
+- **While it deploys**: the app may be live a little before the two Workers. An
+  older meetings-worker ignores `mine`, so the app leaves out others' meetings
+  itself; an older pages-worker ignores `only`, so for those minutes the search
+  on Meetings also finds ordinary pages the member can open.
+- **Reviewed** by a fresh reviewer: no leak on the server. Its findings in the
+  app are fixed: a landed trash or rename came back, a new meeting was lost to
+  a first answer already on its way, long search results scrolled a phone
+  sideways, and the kept list could be dropped.
 - **Also fixed**: leaving a page for Home or Meetings replaced the app with
   "Something went wrong". The top bar wrote its title as a bare string into
   the box the page's breadcrumb is portaled into.

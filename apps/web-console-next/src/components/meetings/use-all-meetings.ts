@@ -1,13 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { PublicMeeting } from "@saas/contracts/meetings";
 import { outboxFor, subscribeOutbox } from "@/lib/outbox-runtime";
 import type { OutboxEntry } from "@/lib/outbox";
 import { OFFLINE_CACHE_MAX_AGE_MS } from "@/lib/offline-cache";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
-import { withDevice, type MeetingsShow } from "@/lib/meetings/all-meetings";
+import { trimMeetingList } from "@/lib/meetings/all-meetings-cache";
+import { waitingPages, withDevice, type MeetingPages, type MeetingsShow } from "@/lib/meetings/all-meetings";
 
 function subscribeOnline(onChange: () => void): () => void {
   window.addEventListener("online", onChange);
@@ -49,11 +51,25 @@ export function useAllMeetings(orgId: string, show: MeetingsShow, userId: string
     gcTime: OFFLINE_CACHE_MAX_AGE_MS,
     refetchOnWindowFocus: true,
   });
-  const meetings = React.useMemo(
-    () => withDevice((query.data?.pages ?? []).flatMap((p) => p.meetings), waiting, userId),
-    [query.data, waiting, userId],
-  );
+  const qc = useQueryClient();
+  React.useEffect(() => () => trimMeetingList(qc, qk.allMeetings(orgId, show)), [qc, orgId, show]);
+  const meetings = React.useMemo(() => {
+    const listed = (query.data?.pages ?? []).flatMap((p) => p.meetings);
+    // A server from before `mine` answers with everyone's.
+    const theirs = show === "mine" && userId ? listed.filter((m) => m.createdBy === userId || m.recordedBy === userId) : listed;
+    return withDevice(theirs, waiting, userId);
+  }, [query.data, waiting, userId, show]);
   return { query, meetings };
+}
+
+/** Every meeting this device knows, from both lists: what search has without the network. */
+export function useKnownMeetings(orgId: string, userId: string | null): () => PublicMeeting[] {
+  const qc = useQueryClient();
+  const waiting = useWaiting(orgId);
+  return React.useCallback(() => {
+    const lists = qc.getQueriesData<MeetingPages>({ queryKey: qk.allMeetings(orgId) });
+    return withDevice(lists.flatMap(([, data]) => (data?.pages ?? []).flatMap((p) => p.meetings)), waiting, userId);
+  }, [qc, orgId, waiting, userId]);
 }
 
 /** KG-32: meetings by their title and notes, asked once the typing pauses. */
@@ -71,6 +87,13 @@ export function useMeetingSearch(orgId: string, typed: string) {
     staleTime: 10_000,
     retry: false,
   });
-  /** The answer is for what is typed now. */
-  return { query, current: asked === typed };
+  const waiting = useWaiting(orgId);
+  const results = React.useMemo(() => {
+    const { trashed, titles } = waitingPages(waiting);
+    return (query.data?.results ?? [])
+      .filter((r) => !r.page.trashedAt && !trashed.has(r.page.id))
+      .map((r) => (titles.has(r.page.id) ? { ...r, page: { ...r.page, title: titles.get(r.page.id)! } } : r));
+  }, [query.data, waiting]);
+  /** `current`: the answer is for what is typed now. */
+  return { query, results, current: asked === typed };
 }

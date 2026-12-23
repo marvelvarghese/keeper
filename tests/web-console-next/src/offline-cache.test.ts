@@ -10,7 +10,9 @@ import { bindLocalDoc, localDocName, type KeyValueStorage } from "@web-console-n
 import {
   OFFLINE_CACHE_MAX_AGE_MS,
   createOfflinePersister,
+  isOfflineStorageKey,
   isPersistedQueryKey,
+  isStoredQuery,
   localDatabasesOf,
   queryCacheDbName,
   readOfflineAccount,
@@ -66,6 +68,18 @@ describe("what is kept on the device", () => {
     expect(isPersistedQueryKey(qk.meetingSearch("org_1", "plan"))).toBe(false);
     expect(isPersistedQueryKey(qk.meetingTemplates("org_1"))).toBe(false);
     expect(OFFLINE_CACHE_MAX_AGE_MS).toBe(7 * 24 * 3600 * 1000);
+  });
+
+  it("keeps the list of meetings through a failure on the way, and drops it when the server says no (KG-32)", () => {
+    const stored = (queryKey: readonly unknown[], error: unknown, hasData = true) => isStoredQuery({ queryKey, state: { status: error ? "error" : "success", data: hasData ? {} : undefined, error } });
+    const list = qk.allMeetings("org_1", "mine");
+    expect(stored(list, null)).toBe(true);
+    for (const error of [new Error("network"), { status: 503 }, { status: 429 }]) expect(stored(list, error)).toBe(true);
+    for (const error of [{ status: 401 }, { status: 404 }]) expect(stored(list, error)).toBe(false);
+    expect(stored(list, new Error("network"), false)).toBe(false);
+    // Everything else as before.
+    expect(stored(qk.page("org_1", "pg_1"), { status: 503 })).toBe(false);
+    expect(isOfflineStorageKey("keeper.next.meetings-show", "usr_a", "keeper.next")).toBe(true);
   });
 
   it("restores a person's cache only for the token it was seen with", () => {
