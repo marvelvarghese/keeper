@@ -96,6 +96,10 @@ theirs.
 
 ## Common failures
 
+- **An API key does less than it did, or nothing**: the role of whoever made it
+  went down, or they left the workspace. A key never holds more than its maker
+  does now (membership-worker's overview says how). Settings → API keys shows
+  what each may do. Somebody with the role makes a new key for the script.
 - **Missing `WIRING_*` secret at deploy**: the infrastructure terraform
   upstream has not applied — check that lane first; within one
   convergence run the DAG guarantees order.

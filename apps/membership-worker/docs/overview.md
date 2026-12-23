@@ -32,6 +32,24 @@ alone, so the handlers check the role (`isOrganizationOwner`). An API key for
 an owner is held to the same in identity-worker, and a person let in by domain,
 single sign-on or SCIM gets `viewer` or `builder`, or what they were invited as.
 
+## An API key never holds more than its maker
+
+A key's role is written when it is made, and compared with its maker's each
+time it is read (`packages/db/src/membership/key-roles.ts`, behind
+`listRoleAssignments`, so for every Worker that asks here). When the maker's
+role goes down, in whatever way, the key goes down with it: an owner's key
+works as an admin's once they are an admin. A key at or below the maker's role
+is not touched, and a key gets its role back with its maker. For a key made
+with a key, the person who made the first one counts.
+
+- **Nothing left**: the maker is out of the workspace, or their role has
+  nothing in common with the key's (a `billing_admin`'s viewer key). The key
+  still signs in, and opens nothing.
+- **Billing**: an admin may make a `billing_admin` key, so it goes on while its
+  maker is an admin.
+- **A project's key** follows the higher of the maker's role in the workspace
+  and in that project, groups included.
+
 ## Teamspaces (keeper-teams)
 
 A teamspace is a project, and its people are project-scoped rows of
