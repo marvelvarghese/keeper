@@ -1,4 +1,6 @@
 import type {
+  DelegateSessionResponse,
+  DelegatedSessionsResponse,
   LoginCompleteRequest,
   LoginCompleteResponse,
   LoginStartRequest,
@@ -25,6 +27,9 @@ import type { RequestOptions, Transport } from "./transport.js";
  *   - POST   /v1/auth/logout
  *   - GET    /v1/auth/profile
  *   - PATCH  /v1/auth/profile
+ *   - POST   /v1/auth/sessions/delegate
+ *   - GET    /v1/auth/sessions
+ *   - DELETE /v1/auth/sessions/{id}
  *
  * Stripe parity: `loginStart`, `loginComplete`, and `logout` are POSTs that
  * accept a caller-owned `idempotencyKey` via `RequestOptions`. The SDK MUST
@@ -138,6 +143,25 @@ export class AuthClient {
       },
       opts,
     );
+  }
+
+  /**
+   * POST /v1/auth/sessions/delegate — a session of the caller's for an app of
+   * theirs. The token is in this answer only, and may do only what
+   * `isDelegatedRoute` of the contracts says.
+   */
+  delegateSession(label: string, opts: RequestOptions = {}): Promise<DelegateSessionResponse> {
+    return this.transport.request<DelegateSessionResponse>({ method: "POST", path: "/v1/auth/sessions/delegate", body: { label } }, opts);
+  }
+
+  /** GET /v1/auth/sessions — the caller's connected apps. */
+  listDelegatedSessions(opts: RequestOptions = {}): Promise<DelegatedSessionsResponse> {
+    return this.transport.request<DelegatedSessionsResponse>({ method: "GET", path: "/v1/auth/sessions" }, opts);
+  }
+
+  /** DELETE /v1/auth/sessions/{id} — disconnect one. */
+  revokeDelegatedSession(id: string, opts: RequestOptions = {}): Promise<{ success: true }> {
+    return this.transport.request<{ success: true }>({ method: "DELETE", path: `/v1/auth/sessions/${encodeURIComponent(id)}` }, opts);
   }
 
   /** GET /v1/auth/profile */

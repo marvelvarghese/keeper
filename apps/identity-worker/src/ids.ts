@@ -54,6 +54,11 @@ export function sessionPublicId(uuid: string): string {
   return `ses_${uuidToHex(uuid)}`;
 }
 
+export function parseSessionPublicId(publicId: string): string | null {
+  if (!/^ses_[0-9a-f]{32}$/.test(publicId)) return null;
+  return hexToUuid(publicId.slice(4));
+}
+
 export function challengePublicId(uuid: string): string {
   return `chl_${uuidToHex(uuid)}`;
 }

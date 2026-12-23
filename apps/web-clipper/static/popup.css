@@ -1,0 +1,161 @@
+/* Keeper's ink palette, as apps/web-console-next/src/styles/globals.css has it. */
+:root {
+  color-scheme: light dark;
+  --background: #ffffff;
+  --foreground: #1c1b2e;
+  --muted: #5c5a72;
+  --border: #eae9f1;
+  --input: #8e8ca6;
+  --hover: #efeff5;
+  --primary: #1c1b2e;
+  --on-primary: #ffffff;
+  --ring: #3f3b7d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #181720;
+    --foreground: #e9e8f2;
+    --muted: #a9a7bf;
+    --border: #33323d;
+    --input: #6e6c86;
+    --hover: #2c2b35;
+    --primary: #e9e8f2;
+    --on-primary: #1c1b2e;
+    --ring: #a5a0e6;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  width: 360px;
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: 14px/20px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main {
+  padding: 16px;
+}
+h1 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+p {
+  margin: 0;
+  color: var(--muted);
+}
+section p {
+  margin-bottom: 16px;
+}
+form {
+  display: grid;
+  gap: 12px;
+}
+label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+input,
+select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+}
+.picker {
+  position: relative;
+}
+#places {
+  position: absolute;
+  z-index: 1;
+  inset: 60px 0 auto;
+  max-height: 168px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  list-style: none;
+}
+#places li {
+  padding: 6px 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#places li.none {
+  color: var(--muted);
+  cursor: default;
+}
+#places li[aria-selected="true"],
+#places li:not(.none):hover {
+  background: var(--hover);
+}
+.buttons {
+  display: flex;
+  gap: 8px;
+}
+button,
+a.primary {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--hover);
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.primary {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+a.primary {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.quiet {
+  justify-self: start;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: underline;
+}
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+#message:not(:empty) {
+  margin-top: 12px;
+}

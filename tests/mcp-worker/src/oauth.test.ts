@@ -427,4 +427,19 @@ describe("@saas/mcp-worker OAuth 2.1 (KM-8)", () => {
     );
     expect(badEncoding.status).toBe(404);
   });
+
+  it("takes no session of the app's or the web clipper's as an agent's token", async () => {
+    const { env } = createOAuthTestEnv();
+    for (const token of [`sps_ses_${"a".repeat(32)}.${"b".repeat(64)}`, "sps_ses_x", "a:b:c"]) {
+      const res = await route(
+        new Request(`${ORIGIN}/mcp`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+        }),
+        env,
+      );
+      expect([token, res.status]).toEqual([token, 401]);
+    }
+  });
 });

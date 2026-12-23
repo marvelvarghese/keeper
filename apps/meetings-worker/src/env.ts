@@ -1,5 +1,6 @@
 import type { AudioStore } from "./audio/store.js";
 import type { LiveRuntime } from "./live/session.js";
+import type { ChatModel } from "./chat/model.js";
 import type { NotesModel } from "./llm/model.js";
 import type { AiBinding, Transcriber } from "./stt/transcriber.js";
 
@@ -41,6 +42,10 @@ export interface Env {
    */
   MEETING_SESSION?: DurableObjectNamespace;
   MEETINGS_LIVE_PROVIDER?: string;
+  /** KH-1: the chat. `Conversation` Durable Objects, one per conversation (`idFromName(conversationId)`). */
+  CONVERSATION?: DurableObjectNamespace;
+  /** Test seam: replaces the chat's model. */
+  CHAT_MODEL?: ChatModel;
   /** Test seam: WebSocketPair, the 101 response, the clock and timers (src/live/session.ts). */
   LIVE_RUNTIME?: LiveRuntime;
   /** Test seam: replaces the R2-backed store built from `AUDIO`. */

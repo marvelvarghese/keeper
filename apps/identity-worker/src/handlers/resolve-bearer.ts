@@ -46,6 +46,7 @@ export async function handleResolveBearer(request: Request, env: Env, requestId:
             id: result.session.id,
             expiresAt: result.session.expiresAt.toISOString(),
             createdAt: result.session.createdAt.toISOString(),
+            ...(result.session.label !== null && { delegated: true }),
           },
         }),
         ...(result.user && { user: result.user }),

@@ -379,3 +379,28 @@ Whatever sends text to a model asks `aiNotes` or `aiChat` first and answers
 day falls back to its template instead). Whatever shows or uses a transcript
 asks `mayReadTranscript`: with `transcript_sharing = 'recorder'` it is for who
 made or recorded the meeting. A new route that does either must ask too.
+
+## The chat (keeper-chat KH-1)
+
+`…/chats` (`src/handlers/chat.ts`) keeps a member's conversations in
+`kh_conversations` and `kh_messages`. A question writes itself and a `running`
+answer to D1, one at a time per conversation, then hands the run to the
+conversation's `Conversation` Durable Object (`src/chat/conversation.ts`).
+
+- **One step, one alarm.** A step is a model turn and up to three tool calls.
+  Everything the next step needs is in the object's storage before its alarm is
+  set. A step cut off by the platform starts over, three times at most. After
+  12 steps the model must answer.
+- **Access is asked when a tool runs**, by pages-worker, as the member. The run
+  stores who the member is and nothing about what they may open.
+- **The socket only carries the answer.** It sends the whole answer when it
+  opens and what is added after that, and closes (4000) when the answer is
+  over. Asking and stopping are ordinary requests.
+- **When the run ends** the answer is written to D1 and the object's storage is
+  emptied. The sweeper fails answers left `running` for four hours, and deletes
+  the conversations of people removed from the workspace.
+- **Tokens** count to `meeting.llm_tokens` (`metadata.kind = "chat"`), a stopped
+  or failed turn's included.
+- **A script** (`script` in the question; refused on prod) stands in for the
+  model. Its calls go through the same loop and access checks, and the answer
+  carries a trace of what each step called.
