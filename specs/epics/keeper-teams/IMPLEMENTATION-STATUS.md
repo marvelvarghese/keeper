@@ -430,8 +430,10 @@ Kept as they are:
   wait for prod sign-in (KR-1).
 - Left as it is: groups made over SCIM stay read-only in Keeper after a
   workspace stops using SCIM.
-- `tests/contracts` has two failures of its own on `main` ("pages constants"),
-  and CI does not run it.
+- **The suites were run by hand.** CI's job for a test component
+  (`quick-check`) installs it and does not run its tests, so a green check says
+  nothing of them. `tests/contracts` fails twice on `main` too: "pages
+  constants" does not know of KT-5's and other later changes.
 
 ### Independent review of KT-7
 
