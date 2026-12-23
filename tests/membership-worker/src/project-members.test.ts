@@ -232,6 +232,14 @@ describe("removing someone from the workspace", () => {
     expect((await put(OTHER, "project_admin", ADMIN)).status).toBe(200);
   });
 
+  it("takes out somebody in more teamspaces than one batch records, with an entry for each", async () => {
+    const teams = Array.from({ length: 230 }, (_, i) => `dddddddd-dddd-4ddd-8ddd-${String(i).padStart(12, "0")}`);
+    for (const team of teams) world.give(OTHER, "project_admin", team);
+    expect((await remove(OTHER)).body.data.teamspacesWithoutOwner).toHaveLength(230);
+    expect(events().filter((e) => e.event_type === "teamspace.member.removed").map((e) => e.project_id).sort()).toEqual(teams);
+    expect(world.rows(`SELECT id FROM membership_role_assignments WHERE subject_id = ? AND revoked_at IS NULL`, OTHER)).toEqual([]);
+  });
+
   it("names none when another owner stays", async () => {
     await put(OTHER, "project_admin");
     const res = await remove(BUILDER);
@@ -265,6 +273,14 @@ describe("telling pages-worker to check its rooms", () => {
     await put(OTHER, "project_admin");
     told = [];
     const id = String(world.rows(`SELECT id FROM membership_organization_members WHERE subject_id = ? AND org_id = ?`, OTHER, ORG)[0]!.id);
+    expect((await world.call("DELETE", `/members/mem_${id.replace(/-/g, "")}`, { actor: ADMIN })).status).toBe(200);
+    expect(told.map((t) => t.body)).toEqual([{ orgId: ORG, projectIds: [TEAM], left: OTHER }]);
+  });
+
+  it("names only a person as having left: pages-worker refuses a key's id, and the teamspaces with it", async () => {
+    const id = crypto.randomUUID();
+    world.rows(`INSERT INTO membership_organization_members (id, org_id, subject_id, subject_type) VALUES (?, ?, ?, 'service_principal')`, id, ORG, sp(7));
+    world.give(sp(7), "project_admin");
     expect((await world.call("DELETE", `/members/mem_${id.replace(/-/g, "")}`, { actor: ADMIN })).status).toBe(200);
     expect(told.map((t) => t.body)).toEqual([{ orgId: ORG, projectIds: [TEAM] }]);
   });

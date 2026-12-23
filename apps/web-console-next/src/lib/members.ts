@@ -47,6 +47,18 @@ function clean(value: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+/**
+ * Who made an API key or a SCIM token, which go on working when they leave
+ * (KT-7). Null until the members are known. `left`: they may still have a copy.
+ */
+export function madeBy(createdBy: string | undefined, members: ReadonlyArray<MemberLike> | null | undefined): { text: string; left: boolean } | null {
+  if (!createdBy || !members) return null;
+  if (createdBy.startsWith("sp_")) return { text: "Made with an API key", left: false };
+  const maker = members.find((m) => m.subjectId === createdBy && m.status === "active");
+  if (!maker) return { text: "Made by someone who has left", left: true };
+  return { text: `Made by ${clean(maker.displayName) ?? clean(maker.email) ?? "a member"}`, left: false };
+}
+
 /** Rows for the list: the signed-in person first, then by when they joined. */
 export function memberRows(members: ReadonlyArray<MemberLike>, me: MeLike | null): MemberRow[] {
   const rows = members

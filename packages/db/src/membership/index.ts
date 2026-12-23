@@ -38,10 +38,12 @@ export {
   type Group,
   type GroupChange,
   type GroupMember,
+  type ManagedGroupFilter,
   type GroupsRepository,
   type ProjectGroup,
   type RecordGroupChange,
   type SubjectGroups,
 } from "./groups.js";
-export { joinOrganization, memberStanding } from "./join.js";
+export { activeMembers, joinOrganization, memberStanding } from "./join.js";
 export type { MemberStanding } from "./join.js";
+export { leaveOrganization, type LeaveInput, type LeaveOutcome, type Leaving } from "./leave.js";

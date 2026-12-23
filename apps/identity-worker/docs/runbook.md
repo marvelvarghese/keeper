@@ -68,6 +68,32 @@ secret entered again.
   turn the requirement off in Settings → Security. If nobody is, an operator
   sets `require_sso = 0` for the domain in `identity_org_domains`.
 
+## A provider's provisioning fails
+
+What the provider's log shows, and what it means:
+
+- **401**: the token was revoked, or is not a SCIM token of Keeper's.
+- **404** on every request: the base URL is another workspace's.
+- **400 `invalidValue`** when adding someone: their email is not at a verified
+  domain of the workspace.
+- **400 `mutability`**: the provider changed somebody's `userName`. Keeper does
+  not change emails; remove the person there and add them with the new one.
+  Turning somebody off works all the same.
+- **403**: the workspace is at its plan's member limit.
+- **409** when removing someone: they are the workspace's last owner.
+- **409 `uniqueness`** for a group: a group of that name was made in Keeper.
+  Rename one of them.
+- **400 `invalidValue`** for a group: it has more than 2,000 people, or the
+  workspace 500 groups.
+- **429**: past 300 requests a minute; providers try again by themselves.
+
+What a provider did is in the workspace's audit log, by "SCIM".
+
+**When an admin leaves**, look at the SCIM tokens (Settings → Security) and the
+API keys they made: both go on working, and with one they could let themselves
+back in. Make a new one, give it to the provider or the script, and revoke
+theirs.
+
 ## Common failures
 
 - **Missing `WIRING_*` secret at deploy**: the infrastructure terraform

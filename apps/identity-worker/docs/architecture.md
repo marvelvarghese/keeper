@@ -65,6 +65,36 @@ A sign-in through a provider takes these steps:
   gives someone who was invited the role of their invitation, and without one
   never brings back someone who was removed.
 
+## SCIM (keeper-teams KT-7)
+
+`src/handlers/scim-tokens.ts` keeps a workspace's tokens (hashed, at most
+five) and tells api-edge whose one is. `src/scim/users.ts` is
+`/scim/v2/{org}/Users`.
+
+- **A person belongs to a provider once it has added them**
+  (`identity_scim_users`). It sees nobody else, not even other members.
+- **Only an email at one of the workspace's verified domains** can be added or
+  brought back.
+- **Whether someone is `active` is their membership**, asked of
+  membership-worker each time, so a person an admin removed reads as inactive.
+- **Deactivating or deleting** removes the membership first and then ends the
+  person's sessions, everywhere they are signed in: their account is the
+  company's. `off_since` and `signed_out_since` hold the time of the removal it
+  was done for, as membership-worker answers it: a retry finishes it, a repeat
+  does nothing, and somebody let back in since is turned off anew. If their email's domain is no
+  longer the workspace's, they lose the membership and stay signed in.
+- **A deactivation is not refused for what else the request says**, such as a
+  new `userName`: that part is left as it was, and the answer shows it.
+- **Somebody who is off stays out**: no joining by their domain or through the
+  provider, and invitations sent before they were turned off are revoked. An
+  invitation sent afterwards works: that is an admin's own decision.
+- **A token goes on working when its maker leaves**, as an API key does: it is
+  the workspace's. Settings shows who made each.
+- **A name is shown to the provider** while the person is a member or at one
+  of the workspace's domains.
+- The edge keeps a session's answer for up to 30 seconds, so a session can work
+  that much longer.
+
 ## Boundaries
 
 This Worker owns its bounded context: its data, its invariants, its

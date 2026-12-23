@@ -39,3 +39,5 @@ export type {
   SsoStatus,
 } from "./sso.js";
 export { createSsoRepository } from "./sso.js";
+export type { ScimRepository, ScimToken, ScimUser, ScimUserFilter } from "./scim.js";
+export { createScimRepository } from "./scim.js";
