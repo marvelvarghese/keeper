@@ -12,6 +12,7 @@ import { errorResponse, successResponse } from "../http.js";
 import { pagePublicId } from "../ids.js";
 import { resolveNotesModel, type NotesModelInput } from "../llm/model.js";
 import { aboutMePage, appendPageBlocks, filterReadable, getPageContent } from "../pages-client.js";
+import { turnedOff } from "../workspace-choices.js";
 import { unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 /** The meetings a draft is written from. */
@@ -49,6 +50,9 @@ export async function handleAboutMeDraft(ctx: RouteContext): Promise<Response> {
   const model = resolveNotesModel(ctx.env);
   if (!model) return errorResponse(MEETING_ERROR_CODES.LLM_NOT_CONFIGURED, "No notes model is set up in this environment", 503, requestId);
   return withRepository(bindings.db, requestId, async (repo) => {
+    const chosen = await repo.getWorkspacePrefs(orgId);
+    if (!chosen.ok) return unavailable(requestId);
+    if (!chosen.value.aiNotes) return turnedOff(requestId, "aiNotes");
     const now = new Date();
     const listed = await repo.listMeetings(orgId, { limit: 100, cursor: null, from: new Date(now.getTime() - LOOKBACK_MS), to: now });
     if (!listed.ok) return unavailable(requestId);

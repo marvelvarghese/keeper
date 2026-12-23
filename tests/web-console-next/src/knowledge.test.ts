@@ -98,6 +98,7 @@ describe("an About me draft (KE-8)", () => {
   it("says why there is none", () => {
     expect(draftProblem("llm_not_configured")).toContain("aren't set up");
     expect(draftProblem("nothing_to_enhance")).toContain("no notes");
+    expect(draftProblem("turned_off_by_workspace")).toContain("turned AI notes off");
     expect(draftProblem(null)).toContain("Try again");
   });
 });

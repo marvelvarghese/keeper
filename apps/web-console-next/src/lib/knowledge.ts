@@ -7,6 +7,7 @@ import type { MeetingCalendarEvent } from "@saas/contracts/calendar";
 import { SHARE_ERROR_CODES } from "@saas/contracts/knowledge";
 import type { ShareField, ValueChoice } from "@saas/contracts/knowledge";
 import { KNOWLEDGE_COLUMNS, KNOWLEDGE_ROLES, type KnowledgeResponse, type MeetingPeopleResponse, type KnowledgeRole, type PublicKnowledgeRole } from "@saas/contracts/knowledge";
+import { TURNED_OFF_CODE } from "./workspace-settings";
 
 export const ROLE_LABELS: Record<KnowledgeRole, string> = { people: "People", companies: "Companies", tasks: "Tasks" };
 
@@ -97,5 +98,6 @@ export function mergeProblem(error: unknown): string {
 export function draftProblem(code: string | null): string {
   if (code === "llm_not_configured") return "Drafts aren't set up here. You can write the page yourself.";
   if (code === "nothing_to_enhance") return "Your meetings have no notes to write it from yet.";
+  if (code === TURNED_OFF_CODE) return "Your workspace has turned AI notes off. You can write the page yourself.";
   return "Couldn't write the draft. Try again.";
 }

@@ -112,6 +112,14 @@ describe("a first version", () => {
     expect(pageText()).not.toContain("Words");
   });
 
+  test("not where the workspace has turned AI notes off", async () => {
+    await meeting("Pilot", "Words.");
+    expect((await world.call("PATCH", "/meeting-prefs", { body: { workspaceAiNotes: false } })).status).toBe(200);
+    const res = await draft();
+    expect([res.status, res.body.error?.code]).toEqual([403, "turned_off_by_workspace"]);
+    expect([world.notes.inputs, made]).toEqual([[], []]);
+  });
+
   test("not for outsiders or agents", async () => {
     expect((await draft({ actor: OUTSIDER })).status).toBe(404);
     expect((await draft({ headers: { "x-agent-connection-id": "agc_0123456789abcdef0123456789abcdef" } })).status).toBe(404);
