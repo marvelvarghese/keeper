@@ -94,8 +94,13 @@ in. When the database cannot say who may open a page, the answer is 503.
 | `POST /teamspaces/{prj}/archive`, `/unarchive` | archived: its pages stay for its people, no new page at its top (409 `teamspace_archived`) | as `PATCH` |
 | `POST /teamspaces/{prj}/join` | an open one, with its default role | `teamspace.join` |
 | `PATCH /pages/{id}` `{ teamspaceId }` | move to the top of a section with the whole subtree: full access on every page of it, edit where it lands | |
+<<<<<<< HEAD
 | `GET /readable-pages?ids=` | which of up to 100 pages the caller can open; not public, for meetings-worker | |
 | `POST /v1/internal/pages/teamspaces/recheck` | membership-worker only: a teamspace's people changed, so the live rooms of its 200 last edited pages check again; with `left`, somebody who left the workspace, those of the workspace's 200 last edited pages and of the ones shared with them | internal |
+=======
+| `POST /readable-pages` | `{ pageIds, content? }`: which of up to 3,000 pages the caller can open, with `content` the blocks of up to 10; not public, for meetings-worker | an agent too, read-only included, but not with `content` |
+| `POST /v1/internal/pages/teamspaces/recheck` | membership-worker only: a teamspace's people changed, so the live rooms of its 200 last edited pages check again | internal |
+>>>>>>> origin/main
 
 ## Depends on
 

@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import { isDelegatedRoute } from "@saas/contracts/auth";
 import { errorResponse } from "./http";
 import { cacheApiStore, bearerToken, type ActorCacheStore } from "./actor-cache";
 
@@ -7,6 +8,8 @@ export interface ActorInfo {
   subjectType: string;
   email: string;
   orgId?: string;
+  /** KU-8: a session made for an app, which may do only what `isDelegatedRoute` says. */
+  delegated?: true;
 }
 
 export interface ActorFailure {
@@ -57,7 +60,7 @@ export async function resolveActor(
 
   const cache = deps?.cache ?? cacheApiStore();
   const cached = await cache.get(token);
-  if (cached) return cached;
+  if (cached) return allowed(request, cached, requestId);
 
   const headers = new Headers();
   headers.set("authorization", authorization);
@@ -86,6 +89,7 @@ export async function resolveActor(
           orgId?: string;
         };
         user?: { id?: string; email?: string };
+        session?: { delegated?: boolean };
       };
     };
 
@@ -104,13 +108,20 @@ export async function resolveActor(
       subjectType: actor.actorType,
       email,
       ...(actor.orgId && { orgId: actor.orgId }),
+      ...(json.data?.session?.delegated && { delegated: true as const }),
     };
     // Cache only successful resolutions (best-effort; never cache a denial).
     await cache.set(token, info);
-    return info;
+    return allowed(request, info, requestId);
   } catch {
     return {
       error: errorResponse("internal_error", "Authentication service unavailable", 503, requestId),
     };
   }
+}
+
+/** Every route that resolves its caller comes through here, so a new one is closed to a delegated session until it is listed. */
+function allowed(request: Request, info: ActorInfo, requestId: string): ActorInfo | ActorFailure {
+  if (!info.delegated || isDelegatedRoute(request.method, new URL(request.url).pathname)) return info;
+  return { error: errorResponse("forbidden", "A connected app cannot do this", 403, requestId) };
 }

@@ -386,6 +386,16 @@ describe("the second review", () => {
     expect([off.status, off.body.active, standing(rae)]).toEqual([200, false, "removed"]);
   });
 
+  it("ends the sessions of their connected apps too, such as the web clipper", async () => {
+    const rae = await add("rae@acme.com");
+    const made = await world.send("POST", "/v1/auth/sessions/delegate", { token: await world.signIn("rae@acme.com"), body: { label: "Web clipper" } });
+    expect(made.status).toBe(201);
+    const resolve = async () => (await world.send("GET", "/v1/auth/resolve", { token: made.body.data.token })).status;
+    expect(await resolve()).toBe(200);
+    await patch(`/Users/${rae}`, OFF);
+    expect(await resolve()).toBe(401);
+  });
+
   it("while a request it cannot read whole changes nothing else", async () => {
     const rae = await add("rae@acme.com", { externalId: "a" });
     expect((await patch(`/Users/${rae}`, { op: "replace", path: "externalId", value: "b" }, { op: "move" })).status).toBe(400);

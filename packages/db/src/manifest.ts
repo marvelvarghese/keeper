@@ -553,6 +553,15 @@ export const manifest: MigrationManifest = {
         "The notice a member can paste when they record: whether it is offered or required, and its text (kg_member_prefs, kg_workspace_prefs) (keeper-consent KW-1)",
     },
     {
+      id: "700_identity_delegated_sessions",
+      context: "identity",
+      path: "700_identity_delegated_sessions/up.sql",
+      checksum:
+        "2a5a5a587afd199e237a20e316cc0694ed454a092650fd6895445c2eca2c717a",
+      description:
+        "A session made for an app of the person's, such as the web clipper: its label (keeper-automation KU-8)",
+    },
+    {
       id: "710_identity_scim",
       context: "identity",
       path: "710_identity_scim/up.sql",
