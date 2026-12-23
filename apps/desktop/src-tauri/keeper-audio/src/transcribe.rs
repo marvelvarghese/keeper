@@ -63,6 +63,31 @@ pub trait SpeechToText: Send {
     /// 16 kHz mono samples to segments relative to their start. `language`
     /// is an ISO 639-1 code, or `None` to detect it.
     fn transcribe(&mut self, pcm: &[f32], language: Option<&str>) -> Result<Vec<DeviceSegment>, String>;
+
+    /// KY-4: get ready for a dictation, while it is being said.
+    fn warm(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// KY-4: one dictation as text, soon. `terms` are names and words to spell
+    /// as they are given, where the engine can be told.
+    fn dictate(&mut self, pcm: &[f32], language: Option<&str>, _terms: &[String]) -> Result<Spoken, String> {
+        let segments = self.transcribe(pcm, language)?;
+        Ok(Spoken { text: spoken_text(segments.iter().map(|s| s.text.as_str())), language: language.map(String::from) })
+    }
+}
+
+/// What a dictation said (KY-4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spoken {
+    pub text: String,
+    /// The language it was in, when the engine says.
+    pub language: Option<String>,
+}
+
+/// The speech of these segments, without what an engine says is none.
+pub fn spoken_text<'a>(segments: impl Iterator<Item = &'a str>) -> String {
+    segments.map(str::trim).filter(|t| !is_non_speech(t)).collect::<Vec<_>>().join(" ")
 }
 
 /// Loads an engine when the worker first needs one.
