@@ -1,5 +1,5 @@
 import type { KnowledgeResponse, PublicKnowledgeRole } from "@saas/contracts/knowledge";
-import { fillingLine, linkedDay, offersKnowledge, offersPast, pastQuestion, roleLine, startLabel } from "@web-console-next/lib/knowledge";
+import { addTasksLabel, fillingLine, linkedDay, offersKnowledge, offersPast, pastQuestion, roleLine, startLabel, thereLine } from "@web-console-next/lib/knowledge";
 
 const role = (more: Partial<PublicKnowledgeRole> = {}): PublicKnowledgeRole => ({ state: "none", databaseId: null, title: "", columns: {}, shared: false, waiting: false, ...more });
 const data = (more: Partial<KnowledgeResponse> = {}): KnowledgeResponse => ({ pageId: null, canSetUp: true, roles: { people: role(), companies: role(), tasks: role() }, ...more });
@@ -51,5 +51,14 @@ describe("a linked page's day (KE-3)", () => {
     const now = new Date("2026-12-22T12:00:00Z");
     expect(linkedDay("2026-12-01T12:00:00Z", now)).not.toContain("2026");
     expect(linkedDay("2025-12-01T12:00:00Z", now)).toContain("2025");
+  });
+});
+
+describe("action items as tasks (KE-4)", () => {
+  it("the button says how many go where", () => {
+    expect([addTasksLabel(0, "Tasks"), addTasksLabel(2, "To do"), addTasksLabel(1, "")]).toEqual(["Add to Tasks", "Add 2 to To do", "Add 1 to Tasks"]);
+  });
+  it("says how many are tasks already, and nothing for none", () => {
+    expect([thereLine(0), thereLine(1), thereLine(4)]).toEqual([null, "1 is there already", "4 are there already"]);
   });
 });

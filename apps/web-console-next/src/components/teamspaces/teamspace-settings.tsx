@@ -17,6 +17,7 @@ import { JOIN_ROLE_OPTIONS, TEAMSPACE_ROLE_OPTIONS, accessHint, accessLabel, tea
 import { peopleCount } from "@/lib/sharing";
 import { AccessSelect } from "./access-select";
 import { AddPeople } from "./add-people";
+import { TeamspaceTasks } from "./teamspace-tasks";
 import { TeamspaceIcon } from "./teamspace-icon";
 import { useTeamspaceActions, useTeamspaceMembers } from "./use-teamspaces";
 
@@ -99,7 +100,8 @@ function Settings({ teamspace: t, peopleRef, onClose }: { teamspace: PublicTeams
             {accessLabel(t.access)}. <span className="text-muted-foreground">{accessHint(t.access)}</span>
           </p>
         </Field>
-        <People teamspace={t} peopleRef={peopleRef} />
+        <TeamspaceTasks teamspaceId={t.id} onOpen={onClose} />
+      <People teamspace={t} peopleRef={peopleRef} />
       </div>
     );
   }
@@ -154,6 +156,7 @@ function Settings({ teamspace: t, peopleRef, onClose }: { teamspace: PublicTeams
           </Select>
         </Field>
       ) : null}
+      <TeamspaceTasks teamspaceId={t.id} onOpen={onClose} />
       <People teamspace={t} peopleRef={peopleRef} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
         <p className="min-w-0 flex-1 basis-[200px] text-xs text-muted-foreground">

@@ -119,3 +119,25 @@ export async function removeLink(executor: SqlExecutor, orgId: string, rowId: st
     params: [orgId, rowId, pageId, kind, at],
   })));
 }
+
+/** The rows a page is linked to by one kind, with their titles, those in the trash too. */
+export async function rowsOf(executor: SqlExecutor, orgId: string, databaseId: string, pageId: string, kind: string): Promise<Array<{ id: string; title: string; url: string | null; trashed: boolean }>> {
+  const { rows } = await executor.execute<Row>(
+    `SELECT p.id, p.title, p.trashed_at, (SELECT json_extract(v.value, '$') FROM kp_row_values v JOIN kp_db_properties d ON d.id = v.property_id AND d.type = 'url'
+                             WHERE v.page_id = p.id AND v.org_id = $1 ORDER BY d.position LIMIT 1) AS url
+       FROM kp_row_page_links l JOIN kp_pages p ON p.org_id = l.org_id AND p.id = l.row_id
+      WHERE l.org_id = $1 AND l.page_id = $2 AND l.kind = $3 AND p.database_id = $4`,
+    [orgId, pageId, kind, databaseId],
+  );
+  return rows.map((r) => ({ id: String(r.id), title: String(r.title ?? ""), url: r.url == null ? null : String(r.url), trashed: r.trashed_at != null }));
+}
+
+/** The same, for those not in the trash whose link was not taken away. */
+export async function liveRowsOf(executor: SqlExecutor, orgId: string, databaseId: string, pageId: string, kind: string): Promise<Array<{ id: string; title: string }>> {
+  const { rows } = await executor.execute<Row>(
+    `SELECT p.id, p.title FROM kp_row_page_links l JOIN kp_pages p ON p.org_id = l.org_id AND p.id = l.row_id
+      WHERE l.org_id = $1 AND l.page_id = $2 AND l.kind = $3 AND l.removed_at IS NULL AND p.database_id = $4 AND p.trashed_at IS NULL`,
+    [orgId, pageId, kind, databaseId],
+  );
+  return rows.map((r) => ({ id: String(r.id), title: String(r.title ?? "") }));
+}

@@ -64,6 +64,10 @@ export const qk = {
   joinableWorkspaces: () => ["joinable-workspaces"] as const,
   /** KE-1: the member's own People, Companies and Tasks. */
   knowledge: (orgId: string) => ["knowledge", orgId] as const,
+  /** KE-4: a teamspace's own Tasks. */
+  teamspaceKnowledge: (orgId: string, teamspaceId: string) => ["knowledge", orgId, "teamspace", teamspaceId] as const,
+  /** KE-4: a meeting's action items, by when its notes were last written. */
+  actionItems: (orgId: string, meetingId: string, notesAt: string | null) => ["meetings", orgId, "action-items", meetingId, notesAt ?? ""] as const,
   /** KE-2: past meetings whose people could be added. */
   meetingPeople: (orgId: string) => ["knowledge", orgId, "past-meetings"] as const,
   webhooks: (orgId: string) => ["webhooks", orgId] as const,
