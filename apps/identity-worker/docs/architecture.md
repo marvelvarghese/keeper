@@ -79,14 +79,17 @@ five) and tells api-edge whose one is. `src/scim/users.ts` is
   membership-worker each time, so a person an admin removed reads as inactive.
 - **Deactivating or deleting** removes the membership first and then ends the
   person's sessions, everywhere they are signed in: their account is the
-  company's. `signed_out_at` records that it was done, so that a retry finishes
-  it and a repeat does not sign them out again. If their email's domain is no
+  company's. `off_since` and `signed_out_since` hold the time of the removal it
+  was done for, as membership-worker answers it: a retry finishes it, a repeat
+  does nothing, and somebody let back in since is turned off anew. If their email's domain is no
   longer the workspace's, they lose the membership and stay signed in.
 - **A deactivation is not refused for what else the request says**, such as a
   new `userName`: that part is left as it was, and the answer shows it.
 - **Somebody who is off stays out**: no joining by their domain or through the
   provider, and invitations sent before they were turned off are revoked. An
   invitation sent afterwards works: that is an admin's own decision.
+- **A token goes on working when its maker leaves**, as an API key does: it is
+  the workspace's. Settings shows who made each.
 - **A name is shown to the provider** while the person is a member or at one
   of the workspace's domains.
 - The edge keeps a session's answer for up to 30 seconds, so a session can work

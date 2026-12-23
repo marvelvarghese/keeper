@@ -75,8 +75,8 @@ A group is never a teamspace's last owner. The Worker deploys after
 
 `src/handlers/scim-groups.ts` is `/scim/v2/{org}/Groups`, from api-edge only
 and with a SCIM token as the actor. It sees and changes groups made over SCIM;
-one made in Keeper is 404 there. People the provider never added are left out
-of a group rather than refused. Somebody it has turned off keeps their place in
+one made in Keeper is 404 there. People who have never been in the workspace are
+left out of a group rather than refused. Somebody it has turned off keeps their place in
 its groups, which gives them nothing until they are back; deleting them, or an
 admin removing them, takes them out. identity-worker, which answers `Users`, asks this
 Worker for who is a member (`POST /v1/internal/membership/members/standing`),

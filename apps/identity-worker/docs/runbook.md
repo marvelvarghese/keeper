@@ -83,9 +83,16 @@ What the provider's log shows, and what it means:
 - **409** when removing someone: they are the workspace's last owner.
 - **409 `uniqueness`** for a group: a group of that name was made in Keeper.
   Rename one of them.
+- **400 `invalidValue`** for a group: it has more than 2,000 people, or the
+  workspace 500 groups.
 - **429**: past 300 requests a minute; providers try again by themselves.
 
 What a provider did is in the workspace's audit log, by "SCIM".
+
+**When an admin leaves**, look at the SCIM tokens (Settings → Security) and the
+API keys they made: both go on working, and with one they could let themselves
+back in. Make a new one, give it to the provider or the script, and revoke
+theirs.
 
 ## Common failures
 
