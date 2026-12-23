@@ -101,7 +101,12 @@ export async function handlePublicRecording(ctx: PublicContext, token: string, s
   const now = new Date();
 
   if (stop) {
-    const stopped = await links.stopWithLink(tokenHash, now);
+    const stopped = await links.stopWithLink(tokenHash, now, {
+      // Someone in the meeting, whom Keeper does not know.
+      actorType: "system",
+      actorId: "meetings-worker",
+      requestId,
+    });
     if (!stopped.ok) return unavailable(requestId);
     if (stopped.value.length > 0) {
       // From here nothing is taken, whatever the recorder's app does. Closing

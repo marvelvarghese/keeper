@@ -1,5 +1,6 @@
 import { executeBatch, type SqlExecutor } from "../d1/executor.js";
 import type { Uuid } from "../ids/index.js";
+import { recordingStopped, type MeetingEventBy } from "./events.js";
 import type { MeetingsResult } from "./types.js";
 
 // Links for the people in a meeting (keeper-consent KW-2): see who records,
@@ -33,7 +34,7 @@ export interface ParticipantLinksRepository {
    * for the same calendar event. Answers those that stopped; none when the
    * link is unknown or its recording is over.
    */
-  stopWithLink(tokenHash: string, at: Date): Promise<MeetingsResult<Array<{ orgId: Uuid; meetingId: Uuid }>>>;
+  stopWithLink(tokenHash: string, at: Date, by: MeetingEventBy): Promise<MeetingsResult<Array<{ orgId: Uuid; meetingId: Uuid }>>>;
 }
 
 /** Meeting `o` is `m`, or another its maker has for the same calendar event. */
@@ -55,6 +56,13 @@ export const PARTICIPANT_STOPPED = `(
 function internal(message: string): MeetingsResult<never> {
   return { ok: false, error: { kind: "internal", message } };
 }
+
+/** The meetings a link stops, once it is marked with the time. */
+const withLink = (token: string, at: string) => `
+  SELECT o.id FROM kw_session_links l
+  JOIN kg_meetings m ON m.org_id = l.org_id AND m.id = l.meeting_id
+  JOIN kg_meetings o ON o.org_id = m.org_id AND (o.id = m.id OR (${SAME_MEETING}))
+  WHERE l.token_hash = ${token} AND l.stopped_at = ${at}`;
 
 const OPEN = `m.state IN ('idle', 'recording')`;
 
@@ -108,25 +116,21 @@ export function createParticipantLinksRepository(executor: SqlExecutor): Partici
       }
     },
 
-    async stopWithLink(tokenHash, at) {
+    async stopWithLink(tokenHash, at, by) {
       const now = at.toISOString();
       try {
-        const [, stopped] = await executeBatch(executor, [
+        const [, , stopped] = await executeBatch(executor, [
           {
             text: `UPDATE kw_session_links SET stopped_at = $2
                    WHERE token_hash = $1 AND stopped_at IS NULL
-                     AND EXISTS (SELECT 1 FROM kg_meetings m WHERE m.org_id = kw_session_links.org_id AND m.id = kw_session_links.meeting_id AND ${OPEN})
-`,
+                     AND EXISTS (SELECT 1 FROM kg_meetings m WHERE m.org_id = kw_session_links.org_id AND m.id = kw_session_links.meeting_id AND ${OPEN})`,
             params: [tokenHash, now],
           },
+          recordingStopped(by, `m.id IN (${withLink("$7", "$8")})`, [tokenHash, now]),
           {
             text: `UPDATE kg_meetings SET state = 'transcribing', ended_at = $2, updated_at = $2
                    WHERE state IN ('idle', 'recording')
-                     AND id IN (
-                       SELECT o.id FROM kw_session_links l
-                       JOIN kg_meetings m ON m.org_id = l.org_id AND m.id = l.meeting_id
-                       JOIN kg_meetings o ON o.org_id = m.org_id AND (o.id = m.id OR (${SAME_MEETING}))
-                       WHERE l.token_hash = $1 AND l.stopped_at = $2)
+                     AND id IN (${withLink("$1", "$2")})
                    RETURNING org_id, id`,
             params: [tokenHash, now],
           },

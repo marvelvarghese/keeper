@@ -1,5 +1,6 @@
 import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executor.js";
 import type { Uuid } from "../ids/index.js";
+import { meetingEventStatement, type MeetingEventBy } from "./events.js";
 import type { MeetingsResult } from "./types.js";
 
 // What a member does with a transcript once it exists (keeper-transcripts
@@ -26,6 +27,8 @@ export interface ImportMeetingInput {
   pageId: Uuid;
   actor: string;
   at: Date;
+  /** KX-1: for `meeting.created`. */
+  by: MeetingEventBy;
   segments: ReadonlyArray<{ startMs: number; endMs: number; speaker: string | null; text: string }>;
   speakers: ReadonlyArray<{ key: string; name: string }>;
 }
@@ -174,6 +177,7 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
                    SELECT $2, value ->> 0, $1, value ->> 1, 'app', $3 FROM json_each($4) WHERE ${made}`,
             params: [...key, rows],
           })),
+          meetingEventStatement({ type: "meeting.created", by: input.by, where: "m.org_id = $7 AND m.id = $8", params: [input.orgId, input.id] }),
         ]);
         return { ok: true, value: (meeting?.rowCount ?? 0) > 0 };
       } catch {

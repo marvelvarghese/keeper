@@ -173,7 +173,7 @@ describe("after the delete", () => {
     const id = uuidOf(meeting.id);
     const repo = createMeetingsRepository(executor());
     await repo.putAudioChunk({ orgId: ORG_A, meetingId: id, seq: 0, r2Key: "k", bytes: 1, durationMs: 1000, receivedAt: new Date() });
-    await repo.stopMeeting(ORG_A, id, new Date(0));
+    await repo.stopMeeting(ORG_A, id, new Date(0), { actorType: "user", actorId: OWNER.subjectId, requestId: "req_test" });
     await repo.failStuckMeetings(new Date(), new Date(), 5);
     expect(await repo.deleteTranscript(ORG_A, id, new Date())).toEqual({ ok: true, value: "deleted" });
     const stored = await repo.storeChunkTranscript({

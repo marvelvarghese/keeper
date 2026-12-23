@@ -328,3 +328,19 @@ describe("the routes", () => {
     expect((await call("endpoints", { url: "https://localhost../a" }, { SECRET_ENCRYPTION_KEY: "0123456789abcdef".repeat(4) })).status).toBe(422);
   });
 });
+
+it("a meeting's event goes to who asked for meetings, and loses its title when its page is restricted before it is sent (KX-1)", async () => {
+  page(false);
+  await endpoint(["meeting.notes_ready"]);
+  await endpoint(["comment.*"], ORG, "https://hooks.example.com/b");
+  const data = { meetingId: "mtg_1", pageId: `pg_${PAGE.replace(/-/g, "")}`, title: "Plan", runId: "enh_1" };
+  await event("meeting.notes_ready", ago(60), ORG, data);
+  expect(await dispatchNewEvents(ctx)).toEqual({ dispatched: 1, errors: 0 });
+  db.prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, ?, 'usr_1', '2026-01-01')`).run(PAGE, ORG);
+  await event("meeting.notes_ready", ago(30), ORG, data);
+  await dispatchNewEvents(ctx);
+  expect(sent).toEqual([
+    { url: "https://hooks.example.com/a", type: "meeting.notes_ready", data },
+    { url: "https://hooks.example.com/a", type: "meeting.notes_ready", data: { ...data, title: null } },
+  ]);
+});

@@ -16,7 +16,7 @@ import {
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createSpeechRepository } from "@saas/db/meetings";
-import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
+import { eventBy, isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parsePagePublicId } from "../ids.js";
 import { parseTranscript } from "../import/parse.js";
@@ -67,7 +67,7 @@ export async function handleImportTranscript(ctx: RouteContext): Promise<Respons
 
   const id = crypto.randomUUID() as Uuid;
   const response = await withRepository(bindings.db, requestId, async (repo) => {
-    const made = await repo.importMeeting({ id, orgId, pageId, actor: actor.subjectId, at: new Date(), ...transcript });
+    const made = await repo.importMeeting({ id, orgId, pageId, actor: actor.subjectId, at: new Date(), by: eventBy(ctx), ...transcript });
     if (!made.ok || !made.value) return unavailable(requestId);
     const meeting = await repo.getMeetingById(orgId, id);
     if (!meeting.ok) return unavailable(requestId);
