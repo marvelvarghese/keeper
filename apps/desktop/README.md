@@ -256,6 +256,37 @@ offline, and is told the member's language and vocabulary (KV-3).
 model: `KEEPER_MODEL=…/ggml-base.bin KEEPER_WAVS=a.wav:b.wav cargo test --release -p
 keeper-whisper dictates -- --ignored --nocapture` (16 kHz mono, 16 bits).
 
+## Dictate into other apps (KY-5): not merged
+
+The same, in any app: hold **Ctrl+Shift+Space**, speak, let go, and the words
+are pasted at the cursor. **Off** until the member turns it on (Settings →
+Meetings and calendars). On a Mac it needs **Accessibility**: Settings says why,
+and then macOS asks. It waits for signed builds (KN-7): macOS may forget the
+permission at each update of an unsigned one.
+
+- `src/dictate_elsewhere.rs` takes the shortcut from the system only while this
+  is on and the main window is not in front. One worker does what a hold asks
+  for, in order (`src/hold.rs`), so two never paste over each other; a hold that
+  has no end is over after two minutes, or when the main window comes to the
+  front. A small window that takes no focus (`frontend/dictating.html`) says what
+  is happening. Signing out turns it off.
+- `keeper-paste` saves the clipboard, puts the text there marked as not to be
+  remembered or sent to other devices, presses ⌘V or Ctrl+V, and puts the
+  clipboard back, unless something else was copied since. Nothing is pasted when
+  another app came to the front, the keys are still held, or the clipboard cannot
+  be read, or holds files another app still has to give.
+- **Password fields.** macOS: nothing is pasted while any app has secure input on.
+  Windows: UI Automation is asked; a text field that says nothing of it is taken
+  for a plain one, anything else that cannot tell is not pasted into. A password
+  asked for in a terminal (`sudo`, `ssh`) is not a field, and is not noticed.
+- An app that reads the clipboard later than half a second after the keys gets
+  what was there before: a remote desktop, or an app that hangs. Formats an app
+  offers and then does not give are not put back.
+- What was said goes to the app's own page as `dictation://said`, for the page
+  the member chose with "Keep what I dictate here", in any workspace of theirs.
+  Without one it is kept nowhere.
+- Linux is not offered it: Wayland gives an app no way to do it.
+
 ## Build and run
 
 Needs Rust (stable, 1.88 or newer, `rustup`), Node, the Tauri CLI, cmake

@@ -6,6 +6,9 @@ spec:
   goal: "A member dictates into other apps from the desktop."
   affects:
     - "apps/desktop/**"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "docs/keeper/STATE.md"
     - "specs/epics/keeper-capture/IMPLEMENTATION-STATUS.md"
     - "tasks/KY-5.TaskContract.yaml"
   doneWhen:

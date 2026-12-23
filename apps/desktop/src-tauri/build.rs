@@ -51,6 +51,8 @@ fn main() {
             "dictation_start",
             "dictation_stop",
             "dictation_cancel",
+            // KY-5: into other apps (src/dictate_elsewhere.rs).
+            "dictation_elsewhere",
         ]),
     ))
     .expect("tauri-build failed")

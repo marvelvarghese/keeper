@@ -12,6 +12,7 @@ import { AI_NOTES_OFF, HIDE_NUMBERS_HELP } from "@/lib/meetings/workspace-choice
 import { keptFor } from "@/lib/meetings/retention";
 import { CalendarSection } from "./calendar-section";
 import { DeviceTranscription } from "./device-transcription";
+import { DictationElsewhereSettings } from "./dictation-elsewhere";
 import { Field } from "./field";
 import { RecordingNoticeSettings } from "./recording-notice";
 import { RetentionField } from "./retention-field";
@@ -179,6 +180,7 @@ export function MeetingsSection() {
       )}
 
       <DeviceTranscription />
+      <DictationElsewhereSettings />
     </div>
   );
 }

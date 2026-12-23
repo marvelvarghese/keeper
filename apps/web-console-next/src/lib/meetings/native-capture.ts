@@ -68,6 +68,8 @@ export const NATIVE_COMMANDS = [
   "dictation_start",
   "dictation_stop",
   "dictation_cancel",
+  // KY-5: into other apps (lib/dictation-elsewhere.ts).
+  "dictation_elsewhere",
 ] as const;
 export type NativeCommand = (typeof NATIVE_COMMANDS)[number];
 
@@ -81,7 +83,10 @@ export const MODEL_PROGRESS_EVENT = "whisper://progress";
 export const CALL_RECORD_EVENT = "call://record";
 /** KG-20: the call ended while Keeper records `{app}`. */
 export const CALL_ENDED_EVENT = "call://ended";
+/** KY-5: what was dictated into another app `{text, pasted}`. */
+export const DICTATION_SAID_EVENT = "dictation://said";
 export type NativeEvent =
+  | typeof DICTATION_SAID_EVENT
   | typeof CHUNK_EVENT
   | typeof PCM_EVENT
   | typeof DEVICE_SEGMENT_EVENT

@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+  The small window that says what dictation into another app is doing
+  (keeper-capture KY-5, src-tauri/src/dictate_elsewhere.rs). What to say is in
+  the address, after the #. It loads nothing and has no IPC.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Memorize</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center; gap: 8px; font: 13px system-ui, sans-serif; background: Canvas; color: CanvasText; user-select: none; }
+      i { width: 8px; height: 8px; border-radius: 50%; background: #d92d20; }
+      i[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <i id="dot" hidden></i>
+    <span id="words" role="status"></span>
+    <script>
+      const WORDS = {
+        "listening": "Listening. Let go to write it down.",
+        "working": "Writing it down…",
+        "nothing": "Nothing heard",
+        "done": "",
+        "recording": "Not while a meeting is recorded",
+        "no-model": "Get the speech model in Memorize first",
+        "busy": "Still writing down what you said before",
+        "not-running": "A meeting recording took the microphone",
+        "no-microphone": "Couldn't open the microphone",
+        "engine-failed": "Couldn't turn that into text",
+        "not-permitted": "Allow Memorize under Accessibility first",
+        "secret": "Not into a password field",
+        "moved": "Not written: another window is in front",
+        "keys-held": "Not written: let go of the keys",
+        "clipboard": "Not written: what you copied couldn't be kept",
+        "clipboard-lost": "Written, but what you had copied is lost",
+        "failed": "Couldn't write it there",
+      };
+      const show = () => {
+        const what = location.hash.slice(1);
+        document.getElementById("words").textContent = Object.hasOwn(WORDS, what) ? WORDS[what] : "";
+        document.getElementById("dot").hidden = what !== "listening";
+      };
+      addEventListener("hashchange", show);
+      show();
+    </script>
+  </body>
+</html>
