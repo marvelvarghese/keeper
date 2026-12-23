@@ -43,7 +43,7 @@ import { fillBefore } from "../fill-people.js";
 import { meetingDay, tasksIn } from "./action-items.js";
 import { actionItems, itemsFor, memberFirstNames } from "../enhance/todos.js";
 import { buildEnhancePrompt, type TranscriptLine } from "../llm/prompt.js";
-import { appendPageBlocks, getPageContent, fillTasks } from "../pages-client.js";
+import { aboutMe, appendPageBlocks, getPageContent, fillTasks } from "../pages-client.js";
 import { toPublicEnhanceRun, toPublicMeeting } from "../present.js";
 import { accessibleMeeting } from "./audio.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
@@ -273,6 +273,7 @@ export async function enhanceMeeting(ctx: RouteContext, meetingId: Uuid, options
     if (!transcript) return unavailable(requestId);
     // KV-3: a help, not a need: without it the notes are written all the same.
     const speech = await createSpeechRepository(createSqlExecutor(bindings.db)).getSpeechSettings(orgId, meetingId);
+    const about = await aboutMe(bindings.pages, ctx.orgPublicId, actor, requestId);
     const spoken = transcript.some((line) => line.text.trim().length > 0);
     if (!spoken && notesMarkdown.length === 0) {
       return errorResponse(
@@ -332,6 +333,7 @@ export async function enhanceMeeting(ctx: RouteContext, meetingId: Uuid, options
           notesMarkdown,
           transcript,
           spellings: speech.ok ? (speech.value?.keyterms ?? []) : [],
+          about,
         },
         template,
         images,

@@ -109,7 +109,8 @@ import {
   INTERNAL_TEAMSPACES_RECHECK_PATH,
 } from "./handlers/teamspaces.js";
 import { GITHUB_PULL_REQUESTS_CHANGED_PATH, handlePullRequestsChanged } from "./github/links.js";
-import { handleBriefSources, handleFillKnowledge, handleFillTasks, handleGetKnowledge, handleSetUpKnowledge, handleStopKnowledge, handleUseDatabase, knowledgeRole } from "./handlers/knowledge.js";
+import { handleFindKnown } from "./handlers/find-known.js";
+import { handleAboutMe, handleAboutMeText, handleBriefSources, handleFillKnowledge, handleFillTasks, handleGetKnowledge, handleSetUpKnowledge, handleStopKnowledge, handleUseDatabase, knowledgeRole } from "./handlers/knowledge.js";
 import { handleListLinked, handleRemoveLink } from "./handlers/linked.js";
 import { handleMergePreview, handleMergeRows } from "./handlers/merge.js";
 import { handleSharePreview, handleShareRow } from "./handlers/share.js";
@@ -540,6 +541,9 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "knowledge") {
     if (first === undefined) return { collection: KNOWLEDGE };
     if (first === "fill" && second === undefined) return { collection: { POST: handleFillKnowledge } };
+    if (first === "about" && second === undefined) return { collection: { PUT: handleAboutMe } };
+    if (first === "about-text" && second === undefined) return { collection: { POST: handleAboutMeText } };
+    if (first === "find" && second === undefined) return { collection: { GET: handleFindKnown } };
     if (first === "brief" && second === undefined) return { collection: { POST: handleBriefSources } };
     const role = second === undefined ? knowledgeRole(first) : null;
     // KE-4: a POST to `tasks` is meetings-worker's, with a meeting's action items.

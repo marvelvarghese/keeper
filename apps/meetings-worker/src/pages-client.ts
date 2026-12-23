@@ -11,7 +11,7 @@ import type {
   ReadablePagesResponse,
 } from "@saas/contracts/pages";
 import type { MyTask, MyTasksResponse } from "@saas/contracts/databases";
-import type { BriefSourcesRequest, BriefSourcesResponse, FillKnowledgeRequest, FillKnowledgeResponse, FillTasksRequest, FillTasksResponse } from "@saas/contracts/knowledge";
+import type { AboutMeTextResponse, BriefSourcesRequest, BriefSourcesResponse, FillKnowledgeRequest, FillKnowledgeResponse, FillTasksRequest, FillTasksResponse, KnowledgeResponse } from "@saas/contracts/knowledge";
 import type { ActorContext } from "./authz.js";
 
 // pages-worker over the PAGES_WORKER service binding. Its internal paths are
@@ -380,7 +380,29 @@ export function briefSources(pages: Fetcher, orgPublicId: string, actor: ActorCo
   return postKnowledge(pages, orgPublicId, "brief", actor, requestId, body);
 }
 
-async function postKnowledge<T>(pages: Fetcher, orgPublicId: string, what: "fill" | "tasks" | "brief", actor: ActorContext, requestId: string, body: unknown): Promise<PagesCallResult<T>> {
+/** The member's About me page as Markdown, when they let Keeper read it (KE-8). A help, not a need: null when it cannot be read. */
+export async function aboutMe(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string): Promise<string | null> {
+  if (actor.agent || actor.subjectType !== "user") return null;
+  const read = await postKnowledge<AboutMeTextResponse>(pages, orgPublicId, "about-text", actor, requestId, {});
+  return read.ok ? read.value.text : null;
+}
+
+/** Makes the member's About me page, or finds it, without changing whether it is read. */
+export async function aboutMePage(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string): Promise<PagesCallResult<string>> {
+  const at = `${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/knowledge`;
+  try {
+    const now = await readEnvelope<KnowledgeResponse>(await pages.fetch(at, { method: "GET", headers: actorHeaders(actor, requestId, false) }));
+    if (!now.ok) return now;
+    if (now.value.about?.pageId) return { ok: true, value: now.value.about.pageId };
+    const made = await readEnvelope<KnowledgeResponse>(await pages.fetch(`${at}/about`, { method: "PUT", headers: actorHeaders(actor, requestId, true), body: JSON.stringify({ use: false }) }));
+    if (!made.ok) return made;
+    return made.value.about?.pageId ? { ok: true, value: made.value.about.pageId } : { ok: false, status: null, code: null };
+  } catch {
+    return { ok: false, status: null, code: null };
+  }
+}
+
+async function postKnowledge<T>(pages: Fetcher, orgPublicId: string, what: "fill" | "tasks" | "brief" | "about-text", actor: ActorContext, requestId: string, body: unknown): Promise<PagesCallResult<T>> {
   try {
     const headers = actorHeaders(actor, requestId, true);
     headers.set("x-internal-caller", INTERNAL_CALLER);

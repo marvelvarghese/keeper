@@ -14,6 +14,8 @@ import { pagePublicId, propertyPublicId } from "../ids.js";
 
 /** The page that holds the databases, in the same table. */
 export const HOME = "home";
+/** The member's page about themselves (KE-8): `on` when Keeper may read it. */
+export const ABOUT = "about";
 
 export interface RoleNow {
   role: KnowledgeRole;
@@ -28,6 +30,7 @@ export interface RoleNow {
 }
 
 export interface Knowledge {
+  about: { row: RoleDatabase; page: Page | null; live: boolean } | null;
   home: { row: RoleDatabase; page: Page | null; live: boolean } | null;
   roles: Partial<Record<KnowledgeRole, RoleNow>>;
 }
@@ -41,7 +44,7 @@ export class KnowledgeUnavailable extends Error {}
  */
 export async function readKnowledge(executor: SqlExecutor, bindings: PageRouteEnv, actor: ActorContext, orgId: Uuid, requestId: string, owner: string = actor.subjectId): Promise<Knowledge> {
   const rows = await createKnowledgeRepository(executor).list(orgId, owner);
-  if (rows.length === 0) return { home: null, roles: {} };
+  if (rows.length === 0) return { home: null, about: null, roles: {} };
   const pages = createPagesRepository(executor);
   const databases = createDatabasesRepository(executor);
   const levels = await resolveAccess(bindings, actor, orgId, rows.map((r) => r.pageId), requestId);
@@ -52,7 +55,8 @@ export async function readKnowledge(executor: SqlExecutor, bindings: PageRouteEn
     return { row, page, live: page !== null && page.kind === kind && !page.trashedAt && atLeast(levels.get(row.pageId) ?? "none", "edit") };
   };
   const homeRow = rows.find((r) => r.role === HOME);
-  const out: Knowledge = { home: homeRow ? await read(homeRow, "page") : null, roles: {} };
+  const aboutRow = rows.find((r) => r.role === ABOUT);
+  const out: Knowledge = { home: homeRow ? await read(homeRow, "page") : null, about: aboutRow ? await read(aboutRow, "page") : null, roles: {} };
   for (const role of KNOWLEDGE_ROLES) {
     const row = rows.find((r) => r.role === role);
     if (!row) continue;
@@ -112,5 +116,10 @@ export async function presentKnowledge(executor: SqlExecutor, orgId: Uuid, owner
       waiting: shared && Boolean(now?.row.on) && !now?.row.sharedOk,
     };
   }
-  return { pageId: knowledge.home?.live ? pagePublicId(knowledge.home.row.pageId) : null, canSetUp, roles };
+  return {
+    pageId: knowledge.home?.live ? pagePublicId(knowledge.home.row.pageId) : null,
+    canSetUp,
+    roles,
+    ...(isTeamspace(owner) ? {} : { about: { pageId: knowledge.about?.live ? pagePublicId(knowledge.about.row.pageId) : null, use: Boolean(knowledge.about?.live && knowledge.about.row.on) } }),
+  };
 }

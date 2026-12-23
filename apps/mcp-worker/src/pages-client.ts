@@ -39,6 +39,7 @@ import type {
   QueryDatabaseRequest,
   QueryDatabaseResponse,
 } from "@saas/contracts/databases";
+import type { FindKnownResponse } from "@saas/contracts/knowledge";
 import type { UseTemplateResponse } from "@saas/contracts/templates";
 import type { Env } from "./env.js";
 
@@ -637,6 +638,11 @@ export class PagesClient {
   async getDatabase(databaseId: string): Promise<{ database: PublicDatabase }> {
     assertSafeId(databaseId, "databaseId");
     return this.requestPages("GET", `${this.orgBase()}/databases/${encodeURIComponent(databaseId)}`);
+  }
+
+  /** KE-8: people or companies by name, address or domain, with what is known of them. */
+  async findKnown(role: "people" | "companies", q: string): Promise<FindKnownResponse> {
+    return this.requestPages("GET", `${this.orgBase()}/knowledge/find?role=${role}&q=${encodeURIComponent(q)}`);
   }
 
   async queryDatabase(databaseId: string, body: QueryDatabaseRequest): Promise<QueryDatabaseResponse> {

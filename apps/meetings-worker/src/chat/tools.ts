@@ -6,7 +6,10 @@
 import type { ActorContext } from "../authz.js";
 import { renderSafeMarkdown } from "../enhance/markdown-guard.js";
 import { getPageContent } from "../pages-client.js";
+import { asData } from "./data.js";
 import type { ChatToolDefinition } from "./model.js";
+
+export { asData };
 
 /** The most of a page one call reads, in characters. */
 export const READ_PAGE_MAX = 40_000;
@@ -35,12 +38,6 @@ interface Tool {
 const PAGE_ID_RE = /^pg_[0-9a-f]{32}$/;
 const NOT_FOUND: ToolResult = { ok: false, content: "No such page, or the member cannot open it." };
 const FAILED: ToolResult = { ok: false, content: "This could not be read just now." };
-
-/** Text others wrote, inside tags it cannot close. */
-export function asData(attributes: Record<string, string>, text: string): string {
-  const attrs = Object.entries(attributes).map(([k, v]) => ` ${k}="${v.replace(/[<>"&]/g, " ")}"`).join("");
-  return `<keeper-data${attrs}>\n${text.replace(/<(\/?)keeper-data/gi, "<$1keeper_data")}\n</keeper-data>`;
-}
 
 const readPage: Tool = {
   definition: {

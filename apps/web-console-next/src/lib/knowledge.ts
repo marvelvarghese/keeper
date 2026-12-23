@@ -91,3 +91,10 @@ export function mergeProblem(error: unknown): string {
   const e = error as { code?: string; message?: string } | null;
   return e?.code === SHARE_ERROR_CODES.CANNOT_MERGE && e.message ? e.message : "Couldn't merge them. Try again.";
 }
+
+/** KE-8: why there is no draft. */
+export function draftProblem(code: string | null): string {
+  if (code === "llm_not_configured") return "Drafts aren't set up here. You can write the page yourself.";
+  if (code === "nothing_to_enhance") return "Your meetings have no notes to write it from yet.";
+  return "Couldn't write the draft. Try again.";
+}

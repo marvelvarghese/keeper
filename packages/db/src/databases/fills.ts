@@ -351,3 +351,29 @@ export async function columnOfDatabase(executor: SqlExecutor, orgId: string, dat
   const { rows } = await executor.execute<Row>(`SELECT json_extract(columns, '$.' || $3) AS id FROM kp_role_databases WHERE org_id = $1 AND page_id = $2 ORDER BY created_at LIMIT 1`, [orgId, databaseId, key]);
   return rows[0]?.id == null ? null : String(rows[0].id);
 }
+
+/** The live databases that play a role for a member or for any teamspace. Who may see each is the caller's to ask. */
+export async function roleDatabases(executor: SqlExecutor, orgId: string, role: "people" | "companies", member: string): Promise<Array<{ id: string; title: string; key: string | null }>> {
+  const { rows } = await executor.execute<Row>(
+    `SELECT p.id, p.title, COALESCE(json_extract(r.columns, '$.email'), json_extract(r.columns, '$.domain')) AS key_column
+       FROM kp_role_databases r JOIN kp_pages p ON p.org_id = r.org_id AND p.id = r.page_id AND p.trashed_at IS NULL
+      WHERE r.org_id = $1 AND r.role = $2 AND (r.owner = $3 OR r.owner LIKE 'prj_%') GROUP BY p.id ORDER BY MAX(r.owner = $3) DESC, p.title LIMIT 100`,
+    [orgId, role, member],
+  );
+  return rows.map((r) => ({ id: String(r.id), title: String(r.title ?? ""), key: r.key_column == null ? null : String(r.key_column) }));
+}
+
+/** Live rows whose name, address or domain has these words, the closest first. */
+export async function findRows(executor: SqlExecutor, orgId: string, within: ReadonlyArray<{ databaseId: string; keyColumn: string | null }>, words: string, limit: number): Promise<Array<{ id: string; title: string; databaseId: string }>> {
+  const plain = words.toLowerCase();
+  const like = `%${plain.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const { rows } = await executor.execute<Row>(
+    `SELECT p.id, p.title, p.database_id FROM kp_pages p
+       JOIN json_each($2) w ON json_extract(w.value, '$.databaseId') = p.database_id
+       LEFT JOIN kp_row_values v ON v.org_id = p.org_id AND v.page_id = p.id AND v.property_id = json_extract(w.value, '$.keyColumn')
+      WHERE p.org_id = $1 AND p.kind = 'row' AND p.trashed_at IS NULL AND (lower(p.title) LIKE $3 ESCAPE '\\' OR v.sort_text LIKE $3 ESCAPE '\\')
+      ORDER BY (lower(p.title) = $4 OR v.sort_text = $4) DESC, w.key, p.updated_at DESC, p.id LIMIT $5`,
+    [orgId, JSON.stringify(within), like, plain, limit],
+  );
+  return rows.map((r) => ({ id: String(r.id), title: String(r.title ?? ""), databaseId: String(r.database_id) }));
+}

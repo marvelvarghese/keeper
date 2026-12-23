@@ -70,6 +70,8 @@ export interface StartRun {
   /** The member's day, YYYY-MM-DD. */
   day: string;
   scope: ChatScope;
+  /** KE-8: the member's About me, when they let the chat read it. */
+  about?: string;
   script?: ChatScript;
 }
 
@@ -213,7 +215,7 @@ export class Conversation {
     try {
       turn = await model.turn({
         system: CHAT_SYSTEM,
-        context: chatContext(run.day, run.scope),
+        context: chatContext(run.day, run.scope, run.about ?? null),
         tools: CHAT_TOOLS,
         messages,
         mayUseTools: run.step < CHAT_MAX_STEPS,

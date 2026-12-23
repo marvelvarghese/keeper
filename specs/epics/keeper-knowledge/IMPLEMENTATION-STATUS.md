@@ -6,8 +6,8 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KE1 — people and companies fill themselves | KE-1, KE-2 and KE-3 merged; KE-2's filling is off in prod | #189, #211, #214 |
-| KE2 — tasks in one place | KE-4 in review; KE-5 waits for the owner's word | |
-| KE3 — used and shared | | |
+| KE2 — tasks in one place | KE-4 merged; KE-5 waits for the owner's word | #215 |
+| KE3 — used and shared | KE-6, KE-7 and KE-8 | #216 |
 
 ## Departures from the design
 
@@ -55,6 +55,23 @@ the code departed from `design.md`.
   again (KE-7).
 - A meeting in the teamspace updates rows that are there. It does not add
   people: who is shared is a member's choice (KE-7).
+
+- `find_person` and `find_company` ask pages-worker's own route rather than
+  running `query_database`: that way one check decides what a connection sees of
+  the row, its values and its links (KE-8).
+- Turning About me on is one choice for both Enhance and the chat (KE-8).
+
+## KE-8 — as built
+
+- About me is given to Enhance as data with a rule never to repeat it in the
+  notes. That is an instruction to a model, not a guarantee: a member who writes
+  something there that nobody may read should leave it off. The setting is off
+  until they turn it on.
+- Only the caller's own page is read, and never for an agent. At most 4,000
+  characters of it.
+- A draft goes to the end of the page and turns nothing on.
+- A connection limited to a page tree finds someone only when the tree holds
+  them, and is shown only values and links inside it.
 
 ## KE-7 — as built
 

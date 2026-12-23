@@ -1,4 +1,4 @@
-import type { ActionItemsResponse, AddActionItemsRequest, MeetingBriefRequest, MeetingBriefResponse, MeetingPeopleResponse } from "@saas/contracts/knowledge";
+import type { ActionItemsResponse, AddActionItemsRequest, AboutMeDraftResponse, MeetingBriefRequest, MeetingBriefResponse, MeetingPeopleResponse } from "@saas/contracts/knowledge";
 import {
   MEETING_AUDIO_DURATION_HEADER,
   MEETING_AUDIO_SOURCES_PARAM,
@@ -182,6 +182,11 @@ export class MeetingsClient {
   /** POST …/meetings/{id}/action-items: adds these to the tasks database. */
   addActionItems(orgId: string, meetingId: string, body: AddActionItemsRequest, opts: RequestOptions = {}): Promise<ActionItemsResponse> {
     return this.transport.request<ActionItemsResponse>({ method: "POST", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/action-items`, body }, opts);
+  }
+
+  /** POST …/about-me-draft: writes a first About me from the member's own meetings. 503 without a notes model (KE-8). */
+  draftAboutMe(orgId: string, opts: RequestOptions = {}): Promise<AboutMeDraftResponse> {
+    return this.transport.request<AboutMeDraftResponse>({ method: "POST", path: `${orgPath(orgId)}/about-me-draft`, body: {} }, opts);
   }
 
   /** POST …/meeting-briefs: what the member's own notes say of the people of an invite (KE-6). */
