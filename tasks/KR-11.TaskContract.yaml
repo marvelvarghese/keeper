@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-11
+spec:
+  goal: Sign-in history older than 12 months deletes itself, so the privacy page can say how long it is kept.
+  affects:
+    - default/keeper/identity-worker
+    - default/keeper/identity-worker-tests
+    - default/keeper/db
+    - default/keeper/db-tests
+    - default/keeper/db-migrate
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-11.TaskContract.yaml
+  doneWhen:
+    - a daily run on stage and prod deletes security events older than 365 days, and sessions and sign-in codes that are both older than that and expired
+    - tests prove that a 364-day-old event, an old session that still works, API keys, users and the workspace audit log all stay
+    - a run is bounded, a failure in one table does not stop the others, and its log line holds counts only
+    - on stage, back-dated rows of a throwaway account are gone after a run and that account is still signed in
+    - an independent review of the delete conditions is clear before the merge
+  gates: []
