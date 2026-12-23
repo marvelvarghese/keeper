@@ -1,3 +1,4 @@
+/// <reference types="@cloudflare/workers-types" />
 /**
  * KP-6 — identity's part of the workspace basics: the internal lookup that
  * names a page of members, and the sign-in that is there to accept an

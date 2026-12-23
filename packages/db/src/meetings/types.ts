@@ -7,9 +7,10 @@ export type MeetingsRepositoryError =
   /**
    * A guarded write found nothing to write to. `entity` says which guard:
    * `page` — the meeting's page is not a live page of the organization;
-   * `meeting` — the page already has a meeting.
+   * `meeting` — the page already has a meeting;
+   * `answer` — the chat is still answering (KH-1).
    */
-  | { kind: "conflict"; entity: "page" | "meeting" }
+  | { kind: "conflict"; entity: "page" | "meeting" | "answer" }
   | { kind: "internal"; message: string };
 
 export type MeetingsResult<T> =

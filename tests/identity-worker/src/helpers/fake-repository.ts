@@ -175,6 +175,7 @@ export function createFakeRepository(): IdentityRepository & {
         createdAt: input.createdAt,
         lastSeenAt: input.createdAt,
         tokenHash: input.tokenHash,
+        label: input.label ?? null,
       };
       sessions.set(input.id, session);
       return { ok: true, value: session };
@@ -207,6 +208,23 @@ export function createFakeRepository(): IdentityRepository & {
       if (!s) return { ok: false, error: { kind: "not_found" } };
       s.revokedAt = revokedAt;
       return { ok: true, value: s };
+    },
+
+    async listDelegatedSessions(userId: string, at: Date): Promise<IdentityResult<Session[]>> {
+      return { ok: true, value: [...sessions.values()].filter((s) => s.userId === userId && s.label !== null && !s.revokedAt && s.expiresAt > at) };
+    },
+
+    async revokeDelegatedSession(userId: string, id: string, at: Date): Promise<IdentityResult<Session>> {
+      const s = sessions.get(id);
+      if (!s || s.userId !== userId || s.label === null || s.revokedAt) return { ok: false, error: { kind: "not_found" } };
+      s.revokedAt = at;
+      return { ok: true, value: s };
+    },
+
+    async touchSession(id: string, at: Date): Promise<IdentityResult<void>> {
+      const s = sessions.get(id);
+      if (s) s.lastSeenAt = at;
+      return { ok: true, value: undefined };
     },
 
     async recordSecurityEvent(input: CreateSecurityEventInput): Promise<IdentityResult<SecurityEvent>> {
