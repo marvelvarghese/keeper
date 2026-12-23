@@ -45,6 +45,8 @@ export interface Meeting {
   transcriptDays: number | null;
   /** KV-8: its audio is kept until its speakers are told apart. */
   finalPassWaits: boolean;
+  /** KW-2: someone in the meeting stopped its recording: it takes no more, whatever its state. */
+  participantStopped: boolean;
   /**
    * The calendar event the meeting was made from (KG-15), parsed from
    * `kg_meetings.calendar_event`; null for other meetings. Its shape is the

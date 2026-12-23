@@ -142,6 +142,8 @@ export const MEETING_LIVE_CLOSE_REASONS = [
   "max_duration",
   /** The edge found the token no longer valid. */
   "token_revoked",
+  /** KW-2: someone in the meeting stopped the recording. It cannot be resumed. */
+  "participant_stopped",
 ] as const;
 
 export type MeetingLiveCloseReason = (typeof MEETING_LIVE_CLOSE_REASONS)[number];
@@ -165,4 +167,5 @@ export const MEETING_LIVE_CLOSE_CODES: Record<MeetingLiveCloseReason, number> = 
   idle: 4001,
   max_duration: 4002,
   token_revoked: 4401,
+  participant_stopped: 4003,
 };

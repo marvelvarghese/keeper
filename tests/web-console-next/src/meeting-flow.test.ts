@@ -55,6 +55,14 @@ describe("the meeting phase", () => {
     expect(nextPhase("interrupted", { type: "start" })).toBe("recording");
   });
 
+  it("KW-2: a recording someone in the meeting stopped is over, whatever it was doing here", () => {
+    for (const phase of ["recording", "stopping", "interrupted"] as const) {
+      expect(nextPhase(phase, { type: "halted", state: "transcribing" })).toBe("transcribing");
+      expect(nextPhase(phase, { type: "halted", state: "ready" })).toBe("ready");
+    }
+    expect(nextPhase("ready", { type: "halted", state: "transcribing" })).toBe("ready");
+  });
+
   it("ignores events that do not fit where it is", () => {
     expect(nextPhase("ready", { type: "start" })).toBe("ready");
     expect(nextPhase("transcribing", { type: "stop" })).toBe("transcribing");

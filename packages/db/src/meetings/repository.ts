@@ -37,6 +37,7 @@ import type {
   MeetingTimeCursor,
 } from "./types.js";
 import { createFinalPassRepository } from "./final-pass.js";
+import { PARTICIPANT_STOPPED } from "./participant-links.js";
 import { createSpokenNamesRepository } from "./spoken-names.js";
 import { createTranscriptRepository, TRANSCRIPT_DAYS } from "./transcripts.js";
 
@@ -49,7 +50,8 @@ const MEETING_SELECT = `SELECT m.*, p.title AS page_title, p.trashed_at AS page_
   (SELECT MAX(r.updated_at) FROM kg_enhance_runs r
     WHERE r.org_id = m.org_id AND r.meeting_id = m.id AND r.state = 'succeeded') AS notes_at,
   ${TRANSCRIPT_DAYS} AS transcript_days,
-  EXISTS (SELECT 1 FROM kg_audio_chunks c WHERE c.org_id = m.org_id AND c.meeting_id = m.id AND c.final_pass = 'waiting') AS final_pass_waits
+  EXISTS (SELECT 1 FROM kg_audio_chunks c WHERE c.org_id = m.org_id AND c.meeting_id = m.id AND c.final_pass = 'waiting') AS final_pass_waits,
+  ${PARTICIPANT_STOPPED} AS participant_stopped
   FROM kg_meetings m
   JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id`;
 
@@ -101,6 +103,7 @@ function mapMeeting(row: Row): Meeting {
     transcriptDeletedAt: date(row.transcript_deleted_at),
     transcriptDays: days(row.transcript_days),
     finalPassWaits: Number(row.final_pass_waits ?? 0) === 1,
+    participantStopped: Number(row.participant_stopped ?? 0) === 1,
     calendarEvent: parseCalendarEvent(row.calendar_event),
     calendarEventKey: text(row.calendar_event_key),
     notesAt: date(row.notes_at),

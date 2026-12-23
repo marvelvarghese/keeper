@@ -42,7 +42,7 @@ import {
   type MeetingEvent,
   type MeetingPhase,
 } from "@/lib/meetings/meeting-flow";
-import { deferRecording, isNetworkError, maxPendingSeq, overlayMeeting } from "@/lib/meetings/offline-meeting";
+import { deferRecording, isNetworkError, isRecordingStopped, maxPendingSeq, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import { UploadQueue, type ChunkView, type RecordedChunk } from "@/lib/meetings/upload-queue";
 import { audioStoreOf, outboxFor } from "@/lib/outbox-runtime";
 import { qk } from "@/lib/query-keys";
@@ -116,6 +116,8 @@ interface Session {
   liveSocket: LiveSocket | null;
   stopTap: (() => Promise<void>) | null;
   flags: RecordingFlags;
+  /** KW-2: forget a chunk the server will not take: the shell's copy of it too. */
+  discard: (seq: number) => Promise<void>;
   /** Removes the `online` listener. */
   offOnline: () => void;
 }
@@ -125,6 +127,8 @@ interface RecordingFlags {
   deferred: boolean;
   /** KG-10: the member was told the device is full. */
   toldFull: boolean;
+  /** KW-2: someone in the meeting stopped it: nothing more is sent or kept. */
+  halted: boolean;
 }
 
 /** Stop the PCM tap (its last frame goes out), then the live socket. */
@@ -144,6 +148,9 @@ function browserOnline(): boolean {
 
 /** A meeting just made here waits this long for its create to land before recording goes to the device. */
 const CREATE_WAIT_MS = 5_000;
+
+/** KW-2: how often a recording without a live socket asks whether it was stopped. */
+const STOPPED_POLL_MS = 10_000;
 
 export interface MeetingRecording {
   phase: MeetingPhase;
@@ -284,6 +291,69 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     [meetingId, orgId, pageId, title, toast],
   );
 
+  // --- Stopped by someone in the meeting (KW-2) -----------------------------
+
+  /**
+   * Let go of the microphone at once, and of everything not yet sent: the
+   * server takes none of it. Then show what the server says of the meeting.
+   */
+  const halt = React.useCallback(async () => {
+    const s = session.current;
+    if (!s || s.flags.halted) return;
+    s.flags.halted = true;
+    session.current = null;
+    const unsent = s.queue.chunks.filter((c) => c.status !== "uploaded" && c.status !== "saved").map((c) => c.seq);
+    s.queue.dispose();
+    // Stop first, and only then let go: the desktop's shell stops capturing on
+    // the first and says what is left on disk before the second. Not awaited:
+    // it may first finish writing down a chunk.
+    void Promise.resolve(s.recorder.stop())
+      .catch(() => undefined)
+      .finally(() => s.capture.release());
+    setChunks([]);
+    setLevel(0);
+    setStopBlocked(false);
+    live.setConnection(null, null, null);
+    // Said at once; the server's own word follows.
+    stoppedAt.current = Date.now();
+    dispatch({ type: "halted", state: "transcribing" });
+    const current = qc.getQueryData<PublicMeeting | null>(qk.meetingByPage(orgId, pageId));
+    if (current) setMeeting({ ...current, state: "transcribing", stoppedByParticipant: true });
+    await Promise.all([endLive(s), ...unsent.map((seq) => s.discard(seq).catch(() => undefined))]);
+    live.setRecordingHere(false);
+    await client.meetings.get(orgId, meetingId).then(
+      (r) => showMeeting(r.meeting),
+      () => undefined,
+    );
+  }, [client, dispatch, live, meetingId, orgId, pageId, qc, setMeeting, showMeeting]);
+  const haltRef = React.useRef(halt);
+  haltRef.current = halt;
+
+  // However the app hears of it: a chunk that went through the outbox is
+  // refused there, and the meeting read again says it was stopped.
+  const stoppedForUs = meeting.stoppedByParticipant ?? false;
+  React.useEffect(() => {
+    if (stoppedForUs && phase === "recording") void haltRef.current();
+  }, [stoppedForUs, phase]);
+
+  // The live socket says it at once. Without one (offline before, transcribed
+  // on this device), ask.
+  React.useEffect(() => {
+    if (phase !== "recording") return;
+    let asking = false;
+    const id = window.setInterval(() => {
+      if (asking || !browserOnline() || session.current?.liveSocket?.state === "live" || outboxFor(orgId)?.isPendingCreate(meetingId)) return;
+      asking = true;
+      void client.meetings
+        .get(orgId, meetingId)
+        .then((r) => (r.meeting.stoppedByParticipant ? haltRef.current() : undefined), () => undefined)
+        .finally(() => {
+          asking = false;
+        });
+    }, STOPPED_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [phase, client, orgId, meetingId]);
+
   // --- Start ---------------------------------------------------------------
 
   const start = React.useCallback(
@@ -319,13 +389,23 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       const fromServer = meeting.state === "recording" ? resumeSeq(meeting.startedAt, Date.now(), CHUNK_MS) : 0;
       const firstSeq = Math.max(fromServer, maxPendingSeq(outbox?.waiting ?? [], meetingId) + 1);
       const nonce = Date.now().toString(36);
-      const state: RecordingFlags = { deferred: startDeferred, toldFull: false };
+      const state: RecordingFlags = { deferred: startDeferred, toldFull: false, halted: false };
       // Inside the desktop app with native recording (KG-11): the shell's status and bridge.
       const nativeNow = isDesktopApp() ? (nativeStatus ?? (await nativeAudioStatus())) : null;
       const bridge = nativeNow ? tauriBridge() : null;
       /** KG-11: the chunk is safe (uploaded, or kept with its op): the shell may delete its copy. */
       const handedOff = async (seq: number) => {
         if (bridge) await ackNativeChunk(bridge, meetingId, seq);
+      };
+      /** KW-2: the meeting takes no more: the chunk goes, here too, and the recording ends. */
+      const refusedForGood = async (seq: number) => {
+        await handedOff(seq).catch(() => undefined);
+        await haltRef.current();
+      };
+      /** KW-2: an upload lost to the network while the recording was being stopped is not kept for later. */
+      const dropHalted = async (seq: number): Promise<never> => {
+        await handedOff(seq).catch(() => undefined);
+        throw Object.assign(new Error("The recording was stopped"), { code: "recording_stopped", status: 409 });
       };
       // KG-12: transcribe this recording on the device (the model is there and the switch on).
       const onDevice = bridge !== null && shouldTranscribeOnDevice(nativeNow, readDeviceTranscription());
@@ -349,6 +429,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
             await handedOff(seq);
             return;
           } catch (err) {
+            if (isRecordingStopped(err)) void refusedForGood(seq);
             if (!isNetworkError(err)) throw err;
           }
         }
@@ -356,6 +437,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           state.deferred = true;
           setDeferred(true);
         }
+        if (state.halted) return dropHalted(seq);
         const outbox = outboxFor(orgId);
         if (!outbox) throw Object.assign(new Error("No outbox"), { code: "device_unavailable" });
         await outbox.enqueue(
@@ -406,6 +488,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
               await handedOff(seq);
               return;
             } catch (err) {
+              if (isRecordingStopped(err)) void refusedForGood(seq);
               // The server's answer stands; only a lost network sends it to the device.
               if (!isNetworkError(err)) throw err;
             }
@@ -414,6 +497,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
             state.deferred = true;
             setDeferred(true);
           }
+          if (state.halted) return dropHalted(seq);
           // Throws unless the chunk and its op are both kept: only then is it safe.
           const saved = await spill(state, seq, chunk, key);
           await handedOff(seq);
@@ -440,7 +524,9 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
             firstSeq,
             mic: true,
             system: shareTab,
-            onChunk: (c) =>
+            onChunk: (c) => {
+              // KW-2: the last chunk of a recording that was stopped: not even kept.
+              if (state.halted) return void handedOff(c.seq).catch(() => undefined);
               queue.add(c.seq, {
                 body: c.body,
                 durationMs: c.durationMs,
@@ -448,14 +534,15 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
                 ...(c.device ? { device: c.device } : {}),
                 ...(c.activity ? { activity: c.activity } : {}),
                 ...sources(),
-              }),
+              });
+            },
             onError: () => toast("A part of the recording couldn't be read. It stays on this computer."),
             // KG-12: the shell transcribes each chunk; its segments show at once.
             transcribe: onDevice,
             language: meeting.language ?? prefs.data?.prefs.language ?? null,
             offsetMs: firstSeq * CHUNK_MS,
             onDeviceSegments: (t) => {
-              for (const segment of deviceToSegments(t)) live.addSegment(segment);
+              if (!state.halted) for (const segment of deviceToSegments(t)) live.addSegment(segment);
             },
           });
         } catch (err) {
@@ -527,7 +614,10 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           role: "writer",
           createSocket: browserSocket,
           online: browserOnline,
-          onState: (state, reason) => live.setConnection("writer", state, reason),
+          onState: (state, reason) => {
+            live.setConnection("writer", state, reason);
+            if (reason === "participant_stopped") void haltRef.current();
+          },
           onSegment: (m) => live.addSegment(liveToSegment(m)),
         });
         stopTap = await capture.tapPcm((bytes, source) => socket.send(bytes, source)).catch(() => null);
@@ -555,6 +645,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         stopTap,
         meetNames,
         flags: state,
+        discard: handedOff,
         offOnline: () => window.removeEventListener("online", onOnline),
       };
       session.current = s;
@@ -658,6 +749,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     const s = session.current;
     if (s) {
       const result = await s.queue.drain();
+      // KW-2: it was stopped for us meanwhile: nothing left to finish.
+      if (s.flags.halted) return;
       if (result.failed > 0) {
         setStopBlocked(true);
         return;
