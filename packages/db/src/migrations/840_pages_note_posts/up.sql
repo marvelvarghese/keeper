@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS kx_note_rules (
   author         TEXT NOT NULL,
   channel_seen   TEXT NOT NULL,
   access_seen    TEXT,
-  created_at     TEXT NOT NULL,
+  chosen_at      TEXT NOT NULL,
   updated_at     TEXT NOT NULL
 );
 
@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS kx_note_rules (
 -- column kx_note_rules.author: who last chose the channel. A post is made with their access as it is then.
 -- column kx_note_rules.channel_seen: a hash of the channel's encrypted URL when it was chosen. With another URL it may be another channel, and nothing is posted until it is chosen again.
 -- column kx_note_rules.access_seen: how open the teamspace was then: open, closed or private. Once it is less open, the same. NULL for a series.
+-- column kx_note_rules.chosen_at: when it was first set to this channel. Choosing the same one again leaves it. A meeting that had notes before then is not posted when they are written again.
 
 CREATE UNIQUE INDEX IF NOT EXISTS kx_note_rules_scope_uidx
   ON kx_note_rules (org_id, scope, scope_id, owner);

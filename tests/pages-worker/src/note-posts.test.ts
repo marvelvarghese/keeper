@@ -82,7 +82,7 @@ async function finish(m: { id: string }, state = "running"): Promise<void> {
   const run = crypto.randomUUID();
   exec(`INSERT INTO kg_enhance_runs (id, org_id, meeting_id, created_by, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, run, ORG_A, m.id, BUILDER.subjectId, state, `2026-12-23T00:00:${String(n++ % 60).padStart(2, "0")}Z`, "2026-12-23");
   await executeBatch(createSqlExecutor(world.database.binding), [queueNotePosts(ORG_A, m.id, run, new Date().toISOString())]);
-  exec(`UPDATE kg_enhance_runs SET state = 'succeeded' WHERE id = ?`, run);
+  exec(`UPDATE kg_enhance_runs SET state = 'succeeded', updated_at = ? WHERE id = ?`, new Date().toISOString(), run);
 }
 const choose = (scope: Record<string, string>, destinationId: string | null, actor: Actor = BUILDER) => world.call("PUT", "/note-posts", { actor, body: { ...scope, destinationId } });
 const look = (scope: Record<string, string>, actor: Actor = BUILDER) => world.call("GET", `/note-posts?${new URLSearchParams(scope)}`, { actor });
@@ -173,6 +173,33 @@ describe("posting", () => {
     exec(`UPDATE kp_pages SET created_by = ? WHERE id = ?`, OWNER.subjectId, pageUuid(m.page));
     await finish(m);
     expect(queue()).toEqual([]);
+  });
+
+  test("an old meeting whose notes are written again is not posted; one still without notes is, and pressing the same channel again changes neither", async () => {
+    const [a, b, team] = [await channel(), await channel("#other", hook("two")), await teamspace()];
+    const [old, open] = [await meeting({ in: team }), await meeting({ in: team })];
+    await finish(old);
+    await new Promise((done) => setTimeout(done, 5));
+    await set({ teamspace: team }, a);
+    await finish(old);
+    expect(queue()).toEqual([]);
+    await finish(open);
+    expect(queue()).toHaveLength(1);
+    // The same channel again: a meeting since the first choice is still a new one.
+    const since = await meeting({ in: team });
+    await finish(since);
+    exec(`DELETE FROM kx_note_posts`);
+    await new Promise((done) => setTimeout(done, 5));
+    await set({ teamspace: team }, a);
+    await finish(old);
+    await finish(since);
+    expect(queue().map((p) => p.page_id)).toEqual([pageUuid(since.page)]);
+    // Another channel: those before it are old to it.
+    await new Promise((done) => setTimeout(done, 5));
+    await set({ teamspace: team }, b);
+    await finish(open);
+    await finish(since);
+    expect(queue()).toHaveLength(1);
   });
 
   test("a channel with a new webhook is paused for a series and a teamspace until it is chosen again; a new name is not", async () => {

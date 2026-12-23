@@ -99,8 +99,9 @@ const toPost = (r: Row): NotePost => ({
  * Queues a meeting's posts, for the batch that finishes run `$3` of its notes,
  * while it still runs. One for each channel a rule of its teamspace, or of its
  * maker's series, names; none for a channel this meeting was posted to. A
- * series posts only the pages its member made: a meeting can be recorded on
- * someone else's.
+ * meeting that had notes before the channel was chosen is an old one, and is
+ * not posted when they are written again. A series posts only the pages its
+ * member made: a meeting can be recorded on someone else's.
  * Where both name one channel the post is the teamspace's.
  */
 export function queueNotePosts(orgId: string, meetingId: string, runId: string, at: string): SqlStatement {
@@ -114,6 +115,7 @@ export function queueNotePosts(orgId: string, meetingId: string, runId: string, 
                OR (r.scope = 'series' AND r.owner = m.created_by AND p.created_by = m.created_by AND r.scope_id = json_extract(m.calendar_event, '$.provider') || ':' || json_extract(m.calendar_event, '$.seriesId')))
             WHERE m.org_id = $1 AND m.id = $2
               AND EXISTS (SELECT 1 FROM kg_enhance_runs e WHERE e.org_id = $1 AND e.id = $3 AND e.meeting_id = $2 AND e.state = 'running')
+              AND NOT EXISTS (SELECT 1 FROM kg_enhance_runs e WHERE e.org_id = $1 AND e.meeting_id = $2 AND e.state = 'succeeded' AND e.updated_at < r.chosen_at)
             ORDER BY r.scope DESC
            ON CONFLICT (meeting_id, destination_id) DO NOTHING
            RETURNING id`,
@@ -140,8 +142,9 @@ export function createNotePostsRepository(executor: SqlExecutor): NotePostsRepos
     },
     async putRule(r, at) {
       await executor.execute(
-        `INSERT INTO kx_note_rules (id, org_id, scope, scope_id, owner, destination_id, author, channel_seen, access_seen, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
-         ON CONFLICT (org_id, scope, scope_id, owner) DO UPDATE SET destination_id = excluded.destination_id, author = excluded.author, channel_seen = excluded.channel_seen, access_seen = excluded.access_seen, updated_at = excluded.updated_at`,
+        `INSERT INTO kx_note_rules (id, org_id, scope, scope_id, owner, destination_id, author, channel_seen, access_seen, chosen_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+         ON CONFLICT (org_id, scope, scope_id, owner) DO UPDATE SET chosen_at = CASE WHEN destination_id = excluded.destination_id THEN chosen_at ELSE excluded.chosen_at END,
+           destination_id = excluded.destination_id, author = excluded.author, channel_seen = excluded.channel_seen, access_seen = excluded.access_seen, updated_at = excluded.updated_at`,
         [r.id, r.orgId, r.scope, r.scopeId, r.owner, r.destinationId, r.author, r.channelSeen, r.accessSeen, at],
       );
     },
