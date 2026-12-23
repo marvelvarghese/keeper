@@ -65,7 +65,7 @@ function words(text: string): string {
 const extensions = gfmFromMarkdown().map((extension) => ({ ...extension, transforms: [] }));
 
 /** Throws for what the parser would nest too deep in, or take seconds over. */
-function parse(markdown: string): Root {
+export function parse(markdown: string): Root {
   assertSafeMarkdownInput(markdown);
   if (markdown.length > PIECE_MAX + 100 || (markdown.match(MARKS_RE)?.length ?? 0) > MARKS_MAX || RUN_RE.test(markdown)) throw new Error("too much to parse");
   const lines = markdown.split(/\r\n?|\n/);
@@ -192,7 +192,7 @@ const ITEM_RE = /^[-*+] /;
  * and before a list's item. Not inside a fence, as far as can be told by
  * looking: `closed` makes sure.
  */
-function pieces(markdown: string): string[] {
+export function pieces(markdown: string): string[] {
   if (markdown.length <= PIECE) return [markdown];
   const out: string[] = [];
   let block = "";

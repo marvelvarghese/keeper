@@ -17,6 +17,9 @@ describe("shortcutFor", () => {
   it("toggles the sidebar on cmd-\\", () => {
     expect(shortcutFor(key("\\", { metaKey: true }))).toBe("sidebar");
   });
+  it("opens the chat on cmd-J (KH-3)", () => {
+    expect(shortcutFor(key("j", { metaKey: true }))).toBe("chat");
+  });
   it("opens settings on cmd-,", () => {
     expect(shortcutFor(key(",", { metaKey: true }))).toBe("settings");
   });
@@ -24,7 +27,7 @@ describe("shortcutFor", () => {
     expect(shortcutFor(key("k"))).toBeNull();
     expect(shortcutFor(key("k", { metaKey: true, shiftKey: true }))).toBeNull();
     expect(shortcutFor(key("k", { ctrlKey: true, altKey: true }))).toBeNull();
-    expect(shortcutFor(key("j", { metaKey: true }))).toBeNull();
+    expect(shortcutFor(key("u", { metaKey: true }))).toBeNull();
   });
 });
 

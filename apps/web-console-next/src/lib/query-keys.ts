@@ -70,6 +70,9 @@ export const qk = {
   actionItems: (orgId: string, meetingId: string, notesAt: string | null) => ["meetings", orgId, "action-items", meetingId, notesAt ?? ""] as const,
   /** KE-2: past meetings whose people could be added. */
   meetingPeople: (orgId: string) => ["knowledge", orgId, "past-meetings"] as const,
+  /** KH-3: the member's own conversations with the chat, and one with its messages. */
+  chats: (orgId: string) => ["chats", orgId] as const,
+  chat: (orgId: string, chatId: string) => ["chats", orgId, chatId] as const,
   webhooks: (orgId: string) => ["webhooks", orgId] as const,
   /** KU-6: the Slack channels automations can post to. */
   slackDestinations: (orgId: string) => ["slack-destinations", orgId] as const,

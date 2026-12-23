@@ -1,9 +1,9 @@
 /**
- * The frame's keyboard shortcuts: cmd-K search, cmd-\ sidebar, cmd-, settings
+ * The frame's keyboard shortcuts: cmd-K search, cmd-J chat, cmd-\ sidebar, cmd-, settings
  * (ctrl in place of cmd off the Mac). Dependency-free.
  */
 
-export type Shortcut = "search" | "sidebar" | "settings";
+export type Shortcut = "search" | "chat" | "sidebar" | "settings";
 
 export interface KeyLike {
   key: string;
@@ -18,6 +18,8 @@ export function shortcutFor(event: KeyLike): Shortcut | null {
   switch (event.key.toLowerCase()) {
     case "k":
       return "search";
+    case "j":
+      return "chat";
     case "\\":
       return "sidebar";
     case ",":

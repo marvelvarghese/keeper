@@ -47,6 +47,7 @@ describe("what is kept on the device", () => {
   it("keeps the frame's and the opened pages' records, nothing else", () => {
     expect(isPersistedQueryKey(qk.workspaces())).toBe(true);
     expect(isPersistedQueryKey(qk.profile())).toBe(true);
+    expect(isPersistedQueryKey(qk.chat("org_1", "chat_1"))).toBe(true);
     expect(isPersistedQueryKey(qk.page("org_1", "pg_1"))).toBe(true);
     expect(isPersistedQueryKey(qk.pageChildren("org_1", null))).toBe(true);
     expect(isPersistedQueryKey(qk.favorites("org_1"))).toBe(true);

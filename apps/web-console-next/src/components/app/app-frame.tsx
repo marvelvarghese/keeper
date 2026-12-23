@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -21,7 +22,7 @@ import { shortcutFor } from "@/lib/shortcuts";
 import { SIDEBAR_ATTRIBUTE, type SidebarState } from "@/lib/sidebar-state";
 import { useDropExpiredSession, useProfile, useWorkspaces } from "@/lib/use-account";
 import { useRequireAuth } from "@/lib/use-require-auth";
-import { FrameProvider, type Frame } from "./frame-context";
+import { FrameProvider, type ChatAsk, type Frame } from "./frame-context";
 import { LaunchAction } from "./launch-action";
 import { CaptureDialog } from "@/components/capture/capture-dialog";
 import { SearchDialog } from "./search-dialog";
@@ -38,12 +39,15 @@ import { useUnsynced } from "./use-unsynced";
 import { CalendarPrompt } from "@/components/meetings/calendar-prompt";
 import { DesktopCallListener } from "@/components/meetings/desktop-calls";
 
+// KH-3: its own chunk: the Markdown parser comes with it.
+const ChatPanel = dynamic(() => import("@/components/chat/chat-panel").then((m) => m.ChatPanel), { ssr: false });
+
 const PHONE = "(max-width: 767px)";
 
 /**
  * The app's frame, around every screen under `/w/<workspace>`: the sidebar
  * (docked, collapsible, a drawer under 768px), the top bar, and the two things
- * that open over any screen: quick find, New note (KP-10) and Settings.
+ * that open over any screen: quick find, the chat (KH-3, beside the screen), New note (KP-10) and Settings.
  *
  * It also owns the entry checks. No session: sign in, then come back. A
  * workspace the person is not in: back to the root, which finds one they are.
@@ -174,6 +178,12 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const [captureOpen, setCaptureOpen] = React.useState(false);
   const openCapture = React.useCallback(() => setCaptureOpen(true), []);
 
+  // --- Chat (KH-3) ----------------------------------------------------------
+  const [chat, setChat] = React.useState<{ open: boolean; ask: ChatAsk | null }>({ open: false, ask: null });
+  const openChat = React.useCallback<Frame["openChat"]>((ask) => setChat({ open: true, ask: ask ?? null }), []);
+  const closeChat = React.useCallback(() => setChat({ open: false, ask: null }), []);
+  const askTaken = React.useCallback(() => setChat((cur) => ({ ...cur, ask: null })), []);
+
   // --- Shortcuts ------------------------------------------------------------
   const settingsOpen = section !== null;
   React.useEffect(() => {
@@ -182,6 +192,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       if (!shortcut) return;
       e.preventDefault();
       if (shortcut === "search") setSearchOpen((open) => !open);
+      else if (shortcut === "chat") setChat((cur) => ({ open: !cur.open, ask: null }));
       else if (shortcut === "sidebar") toggleSidebar();
       else if (settingsOpen) setSection(null);
       else openSettings("account");
@@ -213,13 +224,14 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             user: profile.data,
             openSearch,
             openCapture,
+            openChat,
             openSettings,
             topbar: { title: titleSlot, actions: actionsSlot },
             guest: guestPages ? { pages: guestPages } : null,
             guestWorkspaces: guestList,
           }
         : null,
-    [shownWorkspace, workspaces.data, profile.data, openSearch, openCapture, openSettings, titleSlot, actionsSlot, guestPages, guestList],
+    [shownWorkspace, workspaces.data, profile.data, openSearch, openCapture, openChat, openSettings, titleSlot, actionsSlot, guestPages, guestList],
   );
   const isGuest = frame?.guest != null;
 
@@ -264,6 +276,9 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         </main>
         {frame && !isGuest ? <TabBar /> : null}
       </div>
+      {frame && !isGuest && chat.open ? (
+        <ChatPanel pageId={pageIdFromPath(pathname)} ask={chat.ask} onAskTaken={askTaken} onClose={closeChat} />
+      ) : null}
       {frame ? (
         <>
           <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>

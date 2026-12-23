@@ -129,7 +129,7 @@ export function MeetingsScreen() {
         </div>
       </header>
 
-      <AskMeetings orgId={orgId} slug={workspace.slug} />
+      <AskMeetings />
 
       <div className="mt-4 flex flex-wrap items-center gap-2 empty:hidden">
         {!accounts.isLoading && !active && available.length > 0 ? (
