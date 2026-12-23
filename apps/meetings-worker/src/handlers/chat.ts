@@ -21,7 +21,7 @@ import {
 } from "@saas/contracts/chat";
 import { createSqlExecutor } from "@saas/db/d1";
 import { asUuid, type Uuid } from "@saas/db/ids";
-import { createChatRepository, type ChatRepository, type Conversation, type ConversationMessage, type ConversationOwner } from "@saas/db/meetings";
+import { createChatRepository, createMeetingsRepository, type ChatRepository, type Conversation, type ConversationMessage, type ConversationOwner } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } from "../authz.js";
 import { CONVERSATION_HOST, HISTORY_MESSAGES, historyMessages, type StartRun } from "../chat/conversation.js";
 import { resolveChatModel } from "../chat/model.js";
@@ -29,6 +29,7 @@ import { parseScript } from "../chat/script.js";
 import { errorResponse, methodNotAllowed, notFound, successResponse, validationError } from "../http.js";
 import { chatMessagePublicId, chatPublicId, parseChatPublicId } from "../ids.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
+import { turnedOff } from "../workspace-choices.js";
 import { readJsonObject, unavailable, type RouteContext } from "./meetings.js";
 
 const BODY_MAX_BYTES = 64 * 1024;
@@ -206,6 +207,10 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
   if (!object) return unavailable(requestId);
   const mine = await ctx.chats.get(ctx.owner, id);
   if (!mine.ok) return failure(ctx, mine.error);
+  // KW-4: asked before the model is looked for, so the reason given is the workspace's own.
+  const chosen = await createMeetingsRepository(createSqlExecutor(ctx.bindings.db)).getWorkspacePrefs(ctx.orgId);
+  if (!chosen.ok) return unavailable(requestId);
+  if (!chosen.value.aiChat) return turnedOff(requestId, "aiChat");
   if (!script && !resolveChatModel(ctx.env)) {
     return errorResponse(CHAT_ERROR_CODES.LLM_NOT_CONFIGURED, "The chat is not set up in this environment: the LLM key MEETINGS_LLM_API_KEY is not set", 503, requestId);
   }

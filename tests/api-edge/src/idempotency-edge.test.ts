@@ -9,7 +9,8 @@
 //     (the edge has no idempotency semantics on reads)
 //
 // Two facades are covered to satisfy the Task 0094 acceptance criterion:
-//   - auth-facade.handleAuthRoute (POST /v1/auth/login/start, GET /v1/auth/session)
+//   - auth-facade.handleAuthRoute (GET /v1/auth/session; its writes ignore the
+//     header and are never stored: auth-replay.test.ts)
 //   - org-facade.handleOrgRoute   (POST /v1/organizations)
 
 import { handleAuthRoute } from "@api-edge/auth-facade";
@@ -92,107 +93,7 @@ const MALFORMED_KEY_TOO_LONG = "a".repeat(256);
 // which both round-trip cleanly through Request and Headers.
 
 describe("api-edge idempotency-key validation gate", () => {
-  describe("auth-facade (POST /v1/auth/login/start)", () => {
-    it("forwards request when Idempotency-Key is valid", async () => {
-      const { fetcher, calls } = createFakeFetcher();
-      const request = new Request("https://api.example.com/v1/auth/login/start", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "idempotency-key": VALID_KEY,
-        },
-        body: JSON.stringify({ email: "user@test.com" }),
-      });
-
-      const response = await handleAuthRoute(
-        request,
-        { IDENTITY_WORKER: fetcher, ENVIRONMENT: "test" },
-        "req_test",
-        "/v1/auth/login/start",
-      );
-
-      expect(response.status).toBe(200);
-      expect(calls).toHaveLength(1);
-      const forwarded = new Headers(calls[0]!.init.headers as HeadersInit);
-      expect(forwarded.get("idempotency-key")).toBe(VALID_KEY);
-    });
-
-    it("forwards request when Idempotency-Key is absent (header is optional)", async () => {
-      const { fetcher, calls } = createFakeFetcher();
-      const request = new Request("https://api.example.com/v1/auth/login/start", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: "user@test.com" }),
-      });
-
-      const response = await handleAuthRoute(
-        request,
-        { IDENTITY_WORKER: fetcher, ENVIRONMENT: "test" },
-        "req_test",
-        "/v1/auth/login/start",
-      );
-
-      expect(response.status).toBe(200);
-      expect(calls).toHaveLength(1);
-    });
-
-    it("rejects with 400 validation_failed when Idempotency-Key is too long", async () => {
-      const { fetcher, calls } = createFakeFetcher();
-      const request = new Request("https://api.example.com/v1/auth/login/start", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "idempotency-key": MALFORMED_KEY_TOO_LONG,
-        },
-        body: JSON.stringify({ email: "user@test.com" }),
-      });
-
-      const response = await handleAuthRoute(
-        request,
-        { IDENTITY_WORKER: fetcher, ENVIRONMENT: "test" },
-        "req_test",
-        "/v1/auth/login/start",
-      );
-
-      expect(response.status).toBe(400);
-      const body = (await response.json()) as {
-        error: { code: string; message: string; details?: { reason?: string; header?: string } };
-      };
-      expect(body.error.code).toBe("validation_failed");
-      expect(body.error.message).toContain("Idempotency-Key");
-      expect(body.error.details?.header).toBe("Idempotency-Key");
-      expect(body.error.details?.reason).toBe("too_long");
-      // critically, downstream worker MUST NOT be invoked
-      expect(calls).toHaveLength(0);
-    });
-
-    it("rejects with 400 when Idempotency-Key is empty/whitespace", async () => {
-      const { fetcher, calls } = createFakeFetcher();
-      const request = new Request("https://api.example.com/v1/auth/login/start", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "idempotency-key": "   ",
-        },
-        body: JSON.stringify({ email: "user@test.com" }),
-      });
-
-      const response = await handleAuthRoute(
-        request,
-        { IDENTITY_WORKER: fetcher, ENVIRONMENT: "test" },
-        "req_test",
-        "/v1/auth/login/start",
-      );
-
-      expect(response.status).toBe(400);
-      const body = (await response.json()) as {
-        error: { code: string; details?: { reason?: string } };
-      };
-      expect(body.error.code).toBe("validation_failed");
-      expect(body.error.details?.reason).toBe("empty");
-      expect(calls).toHaveLength(0);
-    });
-
+  describe("auth-facade (GET /v1/auth/session)", () => {
     it("does NOT reject GET requests for a malformed Idempotency-Key (reads have no idempotency semantics)", async () => {
       const { fetcher, calls } = createFakeFetcher();
       const request = new Request("https://api.example.com/v1/auth/session", {
@@ -217,6 +118,35 @@ describe("api-edge idempotency-key validation gate", () => {
   });
 
   describe("org-facade (POST /v1/organizations)", () => {
+    it("rejects with 400 when Idempotency-Key is empty/whitespace", async () => {
+      const { fetcher: identityFetcher } = createSessionFetcher("usr_abc123");
+      const { fetcher, calls } = createFakeFetcher();
+      const request = new Request("https://api.example.com/v1/organizations", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer sps_ses_abc.secret",
+          "content-type": "application/json",
+          "idempotency-key": "   ",
+        },
+        body: JSON.stringify({ name: "Acme" }),
+      });
+
+      const response = await handleOrgRoute(
+        request,
+        { IDENTITY_WORKER: identityFetcher, MEMBERSHIP_WORKER: fetcher, ENVIRONMENT: "test" },
+        "req_test",
+        "/v1/organizations",
+      );
+
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as {
+        error: { code: string; details?: { reason?: string } };
+      };
+      expect(body.error.code).toBe("validation_failed");
+      expect(body.error.details?.reason).toBe("empty");
+      expect(calls).toHaveLength(0);
+    });
+
     it("forwards request when Idempotency-Key is valid", async () => {
       const { fetcher: identityFetcher } = createSessionFetcher("usr_abc123");
       const { fetcher: membershipFetcher, calls: membershipCalls } = createFakeFetcher();

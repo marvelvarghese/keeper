@@ -8,6 +8,8 @@ import { partOf, type ToolContext, type ToolResult } from "@meetings-worker/chat
 import { CHAT_TOOLS, runTool, toolRequests } from "@meetings-worker/chat/tools";
 import { sweep } from "@meetings-worker/sweeper";
 import { route as pagesRoute } from "@pages-worker/router";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createMeetingSearch } from "@saas/db/meetings";
 import { BUILDER, createWorld, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, uuidOf, type Actor, type World } from "./harness.js";
 
 /** Signed in, with a page shared to their address, and no member. */
@@ -324,6 +326,98 @@ describe("text written to mislead", () => {
       expect(content.match(/<\/?keeper-data/g)).toHaveLength(2);
       expect(content.match(/</g)).toHaveLength(2);
       expect(content).not.toMatch(/evil\.example\/x \[1\]/);
+    }
+  });
+});
+
+describe("transcripts kept to who made or recorded the meeting (KW-4)", () => {
+  const sharing = async (workspaceTranscriptSharing: "page" | "recorder") =>
+    expect((await world.call("PATCH", "/meeting-prefs", { body: { workspaceTranscriptSharing } })).status).toBe(200);
+  const SAID = "The codename is Zyntriq and pricing moves to March";
+
+  it("search_meetings gives someone else no line of it, and nothing that says it matched", async () => {
+    const secret = await meeting("Weekly", [[61_000, "me", SAID]]);
+    expect((await call(BUILDER, "search_meetings", { query: "zyntriq" })).content).toContain("Zyntriq");
+    await sharing("recorder");
+    sources = new Sources();
+    const none = await call(BUILDER, "search_meetings", { query: "zyntriq" });
+    // Word for word what a search that matches nothing says.
+    expect(none).toEqual(await call(BUILDER, "search_meetings", { query: "qwertyuiop" }));
+    expect(sources.list).toEqual([]);
+    // Found by its title, which is the page's, or as the latest: the meeting, and none of what was said.
+    for (const input of [{ query: "weekly zyntriq" }, {}]) {
+      const { content } = await call(BUILDER, "search_meetings", input);
+      expect(content).toContain(secret.id);
+      expect(content).not.toMatch(/Zyntriq|codename|01:01/);
+    }
+    expect(sources.list.flatMap((s) => s.seconds ?? [])).toEqual([]);
+    // Its maker still reads it, and everyone once it is shared again.
+    expect((await call(OWNER, "search_meetings", { query: "zyntriq" })).content).toContain("Zyntriq");
+    await sharing("page");
+    expect((await call(BUILDER, "search_meetings", { query: "zyntriq" })).content).toContain("Zyntriq");
+  });
+
+  it("read_transcript refuses anyone else, and says nothing of what is in it", async () => {
+    const secret = await meeting("Weekly", [[61_000, "me", SAID]]);
+    const empty = await meeting("Empty", []);
+    await sharing("recorder");
+    const refused = await call(BUILDER, "read_transcript", { meeting_id: secret.id });
+    expect(refused.ok).toBe(false);
+    expect(JSON.stringify(refused)).not.toMatch(/Zyntriq|codename|Weekly/);
+    expect(await call(BUILDER, "read_transcript", { meeting_id: empty.id })).toEqual(refused);
+    expect(sources.list).toEqual([]);
+    expect((await call(OWNER, "read_transcript", { meeting_id: secret.id })).content).toContain("Zyntriq");
+    // Who recorded it reads it too.
+    world.database.db.prepare(`UPDATE kg_meetings SET recorded_by = ? WHERE id = ?`).run(BUILDER.subjectId, uuidOf(secret.id));
+    expect((await call(BUILDER, "read_transcript", { meeting_id: secret.id })).content).toContain("Zyntriq");
+  });
+
+  it("one brought from elsewhere, which nobody recorded, is its maker's alone", async () => {
+    const made = await world.call("POST", "/meeting-imports", { body: { text: `Ada: ${SAID}` } });
+    const brought = made.body.data.meeting as { id: string };
+    expect(world.database.db.prepare(`SELECT recorded_by FROM kg_meetings WHERE id = ?`).get(uuidOf(brought.id))).toEqual({ recorded_by: null });
+    // Indexed once it has been left alone for a while.
+    world.database.db.prepare(`UPDATE kg_meetings SET updated_at = '2026-12-01T00:00:00.000Z' WHERE id = ?`).run(uuidOf(brought.id));
+    await sweep({ ...world.env, AUDIO_STORE: undefined, NOTES_MODEL: undefined } as never);
+    expect((await call(BUILDER, "search_meetings", { query: "zyntriq" })).content).toContain(brought.id);
+    await sharing("recorder");
+    expect((await call(BUILDER, "search_meetings", { query: "zyntriq" })).content).toBe("No meetings found.");
+    expect((await call(BUILDER, "read_transcript", { meeting_id: brought.id })).ok).toBe(false);
+    expect((await call(OWNER, "search_meetings", { query: "zyntriq" })).content).toContain("Zyntriq");
+    expect((await call(OWNER, "read_transcript", { meeting_id: brought.id })).content).toContain("Zyntriq");
+  });
+
+  it("a page the member cannot open is still not there at all", async () => {
+    const secret = await meeting("Weekly", [[61_000, "me", SAID]]);
+    await restrict(secret.pageId);
+    await sharing("recorder");
+    expect(await call(BUILDER, "read_transcript", { meeting_id: secret.id })).toEqual(await call(BUILDER, "read_transcript", { meeting_id: `mtg_${"0".repeat(32)}` }));
+  });
+
+  it("others' transcripts neither order a member's own nor push them out", async () => {
+    const mine = async (title: string, text: string, day: string): Promise<string> => {
+      const made = await meeting(title, [[1_000, "me", text]]);
+      world.database.db.prepare(`UPDATE kg_meetings SET recorded_by = ?, started_at = ? WHERE id = ?`).run(BUILDER.subjectId, `${day}T10:00:00.000Z`, uuidOf(made.id));
+      return made.id;
+    };
+    const one = await mine("One", "zyntriq zyntriq", "2026-12-01");
+    const two = await mine("Two", "marlow", "2026-12-02");
+    await sharing("recorder");
+    const order = async (): Promise<string[]> => [...(await call(BUILDER, "search_meetings", { query: "zyntriq marlow" })).content.matchAll(/meeting (mtg_\w+)/g)].map((m) => m[1]!);
+    expect(await order()).toEqual([two, one]);
+    for (const text of ["marlow", "zyntriq", "zyntriq marlow zyntriq"]) {
+      await meeting("Other", [[1_000, "me", text]]);
+      expect(await order()).toEqual([two, one]);
+    }
+    const found = await createMeetingSearch(createSqlExecutor(world.env.PLATFORM_DB!)).byTranscript(ORG_A, ["zyntriq"], 1, {}, BUILDER.subjectId);
+    expect(found.ok && found.value.map((m) => m.title)).toEqual(["One"]);
+  });
+
+  it("no other tool gives it", async () => {
+    const secret = await meeting("Weekly", [[61_000, "me", SAID]]);
+    await sharing("recorder");
+    for (const [name, input] of [["search_pages", { query: "zyntriq" }], ["search_pages", { query: "weekly" }], ["read_page", { page_id: secret.pageId }], ["list_databases", { query: "zyntriq" }]] as const) {
+      expect((await call(BUILDER, name, input)).content).not.toMatch(/Zyntriq|codename/);
     }
   });
 });

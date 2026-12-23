@@ -85,6 +85,18 @@ e-mail link with a recipient hidden in it, and our own mark for a citation left
 in a text with made-up ones nested twelve deep. In a long text a number may stay
 where its context turned code into words; the app shows none without a source.
 
+**What a workspace chooses (KW-4) holds in the chat.** A transcript kept to who
+made or recorded the meeting is neither read nor searched for anyone else, and a
+search that matched only what was said answers as one that matched nothing. The
+choices are asked before each turn of the model, every ten seconds while it
+writes, and before what it wrote is kept. A workspace that turns chat off ends an
+answer being written; one that restricts transcripts ends an answer that had read
+one. However such an answer ends, none of its words are kept: that is asked once
+more where every answer is saved, and not knowing counts as restricted.
+Decided by the owner on 2026-12-23: an answer a member already has keeps what it
+quoted when transcripts are restricted later. It is in their own chat, and goes
+back to the model as that chat's history; the transcript is not read again.
+
 **For KH-3 (a gate):** the text of an answer still being written has not been
 through `withoutLinks`. The screen must not load or link anything in it.
 

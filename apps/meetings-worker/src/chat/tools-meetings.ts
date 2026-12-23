@@ -6,6 +6,7 @@ import { ENHANCE_MAX_SEGMENTS, readTranscript } from "../handlers/enhance.js";
 import { meetingPublicId, pagePublicId, parseMeetingPublicId, parseTeamspacePublicId } from "../ids.js";
 import { formatOffset } from "../llm/prompt.js";
 import { readablePageIds } from "../pages-client.js";
+import { mayReadTranscript } from "../workspace-choices.js";
 import { asData, FAILED, line, partOf, readPart, refused, type Tool } from "./tool.js";
 
 /** Ids each search gives: high, since those the member cannot open are taken out after it. */
@@ -37,12 +38,13 @@ export const searchMeetings: Tool = {
     const search = createMeetingSearch(executor);
     const found =
       terms.length > 0
-        ? await Promise.all([search.byPage(ctx.orgId, terms, CANDIDATES, days), search.byTranscript(ctx.orgId, terms, CANDIDATES, days)])
+        ? await Promise.all([search.byPage(ctx.orgId, terms, CANDIDATES, days), search.byTranscript(ctx.orgId, terms, CANDIDATES, days, ctx.actor.subjectId)])
         : [await search.latest(ctx.orgId, CANDIDATES, days)];
     const lists: MeetingCandidate[][] = [];
-    for (const list of found) {
+    for (const [i, list] of found.entries()) {
       if (!list.ok) return FAILED;
-      lists.push(list.value);
+      // KW-4: found by what was said, only for whom that may be read by. Not even that something matched is told.
+      lists.push(i === 1 ? list.value.filter((m) => mayReadTranscript(m, ctx.actor.subjectId)) : list.value);
     }
     let candidates = terms.length > 0 ? fuse(lists.map((items) => ({ items, weight: 1 })), (m) => m.meetingId) : lists[0]!;
     if (ctx.scope.kind === "teamspace") {
@@ -58,6 +60,7 @@ export const searchMeetings: Tool = {
     const repo = createMeetingsRepository(executor);
     const rows = await Promise.all(
       shown.slice(0, MEETINGS_SHOWN).map(async (m) => {
+        if (!mayReadTranscript(m, ctx.actor.subjectId)) return { m, lines: [], names: [] };
         const [lines, names] = await Promise.all([search.matchingLines(ctx.orgId, m.meetingId, terms, LINES_SHOWN), repo.listSpeakerNames(ctx.orgId, m.meetingId)]);
         return { m, lines: lines.ok ? lines.value : [], names: names.ok ? names.value : [] };
       }),
@@ -71,6 +74,7 @@ export const searchMeetings: Tool = {
         meetingId: meetingPublicId(m.meetingId),
         title: m.title,
         seconds: timed.map((l) => Math.floor(l.startMs / 1000)),
+        ...(lines.length > 0 ? { heard: true } : {}),
       });
       return [
         `[${n}] ${line(m.title || "Untitled")} — ${m.at.toISOString().slice(0, 10)}, meeting ${meetingPublicId(m.meetingId)}, page ${pagePublicId(m.pageId)}`,
@@ -111,6 +115,7 @@ export const readTranscriptPart: Tool = {
     const open = await readablePageIds(ctx.pages, ctx.orgPublicId, [pageId], ctx.actor, ctx.requestId);
     if (!open) return FAILED;
     if (!open.has(pageId)) return missing;
+    if (!mayReadTranscript(meeting, ctx.actor.subjectId)) return refused("This workspace keeps transcripts to who recorded the meeting. Its page may have notes: read those with read_page.");
     const lines = await readTranscript(createMeetingsRepository(executor), ctx.orgId, id);
     if (!lines) return FAILED;
     const label = `Reading the transcript of ${meeting.title ? `“${meeting.title.slice(0, 80)}”` : "a meeting"}`;
@@ -120,7 +125,7 @@ export const readTranscriptPart: Tool = {
     const { text, parts } = partOf(said.map((l) => `${l.startMs === null ? "" : `${formatOffset(l.startMs)} `}${line(l.speaker ?? "speaker", 60)}: ${line(l.text, 2_000)}`).join("\n"), part);
     if (part > parts) return refused(`The transcript has ${parts} part${parts === 1 ? "" : "s"}.`);
     const seconds = said.flatMap((l) => (l.startMs !== null && text.includes(`${formatOffset(l.startMs)} `) ? [Math.floor(l.startMs / 1000)] : []));
-    const n = ctx.sources.add({ ...source, seconds });
+    const n = ctx.sources.add({ ...source, seconds, heard: true });
     const cut = lines.length >= ENHANCE_MAX_SEGMENTS && part === parts ? "\nThe transcript goes on, past what can be read here." : "";
     return {
       ok: true,

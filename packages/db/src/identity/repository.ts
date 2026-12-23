@@ -310,12 +310,19 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
         const result = await executor.execute<Record<string, unknown>>(
           `UPDATE identity_login_challenges
            SET consumed_at = $3
-           WHERE id = $1 AND code_hash = $2 AND consumed_at IS NULL
+           WHERE id = $1 AND code_hash = $2 AND consumed_at IS NULL AND expires_at > $3
            RETURNING *`,
           [id, codeHash, consumedAt.toISOString()],
         );
         if (result.rowCount === 0) {
-          return { ok: false, error: { kind: "already_consumed" } };
+          // Only somebody with the right code learns that it expired; every
+          // other miss gets one answer.
+          const expired = await executor.execute<Record<string, unknown>>(
+            `SELECT id FROM identity_login_challenges
+             WHERE id = $1 AND code_hash = $2 AND consumed_at IS NULL AND expires_at <= $3`,
+            [id, codeHash, consumedAt.toISOString()],
+          );
+          return { ok: false, error: { kind: expired.rowCount === 0 ? "already_consumed" : "expired" } };
         }
         return { ok: true, value: mapLoginChallenge(result.rows[0]!) };
       } catch {
@@ -593,10 +600,12 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
       try {
         const result = await executor.execute<Record<string, unknown>>(
           `INSERT INTO identity_api_keys (id, service_principal_id, org_id, key_prefix, key_hash, label, expires_at, created_by, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+           SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $9
+            WHERE $10 IS NULL OR EXISTS (SELECT 1 FROM membership_role_assignments WHERE org_id = $3 AND subject_id = $10 AND revoked_at IS NULL)
+              AND (substr($10, 1, 4) <> 'usr_' OR EXISTS (SELECT 1 FROM membership_organization_members WHERE org_id = $3 AND subject_id = $10 AND status = 'active'))
            ON CONFLICT (id) DO NOTHING
            RETURNING id, service_principal_id, org_id, key_prefix, label, status, expires_at, last_used_at, revoked_at, revoked_by, created_by, created_at, updated_at`,
-          [input.id, input.servicePrincipalId, input.orgId, input.keyPrefix, input.keyHash, input.label ?? "", input.expiresAt?.toISOString() ?? null, input.createdBy, input.createdAt.toISOString()],
+          [input.id, input.servicePrincipalId, input.orgId, input.keyPrefix, input.keyHash, input.label ?? "", input.expiresAt?.toISOString() ?? null, input.createdBy, input.createdAt.toISOString(), input.makerSubjectId ?? null],
         );
         if (result.rowCount === 0) {
           return { ok: false, error: { kind: "conflict", entity: "api_key" } };

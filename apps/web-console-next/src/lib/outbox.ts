@@ -403,7 +403,9 @@ export function dependentsOf(failed: OutboxEntry, later: readonly OutboxEntry[],
   const closedMeetings = new Set<string>();
   const f = failed.op;
   if (isMeetingOp(f)) {
-    if (f.kind === "meeting.create" || status === 404 || status === 403) deadMeetings.add(f.id);
+    // KW-4: an Enhance the workspace turned off says nothing of the meeting.
+    const own = f.kind === "meeting.enhance" && status === 403;
+    if (!own && (f.kind === "meeting.create" || status === 404 || status === 403)) deadMeetings.add(f.id);
     else if (isChunkOp(f) && status === 409) closedMeetings.add(f.id);
   } else if (f.kind === "page.create" || status === 404) {
     dead.add(f.id);

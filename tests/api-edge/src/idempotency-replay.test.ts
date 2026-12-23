@@ -12,10 +12,11 @@
 //   - 5xx responses are NOT cached (transient errors)
 //   - TTL of 86400 seconds (24h) is set on KV.put
 //
-// Tests drive the full facade pipeline (handleAuthRoute) so the integration
+// Tests drive a full facade pipeline (handleOrgRoute) so the integration
 // is verified end-to-end, not just the helper in isolation.
 
-import { handleAuthRoute } from "@api-edge/auth-facade";
+import type { Env } from "@api-edge/env";
+import { handleOrgRoute } from "@api-edge/org-facade";
 import { replayOrExecute } from "@api-edge/idempotency";
 
 interface KvPutCall {
@@ -94,10 +95,18 @@ function createFakeFetcher(
 const VALID_KEY_A = "550e8400-e29b-41d4-a716-446655440000";
 const VALID_KEY_B = "11111111-2222-3333-4444-555555555555";
 
-function makePost(key?: string, body: string = '{"email":"u@test.com"}'): Request {
-  const headers: Record<string, string> = { "content-type": "application/json" };
+/** POST /v1/organizations from a signed-in person. */
+function createOrg(request: Request, env: Pick<Env, "ENVIRONMENT" | "MEMBERSHIP_WORKER" | "IDEMPOTENCY_KV">, requestId: string): Promise<Response> {
+  const { fetcher } = createFakeFetcher(() =>
+    Response.json({ data: { actor: { actorType: "user", actorId: "usr_1" }, session: { id: "ses_1" }, user: { id: "usr_1", email: "u@test.com" } } }),
+  );
+  return handleOrgRoute(request, { ...env, IDENTITY_WORKER: fetcher }, requestId, "/v1/organizations");
+}
+
+function makePost(key?: string, body: string = '{"name":"Acme"}'): Request {
+  const headers: Record<string, string> = { "content-type": "application/json", authorization: "Bearer sps_ses_abc.secret" };
   if (key) headers["idempotency-key"] = key;
-  return new Request("https://api.example.com/v1/auth/login/start", {
+  return new Request("https://api.example.com/v1/organizations", {
     method: "POST",
     headers,
     body,
@@ -105,16 +114,15 @@ function makePost(key?: string, body: string = '{"email":"u@test.com"}'): Reques
 }
 
 describe("api-edge idempotency replay store (Task 0095)", () => {
-  describe("integration via handleAuthRoute", () => {
+  describe("integration via handleOrgRoute", () => {
     it("cache miss → downstream called, response stored with TTL=86400", async () => {
       const kv = createFakeKv();
       const { fetcher, calls } = createFakeFetcher();
 
-      const response = await handleAuthRoute(
+      const response = await createOrg(
         makePost(VALID_KEY_A),
-        { IDENTITY_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" },
+        { MEMBERSHIP_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" },
         "req_test",
-        "/v1/auth/login/start",
       );
 
       expect(response.status).toBe(200);
@@ -128,15 +136,15 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
     it("cache hit → downstream NOT called, replayed envelope returned with x-saas-replay-source", async () => {
       const kv = createFakeKv();
       const { fetcher, calls } = createFakeFetcher();
-      const env = { IDENTITY_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" };
+      const env = { MEMBERSHIP_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" };
 
       // First request populates cache.
-      const first = await handleAuthRoute(makePost(VALID_KEY_A), env, "req_a", "/v1/auth/login/start");
+      const first = await createOrg(makePost(VALID_KEY_A), env, "req_a");
       expect(first.status).toBe(200);
       expect(calls).toHaveLength(1);
 
       // Second request with SAME key → replay.
-      const second = await handleAuthRoute(makePost(VALID_KEY_A), env, "req_b", "/v1/auth/login/start");
+      const second = await createOrg(makePost(VALID_KEY_A), env, "req_b");
       expect(second.status).toBe(200);
       expect(calls).toHaveLength(1); // downstream NOT called again
       expect(second.headers.get("x-saas-replay-source")).toBe("edge-idempotency");
@@ -145,10 +153,10 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
     it("different idempotency keys → cache miss for each, downstream called for both", async () => {
       const kv = createFakeKv();
       const { fetcher, calls } = createFakeFetcher();
-      const env = { IDENTITY_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" };
+      const env = { MEMBERSHIP_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" };
 
-      await handleAuthRoute(makePost(VALID_KEY_A), env, "req_a", "/v1/auth/login/start");
-      await handleAuthRoute(makePost(VALID_KEY_B), env, "req_b", "/v1/auth/login/start");
+      await createOrg(makePost(VALID_KEY_A), env, "req_a");
+      await createOrg(makePost(VALID_KEY_B), env, "req_b");
 
       expect(calls).toHaveLength(2);
       expect([...kv.store.keys()].filter(k => k.startsWith("idem:")).length).toBe(2);
@@ -158,11 +166,10 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
       const kv = createFakeKv();
       const { fetcher, calls } = createFakeFetcher();
 
-      const response = await handleAuthRoute(
+      const response = await createOrg(
         makePost(),
-        { IDENTITY_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" },
+        { MEMBERSHIP_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" },
         "req_test",
-        "/v1/auth/login/start",
       );
 
       expect(response.status).toBe(200);
@@ -174,11 +181,10 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
     it("IDEMPOTENCY_KV unbound → degrades open, downstream still called", async () => {
       const { fetcher, calls } = createFakeFetcher();
 
-      const response = await handleAuthRoute(
+      const response = await createOrg(
         makePost(VALID_KEY_A),
-        { IDENTITY_WORKER: fetcher, ENVIRONMENT: "test" },
+        { MEMBERSHIP_WORKER: fetcher, ENVIRONMENT: "test" },
         "req_test",
-        "/v1/auth/login/start",
       );
 
       expect(response.status).toBe(200);
@@ -194,11 +200,10 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
         ),
       );
 
-      await handleAuthRoute(
+      await createOrg(
         makePost(VALID_KEY_A),
-        { IDENTITY_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" },
+        { MEMBERSHIP_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" },
         "req_test",
-        "/v1/auth/login/start",
       );
 
       expect(kv.putCalls.filter(c => c.key.startsWith("idem:"))).toHaveLength(0);
@@ -213,11 +218,10 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
         ),
       );
 
-      await handleAuthRoute(
+      await createOrg(
         makePost(VALID_KEY_A),
-        { IDENTITY_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" },
+        { MEMBERSHIP_WORKER: fetcher, IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" },
         "req_test",
-        "/v1/auth/login/start",
       );
 
       expect(kv.putCalls.filter(c => c.key.startsWith("idem:"))).toHaveLength(1);

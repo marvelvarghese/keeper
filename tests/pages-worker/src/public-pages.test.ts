@@ -151,7 +151,9 @@ describe("the public route", () => {
     const data = JSON.parse(sub.text).data;
     expect(data.page.title).toBe("Chapter one");
     expect(data.breadcrumb).toEqual([{ id: root, title: "Public handbook", icon: null }]);
-    for (const path of [`${slug}/${hidden}`, `${slug}/${outside}`, `${slug}/pg_nonsense`, "short", `${slug.slice(0, 21)}x`, `${slug}/${child}/more`]) {
+    // The slug is random: change its last character to one it does not end in.
+    const wrong = `${slug.slice(0, 21)}${slug.endsWith("x") ? "y" : "x"}`;
+    for (const path of [`${slug}/${hidden}`, `${slug}/${outside}`, `${slug}/pg_nonsense`, "short", wrong, `${slug}/${child}/more`]) {
       const res = await visit(path);
       expect([path, res.status]).toEqual([path, 404]);
       expect(res.headers.get("x-robots-tag")).toBe("noindex");

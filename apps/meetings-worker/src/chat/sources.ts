@@ -10,6 +10,8 @@ import { CHAT_CITATION_RE, type ChatPart, type ChatSourcePart, type ChatTextPart
 export type Source = Omit<ChatSourcePart, "type" | "n" | "ms"> & {
   /** The moments of the recording the model was shown, in seconds. */
   seconds?: number[];
+  /** What was said in it was given to the model: asked again before the model is (KW-4). */
+  heard?: boolean;
 };
 
 /** Characters of a title a source keeps. */
@@ -26,6 +28,7 @@ export class Sources {
     if (at < 0) return this.list.push(source);
     const known = this.list[at]!;
     if (source.title) known.title = source.title;
+    if (source.heard) known.heard = true;
     if (source.blockId) known.blockId ??= source.blockId;
     if (source.seconds) known.seconds = [...new Set([...(known.seconds ?? []), ...source.seconds])];
     return at + 1;

@@ -369,7 +369,7 @@ describe("IdentityRepository", () => {
   });
 
   describe("consumeLoginChallenge", () => {
-    it("uses parameterized update with code_hash and consumed_at IS NULL guard", async () => {
+    it("uses parameterized update with code_hash, consumed_at IS NULL and expires_at guards", async () => {
       const { executor, queries } = createFakeExecutor({
         rows: [{ ...SAMPLE_CHALLENGE_ROW, consumed_at: NOW.toISOString() }],
       });
@@ -379,6 +379,7 @@ describe("IdentityRepository", () => {
 
       expect(queries[0]!.text).toContain("code_hash = $2");
       expect(queries[0]!.text).toContain("consumed_at IS NULL");
+      expect(queries[0]!.text).toContain("expires_at > $3");
       expect(queries[0]!.params).toEqual(["ch-001", "sha256-hashed-code", NOW.toISOString()]);
     });
 

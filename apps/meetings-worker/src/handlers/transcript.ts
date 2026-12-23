@@ -11,6 +11,7 @@ import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { toPublicMeeting } from "../present.js";
 import { cleanLine } from "../text.js";
+import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
 import { accessibleMeeting } from "./audio.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
 
@@ -40,6 +41,8 @@ export async function handleNameSpeaker(ctx: RouteContext, meetingId: Uuid, key:
     const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "write");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
+    // KW-4: the names are the transcript's, and come back in the answer.
+    if (!mayReadTranscript(meeting, actor.subjectId)) return turnedOff(requestId, "transcriptSharing");
     const named = await repo.nameSpeaker(orgId, meetingId, key, name, "member", new Date());
     if (!named.ok) return unavailable(requestId);
     const names = await repo.listSpeakerNames(orgId, meetingId);
