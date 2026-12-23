@@ -34,6 +34,18 @@ the code departed from `design.md`.
 - KE-2 has an edge route and app screens its contract did not list, for the
   member to agree to past meetings.
 
+- Mentions are not stored in `kp_row_page_links`: they are read from `kp_links`,
+  and only a removed one is kept there (KE-3).
+
+## KE-3 — as built
+
+- One list, at most 100, a page once: a meeting whose notes mention the person
+  is a meeting. A mention is dated by when its page last changed, since when it
+  was written is not known.
+- The list says nothing of links the reader may not open, not even how many.
+- It takes the place of the backlinks on those rows only.
+- Last met is filled by KE-2, by the same rule as every value.
+
 ## KE-2 — as built
 
 - A meeting is read once its recording is over (`ready` or `failed`) and it came

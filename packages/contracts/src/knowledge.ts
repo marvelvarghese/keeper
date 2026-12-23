@@ -3,6 +3,7 @@
 // and which of its columns it may fill, by id, so a rename changes nothing.
 
 import type { PropertyType } from "./databases.js";
+import type { PublicPage } from "./pages.js";
 
 export const KNOWLEDGE_ROLES = ["people", "companies", "tasks"] as const;
 export type KnowledgeRole = (typeof KNOWLEDGE_ROLES)[number];
@@ -128,6 +129,26 @@ export interface MeetingPeopleResponse {
   past: number;
   /** Meetings waiting to be read. */
   waiting: number;
+}
+
+export type LinkedKind = "meeting" | "mention";
+
+/** `GET …/pages/{row}/linked` (KE-3): only pages the caller can open, newest first, at most 100. */
+export interface LinkedPagesResponse {
+  /** False for a row that is no one's person or company: it has backlinks, as any page has. */
+  listed: boolean;
+  links: Array<{
+    page: PublicPage;
+    kind: LinkedKind;
+    /** When the meeting was; for a mention, when the page last changed. */
+    at: string;
+  }>;
+}
+
+/** `DELETE …/pages/{row}/linked/{page}`: the page stays; the link is not put back. */
+export interface RemoveLinkResponse {
+  pageId: string;
+  removed: true;
 }
 
 interface MatchableProperty {

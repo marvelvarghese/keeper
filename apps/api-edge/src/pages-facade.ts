@@ -59,6 +59,9 @@ const ORG_MY_TASKS_RE = new RegExp(`^${ORG}\\/my-tasks$`);
 // KS-2: full-text search, and a page's backlinks.
 const ORG_SEARCH_RE = new RegExp(`^${ORG}\\/search$`);
 const ORG_PAGE_BACKLINKS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/backlinks$`);
+// KE-3: what a person or company is linked to.
+const ORG_PAGE_LINKED_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/linked$`);
+const ORG_PAGE_LINK_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/linked\\/[^/]+$`);
 // KB-7: the caller's reminders.
 const ORG_REMINDERS_RE = new RegExp(`^${ORG}\\/reminders$`);
 // KB-5: what a link embeds as.
@@ -154,6 +157,8 @@ export const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<strin
   { pattern: ORG_MY_TASKS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SEARCH_RE, methods: new Set(["GET"]) },
   { pattern: ORG_PAGE_BACKLINKS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_LINKED_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_PAGE_LINK_RE, methods: new Set(["DELETE"]) },
   { pattern: ORG_EMBEDS_RESOLVE_RE, methods: new Set(["GET"]) },
   { pattern: ORG_REMINDERS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SYNCED_BLOCKS_RE, methods: new Set(["POST"]) },

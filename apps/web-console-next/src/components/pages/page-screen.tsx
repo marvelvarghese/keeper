@@ -60,6 +60,7 @@ import type { PublicPageVersion } from "@saas/contracts/pages";
 import type { VersionPreviewProps } from "@/components/editor/version-preview";
 import { versionTime } from "@/lib/history";
 import { Backlinks } from "./backlinks";
+import { Linked } from "@/components/knowledge/linked";
 import { DatabaseView } from "@/components/databases/database-view";
 import { RowProperties } from "@/components/databases/row-peek";
 import type { Present } from "@/lib/room-sync";
@@ -383,7 +384,7 @@ function LoadedPage({
               onEnter={() => editorRef.current?.focusStart()}
               subline={meeting ? meetingLine(meeting, new Date(), user?.email) : null}
             />
-            {!meeting ? <Backlinks orgId={workspace.id} slug={workspace.slug} pageId={page.id} /> : null}
+            {!meeting && page.kind !== "row" ? <Backlinks orgId={workspace.id} slug={workspace.slug} pageId={page.id} /> : null}
             {status === "too-large" ? (
               <p className="mb-4 text-sm text-faint">This page is too large to save more changes.</p>
             ) : null}
@@ -430,6 +431,7 @@ function LoadedPage({
             {page.kind === "row" && page.databaseId ? (
               <RowProperties orgId={workspace.id} databaseId={page.databaseId} rowId={page.id} title={page.title} editable={editable} className="mb-6 border-b border-border pb-4" />
             ) : null}
+            {page.kind === "row" ? <Linked orgId={workspace.id} slug={workspace.slug} rowId={page.id} editable={editable} /> : null}
             {isDatabase ? (
               <DatabaseView orgId={workspace.id} slug={workspace.slug} databaseId={page.id} editable={editable} />
             ) : null}
