@@ -62,6 +62,7 @@ describe("who creates a workspace", () => {
 
   it.each([
     ["an API key", sp(1), "service_principal"],
+    ["an agent", "agc_1", "agent"],
     ["a workflow", "wf_1", "workflow"],
     ["the system", "system", "system"],
     ["a directory", "scim_1", "scim"],

@@ -126,6 +126,6 @@ code as removing a member in the app, except that no owner goes).
 one D1 batch: the member's row, their roles, their groups, the API keys they
 made (identity's tables, in the same database) and the audit entries, all or
 none. Whether they are the only owner is asked inside it, so of
-two owners removed at once one stays, and so is whether they are an owner at
-all when whoever removes them is not one. pages-worker is then told who left, and
+two owners removed at once one stays. When an admin removes somebody, whether
+that person is an owner is asked there too. pages-worker is then told who left, and
 the live rooms check again.
