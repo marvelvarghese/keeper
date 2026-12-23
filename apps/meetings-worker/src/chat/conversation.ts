@@ -89,6 +89,8 @@ export interface StartRun {
   scope: ChatScope;
   /** What the member asked, as they wrote it (KH-4). */
   question: string;
+  /** The meeting on the page asked about, when it was being recorded as the question was asked (KH-6). */
+  liveMeetingId?: string;
   /** KE-8: the member's About me, when they let the chat read it. */
   about?: string;
   script?: ChatScript;
@@ -336,7 +338,7 @@ export class Conversation {
     try {
       turn = await model.turn({
         system: CHAT_SYSTEM,
-        context: chatContext({ day: run.day, scope: run.scope, memberId: run.actor.subjectId, memberName: run.memberName, about: run.about ?? null }),
+        context: chatContext({ day: run.day, scope: run.scope, memberId: run.actor.subjectId, memberName: run.memberName, liveMeetingId: run.liveMeetingId ?? null, about: run.about ?? null }),
         tools: CHAT_TOOLS,
         messages,
         mayUseTools: run.step < CHAT_MAX_STEPS,
