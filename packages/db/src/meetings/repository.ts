@@ -39,7 +39,7 @@ import type {
 import { createFinalPassRepository } from "./final-pass.js";
 import { PARTICIPANT_STOPPED } from "./participant-links.js";
 import { createSpokenNamesRepository } from "./spoken-names.js";
-import { createTranscriptRepository, TRANSCRIPT_DAYS } from "./transcripts.js";
+import { createTranscriptRepository, TRANSCRIPT_DAYS, TRANSCRIPT_PRIVATE } from "./transcripts.js";
 
 type Row = Record<string, unknown>;
 
@@ -51,7 +51,8 @@ const MEETING_SELECT = `SELECT m.*, p.title AS page_title, p.trashed_at AS page_
     WHERE r.org_id = m.org_id AND r.meeting_id = m.id AND r.state = 'succeeded') AS notes_at,
   ${TRANSCRIPT_DAYS} AS transcript_days,
   EXISTS (SELECT 1 FROM kg_audio_chunks c WHERE c.org_id = m.org_id AND c.meeting_id = m.id AND c.final_pass = 'waiting') AS final_pass_waits,
-  ${PARTICIPANT_STOPPED} AS participant_stopped
+  ${PARTICIPANT_STOPPED} AS participant_stopped,
+  ${TRANSCRIPT_PRIVATE} AS transcript_private
   FROM kg_meetings m
   JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id`;
 
@@ -104,6 +105,7 @@ function mapMeeting(row: Row): Meeting {
     transcriptDays: days(row.transcript_days),
     finalPassWaits: Number(row.final_pass_waits ?? 0) === 1,
     participantStopped: Number(row.participant_stopped ?? 0) === 1,
+    transcriptPrivate: Number(row.transcript_private ?? 0) === 1,
     calendarEvent: parseCalendarEvent(row.calendar_event),
     calendarEventKey: text(row.calendar_event_key),
     notesAt: date(row.notes_at),
@@ -1102,6 +1104,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
            WHERE m.state = 'ready' AND m.ended_at >= $1 AND m.recorded_by LIKE 'usr_%' AND m.transcript_deleted_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM kg_audio_chunks c WHERE c.org_id = m.org_id AND c.meeting_id = m.id AND c.final_pass = 'waiting')
              AND COALESCE(p.auto_enhance, 1) = 1
+             AND NOT EXISTS (SELECT 1 FROM kg_workspace_prefs w WHERE w.org_id = m.org_id AND w.ai_notes = 0)
              ${only ? "AND m.org_id = $4 AND m.id = $5" : ""}
              AND NOT EXISTS (SELECT 1 FROM kg_enhance_runs r WHERE r.org_id = m.org_id AND r.meeting_id = m.id)
              AND (SELECT COALESCE(SUM(s.end_ms - s.start_ms), 0) FROM kg_transcript_segments s

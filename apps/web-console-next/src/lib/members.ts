@@ -49,8 +49,8 @@ function clean(value: string | null | undefined): string | null {
 
 /**
  * Who made an API key or a SCIM token (KT-7). Null until the members are known.
- * `left`: they may still have a copy that works. A SCIM token goes on when they
- * leave; a key ends, but not one of somebody who left before that was so.
+ * `left`: they may still have a copy. A SCIM token goes on when they leave; a
+ * key has no access without them.
  */
 export function madeBy(createdBy: string | undefined, members: ReadonlyArray<MemberLike> | null | undefined): { text: string; left: boolean } | null {
   if (!createdBy || !members) return null;

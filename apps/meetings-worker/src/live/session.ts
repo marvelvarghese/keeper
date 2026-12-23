@@ -39,6 +39,7 @@ import { writeAutoNotes, type AutoNotesMember, type AutoNotesRequest } from "../
 import type { Env } from "../env.js";
 import { meetingPublicId } from "../ids.js";
 import { mayRecord, refuses, RULES_CACHED_MS } from "../rules.js";
+import { mayReadTranscript } from "../workspace-choices.js";
 import { resolveLiveProvider, type LiveProvider, type StreamSegment, type TranscriberStream } from "../stt/stream.js";
 import type { Transcriber } from "../stt/transcriber.js";
 import { speechOptions } from "../transcription.js";
@@ -49,6 +50,7 @@ import { encodeWav, msToSamples, pcmFromBytes, PcmWindower, samplesToMs, WINDOW_
 export const LIVE_ORG_HEADER = "x-live-org-id";
 export const LIVE_MEETING_HEADER = "x-live-meeting-id";
 export const LIVE_ROLE_HEADER = "x-live-role";
+export const LIVE_SUBJECT_HEADER = "x-live-subject";
 /** The host of the worker's calls to the object. */
 export const LIVE_SESSION_HOST = "https://meeting-session.internal";
 
@@ -120,6 +122,8 @@ interface Attachment {
   heardAudio: boolean;
   /** KV-2: the source the writer last said its audio comes from; absent until it says one. */
   source?: AudioSource | null;
+  /** KW-4: whose socket it is. */
+  subjectId?: string;
 }
 
 function log(level: "warn" | "error", msg: string, fields: Record<string, unknown>): void {
@@ -133,6 +137,7 @@ function attachmentOf(ws: WebSocket): Attachment {
     role: raw?.role === "writer" ? "writer" : "viewer",
     heardAudio: raw?.heardAudio === true,
     ...(raw?.source !== undefined ? { source: raw.source } : {}),
+    ...(typeof raw?.subjectId === "string" ? { subjectId: raw.subjectId } : {}),
   };
 }
 
@@ -239,13 +244,20 @@ export class MeetingSession {
     void stream?.finish().catch(() => undefined);
   }
 
-  /** KW-3: a rule made while it records ends the session. The route checked when it began. */
+  /**
+   * KW-3: a rule made while it records ends the session. KW-4: and whoever the
+   * transcript is no longer for stops hearing it. The route checked when they
+   * came; from then on, once a minute.
+   */
   private async checkRules(): Promise<void> {
     if (!this.meta || !this.env.PLATFORM_DB) return;
     const executor = createSqlExecutor(this.env.PLATFORM_DB);
     try {
       const meeting = await createMeetingsRepository(executor).getMeetingById(this.meta.orgId as Uuid, this.meta.meetingId as Uuid);
       if (!meeting.ok) return;
+      for (const ws of this.state.getWebSockets()) {
+        if (!mayReadTranscript(meeting.value, attachmentOf(ws).subjectId ?? "")) this.closeOne(ws, "transcript_private");
+      }
       const rule = await mayRecord(this.env.PLATFORM_DB, meeting.value, true);
       // Not known: the last answer stands, and it is asked again in a minute.
       if (rule === "unavailable" || !refuses(rule)) return;
@@ -374,13 +386,14 @@ export class MeetingSession {
       this.refused = false;
       this.rulesAt = this.rt.now();
       // One left from before the refusal, whose client never closed it, is not heard again.
-      for (const old of this.state.getWebSockets("writer")) old.serializeAttachment({ role: "viewer", heardAudio: true } satisfies Attachment);
+      for (const old of this.state.getWebSockets("writer")) old.serializeAttachment({ ...attachmentOf(old), role: "viewer", heardAudio: true } satisfies Attachment);
     }
     const role: MeetingLiveRole = wantsWriter && !this.state.getWebSockets("writer").some((ws) => attachmentOf(ws).role === "writer") ? "writer" : "viewer";
     const { client, server } = this.rt.pair();
     const openBefore = this.state.getWebSockets().length;
     this.state.acceptWebSocket(server, [role]);
-    server.serializeAttachment({ role, heardAudio: false } satisfies Attachment);
+    const subjectId = request.headers.get(LIVE_SUBJECT_HEADER);
+    server.serializeAttachment({ role, heardAudio: false, ...(subjectId ? { subjectId } : {}) } satisfies Attachment);
 
     const now = this.rt.now();
     if (!this.times || openBefore === 0) {
@@ -415,13 +428,15 @@ export class MeetingSession {
   }
 
   private closeAll(reason: MeetingLiveCloseReason): void {
-    for (const ws of this.state.getWebSockets()) {
-      send(ws, { type: "closed", reason });
-      try {
-        ws.close(MEETING_LIVE_CLOSE_CODES[reason], reason);
-      } catch {
-        // Already closed.
-      }
+    for (const ws of this.state.getWebSockets()) this.closeOne(ws, reason);
+  }
+
+  private closeOne(ws: WebSocket, reason: MeetingLiveCloseReason): void {
+    send(ws, { type: "closed", reason });
+    try {
+      ws.close(MEETING_LIVE_CLOSE_CODES[reason], reason);
+    } catch {
+      // Already closed.
     }
   }
 

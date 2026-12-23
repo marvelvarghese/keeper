@@ -15,8 +15,8 @@ const key = (over: Partial<ApiKeyLike> & { role?: string; sp?: string } = {}): A
 describe("lib/api-keys", () => {
   it("offers viewer and builder only, and names what a script made", () => {
     expect(Object.values(KEY_ROLES)).toEqual(["viewer", "builder"]);
-    expect(["viewer", "builder", "admin", "owner", "project_viewer"].map(keyAccessLabel)).toEqual([
-      "Read", "Read and write", "Everything", "Everything", "Limited",
+    expect(["viewer", "builder", "admin", "owner", "project_viewer", "none"].map(keyAccessLabel)).toEqual([
+      "Read", "Read and write", "Everything", "Everything", "Limited", "No access",
     ]);
   });
 
@@ -30,13 +30,14 @@ describe("lib/api-keys", () => {
 
   it("offers a page to its keys with page access, a read key to view only, and tells two of one name apart", () => {
     const list = connectionsOf(
-      [key({ role: "viewer" }), key({ sp: "sp_2" }), key({ revokedAt: "2026-12-01T00:00:00Z" }), key({ expiresAt: "2026-12-01T00:00:00Z", sp: "sp_3" }), key({ role: "billing_admin" })],
+      [key({ role: "viewer" }), key({ sp: "sp_2" }), key({ revokedAt: "2026-12-01T00:00:00Z" }), key({ expiresAt: "2026-12-01T00:00:00Z", sp: "sp_3" }), key({ role: "billing_admin" }), key({ role: "none", sp: "sp_4" })],
       NOW,
     );
     expect(list.map((c) => [c.serviceId, c.roles, c.detail, c.works])).toEqual([
       ["sp_1", ["view"], "sk_1a2b… · Read", true],
       ["sp_2", ["edit", "comment", "view"], "sk_1a2b… · Read and write", true],
       ["sp_3", ["edit", "comment", "view"], "sk_1a2b… · Read and write", false],
+      ["sp_4", ["edit", "comment", "view"], "sk_1a2b… · No access", false],
     ]);
     expect(suggestConnections("night", list, null).map((c) => c.serviceId)).toEqual(["sp_1", "sp_2"]);
   });

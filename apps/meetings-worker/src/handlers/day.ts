@@ -207,7 +207,13 @@ async function currentBrief(
   const hash = await hashInputs(inputs);
   const stored = await repo.getDayBrief(orgId, actor.subjectId, inputs.day);
   if (!stored.ok) return null;
+  // KW-4: with AI notes off, or not known to be on, the template writes the day
+  // and what a model wrote is not shown. It stays for when they are on: what is
+  // written meanwhile from the same day is not kept.
+  const chosen = await repo.getWorkspacePrefs(orgId);
+  const off = !chosen.ok || !chosen.value.aiNotes;
   if (stored.value && stored.value.inputsHash === hash) {
+    if (off && stored.value.source === "llm") return { sentences: templateBrief(inputs, now, tz), source: "template", writtenAt: now.toISOString() };
     const sentences = readStoredSentences(stored.value.brief);
     if (sentences) return { sentences, source: stored.value.source, writtenAt: stored.value.writtenAt.toISOString() };
   }
@@ -218,7 +224,7 @@ async function currentBrief(
   // template writes it, so a member (or a script) changing the events in a
   // loop cannot run the model without end.
   const written = await repo.countDayBriefWrites(orgId, actor.subjectId, inputs.day);
-  const model = written.ok && written.value < MODEL_WRITES_PER_DAY ? resolveNotesModel(ctx.env) : null;
+  const model = !off && written.ok && written.value < MODEL_WRITES_PER_DAY ? resolveNotesModel(ctx.env) : null;
   if (model) {
     try {
       const output = await model.write({ system: briefSystemPrompt(), template: "", user: briefUserMessage(inputs, now, tz) });

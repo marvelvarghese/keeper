@@ -26,7 +26,7 @@ import type { Transcriber, TranscriptionResult } from "@meetings-worker/stt/tran
 import { sweep } from "@meetings-worker/sweeper";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createLiveTranscriptRepository } from "@saas/db/meetings";
-import { BUILDER, createWorld, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, uuidOf, VIEWER, type Actor, type World } from "./harness.js";
+import { ADMIN, BUILDER, createWorld, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, uuidOf, VIEWER, type Actor, type World } from "./harness.js";
 
 // ── Fakes: sockets, the object's state, the runtime ──────────
 
@@ -686,6 +686,41 @@ describe("MeetingSession", () => {
     stt.calls[0]!.release("after");
     await settle();
     expect(liveRows(meeting).map((row) => row.text).filter(Boolean)).toEqual([]);
+  });
+
+  it("KW-4: once transcripts are kept to who recorded, others stop hearing it within a minute, and none come", async () => {
+    liveUsesGated();
+    stt.auto = true;
+    const meeting = await createMeeting();
+    const early = await openLive(meeting, { role: "viewer", actor: VIEWER });
+    const { socket } = await openLive(meeting);
+    await sendAudio(meeting, socket!, tone(6_000));
+    await settle();
+    expect(early.socket!.messages().some((m) => m.type === "segment")).toBe(true);
+    await world.call("PATCH", "/meeting-prefs", { body: { workspaceTranscriptSharing: "recorder" } });
+    rt.time += 60_000;
+    await sendAudio(meeting, socket!, tone(250));
+    await settle();
+    expect(early.socket!.closed).toEqual({ code: MEETING_LIVE_CLOSE_CODES.transcript_private, reason: "transcript_private" });
+    const heard = early.socket!.messages().length;
+    await sendAudio(meeting, socket!, tone(6_000));
+    await settle();
+    expect(early.socket!.messages()).toHaveLength(heard);
+    expect(socket!.closed).toBeNull();
+    expect((await openLive(meeting, { role: "viewer", actor: VIEWER })).status).toBe(403);
+    // Someone else may start one nobody has recorded, and is its recorder; if that cannot be noted, it does not start.
+    const theirs = await createMeeting();
+    world.database.intercept = (query) => {
+      if (query.includes("SET recorded_by")) throw new Error("d1 down");
+    };
+    expect((await openLive(theirs, { actor: ADMIN })).status).toBe(503);
+    expect(meetingRow(theirs).state).toBe("idle");
+    world.database.intercept = null;
+    expect((await openLive(theirs, { actor: ADMIN })).status).toBe(101);
+    // Waiting on one nobody has recorded yet is refused too; its maker may.
+    const idle = await createMeeting();
+    expect((await openLive(idle, { role: "viewer", actor: VIEWER })).status).toBe(403);
+    expect((await openLive(idle, { role: "viewer" })).status).toBe(101);
   });
 
   it("a 2 s pause in the frames cuts the partial window", async () => {
