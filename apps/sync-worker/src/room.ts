@@ -224,6 +224,13 @@ export class PageRoom {
       await this.recheckSockets();
       return Response.json({ rechecked: true });
     }
+    // KE-7: pages-worker is about to copy the page and put it in the trash: what was typed is saved first.
+    if (url.pathname === "/save" && request.method === "POST") {
+      // A save under way may have begun before the last keystroke: once more after it.
+      if (this.flushing) await this.flush();
+      await this.flush();
+      return Response.json({ saved: (await this.ctx.storage.list({ prefix: PENDING_PREFIX, limit: 1 })).size === 0 });
+    }
     return new Response("not found", { status: 404 });
   }
 

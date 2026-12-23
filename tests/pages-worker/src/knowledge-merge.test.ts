@@ -1,6 +1,7 @@
 // keeper-knowledge KE-7: what an independent review of merging and sharing
 // found, as tests: nothing is lost, doubled or replaced without a word.
 
+import { COVER_PRESETS } from "@saas/contracts/pages";
 import { BUILDER, OUTSIDER, OWNER, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
 
 let world: World;
@@ -559,4 +560,139 @@ test("a share is found through the merge, also when the row it was made from is 
   expect((await about(a)).shares).toHaveLength(1);
   await ok("DELETE", `/pages/${x}?permanent=1`);
   expect((await about(a)).shares).toHaveLength(1);
+});
+
+// Someone writes while two rows are being merged. The live room is asked to
+// save twice in each round: before the other is read, and before it goes.
+const during = (steps: Record<number, () => unknown>, answer: () => Response = () => Response.json({ saved: true })) => {
+  const asked = { saves: 0 };
+  let busy = false;
+  world.env.SYNC_WORKER = {
+    fetch: async (url: string) => {
+      if (!url.endsWith("/save")) return new Response(null, { status: 202 });
+      if (busy) return answer();
+      asked.saves += 1;
+      busy = true;
+      await (steps[asked.saves] ?? steps[0])?.();
+      busy = false;
+      return answer();
+    },
+  } as unknown as Fetcher;
+  return asked;
+};
+const db = () => world.database.db;
+const trashed = (p: string) => (db().prepare(`SELECT trashed_at t FROM kp_pages WHERE id = ?`).get(pageUuid(p)) as any).t !== null;
+const kept = async (id: string) => (await rows(mine.people)).find((r) => r.id === id)!;
+const COPIED = 3; // the save after everything was copied, right before the other goes
+
+test("a line written while it is merged comes along, the rest once", async () => {
+  const [keep, other] = await T2();
+  await write(other, "First");
+  const asked = during({ [COPIED]: () => write(other, "Meanwhile") });
+  expect(await G(keep, other)).toEqual([200, undefined]);
+  expect([asked.saves, await count(keep, /First/g), await count(keep, /Meanwhile/g), trashed(other)]).toEqual([5, 1, 1, true]);
+});
+test("a line changed while it is merged is there as it was left", async () => {
+  const [keep, other] = await T2();
+  await write(other, "Stays");
+  await write(other, "Draft");
+  const block = (await blocksOf(other)).find((b) => JSON.stringify(b).includes("Draft"));
+  during({ [COPIED]: () => ok("PATCH", `/pages/${other}/blocks/${block.id}`, { block: para("Finished") }) });
+  expect(await G(keep, other)).toEqual([200, undefined]);
+  expect([await count(keep, /Stays/g), await count(keep, /Finished/g)]).toEqual([1, 1]);
+});
+test("a comment, a value and a task added while it is merged come along", async () => {
+  const [keep, other] = await T2();
+  await write(other, "Line");
+  const block = (await blocksOf(other))[0].id;
+  let task = "";
+  during({
+    [COPIED]: async () => {
+      await ok("POST", `/pages/${other}/comments`, { blockId: block, body: "Late remark" });
+      await ok("PATCH", `/pages/${other}/values`, { [C().role!]: "CFO" });
+      task = await row(mine.tasks, "Late task", { person: [other] });
+    },
+  });
+  expect(await G(keep, other)).toEqual([200, undefined]);
+  const comments = db().prepare(`SELECT body FROM kp_comments WHERE page_id = ?`).all(pageUuid(keep)) as any[];
+  const linked = (await rows(mine.tasks)).find((r) => r.id === task)!.values[mine.tasks.columns.person!];
+  expect([comments.length, (await kept(keep)).values[C().role!], linked]).toEqual([1, "CFO", [keep]]);
+});
+test("written after the last look and before the trash, it comes along too", async () => {
+  const [keep, other] = await T2();
+  await ok("PATCH", `/pages/${other}/values`, { [C().role!]: "CTO" });
+  db().exec(`CREATE TRIGGER late BEFORE UPDATE OF trashed_at ON kp_pages WHEN NEW.trashed_at IS NOT NULL AND OLD.trashed_at IS NULL AND (SELECT count(*) FROM kp_row_values WHERE value = '"CEO"') = 0
+             BEGIN UPDATE kp_row_values SET value = '"CEO"' WHERE page_id = OLD.id AND value = '"CTO"'; END`);
+  const answer = await G(keep, other);
+  db().exec("DROP TRIGGER late");
+  expect([answer, (await kept(keep)).values[C().role!], trashed(other)]).toEqual([[200, undefined], "CEO", true]);
+});
+test("a value set on the row that stays since the choice is not replaced", async () => {
+  const [keep, other] = await T2();
+  await ok("PATCH", `/pages/${keep}/values`, { [C().role!]: "Old" });
+  await ok("PATCH", `/pages/${other}/values`, { [C().role!]: "Theirs" });
+  during({ 2: () => ok("PATCH", `/pages/${keep}/values`, { [C().role!]: "Just set" }) });
+  expect(await G(keep, other, { [C().role!]: "theirs" })).toEqual([409, "choose_values"]);
+  expect([(await kept(keep)).values[C().role!], trashed(other)]).toEqual(["Just set", false]);
+  // Nor one set where there was none.
+  const [k2, o2] = await T2();
+  await ok("PATCH", `/pages/${o2}/values`, { [C().role!]: "Theirs" });
+  during({ 2: () => ok("PATCH", `/pages/${k2}/values`, { [C().role!]: "Just set" }) });
+  expect(await G(k2, o2)).toEqual([409, "choose_values"]);
+  expect((await kept(k2)).values[C().role!]).toBe("Just set");
+});
+test("someone who never stops writing: refused, and the other is not in the trash", async () => {
+  const [keep, other] = await T2();
+  let n = 0;
+  during({ 0: () => write(other, `Line${(n += 1)}x`) });
+  expect(await G(keep, other)).toEqual([409, "cannot_merge"]);
+  expect([trashed(other), trashed(keep), await count(keep, /Line1x/g)]).toEqual([false, false, 1]);
+  during({});
+  expect(await G(keep, other)).toEqual([200, undefined]);
+  expect(await count(keep, new RegExp(`Line${n}x`, "g"))).toBe(1);
+});
+test("what is being typed cannot be saved: nothing is merged", async () => {
+  const [keep, other] = await T2();
+  during({}, () => Response.json({ saved: false }));
+  expect((await G(keep, other))[0]).toBe(503);
+  expect([trashed(other), db().prepare(`SELECT count(*) n FROM kp_row_merges`).get()]).toEqual([false, { n: 0 }]);
+});
+test("two into one at once: the second waits", async () => {
+  const [keep, one] = await T2();
+  const two = await row(mine.people, "Ada", {});
+  let second: unknown;
+  during({ [COPIED]: async () => (second = await G(keep, two)) });
+  expect([await G(keep, one), second, trashed(two)]).toEqual([[200, undefined], [409, "cannot_merge"], false]);
+});
+test("the row that stays goes to the trash meanwhile: the other does not", async () => {
+  const [keep, other] = await T2();
+  during({ [COPIED]: () => ok("DELETE", `/pages/${keep}`) });
+  expect((await G(keep, other))[0]).toBeGreaterThanOrEqual(400);
+  expect([trashed(keep), trashed(other)]).toEqual([true, false]);
+});
+test("reminders come along for whoever set them, once, and the row that comes back has its own", async () => {
+  const REM = "rem_0123456789abcdef0123456789abcdef";
+  const [keep, other] = await T2();
+  const reminder = JSON.stringify({ id: REM, offset: "at", userId: OWNER.subjectId, dueAt: "2099-12-24T09:00:00.000Z" });
+  await ok("POST", `/pages/${other}/blocks`, { blocks: [{ type: "paragraph", content: [{ type: "dateMention", props: { date: "2099-12-24", endDate: "", includeTime: false, reminder } }] }] });
+  // Set by someone else, as when the row is in a teamspace.
+  db().prepare(`DELETE FROM kp_reminders`).run();
+  const block = (await blocksOf(other))[0].id;
+  db().prepare(`INSERT INTO kp_reminders (id, org_id, page_id, block_id, user_id, due_at, status, attempts, created_at, updated_at) SELECT ?, org_id, id, ?, ?, '2099-12-24T09:00:00.000Z', 'scheduled', 0, created_at, created_at FROM kp_pages WHERE id = ?`).run(REM, block, OWNER.subjectId, pageUuid(other));
+  expect(await G(keep, other)).toEqual([200, undefined]);
+  const on = (p: string) => db().prepare(`SELECT id, user_id u, block_id b FROM kp_reminders WHERE page_id = ? AND status = 'scheduled'`).all(pageUuid(p)) as any[];
+  const [copy, ...more] = on(keep);
+  expect([copy.u, more.length, copy.id === REM]).toEqual([OWNER.subjectId, 0, false]);
+  expect(JSON.stringify(await blocksOf(keep))).toContain(copy.id);
+  expect((await blocksOf(keep)).map((b) => b.id)).toContain(copy.b);
+  await ok("POST", `/pages/${other}/restore`);
+  expect(JSON.stringify(await blocksOf(other))).toContain(REM);
+});
+test("an icon and a cover come along where there is none", async () => {
+  const [keep, other] = await T2();
+  await ok("PATCH", `/pages/${other}`, { icon: "🦊" });
+  await ok("PATCH", `/pages/${other}`, { cover: `preset:${COVER_PRESETS[0]}` });
+  expect(await G(keep, other)).toEqual([200, undefined]);
+  const { page } = await ok("GET", `/pages/${keep}`);
+  expect([page.icon, page.cover]).toEqual(["🦊", `preset:${COVER_PRESETS[0]}`]);
 });

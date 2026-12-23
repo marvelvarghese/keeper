@@ -27,7 +27,7 @@ export function MergeRowsDialog({ orgId, rowId, databaseId, title, other, open, 
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[460px]">
         <DialogTitle>Merge into {title || "Untitled"}</DialogTitle>
-        <DialogDescription>The other&apos;s notes, comments, meetings and tasks come here, and it goes to the trash.</DialogDescription>
+        <DialogDescription>The other&apos;s notes, comments, meetings and tasks come here, and it goes to the trash. Restoring it later does not bring them back to it.</DialogDescription>
         {!open ? null : otherId ? (
           <Choose key={otherId} orgId={orgId} rowId={rowId} otherId={otherId} onDone={() => onOpenChange(false)} />
         ) : (

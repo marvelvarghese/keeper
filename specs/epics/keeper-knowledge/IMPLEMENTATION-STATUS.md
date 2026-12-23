@@ -69,14 +69,30 @@ the code departed from `design.md`.
 - Merging copies the other's notes whole to the end of the page, with their
   comments and files, unless the page has all of them already. The row in the
   trash keeps its own. Restoring it undoes what the merge remembered: addresses,
-  shares and mentions. What was copied stays.
+  shares and mentions. What was copied stays, and tasks, meetings and links that
+  moved are not moved back; the dialog says so.
+- Someone may be writing on either while they are merged. The live room saves
+  first (`POST /internal/rooms/{org}/{page}/save` in sync-worker), and what was
+  copied is held against what is there before and after the other goes to the
+  trash. If it changed, the other comes back and it goes round again, up to four
+  times, then says to try later. A line changed in between may be there in both
+  wordings. A value set on the row that stays since the choice was made is asked
+  about again.
+- Reminders come along for whoever set them. An icon or a cover comes along
+  where the row that stays has none.
+- Not carried: the other's version history, its icon or cover where both have
+  one, and keys typed in the instant between the last save and the trash, which
+  the editor is told of as for any page put in the trash.
 - A link between the row that goes and a row in the trash stays with them.
 - **Independent review**, four rounds before the merge: no leak in sharing, and
   the purge is as it was for pages never merged. In merging, five high, sixteen
   medium and a number of low findings, most of them after an undo or a stop half
   way. Every high and medium one is fixed, with a test in
-  `tests/pages-worker/src/knowledge-merge.test.ts`. The fixes of the fourth
-  round, which were small, were tested and not reviewed again. Left, all low: a
+  `tests/pages-worker/src/knowledge-merge.test.ts`. A fifth
+  round, by someone who had not seen the code, found no high one and three
+  medium: what is written on either row during the merge, two rows merged into
+  one at once, and other people's reminders. All three are fixed and tested.
+  Left, all low: a
   member who can edit in a teamspace is told that its People is closed to them
   (on purpose); links to rows in the trash, above; a link refused late leaves the
   other row there with some values copied already; and a company restored from
