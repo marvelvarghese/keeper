@@ -92,7 +92,9 @@ it("stay revoked when they come back", async () => {
 
 it("nothing is revoked when they could not be removed", async () => {
   const key = await make(world.owner, "Backup");
-  expect((await remove(OWNER, admin)).status).toBe(422);
+  expect((await remove(OWNER, admin)).status).toBe(403);
+  // The last owner, by themselves.
+  expect((await remove(OWNER)).status).toBe(422);
   expect([await works(key), revoked()]).toEqual([200, []]);
 
   const theirs = await make(admin, "Deploys");
