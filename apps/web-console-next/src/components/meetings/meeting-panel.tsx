@@ -52,6 +52,7 @@ import { useMeetingPrefs } from "./use-meeting-prefs";
 import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
 import { takeRecordOnOpen } from "@/lib/calendar";
+import { meetNamesLine } from "@/lib/meetings/meet-names";
 import { segmentAt } from "@/lib/meetings/stamps";
 import { localDay } from "@/lib/todos";
 import { useFrame } from "@/components/app/frame-context";
@@ -999,6 +1000,11 @@ export function TranscriptPanel({
       {separating && segments.length > 0 ? (
         <p className="px-6 pb-2 text-sm text-muted-foreground" role="status">
           Telling the speakers apart…
+        </p>
+      ) : null}
+      {meetNamesLine(snap.meetNames) ? (
+        <p className="px-6 pb-2 text-sm text-muted-foreground" role="status">
+          {meetNamesLine(snap.meetNames)}
         </p>
       ) : null}
       {deletes ? <p className="px-6 pb-2 text-sm text-muted-foreground">{deletes}</p> : null}

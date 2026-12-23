@@ -15,6 +15,7 @@
 import { SPEAKER_ME, speakerLabel } from "@saas/contracts/meetings-activity";
 import type { TranscriptSegment, TranscriptSpeaker } from "@saas/contracts/meetings";
 import type { MeetingLiveRole, MeetingLiveSegmentMessage } from "@saas/contracts/meetings-live";
+import type { MeetNamesStatus } from "./meet-names";
 import type { LiveOfflineReason, LiveSocketState } from "./live-socket";
 
 export interface LiveSnapshot {
@@ -27,9 +28,11 @@ export interface LiveSnapshot {
   recordingHere: boolean;
   /** Final live segments, by seq, in arrival order. */
   segments: readonly TranscriptSegment[];
+  /** KV-9: how the names from Google Meet do; null when nothing reads them. */
+  meetNames: MeetNamesStatus | null;
 }
 
-const EMPTY: LiveSnapshot = { status: null, offlineReason: null, role: null, recordingHere: false, segments: [] };
+const EMPTY: LiveSnapshot = { status: null, offlineReason: null, role: null, recordingHere: false, segments: [], meetNames: null };
 
 /** A live `segment` message as a transcript segment. */
 export function liveToSegment(m: MeetingLiveSegmentMessage): TranscriptSegment {
@@ -51,6 +54,10 @@ export class LiveTranscriptStore {
   setRecordingHere(on: boolean): void {
     if (this.snapshot.recordingHere === on) return;
     this.update({ recordingHere: on });
+  }
+
+  setMeetNames(state: MeetNamesStatus | null): void {
+    if (this.snapshot.meetNames !== state) this.update({ meetNames: state });
   }
 
   /** A socket's state; `role` null when the socket is gone. */
