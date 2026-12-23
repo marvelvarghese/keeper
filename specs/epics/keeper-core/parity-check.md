@@ -57,7 +57,7 @@ request that closes the milestone updates this file.
 | 45 | calendar, mail and custom-domain sites | calendar (read-only, for meetings): KG7; mail and custom-domain sites: not planned |  |
 | 46 | record a meeting and get a transcript and AI notes on the page | KG |  |
 | 47 | see who said what, search and delete a transcript, and get notes without a click | KV |  |
-| 48 | chat about notes, databases and meetings together, with sources | KH |  |
+| 48 | chat about notes, databases and meetings together, with sources | KH | stage 2026-12-23, in part (sources, access, edits and prompts, with a script for the model; no real answer yet: no model key) · prod blocked (owner sign-in, KR1) |
 | 49 | open a person or company and see their meetings, notes and tasks | KE | stage 2026-12-23 (a company's tasks on its page; a person's in Tasks, by person) · prod blocked (owner sign-in, KR1) |
 | 50 | find meeting action items among all other tasks | KE | stage 2026-12-23 (added from the meeting's page; by Enhance not yet) · prod blocked (owner sign-in, KR1) |
 | 51 | send a follow-up and share notes with attendees | KX |  |

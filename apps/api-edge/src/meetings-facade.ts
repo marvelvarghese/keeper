@@ -57,6 +57,9 @@ const ORG_MEETING_PEOPLE_RE = new RegExp(`^${ORG}\\/meeting-people$`);
 const ORG_MEETING_BRIEFS_RE = new RegExp(`^${ORG}\\/meeting-briefs$`);
 // KE-8: a first version of the member's About me page.
 const ORG_ABOUT_ME_DRAFT_RE = new RegExp(`^${ORG}\\/about-me-draft$`);
+// KX-2: the member's drafts of follow-ups.
+const ORG_FOLLOW_UPS_RE = new RegExp(`^${ORG}\\/follow-ups$`);
+const ORG_FOLLOW_UP_ID_RE = new RegExp(`^${ORG}\\/follow-ups\\/[^/]+$`);
 // KG-27: the member's own to-dos.
 const ORG_TODOS_RE = new RegExp(`^${ORG}\\/todos$`);
 const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
@@ -115,6 +118,8 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_PEOPLE_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_BRIEFS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_ABOUT_ME_DRAFT_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_FOLLOW_UPS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_FOLLOW_UP_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_DAY_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_QUESTIONS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_IMPORTS_RE, methods: new Set(["POST"]) },
@@ -153,6 +158,11 @@ export function isMeetingQuestion(pathname: string, method: string): boolean {
   return method === "POST" && ORG_MEETING_QUESTIONS_RE.test(pathname);
 }
 
+/** A follow-up being written (KX-2): one LLM call, counted with Enhance's. */
+export function isFollowUpWrite(pathname: string, method: string): boolean {
+  return method === "POST" && ORG_FOLLOW_UPS_RE.test(pathname);
+}
+
 /** The live socket's upgrade: `GET …/meetings/{id}/live` (KG-6). */
 export function isMeetingLive(pathname: string, method: string): boolean {
   return method === "GET" && ORG_MEETING_LIVE_RE.test(pathname);
@@ -174,7 +184,7 @@ export function meetingsRouteFamily(pathname: string, method: string): RouteFami
   if (isChatLive(pathname, method)) return "chat_live";
   if (isChatQuestion(pathname, method)) return "chat_ask";
   if (isMeetingAudioUpload(pathname, method)) return "meetings_audio";
-  if (isMeetingEnhance(pathname, method) || isMeetingQuestion(pathname, method) || ORG_ABOUT_ME_DRAFT_RE.test(pathname)) return "meetings_enhance";
+  if (isMeetingEnhance(pathname, method) || isMeetingQuestion(pathname, method) || isFollowUpWrite(pathname, method) || ORG_ABOUT_ME_DRAFT_RE.test(pathname)) return "meetings_enhance";
   return "meetings";
 }
 
@@ -252,6 +262,7 @@ export async function handleMeetingsRoute(
     // An answer is written from what this member may open now: it is never
     // stored, nor replayed to whoever sends the same key. A question to the
     // chat is the member's own words: kept in their conversation only. And a
-    // participants' link (KW-2) is told once, and kept nowhere.
-  }, isMeetingQuestion(pathname, request.method) || ORG_MEETING_BRIEFS_RE.test(pathname) || isChatQuestion(pathname, request.method) || ORG_MEETING_PARTICIPANT_LINK_RE.test(pathname) ? { idempotency: "off" } : {});
+    // participants' link (KW-2) is told once, and kept nowhere. A draft (KX-2)
+    // is its member's, and this store knows a key by its workspace only.
+  }, isMeetingQuestion(pathname, request.method) || ORG_MEETING_BRIEFS_RE.test(pathname) || isChatQuestion(pathname, request.method) || ORG_MEETING_PARTICIPANT_LINK_RE.test(pathname) || ORG_FOLLOW_UPS_RE.test(pathname) || ORG_FOLLOW_UP_ID_RE.test(pathname) ? { idempotency: "off" } : {});
 }

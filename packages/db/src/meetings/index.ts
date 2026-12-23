@@ -66,6 +66,9 @@ export { createChatRepository } from "./chat.js";
 // KE-2: which meetings have been read for people and companies.
 export { createMeetingFillsRepository, type FillState, type MeetingFillsRepository, type MeetingToFill } from "./fills.js";
 
+// KX-2: the drafts of follow-ups.
+export { createFollowUpsRepository, type FollowUpOwner, type FollowUpRow, type FollowUpsRepository } from "./follow-ups.js";
+
 // KE-6: the points of a brief before a meeting.
 export { createMeetingBriefsRepository, type BriefKey, type MeetingBriefsRepository, type StoredBrief } from "./briefs.js";
 

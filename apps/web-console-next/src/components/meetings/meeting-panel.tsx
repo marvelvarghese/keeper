@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronUp, Copy, Mic, PanelRight, RotateCw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, Mail, Mic, PanelRight, RotateCw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
 import { useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { AuthUser } from "@saas/contracts/auth";
 import {
@@ -96,6 +96,7 @@ export function MeetingBar({
   onEnhanced,
   indicatorSlot,
   live,
+  onFollowUp,
 }: {
   orgId: string;
   meeting: PublicMeeting;
@@ -109,6 +110,8 @@ export function MeetingBar({
   onEnhanced: () => Promise<void>;
   /** Where the recording indicator goes (the top bar's title slot). */
   indicatorSlot: HTMLElement | null;
+  /** KX-2: open the follow-up; null for who has none. */
+  onFollowUp: (() => void) | null;
 }) {
   const rec = useMeetingRecording(orgId, meeting, live);
   // KG-20: the desktop app saw the call end while this records.
@@ -228,7 +231,7 @@ export function MeetingBar({
             checking={gate.busy}
           onRecord={record}
           />
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
             <Button
               variant="quiet"
               aria-pressed={transcriptOpen}
@@ -238,6 +241,12 @@ export function MeetingBar({
               <PanelRight aria-hidden />
               Transcript
             </Button>
+            {onFollowUp && meeting.notesAt && rec.phase !== "recording" && rec.phase !== "stopping" ? (
+              <Button variant="quiet" onClick={onFollowUp} className="h-11 rounded-[14px] px-3.5 font-semibold">
+                <Mail aria-hidden />
+                <span className="max-md:sr-only">Follow-up</span>
+              </Button>
+            ) : null}
             {editable ? (
               <>
                 {waiting.created && canSetLanguage(rec.phase) ? <LanguagePicker orgId={orgId} meeting={meeting} /> : null}

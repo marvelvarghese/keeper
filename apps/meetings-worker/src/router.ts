@@ -36,6 +36,7 @@ import {
   handleListMeetings,
   type RouteContext,
 } from "./handlers/meetings.js";
+import { routeFollowUps } from "./handlers/follow-ups.js";
 import { errorResponse, methodNotAllowed, notFound } from "./http.js";
 import { generateRequestId, parseMeetingPublicId, parseOrgPublicId, parseTodoPublicId } from "./ids.js";
 
@@ -45,7 +46,7 @@ import { generateRequestId, parseMeetingPublicId, parseOrgPublicId, parseTodoPub
 // routable (workers_dev is false in stage and prod), so it trusts those headers.
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-vocabulary|meeting-questions|meeting-imports|recording-rules|todos|day|chats|chat-prompts|meeting-people|meeting-briefs|about-me-draft)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-vocabulary|meeting-questions|meeting-imports|recording-rules|todos|day|chats|chat-prompts|meeting-people|meeting-briefs|about-me-draft|follow-ups)(?:\/(.*))?$/;
 
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type MeetingHandler = (ctx: RouteContext, meetingId: Uuid, rest: string[]) => Promise<Response>;
@@ -297,14 +298,14 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
       return notFound(requestId, url.pathname);
     }
     if (scoped[2] === "meeting-prefs") return await routePrefs(request, env, scoped[1]!, segments, requestId, ctx);
-    if (scoped[2] === "chats" || scoped[2] === "chat-prompts") {
-      // KH-1: a member's conversations. Never an agent's: a 404.
+    if (scoped[2] === "chats" || scoped[2] === "chat-prompts" || scoped[2] === "follow-ups") {
+      // KH-1: a member's conversations. KX-2: their drafts. Never an agent's: a 404.
       const own = resolveActor(request);
       if (!own) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
       const ownOrg = parseOrgPublicId(scoped[1]!);
       if (!ownOrg || request.headers.get("x-agent-connection-id")) return notFoundResponse(requestId);
       const waitUntil = (promise: Promise<unknown>): void => (ctx ? ctx.waitUntil(promise) : void promise);
-      const route = scoped[2] === "chats" ? routeChats : routeChatPrompts;
+      const route = scoped[2] === "chats" ? routeChats : scoped[2] === "chat-prompts" ? routeChatPrompts : routeFollowUps;
       return await route({ request, env, requestId, actor: own, orgId: ownOrg, orgPublicId: scoped[1]!, waitUntil }, segments);
     }
     if (scoped[2] === "meeting-vocabulary") return await routeVocabulary(request, env, scoped[1]!, segments, requestId);
