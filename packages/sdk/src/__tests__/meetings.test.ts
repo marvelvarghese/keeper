@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { isClientMeetingId } from "@saas/contracts/meetings";
 import { Keeper, type PublicEnhanceRun, type PublicMeeting, type PublicMeetingTemplate } from "../index.js";
 
 function mockFetch(status: number, data: unknown) {
@@ -44,6 +45,17 @@ describe("client.meetings", () => {
     expect(JSON.parse(String(init?.body))).toEqual({ title: "Weekly sync", parentId: "pg_parent" });
     expect(new Headers(init?.headers).get("idempotency-key")).toBe("meeting-0001");
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer sps_ses_test");
+  });
+
+  it("sends a client id and the page to attach (KG-10)", async () => {
+    const fetchImpl = mockFetch(200, { meeting });
+    const id = "mtg_0123456789ab4def8123456789abcdef";
+    const pageId = "pg_0123456789ab4def8123456789abcdef";
+    await client(fetchImpl).meetings.create("org_1", { id, pageId }, { idempotencyKey: "kn-1" });
+    const [, init] = fetchImpl.mock.calls[0]!;
+    expect(JSON.parse(String(init?.body))).toEqual({ id, pageId });
+    expect(isClientMeetingId(id)).toBe(true);
+    expect(isClientMeetingId("mtg_0123456789ab1def8123456789abcdef")).toBe(false);
   });
 
   it("creates with an empty body when nothing is given", async () => {

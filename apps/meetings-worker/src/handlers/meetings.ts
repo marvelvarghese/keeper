@@ -1,5 +1,6 @@
 import {
   MEETING_TITLE_MAX_LENGTH,
+  isClientMeetingId,
   type CreateMeetingResponse,
   type GetMeetingResponse,
   type ListMeetingsResponse,
@@ -7,12 +8,12 @@ import {
 import type { CreatePageRequest } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createMeetingsRepository, type MeetingsRepository } from "@saas/db/meetings";
+import { createMeetingsRepository, type Meeting, type MeetingsRepository } from "@saas/db/meetings";
 import { agentListLimit, filterToAgentScope } from "../agent.js";
-import { isAllowed, notFoundResponse, requireBindings, type ActorContext } from "../authz.js";
+import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { pagePublicId, parsePagePublicId } from "../ids.js";
+import { parseMeetingPublicId, pagePublicId, parsePagePublicId } from "../ids.js";
 import { canReadPage, createPage, trashPage } from "../pages-client.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
 import { toPublicMeeting } from "../present.js";
@@ -109,6 +110,22 @@ export function defaultMeetingTitle(now: Date): string {
 
 // ── POST /meetings ───────────────────────────────────────────
 
+/** 409 for a client-chosen meeting id taken otherwise: nothing about what holds it. */
+function meetingIdTaken(requestId: string): Response {
+  return errorResponse("conflict", "This meeting id is already in use", 409, requestId);
+}
+
+/**
+ * KG-10, as KN-1's pages: a create with a client-chosen id that already names
+ * `existing`, a meeting of this organization, is a replay when it attaches
+ * the same page (200, the meeting as it is now); anything else is a clash.
+ */
+function replayOrClash(existing: Meeting, pageId: Uuid | null, requestId: string): Response {
+  if (pageId === null || existing.pageId !== pageId) return meetingIdTaken(requestId);
+  const data: CreateMeetingResponse = { meeting: toPublicMeeting(existing) };
+  return successResponse(data, requestId, 200);
+}
+
 export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
@@ -126,10 +143,39 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
   if (parentId !== undefined && (typeof parentId !== "string" || !parsePagePublicId(parentId))) {
     fields.parentId = ["Must be a page id"];
   }
+  // KG-10: a client-chosen id (a v4 UUID, so as unguessable as the server's)
+  // and an existing page to attach — a meeting made offline, whose page the
+  // outbox created first. Neither grants anything: access is checked below.
+  let clientId: Uuid | null = null;
+  if (body.id !== undefined) {
+    clientId = isClientMeetingId(body.id) ? parseMeetingPublicId(body.id) : null;
+    if (!clientId) fields.id = ["Must be a meeting id made from a version 4 UUID: mtg_ and 32 lowercase hex digits"];
+  }
+  let attachPage: Uuid | null = null;
+  if (body.pageId !== undefined) {
+    attachPage = typeof body.pageId === "string" ? parsePagePublicId(body.pageId) : null;
+    if (!attachPage) fields.pageId = ["Must be a page id"];
+    else if (body.id === undefined) fields.id = ["Required with pageId"];
+    if (title !== undefined) fields.title = ["Not allowed with pageId: the page has its own title"];
+    if (parentId !== undefined) fields.parentId = ["Not allowed with pageId: the page has its own place"];
+  }
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
+
+  if (attachPage && clientId) return attachMeeting(ctx, bindings, clientId, attachPage);
 
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.write"], requestId))) {
     return notFoundResponse(requestId);
+  }
+
+  if (clientId) {
+    // The id is already a meeting: without a pageId this is no replay.
+    const id = clientId;
+    const taken = await withRepository(bindings.db, requestId, async (repo) => {
+      const existing = await repo.getMeetingById(orgId, id);
+      if (existing.ok) return meetingIdTaken(requestId);
+      return existing.error.kind === "not_found" ? new Response(null, { status: 204 }) : unavailable(requestId);
+    });
+    if (taken.status !== 204) return taken;
   }
 
   const now = new Date();
@@ -152,13 +198,15 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
   // failed create leaves no page that looks like a meeting and is not one.
   const response = await withRepository(bindings.db, requestId, async (repo) => {
     const inserted = await repo.createMeeting({
-      id: crypto.randomUUID() as Uuid,
+      id: clientId ?? (crypto.randomUUID() as Uuid),
       orgId,
       pageId: pageUuid,
       actor: actor.subjectId,
       createdAt: now,
     });
     if (!inserted.ok) {
+      // A client id taken meanwhile (here, or in another organization).
+      if (inserted.error.kind === "conflict" && clientId) return meetingIdTaken(requestId);
       return inserted.error.kind === "conflict"
         ? errorResponse("conflict", "The meeting page changed while it was being created; try again", 409, requestId)
         : unavailable(requestId);
@@ -171,6 +219,58 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
     await trashPage(bindings.pages, ctx.orgPublicId, created.page.id, actor, requestId);
   }
   return response;
+}
+
+/**
+ * KG-10: make the meeting `meetingId` on the existing page `pageId` (created
+ * by the outbox's `page.create` just before). The actor must be allowed to
+ * write meetings and update pages, and pages-worker must let the actor open
+ * the page; otherwise 404, as for a page that does not exist. The page is
+ * never trashed here: the client made it, and it holds the member's notes.
+ */
+async function attachMeeting(
+  ctx: RouteContext,
+  bindings: MeetingRouteEnv,
+  meetingId: Uuid,
+  pageId: Uuid,
+): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  if (!(await isAllowed(bindings, actor, orgId, ["meeting.write", "page.update"], requestId))) {
+    return notFoundResponse(requestId);
+  }
+  if (!(await canReadPage(bindings.pages, ctx.orgPublicId, pagePublicId(pageId), actor, requestId))) {
+    return notFoundResponse(requestId);
+  }
+  return withRepository(bindings.db, requestId, async (repo) => {
+    // Already made (by this same create, the first time it was sent)?
+    const existing = await repo.getMeetingById(orgId, meetingId);
+    if (existing.ok) return replayOrClash(existing.value, pageId, requestId);
+    if (existing.error.kind !== "not_found") return unavailable(requestId);
+
+    const inserted = await repo.createMeeting({
+      id: meetingId,
+      orgId,
+      pageId,
+      actor: actor.subjectId,
+      createdAt: new Date(),
+    });
+    if (inserted.ok) {
+      const data: CreateMeetingResponse = { meeting: toPublicMeeting(inserted.value) };
+      return successResponse(data, requestId, 201);
+    }
+    if (inserted.error.kind !== "conflict") return unavailable(requestId);
+    if (inserted.error.entity === "page") {
+      // The page is in the trash, or not this organization's.
+      return errorResponse("conflict", "The page cannot hold a meeting", 409, requestId);
+    }
+    // The id or the page was taken between the read and the insert: by this
+    // same create sent twice at once (a replay), by another meeting on the
+    // page, or by a meeting of another organization, which this one must
+    // learn nothing of.
+    const again = await repo.getMeetingById(orgId, meetingId);
+    if (again.ok) return replayOrClash(again.value, pageId, requestId);
+    return again.error.kind === "not_found" ? meetingIdTaken(requestId) : unavailable(requestId);
+  });
 }
 
 // ── GET /meetings ────────────────────────────────────────────

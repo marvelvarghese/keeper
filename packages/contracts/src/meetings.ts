@@ -48,7 +48,37 @@ export interface PublicMeeting {
   updatedAt: string;
 }
 
+/**
+ * A meeting id a client may choose (KG-10, as KN-1's `CLIENT_PAGE_ID_PATTERN`):
+ * a version 4 UUID as `mtg_<32 lowercase hex>`, so it is as unguessable as
+ * one the server makes.
+ */
+export const CLIENT_MEETING_ID_PATTERN = /^mtg_[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/;
+
+/** Whether `value` is a meeting id a client may choose (`CLIENT_MEETING_ID_PATTERN`). */
+export function isClientMeetingId(value: unknown): value is string {
+  return typeof value === "string" && CLIENT_MEETING_ID_PATTERN.test(value);
+}
+
 export interface CreateMeetingRequest {
+  /**
+   * The meeting's id, chosen by the client (KG-10): a v4 UUID as
+   * `mtg_<32 hex>` (`isClientMeetingId`); anything else answers 422. Omit it
+   * and the server makes one. It grants nothing.
+   *
+   * The same create again — the same `id` and the same `pageId` — answers 200
+   * with the meeting that exists (a replay). The id with another page, without
+   * a `pageId`, or taken in another workspace answers 409 `conflict`.
+   */
+  id?: string;
+  /**
+   * Attach the meeting to this page (`pg_…`) instead of making one (KG-10: a
+   * meeting made offline, whose page was created first by the outbox's
+   * `page.create`). The page must exist, be live and be one the actor may read
+   * and update (else 404), and hold no other meeting (else 409). Needs `id`;
+   * `title` and `parentId` are refused with it (the page has its own).
+   */
+  pageId?: string;
   /** Defaults to `Meeting <ISO date>`. */
   title?: string;
   /** Create the meeting's page under this page (`pg_…`); default is the top level. */

@@ -53,6 +53,12 @@ export class MeetingsClient {
    * Makes the meeting's page (titled `Meeting <date>` unless `title` is given,
    * under `parentId` if given) and the meeting, in state `idle`. Pass
    * `opts.idempotencyKey` so a retried create makes one meeting.
+   *
+   * KG-10: `body.id` chooses the meeting's id (a v4 `mtg_…`, see
+   * `isClientMeetingId`), and `body.pageId` attaches the meeting to a page
+   * that already exists instead of making one (`id` required; no `title` or
+   * `parentId`). The same `id` and `pageId` again answers 200 with the
+   * meeting (a replay); the id with another page, or taken, 409.
    */
   create(orgId: string, body: CreateMeetingRequest = {}, opts: RequestOptions = {}): Promise<CreateMeetingResponse> {
     return this.transport.request<CreateMeetingResponse>(

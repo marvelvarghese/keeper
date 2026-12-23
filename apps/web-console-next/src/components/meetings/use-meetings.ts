@@ -3,9 +3,14 @@
 import * as React from "react";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
+import type { AuthUser } from "@saas/contracts/auth";
 import type { GetTranscriptResponse, PublicMeeting, PublicMeetingTemplate } from "@saas/contracts/meetings";
 import { useToast } from "@/components/ui/toast";
+import { defaultMeetingTitle, localMeeting, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import { orderTemplates } from "@/lib/meetings/templates";
+import { newClientMeetingId, newClientPageId, type OutboxOp } from "@/lib/outbox";
+import { outboxFor, seedLocalPage, subscribeOutbox } from "@/lib/outbox-runtime";
+import { applyOptimistic, localPageRecord, undoRefused } from "@/lib/page-cache";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
@@ -21,13 +26,42 @@ interface ErrorLike {
   message?: string;
 }
 
-/** The meeting the page holds, or null for an ordinary page. */
+/**
+ * The meeting the page holds, or null for an ordinary page. KG-10: with the
+ * ops still waiting on this device laid over it — a meeting made here is
+ * shown from its op until the server has it (and the server is not asked).
+ */
 export function useMeetingByPage(orgId: string, pageId: string) {
   const { client } = useSession();
+  const qc = useQueryClient();
   return useQuery<PublicMeeting | null, ErrorLike>({
     queryKey: qk.meetingByPage(orgId, pageId),
-    queryFn: () => client.meetings.getByPage(orgId, pageId),
+    queryFn: async () => {
+      const outbox = outboxFor(orgId);
+      if (outbox) await outbox.whenLoaded();
+      const userId = qc.getQueryData<AuthUser>(qk.profile())?.id ?? null;
+      const local = outbox ? overlayMeeting(null, outbox.waiting, pageId, userId) : null;
+      if (local && outbox?.isPendingCreate(local.id)) return local;
+      const server = await client.meetings.getByPage(orgId, pageId);
+      return overlayMeeting(server, outboxFor(orgId)?.waiting ?? [], pageId, userId);
+    },
   });
+}
+
+/**
+ * KG-10: whether the meeting still has ops waiting on this device, and
+ * whether its create is one of them (the server does not know it yet).
+ */
+export function useMeetingWaiting(orgId: string, meetingId: string): { pending: boolean; created: boolean } {
+  const read = React.useCallback(() => {
+    const outbox = outboxFor(orgId);
+    const pending = outbox?.hasPendingMeetingOps(meetingId) ?? false;
+    const created = !(outbox?.isPendingCreate(meetingId) ?? false);
+    return `${pending ? 1 : 0}${created ? 1 : 0}`;
+  }, [orgId, meetingId]);
+  const subscribe = React.useCallback((fn: () => void) => subscribeOutbox(orgId, fn), [orgId]);
+  const key = React.useSyncExternalStore(subscribe, read, () => "01");
+  return { pending: key[0] === "1", created: key[1] === "1" };
 }
 
 /** Put a meeting the server just answered with into the cache. */
@@ -87,9 +121,14 @@ export function useTranscript(orgId: string, meetingId: string, enabled: boolean
   };
 }
 
-/** New meeting: makes the meeting and its page, then opens it. */
+/**
+ * New meeting: the page and the meeting are made here (KG-10, design §10) and
+ * go through the workspace's outbox — a `page.create` with a client page id
+ * and the deterministic seed (KN-1, KN-3), then a `meeting.create` with a
+ * client `mtg_` id attached to it — online or not, so a meeting made offline
+ * is made the same way as one made online. The page opens at once.
+ */
 export function useCreateMeeting(orgId: string, workspaceSlug: string) {
-  const { client } = useSession();
   const qc = useQueryClient();
   const router = useRouter();
   const { toast } = useToast();
@@ -98,26 +137,38 @@ export function useCreateMeeting(orgId: string, workspaceSlug: string) {
   return React.useCallback(async (): Promise<PublicMeeting | null> => {
     if (busy.current) return null;
     busy.current = true;
+    const outbox = outboxFor(orgId);
+    const pageId = newClientPageId();
+    const meetingId = newClientMeetingId();
+    const now = new Date();
+    const title = defaultMeetingTitle(now);
+    const userId = qc.getQueryData<AuthUser>(qk.profile())?.id ?? null;
+    const pageOp: OutboxOp = { kind: "page.create", id: pageId, parentId: null, title };
     try {
-      const { meeting } = await client.meetings.create(orgId, {}, { idempotencyKey: newKey() });
-      qc.setQueryData(qk.meetingByPage(orgId, meeting.pageId), meeting);
-      // The new page is at the top level: the sidebar's tree and Home show it.
-      void qc.invalidateQueries({ queryKey: qk.pageChildren(orgId, null) });
+      if (!outbox) throw new Error("no outbox");
+      const page = localPageRecord({ id: pageId, orgId, parentId: null, title, userId, now: now.toISOString() });
+      applyOptimistic(qc, orgId, pageOp, { page });
+      const meeting = localMeeting({ id: meetingId, pageId, title, userId, createdAt: now.toISOString() });
+      qc.setQueryData(qk.meetingByPage(orgId, pageId), meeting);
+      // The device copy is seeded before the page opens, so it opens offline.
+      await Promise.all([
+        outbox.enqueue(pageOp, { label: title }),
+        userId ? seedLocalPage(userId, orgId, pageId).catch(() => false) : Promise.resolve(false),
+      ]);
+      await outbox.enqueue({ kind: "meeting.create", id: meetingId, pageId }, { label: title });
       void qc.invalidateQueries({ queryKey: qk.meetings(orgId), refetchType: "none" });
-      router.push(pagePath(workspaceSlug, meeting.pageId));
+      router.push(pagePath(workspaceSlug, pageId));
       return meeting;
-    } catch (err) {
-      const code = (err as ErrorLike | null)?.code;
-      toast(code === "rate_limited" ? "Too many changes at once. Try again in a moment." : "Couldn't create a meeting");
+    } catch {
+      // The device would not keep it: take the page back.
+      undoRefused(qc, orgId, [
+        { seq: 0, op: pageOp, idempotencyKey: "", createdAt: 0, attempts: 0, lastError: null, context: {} },
+      ]);
+      qc.setQueryData(qk.meetingByPage(orgId, pageId), null);
+      toast("Couldn't create a meeting");
       return null;
     } finally {
       busy.current = false;
     }
-  }, [client, orgId, qc, router, toast, workspaceSlug]);
-}
-
-function newKey(): string {
-  const c = globalThis.crypto;
-  if (c && typeof c.randomUUID === "function") return `meeting-${c.randomUUID()}`;
-  return `meeting-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  }, [orgId, qc, router, toast, workspaceSlug]);
 }

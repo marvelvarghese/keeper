@@ -126,4 +126,4 @@ spec:
     layer: runtime
     surface: meetings
     runtime: cloudflare
-# orun: redeploy KN-1 20261216T020000Z
+# orun: redeploy KG-10 20261216T110000Z

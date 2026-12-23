@@ -186,6 +186,11 @@ does not leave a page that looks like a meeting and is not one. The trash is
 best effort: if that call fails too, an ordinary page is left, which the
 member can delete.
 
+A create that attaches an existing page (KG-10, `pageId`) makes no page and
+never trashes one: the client made the page (the outbox's `page.create`, just
+before), and it holds the member's notes. A refusal leaves it an ordinary
+page.
+
 ## Reading another context's table
 
 `@saas/db/meetings` reads `kp_pages` (title and trash state) in the same
@@ -196,6 +201,16 @@ it; every page write goes through pages-worker.
 
 `mtg_<32 hex>`, a UUID without dashes. Parsed strictly (lower-case hex,
 exactly 32); anything else is 404 without a query.
+
+KG-10: a client may choose a meeting's id on create, as KN-1 lets it choose a
+page's: a version 4 UUID (`isClientMeetingId` in `@saas/contracts/meetings`),
+so it is as unguessable as the server's and grants nothing. The rules mirror
+pages-worker's: the id is read first — an existing meeting of this
+organization with the same page is a replay (200), anything else a clash
+(409); a unique violation at the insert (the same create sent twice at once,
+or an id taken in another organization, which this one learns nothing of) is
+read again and answered the same way. A create with an id but no `pageId` is
+never a replay (the edge's Idempotency-Key replays it within 24 hours).
 
 ## Boundaries
 

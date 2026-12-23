@@ -51,6 +51,10 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   stop, audio), or the meeting's page is outside the connection's root tree.
 - **409 `conflict` on create**: the new page was trashed between its creation
   and the row insert; the page was sent to the trash again. Send again.
+  With a client `id`/`pageId` (KG-10, a meeting made offline): the id is
+  another meeting's, the page holds another meeting, or the page is in the
+  trash. The app drops the meeting's queued ops with one toast and the page
+  stays an ordinary page.
 - **Service-binding target missing (Cloudflare 10143)**: the target Worker
   does not exist yet on this account — converge the fleet first.
 
