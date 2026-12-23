@@ -23,8 +23,9 @@
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createChatRepository, createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
+import { createChatRepository, createMeetingBriefsRepository, createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
 import { AUTO_NOTES_MIN_SPEECH_MS, AUTO_NOTES_WITHIN_MS, requestAutoNotes } from "./auto-notes.js";
+import { BRIEF_KEEP_MS } from "./handlers/brief.js";
 import { fillPeople } from "./fill-people.js";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
@@ -148,6 +149,9 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
 
   // 10. Who was there (KE-2). Its trouble is its own: the rest of the run goes on.
   summary.people = await fillPeople(env, now(), () => Date.now() - started >= SWEEP_BUDGET_MS).catch(() => 0);
+
+  // 11. Points written for meetings long past (KE-6).
+  await createMeetingBriefsRepository(createSqlExecutor(env.PLATFORM_DB)).deleteBefore(new Date(now().getTime() - BRIEF_KEEP_MS)).catch(() => undefined);
 
   // 5. Searchable.
   const indexed = await createMeetingSearch(createSqlExecutor(env.PLATFORM_DB)).indexPending(

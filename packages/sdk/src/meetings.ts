@@ -1,4 +1,4 @@
-import type { ActionItemsResponse, AddActionItemsRequest, MeetingPeopleResponse } from "@saas/contracts/knowledge";
+import type { ActionItemsResponse, AddActionItemsRequest, MeetingBriefRequest, MeetingBriefResponse, MeetingPeopleResponse } from "@saas/contracts/knowledge";
 import {
   MEETING_AUDIO_DURATION_HEADER,
   MEETING_AUDIO_SOURCES_PARAM,
@@ -182,6 +182,11 @@ export class MeetingsClient {
   /** POST …/meetings/{id}/action-items: adds these to the tasks database. */
   addActionItems(orgId: string, meetingId: string, body: AddActionItemsRequest, opts: RequestOptions = {}): Promise<ActionItemsResponse> {
     return this.transport.request<ActionItemsResponse>({ method: "POST", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/action-items`, body }, opts);
+  }
+
+  /** POST …/meeting-briefs: what the member's own notes say of the people of an invite (KE-6). */
+  brief(orgId: string, body: MeetingBriefRequest, opts: RequestOptions = {}): Promise<MeetingBriefResponse> {
+    return this.transport.request<MeetingBriefResponse>({ method: "POST", path: `${orgPath(orgId)}/meeting-briefs`, body }, opts);
   }
 
   /** GET …/meeting-people: past meetings whose people could go to the member's own databases (KE-2). */

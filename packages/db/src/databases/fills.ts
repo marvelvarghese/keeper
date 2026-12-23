@@ -5,6 +5,7 @@
 import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executor.js";
 import { mapPage } from "../pages/repository.js";
 import type { Page } from "../pages/types.js";
+import type { Relation, RelationSide } from "./relations.js";
 
 type Row = Record<string, unknown>;
 
@@ -140,4 +141,33 @@ export async function liveRowsOf(executor: SqlExecutor, orgId: string, databaseI
     [orgId, pageId, kind, databaseId],
   );
   return rows.map((r) => ({ id: String(r.id), title: String(r.title ?? "") }));
+}
+
+/**
+ * The live rows of a tasks database that a relation leads from to any of
+ * `rowIds` and that are not in a Complete status (from `completeFrom` on),
+ * soonest due first. Who may see each is the caller's to ask.
+ */
+export async function openTasksLinkedTo(
+  executor: SqlExecutor,
+  orgId: string,
+  databaseId: string,
+  via: { relation: Relation; side: RelationSide },
+  rowIds: readonly string[],
+  columns: { status: string | null; due: string | null; completeFrom: number },
+  limit: number,
+): Promise<Array<{ id: string; title: string; due: string | null }>> {
+  const [own, other] = via.side === "forward" ? ["row_id", "target_row_id"] : ["target_row_id", "row_id"];
+  const { rows } = await executor.execute<Row>(
+    `SELECT DISTINCT p.id, p.title, json_extract(dv.value, '$.start') AS due, dv.sort_num AS due_num
+       FROM kp_row_relations x
+       JOIN kp_pages p ON p.org_id = x.org_id AND p.id = x.${own} AND p.database_id = $3 AND p.trashed_at IS NULL
+       LEFT JOIN kp_row_values sv ON sv.org_id = $1 AND sv.page_id = p.id AND sv.property_id = $5
+       LEFT JOIN kp_row_values dv ON dv.org_id = $1 AND dv.page_id = p.id AND dv.property_id = $6
+      WHERE x.org_id = $1 AND x.property_id = $2 AND x.${other} IN (SELECT value FROM json_each($4))
+        AND (sv.sort_num IS NULL OR sv.sort_num < $7)
+      ORDER BY dv.sort_num IS NULL, dv.sort_num, p.id LIMIT $8`,
+    [orgId, via.relation.forwardId, databaseId, JSON.stringify(rowIds), columns.status, columns.due, columns.completeFrom, limit],
+  );
+  return rows.map((r) => ({ id: String(r.id), title: String(r.title ?? ""), due: r.due == null ? null : String(r.due).slice(0, 10) }));
 }
