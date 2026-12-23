@@ -7,6 +7,7 @@ import { createMembershipRepository } from "@saas/db/membership";
 import { createEventsRepository } from "@saas/db/events";
 import { ORGANIZATION_ROLES } from "@saas/contracts/membership";
 import { authorizeViaPolicy } from "../policy-client.js";
+import { isOrganizationOwner } from "../organization-role.js";
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { parseOrgPublicId, parseMemberPublicId, memberPublicId } from "../ids.js";
 
@@ -26,6 +27,9 @@ function randomHex(bytes: number): string {
   }
   return hex;
 }
+
+const ownersOnly = (message: string, requestId: string) => errorResponse("forbidden", message, 403, requestId);
+const CHANGES_OWNER = "Only an owner can change an owner's role";
 
 export async function handleUpdateMemberRole(
   request: Request,
@@ -93,6 +97,9 @@ export async function handleUpdateMemberRole(
       return errorResponse("not_found", "Organization not found", 404, requestId);
     }
 
+    const byOwner = isOrganizationOwner(rolesResult.value);
+    if (role === "owner" && !byOwner) return ownersOnly("Only an owner can make someone an owner", requestId);
+
     const now = deps?.now ? deps.now() : new Date();
     const genId = deps?.generateId ?? (() => randomHex(16));
 
@@ -119,6 +126,7 @@ export async function handleUpdateMemberRole(
         }
 
         const isCurrentOwner = orgRoles.some((r) => r.role === "owner");
+        if (isCurrentOwner && !byOwner) return { error: "owners_only" as const };
         if (isCurrentOwner && role !== "owner") {
           const ownerCount = await txRepo.countActiveOwners(orgUuid);
           if (!ownerCount.ok) {
@@ -185,6 +193,7 @@ export async function handleUpdateMemberRole(
         if (result.error === "not_found" || result.error === "removed") {
           return errorResponse("not_found", "Member not found", 404, requestId);
         }
+        if (result.error === "owners_only") return ownersOnly(CHANGES_OWNER, requestId);
         if (result.error === "last_owner") {
           return errorResponse("precondition_failed", "Cannot change role of the last active owner", 422, requestId);
         }
@@ -241,6 +250,7 @@ export async function handleUpdateMemberRole(
     }
 
     const isCurrentOwner = orgRoles.some((r) => r.role === "owner");
+    if (isCurrentOwner && !byOwner) return ownersOnly(CHANGES_OWNER, requestId);
     if (isCurrentOwner && role !== "owner") {
       const ownerCount = await repo.countActiveOwners(orgUuid);
       if (!ownerCount.ok) {

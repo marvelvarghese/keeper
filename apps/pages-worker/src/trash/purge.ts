@@ -4,6 +4,7 @@ import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { SYNCED_ORPHAN_TTL_MS, createPagesRepository, createSyncedRepository } from "@saas/db/pages";
 import type { Env } from "../env.js";
+import { rememberRemoved } from "../knowledge/removed.js";
 import { resolveFileStore } from "../handlers/shared.js";
 import { filePublicId, orgPublicId, pagePublicId } from "../ids.js";
 
@@ -49,8 +50,10 @@ export async function purgeExpiredTrash(env: Env, now: Date = new Date()): Promi
       after = { trashedAt: new Date(last.trashedAt), id: last.id };
       for (const page of expired.value) {
         const restricted = await isRestricted(executor, page.orgId, page.id);
-        const purged = await repo.purgePageWithFiles(page.orgId as Uuid, page.id as Uuid, cutoff);
-        if (!purged.ok) {
+        // KE-2: it waits a day rather than go without its mark.
+        const marked = await rememberRemoved(executor, page.orgId, page.id, now).then(() => true, () => false);
+        const purged = marked ? await repo.purgePageWithFiles(page.orgId as Uuid, page.id as Uuid, cutoff) : null;
+        if (!purged?.ok) {
           summary.failed += 1;
           continue;
         }

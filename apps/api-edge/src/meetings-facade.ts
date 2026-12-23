@@ -46,6 +46,8 @@ const ORG_DAY_RE = new RegExp(`^${ORG}\\/day$`);
 const ORG_MEETING_QUESTIONS_RE = new RegExp(`^${ORG}\\/meeting-questions$`);
 // KV-7: a transcript made elsewhere, as text in JSON.
 const ORG_MEETING_IMPORTS_RE = new RegExp(`^${ORG}\\/meeting-imports$`);
+// KE-2: past meetings whose people could be added, and adding them.
+const ORG_MEETING_PEOPLE_RE = new RegExp(`^${ORG}\\/meeting-people$`);
 // KG-27: the member's own to-dos.
 const ORG_TODOS_RE = new RegExp(`^${ORG}\\/todos$`);
 const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
@@ -86,6 +88,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_VOCABULARY_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_VOCABULARY_LIST_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_TODOS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_MEETING_PEOPLE_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_DAY_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_QUESTIONS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_IMPORTS_RE, methods: new Set(["POST"]) },

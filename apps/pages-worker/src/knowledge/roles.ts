@@ -95,12 +95,14 @@ export async function presentKnowledge(executor: SqlExecutor, orgId: Uuid, membe
   const roles = {} as Record<KnowledgeRole, PublicKnowledgeRole>;
   for (const role of KNOWLEDGE_ROLES) {
     const now = knowledge.roles[role];
+    const shared = now?.live ? await isShared(executor, orgId, now.row.pageId, member) : false;
     roles[role] = {
       state: !now ? "none" : now.live && now.row.on ? "on" : "off",
       databaseId: now?.live ? pagePublicId(now.row.pageId) : null,
       title: now?.live ? now.page!.title : "",
       columns: now ? Object.fromEntries([...now.columns].map(([key, p]) => [key, propertyPublicId(p.id)])) : {},
-      shared: now?.live ? await isShared(executor, orgId, now.row.pageId, member) : false,
+      shared,
+      waiting: shared && Boolean(now?.row.on) && !now?.row.sharedOk,
     };
   }
   return { pageId: knowledge.home?.live ? pagePublicId(knowledge.home.row.pageId) : null, canSetUp, roles };

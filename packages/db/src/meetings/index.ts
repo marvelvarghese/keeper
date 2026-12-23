@@ -55,3 +55,6 @@ export { deleteTranscriptStatements, type SpeakerName, type SpeakerNameSource, t
 // KH-1: the chat's conversations.
 export type { ChatRepository, Conversation, ConversationMessage, ConversationOwner, FinishMessageInput } from "./chat.js";
 export { createChatRepository } from "./chat.js";
+
+// KE-2: which meetings have been read for people and companies.
+export { createMeetingFillsRepository, type FillState, type MeetingFillsRepository, type MeetingToFill } from "./fills.js";
