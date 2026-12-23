@@ -1,4 +1,4 @@
--- 780_meetings_chat_depth
+-- 800_meetings_chat_depth
 -- Whether a workspace fixed how long the chat thinks (keeper-chat KH-7).
 -- Bounded context: meetings
 --

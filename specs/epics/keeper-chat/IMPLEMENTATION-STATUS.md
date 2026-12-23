@@ -220,7 +220,7 @@ words. Until then search stays full text, as the design has it.
 `MEETINGS_CHAT_FAST_MODEL` and `MEETINGS_CHAT_DEEP_MODEL` give either a model of its
 own; neither is set. The choice is above the input and remembered on the device. An
 admin can fix one for everyone in *Settings > Recording and AI* (migration
-`780_meetings_chat_depth`).
+`800_meetings_chat_depth`).
 
 ## Departures from the design
 

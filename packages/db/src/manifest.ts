@@ -670,11 +670,11 @@ export const manifest: MigrationManifest = {
         "Finds the API keys somebody made, to end them when they leave the workspace (keeper-teams KT-7)",
     },
     {
-      id: "780_meetings_chat_depth",
+      id: "800_meetings_chat_depth",
       context: "meetings",
-      path: "780_meetings_chat_depth/up.sql",
+      path: "800_meetings_chat_depth/up.sql",
       checksum:
-        "2ef81806f54beb9b5bb47b15e597f4a68d72bfb1ab253c9d06f3c12932a82adc",
+        "1e8f1c258d8e2766aad2c7abc14ab741b05280dba6e7fd63d1b5b49cf16fd29c",
       description:
         "Whether a workspace fixed the chat to Fast or Deep (kg_workspace_prefs.chat_depth) (keeper-chat KH-7)",
     },
