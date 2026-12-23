@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KX1 — the follow-up | KX-1 in review | |
+| KX1 — the follow-up | KX-1 merged, its deploy not yet checked; KX-2 in review | #237 |
 | KX2 — it files and posts itself | | |
 | KX3 — other tools | | |
 
@@ -29,3 +29,26 @@ the code departed from `design.md`.
 - **KX-1: the automation trigger *notes are ready* comes with KX-6.** Automations
   belong to a database today (KU-4); one on a teamspace or a series has nothing
   to do until it can post somewhere.
+- **KX-2: a draft never waits for a model.** Without one, or with the
+  workspace's AI notes off, or when it fails and the member asks for it, the
+  draft is put together from the notes' own lines.
+- **KX-2: a member has one draft for a page**, kept for 30 days after it was last
+  changed. Writing it again replaces it. When the page is closed to them the
+  draft can't be read either.
+- **KX-2: only the member who made the meeting is offered its guests' addresses**,
+  as an invite is theirs. Anyone else who can open the page types them in.
+- **KX-2: the draft's row has a `state`** that nothing changes yet: it is there for
+  KX-3, which sends it.
+- **KX-2 does not read About me** (KE-8): it was turned on for Enhance and the
+  chat, it is private, and a follow-up goes to other people.
+- **KX-4: closing a transcript comes before sharing, opening it after**, so no
+  guest reads it in between.
+- **KX-4: guests lose the transcript when the workspace turns guests off, keeps
+  transcripts to who recorded, or the page goes to the trash**, whatever was
+  ticked.
+- **KX-4: sharing with attendees never lowers what someone already has.** An
+  attendee who can edit the page keeps that.
+- **KX-4: `meeting.shared` can count too few** when two members share the same
+  meeting at the same moment. Accepted: the sharing itself is not affected.
+- **KX-4: anyone who can share the page sees that guests read its transcript**, and
+  can stop it.

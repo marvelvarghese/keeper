@@ -362,10 +362,84 @@ function noOverlap(spans: Span[]): Span[] {
   return out;
 }
 
+// ── Cut inside a number, line by line ────────────────────────
+//
+// Live, the audio is cut every few seconds, and what is cut is easily
+// misheard: "my phone number is 4143", then "I'm, I'm, I'm, 0, 1, 2, 3."
+
+/**
+ * Said to be one, in so many words, right before it: "my phone number is",
+ * "call me on". Not "my number is 350", nor "on mobile it's 400". What comes
+ * between may go over a line's end, not over a sentence's.
+ */
+const TOLD = new RegExp(
+  String.raw`\b(?:(?:phone|telephone|mobile|cell|whatsapp|fax|card|visa|mastercard|amex|account|routing|passport|social security|national insurance|licen[cs]e|tax id|id|identity)\s+number(?:['’]?s)?|(?:my|your)\s+(?:phone|mobile|cell|card)\s+is|cvv|cvc|security code|verification code|pin(?:\s+(?:code|number))?|sort code|(?:call|text|reach|ring)\s+me\s+(?:on|at))\b(?:[\s,:'"#(+-]|\bplus\b|\b(?:is|it'?s|again|uh|um|erm|so|then|okay|ok|yes|yeah)\b)*$`,
+  "i",
+);
+const isTold = (before: string): boolean => TOLD.test(before.replace(LETTERS_BEFORE, ""));
+/** "call me at 1030"; "on 415" is how a number begins. */
+const isClock = (before: string, digits: string): boolean => /^(?:[01]?\d|2[0-3])[0-5]\d$/.test(digits) && (/\bme\s+at\s*$/i.test(before) || (digits.length === 4 && /\bme\s+on\s*$/i.test(before)));
+/** One word over and over: what the transcriber makes of half a word. */
+const STUTTER = /^[\s\p{P}]*([\p{L}'’]+)(?:[\s\p{P}]+\1)+[\s\p{P}]*$/iu;
+const ENDS_THERE = /^\s*(?:[.,;!?]|$)/;
+/** Nor is it so many of something: "300 people", "one more thing". */
+const NO_COUNT = new RegExp(String.raw`^\s*(?:[\p{P}]|$|(?:and|thanks?|thank|${FILLER}|${HEARD})\b)`, "iu");
+const TOLD_AND_HIDDEN = /\[number\][\s\p{P}]*$/u;
+
+/**
+ * The piece of a number a line ends in when the words before it tell what it
+ * is, and the piece the next line begins with. `taken` holds what is hidden
+ * already.
+ */
+function findCut(texts: readonly string[], text: string, runs: readonly Digits[][], taken: readonly Span[]): Span[] {
+  const spans: Span[] = [];
+  let next = 0;
+  let hidden = 0;
+  let offset = 0;
+  /** The last line with words ended in such a piece; `okay`: and only an okay came since. */
+  let goesOn = false;
+  let okay = false;
+  for (const line of texts) {
+    const end = offset + line.length;
+    while (next < runs.length && runs[next]!.at(-1)!.end <= offset) next += 1;
+    let cut = false;
+    for (let n = next; n < runs.length && runs[n]![0]!.start < end; n += 1) {
+      const run = runs[n]!;
+      const [from, to] = [run[0]!.start, run.at(-1)!.end];
+      // Cut within it: heard well, it goes on in the next line. What was told is what the line holds of it.
+      const over = to > end;
+      const here = over ? run.filter((part) => part.end <= end) : run;
+      const digits = digitsOf(here);
+      while (hidden < taken.length && taken[hidden]!.end <= from) hidden += 1;
+      if (from < offset || digits.length < TOLD_PIECE_MIN || isDate(run) || (taken[hidden] && taken[hidden]!.start < to)) continue;
+      const before = text.slice(Math.max(0, from - BEFORE), from);
+      if (MONEY_BEFORE.test(before) || MONEY_AFTER.test(text.slice(to, to + 12))) continue;
+      const lead = text.slice(offset, from);
+      const counts = !NO_COUNT.test(text.slice(to, to + 16).split("\n")[0]!);
+      const inParts = run.length > 2 || over;
+      const continues =
+        goesOn && (NOTHING_LOOSE.test(lead) || STUTTER.test(lead)) && (inParts || ENDS_THERE.test(text.slice(to, Math.min(end, to + 12)))) && (!okay || (inParts && !counts) || digits.length > 3);
+      const told = (over || NOTHING_LOOSE.test(text.slice(to, end))) && isTold(before) && !isClock(before, digits);
+      if (!continues && !told) continue;
+      spans.push({ start: from, end: over && counts ? here.at(-1)!.end : to, label: "[number]" });
+      cut ||= told;
+    }
+    const label = TOLD_AND_HIDDEN.exec(line);
+    if (cut || (label && isTold(text.slice(Math.max(0, offset + label.index - BEFORE), offset + label.index)))) [goesOn, okay] = [true, false];
+    else if (NOTHING_LOOSE.test(line)) okay ||= line.trim() !== "";
+    // The rest of what began in the line before.
+    else if (!(spans.length > 0 && spans.at(-1)!.start < offset && spans.at(-1)!.end > offset && NOTHING_LOOSE.test(text.slice(Math.min(end, spans.at(-1)!.end), end)))) goesOn = false;
+    offset = end + 1;
+  }
+  return spans;
+}
+
 export interface HideOptions {
   /** The text begins or ends in the middle of the talk: what it holds of a number may be a piece. */
   cutAtStart?: boolean;
   cutAtEnd?: boolean;
+  /** The audio was cut after each text. */
+  cutAtLines?: boolean;
 }
 
 function find(text: string, options: HideOptions): Span[] {
@@ -431,6 +505,11 @@ function find(text: string, options: HideOptions): Span[] {
   return inOrder(found);
 }
 
+function findAll(texts: readonly string[], text: string, options: HideOptions): Span[] {
+  const found = find(text, options);
+  return options.cutAtLines ? inOrder([...found, ...findCut(texts, text, readRuns(text), found)]) : found;
+}
+
 /** A loosely joined run in the parts one voice read without a break. */
 function piecesOf(text: string, run: readonly Digits[]): Digits[][] {
   const pieces: Digits[][] = [];
@@ -472,7 +551,7 @@ function render(texts: readonly string[], text: string, found: readonly Span[]):
  */
 export function hideNumbers(texts: readonly string[], options: HideOptions = {}): string[] {
   const text = texts.join("\n");
-  return render(texts, text, find(text, options));
+  return render(texts, text, findAll(texts, text, options));
 }
 
 /** The letters an IBAN begins with, or an address half said: what comes next may go on with them. */
@@ -503,8 +582,11 @@ const SHOWN_MAX = 2;
  */
 export function hideLive(texts: readonly string[], options: Pick<HideOptions, "cutAtStart"> = {}): LiveTexts {
   const text = texts.join("\n");
-  const found = find(text, options);
+  const whole = find(text, options);
   const runs = readRuns(text);
+  // Of a number that may go on, what follows decides: dollars, a year.
+  const openAt = openRun(text)?.[0]!.start ?? Infinity;
+  const found = inOrder([...whole, ...findCut(texts, text, runs, whole).filter((span) => span.start < openAt)]);
   const half = halfIban(text, runs);
   const tail = openRun(text);
   if (!half && !tail) {

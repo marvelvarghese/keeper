@@ -8,6 +8,10 @@
 //   POST   /knowledge/tasks       one meeting's action items, likewise (KE-4)
 //   POST   /knowledge/brief       what is known of an invite's people, likewise (KE-6)
 //
+//   PUT    /knowledge/about       { use }   the member's page about themselves (KE-8)
+//   POST   /knowledge/about-text  what it says, when they let Keeper read it; from meetings-worker only
+//   GET    /knowledge/find        people and companies by name; for agents too, within their connection
+//
 // With `?teamspace=prj_…` they are a teamspace's (KE-4: its Tasks), for the
 // people who can edit there. Without it they are the caller's own: no one else's can be named here, by an owner of
 // the workspace either, and an agent or an API key has none.
@@ -17,12 +21,14 @@
 // a set-up that stopped goes on where it was, and two at once make one set.
 
 import {
+  ABOUT_ME_MAX,
   KNOWLEDGE_COLUMNS,
   KNOWLEDGE_ERROR_CODES,
   KNOWLEDGE_ROLES,
   fitsColumn,
   matchColumns,
   missingRequired,
+  type AboutMeTextResponse,
   type BriefSourcesRequest,
   type FillKnowledgeRequest,
   type FillTasksRequest,
@@ -56,10 +62,11 @@ import { newOptionId, pagePublicId, parsePagePublicId, parsePropertyPublicId, pa
 import { briefSources } from "../knowledge/brief.js";
 import { fillMeeting } from "../knowledge/fill.js";
 import { fillTasks } from "../knowledge/tasks.js";
-import { asMatchable, HOME, isShared, liveDatabases, presentKnowledge, readKnowledge, type Knowledge, type RoleNow } from "../knowledge/roles.js";
+import { ABOUT, asMatchable, HOME, isShared, liveDatabases, presentKnowledge, readKnowledge, type Knowledge, type RoleNow } from "../knowledge/roles.js";
 import { keyAfter } from "../positions.js";
 import { appendToPage } from "./doc.js";
 import { otherDatabase, relationOf } from "./relations.js";
+import { handleGetContent } from "./doc.js";
 import { appendPageEvent, POSITION_ATTEMPTS, readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
 import { notAPerson } from "./sharing.js";
 
@@ -562,4 +569,62 @@ export async function handleBriefSources(ctx: RouteContext): Promise<Response> {
   const brief = readBrief(body);
   if (!brief) return validationError(requestId, { body: ["Is not an invite"] });
   return asMember(ctx, async ({ bindings, repo, executor }) => successResponse(await briefSources(ctx, bindings, repo, executor, brief), requestId));
+}
+
+// ── About me (KE-8) ──────────────────────────────────────────
+
+export async function handleAboutMe(ctx: RouteContext): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const body = await readSmallJsonObject(ctx.request, requestId);
+  if (body instanceof Response) return body;
+  if (typeof body.use !== "boolean") return validationError(requestId, { use: ["Must be true or false"] });
+  const use = body.use;
+  return asMember(ctx, async (around) => {
+    if (around.teamspaceId) return denied(requestId);
+    const table = createKnowledgeRepository(around.executor);
+    let now = await read(around);
+    // Stopping needs nothing but the wish, also from someone who may no longer edit.
+    if (!use && now.about?.page && !now.about.live) {
+      await table.setOn(orgId, actor.subjectId, ABOUT, false, new Date());
+      if (!around.canSetUp) return answer(around);
+    }
+    if (!now.about?.live) {
+      if (!around.canSetUp) return errorResponse("forbidden", "Your role here cannot create pages", 403, requestId);
+      const claims: Parameters<typeof table.claim>[2][number][] = [];
+      const again = (was: typeof now.about) => !was || (was.page !== null && !was.live);
+      const claim = (role: string, was: typeof now.about) => claims.push({ role, pageId: crypto.randomUUID(), columns: {}, ...(was ? { replaces: was.row.pageId } : {}) });
+      if (again(now.home)) claim(HOME, now.home);
+      if (again(now.about)) claim(ABOUT, now.about);
+      const at = new Date();
+      await table.claim(orgId, actor.subjectId, claims, at);
+      // Off until they say otherwise, before there is anything to read.
+      await table.setOn(orgId, actor.subjectId, ABOUT, false, at);
+      now = await read(around);
+      const homeId = now.home!.row.pageId as Uuid;
+      if (!now.home!.page) await makePage(around, { id: homeId, parentId: null, kind: "page", title: "Knowledge", icon: "📇", restrict: true, with: [] });
+      // Only theirs, also when they share the page it stands in, before or after.
+      if (!now.about!.page) await makePage(around, { id: now.about!.row.pageId, parentId: homeId, kind: "page", title: "About me", icon: "🙂", restrict: true, with: [] });
+    }
+    await table.setOn(orgId, actor.subjectId, ABOUT, use, new Date());
+    return answer(around);
+  });
+}
+
+export async function handleAboutMeText(ctx: RouteContext): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  if (!fromMeetings(ctx)) return denied(requestId);
+  return asMember(ctx, async (around) => {
+    const none: AboutMeTextResponse = { text: null };
+    // Asked at every question and every Enhance: most members have none.
+    const rows = await createKnowledgeRepository(around.executor).list(orgId, actor.subjectId);
+    if (!rows.some((r) => r.role === ABOUT && r.on)) return successResponse(none, requestId);
+    const { about } = await read(around);
+    // What others can open they may have written, and it would be read as the member's own words.
+    if (!about?.live || !about.row.on || (await isShared(around.executor, orgId, about.row.pageId, actor.subjectId))) return successResponse(none, requestId);
+    const content = await handleGetContent({ ...ctx, request: new Request("https://pages.internal/about?format=markdown") }, about.row.pageId as Uuid);
+    if (!content.ok) throw new NotNow();
+    const { markdown } = ((await content.json()) as { data: { markdown: string } }).data;
+    return successResponse({ text: // Never half a character at the end.
+      markdown.trim().slice(0, ABOUT_ME_MAX).replace(/[\uD800-\uDBFF]$/, "") || null } satisfies AboutMeTextResponse, requestId);
+  });
 }

@@ -1,4 +1,4 @@
-import type { KnowledgeResponse, KnowledgeRole, LinkedPagesResponse, MergePreviewResponse, MergeRowsRequest, MergeRowsResponse, RemoveLinkResponse, SharePreviewResponse, ShareRowRequest, ShareRowResponse, SetUpKnowledgeRequest, UseDatabaseRequest } from "@saas/contracts/knowledge";
+import type { AboutMeRequest, KnowledgeResponse, KnowledgeRole, LinkedPagesResponse, MergePreviewResponse, MergeRowsRequest, MergeRowsResponse, RemoveLinkResponse, SharePreviewResponse, ShareRowRequest, ShareRowResponse, SetUpKnowledgeRequest, UseDatabaseRequest } from "@saas/contracts/knowledge";
 import type { RequestOptions, Transport } from "./transport.js";
 
 /**
@@ -29,6 +29,11 @@ export class KnowledgeClient {
   /** POST …/knowledge: makes the databases named (all without `roles`), or turns them back on. */
   setUp(orgId: string, body: SetUpKnowledgeRequest = {}, opts: RequestOptions = {}): Promise<KnowledgeResponse> {
     return this.transport.request<KnowledgeResponse>({ method: "POST", path: this.path(orgId), body }, opts);
+  }
+
+  /** PUT …/knowledge/about: makes the member's About me page when there is none; `use` lets Enhance and the chat read it (KE-8). */
+  aboutMe(orgId: string, body: AboutMeRequest, opts: RequestOptions = {}): Promise<KnowledgeResponse> {
+    return this.transport.request<KnowledgeResponse>({ method: "PUT", path: `${base(orgId)}/about`, body }, opts);
   }
 
   /** PUT …/knowledge/{role}: uses a database the member has. 409 `database_shared` until `allowShared`, when others can open it. */

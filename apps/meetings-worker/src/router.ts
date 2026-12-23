@@ -12,6 +12,7 @@ import { attachAgent } from "./agent.js";
 import { notFoundResponse, type ActorContext } from "./authz.js";
 import type { Env } from "./env.js";
 import { handleMeetingBrief } from "./handlers/brief.js";
+import { handleAboutMeDraft } from "./handlers/about-me.js";
 import { handleActionItems } from "./handlers/action-items.js";
 import { handleMeetingPeople } from "./fill-people.js";
 import { handleGetTranscript, handleStopMeeting, handleUploadAudio } from "./handlers/audio.js";
@@ -44,7 +45,7 @@ import { generateRequestId, parseMeetingPublicId, parseOrgPublicId, parseTodoPub
 // routable (workers_dev is false in stage and prod), so it trusts those headers.
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-vocabulary|meeting-questions|meeting-imports|recording-rules|todos|day|chats|meeting-people|meeting-briefs|follow-ups)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-vocabulary|meeting-questions|meeting-imports|recording-rules|todos|day|chats|meeting-people|meeting-briefs|about-me-draft|follow-ups)(?:\/(.*))?$/;
 
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type MeetingHandler = (ctx: RouteContext, meetingId: Uuid, rest: string[]) => Promise<Response>;
@@ -305,7 +306,7 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
     if (scoped[2] === "meeting-vocabulary") return await routeVocabulary(request, env, scoped[1]!, segments, requestId);
     if (scoped[2] === "recording-rules") return await routeRules(request, env, scoped[1]!, segments, requestId);
     if (scoped[2] === "todos") return await routeTodos(request, env, scoped[1]!, segments, requestId, ctx);
-    if (scoped[2] === "day" || scoped[2] === "meeting-questions" || scoped[2] === "meeting-imports" || scoped[2] === "meeting-people" || scoped[2] === "meeting-briefs") {
+    if (scoped[2] === "day" || scoped[2] === "meeting-questions" || scoped[2] === "meeting-imports" || scoped[2] === "meeting-people" || scoped[2] === "meeting-briefs" || scoped[2] === "about-me-draft") {
       // KG-28: the member's own day. KG-17: their question across meetings.
       // KV-7: a transcript they bring. Never an agent's: through an agent
       // connection each is a 404. KE-2: past meetings to take people from. KE-6: what they know before a meeting.
@@ -321,6 +322,7 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
       };
       const ownCtx: RouteContext = { request, env, requestId, actor: own, orgId: ownOrg, orgPublicId: scoped[1]!, waitUntil: waitOwn };
       if (scoped[2] === "meeting-people") return await handleMeetingPeople(ownCtx);
+      if (scoped[2] === "about-me-draft") return await handleAboutMeDraft(ownCtx);
       if (scoped[2] === "meeting-briefs") return await handleMeetingBrief(ownCtx);
       if (scoped[2] === "meeting-imports") return await handleImportTranscript(ownCtx);
       return scoped[2] === "day" ? await handleDay(ownCtx) : await handleAskMeetings(ownCtx);
