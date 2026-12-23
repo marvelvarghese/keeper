@@ -1,5 +1,5 @@
 import type { KnowledgeResponse, PublicKnowledgeRole } from "@saas/contracts/knowledge";
-import { addTasksLabel, fillingLine, hasOthers, inviteSignature, linkedDay, offersKnowledge, offersPast, pastQuestion, roleLine, startLabel, thereLine } from "@web-console-next/lib/knowledge";
+import { addTasksLabel, fillingLine, hasOthers, inviteSignature, linkedDay, mergeProblem, offersKnowledge, offersPast, pastQuestion, roleLine, startingFields, startLabel, thereLine, unchosen } from "@web-console-next/lib/knowledge";
 
 const role = (more: Partial<PublicKnowledgeRole> = {}): PublicKnowledgeRole => ({ state: "none", databaseId: null, title: "", columns: {}, shared: false, waiting: false, ...more });
 const data = (more: Partial<KnowledgeResponse> = {}): KnowledgeResponse => ({ pageId: null, canSetUp: true, roles: { people: role(), companies: role(), tasks: role() }, ...more });
@@ -74,5 +74,22 @@ describe("the brief before a meeting (KE-6)", () => {
     expect(hasOthers(event, "B@x.example")).toBe(true);
     expect(hasOthers({ ...event, ownAddress: "a@x.example" }, "b@x.example")).toBe(false);
     expect(hasOthers({ attendees: [{ name: "Room", email: null }] }, null)).toBe(false);
+  });
+});
+
+describe("sharing and merging (KE-7)", () => {
+  const field = (key: string, over = {}) => ({ key, name: key, mine: "a", theirs: null, differs: false, ...over });
+  const fields = [field("title", { theirs: "b", differs: true }), field("email", { fixed: true }), field("role"), field("lastMet")];
+  it("the day they were last met is not ticked by itself, and what always goes is not a choice", () => {
+    expect(startingFields(fields)).toEqual(["title", "role"]);
+  });
+  it("only a ticked value that differs needs a choice", () => {
+    expect(unchosen(fields, new Set(["title", "role"]), {}).map((f) => f.key)).toEqual(["title"]);
+    expect(unchosen(fields, new Set(["role"]), {})).toEqual([]);
+    expect(unchosen(fields, new Set(["title"]), { title: "theirs" })).toEqual([]);
+  });
+  it("says why a merge was refused only when the server did", () => {
+    expect(mergeProblem({ code: "cannot_merge", message: "Ada has pages inside it." })).toBe("Ada has pages inside it.");
+    expect(mergeProblem({ code: "internal_error", message: "boom" })).toBe("Couldn't merge them. Try again.");
   });
 });

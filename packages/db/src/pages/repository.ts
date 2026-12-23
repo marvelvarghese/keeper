@@ -537,13 +537,16 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         if (input.position !== undefined) sets.push(`position = ${bind(input.position)}`);
 
         let guard = "";
+        for (const field of ["title", "icon", "cover"] as const) {
+          if (input.was?.[field] !== undefined) guard += ` AND ${field} IS ${bind(input.was[field])}`;
+        }
         if (input.parentId !== undefined) {
           const parent = bind(input.parentId);
           sets.push(`parent_id = ${parent}`);
           if (input.parentId !== null) {
             // Checked in the statement that moves, so two crossing moves
             // cannot both pass a separate read and tie the tree into a loop.
-            guard = ` AND EXISTS (
+            guard += ` AND EXISTS (
                 SELECT 1 FROM kp_pages np WHERE np.org_id = $1 AND np.id = ${parent} AND np.trashed_at IS NULL
               ) AND NOT EXISTS (
                 WITH RECURSIVE anc(id, parent_id) AS (
@@ -752,7 +755,10 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           },
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_search_docs WHERE page_id IN (SELECT id FROM sub)`, params },
           {
-            text: `${TRASHED_SUBTREE} DELETE FROM kp_links WHERE source_page_id IN (SELECT id FROM sub) OR target_page_id IN (SELECT id FROM sub)`,
+            text: `${TRASHED_SUBTREE} DELETE FROM kp_links WHERE source_page_id IN (SELECT id FROM sub)
+                   OR (target_page_id IN (SELECT id FROM sub) AND target_page_id NOT IN (SELECT from_row FROM kp_row_merges WHERE org_id = $1))
+                   OR target_page_id IN (SELECT m.from_row FROM kp_row_merges m WHERE m.org_id = $1 AND m.into_row IN (SELECT id FROM sub) AND NOT EXISTS (SELECT 1 FROM kp_pages t WHERE t.id = m.from_row)
+                     AND NOT EXISTS (SELECT 1 FROM kp_row_merges n WHERE n.from_row = m.into_row))`,
             params,
           },
         );
@@ -767,6 +773,18 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         statements.push(
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_fills WHERE org_id = $1 AND property_id <> 'row' AND row_id IN (SELECT id FROM sub)`, params },
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_page_links WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR page_id IN (SELECT id FROM sub))`, params },
+          // KE-7: what led to a row that was itself merged leads to where that one went.
+          ...([["kp_row_aliases", "row_id"], ["kp_row_shares", "shared_row_id"], ["kp_row_shares", "row_id"], ["kp_row_merges", "into_row"]] as const).map(([table, column]) => ({
+            text: `${TRASHED_SUBTREE} UPDATE OR IGNORE ${table} SET ${column} = (SELECT n.into_row FROM kp_row_merges n WHERE n.from_row = ${table}.${column})
+                   WHERE org_id = $1 AND ${column} IN (SELECT id FROM sub) AND EXISTS (SELECT 1 FROM kp_row_merges n WHERE n.org_id = $1 AND n.from_row = ${table}.${column})`,
+            params,
+          })),
+          // KE-7: a share ends with either row; a merge with the row that stayed.
+          { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_shares WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR shared_row_id IN (SELECT id FROM sub))`, params },
+          // One removed for good is not made again under an address it had from a merge either.
+          { text: `${TRASHED_SUBTREE} INSERT INTO kp_row_fills (org_id, row_id, property_id, value_hash, filled_at) SELECT org_id, key_id, 'row', '', $3 FROM kp_row_aliases WHERE org_id = $1 AND row_id IN (SELECT id FROM sub) ON CONFLICT DO NOTHING`, params: [...params, deletedAt] },
+          { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_aliases WHERE org_id = $1 AND row_id IN (SELECT id FROM sub)`, params },
+          { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_merges WHERE org_id = $1 AND into_row IN (SELECT id FROM sub)`, params },
         );
         const filesIndex = statements.length;
         statements.push({
@@ -775,6 +793,8 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
                  RETURNING *`,
           params: [orgId, pageId, deletedAt],
         });
+        const keptIndex = statements.length;
+        statements.push({ text: `${TRASHED_SUBTREE} SELECT DISTINCT f.r2_key FROM kp_files own JOIN kp_files f ON f.r2_key = own.r2_key AND f.org_id = $1 AND f.deleted_at IS NULL WHERE own.org_id = $1 AND own.page_id IN (SELECT id FROM sub)`, params });
         statements.push({
           text: `${TRASHED_SUBTREE} DELETE FROM kp_pages WHERE org_id = $1 AND id IN (SELECT id FROM sub) RETURNING id`,
           params,
@@ -782,7 +802,10 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         const results = await executeBatch(executor, statements);
         const purgedCount = results[results.length - 1]?.rowCount ?? 0;
         if (purgedCount === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
-        const deletedFiles = (results[filesIndex]?.rows ?? []).map(mapFile);
+        const gone = (results[filesIndex]?.rows ?? []).map(mapFile);
+        // KE-7: a merged row's notes show the same file as a file of their own: what it holds stays while either is there.
+        const kept = (results[keptIndex]?.rows ?? []).map((r) => String(r.r2_key));
+        const deletedFiles = gone.filter((f) => !kept.includes(f.r2Key));
         return { ok: true, value: { purgedCount, deletedFiles } };
       } catch {
         return internal("Failed to purge page");
