@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KH1 — ask everything | KH-1, KH-2 and KH-3 shipped | #188, #210, #217 |
-| KH2 — act when asked | KH-4 and KH-5 in review | #231, #232 |
+| KH2 — act when asked | KH-4 shipped; KH-5 in review | #231, #232 |
 | KH3 — in the meeting, and good enough to trust | | |
 
 ## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
@@ -128,7 +128,7 @@ a page source opened the page and a transcript source its line; a question witho
 script said that chat isn't set up; the chat was there after a reload; with AI
 questions off there was no input; on a phone nothing was wider than the screen. The
 meeting bar's buttons stuck out of it with the transcript and the chat both open at
-1440px or less: fixed in KH-4, by page margins that shrink with the page.
+1440px or less: fixed in KH-5, by page margins that shrink with the page.
 
 **Seen in a browser against a stand-in for the API** (2026-12-23): empty, looking, streaming, done with sources, nothing found, stopped,
 failed with *Ask again*, over the limit, not set up, offline, a dropped socket
@@ -141,7 +141,7 @@ already open, 390px, 1100px and 1440px, light and dark.
 - **`POST …/meetings/ask` stays** for the SDK; the app no longer calls it.
 - **Guests have no chat**: they see pages only.
 
-## KH-4 — changing
+## KH-4 — changing (PR #231)
 
 Five tools propose: `propose_append`, `propose_replace`, `propose_page`,
 `propose_rows`, `propose_row_changes`. None writes. A proposal is kept in the
