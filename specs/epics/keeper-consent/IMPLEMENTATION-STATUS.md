@@ -125,12 +125,18 @@ the code departed from `design.md`.
   then an ordinary number goes: ten digits said in pairs from "05" on look like
   a phone number.
 - **KW-5: a number is found across lines**, with "okay" or "um" between its
-  parts, and by what was said in the 45 seconds before. Live, each line is
-  stored and shown at once, with "…" where it ends in a number, and is put
-  right when something follows, or nothing does for 8 seconds. A piece of
-  a number is hidden from five digits on where the audio is cut (`[number]`);
-  up to four can stay. Between two uploaded chunks only those pieces are looked
-  for: "my mobile is" in one does not tell what the next begins with.
+  parts, and by what was said in the 45 seconds before; it may itself take two
+  minutes to say. Live, each line is stored and shown at once, with "…" where it
+  ends in a number of three digits or more, and is put right when something
+  follows, or nothing does for 8 seconds. A piece of a number is hidden from five
+  digits on where the audio is cut (`[number]`), or from three when what was said
+  before tells what it is; up to four can stay, and an unbroken group of six.
+  After 8 quiet seconds such a piece is shown, and hidden again if the rest
+  comes. Between two uploaded chunks only pieces are looked for: "my mobile is"
+  in one does not tell what the next begins with.
+- **KW-5: "…" stays for good** where the recording is stopped by a participant or
+  refused, or the live session restarts, just after a number: it was not known
+  yet whether it was one to hide.
 - **KW-5: names from Google Meet (KV-9) and from an import pass through too**: a
   caller's name can be their number. Two such callers then share one label.
 - **KW-5: while the setting cannot be read, nothing is stored**; the audio is

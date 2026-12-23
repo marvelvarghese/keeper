@@ -945,6 +945,40 @@ describe("live providers", () => {
       expect(sentTo(socket)).not.toMatch(/4242/);
     });
 
+    it("long into a talk it is the same", async () => {
+      const lines = Array.from({ length: 9 }, () => "So we go on about the plan");
+      for (const [says, stored] of [
+        [["call me on 415 555", "0123 thanks"], ["call me on [phone number]", "thanks"]],
+        [["it's 4242 4242 4242", "4242 thanks"], ["it's [card number]", "thanks"]],
+        [["my card is", "4242", "4242", "4242", "4242 thanks"], ["my card is", "[card number]", "", "", "thanks"]],
+        // Read out over a minute.
+        [["it's 4242", "Yes.", "Okay.", "4242", "Yes.", "Okay.", "4242", "Yes.", "Okay.", "4242 thanks"], ["it's [card number]", "Yes.", "Okay.", "", "Yes.", "Okay.", "", "Yes.", "Okay.", "thanks"]],
+      ] as const) {
+        const { meeting, socket } = await begin();
+        await talk(meeting, socket, [...lines, ...says]);
+        expect(texts(meeting).slice(9)).toEqual(stored);
+        expect(sentTo(socket)).not.toMatch(/4242|415|0123/);
+      }
+    });
+
+    it("digits without an end are in neither", async () => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, [...Array.from({ length: 45 }, () => "4242 4242"), "thanks"]);
+      expect(texts(meeting).join()).not.toMatch(/\d/);
+      expect(sentTo(socket)).not.toMatch(/4242/);
+    });
+
+    it("turned on in the middle of one, what is left of it is hidden", async () => {
+      liveUsesGated();
+      const meeting = await createMeeting();
+      const { socket } = await openLive(meeting);
+      await talk(meeting, socket!, ["it's 4242 4242"]);
+      await hide();
+      rt.time += 31_000;
+      await talk(meeting, socket!, ["4242 4242 thanks"]);
+      expect(texts(meeting)).toEqual(["it's 4242 4242", "[number] thanks"]);
+    });
+
     it("what was said in the window before tells what a number is", async () => {
       const { meeting, socket } = await begin();
       await talk(meeting, socket, ["My mobile number is", "555 0123 thanks", "write to jo dot smith at", "acme dot com please"]);
@@ -964,9 +998,12 @@ describe("live providers", () => {
     it("a pause leaves nothing waiting: an object that is put to sleep and woken loses no text and no time", async () => {
       const { meeting, socket } = await begin();
       await talk(meeting, socket, ["Hello there", "we sold 2026", "and 415"]);
-      rt.time += 2_000;
-      rt.fire();
-      await settle();
+      for (let n = 0; n < 2; n += 1) {
+        expect(texts(meeting).at(-1)).toBe("and …");
+        rt.time += 6_000;
+        rt.fire();
+        await settle();
+      }
       expect(texts(meeting)).toEqual(["Hello there", "we sold 2026", "and 415"]);
       const woken = new MeetingSession(stateOf(meeting) as unknown as DurableObjectState, world.env);
       sessions.objects.set(uuidOf(meeting.id), woken);
@@ -1021,8 +1058,11 @@ describe("live providers", () => {
       options!.onSegment({ startMs: 2_000, endMs: 3_000, text: "4242 4242 yes thanks", final: false });
       options!.onSegment({ startMs: 2_000, endMs: 4_000, text: "4242 4242 yes thanks", final: true });
       await settle();
-      expect(writer.messages().filter((m) => m.type === "interim").map((m) => (m as { text: string }).text)).toEqual(["it's", "yes thanks"]);
-      expect(liveRows(meeting).map((r) => r.text)).toEqual(["it's [card number]", "yes thanks"]);
+      options!.onSegment({ startMs: 4_000, endMs: 5_000, text: "my mobile number is", final: true });
+      options!.onSegment({ startMs: 5_000, endMs: 6_000, text: "555 0123 thanks", final: false });
+      await settle();
+      expect(writer.messages().filter((m) => m.type === "interim").map((m) => (m as { text: string }).text)).toEqual(["it's …", "yes thanks", "[phone number] thanks"]);
+      expect(liveRows(meeting).map((r) => r.text)).toEqual(["it's [card number]", "yes thanks", "my mobile number is"]);
     });
 
     it("while it cannot be read whether to, nothing is stored or shown: the chunks are transcribed instead", async () => {

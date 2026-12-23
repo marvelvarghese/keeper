@@ -396,7 +396,7 @@ who made or records the meeting) says when. It runs in `transcribeChunk`, the
 device transcript's route, the import, the final pass (before it measures), and
 the `MeetingSession`. There each final is stored at once, without a number that
 may still go on (`hideLive`), and rewritten (`rewriteLiveSegment`, and the same
-segment sent again) once what follows tells what it was; the last 45 seconds
+segment sent again) once what follows tells what it was; the last 45 seconds, or the whole of a number that is being read out,
 are kept in memory for that (`recent`), and interims are cleaned too. What it removes is kept nowhere. A new way into
 `kg_transcript_segments` must call it too, and store nothing while the setting
 cannot be read.

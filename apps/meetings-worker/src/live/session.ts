@@ -34,7 +34,7 @@ import { speakerOf, type AudioActivity, type AudioSource } from "@saas/contracts
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createLiveTranscriptRepository, createMeetingsRepository, createSpeechRepository, type LiveSegmentRow } from "@saas/db/meetings";
-import { endsOpen, hideInterim, hideLive, hideNumbers } from "../hide-numbers.js";
+import { hideLive, hideNumbers, opensIn, type LiveTexts } from "../hide-numbers.js";
 import { runFinalPass } from "../final-pass.js";
 import { writeAutoNotes, type AutoNotesMember, type AutoNotesRequest } from "../auto-notes.js";
 import type { Env } from "../env.js";
@@ -69,6 +69,8 @@ export const SPEAKER_CUT_MIN_MS = 1_500;
 const SPEECH_SETTINGS_MS = 30_000;
 /** KW-5: how much of the recording is read again with what follows it, for numbers said in pieces. */
 const RECENT_MS = 45_000;
+/** …and how long one number may take to say, with the okays between. */
+const NUMBER_MAX_MS = 120_000;
 /** …and after how long without words a number is taken to be over. */
 const NUMBER_OVER_MS = 8_000;
 /** KV-2: how far back intervals are kept: longer than any audio waits for its text. */
@@ -538,7 +540,13 @@ export class MeetingSession {
       void this.endAudio().then(async () => {
         // KW-5: once it is written down, since the object may sleep after this.
         await this.draining;
-        await this.inTurn(() => this.numberIsOver());
+        await this.storing;
+        if (this.cancelPartialFlush || this.recent.length === 0) return;
+        // Someone who looks for the rest of their number is quiet for a while.
+        this.cancelPartialFlush = this.rt.setTimer(() => {
+          this.cancelPartialFlush = null;
+          void this.inTurn(() => this.numberIsOver());
+        }, NUMBER_OVER_MS - PARTIAL_FLUSH_MS);
       });
     }, PARTIAL_FLUSH_MS);
 
@@ -723,7 +731,7 @@ export class MeetingSession {
       return this.inTurn(async () => {
         const { hide } = await this.hiding();
         if (hide === null || this.refused || this.halted) return;
-        this.broadcast({ type: "interim", startMs, endMs, text: hide ? hideInterim(segment.text, this.numberGoesOn()) : segment.text });
+        this.broadcast({ type: "interim", startMs, endMs, text: hide ? this.withRecent(segment.text).shown.at(-1)! : segment.text });
       });
     }
     // The silence before this turn is covered too: a marker over it.
@@ -771,6 +779,8 @@ export class MeetingSession {
       if (!hide) {
         await this.numberIsOver();
         this.recent = [];
+        // Turned on in the middle of one: what is left of it is a piece.
+        this.broken = true;
         await this.storeRow({ startMs, endMs, speaker, text });
         return;
       }
@@ -781,11 +791,11 @@ export class MeetingSession {
         return;
       }
       await this.letGoOfOld(endMs);
+      const { shown, kept } = this.withRecent(text);
       if (this.recent.length === 0) {
         this.cut = this.broken;
         this.broken = false;
       }
-      const { shown, kept } = hideLive([...this.recent.map((row) => row.raw), text], { cutAtStart: this.cut });
       const stored = await this.storeRow({ startMs, endMs, speaker, text: shown.at(-1)! });
       await this.rewriteRecent(shown);
       this.recent.forEach((row, n) => (row.raw = kept[n]!));
@@ -793,22 +803,22 @@ export class MeetingSession {
     });
   }
 
-  private numberGoesOn(): boolean {
-    return endsOpen(this.recent.map((row) => row.raw).join("\n"));
+  private withRecent(text: string): LiveTexts {
+    return hideLive([...this.recent.map((row) => row.raw), text], { cutAtStart: this.recent.length > 0 ? this.cut : this.broken });
   }
 
-  /** What was said too long ago to be a part of what comes. */
+  /** What was said too long ago to be a part of what comes; not the number the talk is in the middle of, nor the line before it, which may say what it is. */
   private async letGoOfOld(endMs: number): Promise<void> {
-    if (this.recent.every((row) => endMs - row.startMs <= RECENT_MS)) return;
-    if (this.numberGoesOn()) {
-      // All of it, or its first half would be forgotten and the rest shown.
+    const open = opensIn(this.recent.map((row) => row.raw));
+    if (open !== null && endMs - this.recent[open]!.startMs > NUMBER_MAX_MS) {
       await this.numberIsOver();
       this.recent = [];
       this.broken = true;
       return;
     }
-    this.recent = this.recent.filter((row) => endMs - row.startMs <= RECENT_MS);
-    this.cut = false;
+    const { length } = this.recent;
+    this.recent = this.recent.filter((row, n) => endMs - row.startMs <= RECENT_MS || (open !== null && n >= open - 1));
+    if (this.recent.length < length) this.cut = false;
   }
 
   private inTurn(store: () => Promise<void>): Promise<void> {

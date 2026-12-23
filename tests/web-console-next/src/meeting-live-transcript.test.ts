@@ -21,6 +21,15 @@ describe("mergeTranscript", () => {
     expect(mergeTranscript(stored, live).map((s) => s.text)).toEqual(["Stored batch", "It is [card number]", "Next", "In 2026"]);
   });
 
+  it("KW-5: a number one of the two hides stays hidden, and the stored speaker stands", () => {
+    const at = (text: string, speaker: string) => [{ ...seg(500, 0, text, "live"), speaker }];
+    const both = (stored: string, live: string) => mergeTranscript(at(stored, "s1"), at(live, "them")).map((s) => [s.text, s.speaker]);
+    expect(both("my card is [card number]", "my card is 4242")).toEqual([["my card is [card number]", "s1"]]);
+    expect(both("my card is 4242", "my card is [card number]")).toEqual([["my card is [card number]", "s1"]]);
+    expect(both("four two four two, thanks", ", thanks")).toEqual([[", thanks", "s1"]]);
+    expect(both("Hello", "Hello")).toEqual([["Hello", "s1"]]);
+  });
+
   it("leaves out empty text (coverage markers)", () => {
     const live = [seg(500, 0, "", "live"), seg(501, 4_000, "  ", "live"), seg(502, 8_000, "Words", "live")];
     expect(mergeTranscript([], live).map((s) => s.seq)).toEqual([502]);
