@@ -22,17 +22,14 @@ export interface Leaving {
   ownerless: string[];
 }
 
-/**
- * `since` marks the removal: it stays the same until they are let in again.
- * `last_owner`: they stay a member, as the only owner, or as any owner with `keepOwner`.
- */
+/** `since` marks the removal: it stays the same until they are let in again. */
 export type LeaveOutcome = { kind: "left"; was: Leaving; since: string } | { kind: "last_owner" } | { kind: "not_a_member"; since: string };
 
 export interface LeaveInput {
   orgId: Uuid;
   subjectId: string;
   at: Date;
-  /** An owner stays, even when there is another. */
+  /** An owner stays, even when there is another: `last_owner` is then any owner. */
   keepOwner?: boolean;
   /** Leave their rows in the groups SCIM manages: the directory still has them there. A row counts only for a member. */
   keepManagedGroups?: boolean;
