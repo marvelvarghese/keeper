@@ -104,6 +104,7 @@ describe("the service worker's classifier", () => {
     expect(nav("/auth/callback?code=abc")).toEqual({ kind: "network" });
     expect(nav("/invite/0123")).toEqual({ kind: "network" });
     expect(nav("/connect")).toEqual({ kind: "network" });
+    expect(nav("/clipper/connect")).toEqual({ kind: "network" });
     expect(nav("/signup")).toEqual({ kind: "network" });
     expect(nav("/w/acme/p/pg_1/extra")).toEqual({ kind: "network" });
   });
