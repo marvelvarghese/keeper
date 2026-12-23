@@ -1,7 +1,7 @@
 // KW-5: card, bank and ID numbers, phone numbers and addresses, out of a transcript.
 // Every number here is a published test number or made up.
 
-import { endsInNumber, hideInterim, hideNumbers } from "@meetings-worker/hide-numbers";
+import { endsOpen, hideInterim, hideLive, hideNumbers } from "@meetings-worker/hide-numbers";
 
 const hide = (text: string) => hideNumbers([text])[0];
 
@@ -39,6 +39,16 @@ describe("what is hidden", () => {
     ["my mobile is 555 0123", "my mobile is [phone number]"],
     ["write to Jo.Smith+x@mail.acme.co.uk, please", "write to [email address], please"],
     ["it's jo dot smith at acme dot com", "it's [email address]"],
+    // What an independent review found missed.
+    ["it's jo.smith at acme.com", "it's [email address]"],
+    ["my social is 123456789", "my social is [ID number]"],
+    ["sort code 20-00-00 account 55779911", "sort code [bank account] account [bank account]"],
+    ["my account is 55779911", "my account is [bank account]"],
+    ["it's 415 5550123", "it's [phone number]"],
+    ["De89 3704 0044 0532 0130 00", "[bank account]"],
+    ["gb29 nwbk 6016 1331 9268 19", "[bank account]"],
+    ["card number 4242 and 4242 and 4242 and 4242", "card number [card number] and and and"],
+    ["4242 4242. Okay. 4242 4242. Got it.", "[card number]. Okay. . Got it."],
   ])("%s", (said, kept) => {
     expect(hide(said)).toBe(kept);
   });
@@ -56,6 +66,17 @@ describe("what is hidden", () => {
     "No one oh well six people",
     "version 3.14159 of it",
     "Paragraph DE 12 of the law",
+    // Wrongly hidden before, as the review found.
+    "Our card revenue grew from 2023 2024 2025",
+    "We have mobile users 1200000",
+    "text me the 1000000 row csv",
+    "call me on 12 5 2026",
+    "phone interviews scheduled 2026-12-23",
+    "The passport project: 2023, 2024",
+    "routing took 250000 requests",
+    "the pin code changed 300 times",
+    "a share of 0.123456789",
+    "Look at acme.com, or meet at example.org",
   ])("left alone: %s", (text) => {
     expect(hide(text)).toBe(text);
   });
@@ -76,9 +97,36 @@ describe("over several texts", () => {
     expect(hideNumbers(["It was 2026"], { cutAtEnd: true })).toEqual(["It was 2026"]);
   });
 
+  it("one plain amount at the edge is no piece", () => {
+    for (const text of ["we sold 25000", "in 2025, 2026", "on 2026-12-23"]) expect(hideNumbers([text], { cutAtEnd: true })).toEqual([text]);
+    expect(hideNumbers(["it's 1234 5678 uh"], { cutAtEnd: true })).toEqual(["it's [number] uh"]);
+    expect(hideNumbers(["it's 1234 5678", "Okay."], { cutAtEnd: true })).toEqual(["it's [number]", "Okay."]);
+  });
+
   it("knows what the next text may go on with", () => {
-    for (const text of ["my card is 4242", "four two.", "it's D E", "GB29 NWBK"]) expect([text, endsInNumber(text)]).toEqual([text, true]);
-    for (const text of ["", "4242 and so on", "We agreed.", "I"]) expect([text, endsInNumber(text)]).toEqual([text, false]);
+    for (const text of ["my card is 4242", "four two.", "4242 4242 uh", "4242\nOkay.", "it's D E", "GB29 NWBK", "jo dot smith at"]) expect([text, endsOpen(text)]).toEqual([text, true]);
+    for (const text of ["", "4242 and so on", "We agreed.", "I"]) expect([text, endsOpen(text)]).toEqual([text, false]);
+  });
+});
+
+describe("the last texts of a talk that goes on", () => {
+  it("a number that may go on is not said until what follows shows it is none", () => {
+    expect(hideLive(["We sold 2026"])).toEqual({ shown: ["We sold …"], kept: ["We sold 2026"] });
+    expect(hideLive(["We sold 2026", "of them"])).toEqual({ shown: ["We sold 2026", "of them"], kept: ["We sold 2026", "of them"] });
+    const first = hideLive(["It is 4242 4242", "Okay."]);
+    expect(first.shown).toEqual(["It is …", "Okay."]);
+    expect(hideLive([...first.kept, "4242 4242", "thanks"]).shown).toEqual(["It is [card number]", "Okay.", "", "thanks"]);
+  });
+
+  it("one that is complete is labelled at once, and gone for good once something else is said", () => {
+    const { shown, kept } = hideLive(["it's 415 555 0123"]);
+    expect([shown, kept]).toEqual([["it's [phone number]"], ["it's 415 555 0123"]]);
+    expect(hideLive([...kept, "call me"]).kept).toEqual(["it's [phone number]", "call me"]);
+  });
+
+  it("what was said before tells what a number is", () => {
+    expect(hideLive(["My mobile number is", "555 0123 thanks"]).shown).toEqual(["My mobile number is", "[phone number] thanks"]);
+    expect(hideLive(["jo dot smith at", "acme dot com please"]).shown).toEqual(["[email address]", "please"]);
   });
 });
 
@@ -88,6 +136,7 @@ describe("text still being written down", () => {
     expect(hideInterim("my card is 4242 4242 4242 4242 and", false)).toBe("my card is [card number] and");
     expect(hideInterim("4242 4242 expires", true)).toBe("expires");
     expect(hideInterim("4242 42", true)).toBe("");
+    expect(hideInterim("4242 4242 uh", false)).toBe("");
     expect(hideInterim("we agreed", true)).toBe("we agreed");
   });
 });

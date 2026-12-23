@@ -12,10 +12,14 @@
 
 export type HiddenLabel = "[card number]" | "[security code]" | "[bank account]" | "[ID number]" | "[phone number]" | "[email address]" | "[number]";
 
+/** Shown for a number that is not finished: the rest is still to be heard. */
+export const UNFINISHED = "…";
+
 interface Span {
   start: number;
   end: number;
-  label: HiddenLabel;
+  /** Empty: the rest of a number whose label stands before it. */
+  label: HiddenLabel | typeof UNFINISHED | "";
 }
 
 /** Digits as they stand in the text: a group, or a word or two that says some. */
@@ -36,8 +40,8 @@ const ZEROS = [0x30, 0x660, 0x6f0, 0x966, 0xff10];
 const DIGIT = "0-9\\u0660-\\u0669\\u06f0-\\u06f9\\u0966-\\u096f\\uff10-\\uff19";
 const TOKEN = new RegExp(
   [
-    // An amount, 1,250,000.50, is no part of a number read out.
-    String.raw`(?<![\d,.])(?<amount>\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?!,?\d)`,
+    // An amount, 1,250,000.50 or 0.25, is no part of a number read out.
+    String.raw`(?<![\d,.])(?<amount>\d{1,3}(?:,\d{3})+(?:\.\d+)?|0\.\d+)(?![,.]?\d)`,
     `(?<group>[${DIGIT}]+)`,
     String.raw`\b(?:(?<times>double|triple)[\s-]+(?<unit>${any(UNITS)}|\d)|(?<tens>${any(TENS)})(?:[\s-]+(?<rest>${any(UNITS)}))?|(?<hundreds>${any(UNITS)})[\s-]+hundred|(?<teen>${any(TEENS)})|(?<one>${any(UNITS)}))\b`,
   ].join("|"),
@@ -48,12 +52,16 @@ function plain(group: string): string {
   return [...group].map((char) => String(char.charCodeAt(0) - Math.max(...ZEROS.filter((zero) => zero <= char.charCodeAt(0))))).join("");
 }
 
-/** What may stand between two parts of one number. */
-const BETWEEN = /^[\s.,()\-\u2010-\u2015·]*(?:(?:uh|um|erm|er|dash|hyphen|space|then)\b[\s.,-]*){0,2}$/i;
-const BETWEEN_MAX = 24;
+/** What may stand between two parts of one number, said by who reads it out. */
+const FILLER = "uh|um|erm|er|dash|hyphen|space|then";
+const BETWEEN = new RegExp(String.raw`^[\s.,()\-\u2010-\u2015·]*(?:(?:${FILLER})\b[\s.,-]*){0,2}$`, "i");
+/** …or by who writes it down: "Okay.", "mm-hmm". Joined so, only a card and a phone number are looked for. */
+const HEARD = "and|ok|okay|yes|yeah|yep|yup|right|sure|mm|hmm|mhm|hm|got it|go on|uh huh|alright|all right";
+const BETWEEN_LOOSE = new RegExp(String.raw`^[\s.,!?()\-\u2010-\u2015·]*(?:(?:${FILLER}|${HEARD})\b[\s.,!?-]*){0,4}$`, "i");
+const BETWEEN_MAX = 40;
 
 /** Every number read out, as its parts, in order. */
-function readRuns(text: string): Digits[][] {
+function readRuns(text: string, between = BETWEEN): Digits[][] {
   const runs: Digits[][] = [];
   let run: Digits[] = [];
   for (const match of text.matchAll(TOKEN)) {
@@ -68,7 +76,7 @@ function readRuns(text: string): Digits[][] {
     else if (g.hundreds) digits = `${unit(g.hundreds)}00`;
     else digits = g.teen ? TEENS[g.teen.toLowerCase()]! : unit(g.one!);
     const last = run.at(-1);
-    const joins = last && start - last.end <= BETWEEN_MAX && BETWEEN.test(text.slice(last.end, start));
+    const joins = last && start - last.end <= BETWEEN_MAX && between.test(text.slice(last.end, start));
     if (run.length > 0 && (digits === null || !joins)) {
       runs.push(run);
       run = [];
@@ -120,8 +128,8 @@ function ibanChecks(iban: string): boolean {
   return rest === 1;
 }
 
-/** Letters are said one by one, or written in capitals: an IBAN's are never small. */
-const IBAN_START = /(?<![A-Za-z0-9])[A-Z][\s.-]{0,2}[A-Z](?![a-z])/g;
+/** Letters said one by one, or in capitals; small ones only right before its digits. Its length and its checksum decide. */
+const IBAN_START = /(?<![A-Za-z0-9])(?:[A-Z][\s.-]{0,2}[A-Z](?![a-z])|[A-Za-z]{2}(?=\s?\d\d))/g;
 const IBAN_MAX_TEXT = 260;
 
 function findIbans(text: string, runs: readonly Digits[][]): Span[] {
@@ -129,7 +137,7 @@ function findIbans(text: string, runs: readonly Digits[][]): Span[] {
   const spans: Span[] = [];
   for (const match of text.matchAll(IBAN_START)) {
     const start = match.index;
-    const wanted = IBAN_LENGTHS[match[0].replace(/[^A-Z]/g, "")];
+    const wanted = IBAN_LENGTHS[match[0].replace(/[^A-Za-z]/g, "").toUpperCase()];
     if (!wanted) continue;
     let iban = "";
     let pos = start;
@@ -139,8 +147,8 @@ function findIbans(text: string, runs: readonly Digits[][]): Span[] {
       if (part) {
         iban += part.digits;
         end = pos = part.end;
-      } else if (/[A-Z]/.test(text[pos]!)) {
-        iban += text[pos]!;
+      } else if (/[A-Za-z]/.test(text[pos]!)) {
+        iban += text[pos]!.toUpperCase();
         end = pos += 1;
       } else if (/[\s.,\-]/.test(text[pos]!)) pos += 1;
       else break;
@@ -154,16 +162,30 @@ const EMAIL = /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,6
 /** "jo dot smith at acme dot com". */
 const SPOKEN_EMAIL = /\b[\w+-]{1,64}(?:(?:\s+dot\s+|\.)[\w+-]{1,64}){0,3}\s+at\s+[\w-]{1,63}(?:(?:\s+dot\s+|\.)[a-z]{2,24}){1,3}\b/gi;
 const SAID_DOT = /\sdot\s/i;
+/** "jo.smith at acme.com": what stands before "at" is a name, not one of these. */
+const NOT_A_NAME = /^(?:am|are|arrive[sd]?|available|be|been|buy|check|data|docs?|find|found|here|him|her|host(?:ed|s)?|is|it|live[sd]?|look(?:ed|ing|s)?|me|meet(?:ing|s)?|out|page|people|register|shop|sign(?:ed)?|site|start(?:s|ed)?|that|them|there|this|up|us|visit|was|were|work(?:ed|ing|s)?|you)$/i;
 
-/** What is said just before a number, that tells what it is. */
-const BEFORE = 48;
-const SAYS_CARD = /\b(?:card|visa|mastercard|amex|american express)\b/i;
-const SAYS_CODE = /\b(?:cvv|cvc|cvv2|c v v|c v c|security code|verification code|pin(?: code| number)?)\b[^.?!\n]{0,24}$/i;
-const SAYS_ID = /\b(?:social security|ssn|s s n|passport|driver'?s licen[cs]e|tax id|national insurance|identity number|id number)\b/i;
-const SAYS_ACCOUNT = /\b(?:account (?:number|no)|bank account|routing|sort code|iban)\b/i;
-const SAYS_PHONE = /\b(?:phone|telephone|mobile|cell|whatsapp|fax|call me|text me|reach me|ring me|my number)\b/i;
+/** What is said just before a number, that tells what it is; and only such words between the two. */
+const BEFORE = 64;
+const LEADS = String.raw`(?:[\s:,.'"#(-]|\b(?:number|numbers|no|num|code|is|it|its|s|are|was|at|on|my|our|again|still|would|be|that|for|uh|um|so|then|okay|ok|yes|yeah|right|sure|mhm|hmm)\b)*$`;
+const says = (words: string) => new RegExp(String.raw`\b(?:${words})\b${LEADS}`, "i");
+const SAYS_CARD = says("card|visa|mastercard|amex|american express");
+const SAYS_CODE = says("cvv|cvc|cvv2|c v v|c v c|security code|verification code|pin");
+const SAYS_ID = says("social security|my social|social|ssn|s s n|passport|driver'?s licen[cs]e|tax id|national insurance|identity number|id number");
+const SAYS_ACCOUNT = says("account|bank account|routing|sort code|iban");
+const SAYS_PHONE = says("phone|telephone|mobile|cell|whatsapp|fax|call me|text me|reach me|ring me|my number");
 const MONEY_BEFORE = /[$€£¥₹]\s*$/;
 const MONEY_AFTER = /^\s*(?:[$€£¥₹%]|(?:dollars|euros|pounds|percent|rupees|thousand|million|billion)\b)/i;
+
+const isYear = (digits: string): boolean => /^(?:19|20)\d\d$/.test(digits);
+/** A date, 2026-12-23 or 12 5 2026, or years one after another. */
+function isDate(parts: readonly Digits[]): boolean {
+  if (parts.every((part) => isYear(part.digits))) return true;
+  if (parts.length !== 3) return false;
+  const small = (part: Digits) => part.digits.length <= 2 && Number(part.digits) >= 1 && Number(part.digits) <= 31;
+  const [a, b, c] = parts as [Digits, Digits, Digits];
+  return (isYear(a.digits) && small(b) && small(c)) || (small(a) && small(b) && isYear(c.digits));
+}
 
 /** The first `count` digits from part `from`, when they end where a part ends. */
 function take(run: readonly Digits[], from: number, count: number): number | null {
@@ -175,6 +197,21 @@ function take(run: readonly Digits[], from: number, count: number): number | nul
   return null;
 }
 
+/** A card's date and its code, said right after it. */
+const AFTER_CARD_MAX = 8;
+
+/** Where the card that begins with this part ends, if one does; the longest. */
+function cardAt(run: readonly Digits[], from: number): number | null {
+  if (!/^[2-689]/.test(run[from]!.digits)) return null;
+  let digits = "";
+  let found: number | null = null;
+  for (let to = from; to < run.length && digits.length < 19; to += 1) {
+    digits += run[to]!.digits;
+    if (digits.length >= 13 && isCard(digits)) found = to + 1;
+  }
+  return found;
+}
+
 /** A North American number, said in its three parts, in ones and twos, or at once. */
 function isNorthAmerican(parts: readonly Digits[]): boolean {
   if (!/^[2-9]\d\d[2-9]\d{6}$/.test(digitsOf(parts))) return false;
@@ -182,7 +219,8 @@ function isNorthAmerican(parts: readonly Digits[]): boolean {
   const ends = new Set<number>();
   let length = 0;
   for (const part of parts) ends.add((length += part.digits.length));
-  return ends.has(3) && ends.has(6);
+  // 415 555 0123, 415 5550123, 415555 0123.
+  return ends.has(3) || ends.has(6);
 }
 
 /** `floor`: where the number before it ends. What was said of that one says nothing of this. */
@@ -199,21 +237,31 @@ function findInRun(text: string, run: readonly Digits[], floor: number): Span[] 
   const before = text.slice(Math.max(floor, run[0]!.start - BEFORE), run[0]!.start);
   const after = text.slice(run.at(-1)!.end, run.at(-1)!.end + 12);
 
-  // What follows a card in the same breath is its date and its code: all goes.
-  if (all.length >= 13) {
-    for (let from = 0; from < run.length; from += 1) {
-      for (const count of [19, 18, 17, 16, 15, 14, 13]) {
-        const to = take(run, from, count);
-        if (to !== null && isCard(digitsOf(run.slice(from, to)))) {
-          span(from, run.length, "[card number]");
-          // What came before it is looked at by itself.
-          return from > 0 ? [...findInRun(text, run.slice(0, from), floor), ...spans] : spans;
-        }
-      }
-    }
+  // What follows a card in the same breath is its date and its code: they go too.
+  for (let from = 0; all.length >= 13 && from < run.length; from += 1) {
+    const to = cardAt(run, from);
+    if (to === null) continue;
+    let end = to;
+    for (let more = 0; end < run.length && (more += run[end]!.digits.length) <= AFTER_CARD_MAX; ) end += 1;
+    span(from, end, "[card number]");
+    // What is before it, and after, is looked at by itself.
+    from = end - 1;
   }
-  // Misheard by a digit, it fails its check: the word before it is enough.
-  if (all.length >= 12 && SAYS_CARD.test(before)) return span(0, run.length, "[card number]"), spans;
+  if (spans.length > 0) {
+    const rest: Span[] = [];
+    let at = 0;
+    for (const card of spans) {
+      const part: Digits[] = [];
+      for (; at < run.length && run[at]!.end <= card.end; at += 1) if (run[at]!.end <= card.start) part.push(run[at]!);
+      if (part.length > 0) rest.push(...findInRun(text, part, floor));
+      floor = card.end;
+    }
+    if (at < run.length) rest.push(...findInRun(text, run.slice(at), floor));
+    return inOrder([...rest, ...spans]);
+  }
+  if (isDate(run)) return spans;
+  // Misheard by a digit, or only a part of it, it fails its check: the word before it is enough.
+  if (all.length >= 8 && SAYS_CARD.test(before)) return span(0, run.length, "[card number]"), spans;
   if (all.length >= 3 && all.length <= 6 && SAYS_CODE.test(before)) return span(0, run.length, "[security code]"), spans;
   if (all.length >= 6 && SAYS_ID.test(before)) return span(0, run.length, "[ID number]"), spans;
   if (all.length >= 6 && SAYS_ACCOUNT.test(before)) return span(0, run.length, "[bank account]"), spans;
@@ -245,10 +293,16 @@ function findInRun(text: string, run: readonly Digits[], floor: number): Span[] 
 
 // ── The transcript ───────────────────────────────────────────
 
-/** Punctuation and space: nothing was said between here and the edge. */
-const NOTHING = /^[\s\p{P}]*$/u;
+/** Punctuation, space, fillers and okays: nothing was said between here and the edge. */
+const NOTHING_LOOSE = new RegExp(String.raw`^(?:[\s\p{P}]|\b(?:${FILLER}|${HEARD})\b)*$`, "iu");
 /** From this many digits, a piece of a number cut at the edge of the audio goes too. */
 const PIECE_MIN = 5;
+
+/** A piece of a number: said in parts, or long. One plain number, 25000, is an amount. */
+const isPiece = (parts: readonly Digits[]): boolean => {
+  const { length } = digitsOf(parts);
+  return length >= PIECE_MIN && (parts.length > 1 || length >= 8) && !isDate(parts);
+};
 
 /** The parts of a run that none of the spans from `next` on holds. */
 function apart(run: readonly Digits[], taken: readonly Span[], next: number): Digits[] {
@@ -259,27 +313,49 @@ function apart(run: readonly Digits[], taken: readonly Span[], next: number): Di
   });
 }
 
+const inOrder = (spans: Span[]): Span[] => spans.sort((a, b) => a.start - b.start || b.end - a.end);
+/** Of those that overlap, the first. */
+function noOverlap(spans: Span[]): Span[] {
+  const out: Span[] = [];
+  for (const span of inOrder(spans)) if (out.length === 0 || span.start >= out.at(-1)!.end) out.push(span);
+  return out;
+}
+
 export interface HideOptions {
   /** The text begins or ends in the middle of the talk: what it holds of a number may be a piece. */
   cutAtStart?: boolean;
   cutAtEnd?: boolean;
 }
 
-/**
- * The same texts, in the order they were said, without the numbers. One that
- * runs over several is found; its label stands in the first, and a text left
- * with nothing is empty.
- */
-export function hideNumbers(texts: readonly string[], options: HideOptions = {}): string[] {
-  const text = texts.join("\n");
+function find(text: string, options: HideOptions): Span[] {
   const runs = readRuns(text);
   // Addresses and IBANs hold digits of their own: they come first.
   const written: Span[] = findIbans(text, runs);
   for (const m of text.matchAll(EMAIL)) written.push({ start: m.index, end: m.index + m[0].length, label: "[email address]" });
-  for (const m of text.matchAll(SPOKEN_EMAIL)) if (SAID_DOT.test(m[0])) written.push({ start: m.index, end: m.index + m[0].length, label: "[email address]" });
-  written.sort((a, b) => a.start - b.start);
-  const taken: Span[] = [];
-  for (const span of written) if (taken.length === 0 || span.start >= taken.at(-1)!.end) taken.push(span);
+  for (const m of text.matchAll(SPOKEN_EMAIL)) {
+    const [name = ""] = m[0].split(/\s+at\s+/i);
+    if (SAID_DOT.test(m[0]) || !NOT_A_NAME.test(name)) written.push({ start: m.index, end: m.index + m[0].length, label: "[email address]" });
+  }
+  // A card or a phone number read out while someone says "okay" between its
+  // parts. The words between stay; the digits go, and the first has the label.
+  for (const run of readRuns(text, BETWEEN_LOOSE)) {
+    if (run.length < 2 || digitsOf(run).length < 10) continue;
+    const pieces = piecesOf(text, run);
+    if (pieces.length < 2) continue;
+    let at = 0;
+    for (const span of findInRun(text, run, 0)) {
+      while (at < pieces.length && pieces[at]!.at(-1)!.end <= span.start) at += 1;
+      if (span.label !== "[card number]" && span.label !== "[phone number]") continue;
+      let label: Span["label"] = span.label;
+      for (let n = at; n < pieces.length && pieces[n]![0]!.start < span.end; n += 1) {
+        const parts = pieces[n]!.filter((part) => part.start >= span.start && part.end <= span.end);
+        if (parts.length === 0) continue;
+        written.push({ start: parts[0]!.start, end: parts.at(-1)!.end, label });
+        label = "";
+      }
+    }
+  }
+  const taken = noOverlap(written);
   const found = [...taken];
   let next = 0;
   let floor = 0;
@@ -292,13 +368,27 @@ export function hideNumbers(texts: readonly string[], options: HideOptions = {})
     if (spans.length > 0) floor = spans.at(-1)!.end;
     const piece =
       spans.length === 0 &&
-      digitsOf(free).length >= PIECE_MIN &&
-      ((options.cutAtStart && NOTHING.test(text.slice(0, free[0]!.start))) || (options.cutAtEnd && NOTHING.test(text.slice(free.at(-1)!.end))));
+      isPiece(free) &&
+      ((options.cutAtStart && NOTHING_LOOSE.test(text.slice(0, free[0]!.start))) || (options.cutAtEnd && NOTHING_LOOSE.test(text.slice(free.at(-1)!.end))));
     found.push(...(piece ? [{ start: free[0]!.start, end: free.at(-1)!.end, label: "[number]" } as const] : spans));
   }
-  if (found.length === 0) return [...texts];
-  found.sort((a, b) => a.start - b.start);
+  return inOrder(found);
+}
 
+/** A loosely joined run in the parts one voice read without a break. */
+function piecesOf(text: string, run: readonly Digits[]): Digits[][] {
+  const pieces: Digits[][] = [];
+  for (const part of run) {
+    const last = pieces.at(-1)?.at(-1);
+    if (last && BETWEEN.test(text.slice(last.end, part.start))) pieces.at(-1)!.push(part);
+    else pieces.push([part]);
+  }
+  return pieces;
+}
+
+/** `texts` again, from `text` that joins them, with each span's label in its place. */
+function render(texts: readonly string[], text: string, found: readonly Span[]): string[] {
+  if (found.length === 0) return [...texts];
   const out: string[] = [];
   let offset = 0;
   let first = 0;
@@ -313,18 +403,64 @@ export function hideNumbers(texts: readonly string[], options: HideOptions = {})
       from = Math.min(end, span.end);
     }
     kept += text.slice(from, end);
-    out.push(kept === part ? part : NOTHING.test(kept) ? "" : kept.replace(/ {2,}/g, " ").trim());
+    out.push(kept === part ? part : /^[\s\p{P}]*$/u.test(kept) && !kept.includes(UNFINISHED) && !kept.includes("]") ? "" : kept.replace(/ {2,}/g, " ").trim());
     offset = end + 1;
   }
   return out;
 }
 
-/** The digits, or the letters an IBAN begins with, that a text ends in: what comes next may go on with them. */
-const LETTERS_AT_END = /(?<![A-Za-z])[A-Z](?:[\s.-]?[A-Z]){1,3}[\s.,-]*$/;
+/**
+ * The same texts, in the order they were said, without the numbers. One that
+ * runs over several is found; its label stands in the first, and a text left
+ * with nothing is empty.
+ */
+export function hideNumbers(texts: readonly string[], options: HideOptions = {}): string[] {
+  const text = texts.join("\n");
+  return render(texts, text, find(text, options));
+}
 
-export function endsInNumber(text: string): boolean {
-  const last = readRuns(text).at(-1)?.at(-1);
-  return (last !== undefined && NOTHING.test(text.slice(last.end))) || LETTERS_AT_END.test(text);
+/** The letters an IBAN begins with, or an address half said: what comes next may go on with them. */
+const HALF_AT_END = /(?:(?<![A-Za-z])[A-Z](?:[\s.-]?[A-Z]){1,3}|\b[\w+-]+\s+(?:at|dot))[\s.,-]*$/;
+
+/** Where the number begins that a text ends in, though "okay" was said after it; null when it ends in none. */
+function openFrom(text: string): number | null {
+  const run = readRuns(text, BETWEEN_LOOSE).at(-1);
+  return run && NOTHING_LOOSE.test(text.slice(run.at(-1)!.end)) ? run[0]!.start : null;
+}
+
+export interface LiveTexts {
+  /** As they may be stored and shown now: a number that may go on is not there yet. */
+  shown: string[];
+  /** To read again with what comes next: numbers that are finished are gone from it for good. */
+  kept: string[];
+}
+
+/**
+ * The last texts of a talk that goes on. A number they end in, whatever it
+ * turns out to be, is shown as "…" until what follows says it is none.
+ */
+export function hideLive(texts: readonly string[], options: Pick<HideOptions, "cutAtStart"> = {}): LiveTexts {
+  const text = texts.join("\n");
+  const found = find(text, options);
+  const open = openFrom(text);
+  if (open === null) {
+    const done = render(texts, text, found);
+    return { shown: done, kept: done };
+  }
+  const tail = readRuns(text, BETWEEN_LOOSE).at(-1)!;
+  const unfinished = piecesOf(text, tail).flatMap((piece): Span[] => {
+    const parts = apart(piece, found, 0);
+    return parts.length > 0 ? [{ start: parts[0]!.start, end: parts.at(-1)!.end, label: UNFINISHED }] : [];
+  });
+  return {
+    shown: render(texts, text, noOverlap([...found, ...unfinished])),
+    kept: render(texts, text, found.filter((span) => span.end <= open)),
+  };
+}
+
+/** Whether the next text may go on with a number, or an address, that this one began. */
+export function endsOpen(text: string): boolean {
+  return openFrom(text) !== null || HALF_AT_END.test(text);
 }
 
 /**
@@ -334,10 +470,9 @@ export function endsInNumber(text: string): boolean {
  */
 export function hideInterim(text: string, goesOn: boolean): string {
   let shown = hideNumbers([text])[0]!;
-  const runs = readRuns(shown);
-  const last = runs.at(-1);
-  if (last && NOTHING.test(shown.slice(last.at(-1)!.end))) shown = shown.slice(0, last[0]!.start).trimEnd();
-  const head = runs[0];
-  if (goesOn && head && head.at(-1)!.end <= shown.length && NOTHING.test(shown.slice(0, head[0]!.start))) shown = shown.slice(head.at(-1)!.end).trimStart();
+  const open = openFrom(shown);
+  if (open !== null) shown = shown.slice(0, open).trimEnd();
+  const head = readRuns(shown)[0];
+  if (goesOn && head && NOTHING_LOOSE.test(shown.slice(0, head[0]!.start))) shown = shown.slice(head.at(-1)!.end).trimStart();
   return shown;
 }

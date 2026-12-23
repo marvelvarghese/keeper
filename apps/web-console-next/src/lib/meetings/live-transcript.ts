@@ -69,7 +69,13 @@ export class LiveTranscriptStore {
 
   /** A final segment; one already held (same seq) is ignored. Returns true when added. */
   addSegment(segment: TranscriptSegment): boolean {
-    if (this.seqs.has(segment.seq)) return false;
+    if (this.seqs.has(segment.seq)) {
+      // KW-5: the server says a line again once it knows whether it held a number.
+      const said = this.snapshot.segments.find((s) => s.seq === segment.seq);
+      if (segment.source !== "live" || !said || said.text === segment.text) return false;
+      this.update({ segments: this.snapshot.segments.map((s) => (s === said ? segment : s)) });
+      return true;
+    }
     this.seqs.add(segment.seq);
     this.update({ segments: [...this.snapshot.segments, segment] });
     return true;
@@ -89,8 +95,8 @@ export class LiveTranscriptStore {
 }
 
 /**
- * The stored segments and the live ones as one list: one per seq (stored
- * first, so a live segment the server has since listed is not shown twice),
+ * The stored segments and the live ones as one list: one per seq (a live
+ * segment the server has since listed is not shown twice),
  * no empty text (a live window Whisper heard nothing in is stored as a
  * coverage marker; the server never lists it, the socket still sends it), in
  * order of `startMs`, then seq. A live seq and a batch seq never collide
@@ -103,7 +109,9 @@ export function mergeTranscript(
 ): TranscriptSegment[] {
   const bySeq = new Map<number, TranscriptSegment>();
   for (const s of stored) if (!bySeq.has(s.seq)) bySeq.set(s.seq, s);
-  for (const s of live) if (!bySeq.has(s.seq)) bySeq.set(s.seq, s);
+  // What was last said of a live line is newer than the list, but for one left
+  // unfinished ("…", KW-5): what finished it may have come while this was offline.
+  for (const s of live) if (!bySeq.has(s.seq) || (s.source === "live" && !s.text.includes("…"))) bySeq.set(s.seq, s);
   return [...bySeq.values()]
     .filter((s) => s.text.trim().length > 0)
     .sort((a, b) => a.startMs - b.startMs || a.seq - b.seq);

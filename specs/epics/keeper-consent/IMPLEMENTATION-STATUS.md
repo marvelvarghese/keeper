@@ -117,15 +117,20 @@ the code departed from `design.md`.
 - **KW-5: hiding is off until chosen**, by a member for the meetings they make or
   record, or by an owner or admin for everyone. Transcripts already stored are
   not changed, nor are notes people write themselves.
-- **KW-5: what is looked for:** cards (Luhn and the issuer's prefix; or 12 digits
+- **KW-5: what is looked for:** cards (Luhn and the issuer's prefix; or 8 digits
   or more just after the word "card", since a misheard digit fails the check),
   their security codes, IBANs, US social security numbers, phone numbers, email
-  addresses, and numbers just after "account number", "routing", "passport" and
-  the like. An order number of 16 digits stays unless it happens to pass.
-- **KW-5: a number is found across segments.** Live text that ends in a number
-  waits up to 45 seconds for what follows, so it shows a little later. At the
-  end of an uploaded chunk or a live session, where the audio is cut, five
-  digits or more become `[number]`; a piece of up to four can stay.
+  addresses, and numbers just after "account", "routing", "passport" and the
+  like. An order number of 16 digits stays unless it happens to pass. Now and
+  then an ordinary number goes: ten digits said in pairs from "05" on look like
+  a phone number.
+- **KW-5: a number is found across lines**, with "okay" or "um" between its
+  parts, and by what was said in the 45 seconds before. Live, each line is
+  stored and shown at once, with "…" where it ends in a number, and is put
+  right when something follows, or nothing does for 8 seconds. A piece of
+  a number is hidden from five digits on where the audio is cut (`[number]`);
+  up to four can stay. Between two uploaded chunks only those pieces are looked
+  for: "my mobile is" in one does not tell what the next begins with.
 - **KW-5: names from Google Meet (KV-9) and from an import pass through too**: a
   caller's name can be their number. Two such callers then share one label.
 - **KW-5: while the setting cannot be read, nothing is stored**; the audio is

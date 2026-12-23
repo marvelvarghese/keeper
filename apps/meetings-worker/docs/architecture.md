@@ -394,8 +394,10 @@ A new way for speech to reach this worker must call `refusedByRule` as well.
 and the store. `SpeechSettings.hideNumbers` (the workspace's choice, or that of
 who made or records the meeting) says when. It runs in `transcribeChunk`, the
 device transcript's route, the import, the final pass (before it measures), and
-the `MeetingSession`, which holds back finals that end in a number (`held`) and
-cleans interims. What it removes is kept nowhere. A new way into
+the `MeetingSession`. There each final is stored at once, without a number that
+may still go on (`hideLive`), and rewritten (`rewriteLiveSegment`, and the same
+segment sent again) once what follows tells what it was; the last 45 seconds
+are kept in memory for that (`recent`), and interims are cleaned too. What it removes is kept nowhere. A new way into
 `kg_transcript_segments` must call it too, and store nothing while the setting
 cannot be read.
 
