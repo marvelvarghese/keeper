@@ -135,7 +135,7 @@ export async function handlePublicRecording(ctx: PublicContext, token: string, s
   }
   // Pressed Stop, and it was over already: nothing to stop.
   if (!link?.recording || stop || now.getTime() - link.heardAt.getTime() >= LINK_SILENT_MS) return notFoundResponse(requestId);
-  const data: InternalRecordingResponse = { state: "recording", recorderId: link.createdBy, since: link.since.toISOString(), heardAt: link.heardAt.toISOString() };
+  const data: InternalRecordingResponse = { state: "recording", recorderId: link.createdBy, since: link.since.toISOString(), heardAt: link.heardAt.toISOString(), ...(link.pictures ? { pictures: true } : {}) };
   return successResponse(data, requestId);
 }
 

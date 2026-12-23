@@ -70,6 +70,8 @@ export const qk = {
   actionItems: (orgId: string, meetingId: string, notesAt: string | null) => ["meetings", orgId, "action-items", meetingId, notesAt ?? ""] as const,
   /** KE-6: the brief before a meeting, by its invite. */
   meetingBrief: (orgId: string, eventKey: string, invite: string, ask: boolean) => ["meetings", orgId, "brief", eventKey, invite, ask] as const,
+  /** KX-2: the member's own draft of a follow-up to a page. Never kept on the device. */
+  followUp: (orgId: string, pageId: string) => ["follow-ups", orgId, pageId] as const,
   /** KE-2: past meetings whose people could be added. */
   meetingPeople: (orgId: string) => ["knowledge", orgId, "past-meetings"] as const,
   /** KH-3: the member's own conversations with the chat, and one with its messages. */
@@ -122,6 +124,8 @@ export const qk = {
   calendarAccounts: (orgId: string) => ["calendar", orgId, "accounts"] as const,
   /** KG-15: the member's events of one day (`YYYY-MM-DD`, local). */
   calendarEvents: (orgId: string, day: string) => ["calendar", orgId, "events", day] as const,
+  /** KY-1: pictures of what was shown in a meeting. */
+  snapshots: (orgId: string, meetingId: string) => ["meetings", orgId, "snapshots", meetingId] as const,
   /** A meeting's transcript, cursor-paged. */
   transcript: (orgId: string, meetingId: string) => ["meetings", orgId, "transcript", meetingId] as const,
 };

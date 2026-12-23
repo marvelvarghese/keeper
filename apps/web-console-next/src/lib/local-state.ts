@@ -185,6 +185,29 @@ export function writeDeviceTranscription(on: boolean): void {
   write("localStorage", key("device-transcription"), on ? "1" : "0");
 }
 
+// --- Slides of what is shared (KY-1) -----------------------------------------------
+// Off until the member turns it on; then on for their recordings here. Turned
+// off in a meeting, it stays off for that one, also after Resume.
+
+const SLIDES_OFF_KEPT = 50;
+
+function slidesOff(): string[] {
+  return (read("localStorage", key("slides-off")) ?? "").split(",").filter(Boolean);
+}
+
+export function readKeepSlides(meetingId: string): boolean {
+  return read("localStorage", key("keep-slides")) === "1" && !slidesOff().includes(meetingId);
+}
+
+export function writeKeepSlides(meetingId: string, on: boolean): void {
+  write("localStorage", key("keep-slides"), on ? "1" : null);
+  if (on) write("localStorage", key("slides-off"), slidesOff().filter((id) => id !== meetingId).join(","));
+}
+
+export function writeSlidesOffFor(meetingId: string): void {
+  write("localStorage", key("slides-off"), [meetingId, ...slidesOff().filter((id) => id !== meetingId)].slice(0, SLIDES_OFF_KEPT).join(","));
+}
+
 // --- New note (KP-10) ------------------------------------------------------------
 // "Pick the page for me": on, a note's suggested page is chosen when the
 // composer opens; off, a new page is, and the suggestion is only offered.

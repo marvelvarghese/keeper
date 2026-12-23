@@ -20,6 +20,8 @@ export interface ParticipantLink {
   heardAt: Date;
   /** The meeting is being recorded, as far as the server knows. */
   recording: boolean;
+  /** KY-1: pictures of what is shown are kept too: there is one. */
+  pictures: boolean;
   /** Someone in the meeting stopped it, with this link or another of its links. */
   stoppedAt: Date | null;
 }
@@ -92,6 +94,7 @@ export function createParticipantLinksRepository(executor: SqlExecutor): Partici
           `SELECT k.org_id, k.meeting_id, k.created_by, COALESCE(m.started_at, k.created_at) AS since,
              (SELECT MAX(c.received_at) FROM kg_audio_chunks c WHERE c.org_id = k.org_id AND c.meeting_id = k.meeting_id) AS heard_at,
              (${OPEN} AND NOT ${PARTICIPANT_STOPPED}) AS recording,
+             EXISTS (SELECT 1 FROM kg_snapshots s WHERE s.org_id = k.org_id AND s.meeting_id = k.meeting_id AND s.deleted_at IS NULL) AS pictures,
              (SELECT MIN(l.stopped_at) FROM kg_meetings o CROSS JOIN kw_session_links l ON l.org_id = o.org_id AND l.meeting_id = o.id
                WHERE o.org_id = m.org_id AND (o.id = m.id OR (${SAME_MEETING}))) AS stopped_at
            FROM kw_session_links k
@@ -110,6 +113,7 @@ export function createParticipantLinksRepository(executor: SqlExecutor): Partici
             since: new Date(String(row.since)),
             heardAt: new Date(Math.max(Date.parse(String(row.since)), row.heard_at ? Date.parse(String(row.heard_at)) : 0)),
             recording: Number(row.recording) === 1,
+            pictures: Number(row.pictures) === 1,
             stoppedAt: row.stopped_at ? new Date(String(row.stopped_at)) : null,
           },
         };
