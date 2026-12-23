@@ -24,6 +24,15 @@ let framePromise: Promise<Frame> | null = null;
 /** How long the frame may take to open; the app has its files already, but for Mermaid. */
 const OPEN_MS = 30_000;
 
+function hasRules(sheet: CSSStyleSheet | null): boolean {
+  try {
+    return (sheet?.cssRules.length ?? 0) > 0;
+  } catch {
+    // Another site's sheet, which the frame does not load.
+    return false;
+  }
+}
+
 function openFrame(): Promise<Frame> {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
@@ -34,7 +43,7 @@ function openFrame(): Promise<Frame> {
   frame.style.height = "800px";
   // The styles the page has: one it could not load is not waited for here either.
   const styles = Array.from(document.querySelectorAll<HTMLLinkElement | HTMLStyleElement>('link[rel="stylesheet"], style'))
-    .filter((node) => node.sheet !== null)
+    .filter((node) => hasRules(node.sheet))
     .map((node) => (node instanceof HTMLLinkElement ? { href: node.href } : { css: node.textContent ?? "" }));
   frame.srcdoc = diagramFrameDocument({ origin: window.location.origin, script: new URL(MERMAID_SCRIPT, window.location.href).href, styles });
   return new Promise((resolve, reject) => {
@@ -46,8 +55,8 @@ function openFrame(): Promise<Frame> {
     const timer = setTimeout(fail, OPEN_MS);
     frame.addEventListener("load", () => {
       const own = frame.contentWindow as FrameWindow | null;
-      // Without the app's styles it would measure wrongly: a link that failed has no sheet.
-      const styled = Array.from(own?.document.querySelectorAll("link") ?? []).every((link) => link.sheet !== null);
+      // Without the app's styles it would measure wrongly: a link that failed has no rules.
+      const styled = Array.from(own?.document.querySelectorAll("link") ?? []).every((link) => hasRules(link.sheet));
       if (!own?.mermaid || !styled) return fail();
       clearTimeout(timer);
       resolve({ element: frame, window: own, mermaid: own.mermaid });

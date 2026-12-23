@@ -29,7 +29,9 @@ export function isDarkMode(): boolean {
 
 /** Elements that show something from an address. */
 const LOADS = "img, image, feImage, use, picture, source, video, audio, iframe, object, embed, link, input, linearGradient, radialGradient, pattern, filter, textPath, mpath, tref, script";
-const ADDRESSES = ["href", "xlink:href", "src", "srcset", "data", "poster", "background"];
+const ADDRESSES = ["href", "xlink:href", "src"];
+/** Others that hold an address, or several: a diagram needs none of them. */
+const NOT_KEPT = ["srcset", "imagesrcset", "poster", "data", "background", "ping", "action", "formaction"];
 
 /**
  * Puts a rendered SVG into `el`; true when it had something from outside the
@@ -50,7 +52,11 @@ export function setDiagramSvg(el: HTMLElement, svg: string): boolean {
   });
   template.content.querySelectorAll("*").forEach((node) => {
     if (node.localName === "style" && isUnsafeDiagramCss(node.textContent ?? "")) node.textContent = sanitizeDiagramCss(node.textContent ?? "");
-    node.removeAttribute("background");
+    for (const name of NOT_KEPT) {
+      if (!node.hasAttribute(name)) continue;
+      node.removeAttribute(name);
+      left = true;
+    }
     for (const { name, value } of Array.from(node.attributes)) {
       if (name !== "href" && name !== "xlink:href" && isUnsafeDiagramCss(value)) node.setAttribute(name, sanitizeDiagramCss(value));
     }
