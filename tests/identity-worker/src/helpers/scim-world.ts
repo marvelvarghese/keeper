@@ -27,6 +27,8 @@ export interface ScimWorld extends World {
   owner: string;
   /** The members the plan allows; null for no limit. */
   limit: number | null;
+  /** What the edge is bound to. */
+  edgeEnv: Record<string, unknown>;
   /** Teamspace checks pages-worker was asked for. */
   rechecks: Json[];
   /** Fails membership-worker's or identity's next statements that match. */
@@ -83,7 +85,7 @@ export async function createScimWorld(): Promise<ScimWorld> {
   const edgeEnv = { ENVIRONMENT: "test", IDENTITY_WORKER: bind(identity as unknown as Route, () => base.env), MEMBERSHIP_WORKER };
 
   const world = Object.assign(base, {
-    limit: null, rechecks, breakSql: null, meanwhile: null, token: "", tokenId: "", owner: "",
+    limit: null, edgeEnv, rechecks, breakSql: null, meanwhile: null, token: "", tokenId: "", owner: "",
     async call(method: string, path: string, token: string | null, body?: unknown, headers: Record<string, string> = {}) {
       const request = new Request(`${API}${path}`, {
         method,

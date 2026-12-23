@@ -105,7 +105,10 @@ interface FamilyConfig {
  * Per-route-family caps. Picked to absorb legitimate burstiness while still
  * blunting abuse. Tunable; no per-tenant overrides yet (B5 territory).
  *
- *   - `auth`: tighter — login/logout flows are the brute-force target.
+ *   - `auth`: tighter — login/logout flows are the brute-force target. Signing
+ *     in (codes, Google, GitHub) counts per client IP, everything else per
+ *     token. This is the coarse limit in front of the codes; how often one can
+ *     be tried is kept exactly in the database (identity-worker).
  *   - everything else (writes/reads): 60/300 per minute identity/org.
  *   - `audit` is read-only and trusted further; raised to 120/600.
  *   - `pages_doc` is one route, `POST …/pages/{id}/doc` (a document save).
@@ -330,6 +333,8 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
 const KV_PREFIX = "rl:v1";
 const KV_TTL_SECONDS = 600;
 const ORG_PATH_RE = /^\/(?:v1\/organizations|scim\/v2)\/([^/]+)/;
+// KR-13: the `auth` routes used before there is a session.
+const SIGN_IN_PATH_RE = /^\/v1\/auth\/(?:login|oauth)\//;
 const PUBLIC_RECORDING_TOKEN_RE = /^\/v1\/public\/recordings\/([0-9A-Za-z]{22})(?:\/|$)/;
 const PUBLIC_FORM_SLUG_RE = /^\/v1\/public\/forms\/([A-Za-z0-9_-]{24})(?:\/|$)/;
 
@@ -782,9 +787,7 @@ async function deriveIdentityKey(
     // By its hash: a token that still works is kept nowhere.
     return `token:${await sha256Hex(PUBLIC_RECORDING_TOKEN_RE.exec(new URL(request.url).pathname)?.[1] ?? "")}`;
   }
-  // IP-only families (public signed file downloads and the companion `/mcp`
-  // per-IP guard) ignore Authorization so a caller cannot rotate arbitrary
-  // Bearer headers to bypass the IP limit.
+  // KR-13: these are counted per client IP only.
   if (
     routeFamily !== "files_read" &&
     routeFamily !== "mcp_ip" &&
@@ -794,7 +797,8 @@ async function deriveIdentityKey(
     routeFamily !== "pages_room_socket" &&
     routeFamily !== "public_forms" &&
     routeFamily !== "public_page" &&
-    routeFamily !== "public_recording"
+    routeFamily !== "public_recording" &&
+    !(routeFamily === "auth" && SIGN_IN_PATH_RE.test(new URL(request.url).pathname))
   ) {
     const auth = request.headers.get("authorization");
     if (auth) {
@@ -806,7 +810,25 @@ async function deriveIdentityKey(
     }
   }
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  return `anon:${routeFamily}:${ip}`;
+  return `anon:${routeFamily}:${clientNetwork(ip)}`;
+}
+
+/**
+ * KR-13: the client an address stands for. An IPv6 customer is given a network
+ * (/64), not one address, so that is what counts. IPv4 is as it is.
+ */
+export function clientNetwork(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1]!;
+  const [head = "", tail] = ip.toLowerCase().split("%")[0]!.split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const end = tail ? tail.split(":") : [];
+    while (groups.length + end.length < 8) groups.push("0");
+    groups.push(...end);
+  }
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
 async function sha256Hex(input: string): Promise<string> {

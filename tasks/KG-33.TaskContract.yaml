@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-33
+spec:
+  goal: "Meetings have their own place in the sidebar, leave the page list, and can still be moved under a page."
+  affects:
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/db"
+    - "default/keeper/contracts"
+    - "default/keeper/sdk"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-33.TaskContract.yaml"
+  doneWhen:
+    - "the Meetings row opens to the member's five latest meetings and See all, keeps its count and its link, and always shows the meeting being read"
+    - "an unfiled meeting is not in the page tree, old ones included; one under a page or in a teamspace is, and is under Meetings too"
+    - "a level of the tree is never short or empty with more behind it, in a workspace where most top-level pages are meetings"
+    - "without the new parameter the page list answers as before: an older copy of the app, the MCP tools and API callers"
+    - "a meeting made online or offline never shows in Pages first; a refused meeting whose page is kept does"
+    - "a meeting is moved under a page and out again by dragging, by keyboard and on a phone; an ordinary page can also be moved under a page from its menu"
+    - "moving where more people can read it says so, with Undo; a two-member test proves that display alone changes nobody's access"
+    - "trash, restore, rename, favourites, the breadcrumb and a page inside a meeting page work from both places"
+    - "the first load says once that meetings are now under Meetings"
+    - "no page is moved and no migration runs; turning the change off puts every meeting back in the tree"
+  gates: []

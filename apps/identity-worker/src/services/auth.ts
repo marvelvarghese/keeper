@@ -51,7 +51,7 @@ export interface StartLoginResult {
 }
 
 export interface StartLoginError {
-  error: "internal_error";
+  error: "sign_in_paused" | "internal_error";
   message: string;
 }
 
@@ -132,6 +132,12 @@ export interface UpdateProfileError {
   details?: Record<string, unknown>;
 }
 
+const WRONG_CODE = { error: "not_found" as const, message: "That code isn't right. Check it and try again." };
+/** KR-13: one answer for every code that is no use any more, whatever the reason. */
+const CODE_IS_DEAD = {
+  error: "precondition_failed" as const,
+  message: "That code has expired or can't be used any more. Ask for a new one.",
+};
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const DELEGATED_TTL_MS = DELEGATED_SESSION_DAYS * 24 * 60 * 60 * 1000;
@@ -309,6 +315,21 @@ export function createAuthService(deps: AuthServiceDeps) {
         return { error: "internal_error", message: "Failed to resolve user" };
       }
 
+      // KR-13: no code is sent that could not be used. Asked for every address
+      // alike: one without an account has just been given one, above.
+      const paused = await repo.loginPaused(userResult.value.id, now());
+      if (!paused.ok) return { error: "internal_error", message: "Failed to read login tries" };
+      if (paused.value) {
+        await repo.recordSecurityEvent({
+          ...eventBase(),
+          eventType: "login.challenge.refused",
+          outcome: "address_paused",
+          userId: userResult.value.id,
+          metadata: { method: "email_code" },
+        });
+        return { error: "sign_in_paused", message: "Too many wrong codes were entered for this email. Try again later, or sign in another way." };
+      }
+
       const code = generateCode();
       const codeHash = await hashSha256(code);
       const challengeUuid = generateChallengeId();
@@ -358,7 +379,7 @@ export function createAuthService(deps: AuthServiceDeps) {
           outcome: "invalid_challenge_format",
           metadata: { method: "email_code" },
         });
-        return { error: "not_found", message: "Challenge not found or code is invalid" };
+        return WRONG_CODE;
       }
 
       const codeHash = await hashSha256(code);
@@ -367,6 +388,9 @@ export function createAuthService(deps: AuthServiceDeps) {
       if (!consumeResult.ok) {
         const outcomeMap: Record<string, string> = {
           not_found: "invalid_code_or_challenge",
+          wrong_code: "invalid_code_or_challenge",
+          too_many_tries: "too_many_tries",
+          address_paused: "address_paused",
           expired: "expired_challenge",
           already_consumed: "already_consumed",
         };
@@ -380,11 +404,14 @@ export function createAuthService(deps: AuthServiceDeps) {
 
         switch (consumeResult.error.kind) {
           case "not_found":
-            return { error: "not_found", message: "Challenge not found or code is invalid" };
+            return WRONG_CODE;
+          case "wrong_code":
+            return consumeResult.error.lastTry ? CODE_IS_DEAD : WRONG_CODE;
           case "expired":
-            return { error: "precondition_failed", message: "Challenge has expired" };
           case "already_consumed":
-            return { error: "precondition_failed", message: "Challenge has already been used" };
+          case "too_many_tries":
+          case "address_paused":
+            return CODE_IS_DEAD;
           default:
             return { error: "internal_error", message: "Failed to complete login" };
         }

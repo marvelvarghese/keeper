@@ -224,7 +224,7 @@ export async function undoProposal(ctx: ApplyContext, part: ChatProposalPart): P
       return removed.value.outcome === "done" ? undone : changed;
     }
     case "update_rows": {
-      const back = await chatWrites.rows(pages, org, { databaseId: change.databaseId, update: change.rows.map(({ id, was, to }) => ({ id, was: to, to: was })) }, actor, requestId);
+      const back = await chatWrites.rows(pages, org, { databaseId: change.databaseId, undo: true, update: change.rows.map(({ id, was, to }) => ({ id, was: to, to: was })) }, actor, requestId);
       if (!back.ok) return refusedForGood(back) ? gone : null;
       return back.value.outcome !== "changed" ? undone : changed;
     }

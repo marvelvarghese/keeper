@@ -4,6 +4,8 @@ Cloudflare Worker for the Identity auth runtime
 
 Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage`, `prod`; `dev` is verify-only). Not publicly routable — reached only through `api-edge` service bindings.
 
+Once a day it deletes sign-in history older than 12 months (see Architecture).
+
 ## Depends on
 
 - **cloudflare-d1** — Provisions the Cloudflare D1 platform database for stage and prod

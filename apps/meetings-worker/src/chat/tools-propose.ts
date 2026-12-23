@@ -163,18 +163,24 @@ const VALUES =
 function gave(question: string, address: string): boolean {
   return question.split(/[\s<>"“”«»]+/).some((word) => {
     const said = bare(word.slice(Math.max(0, word.search(/https?:\/\//))));
-    return said !== "" && [said, `https://${said}`, `http://${said}`].includes(address);
+    return said.some((s) => [s, `https://${s}`, `http://${s}`].includes(address));
   });
 }
 
-/** An address without what the sentence put around it: a bracket stays when it was opened in the address. */
-function bare(word: string): string {
+/**
+ * An address without what the sentence put around it: a bracket stays when it was opened in the
+ * address. A `_` or `*` at its end may be the address's own or the sentence's, so it is both.
+ */
+function bare(word: string): string[] {
+  const either: string[] = [];
   let said = word.replace(/^[([{'‘]+/, "");
   for (;;) {
     const last = said.at(-1) ?? "";
     const opens = { ")": "(", "]": "[", "}": "{" }[last];
     const extra = opens ? said.split(last).length > said.split(opens).length : /[.,;:!?'’*_]/.test(last);
-    if (!extra || last === "") return said;
+    if (last === "") return either;
+    if (!extra) return [...either, said];
+    if (/[*_]/.test(last)) either.push(said);
     said = said.slice(0, -1);
   }
 }

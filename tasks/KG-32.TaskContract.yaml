@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-32
+spec:
+  goal: "The Meetings screen lists every meeting the member can open, newest first."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/db"
+    - "default/keeper/contracts"
+    - "default/keeper/sdk"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "tasks/KG-32.TaskContract.yaml"
+  doneWhen:
+    - "All meetings lists past meetings by month with Load more, and a member with over 100 meetings can reach the oldest"
+    - "Mine holds the meetings the member made or recorded, Everyone those whose page they can open; the choice is remembered on the device and starts at Mine"
+    - "with mine=1 a two-member test proves a restricted meeting is neither listed nor hinted at by a short page or the cursor, for a member and for an agent acting for them"
+    - "the page a meeting is filed under is named only to a member who can open that page"
+    - "search on the screen finds a meeting by its title and its notes"
+    - "loading, empty, failed and offline states are drawn; a failure is never shown as no meetings"
+    - "it works at 375 px and with a keyboard, and passes the axe checks"
+    - "the API reference documents mine"
+  gates: []
