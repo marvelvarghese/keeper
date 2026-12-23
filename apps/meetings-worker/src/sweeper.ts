@@ -17,12 +17,15 @@
 //   8. audio kept for telling speakers apart → the pass asked for again, given
 //      up 24 hours after Stop at the latest, and deleted (KV-8);
 //   9. chat answers whose run is gone → failed; the conversations of people
-//      removed from the workspace → deleted (KH-1, risk KH-F).
+//      removed from the workspace → deleted (KH-1, risk KH-F);
+//  10. finished meetings of a calendar event → their people, to the member's
+//      own People and Companies (KE-2).
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createChatRepository, createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
 import { AUTO_NOTES_MIN_SPEECH_MS, AUTO_NOTES_WITHIN_MS, requestAutoNotes } from "./auto-notes.js";
+import { fillPeople } from "./fill-people.js";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
 import { deleteGivenUpAudio, FINAL_PASS_ASK_AFTER_MS, FINAL_PASS_KEEP_MS, speakerPassOn } from "./final-pass.js";
@@ -60,10 +63,11 @@ export interface SweepSummary {
   notes: number;
   expired: number;
   chats: number;
+  people: number;
 }
 
 export async function sweep(env: Env, now: () => Date = () => new Date()): Promise<SweepSummary> {
-  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0, expired: 0, chats: 0 };
+  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0, expired: 0, chats: 0, people: 0 };
   if (!env.PLATFORM_DB) return summary;
   const repo = createMeetingsRepository(createSqlExecutor(env.PLATFORM_DB));
   const store = resolveAudioStore(env);
@@ -151,6 +155,9 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
       summary.notes = due.value.length;
     }
   }
+
+  // 10. Who was there (KE-2). Its trouble is its own: the rest of the run goes on.
+  summary.people = await fillPeople(env, now(), () => Date.now() - started >= SWEEP_BUDGET_MS).catch(() => 0);
 
   // 5. Searchable.
   const indexed = await createMeetingSearch(createSqlExecutor(env.PLATFORM_DB)).indexPending(

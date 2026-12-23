@@ -149,6 +149,10 @@ export interface MeetingCalendarEvent {
   startsAt: string;
   endsAt: string;
   attendees: { name: string | null; email: string | null }[];
+  /** KE-2: the member's own address in this calendar, which may not be the one they sign in with. */
+  ownAddress?: string;
+  /** KE-2: the day it was on for the member, `YYYY-MM-DD`. */
+  day?: string;
 }
 
 /** The most attendees a meeting keeps from its event. */

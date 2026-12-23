@@ -571,13 +571,22 @@ export const manifest: MigrationManifest = {
         "The notice a member can paste when they record: whether it is offered or required, and its text (kg_member_prefs, kg_workspace_prefs) (keeper-consent KW-1)",
     },
     {
-      id: "680_meetings_spoken_names",
-      context: "meetings",
-      path: "680_meetings_spoken_names/up.sql",
+      id: "680_pages_row_fills",
+      context: "pages",
+      path: "680_pages_row_fills/up.sql",
       checksum:
-        "5ca86ddf95fa6b2b3e850b44b280cbce1623d0ba69a856466d8a09de74ce66e5",
+        "b924754a2b6d853c299b5315b1305706486bb1d7ef96a2924efa08a289b26c8a",
       description:
-        "Who a call showed as speaking, held until its transcript is finished (kg_spoken_names) (keeper-transcripts KV-9)",
+        "What Keeper filled into a member's rows, as hashes (kp_row_fills), and the pages a row is linked to (kp_row_page_links) (keeper-knowledge KE-2)",
+    },
+    {
+      id: "690_meetings_fills",
+      context: "meetings",
+      path: "690_meetings_fills/up.sql",
+      checksum:
+        "4d8ad0deb4ca6c97f39dca6ac8d46f73a459b7c92992fff1923eb5e6c881496a",
+      description:
+        "Which meetings have filled their member's people and companies (kg_meeting_fills) (keeper-knowledge KE-2)",
     },
     {
       id: "700_identity_delegated_sessions",
@@ -596,6 +605,15 @@ export const manifest: MigrationManifest = {
         "014e62b1b8d90a10a95a3fd7388c6252c5ffacd0af8d33c3532e5611b92d2b1b",
       description:
         "SCIM tokens, and the people an identity provider provisioned",
+    },
+    {
+      id: "720_meetings_spoken_names",
+      context: "meetings",
+      path: "720_meetings_spoken_names/up.sql",
+      checksum:
+        "05f69edd097348e6e1fc86a45d26733dde706cd70e4bb5e895fcfcd6193c23e1",
+      description:
+        "Who a call showed as speaking, held until its transcript is finished (kg_spoken_names) (keeper-transcripts KV-9)",
     },
   ],
 };

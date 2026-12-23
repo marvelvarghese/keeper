@@ -64,6 +64,8 @@ export const qk = {
   joinableWorkspaces: () => ["joinable-workspaces"] as const,
   /** KE-1: the member's own People, Companies and Tasks. */
   knowledge: (orgId: string) => ["knowledge", orgId] as const,
+  /** KE-2: past meetings whose people could be added. */
+  meetingPeople: (orgId: string) => ["knowledge", orgId, "past-meetings"] as const,
   webhooks: (orgId: string) => ["webhooks", orgId] as const,
   /** KU-6: the Slack channels automations can post to. */
   slackDestinations: (orgId: string) => ["slack-destinations", orgId] as const,

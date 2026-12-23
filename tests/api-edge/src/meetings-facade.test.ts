@@ -188,6 +188,7 @@ describe("isMeetingsRoute", () => {
     // KV-7
     `${BASE}/meeting-imports`,
     // KG-27
+    `${BASE}/meeting-people`,
     `${BASE}/todos`,
     // KG-28
     `${BASE}/day`,

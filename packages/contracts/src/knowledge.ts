@@ -67,6 +67,8 @@ export interface PublicKnowledgeRole {
   columns: Record<string, string>;
   /** People other than the member can open it. */
   shared: boolean;
+  /** KE-2: it became open to others since, so Keeper adds nothing until the member says yes (PUT with `allowShared`). */
+  waiting: boolean;
 }
 
 /** `GET …/knowledge`, and what every change answers. */
@@ -90,6 +92,42 @@ export interface UseDatabaseRequest {
   columns?: Record<string, string>;
   /** Yes to filling a database that others can open. */
   allowShared?: boolean;
+}
+
+/** More people than this were invited: an event, not a meeting. It fills nobody. */
+export const FILL_ATTENDEES_MAX = 25;
+
+/** `POST …/knowledge/fill`, from meetings-worker only, as the meeting's member (KE-2). */
+export interface FillKnowledgeRequest {
+  meetingPageId: string;
+  /** When the recording ended. */
+  endedAt: string;
+  /** The day of the meeting, `YYYY-MM-DD`. */
+  day: string;
+  attendees: { name: string | null; email: string | null }[];
+  /** The member's address in the calendar the meeting is from. */
+  ownAddress?: string;
+  /** The member agreed to use meetings from before they made the databases. */
+  past?: boolean;
+}
+
+/**
+ * done: nothing is left to do for this meeting. more: ask again at once, for
+ * the rest. off: the member has no People or Companies for Keeper to fill, or
+ * the meeting is from before they had, so it waits for them to say yes.
+ */
+export interface FillKnowledgeResponse {
+  status: "done" | "more" | "off";
+}
+
+/** `GET` and `POST …/meeting-people`: past meetings whose people could be added; POST adds them (KE-2). */
+export interface MeetingPeopleResponse {
+  /** Whether Keeper fills people from meetings here at all. */
+  enabled: boolean;
+  /** Past meetings the member could still use. */
+  past: number;
+  /** Meetings waiting to be read. */
+  waiting: number;
 }
 
 interface MatchableProperty {
