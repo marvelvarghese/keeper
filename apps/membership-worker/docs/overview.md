@@ -47,6 +47,8 @@ with a key, the person who made the first one counts.
   still signs in, and opens nothing.
 - **Billing**: an admin may make a `billing_admin` key, so it goes on while its
   maker is an admin.
+- **An automation** made with a key is turned off when it runs while the key
+  may not edit, and stays off when the key gets its role back.
 - **A project's key** follows the higher of the maker's role in the workspace
   and in that project, groups included.
 

@@ -57,14 +57,18 @@ export function heldToMaker(key: HeldRole, maker: readonly HeldRole[]): string |
 /** Longer chains of keys made with keys than this give nothing. */
 const CHAIN_MAX = 64;
 
-/** `person` is who made the key $2, or the key it was made with, and so on. */
+/**
+ * `person` is who made the key $2, or the key it was made with, and so on. In a
+ * workspace that was made with another's key, that key is a member of it as a
+ * person is, and has no principal there: it is who made the keys.
+ */
 const PERSON = `WITH RECURSIVE made (maker, depth) AS (
   SELECT created_by, 1 FROM identity_service_principals WHERE org_id = $1 AND id = $2
   UNION ALL SELECT s.created_by, made.depth + 1 FROM made CROSS JOIN identity_service_principals s
              WHERE s.id = made.maker AND s.org_id = $1 AND made.depth < ${CHAIN_MAX}),
 person (id) AS (
   SELECT m.subject_id FROM made JOIN membership_organization_members m
-      ON m.org_id = $1 AND m.subject_id = 'usr_' || replace(made.maker, '-', '') AND m.subject_type = 'user' AND m.status = 'active')`;
+      ON m.org_id = $1 AND m.subject_id IN ('usr_' || replace(made.maker, '-', ''), 'sp_' || replace(made.maker, '-', '')) AND m.status = 'active')`;
 
 /**
  * The live role rows of an API key (`sp_…`), each with the role it has now and
@@ -89,7 +93,7 @@ export async function keyRoleRows(executor: SqlExecutor, orgId: string, subjectI
     },
   ]);
   const rows = own!.rows as Row[];
-  // Every API key has its principal. One without is no key, and has no maker to compare with.
+  // A key's principal is in the workspace it was made in. In one it made itself it has no maker to compare with.
   if (principal!.rows.length === 0) return rows;
   const held = (r: Row): HeldRole => ({ role: String(r.role), projectId: r.scope_kind === "project" ? String(r.scope_ref) : null });
   const maker = [...roles!.rows, ...groups!.rows].map((r) => held(r as Row));

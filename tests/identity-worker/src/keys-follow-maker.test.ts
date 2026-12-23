@@ -122,3 +122,16 @@ it("a project's key follows the maker's role in the workspace or in the project,
   world.rows(`INSERT INTO membership_role_assignments (id, org_id, subject_id, subject_type, role, scope_kind, scope_ref) VALUES (?, ?, ?, 'user', 'project_admin', 'project', ?)`, crypto.randomUUID(), ORG, ADMIN, PROJECT);
   expect(await facts(key)).toEqual(["project_admin@project"]);
 });
+
+it("in a workspace made with a key, that key is the maker: keys it makes work while it is in it", async () => {
+  const key = await make(second, "admin");
+  const made = await world.call("POST", "/v1/organizations", key.secret, { name: "Made by a key" });
+  expect(made.status).toBe(201);
+  const there = made.body.data.organization.id as string;
+  const inner = (await world.call("POST", `/v1/organizations/${there}/api-keys`, key.secret, { label: "x", role: "admin" })).body.data.apiKey;
+  const last = (await world.call("POST", `/v1/organizations/${there}/api-keys`, inner.secret, { label: "y", role: "viewer" })).body.data.apiKey;
+  const read = async (secret: string) => (await world.call("GET", `/v1/organizations/${there}/members`, secret)).status;
+  expect([await read(key.secret), await read(inner.secret), await read(last.secret)]).toEqual([200, 200, 200]);
+  world.rows(`UPDATE membership_organization_members SET status = 'removed' WHERE subject_id = ?`, key.sp);
+  expect([await read(inner.secret), await read(last.secret)]).toEqual([404, 404]);
+});
