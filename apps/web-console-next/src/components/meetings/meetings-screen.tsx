@@ -23,6 +23,7 @@ import {
   weekLabel,
   type WeekItem, shownSelection, foldLanes, type MoreChip } from "@/lib/meetings-week";
 import { pagePath } from "@/lib/routes";
+import { AllMeetings } from "./all-meetings";
 import { AskMeetings } from "./ask-meetings";
 import { ImportTranscript } from "./import-transcript";
 import { useConnectCalendar, useTakeNotes } from "./use-calendar";
@@ -53,8 +54,8 @@ function useNow(): Date {
 /**
  * Meetings (KG-24): the week from the member's calendar beside the
  * workspace's meetings. A block that has a meeting page opens it; an event
- * without one offers Take notes. Under the week, the recorded meetings still
- * waiting for notes.
+ * without one offers Take notes. Over the week, the recorded meetings still
+ * waiting for notes; under it, every meeting (KG-32).
  */
 export function MeetingsScreen() {
   const { workspace } = useFrame();
@@ -103,8 +104,9 @@ export function MeetingsScreen() {
   const problems = events.data?.problems ?? [];
 
   return (
-    <div className="flex min-h-full flex-col lg:flex-row">
-    <div className="min-w-0 flex-1 px-6 pb-10 pt-8 md:px-10 md:pt-11 lg:pb-24">
+    // KG-32: on a phone the chosen meeting stays right under the week, before the list.
+    <div className="flex min-h-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_1fr]">
+    <div className="min-w-0 px-6 pb-10 pt-8 md:px-10 md:pt-11">
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="mr-auto min-w-0">
           <p className="text-base text-muted-foreground" aria-live="polite">
@@ -269,7 +271,7 @@ export function MeetingsScreen() {
 
       </div>
     </div>
-        <aside className="mx-6 mb-24 shrink-0 rounded-[18px] border bg-[var(--ink-wash)] px-6 py-6 md:mx-10 lg:m-0 lg:w-[320px] lg:rounded-none lg:border-0 lg:border-l lg:px-7 lg:pb-8 lg:pt-[72px]" aria-label="Selected meeting">
+        <aside className="mx-6 mb-10 shrink-0 rounded-[18px] border bg-[var(--ink-wash)] px-6 py-6 md:mx-10 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:m-0 lg:rounded-none lg:border-0 lg:border-l lg:px-7 lg:pb-8 lg:pt-[72px]" aria-label="Selected meeting">
           <div className="lg:sticky lg:top-[72px]">
           {selected ? (
             <Selected
@@ -283,6 +285,9 @@ export function MeetingsScreen() {
           )}
           </div>
         </aside>
+        <div className="min-w-0 px-6 pb-24 md:px-10 lg:col-start-1">
+          <AllMeetings />
+        </div>
     </div>
   );
 }

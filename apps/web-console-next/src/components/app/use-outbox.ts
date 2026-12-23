@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/toast";
 import type { PublicMeeting } from "@saas/contracts/meetings";
 import { audioStoreFor, sweepOrphans } from "@/lib/meetings/audio-store";
+import { settleMeetingLists } from "@/lib/meetings/all-meetings-cache";
 import { emitMeetingOpApplied, emitRecordingRefused, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import {
   InProcessLocks,
@@ -101,11 +102,13 @@ export function useOutbox(orgId: string | undefined, userId: string | undefined)
             qc.setQueryData(qk.meetingByPage(orgId, op.pageId), overlayMeeting(meeting, outbox.waiting, op.pageId));
           }
           if (op.kind === "meeting.create") void qc.invalidateQueries({ queryKey: qk.meetings(orgId), refetchType: "none" });
+          settleMeetingLists(qc, orgId, op, result);
           if (op.kind === "meeting.enhance") toast("Enhanced notes added");
           emitMeetingOpApplied(op);
           return;
         }
         settleApplied(qc, orgId, entry.op, result);
+        settleMeetingLists(qc, orgId, entry.op, result);
         // The answer holds none of the later ops (a create answered before
         // its rename): lay them over it again.
         reapplyPending(qc, orgId, outbox.waiting);

@@ -72,6 +72,10 @@ function listWhere(orgId: Uuid, params: ListMeetingsParams): { extra: string; va
     values.push(params.to.toISOString());
     extra += ` AND COALESCE(m.started_at, m.created_at) < $${values.length}`;
   }
+  if (params.mineOf !== undefined) {
+    values.push(params.mineOf);
+    extra += ` AND (m.created_by = $${values.length} OR m.recorded_by = $${values.length})`;
+  }
   return { extra, values };
 }
 
@@ -368,13 +372,18 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       try {
         const { extra, values } = listWhere(orgId, params);
         const result = await executor.execute<Row>(
-          `SELECT m.id, m.page_id, m.created_at FROM kg_meetings m JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id
+          `SELECT m.id, m.page_id, m.created_at, p.parent_id FROM kg_meetings m JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id
            WHERE m.org_id = $1 AND p.trashed_at IS NULL${extra}
            ORDER BY m.created_at DESC, m.id DESC
            LIMIT $2`,
           values,
         );
-        const items = result.rows.map((row) => ({ id: String(row.id), pageId: String(row.page_id), createdAt: new Date(String(row.created_at)) }));
+        const items = result.rows.map((row) => ({
+          id: String(row.id),
+          pageId: String(row.page_id),
+          parentPageId: text(row.parent_id),
+          createdAt: new Date(String(row.created_at)),
+        }));
         return { ok: true, value: { items: items.slice(0, params.limit), more: items.length > params.limit } };
       } catch {
         return internal("Failed to list meetings");
@@ -393,6 +402,20 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         return { ok: true, value: result.rows.map(mapMeeting) };
       } catch {
         return internal("Failed to list meetings");
+      }
+    },
+
+    async getPageTitles(orgId, pageIds): Promise<MeetingsResult<Map<string, string>>> {
+      if (pageIds.length === 0) return { ok: true, value: new Map() };
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT id, title FROM kp_pages
+           WHERE org_id = $1 AND id IN (SELECT value FROM json_each($2)) AND trashed_at IS NULL`,
+          [orgId, JSON.stringify(pageIds)],
+        );
+        return { ok: true, value: new Map(result.rows.map((row) => [String(row.id), String(row.title ?? "")])) };
+      } catch {
+        return internal("Failed to read page titles");
       }
     },
 

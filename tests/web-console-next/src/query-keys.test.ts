@@ -24,6 +24,7 @@ describe("query cache keys (qk)", () => {
     expect(Object.keys(qk).sort()).toEqual([
       "actionItems",
       "agents",
+      "allMeetings",
       "allTeamspaces",
       "apiKeys",
       "audit",
@@ -47,6 +48,7 @@ describe("query cache keys (qk)", () => {
       "invitations",
       "joinableWorkspaces",
       "knowledge",
+      "landedMeetings",
       "library",
       "mayMakeTeamspaces",
       "meetingBrief",
@@ -54,6 +56,7 @@ describe("query cache keys (qk)", () => {
       "meetingByPage",
       "meetingPeople",
       "meetingPrefs",
+      "meetingSearch",
       "meetingTemplates",
       "meetingVocabulary",
       "meetings",
