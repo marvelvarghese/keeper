@@ -436,7 +436,7 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
         if (moved || (now.has(row.id) && !closed.has(row.id)) || !atLeast(readable.get(row.id) ?? "none", "view")) throw new Error("changed meanwhile");
       }
       const fileRefs = collectFileRefs(kept, originals, documents, values);
-      await copyFiles(bindings, ctx, repo, files, fileRefs, keptIds, maps, actorId);
+      await copyFiles(bindings, ctx, repo, executor, files, fileRefs, keptIds, maps, actorId);
 
       // 4. Covers (a file cover names its copy).
       for (const row of kept) {
@@ -775,12 +775,15 @@ class TooManyFiles extends Error {}
  * Copies each file a copied page shows: the R2 object under a new key and its
  * kp_files row, owned by the copy of the page that owns it (or the first copy
  * that shows it). A file of a page the caller cannot open, or one already
- * deleted, is not copied: the reference stays as it was.
+ * deleted, is not copied: the reference stays as it was. So does one of a page
+ * outside the template that is for other people than the copy (KR-22): those
+ * who can open that page still see the file.
  */
 async function copyFiles(
   bindings: PageRouteEnv,
   ctx: RouteContext,
   repo: PagesRepository,
+  executor: SqlExecutor,
   store: FileStore,
   refs: Map<string, string[]>,
   keptIds: Set<string>,
@@ -796,13 +799,23 @@ async function copyFiles(
   // open — and, for an agent confined to a root, inside it, as the files
   // route would require before handing it over.
   const eligible: string[] = [];
+  const homes = new Map<string, Uuid>();
   let bytes = 0;
   for (const fileId of refs.keys()) {
     const file = found.get(fileId)!;
     if (!file.ok || file.value.deletedAt) continue;
-    if (!keptIds.has(file.value.pageId)) {
+    if (keptIds.has(file.value.pageId)) homes.set(fileId, maps.pages.get(file.value.pageId)! as Uuid);
+    else {
       if (!atLeast(levels.get(file.value.pageId) ?? "none", "view")) continue;
       if (ctx.actor.agent?.rootPageId && !(await isPageAllowedForAgent(repo, ctx.orgId, ctx.actor, file.value.pageId as Uuid))) continue;
+      const audience = await audienceOf(executor, ctx.orgId, file.value.pageId as Uuid);
+      for (const shownOn of refs.get(fileId)!) {
+        const copy = maps.pages.get(shownOn)! as Uuid;
+        if (await isForOthers(executor, ctx.orgId, audience, copy)) continue;
+        homes.set(fileId, copy);
+        break;
+      }
+      if (!homes.has(fileId)) continue;
     }
     eligible.push(fileId);
     bytes += file.value.size;
@@ -813,7 +826,6 @@ async function copyFiles(
     );
   }
   for (const fileId of eligible) {
-    const pages = refs.get(fileId)!;
     const file = found.get(fileId)!;
     if (!file.ok) continue;
     const object = await store.get(file.value.r2Key);
@@ -821,7 +833,7 @@ async function copyFiles(
     const id = crypto.randomUUID() as Uuid;
     const r2Key = `files/${ctx.orgId}/${id}`;
     await store.put(r2Key, object.body, object.size, file.value.mime);
-    const owner = maps.pages.get(keptIds.has(file.value.pageId) ? file.value.pageId : pages[0]!)! as Uuid;
+    const owner = homes.get(fileId)!;
     const created = await repo.createFile({
       id,
       orgId: ctx.orgId,
