@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KE1 — people and companies fill themselves | KE-1, KE-2 and KE-3 merged; KE-2's filling is off in prod | #189, #211, #214 |
 | KE2 — tasks in one place | KE-4 merged; KE-5 waits for the owner's word | #215 |
-| KE3 — used and shared | KE-6, KE-7 and KE-8 | #216 |
+| KE3 — used and shared | KE-6 and KE-7 merged; KE-8 | #216, #225 |
 
 ## Departures from the design
 
@@ -107,6 +107,12 @@ the code departed from `design.md`.
   stands. Restored after a merge, the other has its reminders again, as their copies
   do: both are sent.
 - A link between the row that goes and a row in the trash stays with them.
+- **Checked on stage** (2026-12-23, throwaway accounts, made-up people): sharing,
+  what a teammate sees and does not, choices, a duplicate offered, merged and
+  restored (11 of 11); both dialogs in the app at 1280 and 375 px; and three
+  merges while someone kept writing on the other page, each refused with every
+  line still there. A merge took 8 to 9 seconds. Not checked: prod, where nobody
+  could sign in, and comments, files and reminders on stage.
 - **Independent review**, four rounds before the merge: no leak in sharing, and
   the purge is as it was for pages never merged. In merging, five high, sixteen
   medium and a number of low findings, most of them after an undo or a stop half

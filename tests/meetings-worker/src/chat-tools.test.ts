@@ -506,7 +506,7 @@ describe("what the review of KH-2 found", () => {
     await row(db, "Acme", { Notes: `${"word ".repeat(100)}the code is 7421` });
     const first = await call(BUILDER, "query_database", { database_id: db.id });
     expect(first.content).toContain("word …");
-    expect(first.content).not.toContain("7421");
+    expect(first.content).not.toContain("the code is");
     expect((await call(BUILDER, "query_database", { database_id: db.id, full: true, filter: { property: "Name", op: "equals", value: "Acme" } })).content).toContain("the code is 7421");
     for (const sorts of [[null], "Name", [{ direction: "asc" }]]) expect((await call(BUILDER, "query_database", { database_id: db.id, sorts })).content).toContain("sorts must be");
   });
