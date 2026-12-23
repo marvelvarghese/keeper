@@ -52,3 +52,4 @@ kept unless they ask.
 | KG6 — the phone app | Tauri mobile builds, background recording, store release | an in-person meeting is recorded on a phone with the screen locked |
 | KG7 — the calendar | Google and Microsoft calendar connections | today's meetings appear on Home and become pages in one click |
 | KG8 — ask your meetings | retrieval across the meetings a member can open | answers cite only meetings the member can open |
+| KG12 — a place for meetings | every meeting on the Meetings screen; the latest in the sidebar; meetings leave the page list unless filed under a page | meetings no longer bury the notes, and one can still sit under its project |

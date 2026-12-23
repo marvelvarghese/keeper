@@ -107,6 +107,9 @@ the code departed from `design.md`.
   last full round found nothing that loses or hides notes, and one medium: a
   name, company or icon set in the same moment was replaced. All are fixed and
   tested.
+- A row with more than 200 links of its own may be refused a merge with a row of
+  another company. Nothing is lost.
+- meetings-worker now waits for `db-migrate` on main, as pages-worker does.
   Left, all low: a
   member who can edit in a teamspace is told that its People is closed to them
   (on purpose); links to rows in the trash, above; a link refused late leaves the

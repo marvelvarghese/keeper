@@ -41,3 +41,5 @@ export type {
 export { createSsoRepository } from "./sso.js";
 export type { ScimRepository, ScimToken, ScimUser, ScimUserFilter } from "./scim.js";
 export { createScimRepository } from "./scim.js";
+export type { SignInHistoryBatch, SignInHistoryRepository, SignInHistoryTable } from "./sign-in-history.js";
+export { createSignInHistoryRepository, SIGN_IN_HISTORY_TABLES } from "./sign-in-history.js";

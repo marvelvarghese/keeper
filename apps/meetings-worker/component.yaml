@@ -29,8 +29,14 @@ spec:
     - component: pages-worker
     - component: membership-worker
     # Its tables come from migration 230_meetings_core, which db-migrate
-    # applies on the same merge. Declared the way pages-worker declares it.
+    # applies on the same merge. Enforced, as for pages-worker: #203's code was
+    # live on prod before its migration had run (KE-7).
     - component: db-migrate
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     - component: policy-worker
       mode: enforced
       modeRules:
@@ -126,4 +132,4 @@ spec:
     layer: runtime
     surface: meetings
     runtime: cloudflare
-# orun: redeploy KW-4 20261223T091043Z
+# orun: redeploy KE-7 20261223T123500Z
