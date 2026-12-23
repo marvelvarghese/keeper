@@ -103,8 +103,8 @@ and `X-RateLimit-Reset-identity` for the key, and the same three ending in
 ## Idempotency
 
 Give a `POST` an `Idempotency-Key` of your own, at most 255 characters. The
-same key on the same route within 24 hours gets the first answer again and
-writes nothing. File uploads are not replayed.
+same request with the same key within 24 hours gets the first answer again and
+writes nothing. A key is yours alone, and for one method and address. File uploads are not replayed.
 
 ## Webhooks
 

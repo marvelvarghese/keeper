@@ -30,29 +30,18 @@
 //     to "execute downstream once, no replay." A KV outage MUST NOT 5xx the
 //     request — Stripe-quality systems fail open on the cache.
 //
-// Key/envelope shape (latitude exercised under the Task 0095 architect
-// brief):
+// Key/envelope shape:
 //
-//   - Key: `idem:v1:{orgScope}:{routeKey}:{idempotencyKey}` where
-//     `orgScope` is the path-derived org id (`/v1/organizations/{orgId}/...`)
-//     or the literal `"anon"` when the route has no org segment;
-//     `routeKey` is the URL path with concrete IDs collapsed to `:id`
-//     placeholders (so `/v1/organizations/org_abc/projects/proj_xyz/foo`
-//     → `/v1/organizations/:id/projects/:id/foo`); both segments are
-//     length-bounded and the whole key is fingerprinted with SHA-256 +
-//     re-encoded as `idem:v1:{orgScope}:{hash40}` if the literal form
-//     would exceed the 512-byte cap.
-//
-//     Rationale: org-scope by URL path keeps the lookup work synchronous
-//     and avoids dragging `resolveActor` ahead of the KV touch (Stripe's
-//     replay is identity-agnostic — the key itself is the principal).
-//     Anon scope handles `POST /v1/organizations`, which has no org. The
-//     store does not know who asks, so a route whose answer holds a secret
-//     passes `idempotency: "off"`; all of `/v1/auth` does. Route
-//     canonicalisation prevents `org_a/.../foo` and `org_b/.../foo`
-//     colliding when callers reuse keys but lets `/foo` and `/bar`
-//     coexist. SHA-256 fallback guarantees we stay under the 512-byte
-//     cap regardless of caller-supplied key length.
+//   - Key: `idem:v2:{sha256}` of the caller (type and id), the method, the
+//     path with its query, and the `Idempotency-Key` (KR-18). A key is the
+//     caller's own, for one request: another caller's, another page's or
+//     another method's is another key. So the caller is resolved first, and a
+//     request that is not signed in gets its 401 from here, with nothing
+//     looked up or stored; the facade's own `resolveActor` then finds the
+//     answer in the actor cache. By who asks and not by the token, so a
+//     person who signs in again still gets the answer to what they sent.
+//     A route whose answer holds a secret passes `idempotency: "off"`, since
+//     it would be kept for a day; all of `/v1/auth` does.
 //
 //   - Envelope: JSON `{ status, headers, contentType, body, bodyEncoding,
 //     storedAt, requestId }`. Headers are a strict allow-list (see
@@ -75,11 +64,11 @@ import {
   mergeRateLimitHeaders,
   type RouteFamily,
 } from "./rate-limit.js";
+import { resolveActor } from "./resolve-actor.js";
 
 const UNSAFE_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 
-const KV_KEY_PREFIX = "idem:v1";
-const KV_KEY_BYTE_CAP = 512;
+const KV_KEY_PREFIX = "idem:v2";
 const KV_TTL_SECONDS = 86_400; // 24h, matches Stripe's documented replay window.
 const KV_ENVELOPE_VERSION = 1 as const;
 
@@ -220,9 +209,11 @@ export async function replayOrExecute(
       // KV binding missing → degrade open.
       response = mergeRateLimitHeaders(await downstream(), rateHeaders);
     } else {
+      const caller = await gate.measure("edge_idem_auth", () => resolveActor(request, env, requestId));
+      if ("error" in caller) return finishGate(mergeRateLimitHeaders(caller.error, rateHeaders), requestId, routeFamily, gate);
       const kv = env.IDEMPOTENCY_KV;
       const url = new URL(request.url);
-      const cacheKey = await buildCacheKey(parsed.key, url.pathname);
+      const cacheKey = `${KV_KEY_PREFIX}:${await sha256Hex(JSON.stringify([caller.subjectType, caller.subjectId, request.method, url.pathname + url.search, parsed.key]))}`;
 
       // --- Lookup (timed as edge_idem): colo-local Cache API L1, then KV. ---
       // KV stays the GLOBAL source of truth (a cross-colo retry must still find
@@ -259,8 +250,8 @@ export async function replayOrExecute(
         // --- Cache miss: execute downstream, then store to KV (global) + L1. ---
         const fresh = await downstream();
 
-        // Only cache "successful" final responses (skip 5xx — transient).
-        if (fresh.status < 500) {
+        // Only final answers: a 5xx is transient, and a 401 ends when they sign in.
+        if (fresh.status < 500 && fresh.status !== 401) {
           try {
             const envelope = await buildEnvelope(fresh, requestId);
             // `buildEnvelope` operates on a clone, so `fresh` is still streamable.
@@ -316,58 +307,6 @@ function finishGate(
     );
   }
   return response;
-}
-
-async function buildCacheKey(
-  idempotencyKey: string,
-  pathname: string,
-): Promise<string> {
-  const orgScope = extractOrgScope(pathname);
-  const routeKey = canonicaliseRoute(pathname);
-  const literal = `${KV_KEY_PREFIX}:${orgScope}:${routeKey}:${idempotencyKey}`;
-
-  // Cheap path: literal fits the cap. Useful for debug / forensic lookups.
-  // (UTF-8 encoding length, since KV measures bytes.)
-  const bytes = new TextEncoder().encode(literal);
-  if (bytes.byteLength <= KV_KEY_BYTE_CAP) {
-    return literal;
-  }
-
-  // Fallback: collapse the variable tail into a stable SHA-256 hash so the
-  // total length is bounded regardless of caller-supplied key size.
-  const hash = await sha256Hex(`${routeKey}:${idempotencyKey}`);
-  return `${KV_KEY_PREFIX}:${orgScope}:${hash}`;
-}
-
-const ORG_SEGMENT_RE = /^\/v1\/organizations\/([^/]+)(?:\/|$)/;
-
-function extractOrgScope(pathname: string): string {
-  const m = ORG_SEGMENT_RE.exec(pathname);
-  if (!m || !m[1]) return "anon";
-  return m[1];
-}
-
-/**
- * Collapse concrete IDs in the path into the literal `:id`. Heuristic: any
- * path segment that looks like an opaque identifier (containing a `_`, a
- * `-`, or being purely alphanumeric and >= 8 chars) is replaced. This is
- * good enough for our route surface — all current IDs are either ULIDs,
- * UUIDs, or `prefix_…` opaque tokens.
- */
-function canonicaliseRoute(pathname: string): string {
-  return pathname
-    .split("/")
-    .map((segment) => {
-      if (segment === "") return segment;
-      if (/^[a-z]+$/.test(segment)) return segment;
-      if (/^v\d+$/.test(segment)) return segment;
-      // Looks like an opaque ID.
-      if (segment.length >= 8 || segment.includes("_") || segment.includes("-")) {
-        return ":id";
-      }
-      return segment;
-    })
-    .join("/");
 }
 
 async function sha256Hex(input: string): Promise<string> {

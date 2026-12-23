@@ -230,7 +230,15 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
 
   describe("replayOrExecute (helper, isolated)", () => {
     function makeEnv(kvBinding: KVNamespace | undefined) {
-      return { IDEMPOTENCY_KV: kvBinding, ENVIRONMENT: "test" } as unknown as Parameters<typeof replayOrExecute>[2];
+      // `usr_a.1` and `usr_a.2` are two sessions of usr_a.
+      const identity = {
+        fetch: async (_url: string, init: RequestInit) => {
+          const token = (new Headers(init.headers).get("authorization") ?? "").slice("Bearer ".length);
+          if (!token.startsWith("usr_")) return new Response("{}", { status: 401 });
+          return Response.json({ data: { actor: { actorType: "user", actorId: token.split(".")[0] } } });
+        },
+      };
+      return { IDEMPOTENCY_KV: kvBinding, IDENTITY_WORKER: identity, ENVIRONMENT: "test" } as unknown as Parameters<typeof replayOrExecute>[2];
     }
 
     it("GET request → downstream invoked once, never touches KV", async () => {
@@ -280,7 +288,7 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
       let downstreamCalls = 0;
       const req = new Request("https://api.example.com/v1/auth/login/start", {
         method: "POST",
-        headers: { "idempotency-key": VALID_KEY_A },
+        headers: { "idempotency-key": VALID_KEY_A, authorization: "Bearer usr_a.1" },
         body: "{}",
       });
 
@@ -308,7 +316,7 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
       };
       const req1 = new Request("https://api.example.com/v1/auth/login/start", {
         method: "POST",
-        headers: { "idempotency-key": VALID_KEY_A },
+        headers: { "idempotency-key": VALID_KEY_A, authorization: "Bearer usr_a.1" },
         body: "{}",
       });
 
@@ -323,7 +331,7 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
       // Replay
       const req2 = new Request("https://api.example.com/v1/auth/login/start", {
         method: "POST",
-        headers: { "idempotency-key": VALID_KEY_A },
+        headers: { "idempotency-key": VALID_KEY_A, authorization: "Bearer usr_a.1" },
         body: "{}",
       });
       const replay = await replayOrExecute(req2, "req_b", makeEnv(kv.binding), "auth", downstream);
@@ -332,41 +340,63 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
       expect(Array.from(replayBytes)).toEqual(Array.from(bytes));
     });
 
-    it("identity-agnostic key → same path + same idempotency-key collides regardless of caller actor", async () => {
-      const kv = createFakeKv();
-      let downstreamCalls = 0;
-      const downstream = () => {
-        downstreamCalls += 1;
-        return Promise.resolve(Response.json({ data: { n: downstreamCalls } }));
-      };
+    describe("whose key it is (KR-18)", () => {
+      const ORG = "https://api.example.com/v1/organizations/org_abc";
+      const send = (kv: FakeKv, token: string | null, url: string, method = "POST", answer: () => Response = () => Response.json({ data: { by: token } })) =>
+        replayOrExecute(
+          new Request(url, { method, headers: { "idempotency-key": VALID_KEY_A, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: "{}" }),
+          "req", makeEnv(kv.binding), "org", () => Promise.resolve(answer()),
+        );
+      const replayed = (response: Response) => response.headers.get("x-saas-replay-source") === "edge-idempotency";
+      const kept = (kv: FakeKv) => [...kv.store.keys()].filter((k) => k.startsWith("idem:"));
 
-      // Two requests, same path + same key, "different actors" (we don't pass actor —
-      // this asserts the cache key derivation does not depend on identity headers).
-      const r1 = new Request("https://api.example.com/v1/organizations/org_abc/invitations", {
-        method: "POST",
-        headers: {
-          "idempotency-key": VALID_KEY_A,
-          authorization: "Bearer caller-A",
-        },
-        body: "{}",
-      });
-      const r2 = new Request("https://api.example.com/v1/organizations/org_abc/invitations", {
-        method: "POST",
-        headers: {
-          "idempotency-key": VALID_KEY_A,
-          authorization: "Bearer caller-B",
-        },
-        body: "{}",
+      it("a caller gets their own answer again, with another session too", async () => {
+        const kv = createFakeKv();
+        expect(replayed(await send(kv, "usr_a.1", `${ORG}/invitations`))).toBe(false);
+        const again = await send(kv, "usr_a.2", `${ORG}/invitations`);
+        expect(replayed(again)).toBe(true);
+        expect(await again.json()).toEqual({ data: { by: "usr_a.1" } });
       });
 
-      const env = makeEnv(kv.binding);
-      const first = await replayOrExecute(r1, "req_a", env, "org", downstream);
-      const second = await replayOrExecute(r2, "req_b", env, "org", downstream);
+      it("two callers with the same key each get their own", async () => {
+        const kv = createFakeKv();
+        await send(kv, "usr_a.1", `${ORG}/invitations`);
+        const other = await send(kv, "usr_b.1", `${ORG}/invitations`);
+        expect(replayed(other)).toBe(false);
+        expect(await other.json()).toEqual({ data: { by: "usr_b.1" } });
+        expect(kept(kv)).toHaveLength(2);
+      });
 
-      expect(first.status).toBe(200);
-      expect(second.status).toBe(200);
-      expect(downstreamCalls).toBe(1);
-      expect(second.headers.get("x-saas-replay-source")).toBe("edge-idempotency");
+      it("a caller who is not signed in gets a 401, and nothing is looked up or kept", async () => {
+        const kv = createFakeKv();
+        await send(kv, "usr_a.1", `${ORG}/invitations`);
+        const [reads, before] = [kv.getCalls.filter((k) => k.startsWith("idem:")).length, kept(kv).length];
+        for (const token of [null, "unknown", "kpa_x", "scim_x"]) expect((await send(kv, token, `${ORG}/invitations`)).status).toBe(401);
+        expect(kv.getCalls.filter((k) => k.startsWith("idem:"))).toHaveLength(reads);
+        expect(kept(kv)).toHaveLength(before);
+      });
+
+      it("the same key on another page, method or query is another request", async () => {
+        const kv = createFakeKv();
+        const page = (n: number) => `${ORG}/pages/pg_${String(n).repeat(32)}`;
+        for (const [url, method] of [[page(1), "PATCH"], [page(2), "PATCH"], [page(1), "DELETE"], [`${page(1)}?permanent=1`, "DELETE"]] as const) {
+          expect(replayed(await send(kv, "usr_a.1", url, method))).toBe(false);
+          expect(replayed(await send(kv, "usr_a.1", url, method))).toBe(true);
+        }
+      });
+
+      it("a 401 from behind the edge is not kept", async () => {
+        const kv = createFakeKv();
+        await send(kv, "usr_a.1", `${ORG}/invitations`, "POST", () => Response.json({ error: {} }, { status: 401 }));
+        expect(kept(kv)).toEqual([]);
+        expect((await send(kv, "usr_a.1", `${ORG}/invitations`)).status).toBe(200);
+      });
+
+      it("the key and the caller are not readable in the store's key", async () => {
+        const kv = createFakeKv();
+        await send(kv, "usr_a.1", `${ORG}/invitations`);
+        expect(kept(kv)[0]).toMatch(/^idem:v2:[0-9a-f]{64}$/);
+      });
     });
   });
 });

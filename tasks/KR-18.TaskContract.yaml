@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-18
+spec:
+  goal: A write sent again with its Idempotency-Key gets its first answer again, for the caller who sent it and for the same request.
+  affects:
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - docs/api/README.md
+    - docs/keeper/STATE.md
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-18.TaskContract.yaml
+  doneWhen:
+    - a caller who sends a write again with its key gets the first answer, also after signing in again
+    - two callers who use the same key each get their own answer
+    - the same key on another address or method is another request
+    - a caller who is not signed in gets 401, whatever the key
+    - stage shows a retry replayed, and another account with the same key getting its own answer
+  gates: []
