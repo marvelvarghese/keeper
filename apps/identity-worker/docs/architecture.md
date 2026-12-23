@@ -92,8 +92,12 @@ five) and tells api-edge whose one is. `src/scim/users.ts` is
 - **Somebody who is off stays out**: no joining by their domain or through the
   provider, and invitations sent before they were turned off are revoked. An
   invitation sent afterwards works: that is an admin's own decision.
-- **A token goes on working when its maker leaves**, as an API key does: it is
-  the workspace's. Settings shows who made each.
+- **A token goes on working when its maker leaves**: it is the workspace's, and
+  provisioning must not stop with an admin. Settings shows who made each.
+- **An API key does not.** membership-worker revokes the keys somebody made,
+  and those made with these, in the batch that removes them
+  (`packages/db/src/membership/leave.ts`), and a key is only made while its
+  maker is in the workspace.
 - **A name is shown to the provider** while the person is a member or at one
   of the workspace's domains.
 - The edge keeps a session's answer for up to 30 seconds, so a session can work
