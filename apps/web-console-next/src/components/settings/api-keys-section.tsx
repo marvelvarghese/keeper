@@ -132,7 +132,7 @@ export function ApiKeysSection() {
         </ul>
       )}
       {keys.some((key) => madeBy(key.createdBy, members)?.left) ? (
-        <p className="text-sm text-muted-foreground">Someone who has left may still have a key, and it still works. Make a new one, then revoke theirs.</p>
+        <p className="text-sm text-muted-foreground">A key made by someone who has left has no access. If a script still needs one, make a new key, then revoke theirs.</p>
       ) : null}
 
       <NewKeyDialog open={createOpen} onOpenChange={setCreateOpen} orgId={orgId} onCreated={() => void refresh()} />

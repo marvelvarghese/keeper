@@ -98,13 +98,17 @@ key; the audit log has "its maker left the workspace" for each. The SCIM tokens
 they made (Settings → Security) go on working, and with one they could let
 themselves back in: make a new one, give it to the provider, and revoke theirs.
 
-Keys of somebody who left before this was so (December 2026) still work, until
-their provider turns them off over SCIM once more. Settings → API keys points
-out those they made themselves, not those made with one of their keys: revoke
-both by hand.
+Keys of somebody who left before this was so (December 2026) are not revoked,
+and have no access: a key does no more than its maker's role allows. Settings →
+API keys lists them as "No access". If the person comes back they work again,
+within the role they come back with, so revoke them by hand.
 
 ## Common failures
 
+- **An API key does less than it did, or nothing**: the role of whoever made it
+  went down, or they left the workspace. A key never holds more than its maker
+  does now (membership-worker's overview says how). Settings → API keys shows
+  what each may do. Somebody with the role makes a new key for the script.
 - **Missing `WIRING_*` secret at deploy**: the infrastructure terraform
   upstream has not applied — check that lane first; within one
   convergence run the DAG guarantees order.

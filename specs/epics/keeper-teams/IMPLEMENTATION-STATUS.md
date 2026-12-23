@@ -185,9 +185,9 @@ the code departed from `design.md`.
   out, not refused.
 - **API keys stop working when whoever made them leaves** (the owner's
   decision, 2026-12-23), and so do the keys made with these; they stay revoked if
-  the person comes back. Keys of people who left before that go on, until their
-  provider turns them off once more; Settings points out those they made
-  themselves.
+  the person comes back. Keys of people who left before that are not revoked, and
+  have no access: a key does no more than its maker's current role allows
+  (`packages/db/src/membership/key-roles.ts`).
 - **SCIM tokens go on working**: they are the workspace's, and provisioning
   must not stop with an admin. So somebody who kept one can let themselves back
   in. Settings says who made each, and when that person has left, asks for it to
