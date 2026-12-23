@@ -24,7 +24,7 @@ UPDATE identity_sessions SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
  WHERE label IS NOT NULL AND revoked_at IS NULL;
 ```
 
-Migration 700 stays: older code does not read the column.
+Migration 700 stays: older code does not read the column. So does 780 (KR-13).
 
 ## Verify
 
@@ -45,6 +45,15 @@ openssl rand -hex 32 | tr -d '\n' | orun secrets set SSO_ENCRYPTION_KEY --org <w
 Then redeploy this Worker. **Do not change the key later**: client
 secrets saved under the old one cannot be read, and each connection needs its
 secret entered again.
+
+## Someone is told that too many wrong codes were entered
+
+Email codes for their address are paused (KR-13, see architecture.md). It ends
+once the wrong tries are old enough: an hour, or a day at the most, after they
+stop. Until then they can use Google,
+GitHub or their workspace's provider with the same email. Their open sessions
+are untouched. `identity_security_events` has the tries: `login.complete.failed`
+by challenge, and `login.challenge.refused` by user.
 
 ## Someone cannot sign in through their provider
 

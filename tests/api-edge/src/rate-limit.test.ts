@@ -17,6 +17,7 @@
 import { handleAuthRoute } from "@api-edge/auth-facade";
 import {
   enforceRateLimit,
+  clientNetwork,
   __rateLimitConfigForTest,
   __resetRateLimitMemoryForTest,
   type RouteFamily,
@@ -607,6 +608,55 @@ describe("api-edge rate limiter (Task 0097)", () => {
         k.startsWith("idem:"),
       );
       expect(idemKeysAfter).toHaveLength(0);
+    });
+  });
+
+  // KR-13
+  describe("signing in counts per client IP, whatever Authorization header is sent", () => {
+    const limit = __rateLimitConfigForTest.auth.identity.limit;
+    const at = (path: string) => `https://api.example.com/v1/auth/${path}`;
+
+    it.each([
+      ["login/start", "POST"],
+      ["login/complete", "POST"],
+      ["oauth/google/start", "GET"],
+      ["oauth/google/callback", "GET"],
+      ["oauth/providers", "GET"],
+    ])("%s", async (path, method) => {
+      __resetRateLimitMemoryForTest();
+      const env = makeEnv(createFakeKv().binding);
+      const ask = (i: number, ip: string) =>
+        enforceRateLimit(makeRequest({ url: at(path), method, ip, ...(i % 2 ? { bearer: `made-up-${i}` } : {}) }), `r${i}`, env, "auth");
+      for (let i = 0; i < limit; i++) expect((await ask(i, "12.0.0.1")).kind).toBe("allowed");
+      expect((await ask(limit, "12.0.0.1")).kind).toBe("denied");
+      expect((await ask(limit + 1, "12.0.0.1")).kind).toBe("denied");
+      expect((await ask(limit + 1, "12.0.0.2")).kind).toBe("allowed");
+    });
+
+    it("start and complete share one budget", async () => {
+      const env = makeEnv(createFakeKv().binding);
+      for (let i = 0; i < limit; i++) {
+        await enforceRateLimit(makeRequest({ url: at(i % 2 ? "login/start" : "login/complete"), ip: "12.0.0.3", bearer: `b${i}` }), `r${i}`, env, "auth");
+      }
+      expect((await enforceRateLimit(makeRequest({ url: at("login/complete"), ip: "12.0.0.3" }), "r", env, "auth")).kind).toBe("denied");
+    });
+
+    it.each([
+      ["203.0.113.7", "203.0.113.7"],
+      ["::ffff:203.0.113.7", "203.0.113.7"],
+      ["2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"],
+      ["2001:0DB8:0001:0002::9", "2001:db8:1:2::/64"],
+      ["2001:db8::1", "2001:db8:0:0::/64"],
+      ["::1", "0:0:0:0::/64"],
+      ["unknown", "unknown"],
+    ])("%s counts as %s", (ip, network) => expect(clientNetwork(ip)).toBe(network));
+
+    it("signed-in routes stay per token", async () => {
+      const env = makeEnv(createFakeKv().binding);
+      const logout = (bearer: string) => enforceRateLimit(makeRequest({ url: at("logout"), ip: "12.0.0.4", bearer }), "r", env, "auth");
+      for (let i = 0; i < limit; i++) expect((await logout("one")).kind).toBe("allowed");
+      expect((await logout("one")).kind).toBe("denied");
+      expect((await logout("two")).kind).toBe("allowed");
     });
   });
 });
