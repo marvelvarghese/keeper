@@ -96,6 +96,14 @@ describe("integrations facade — route matching", () => {
     expect(isIntegrationsIngressRoute("/ingress/calendar/microsoft/callback")).toBe(true);
     expect(isIntegrationsIngressRoute("/ingress/calendar/microsoft/callback/x")).toBe(false);
     expect(isIntegrationsIngressRoute("/ingress/calendar/outlook/callback")).toBe(false);
+    // KX-3; and what sends is no route of the edge's.
+    expect(isIntegrationsIngressRoute("/ingress/mail/google/callback")).toBe(true);
+    expect(isIntegrationsIngressRoute("/ingress/mail/microsoft/callback")).toBe(true);
+    expect(isIntegrationsIngressRoute("/ingress/mail/google/callback/x")).toBe(false);
+    for (const path of ["/v1/internal/mail/send", "/ingress/mail/google/send"]) {
+      expect(isIntegrationsIngressRoute(path)).toBe(false);
+      expect(isIntegrationsRoute(path)).toBe(false);
+    }
     expect(isIntegrationsIngressRoute("/ingress/github/setup/extra")).toBe(false);
     expect(isIntegrationsIngressRoute("/ingress/github/other")).toBe(false);
   });

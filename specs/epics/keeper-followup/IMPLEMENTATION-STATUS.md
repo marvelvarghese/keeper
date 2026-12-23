@@ -46,3 +46,18 @@ the code departed from `design.md`.
   the teamspace's log.
 - **KX-6 also touches api-edge** (the route) and the SDK, which its contract does
   not list.
+- **KX-3 is built and off.** No mail client is set up: Google has not verified the
+  app for `gmail.send` (KX-A), and the clients are the owner's to make. Nothing
+  has been sent through Google or Microsoft; their answers are stand-ins in the
+  tests.
+- **KX-3: `openid email` is asked for beside the scope to send**, as neither
+  `gmail.send` nor `Mail.Send` says whose address it is, and Send has to show it.
+- **KX-3: the connection is a table of its own**, not a second consent on the
+  calendar's row: other tokens, ended apart. Its client may be the calendar's or
+  not; the runbook says what each means for disconnecting.
+- **KX-3: a send names the version of the draft** the member had before them, and
+  the address. Another version, or another account connected since, sends nothing.
+- **KX-3: an `unknown` one is settled by the member**: it was in their Sent, or it
+  is a draft again. The design leaves open how it ends.
+- **KX-3 also touches db and db-migrate**, which its contract does not list, and
+  gives meetings-worker a binding to integrations-worker.

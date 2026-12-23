@@ -167,3 +167,43 @@ install the App on an account they own and send the member a connected-page
 link with their own code; the page then shows that account and connects it
 only if the member clicks Connect. The confirmation is the defence there, not
 the server.
+
+## A member's own mail, to send with (keeper-followup KX-3)
+
+**Off.** While `GOOGLE_MAIL_CLIENT_ID` and `MICROSOFT_MAIL_CLIENT_ID` are empty
+in `wrangler.template.jsonc`, no one is offered it: `GET …/integrations/mail`
+answers `available: []`, and the app shows Copy and Open in mail app alone.
+
+A member connects Gmail or Outlook the first time they press Send on a
+follow-up. The flow is the calendar's, with a consent, a row
+(`integrations_mail_accounts`) and tokens of its own. Google is asked for
+`openid email https://www.googleapis.com/auth/gmail.send`, Microsoft for
+`openid email profile offline_access Mail.Send`: the first words say whose
+address it is, and nothing here can read mail. meetings-worker calls
+`/v1/internal/mail/send` over its binding when Send is pressed; the edge has no
+route to it.
+
+**To turn it on**, an owner of the Google Cloud project and of the Entra app:
+
+1. Google: an OAuth client with the redirect
+   `{CALENDAR_OAUTH_REDIRECT_BASE_URL}/ingress/mail/google/callback`, the Gmail
+   API on, and the scope `gmail.send` on the consent screen. It is a sensitive
+   scope: Google verifies the app before anyone but its test users can agree to
+   it (risk KX-A; in one submission with the calendar's scope).
+2. Microsoft: an app registration with the redirect
+   `…/ingress/mail/microsoft/callback` and the delegated permission `Mail.Send`.
+   Some tenants want an administrator's approval.
+3. The ids in `wrangler.template.jsonc`, and the secrets
+   `GOOGLE_MAIL_CLIENT_SECRET` and `MICROSOFT_MAIL_CLIENT_SECRET` with
+   `orun secrets set <KEY> --org <workspace> --env <env>`.
+
+**One client or two.** It may be the calendar's client. But Google ends all an
+account allowed a client at once, so where one account serves both, disconnecting
+the one deletes Keeper's tokens and leaves the permission at Google, which the
+app then says. Microsoft's tokens carry whatever the account ever allowed the
+registration. A client of its own, in a project of its own, has neither trouble.
+
+**When a send is `unknown`**, the provider did not answer, and Keeper does not
+try again. The member looks in their Sent and says. Nothing of a message, nor
+whom it was to, is in a log: `calendar.token.failed` with provider
+`mail-google` or `mail-microsoft` is the only line.
