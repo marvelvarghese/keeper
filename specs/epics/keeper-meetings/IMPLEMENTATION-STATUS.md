@@ -16,7 +16,7 @@ the code departed from `design.md`.
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | KG-31 (the list of meetings says nothing of those the caller cannot open) in review; KG-17 (a question across the meetings a member can open, answered with links to their pages) built — dormant until the owner sets the model key (`MEETINGS_LLM_API_KEY`); not yet looked at in a signed-in browser | |
 | KG11 — your day, the meetings calendar and the library | built: KG-22 to KG-30 merged. On stage the day brief is written by the fixed template until the owner sets the model key (`MEETINGS_LLM_API_KEY`), and the calendar parts wait on the calendar OAuth secrets (KG-15) | #73, #74, #75, #77, #78, #79, #80, #81, #82 |
-| KG12 — a place for meetings | KG-32 (every meeting on the Meetings screen) in review; KG-33 (the sidebar, filing) follows it | |
+| KG12 — a place for meetings | KG-32 (every meeting on the Meetings screen) merged (#236); KG-33 (the sidebar, filing) in review | #236 |
 
 ## Verified on stage
 
@@ -988,3 +988,39 @@ the code departed from `design.md`.
   Chromium on a production build with a stand-in for the API, wide and at
   375 px, light and dark, by keyboard, with axe on the list.
 - **Pending**: not checked signed in on stage.
+
+## KG-33 as built (meetings in the sidebar, and filing one)
+
+- **The tree.** `GET …/pages` takes `meetings=filed`: `NOT EXISTS` on
+  `kg_meetings.page_id` for the top of the workspace's own section, so a level
+  is never short or empty with more behind it. It works on every level: a page
+  listed that holds a meeting has `meeting: true`, which the app needs to know
+  what can go back to Meetings. Without it the answer is what it was.
+- **The sidebar.** The Meetings row opens to the five latest of *Mine* (the
+  list of KG-32, one query for both), the meeting being read, and *See all*
+  (`components/meetings/sidebar-meetings.tsx`). Rows are the tree's own;
+  `SidebarTree` holds what rows share around the whole sidebar, so a meeting
+  can be dragged between the two.
+- **Made on this device.** `page.create` in the outbox carries `meeting: true`
+  (never sent), and a waiting `meeting.create` marks its page again after every
+  answer, so the page is not in the tree at any point. A refused meeting loses
+  the mark and its page is an ordinary one, among the pages.
+- **Filing.** `lib/meetings/filing.ts` and `use-filing.ts`: dragging, *Move to*
+  with *Under a page…* for every page, *Move to Meetings*, and a drop on the
+  Meetings row. The toast has Undo, and says who can read the page now when
+  more people can: from what `GET …/pages/{id}/access` says of the two places.
+  When that cannot be asked, it says that it follows the new place.
+- **Departures from design §17**
+  - The list of meetings has `page` (parent, teamspace, icon, whether anything
+    is inside), which the rows need. Under a page the caller cannot open it
+    says the same as at the top, and an agent does not get it.
+  - *Under a page…* finds pages the member can change with `can=edit` on
+    `GET …/search`. Before anything is typed it shows recent pages, which can
+    hold one they only read; the server refuses that move and it is taken back.
+  - *Move to* now confirms every move, an ordinary page's too.
+- **Also here, left from KG-32**: a change that lands during *Load more* no
+  longer flickers, and leaving a long list while offline trims it.
+- **Known limits**: the pages *New note* and quick find know without the network
+  no longer hold unfiled meetings from the tree, only the ones in the lists of
+  meetings and recents. A server from before this ignores the parameter, so for
+  the minutes of a deploy the tree can still show meetings.

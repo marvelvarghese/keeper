@@ -160,12 +160,14 @@ export function MeetingsMovedLine() {
   const { workspace, user } = useFrame();
   const userId = user?.id ?? null;
   const { query, meetings } = useAllMeetings(workspace.id, "mine", userId);
-  const [seen, setSeen] = React.useState(() => userId === null || readMeetingsMovedSeen(userId));
+  // The person may not be known on the first paint.
+  const [closed, setClosed] = React.useState(false);
+  const seen = React.useMemo(() => closed || userId === null || readMeetingsMovedSeen(userId), [closed, userId]);
   const none = query.isSuccess && !query.hasNextPage && meetings.length === 0;
   React.useEffect(() => {
     if (userId && none && !seen) {
       writeMeetingsMovedSeen(userId);
-      setSeen(true);
+      setClosed(true);
     }
   }, [userId, none, seen]);
   if (seen || !userId || !query.data || meetings.length === 0) return null;
@@ -177,7 +179,7 @@ export function MeetingsMovedLine() {
         aria-label="Close"
         onClick={() => {
           writeMeetingsMovedSeen(userId);
-          setSeen(true);
+          setClosed(true);
         }}
         className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] hover:bg-selected hover:text-foreground touch:h-11 touch:w-11"
       >
