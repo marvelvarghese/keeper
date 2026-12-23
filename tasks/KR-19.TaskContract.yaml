@@ -7,8 +7,6 @@ spec:
   affects:
     - default/keeper/pages-worker
     - default/keeper/pages-worker-tests
-    - specs/epics/keeper-release/epic.yaml
-    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
     - tasks/KR-19.TaskContract.yaml
   doneWhen:
     - the next pages of a search come with its cursor, as before
