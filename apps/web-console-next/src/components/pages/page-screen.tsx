@@ -39,6 +39,7 @@ import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel
 import { stampFromHref } from "@/lib/meetings/stamps";
 import { useMeetingByPage } from "@/components/meetings/use-meetings";
 import { meetingLine } from "@/lib/meetings/meeting-line";
+import { MeetingTasks } from "@/components/meetings/meeting-tasks";
 import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/meetings/notes-view";
 import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
 import { CoverPicker } from "./cover-picker";
@@ -459,6 +460,7 @@ function LoadedPage({
             />
             </div>
             {notesView.show && notesView.view === "enhanced" ? <NotesViewFootnote /> : null}
+            {meeting && !guest && notesView.show && notesView.view === "enhanced" ? <MeetingTasks key={meeting.id} meeting={meeting} /> : null}
             {meeting ? (
               // KP-18: the bar sits at the foot of the window, however short the notes.
               <div className="sticky bottom-0 z-20 mt-auto">
