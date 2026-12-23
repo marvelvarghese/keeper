@@ -60,15 +60,6 @@ describe("which moments are slides", () => {
     expect(first).toBe(0);
     expect(second).toBeGreaterThan(50_000);
   });
-
-  it("begins again after a reset, without keeping the same twice", () => {
-    const watcher = new SlideWatcher();
-    watcher.sample(slide(1), 0);
-    expect(watcher.sample(slide(1), 5000)).toBe(0);
-    watcher.reset();
-    watcher.sample(slide(1), 60000);
-    expect(watcher.sample(slide(1), 65000)).toBeNull();
-  });
 });
 
 describe("the small picture", () => {
@@ -170,7 +161,14 @@ describe("the way up", () => {
     q.add(picture(2));
     await q.flush();
     expect(sent).toEqual([2]);
-    expect(["retry", "retry", "retry"]).toEqual([slideRefusal(new TypeError("fetch")), slideRefusal({ status: 503 }), slideRefusal({ status: 429 })]);
+    expect(["retry", "retry", "retry"]).toEqual([slideRefusal(new TypeError("fetch")), slideRefusal({ status: 503 }), slideRefusal({ status: 401 })]);
+  });
+
+  it("holds no more than a meeting keeps", () => {
+    const { q } = queue([], () => false);
+    for (let i = 0; i < 130; i += 1) q.add(picture(i));
+    expect(q.size).toBe(100);
+    q.dispose();
   });
 
   it("waits while it is not worth trying, and says what did not make it", async () => {

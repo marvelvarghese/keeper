@@ -29,10 +29,10 @@ import type { Uuid } from "@saas/db/ids";
 import { createSnapshotsRepository, type Snapshot } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { filePublicId, pagePublicId, parseFilePublicId, parseSnapshotPublicId, snapshotPublicId } from "../ids.js";
-import { deleteFiles, uploadFile } from "../pages-client.js";
+import { filePublicId, pagePublicId, parseSnapshotPublicId, snapshotPublicId } from "../ids.js";
+import { uploadFile } from "../pages-client.js";
 import { refusedByRule } from "../rules.js";
-import { deleteGoneSnapshots } from "../snapshots/files.js";
+import { deleteGoneSnapshots, EXPECTED_WITHIN_MS } from "../snapshots/files.js";
 import { readWebp } from "../snapshots/webp.js";
 import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
 import { accessibleMeeting, readCapped, refusesRecording } from "./audio.js";
@@ -75,8 +75,8 @@ export async function handleAddSnapshot(ctx: RouteContext, meetingId: Uuid): Pro
     return errorResponse(PAGE_ERROR_CODES.UNSUPPORTED_MEDIA, "Content-Type must be image/webp", 415, requestId, { accepted: ["image/webp"] });
   }
   const query = new URL(request.url).searchParams;
-  const at = query.get("atMs") ?? "";
-  const atMs = AT_RE.test(at) ? Number(at) : -1;
+  const shownAt = query.get("atMs") ?? "";
+  const atMs = AT_RE.test(shownAt) ? Number(shownAt) : -1;
   const hash = query.get("hash") ?? "";
   if (atMs < 0 || atMs > SNAPSHOT_MAX_AT_MS) return validationError(requestId, { atMs: [`Must be an integer from 0 to ${SNAPSHOT_MAX_AT_MS}`] });
   if (!SNAPSHOT_HASH_PATTERN.test(hash)) return validationError(requestId, { hash: ["Must be 16 to 128 hex digits"] });
@@ -102,21 +102,25 @@ export async function handleAddSnapshot(ctx: RouteContext, meetingId: Uuid): Pro
     if (body === "unreadable" || !size) return validationError(requestId, { body: ["Must be a still WebP picture"] });
     if (size.width > SNAPSHOT_MAX_SIDE || size.height > SNAPSHOT_MAX_SIDE) return validationError(requestId, { body: [`Must be at most ${SNAPSHOT_MAX_SIDE} pixels on each side`] });
 
-    const file = await uploadFile(bindings.pages, ctx.orgPublicId, pagePublicId(meeting.pageId), actor, requestId, { bytes: body, mime: "image/webp", name: fileName(atMs) });
-    if (!file.ok) return file.status === 404 ? notFoundResponse(requestId) : file.status === 409 ? errorResponse(PAGE_ERROR_CODES.PAGE_IN_TRASH, "The meeting's page is in the trash", 409, requestId) : unavailable(requestId);
-    const fileId = parseFilePublicId(file.value.id);
-    if (!fileId) return unavailable(requestId);
+    // Sent before, and its answer lost: the same picture.
+    const known = await snapshots.list(orgId, meetingId);
+    if (!known.ok) return unavailable(requestId);
+    const same = known.value.find((s) => s.atMs === atMs && s.hash === hash);
+    if (same) return successResponse({ snapshot: toPublicSnapshot(same) } satisfies AddSnapshotResponse, requestId, 200);
 
-    const snapshot: Snapshot = { id: crypto.randomUUID(), orgId, meetingId, fileId, atMs, hash, ...size, actor: actor.subjectId, createdAt: new Date() };
+    // Its row first, to go by itself: from here on nothing that fails leaves a picture nobody knows of.
+    const snapshot: Snapshot = { id: crypto.randomUUID(), orgId, meetingId, fileId: crypto.randomUUID(), atMs, hash, ...size, actor: actor.subjectId, createdAt: new Date() };
+    const expected = await snapshots.expect(snapshot, new Date(Date.now() + EXPECTED_WITHIN_MS));
+    if (!expected.ok) return unavailable(requestId);
+    const file = await uploadFile(bindings.pages, ctx.orgPublicId, pagePublicId(meeting.pageId), actor, requestId, { id: filePublicId(snapshot.fileId), bytes: body, mime: "image/webp", name: fileName(atMs) });
     // Asked again with the write: it may have been stopped, or switched off, while the picture came in.
-    const added = await snapshots.add(snapshot, SNAPSHOTS_MAX_PER_MEETING);
-    if (added.ok && added.value) return successResponse({ snapshot: toPublicSnapshot(snapshot) } satisfies AddSnapshotResponse, requestId, 201);
-    if (!added.ok) {
-      // Nothing says the file is there: it goes at once.
-      await deleteFiles(bindings.pages, ctx.orgPublicId, [file.value.id], requestId);
-      return unavailable(requestId);
-    }
-    await deleteGoneSnapshots(ctx.env, snapshots, requestId, { orgId, meetingId });
+    const kept = file.ok && file.value.id === filePublicId(snapshot.fileId) ? await snapshots.keep(snapshot, SNAPSHOTS_MAX_PER_MEETING, new Date()) : null;
+    if (kept?.ok && kept.value) return successResponse({ snapshot: toPublicSnapshot(snapshot) } satisfies AddSnapshotResponse, requestId, 201);
+    const at = new Date();
+    await snapshots.drop(snapshot.id, at);
+    await deleteGoneSnapshots(ctx.env, snapshots, requestId, at, { orgId, meetingId });
+    if (!file.ok) return file.status === 404 ? notFoundResponse(requestId) : file.status === 409 ? errorResponse(PAGE_ERROR_CODES.PAGE_IN_TRASH, "The meeting's page is in the trash", 409, requestId) : unavailable(requestId);
+    if (!kept?.ok) return unavailable(requestId);
     const now = await repo.getMeetingById(orgId, meetingId);
     const over = now.ok ? refusesRecording(requestId, now.value) : null;
     if (over) return over;
@@ -156,7 +160,7 @@ export async function handleDeleteSnapshot(ctx: RouteContext, meetingId: Uuid, r
     const removed = await snapshots.remove(orgId, meetingId, id, new Date());
     if (!removed.ok) return unavailable(requestId);
     if (!removed.value) return notFoundResponse(requestId);
-    await deleteGoneSnapshots(ctx.env, snapshots, requestId, { orgId, meetingId });
+    await deleteGoneSnapshots(ctx.env, snapshots, requestId, new Date(), { orgId, meetingId });
     return successResponse({ deleted: true } satisfies DeleteSnapshotResponse, requestId);
   });
 }

@@ -42,7 +42,8 @@ export function RecordingNotice({
 
   const call = hearsCall || isCall(meeting.pageId);
   const others = withOthers({
-    call,
+    // KY-1: a shared window may be a call without its sound.
+    call: call || slides,
     attendees: meeting.calendarEvent?.attendees ?? [],
     myEmail: user?.email,
   });

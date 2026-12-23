@@ -70,10 +70,6 @@ export function filePublicId(uuid: string): string {
   return `file_${uuidToHex(uuid)}`;
 }
 
-export function parseFilePublicId(publicId: string): Uuid | null {
-  return /^file_[0-9a-f]{32}$/.test(publicId) ? uuidFromPublicId(publicId, "file") : null;
-}
-
 /** KH-1: a conversation's public id: `chat_<32 hex>`. */
 export function chatPublicId(uuid: string): string {
   return `chat_${uuidToHex(uuid)}`;

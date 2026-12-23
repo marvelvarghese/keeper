@@ -762,8 +762,9 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       setHasTabAudio(tabAudio);
       setStopBlocked(false);
       recorder.start();
-      s.slides?.capture.start(s.startedAt, firstSeq * CHUNK_MS);
       dispatch({ type: "start" });
+      // Last, and on its own: a recording must show whatever becomes of its slides.
+      s.slides?.capture.start(s.startedAt, firstSeq * CHUNK_MS);
     },
     [
       client,
@@ -887,11 +888,12 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       s.capture.release();
       setLevel(0);
       const lost = (await slidesSent) ?? 0;
-      if (lost > 0) toast(lost === 1 ? "1 slide didn't reach the server and isn't kept." : `${lost} slides didn't reach the server and aren't kept.`);
+      if (lost > 0) toast(lost === 1 ? "1 slide didn't reach the server in time and may not be kept." : `${lost} slides didn't reach the server in time and may not be kept.`);
+      if (s.slides) void qc.invalidateQueries({ queryKey: qk.snapshots(orgId, meetingId) });
     }
     live.setConnection(null, null, null);
     await drainThenFinish();
-  }, [dispatch, drainThenFinish, live, toast]);
+  }, [dispatch, drainThenFinish, live, meetingId, orgId, qc, toast]);
 
   const stopSlides = React.useCallback(() => {
     const s = session.current?.slides;

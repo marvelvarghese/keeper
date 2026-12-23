@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KY1 — what was on screen | KY-1 in review | |
+| KY1 — what was on screen | KY-1 in review | #254 |
 | KY2 — speak instead of type | | |
 
 ## What was measured
@@ -40,6 +40,10 @@ the code departed from `design.md`.
 - **KY-1: the notice for the others and their link's page say that slides are
   kept** (KW-1, KW-2), also after a member's or a workspace's own text. The page
   says it from the first one on.
+- **KY-1: slides of a meeting nobody stopped expire by their own age**, where
+  transcripts have one: such a meeting never gets a finished transcript.
+- **KY-1: a copy is a copy.** A page someone who may see the slides copies takes
+  its own copy of those shown on it, which stays when the transcript is deleted.
 - **KY-1: numbers are not hidden in pictures** (KW-5 is about transcripts).
 - **KY-1: "deleting one that a block shows asks first" comes with KY-2**, which
   is what puts them in blocks.

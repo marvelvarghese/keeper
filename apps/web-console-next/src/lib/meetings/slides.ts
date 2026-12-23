@@ -116,12 +116,6 @@ export class SlideWatcher {
     this.otherSince = null;
     return shownAt;
   }
-
-  /** What is shared is not known to be what it was: begin again, but for what was kept. */
-  reset(): void {
-    this.last = null;
-    this.changes = [];
-  }
 }
 
 // --- What may be looked at ------------------------------------------------------

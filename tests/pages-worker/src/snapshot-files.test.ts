@@ -93,12 +93,44 @@ describe("deleting files for meetings-worker", () => {
   });
 });
 
+describe("an id chosen before the file is made", () => {
+  it("is meetings-worker's to choose, and no one else's", async () => {
+    const pageId = (await world.call("POST", "/pages", { body: { title: "Demo" } })).body.data.page.id as string;
+    const chosen = `file_${"ab".repeat(6)}4${"c".repeat(3)}8${"d".repeat(15)}`;
+    const send = async (headers: Record<string, string>, host?: string) => {
+      const res = await request("POST", `/v1/organizations/${ORG_A_PUBLIC}/pages/${pageId}/files`, { headers: { "content-type": "image/webp", "content-length": "1", "x-file-id": chosen, ...headers }, body: new Uint8Array(1), ...(host ? { host } : {}) });
+      return ((await res.json()) as { data: { file: { id: string } } }).data.file.id;
+    };
+    expect(await send({})).not.toBe(chosen);
+    expect(await send({ "x-internal-caller": "meetings-worker" }, "api.example.com")).not.toBe(chosen);
+    expect(await send({ "x-internal-caller": "meetings-worker" })).toBe(chosen);
+  });
+});
+
 describe("where what was recorded is kept to who recorded it", () => {
   const inZip = async (pageId: string, actor: Actor) => {
     const res = await request("GET", `/v1/organizations/${ORG_A_PUBLIC}/pages/${pageId}/export?format=markdown&subtree=1`, { actor });
     expect(res.status).toBe(200);
     return Object.keys(unzipSync(new Uint8Array(await res.arrayBuffer()))).filter((name) => name.endsWith(".webp")).length;
   };
+
+  it("nor does it go into a copy someone else makes of a page that names it", async () => {
+    const { fileId } = await pictured();
+    run("UPDATE kg_meetings SET recorded_by = ?", OWNER.subjectId);
+    const as = { actor: BUILDER };
+    const template = (await world.call("POST", "/pages", { ...as, body: { title: "Mine" } })).body.data.page.id as string;
+    await world.call("POST", `/pages/${template}/blocks`, { ...as, body: { blocks: [{ type: "image", props: { url: `keeper://file/${fileId}` } }] } });
+    await world.call("PUT", `/pages/${template}/template`, as);
+    const inCopy = async () => {
+      const made = (await world.call("POST", `/templates/${template}/use`, { ...as, body: {} })).body.data.page.id as string;
+      return JSON.stringify((await world.call("GET", `/pages/${made}/content`, as)).body.data.blocks).includes(fileId);
+    };
+    expect(await inCopy()).toBe(false);
+    run("INSERT INTO kg_workspace_prefs (org_id, transcript_sharing) VALUES (?, 'recorder')", ORG_A);
+    // The copy names the same file, which stays closed.
+    expect(await inCopy()).toBe(true);
+    expect(await open(fileId, BUILDER)).toBe(404);
+  });
 
   it("others get neither the picture nor its copy in an export, until it is in the notes", async () => {
     const { pageId, fileId } = await pictured();
@@ -111,6 +143,12 @@ describe("where what was recorded is kept to who recorded it", () => {
       expect(await open(fileId, actor)).toBe(200);
       expect(await inZip(pageId, actor)).toBe(1);
     }
+    const { withheldSnapshotFiles } = await import("@saas/db/meetings");
+    let bound = 0;
+    const executor = { execute: (_sql: string, params: unknown[] = []) => ((bound = params.length), Promise.resolve({ rows: [], rowCount: 0 })) };
+    // An export asks of up to 2,000 at once; D1 binds 100 values.
+    await withheldSnapshotFiles(executor as never, ORG_A, Array.from({ length: 2000 }, () => crypto.randomUUID()), VIEWER.subjectId);
+    expect(bound).toBeLessThan(10);
     // On the page it is the page's.
     run("INSERT INTO kp_blocks (page_id, id, org_id, position, type, props) VALUES (?, 'b1', ?, 0, 'image', ?)", pageUuid(pageId), ORG_A, JSON.stringify({ url: `keeper://file/${fileId}` }));
     expect(await open(fileId, VIEWER)).toBe(200);

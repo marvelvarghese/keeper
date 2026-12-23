@@ -153,8 +153,12 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
     if (deleted.ok && deleted.value === "deleted") summary.expired += 1;
   }
 
-  // 12. The files of deleted pictures (KY-1), those just expired among them.
-  summary.pictures = await deleteGoneSnapshots(env, createSnapshotsRepository(createSqlExecutor(env.PLATFORM_DB)), generateRequestId());
+  // 12. Pictures of meetings nobody stopped, kept as long as a transcript would
+  // be; then the files of all that were deleted or never kept (KY-1).
+  const snapshots = createSnapshotsRepository(createSqlExecutor(env.PLATFORM_DB));
+  const old = await snapshots.listExpired(now(), SWEEP_MAX_EXPIRED);
+  for (const { orgId, meetingId } of old.ok ? old.value : []) await snapshots.removeAll(orgId, meetingId, now());
+  summary.pictures = await deleteGoneSnapshots(env, snapshots, generateRequestId(), now());
 
   // 6. Notes that write themselves (KV-5): what Stop could not ask for yet.
   if (env.MEETING_SESSION && resolveNotesModel(env)) {

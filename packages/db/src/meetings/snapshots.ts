@@ -1,8 +1,7 @@
 import type { SqlExecutor } from "../d1/executor.js";
-import { selectWhereIn } from "../d1/in-list.js";
 import type { Uuid } from "../ids/index.js";
 import { PARTICIPANT_STOPPED } from "./participant-links.js";
-import { TRANSCRIPT_PRIVATE } from "./transcripts.js";
+import { TRANSCRIPT_DAYS, TRANSCRIPT_PRIVATE } from "./transcripts.js";
 import type { MeetingsResult } from "./types.js";
 
 // Pictures of what a shared tab or window showed (keeper-capture KY-1). Each
@@ -30,20 +29,31 @@ export interface GoneSnapshot {
 }
 
 export interface SnapshotsRepository {
+  /** Before its file is made: a row that goes at `until`, file and all, unless it is kept. */
+  expect(snapshot: Snapshot, until: Date): Promise<MeetingsResult<void>>;
   /**
-   * Add one, while the meeting can be recorded, its workspace keeps pictures
-   * and it has fewer than `max`. When it may not be, its file is marked to go,
-   * and the answer is false.
+   * Its file is there: keep it, while the meeting can be recorded, its
+   * workspace keeps pictures and it has fewer than `max`. False when it may not
+   * be, or took too long: its file is to go.
    */
-  add(snapshot: Snapshot, max: number): Promise<MeetingsResult<boolean>>;
+  keep(snapshot: Snapshot, max: number, at: Date): Promise<MeetingsResult<boolean>>;
+  /** One that is not to be kept goes from now on. */
+  drop(id: string, at: Date): Promise<MeetingsResult<void>>;
   /** In the order they were shown. */
   list(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<Snapshot[]>>;
   /** How many the meeting has. */
   count(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<number>>;
   /** Take one away. False when there is none. */
   remove(orgId: Uuid, meetingId: Uuid, id: Uuid, at: Date): Promise<MeetingsResult<boolean>>;
-  /** Those whose files are still to go: one meeting's, or anyone's. */
-  listGone(limit: number, of?: { orgId: Uuid; meetingId: Uuid }): Promise<MeetingsResult<GoneSnapshot[]>>;
+  /** Take all of a meeting's away. */
+  removeAll(orgId: Uuid, meetingId: Uuid, at: Date): Promise<MeetingsResult<void>>;
+  /**
+   * All organizations: meetings never finished, so that no transcript of theirs
+   * expires, whose last picture is older than transcripts are kept (KV-6).
+   */
+  listExpired(at: Date, limit: number): Promise<MeetingsResult<Array<{ orgId: Uuid; meetingId: Uuid }>>>;
+  /** Those whose files are to go by now: one meeting's, or anyone's. */
+  listGone(at: Date, limit: number, of?: { orgId: Uuid; meetingId: Uuid }): Promise<MeetingsResult<GoneSnapshot[]>>;
   /** Their files are gone: forget them. */
   forget(ids: readonly string[]): Promise<MeetingsResult<void>>;
 }
@@ -58,14 +68,14 @@ function internal(message: string): MeetingsResult<never> {
  * the meeting (KW-4), and the picture is not in the page's notes.
  */
 export async function withheldSnapshotFiles(executor: SqlExecutor, orgId: string, fileIds: readonly string[], subjectId: string): Promise<Set<string>> {
-  const rows = await selectWhereIn<{ file_id: string }>(
-    executor,
-    [...fileIds],
-    (list) => `SELECT s.file_id FROM kg_snapshots s JOIN kg_meetings m ON m.org_id = s.org_id AND m.id = s.meeting_id
-      WHERE s.org_id = $1 AND ${TRANSCRIPT_PRIVATE} AND m.created_by <> $2 AND COALESCE(m.recorded_by, '') <> $2
-        AND NOT EXISTS (SELECT 1 FROM kp_blocks b WHERE b.page_id = m.page_id AND instr(b.props, 'file_' || replace(s.file_id, '-', '')) > 0)
-        AND s.file_id IN (${list})`,
-    [orgId, subjectId],
+  if (fileIds.length === 0) return new Set();
+  // The ids as one JSON parameter: an export has up to 2,000, and D1 binds 100.
+  const { rows } = await executor.execute<{ file_id: string }>(
+    `SELECT s.file_id FROM kg_snapshots s JOIN kg_meetings m ON m.org_id = s.org_id AND m.id = s.meeting_id
+      WHERE s.org_id = $1 AND s.file_id IN (SELECT value FROM json_each($3))
+        AND ${TRANSCRIPT_PRIVATE} AND $2 NOT IN (m.created_by, COALESCE(m.recorded_by, ''))
+        AND NOT EXISTS (SELECT 1 FROM kp_blocks b WHERE b.page_id = m.page_id AND instr(b.props, 'file_' || replace(s.file_id, '-', '')) > 0)`,
+    [orgId, subjectId, JSON.stringify(fileIds)],
   );
   return new Set(rows.map((row) => row.file_id));
 }
@@ -87,21 +97,42 @@ function map(row: Record<string, unknown>): Snapshot {
 
 export function createSnapshotsRepository(executor: SqlExecutor): SnapshotsRepository {
   return {
-    async add(s, max) {
+    async expect(s, until) {
       try {
-        const result = await executor.execute<{ deleted_at: string | null }>(
+        await executor.execute(
           `INSERT INTO kg_snapshots (id, org_id, meeting_id, file_id, at_ms, hash, width, height, created_by, created_at, deleted_at)
-           SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN
-             EXISTS (SELECT 1 FROM kg_meetings m WHERE m.org_id = $2 AND m.id = $3 AND m.state IN ('idle', 'recording') AND NOT ${PARTICIPANT_STOPPED})
-             AND NOT EXISTS (SELECT 1 FROM kg_workspace_prefs w WHERE w.org_id = $2 AND w.snapshots = 0)
-             AND (SELECT COUNT(*) FROM kg_snapshots WHERE org_id = $2 AND meeting_id = $3 AND deleted_at IS NULL) < $11
-           THEN NULL ELSE $10 END
-           RETURNING deleted_at`,
-          [s.id, s.orgId, s.meetingId, s.fileId, s.atMs, s.hash, s.width, s.height, s.actor, s.createdAt.toISOString(), max],
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [s.id, s.orgId, s.meetingId, s.fileId, s.atMs, s.hash, s.width, s.height, s.actor, s.createdAt.toISOString(), until.toISOString()],
         );
-        return { ok: true, value: result.rows[0]?.deleted_at === null };
+        return { ok: true, value: undefined };
+      } catch {
+        return internal("Failed to expect a snapshot");
+      }
+    },
+
+    async keep(s, max, at) {
+      try {
+        const result = await executor.execute(
+          `UPDATE kg_snapshots SET deleted_at = NULL
+           WHERE id = $1 AND deleted_at > $5
+             AND EXISTS (SELECT 1 FROM kg_meetings m WHERE m.org_id = $2 AND m.id = $3 AND m.state IN ('idle', 'recording') AND NOT ${PARTICIPANT_STOPPED})
+             AND NOT EXISTS (SELECT 1 FROM kg_workspace_prefs w WHERE w.org_id = $2 AND w.snapshots = 0)
+             AND (SELECT COUNT(*) FROM kg_snapshots WHERE org_id = $2 AND meeting_id = $3 AND deleted_at IS NULL) < $4
+           RETURNING id`,
+          [s.id, s.orgId, s.meetingId, max, at.toISOString()],
+        );
+        return { ok: true, value: result.rowCount > 0 };
       } catch {
         return internal("Failed to keep a snapshot");
+      }
+    },
+
+    async drop(id, at) {
+      try {
+        await executor.execute(`UPDATE kg_snapshots SET deleted_at = $2 WHERE id = $1 AND deleted_at > $2`, [id, at.toISOString()]);
+        return { ok: true, value: undefined };
+      } catch {
+        return internal("Failed to drop a snapshot");
       }
     },
 
@@ -138,11 +169,35 @@ export function createSnapshotsRepository(executor: SqlExecutor): SnapshotsRepos
       }
     },
 
-    async listGone(limit, of) {
+    async removeAll(orgId, meetingId, at) {
+      try {
+        await executor.execute(`UPDATE kg_snapshots SET deleted_at = $3 WHERE org_id = $1 AND meeting_id = $2 AND deleted_at IS NULL`, [orgId, meetingId, at.toISOString()]);
+        return { ok: true, value: undefined };
+      } catch {
+        return internal("Failed to delete a meeting's snapshots");
+      }
+    },
+
+    async listExpired(at, limit) {
+      try {
+        const result = await executor.execute<{ id: string; org_id: string }>(
+          `SELECT m.id, m.org_id FROM kg_meetings m
+           WHERE m.state NOT IN ('ready', 'failed') AND ${TRANSCRIPT_DAYS} IS NOT NULL
+             AND julianday((SELECT MAX(s.created_at) FROM kg_snapshots s WHERE s.org_id = m.org_id AND s.meeting_id = m.id AND s.deleted_at IS NULL)) + ${TRANSCRIPT_DAYS} <= julianday($1)
+           LIMIT $2`,
+          [at.toISOString(), limit],
+        );
+        return { ok: true, value: result.rows.map((row) => ({ orgId: row.org_id as Uuid, meetingId: row.id as Uuid })) };
+      } catch {
+        return internal("Failed to list expired snapshots");
+      }
+    },
+
+    async listGone(at, limit, of) {
       try {
         const result = await executor.execute<{ id: string; org_id: string; file_id: string }>(
-          `SELECT id, org_id, file_id FROM kg_snapshots WHERE deleted_at IS NOT NULL${of ? " AND org_id = $2 AND meeting_id = $3" : ""} ORDER BY deleted_at LIMIT $1`,
-          of ? [limit, of.orgId, of.meetingId] : [limit],
+          `SELECT id, org_id, file_id FROM kg_snapshots WHERE deleted_at IS NOT NULL AND deleted_at <= $1${of ? " AND org_id = $3 AND meeting_id = $4" : ""} ORDER BY deleted_at LIMIT $2`,
+          of ? [at.toISOString(), limit, of.orgId, of.meetingId] : [at.toISOString(), limit],
         );
         return { ok: true, value: result.rows.map((row) => ({ id: row.id, orgId: row.org_id as Uuid, fileId: row.file_id })) };
       } catch {

@@ -26,8 +26,9 @@ const AIM_BYTES = 300 * 1024;
 const TICK_NAME = "keeper-tick";
 const TICK_SOURCE = `
 class KeeperTick extends AudioWorkletProcessor {
-  constructor() { super(); this.next = 0; }
+  constructor() { super(); this.next = 0; this.port.onmessage = () => { this.over = true; }; }
   process() {
+    if (this.over) return false;
     if (currentTime >= this.next) { this.next = currentTime + 1; this.port.postMessage(0); }
     return true;
   }
@@ -46,6 +47,7 @@ async function everySecond(ctx: AudioContext, fn: () => void): Promise<() => voi
     node.connect(ctx.destination);
     return () => {
       node.port.onmessage = null;
+      node.port.postMessage("over");
       node.disconnect();
     };
   } catch {
@@ -151,11 +153,12 @@ export function createSlideCapture(
     on.over(surface === "monitor" ? "screen" : "unknown");
     return false;
   };
-  track.addEventListener("ended", () => {
+  const ended = () => {
     if (stopped) return;
     stop();
     on.over("ended");
-  });
+  };
+  track.addEventListener("ended", ended);
 
   // Of a still tab the last frame came when it last changed: nearer the moment than the look that finds it.
   let looked = 0;
@@ -182,8 +185,15 @@ export function createSlideCapture(
 
   return {
     start(startedAt, offsetMs) {
-      if (stopped || !allowed()) return;
-      frames = framesOf(track);
+      if (stopped) return;
+      // Sharing may have been stopped before anyone listened for it.
+      if (track.readyState === "ended") return ended();
+      if (!allowed()) return;
+      try {
+        frames = framesOf(track);
+      } catch {
+        return ended();
+      }
       let next = startedAt;
       let looking = false;
       const tick = () => {

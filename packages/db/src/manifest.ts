@@ -710,7 +710,7 @@ export const manifest: MigrationManifest = {
       context: "meetings",
       path: "870_meetings_snapshots/up.sql",
       checksum:
-        "1ddb316b41101584357973c33e56d57759e565a383533f9d5fce38976fda0c91",
+        "2577ae8b57440bfe01f4445683c67474af63e09c0b7068dc6f16dfe9cacdb525",
       description:
         "Pictures of what a shared tab or window showed while a meeting was recorded (kg_snapshots) (keeper-capture KY-1)",
     },

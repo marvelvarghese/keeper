@@ -119,7 +119,7 @@ describe("what is switched off, or stopped", () => {
     expect([refused.status, refused.body.error?.code, refused.body.error?.details.setting]).toEqual([403, "turned_off_by_workspace", "snapshots"]);
     expect(await shown(meeting)).toHaveLength(1);
     await set({ workspaceSnapshots: true });
-    expect((await add(meeting)).status).toBe(201);
+    expect((await add(meeting, { atMs: 1 })).status).toBe(201);
   });
 
   it("keeps none once the recording is over", async () => {
@@ -199,6 +199,54 @@ describe("deleting", () => {
     expect((await sweep(world.env)).pictures).toBe(1);
     expect(fileIds()).toEqual([]);
     expect(world.database.count("kg_snapshots")).toBe(0);
+  });
+});
+
+describe("nothing is left behind", () => {
+  const later = (days: number) => () => new Date(Date.now() + days * 86_400_000);
+
+  it("when the answer of the upload is lost, or the Worker is, or the database fails", async () => {
+    const meeting = await make();
+    world.pages.loseUpload = true;
+    world.pages.failDelete = true;
+    expect((await add(meeting)).status).toBe(503);
+    world.pages.loseUpload = false;
+    // Cut off between the file and the row that keeps it.
+    world.database.intercept = (query) => {
+      if (/UPDATE kg_snapshots SET deleted_at/.test(query)) throw new Error("d1 down");
+    };
+    expect((await add(meeting, { atMs: 1 })).status).toBe(503);
+    world.database.intercept = null;
+    world.pages.failDelete = false;
+    expect(fileIds()).toHaveLength(2);
+    expect(await shown(meeting)).toEqual([]);
+    // One on its way is not taken from under the upload.
+    expect((await sweep(world.env)).pictures).toBe(1);
+    expect((await sweep(world.env, later(1))).pictures).toBe(1);
+    expect(fileIds()).toEqual([]);
+    expect(world.database.count("kg_snapshots")).toBe(0);
+  });
+
+  it("sent again, it is the same picture", async () => {
+    const meeting = await make();
+    const first = (await add(meeting)).body.data.snapshot as PublicSnapshot;
+    const again = await add(meeting);
+    expect([again.status, again.body.data.snapshot]).toEqual([200, first]);
+    expect(fileIds()).toHaveLength(1);
+  });
+
+  it("of a meeting nobody stopped: its pictures go when a transcript would", async () => {
+    const meeting = await make();
+    await add(meeting);
+    world.database.db.prepare("UPDATE kg_meetings SET created_at = '2020-01-01T00:00:00.000Z'").run();
+    await sweep(world.env, later(400));
+    expect(await shown(meeting)).toHaveLength(1);
+    await set({ workspaceTranscriptDays: 7 });
+    await sweep(world.env, later(6));
+    expect(await shown(meeting)).toHaveLength(1);
+    await sweep(world.env, later(8));
+    expect(await shown(meeting)).toEqual([]);
+    expect(fileIds()).toEqual([]);
   });
 });
 

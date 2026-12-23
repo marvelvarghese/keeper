@@ -76,7 +76,7 @@ export async function handleDeleteTranscript(ctx: RouteContext, meetingId: Uuid)
     const store = resolveAudioStore(ctx.env);
     if (store) await deleteGivenUpAudio(repo, store, new Date(), { orgId, meetingId });
     // KY-1: and the pictures of what was shown; the same.
-    await deleteGoneSnapshots(ctx.env, createSnapshotsRepository(createSqlExecutor(bindings.db)), requestId, { orgId, meetingId });
+    await deleteGoneSnapshots(ctx.env, createSnapshotsRepository(createSqlExecutor(bindings.db)), requestId, new Date(), { orgId, meetingId });
     const after = await repo.getMeetingById(orgId, meetingId);
     if (!after.ok) return unavailable(requestId);
     const data: DeleteTranscriptResponse = { meeting: toPublicMeeting(after.value, actor.subjectId) };

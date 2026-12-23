@@ -443,7 +443,7 @@ function RecordControls({
       {rec.support.tabAudio && shareTab && keepSlides !== null ? (
         <label
           className="inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground touch:min-h-10"
-          title="A picture of each slide in the shared tab or window, for whoever can open this page. Never of a whole screen."
+          title="A picture of each slide in the shared tab or window, beside the transcript and for who reads it. Never of a whole screen."
         >
           <input
             type="checkbox"

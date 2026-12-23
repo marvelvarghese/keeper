@@ -47,6 +47,11 @@ class UploadStreamError extends Error {
   }
 }
 
+/** Over its binding; the edge forwards no such header. */
+function fromMeetingsWorker(request: Request): boolean {
+  return request.headers.get("x-internal-caller") === "meetings-worker" && new URL(request.url).hostname === "pages.internal";
+}
+
 function parseMime(raw: string | null): string | null {
   if (!raw) return null;
   const base = raw.split(";")[0]?.trim().toLowerCase() ?? "";
@@ -164,6 +169,9 @@ export async function handleUploadFile(ctx: RouteContext, pageId: Uuid): Promise
     });
   }
 
+  // KY-1: meetings-worker chooses the id, to know the file before it is made. No one else's is read.
+  const givenId = fromMeetingsWorker(ctx.request) ? parseFilePublicId(ctx.request.headers.get("x-file-id") ?? "") : null;
+
   if (declaredLength > 0 && !ctx.request.body) {
     return validationError(requestId, {
       "content-length": ["Declared Content-Length did not match the uploaded body"],
@@ -182,7 +190,7 @@ export async function handleUploadFile(ctx: RouteContext, pageId: Uuid): Promise
     }
     if (page.value.trashedAt) return pageInTrash(requestId);
 
-    const fileId = crypto.randomUUID() as Uuid;
+    const fileId = givenId ?? (crypto.randomUUID() as Uuid);
     const r2Key = `files/${orgId}/${fileId}`;
     const kind = classifyKind(mime);
 
@@ -341,7 +349,7 @@ const DELETE_FILES_MAX = 100;
 
 /** Only meetings-worker asks, over its binding, once it has checked who may delete what was recorded. */
 export async function handleDeleteFiles(request: Request, env: Env, requestId: string): Promise<Response> {
-  if (request.headers.get("x-internal-caller") !== "meetings-worker" || new URL(request.url).hostname !== "pages.internal") return pageNotFound(requestId);
+  if (!fromMeetingsWorker(request)) return pageNotFound(requestId);
   const store = resolveFileStore(env);
   if (!env.PLATFORM_DB || !store) return unavailable(requestId);
   const body = await readSmallJsonObject(request, requestId);

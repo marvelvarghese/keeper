@@ -270,13 +270,16 @@ export async function uploadFile(
   pagePublicId: string,
   actor: ActorContext,
   requestId: string,
-  file: { bytes: Uint8Array; mime: string; name: string },
+  file: { id: string; bytes: Uint8Array; mime: string; name: string },
 ): Promise<PagesCallResult<PublicFile>> {
   try {
     const headers = actorHeaders(actor, requestId, false);
     headers.set("content-type", file.mime);
     headers.set("content-length", String(file.bytes.byteLength));
     headers.set("x-file-name", encodeURIComponent(file.name));
+    // Known before it is made, so that it can be deleted whatever becomes of the answer.
+    headers.set("x-file-id", file.id);
+    headers.set("x-internal-caller", INTERNAL_CALLER);
     const result = await readEnvelope<UploadFileResponse>(await pages.fetch(pagesUrl(orgPublicId, `/${encodeURIComponent(pagePublicId)}/files`), { method: "POST", headers, body: new Uint8Array(file.bytes) }));
     return result.ok ? { ok: true, value: result.value.file } : result;
   } catch {

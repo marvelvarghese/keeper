@@ -4,6 +4,11 @@
  * the browser is back online; one the server refuses is gone. Pure TypeScript.
  */
 
+import { SNAPSHOTS_MAX_PER_MEETING } from "@saas/contracts/meetings";
+
+/** After a failure that may pass, unless something asks for it earlier. */
+const RETRY_AFTER_MS = 15_000;
+
 export interface Slide {
   picture: Blob;
   atMs: number;
@@ -16,7 +21,7 @@ export type SlideRefusal = "workspace" | "full" | "over" | null;
 /** What a failed upload means. `retry`: it may yet go through. */
 export function slideRefusal(err: unknown): SlideRefusal | "retry" {
   const { status, code } = (err ?? {}) as { status?: number; code?: string };
-  if (typeof status !== "number" || status === 0 || status === 408 || status === 429 || status >= 500) return "retry";
+  if (typeof status !== "number" || status === 0 || status === 401 || status === 408 || status === 429 || status >= 500) return "retry";
   if (code === "turned_off_by_workspace") return "workspace";
   if (code === "snapshot_limit_reached") return "full";
   // Stopped, blocked by a rule, or the page is gone: the recording's own calls say which.
@@ -29,6 +34,7 @@ export class SlideQueue {
   private sending: Promise<void> | null = null;
   private closed = false;
   kept = 0;
+  private again: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly send: (slide: Slide) => Promise<void>,
@@ -42,7 +48,8 @@ export class SlideQueue {
   }
 
   add(slide: Slide): void {
-    if (this.closed) return;
+    // More than a meeting keeps would only fill the memory.
+    if (this.closed || this.waiting.length + this.kept >= SNAPSHOTS_MAX_PER_MEETING) return;
     this.waiting.push(slide);
     void this.flush();
   }
@@ -67,6 +74,8 @@ export class SlideQueue {
 
   dispose(): void {
     this.closed = true;
+    if (this.again) clearTimeout(this.again);
+    this.again = null;
     this.waiting = [];
   }
 
@@ -80,6 +89,10 @@ export class SlideQueue {
         if (!this.closed) this.on.kept(this.kept);
       } catch (err) {
         const why = slideRefusal(err);
+        if (why === "retry" && !this.closed) this.again ??= setTimeout(() => {
+          this.again = null;
+          void this.flush();
+        }, RETRY_AFTER_MS);
         if (why === "retry" || this.closed) return;
         this.waiting.shift();
         if (why) {
