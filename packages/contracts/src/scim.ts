@@ -65,6 +65,10 @@ export interface InternalRemoveMemberRequest {
   subjectId: string;
   /** The SCIM token that did it. */
   by: string;
+  /** Invitations waiting for it are revoked. Not sent when the provider only says again what was done, or it would undo an admin's. */
+  email?: string;
+  /** The provider deleted them: they leave its groups too. */
+  forget?: boolean;
 }
 export interface InternalRemoveMemberResponse {
   outcome: "removed" | "not_a_member" | "last_owner";

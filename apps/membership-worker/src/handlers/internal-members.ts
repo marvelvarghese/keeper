@@ -117,24 +117,25 @@ export async function handleMembersStanding(request: Request, env: Env, requestI
 }
 
 /**
- * KT-7. POST /v1/internal/membership/members/remove `{ orgId, subjectId, by }`:
- * the directory took a person out. The same as an admin removing them; that
- * the token may is identity-worker's to know.
+ * KT-7. POST /v1/internal/membership/members/remove `InternalRemoveMemberRequest`:
+ * the directory took a person out. The same as an admin removing them, but
+ * they keep their place in its groups unless it lets go of them; that the
+ * token may is identity-worker's to know. Somebody who is out already is
+ * kept out, and what an earlier removal left behind is cleared.
  */
 export async function handleInternalRemove(request: Request, env: Env, requestId: string): Promise<Response> {
   if (!MEMBER_JOIN_CALLERS.has(request.headers.get("x-internal-caller") ?? "")) return errorResponse("not_found", "Not found", 404, requestId);
   const unavailable = () => errorResponse("internal_error", "Service unavailable", 503, requestId);
   if (!env.PLATFORM_DB) return unavailable();
-  const { orgId: org, subjectId, by } = ((await request.json().catch(() => null)) as Record<string, unknown> | null) ?? {};
+  const { orgId: org, subjectId, by, email, forget } = ((await request.json().catch(() => null)) as Record<string, unknown> | null) ?? {};
   if (typeof org !== "string" || !isUuid(org) || typeof subjectId !== "string" || !USER_ID_RE.test(subjectId) || !isScimToken(by))
     return validationError(requestId, { body: ["orgId, subjectId (usr_…) and by (scim_…) are required"] });
   const orgId = asUuid(org);
   const executor = createSqlExecutor(env.PLATFORM_DB);
-  const found = await memberStanding(executor, orgId, subjectId, null, new Date());
-  if (!found.ok) return unavailable();
   const answer = (outcome: InternalRemoveMemberResponse["outcome"]) => successResponse({ outcome } satisfies InternalRemoveMemberResponse, requestId);
-  if (found.value.standing !== "active" || !found.value.memberId) return answer("not_a_member");
-  const removed = await removeFromOrganization(env, executor, requestId, { subjectId: by, subjectType: "scim" }, orgId, asUuid(found.value.memberId), new Date(), "Removed a person from the workspace");
+  const removed = await removeFromOrganization(env, executor, requestId, { subjectId: by, subjectType: "scim" }, orgId, subjectId, new Date(), {
+    description: "Removed a person from the workspace", keepManagedGroups: forget !== true, email: typeof email === "string" ? email : null, bar: true,
+  });
   if (!("error" in removed)) return answer("removed");
   if (removed.error === "internal") return unavailable();
   return answer(removed.error === "last_owner" ? "last_owner" : "not_a_member");

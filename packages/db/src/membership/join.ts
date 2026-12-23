@@ -86,6 +86,8 @@ export async function joinOrganization(
             },
           ]
         : []),
+      // A removal from before KT-7 may have left some of theirs, and they would count again.
+      ...(was.memberId ? [{ text: `UPDATE membership_role_assignments SET revoked_at = $3 WHERE org_id = $1 AND subject_id = $2 AND revoked_at IS NULL AND NOT ${active("$1", "$2")}`, params: [orgId, subjectId, at] }] : []),
       {
         text: `INSERT INTO membership_organization_members (id, org_id, subject_id, subject_type, created_at, updated_at)
                SELECT $1, $2, $3, 'user', $4, $4
@@ -108,7 +110,7 @@ export async function joinOrganization(
       },
       ...input.record(joinedNow),
     ]);
-    return { ok: true, value: (results[invitation ? 1 : 0]?.rows.length ?? 0) > 0 };
+    return { ok: true, value: (results[(invitation ? 1 : 0) + (was.memberId ? 1 : 0)]?.rows.length ?? 0) > 0 };
   } catch (err) {
     if (isUniqueViolation(err)) return { ok: true, value: false };
     return { ok: false, error: { kind: "internal", message: "Failed to join the organization" } };

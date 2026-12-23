@@ -5,12 +5,12 @@
 //
 // Only from api-edge, which has checked the token and that it is this
 // workspace's. SCIM sees and changes the groups it made; one made in Keeper
-// stays Keeper's, and its name is taken. Who is in a group is its members of
-// the workspace: a provider naming anybody else is not told, and they are left
-// out until they are provisioned and the group is sent again.
+// stays Keeper's, and its name is taken. A group holds people who are off too,
+// who have nothing of it until they are back in the workspace. A provider that
+// names somebody it never provisioned is not told, and they are left out until
+// they are provisioned and the group is sent again.
 
 import { readScimBody, readScimCaller, readScimPatch, readScimQuery, SCIM_GROUP, scimError, scimField, scimLeavesOut, scimList, scimReply, scimValues, type ScimBody, type ScimCaller, type ScimReply } from "@saas/contracts/scim";
-import { GROUP_NAME_MAX } from "@saas/contracts/membership";
 import { createSqlExecutor } from "@saas/db/d1";
 import { EVENT_PARAMS, eventWithAuditStatements } from "@saas/db/events";
 import { asUuid, type Uuid } from "@saas/db/ids";
@@ -25,6 +25,8 @@ import { changeEvent } from "./project-members.js";
 
 const GROUP_ID_RE = /^grp_[0-9a-f]{32}$/;
 const USER_ID_RE = /^usr_[0-9a-f]{32}$/;
+/** Longer than Keeper's own groups may have: Entra ID allows 256, and a group it cannot push is out of step for good. */
+const NAME_MAX = 256;
 const EXTERNAL_ID_MAX = 256;
 const TRIES = 4;
 
@@ -143,12 +145,9 @@ async function list(ctx: Ctx): Promise<ScimReply> {
       (!filter || (filter.attribute === "displayName" ? g.name.toLowerCase() === filter.value.toLowerCase() : filter.attribute === "id" ? g.id === filter.value : g.scimId === filter.value && g.scimId !== g.id)),
   );
   const page = found.slice(query.startIndex - 1, query.startIndex - 1 + query.count);
-  const resources: Array<Record<string, unknown>> = [];
-  for (const group of page) {
-    const one = await resource(ctx, group);
-    if (!one) return unavailable(ctx.requestId);
-    resources.push(one);
-  }
+  const read = await Promise.all(page.map((group) => resource(ctx, group)));
+  const resources = read.filter((one) => one !== null);
+  if (resources.length < page.length) return unavailable(ctx.requestId);
   return scimList(resources, found.length, query.startIndex, ctx.requestId);
 }
 
@@ -156,9 +155,9 @@ async function list(ctx: Ctx): Promise<ScimReply> {
 
 const readName = (value: unknown): string | null => {
   const name = typeof value === "string" ? value.trim() : "";
-  return name && name.length <= GROUP_NAME_MAX ? name : null;
+  return name && name.length <= NAME_MAX ? name : null;
 };
-const badName = (ctx: Ctx) => scimError(ctx.requestId, 400, `displayName must be 1 to ${GROUP_NAME_MAX} characters`, "invalidValue");
+const badName = (ctx: Ctx) => scimError(ctx.requestId, 400, `displayName must be 1 to ${NAME_MAX} characters`, "invalidValue");
 const badMembers = (ctx: Ctx) => scimError(ctx.requestId, 400, "members must be a list of { value }", "invalidValue");
 /** Undefined when it is not one; null when there is none. */
 function readExternalId(value: unknown): string | null | undefined {

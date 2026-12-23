@@ -64,6 +64,8 @@ export interface TeamspacesRepository {
   update(orgId: string, projectId: string, changes: TeamspaceChanges, at: Date, record?: readonly SqlStatement[]): Promise<PagesResult<Teamspace | null>>;
   /** The teamspace's pages, last edited first. */
   pageIds(orgId: string, projectId: string, limit: number): Promise<PagesResult<string[]>>;
+  /** The workspace's live pages in any section, last edited first. */
+  recentPageIds(orgId: string, limit: number): Promise<PagesResult<string[]>>;
 }
 
 function map(row: Row): Teamspace {
@@ -150,6 +152,15 @@ export function createTeamspacesRepository(executor: SqlExecutor): TeamspacesRep
         return { ok: true, value: rows.map((r) => String(r.id)) };
       } catch {
         return internal("Failed to list the teamspace's pages");
+      }
+    },
+
+    async recentPageIds(orgId, limit) {
+      try {
+        const { rows } = await executor.execute<Row>(`SELECT id FROM kp_pages WHERE org_id = $1 AND trashed_at IS NULL ORDER BY updated_at DESC, id LIMIT $2`, [orgId, limit]);
+        return { ok: true, value: rows.map((r) => String(r.id)) };
+      } catch {
+        return internal("Failed to list the workspace's pages");
       }
     },
   };

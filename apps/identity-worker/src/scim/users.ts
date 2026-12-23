@@ -12,10 +12,12 @@
 // Turning it off takes them out, as an admin would, and ends their sessions,
 // everywhere they are signed in, since the directory says they are gone from
 // where their email is. Their other workspaces stay theirs, behind a new sign-in.
+// A request that turns somebody off does that whatever else it asks for: what
+// Keeper would refuse of the rest is left as it was, not a reason to keep them.
 
 import {
   readScimBody, readScimCaller, readScimPatch, readScimQuery, SCIM_USER, scimBoolean, scimError, scimField, scimList, scimReply,
-  type InternalRemoveMemberResponse, type MembersStandingResponse, type ScimBody, type ScimCaller, type ScimReply,
+  type InternalRemoveMemberRequest, type InternalRemoveMemberResponse, type MembersStandingResponse, type ScimBody, type ScimCaller, type ScimReply,
 } from "@saas/contracts/scim";
 import { createSqlExecutor } from "@saas/db/d1";
 import { EVENT_PARAMS, eventWithAuditStatements } from "@saas/db/events";
@@ -46,6 +48,8 @@ interface Ctx extends ScimCaller {
   sso: SsoRepository;
   identity: IdentityRepository;
   params: URLSearchParams;
+  /** Domains looked up in this request, and whether each is the workspace's. */
+  ours: Map<string, Promise<DomainSignIn | null>>;
 }
 
 /** Thrown with the reply when something this depends on does not answer. */
@@ -74,7 +78,7 @@ export async function handleScimUsers(request: Request, env: Env, requestId: str
   if (!env.PLATFORM_DB || !env.MEMBERSHIP_WORKER) return respond(unavailable(requestId));
   const executor = createSqlExecutor(env.PLATFORM_DB);
   const ctx: Ctx = {
-    ...caller, env, requestId, orgId, params: url.searchParams,
+    ...caller, env, requestId, orgId, params: url.searchParams, ours: new Map(),
     scim: createScimRepository(executor), sso: createSsoRepository(executor), identity: createIdentityRepository(executor),
   };
   try {
@@ -103,7 +107,7 @@ async function answer(ctx: Ctx, request: Request): Promise<ScimReply> {
     case "PATCH":
       return patch(ctx, user, await readScimBody(request));
     case "DELETE": {
-      const no = await deactivate(ctx, user);
+      const no = await deactivate(ctx, user, true);
       if (no) return no;
       must(ctx, await ctx.scim.removeUser(ctx.orgId, user.userId));
       return scimReply(null, ctx.requestId, 204);
@@ -136,14 +140,16 @@ async function activeAmong(ctx: Ctx, users: readonly ScimUser[]): Promise<Set<st
   return new Set(active);
 }
 
-function resource(ctx: Ctx, user: ScimUser, active: boolean): Record<string, unknown> {
+async function resource(ctx: Ctx, user: ScimUser, active: boolean): Promise<Record<string, unknown>> {
   const id = userPublicId(user.userId);
+  // The name is the person's as it is now. A workspace they are no longer in, nor at a domain of, has no business with it.
+  const displayName = user.displayName && (active || (await ownDomain(ctx, user.email))) ? user.displayName : null;
   return {
     schemas: [SCIM_USER],
     id,
     ...(user.externalId ? { externalId: user.externalId } : {}),
     userName: user.email,
-    ...(user.displayName ? { displayName: user.displayName, name: { formatted: user.displayName } } : {}),
+    ...(displayName ? { displayName, name: { formatted: displayName } } : {}),
     emails: [{ value: user.email, type: "work", primary: true }],
     active,
     meta: { resourceType: "User", created: user.createdAt.toISOString(), lastModified: user.updatedAt.toISOString(), location: `${ctx.base}/Users/${id}` },
@@ -153,7 +159,7 @@ function resource(ctx: Ctx, user: ScimUser, active: boolean): Record<string, unk
 async function show(ctx: Ctx, user: ScimUser, status = 200): Promise<ScimReply> {
   const id = userPublicId(user.userId);
   const active = (await activeAmong(ctx, [user])).has(id);
-  return scimReply(resource(ctx, user, active), ctx.requestId, status, status === 201 ? { location: `${ctx.base}/Users/${id}` } : {});
+  return scimReply(await resource(ctx, user, active), ctx.requestId, status, status === 201 ? { location: `${ctx.base}/Users/${id}` } : {});
 }
 
 async function showAgain(ctx: Ctx, userId: string, status = 200): Promise<ScimReply> {
@@ -175,7 +181,7 @@ async function list(ctx: Ctx): Promise<ScimReply> {
     found = must(ctx, await ctx.scim.listUsers(ctx.orgId, by, query.startIndex - 1, query.count));
   }
   const active = await activeAmong(ctx, found.users);
-  return scimList(found.users.map((u) => resource(ctx, u, active.has(userPublicId(u.userId)))), found.total, query.startIndex, ctx.requestId);
+  return scimList(await Promise.all(found.users.map((u) => resource(ctx, u, active.has(userPublicId(u.userId))))), found.total, query.startIndex, ctx.requestId);
 }
 
 // ── What a request says ─────────────────────────────────────────────────────
@@ -204,8 +210,10 @@ const fixedUserName = (ctx: Ctx) => scimError(ctx.requestId, 400, "userName can'
 /** The workspace's verified domain that this email is at; null when it has none. */
 async function ownDomain(ctx: Ctx, email: string): Promise<DomainSignIn | null> {
   const name = domainOf(email);
-  const found = name ? await liveDomain(ctx.sso, name) : null;
-  return found?.domain.orgId === ctx.orgId ? found : null;
+  if (!name) return null;
+  const known = ctx.ours.get(name) ?? liveDomain(ctx.sso, name).then((found) => (found?.domain.orgId === ctx.orgId ? found : null));
+  ctx.ours.set(name, known);
+  return known;
 }
 const notOurs = (ctx: Ctx) => scimError(ctx.requestId, 400, "userName must be an email at a domain this workspace has verified in Settings, Security", "invalidValue");
 
@@ -228,23 +236,22 @@ async function create(ctx: Ctx, body: ScimBody | null): Promise<ScimReply> {
 
   const account = await accountOf(ctx, email, readName(body));
   // Joining comes first: a try that fails between the two is made whole by the next one.
-  let wasMember = false;
+  // So does leaving, and being signed out: once they are provisioned this is not asked again.
+  let record: RecordSsoChange | null;
+  let signedOutAt: Date | null = null;
   if (active) {
     const joined = await activate(ctx, account);
     if (typeof joined !== "string") return joined;
-    wasMember = joined === "member";
-  }
-  const added = must(ctx, await ctx.scim.addUser({
-    orgId: ctx.orgId, userId: account.id, externalId, at: new Date(),
     // Joining has an entry of its own. This one is for somebody here before.
-    record: wasMember ? recordLinked(ctx, account) : null,
-  }));
-  if (!added) return scimError(ctx.requestId, 409, "This user is provisioned already", "uniqueness");
-  if (!active) {
-    const user = must(ctx, await ctx.scim.getUser(ctx.orgId, account.id));
-    const no = user ? await deactivate(ctx, user) : null;
-    if (no) return no;
+    record = joined === "member" ? recordPerson(ctx, account.id, "scim.user.linked", "membership", "The identity provider manages a member of the workspace from now on") : null;
+  } else {
+    if ((await leave(ctx, { subjectId: userPublicId(account.id), email: account.email })) === "last_owner") return onlyOwner(ctx);
+    signedOutAt = new Date();
+    await signOut(ctx, account.id, signedOutAt);
+    record = recordPerson(ctx, account.id, "scim.user.added", "membership", "Added a person who is turned off at the identity provider");
   }
+  const added = must(ctx, await ctx.scim.addUser({ orgId: ctx.orgId, userId: account.id, externalId, signedOutAt, at: new Date(), record }));
+  if (!added) return scimError(ctx.requestId, 409, "This user is provisioned already", "uniqueness");
   return showAgain(ctx, account.id, 201);
 }
 
@@ -261,14 +268,14 @@ async function accountOf(ctx: Ctx, email: string, displayName: string | null): P
   return made.value;
 }
 
-function recordLinked(ctx: Ctx, account: User): RecordSsoChange {
-  const subjectId = userPublicId(account.id);
+function recordPerson(ctx: Ctx, userId: string, type: string, category: "membership" | "security", description: string): RecordSsoChange {
+  const subjectId = userPublicId(userId);
   const event = {
-    id: crypto.randomUUID(), type: "scim.user.linked", version: 1, source: "identity-worker", occurredAt: new Date(),
+    id: crypto.randomUUID(), type, version: 1, source: "identity-worker", occurredAt: new Date(),
     actorType: "scim", actorId: ctx.tokenId, orgId: ctx.orgId, subjectKind: "user", subjectId, requestId: ctx.requestId,
     payload: { orgId: ctx.orgParam, subjectId },
   };
-  return (only) => eventWithAuditStatements({ event, audit: { id: crypto.randomUUID(), category: "membership", description: "Took over a member of the workspace" } }, only(EVENT_PARAMS + 1));
+  return (only) => eventWithAuditStatements({ event, audit: { id: crypto.randomUUID(), category, description } }, only(EVENT_PARAMS + 1));
 }
 
 /** Makes them a member, or says why not. */
@@ -286,14 +293,28 @@ async function activate(ctx: Ctx, account: { id: string; email: string }): Promi
   return joined.outcome;
 }
 
-/** Takes them out of the workspace and signs them out. Null when it is done. */
-async function deactivate(ctx: Ctx, user: ScimUser): Promise<ScimReply | null> {
-  const { outcome } = await membership<InternalRemoveMemberResponse>(ctx, "remove", { subjectId: userPublicId(user.userId), by: ctx.tokenId });
-  if (outcome === "last_owner") return scimError(ctx.requestId, 409, "This is the workspace's only owner. Make somebody else an owner first");
+const onlyOwner = (ctx: Ctx) => scimError(ctx.requestId, 409, "This is the workspace's only owner. Make somebody else an owner first");
+
+async function leave(ctx: Ctx, who: Omit<InternalRemoveMemberRequest, "orgId" | "by">): Promise<InternalRemoveMemberResponse["outcome"]> {
+  return (await membership<InternalRemoveMemberResponse>(ctx, "remove", { ...who, by: ctx.tokenId })).outcome;
+}
+
+/** Ends every session of theirs, with an entry when there was one. */
+async function signOut(ctx: Ctx, userId: string, at: Date): Promise<void> {
+  must(ctx, await ctx.scim.signOut(ctx.orgId, userId, at, recordPerson(ctx, userId, "scim.user.signed_out", "security", "Signed a person out everywhere")));
+}
+
+/** Takes them out of the workspace and signs them out. Null when it is done. `forget`: the provider deleted them. */
+async function deactivate(ctx: Ctx, user: ScimUser, forget = false): Promise<ScimReply | null> {
+  const subjectId = userPublicId(user.userId);
+  // Somebody let back in from Keeper since is turned off anew. That they were signed out before is forgotten first, so that a try which fails after this is finished by the next.
+  const again = user.signedOutAt !== null && !(await activeAmong(ctx, [user])).has(subjectId);
+  if (user.signedOutAt && !again) must(ctx, await ctx.scim.clearSignedOut(ctx.orgId, user.userId));
+  if ((await leave(ctx, { subjectId, ...(again ? {} : { email: user.email }), ...(forget ? { forget } : {}) })) === "last_owner") return onlyOwner(ctx);
   // A provider says it again on every sync: once is enough. A try that failed here is made whole by the next.
-  if (outcome === "not_a_member" && user.signedOutAt) return null;
+  if (again) return null;
   // The account is theirs in every workspace. This one speaks for it only while their email is at its domain.
-  if (await ownDomain(ctx, user.email)) must(ctx, await ctx.scim.signOut(ctx.orgId, user.userId, new Date()));
+  if (await ownDomain(ctx, user.email)) await signOut(ctx, user.userId, new Date());
   return null;
 }
 
@@ -301,14 +322,21 @@ interface Wanted {
   active: boolean | null;
   /** Undefined: leave it. */
   externalId: string | null | undefined;
+  /** Why the rest of the request cannot be done; null when it can. */
+  no: ScimReply | null;
 }
 
-async function apply(ctx: Ctx, user: ScimUser, { active, externalId }: Wanted): Promise<ScimReply> {
-  if (externalId !== undefined && externalId !== user.externalId && !must(ctx, await ctx.scim.setExternalId(ctx.orgId, user.userId, externalId, new Date()))) return takenExternalId(ctx);
+async function apply(ctx: Ctx, user: ScimUser, { active, externalId, no }: Wanted): Promise<ScimReply> {
+  const rename = async () => externalId === undefined || externalId === user.externalId || must(ctx, await ctx.scim.setExternalId(ctx.orgId, user.userId, externalId, new Date()));
   if (active === false) {
-    const no = await deactivate(ctx, user);
-    if (no) return no;
-  } else if (active === true && !(await activeAmong(ctx, [user])).has(userPublicId(user.userId))) {
+    const kept = await deactivate(ctx, user);
+    if (kept) return kept;
+    await rename();
+    return showAgain(ctx, user.userId);
+  }
+  if (no) return no;
+  if (!(await rename())) return takenExternalId(ctx);
+  if (active === true && !(await activeAmong(ctx, [user])).has(userPublicId(user.userId))) {
     const joined = await activate(ctx, { id: user.userId, email: user.email });
     if (typeof joined !== "string") return joined;
   }
@@ -318,31 +346,29 @@ async function apply(ctx: Ctx, user: ScimUser, { active, externalId }: Wanted): 
 /** PUT. What the body leaves out stays: a provider that means to turn somebody off says so. */
 async function replace(ctx: Ctx, user: ScimUser, body: ScimBody | null): Promise<ScimReply> {
   if (!body) return badBody(ctx.requestId);
-  if (!sameEmail(scimField(body, "userName"), user)) return fixedUserName(ctx);
-  const given = scimField(body, "externalId");
-  const externalId = readExternalId(given);
-  if (externalId === undefined) return badExternalId(ctx);
   const wants = scimField(body, "active");
   const active = wants === undefined || wants === null ? null : scimBoolean(wants);
   if (active === null && wants !== undefined && wants !== null) return badActive(ctx);
-  return apply(ctx, user, { active, externalId: given === undefined ? undefined : externalId });
+  const given = scimField(body, "externalId");
+  const externalId = readExternalId(given);
+  const no = !sameEmail(scimField(body, "userName"), user) ? fixedUserName(ctx) : externalId === undefined ? badExternalId(ctx) : null;
+  return apply(ctx, user, { active, externalId: given === undefined ? undefined : externalId, no });
 }
 
 async function patch(ctx: Ctx, user: ScimUser, body: ScimBody | null): Promise<ScimReply> {
   const changes = body ? readScimPatch(body) : null;
   if (!changes) return badBody(ctx.requestId);
-  const wanted: Wanted = { active: null, externalId: undefined };
+  const wanted: Wanted = { active: null, externalId: undefined, no: null };
   for (const { op, path, value } of changes) {
     if (path === "active") {
       const active = op === "remove" ? null : scimBoolean(value);
       if (active === null) return badActive(ctx);
       wanted.active = active;
     } else if (path === "externalid") {
-      const externalId = op === "remove" ? null : readExternalId(value);
-      if (externalId === undefined) return badExternalId(ctx);
-      wanted.externalId = externalId;
+      wanted.externalId = op === "remove" ? null : readExternalId(value);
+      if (wanted.externalId === undefined) wanted.no ??= badExternalId(ctx);
     } else if (path === "username") {
-      if (op === "remove" || !sameEmail(value, user)) return fixedUserName(ctx);
+      if (op === "remove" || !sameEmail(value, user)) wanted.no ??= fixedUserName(ctx);
     }
     // Names and the rest are the person's own to change, in every workspace they are in.
   }

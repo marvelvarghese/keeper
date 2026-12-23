@@ -79,7 +79,7 @@ export type GroupChange =
 export interface GroupsRepository {
   list(orgId: Uuid): Promise<MembershipResult<Group[]>>;
   get(orgId: Uuid, groupId: string): Promise<MembershipResult<Group | null>>;
-  /** Its active people, in the order they were added. */
+  /** Its active people, in the order they were added; for SCIM, those who are off too. */
   members(orgId: Uuid, groupId: string): Promise<MembershipResult<GroupMember[]>>;
   create(input: { id: string; orgId: Uuid; name: string; description: string | null; scimId?: string; actor: string; at: Date; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
   /** Writes only over `was`, what the caller read (`stale` otherwise), so two changes at once both hold. */
@@ -90,13 +90,11 @@ export interface GroupsRepository {
   removeMember(input: { groupId: string; orgId: Uuid; userId: string; record: RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
   /**
    * Adds and removes many people. Those who are not active members of the
-   * workspace are left out, and those there (or gone) already are left alone.
+   * workspace (for SCIM, those who have never been in it) are left out, and those there (or gone) already are left alone.
    * `limit` before anything is written; else `done` when somebody was. Each
    * batch of people is recorded with its change.
    */
   changeMembers(input: { groupId: string; orgId: Uuid; add: readonly string[]; remove: readonly string[]; actor: string; at: Date; record: (userIds: string[], added: boolean) => RecordGroupChange }): Promise<MembershipResult<GroupChange>>;
-  /** The live group SCIM knows by this id. */
-  byScimId(orgId: Uuid, scimId: string): Promise<MembershipResult<Group | null>>;
   /** The role the group has in the project, or null. */
   projectRole(orgId: Uuid, projectId: string, groupId: string): Promise<MembershipResult<ProjectMemberRole | null>>;
   /** `was` is the role the caller read (`stale` when it is another by now), here and in the next. */
@@ -109,14 +107,15 @@ export interface GroupsRepository {
   ofSubject(orgId: Uuid, userId: string): Promise<MembershipResult<SubjectGroups>>;
   /** The live ones of these groups. */
   existing(orgId: Uuid, groupIds: readonly string[]): Promise<MembershipResult<Group[]>>;
-  /** Takes a person out of every group, SCIM's too, as they leave the workspace; what they had. Each is recorded with its removal. */
-  leaveAll(orgId: Uuid, userId: string, record: (group: { id: string; name: string }) => RecordGroupChange): Promise<MembershipResult<SubjectGroups>>;
 }
 
 type Row = Record<string, unknown>;
 
 const ACTIVE = (user: string, org = "$1") => `EXISTS (SELECT 1 FROM membership_organization_members om
             WHERE om.org_id = ${org} AND om.subject_id = ${user} AND om.subject_type = 'user' AND om.status = 'active')`;
+/** Has a row in the workspace, whether they are in it now or not. */
+const KNOWN = (user: string, org = "$1") => `EXISTS (SELECT 1 FROM membership_organization_members om
+            WHERE om.org_id = ${org} AND om.subject_id = ${user} AND om.subject_type = 'user')`;
 const LIVE = `EXISTS (SELECT 1 FROM membership_groups g WHERE g.org_id = $1 AND g.id = $2 AND g.deleted_at IS NULL)`;
 
 const COLUMNS = `g.id, g.name, g.description, g.scim_id, g.created_at, g.updated_at,
@@ -158,10 +157,13 @@ function subjectGroups(rows: readonly Row[]): SubjectGroups {
 /**
  * `managed`: the repository of SCIM (KT-7), which changes the groups the
  * identity provider manages and no others; without it, the others and not
- * those. Reads see both.
+ * those. Reads see both. SCIM also sees, adds and removes people who are out
+ * of the workspace now: the directory has them in the group while they are
+ * off, and says nothing more of it when they are back.
  */
 export function createGroupsRepository(executor: SqlExecutor, { managed = false }: { managed?: boolean } = {}): GroupsRepository {
   const MINE = managed ? "IS NOT NULL" : "IS NULL";
+  const PRESENT = managed ? KNOWN : ACTIVE;
   const EDITABLE = `EXISTS (SELECT 1 FROM membership_groups g WHERE g.org_id = $1 AND g.id = $2 AND g.deleted_at IS NULL AND g.scim_id ${MINE})`;
   async function find(orgId: string, groupId: string): Promise<Group | null> {
     const { rows } = await executor.execute<Row>(`SELECT ${COLUMNS} FROM membership_groups g WHERE g.org_id = $1 AND g.id = $2 AND g.deleted_at IS NULL`, [orgId, groupId]);
@@ -201,7 +203,7 @@ export function createGroupsRepository(executor: SqlExecutor, { managed = false 
       try {
         const { rows } = await executor.execute<Row>(
           `SELECT gm.user_id, gm.added_at FROM membership_group_members gm
-            WHERE gm.org_id = $1 AND gm.group_id = $2 AND ${LIVE} AND ${ACTIVE("gm.user_id")}
+            WHERE gm.org_id = $1 AND gm.group_id = $2 AND ${LIVE} AND ${PRESENT("gm.user_id")}
             ORDER BY gm.added_at, gm.user_id`,
           [orgId, groupId],
         );
@@ -332,7 +334,7 @@ export function createGroupsRepository(executor: SqlExecutor, { managed = false 
         if (refused) return { ok: true, value: refused };
         const { rows } = await executor.execute<Row>(
           `SELECT j.value AS user_id, 1 AS adding FROM json_each($3) j
-            WHERE ${ACTIVE("j.value")} AND NOT EXISTS (SELECT 1 FROM membership_group_members WHERE group_id = $2 AND user_id = j.value)
+            WHERE ${PRESENT("j.value")} AND NOT EXISTS (SELECT 1 FROM membership_group_members WHERE group_id = $2 AND user_id = j.value)
            UNION ALL
            SELECT gm.user_id, 0 FROM membership_group_members gm WHERE gm.group_id = $2 AND gm.user_id IN (SELECT value FROM json_each($4))`,
           [orgId, groupId, JSON.stringify(add), JSON.stringify(remove)],
@@ -359,7 +361,7 @@ export function createGroupsRepository(executor: SqlExecutor, { managed = false 
         for (let i = 0; i < joining.length; i += MEMBERS_BATCH) {
           const ids = joining.slice(i, i + MEMBERS_BATCH);
           const list = JSON.stringify(ids);
-          const may = (org: string, group: string) => `${ACTIVE("j.value", org)} AND NOT EXISTS (SELECT 1 FROM membership_group_members WHERE group_id = ${group} AND user_id = j.value)`;
+          const may = (org: string, group: string) => `${PRESENT("j.value", org)} AND NOT EXISTS (SELECT 1 FROM membership_group_members WHERE group_id = ${group} AND user_id = j.value)`;
           const results = await executeBatch(executor, [
             ...record(ids, true)((n) => ({
               where: `${mine(`$${n}`, `$${n + 1}`)} AND EXISTS (SELECT 1 FROM json_each($${n + 2}) j WHERE ${may(`$${n}`, `$${n + 1}`)})`,
@@ -376,15 +378,6 @@ export function createGroupsRepository(executor: SqlExecutor, { managed = false 
         return { ok: true, value: { kind: changed ? "done" : "unchanged" } };
       } catch (err) {
         return failure("Failed to change a group's people", err);
-      }
-    },
-
-    async byScimId(orgId, scimId) {
-      try {
-        const { rows } = await executor.execute<Row>(`SELECT ${COLUMNS} FROM membership_groups g WHERE g.org_id = $1 AND g.scim_id = $2 AND g.deleted_at IS NULL`, [orgId, scimId]);
-        return { ok: true, value: rows[0] ? mapGroup(rows[0]) : null };
-      } catch (err) {
-        return failure("Failed to read a group", err);
       }
     },
 
@@ -501,29 +494,6 @@ export function createGroupsRepository(executor: SqlExecutor, { managed = false 
         return { ok: true, value: rows.map(mapGroup) };
       } catch (err) {
         return failure("Failed to look groups up", err);
-      }
-    },
-
-    async leaveAll(orgId, userId, record) {
-      try {
-        const { rows } = await executor.execute<Row>(
-          `SELECT gm.group_id, g.name, pr.project_id, pr.role
-             FROM membership_group_members gm
-             JOIN membership_groups g ON g.id = gm.group_id
-             LEFT JOIN membership_group_project_roles pr ON pr.group_id = gm.group_id AND pr.org_id = $1
-            WHERE gm.org_id = $1 AND gm.user_id = $2`,
-          [orgId, userId],
-        );
-        const names = new Map(rows.map((r) => [String(r.group_id), String(r.name)]));
-        const each = [...names].map(([id, name]) => [
-          ...record({ id, name })((n) => ({ where: `EXISTS (SELECT 1 FROM membership_group_members WHERE group_id = $${n} AND user_id = $${n + 1})`, params: [id, userId] })),
-          { text: `DELETE FROM membership_group_members WHERE org_id = $1 AND user_id = $2 AND group_id = $3`, params: [orgId, userId, id] },
-        ]);
-        // A group's entry and its row always go together; many groups take several batches.
-        for (let i = 0; i < each.length; i += 15) await executeBatch(executor, each.slice(i, i + 15).flat());
-        return { ok: true, value: subjectGroups(rows) };
-      } catch (err) {
-        return failure("Failed to take a person out of their groups", err);
       }
     },
   };

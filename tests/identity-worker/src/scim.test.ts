@@ -132,7 +132,10 @@ describe("Users", () => {
     for (const session of sessions) expect(await sessionOf(session)).toBe(401);
     expect(await sessionOf(world.owner)).toBe(200);
     expect([roles(rae), roles(rae, OTHER_ORG)]).toEqual([[], ["admin"]]);
-    expect(audit().at(-1)).toMatchObject({ event_type: "membership.removed", actor_id: world.tokenId, description: "Removed a person from the workspace" });
+    expect(audit().slice(-2)).toMatchObject([
+      { event_type: "membership.removed", actor_id: world.tokenId, category: "membership", description: "Removed a person from the workspace" },
+      { event_type: "scim.user.signed_out", actor_id: world.tokenId, category: "security", description: "Signed a person out everywhere" },
+    ]);
 
     // The provider says it again on its next sync: they are not signed out of the other workspace again.
     const later = await world.signIn("rae@acme.com");
@@ -289,14 +292,6 @@ describe("Groups", () => {
     expect([audit().length, world.rechecks.length]).toEqual([entries, checks]);
     await patch(`/Groups/${id}`, { op: "remove", path: "members" });
     expect(inGroup(id)).toEqual([]);
-  });
-
-  it("takes a deactivated person out of their groups", async () => {
-    const rae = await add("rae@acme.com");
-    const id = await make("Design", [rae]);
-    await patch(`/Users/${rae}`, { op: "replace", path: "active", value: false });
-    expect(inGroup(id)).toEqual([]);
-    expect(world.rechecks.at(-1)).toMatchObject({ groupIds: [id] });
   });
 
   it("moves a large group in a few statements, naming everyone in the log", async () => {

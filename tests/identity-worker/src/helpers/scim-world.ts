@@ -31,6 +31,8 @@ export interface ScimWorld extends World {
   rechecks: Json[];
   /** Fails membership-worker's or identity's next statements that match. */
   breakSql: RegExp | null;
+  /** Runs once, just before the first statement that matches: something else that happens in between. */
+  meanwhile: { sql: RegExp; run: () => void } | null;
 }
 
 export async function createScimWorld(): Promise<ScimWorld> {
@@ -53,6 +55,11 @@ export async function createScimWorld(): Promise<ScimWorld> {
   const PLATFORM_DB = {
     prepare(sql: string) {
       if (world.breakSql?.test(sql)) throw new Error("D1 is down");
+      const { meanwhile } = world;
+      if (meanwhile?.sql.test(sql)) {
+        world.meanwhile = null;
+        meanwhile.run();
+      }
       return db.prepare(sql);
     },
     batch: (s: unknown[]) => db.batch(s),
@@ -76,7 +83,7 @@ export async function createScimWorld(): Promise<ScimWorld> {
   const edgeEnv = { ENVIRONMENT: "test", IDENTITY_WORKER: bind(identity as unknown as Route, () => base.env), MEMBERSHIP_WORKER };
 
   const world = Object.assign(base, {
-    limit: null, rechecks, breakSql: null, token: "", tokenId: "", owner: "",
+    limit: null, rechecks, breakSql: null, meanwhile: null, token: "", tokenId: "", owner: "",
     async call(method: string, path: string, token: string | null, body?: unknown, headers: Record<string, string> = {}) {
       const request = new Request(`${API}${path}`, {
         method,
