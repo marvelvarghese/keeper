@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KR1 — prod sign-in and the leftovers | **Blocked on the owner** (KR-1, KR-2, KR-3); KR-10 done | #36 (KR-10) |
-| KR2 — import, export and templates | KR-4 to KR-7 merged and verified on stage; the prod Notion run waits on KR-1. KR-15 and KR-22 too | #142, #149, #151, #154, #241, #250 |
+| KR2 — import, export and templates | KR-4 to KR-7, KR-15 and KR-22 merged and verified on stage; the prod Notion run waits on KR-1 | #142, #149, #151, #154, #241, #250 |
 | KR3 — the open-source release | | |
 
 ## Tasks
@@ -91,8 +91,8 @@ the code departed from `design.md`.
   rollup and formula properties (keeper-databases-plus KA-3 landed them after this was built; copying them is a follow-up); files of pages
   the caller cannot read, or of pages for other people than the copy (KR-22;
   the reference stays). Comments, versions, grants and favourites are not
-  copied; the copy of a restricted page is restricted to the person who made
-  it. Copied blocks get new ids.
+  copied; for restrictions see the copy's access, below. Copied blocks get new
+  ids.
 - **KR-7: a use is online only and not an outbox op.** It copies on the
   server; the app sends it with a random idempotency key and opens the copy
   when it lands. Marking also goes straight to the server.
