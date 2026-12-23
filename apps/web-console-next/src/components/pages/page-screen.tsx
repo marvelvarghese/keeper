@@ -446,7 +446,7 @@ function LoadedPage({
             {page.kind === "row" && page.databaseId ? (
               <RowProperties orgId={workspace.id} databaseId={page.databaseId} rowId={page.id} title={page.title} editable={editable} className="mb-6 border-b border-border pb-4" />
             ) : null}
-            {page.kind === "row" ? <Linked orgId={workspace.id} slug={workspace.slug} rowId={page.id} editable={editable} /> : null}
+            {page.kind === "row" ? <Linked orgId={workspace.id} slug={workspace.slug} rowId={page.id} title={page.title} editable={editable} /> : null}
             {isDatabase ? (
               <DatabaseView orgId={workspace.id} slug={workspace.slug} databaseId={page.id} editable={editable} />
             ) : null}
