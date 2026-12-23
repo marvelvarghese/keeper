@@ -163,10 +163,11 @@ const withoutIds = (b: PageBlockInput): unknown => ({ type: b.type, props: b.pro
 
 /**
  * The blocks to add to the page that stays, as new ones, and what each block of
- * the other is there. `resumed`: a try that stopped may have copied the first
- * of them, before more was written; else it has all of them or none counts.
+ * the other is there. The page has all of them, one after another, or none
+ * counts; `before` is how many a try that stopped set out to copy, all in one
+ * write, when more may have been written on the other since.
  */
-function toCopy(theirs: readonly PageBlockInput[], mine: readonly PageBlockInput[], resumed: boolean): { missing: PageBlockInput[]; ids: Map<string, string> } {
+function toCopy(theirs: readonly PageBlockInput[], mine: readonly PageBlockInput[], before: number): { missing: PageBlockInput[]; ids: Map<string, string> } {
   const ids = new Map<string, string>();
   const same = (from: PageBlockInput, to: PageBlockInput) => {
     if (from.id && to.id) ids.set(from.id, to.id);
@@ -186,7 +187,7 @@ function toCopy(theirs: readonly PageBlockInput[], mine: readonly PageBlockInput
     while (n < want.length && have[start + n] === want[n]) n += 1;
     if (n > length) [at, length] = [start, n];
   }
-  if (length < want.length && !resumed) length = 0;
+  if (length < want.length && (before === 0 || length < before)) length = 0;
   theirs.slice(0, length).forEach((b, i) => same(b, mine[at + i]!));
   return { missing: theirs.slice(length).map(fresh), ids };
 }
@@ -218,20 +219,22 @@ export async function handleMergeRows(ctx: RouteContext, keepId: Uuid, otherPubl
     if (open.length > 0) return errorResponse(SHARE_ERROR_CODES.CHOOSE, "Choose which value to keep where the two differ", 409, requestId, { fields: open.map((p) => p.key) });
     const links = await fills.relationsOfRow(executor, orgId, otherId, LINKS_MAX + 1);
 
-    const begun = await fills.beginMerge(executor, orgId, otherId, keepId, new Date(), new Date(Date.now() - UNDER_WAY_MS));
-    if (begun === "busy") return cannot("These two are being merged already. Try again in a minute.");
+    const internal = () => ({ ...ctx, request: new Request("https://pages.internal/merge", { method: "GET" }) });
+    const notesOf = async (id: Uuid): Promise<PageBlockInput[]> => {
+      const response = await handleGetContent(internal(), id);
+      if (!response.ok) throw new FillLater();
+      const blocks = ((await response.json()) as { data: { blocks: PageBlockInput[] } }).data.blocks;
+      while (blocks.length > 0 && isBlank(blocks.at(-1)!)) blocks.pop();
+      return blocks;
+    };
+    const before = await fills.beginMerge(executor, orgId, otherId, keepId, (await notesOf(otherId)).length, new Date(), new Date(Date.now() - UNDER_WAY_MS));
+    if (before === null) return cannot("One of these is being merged already. Try again in a minute.");
     try {
       // Read from here on: another request may have finished the same merge meanwhile.
       const still = await repo.getPage(orgId, otherId);
       if (!still.ok || still.value.trashedAt) return denied(requestId);
-      const read = await handleGetContent({ ...ctx, request: new Request("https://pages.internal/merge", { method: "GET" }) }, otherId);
-      const there = await handleGetContent({ ...ctx, request: new Request("https://pages.internal/merge", { method: "GET" }) }, keepId);
-      if (!read.ok || !there.ok) throw new FillLater();
-      const blocksOf = async (response: Response) => ((await response.json()) as { data: { blocks: PageBlockInput[] } }).data.blocks;
-      const content = await blocksOf(read);
-      while (content.length > 0 && isBlank(content.at(-1)!)) content.pop();
-      const { missing, ids } = toCopy(renamed(content), await blocksOf(there), begun === "resumed");
-      await fills.copyFiles(executor, orgId, keepId, files);
+      const { missing, ids } = toCopy(renamed(await notesOf(otherId)), await notesOf(keepId), before);
+      const newFiles = await fills.copyFiles(executor, orgId, keepId, files);
       if (missing.length > 0) {
         // All of them or none. People who are mentioned were told when it was written.
         const added = await appendBlocks(
@@ -241,7 +244,8 @@ export async function handleMergeRows(ctx: RouteContext, keepId: Uuid, otherPubl
         );
         if (!added.ok) {
           if (added.error === "doc_too_large") {
-            if (begun === "begun") await fills.deleteFileCopies(executor, orgId, keepId, files.map((f) => f.as));
+            // Only what this request added: an earlier merge's are shown by the notes it copied.
+            await fills.deleteFileCopies(executor, orgId, keepId, newFiles);
             await executeBatch(executor, fills.undoMergeStatements(orgId, otherId));
             return cannot("The notes of both are too long for one page.");
           }

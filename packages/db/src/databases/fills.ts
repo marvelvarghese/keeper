@@ -194,21 +194,25 @@ export async function peopleOrCompanies(executor: SqlExecutor, orgId: string, da
 export function shareStatement(orgId: string, rowId: string, teamspaceId: string, sharedRowId: string, by: string, at: Date): SqlStatement {
   return {
     text: `INSERT INTO kp_row_shares (org_id, row_id, teamspace_id, shared_row_id, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)
-           ON CONFLICT (row_id, teamspace_id) DO UPDATE SET shared_row_id = excluded.shared_row_id, created_by = excluded.created_by, created_at = excluded.created_at, from_row = NULL`,
+           ON CONFLICT (row_id, teamspace_id) DO UPDATE SET shared_row_id = excluded.shared_row_id, created_by = excluded.created_by, created_at = excluded.created_at`,
     params: [orgId, rowId, teamspaceId, sharedRowId, by, at.toISOString()],
   };
 }
 
-/** The live teamspace rows a row was copied to, or what they were merged into. */
+/** The live teamspace rows that a row, or one that was merged into it, was copied to, or what those were merged into. */
 export async function sharesOf(executor: SqlExecutor, orgId: string, rowId: string): Promise<Array<{ teamspaceId: string; id: string; title: string; databaseId: string }>> {
   const { rows } = await executor.execute<Row>(
-    `WITH RECURSIVE at(teamspace_id, created_at, id, depth) AS (
-       SELECT s.teamspace_id, s.created_at, s.shared_row_id, 0 FROM kp_row_shares s
-        WHERE s.org_id = $1 AND s.row_id = $2 AND NOT EXISTS (SELECT 1 FROM kp_pages f WHERE f.id = s.from_row AND f.trashed_at IS NULL)
+    `WITH RECURSIVE merged(id, depth) AS (
+       SELECT $2, 0
        UNION
-       SELECT at.teamspace_id, at.created_at, m.into_row, at.depth + 1 FROM at JOIN kp_row_merges m ON m.org_id = $1 AND m.from_row = at.id WHERE at.depth < 20)
+       SELECT g.from_row, n.depth + 1 FROM merged n JOIN kp_row_merges g ON g.into_row = n.id AND g.org_id = $1 LEFT JOIN kp_pages t ON t.id = g.from_row
+        WHERE n.depth < 20 AND (t.id IS NULL OR t.trashed_at IS NOT NULL)
+     ), at(teamspace_id, near, id, depth) AS (
+       SELECT s.teamspace_id, n.depth, s.shared_row_id, 0 FROM merged n JOIN kp_row_shares s ON s.row_id = n.id AND s.org_id = $1
+       UNION
+       SELECT at.teamspace_id, at.near, m.into_row, at.depth + 1 FROM at JOIN kp_row_merges m ON m.org_id = $1 AND m.from_row = at.id WHERE at.depth < 20)
      SELECT at.teamspace_id, p.id, p.title, p.database_id FROM at JOIN kp_pages p ON p.org_id = $1 AND p.id = at.id AND p.trashed_at IS NULL
-      ORDER BY at.created_at, at.depth`,
+      ORDER BY at.near, at.depth, at.teamspace_id`,
     [orgId, rowId],
   );
   // The nearest one that is live, for each teamspace.
@@ -232,7 +236,7 @@ export async function mergedInto(executor: SqlExecutor, orgId: string, databaseI
 
 /** A merge that is over or was refused: the row stands for itself again, and has its addresses back. */
 export function undoMergeStatements(orgId: string, fromRow: string): SqlStatement[] {
-  return ["kp_row_aliases", "kp_row_shares", "kp_row_merges"].map((table) => ({ text: `DELETE FROM ${table} WHERE org_id = $1 AND from_row = $2`, params: [orgId, fromRow] }));
+  return ["kp_row_aliases", "kp_row_merges"].map((table) => ({ text: `DELETE FROM ${table} WHERE org_id = $1 AND from_row = $2`, params: [orgId, fromRow] }));
 }
 
 /** Lets go of a row's links to rows in the trash through one column: nobody sees them, and a column for one row counts them. */
@@ -249,32 +253,37 @@ export async function filesOf(executor: SqlExecutor, orgId: string, pageId: stri
   return rows.map((r) => String(r.id));
 }
 
-/** The same files as files of another page. What they hold is not copied: the purge keeps it while any of them is there. */
-export async function copyFiles(executor: SqlExecutor, orgId: string, pageId: string, files: ReadonlyArray<{ id: string; as: string }>): Promise<void> {
-  if (files.length === 0) return;
+/** The same files as files of another page. What they hold is not copied: the purge keeps it while any of them is there. Answers those that were not there before. */
+export async function copyFiles(executor: SqlExecutor, orgId: string, pageId: string, files: ReadonlyArray<{ id: string; as: string }>): Promise<string[]> {
+  if (files.length === 0) return [];
+  const before = await executor.execute<Row>(`SELECT id FROM kp_files WHERE org_id = $1 AND deleted_at IS NULL AND id IN (SELECT value FROM json_each($2))`, [orgId, JSON.stringify(files.map((f) => f.as))]);
+  const there = new Set(before.rows.map((r) => String(r.id)));
+  const made = files.filter((f) => !there.has(f.as));
   await executor.execute(
     `INSERT INTO kp_files (id, org_id, page_id, r2_key, name, mime, size, kind, created_by, created_at)
      SELECT json_extract(m.value, '$.as'), f.org_id, $2, f.r2_key, f.name, f.mime, f.size, f.kind, f.created_by, f.created_at
        FROM json_each($3) m JOIN kp_files f ON f.id = json_extract(m.value, '$.id') AND f.org_id = $1 AND f.deleted_at IS NULL WHERE true
      ON CONFLICT (id) DO UPDATE SET deleted_at = NULL`,
-    [orgId, pageId, JSON.stringify(files)],
+    [orgId, pageId, JSON.stringify(made)],
   );
+  return made.map((f) => f.as);
 }
 
 /**
- * Notes that one row becomes part of another. `busy` while the same two are
- * being merged already, either way round (begun after `since`): both would go,
- * or the notes come twice. `resumed`: an earlier try stopped half way.
+ * Notes that one row becomes part of another, and how many blocks of its notes
+ * are to be copied. Null while either is part of a merge that is under way
+ * (begun after `since`), so that nothing comes twice or reaches a row that has
+ * been read already. Else how many an earlier try set out to copy: 0 for none.
  */
-export async function beginMerge(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string, at: Date, since: Date): Promise<"busy" | "resumed" | "begun"> {
-  const before = await executor.execute<Row>(`SELECT 1 AS hit FROM kp_row_merges WHERE org_id = $1 AND from_row = $2 AND into_row = $3`, [orgId, fromRow, intoRow]);
+export async function beginMerge(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string, blocks: number, at: Date, since: Date): Promise<number | null> {
+  const before = await executor.execute<Row>(`SELECT blocks FROM kp_row_merges WHERE org_id = $1 AND from_row = $2 AND into_row = $3`, [orgId, fromRow, intoRow]);
   const { rows } = await executor.execute<Row>(
-    `INSERT INTO kp_row_merges (org_id, from_row, into_row, merged_at)
-     SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM kp_row_merges WHERE org_id = $1 AND from_row IN ($2, $3) AND merged_at > $5)
-     ON CONFLICT (from_row) DO UPDATE SET into_row = excluded.into_row, merged_at = excluded.merged_at RETURNING from_row`,
-    [orgId, fromRow, intoRow, at.toISOString(), since.toISOString()],
+    `INSERT INTO kp_row_merges (org_id, from_row, into_row, merged_at, blocks)
+     SELECT $1, $2, $3, $4, $6 WHERE NOT EXISTS (SELECT 1 FROM kp_row_merges WHERE org_id = $1 AND (from_row IN ($2, $3) OR into_row = $2) AND merged_at > $5)
+     ON CONFLICT (from_row) DO UPDATE SET into_row = excluded.into_row, merged_at = excluded.merged_at, blocks = excluded.blocks RETURNING from_row`,
+    [orgId, fromRow, intoRow, at.toISOString(), since.toISOString(), blocks],
   );
-  return rows.length === 0 ? "busy" : before.rows.length > 0 ? "resumed" : "begun";
+  return rows.length === 0 ? null : Number(before.rows[0]?.blocks ?? 0);
 }
 
 /** The merge is not under way any more, whether it was done or stopped. */
@@ -299,7 +308,7 @@ export async function commentsOf(executor: SqlExecutor, orgId: string, pageId: s
   return rows.map((r) => ({ id: String(r.id), threadId: String(r.thread_id), blockId: String(r.block_id) }));
 }
 
-/** Gives the row that stays what the other had: links, shares, comments and addresses. Each can be done again. */
+/** Gives the row that stays what the other had: links, comments and addresses. Each can be done again. Shares are not moved: they are found through the merge. */
 export function moveToRowStatements(orgId: string, fromRow: string, intoRow: string, comments: readonly CopiedComment[], keyIds: readonly string[]): SqlStatement[] {
   const params = [orgId, fromRow, intoRow];
   return [
@@ -309,7 +318,6 @@ export function moveToRowStatements(orgId: string, fromRow: string, intoRow: str
              ON CONFLICT (row_id, page_id, kind) DO NOTHING`,
       params,
     },
-    { text: `INSERT INTO kp_row_shares (org_id, row_id, teamspace_id, shared_row_id, created_by, created_at, from_row) SELECT org_id, $3, teamspace_id, shared_row_id, created_by, created_at, $2 FROM kp_row_shares WHERE org_id = $1 AND row_id = $2 ON CONFLICT (row_id, teamspace_id) DO NOTHING`, params },
     {
       // In one statement, so a long discussion is one more of the batch, not hundreds.
       text: `INSERT INTO kp_comments (id, org_id, page_id, block_id, thread_id, author, author_type, body, resolved_at, resolved_by, edited_at, deleted_at, created_at)
