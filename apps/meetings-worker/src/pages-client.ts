@@ -13,6 +13,7 @@ import type {
   SearchPagesResponse,
 } from "@saas/contracts/pages";
 import type { PublicDatabase, QueryDatabaseRequest, QueryDatabaseResponse } from "@saas/contracts/databases";
+import type { FillKnowledgeRequest, FillKnowledgeResponse } from "@saas/contracts/knowledge";
 import type { ActorContext } from "./authz.js";
 
 // pages-worker over the PAGES_WORKER service binding. Its internal paths are
@@ -399,4 +400,24 @@ export async function readablePageContents(
   const result = await readablePages<ReadablePageContentsResponse>(pages, orgPublicId, actor, requestId, { pageIds, content: true });
   if (!result.ok || !Array.isArray(result.value.pages)) return null;
   return { blocks: new Map(result.value.pages.map((p) => [p.pageId, p.blocks as MarkdownBlock[]])), failed: result.value.failed };
+}
+
+// ── People and companies (KE-2) ──────────────────────────────
+
+/** One meeting's people, to the member's own databases (`POST …/knowledge/fill`, which has no edge route), as that member. */
+export async function fillKnowledge(
+  pages: Fetcher,
+  orgPublicId: string,
+  actor: ActorContext,
+  requestId: string,
+  body: FillKnowledgeRequest,
+): Promise<PagesCallResult<FillKnowledgeResponse>> {
+  try {
+    const headers = actorHeaders(actor, requestId, true);
+    headers.set("x-internal-caller", INTERNAL_CALLER);
+    const response = await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/knowledge/fill`, { method: "POST", headers, body: JSON.stringify(body) });
+    return await readEnvelope<FillKnowledgeResponse>(response);
+  } catch {
+    return { ok: false, status: null, code: null };
+  }
 }

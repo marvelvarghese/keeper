@@ -763,6 +763,11 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           text: `${TRASHED_SUBTREE} DELETE FROM kp_row_relations WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR target_row_id IN (SELECT id FROM sub))`,
           params,
         });
+        // KE-2: what Keeper filled, but for the mark that says the row was made: one removed for good is not made again.
+        statements.push(
+          { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_fills WHERE org_id = $1 AND property_id <> 'row' AND row_id IN (SELECT id FROM sub)`, params },
+          { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_page_links WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR page_id IN (SELECT id FROM sub))`, params },
+        );
         const filesIndex = statements.length;
         statements.push({
           text: `${TRASHED_SUBTREE} UPDATE kp_files SET deleted_at = $3
