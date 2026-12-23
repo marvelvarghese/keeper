@@ -12,7 +12,7 @@ import { denied, isAllowed, requireBindings } from "../authz.js";
 import { accessTo, atLeast, filterReadable, nearestRestriction, resolveAccess, sectionAccess, subtreeAllowed } from "../access.js";
 import { seedBlockIdForPage } from "@saas/blocks/seed";
 import { seedDoc } from "../doc/merge.js";
-import { appendToPage, CONTENT_BODY_MAX_BYTES, mergeErrorResponse, readBlockTree, readMarkdown } from "./doc.js";
+import { appendToPage, CONTENT_BODY_MAX_BYTES, mergeErrorResponse, readMarkdown } from "./doc.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId, parseFilePublicId, parsePagePublicId, parseTeamspacePublicId, teamspacePublicId } from "../ids.js";
 import {
@@ -167,10 +167,8 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
   // never leaves an empty one behind.
   let content: PageBlockInput[] = [];
   if (body.content !== undefined && body.content !== null) {
-    const given = body.content as { markdown?: unknown; blocks?: unknown };
-    // KH-4: or as blocks, which the chat showed the member just so.
-    const parsed = given.blocks === undefined ? readMarkdown(given.markdown) : readBlockTree(given.blocks);
-    if (!parsed.ok) fields[given.blocks === undefined ? "content.markdown" : "content.blocks"] = [parsed.message];
+    const parsed = readMarkdown((body.content as { markdown?: unknown }).markdown);
+    if (!parsed.ok) fields["content.markdown"] = [parsed.message];
     else if (kind === "database") fields.content = ["A database has no content"];
     else content = parsed.blocks;
   }

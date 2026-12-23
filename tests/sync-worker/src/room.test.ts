@@ -361,3 +361,38 @@ describe("sync-worker", () => {
     expect(other.status).toBe(404);
   });
 });
+
+describe("KH-4: saved when asked", () => {
+  const save = (world: ReturnType<typeof createWorld>) => world.room.fetch(new Request("https://room/save", { method: "POST" }));
+
+  test("what was typed is saved before it answers; with nothing typed, or nobody here, it just answers", async () => {
+    const world = createWorld();
+    expect((await save(world)).status).toBe(204);
+    const [ada, ben] = [new Client(world, ADA), new Client(world, BEN)];
+    await ada.join();
+    await ben.join();
+    expect((await save(world)).status).toBe(204);
+    expect(world.pages.saves).toHaveLength(0);
+    ada.type("a");
+    await ada.pump();
+    ben.type("b");
+    await ben.pump();
+    expect((await save(world)).status).toBe(204);
+    expect(world.pages.saves).toHaveLength(2);
+    expect(world.state.storage.pendingCount()).toBe(0);
+  });
+
+  test("it says so when it could not, and keeps what was typed", async () => {
+    const world = createWorld();
+    const ada = new Client(world, ADA);
+    await ada.join();
+    ada.type("a");
+    await ada.pump();
+    world.pages.failWith = 503;
+    expect((await save(world)).status).toBe(503);
+    expect(world.state.storage.pendingCount()).toBe(1);
+    world.pages.failWith = null;
+    expect((await save(world)).status).toBe(204);
+    expect(world.pages.saves.length).toBeGreaterThan(0);
+  });
+});

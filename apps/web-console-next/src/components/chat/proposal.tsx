@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import type { ChatProposalOutcome, ChatProposalPart, ProposedBlock, ProposedText } from "@saas/contracts/chat";
 import { Button } from "@/components/ui/button";
-import { proposalTarget, proposalTitle, proposalTrouble } from "@/lib/chat/proposal";
+import { proposalReaders, proposalTarget, proposalTitle, proposalTrouble } from "@/lib/chat/proposal";
 import { cn } from "@/lib/cn";
 import { pagePath } from "@/lib/routes";
 
@@ -14,12 +14,14 @@ export type Decide = (messageId: string, proposalId: string, what: "apply" | "un
  * A change the answer proposes (KH-4): what would be written, drawn from the
  * very blocks and values that are, then Apply; once applied, Undo.
  */
-export function Proposal({ part, messageId, slug, enabled, onDecide, onFollow }: { part: ChatProposalPart; messageId: string; slug: string; enabled: boolean; onDecide: Decide; onFollow: () => void }) {
+export function Proposal({ part, messageId, slug, enabled, teamspaceName, onDecide, onFollow }: { part: ChatProposalPart; messageId: string; slug: string; enabled: boolean; teamspaceName: (id: string) => string | null; onDecide: Decide; onFollow: () => void }) {
   const [busy, setBusy] = React.useState(false);
   const [trouble, setTrouble] = React.useState<string | null>(null);
   const { change, state } = part;
   const target = proposalTarget(part);
+  const readers = proposalReaders(part);
   const id = React.useId();
+  const card = React.useRef<HTMLElement>(null);
   const decide = async (what: "apply" | "undo") => {
     if (busy) return;
     setBusy(true);
@@ -27,17 +29,22 @@ export function Proposal({ part, messageId, slug, enabled, onDecide, onFollow }:
     const outcome = await onDecide(messageId, part.id, what);
     setBusy(false);
     setTrouble(proposalTrouble(what, outcome));
+    // Its button may be gone, and the focus with it.
+    setTimeout(() => {
+      if (document.activeElement === document.body) card.current?.focus();
+    }, 0);
   };
   const note = trouble ?? (part.moved && state === "open" ? proposalTrouble("apply", "changed") : null);
   return (
-    <section aria-labelledby={id} className="overflow-hidden rounded-[14px] border text-[14px]">
+    <section ref={card} tabIndex={-1} aria-labelledby={id} className="overflow-hidden rounded-[14px] border text-[14px] outline-none">
       <h3 id={id} className="break-words border-b px-3 py-2 text-[13px] font-medium text-muted-foreground">
-        {proposalTitle(part)}{" "}
+        {proposalTitle(part, change.kind === "create_page" && change.teamspaceId ? teamspaceName(change.teamspaceId) : null)}{" "}
         {target ? (
           <Link href={pagePath(slug, target.pageId)} onClick={onFollow} className="font-semibold text-foreground hover:underline">
             {target.title || "Untitled"}
           </Link>
         ) : null}
+        {readers ? <span className="block font-semibold text-foreground">{readers}</span> : null}
       </h3>
       {/* All of it, before Apply: nothing is written that was out of sight. */}
       <div className="space-y-3 px-3 py-2.5">
@@ -66,11 +73,11 @@ export function Proposal({ part, messageId, slug, enabled, onDecide, onFollow }:
           {note ?? (state === "applied" ? "Applied" : state === "undone" ? "Undone" : null)}
         </p>
         {state === "open" ? (
-          <Button type="button" size="sm" className="touch:h-10" loading={busy} disabled={!enabled} onClick={() => void decide("apply")}>
+          <Button type="button" size="sm" className="touch:h-10" aria-describedby={id} loading={busy} disabled={!enabled} onClick={() => void decide("apply")}>
             Apply
           </Button>
         ) : state === "applied" && part.undo ? (
-          <Button type="button" size="sm" variant="secondary" className="touch:h-10" loading={busy} disabled={!enabled} onClick={() => void decide("undo")}>
+          <Button type="button" size="sm" variant="secondary" className="touch:h-10" aria-describedby={id} loading={busy} disabled={!enabled} onClick={() => void decide("undo")}>
             Undo
           </Button>
         ) : null}
@@ -141,15 +148,15 @@ function Block({ block, number }: { block: ProposedBlock; number: number }) {
   if (block.type === "divider") return <hr />;
   if (block.type === "table") {
     return (
-      <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table">
-        <table className="w-full border-collapse text-left text-[13px]">
+      <div role="group" aria-label="Table">
+        <table className="w-full table-fixed border-collapse text-left text-[13px]">
           <tbody>
             {block.content.rows.map((row, r) => (
               <tr key={r} className="border-b align-top">
                 {row.cells.map((cell, c) => {
                   const Cell = r === 0 && block.content.headerRows ? "th" : "td";
                   return (
-                    <Cell key={c} className="px-2 py-1.5 first:pl-0">
+                    <Cell key={c} className="whitespace-pre-wrap break-words px-2 py-1.5 first:pl-0">
                       <Text content={cell} />
                     </Cell>
                   );
@@ -201,7 +208,7 @@ function Block({ block, number }: { block: ProposedBlock; number: number }) {
       );
     case "codeBlock":
       return (
-        <pre className="overflow-x-auto rounded-md bg-hover p-2.5 font-mono text-[13px]" tabIndex={0}>
+        <pre className="whitespace-pre-wrap break-words rounded-md bg-hover p-2.5 font-mono text-[13px]">
           <code>{block.content.map((t) => t.text).join("")}</code>
         </pre>
       );

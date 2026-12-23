@@ -60,6 +60,25 @@ export function roomBroadcast(ctx: RouteContext): ((change: Uint8Array) => void)
 }
 
 /**
+ * KH-4: has the page's room save what people have typed and it still holds, for
+ * a write that must not go over it: `expectedSeq` is compared after. False when
+ * the room could not, and so when it is not known.
+ */
+export async function roomSaved(ctx: Pick<RouteContext, "env" | "requestId" | "request">): Promise<boolean> {
+  const sync = ctx.env.SYNC_WORKER;
+  const match = new URL(ctx.request.url).pathname.match(PAGE_PATH_RE);
+  if (!sync || !match) return true;
+  try {
+    const response = await sync.fetch(`${SYNC_ORIGIN}/internal/rooms/${match[1]}/${match[2]}/save`, { method: "POST", headers: { "x-request-id": ctx.requestId } });
+    await response.body?.cancel();
+    // 404: a sync-worker from before this route, for the minutes of a deploy.
+    return response.ok || response.status === 404;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * KS-5: tells the page's room that who may open it changed (a grant, a
  * restriction), so it asks again for everyone there and closes the sockets of
  * people who lost access. Fire and forget; the room also re-checks every five

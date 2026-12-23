@@ -20,7 +20,7 @@ import { restoreVersion } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseVersionPublicId, versionPublicId } from "../ids.js";
 import { decodeTimeCursor, encodeTimeCursor } from "../pagination.js";
-import { roomBroadcast } from "../room-broadcast.js";
+import { roomBroadcast, roomSaved } from "../room-broadcast.js";
 import { remindersChanged } from "../reminder-wake.js";
 import { syncedReferenceCheck } from "../synced-access.js";
 import { emailMentions, mentionRecipients } from "./inbox.js";
@@ -124,6 +124,7 @@ export async function handleRestoreVersion(ctx: RouteContext, pageId: Uuid, vers
     if (!version.ok) return version.error.kind === "not_found" ? versionNotFound(requestId) : unavailable(requestId);
     const state = base64ToBytes(version.value.stateB64);
     if (!state) return unavailable(requestId);
+    if (expectedSeq !== undefined && !(await roomSaved(ctx))) return unavailable(requestId);
 
     const restored = await restoreVersion(
       executor,

@@ -22,7 +22,7 @@ interface Drawn {
  * (`@saas/blocks/answer`), so what the text says can lead nowhere; the only
  * links are the answer's sources, which the server made.
  */
-export function Answer({ message, retry, canDecide, onDecide, ...drawn }: { message: PublicChatMessage; retry: (() => void) | null; canDecide: boolean; onDecide: Decide } & Omit<Drawn, "sources">) {
+export function Answer({ message, retry, canDecide, onDecide, teamspaceName, ...drawn }: { message: PublicChatMessage; retry: (() => void) | null; canDecide: boolean; onDecide: Decide; teamspaceName: (id: string) => string | null } & Omit<Drawn, "sources">) {
   const text = textOf(message);
   const tools = toolsOf(message.parts);
   const sources = sourcesOf(message.parts);
@@ -65,7 +65,7 @@ export function Answer({ message, retry, canDecide, onDecide, ...drawn }: { mess
         </div>
       ) : null}
       {proposals.map((part) => (
-        <Proposal key={part.id} part={part} messageId={message.id} slug={drawn.slug} enabled={canDecide && !running} onDecide={onDecide} onFollow={drawn.onFollow} />
+        <Proposal key={part.id} part={part} messageId={message.id} slug={drawn.slug} enabled={canDecide && !running} teamspaceName={teamspaceName} onDecide={onDecide} onFollow={drawn.onFollow} />
       ))}
       {message.status === "stopped" ? <p className="text-[13px] text-muted-foreground">Stopped</p> : null}
       {failed ? (

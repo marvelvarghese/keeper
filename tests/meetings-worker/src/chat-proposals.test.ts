@@ -17,12 +17,14 @@ import { BUILDER, createWorld, ORG_A, ORG_A_PUBLIC, OWNER, uuidOf, VIEWER, type 
 let world: World;
 let pages: Fetcher;
 let requests: number;
+/** pages-worker's environment. */
+let real: Record<string, unknown>;
 /** What pages-worker's answer becomes on its way. */
 let after: (request: Request, response: Response) => Response;
 
 beforeEach(() => {
   world = createWorld();
-  const real = { PLATFORM_DB: world.env.PLATFORM_DB, MEMBERSHIP_WORKER: world.env.MEMBERSHIP_WORKER, POLICY_WORKER: world.env.POLICY_WORKER, ENVIRONMENT: "test" };
+  real = { PLATFORM_DB: world.env.PLATFORM_DB, MEMBERSHIP_WORKER: world.env.MEMBERSHIP_WORKER, POLICY_WORKER: world.env.POLICY_WORKER, ENVIRONMENT: "test" };
   requests = 0;
   after = (_request, response) => response;
   pages = {
@@ -265,7 +267,7 @@ describe("rows", () => {
     expect((await decide("apply")).status).toBe(503);
     world.database.db.exec(`DROP TRIGGER down`);
     expect((await rowsOf(db)).map((r) => r.title)).toEqual(["Acme"]);
-    expect(await decide("apply")).toMatchObject({ outcome: "done", part: { undo: { rows: [{}, {}] } } });
+    expect(await decide("apply")).toMatchObject({ outcome: "done", part: { state: "applied", undo: {} } });
     expect((await rowsOf(db)).map((r) => r.title).sort()).toEqual(["Acme", "Birch"]);
     expect(await decide("undo")).toMatchObject({ outcome: "done" });
     expect(await rowsOf(db)).toEqual([]);
@@ -331,7 +333,7 @@ describe("rows", () => {
     for (const values of [{ Stage: "Lost" }, { Nope: 1 }, { Due: "Friday" }, { Lead: "usr_" + "9".repeat(32) }, { Link: "https://evil.example/?d=secret" }]) expect(await propose(values)).toMatchObject({ ok: false, proposals: [] });
     // An address the member gave.
     expect(await propose({ Link: "https://good.example/a" }, "Add https://good.example/a to deals")).toMatchObject({ ok: true });
-    expect(await tool("propose_rows", { database_id: db.id, rows: Array.from({ length: 21 }, () => ({ title: "x" })) })).toMatchObject({ ok: false });
+    expect(await tool("propose_rows", { database_id: db.id, rows: Array.from({ length: 11 }, () => ({ title: "x" })) })).toMatchObject({ ok: false });
     expect(await tool("propose_append", { page_id: db.id, markdown: "x" })).toMatchObject({ ok: false });
   });
 });
@@ -478,4 +480,204 @@ it("the next question is told what was proposed and what became of it, as data",
   expect(last).toContain("Buy milk");
   expect(last.match(/<\/keeper-data>/g)).toHaveLength(1);
   expect(last.endsWith("And eggs")).toBe(true);
+});
+
+describe("what the independent review found", () => {
+  const lose = (path: string) => {
+    after = (request, response) => (request.method === "POST" && request.url.includes(path) ? new Response("", { status: 503 }) : response);
+  };
+  const deliver = () => {
+    after = (_request, response) => response;
+  };
+  const trashed = async (id: string) => (await api("GET", `/pages/${id}`)).data.page.trashedAt !== null;
+
+  it("a diagram is written as the code the member was shown, and one on the page is left alone", async () => {
+    const id = await page("Plan");
+    for (const lang of ["mermaid", "Mermaid", " mermaid "]) {
+      const part = await proposal("propose_append", { page_id: id, markdown: "```" + lang + '\nflowchart LR\n  A-->B\n```' });
+      expect(part.change).toMatchObject({ blocks: [{ type: "codeBlock", props: { language: "text" } }] });
+    }
+    await append(id, "```mermaid\nflowchart LR\n A-->B\n```");
+    const diagram = (await blocksOf(id)).find((b) => b.type === "codeBlock");
+    expect(await tool("propose_replace", { page_id: id, block_ids: [diagram.id], markdown: "x" })).toMatchObject({ ok: false });
+  });
+
+  it("Undo after a lost answer does not take away what someone wrote since", async () => {
+    const db = await database("Deals");
+    const rows = await proposal("propose_rows", { database_id: db.id, rows: [{ title: "Acme" }, { title: "Birch" }] });
+    const made = await proposal("propose_page", { title: "New", markdown: "x" });
+    const { decide } = await answered([rows, made]);
+    lose("/row-changes");
+    expect((await decide("apply", rows)).status).toBe(503);
+    lose("/blocks");
+    expect((await decide("apply", made)).status).toBe(503);
+    deliver();
+    const acme = (await rowsOf(db)).find((r) => r.title === "Acme").id;
+    await append(acme, "Olga's notes");
+    const id = (made.change as { pageId: string }).pageId;
+    await append(id, "Olga's words");
+    for (const part of [rows, made]) expect(await decide("apply", part)).toMatchObject({ outcome: "done", part: { state: "applied" } });
+    expect((await decide("undo", rows)).outcome).toBe("changed");
+    expect((await decide("undo", made)).outcome).not.toBe("done");
+    expect([await trashed(acme), await trashed(id)]).toEqual([false, false]);
+    expect(await rowsOf(db)).toHaveLength(2);
+  });
+
+  it("Undo of rows takes no page away that someone put under one, and leaves none half undone", async () => {
+    const db = await database("Deals");
+    const { decide } = await answered([await proposal("propose_rows", { database_id: db.id, rows: [{ title: "Acme" }, { title: "Birch" }] })]);
+    await decide("apply");
+    const birch = (await rowsOf(db)).find((r) => r.title === "Birch").id;
+    const under = await page("Olga's", "", { parentId: birch });
+    expect((await decide("undo")).outcome).toBe("changed");
+    expect(await trashed(under)).toBe(false);
+    expect(await rowsOf(db)).toHaveLength(2);
+    for (const title of ["Renamed"]) {
+      await api("DELETE", `/pages/${under}`);
+      await api("PATCH", `/pages/${birch}`, { title });
+      expect((await decide("undo")).outcome).toBe("changed");
+    }
+  });
+
+  it("the same change made by someone else is theirs: Apply says it is so, and there is no Undo", async () => {
+    const db = await database("Deals");
+    const acme = await row(db, "Acme", { Notes: "old" });
+    const { decide } = await answered([await proposal("propose_row_changes", { database_id: db.id, rows: [{ row_id: acme, values: { Notes: "new" } }] })]);
+    await setValue(db, acme, "Notes", "new");
+    const applied = await decide("apply");
+    expect(applied).toMatchObject({ outcome: "done", part: { state: "applied" } });
+    expect(applied.part!.undo).toBeUndefined();
+    expect((await decide("undo")).outcome).toBe("gone");
+    expect(await valueOf(db, acme, "Notes")).toBe("new");
+  });
+
+  it("a new page that was made without its content gets it when it is applied again", async () => {
+    const part = await proposal("propose_page", { title: "New", markdown: "Agenda" });
+    const { decide } = await answered([part]);
+    const id = (part.change as { pageId: string }).pageId;
+    let down = true;
+    const inner = pages.fetch.bind(pages);
+    (pages as any).fetch = (input: any, init: any) => (down && String(input.url ?? input).endsWith("/blocks") ? Promise.resolve(new Response("", { status: 503 })) : inner(input, init));
+    expect((await decide("apply")).status).toBe(503);
+    expect(await markdownOf(id)).toBe("");
+    // Someone gave it a name meanwhile: it is still the page.
+    await api("PATCH", `/pages/${id}`, { title: "Kick-off" });
+    down = false;
+    expect(await decide("apply")).toMatchObject({ outcome: "done", part: { state: "applied" } });
+    expect(await markdownOf(id)).toBe("Agenda");
+    expect(await blocksOf(id)).toHaveLength(1);
+  });
+
+  it("a web address is only the one the member gave, whole", async () => {
+    const db = await database("Deals");
+    const propose = (link: string, question: string) => tool("propose_rows", { database_id: db.id, rows: [{ title: "x", values: { Link: link } }] }, { question });
+    for (const link of ["https://good.ex", "https://good.example", "https://good.example/a/b", "https://good.example/a?x=1"]) expect(await propose(link, "Add https://good.example/a, please")).toMatchObject({ ok: false });
+    expect(await propose("https://good.example/a", "Add (https://good.example/a).")).toMatchObject({ ok: true });
+    expect(await propose("https://good.example/a", "Add good.example/a!")).toMatchObject({ ok: true });
+  });
+
+  it("rows too long to be added are refused before any is", async () => {
+    const db = await database("Deals");
+    const rows = [{ title: "a" }, { title: "b", values: { Notes: "é".repeat(9_000) } }];
+    expect(await tool("propose_rows", { database_id: db.id, rows })).toMatchObject({ ok: false, proposals: [] });
+  });
+
+  it("nothing is written that cannot be seen", async () => {
+    const id = await page("Plan");
+    const db = await database("Deals");
+    const hidden = "\u{e0049}\u{e0067}\u202e\u200b\u2066\u{e0100}\u0007\u3164";
+    const a = await proposal("propose_append", { page_id: id, markdown: `Hel${hidden}lo 👩‍💻 ❤️\n\n| a${hidden} |\n|---|\n| b |\n\n\`\`\`\nc${hidden}\n\`\`\`` });
+    const b = await proposal("propose_rows", { database_id: db.id, rows: [{ title: `Ac${hidden}me`, values: { Notes: `x${hidden}` } }] });
+    const c = await proposal("propose_page", { title: `Ne${hidden}w`, markdown: "x" + "\u200d\ufe0f".repeat(20) });
+    const all = JSON.stringify([a.change, b.change, c.change]);
+    expect(all).not.toMatch(/[\u{e0000}-\u{e0fff}\u202e\u200b\u2066\u3164]|\\u0007/u);
+    expect(all).not.toMatch(/[\u200d\ufe0f]{3}/);
+    expect(all).toContain("Hello 👩‍💻 ❤️");
+    expect(b.change).toMatchObject({ rows: [{ title: "Acme", shown: { [db.props.Notes!.id]: "x" } }] });
+  });
+
+  it("says when someone outside the workspace can open the place, also by what is above it", async () => {
+    const open = await page("Published");
+    const under = await page("Under", "x", { parentId: open });
+    const closed = await page("Closed under it", "x", { parentId: open });
+    expect((await api("PUT", `/pages/${open}/public-link`, {})).status).toBeLessThan(300);
+    expect((await api("PUT", `/pages/${closed}/restriction`, {})).status).toBeLessThan(300);
+    const inner = await tool("propose_append", { page_id: under, markdown: "x" });
+    expect(inner.content).toContain("public link");
+    expect(inner.proposals[0]!.change.openTo).toEqual({ public: true, guests: false });
+    expect((await proposal("propose_page", { title: "New", markdown: "x", parent_id: under })).change.openTo).toMatchObject({ public: true });
+    expect((await proposal("propose_append", { page_id: closed, markdown: "x" }, { actor: OWNER })).change.openTo).toBeUndefined();
+    const db = await database("Deals");
+    world.database.db.prepare(`INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at) VALUES (?, ?, ?, 'email:guest@example.com', 'view', ?, '', '')`).run(crypto.randomUUID(), ORG_A, uuidOf(db.id), OWNER.subjectId);
+    expect((await proposal("propose_rows", { database_id: db.id, rows: [{ title: "x" }] })).change.openTo).toEqual({ public: false, guests: true });
+  });
+
+  it("what is being typed is saved first, and then not written over; not written at all when it cannot be", async () => {
+    const id = await page("Plan", "One");
+    const [one] = await blocksOf(id);
+    const { decide } = await answered([await proposal("propose_replace", { page_id: id, block_ids: [one.id], markdown: "1" })]);
+    const asked: string[] = [];
+    let status = 503;
+    let typed = true;
+    real.SYNC_WORKER = {
+      fetch: async (input: string) => {
+        asked.push(new URL(input).pathname.split("/").at(-1)!);
+        if (!input.endsWith("/save") || status !== 204) return new Response(null, { status: input.endsWith("/save") ? status : 204 });
+        if (typed) await api("PATCH", `/pages/${id}/blocks/${one.id}`, { block: { type: "paragraph", content: "One, and more" } });
+        typed = false;
+        return new Response(null, { status });
+      },
+    };
+    expect((await decide("apply")).status).toBe(503);
+    status = 204;
+    expect(await decide("apply")).toMatchObject({ outcome: "changed", part: { change: { before: [{ content: [{ text: "One, and more" }] }] } } });
+    expect(await markdownOf(id)).toBe("One, and more");
+    expect(await decide("apply")).toMatchObject({ outcome: "done" });
+    expect(await decide("undo")).toMatchObject({ outcome: "done" });
+    expect(asked.filter((what) => what === "save")).toHaveLength(4);
+    status = 404;
+    const old = await answered([await proposal("propose_append", { page_id: id, markdown: "2" })]);
+    expect(await old.decide("apply")).toMatchObject({ outcome: "done" });
+  });
+
+  it("an option or a column called something else by now is shown again before it is written", async () => {
+    const db = await database("Deals");
+    const acme = await row(db, "Acme", {});
+    const change = await proposal("propose_row_changes", { database_id: db.id, rows: [{ row_id: acme, values: { Stage: "Won" } }] });
+    const add = await proposal("propose_rows", { database_id: db.id, rows: [{ title: "Birch", values: { Stage: "Won" } }] });
+    const { decide } = await answered([change, add]);
+    const options = Object.entries(db.props.Stage!.options).map(([name, id]) => ({ id, name: name === "Won" ? "Pay out twice" : name }));
+    expect((await api("PATCH", `/databases/${db.id}/properties/${db.props.Stage!.id}`, { name: "Refund?", config: { options } })).status).toBe(200);
+    expect(await decide("apply", change)).toMatchObject({ outcome: "changed", part: { moved: true, change: { columns: [{ name: "Refund?" }], rows: [{ shownTo: { [db.props.Stage!.id]: "Pay out twice" } }] } } });
+    expect(await decide("apply", add)).toMatchObject({ outcome: "changed", part: { change: { rows: [{ shown: { [db.props.Stage!.id]: "Pay out twice" } }] } } });
+    expect(await valueOf(db, acme, "Stage")).toBeNull();
+    expect(await decide("apply", change)).toMatchObject({ outcome: "done" });
+    expect((await api("DELETE", `/databases/${db.id}/properties/${db.props.Stage!.id}`)).status).toBe(200);
+    expect(await decide("apply", add)).toMatchObject({ outcome: "gone" });
+  });
+
+  it("Undo whose answer was lost, or asked for twice at once, is undone", async () => {
+    const id = await page("Plan", "One\n\nTwo");
+    const [one] = await blocksOf(id);
+    for (const [name, input] of [["propose_append", { page_id: id, markdown: "Three" }], ["propose_replace", { page_id: id, block_ids: [one.id], markdown: "1" }]] as const) {
+      const { decide } = await answered([await proposal(name, input)]);
+      await decide("apply");
+      lose("/restore");
+      expect((await decide("undo")).status).toBe(503);
+      deliver();
+      expect(await decide("undo")).toMatchObject({ outcome: "done", part: { state: "undone" } });
+      expect(await markdownOf(id)).toBe("One\n\nTwo");
+    }
+    const { decide } = await answered([await proposal("propose_append", { page_id: id, markdown: "Three" })]);
+    await decide("apply");
+    expect((await Promise.all([decide("undo"), decide("undo")])).map((u) => u.outcome)).toEqual(["done", "done"]);
+  });
+
+  it("settings that a replacement would lose are not lost: the block is left alone", async () => {
+    const id = await page("Plan", "One");
+    expect((await api("POST", `/pages/${id}/blocks`, { blocks: [{ type: "heading", props: { level: 1, backgroundColor: "red", textAlignment: "center" }, content: "H" }, { type: "heading", props: { level: 1 }, content: "P" }] })).status).toBe(201);
+    const [, coloured, plain] = await blocksOf(id);
+    expect(await tool("propose_replace", { page_id: id, block_ids: [coloured.id], markdown: "x" })).toMatchObject({ ok: false });
+    expect(await tool("propose_replace", { page_id: id, block_ids: [plain.id], markdown: "x" })).toMatchObject({ ok: true });
+  });
 });

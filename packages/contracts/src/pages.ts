@@ -209,7 +209,7 @@ export interface CreatePageRequest {
   /** `page` (the default) or `database`; a row is made by `POST …/databases/{id}/rows`. */
   kind?: PageKind;
   /** KU-1: the page's first content, as Markdown (at most `PAGE_MARKDOWN_MAX_BYTES`). Not for a database. */
-  content?: { markdown: string } | { blocks: PageBlockInput[] };
+  content?: { markdown: string };
 }
 
 export interface CreatePageResponse {
@@ -819,6 +819,9 @@ export interface ReadablePageContentsResponse {
     /** The document's version, for a write that must not overwrite a newer one. */
     seq: number;
     trashed: boolean;
+    /** KH-4, with `forWrite`: whether the caller may edit it, and who else reads it. */
+    mayEdit?: boolean;
+    openTo?: PageOutsiders;
   }[];
   failed: number;
 }
@@ -918,10 +921,10 @@ export const TRASH_RETENTION_DAYS = 30;
  *
  * An update is written whole, in one batch, and only while every value it
  * replaces is still the one given in `was`: otherwise nothing is, and the answer is
- * `changed` with the values as they are now. Sent again after it was written,
- * it answers `done`.
+ * `changed` with the values as they are now. When every row holds the new values
+ * already, whoever wrote them, nothing is written and the answer is `already`.
  */
-export const ROW_CHANGES_MAX = 20;
+export const ROW_CHANGES_MAX = 10;
 export interface RowChangesRequest {
   databaseId: string;
   /** Checks access and values, and answers the rows as they are. Writes nothing. */
@@ -929,15 +932,23 @@ export interface RowChangesRequest {
   /** `id`: a page id made from a v4 UUID, so that the same request adds a row once. */
   add?: { id: string; title: string; values: Record<string, unknown> }[];
   update?: { id: string; was: Record<string, unknown>; to: Record<string, unknown> }[];
-  /** To the trash, while the row was last changed at `updatedAt`. */
-  remove?: { id: string; updatedAt: string }[];
+  /** To the trash, all of them or none: only while each is as it was added, with this title and these values, nothing written on it and no page under it. */
+  remove?: { id: string; title: string; values: Record<string, unknown> }[];
 }
 export interface RowChangesResponse {
-  outcome: "checked" | "done" | "changed";
+  outcome: "checked" | "done" | "already" | "changed";
   /** The database's title. */
   title: string;
   /** For an update, `was` holds the values as they are of the properties it writes; null for none. */
-  rows: { id: string; title: string; updatedAt: string; was: Record<string, unknown> }[];
+  rows: { id: string; title: string; was: Record<string, unknown> }[];
+  /** Who from outside the workspace can open the database. */
+  openTo: PageOutsiders;
+}
+
+/** KH-4: whether a page can be opened from outside the workspace: by a public link on it or above it, or by a guest. */
+export interface PageOutsiders {
+  public: boolean;
+  guests: boolean;
 }
 
 // ── KS-2: full-text search and backlinks ─────────────────────────────────

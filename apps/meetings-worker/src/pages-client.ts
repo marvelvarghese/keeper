@@ -317,7 +317,7 @@ async function readablePages<T>(
   orgPublicId: string,
   actor: ActorContext,
   requestId: string,
-  body: { pageIds: readonly string[]; content?: true },
+  body: { pageIds: readonly string[]; content?: true; forWrite?: true },
 ): Promise<PagesCallResult<T>> {
   try {
     const response = await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/readable-pages`, {
@@ -355,8 +355,10 @@ export async function readPage(
   pagePublicId: string,
   actor: ActorContext,
   requestId: string,
+  /** KH-4: with whether they may edit it, and who else can open it. */
+  forWrite = false,
 ): Promise<PagesCallResult<ReadablePage>> {
-  const result = await readablePages<ReadablePageContentsResponse>(pages, orgPublicId, actor, requestId, { pageIds: [pagePublicId], content: true });
+  const result = await readablePages<ReadablePageContentsResponse>(pages, orgPublicId, actor, requestId, { pageIds: [pagePublicId], content: true, ...(forWrite ? { forWrite } : {}) });
   if (!result.ok) return result;
   const page = result.value.pages[0];
   return page ? { ok: true, value: page } : { ok: false, status: result.value.failed > 0 ? 503 : 404, code: null };

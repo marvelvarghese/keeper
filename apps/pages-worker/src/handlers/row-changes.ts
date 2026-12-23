@@ -7,14 +7,14 @@
 // replaces is still the one the member was shown, so a change made meanwhile
 // is never written over. Rows are added and put in the trash one at a time, by
 // the handlers the app's own requests go to; both can be sent again and do
-// what is left.
+// what is left. All is checked before the first of them is written.
 
-import type { PropertyValue } from "@saas/contracts/databases";
-import { isClientPageId, ROW_CHANGES_MAX, type RowChangesResponse } from "@saas/contracts/pages";
-import { executeBatch, type SqlStatement } from "@saas/db/d1";
+import { COMPUTED_PROPERTY_TYPES, type PropertyValue } from "@saas/contracts/databases";
+import { isClientPageId, PAGE_JSON_BODY_MAX_BYTES, ROW_CHANGES_MAX, type RowChangesResponse } from "@saas/contracts/pages";
+import { executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
 import { createDatabasesRepository, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
-import type { Page, PagesRepository } from "@saas/db/pages";
+import { createSharingRepository, type Page, type PagesRepository } from "@saas/db/pages";
 import { atLeast, resolveAccess } from "../access.js";
 import { effectiveActorId } from "../agent-scope.js";
 import { denied, shareBindings } from "../authz.js";
@@ -61,8 +61,9 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
   const ids = [...items.keys()];
 
   return requireDatabaseAccess(ctx, databaseId, "write", async ({ bindings, repo, executor, page }) => {
+    const openTo = await createSharingRepository(executor).outsiders(orgId, databaseId);
     const answer = (outcome: RowChangesResponse["outcome"], rows: RowChangesResponse["rows"] = []) =>
-      successResponse({ outcome, title: page.title, rows } satisfies RowChangesResponse, requestId);
+      successResponse({ outcome, title: page.title, rows, openTo } satisfies RowChangesResponse, requestId);
     const each: RouteContext = { ...ctx, env: shareBindings(ctx.env, bindings) };
     const dbs = createDatabasesRepository(executor);
     const properties = await dbs.listProperties(orgId, databaseId);
@@ -72,42 +73,52 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
     if (!found) return unavailable(requestId);
     // A row of another database, or no row: as one that is not there.
     if ([...found.values()].some((row) => row.kind !== "row" || row.databaseId !== databaseId)) return denied(requestId);
-    const shown = (row: Page, was: Record<string, unknown> = {}) => ({ id: pagePublicId(row.id), title: row.title, updatedAt: row.updatedAt.toISOString(), was });
+    const shown = (row: Page, was: Record<string, unknown> = {}) => ({ id: pagePublicId(row.id), title: row.title, was });
 
-    // The values to write are read before anything is written.
+    // The values are read before anything is written.
     const writes = new Map<Uuid, ValueWrite[]>();
-    if (remove === undefined) {
-      for (const [id, item] of items) {
-        const values = readValues(add !== undefined ? item.values : item.to, properties.value, requestId);
-        if (values instanceof Response) return values;
-        if (values.links.length > 0) return validationError(requestId, { values: ["Relations are not written here"] });
-        if (update !== undefined && values.writes.length === 0) return validationError(requestId, { to: ["Must have a value"] });
-        writes.set(id, values.writes);
-      }
+    for (const [id, item] of items) {
+      const values = readValues(update !== undefined ? item.to : item.values, properties.value, requestId);
+      if (values instanceof Response) return values;
+      if (values.links.length > 0) return validationError(requestId, { values: ["Relations are not written here"] });
+      if (update !== undefined && values.writes.length === 0) return validationError(requestId, { to: ["Must have a value"] });
+      if (update === undefined && typeof item.title !== "string") return validationError(requestId, { title: ["Must be text"] });
+      writes.set(id, values.writes);
     }
 
     if (add !== undefined) {
-      if (![...items.values()].every((item) => isClientPageId(item.id) && typeof item.title === "string")) {
-        return validationError(requestId, { add: ["Each row needs an id made from a version 4 UUID, and a title"] });
-      }
+      if (![...items.values()].every((item) => isClientPageId(item.id))) return validationError(requestId, { add: ["Each row needs an id made from a version 4 UUID"] });
+      // What adding one row takes, so that none is refused after another was added.
+      if ([...items.values()].some((item) => new TextEncoder().encode(bodyOf(item)).byteLength > PAGE_JSON_BODY_MAX_BYTES)) return validationError(requestId, { add: ["A row is too long"] });
       if (check === true) return answer("checked");
       for (const [id, item] of items) {
         // There already, by this same request: in the trash too, where the member put it since.
         if (found.has(id)) continue;
-        const refused = await addRow(each, repo, databaseId, id, { title: item.title, values: item.values });
+        const refused = await addRow(each, repo, databaseId, id, bodyOf(item));
         if (refused) return refused;
       }
       const made = await pagesOf(repo, orgId, ids);
       return made ? answer("done", ids.flatMap((id) => (made.has(id) ? [shown(made.get(id)!)] : []))) : unavailable(requestId);
     }
 
-    // Rows that are there: each may be closed to the member by itself.
-    const levels = await resolveAccess(bindings, actor, orgId, ids, requestId);
-    if (!ids.every((id) => found.has(id) && atLeast(levels.get(id) ?? "none", "edit"))) return denied(requestId);
-
     if (remove !== undefined) {
-      const live = ids.filter((id) => found.get(id)!.trashedAt === null);
-      if (live.some((id) => found.get(id)!.updatedAt.toISOString() !== items.get(id)!.updatedAt)) return answer("changed", ids.map((id) => shown(found.get(id)!)));
+      // One deleted for good meanwhile, or in the trash, is gone already.
+      const live = ids.filter((id) => found.get(id)?.trashedAt === null);
+      const levels = await resolveAccess(bindings, actor, orgId, live, requestId);
+      if (!live.every((id) => atLeast(levels.get(id) ?? "none", "edit"))) return denied(requestId);
+      const [values, under] = [await dbs.readValues(orgId, live), await pagesUnder(executor, orgId, live)];
+      if (!values.ok) return unavailable(requestId);
+      for (const id of live) {
+        const doc = await repo.getPageDoc(orgId, id);
+        if (!doc.ok) return unavailable(requestId);
+        const given = new Map(writes.get(id)!.map((w) => [w.property.id, w.value]));
+        const asAdded =
+          found.get(id)!.title === items.get(id)!.title &&
+          // Its first document is all it ever had.
+          doc.value.seq <= 1 &&
+          properties.value.every((p) => COMPUTED_PROPERTY_TYPES.has(p.type) || p.type === "formula" || p.type === "rollup" || same(values.value.get(id)?.get(p.id) || null, given.get(p.id) || null));
+        if (!asAdded || under) return answer("changed", live.map((row) => shown(found.get(row)!)));
+      }
       if (check === true) return answer("checked");
       for (const id of live) {
         const gone = await handleDeletePage({ ...each, request: new Request("https://pages.internal/", { method: "DELETE" }) }, id);
@@ -116,6 +127,10 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
       return answer("done");
     }
 
+    // Rows that are there: each may be closed to the member by itself.
+    const levels = await resolveAccess(bindings, actor, orgId, ids, requestId);
+    if (!ids.every((id) => found.has(id) && atLeast(levels.get(id) ?? "none", "edit"))) return denied(requestId);
+
     if (ids.some((id) => found.get(id)!.trashedAt !== null)) return denied(requestId);
     const stored = await dbs.readValues(orgId, ids);
     if (!stored.ok) return unavailable(requestId);
@@ -123,8 +138,8 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
     const rows = ids.map((id) => shown(found.get(id)!, Object.fromEntries(writes.get(id)!.map((w) => [propertyPublicId(w.property.id), now(id, w)]))));
     if (check === true) return answer("checked", rows);
     const all = ids.flatMap((id) => writes.get(id)!.map((write) => ({ id, write })));
-    // Written already, by this request the first time it was sent.
-    if (all.every(({ id, write }) => same(now(id, write), write.value))) return answer("done", rows);
+    // Written already: by this request the first time it was sent, or by someone else.
+    if (all.every(({ id, write }) => same(now(id, write), write.value))) return answer("already", rows);
     const was = (id: Uuid, write: ValueWrite): unknown => (items.get(id)!.was as Record<string, unknown> | undefined)?.[propertyPublicId(write.property.id)] ?? null;
     if (!all.every(({ id, write }) => same(now(id, write), was(id, write)))) return answer("changed", rows);
 
@@ -177,11 +192,19 @@ async function pagesOf(repo: PagesRepository, orgId: Uuid, ids: readonly Uuid[])
   return out;
 }
 
+const bodyOf = (item: Item): string => JSON.stringify({ title: item.title, values: item.values });
+
+/** Whether there is a live page under any of these. */
+async function pagesUnder(executor: SqlExecutor, orgId: Uuid, ids: readonly Uuid[]): Promise<boolean> {
+  const found = await executor.execute(`SELECT 1 FROM kp_pages WHERE org_id = $1 AND trashed_at IS NULL AND parent_id IN (SELECT value FROM json_each($2)) LIMIT 1`, [orgId, JSON.stringify(ids)]);
+  return found.rows.length > 0;
+}
+
 /** The refusal, or null once the row is there. */
-async function addRow(ctx: RouteContext, repo: PagesRepository, databaseId: Uuid, id: Uuid, body: unknown): Promise<Response | null> {
+async function addRow(ctx: RouteContext, repo: PagesRepository, databaseId: Uuid, id: Uuid, body: string): Promise<Response | null> {
   let refused: Response = unavailable(ctx.requestId);
   for (let attempt = 0; attempt < ADD_ATTEMPTS; attempt += 1) {
-    const request = new Request("https://pages.internal/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const request = new Request("https://pages.internal/", { method: "POST", headers: { "content-type": "application/json" }, body });
     refused = await handleCreateRow({ ...ctx, request, rowId: id }, databaseId);
     // 409: another row took its place in the list, or this one is there by now.
     if (refused.ok || (await repo.getPage(ctx.orgId, id)).ok) return null;

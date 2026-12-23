@@ -1,6 +1,6 @@
 import type { ChatProposalChange, ChatProposalPart } from "@saas/contracts/chat";
 import { toolsOf } from "@web-console-next/lib/chat/chat";
-import { proposalTarget, proposalTitle, proposalTrouble, proposalsOf } from "@web-console-next/lib/chat/proposal";
+import { proposalReaders, proposalTarget, proposalTitle, proposalTrouble, proposalsOf } from "@web-console-next/lib/chat/proposal";
 
 const part = (change: Partial<ChatProposalChange> & { kind: ChatProposalChange["kind"] }, state: ChatProposalPart["state"] = "open") => ({ type: "proposal", id: "1", state, change }) as unknown as ChatProposalPart;
 
@@ -13,6 +13,10 @@ it("says what it would do, and leads to what it is about, never to a page that i
   const top = { ...under, parentId: null, parentTitle: null };
   expect(proposalTitle(part(top))).toMatch(/everyone in it can open/);
   expect(proposalTarget(part(top))).toBeNull();
+  expect(proposalTitle(part({ ...top, teamspaceId: "prj_1" }), "Sales")).toBe("New page at the top of Sales");
+  expect(proposalReaders(append)).toBeNull();
+  expect(proposalReaders(part({ ...append.change, openTo: { public: true, guests: true } }))).toMatch(/public link/);
+  expect(proposalReaders(part({ ...append.change, openTo: { public: false, guests: true } }))).toMatch(/Guests/);
   const rows = (kind: "add_rows" | "update_rows", n: number) => proposalTitle(part({ kind, databaseId: "pg_d", title: "Tasks", rows: Array(n).fill({}) } as never));
   expect([rows("add_rows", 1), rows("add_rows", 3), rows("update_rows", 1), rows("update_rows", 2)]).toEqual(["Add a row to", "Add 3 rows to", "Change a row of", "Change 2 rows of"]);
 });

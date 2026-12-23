@@ -14,6 +14,7 @@ const draw = (text: string, more: Partial<PublicChatMessage> = {}, others: ChatP
       retry: null,
       canDecide: true,
       onDecide: () => Promise.resolve(null),
+      teamspaceName: () => null,
     }),
   );
 const source: ChatPart = { type: "source", n: 1, kind: "page", pageId: PAGE, title: "Plan", blockId: "b1" };

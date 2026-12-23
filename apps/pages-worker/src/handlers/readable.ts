@@ -12,7 +12,8 @@ import type { PageKind, ReadableDatabasesResponse, ReadablePageContentsResponse,
 import { READABLE_CONTENTS_MAX, READABLE_DATABASES_MAX, READABLE_PAGES_MAX } from "@saas/contracts/pages";
 import { createDatabasesRepository } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
-import { filterReadable, workspaceAccess } from "../access.js";
+import { createSharingRepository } from "@saas/db/pages";
+import { atLeast, filterReadable, resolveAccess, workspaceAccess } from "../access.js";
 import { denied, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
 import { pagePublicId, parsePagePublicId, parseTeamspacePublicId } from "../ids.js";
@@ -28,7 +29,7 @@ export async function handleReadablePages(ctx: RouteContext): Promise<Response> 
   if (bindings instanceof Response) return bindings;
   const read = await readJsonBody(ctx.request, BODY_MAX_BYTES);
   if (!read.ok) return validationError(requestId, { body: ["Must be a JSON object"] });
-  const body = (read.value ?? {}) as { pageIds?: unknown; content?: unknown };
+  const body = (read.value ?? {}) as { pageIds?: unknown; content?: unknown; forWrite?: unknown };
   const withContent = body.content === true;
   // An agent's meeting lists ask for ids (KT-2), which the access function
   // caps and confines like any page. None asks for the pages themselves here.
@@ -45,6 +46,8 @@ export async function handleReadablePages(ctx: RouteContext): Promise<Response> 
   if (!withContent) return successResponse({ pageIds: readable.map(pagePublicId) } satisfies ReadablePagesResponse, requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
+    // KH-4: for a change that is about to be proposed.
+    const levels = body.forWrite === true ? await resolveAccess(bindings, actor, orgId, readable, requestId) : null;
     const pages: ReadablePageContentsResponse["pages"] = [];
     let failed = 0;
     for (const pageId of readable) {
@@ -52,7 +55,7 @@ export async function handleReadablePages(ctx: RouteContext): Promise<Response> 
       const page = content.ok ? await repo.getPage(orgId, pageId) : null;
       if (content.ok && page?.ok) {
         const { title, kind, databaseId, trashedAt } = page.value;
-        pages.push({ pageId: pagePublicId(pageId), blocks: content.value.blocks, title, kind: kind as PageKind, databaseId: databaseId ? pagePublicId(databaseId) : null, seq: content.value.seq, trashed: trashedAt !== null });
+        pages.push({ pageId: pagePublicId(pageId), blocks: content.value.blocks, title, kind: kind as PageKind, databaseId: databaseId ? pagePublicId(databaseId) : null, seq: content.value.seq, trashed: trashedAt !== null, ...(levels ? { mayEdit: atLeast(levels.get(pageId) ?? "none", "edit"), openTo: await createSharingRepository(executor).outsiders(orgId, pageId) } : {}) });
       } else if (content.ok) failed += 1;
       else if (content.error !== "not_found") failed += 1;
     }

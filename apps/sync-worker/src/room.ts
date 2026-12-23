@@ -224,6 +224,10 @@ export class PageRoom {
       await this.recheckSockets();
       return Response.json({ rechecked: true });
     }
+    // KH-4: pages-worker is about to write only if the page is as someone saw it.
+    if (url.pathname === "/save" && request.method === "POST") {
+      return new Response(null, { status: (await this.saveNow()) ? 204 : 503 });
+    }
     return new Response("not found", { status: 404 });
   }
 
@@ -653,6 +657,17 @@ export class PageRoom {
     }
   }
 
+
+  /** Whether everything typed before now is saved. A save under way may have started before the last of it, so there may be a second. */
+  private async saveNow(): Promise<boolean> {
+    const last = (await this.ctx.storage.get<number>(SEQ_KEY)) ?? 0;
+    for (let i = 0; i < 2; i++) {
+      await this.flush();
+      const [first] = (await this.ctx.storage.list({ prefix: PENDING_PREFIX, limit: 1 })).keys();
+      if (first === undefined || first > pendingKey(last)) return true;
+    }
+    return false;
+  }
 
   /** Saves every pending update, each person's merged into one write made as them. */
   private flush(): Promise<void> {

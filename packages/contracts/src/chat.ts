@@ -147,7 +147,12 @@ export interface ProposedColumn {
   id: string;
   name: string;
 }
-export type ChatProposalChange =
+interface ProposedPlace {
+  /** Set when people outside the workspace could open it as it was proposed. */
+  openTo?: { public: boolean; guests: boolean };
+}
+export type ChatProposalChange = ProposedPlace & ProposedChange;
+type ProposedChange =
   | { kind: "append"; pageId: string; title: string; seq: number; blocks: ProposedBlock[] }
   /** The blocks named, one after the other on the page, give way to `blocks`. */
   | { kind: "replace_blocks"; pageId: string; title: string; seq: number; blockIds: string[]; before: ProposedBlock[]; blocks: ProposedBlock[] }
@@ -171,7 +176,7 @@ export interface ChatProposalPart {
   /** What it changes had changed when it was last applied: it is shown as it is now, to be looked at again. */
   moved?: boolean;
   /** What Undo needs; none when it can no longer be undone from here. */
-  undo?: { seq?: number; versionId?: string; rows?: { id: string; updatedAt: string }[] };
+  undo?: { seq?: number; versionId?: string };
 }
 
 /**

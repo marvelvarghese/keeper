@@ -29,7 +29,7 @@ import { executeBatch, type SqlExecutor } from "@saas/db/d1";
 import { rebuildLinkStatements } from "@saas/db/pages";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { versionPublicId } from "../ids.js";
-import { roomBroadcast } from "../room-broadcast.js";
+import { roomBroadcast, roomSaved } from "../room-broadcast.js";
 import { remindersChanged } from "../reminder-wake.js";
 import { syncedAccess, syncedReferenceCheck } from "../synced-access.js";
 import { parseActions } from "@saas/contracts/actions";
@@ -392,13 +392,6 @@ export function readMarkdown(value: unknown): { ok: true; blocks: PageBlockInput
   return wrong ? { ok: false, message: wrong } : { ok: true, blocks };
 }
 
-/** Blocks from a request, or what is wrong with them. */
-export function readBlockTree(value: unknown): { ok: true; blocks: PageBlockInput[] } | { ok: false; message: string } {
-  if (!Array.isArray(value)) return { ok: false, message: "Must be an array of blocks" };
-  const wrong = validateBlockTree(value, 1, { count: 0 });
-  return wrong ? { ok: false, message: wrong } : { ok: true, blocks: value as PageBlockInput[] };
-}
-
 /** Append blocks to a page the caller was already allowed to edit: what every content write does. */
 export async function appendToPage(
   ctx: RouteContext,
@@ -558,6 +551,7 @@ export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promi
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
     if (!(await isPageAllowedForAgent(repo, orgId, actor, pageId))) return denied(requestId);
+    if (expectedSeq !== undefined && !(await roomSaved(ctx))) return unavailable(requestId);
     const res = await appendToPage(ctx, bindings, repo, executor, {
       pageId,
       blocks: body.blocks as PageBlockInput[],

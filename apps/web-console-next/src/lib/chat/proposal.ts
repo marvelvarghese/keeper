@@ -5,7 +5,7 @@ import type { ChatPart, ChatProposalOutcome, ChatProposalPart } from "@saas/cont
 export const proposalsOf = (parts: readonly ChatPart[]): ChatProposalPart[] => parts.filter((p) => p.type === "proposal");
 
 /** What it would do, up to the name of what it is about, which follows. */
-export function proposalTitle({ change, state }: ChatProposalPart): string {
+export function proposalTitle({ change, state }: ChatProposalPart, teamspace: string | null = null): string {
   switch (change.kind) {
     case "append":
       return "Add to the end of";
@@ -14,12 +14,19 @@ export function proposalTitle({ change, state }: ChatProposalPart): string {
     case "create_page":
       if (state === "applied") return "New page";
       if (change.parentId) return "New page in";
-      return change.teamspaceId ? "New page at the top of this teamspace" : "New page at the top of the workspace, which everyone in it can open";
+      if (change.teamspaceId) return `New page at the top of ${teamspace ?? "a teamspace"}`;
+      return "New page at the top of the workspace, which everyone in it can open";
     case "add_rows":
       return change.rows.length === 1 ? "Add a row to" : `Add ${change.rows.length} rows to`;
     case "update_rows":
       return change.rows.length === 1 ? "Change a row of" : `Change ${change.rows.length} rows of`;
   }
+}
+
+/** Who from outside the workspace could read what is written there, when anyone could. */
+export function proposalReaders({ change }: ChatProposalPart): string | null {
+  if (change.openTo?.public) return "Anyone with its public link can read this.";
+  return change.openTo?.guests ? "Guests from outside the workspace can read this." : null;
 }
 
 /** The page its title leads to. A new one once it is made. */

@@ -9,15 +9,16 @@
 
 import { MarkdownLimitError } from "@saas/blocks/markdown-guard";
 import type { MarkdownBlock } from "@saas/blocks/markdown";
-import { onlyWords, proposed, proposedFromMarkdown } from "@saas/blocks/proposed";
+import { onlyWords, proposed, proposedFromMarkdown, seen } from "@saas/blocks/proposed";
 import { CHAT_MAX_PROPOSALS, CHAT_PROPOSAL_MAX_CHARS, type ChatProposalChange, type ProposedBlock } from "@saas/contracts/chat";
+import type { PageOutsiders } from "@saas/contracts/pages";
 import { propertyByKey, resolveValue, ValueError } from "@saas/contracts/database-values";
 import type { PublicDatabase } from "@saas/contracts/databases";
 import { ROW_CHANGES_MAX } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createChatRepository } from "@saas/db/meetings";
 import { pagePublicId } from "../ids.js";
-import { canEditPage, chatWrites, getDatabase, readPage } from "../pages-client.js";
+import { chatWrites, getDatabase, readPage } from "../pages-client.js";
 import { neighbours } from "./proposals.js";
 import { withoutCitations } from "./sources.js";
 import { asData, FAILED, pagesFailure, plain, refused, type Tool, type ToolContext, type ToolResult } from "./tool.js";
@@ -35,8 +36,13 @@ function propose(ctx: ToolContext, change: ChatProposalChange, label: string): T
   if (ctx.proposals.length >= CHAT_MAX_PROPOSALS) return refused(`One answer has at most ${CHAT_MAX_PROPOSALS} proposals. Tell the member what is left.`);
   if (JSON.stringify(change).length > CHAT_PROPOSAL_MAX_CHARS * 5) return refused("This is too much for one proposal. Propose less at once.");
   ctx.proposals.push({ type: "proposal", id: crypto.randomUUID(), change, state: "open" });
-  return { ok: true, label, content: "Proposed. The member sees it below your answer and decides. Nothing has been written: do not say that it was, and do not repeat what it says." };
+  const { public: anyone, guests } = change.openTo ?? {};
+  const others = anyone ? " Anyone with its public link can read this place: tell the member so." : guests ? " Guests from outside the workspace can read this place: tell the member so." : "";
+  return { ok: true, label, content: `Proposed. The member sees it below your answer and decides. Nothing has been written: do not say that it was, and do not repeat what it says.${others}` };
 }
+
+/** Who else could read it, when anyone from outside could. */
+const outside = (openTo: PageOutsiders | undefined) => (openTo && (openTo.public || openTo.guests) ? { openTo } : {});
 
 /** The blocks of `markdown`, each with the id it is written with; or why not. */
 function blocksOf(markdown: unknown): ProposedBlock[] | ToolResult {
@@ -55,10 +61,9 @@ function blocksOf(markdown: unknown): ProposedBlock[] | ToolResult {
 /** The page to change, as the member may change it. */
 async function editable(ctx: ToolContext, id: unknown) {
   if (typeof id !== "string" || !PAGE_ID_RE.test(id)) return refused("page_id must be an id like pg_…");
-  const [page, may] = await Promise.all([readPage(ctx.pages, ctx.orgPublicId, id, ctx.actor, ctx.requestId), canEditPage(ctx.pages, ctx.orgPublicId, id, ctx.actor, ctx.requestId)]);
+  const page = await readPage(ctx.pages, ctx.orgPublicId, id, ctx.actor, ctx.requestId, true);
   if (!page.ok) return pagesFailure(page, "page");
-  if (may === null) return FAILED;
-  if (!may) return NOT_THEIRS;
+  if (!page.value.mayEdit) return NOT_THEIRS;
   if (page.value.trashed) return refused("This page is in the trash.");
   if (page.value.kind === "database") return refused("This is a database: use propose_rows or propose_row_changes.");
   return page.value;
@@ -68,7 +73,7 @@ const MARKDOWN = { type: "string", description: "What to write, as Markdown: wor
 const PAGE_ID = { type: "string", description: "pg_…" };
 
 export const proposeAppend: Tool = {
-  requests: 2,
+  requests: 1,
   definition: {
     name: "propose_append",
     description: "Propose to add something at the end of a page or of a row's page. Nothing is written until the member applies it.",
@@ -80,12 +85,12 @@ export const proposeAppend: Tool = {
     if (!Array.isArray(blocks)) return blocks;
     const page = await editable(ctx, input.page_id);
     if ("ok" in page) return page;
-    return propose(ctx, { kind: "append", pageId: page.pageId, title: page.title, seq: page.seq, blocks }, `Proposing an addition to ${quoted(page.title)}`);
+    return propose(ctx, { kind: "append", pageId: page.pageId, title: page.title, seq: page.seq, blocks, ...outside(page.openTo) }, `Proposing an addition to ${quoted(page.title)}`);
   },
 };
 
 export const proposeReplace: Tool = {
-  requests: 2,
+  requests: 1,
   definition: {
     name: "propose_replace",
     description:
@@ -108,12 +113,12 @@ export const proposeReplace: Tool = {
     const before = neighbours(page.blocks as MarkdownBlock[], ids as string[]);
     if (!before) return refused("These blocks are not on the page one after the other. Read it again with block_ids, and propose other parts separately.");
     if (!onlyWords(before)) return refused("These blocks hold a link, a mention, an image, a colour or an embed, which would be lost. Leave out the block that has it, or tell the member what to change by hand.");
-    return propose(ctx, { kind: "replace_blocks", pageId: page.pageId, title: page.title, seq: page.seq, blockIds: ids as string[], before: proposed(before), blocks }, `Proposing a change to ${quoted(page.title)}`);
+    return propose(ctx, { kind: "replace_blocks", pageId: page.pageId, title: page.title, seq: page.seq, blockIds: ids as string[], before: proposed(before), blocks, ...outside(page.openTo) }, `Proposing a change to ${quoted(page.title)}`);
   },
 };
 
 export const proposePage: Tool = {
-  requests: 2,
+  requests: 1,
   definition: {
     name: "propose_page",
     description:
@@ -126,11 +131,11 @@ export const proposePage: Tool = {
     if (!title) return refused(`title must be 1 to ${TITLE_MAX} characters`);
     const blocks = blocksOf(input.markdown);
     if (!Array.isArray(blocks)) return blocks;
-    let parent: { id: string; title: string } | null = null;
+    let parent: { id: string; title: string; openTo: PageOutsiders | undefined } | null = null;
     if (input.parent_id !== undefined && input.parent_id !== null) {
       const page = await editable(ctx, input.parent_id);
       if ("ok" in page) return page;
-      parent = { id: page.pageId, title: page.title };
+      parent = { id: page.pageId, title: page.title, openTo: page.openTo };
     }
     return propose(
       ctx,
@@ -142,6 +147,7 @@ export const proposePage: Tool = {
         parentTitle: parent?.title ?? null,
         teamspaceId: !parent && ctx.scope.kind === "teamspace" ? ctx.scope.teamspaceId : null,
         blocks,
+        ...outside(parent?.openTo),
       },
       `Proposing the page ${quoted(title)}`,
     );
@@ -149,12 +155,18 @@ export const proposePage: Tool = {
 };
 
 const titleOf = (raw: unknown): string => {
-  const title = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+  const title = typeof raw === "string" ? seen(raw).replace(/\s+/g, " ").trim() : "";
   return title.length <= TITLE_MAX ? title : "";
 };
 
 const VALUES =
   "Values by property name: text, number, true or false, an option's name (a list for multi_select), a date YYYY-MM-DD or {start,end}, a list of member ids (usr_…) for a person, null to clear. Relations, files and computed properties are not written here; a web address only when the member gave it in their question.";
+
+/** Whether the member's question has this very address, with or without its https://. */
+function gave(question: string, address: string): boolean {
+  const said = question.split(/[\s<>"'“”‘’()[\]]+/).flatMap((word) => [word, word.replace(/[.,;:!?]+$/, "")]);
+  return said.some((word) => word !== "" && [word, `https://${word}`, `http://${word}`].includes(address));
+}
 
 /** Values the model named, by property id; or why not. */
 function valuesOf(ctx: ToolContext, database: PublicDatabase, raw: unknown): Record<string, unknown> {
@@ -164,8 +176,8 @@ function valuesOf(ctx: ToolContext, database: PublicDatabase, raw: unknown): Rec
   for (const [key, given] of Object.entries(raw)) {
     const property = propertyByKey(database, key);
     if (property.type === "relation") throw new ValueError(`${property.name} links to other rows: the member links them by hand.`);
-    const value = resolveValue(property, given);
-    if (property.type === "url" && value !== null && !ctx.question.includes(String(value))) {
+    const value = resolveValue(property, typeof given === "string" ? seen(given) : given);
+    if (property.type === "url" && value !== null && !gave(ctx.question, String(value).trim())) {
       throw new ValueError(`${property.name} takes a web address, which is only written when the member gave it in their question. Leave it out and say so.`);
     }
     out[property.id] = typeof value === "string" && property.type !== "text" ? value.trim() : value;
@@ -196,7 +208,7 @@ async function rowsTool(ctx: ToolContext, input: Record<string, unknown>, run: (
 }
 
 /** pages-worker's no to a proposal of rows. It says 404 for what the member may read and not change, too: that they can open it is known by now. */
-const rowsRefused = (result: { status: number | null }): ToolResult => (result.status === 404 || result.status === 409 ? NOT_THEIRS : result.status === 422 ? refused("A value is not one its property takes.") : FAILED);
+const rowsRefused = (result: { status: number | null }): ToolResult => (result.status === 404 || result.status === 409 ? NOT_THEIRS : result.status === 422 ? refused("A value is not one its property takes, or a row is too long.") : FAILED);
 
 const columnsOf = (database: PublicDatabase, values: readonly Record<string, unknown>[]) => database.properties.filter((p) => values.some((v) => p.id in v)).map(({ id, name }) => ({ id, name }));
 
@@ -227,7 +239,7 @@ export const proposeRows: Tool = {
       if (!checked.ok) return rowsRefused(checked);
       return propose(
         ctx,
-        { kind: "add_rows", databaseId: database.id, title: database.title, columns: columnsOf(database, values), rows: rows.map((row) => ({ ...row, shown: showValues(database.properties, row.values, names) })) },
+        { kind: "add_rows", databaseId: database.id, title: database.title, columns: columnsOf(database, values), rows: rows.map((row) => ({ ...row, shown: showValues(database.properties, row.values, names) })), ...outside(checked.value.openTo) },
         `Proposing ${rows.length === 1 ? "a row" : `${rows.length} rows`} in ${quoted(database.title)}`,
       );
     }),
@@ -269,7 +281,7 @@ export const proposeRowChanges: Tool = {
       const show = (values: Record<string, unknown>) => showValues(database.properties, values, names);
       return propose(
         ctx,
-        { kind: "update_rows", databaseId: database.id, title: database.title, columns: columnsOf(database, changes.map((row) => row.to)), rows: changes.map((row) => ({ ...row, shownWas: show(row.was), shownTo: show(row.to) })) },
+        { kind: "update_rows", databaseId: database.id, title: database.title, columns: columnsOf(database, changes.map((row) => row.to)), rows: changes.map((row) => ({ ...row, shownWas: show(row.was), shownTo: show(row.to) })), ...outside(checked.value.openTo) },
         `Proposing ${changes.length === 1 ? "a change" : `${changes.length} changes`} in ${quoted(database.title)}`,
       );
     }),

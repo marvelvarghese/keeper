@@ -41,6 +41,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
   const { workspace } = useFrame();
   const orgId = workspace.id;
   const chat = useChat(orgId);
+  const teamspaces = useTeamspaces(orgId).data;
   const [history, setHistory] = React.useState(false);
   const [text, setText] = React.useState("");
   const [chosen, setChosen] = React.useState<ChatScope | null>(null);
@@ -185,6 +186,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
                   onFollow={onFollow}
                   canDecide={online}
                   onDecide={chat.decide}
+                  teamspaceName={(id) => teamspaces?.find((t) => t.id === id)?.name ?? null}
                   retry={i === chat.messages.length - 1 && chat.messages[i - 1] && !busy && canAsk ? () => void send(textOf(chat.messages[i - 1]!)) : null}
                 />
               ),

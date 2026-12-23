@@ -136,14 +136,26 @@ and Apply sends only its id.
   (`expectedSeq`), rows while each value is the one shown, all in one batch.
   Otherwise nothing is written and the proposal is made again over what is there
   now, to be looked at and applied again.
+  A page's live room is asked to save what is being typed first. Rows are shown
+  again too when a column or an option is called something else by now.
 - **Undo** is held to the same: it restores the version before, puts the values
-  back, or puts what was added in the trash, and refuses when someone has changed
-  it since.
+  back, or puts what was added in the trash while it is exactly as it was added,
+  with no page under it. Else it refuses.
 - **Again is safe.** Blocks, pages and rows have their ids from the proposal, so
   one applied twice, or after a lost answer, is there once.
 - **What can be written** is a closed set of blocks: words and their look
-  (`@saas/blocks/proposed`). A link becomes its words. A web address goes into a
-  property only when the member's question has it, and a person only if a member.
+  (`@saas/blocks/proposed`). A link becomes its words, a diagram stays code, and
+  characters that cannot be seen are taken out. A web address goes into a
+  property only when the member's question has that very address, and a person only
+  if a member. The card says when a public link or a guest can open the place.
+
+**The independent review** (2026-12-23) found no write without a click and no way
+past access. It did find that a proposed code block could be drawn as a diagram the
+member was not shown; that Undo could take away what others had written since, after a
+lost answer or under a new row; that a change someone else had made could be taken
+for the chat's own and undone; a new page that could stay empty; part of an address
+passing for the member's; and text written that the card could not show. Each is
+fixed, with a test.
 
 ## Departures from the design
 
@@ -152,6 +164,10 @@ and Apply sends only its id.
   replacement would lose them. The chat says so instead.
 - **Undo of an addition puts it in the trash**, from where it can be restored.
 - **After a lost answer, a page's addition can be undone only from its history.**
+- **A proposal can be applied while AI questions are turned off.** Applying is the
+  member's edit and asks no model.
+- **At most 10 rows at once**, and rows changed run the database's automations, as
+  a member's own edit does. Undo does not take back what those did.
 - **A `script` stands in for the model** (KH-1), refused on prod: the probe, and
   how tools are checked on an environment without a key. Its calls run as the
   member who sent it, through the same tools and access checks.
