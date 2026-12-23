@@ -65,6 +65,23 @@ A sign-in through a provider takes these steps:
   gives someone who was invited the role of their invitation, and without one
   never brings back someone who was removed.
 
+## Sign-in codes (keeper-release KR-13)
+
+- **A code works for 10 minutes, once**, and takes five wrong tries.
+- **An address has a limit on wrong tries too**, over all its codes
+  (`LOGIN_TRIES_PER_HOUR` and `_PER_DAY`). Past it, its codes pause until the
+  tries age out. A pause touches codes only: open sessions stay, and Google, GitHub and a workspace's own provider still work.
+- **All of it is one statement** (`consumeLoginChallenge` in
+  `packages/db/src/identity/repository.ts`): it uses the code up or counts the
+  try, so requests sent together are each counted.
+- **There are two answers**: the code isn't right (404), or it can't be used any
+  more and a new one is needed (422), whatever the reason. A pause is 429
+  `sign_in_paused` when a code is asked for. All are the same whether or not
+  the address had an account. The reason is in the security event's `outcome`:
+  `invalid_code_or_challenge`, `expired_challenge`, `already_consumed`,
+  `too_many_tries`, `address_paused`.
+- api-edge also limits signing in per client IP (`auth` in `rate-limit.ts`).
+
 ## SCIM (keeper-teams KT-7)
 
 `src/handlers/scim-tokens.ts` keeps a workspace's tokens (hashed, at most

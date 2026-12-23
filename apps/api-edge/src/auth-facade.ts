@@ -4,6 +4,7 @@ import { errorResponse } from "./http";
 import { replayOrExecute } from "./idempotency";
 import { cacheApiStore, bearerToken } from "./actor-cache";
 
+const LOGIN_COMPLETE_PATH = "/v1/auth/login/complete";
 const LOGOUT_PATH = "/v1/auth/logout";
 const DELEGATE_PATH = "/v1/auth/sessions/delegate";
 // KU-8: end a session made for an app.
@@ -101,8 +102,9 @@ export async function handleAuthRoute(
     if (!isAllowedOrigin(request.headers.get("origin"), env)) {
       return errorResponse("forbidden", "Connect an app from Keeper", 403, requestId);
     }
-    // The answer holds a token, and the replay store keeps answers by key
-    // alone, whoever asks: this one is never stored.
+  }
+  if (pathname === DELEGATE_PATH || pathname === LOGIN_COMPLETE_PATH) {
+    // The answer holds a token, so it is never kept in the replay store.
     const headers = new Headers(request.headers);
     headers.delete("idempotency-key");
     request = new Request(request, { headers });

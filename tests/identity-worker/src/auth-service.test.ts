@@ -219,7 +219,8 @@ describe("Auth Service", () => {
       expect("error" in result).toBe(true);
       if (!("error" in result)) return;
       expect(result.error).toBe("precondition_failed");
-      expect(result.message).toContain("already been used");
+      // KR-13: the same words as for an expired code; the security event says which.
+      expect(result.message).toBe("That code has expired or can't be used any more. Ask for a new one.");
     });
 
     it("returns error for expired challenge", async () => {

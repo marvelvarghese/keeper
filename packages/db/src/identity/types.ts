@@ -6,6 +6,10 @@ export type IdentityRepositoryError =
   | { kind: "conflict"; entity: string }
   | { kind: "expired" }
   | { kind: "already_consumed" }
+  /** KR-13: a code that is not the challenge's; `lastTry` when no more are taken. */
+  | { kind: "wrong_code"; lastTry: boolean }
+  | { kind: "too_many_tries" }
+  | { kind: "address_paused" }
   | { kind: "internal"; message: string };
 
 export type IdentityResult<T> =
@@ -232,6 +236,8 @@ export interface IdentityRepository {
 
   createLoginChallenge(input: CreateLoginChallengeInput): Promise<IdentityResult<LoginChallenge>>;
   getLoginChallengeById(id: string): Promise<IdentityResult<LoginChallenge>>;
+  /** Whether the user's email codes are paused after too many wrong tries (KR-13). */
+  loginPaused(userId: string, now: Date): Promise<IdentityResult<boolean>>;
   consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date): Promise<IdentityResult<LoginChallenge>>;
 
   createSession(input: CreateSessionInput): Promise<IdentityResult<Session>>;
