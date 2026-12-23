@@ -3,7 +3,8 @@
 import * as React from "react";
 import type * as Y from "yjs";
 import { markUnsent, unsentRegistry } from "@/components/app/use-device-sync";
-import { DocSync, createDocSyncClient, type DocSyncStatus, type ReadOnlyReason } from "@/lib/doc-sync";
+import { DocSync, createDocSyncClient, type DocSyncClient, type DocSyncStatus, type ReadOnlyReason } from "@/lib/doc-sync";
+import { awaitPageCreated } from "@/lib/outbox-runtime";
 import type { LocalDoc } from "@/lib/local-doc";
 import { APP_SCHEMA_VERSION } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
@@ -48,9 +49,22 @@ export function useDocSync(args: {
   React.useEffect(() => {
     if (!enabled) return;
     const registry = userId && local ? unsentRegistry(userId, orgId) : null;
+    // A page made on this device: its saves wait for its create to land
+    // (KN-3), and offline they fail at once like any request without a network.
+    const base = createDocSyncClient(client.pages, orgId, pageId, APP_SCHEMA_VERSION);
+    const gated: DocSyncClient = {
+      save: async (input, opts) => {
+        await awaitPageCreated(orgId, pageId, { failOffline: true });
+        return base.save(input, opts);
+      },
+      pull: async (stateVector) => {
+        await awaitPageCreated(orgId, pageId, { failOffline: true });
+        return base.pull(stateVector);
+      },
+    };
     const sync = new DocSync(
       doc,
-      createDocSyncClient(client.pages, orgId, pageId, APP_SCHEMA_VERSION),
+      gated,
       {
         onStatus: (s) => onStatus.current(s),
         onReadOnly: (r) => onReadOnly.current(r),

@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { type DocSyncStatus, type ReadOnlyReason } from "@/lib/doc-sync";
 import { loadSeededDoc } from "@/lib/doc-seed";
+import { awaitPageCreated } from "@/lib/outbox-runtime";
 import { bindLocalDoc, localDocName, openPageDoc, type LocalDoc } from "@/lib/local-doc";
 import { isEmptyParagraphBlock, parseBareHttpUrl } from "@/lib/bookmark";
 import { createFileUrlCache, validateUploadSize } from "@/lib/files";
@@ -155,7 +156,13 @@ export default function PageEditor(props: PageEditorProps) {
     const userId = userIdRef.current;
     const local =
       userId && typeof indexedDB !== "undefined" ? bindLocalDoc(localDocName(userId, orgId, pageId), doc) : null;
-    openPageDoc({ doc, local, load: () => loadSeededDoc(client.pages, orgId, pageId), serverWaitMs: SERVER_WAIT_MS })
+    // A page made on this device is loaded from the server once its create
+    // has landed (KN-3); offline, at once from the device's seeded copy.
+    const load = async () => {
+      await awaitPageCreated(orgId, pageId, { failOffline: true });
+      return loadSeededDoc(client.pages, orgId, pageId);
+    };
+    openPageDoc({ doc, local, load, serverWaitMs: SERVER_WAIT_MS })
       .then((opened) => {
         if (!alive) return;
         if (opened.kind === "unavailable") setLoaded({ unavailable: true });

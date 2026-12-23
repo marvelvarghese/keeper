@@ -118,6 +118,11 @@ then the later parity epics.
   (`keeper:<usr>:<org>:doc:<pg>`) opened before the server's and merged by
   state vector; a persisted query cache (`keeper:<usr>:query-cache`) so the
   frame and a visited page paint offline; a sync indicator in the top bar.
+  Tree changes (KN-3) go through an ordered outbox (`src/lib/outbox.ts`,
+  IndexedDB `keeper:<usr>:<org>` store `outbox`, one Web Lock per person and
+  workspace), online or offline, shown optimistically and rolled back with
+  one toast on a refusal; pages are created with client ids and seeded on
+  the device with the deterministic seed.
   The app reads its workspace slug and page id from the pathname, not
   `useParams()` (see §7).
   The UI language is [`docs/keeper/ui-brief.md`](ui-brief.md).
@@ -271,6 +276,19 @@ One task, one branch, one pull request. Everything below is done with `git`,
   stored token. doc-sync's `onAcknowledged` is what advances a page's
   `acked` vector; anything beyond it is resent on open, so a missed
   acknowledgement costs a duplicate (idempotent) send, never a lost edit.
+- **The outbox (KN-3).** Every tree action in `usePageActions` is an outbox
+  op, online too: do not add a direct `client.pages.create/update/trash/…`
+  call for the tree, or it can overtake an op made offline. Anything that
+  asks the server about one page (its record, `getDoc`, `saveDoc`) must
+  `await awaitPageCreated(orgId, pageId)` first: a page made on this device
+  does not exist on the server until its create lands, and a 404 there would
+  read as "gone" (doc-sync stops, the page screen says it doesn't exist).
+  A refused op (any 4xx but 401 and 429) is dropped with the later ops that
+  depend on it, never retried; 401 stops the outbox until the client changes.
+  The seed chunk (`@saas/blocks/seed`, imported on demand at create) is in
+  the service worker's precache; drop it and a page made offline opens as
+  "Not available offline" until the network is back. The edge's replay store
+  is keyed by workspace, route and key, not by actor: keys must stay random.
 - **Cron triggers and Workers AI:** crons exist on integrations-worker,
   metering-worker, webhooks-worker and (KG-3) meetings-worker. The account
   was once at the free plan's 5-cron limit; it is on Workers Paid now. An
