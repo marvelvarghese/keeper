@@ -66,17 +66,20 @@ the code departed from `design.md`.
   nor shared to by them.
 - Merging refuses, and says why, when a row has pages inside it, is shared on
   its own, or is linked to a page the member cannot change.
-- Merging copies to the end of the page the notes it does not have word for word
-  already, with their comments and files. The row in the trash keeps its own.
-  Restoring it undoes what the merge remembered; what was copied stays.
+- Merging copies the other's notes whole to the end of the page, with their
+  comments and files, unless the page has all of them already. The row in the
+  trash keeps its own. Restoring it undoes what the merge remembered: addresses,
+  shares and mentions. What was copied stays.
 - A link between the row that goes and a row in the trash stays with them.
-- **Independent review** (before the merge): no leak in sharing; in merging four
-  high, seven medium and five low findings; a second look at the fixes found one
-  high, four medium and seven low, mostly after an undo. Fixed, each with a test in
-  `tests/pages-worker/src/knowledge-merge.test.ts`, except three low ones: a
-  member who can edit in a teamspace is told that its People is closed to them
-  (on purpose); links to rows in the trash, above; and a link that is refused
-  late leaves the other row there with some of its values copied already.
+- **Independent review**, three rounds before the merge: no leak in sharing. In
+  merging, five high, fourteen medium and a number of low findings, most of them
+  after an undo or a stop half way. Every high and medium one is fixed, with a
+  test in `tests/pages-worker/src/knowledge-merge.test.ts`. The fixes of the
+  third round were tested, not reviewed again. Left, all low: a member who can
+  edit in a teamspace is told that its People is closed to them (on purpose);
+  links to rows in the trash, above; a link refused late leaves the other row
+  there with some values copied already; and a company restored from the trash
+  may count a person who has moved on.
 
 ## KE-6 — as built
 

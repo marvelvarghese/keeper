@@ -16,11 +16,13 @@ CREATE TABLE IF NOT EXISTS kp_row_shares (
   shared_row_id  TEXT NOT NULL,
   created_by     TEXT NOT NULL,
   created_at     TEXT NOT NULL,
+  from_row       TEXT,
   PRIMARY KEY (row_id, teamspace_id)
 );
 
 -- table kp_row_shares: The teamspace row a private row was copied to. Every query must scope by org_id. Never told to a reader of the shared row.
 -- column kp_row_shares.created_by: The public id of the person who shared it.
+-- column kp_row_shares.from_row: The merged row it came from: restoring that row takes it back.
 
 CREATE INDEX IF NOT EXISTS kp_row_shares_shared_idx
   ON kp_row_shares (shared_row_id);
@@ -33,8 +35,8 @@ CREATE TABLE IF NOT EXISTS kp_row_merges (
   PRIMARY KEY (from_row)
 );
 
--- table kp_row_merges: A row that became part of another of the same database, while it is in the trash or gone. Restoring it deletes this.
--- column kp_row_merges.merged_at: When it was last begun: the same two the other way round wait a little.
+-- table kp_row_merges: A row that became part of another of the same database, while it is in the trash or gone. Restoring it deletes this. A row merged twice over is followed from one to the next.
+-- column kp_row_merges.merged_at: When the merge under way began, or empty when none is.
 
 CREATE INDEX IF NOT EXISTS kp_row_merges_into_idx
   ON kp_row_merges (into_row);

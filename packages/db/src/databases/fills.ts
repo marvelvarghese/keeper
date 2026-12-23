@@ -91,15 +91,18 @@ export async function holdsPeopleOrCompanies(executor: SqlExecutor, orgId: strin
  */
 export async function linkedPages(executor: SqlExecutor, orgId: string, rowId: string, limit: number): Promise<Array<{ page: Page; kind: string; at: string }>> {
   const { rows } = await executor.execute<Row>(
-    `WITH meetings AS (
+    `WITH RECURSIVE merged(id) AS (
+       SELECT g.from_row FROM kp_row_merges g LEFT JOIN kp_pages t ON t.id = g.from_row WHERE g.org_id = $1 AND g.into_row = $2 AND (t.id IS NULL OR t.trashed_at IS NOT NULL)
+       UNION
+       SELECT g.from_row FROM merged n JOIN kp_row_merges g ON g.into_row = n.id AND g.org_id = $1 LEFT JOIN kp_pages t ON t.id = g.from_row WHERE t.id IS NULL OR t.trashed_at IS NOT NULL
+     ), meetings AS (
        SELECT page_id, at FROM kp_row_page_links WHERE org_id = $1 AND row_id = $2 AND kind = 'meeting' AND removed_at IS NULL
      ), linked AS (
        SELECT page_id, 'meeting' AS kind, at FROM meetings
        UNION ALL
        SELECT DISTINCT l.source_page_id, 'mention', NULL FROM kp_links l
         WHERE l.org_id = $1 AND l.source_page_id <> $2
-          AND (l.target_page_id = $2 OR l.target_page_id IN (
-            SELECT g.from_row FROM kp_row_merges g LEFT JOIN kp_pages t ON t.id = g.from_row WHERE g.org_id = $1 AND g.into_row = $2 AND (t.id IS NULL OR t.trashed_at IS NOT NULL)))
+          AND (l.target_page_id = $2 OR l.target_page_id IN (SELECT id FROM merged))
           AND l.source_page_id NOT IN (SELECT page_id FROM meetings)
           AND NOT EXISTS (SELECT 1 FROM kp_row_page_links r WHERE r.row_id = $2 AND r.page_id = l.source_page_id AND r.removed_at IS NOT NULL)
      )
@@ -191,33 +194,45 @@ export async function peopleOrCompanies(executor: SqlExecutor, orgId: string, da
 export function shareStatement(orgId: string, rowId: string, teamspaceId: string, sharedRowId: string, by: string, at: Date): SqlStatement {
   return {
     text: `INSERT INTO kp_row_shares (org_id, row_id, teamspace_id, shared_row_id, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)
-           ON CONFLICT (row_id, teamspace_id) DO UPDATE SET shared_row_id = excluded.shared_row_id, created_by = excluded.created_by, created_at = excluded.created_at`,
+           ON CONFLICT (row_id, teamspace_id) DO UPDATE SET shared_row_id = excluded.shared_row_id, created_by = excluded.created_by, created_at = excluded.created_at, from_row = NULL`,
     params: [orgId, rowId, teamspaceId, sharedRowId, by, at.toISOString()],
   };
 }
 
-/** The live teamspace rows a row was copied to. */
+/** The live teamspace rows a row was copied to, or what they were merged into. */
 export async function sharesOf(executor: SqlExecutor, orgId: string, rowId: string): Promise<Array<{ teamspaceId: string; id: string; title: string; databaseId: string }>> {
   const { rows } = await executor.execute<Row>(
-    `SELECT s.teamspace_id, p.id, p.title, p.database_id FROM kp_row_shares s JOIN kp_pages p ON p.org_id = s.org_id AND p.id = s.shared_row_id AND p.trashed_at IS NULL
-      WHERE s.org_id = $1 AND s.row_id = $2 ORDER BY s.created_at`,
+    `WITH RECURSIVE at(teamspace_id, created_at, id, depth) AS (
+       SELECT s.teamspace_id, s.created_at, s.shared_row_id, 0 FROM kp_row_shares s
+        WHERE s.org_id = $1 AND s.row_id = $2 AND NOT EXISTS (SELECT 1 FROM kp_pages f WHERE f.id = s.from_row AND f.trashed_at IS NULL)
+       UNION
+       SELECT at.teamspace_id, at.created_at, m.into_row, at.depth + 1 FROM at JOIN kp_row_merges m ON m.org_id = $1 AND m.from_row = at.id WHERE at.depth < 20)
+     SELECT at.teamspace_id, p.id, p.title, p.database_id FROM at JOIN kp_pages p ON p.org_id = $1 AND p.id = at.id AND p.trashed_at IS NULL
+      ORDER BY at.created_at, at.depth`,
     [orgId, rowId],
   );
-  return rows.map((r) => ({ teamspaceId: String(r.teamspace_id), id: String(r.id), title: String(r.title ?? ""), databaseId: String(r.database_id) }));
+  // The nearest one that is live, for each teamspace.
+  const nearest = new Map<string, Row>();
+  for (const r of rows) if (!nearest.has(String(r.teamspace_id))) nearest.set(String(r.teamspace_id), r);
+  return [...nearest.values()].map((r) => ({ teamspaceId: String(r.teamspace_id), id: String(r.id), title: String(r.title ?? ""), databaseId: String(r.database_id) }));
 }
 
 /** The row that has a key's address or domain besides its own, since a merge; it may be in the trash. */
 export async function mergedInto(executor: SqlExecutor, orgId: string, databaseId: string, keyId: string): Promise<{ id: string; trashed: boolean } | null> {
   const { rows } = await executor.execute<Row>(
-    `SELECT a.row_id, p.trashed_at FROM kp_row_aliases a JOIN kp_pages p ON p.org_id = a.org_id AND p.id = a.row_id AND p.database_id = $2 WHERE a.org_id = $1 AND a.key_id = $3`,
+    `WITH RECURSIVE at(id, depth) AS (
+       SELECT a.row_id, 0 FROM kp_row_aliases a WHERE a.org_id = $1 AND a.key_id = $3 AND NOT EXISTS (SELECT 1 FROM kp_pages f WHERE f.id = a.from_row AND f.trashed_at IS NULL)
+       UNION
+       SELECT m.into_row, at.depth + 1 FROM at JOIN kp_row_merges m ON m.org_id = $1 AND m.from_row = at.id WHERE at.depth < 20)
+     SELECT p.id, p.trashed_at FROM at JOIN kp_pages p ON p.org_id = $1 AND p.id = at.id AND p.database_id = $2 ORDER BY p.trashed_at IS NOT NULL, at.depth LIMIT 1`,
     [orgId, databaseId, keyId],
   );
-  return rows[0] ? { id: String(rows[0].row_id), trashed: rows[0].trashed_at != null } : null;
+  return rows[0] ? { id: String(rows[0].id), trashed: rows[0].trashed_at != null } : null;
 }
 
 /** A merge that is over or was refused: the row stands for itself again, and has its addresses back. */
 export function undoMergeStatements(orgId: string, fromRow: string): SqlStatement[] {
-  return ["kp_row_aliases", "kp_row_merges"].map((table) => ({ text: `DELETE FROM ${table} WHERE org_id = $1 AND from_row = $2`, params: [orgId, fromRow] }));
+  return ["kp_row_aliases", "kp_row_shares", "kp_row_merges"].map((table) => ({ text: `DELETE FROM ${table} WHERE org_id = $1 AND from_row = $2`, params: [orgId, fromRow] }));
 }
 
 /** Lets go of a row's links to rows in the trash through one column: nobody sees them, and a column for one row counts them. */
@@ -247,17 +262,28 @@ export async function copyFiles(executor: SqlExecutor, orgId: string, pageId: st
 }
 
 /**
- * Notes that one row becomes part of another. False while the same two are
- * being merged the other way round (begun after `otherWaySince`): both would go.
+ * Notes that one row becomes part of another. `busy` while the same two are
+ * being merged already, either way round (begun after `since`): both would go,
+ * or the notes come twice. `resumed`: an earlier try stopped half way.
  */
-export async function beginMerge(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string, at: Date, otherWaySince: Date): Promise<boolean> {
+export async function beginMerge(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string, at: Date, since: Date): Promise<"busy" | "resumed" | "begun"> {
+  const before = await executor.execute<Row>(`SELECT 1 AS hit FROM kp_row_merges WHERE org_id = $1 AND from_row = $2 AND into_row = $3`, [orgId, fromRow, intoRow]);
   const { rows } = await executor.execute<Row>(
     `INSERT INTO kp_row_merges (org_id, from_row, into_row, merged_at)
-     SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM kp_row_merges WHERE org_id = $1 AND from_row = $3 AND into_row = $2 AND merged_at > $5)
+     SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM kp_row_merges WHERE org_id = $1 AND from_row IN ($2, $3) AND merged_at > $5)
      ON CONFLICT (from_row) DO UPDATE SET into_row = excluded.into_row, merged_at = excluded.merged_at RETURNING from_row`,
-    [orgId, fromRow, intoRow, at.toISOString(), otherWaySince.toISOString()],
+    [orgId, fromRow, intoRow, at.toISOString(), since.toISOString()],
   );
-  return rows.length > 0;
+  return rows.length === 0 ? "busy" : before.rows.length > 0 ? "resumed" : "begun";
+}
+
+/** The merge is not under way any more, whether it was done or stopped. */
+export async function endMerge(executor: SqlExecutor, orgId: string, fromRow: string): Promise<void> {
+  await executor.execute(`UPDATE kp_row_merges SET merged_at = '' WHERE org_id = $1 AND from_row = $2`, [orgId, fromRow]);
+}
+
+export async function deleteFileCopies(executor: SqlExecutor, orgId: string, pageId: string, ids: readonly string[]): Promise<void> {
+  if (ids.length > 0) await executor.execute(`DELETE FROM kp_files WHERE org_id = $1 AND page_id = $2 AND id IN (SELECT value FROM json_each($3))`, [orgId, pageId, JSON.stringify(ids)]);
 }
 
 export interface CopiedComment {
@@ -283,8 +309,7 @@ export function moveToRowStatements(orgId: string, fromRow: string, intoRow: str
              ON CONFLICT (row_id, page_id, kind) DO NOTHING`,
       params,
     },
-    { text: `INSERT INTO kp_row_shares (org_id, row_id, teamspace_id, shared_row_id, created_by, created_at) SELECT org_id, $3, teamspace_id, shared_row_id, created_by, created_at FROM kp_row_shares WHERE org_id = $1 AND row_id = $2 ON CONFLICT (row_id, teamspace_id) DO NOTHING`, params },
-    { text: `UPDATE kp_row_shares SET shared_row_id = $3 WHERE org_id = $1 AND shared_row_id = $2`, params },
+    { text: `INSERT INTO kp_row_shares (org_id, row_id, teamspace_id, shared_row_id, created_by, created_at, from_row) SELECT org_id, $3, teamspace_id, shared_row_id, created_by, created_at, $2 FROM kp_row_shares WHERE org_id = $1 AND row_id = $2 ON CONFLICT (row_id, teamspace_id) DO NOTHING`, params },
     {
       // In one statement, so a long discussion is one more of the batch, not hundreds.
       text: `INSERT INTO kp_comments (id, org_id, page_id, block_id, thread_id, author, author_type, body, resolved_at, resolved_by, edited_at, deleted_at, created_at)
@@ -294,9 +319,7 @@ export function moveToRowStatements(orgId: string, fromRow: string, intoRow: str
               WHERE kp_comments.deleted_at IS NOT NULL OR kp_comments.block_id <> excluded.block_id`,
       params: [...params, JSON.stringify(comments)],
     },
-    { text: `UPDATE kp_row_aliases SET row_id = $3 WHERE org_id = $1 AND row_id = $2`, params },
     { text: `INSERT INTO kp_row_aliases (org_id, key_id, row_id, from_row) SELECT $1, value, $3, $2 FROM json_each($4) WHERE true ON CONFLICT (key_id) DO UPDATE SET row_id = excluded.row_id, from_row = excluded.from_row`, params: [...params, JSON.stringify(keyIds)] },
-    { text: `UPDATE kp_row_merges SET into_row = $3 WHERE org_id = $1 AND into_row = $2`, params },
     // Merged there and back: the row that stays is not part of another.
     { text: `DELETE FROM kp_row_merges WHERE org_id = $1 AND from_row = $2`, params: [orgId, intoRow] },
   ];

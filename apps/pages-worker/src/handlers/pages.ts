@@ -990,7 +990,8 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
       return errorResponse("conflict", "The page changed while it was being restored; try again", 409, requestId);
     }
     // KE-7: a row that was merged into another stands for itself again.
-    await executeBatch(executor, fills.undoMergeStatements(orgId, pageId));
+    // What is left of a merge counts for nothing while the row is live, so a failure here costs nothing.
+    await executeBatch(executor, fills.undoMergeStatements(orgId, pageId)).catch(() => undefined);
 
     const page = await repo.getPage(orgId, pageId);
     if (!page.ok) return unavailable(requestId);

@@ -6,9 +6,9 @@
 //
 // Both are rows of one People or Companies, and the caller can edit both. They
 // are never matched by name. Each step can be repeated: a merge that stopped
-// half way is finished by asking again. A block is copied unless the page has
-// one that says exactly the same, so nothing is there twice and nothing that
-// was changed or cleared counts as copied. The row that goes keeps its own
+// half way is finished by asking again. The other's notes are copied whole, in
+// their order, unless the page has all of them already, one after another; a
+// line that both happen to have is in both places. The row that goes keeps its own
 // notes, comments and files, and can be restored for as long as anything in
 // the trash can; restoring it undoes what the merge remembered. What would be
 // lost without a word is refused.
@@ -44,8 +44,8 @@ import { readSmallJsonObject, withDatabase, type RouteContext } from "./shared.j
 
 /** Links moved in one merge; a row with more is too much for one request. */
 const LINKS_MAX = 200;
-/** How long the same two may not be merged the other way round. */
-const OTHER_WAY_MS = 2 * 60_000;
+/** How long a merge may be under way before it counts as stopped. */
+const UNDER_WAY_MS = 60_000;
 /** Values written in one request, in bytes of JSON: under what a small body may be. */
 const VALUES_AT_ONCE = 12_000;
 
@@ -121,10 +121,11 @@ async function pairs(ctx: RouteContext, { bindings, executor, keep, other }: Mer
 const day = (v: PropertyValue) => (v && typeof v === "object" && !Array.isArray(v) ? (v as { start: string }).start : "");
 
 /** The values to write to the row that stays, and those still to be chosen. */
-async function settle(ctx: RouteContext, m: Merging, choices: Record<string, "mine" | "theirs">): Promise<{ write: Pair[]; open: Pair[] }> {
+async function settle(ctx: RouteContext, m: Merging, choices: Record<string, "mine" | "theirs">, renamed: <T>(value: T) => T = (v) => v): Promise<{ write: Pair[]; open: Pair[] }> {
   const lastMet = (await fills.columnOfDatabase(m.executor, ctx.orgId, m.keep.databaseId, "lastMet")) ?? "";
   const [write, open]: [Pair[], Pair[]] = [[], []];
-  for (const pair of await pairs(ctx, m)) {
+  for (const found of await pairs(ctx, m)) {
+    const pair = { ...found, theirs: renamed(found.theirs) };
     if (isEmpty(pair.theirs) || JSON.stringify(pair.mine) === JSON.stringify(pair.theirs)) continue;
     if (isEmpty(pair.mine)) write.push(pair);
     else if (pair.property?.id === lastMet) {
@@ -160,8 +161,12 @@ const isBlank = (b: PageBlockInput) => b.type === "paragraph" && !b.children?.le
 /** What a block says, whichever page it is on. */
 const withoutIds = (b: PageBlockInput): unknown => ({ type: b.type, props: b.props ?? {}, content: b.content ?? [], children: (b.children ?? []).map(withoutIds) });
 
-/** The blocks the page that stays does not have, as new ones, and what each block of the other is there. */
-function toCopy(theirs: readonly PageBlockInput[], mine: readonly PageBlockInput[]): { missing: PageBlockInput[]; ids: Map<string, string> } {
+/**
+ * The blocks to add to the page that stays, as new ones, and what each block of
+ * the other is there. `resumed`: a try that stopped may have copied the first
+ * of them, before more was written; else it has all of them or none counts.
+ */
+function toCopy(theirs: readonly PageBlockInput[], mine: readonly PageBlockInput[], resumed: boolean): { missing: PageBlockInput[]; ids: Map<string, string> } {
   const ids = new Map<string, string>();
   const same = (from: PageBlockInput, to: PageBlockInput) => {
     if (from.id && to.id) ids.set(from.id, to.id);
@@ -173,18 +178,17 @@ function toCopy(theirs: readonly PageBlockInput[], mine: readonly PageBlockInput
     const { children, ...rest } = b;
     return { ...rest, id, ...(children?.length ? { children: children.map(fresh) } : {}) };
   };
-  const there = new Map<string, PageBlockInput[]>();
-  for (const b of mine) {
-    const says = JSON.stringify(withoutIds(b));
-    there.set(says, [...(there.get(says) ?? []), b]);
+  const says = (b: PageBlockInput) => JSON.stringify(withoutIds(b));
+  const [want, have] = [theirs.map(says), mine.map(says)];
+  let [at, length] = [0, 0];
+  for (let start = 0; start < have.length; start += 1) {
+    let n = 0;
+    while (n < want.length && have[start + n] === want[n]) n += 1;
+    if (n > length) [at, length] = [start, n];
   }
-  const missing: PageBlockInput[] = [];
-  for (const b of theirs) {
-    const match = there.get(JSON.stringify(withoutIds(b)))?.shift();
-    if (match) same(b, match);
-    else missing.push(fresh(b));
-  }
-  return { missing, ids };
+  if (length < want.length && !resumed) length = 0;
+  theirs.slice(0, length).forEach((b, i) => same(b, mine[at + i]!));
+  return { missing: theirs.slice(length).map(fresh), ids };
 }
 
 /** Whether the caller can open every row either is linked to, and change every row that links to the other: a link they cannot move would be lost. */
@@ -207,78 +211,87 @@ export async function handleMergeRows(ctx: RouteContext, keepId: Uuid, otherPubl
     const { bindings, repo, executor, keep, other } = m;
     const otherId = other.page.id as Uuid;
     const cannot = (why: string) => errorResponse(SHARE_ERROR_CODES.CANNOT_MERGE, why, 409, requestId);
-    const { write, open } = await settle(ctx, m, choices);
-    if (open.length > 0) return errorResponse(SHARE_ERROR_CODES.CHOOSE, "Choose which value to keep where the two differ", 409, requestId, { fields: open.map((p) => p.key) });
-    const links = await fills.relationsOfRow(executor, orgId, otherId, LINKS_MAX + 1);
-
-    const read = await handleGetContent({ ...ctx, request: new Request("https://pages.internal/merge", { method: "GET" }) }, otherId);
-    const there = await handleGetContent({ ...ctx, request: new Request("https://pages.internal/merge", { method: "GET" }) }, keepId);
-    if (!read.ok || !there.ok) throw new FillLater();
-    const blocksOf = async (response: Response) => ((await response.json()) as { data: { blocks: PageBlockInput[] } }).data.blocks;
-    const content = await blocksOf(read);
-    while (content.length > 0 && isBlank(content.at(-1)!)) content.pop();
     // Its files become files of the page that stays too, under other names in its notes and values.
     const files = await Promise.all((await fills.filesOf(executor, orgId, otherId)).map(async (id) => ({ id, as: (await stableUuid(`merge:${keepId}:${id}`)) as string })));
     const renamed = <T>(value: T): T => (files.length === 0 ? value : (JSON.parse(files.reduce((text, f) => text.replaceAll(filePublicId(f.id as Uuid), filePublicId(f.as as Uuid)), JSON.stringify(value))) as T));
-    const { missing, ids } = toCopy(renamed(content), await blocksOf(there));
+    const { write, open } = await settle(ctx, m, choices, renamed);
+    if (open.length > 0) return errorResponse(SHARE_ERROR_CODES.CHOOSE, "Choose which value to keep where the two differ", 409, requestId, { fields: open.map((p) => p.key) });
+    const links = await fills.relationsOfRow(executor, orgId, otherId, LINKS_MAX + 1);
 
-    if (!(await fills.beginMerge(executor, orgId, otherId, keepId, new Date(), new Date(Date.now() - OTHER_WAY_MS)))) return cannot("These two are being merged the other way round. Try again in a few minutes.");
-    await fills.copyFiles(executor, orgId, keepId, files);
-    if (missing.length > 0) {
-      // All of them or none. People who are mentioned were told when it was written.
-      const added = await appendBlocks(
-        executor,
-        { orgId, pageId: keepId, blocks: missing, actor: { subjectId: actor.subjectId, subjectType: actor.subjectType, via: actor.via } },
-        { repo, onApplied: roomBroadcast(ctx), syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), onReminders: remindersChanged(ctx) },
-      );
-      if (!added.ok) {
-        if (added.error === "doc_too_large") {
-          await executeBatch(executor, fills.undoMergeStatements(orgId, otherId));
-          return cannot("The notes of both are too long for one page.");
+    const begun = await fills.beginMerge(executor, orgId, otherId, keepId, new Date(), new Date(Date.now() - UNDER_WAY_MS));
+    if (begun === "busy") return cannot("These two are being merged already. Try again in a minute.");
+    try {
+      // Read from here on: another request may have finished the same merge meanwhile.
+      const still = await repo.getPage(orgId, otherId);
+      if (!still.ok || still.value.trashedAt) return denied(requestId);
+      const read = await handleGetContent({ ...ctx, request: new Request("https://pages.internal/merge", { method: "GET" }) }, otherId);
+      const there = await handleGetContent({ ...ctx, request: new Request("https://pages.internal/merge", { method: "GET" }) }, keepId);
+      if (!read.ok || !there.ok) throw new FillLater();
+      const blocksOf = async (response: Response) => ((await response.json()) as { data: { blocks: PageBlockInput[] } }).data.blocks;
+      const content = await blocksOf(read);
+      while (content.length > 0 && isBlank(content.at(-1)!)) content.pop();
+      const { missing, ids } = toCopy(renamed(content), await blocksOf(there), begun === "resumed");
+      await fills.copyFiles(executor, orgId, keepId, files);
+      if (missing.length > 0) {
+        // All of them or none. People who are mentioned were told when it was written.
+        const added = await appendBlocks(
+          executor,
+          { orgId, pageId: keepId, blocks: missing, actor: { subjectId: actor.subjectId, subjectType: actor.subjectType, via: actor.via } },
+          { repo, onApplied: roomBroadcast(ctx), syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), onReminders: remindersChanged(ctx) },
+        );
+        if (!added.ok) {
+          if (added.error === "doc_too_large") {
+            if (begun === "begun") await fills.deleteFileCopies(executor, orgId, keepId, files.map((f) => f.as));
+            await executeBatch(executor, fills.undoMergeStatements(orgId, otherId));
+            return cannot("The notes of both are too long for one page.");
+          }
+          throw new FillLater();
         }
-        throw new FillLater();
       }
-    }
 
-    let part: Record<string, PropertyValue> = {};
-    const flush = async () => {
-      if (Object.keys(part).length > 0) await done(handleUpdateValues(inProcess(ctx, "PATCH", part), keepId));
-      part = {};
-    };
-    for (const p of write.filter((w) => w.property).map((w) => ({ ...w, theirs: renamed(w.theirs) }))) {
-      const relation = relationOf(p.property!);
-      if (relation) await fills.dropTrashedLinks(executor, orgId, relation, keepId);
-      if (new TextEncoder().encode(JSON.stringify({ ...part, [p.key]: p.theirs })).length > VALUES_AT_ONCE) await flush();
-      part[p.key] = p.theirs;
-    }
-    await flush();
-    const name = write.find((p) => !p.property);
-    if (name) await done(handleUpdatePage(inProcess(ctx, "PATCH", { title: name.theirs }), keepId));
+      let part: Record<string, PropertyValue> = {};
+      const flush = async () => {
+        if (Object.keys(part).length > 0) await done(handleUpdateValues(inProcess(ctx, "PATCH", part), keepId));
+        part = {};
+      };
+      for (const p of write.filter((w) => w.property)) {
+        const relation = relationOf(p.property!);
+        if (relation) await fills.dropTrashedLinks(executor, orgId, relation, keepId);
+        if (new TextEncoder().encode(JSON.stringify({ ...part, [p.key]: p.theirs })).length > VALUES_AT_ONCE) await flush();
+        part[p.key] = p.theirs;
+      }
+      await flush();
+      const name = write.find((p) => !p.property);
+      if (name) await done(handleUpdatePage(inProcess(ctx, "PATCH", { title: name.theirs }), keepId));
 
-    // Rows that link to it link to the one that stays; never that one to itself.
-    const change = async (rowId: Uuid, propertyId: string, change: { add?: string[]; remove?: string[] }): Promise<boolean> => {
-      const response = await handleChangeRelations(inProcess(ctx, "POST", change), rowId, propertyPublicId(propertyId));
-      if (response.status >= 500) throw new FillLater();
-      return response.ok;
-    };
-    for (const { propertyId, rowId } of links.into) {
-      if (rowId === otherId) continue;
-      if (!(await change(rowId as Uuid, propertyId, { ...(rowId === keepId ? {} : { add: [pagePublicId(keepId)] }), remove: [pagePublicId(otherId)] }))) return cannot(LINKS_LEFT);
-    }
-    const many = new Map<string, string[]>();
-    for (const { propertyId, targetId } of links.from) {
-      if (keep.properties.find((p) => p.id === propertyId)?.config.limit === "one" || targetId === keepId || targetId === otherId) continue;
-      many.set(propertyId, [...(many.get(propertyId) ?? []), pagePublicId(targetId)]);
-    }
-    for (const [propertyId, add] of many) {
-      for (let i = 0; i < add.length; i += 50) if (!(await change(keepId, propertyId, { add: add.slice(i, i + 50) }))) return cannot(LINKS_LEFT);
-    }
+      // Rows that link to it link to the one that stays; never that one to itself.
+      const change = async (rowId: Uuid, propertyId: string, change: { add?: string[]; remove?: string[] }): Promise<boolean> => {
+        const response = await handleChangeRelations(inProcess(ctx, "POST", change), rowId, propertyPublicId(propertyId));
+        if (response.status >= 500) throw new FillLater();
+        return response.ok;
+      };
+      for (const { propertyId, rowId } of links.into) {
+        if (rowId === otherId) continue;
+        if (!(await change(rowId as Uuid, propertyId, { ...(rowId === keepId ? {} : { add: [pagePublicId(keepId)] }), remove: [pagePublicId(otherId)] }))) return cannot(LINKS_LEFT);
+      }
+      const many = new Map<string, string[]>();
+      for (const { propertyId, targetId } of links.from) {
+        if (keep.properties.find((p) => p.id === propertyId)?.config.limit === "one" || targetId === keepId || targetId === otherId) continue;
+        many.set(propertyId, [...(many.get(propertyId) ?? []), pagePublicId(targetId)]);
+      }
+      for (const [propertyId, add] of many) {
+        for (let i = 0; i < add.length; i += 50) if (!(await change(keepId, propertyId, { add: add.slice(i, i + 50) }))) return cannot(LINKS_LEFT);
+      }
 
-    const copyId = (id: string) => stableUuid(`merge:${keepId}:${id}`);
-    const comments = await Promise.all((await fills.commentsOf(executor, orgId, otherId)).map(async (c) => ({ ...c, as: { id: await copyId(c.id), threadId: await copyId(c.threadId), blockId: ids.get(c.blockId) ?? c.blockId } })));
-    const keyIds = await Promise.all([keep.key, other.key].filter((k): k is string => k !== null).map((k) => keyedRowId(keep.databaseId, k)));
-    await executeBatch(executor, fills.moveToRowStatements(orgId, otherId, keepId, comments, keyIds));
-    await done(handleDeletePage({ ...ctx, request: new Request("https://pages.internal/merge", { method: "DELETE" }) }, otherId));
-    return successResponse({ pageId: pagePublicId(keepId) } satisfies MergeRowsResponse, requestId);
+      const copyId = (id: string) => stableUuid(`merge:${keepId}:${id}`);
+      const comments = await Promise.all((await fills.commentsOf(executor, orgId, otherId)).map(async (c) => ({ ...c, as: { id: await copyId(c.id), threadId: await copyId(c.threadId), blockId: ids.get(c.blockId) ?? c.blockId } })));
+      const keyIds = await Promise.all([keep.key, other.key].filter((k): k is string => k !== null).map((k) => keyedRowId(keep.databaseId, k)));
+      await executeBatch(executor, fills.moveToRowStatements(orgId, otherId, keepId, comments, keyIds));
+      await done(handleDeletePage({ ...ctx, request: new Request("https://pages.internal/merge", { method: "DELETE" }) }, otherId));
+      return successResponse({ pageId: pagePublicId(keepId) } satisfies MergeRowsResponse, requestId);
+    } finally {
+      // Free to be asked for again; if even this fails, after a minute.
+      await fills.endMerge(executor, orgId, otherId).catch(() => undefined);
+    }
   });
 }
