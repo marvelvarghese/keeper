@@ -125,18 +125,26 @@ it("an unknown token is 401, and an outage 503, not the other way round", async 
 });
 
 it("counts made-up tokens by address, and a real one's requests on its own", async () => {
-  const { calls, send } = world();
-  const headers = { "cf-connecting-ip": "203.0.113.5" };
-  let last = 0;
-  for (let i = 0; i < 1201; i++) last = (await send("GET", USERS, { token: `made-up-${i}`, headers })).status;
-  expect(last).toBe(429);
-  expect(calls).toEqual([]);
-  const other = { "cf-connecting-ip": "203.0.113.6" };
-  const statuses: number[] = [];
-  for (let i = 0; i < 301; i++) statuses.push((await send("GET", USERS, { headers: other })).status);
-  expect([statuses[299], statuses[300]]).toEqual([200, 429]);
-  const limited = await send("GET", USERS, { headers: other });
-  expect([limited.headers.get("content-type"), Number(limited.headers.get("retry-after")) > 0]).toEqual(["application/scim+json", true]);
+  // The limits refill as time passes, and a slow run would earn a request back.
+  const real = Date.now;
+  const stopped = real();
+  Date.now = () => stopped;
+  try {
+    const { calls, send } = world();
+    const headers = { "cf-connecting-ip": "203.0.113.5" };
+    let last = 0;
+    for (let i = 0; i < 1201; i++) last = (await send("GET", USERS, { token: `made-up-${i}`, headers })).status;
+    expect(last).toBe(429);
+    expect(calls).toEqual([]);
+    const other = { "cf-connecting-ip": "203.0.113.6" };
+    const statuses: number[] = [];
+    for (let i = 0; i < 301; i++) statuses.push((await send("GET", USERS, { headers: other })).status);
+    expect([statuses[299], statuses[300]]).toEqual([200, 429]);
+    const limited = await send("GET", USERS, { headers: other });
+    expect([limited.headers.get("content-type"), Number(limited.headers.get("retry-after")) > 0]).toEqual(["application/scim+json", true]);
+  } finally {
+    Date.now = real;
+  }
 });
 
 it("is not there in Solo, and has no preflight", async () => {

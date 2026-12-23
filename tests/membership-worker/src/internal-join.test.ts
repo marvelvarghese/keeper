@@ -148,8 +148,10 @@ describe("for SCIM", () => {
 
   it("brings back somebody who was removed, at the role given and none they had", async () => {
     await ask({ role: "builder" });
-    expect((await scim("/remove", {})).body.data).toEqual({ outcome: "removed" });
-    expect((await scim("/remove", {})).body.data).toEqual({ outcome: "not_a_member" });
+    const removed = (await scim("/remove", {})).body.data;
+    expect(removed).toEqual({ outcome: "removed", since: expect.any(String) });
+    // Said again, it is the same removal.
+    expect((await scim("/remove", {})).body.data).toEqual({ outcome: "not_a_member", since: removed.since });
     expect((await ask()).body.data.outcome).toBe("removed");
     expect((await scim("", { role: "viewer", via: "scim" })).body.data.outcome).toBe("joined");
     expect(world.rows(`SELECT role FROM membership_role_assignments WHERE subject_id = ? AND revoked_at IS NULL`, OUTSIDER)).toEqual([{ role: "viewer" }]);
