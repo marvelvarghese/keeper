@@ -5,14 +5,14 @@ const row = (email: string): AttendeeRow => ({ email, name: null, principal: { e
 const [gina, tom] = [row("gina@x.org"), row("tom@x.org")];
 
 /** What was asked of the server, in order; `fails` names the steps that throw. */
-async function run(chosen: AttendeeRow[], transcript: boolean | undefined, fails: string[] = []) {
+async function run(chosen: AttendeeRow[], transcript: boolean | undefined, fails: string[] = [], shown = true) {
   const log: string[] = [];
   const step = (name: string) => {
     log.push(name);
     return fails.includes(name) ? Promise.reject(new Error(name)) : Promise.resolve();
   };
-  const { given, failure } = await runShare({ grant: (r) => step(r.email), finish: (people, open) => step(`${people.length}:${open ?? "-"}`) }, chosen, transcript);
-  return { log, given: given.map((r) => r.email), failed: failure ? (failure.step === "person" ? failure.row.email : "transcript") : null };
+  const { given, failure } = await runShare({ asShown: () => step("asked").then(() => shown), grant: (r) => step(r.email), finish: (people, open) => step(`${people.length}:${open ?? "-"}`) }, chosen, transcript);
+  return { log, given: given.map((r) => r.email), failed: failure ? (failure.step === "person" ? failure.row.email : failure.step) : null };
 }
 
 describe("nobody gets more than was ticked, whatever fails (KX-4 review)", () => {
@@ -31,7 +31,12 @@ describe("nobody gets more than was ticked, whatever fails (KX-4 review)", () =>
   });
 
   it("leaves it as it is when it was not touched, and is done though only the event was lost", async () => {
-    expect(await run([gina], undefined, ["1:-"])).toEqual({ log: ["gina@x.org", "1:-"], given: ["gina@x.org"], failed: null });
+    expect(await run([gina], undefined, ["1:-"])).toEqual({ log: ["asked", "gina@x.org", "1:-"], given: ["gina@x.org"], failed: null });
     expect((await run([], undefined)).log).toEqual([]);
+  });
+
+  it("gives nobody the page when a colleague changed it since, or that can't be asked", async () => {
+    expect(await run([gina], undefined, [], false)).toEqual({ log: ["asked"], given: [], failed: "changed" });
+    expect(await run([gina], undefined, ["asked"])).toEqual({ log: ["asked"], given: [], failed: "changed" });
   });
 });

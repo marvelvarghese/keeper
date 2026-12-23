@@ -1,13 +1,18 @@
 import type {
+  ChatPromptResponse,
   ChatProposalResponse,
   ChatResponse,
+  CreateChatPromptRequest,
   CreateChatRequest,
   GetChatResponse,
+  ListChatPromptsResponse,
   ListChatsResponse,
   PublicChat,
+  PublicChatPrompt,
   SendChatMessageRequest,
   SendChatMessageResponse,
   StopChatResponse,
+  UpdateChatPromptRequest,
   UpdateChatRequest,
 } from "@saas/contracts/chat";
 import type { RequestOptions, Transport } from "./transport.js";
@@ -19,7 +24,12 @@ import type { RequestOptions, Transport } from "./transport.js";
  * {@link ChatsClient.get} once it is over.
  */
 export class ChatsClient {
-  constructor(private readonly transport: Transport) {}
+  /** The prompts the member can run: the built-in ones, their own and the workspace's (KH-5). */
+  readonly prompts: ChatPromptsClient;
+
+  constructor(private readonly transport: Transport) {
+    this.prompts = new ChatPromptsClient(transport);
+  }
 
   private path(orgId: string, chatId?: string, action?: string): string {
     const base = `/v1/organizations/${encodeURIComponent(orgId)}/chats`;
@@ -67,5 +77,30 @@ export class ChatsClient {
 
   stop(orgId: string, chatId: string, options: RequestOptions = {}): Promise<StopChatResponse> {
     return this.transport.request<StopChatResponse>({ method: "POST", path: this.path(orgId, chatId, "stop") }, options);
+  }
+}
+
+/** Prompts saved for the chat (`client.chats.prompts`, keeper-chat KH-5). */
+export class ChatPromptsClient {
+  constructor(private readonly transport: Transport) {}
+
+  private path(orgId: string, promptId?: string): string {
+    return `/v1/organizations/${encodeURIComponent(orgId)}/chat-prompts${promptId ? `/${encodeURIComponent(promptId)}` : ""}`;
+  }
+
+  list(orgId: string, options: RequestOptions = {}): Promise<ListChatPromptsResponse> {
+    return this.transport.request<ListChatPromptsResponse>({ method: "GET", path: this.path(orgId) }, options);
+  }
+
+  async create(orgId: string, input: CreateChatPromptRequest, options: RequestOptions = {}): Promise<PublicChatPrompt> {
+    return (await this.transport.request<ChatPromptResponse>({ method: "POST", path: this.path(orgId), body: input }, options)).prompt;
+  }
+
+  async update(orgId: string, promptId: string, input: UpdateChatPromptRequest, options: RequestOptions = {}): Promise<PublicChatPrompt> {
+    return (await this.transport.request<ChatPromptResponse>({ method: "PATCH", path: this.path(orgId, promptId), body: input }, options)).prompt;
+  }
+
+  delete(orgId: string, promptId: string, options: RequestOptions = {}): Promise<{ deleted: true }> {
+    return this.transport.request<{ deleted: true }>({ method: "DELETE", path: this.path(orgId, promptId) }, options);
   }
 }

@@ -311,8 +311,14 @@ test("a page made from a restricted template does not say which", async () => {
   expect((await world.call("PUT", `/pages/${id}/template`, { actor: BUILDER, body: {} })).status).toBeLessThan(300);
   await restrict(id);
   expect((await world.call("POST", `/templates/${id}/use`, { actor: BUILDER, body: { title: "Neutral" } })).status).toBe(201);
-  const [used] = audit("event_type = 'template.used'");
-  expect(used!.description).toContain("Neutral");
+  // KR-15: the copy is the copier's, so it is not named either.
+  const [mine] = audit("event_type = 'template.used'");
+  expect(JSON.stringify(mine)).not.toMatch(/Layoffs|Neutral/);
+  // One that everyone may read makes an open copy, which is named.
+  await world.call("PUT", `/pages/${id}/grants`, { actor: BUILDER, body: { principal: { workspace: true }, role: "view" } });
+  expect((await world.call("POST", `/templates/${id}/use`, { actor: BUILDER, body: { title: "Open" } })).status).toBe(201);
+  const used = audit("event_type = 'template.used'").filter((e) => String(e.description).includes("Open"));
+  expect(used).toHaveLength(1);
   expect(JSON.stringify(used)).not.toContain("Layoffs");
 });
 

@@ -14,12 +14,14 @@ spec:
         - "the console answers on the owner's custom domain, and every URL of the leftover notepool build answers 404"
         - "a sign-in code expires after 10 minutes and stops after a few wrong tries, on stage and prod"
         - "sign-in history older than 12 months is deleted every day, on stage and prod"
-      tasks: [KR-1, KR-2, KR-3, KR-10, KR-11, KR-12, KR-13]
+        - "a workspace is created only by a signed-in person, and an owner is removed only by an owner"
+      tasks: [KR-1, KR-2, KR-3, KR-10, KR-11, KR-12, KR-13, KR-16]
     - name: "KR2 — import, export and templates"
       exitCriteria:
         - "a Notion export zip of 50 pages with nested pages, images and one database imports on prod with its tree and content intact"
         - "a page exported to Markdown and re-imported is the same page, and New from template copies a template with its sub-pages"
-      tasks: [KR-4, KR-5, KR-6, KR-7]
+        - "a copy made from a template keeps the privacy of the page it was made from"
+      tasks: [KR-4, KR-5, KR-6, KR-7, KR-15]
     - name: "KR3 — the open-source release"
       exitCriteria:
         - "LICENSE, CONTRIBUTING.md and docs/self-host.md are on main, and a clean account following the guide reaches a working stage"

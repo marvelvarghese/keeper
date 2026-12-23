@@ -8,6 +8,7 @@ import { createEventsRepository } from "@saas/db/events";
 import { createSqlExecutor } from "@saas/db/d1";
 import { fetchAuthorizationContext } from "../membership-client.js";
 import { authorizeViaPolicy } from "../policy-client.js";
+import { notThere } from "../teamspaces.js";
 import { successResponse, errorResponse } from "../http.js";
 import { toPublicEnvironment } from "./create-environment.js";
 import { orgPublicId, projectPublicId, environmentPublicId } from "../ids.js";
@@ -59,6 +60,9 @@ export async function handleArchiveEnvironment(
   if (!policyResult.allow) {
     return errorResponse("not_found", "Not found", 404, requestId);
   }
+
+  const absent = await notThere(deps?.projectsRepo ?? createProjectsRepository(createSqlExecutor(env.PLATFORM_DB)), env.POLICY_WORKER, actor, orgId, projectId, contextResult.memberships, requestId);
+  if (absent) return absent;
 
   const executor = deps?.projectsRepo && deps?.eventsRepo ? null : createSqlExecutor(env.PLATFORM_DB);
   try {

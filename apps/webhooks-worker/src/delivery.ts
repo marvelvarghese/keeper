@@ -208,7 +208,7 @@ export interface DeliveryContext {
   isPageHidden?: (orgId: string, pageId: string) => Promise<boolean>;
 }
 
-const PAGE_ID_RE = /^page_([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/;
+const PAGE_ID_RE = /^pg_([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/;
 /** Payload fields that say what a page holds or is called. */
 const TELLING_FIELDS = ["title", "name", "fileName", "label", "changes"] as const;
 
