@@ -212,6 +212,19 @@ describe("PageRoom: losing access and failures", () => {
 });
 
 describe("PageRoom: re-checking access (KS-5)", () => {
+  test("asked to save, it saves what was just typed and says whether anything is left", async () => {
+    const world = createWorld();
+    const ada = new Client(world, ADA);
+    await ada.join();
+    const save = async () => (await (await world.room.fetch(new Request("https://room/save", { method: "POST" }))).json()) as { saved: boolean };
+    expect(await save()).toEqual({ saved: true, typed: true });
+    ada.type("just now");
+    await ada.pump();
+    expect(world.state.storage.pendingCount()).toBeGreaterThan(0);
+    expect(await save()).toEqual({ saved: true, typed: true });
+    expect(world.pages.text()).toBe("stored just now");
+  });
+
   test("a re-check closes the sockets of a person who lost access and stops the edits of one who may only read now", async () => {
     const world = createWorld();
     const ada = new Client(world, ADA);
@@ -363,21 +376,21 @@ describe("sync-worker", () => {
 });
 
 describe("KH-4: saved when asked", () => {
-  const save = (world: ReturnType<typeof createWorld>) => world.room.fetch(new Request("https://room/save", { method: "POST" }));
+  const save = async (world: ReturnType<typeof createWorld>) => (await (await world.room.fetch(new Request("https://room/save", { method: "POST" }))).json()) as { saved: boolean; typed: boolean };
 
   test("what was typed is saved before it answers; with nothing typed, or nobody here, it just answers", async () => {
     const world = createWorld();
-    expect((await save(world)).status).toBe(204);
+    expect(await save(world)).toEqual({ saved: true, typed: true });
     const [ada, ben] = [new Client(world, ADA), new Client(world, BEN)];
     await ada.join();
     await ben.join();
-    expect((await save(world)).status).toBe(204);
+    expect(await save(world)).toEqual({ saved: true, typed: true });
     expect(world.pages.saves).toHaveLength(0);
     ada.type("a");
     await ada.pump();
     ben.type("b");
     await ben.pump();
-    expect((await save(world)).status).toBe(204);
+    expect(await save(world)).toEqual({ saved: true, typed: true });
     expect(world.pages.saves).toHaveLength(2);
     expect(world.state.storage.pendingCount()).toBe(0);
   });
@@ -389,7 +402,7 @@ describe("KH-4: saved when asked", () => {
     ada.type("a");
     await ada.pump();
     world.pages.failWith = 503;
-    expect((await save(world)).status).toBe(503);
+    expect(await save(world)).toEqual({ saved: false, typed: false });
     expect(world.state.storage.pendingCount()).toBe(1);
     // However often it is asked, the room's own next save stays when it was.
     const due = world.state.storage.alarm;
@@ -397,7 +410,7 @@ describe("KH-4: saved when asked", () => {
     expect(world.state.storage.alarm).toBe(due);
     expect(due).toBeLessThanOrEqual(world.time.now + FLUSH_DELAY_MS);
     world.pages.failWith = null;
-    expect((await save(world)).status).toBe(204);
+    expect(await save(world)).toEqual({ saved: true, typed: true });
     expect(world.pages.saves.length).toBeGreaterThan(0);
   });
 });

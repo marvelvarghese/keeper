@@ -62,6 +62,9 @@ const ORG_PAGE_BACKLINKS_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/backlinks$`)
 // KE-3: what a person or company is linked to.
 const ORG_PAGE_LINKED_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/linked$`);
 const ORG_PAGE_LINK_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/linked\\/[^/]+$`);
+// KE-7: a person or company copied to a teamspace, and two rows made one.
+const ORG_PAGE_SHARE_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/share$`);
+const ORG_PAGE_MERGE_RE = new RegExp(`^${ORG}\\/pages\\/[^/]+\\/merge\\/[^/]+$`);
 // KB-7: the caller's reminders.
 const ORG_REMINDERS_RE = new RegExp(`^${ORG}\\/reminders$`);
 // KB-5: what a link embeds as.
@@ -159,6 +162,8 @@ export const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<strin
   { pattern: ORG_PAGE_BACKLINKS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_PAGE_LINKED_RE, methods: new Set(["GET"]) },
   { pattern: ORG_PAGE_LINK_RE, methods: new Set(["DELETE"]) },
+  { pattern: ORG_PAGE_SHARE_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_PAGE_MERGE_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_EMBEDS_RESOLVE_RE, methods: new Set(["GET"]) },
   { pattern: ORG_REMINDERS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_SYNCED_BLOCKS_RE, methods: new Set(["POST"]) },

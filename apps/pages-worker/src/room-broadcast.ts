@@ -71,14 +71,9 @@ export async function roomSaved(ctx: Pick<RouteContext, "env" | "requestId" | "r
   const org = /^\/v1\/organizations\/([^/]+)\//.exec(pathname)?.[1];
   const page = pageId ?? pathname.match(PAGE_PATH_RE)?.[2];
   if (!sync || !org || !page) return true;
-  try {
-    const response = await sync.fetch(`${SYNC_ORIGIN}/internal/rooms/${org}/${page}/save`, { method: "POST", headers: { "x-request-id": ctx.requestId } });
-    await response.body?.cancel();
-    // 404: a sync-worker from before this route, for the minutes of a deploy.
-    return response.ok || response.status === 404;
-  } catch {
-    return false;
-  }
+  const answer = await askToSave(ctx, sync, org, page);
+  // Without `typed`: a sync-worker from before KH-4, for the minutes of a deploy.
+  return (answer?.typed ?? answer?.saved) === true;
 }
 
 /**
@@ -98,4 +93,26 @@ export function roomRecheck(ctx: Pick<RouteContext, "env" | "requestId" | "execu
     .then((response) => response.body?.cancel())
     .catch(() => undefined);
   if (ctx.execution) ctx.execution.waitUntil(sent);
+}
+
+/**
+ * KE-7: has the page's room save what is being typed, and waits for it. False
+ * when it could not, so that a page is not copied without its last words.
+ */
+export async function roomSave(ctx: Pick<RouteContext, "env" | "requestId">, orgPublic: string, pagePublic: string): Promise<boolean> {
+  const sync = ctx.env.SYNC_WORKER;
+  if (!sync) return true;
+  return (await askToSave(ctx, sync, orgPublic, pagePublic))?.saved === true;
+}
+
+/** What the room answered; null when it could not be asked. */
+async function askToSave(ctx: Pick<RouteContext, "requestId">, sync: Fetcher, org: string, page: string): Promise<{ saved?: boolean; typed?: boolean } | null> {
+  try {
+    const response = await sync.fetch(`${SYNC_ORIGIN}/internal/rooms/${org}/${page}/save`, { method: "POST", headers: { "x-request-id": ctx.requestId } });
+    if (response.ok) return (await response.json()) as { saved?: boolean; typed?: boolean };
+    await response.body?.cancel();
+    return null;
+  } catch {
+    return null;
+  }
 }

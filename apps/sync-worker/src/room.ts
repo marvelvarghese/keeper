@@ -224,9 +224,12 @@ export class PageRoom {
       await this.recheckSockets();
       return Response.json({ rechecked: true });
     }
-    // KH-4: pages-worker is about to write only if the page is as someone saw it.
+    // KE-7, KH-4: pages-worker is about to copy the page and put it in the trash, or to write only
+    // if it is as someone saw it: what was typed is saved first.
     if (url.pathname === "/save" && request.method === "POST") {
-      return new Response(null, { status: (await this.saveNow()) ? 204 : 503 });
+      const typed = await this.saveNow();
+      // `saved`: nothing is left to save. `typed`: what was there when asked is saved; more may have come since.
+      return Response.json({ saved: (await this.ctx.storage.list({ prefix: PENDING_PREFIX, limit: 1 })).size === 0, typed });
     }
     return new Response("not found", { status: 404 });
   }
@@ -656,7 +659,6 @@ export class PageRoom {
       await this.ctx.storage.setAlarm(this.rt.now() + FLUSH_DELAY_MS);
     }
   }
-
 
   /** Whether everything typed before now is saved. A save under way may have started before the last of it, so it is asked again. */
   private async saveNow(): Promise<boolean> {
