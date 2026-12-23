@@ -60,6 +60,8 @@ export interface ListMeetingsQuery {
   from?: string;
   /** …to this one, at most 31 days later. */
   to?: string;
+  /** KG-32: only meetings the caller made or recorded. */
+  mine?: boolean;
   /** `nextCursor` from the previous page. */
   cursor?: string;
   /**
@@ -240,6 +242,7 @@ export class MeetingsClient {
     if (query.calendarEvent !== undefined) params.calendarEvent = query.calendarEvent;
     if (query.from !== undefined) params.from = query.from;
     if (query.to !== undefined) params.to = query.to;
+    if (query.mine) params.mine = "1";
     return this.transport.request<ListMeetingsResponse>(
       { method: "GET", path: `${orgPath(orgId)}/meetings`, query: params },
       opts,

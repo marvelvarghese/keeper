@@ -233,6 +233,13 @@ actor, about the page.
   meetings in it still gets a cursor, the last one shown, so nothing older is
   lost; that short page is the one hint left. Behind some 6,000 hidden
   meetings in a row the list ends.
+- `mine=1` (KG-32) is a condition in the list's SQL, so it narrows what is
+  read before the check above, and the rule for pages and cursors holds.
+- `filedUnder` (KG-32): the page above a meeting's page may be closed to
+  someone who can open the meeting. It is asked about in one more
+  `readable-pages` call, made only when a meeting shown has such a page, and
+  its title is read only after the answer. Null does not say which of the two
+  it was: no page above, or one the actor cannot open.
 
 ## Nothing half-made
 
