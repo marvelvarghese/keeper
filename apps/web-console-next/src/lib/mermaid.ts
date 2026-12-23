@@ -35,11 +35,53 @@ export const MAX_DIAGRAM_SOURCE = 10_000;
  * URL. Keeper sets the theme itself.
  */
 export function stripDiagramConfig(text: string): string {
-  let out = text.replace(/^\uFEFF/, "");
-  const frontMatter = /^\s*---[ \t]*\r?\n[\s\S]*?\r?\n[ \t]*---[ \t]*(?:\r?\n|$)/;
-  out = out.replace(frontMatter, "");
-  out = out.replace(/%%\{[\s\S]*?\}%%/g, "");
+  // Lines end as Mermaid reads them, a lone \r included.
+  let out = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const frontMatter = /^\s*---[ \t]*\n[\s\S]*?\n[ \t]*---[ \t]*(?:\n|$)/;
+  // Taking one out can leave another: until there is none.
+  for (let before = ""; before !== out; ) {
+    before = out;
+    out = out.replace(frontMatter, "").replace(/%%\{[\s\S]*?\}%%/g, "");
+  }
   return out;
+}
+
+/** What a label may use: text formatting and formulas (`$$…$$`), and nothing with an address in it. */
+const LABEL_TAGS = [
+  "b", "i", "em", "strong", "u", "s", "del", "small", "sub", "sup", "mark", "code", "pre", "br", "hr", "p", "span", "div", "ul", "ol", "li", "font",
+  "math", "semantics", "mrow", "mi", "mn", "mo", "ms", "mtext", "mspace", "msup", "msub", "msubsup", "mfrac", "msqrt", "mroot",
+  "munder", "mover", "munderover", "mtable", "mtr", "mtd", "mstyle", "mpadded", "mphantom", "menclose", "mmultiscripts", "mprescripts",
+];
+const LABEL_ATTRIBUTES = [
+  "class", "color", "xmlns", "display", "mathvariant", "mathcolor", "mathsize", "stretchy", "fence", "separator", "lspace", "rspace", "minsize", "maxsize",
+  "accent", "accentunder", "movablelimits", "largeop", "symmetric", "linethickness", "scriptlevel", "displaystyle", "columnalign", "rowalign",
+  "columnspacing", "rowspacing", "columnlines", "rowlines", "width", "height", "depth", "voffset", "notation",
+];
+
+/** What only Keeper sets: a diagram's own `init` or front matter never does. */
+const KEEPER_SETS = [
+  // Mermaid's own list, which this one replaces.
+  "secure", "securityLevel", "startOnLoad", "maxTextSize", "suppressErrorRendering", "maxEdges",
+  "theme", "themeCSS", "themeVariables", "fontFamily", "altFontFamily", "dompurifyConfig", "htmlLabels",
+];
+
+/** Whether an address stays in the page: a part of the same drawing, or a picture written out in it. */
+export function isLocalAddress(value: string): boolean {
+  const address = value.trim();
+  return address === "" || address.startsWith("#") || /^data:image\/(?:png|jpeg|gif|webp);/i.test(address);
+}
+
+/** Said for a diagram with a picture from another site: readers' browsers don't load those from a diagram. */
+export const DIAGRAM_PICTURE_MESSAGE = "Diagrams can't show pictures from other sites.";
+
+/** The same for a parsed diagram: the addresses of the pictures its nodes show. */
+export function hasOutsidePicture(db: unknown): boolean {
+  const vertices = (db as { getVertices?: () => unknown } | null)?.getVertices?.();
+  const nodes: unknown[] = vertices instanceof Map ? [...vertices.values()] : Object.values((vertices as object | undefined) ?? {});
+  return nodes.some((node) => {
+    const img = (node as { img?: unknown } | null)?.img;
+    return img !== undefined && img !== null && !(typeof img === "string" && isLocalAddress(img));
+  });
 }
 
 // `url(…)` that is not a same-document `#fragment` (Mermaid's own CSS points
@@ -107,6 +149,9 @@ export function mermaidConfig(dark: boolean) {
     securityLevel: "strict" as const,
     theme: mermaidThemeFor(dark),
     fontFamily: "inherit",
+    secure: KEEPER_SETS,
+    // Labels are drawn as HTML while Mermaid measures them.
+    dompurifyConfig: { ALLOWED_TAGS: LABEL_TAGS, ALLOWED_ATTR: LABEL_ATTRIBUTES, ALLOW_DATA_ATTR: false },
     // A failed draw otherwise leaves Mermaid's error graphic in <body>.
     suppressErrorRendering: true,
   };

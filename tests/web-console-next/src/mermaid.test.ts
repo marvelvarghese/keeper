@@ -4,6 +4,8 @@ import {
   MERMAID_STARTER,
   describeDiagramError,
   diagramSource,
+  hasOutsidePicture,
+  isLocalAddress,
   isMermaidLanguage,
   isUnsafeDiagramCss,
   mermaidConfig,
@@ -47,6 +49,34 @@ describe("lib/mermaid", () => {
     expect(stripDiagramConfig("graph TD\n%% note\nA-->B")).toBe("graph TD\n%% note\nA-->B");
     expect(diagramSource(hostile)).toEqual({ kind: "ok", text: "flowchart LR\n  A-->B" });
     expect(diagramSource("%%{init: {}}%%")).toEqual({ kind: "empty" });
+  });
+
+  it("leaves no config behind, whatever the line ends and however it is nested", () => {
+    const init = '{init: {"themeCSS":".a{}"}}%%';
+    expect(stripDiagramConfig(`%%%%{a}%%${init}\nflowchart TD`).trim()).toBe("flowchart TD");
+    const front = "---\nconfig: {}\n---\n";
+    expect(stripDiagramConfig(`${front}${front}flowchart TD`)).toBe("flowchart TD");
+    expect(stripDiagramConfig(`${front}flowchart TD`.replace(/\n/g, "\r"))).toBe("flowchart TD");
+    expect(stripDiagramConfig("flowchart TD\r\n A-->B")).toBe("flowchart TD\n A-->B");
+  });
+
+  it("keeps what Keeper sets, and labels to text and formulas", () => {
+    const config = mermaidConfig(false);
+    for (const key of ["secure", "securityLevel", "maxTextSize", "themeCSS", "themeVariables", "fontFamily", "dompurifyConfig"]) expect(config.secure).toContain(key);
+    const { ALLOWED_TAGS: tags, ALLOWED_ATTR: attributes } = config.dompurifyConfig;
+    for (const tag of ["b", "i", "br", "span", "math", "mfrac"]) expect(tags).toContain(tag);
+    for (const tag of ["img", "image", "svg", "use", "video", "picture", "source", "iframe", "link", "style", "a", "mglyph"]) expect(tags).not.toContain(tag);
+    for (const name of ["src", "srcset", "href", "xlink:href", "style", "poster", "background"]) expect(attributes).not.toContain(name);
+  });
+
+  it("knows a picture written out in the diagram from one kept elsewhere", () => {
+    for (const address of ["", "#arrow", " #a ", "data:image/png;base64,AAAA"]) expect(isLocalAddress(address)).toBe(true);
+    for (const address of ["https://site.example/a.png", "//site.example/a.png", "/a.png", "a.png", "data:image/svg+xml,<svg/>", "data:text/html,x"]) expect(isLocalAddress(address)).toBe(false);
+    const db = (...imgs: unknown[]) => ({ getVertices: () => new Map(imgs.map((img, i) => [`n${i}`, { id: `n${i}`, img }])) });
+    expect(hasOutsidePicture(db(undefined, "data:image/png;base64,AAAA"))).toBe(false);
+    expect(hasOutsidePicture(db(undefined, "https://site.example/a.png"))).toBe(true);
+    expect(hasOutsidePicture(db(["https://site.example/a.png"]))).toBe(true);
+    for (const other of [null, undefined, {}, { getVertices: () => ({}) }]) expect(hasOutsidePicture(other)).toBe(false);
   });
 
   it("flags diagram CSS that could reach the network", () => {

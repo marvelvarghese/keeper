@@ -1,6 +1,9 @@
 import {
+  DIAGRAM_PICTURE_MESSAGE,
   describeDiagramError,
   diagramSource,
+  hasOutsidePicture,
+  isLocalAddress,
   isMermaidLanguage,
   isUnsafeDiagramCss,
   sanitizeDiagramCss,
@@ -49,6 +52,8 @@ export function renderSvg(source: string, dark: boolean): Promise<string> {
     mermaid.initialize(mermaidConfig(dark));
     // parse first: a failed render can leave a stray element in <body>.
     await mermaid.parse(source);
+    // A picture is fetched as it is drawn, so ask before drawing.
+    if (hasOutsidePicture((await mermaid.mermaidAPI.getDiagramFromText(source)).db)) throw new Error(DIAGRAM_PICTURE_MESSAGE);
     const { svg } = await mermaid.render(nextDiagramId(), source);
     return svg;
   });
@@ -56,17 +61,32 @@ export function renderSvg(source: string, dark: boolean): Promise<string> {
   return job;
 }
 
+/** Elements that show something from an address. */
+const LOADS = "img, image, feImage, use, picture, source, video, audio, iframe, object, embed, link";
+const ADDRESSES = ["href", "xlink:href", "src", "srcset", "data", "poster"];
+
 /**
  * Puts a rendered SVG into `el`. Mermaid's strict mode sanitizes the SVG it
- * returns (DOMPurify); directives are stripped before render, and as a second
- * line any CSS that could reach the network is neutralised here.
+ * returns (DOMPurify), and `mermaidConfig` says what a label may hold; as a
+ * second line, whatever could load something from elsewhere is taken out here,
+ * in a template, where nothing loads.
  */
 export function setDiagramSvg(el: HTMLElement, svg: string): void {
-  el.innerHTML = svg;
-  el.querySelectorAll("style").forEach((style) => {
-    const css = style.textContent ?? "";
-    if (isUnsafeDiagramCss(css)) style.textContent = sanitizeDiagramCss(css);
+  const template = document.createElement("template");
+  template.innerHTML = svg;
+  template.content.querySelectorAll(LOADS).forEach((node) => {
+    if (ADDRESSES.some((name) => !isLocalAddress(node.getAttribute(name) ?? ""))) node.remove();
   });
+  template.content.querySelectorAll("*").forEach((node) => {
+    if (node.localName === "style") {
+      const css = node.textContent ?? "";
+      if (isUnsafeDiagramCss(css)) node.textContent = sanitizeDiagramCss(css);
+    }
+    for (const attribute of [...node.attributes]) {
+      if (isUnsafeDiagramCss(attribute.value)) node.setAttribute(attribute.name, sanitizeDiagramCss(attribute.value));
+    }
+  });
+  el.replaceChildren(template.content);
 }
 
 /** Fired on window when "Edit flowchart" is clicked under a block. */

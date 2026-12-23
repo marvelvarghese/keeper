@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-17
+spec:
+  goal: A diagram is drawn from the page alone, with nothing loaded from another site.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-17.TaskContract.yaml
+  doneWhen:
+    - drawing any kind of diagram asks no other site for anything
+    - a picture written out in the diagram still shows, and one from another site gets a line that says why it is not drawn
+    - text formatting, icons and formulas in labels draw as before
+    - the theme and fonts of a diagram are Keeper's
+    - stage shows a page of diagrams of each kind
+  gates: []
