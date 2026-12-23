@@ -48,6 +48,27 @@ the code departed from `design.md`.
 - On Home it is under the **next** meeting, not every meeting of the day (KE-6).
 - Your day counts tasks as well as to-dos, since action items go to Tasks (KE-6).
 
+- Only the fields Keeper knows can be shared: name, address or domain, company,
+  role, last met. A column the member added stays private (KE-7).
+- A shared company is made in the teamspace with its name and domain only; a
+  person's company without a domain is not shared, since it could not be found
+  again (KE-7).
+- A meeting in the teamspace updates rows that are there. It does not add
+  people: who is shared is a member's choice (KE-7).
+
+## KE-7 — as built
+
+- Where two values differ, neither is chosen to begin with. The address is
+  always sent and never replaces another; of two last-met days the later stands.
+- *Last met* is not ticked by itself: it says when the member met them.
+- A meeting's page that is closed to some of the teamspace updates nothing there.
+- A teamspace's People that is closed to a member is neither replaced by set-up
+  nor shared to by them.
+- Merging refuses a row with pages inside it, or shared on its own, and says so.
+  Comments stay with the row in the trash.
+- Merging copies the notes to the end of the page. Asked for again after it
+  stopped, it copies nothing twice.
+
 ## KE-6 — as built
 
 - Points come from the notes of the last three meetings with these people, or

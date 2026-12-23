@@ -616,15 +616,6 @@ export const manifest: MigrationManifest = {
         "SCIM tokens, and the people an identity provider provisioned",
     },
     {
-      id: "740_meetings_briefs",
-      context: "meetings",
-      path: "740_meetings_briefs/up.sql",
-      checksum:
-        "e8accef5ac6a0fdd686808ffe6d7452a1da27568befa78ebd4118b66941824d7",
-      description:
-        "The points written for a member before a meeting (kg_meeting_briefs) (keeper-knowledge KE-6)",
-    },
-    {
       id: "730_pages_row_shares",
       context: "pages",
       path: "730_pages_row_shares/up.sql",
@@ -632,6 +623,15 @@ export const manifest: MigrationManifest = {
         "aa7fb56c49117f8f10909d72956bdf5583fd4ac50a5aabc494f304d6833a8f21",
       description:
         "Rows shared with a teamspace (kp_row_shares) and rows merged into another (kp_row_merges) (keeper-knowledge KE-7)",
+    },
+    {
+      id: "740_meetings_briefs",
+      context: "meetings",
+      path: "740_meetings_briefs/up.sql",
+      checksum:
+        "e8accef5ac6a0fdd686808ffe6d7452a1da27568befa78ebd4118b66941824d7",
+      description:
+        "The points written for a member before a meeting (kg_meeting_briefs) (keeper-knowledge KE-6)",
     },
   ],
 };

@@ -4,6 +4,8 @@
  */
 
 import type { MeetingCalendarEvent } from "@saas/contracts/calendar";
+import { SHARE_ERROR_CODES } from "@saas/contracts/knowledge";
+import type { ShareField, ValueChoice } from "@saas/contracts/knowledge";
 import { KNOWLEDGE_COLUMNS, KNOWLEDGE_ROLES, type KnowledgeResponse, type MeetingPeopleResponse, type KnowledgeRole, type PublicKnowledgeRole } from "@saas/contracts/knowledge";
 
 export const ROLE_LABELS: Record<KnowledgeRole, string> = { people: "People", companies: "Companies", tasks: "Tasks" };
@@ -70,4 +72,22 @@ export function inviteSignature(event: Pick<MeetingCalendarEvent, "title" | "sta
 export function hasOthers(event: Pick<MeetingCalendarEvent, "attendees" | "ownAddress">, selfEmail: string | null | undefined): boolean {
   const own = [selfEmail, event.ownAddress].filter(Boolean).map((e) => e!.toLowerCase());
   return event.attendees.some((a) => a.email && !own.includes(a.email.toLowerCase()));
+}
+
+// ── Sharing and merging (KE-7) ───────────────────────────────
+
+/** The fields ticked when the dialog opens: all but the day they were last met, which says something of the member's own meetings. */
+export function startingFields(fields: readonly ShareField[]): string[] {
+  return fields.filter((f) => !f.fixed && f.key !== "lastMet").map((f) => f.key);
+}
+
+/** The ticked fields that differ and still need a choice. */
+export function unchosen(fields: readonly ShareField[], ticked: ReadonlySet<string>, choices: Readonly<Record<string, ValueChoice>>): ShareField[] {
+  return fields.filter((f) => f.differs && ticked.has(f.key) && !choices[f.key]);
+}
+
+/** Why a merge was refused, in the server's words when it said why. */
+export function mergeProblem(error: unknown): string {
+  const e = error as { code?: string; message?: string } | null;
+  return e?.code === SHARE_ERROR_CODES.CANNOT_MERGE && e.message ? e.message : "Couldn't merge them. Try again.";
 }
