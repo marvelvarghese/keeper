@@ -58,8 +58,8 @@ request that closes the milestone updates this file.
 | 46 | record a meeting and get a transcript and AI notes on the page | KG |  |
 | 47 | see who said what, search and delete a transcript, and get notes without a click | KV |  |
 | 48 | chat about notes, databases and meetings together, with sources | KH |  |
-| 49 | open a person or company and see their meetings, notes and tasks | KE |  |
-| 50 | find meeting action items among all other tasks | KE |  |
+| 49 | open a person or company and see their meetings, notes and tasks | KE | stage 2026-12-23 (a company's tasks on its page; a person's in Tasks, by person) · prod blocked (owner sign-in, KR1) |
+| 50 | find meeting action items among all other tasks | KE | stage 2026-12-23 (added from the meeting's page; by Enhance not yet) · prod blocked (owner sign-in, KR1) |
 | 51 | send a follow-up and share notes with attendees | KX |  |
 | 52 | let participants see and stop a recording; set workspace recording rules | KW | stage 2026-12-23 (KW-2, KW-3) · prod blocked (owner sign-in, KR1) |
 | 53 | keep slides shown in a call; type by voice | KY |  |

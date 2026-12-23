@@ -75,6 +75,11 @@ export interface ListPagesQuery {
   parent?: string | null;
   /** KT-2: only this teamspace's top level (`prj_…`), or with null the workspace section's. With no `parent`. */
   teamspace?: string | null;
+  /**
+   * KG-33: `"filed"` leaves out the meetings at the top of the workspace
+   * section, and marks every page listed that holds a meeting (`meeting`).
+   */
+  meetings?: "filed";
   /** Page size (server default 50, at most 100). */
   limit?: number;
   /** Opaque continuation cursor: a previous call's `nextCursor`. */
@@ -261,6 +266,7 @@ export class PagesClient {
     const params: Record<string, string | number | undefined> = {};
     if (query.parent !== undefined) params.parent = query.parent ?? "root";
     if (query.teamspace !== undefined) params.teamspace = query.teamspace ?? "none";
+    if (query.meetings !== undefined) params.meetings = query.meetings;
     if (query.limit !== undefined) params.limit = query.limit;
     if (query.cursor !== undefined) params.cursor = query.cursor;
     const { data, meta } = await this.transport.requestWithEnvelope<ListPagesResponse>(
@@ -464,6 +470,14 @@ export class PagesClient {
   searchMeetings(orgId: string, q: string, opts: RequestOptions = {}): Promise<SearchPagesResponse> {
     return this.transport.request<SearchPagesResponse>(
       { method: "GET", path: `/v1/organizations/${encodeURIComponent(orgId)}/search`, query: { q, only: "meetings" } },
+      opts,
+    );
+  }
+
+  /** KG-33: the same search over pages the caller may change, best first: the first 20. */
+  searchEditable(orgId: string, q: string, opts: RequestOptions = {}): Promise<SearchPagesResponse> {
+    return this.transport.request<SearchPagesResponse>(
+      { method: "GET", path: `/v1/organizations/${encodeURIComponent(orgId)}/search`, query: { q, can: "edit" } },
       opts,
     );
   }

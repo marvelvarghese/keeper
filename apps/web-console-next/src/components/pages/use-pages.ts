@@ -24,8 +24,10 @@ import {
   flatten,
   localPageRecord,
   patchEverywhere,
+  seedPageRecords,
   undoRefused,
 } from "@/lib/page-cache";
+import { isMeetingPage, isUnfiled, isUnfiledMeeting } from "@/lib/meetings/filing";
 import { qk } from "@/lib/query-keys";
 import {
   pageTitle,
@@ -67,7 +69,8 @@ export function useChildren(orgId: string, parentId: string | null, opts: { team
   const q = useInfiniteQuery<PagesPage, ErrorLike, ChildrenData, QueryKey, string | undefined>({
     queryKey: qk.pageChildren(orgId, parentId, teamspaceId),
     queryFn: ({ pageParam }) => {
-      const query: { parent: string | null; limit: number; cursor?: string; teamspace?: string } = { parent: parentId, limit: PAGE_SIZE };
+      // KG-33: without the meetings that are under Meetings, and with a mark on the others.
+      const query: { parent: string | null; limit: number; cursor?: string; teamspace?: string; meetings: "filed" } = { parent: parentId, limit: PAGE_SIZE, meetings: "filed" };
       if (!parentId) query.teamspace = teamspaceId ?? "none";
       if (pageParam) query.cursor = pageParam;
       return client.pages.list(orgId, query);
@@ -75,7 +78,13 @@ export function useChildren(orgId: string, parentId: string | null, opts: { team
     initialPageParam: undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
-  const pages = React.useMemo(() => flatten(q.data), [q.data]);
+  // The server leaves them out. This is for what is made or moved on this
+  // device, and for a level kept here by a version that did not.
+  const qc = useQueryClient();
+  const pages = React.useMemo(
+    () => flatten(q.data)?.filter((p) => !isUnfiledMeeting(p) && !(p.meeting === undefined && isUnfiled(p) && isMeetingPage(qc, orgId, p))),
+    [q.data, qc, orgId],
+  );
   return {
     pages,
     loading: q.isLoading,
@@ -315,17 +324,28 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
       return enqueue(op, { label, before }, "Couldn't save that change");
     };
 
-    /** Move under `parentId`, after or before a sibling. Snaps back on refusal. */
-    const move = async (intent: MoveIntent) => {
+    /**
+     * Move under `parentId`, after or before a sibling. Snaps back on refusal.
+     * `page` when the caller has it: one from Meetings need not be in the tree.
+     */
+    const move = async (intent: MoveIntent, page?: PublicPage): Promise<boolean> => {
+      if (page) {
+        seedPageRecords(qc, orgId, [page]);
+        // Its record may be from an answer that does not say so (KG-33).
+        if (isMeetingPage(qc, orgId, page)) patchEverywhere(qc, orgId, page.id, { meeting: true });
+      }
       const current = findCached(qc, orgId, intent.id);
-      if (!current) return;
+      if (!current) return false;
+      // The caller's is what is on screen; a kept record may be from before.
+      const from = page ?? current;
       const op: Extract<OutboxOp, { kind: "page.move" }> = { kind: "page.move", id: intent.id, parentId: intent.parentId };
       if (intent.afterId !== undefined) op.afterId = intent.afterId;
       else if (intent.beforeId !== undefined) op.beforeId = intent.beforeId;
       if (intent.teamspaceId !== undefined) op.teamspaceId = intent.teamspaceId;
+      if (isMeetingPage(qc, orgId, current)) op.meeting = true;
       applyOptimistic(qc, orgId, op);
       if (intent.parentId) toggle(intent.parentId, true);
-      await enqueue(op, { label: pageTitle(current), before: { parentId: current.parentId, teamspaceId: current.teamspaceId ?? null } }, "Couldn't move that page");
+      return enqueue(op, { label: pageTitle(current), before: { parentId: from.parentId, teamspaceId: from.teamspaceId ?? null } }, "Couldn't move that page");
     };
 
     /** To the trash, with its subtree. */

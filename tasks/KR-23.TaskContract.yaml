@@ -1,0 +1,15 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-23
+spec:
+  goal: The release epic and its status say what KR-15 to KR-22 shipped.
+  affects:
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - specs/epics/keeper-automation/IMPLEMENTATION-STATUS.md
+    - tasks/KR-23.TaskContract.yaml
+  doneWhen:
+    - each task has its row, with its pull request and what was seen on stage
+    - the epic lists the tasks and their exit criteria
+  gates: []

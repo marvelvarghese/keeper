@@ -87,7 +87,10 @@ export type RouteFamily =
   | "public_recording"
   | "public_recording_token"
   // KU-1: the OpenAPI document, no session, per client IP.
-  | "docs";
+  | "docs"
+  // KR-21: whether the API is up, and the billing provider's webhook: no session, per client IP.
+  | "health"
+  | "billing_webhook";
 
 interface BucketLimits {
   /** Bucket capacity (max tokens). */
@@ -309,6 +312,16 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   public_page: {
     identity: { limit: 60, windowSec: 60 },
     org: { limit: 600, windowSec: 60 },
+  },
+  // `GET /health` (KR-21): monitors ask every few seconds. Per client IP, as is
+  // the provider's webhook, which sends a burst when it retries.
+  health: {
+    identity: { limit: 120, windowSec: 60 },
+    org: { limit: 1200, windowSec: 60 },
+  },
+  billing_webhook: {
+    identity: { limit: 600, windowSec: 60 },
+    org: { limit: 6000, windowSec: 60 },
   },
   // `/v1/public/recordings/{token}[/stop]` (KW-2): opened by the people in one
   // meeting, a few at a time. 30 a minute from one address (an office behind
@@ -798,6 +811,8 @@ async function deriveIdentityKey(
     routeFamily !== "public_forms" &&
     routeFamily !== "public_page" &&
     routeFamily !== "public_recording" &&
+    routeFamily !== "health" &&
+    routeFamily !== "billing_webhook" &&
     !(routeFamily === "auth" && SIGN_IN_PATH_RE.test(new URL(request.url).pathname))
   ) {
     const auth = request.headers.get("authorization");

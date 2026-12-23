@@ -39,6 +39,8 @@ export interface Page {
   hasChildren: boolean;
   /** KT-2: the teamspace it is in; null for the workspace section. */
   teamspaceId: string | null;
+  /** KG-33: it holds a meeting. Only where it was asked for (`filedMeetings`). */
+  holdsMeeting?: boolean;
 }
 
 export interface PageCrumb {
@@ -313,7 +315,13 @@ export interface PagesRepository {
     orgId: Uuid,
     parentId: Uuid | null,
     /** `teamspaceId` (KT-2) keeps one section of the top level: a teamspace, or null for the workspace section. */
-    params: { limit: number; cursor: PositionCursor | null; teamspaceId?: Uuid | null },
+    params: {
+      limit: number;
+      cursor: PositionCursor | null;
+      teamspaceId?: Uuid | null;
+      /** KG-33: say which pages hold a meeting, and leave those at the top of the workspace section out. */
+      filedMeetings?: boolean;
+    },
   ): Promise<PagesResult<PagedResult<Page, PositionCursor>>>;
   /** Ancestors of a page, outermost first. */
   getAncestors(orgId: Uuid, pageId: Uuid): Promise<PagesResult<PageCrumb[]>>;
@@ -443,8 +451,12 @@ export interface PagesRepository {
     offset: number,
     /** KH-2: only pages of this teamspace. */
     teamspaceId?: Uuid | null,
-    /** KG-32: only pages that hold a meeting. */
-    onlyMeetings?: boolean,
+    only?: {
+      /** KG-32: only pages that hold a meeting. */
+      onlyMeetings?: boolean;
+      /** KG-33: no databases and no rows. */
+      onlyPlainPages?: boolean;
+    },
   ): Promise<PagesResult<Array<{ page: Page; snippet: string }>>>;
   /** KS-2: the first block of the page whose text holds `word` (any case), or null. */
   firstBlockContaining(orgId: Uuid, pageId: Uuid, word: string): Promise<PagesResult<string | null>>;

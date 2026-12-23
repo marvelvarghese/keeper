@@ -8,6 +8,7 @@ import { createEventsRepository } from "@saas/db/events";
 import { createSqlExecutor } from "@saas/db/d1";
 import { fetchAuthorizationContext } from "../membership-client.js";
 import { authorizeViaPolicy } from "../policy-client.js";
+import { projectFor } from "../teamspaces.js";
 import { successResponse, errorResponse } from "../http.js";
 import { toPublicProject } from "./create-project.js";
 import { orgPublicId, projectPublicId } from "../ids.js";
@@ -61,6 +62,14 @@ export async function handleArchiveProject(
 
   const executor = deps?.projectsRepo && deps?.eventsRepo ? null : createSqlExecutor(env.PLATFORM_DB);
   try {
+    // A teamspace is archived with its settings, by pages-worker. One without
+    // them yet is a project, which its creation puts away when it fails.
+    const reader = deps?.projectsRepo ?? createProjectsRepository(executor!);
+    const shown = await projectFor(reader, env.POLICY_WORKER, actor, orgId, projectId, contextResult.memberships, requestId);
+    if (shown === "unavailable") return errorResponse("internal_error", "Service unavailable", 503, requestId);
+    if (shown === "hidden") return errorResponse("not_found", "Not found", 404, requestId);
+    if (shown === "teamspace") return errorResponse("conflict", "This is a teamspace: archive it as one", 409, requestId, { reason: "teamspace" });
+
     const eventId = crypto.randomUUID();
     const auditId = crypto.randomUUID();
     const now = new Date();

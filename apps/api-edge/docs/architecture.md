@@ -86,6 +86,12 @@ forwarded, and no answer is stored: these hold session tokens, codes and
 profiles. A retried sign-in therefore runs again: a second `login/start` sends
 a second code, and a second `login/complete` is told the code was used.
 
+## Limits without a session
+
+Routes with no session are counted per client IP. `GET /health` answers 120 a
+minute, and the billing provider's webhook 600 a minute (KR-21); past that it
+is a 429.
+
 ## Single sign-on routes
 
 `src/auth-facade.ts` forwards the sign-in steps under `/v1/auth/sso/…` and

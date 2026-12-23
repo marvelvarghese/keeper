@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-22
+spec:
+  goal: A copy made from a template brings along the files that are for the same people as the copy.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - tasks/KR-22.TaskContract.yaml
+  doneWhen:
+    - the template's own files always come along
+    - a file kept on a page outside the template comes along when that page is for the same people as the copy
+    - any other file stays with its page, and shows in the copy for the people of that page, as a cover too
+    - stage shows a copy with a file of its template
+  gates: []

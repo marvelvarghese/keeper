@@ -40,6 +40,7 @@ import { isSoloMode, isSoloSuppressed } from "./solo-mode";
 // exported from the Worker entry so the runtime can instantiate it for the
 // `RATE_LIMITER_DO` binding.
 export { RateLimiterDO } from "./rate-limit-do";
+import { enforceRateLimit, mergeRateLimitHeaders } from "./rate-limit";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -47,7 +48,9 @@ export default {
     const requestId = resolveRequestId(request);
 
     if (url.pathname === "/health") {
-      return applyCorsHeaders(await handleHealth(env), request, env);
+      const rl = await enforceRateLimit(request, requestId, env, "health");
+      if (rl.kind === "denied") return applyCorsHeaders(rl.response, request, env);
+      return applyCorsHeaders(mergeRateLimitHeaders(await handleHealth(env), rl.headers), request, env);
     }
 
     // MCP Streamable HTTP endpoint (keeper-mcp design §7 & §9): dispatched
