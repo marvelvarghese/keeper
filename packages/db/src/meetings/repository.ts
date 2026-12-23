@@ -395,9 +395,11 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
 
     async listTranscript(orgId: Uuid, meetingId: Uuid, params: TranscriptPageParams): Promise<MeetingsResult<TranscriptPage>> {
       try {
+        // KG-6: a live segment with empty text is a coverage marker (live.ts),
+        // never part of the transcript.
         const result = await executor.execute<Row>(
           `SELECT seq, start_ms, end_ms, speaker, text, source FROM kg_transcript_segments
-           WHERE org_id = $1 AND meeting_id = $2 AND seq > $3
+           WHERE org_id = $1 AND meeting_id = $2 AND seq > $3 AND text <> ''
            ORDER BY seq
            LIMIT $4`,
           [orgId, meetingId, params.afterSeq ?? -1, params.limit + 1],

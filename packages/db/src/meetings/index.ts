@@ -25,3 +25,7 @@ export type {
 } from "./types.js";
 
 export { createMeetingsRepository } from "./repository.js";
+
+// KG-6: the live transcript's rows.
+export type { LiveSegmentRow, LiveRange, LiveTranscriptRepository } from "./live.js";
+export { createLiveTranscriptRepository } from "./live.js";

@@ -1,6 +1,7 @@
 import type { Env } from "./env.js";
 import { errorResponse, withEdgeTimings } from "./http.js";
 import { replayOrExecute } from "./idempotency.js";
+import { handleMeetingLive } from "./meetings-live.js";
 import type { RouteFamily } from "./rate-limit.js";
 import { resolveActor } from "./resolve-actor.js";
 import { createTimings } from "@saas/contracts/timing";
@@ -11,8 +12,8 @@ import { createTimings } from "@saas/contracts/timing";
 //
 // Every pattern is anchored at both ends: a path under `/meetings` that is not
 // listed here does not match, and `index.ts` answers it 404. Enhance (KG-4)
-// counts in its own family (`meetings_enhance`); the live socket arrives
-// later, with its own family too (`meetings_live`; design §9).
+// counts in its own family (`meetings_enhance`); the live socket (KG-6) in
+// `meetings_live`, handled in meetings-live.ts (no idempotency, a relayed 101).
 //
 // Only the headers in FORWARDED_HEADERS cross: an `x-internal-caller` (or any
 // `x-actor-*`) a client sends is never forwarded, so a request from outside
@@ -28,6 +29,8 @@ const ORG_MEETING_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/trans
 // KG-4.
 const ORG_MEETING_ENHANCE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance$`);
 const ORG_MEETING_ENHANCE_RUNS_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance-runs$`);
+// KG-6.
+const ORG_MEETING_LIVE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/live$`);
 
 /** Each route with the methods meetings-worker answers on it. */
 const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> = [
@@ -38,6 +41,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_TRANSCRIPT_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_ENHANCE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_ENHANCE_RUNS_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_MEETING_LIVE_RE, methods: new Set(["GET"]) },
 ];
 
 const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms"];
@@ -58,8 +62,14 @@ export function isMeetingEnhance(pathname: string, method: string): boolean {
   return method === "POST" && ORG_MEETING_ENHANCE_RE.test(pathname);
 }
 
+/** The live socket's upgrade: `GET …/meetings/{id}/live` (KG-6). */
+export function isMeetingLive(pathname: string, method: string): boolean {
+  return method === "GET" && ORG_MEETING_LIVE_RE.test(pathname);
+}
+
 /** The rate-limit family a meetings request is counted under. */
 export function meetingsRouteFamily(pathname: string, method: string): RouteFamily {
+  if (isMeetingLive(pathname, method)) return "meetings_live";
   if (isMeetingAudioUpload(pathname, method)) return "meetings_audio";
   if (isMeetingEnhance(pathname, method)) return "meetings_enhance";
   return "meetings";
@@ -75,6 +85,7 @@ export async function handleMeetingsRoute(
   if (!route || !route.methods.has(request.method)) {
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
+  if (isMeetingLive(pathname, request.method)) return handleMeetingLive(request, env, requestId, pathname);
   const audioUpload = isMeetingAudioUpload(pathname, request.method);
 
   // Creating a meeting is an unsafe POST that makes a page: it keeps the

@@ -90,6 +90,46 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   its chunks are still transcribed by the sweeper once in order. Nothing
   stops it automatically yet.
 
+## The live transcript (KG-6)
+
+- **First deploy creates the Durable Object class.** The template's
+  `migrations: [{ tag: "v1", new_sqlite_classes: ["MeetingSession"] }]`
+  (stage, prod) does it; `wrangler deploy --dry-run` lists the
+  `MEETING_SESSION` binding but not the migration. A deploy refused over the
+  migration (a token without Durable Objects permission) is the cause if the
+  lane fails here; api-edge's `RateLimiterDO` deploys the same way. Never edit
+  or remove the `v1` tag; a later class change is a new tag.
+- **Verify on stage after the deploy.** With a session token, open
+  `wss://<edge>/v1/organizations/<org>/meetings/<mtg>/live` offering the
+  subprotocols `keeper.v1` and `bearer.<token>` (e.g. `websocat
+  --protocol 'keeper.v1, bearer.<token>'`): the first message is
+  `{"type":"ready","role":"writer","clockMs":0}` and the meeting is
+  `recording`. Send 16 kHz PCM16LE (`ffmpeg -i speech.wav -f s16le -ac 1 -ar
+  16000 -`, in ~8000-byte frames, real time); `segment` messages follow a
+  few seconds behind, and `GET …/transcript` lists them with
+  `source: "live"`. A second socket with `?role=viewer` gets the same
+  segments. Then `POST …/stop`: both sockets get `{"type":"closed",
+  "reason":"stopped"}`, and uploaded chunks the live segments covered get no
+  batch segments.
+- **Switching on Flux** (`workers-ai-stream`): set `MEETINGS_LIVE_PROVIDER`
+  to `workers-ai-stream` in the template's stage `vars`, deploy, repeat the
+  check above in English and look for `interim` messages. If the stream
+  fails, the object logs `meetings.live.stream_failed`, sends
+  `transcription_failed` and goes on with whisper-window, so a wrong guess
+  degrades rather than breaks. Flux is billed as Workers AI; no key, no
+  vendor account.
+- **Logs** (ids only, never audio or text): `meetings.live.stt_failed` (a
+  window Whisper refused; its chunk covers it), `meetings.live.stream_failed`,
+  `meetings.live.store_failed` (D1 refused a segment).
+- **Live text and batch text both in a transcript**: expected where the live
+  stream dropped, fell `behind`, or a window failed — those chunks were
+  covered under 90 % and were transcribed whole, overlap included. Covered
+  chunks are metered as `meeting.audio_seconds` like any other; the live
+  windows are not metered separately.
+- **A socket closed with 4401 `token_revoked`**: the edge's once-a-minute
+  check got 401/403 from identity-worker. An identity outage does not close
+  sockets.
+
 ## Enhance (KG-4)
 
 - **The key**: `MEETINGS_LLM_API_KEY`, a runtime secret the owner provides —

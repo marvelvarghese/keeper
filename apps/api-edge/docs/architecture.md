@@ -46,6 +46,23 @@ organization. A create keeps the baseline's `Idempotency-Key` replay, so a
 retried create makes one meeting and one page. Any other path under
 `/meetings` answers 404 at the edge.
 
+**The live socket (KG-6)**, `GET …/meetings/{id}/live` with `Upgrade:
+websocket`, is handled by `src/meetings-live.ts`, not the replay chokepoint.
+A browser WebSocket cannot set `Authorization`, so the token arrives as the
+subprotocol `bearer.<token>` beside `keeper.v1` (or as `Authorization` from
+a client that can set it). It is resolved exactly as the header is
+(`resolveActor`; agent `kpa_` tokens refused), and never crosses: the
+forwarded upgrade carries the actor headers and `keeper.v1` only, and the
+101 the edge answers accepts `keeper.v1` alone. The upgrade skips idempotency
+and counts once, first, in `meetings_live` — 10 a minute per token, 200 per
+organization, in the durable limiter although it is a GET. The edge relays
+the socket (its own `WebSocketPair`, frames both ways, both ends closed
+together) so that it can close it: every 60 s it asks identity-worker about
+the token past the actor cache, and on 401/403 sends `{"type":"closed",
+"reason":"token_revoked"}` and closes with 4401; an identity outage does not
+close it. `index.ts` returns a 101 as it is (no CORS headers: rebuilding the
+response would drop its socket). Nothing logs the token.
+
 ## Boundaries
 
 This Worker owns its bounded context: its data, its invariants, its

@@ -25,15 +25,22 @@ import {
 import { PAGE_ERROR_CODES } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createMeetingsRepository, type AudioChunk, type Meeting, type MeetingsRepository } from "@saas/db/meetings";
+import {
+  createLiveTranscriptRepository,
+  createMeetingsRepository,
+  type AudioChunk,
+  type Meeting,
+  type MeetingsRepository,
+} from "@saas/db/meetings";
 import { audioKey, resolveAudioStore, type AudioStore } from "../audio/store.js";
 import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
+import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
 import { canReadPage } from "../pages-client.js";
 import { toPublicMeeting } from "../present.js";
 import { resolveTranscriber } from "../stt/transcriber.js";
-import { transcribeIfInOrder, transcribePending, type TranscriptionDeps } from "../transcription.js";
+import { transcribePending, transcribeUploadedChunk, type TranscriptionDeps } from "../transcription.js";
 import { unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 /** How long Stop transcribes before it answers; the sweeper does the rest. */
@@ -127,6 +134,7 @@ function transcriptionDeps(db: D1Database, store: AudioStore, ctx: RouteContext)
   if (!transcriber) return null;
   return {
     repo: createMeetingsRepository(createSqlExecutor(db)),
+    live: createLiveTranscriptRepository(createSqlExecutor(db)),
     store,
     transcriber,
     now: () => new Date(),
@@ -227,7 +235,7 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
 
     const deps = transcriptionDeps(bindings.db, store, ctx);
     if (deps) {
-      ctx.waitUntil(transcribeIfInOrder(deps, chunk, put.value.meeting.language).catch(() => undefined));
+      ctx.waitUntil(transcribeUploadedChunk(deps, chunk, put.value.meeting.language).catch(() => undefined));
     }
 
     const data: UploadAudioChunkResponse = { chunk: toPublicChunk(chunk), meeting: toPublicMeeting(put.value.meeting) };
@@ -259,6 +267,9 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
     if (state === "failed") return meetingClosed(requestId, stopped.value.meeting);
 
     if (state === "transcribing") {
+      // KG-6: the live session transcribes its last audio and closes first,
+      // so the pass below sees every live segment it will skip chunks for.
+      await stopLiveSession(ctx.env, meetingId, LIVE_STOP_BUDGET_MS);
       const store = resolveAudioStore(ctx.env);
       const deps = store ? transcriptionDeps(bindings.db, store, ctx) : null;
       if (deps) {
