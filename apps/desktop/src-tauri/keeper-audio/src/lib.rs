@@ -31,6 +31,7 @@
 
 pub mod activity;
 pub mod capture;
+pub mod dictation;
 pub mod encoder;
 pub mod mix;
 pub mod outbox;

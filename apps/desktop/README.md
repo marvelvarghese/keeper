@@ -233,6 +233,29 @@ desktop app):
   build runs on any CPU of its architecture (and the universal macOS build
   can cross-compile its x86_64 half).
 
+## Voice typing (KY-4)
+
+Hold **Ctrl+Shift+Space** in a page, or press the microphone at its foot,
+speak, and let go: the words are written at the cursor, as one undo step. Esc
+drops them. It uses the model above (Settings → Meetings and calendars), works
+offline, and is told the member's language and vocabulary (KV-3).
+
+- `keeper-audio/src/dictation.rs` keeps what is heard **in memory**, two
+  minutes at most, and drops it once it is text: no file, no upload, no log.
+  Silence is not sent to the model, which would make words up. Fillers ("um",
+  "euh") are taken out by a list for each language, not by a model.
+- `src/dictation.rs` has the page's three commands, granted like the others:
+  `dictation_start`, `dictation_stop` (answers `{text, cut}`), `dictation_cancel`.
+- It does not start while a meeting is recorded, and a recording that starts
+  ends it. The call watch does not take it for a call.
+- The model stays loaded for five minutes after the last use. In a 4-core
+  container 9 seconds of speech took about a second to write, and half a second
+  to a second more when the language had to be detected.
+
+`dictates_real_speech` in `keeper-whisper` runs it on recordings, with the
+model: `KEEPER_MODEL=…/ggml-base.bin KEEPER_WAVS=a.wav:b.wav cargo test --release -p
+keeper-whisper dictates -- --ignored --nocapture` (16 kHz mono, 16 bits).
+
 ## Build and run
 
 Needs Rust (stable, 1.88 or newer, `rustup`), Node, the Tauri CLI, cmake

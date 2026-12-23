@@ -64,6 +64,10 @@ export const NATIVE_COMMANDS = [
   "whisper_model_status",
   "whisper_model_download",
   "whisper_model_remove",
+  // KY-4: voice typing (lib/dictation.ts).
+  "dictation_start",
+  "dictation_stop",
+  "dictation_cancel",
 ] as const;
 export type NativeCommand = (typeof NATIVE_COMMANDS)[number];
 
@@ -163,6 +167,8 @@ export interface NativeStatus {
   deviceTranscription?: boolean;
   /** KG-12: the running recording is transcribed on the device. */
   transcribing?: boolean;
+  /** KY-4: the shell can take dictation (absent from an older desktop build). */
+  dictation?: boolean;
 }
 
 /** KG-12: where a chunk is with the device's transcription. */

@@ -47,6 +47,10 @@ fn main() {
             "whisper_model_status",
             "whisper_model_download",
             "whisper_model_remove",
+            // KY-4: voice typing (src/dictation.rs).
+            "dictation_start",
+            "dictation_stop",
+            "dictation_cancel",
         ]),
     ))
     .expect("tauri-build failed")

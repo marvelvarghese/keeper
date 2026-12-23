@@ -102,6 +102,8 @@ pub async fn whisper_model_remove(state: State<'_, AudioState>) -> Result<ModelV
         // The worker drops the loaded model before its next chunk; a chunk
         // being transcribed now finishes on the copy in memory.
         s.worker.unload();
+        s.dictation.cancel();
+        s.dictation.unload();
         s.models.remove()
     })
     .await
