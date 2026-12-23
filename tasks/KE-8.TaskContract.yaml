@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KE-8
+spec:
+  goal: "Agents and the chat know who the member is and who they work with."
+  affects:
+    - "default/keeper/mcp-worker"
+    - "default/keeper/mcp-worker-tests"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-knowledge/IMPLEMENTATION-STATUS.md"
+    - "tasks/KE-8.TaskContract.yaml"
+  doneWhen:
+    - "an About me page the member writes, or drafts from their notes and edits; used by Enhance and chat, off by default"
+    - "MCP tools to find a person or company with their linked pages, within the connection's scope"
+    - "a connection limited to one page tree sees none of it unless that tree holds it"
+  gates: []

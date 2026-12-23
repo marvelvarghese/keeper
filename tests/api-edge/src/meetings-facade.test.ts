@@ -171,6 +171,8 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/stop`,
     `${BASE}/meetings/${MEETING}/transcript`,
     `${BASE}/meetings/${MEETING}/transcript/device/4`,
+    // KV-4
+    `${BASE}/meetings/${MEETING}/speakers/them`,
     `${BASE}/meetings/${MEETING}/enhance`,
     `${BASE}/meetings/${MEETING}/enhance-runs`,
     `${BASE}/meeting-templates`,
@@ -179,6 +181,12 @@ describe("isMeetingsRoute", () => {
     // KG-25
     `${BASE}/meeting-prefs`,
     `${BASE}/meeting-prefs/events/google%3Aevt_1`,
+    // KV-3
+    `${BASE}/meeting-vocabulary`,
+    `${BASE}/meeting-vocabulary/own`,
+    `${BASE}/meeting-vocabulary/workspace`,
+    // KV-7
+    `${BASE}/meeting-imports`,
     // KG-27
     `${BASE}/todos`,
     // KG-28
@@ -196,6 +204,8 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/audio`,
     `${BASE}/meetings/${MEETING}/audio/`,
     `${BASE}/meetings/${MEETING}/audio/1/x`,
+    `${BASE}/meetings/${MEETING}/speakers`,
+    `${BASE}/meetings/${MEETING}/speakers/them/x`,
     `${BASE}/meetings/${MEETING}/transcript/device`,
     `${BASE}/meetings/${MEETING}/transcript/device/`,
     `${BASE}/meetings/${MEETING}/transcript/device/1/x`,
@@ -209,6 +219,9 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meeting-templates/${TEMPLATE}/x`,
     `${BASE}/meeting-prefs/events`,
     `${BASE}/meeting-prefs/other/x`,
+    `${BASE}/meeting-imports/x`,
+    `${BASE}/meeting-vocabulary/others`,
+    `${BASE}/meeting-vocabulary/own/x`,
     `${BASE}/todos/x/y`,
     `${BASE}/day/x`,
     `${BASE}/meeting-questions/x`,

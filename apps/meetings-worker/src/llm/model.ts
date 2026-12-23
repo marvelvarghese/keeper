@@ -17,6 +17,15 @@ export interface NotesModelInput {
   template: string;
   /** The meeting: title, date, the member's notes and the transcript, inside tags. */
   user: string;
+  /** KV-5: the images on the member's page, named as the notes name them. */
+  images?: readonly NotesImage[];
+}
+
+export interface NotesImage {
+  /** `Image 1` */
+  label: string;
+  mediaType: "image/jpeg" | "image/png" | "image/gif" | "image/webp";
+  bytes: Uint8Array;
 }
 
 export interface NotesModelOutput {

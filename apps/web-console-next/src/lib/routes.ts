@@ -7,6 +7,8 @@ export const LOGIN_PATH = "/login";
 export const SIGNUP_PATH = "/signup";
 export const WELCOME_PATH = "/welcome";
 export const CREATE_WORKSPACE_PATH = "/create-workspace";
+/** KT-6: `/login?with=code` asks for a code without looking for an identity provider. */
+export const LOGIN_WITH_CODE_PATH = "/login?with=code";
 export const OAUTH_CALLBACK_PATH = "/auth/callback";
 
 /** The root of one workspace's part of the app: `/w/<slug>`. */

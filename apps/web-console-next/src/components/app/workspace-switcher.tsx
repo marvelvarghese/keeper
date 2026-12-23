@@ -11,28 +11,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { cn } from "@/lib/cn";
 import { CREATE_WORKSPACE_PATH, pagePath, workspaceHomePath } from "@/lib/routes";
 import { useSignOut } from "@/lib/use-account";
-import { workspaceInitial } from "@/lib/workspace";
 import { showsInstallRow } from "@/lib/install";
 import { useFrame } from "./frame-context";
+import { JoinableWorkspaces } from "./joinable-workspaces";
+import { WorkspaceSquare } from "./workspace-square";
 import { IosInstallSheet, promptInstall, useInstallState } from "./install-app";
-
-/** The workspace's letter in a rounded square. */
-export function WorkspaceSquare({ name, className }: { name: string; className?: string }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm bg-selected text-xs font-semibold text-foreground",
-        className,
-      )}
-    >
-      {workspaceInitial(name)}
-    </span>
-  );
-}
 
 /**
  * The top of the sidebar: the current workspace, and a menu of the others
@@ -91,6 +76,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate: (() => void) | u
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
+        <JoinableWorkspaces go={go} />
         <DropdownMenuItem onSelect={() => go(CREATE_WORKSPACE_PATH)}>
           <Plus aria-hidden />
           Create workspace

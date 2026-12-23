@@ -41,6 +41,7 @@
  * drive it with fakes. No DOM.
  */
 
+import type { AudioSource } from "@saas/contracts/meetings-activity";
 import {
   MEETING_LIVE_BEARER_PROTOCOL_PREFIX,
   MEETING_LIVE_CLOSE_CODES,
@@ -151,6 +152,8 @@ interface Frame {
   /** Samples given to this socket before this frame. */
   start: number;
   samples: number;
+  /** KV-2: which source it holds; undefined for a recording of one. */
+  source: AudioSource | null | undefined;
 }
 
 function closeCode(reason: MeetingLiveCloseReason): number {
@@ -180,6 +183,8 @@ export class LiveSocket {
   private produced = 0;
   private pending: Frame[] = [];
   private pendingSamples = 0;
+  /** KV-2: the source this connection was last told; undefined before the first. */
+  private toldSource: AudioSource | null | undefined;
   /** The current socket has said `ready`: frames go straight out. */
   private live = false;
 
@@ -243,17 +248,20 @@ export class LiveSocket {
     return this.options.online ? this.options.online() : true;
   }
 
-  /** One frame of PCM16LE mono 16 kHz audio (writer only). */
-  send(bytes: ArrayBuffer): void {
+  /**
+   * One frame of PCM16LE mono 16 kHz audio (writer only), and (KV-2) the
+   * source active in it, when two are recorded.
+   */
+  send(bytes: ArrayBuffer, source?: AudioSource | null): void {
     if (this.options.role !== "writer") return;
     const samples = bytes.byteLength >> 1;
     if (samples === 0) return;
-    const frame: Frame = { bytes, start: this.produced, samples };
+    const frame: Frame = { bytes, start: this.produced, samples, source };
     this.produced += samples;
     if (this._state === "ended" || this.stopping) return;
     if (this._state === "offline" && this._reason !== "no_network") return;
     if (this.live && this.ws && this.ws.readyState === OPEN) {
-      if (this.trySend(this.ws, bytes)) return;
+      if (this.sendFrame(this.ws, frame)) return;
     }
     this.pending.push(frame);
     this.pendingSamples += samples;
@@ -308,6 +316,15 @@ export class LiveSocket {
     this.options.onState?.(state, reason);
   }
 
+  /** A frame, after its source when that changed on this connection. */
+  private sendFrame(ws: SocketLike, frame: Frame): boolean {
+    if (frame.source !== undefined && frame.source !== this.toldSource) {
+      if (!this.trySend(ws, JSON.stringify({ type: "source", source: frame.source }))) return false;
+      this.toldSource = frame.source;
+    }
+    return this.trySend(ws, frame.bytes);
+  }
+
   private trySend(ws: SocketLike, data: string | ArrayBuffer): boolean {
     try {
       ws.send(data);
@@ -319,6 +336,7 @@ export class LiveSocket {
 
   private connect(): void {
     this.live = false;
+    this.toldSource = undefined;
     let ws: SocketLike;
     try {
       ws = this.options.createSocket(this.options.url, liveSocketProtocols(this.options.token));
@@ -408,7 +426,7 @@ export class LiveSocket {
       this.pending = [];
       this.pendingSamples = 0;
       for (const f of frames) {
-        if (!this.trySend(ws, f.bytes)) break;
+        if (!this.sendFrame(ws, f)) break;
       }
     }
     this.setState("live", null);

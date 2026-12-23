@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KW-5
+spec:
+  goal: "Card, bank and ID numbers are removed from transcripts before they are stored."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-consent/IMPLEMENTATION-STATUS.md"
+    - "tasks/KW-5.TaskContract.yaml"
+  doneWhen:
+    - "cards, IBANs, US social security numbers, emails and phone numbers, by pattern and checksum, spoken digits included"
+    - "replaced by a label before storage, search and any model; live and final text both"
+    - "off by default, an admin can require it; the page says it is English first and can miss things"
+  gates: []

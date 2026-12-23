@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KV-6
+spec:
+  goal: "Transcripts are deleted after the time the member or workspace chose."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-transcripts/IMPLEMENTATION-STATUS.md"
+    - "tasks/KV-6.TaskContract.yaml"
+  doneWhen:
+    - "choices: never, 1, 7, 30, 90 or 365 days; the shorter of the member's and the workspace's wins"
+    - "the sweeper deletes segments, index rows and speaker names, and leaves the notes and the page"
+    - "the panel says when the transcript will be deleted, and after that that it was"
+  gates: []

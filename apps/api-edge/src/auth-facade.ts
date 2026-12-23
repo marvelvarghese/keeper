@@ -31,6 +31,17 @@ const OAUTH_PROVIDERS_PATH = "/v1/auth/oauth/providers";
 const OAUTH_START_RE = /^\/v1\/auth\/oauth\/[^/]+\/start$/;
 const OAUTH_CALLBACK_RE = /^\/v1\/auth\/oauth\/[^/]+\/callback$/;
 
+// keeper-teams KT-6: signing in through a workspace's identity provider. The
+// two GETs are navigations; `acs` is a form the provider's own page posts.
+const SSO_ROUTES: ReadonlyArray<readonly [RegExp, ReadonlySet<string>]> = [
+  [/^\/v1\/auth\/sso\/start$/, new Set(["POST"])],
+  [/^\/v1\/auth\/sso\/sso_[0-9a-f]{32}\/begin$/, new Set(["GET"])],
+  [/^\/v1\/auth\/sso\/oidc\/sso_[0-9a-f]{32}\/callback$/, new Set(["GET"])],
+  [/^\/v1\/auth\/sso\/saml\/sso_[0-9a-f]{32}\/acs$/, new Set(["POST"])],
+  [/^\/v1\/auth\/sso\/saml\/sso_[0-9a-f]{32}\/metadata$/, new Set(["GET"])],
+  [/^\/v1\/auth\/joinable-workspaces$/, new Set(["GET", "POST"])],
+];
+
 function isOAuthRoute(pathname: string): boolean {
   return (
     pathname === OAUTH_PROVIDERS_PATH ||
@@ -51,7 +62,13 @@ const FORWARDED_HEADERS = [
 ];
 
 export function isAuthRoute(pathname: string): boolean {
-  return pathname in AUTH_ROUTES || pathname in AUTH_MULTI_METHOD_ROUTES || SESSION_RE.test(pathname) || isOAuthRoute(pathname);
+  return (
+    pathname in AUTH_ROUTES ||
+    pathname in AUTH_MULTI_METHOD_ROUTES ||
+    SESSION_RE.test(pathname) ||
+    isOAuthRoute(pathname) ||
+    SSO_ROUTES.some(([re]) => re.test(pathname))
+  );
 }
 
 export async function handleAuthRoute(
@@ -61,7 +78,8 @@ export async function handleAuthRoute(
   pathname: string,
 ): Promise<Response> {
   const expectedMethod = SESSION_RE.test(pathname) ? "DELETE" : AUTH_ROUTES[pathname];
-  const allowedMethods = AUTH_MULTI_METHOD_ROUTES[pathname];
+  const sso = SSO_ROUTES.find(([re]) => re.test(pathname));
+  const allowedMethods = AUTH_MULTI_METHOD_ROUTES[pathname] ?? sso?.[1];
   const oauth = isOAuthRoute(pathname);
 
   if (!expectedMethod && !allowedMethods && !oauth) {
@@ -90,7 +108,9 @@ export async function handleAuthRoute(
     request = new Request(request, { headers });
   }
 
-  return replayOrExecute(request, requestId, env, "auth", async () => {
+  // An office signs in from one address, and each of these is one of several
+  // steps: they have a budget of their own, and leave the codes' alone.
+  return replayOrExecute(request, requestId, env, sso ? "sso" : "auth", async () => {
     if (!env.IDENTITY_WORKER) {
       return errorResponse(
         "internal_error",

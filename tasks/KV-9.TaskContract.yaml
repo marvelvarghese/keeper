@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KV-9
+spec:
+  goal: "Names from Google Meet reach the transcript through Keeper's browser extension."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/contracts"
+    - "apps/web-clipper/**"
+    - "specs/epics/keeper-transcripts/IMPLEMENTATION-STATUS.md"
+    - "tasks/KV-9.TaskContract.yaml"
+  doneWhen:
+    - "with the extension and the member's consent, who is speaking and when is sent beside the audio"
+    - "only display names and times leave the page; nothing when Keeper is not recording"
+    - "if Meet's page changes and names stop, labels fall back to Me and Them and the panel says so"
+  gates: []

@@ -12,6 +12,7 @@ import type {
   SessionResponse,
   UpdateProfileRequest,
 } from "@saas/contracts/auth";
+import type { JoinableWorkspace, JoinableWorkspacesResponse, SsoStartRequest, SsoStartResponse } from "@saas/contracts/sso";
 
 import type { RequestOptions, Transport } from "./transport.js";
 
@@ -102,6 +103,24 @@ export class AuthClient {
     url.searchParams.set("return_to", returnTo);
     if (intent) url.searchParams.set("intent", intent);
     return url.toString();
+  }
+
+  /**
+   * Whether this email signs in through its workspace's identity provider
+   * (KT-6), and where to send the browser if so. Assign `redirectUrl` to
+   * `window.location`: what follows is navigations, as with {@link oauthStartUrl}.
+   */
+  ssoStart(input: SsoStartRequest, opts: RequestOptions = {}): Promise<SsoStartResponse> {
+    return this.transport.request<SsoStartResponse>({ method: "POST", path: "/v1/auth/sso/start", body: input }, opts);
+  }
+
+  /** The workspaces the signed-in person's email domain lets them join (KT-6). */
+  joinableWorkspaces(opts: RequestOptions = {}): Promise<JoinableWorkspacesResponse> {
+    return this.transport.request<JoinableWorkspacesResponse>({ method: "GET", path: "/v1/auth/joinable-workspaces" }, opts);
+  }
+
+  joinWorkspace(orgId: string, opts: RequestOptions = {}): Promise<{ workspace: JoinableWorkspace }> {
+    return this.transport.request<{ workspace: JoinableWorkspace }>({ method: "POST", path: "/v1/auth/joinable-workspaces", body: { orgId } }, opts);
   }
 
   /** GET /v1/auth/session */

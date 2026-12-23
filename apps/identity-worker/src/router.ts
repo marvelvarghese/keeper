@@ -11,6 +11,9 @@ import { handleProfile } from "./handlers/profile.js";
 import { handleOAuthProviders } from "./handlers/oauth-providers.js";
 import { handleOAuthStart } from "./handlers/oauth-start.js";
 import { handleOAuthCallback } from "./handlers/oauth-callback.js";
+import { handleJoinableWorkspaces } from "./handlers/joinable-workspaces.js";
+import { handleSsoAdmin, isSsoAdminPath } from "./handlers/sso-admin.js";
+import { handleSsoSignIn, isSsoSignInPath } from "./handlers/sso-sign-in.js";
 import { handleCreateApiKey, handleListApiKeys, handleRevokeApiKey } from "./handlers/api-key-admin.js";
 import { handleUsersLookup, isInternalRequest } from "./handlers/users-lookup.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
@@ -116,6 +119,11 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (request.method !== "GET") return methodNotAllowed(requestId);
       return handleOAuthCallback(request, env, requestId);
     }
+
+    // KT-6: a workspace's identity provider, its domains, and who may join by email.
+    if (isSsoSignInPath(url.pathname)) return await handleSsoSignIn(request, env, requestId);
+    if (url.pathname === "/v1/auth/joinable-workspaces") return await handleJoinableWorkspaces(request, env, requestId);
+    if (isSsoAdminPath(url.pathname)) return await handleSsoAdmin(request, env, requestId);
 
     // API-key admin routes (forwarded from api-edge)
     if (ORG_API_KEYS_RE.test(url.pathname)) {

@@ -24,6 +24,7 @@ import {
   type WeekItem, shownSelection, foldLanes, type MoreChip } from "@/lib/meetings-week";
 import { pagePath } from "@/lib/routes";
 import { AskMeetings } from "./ask-meetings";
+import { ImportTranscript } from "./import-transcript";
 import { useConnectCalendar, useTakeNotes } from "./use-calendar";
 import { useCreateMeeting } from "./use-meetings";
 import { useWeekEvents, useWeekMeetings } from "./use-meetings-week";
@@ -110,7 +111,7 @@ export function MeetingsScreen() {
           </p>
           <h1 className="text-[38px] font-bold leading-[1.04] tracking-[-0.025em] sm:text-[50px]">Meetings</h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" className={WEEK_BUTTON + " w-10 px-0"} aria-label="Previous week" onClick={() => setMonday(shiftWeek(monday, -1))}>
             <ChevronLeft aria-hidden />
           </Button>
@@ -124,6 +125,7 @@ export function MeetingsScreen() {
             <span className="h-[9px] w-[9px] rounded-full bg-destructive-strong" aria-hidden />
             Record now
           </Button>
+          <ImportTranscript orgId={orgId} slug={workspace.slug} className={WEEK_BUTTON} />
         </div>
       </header>
 

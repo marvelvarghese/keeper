@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KE-2
+spec:
+  goal: "Attendees of a member's meetings become people and companies."
+  affects:
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-knowledge/IMPLEMENTATION-STATUS.md"
+    - "tasks/KE-2.TaskContract.yaml"
+  doneWhen:
+    - "runs after a recording ends, and once over past meetings when the member agrees; matched by email and domain"
+    - "row ids are derived, so a retry or two meetings at once add nobody twice; a trashed row is not added again"
+    - "skips the member, colleagues, rooms, no-reply and mailing-list addresses; free mail domains make no company"
+  gates: []

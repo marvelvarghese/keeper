@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KW-1
+spec:
+  goal: "A member has a notice ready to paste when they record."
+  affects:
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-consent/IMPLEMENTATION-STATUS.md"
+    - "tasks/KW-1.TaskContract.yaml"
+  doneWhen:
+    - "starting a recording with others offers the notice, in the member's or meeting's language, with the participant link"
+    - "the text can be changed per member; an admin can set it for the workspace"
+    - "a member can turn the offer off, unless the workspace requires it"
+  gates: []

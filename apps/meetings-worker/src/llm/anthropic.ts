@@ -15,7 +15,8 @@
 //   template (KG-8); the meeting is the user message.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { NotesModelError, type NotesModel, type NotesModelInput, type NotesModelOutput } from "./model.js";
+import { toBase64 } from "../stt/workers-ai.js";
+import { NotesModelError, type NotesImage, type NotesModel, type NotesModelInput, type NotesModelOutput } from "./model.js";
 
 /** The longest notes the model may write, in tokens. */
 export const NOTES_MAX_TOKENS = 16_000;
@@ -64,11 +65,34 @@ export function notesFromMessage(message: Anthropic.Beta.BetaMessage): NotesMode
   return { markdown, ...usage };
 }
 
+/** The images first, each under its name, then the meeting that refers to them. */
+function withImages(images: readonly NotesImage[], user: string): Anthropic.Beta.BetaContentBlockParam[] {
+  return [
+    ...images.flatMap((image): Anthropic.Beta.BetaContentBlockParam[] => [
+      { type: "text", text: `${image.label}, from the member's notes:` },
+      { type: "image", source: { type: "base64", media_type: image.mediaType, data: toBase64(image.bytes) } },
+    ]),
+    { type: "text", text: user },
+  ];
+}
+
 export function createAnthropicNotesModel(options: AnthropicNotesModelOptions): NotesModel {
   const client: AnthropicClient = options.client ?? new Anthropic({ apiKey: options.apiKey });
   return {
     model: options.model,
     async write(input: NotesModelInput): Promise<NotesModelOutput> {
+      try {
+        return await ask(input);
+      } catch (err) {
+        // An image the API will not take (its dimensions, a damaged file) is a
+        // 400 for the whole request: the notes are written without them.
+        if (!(err instanceof NotesModelError && err.detail === "400" && input.images?.length)) throw err;
+        return ask({ system: input.system, template: input.template, user: input.user });
+      }
+    },
+  };
+
+  async function ask(input: NotesModelInput): Promise<NotesModelOutput> {
       let message: Anthropic.Beta.BetaMessage;
       try {
         const stream = client.beta.messages.stream({
@@ -83,7 +107,7 @@ export function createAnthropicNotesModel(options: AnthropicNotesModelOptions): 
             { type: "text", text: input.system, cache_control: { type: "ephemeral" } },
             ...(input.template ? [{ type: "text" as const, text: input.template }] : []),
           ],
-          messages: [{ role: "user", content: input.user }],
+          messages: [{ role: "user", content: input.images?.length ? withImages(input.images, input.user) : input.user }],
         });
         message = await stream.finalMessage();
       } catch (err) {
@@ -101,6 +125,5 @@ export function createAnthropicNotesModel(options: AnthropicNotesModelOptions): 
         throw new NotesModelError("provider_error", "The model provider could not be reached");
       }
       return notesFromMessage(message);
-    },
-  };
+  }
 }

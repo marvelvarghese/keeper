@@ -148,6 +148,18 @@ describe("client.meetings audio and transcript (KG-3)", () => {
     expect(new Uint8Array(await new Response(init?.body as BodyInit).arrayBuffer())).toEqual(bytes);
   });
 
+  it("sends which source was loud when, for a recording of two (KV-2)", async () => {
+    const fetchImpl = mockFetch(201, { chunk: {}, meeting });
+    const activity = [{ fromMs: 0, toMs: 1200, source: "mic" as const }, { fromMs: 1300, toMs: 2500, source: "call" as const }];
+    const url = async (value?: typeof activity) => {
+      await client(fetchImpl).meetings.uploadAudio("org_1", meeting.id, 0, new Blob(["x"]), { durationMs: 1000, ...(value ? { activity: value } : {}) });
+      return new URL(String(fetchImpl.mock.calls.at(-1)![0])).searchParams.get("activity");
+    };
+    expect(await url(activity)).toBe("m0-1200,c1300-2500");
+    expect(await url([])).toBe("");
+    expect(await url()).toBeNull();
+  });
+
   it("defaults the chunk type to audio/webm and takes a Blob", async () => {
     const fetchImpl = mockFetch(200, { chunk: {}, meeting });
     await client(fetchImpl).meetings.uploadAudio("org_1", meeting.id, 0, new Blob(["x"]), { durationMs: 1000 });

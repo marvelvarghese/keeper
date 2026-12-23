@@ -19,8 +19,11 @@
     "wrangler": "^4.14.4"
   },
   "dependencies": {
+    "@node-saml/node-saml": "5.2.0",
     "@saas/contracts": "workspace:*",
     "@saas/db": "workspace:*",
-    "@saas/notifications-client": "workspace:*"
+    "@saas/notifications-client": "workspace:*",
+    "@xmldom/xmldom": "0.8.15",
+    "jose": "6.3.1"
   }
 }

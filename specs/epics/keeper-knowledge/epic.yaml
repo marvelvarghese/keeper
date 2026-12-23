@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-knowledge
+  key: KE
+spec:
+  title: "Keeper knowledge: people, companies and tasks as your own databases"
+  summary: "Meetings and notes fill ordinary Keeper databases: People, Companies and Tasks. Every person and company is a row with a page, linked to the meetings and notes about them, private until shared."
+  state: backlog
+  milestones:
+    - name: "KE1 — people and companies fill themselves"
+      exitCriteria:
+        - "on stage, a meeting with two outside attendees adds two people and one company, linked to each other and the meeting"
+        - "the same people in the next meeting add nothing new, and a job title typed by the member is unchanged"
+        - "another member, the workspace's owner included, cannot find those rows by search, link or chat"
+      tasks: [KE-1, KE-2, KE-3]
+    - name: "KE2 — tasks in one place"
+      exitCriteria:
+        - "an action item becomes a row with owner, due date and a link to the moment it was said"
+        - "every open to-do is in Tasks after the move, once, and Home shows one list"
+      tasks: [KE-4, KE-5]
+    - name: "KE3 — used and shared"
+      exitCriteria:
+        - "ten minutes before a call, a brief shows who is coming, the last meeting and what is open"
+        - "two members share the same person to a teamspace and end with one row, with neither's private notes in it"
+      tasks: [KE-6, KE-7, KE-8]

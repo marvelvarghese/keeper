@@ -2,10 +2,11 @@ import type { Env } from "../env.js";
 import type { LoginStartResponse } from "@saas/contracts/auth";
 import type { IdentityRepository } from "@saas/db/identity";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createIdentityRepository } from "@saas/db/identity";
+import { createIdentityRepository, createSsoRepository, type SsoRepository } from "@saas/db/identity";
 import { createAuthService } from "../services/auth.js";
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { extractRequestContext } from "../request-context.js";
+import { ssoRequired, ssoRequiredResponse } from "../sso/membership.js";
 import {
   enqueueNotification,
   buildIdempotencyKey,
@@ -33,6 +34,8 @@ export interface HandleLoginStartDeps {
    * pair is used (production path).
    */
   repo?: IdentityRepository;
+  /** KT-6: what the email's domain says. Read from the database unless `repo` is injected without it. */
+  sso?: SsoRepository;
   /**
    * Injectable notifications enqueue for tests. When omitted, the real
    * `@saas/notifications-client` `enqueueNotification` is used (best-effort;
@@ -70,6 +73,9 @@ export async function handleLoginStart(
   const executor = deps?.repo ? null : createSqlExecutor(env.PLATFORM_DB!);
   try {
     const repo = deps?.repo ?? createIdentityRepository(executor!);
+    const sso = deps?.sso ?? (executor ? createSsoRepository(executor) : null);
+    // KT-6: before anything is made for the address, its account included.
+    if (sso && (await ssoRequired(sso, email.trim()))) return ssoRequiredResponse(requestId);
     const ctx = extractRequestContext(request, requestId);
     const auth = createAuthService({ repo, now: () => new Date(), ctx });
     const result = await auth.startLogin(email);

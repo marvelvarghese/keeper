@@ -26,3 +26,16 @@ export type {
 } from "./types.js";
 
 export { createIdentityRepository } from "./repository.js";
+export type {
+  DomainChanges,
+  DomainSignIn,
+  OrgDomain,
+  RecordSsoChange,
+  SsoChange,
+  SsoConnection,
+  SsoProtocol,
+  SsoRepository,
+  SsoRole,
+  SsoStatus,
+} from "./sso.js";
+export { createSsoRepository } from "./sso.js";

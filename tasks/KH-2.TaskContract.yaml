@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KH-2
+spec:
+  goal: "The chat can search and read pages, databases and transcripts as the member."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-chat/IMPLEMENTATION-STATUS.md"
+    - "tasks/KH-2.TaskContract.yaml"
+  doneWhen:
+    - "tools: search pages, read page, list databases, query database, search meetings, read transcript part"
+    - "each checks access when it is called; two-account tests cover restricted pages, teamspaces and guests"
+    - "results are bounded, marked as untrusted data, and carry the page id that a citation needs"
+  gates: []

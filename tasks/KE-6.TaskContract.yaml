@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KE-6
+spec:
+  goal: "A brief before a meeting, from the member's own notes."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-knowledge/IMPLEMENTATION-STATUS.md"
+    - "tasks/KE-6.TaskContract.yaml"
+  doneWhen:
+    - "on Your day and the meeting page: who, last time, open tasks, up to three points, each with its source"
+    - "only for meetings with someone from outside, unless asked; written once and again if the invite changes"
+    - "says nothing rather than guess; no web lookups"
+  gates: []

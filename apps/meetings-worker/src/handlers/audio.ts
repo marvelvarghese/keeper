@@ -13,6 +13,7 @@ import {
   MEETING_AUDIO_MAX_BYTES,
   MEETING_AUDIO_MAX_DURATION_MS,
   MEETING_AUDIO_MAX_SEQ,
+  MEETING_AUDIO_SOURCES_PARAM,
   TRANSCRIPT_DEFAULT_LIMIT,
   TRANSCRIPT_MAX_LIMIT,
   type GetTranscriptResponse,
@@ -22,20 +23,24 @@ import {
   type TranscriptSource,
   type UploadAudioChunkResponse,
 } from "@saas/contracts/meetings";
+import { AUDIO_ACTIVITY_PARAM, parseActivity } from "@saas/contracts/meetings-activity";
 import { PAGE_ERROR_CODES } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import {
   createLiveTranscriptRepository,
   createMeetingsRepository,
+  createSpeechRepository,
   type AudioChunk,
   type Meeting,
   type MeetingsRepository,
 } from "@saas/db/meetings";
+import { requestAutoNotes, type AutoNotesMember } from "../auto-notes.js";
 import { audioKey, resolveAudioStore, type AudioStore } from "../audio/store.js";
-import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } from "../authz.js";
+import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
+import { speakerPassOn } from "../final-pass.js";
 import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
 import { canEditPage, canReadPage } from "../pages-client.js";
 import { toPublicMeeting } from "../present.js";
@@ -45,6 +50,8 @@ import { unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 /** How long Stop transcribes before it answers; the sweeper does the rest. */
 export const STOP_TRANSCRIBE_BUDGET_MS = 20_000;
+
+const STOP_BODY_MAX_CHARS = 2_000;
 
 const SEQ_RE = /^(0|[1-9][0-9]{0,4})$/;
 const DURATION_RE = /^[1-9][0-9]{0,5}$/;
@@ -127,12 +134,23 @@ async function readCapped(request: Request, maxBytes: number): Promise<Uint8Arra
   return bytes;
 }
 
+/**
+ * KV-3: whoever sends a meeting's first audio recorded it: their language and
+ * terms apply. Best effort; the next chunk tries again.
+ */
+export async function noteRecorder(db: D1Database, meeting: Meeting, actor: ActorContext): Promise<void> {
+  if (meeting.recordedBy) return;
+  const noted = await createSpeechRepository(createSqlExecutor(db)).noteRecorder(meeting.orgId as Uuid, meeting.id as Uuid, actor.subjectId);
+  if (noted.ok) meeting.recordedBy = actor.subjectId;
+}
+
 function transcriptionDeps(db: D1Database, store: AudioStore, ctx: RouteContext): TranscriptionDeps | null {
   const transcriber = resolveTranscriber(ctx.env);
   if (!transcriber) return null;
   return {
     repo: createMeetingsRepository(createSqlExecutor(db)),
     live: createLiveTranscriptRepository(createSqlExecutor(db)),
+    speech: createSpeechRepository(createSqlExecutor(db)),
     store,
     transcriber,
     now: () => new Date(),
@@ -166,6 +184,13 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
       [MEETING_AUDIO_DURATION_HEADER]: [`Must be an integer from 1 to ${MEETING_AUDIO_MAX_DURATION_MS}`],
     });
   }
+  // KV-2: which source was loud when. Absent: one source, so no labels. One
+  // that cannot be read costs the labels, never the audio: the app drops a
+  // chunk the server refuses.
+  const query = new URL(request.url).searchParams;
+  const sentActivity = query.get(AUDIO_ACTIVITY_PARAM);
+  const oneSource = query.get(MEETING_AUDIO_SOURCES_PARAM) === "1" && sentActivity === null;
+  const activity = sentActivity !== null && parseActivity(sentActivity, durationMs) ? sentActivity : null;
   const declared = request.headers.get("content-length");
   if (declared !== null && Number(declared) > MEETING_AUDIO_MAX_BYTES) return tooLarge(requestId);
 
@@ -198,7 +223,7 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
 
     const key = audioKey(orgId, meetingId, seq, contentType);
     try {
-      await store.put(key, body, contentType);
+      await store.put(key, body, contentType, activity);
     } catch {
       return unavailable(requestId);
     }
@@ -210,11 +235,20 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
       r2Key: key,
       bytes: body.byteLength,
       durationMs,
+      // KV-8: one source, whose speakers only a model can tell apart, once it
+      // can hear the whole recording. Only when the app says so: an app that
+      // says nothing may have recorded a call, whose audio is not kept.
+      finalPass: speakerPassOn(ctx.env) && oneSource && contentType === "audio/webm",
       receivedAt: new Date(),
     });
     if (!put.ok || put.value.kind !== "stored") {
-      // Nothing points at the object just written: take it back.
-      await store.delete([key]).catch(() => undefined);
+      // Take back the object just written, unless a row points at its key: an
+      // earlier copy of this chunk, whose audio waits to be transcribed or
+      // (KV-8) for its speakers.
+      const row = await repo.getAudioChunk(orgId, meetingId, seq);
+      const known = row.ok ? row.value : existing.value;
+      const needed = known?.r2Key === key && (known.deletedAt === null || known.finalPass === "waiting");
+      if (!needed) await store.delete([key]).catch(() => undefined);
       if (!put.ok) return unavailable(requestId);
       if (put.value.kind === "not_found") return notFoundResponse(requestId);
       if (put.value.kind === "closed") return meetingClosed(requestId, put.value.meeting);
@@ -226,6 +260,7 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
     }
 
     const { chunk } = put.value;
+    await noteRecorder(bindings.db, put.value.meeting, ctx.actor);
     // A replacement sent as the other media type lives under another key.
     if (existing.value && existing.value.r2Key !== key) {
       await store.delete([existing.value.r2Key]).catch(() => undefined);
@@ -233,7 +268,7 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
 
     const deps = transcriptionDeps(bindings.db, store, ctx);
     if (deps) {
-      ctx.waitUntil(transcribeUploadedChunk(deps, chunk, put.value.meeting.language).catch(() => undefined));
+      ctx.waitUntil(transcribeUploadedChunk(deps, chunk).catch(() => undefined));
     }
 
     const data: UploadAudioChunkResponse = { chunk: toPublicChunk(chunk), meeting: toPublicMeeting(put.value.meeting, ctx.actor.subjectId) };
@@ -242,6 +277,23 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
 }
 
 // ── POST /meetings/{id}/stop ─────────────────────────────────
+
+/** KV-5: whoever stops it, with the day and the names their app sent; a body that is not that is no body. */
+async function readStopMember(ctx: RouteContext): Promise<AutoNotesMember> {
+  let body: Record<string, unknown> = {};
+  try {
+    const text = await ctx.request.text();
+    if (text.length > 0 && text.length <= STOP_BODY_MAX_CHARS) body = (JSON.parse(text) as Record<string, unknown> | null) ?? {};
+  } catch {
+    // Stop stops, whatever came with it.
+  }
+  return {
+    subjectId: ctx.actor.subjectId,
+    email: ctx.actor.email,
+    day: typeof body.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : new Date().toISOString().slice(0, 10),
+    names: (Array.isArray(body.names) ? body.names : []).filter((n): n is string => typeof n === "string" && n.length > 0 && n.length <= 80).slice(0, 5),
+  };
+}
 
 export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
@@ -257,6 +309,7 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
 
+    const member = await readStopMember(ctx);
     const stopped = await repo.stopMeeting(orgId, meetingId, new Date());
     if (!stopped.ok) return unavailable(requestId);
     const state = stopped.value.meeting.state;
@@ -271,7 +324,7 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
       const store = resolveAudioStore(ctx.env);
       const deps = store ? transcriptionDeps(bindings.db, store, ctx) : null;
       if (deps) {
-        await transcribePending(deps, orgId, meetingId, stopped.value.meeting.language, STOP_TRANSCRIBE_BUDGET_MS);
+        await transcribePending(deps, orgId, meetingId, STOP_TRANSCRIBE_BUDGET_MS);
       } else {
         // No transcriber here: a meeting with no audio is still ready.
         await repo.finishIfTranscribed(orgId, meetingId, new Date());
@@ -280,6 +333,10 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
 
     const after = await repo.getMeetingById(orgId, meetingId);
     if (!after.ok) return unavailable(requestId);
+    // KV-5: the notes, now or (still transcribing) once the sweeper is done.
+    if (stopped.value.kind === "stopped") {
+      ctx.waitUntil(requestAutoNotes(ctx.env, { orgId, meetingId, run: after.value.state === "ready", member }));
+    }
     const data: StopMeetingResponse = { meeting: toPublicMeeting(after.value, ctx.actor.subjectId) };
     return successResponse(data, requestId, 202);
   });
@@ -336,8 +393,11 @@ export async function handleGetTranscript(ctx: RouteContext, meetingId: Uuid): P
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
 
-    const page = await repo.listTranscript(orgId, meetingId, { limit, afterSeq });
-    if (!page.ok) return unavailable(requestId);
+    const [page, names] = await Promise.all([
+      repo.listTranscript(orgId, meetingId, { limit, afterSeq }),
+      repo.listSpeakerNames(orgId, meetingId),
+    ]);
+    if (!page.ok || !names.ok) return unavailable(requestId);
     const segments: TranscriptSegment[] = page.value.items.map((row) => ({
       seq: row.seq,
       startMs: row.startMs,
@@ -349,6 +409,7 @@ export async function handleGetTranscript(ctx: RouteContext, meetingId: Uuid): P
     const data: GetTranscriptResponse = {
       segments,
       nextCursor: page.value.nextAfterSeq !== null ? encodeSegmentCursor(page.value.nextAfterSeq) : null,
+      speakers: names.value.map(({ key, name }) => ({ key, name })),
     };
     return successResponse(data, requestId);
   });

@@ -126,7 +126,7 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
         const pending = await executor.execute<Row>(
           `SELECT m.id FROM kg_meetings m
              LEFT JOIN kg_search_docs d ON d.meeting_id = m.id
-            WHERE m.state IN ('ready', 'failed') AND (d.rid IS NULL OR d.indexed_at <> m.updated_at) AND m.updated_at <= $2
+            WHERE m.state IN ('ready', 'failed') AND m.transcript_deleted_at IS NULL AND (d.rid IS NULL OR d.indexed_at <> m.updated_at) AND m.updated_at <= $2
               AND EXISTS (SELECT 1 FROM kp_pages p WHERE p.id = m.page_id AND p.org_id = m.org_id AND p.trashed_at IS NULL)
             ORDER BY m.updated_at DESC LIMIT $1`,
           [limit, before.toISOString()],

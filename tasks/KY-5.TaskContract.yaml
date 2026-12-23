@@ -1,0 +1,15 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KY-5
+spec:
+  goal: "A member dictates into other apps from the desktop."
+  affects:
+    - "apps/desktop/**"
+    - "specs/epics/keeper-capture/IMPLEMENTATION-STATUS.md"
+    - "tasks/KY-5.TaskContract.yaml"
+  doneWhen:
+    - "off by default; asks for the accessibility permission on macOS with the reason"
+    - "pastes at the cursor and puts the clipboard back; never into a password field"
+    - "text can be kept in a Keeper page, if the member chose one"
+  gates: []

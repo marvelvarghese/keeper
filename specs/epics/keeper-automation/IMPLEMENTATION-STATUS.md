@@ -232,7 +232,7 @@ connection releases its installation. The App
 - **KU-8, "Save to" offers pages**, not databases or their rows.
 - **KU-8, it is called "Memorize Web Clipper"**, the product's name in the app
   and on the desktop, not "Keeper Web Clipper".
-- **KU-8, migration `560`** adds the label to `identity_sessions`.
+- **KU-8, migration `700`** adds the label to `identity_sessions`.
 
 ## Pending checks (need a signed-in browser or a real key)
 

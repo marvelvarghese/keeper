@@ -570,9 +570,10 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
     async acceptInvitation(input: AcceptInvitationInput): Promise<MembershipResult<{ invitation: OrganizationInvitation; member: OrganizationMember; roleAssignment: RoleAssignment }>> {
       try {
         const checkResult = await executor.execute<Record<string, unknown>>(
-          `SELECT id, org_id, email, email_lower, role, status, invited_by, expires_at, accepted_at, revoked_at, created_at
-           FROM membership_organization_invitations WHERE token_hash = $1`,
-          [input.tokenHash],
+          `SELECT id, org_id, email, email_lower, role, status, invited_by, expires_at, accepted_at, revoked_at, created_at,
+                  EXISTS (SELECT 1 FROM membership_organization_members m WHERE m.org_id = i.org_id AND m.subject_id = $2 AND m.status = 'active') AS is_member
+           FROM membership_organization_invitations i WHERE token_hash = $1`,
+          [input.tokenHash, input.subjectId],
         );
         if (checkResult.rowCount === 0) {
           return { ok: false, error: { kind: "not_found" } };
@@ -593,6 +594,10 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
         if (inv.expiresAt < input.acceptedAt) {
           return { ok: false, error: { kind: "expired" } };
         }
+        // A member keeps the role they have, and the invitation stays as it is.
+        if (Number(checkResult.rows[0]!.is_member) === 1) {
+          return { ok: false, error: { kind: "conflict", entity: "organization_member" } };
+        }
 
         // ONE ATOMIC BATCH, for the reason bootstrapOrganization gives: this
         // was a Postgres data-modifying CTE that SQLite cannot parse. The
@@ -606,14 +611,17 @@ export function createMembershipRepository(executor: SqlExecutor): MembershipRep
             text: `UPDATE membership_organization_invitations
                    SET status = 'accepted', accepted_at = $2
                    WHERE token_hash = $1 AND org_id = $3 AND email_lower = $4 AND status = 'pending' AND revoked_at IS NULL AND accepted_at IS NULL AND expires_at > $2
+                     AND NOT EXISTS (SELECT 1 FROM membership_organization_members m WHERE m.org_id = $3 AND m.subject_id = $5 AND m.status = 'active')
                    RETURNING id, org_id, email, email_lower, role, status, invited_by, expires_at, accepted_at, revoked_at, created_at`,
-            params: [input.tokenHash, acceptedAt, input.orgId, input.emailLower],
+            params: [input.tokenHash, acceptedAt, input.orgId, input.emailLower, input.subjectId],
           },
           {
             text: `INSERT INTO membership_organization_members (id, org_id, subject_id, subject_type, created_at, updated_at)
                    SELECT $1, org_id, $2, $3, $4, $4
                    FROM membership_organization_invitations
                    WHERE token_hash = $5 AND org_id = $6 AND status = 'accepted' AND accepted_at = $4
+                   -- Somebody who was removed comes back on the row they had.
+                   ON CONFLICT (org_id, subject_id) DO UPDATE SET status = 'active', updated_at = excluded.updated_at
                    RETURNING *`,
             params: [input.memberId, input.subjectId, input.subjectType, acceptedAt, input.tokenHash, input.orgId],
           },

@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KX-3
+spec:
+  goal: "A member sends the draft from their own Gmail or Outlook."
+  affects:
+    - "default/keeper/integrations-worker"
+    - "default/keeper/integrations-worker-tests"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-followup/IMPLEMENTATION-STATUS.md"
+    - "tasks/KX-3.TaskContract.yaml"
+  doneWhen:
+    - "connecting asks for send only, separately from the calendar; disconnecting revokes it and deletes the token"
+    - "Send shows from, to and subject, sends once even if pressed twice, and records it for the sender"
+    - "a refused or expired permission keeps the draft and says what to do; reviewed independently"
+  gates: []

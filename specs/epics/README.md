@@ -24,14 +24,21 @@ it. How a task lands is in [`docs/keeper/STATE.md`](../../docs/keeper/STATE.md) 
 | 11 | [keeper-teams](keeper-teams/) | KT | Teamspaces on the baseline's projects, groups, the audit log screen, security settings, OIDC and SAML SSO, SCIM. | Draft | KS; KR (prod sign-in) for KT3 | 42 |
 | 12 | [keeper-automation](keeper-automation/) | KU | A documented REST API with API keys, webhooks in Settings, database automations, Slack and GitHub, a web clipper. | Draft | KM, KS, KD, KB (KB-6, KB-7), KC | 43 |
 | 13 | [keeper-meetings](keeper-meetings/) | KG | A meeting is a page with a recording: no bot in the call, a transcript beside the page, Enhance writes AI notes through the one merge; web first, then offline, the desktop (system audio) and phones. | Draft | KP, KF, KM; KN-2/KN-3 for KG4, KN-6 for KG5–KG6; KS for KG8 | 44 (meetings), 45 (calendar), 46 |
+| 14 | [keeper-transcripts](keeper-transcripts/) | KV | A transcript says who spoke, in the right language and spelling, can be searched, copied and deleted, and turns into notes on the page without a button. | Draft | KG; KU-8 for KV-9, KN-7 for KV-10 | 47 |
+| 15 | [keeper-chat](keeper-chat/) | KH | One chat over notes, databases and meetings: it answers with sources, only from what you can open, and edits only when you ask. | Draft | KG, KS, KD, KM | 44 (asking and editing), 48 |
+| 16 | [keeper-knowledge](keeper-knowledge/) | KE | People, companies and tasks from meetings land in ordinary databases you own, linked to their meetings and notes, private until you share them. | Draft | KD, KA, KS, KT-2, KG; KV-2 for good owners in KE-4 | 49, 50 |
+| 17 | [keeper-followup](keeper-followup/) | KX | Notes reach the people who need them: a draft you approve, a share with attendees, and Slack, Zapier or a CRM when notes are ready. | Draft | KG, KU (KU-3; KU-6 for KX-6), KS | 51 |
+| 18 | [keeper-consent](keeper-consent/) | KW | People in a meeting can know it is being recorded and stop it, and a workspace can say what must not be recorded. | Draft | KG; KT-5 for KW2; KU-8 for KW-6 | 52 |
+| 19 | [keeper-capture](keeper-capture/) | KY | Slides shown in a call land beside the transcript and in the notes, and you can speak instead of type. | Draft | KG, KF; KV-5 for KY-2; KN-7 for KY-5 | 53 |
 
 Rows 44 (built-in AI) and 45 (calendar, mail, custom-domain sites) were not
 planned; keeper-meetings takes the meeting half of 44 and the calendar half of
-45, and adds row 46. General writing AI, mail and custom-domain sites stay not
-planned. Rows 38 and 39 are labelled "later: keeper-databases" in the ledger;
+45, and adds row 46. keeper-chat (KH) takes the rest of 44, reversing "built-in
+AI: not planned" (KH-A). A mail client and custom-domain sites stay not planned;
+keeper-followup only sends a draft the member approves. Rows 38 and 39 are labelled "later: keeper-databases" in the ledger;
 they belong to keeper-databases-plus (KA), the later half of that work.
 
-Keys are reserved per epic (KP, KF, KM, KC, KD, KS, KR, KA, KB, KN, KT, KU, KG);
+Keys are reserved per epic (KP, KF, KM, KC, KD, KS, KR, KA, KB, KN, KT, KU, KG, KV, KH, KE, KX, KW, KY);
 no other epic or console mint may use them. Migrations take the next free
 number in tens when their task lands; no epic reserves a band.
 
@@ -75,6 +82,23 @@ graph LR
   KM --> KG
   KN -.-> KG
   KS -.-> KG
+  KG --> KV[KV transcripts]
+  KG --> KH[KH chat]
+  KS --> KH
+  KG --> KE[KE knowledge]
+  KA --> KE
+  KT --> KE
+  KV -.-> KE
+  KG --> KX[KX follow-up]
+  KU --> KX
+  KG --> KW[KW consent]
+  KT -.-> KW
+  KU -.-> KW
+  KG --> KY[KY capture]
+  KV -.-> KY
+  KN -.-> KY
+  KU -.-> KV
+  KN -.-> KV
 ```
 
 The same, as text:
@@ -87,6 +111,12 @@ KP ─┬─> KF ·······························�
                                  ├─> KU (with KM, KD, KB)
 KP ─> KB ─┬─> KN (with KC, KS)
           └─> KU (KB-6 actions, KB-7 scheduler)
+KG ─┬─> KV ··> KE (owners' names), KY (images in notes)
+    ├─> KH (with KS, KD, KM)
+    ├─> KE (with KA, KT)
+    ├─> KX (with KU)
+    ├─> KW ··· KT-5
+    └─> KY ··· KN-7
 ```
 
 ## The order to run them in
@@ -122,7 +152,22 @@ KG4 waits on KN-2 and KN-3, KG5 and KG6 on KN-6, and KG8 on KS. Pulling KG
 forward is the owner's call; its vendor keys (KG-B, KG-C) are needed before
 KG-4 is verified.
 
-Owner-gated steps that do not block the order: Turnstile for public forms
+**The knowledge epics** (KV, KH, KE, KX, KW, KY) take what Granola does around a
+meeting and put the result in the member's own pages and databases. They share
+four rules, listed in each README. Before any of them, prove what KG built: set
+the model key on stage, connect a calendar, record one real call. Then:
+
+1. **KV1 and KV2**: who spoke, language, and notes without a click.
+2. **KH1**: chat over notes, databases and meetings. **KE1** can run beside it.
+3. **KE2**, then **KH2**: tasks in one place; edits on request.
+4. **KW1**, then **KX1**: people know and can stop it; the follow-up.
+5. The rest as their dependencies land: KE3, KH3, KX2, KW2 (KT-5), KY1, KV3,
+   KW3, KY2 (KN-7). KX3 waits until someone asks for Zapier or HubSpot.
+
+Apple Watch, phone calls and phone keyboards are not planned.
+
+Owner-gated steps that do not block the order: the model key and calendar
+clients (KG-C, KG-G), mail scope verification (KX-A), Turnstile for public forms
 (KA-E), Slack app and GitHub App registration (KU-E, KU-F), extension and app
 store listings (KU-G, KN-F), desktop signing certificates (KN-G), plans and
 billing (KT-H), and the licence (KP-E, on which KB-A depends).

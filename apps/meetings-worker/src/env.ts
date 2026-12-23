@@ -15,8 +15,14 @@ export interface Env {
   AUDIO?: R2Bucket;
   /** Workers AI (KG-3): speech-to-text with Whisper. */
   AI?: AiBinding;
-  /** `workers-ai` (default) or `fake` (never in stage or prod). */
+  /** `workers-ai` (Whisper, default), `nova-3` (KV-1) or `fake` (never in stage or prod). */
   MEETINGS_STT_PROVIDER?: string;
+  /**
+   * KV-8: `nova-3` tells the speakers of a one-source recording apart after
+   * Stop, and keeps its audio until then. Anything else: no pass, and audio
+   * is deleted as it is transcribed.
+   */
+  MEETINGS_SPEAKER_PASS?: string;
   /** `anthropic` (default) or `fake` (never in stage or prod). KG-4. */
   MEETINGS_LLM_PROVIDER?: string;
   /** The model Enhance asks for; default `claude-opus-5-5`. */

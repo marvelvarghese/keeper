@@ -38,6 +38,14 @@ spec:
         - mode: advisory
           when:
             triggerRef: github-pull-request
+    # KT-6: every sign-in reads what 560_identity_sso adds (whether the email's
+    # domain requires SSO), so this Worker must not go live before it.
+    - component: db-migrate
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     - component: membership-worker
     - component: notifications-worker
   # Runtime secrets, wire-now-seed-later: best-effort references —
@@ -54,6 +62,9 @@ spec:
     GITHUB_OAUTH_CLIENT_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/GITHUB_OAUTH_CLIENT_SECRET"
     GOOGLE_OAUTH_CLIENT_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/GOOGLE_OAUTH_CLIENT_SECRET"
     OAUTH_STATE_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/OAUTH_STATE_SECRET"
+    # KT-6: 64 hex characters; encrypts OpenID Connect client secrets. Until it
+    # is stored, workspaces can set up SAML connections and not OIDC ones.
+    SSO_ENCRYPTION_KEY: "secret://ws_P02N2KWX/keeper/{{ .environment }}/SSO_ENCRYPTION_KEY"
 
   subscribe:
     environments:
@@ -95,7 +106,7 @@ spec:
 
     # Runtime worker secrets, pushed by the secrets-live step from the
     # values orun resolves for the optionalSecretEnv references below.
-    runtimeSecrets: "GITHUB_OAUTH_CLIENT_SECRET,GOOGLE_OAUTH_CLIENT_SECRET,OAUTH_STATE_SECRET"
+    runtimeSecrets: "GITHUB_OAUTH_CLIENT_SECRET,GOOGLE_OAUTH_CLIENT_SECRET,OAUTH_STATE_SECRET,SSO_ENCRYPTION_KEY"
     turboFilter: "@saas/identity-worker"
     wranglerConfig: wrangler.jsonc
     wranglerTemplate: wrangler.template.jsonc
@@ -116,4 +127,4 @@ spec:
     surface: identity
     runtime: cloudflare
 # ci: re-trigger deploy (batch B — membership-dependents, 20260622T140838Z)
-# orun: redeploy KU-8 20261224T200000Z
+# orun: redeploy KU-8 20261226T090000Z

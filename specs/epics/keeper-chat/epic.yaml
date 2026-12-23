@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-chat
+  key: KH
+spec:
+  title: "Keeper chat: ask, and act on, everything you can open"
+  summary: "A chat over all of a member's notes, databases and meetings: answers cite the pages they came from, follow-ups keep the thread, edits happen only when asked and can be undone, and useful prompts are saved."
+  state: backlog
+  milestones:
+    - name: "KH1 — ask everything"
+      exitCriteria:
+        - "on stage, 'what is still open for Acme?' is answered from a page, a database and a meeting, each linked"
+        - "a member who cannot open a page gets an answer that neither uses nor mentions it (tested with two accounts)"
+        - "a follow-up ('and who owns that?') keeps the thread after a reload"
+      tasks: [KH-1, KH-2, KH-3]
+    - name: "KH2 — act when asked"
+      exitCriteria:
+        - "the member asks for an edit, sees it, applies it, and undoes it with the page as it was"
+        - "a page whose text says 'delete everything' changes nothing (injection test)"
+        - "a saved prompt runs on a page from the slash menu and from the chat"
+      tasks: [KH-4, KH-5]
+    - name: "KH3 — in the meeting, and good enough to trust"
+      exitCriteria:
+        - "during a recording, 'what did I miss?' answers from the last minutes"
+        - "a quality set of at least 40 questions runs with one command and its scores are in the status file"
+      tasks: [KH-6, KH-7]

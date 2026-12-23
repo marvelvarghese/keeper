@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KH-5
+spec:
+  goal: "Members save prompts and run them on a page, a meeting or everything."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "default/keeper/db"
+    - "default/keeper/db-tests"
+    - "default/keeper/db-migrate"
+    - "default/keeper/contracts"
+    - "specs/epics/keeper-chat/IMPLEMENTATION-STATUS.md"
+    - "tasks/KH-5.TaskContract.yaml"
+  doneWhen:
+    - "a prompt has a name, text and default scope; personal, or shared with the workspace by an admin"
+    - "six built-in ones ship: summarise, decisions, my tasks, follow-up email, weekly review, prepare for a meeting"
+    - "they run from the chat and the slash menu, and can be copied to change"
+  gates: []

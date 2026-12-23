@@ -1,3 +1,5 @@
+import type { FinalPassRepository } from "./final-pass.js";
+import type { TranscriptRepository } from "./transcripts.js";
 import type { Uuid } from "../ids/index.js";
 
 export type MeetingsRepositoryError =
@@ -33,6 +35,14 @@ export interface Meeting {
   language: string | null;
   /** Public subject id (`usr_…`), not a UUID. */
   createdBy: string;
+  /** KV-3: who first recorded it (a public subject id); null before that. */
+  recordedBy: string | null;
+  /** KV-4: when its transcript was deleted; null while it is kept. */
+  transcriptDeletedAt: Date | null;
+  /** KV-6: days its transcript is kept: the shorter of its recorder's and the workspace's; null keeps it. */
+  transcriptDays: number | null;
+  /** KV-8: its audio is kept until its speakers are told apart. */
+  finalPassWaits: boolean;
   /**
    * The calendar event the meeting was made from (KG-15), parsed from
    * `kg_meetings.calendar_event`; null for other meetings. Its shape is the
@@ -72,6 +82,16 @@ export interface MemberPrefs {
   defaultTemplateId: string | null;
   /** Home writes the member's day (KG-28). */
   dayBrief: boolean;
+  /** KV-3: the language of the meetings they record; null detects it. */
+  language: string | null;
+  /** KV-5: write the notes as soon as a recording of theirs is transcribed. */
+  autoEnhance: boolean;
+  /** KV-6: days the transcripts of their recordings are kept; null keeps them. */
+  transcriptDays: number | null;
+  /** KW-1: offer the notice to paste when a recording with others starts. */
+  noticeOffer: boolean;
+  /** KW-1: the member's own text of it; null uses the app's. */
+  noticeText: string | null;
   updatedAt: Date | null;
 }
 
@@ -177,12 +197,15 @@ export interface AudioChunk {
    * that the chunk is transcribed.
    */
   deletedAt: Date | null;
+  /** KV-8: `waiting` while the audio is kept for the final pass, `over` once it is to be deleted. */
+  finalPass: FinalPass | null;
 }
+
+export type FinalPass = "waiting" | "over";
 
 /** A pending chunk with what transcribing it needs from its meeting. */
 export interface PendingAudioChunk extends AudioChunk {
   meetingState: MeetingStateValue;
-  meetingLanguage: string | null;
 }
 
 export interface PutAudioChunkInput {
@@ -190,6 +213,8 @@ export interface PutAudioChunkInput {
   meetingId: Uuid;
   seq: number;
   r2Key: string;
+  /** KV-8: keep the audio past its transcription, for the final pass. */
+  finalPass?: boolean;
   bytes: number;
   durationMs: number;
   receivedAt: Date;
@@ -323,6 +348,8 @@ export interface StartEnhanceRunInput {
    * worker died): it is failed (`abandoned`) and does not block a new one.
    */
   staleBefore: Date;
+  /** KV-5: only as the meeting's first run ever; with any run before it, `in_progress` is answered and nothing is written. */
+  firstOnly?: boolean;
 }
 
 export type StartEnhanceRunOutcome =
@@ -394,7 +421,7 @@ export interface UpdateMeetingTemplateInput {
   now: Date;
 }
 
-export interface MeetingsRepository {
+export interface MeetingsRepository extends TranscriptRepository, FinalPassRepository {
   /**
    * Insert a meeting in state `idle` for a live page of the organization.
    * `conflict/page` when the page is not live in the organization,
@@ -416,7 +443,7 @@ export interface MeetingsRepository {
   putMemberPrefs(
     orgId: Uuid,
     userId: string,
-    patch: Partial<Pick<MemberPrefs, "autoRecord" | "defaultTemplateId" | "dayBrief">>,
+    patch: Partial<Pick<MemberPrefs, "autoRecord" | "defaultTemplateId" | "dayBrief" | "language" | "autoEnhance" | "transcriptDays" | "noticeOffer" | "noticeText">>,
     at: Date,
   ): Promise<MeetingsResult<MemberPrefs>>;
   /** The member's choices for these events (at most 100 keys); events with none are left out. */
@@ -522,6 +549,17 @@ export interface MeetingsRepository {
    * `staleBefore`), then insert a `running` run unless another is running.
    */
   startEnhanceRun(input: StartEnhanceRunInput): Promise<MeetingsResult<StartEnhanceRunOutcome>>;
+  /**
+   * KV-5: recordings transcribed since `since` whose notes are to write
+   * themselves: recorded by a member who has not turned that off, with
+   * `minSpeechMs` of speech, and never enhanced. All organizations, or one meeting.
+   */
+  listMeetingsDueNotes(
+    since: Date,
+    minSpeechMs: number,
+    limit: number,
+    only?: { orgId: Uuid; meetingId: Uuid },
+  ): Promise<MeetingsResult<Array<{ orgId: Uuid; meetingId: Uuid; recordedBy: string }>>>;
   /**
    * In one D1 batch: `running` → `succeeded` with the tokens and the blocks,
    * and the usage record, keyed so it is recorded once. `false` when the run

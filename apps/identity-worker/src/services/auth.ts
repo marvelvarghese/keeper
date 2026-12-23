@@ -29,6 +29,12 @@ export interface AuthServiceDeps {
   repo: IdentityRepository;
   now: () => Date;
   ctx?: RequestContext;
+  /**
+   * KT-6: whether the account with this email may sign in this way. Asked once
+   * the person has proved who they are and before they get a session; when it
+   * throws, nobody is signed in.
+   */
+  permit?: (email: string) => Promise<boolean>;
 }
 
 export interface StartLoginResult {
@@ -50,7 +56,7 @@ export interface CompleteLoginResult {
 }
 
 export interface CompleteLoginError {
-  error: "not_found" | "precondition_failed" | "internal_error";
+  error: "not_found" | "precondition_failed" | "email_not_permitted" | "internal_error";
   message: string;
 }
 
@@ -74,7 +80,7 @@ export interface LoginWithOAuthResult {
 }
 
 export interface LoginWithOAuthError {
-  error: "email_required" | "email_unverified" | "internal_error";
+  error: "email_required" | "email_unverified" | "email_not_permitted" | "internal_error";
   message: string;
 }
 
@@ -138,7 +144,8 @@ function emailHint(email: string): string {
 }
 
 export function createAuthService(deps: AuthServiceDeps) {
-  const { repo, now, ctx } = deps;
+  const { repo, now, ctx, permit } = deps;
+  const notPermitted = { error: "email_not_permitted" as const, message: "This account can't sign in this way" };
 
   function eventBase() {
     return {
@@ -380,6 +387,7 @@ export function createAuthService(deps: AuthServiceDeps) {
       if (!userResult.ok) {
         return { error: "internal_error", message: "Failed to resolve user" };
       }
+      if (permit && !(await permit(userResult.value.email))) return notPermitted;
 
       const sessionUuid = generateSessionId();
       const secret = generateTokenSecret();
@@ -425,6 +433,7 @@ export function createAuthService(deps: AuthServiceDeps) {
       input: LoginWithOAuthInput,
     ): Promise<LoginWithOAuthResult | LoginWithOAuthError> {
       const { provider, subject } = input;
+      const method = provider.startsWith("sso:") ? "sso" : "oauth";
 
       let userId: string;
 
@@ -447,6 +456,7 @@ export function createAuthService(deps: AuthServiceDeps) {
         if (!input.emailVerified) {
           return { error: "email_unverified", message: "Provider email is not verified" };
         }
+        if (permit && !(await permit(email))) return notPermitted;
 
         // Account-linking policy: link by verified email when an account
         // already exists; otherwise create a fresh one.
@@ -498,7 +508,7 @@ export function createAuthService(deps: AuthServiceDeps) {
           eventType: createdUser ? "user.created" : "auth_identity.linked",
           outcome: "success",
           userId,
-          metadata: { provider, method: "oauth", linkedExistingUser: !createdUser },
+          metadata: { provider, method, linkedExistingUser: !createdUser },
         });
       }
 
@@ -507,6 +517,8 @@ export function createAuthService(deps: AuthServiceDeps) {
       if (!userResult.ok) {
         return { error: "internal_error", message: "Failed to resolve user" };
       }
+      // Asked of the account too: one linked before may have another email.
+      if (permit && !(await permit(userResult.value.email))) return notPermitted;
 
       // 3. Issue a session (same opaque-token model as email login).
       const sessionUuid = generateSessionId();
@@ -532,7 +544,7 @@ export function createAuthService(deps: AuthServiceDeps) {
         outcome: "success",
         userId,
         sessionId: sessionUuid,
-        metadata: { method: "oauth", provider },
+        metadata: { method, provider },
       });
       if (!eventResult.ok) {
         return { error: "internal_error", message: "Failed to record security event" };
