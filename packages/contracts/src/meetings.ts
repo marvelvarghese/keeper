@@ -772,6 +772,8 @@ export interface GetMeetingPrefsResponse {
     hasRecordingRules?: boolean;
     canEdit: boolean;
   };
+  /** KV-9: the names Google Meet shows are taken, from the browser extension. Absent from older servers. */
+  meetNames?: boolean;
   /** Only events that were asked for and have a choice. */
   events: PublicEventPrefs[];
 }

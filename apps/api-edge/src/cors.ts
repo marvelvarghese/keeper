@@ -28,6 +28,7 @@ const ALLOWED_HEADERS = [
   "x-file-name",
   // KG-3: a meeting audio chunk's duration (PUT …/meetings/{id}/audio/{seq}).
   "x-audio-duration-ms",
+  "x-meeting-names",
 ].join(", ");
 
 const EXPOSED_HEADERS = [

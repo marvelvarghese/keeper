@@ -25,6 +25,7 @@ import {
   type UploadAudioChunkResponse,
 } from "@saas/contracts/meetings";
 import { AUDIO_ACTIVITY_PARAM, parseActivity } from "@saas/contracts/meetings-activity";
+import { fitsCall, MEETING_NAMES_HEADER, parseSpokenNames } from "@saas/contracts/meetings-names";
 import { PAGE_ERROR_CODES } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
@@ -47,6 +48,7 @@ import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
 import { canEditPage, canReadPage } from "../pages-client.js";
 import { toPublicMeeting } from "../present.js";
 import { refusedByRule } from "../rules.js";
+import { meetNamesOn } from "../spoken-names.js";
 import { resolveTranscriber } from "../stt/transcriber.js";
 import { transcribePending, transcribeUploadedChunk, type TranscriptionDeps } from "../transcription.js";
 import { unavailable, withRepository, type RouteContext } from "./meetings.js";
@@ -163,6 +165,7 @@ export function transcriptionDeps(db: D1Database, store: AudioStore, env: Env): 
     repo: createMeetingsRepository(createSqlExecutor(db)),
     live: createLiveTranscriptRepository(createSqlExecutor(db)),
     speech: createSpeechRepository(createSqlExecutor(db)),
+    names: meetNamesOn(env),
     store,
     transcriber,
     now: () => new Date(),
@@ -203,6 +206,10 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
   const sentActivity = query.get(AUDIO_ACTIVITY_PARAM);
   const oneSource = query.get(MEETING_AUDIO_SOURCES_PARAM) === "1" && sentActivity === null;
   const activity = sentActivity !== null && parseActivity(sentActivity, durationMs) ? sentActivity : null;
+  const sentNames = meetNamesOn(ctx.env) && activity !== null ? request.headers.get(MEETING_NAMES_HEADER) : null;
+  const parsedNames = sentNames !== null ? parseSpokenNames(sentNames, durationMs) : null;
+  // Those of a call that is not the one recorded are left out.
+  const names = parsedNames && fitsCall(parsedNames, parseActivity(activity!, durationMs)!, durationMs) ? parsedNames : null;
   const declared = request.headers.get("content-length");
   if (declared !== null && Number(declared) > MEETING_AUDIO_MAX_BYTES) return tooLarge(requestId);
 
@@ -277,6 +284,9 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
 
     const { chunk } = put.value;
     await noteRecorder(bindings.db, put.value.meeting, ctx.actor);
+    // KV-9: who the call showed speaking. Kept before the chunk is
+    // transcribed; without them its lines say Them.
+    if (names && names.length > 0) await repo.putSpokenNames(orgId, meetingId, seq, names, new Date());
     // A replacement sent as the other media type lives under another key.
     if (existing.value && existing.value.r2Key !== key) {
       await store.delete([existing.value.r2Key]).catch(() => undefined);

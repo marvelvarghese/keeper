@@ -25,6 +25,7 @@ import type { Uuid } from "@saas/db/ids";
 import type { AudioChunk, LiveTranscriptRepository, MeetingsRepository, SpeechRepository, SpeechSettings, TranscriptSegmentRow } from "@saas/db/meetings";
 import type { AudioStore } from "./audio/store.js";
 import { meetingPublicId } from "./ids.js";
+import { useSpokenNames } from "./spoken-names.js";
 import { coveredShare, LIVE_COVERAGE_THRESHOLD } from "./live/coverage.js";
 import type { Transcriber } from "./stt/transcriber.js";
 
@@ -54,6 +55,8 @@ export interface TranscriptionDeps {
    * chunk is.
    */
   live?: LiveTranscriptRepository;
+  /** KV-9: names from the call's app are used. */
+  names?: boolean;
 }
 
 export type ChunkOutcome =
@@ -267,6 +270,8 @@ export async function transcribePending(
     const outcome = await transcribeChunk(deps, chunk);
     if (outcome !== "failed") remaining -= 1;
   }
+  // KV-9: before it is ready, so that notes know who spoke.
+  if (remaining === 0) await useSpokenNames(deps.repo, orgId, meetingId, deps.names ?? false, deps.now());
   if (remaining === 0) await deps.repo.finishIfTranscribed(orgId, meetingId, deps.now());
   return { remaining };
 }
