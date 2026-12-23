@@ -303,7 +303,7 @@ function FlowchartPreview({ model }: { model: FlowchartModel }) {
           setError(null);
           setDiagramSvg(ref.current, svg);
         },
-        (err: unknown) => alive && setError(describeDiagramError(err)),
+        (err: unknown) => alive && setError(describeDiagramError(err).replace(" Its text is above.", "")),
       );
     }, 200);
     return () => {
