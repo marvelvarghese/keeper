@@ -13,31 +13,55 @@ import { MERMAID_SCRIPT } from "./mermaid-script";
 type MermaidApi = typeof import("mermaid").default;
 type FrameWindow = Window & { mermaid?: MermaidApi };
 
-let framePromise: Promise<{ window: FrameWindow; mermaid: MermaidApi }> | null = null;
+interface Frame {
+  element: HTMLIFrameElement;
+  window: FrameWindow;
+  mermaid: MermaidApi;
+}
 
-function openFrame(): Promise<{ window: FrameWindow; mermaid: MermaidApi }> {
+let framePromise: Promise<Frame> | null = null;
+
+/** How long the frame may take to open; the app has its files already, but for Mermaid. */
+const OPEN_MS = 30_000;
+
+function openFrame(): Promise<Frame> {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
   frame.title = "";
   frame.style.cssText = "position:fixed;left:-20000px;top:0;border:0;visibility:hidden;pointer-events:none";
-  frame.style.width = `${Math.max(window.innerWidth, 800)}px`;
+  frame.style.width = `${window.innerWidth}px`;
   frame.style.height = "800px";
-  const styles = Array.from(document.querySelectorAll<HTMLElement>('link[rel="stylesheet"], style'), (node) =>
-    node instanceof HTMLLinkElement ? { href: node.href } : { css: node.textContent ?? "" },
-  );
+  // The styles the page has: one it could not load is not waited for here either.
+  const styles = Array.from(document.querySelectorAll<HTMLLinkElement | HTMLStyleElement>('link[rel="stylesheet"], style'))
+    .filter((node) => node.sheet !== null)
+    .map((node) => (node instanceof HTMLLinkElement ? { href: node.href } : { css: node.textContent ?? "" }));
   frame.srcdoc = diagramFrameDocument({ origin: window.location.origin, script: new URL(MERMAID_SCRIPT, window.location.href).href, styles });
   return new Promise((resolve, reject) => {
+    const fail = () => {
+      clearTimeout(timer);
+      frame.remove();
+      reject(new Error("Mermaid did not load"));
+    };
+    const timer = setTimeout(fail, OPEN_MS);
     frame.addEventListener("load", () => {
       const own = frame.contentWindow as FrameWindow | null;
-      if (own?.mermaid) resolve({ window: own, mermaid: own.mermaid });
-      else {
-        frame.remove();
-        reject(new Error("Mermaid did not load"));
-      }
+      // Without the app's styles it would measure wrongly: a link that failed has no sheet.
+      const styled = Array.from(own?.document.querySelectorAll("link") ?? []).every((link) => link.sheet !== null);
+      if (!own?.mermaid || !styled) return fail();
+      clearTimeout(timer);
+      resolve({ element: frame, window: own, mermaid: own.mermaid });
     });
     document.body.appendChild(frame);
   });
+}
+
+/** The frame, opened again when it failed or left the page. */
+async function currentFrame(): Promise<Frame> {
+  const open = framePromise && (await framePromise.catch(() => null));
+  if (open?.element.isConnected) return open;
+  framePromise = openFrame();
+  return framePromise;
 }
 
 /** The fonts the page shows text in, so that it is measured as it will be drawn. */
@@ -59,13 +83,9 @@ let queue: Promise<unknown> = Promise.resolve();
 
 export function renderSvg(source: string, dark: boolean): Promise<string> {
   const job = queue.then(async () => {
-    if (!framePromise) {
-      framePromise = openFrame();
-      framePromise.catch(() => {
-        framePromise = null;
-      });
-    }
-    const { window: own, mermaid } = await framePromise;
+    const { element, window: own, mermaid } = await currentFrame();
+    // Some diagrams, such as Gantt charts, are as wide as the window.
+    element.style.width = `${window.innerWidth}px`;
     own.document.documentElement.className = document.documentElement.className;
     await loadFonts(own);
     mermaid.initialize(mermaidConfig(dark));

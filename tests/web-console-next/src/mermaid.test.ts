@@ -82,9 +82,10 @@ describe("lib/mermaid", () => {
   });
 
   it("reads CSS as the browser does", () => {
-    for (const css of ["mask:u\\72l(https://site.example/a)", "mask:\\55 RL(//site.example/a", "@\\69mport 'x';", "background:src('x')", "background:cross-fade(x, y)", 'background:url("https://site.example/a")', "mask:url(data:text/html,x)"]) {
+    for (const css of ["mask:u\\72l(https://site.example/a)", "mask:\\55 RL(//site.example/a", "@\\69mport 'x';", "background:src('x')", "background:cross-fade(x, y)", 'background:url("https://site.example/a")', "mask:url(data:text/html,x)", "mask:\\5c 75rl(https://site.example/a),fill:url(//site.example/b)", "mask:\\5c\\5c 75rl(//site.example/a);fill:u\\72l(x)"]) {
       expect([css, isUnsafeDiagramCss(css)]).toEqual([css, true]);
-      expect(isUnsafeDiagramCss(sanitizeDiagramCss(css))).toBe(false);
+      const clean = sanitizeDiagramCss(css);
+      expect([clean, isUnsafeDiagramCss(clean), clean.includes("\\")]).toEqual([clean, false, false]);
     }
     for (const css of ["fill:url(#a)", 'marker-end:url("#a")', "background:url(data:image/png;base64,AA)", "content:'\\201C'", "transform:translate(1px,2px)", "--my-image:x"]) expect([css, isUnsafeDiagramCss(css)]).toEqual([css, false]);
   });

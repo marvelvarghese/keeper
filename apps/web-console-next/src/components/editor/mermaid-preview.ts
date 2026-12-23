@@ -28,7 +28,7 @@ export function isDarkMode(): boolean {
 }
 
 /** Elements that show something from an address. */
-const LOADS = "img, image, feImage, use, picture, source, video, audio, iframe, object, embed, link, input";
+const LOADS = "img, image, feImage, use, picture, source, video, audio, iframe, object, embed, link, input, linearGradient, radialGradient, pattern, filter, textPath, mpath, tref, script";
 const ADDRESSES = ["href", "xlink:href", "src", "srcset", "data", "poster", "background"];
 
 /**
@@ -40,6 +40,8 @@ const ADDRESSES = ["href", "xlink:href", "src", "srcset", "data", "poster", "bac
 export function setDiagramSvg(el: HTMLElement, svg: string): boolean {
   const template = document.createElement("template");
   template.innerHTML = svg;
+  // A diagram does not move; these would change an address after it was read.
+  template.content.querySelectorAll("set, animate, animateMotion, animateTransform").forEach((node) => node.remove());
   let left = false;
   template.content.querySelectorAll(LOADS).forEach((node) => {
     if (ADDRESSES.every((name) => isLocalAddress(node.getAttribute(name) ?? ""))) return;

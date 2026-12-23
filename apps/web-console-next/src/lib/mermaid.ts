@@ -108,10 +108,11 @@ export function isUnsafeDiagramCss(css: string): boolean {
 /**
  * Diagram CSS with nothing from outside the page: an outside `url()` becomes
  * `none`, `@import` goes, and `image-set()` and its like become an invalid
- * function the browser ignores. `url(#…)` stays.
+ * function the browser ignores. `url(#…)` stays. The escapes are read, so none
+ * is left to be read again.
  */
 export function sanitizeDiagramCss(css: string): string {
-  let out = plainCss(css);
+  let out = plainCss(css).replace(/\\/g, "");
   // Taking one out can leave another: until there is none.
   for (let before = ""; before !== out; ) {
     before = out;
