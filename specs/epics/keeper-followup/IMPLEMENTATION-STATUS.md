@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KX1 — the follow-up | KX-1 live; KX-2, KX-4 in review | #237, #243 |
+| KX1 — the follow-up | KX-1 live; KX-2 merged, its deploy not yet checked; KX-4 in review | #237, #243 |
 | KX2 — it files and posts itself | | |
 | KX3 — other tools | | |
 
