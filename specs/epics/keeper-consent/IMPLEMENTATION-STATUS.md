@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KW1 — everyone knows | Shipped | KW-1 #200, KW-2 #201 |
-| KW2 — a workspace's rules | KW-3 shipped, KW-4 in review | KW-3 #202, KW-4 #203 |
+| KW2 — a workspace's rules | Shipped | KW-3 #202, KW-4 #203 |
 | KW3 — less to leak | KW-5 in review; KW-6 in review | KW-5 #204 |
 
 ## What was verified on stage
@@ -26,6 +26,17 @@ the code departed from `design.md`.
   409 `recording_unconfirmed` under a rule that asks; recording went on once
   confirmed; a new block ended it after 28 seconds; every change was in the
   audit log. Not tried: rules on people from outside with a verified domain.
+- **KW-4** (#203, 2026-12-23), with two throwaway members of one workspace: with
+  notes and questions switched off in Settings, Enhance and a chat question were
+  answered 403 `turned_off_by_workspace` and the page had no Enhance button;
+  switched on, they got as far as the missing model key. With transcripts kept
+  to who recorded, the other member got 403 for one they had read before, the
+  recorder still read it, and it came back when the choice did. A builder could
+  not change any of it; every change was in the audit log. Not tried: that
+  notes, answers, the day and the points before a meeting really stop, and that
+  a question over all meetings is refused, since stage has no
+  `MEETINGS_LLM_API_KEY`; a viewer losing a live transcript; retention's daily
+  deletion.
 
 ## Departures from the design
 
