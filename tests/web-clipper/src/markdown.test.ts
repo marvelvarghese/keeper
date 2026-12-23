@@ -112,6 +112,14 @@ describe("what an independent review found", () => {
     const fenced = md('<pre><code class="language-js`x">```\nhi\n```</code></pre><p>After</p>');
     expect(types(fenced)).toEqual(["codeBlock", "paragraph"]);
     expect(plain(blocks(fenced)[0]!)).toBe("```\nhi\n```");
+    // In a list or a quote it stays there, and the page cannot name a piece itself.
+    const inside = md("<ul><li><p>One</p><pre>a\n\n  b</pre></li><li>Two</li></ul><blockquote><pre>c\nd</pre></blockquote><p>\ue0000\ue000</p>");
+    const [one, two, , quote] = blocks(inside);
+    expect([one!.type, two!.type]).toEqual(["bulletListItem", "bulletListItem"]);
+    expect(plain((one as unknown as { children: Array<{ content?: unknown }> }).children.at(-1)!)).toBe("a\n\n  b");
+    expect(JSON.stringify(inside.split("\n").slice(-6))).toContain('"> c","> d","> ```","","0"');
+    expect(quote).toBeDefined();
+    expect(md("<pre>[button: Go]\n[toc]</pre>")).toBe("```\n[button: Go]\n[toc]\n```");
     // Line numbers beside it are a table only for the layout.
     expect(types(md("<table><tr><td><pre>1\n2</pre></td><td><pre>a\nb</pre></td></tr></table>"))).toEqual(["codeBlock", "codeBlock"]);
   });
@@ -124,13 +132,15 @@ describe("what an independent review found", () => {
   });
 
   test("a hostile page takes no long time to read", () => {
-    const n = 40_000;
-    const nasty = { spaces: `<p>a${" ".repeat(n)}b</p>`, breaks: `<table><tr><td>${"<br>".repeat(n / 10)}</td><td>b</td></tr></table>`, brackets: `<p>${"[".repeat(n)}</p>`, stars: `<p>${"*_`~".repeat(n / 4)}</p>`, alt: `<p><img src="/i.png" alt="${"\n ".repeat(n)}"></p>`, pre: `<pre>${"`".repeat(n)}</pre>`, nbsp: `<table><tr><td>${"&nbsp;".repeat(n)}x</td><td>b</td></tr></table>` };
+    const n = 80_000;
+    const nasty = { spaces: `<p>a${" ".repeat(n)}b</p>`, breaks: `<table><tr><td>${"<br>".repeat(n / 10)}</td><td>b</td></tr></table>`, brackets: `<p>${"[".repeat(n)}</p>`, stars: `<p>${"*_`~".repeat(n / 4)}</p>`, alt: `<p><img src="/i.png" alt="${"\n ".repeat(n)}"></p>`, pre: `<pre>${"`".repeat(n)}</pre>`, prespaces: `<pre>a${" ".repeat(n)}b${"&nbsp;".repeat(n)}c</pre>`, split: `<p>${"<i>&nbsp;</i>".repeat(n / 20)}</p>`, nbsp: `<table><tr><td>${"&nbsp;".repeat(n)}x</td><td>b</td></tr></table>` };
     for (const [name, html] of Object.entries(nasty)) {
       const doc = page(`<body>${html}</body>`).body;
       const from = performance.now();
       clipMarkdown("https://news.test/", toMarkdown(doc, "https://news.test/a/story"));
-      expect([name, performance.now() - from < 1_500]).toEqual([name, true]);
+      const took = performance.now() - from;
+      if (process.env.TIMES) process.stdout.write(`${name} ${took | 0}\n`);
+      expect([name, took < 1_500]).toEqual([name, true]);
     }
   });
 });

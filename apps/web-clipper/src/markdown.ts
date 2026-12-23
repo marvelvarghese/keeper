@@ -10,21 +10,8 @@ service.remove(["script", "style", "noscript", "iframe", "object", "form", "butt
 
 service.addRule("strikethrough", { filter: ["del", "s"], replacement: (content) => (content.trim() ? `~~${content}~~` : content) });
 
-// Every <pre>, and its text as it stands: the library knows only one with a <code> in it.
-service.addRule("pre", {
-  filter: "pre",
-  replacement: (_, node) => {
-    const pre = node as HTMLElement;
-    for (const br of pre.querySelectorAll("br")) br.replaceWith("\n");
-    const text = (pre.textContent ?? "").replace(/^\n|\n$/g, "");
-    if (!text.trim()) return "";
-    const classes = [pre.querySelector("code"), pre, pre.parentElement].map((el) => el?.className ?? "").join(" ");
-    const language = /(?:^|\s)(?:lang(?:uage)?|highlight-source)-([\w+#.-]+)/.exec(classes)?.[1] ?? "";
-    // Longer than any in the code, which would end it.
-    const fence = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-    return `\n\n${fence}${language}\n${text}\n${fence}\n\n`;
-  },
-});
+// Every <pre> is set aside by `takeCode`, and only its number goes through here.
+service.addRule("pre", { filter: "pre", replacement: (_, node) => `\n\n${node.textContent}\n\n` });
 
 const cellText = (cell: Element) =>
   service
@@ -79,6 +66,44 @@ function absolute(root: Element, base: string): void {
   }
 }
 
+/** Around the number of a piece of code: a private character, which `squeeze` takes out of the page's own text. */
+const MARK = "\ue000";
+const CODE_RE = new RegExp(`^(.*)${MARK}(\\d+)${MARK}$`, "gm");
+
+/**
+ * Takes the code out, as finished Markdown. The library knows only a <pre>
+ * with a <code> in it, and takes the square of the length of any run of spaces
+ * it sees.
+ */
+function takeCode(root: Element): string[] {
+  return [...root.querySelectorAll("pre")].map((pre, i) => {
+    for (const br of pre.querySelectorAll("br")) br.replaceWith("\n");
+    const text = (pre.textContent ?? "").replace(/\u00a0/g, " ").replace(/^\n|\n$/g, "");
+    const classes = [pre.querySelector("code"), pre, pre.parentElement].map((el) => el?.className ?? "").join(" ");
+    const language = /(?:^|\s)(?:lang(?:uage)?|highlight-source)-([\w+#.-]+)/.exec(classes)?.[1] ?? "";
+    // Longer than any in the code, which would end it.
+    const fence = "`".repeat([...text.matchAll(/`+/g)].reduce((most, m) => Math.max(most, m[0].length + 1), 3));
+    if (text.trim()) pre.textContent = `${MARK}${i}${MARK}`;
+    else pre.remove();
+    return `${fence}${language}\n${text}\n${fence}`;
+  });
+}
+
+/** Each piece where its number is, in the list or quote that is around it. */
+function putCode(markdown: string, code: string[]): string {
+  return markdown.replace(CODE_RE, (_, before: string, i: string) => before + code[Number(i)]!.replace(/\n/g, `\n${before.replace(/[^>\s]/g, " ")}`));
+}
+
+/** Runs of spaces as one, for the same reason: the library itself does so for all but the non-breaking. */
+function squeeze(root: Element): void {
+  const walker = root.ownerDocument.createTreeWalker(root, 4 /* text */);
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (node.parentElement?.localName === "pre") continue;
+    node.data = node.data.replaceAll(MARK, "").replace(/\s{2,}/g, (run) => (run.includes("\u00a0") ? "\u00a0" : " "));
+  }
+}
+
 // A line that says "[button: …]" or "[toc]" is one of Keeper's blocks however it is escaped,
 // so a word joiner, which nobody sees, breaks it up. Looked for in the finished text: a page
 // can spell one over several elements.
@@ -87,5 +112,7 @@ const MARKER_RE = /^((?:[ \t>*+-]|\d+\.)*\\?\[)(?=(?:button:|toc\\?\]))/gim;
 /** `root` is changed: pass a copy, in a document that runs nothing. */
 export function toMarkdown(root: Element, base: string): string {
   absolute(root, base);
-  return service.turndown(root as HTMLElement).trim().replace(MARKER_RE, "$1\u2060");
+  const code = takeCode(root);
+  squeeze(root);
+  return putCode(service.turndown(root as HTMLElement).trim().replace(MARKER_RE, "$1\u2060"), code);
 }
