@@ -185,4 +185,13 @@ describe("a recorded call", () => {
     await world.call("POST", `/meetings/${meeting.id}/stop`);
     expect(await read(meeting)).toEqual(["them: a"]);
   });
+
+  it("KW-5: a caller whose name is their number is not named by it, nor is it held, where numbers are hidden", async () => {
+    await world.call("PATCH", "/meeting-prefs", { body: { hideNumbers: true } });
+    const names = [said("+1 415 555 0123", 0, 1_000)];
+    const meeting = await record([{ text: "a", activity: "c0-1000", names }], false);
+    expect(JSON.stringify(world.database.db.prepare("SELECT spoken FROM kg_spoken_names").all())).not.toMatch(/555/);
+    await world.call("POST", `/meetings/${meeting.id}/stop`);
+    expect(await read(meeting)).toEqual(["[phone number]: a"]);
+  });
 });
