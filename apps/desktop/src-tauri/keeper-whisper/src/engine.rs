@@ -104,7 +104,9 @@ impl SpeechToText for WhisperStt {
         params.set_translate(false);
         params.set_no_context(true);
         params.set_suppress_blank(true);
-        params.set_no_timestamps(true);
+        // Past one window of 30 seconds they say where a sentence ended, for the
+        // next to begin there and not in the middle of a word.
+        params.set_no_timestamps(pcm.len() <= WINDOW_SAMPLES);
         params.set_audio_ctx(audio_context(pcm.len()));
         params.set_print_special(false);
         params.set_print_progress(false);
@@ -113,7 +115,10 @@ impl SpeechToText for WhisperStt {
         if let Some(prompt) = spelling_prompt(terms) {
             params.set_initial_prompt(&prompt);
         }
-        state.full(params, pcm).map_err(|e| format!("whisper: {e:?}"))?;
+        if let Err(e) = state.full(params, pcm) {
+            let _ = state.pcm_to_mel(&[0.0; 17_600], 1);
+            return Err(format!("whisper: {e:?}"));
+        }
         let segments: Vec<String> = (0..state.full_n_segments())
             .filter_map(|i| state.get_segment(i))
             .filter(|s| s.no_speech_probability() < NO_SPEECH)
@@ -125,6 +130,9 @@ impl SpeechToText for WhisperStt {
         Ok(Spoken { text: spoken_text(segments.iter().map(String::as_str)), language: spoken_in })
     }
 }
+
+/// What whisper hears at once.
+const WINDOW_SAMPLES: usize = 30 * 16_000;
 
 /// More likely than this that a segment is no speech: it is left out.
 const NO_SPEECH: f32 = 0.8;

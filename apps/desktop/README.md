@@ -272,7 +272,8 @@ offline, and is told the member's language and vocabulary (KV-3).
 - `src/dictation.rs` has the page's three commands, granted like the others:
   `dictation_start`, `dictation_stop` (answers `{text, cut}`), `dictation_cancel`.
 - It does not start while a meeting is recorded, and a recording that starts
-  ends it. The call watch does not take it for a call.
+  ends it; so does closing the window. One that nobody ends (the page was loaded again) lets go of the
+  microphone after 130 seconds. The call watch does not take it for a call.
 - The model stays loaded for five minutes after the last use. In a 4-core
   container 9 seconds of speech took about a second to write, and half a second
   to a second more when the language had to be detected.

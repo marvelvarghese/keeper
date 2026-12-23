@@ -310,7 +310,7 @@ pub async fn audio_start(
     }
     // KY-4: the recording has the microphone; what was being dictated is dropped.
     #[cfg(desktop)]
-    state.0.dictation.cancel();
+    end_dictation(&state).await?;
     let events = Arc::new(Emit { app, window: window.label().to_string(), meeting_id: meeting_id.clone() });
     let outbox = state.0.outbox.clone();
     // KG-12: only with the model on disk; otherwise the audio goes up as before.
@@ -333,15 +333,33 @@ pub async fn audio_start(
     .map_err(err)?
     .map_err(err)?;
     let report = recorder.report().clone();
-    let mut active = state.0.active.lock().unwrap_or_else(|e| e.into_inner());
-    if active.is_some() {
-        // Two starts raced: keep the first.
-        drop(active);
+    // Two starts raced: keep the first.
+    let second = {
+        let mut active = state.0.active.lock().unwrap_or_else(|e| e.into_inner());
+        if active.is_some() {
+            Some(recorder)
+        } else {
+            *active = Some(recorder);
+            None
+        }
+    };
+    if let Some(recorder) = second {
         let _ = tauri::async_runtime::spawn_blocking(move || recorder.stop());
         return Err("a recording is already running".into());
     }
-    *active = Some(recorder);
+    // And one that began while the devices were opened, when nothing was
+    // recorded yet; from here on none does.
+    #[cfg(desktop)]
+    end_dictation(&state).await?;
     Ok(report)
+}
+
+/// KY-4. It may wait for a microphone that is being opened, so not on the runtime's threads.
+#[cfg(desktop)]
+async fn end_dictation(state: &AudioState) -> Result<(), String> {
+    let state = state.clone();
+    tauri::async_runtime::spawn_blocking(move || state.0.dictation.cancel(None)).await.map_err(err)?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -453,7 +471,7 @@ pub async fn audio_chunk_done(state: State<'_, AudioState>, meeting_id: String, 
 #[tauri::command]
 pub async fn audio_wipe(state: State<'_, AudioState>) -> Result<(), String> {
     #[cfg(desktop)]
-    state.0.dictation.cancel();
+    end_dictation(state.inner()).await?;
     let active = state.take_active();
     #[cfg(desktop)]
     {

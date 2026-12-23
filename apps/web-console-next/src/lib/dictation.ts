@@ -4,7 +4,8 @@
  * the sound stays in its memory and only the text reaches the page.
  *
  *   start ──▶ dictation_start      the microphone opens   → listening
- *   stop  ──▶ dictation_stop       {language, terms}      → working
+ *                      ◀── its number, which the other two name
+ *   stop  ──▶ dictation_stop       {number, language, terms} → working
  *                      ◀── {text, cut}                    → inserted, or "nothing heard"
  *   cancel ─▶ dictation_cancel     what was heard is gone
  *
@@ -20,7 +21,7 @@ export const DICTATION_NOTE_MS = 4_000;
 /** The most names and terms the shell reads. */
 const TERMS_MAX = 200;
 
-export type DictationProblem = "recording" | "no-model" | "busy" | "no-microphone" | "failed";
+export type DictationProblem = "recording" | "no-model" | "busy" | "no-microphone" | "ended" | "failed";
 
 export type DictationState =
   | { is: "idle" }
@@ -42,6 +43,7 @@ const PROBLEMS: ReadonlySet<string> = new Set(["recording", "no-model", "busy", 
 
 function problemOf(error: unknown): DictationProblem {
   const code = error instanceof Error ? error.message : String(error);
+  if (code === "not-running") return "ended";
   return PROBLEMS.has(code) ? (code as DictationProblem) : "failed";
 }
 
@@ -49,6 +51,8 @@ export class Dictation {
   private state: DictationState = { is: "idle" };
   /** Which speaking this is: an answer to an earlier one is dropped. */
   private turn = 0;
+  /** The shell's number of the one that runs. */
+  private number: number | null = null;
   /** Let go of before the microphone was open. */
   private stopAsked = false;
   private clearTimer: (() => void) | null = null;
@@ -63,18 +67,21 @@ export class Dictation {
     if (this.active) return;
     const turn = ++this.turn;
     this.stopAsked = false;
+    this.number = null;
     this.set({ is: "opening" });
+    let number: number;
     try {
-      await this.opts.bridge.invoke("dictation_start");
+      number = await this.opts.bridge.invoke<number>("dictation_start");
     } catch (error) {
       if (turn === this.turn) this.note({ is: "problem", problem: problemOf(error) });
       return;
     }
     if (turn !== this.turn) {
-      // Cancelled while it opened: the shell's cancel may have come too early to find it.
-      if (!this.active) this.drop();
+      // Cancelled while it opened, when it had no number yet.
+      this.drop(number);
       return;
     }
+    this.number = number;
     this.set({ is: "listening" });
     if (this.stopAsked) return this.stop();
     this.after(DICTATION_MAX_MS, () => void this.stop());
@@ -87,16 +94,15 @@ export class Dictation {
     this.set({ is: "working" });
     const { language, terms } = this.opts.hints();
     try {
-      const { text } = await this.opts.bridge.invoke<{ text: string; cut: boolean }>("dictation_stop", { language, terms: terms.slice(0, TERMS_MAX) });
+      const { text } = await this.opts.bridge.invoke<{ text: string; cut: boolean }>("dictation_stop", { number: this.number, language, terms: terms.slice(0, TERMS_MAX) });
       if (turn !== this.turn) return;
       if (!text) return this.note({ is: "nothing" });
       this.opts.insert(text);
       this.set({ is: "idle" });
     } catch (error) {
       if (turn !== this.turn) return;
-      const code = error instanceof Error ? error.message : String(error);
-      // A meeting began to record: it has the microphone now.
-      this.note({ is: "problem", problem: code === "not-running" ? "recording" : problemOf(error) });
+      // Ended by the shell: the window was closed, or its time was over.
+      this.note({ is: "problem", problem: problemOf(error) });
     }
   }
 
@@ -105,7 +111,7 @@ export class Dictation {
     if (!this.active) return;
     this.turn += 1;
     this.set({ is: "idle" });
-    this.drop();
+    if (this.number !== null) this.drop(this.number);
   }
 
   /** The page is left. */
@@ -115,8 +121,8 @@ export class Dictation {
     this.clearTimer = null;
   }
 
-  private drop(): void {
-    void this.opts.bridge.invoke("dictation_cancel").catch(() => undefined);
+  private drop(number: number): void {
+    void this.opts.bridge.invoke("dictation_cancel", { number }).catch(() => undefined);
   }
 
   private note(state: DictationState): void {
@@ -141,9 +147,19 @@ function defaultTimer(run: () => void, ms: number): () => void {
   return () => clearTimeout(id);
 }
 
-/** The text as it joins what is before the cursor: with a space, unless there is one, or nothing, or an opening bracket. */
-export function joined(before: string, text: string): string {
-  return before === "" || /[\s([{“‘"'¿¡—/]$/u.test(before) ? text : ` ${text}`;
+/** Written without spaces between words. */
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u3000-\u303f\uff00-\uffef]/u;
+
+/** The text as it joins what stands around the cursor: with a space where two words would touch. */
+export function joined(before: string, text: string, after = ""): string {
+  const first = [...text][0] ?? "";
+  const last = [...text].at(-1) ?? "";
+  const left = [...before].at(-1) ?? "";
+  const right = [...after][0] ?? "";
+  const spaced = (a: string, b: string) => !NO_SPACES.test(a) && !NO_SPACES.test(b);
+  const open = left !== "" && !/[\s([{“‘"'¿¡—/]/u.test(left) && spaced(left, first);
+  const close = /[\p{L}\p{N}]/u.test(right) && spaced(last, right);
+  return `${open ? " " : ""}${text}${close ? " " : ""}`;
 }
 
 type Chord = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;
@@ -153,9 +169,51 @@ export function isDictationChord(e: Chord): boolean {
   return e.code === "Space" && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
 }
 
-/** Letting go of any of its keys ends it. */
-export function endsDictationChord(e: Pick<KeyboardEvent, "key" | "code">): boolean {
-  return e.code === "Space" || e.key === "Control" || e.key === "Shift";
+type Key = Chord & Pick<KeyboardEvent, "repeat">;
+
+/**
+ * The shortcut's keys, going down and up. Letting go of any of them ends it,
+ * and until Space itself is up again its repeats are kept from the page, where
+ * they would write spaces over what is selected.
+ */
+export class HoldKeys {
+  private held = false;
+  private spaceDown = false;
+
+  constructor(private readonly on: { start: () => void; stop: () => void }) {}
+
+  /** True when the page must not see it. `here`: the cursor is where text can go. */
+  down(e: Key, here: boolean): boolean {
+    if (e.code !== "Space") return false;
+    if (this.spaceDown) return true;
+    if (e.repeat || !here || !isDictationChord(e)) return false;
+    this.held = true;
+    this.spaceDown = true;
+    this.on.start();
+    return true;
+  }
+
+  up(e: Pick<KeyboardEvent, "key" | "code">): void {
+    if (e.code === "Space") this.spaceDown = false;
+    if (e.code === "Space" || e.key === "Control" || e.key === "Shift") this.end();
+  }
+
+  /** Another window has the keys: their release is not told here. */
+  lost(): void {
+    this.spaceDown = false;
+    this.end();
+  }
+
+  /** Dropped with Escape: letting go stops nothing any more. */
+  dropped(): void {
+    this.held = false;
+  }
+
+  private end(): void {
+    if (!this.held) return;
+    this.held = false;
+    this.on.stop();
+  }
 }
 
 export const DICTATION_HINT = "Ctrl+Shift+Space";
@@ -183,6 +241,8 @@ export function dictationText(state: DictationState): string | null {
           return "Still writing down what you said before.";
         case "no-microphone":
           return "Couldn't open the microphone. Allow Memorize to use it, then try again.";
+        case "ended":
+          return "Voice typing was stopped. Nothing was written.";
         case "failed":
           return "Couldn't turn that into text. Try again.";
       }
