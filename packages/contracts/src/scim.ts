@@ -72,7 +72,7 @@ export interface InternalRemoveMemberRequest {
   /** The provider deleted them: they leave its groups too. */
   forget?: boolean;
 }
-/** `since` marks this time of being out: it is another once somebody has let them in and they are taken out again. */
+/** `last_owner`: they are an owner, the last or not, and stay. `since` marks this time of being out: it is another once somebody has let them in and they are taken out again. */
 export type InternalRemoveMemberResponse = { outcome: "removed" | "not_a_member"; since: string } | { outcome: "last_owner" };
 
 export type ScimErrorType = "invalidFilter" | "invalidSyntax" | "invalidPath" | "invalidValue" | "mutability" | "uniqueness" | "tooMany";

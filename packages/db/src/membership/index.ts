@@ -46,4 +46,5 @@ export {
 } from "./groups.js";
 export { activeMembers, joinOrganization, memberStanding } from "./join.js";
 export type { MemberStanding } from "./join.js";
+export { changeOrganizationRole, type ChangeOrganizationRoleInput, type ChangeOrganizationRoleOutcome } from "./org-role.js";
 export { leaveOrganization, type LeaveInput, type LeaveOutcome, type Leaving } from "./leave.js";

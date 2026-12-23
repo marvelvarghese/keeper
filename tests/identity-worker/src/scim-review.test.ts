@@ -259,7 +259,7 @@ describe("the audit log", () => {
   });
 
   it("the only owner is not taken in by a request to add them turned off", async () => {
-    for (let i = 0; i < 2; i++) expect((await world.scim("POST", "/Users", person(EMAIL[OWNER]!, { active: false }))).body.detail).toMatch(/only owner/);
+    for (let i = 0; i < 2; i++) expect((await world.scim("POST", "/Users", person(EMAIL[OWNER]!, { active: false }))).body.detail).toMatch(/an owner/);
     expect((await world.scim("GET", "/Users")).body.totalResults).toBe(0);
     expect([roles(OWNER), await sessionOf(world.owner)]).toEqual([["owner"], 200]);
   });

@@ -11,6 +11,7 @@ Base URL: `https://keeper-api-edge-prod.cookpool.workers.dev`
 
 In the app, an owner or admin opens Settings → API keys and chooses New key.
 The key is shown once: keep it in an environment variable.
+It stops working when whoever made it leaves the workspace.
 
 ```bash
 export KEEPER_URL=https://keeper-api-edge-prod.cookpool.workers.dev
