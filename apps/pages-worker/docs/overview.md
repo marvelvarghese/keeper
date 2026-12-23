@@ -95,7 +95,7 @@ in. When the database cannot say who may open a page, the answer is 503.
 | `POST /teamspaces/{prj}/join` | an open one, with its default role | `teamspace.join` |
 | `PATCH /pages/{id}` `{ teamspaceId }` | move to the top of a section with the whole subtree: full access on every page of it, edit where it lands | |
 | `GET /readable-pages?ids=` | which of up to 100 pages the caller can open; not public, for meetings-worker | |
-| `POST /v1/internal/pages/teamspaces/recheck` | membership-worker only: a teamspace's people changed, so the live rooms of its 200 last edited pages check again | internal |
+| `POST /v1/internal/pages/teamspaces/recheck` | membership-worker only: a teamspace's people changed, so the live rooms of its 200 last edited pages check again; with `left`, somebody who left the workspace, those of the workspace's 200 last edited pages and of the ones shared with them | internal |
 
 ## Depends on
 

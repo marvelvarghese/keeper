@@ -66,6 +66,7 @@ What the provider's log shows, and what it means:
   domain of the workspace.
 - **400 `mutability`**: the provider changed somebody's `userName`. Keeper does
   not change emails; remove the person there and add them with the new one.
+  Turning somebody off works all the same.
 - **403**: the workspace is at its plan's member limit.
 - **409** when removing someone: they are the workspace's last owner.
 - **409 `uniqueness`** for a group: a group of that name was made in Keeper.

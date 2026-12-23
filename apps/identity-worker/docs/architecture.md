@@ -82,6 +82,13 @@ five) and tells api-edge whose one is. `src/scim/users.ts` is
   company's. `signed_out_at` records that it was done, so that a retry finishes
   it and a repeat does not sign them out again. If their email's domain is no
   longer the workspace's, they lose the membership and stay signed in.
+- **A deactivation is not refused for what else the request says**, such as a
+  new `userName`: that part is left as it was, and the answer shows it.
+- **Somebody who is off stays out**: no joining by their domain or through the
+  provider, and invitations sent before they were turned off are revoked. An
+  invitation sent afterwards works: that is an admin's own decision.
+- **A name is shown to the provider** while the person is a member or at one
+  of the workspace's domains.
 - The edge keeps a session's answer for up to 30 seconds, so a session can work
   that much longer.
 

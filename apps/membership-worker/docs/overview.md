@@ -75,9 +75,19 @@ A group is never a teamspace's last owner. The Worker deploys after
 
 `src/handlers/scim-groups.ts` is `/scim/v2/{org}/Groups`, from api-edge only
 and with a SCIM token as the actor. It sees and changes groups made over SCIM;
-one made in Keeper is 404 there. People who are not members are left out of a
-group rather than refused. identity-worker, which answers `Users`, asks this
+one made in Keeper is 404 there. People the provider never added are left out
+of a group rather than refused. Somebody it has turned off keeps their place in
+its groups, which gives them nothing until they are back; deleting them, or an
+admin removing them, takes them out. identity-worker, which answers `Users`, asks this
 Worker for who is a member (`POST /v1/internal/membership/members/standing`),
 to add someone (`…/members`, `via: "scim"`, which also brings back a removed
 person, at the role given) and to remove them (`…/members/remove`, the same
 code as removing a member in the app).
+
+## Leaving the workspace
+
+`leaveOrganization` (`packages/db/src/membership/leave.ts`) writes a removal in
+one D1 batch: the member's row, their roles, their groups and the audit
+entries, all or none. Whether they are the only owner is asked inside it, so of
+two owners removed at once one stays. pages-worker is then told who left, and
+the live rooms check again.
