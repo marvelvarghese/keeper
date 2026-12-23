@@ -47,7 +47,8 @@ describe("the query", () => {
     expect(searchWords("a b c d e f g h i j")).toHaveLength(8);
   });
   test("cursors round-trip and refuse what they did not issue", () => {
-    expect(decodeSearchCursor(encodeSearchCursor(60))).toBe(60);
+    for (const offset of [0, 60, 999, 10_000]) expect(decodeSearchCursor(encodeSearchCursor(offset))).toBe(offset);
+    expect(new Set([1, 60, 999, 10_000].map((offset) => encodeSearchCursor(offset).length)).size).toBe(1);
     expect(decodeSearchCursor("nonsense")).toBeNull();
     expect(decodeSearchCursor(btoa(JSON.stringify({ s: -1 })))).toBeNull();
   });

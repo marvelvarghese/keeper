@@ -82,7 +82,14 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
         if (results.length === SEARCH_PAGE_SIZE) break;
       }
       offset += used;
-      more = found.value.length === candidates || used < found.value.length;
+      // Another page, when one of these is for it, or when there are more to read.
+      more = found.value.length === candidates;
+      for (const hit of more ? [] : found.value.slice(used)) {
+        if (!atLeast(levels.get(hit.page.id) ?? "none", "view")) continue;
+        if (rootPageId && !(await isPageAllowedForAgent(repo, orgId, actor, hit.page.id as Uuid))) continue;
+        more = true;
+        break;
+      }
       if (!more || round === rounds - 1) {
         // Nothing the caller can open has every word: once more, for any of them.
         const any = orAny && results.length === 0 && rounds === SEARCH_ROUNDS ? buildMatch(orgId, q, "any") : null;
