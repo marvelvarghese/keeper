@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KW1 — everyone knows | In review | KW-1 #200, KW-2 #201 |
 | KW2 — a workspace's rules | In review | KW-3 #202, KW-4 #203 |
-| KW3 — less to leak | KW-5 in review; KW-6 waits for KU-8 | KW-5 |
+| KW3 — less to leak | KW-5 in review; KW-6 waits for KU-8 | KW-5 #204 |
 
 ## What was verified on stage
 
