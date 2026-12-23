@@ -50,6 +50,8 @@ export interface DayInputs {
   next: DayNext | null;
   /** Set when a connected calendar could not be read: `events` may be missing some. */
   calendarUnread?: true;
+  /** KE-6: the member's open tasks, when they have some; those due are among `todos`. */
+  tasks?: number;
 }
 
 /** One piece of a sentence: plain text, or text that links to a page (at a moment). */
@@ -69,6 +71,7 @@ export function canonicalInputs(inputs: DayInputs): string {
     next: inputs.next ? [inputs.next.key, inputs.next.title, inputs.next.startsAt, inputs.next.lastTime?.decisions ?? []] : null,
     // Left out when not set, so briefs already stored keep their hash.
     calendarUnread: inputs.calendarUnread,
+    tasks: inputs.tasks,
   });
 }
 
@@ -103,7 +106,7 @@ export function templateBrief(inputs: DayInputs, now: Date, tzOffsetMinutes: num
     out.push(`Last time, ${inputs.next.lastTime.title} decided: ${inputs.next.lastTime.decisions[0]!.replace(/\.$/, "")}.`);
   }
   const late = inputs.todos.filter((t) => t.late);
-  if (inputs.todos.length === 0) out.push("Nothing on your to-do list for today.");
+  if (inputs.todos.length === 0) out.push(inputs.tasks ? `${plural(inputs.tasks, "task", "tasks")} open, none due today.` : "Nothing on your to-do list for today.");
   else if (late.length > 0) out.push(`${plural(inputs.todos.length, "to-do", "to-dos")} open, ${late.length} late: ${late[0]!.text.replace(/\.$/, "")} first.`);
   else out.push(`${plural(inputs.todos.length, "to-do", "to-dos")} open, starting with ${inputs.todos[0]!.text.replace(/\.$/, "")}.`);
   const waiting = inputs.yesterday.filter((m) => !m.hasNotes);
@@ -134,7 +137,8 @@ export function briefUserMessage(inputs: DayInputs, now: Date, tzOffsetMinutes: 
     ...inputs.events.map((e) => `- ${clock(e.startsAt, tzOffsetMinutes)}–${clock(e.endsAt, tzOffsetMinutes)} ${strip(e.title)} (${e.others} others)`),
     ...(inputs.calendarUnread ? ["(Some of the calendar could not be read: there may be more meetings. Say so; do not say the day has none.)"] : []),
     "Open to-dos:",
-    ...inputs.todos.map((t) => `- ${strip(t.text)}${t.late ? " (late)" : ""}${t.sourceTitle ? ` (from ${strip(t.sourceTitle)})` : ""}`),
+    ...inputs.todos.map((t) => `- ${strip(t.text)}${t.late ? " (late)" : ""}${t.sourceTitle && t.sourceTitle !== t.text ? ` (from ${strip(t.sourceTitle)})` : ""}`),
+    ...(inputs.tasks ? [`(Open tasks in all: ${inputs.tasks}; those due by today are listed.)`] : []),
     "Yesterday's meetings:",
     ...inputs.yesterday.map((m) => `- ${strip(m.title)}${m.hasNotes ? (m.summary ? `: ${strip(m.summary)}` : "") : " (recorded, no notes yet)"}`),
   ];

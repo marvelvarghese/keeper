@@ -2,6 +2,7 @@
 // databases a member owns. Keeper remembers which database plays which role
 // and which of its columns it may fill, by id, so a rename changes nothing.
 
+import type { MeetingCalendarEvent } from "./calendar.js";
 import type { PropertyType } from "./databases.js";
 import type { PublicPage } from "./pages.js";
 
@@ -255,4 +256,66 @@ export function matchColumns(
 /** The names of the columns a role cannot do without that are not in `columns`. */
 export function missingRequired(role: KnowledgeRole, columns: Readonly<Record<string, string>>): string[] {
   return KNOWLEDGE_COLUMNS[role].filter((c) => c.required && !columns[c.key]).map((c) => c.name);
+}
+
+// ── The brief before a meeting (KE-6) ────────────────────────
+
+/** `POST …/meeting-briefs`: what the member's own notes say of the people they are about to meet. */
+export interface MeetingBriefRequest {
+  /** The invite, as a meeting keeps it. */
+  event: MeetingCalendarEvent;
+  /** The meeting's page when there is one, so it is not its own last time. */
+  pageId?: string;
+  /** Also when nobody from outside is invited. */
+  ask?: boolean;
+}
+
+export interface BriefPerson {
+  name: string | null;
+  email: string;
+  /** Their row in the member's People, when there is one. */
+  pageId: string | null;
+  company: { name: string; pageId: string | null } | null;
+}
+
+export interface BriefTask {
+  pageId: string;
+  databaseId: string;
+  title: string;
+  /** `YYYY-MM-DD`, or null. */
+  due: string | null;
+}
+
+export interface MeetingBriefResponse {
+  /** Null: nobody from outside is invited, and it was not asked for. */
+  brief: {
+    people: BriefPerson[];
+    lastTime: { pageId: string; title: string; at: string; decisions: string[] } | null;
+    tasks: BriefTask[];
+    /** At most three, each from the page it names. */
+    points: Array<{ text: string; pageId: string; title: string }>;
+    /** The points are being written: ask again in a few seconds. */
+    writing: boolean;
+  } | null;
+}
+
+/** `POST …/knowledge/brief`, from meetings-worker only, as the member. */
+export interface BriefSourcesRequest {
+  attendees: MeetingCalendarEvent["attendees"];
+  ownAddress?: string;
+  /** Only meetings before this. */
+  before: string;
+  exceptPageId?: string;
+  ask?: boolean;
+  /** Pages to name, those the member can still open. */
+  pages?: string[];
+}
+
+export interface BriefSourcesResponse {
+  outside: boolean;
+  people: BriefPerson[];
+  /** Meetings with them, newest first. */
+  meetings: Array<{ pageId: string; title: string; at: string }>;
+  tasks: BriefTask[];
+  pages: Array<{ pageId: string; title: string }>;
 }

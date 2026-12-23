@@ -8,7 +8,8 @@ import { useFrame } from "@/components/app/frame-context";
 import { hasActiveCalendar, useCalendarAccounts, useDayEvents, useTakeNotes } from "@/components/meetings/use-calendar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { problemMessage } from "@/lib/calendar";
+import { MeetingBrief, useMeetingBrief } from "@/components/meetings/meeting-brief";
+import { meetingCalendarEvent, problemMessage } from "@/lib/calendar";
 import { cn } from "@/lib/cn";
 import { changesLabel, clockOf, newSentences, statusLine } from "@/lib/day";
 import { pagePath } from "@/lib/routes";
@@ -59,13 +60,16 @@ export function HomeDay({ now }: { now: Date }) {
     };
   }, [sentences]);
 
-  if (day.isError) return null;
   const data: DayResponse | undefined = day.data;
   const nextEvent = data?.next ? (events.data?.events ?? []).find((e) => e.key === data.next!.key) : undefined;
-
   const briefOff = data?.enabled === false;
+  // KE-6: with someone from outside, the brief under the next meeting says what happened last time.
+  const invite = nextEvent && !briefOff ? meetingCalendarEvent(nextEvent) : null;
+  const before = useMeetingBrief(invite);
+  if (day.isError) return null;
+
   if (briefOff && !data?.next) return null;
-  const last = data?.next?.lastTime;
+  const last = before.data?.brief?.lastTime ? null : data?.next?.lastTime;
 
   return (
     <section className="mt-11" aria-labelledby="day-heading" aria-live="polite">
@@ -171,6 +175,7 @@ export function HomeDay({ now }: { now: Date }) {
           ) : null}
         </div>
       ) : null}
+      {invite ? <MeetingBrief key={nextEvent!.key} event={invite} className="mt-3.5" /> : null}
     </section>
   );
 }

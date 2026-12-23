@@ -1,5 +1,5 @@
 import type { KnowledgeResponse, PublicKnowledgeRole } from "@saas/contracts/knowledge";
-import { addTasksLabel, fillingLine, linkedDay, offersKnowledge, offersPast, pastQuestion, roleLine, startLabel, thereLine } from "@web-console-next/lib/knowledge";
+import { addTasksLabel, fillingLine, hasOthers, inviteSignature, linkedDay, offersKnowledge, offersPast, pastQuestion, roleLine, startLabel, thereLine } from "@web-console-next/lib/knowledge";
 
 const role = (more: Partial<PublicKnowledgeRole> = {}): PublicKnowledgeRole => ({ state: "none", databaseId: null, title: "", columns: {}, shared: false, waiting: false, ...more });
 const data = (more: Partial<KnowledgeResponse> = {}): KnowledgeResponse => ({ pageId: null, canSetUp: true, roles: { people: role(), companies: role(), tasks: role() }, ...more });
@@ -60,5 +60,19 @@ describe("action items as tasks (KE-4)", () => {
   });
   it("says how many are tasks already, and nothing for none", () => {
     expect([thereLine(0), thereLine(1), thereLine(4)]).toEqual([null, "1 is there already", "4 are there already"]);
+  });
+});
+
+describe("the brief before a meeting (KE-6)", () => {
+  const event = { title: "Call", startsAt: "2027-01-10T10:00:00Z", attendees: [{ name: null, email: "b@x.example" }, { name: "A", email: "a@x.example" }] };
+  it("is asked again when the invite changes, not when its people are listed in another order", () => {
+    expect(inviteSignature({ ...event, attendees: [...event.attendees].reverse() })).toBe(inviteSignature(event));
+    expect(inviteSignature({ ...event, attendees: event.attendees.slice(1) })).not.toBe(inviteSignature(event));
+    expect(inviteSignature({ ...event, startsAt: "2027-01-10T11:00:00Z" })).not.toBe(inviteSignature(event));
+  });
+  it("needs someone besides the member, by either of their addresses", () => {
+    expect(hasOthers(event, "B@x.example")).toBe(true);
+    expect(hasOthers({ ...event, ownAddress: "a@x.example" }, "b@x.example")).toBe(false);
+    expect(hasOthers({ attendees: [{ name: "Room", email: null }] }, null)).toBe(false);
   });
 });
