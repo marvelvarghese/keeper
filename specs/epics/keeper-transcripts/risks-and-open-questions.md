@@ -29,10 +29,12 @@ Meet, Zoom and Teams change without notice. Fallback to Them, a server switch
 per app, and nothing else depends on it. Check each vendor's terms before KV-9
 and KV-10 ship.
 
-## KV-E — automatic notes cost tokens for meetings nobody reads (OPEN: the owner decides)
+## KV-E — automatic notes cost tokens for meetings nobody reads (SETTLED)
 
-On by default is what makes Stop the last click. It uses the workspace's
-`meeting.llm_tokens` cap. Off by default is one line.
+On by default: the owner decided so on 2026-12-23. It is what makes Stop the
+last click. It uses the workspace's `meeting.llm_tokens` cap, a member can turn
+it off for their own recordings, and off by default is one line. Revisit if the
+cost of notes nobody opens shows.
 
 ## KV-F — deleting a transcript that notes cite (ACCEPTED)
 
