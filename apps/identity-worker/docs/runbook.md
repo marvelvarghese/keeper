@@ -98,10 +98,10 @@ key; the audit log has "its maker left the workspace" for each. The SCIM tokens
 they made (Settings → Security) go on working, and with one they could let
 themselves back in: make a new one, give it to the provider, and revoke theirs.
 
-Keys of somebody who left before this was so (December 2026) still work, until
-their provider turns them off over SCIM once more. Settings → API keys points
-out those they made themselves, not those made with one of their keys: revoke
-both by hand.
+Keys of somebody who left before this was so (December 2026) are not revoked,
+and have no access: a key does no more than its maker's role allows. Settings →
+API keys lists them as "No access". If the person comes back they work again,
+within the role they come back with, so revoke them by hand.
 
 ## Common failures
 
