@@ -141,3 +141,19 @@ shell); KG-12 needs KG-11. KG6 needs KG-11 (the shared crate) and KG4 (the
 outbox); KG-14 waits on the owner's Apple and Google accounts (KG-E). KG7
 needs KG1 only, but its OAuth clients need the owner (KG-G). KG8 waits on
 keeper-sharing (KS) for effective access. KG10 needs KG7 (the calendar) and KG1 (Enhance); its brief uses the same LLM key as Enhance and falls back to a template without it.
+
+## KG12 — a place for meetings
+
+**Done when**
+- a member's meetings are listed under Meetings in the sidebar and on the Meetings screen, however old, and an unfiled meeting is not among their pages
+- a meeting moved under a page shows there and under Meetings as the same page, and can be taken out again, with a mouse, a keyboard and on a phone
+- nobody can open or see the name of a meeting they could not before
+
+**Tasks**, landed in this order (design.md §17)
+- KG-32: every meeting on the Meetings screen
+- KG-33: meetings in the sidebar, out of the page list, and movable
+
+KG-32 is first, so that no meeting leaves the page list before there is a
+place that lists it. Both change files that keeper-consent KW-4 and
+keeper-chat KH-3 change (the Meetings screen, the sidebar, the page screen),
+so they start once those two are on main. No migration.
