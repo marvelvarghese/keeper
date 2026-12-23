@@ -10,6 +10,7 @@
  */
 
 import { appConfig } from "./app-config";
+import { parseMeetingsShow, type MeetingsShow } from "./meetings/all-meetings";
 import { parseSidebarState, sidebarStorageKey, type SidebarState } from "./sidebar-state";
 
 const key = (name: string): string => `${appConfig().storagePrefix}.${name}`;
@@ -127,6 +128,16 @@ export function readNotesView(meetingId: string): string | null {
 
 export function writeNotesView(meetingId: string, view: string): void {
   write("localStorage", key(`notes-view.${meetingId}`), view);
+}
+
+// --- Whose meetings All meetings shows (KG-32) -------------------------------
+
+export function readMeetingsShow(): MeetingsShow {
+  return parseMeetingsShow(read("localStorage", key("meetings-show")));
+}
+
+export function writeMeetingsShow(show: MeetingsShow): void {
+  write("localStorage", key("meetings-show"), show);
 }
 
 // --- Screen Recording, explained (KG-11) ---------------------------------------

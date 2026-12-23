@@ -457,6 +457,17 @@ export class PagesClient {
     );
   }
 
+  /**
+   * KG-32: the same search over meetings' pages only: the best 20, and
+   * `nextCursor` is always null.
+   */
+  searchMeetings(orgId: string, q: string, opts: RequestOptions = {}): Promise<SearchPagesResponse> {
+    return this.transport.request<SearchPagesResponse>(
+      { method: "GET", path: `/v1/organizations/${encodeURIComponent(orgId)}/search`, query: { q, only: "meetings" } },
+      opts,
+    );
+  }
+
   /** KS-2: the live pages that link to this one. */
   backlinks(orgId: string, pageId: string, opts: RequestOptions = {}): Promise<BacklinksResponse> {
     return this.transport.request<BacklinksResponse>({ method: "GET", path: `${pagePath(orgId, pageId)}/backlinks` }, opts);

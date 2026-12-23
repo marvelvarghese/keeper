@@ -54,7 +54,7 @@ export async function handleAboutMeDraft(ctx: RouteContext): Promise<Response> {
     if (!chosen.ok) return unavailable(requestId);
     if (!chosen.value.aiNotes) return turnedOff(requestId, "aiNotes");
     const now = new Date();
-    const listed = await repo.listMeetings(orgId, { limit: 100, cursor: null, from: new Date(now.getTime() - LOOKBACK_MS), to: now, madeBy: actor.subjectId });
+    const listed = await repo.listMeetings(orgId, { limit: 100, cursor: null, from: new Date(now.getTime() - LOOKBACK_MS), to: now, mineOf: actor.subjectId });
     if (!listed.ok) return unavailable(requestId);
     // Their own: in what someone else recorded, "me" is that person.
     const own = listed.value.items.filter((m) => m.state === "ready" && (m.recordedBy === null || m.recordedBy === actor.subjectId)).slice(0, DRAFT_MEETINGS * 2);

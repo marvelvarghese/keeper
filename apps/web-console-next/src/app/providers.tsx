@@ -10,7 +10,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { appConfig, setAppConfig, type AppConfig } from "@/lib/app-config";
 import {
   createOfflinePersister,
-  isPersistedQueryKey,
+  isStoredQuery,
   OFFLINE_CACHE_BUSTER,
   OFFLINE_CACHE_MAX_AGE_MS,
   readOfflineAccount,
@@ -71,9 +71,11 @@ const persistOptions = {
   maxAge: OFFLINE_CACHE_MAX_AGE_MS,
   buster: OFFLINE_CACHE_BUSTER,
   dehydrateOptions: {
-    shouldDehydrateQuery: (q: { queryKey: readonly unknown[]; state: { status: string } }) =>
-      q.state.status === "success" && isPersistedQueryKey(q.queryKey),
+    shouldDehydrateQuery: isStoredQuery,
   },
+  // KG-32: what was restored stays as long as it is stored, whether or not its
+  // screen is opened; at the default five minutes it left the device too.
+  hydrateOptions: { defaultOptions: { queries: { gcTime: OFFLINE_CACHE_MAX_AGE_MS } } },
 };
 
 /**
