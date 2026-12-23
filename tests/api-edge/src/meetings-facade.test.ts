@@ -174,6 +174,8 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/transcript/device/4`,
     // KV-4
     `${BASE}/meetings/${MEETING}/speakers/them`,
+    `${BASE}/meetings/${MEETING}/snapshots`,
+    `${BASE}/meetings/${MEETING}/snapshots/snp_1`,
     `${BASE}/meetings/${MEETING}/enhance`,
     `${BASE}/meetings/${MEETING}/enhance-runs`,
     `${BASE}/meeting-templates`,
@@ -214,6 +216,7 @@ describe("isMeetingsRoute", () => {
     `${BASE}/meetings/${MEETING}/audio/1/x`,
     `${BASE}/meetings/${MEETING}/speakers`,
     `${BASE}/meetings/${MEETING}/speakers/them/x`,
+    `${BASE}/meetings/${MEETING}/snapshots/snp_1/x`,
     `${BASE}/meetings/${MEETING}/transcript/device`,
     `${BASE}/meetings/${MEETING}/transcript/device/`,
     `${BASE}/meetings/${MEETING}/transcript/device/1/x`,
@@ -725,6 +728,21 @@ describe("meetings audio upload at the edge", () => {
     expect(forwarded.get("x-actor-subject-id")).toBe("usr_abc123");
     const received = new Uint8Array(await new Response(calls[0]!.init.body as BodyInit).arrayBuffer());
     expect(received).toEqual(bytes);
+  });
+
+  it("forwards a slide (KY-1) with its moment, unread, counted in the meetings family", async () => {
+    const path = `${BASE}/meetings/${MEETING}/snapshots`;
+    expect(meetingsRouteFamily(path, "POST")).toBe("meetings");
+    const { fetcher: identity } = createIdentityFetcher();
+    const { fetcher: meetings, calls } = createFakeFetcher(() => okEnvelope({ snapshot: { id: "snp_1" } }, 201));
+    const env = { IDENTITY_WORKER: identity, MEETINGS_WORKER: meetings, ENVIRONMENT: "test" };
+    const request = makeRequest("POST", `${path}?atMs=5000&hash=aa`, { body: "RIFF" });
+    request.headers.set("content-type", "image/webp");
+    expect((await handleMeetingsRoute(request, env, "req_slide", path)).status).toBe(201);
+    expect(calls[0]!.url).toBe(`https://meetings.internal${path}?atMs=5000&hash=aa`);
+    expect((calls[0]!.init.headers as Headers).get("content-type")).toBe("image/webp");
+    expect(await new Response(calls[0]!.init.body as BodyInit).text()).toBe("RIFF");
+    expect((await handleMeetingsRoute(makeRequest("GET", `${path}/snp_1`), env, "req_slide2", `${path}/snp_1`)).status).toBe(405);
   });
 
   it("forwards a device transcript (KG-12) as JSON, counted in the meetings family", async () => {

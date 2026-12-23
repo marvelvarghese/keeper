@@ -70,7 +70,7 @@ function Content({ token, view, app, now }: { token: string; view: RecordingView
           </p>
         ) : null}
         <p>It ends for good: {view.recorder} is told that someone stopped it, not who, and can&apos;t resume it.</p>
-        <p className={QUIET}>What was written down so far is kept. Ask {view.recorder} to delete it if you want it gone.</p>
+        <p className={QUIET}>What was {view.pictures ? "kept" : "written down"} so far {view.pictures ? "stays" : "is kept"}. Ask {view.recorder} to delete it if you want it gone.</p>
         <StopForm token={token} />
       </>
     );
@@ -88,7 +88,7 @@ function Content({ token, view, app, now }: { token: string; view: RecordingView
       {quiet ? <p>It may be over, or {view.recorder}&apos;s device may be offline and still recording. Stopping it covers both.</p> : null}
       <p>
         {app} writes down what is said, for {view.recorder}&apos;s notes. The sound is deleted once it is written down, at most a day
-        after the meeting. The text is theirs to keep, share or delete.
+        after the meeting. {view.pictures ? "Pictures of the slides shown are kept with it. Both are" : "The text is"} theirs to keep, share or delete.
       </p>
       <p className="mt-2">
         <Button asChild variant="destructive" size="lg">

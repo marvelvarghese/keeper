@@ -7,6 +7,7 @@ import { handleGetPrefs, handlePutEventPrefs, handleUpdatePrefs } from "./handle
 import { handleDeleteTranscript, handleNameSpeaker } from "./handlers/transcript.js";
 import { handleCreateParticipantLink, handlePublicRecording, PUBLIC_RECORDING_RE } from "./handlers/participants.js";
 import { handleCreateRule, handleDeleteRule, handleListRules, handleRecordingCheck, handleUpdateRule } from "./handlers/rules.js";
+import { handleAddSnapshot, handleDeleteSnapshot, handleListSnapshots } from "./handlers/snapshots.js";
 import { handleGetVocabulary, handlePutVocabulary } from "./handlers/vocabulary.js";
 import type { Uuid } from "@saas/db/ids";
 import { attachAgent } from "./agent.js";
@@ -94,6 +95,15 @@ const MEETING_ROUTES: readonly MeetingRoute[] = [
       // KV-4.
       DELETE: (ctx, id) => handleDeleteTranscript(ctx, id),
     },
+  },
+  {
+    // KY-1: pictures of what was shown.
+    matches: (rest) => rest.length === 1 && rest[0] === "snapshots",
+    methods: { GET: (ctx, id) => handleListSnapshots(ctx, id), POST: (ctx, id) => handleAddSnapshot(ctx, id) },
+  },
+  {
+    matches: (rest) => rest.length === 2 && rest[0] === "snapshots",
+    methods: { DELETE: (ctx, id, rest) => handleDeleteSnapshot(ctx, id, rest[1]!) },
   },
   {
     // KE-4: the notes' action items, and adding them to a tasks database.

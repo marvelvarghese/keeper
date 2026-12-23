@@ -5,7 +5,8 @@
  *   getUserMedia(mic) ──────────────┐
  *                                   ├─▶ AudioContext (16 kHz where the browser
  *   getDisplayMedia(tab, audio) ────┘    allows it) ─▶ mono destination ─▶ MediaRecorder
- *        (its video track is stopped at once)
+ *        (its video track is stopped at once, or, with slides kept (KY-1),
+ *        looked at every 5 seconds: slide-capture.ts)
  *
  * The destination node sums its inputs, so the mix needs no worklet; it is
  * one channel (`channelCount = 1`, explicit down-mix). A browser that cannot
@@ -33,6 +34,7 @@ import type { AudioSource } from "@saas/contracts/meetings-activity";
 import { ActivityTracker, LEVELS_WORKLET_NAME, LEVELS_WORKLET_SOURCE } from "./activity";
 import type { RecorderLike } from "./chunk-recorder";
 import { canShareTabAudio, pickRecordingType } from "./meeting-flow";
+import { createSlideCapture, SLIDE_VIDEO, type SlideCapture } from "./slide-capture";
 import { PCM_FRAME_MS, PCM_WORKLET_NAME, PCM_WORKLET_SOURCE } from "./pcm";
 
 /** The rate the mix runs at where the browser allows it. */
@@ -64,6 +66,8 @@ export interface Capture {
    * for the microphone alone, or without an AudioWorklet.
    */
   activity: ActivityTracker | null;
+  /** KY-1: start looking for slides in what is shared; null when nothing is, or they were not asked for. */
+  slides(on: Parameters<typeof createSlideCapture>[2]): SlideCapture | null;
   /** Stop every track and close the context. Safe to call twice. */
   release(): void;
 }
@@ -170,7 +174,7 @@ async function trackActivity(ctx: AudioContext, mic: AudioNode, tab: AudioNode):
  * the person declines to share is not an error: recording goes on with the
  * mic alone (`hasTabAudio` false).
  */
-export async function startCapture(opts: { shareTab: boolean }): Promise<Capture> {
+export async function startCapture(opts: { shareTab: boolean; slides?: boolean }): Promise<Capture> {
   const { contentType } = recordingSupport();
   if (!contentType) throw new CaptureError("unsupported", "No Opus recorder in this browser");
 
@@ -186,11 +190,16 @@ export async function startCapture(opts: { shareTab: boolean }): Promise<Capture
   tracks.push(...mic.getTracks());
 
   let tab: MediaStream | null = null;
+  let picture: MediaStreamTrack | null = null;
   if (opts.shareTab && typeof navigator.mediaDevices.getDisplayMedia === "function") {
     try {
-      const display = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
-      // Only the audio is wanted; video is asked for because browsers require it.
-      for (const v of display.getVideoTracks()) v.stop();
+      const display = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: opts.slides ? SLIDE_VIDEO : true });
+      // Without slides only the audio is wanted; video is asked for because browsers require it.
+      for (const v of display.getVideoTracks()) {
+        if (opts.slides && !picture) picture = v;
+        else v.stop();
+      }
+      if (picture) tracks.push(picture);
       const audio = display.getAudioTracks();
       tracks.push(...audio);
       if (audio.length > 0) tab = new MediaStream(audio);
@@ -264,6 +273,9 @@ export async function startCapture(opts: { shareTab: boolean }): Promise<Capture
     },
     onTabEnded(fn) {
       tabEnded.push(fn);
+    },
+    slides(on) {
+      return picture && !released ? createSlideCapture(picture, ctx, on) : null;
     },
     async tapPcm(onFrame) {
       if (released || typeof AudioWorkletNode !== "function" || !ctx.audioWorklet) return null;

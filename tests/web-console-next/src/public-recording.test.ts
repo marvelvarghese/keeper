@@ -20,7 +20,8 @@ describe("what it shows", () => {
   const now = Date.parse(since) + 60_000;
 
   it("asks before it stops, and says when it could not", () => {
-    expect(recordingView(recording, {}, now)).toEqual({ kind: "recording", ...recording, state: undefined, failed: false });
+    expect(recordingView(recording, {}, now)).toEqual({ kind: "recording", ...recording, state: undefined, failed: false, pictures: false });
+    expect(recordingView({ ...recording, pictures: true }, {}, now)).toMatchObject({ kind: "recording", pictures: true });
     expect(recordingView(recording, { stop: "1" }, now)).toMatchObject({ kind: "ask", failed: false });
     expect(recordingView(recording, { failed: "1" }, now)).toMatchObject({ kind: "ask", failed: true });
     expect(recordingView(recording, { stop: ["1", "1"] }, now)).toMatchObject({ kind: "recording" });
