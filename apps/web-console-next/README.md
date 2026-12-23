@@ -104,7 +104,7 @@ and Settings (cmd-,).
   while that socket is not live the panel asks for the transcript every 5 s.
   Resume, after a reload, makes this tab the writer again.
 
-## Offline (keeper-offline KN-2)
+## Offline (keeper-offline KN-2 to KN-4)
 
 - **Documents on the device.** `src/lib/local-doc.ts`: each opened page's
   `Y.Doc` is bound to `y-indexeddb`, database
@@ -123,7 +123,8 @@ and Settings (cmd-,).
   persisted cache (workspaces, profile, page records, tree, favourites,
   recents; 7 days) in `keeper:<usr_id>:query-cache`, restored only for the
   token it was seen with (`<prefix>.offline-account` holds the user id and an
-  FNV tag of the token). Sign-out deletes every `keeper:<usr_id>:*` database.
+  FNV tag of the token). Sign-out deletes every `keeper:<usr_id>:*` database
+  (KN-4 below).
 - **The indicator.** `src/lib/sync-status.ts` + `components/app/sync-indicator.tsx`:
   a cloud-off icon when the browser is offline or a save found no network, a
   spinner after 1.2 s of changes waiting, nothing otherwise. It replaced the
@@ -164,6 +165,41 @@ and Settings (cmd-,).
   then the device copy merges with the server's identical seed as one root.
   The indicator counts the pages the outbox's ops touch. Database cell edits
   (`row.values`) wait for keeper-databases.
+- **The offline set (KN-4).** `src/lib/offline-set.ts`: every page opened in
+  the last 14 days (on this device, or anywhere as the server's recents say)
+  and every favourite, capped at 200 pages or 50 MB (the encoded Yjs state of
+  each device copy). Ranked: pages with unsent changes (never evicted), then
+  favourites, then most recently opened; beyond the cap the least recently
+  opened are deleted from the device. The frame runs it
+  (`components/app/use-offline-set.ts`): 5 s after the app settles, then every
+  10 minutes and on `online`, it fetches one document at a time in an idle
+  callback, those missing or whose page's `updatedAt` moved, pausing offline,
+  on `navigator.connection.saveData` and for `Retry-After` on a 429. What it
+  keeps is in `keeper:<usr_id>:<org_id>:offline` (store `offline-set`,
+  `src/lib/offline-store.ts`). Page records come from the recents and
+  favourites lists, never `GET …/pages/{id}` (which counts as a visit), and
+  are written stale so opening the page online still asks the server.
+  Offline, the sidebar shows pages not on the device faint; opening one says
+  "Not available offline". Quick find also searches favourites and every
+  cached page record.
+- **Unsynced changes (KN-4).** `src/lib/unsynced.ts`: a document save
+  refused for good (403, 404, `page_in_trash`, `schema_too_new`,
+  `doc_too_large`; not a network error, 5xx, 429 or 401), in the editor or by
+  the frame's sender, keeps the device copy and lists the page (store
+  `unsynced` of the same database); so does a page create the outbox saw
+  refused if its copy holds text. Settings → My account → "Unsynced changes"
+  lists them with Export as Markdown (BlockNote's `blocksToMarkdownLossy` in
+  the browser, `components/editor/markdown-export.ts`, loaded on demand) and
+  Discard (deletes the copy after a confirm); the top bar shows a cloud with a
+  mark that opens them. A later acknowledged save of the page clears its entry.
+- **Sign-out (KN-4).** `wipeLocalData` in `src/lib/offline-cache.ts` closes the
+  tab's open device copies, deletes every `keeper:<usr_id>:*` database (from
+  `src/lib/local-registry.ts`, the `localStorage` list
+  `keeper:<usr_id>:databases` written before each database is opened, plus
+  `indexedDB.databases()` where it exists: Firefox before 126 lacks it), the
+  offline code's `localStorage` keys, and the service worker's
+  `keeper-pages-*` caches (the static chunk cache holds no one's data and is
+  kept). Nothing is written to the device after it starts.
 - **Why ids come from the address.** A cached App Router document served for
   another URL hydrates cleanly, keeps the URL, and `usePathname()` is the real
   address, but `useParams()` and the server-passed `pageId` prop are the

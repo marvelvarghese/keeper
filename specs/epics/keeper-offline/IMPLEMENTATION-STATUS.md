@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KN1 — offline on the web | KN-1 (client page ids, deterministic seed) merged; KN-2 (service worker, local documents, indicator) in review; KN-3 (the outbox) in review; KN-4 not started | KN-1: #53; KN-2: #54; KN-3: pending |
+| KN1 — offline on the web | KN-1 (client page ids, deterministic seed) merged; KN-2 (service worker, local documents, indicator) merged; KN-3 (the outbox) in review; KN-4 (offline set, unsynced changes, full wipe on sign-out) in review | KN-1: #53; KN-2: #54; KN-3: #55; KN-4: pending |
 | KN2 — install it | | |
 | KN3 — the desktop app | | |
 
@@ -156,7 +156,8 @@ shell at its own address, the frame hydrated, no exceptions.
 - **The sign-out wipe** already deletes `keeper:<usr>:<org>` with every
   other `keeper:<usr>:*` database (KN-2's `wipeLocalData`), where
   `indexedDB.databases()` exists. Where it does not (Firefox before 126) the
-  outbox database is left behind; it is per person, so nobody else reads it.
+  outbox database was left behind; KN-4's registry of database names closes
+  that gap.
 - **Another tab's refusal** is toasted and rolled back in the tab that sent
   it; other tabs show the server's word at their next refetch.
 - **A refused rename names the page as typed.** The page title is previewed
@@ -164,6 +165,80 @@ shell at its own address, the frame hydrated, no exceptions.
   one'" (the new title) and the rollback's own patch restores the typed
   title; the refetch that follows every rollback brings the server's title
   back. The sidebar's inline rename has no preview and restores directly.
+
+## Departures from the design (KN-4)
+
+- **The offline set and unsynced changes live in their own database**,
+  `keeper:<usr>:<org>:offline` (stores `offline-set`, `unsynced`), not as
+  stores of the outbox's `keeper:<usr>:<org>`: adding stores there needs a
+  version bump, and a tab still on the previous build would then fail to
+  open its outbox (`VersionError`) and fall back to memory.
+- **"Opened in the last 14 days" is this device's opens and the server's
+  recents.** The device records each open (`noteOpened` when the editor
+  opens a page, and a page made here); the background task also reads
+  `GET …/recents?limit=100` (the route's maximum) for opens on other devices.
+- **Page records are not fetched one by one.** `GET …/pages/{id}` records a
+  visit (it feeds recents), so a background fetch would make every favourite
+  "recently visited". The task builds `qk.page` records from the recents and
+  favourites lists instead, the breadcrumb from what the cache knows (empty
+  when an ancestor is unknown), written stale (`dataUpdatedAt` 0) so opening
+  the page online asks the server, which records the visit as before.
+  Ancestors' records are not fetched separately (design §4 "their
+  ancestors' records"): the breadcrumb carries their titles.
+- **Ranking under the cap**: pages with unsent changes (always kept, and
+  counted), then favourites, then most recently opened; a page open in an
+  editor is never evicted. Size is the encoded Yjs state of the device copy
+  after a fetch (`encodeStateAsUpdate(doc).byteLength`); y-indexeddb's stored
+  updates can be up to ~500 uncompacted updates larger. Pages never fetched
+  count as 0 bytes until the next pass measures them.
+- **When it runs**: 5 s after the frame mounts, every 10 minutes, and on
+  `online`; one document at a time, each after `requestIdleCallback` (a
+  200 ms timeout in Safari). Paused while offline, on `saveData`, on a
+  network error, on 401, and for `Retry-After` (60 s when absent) on a 429
+  (also on the lists). A 404/403 for a page drops it and its copy unless it
+  has unsent changes. Freshness is the page's `updatedAt` (a document save
+  bumps it).
+- **What counts as refused** (Unsynced changes): `forbidden`, `not_found`,
+  `page_in_trash`, `schema_too_new`, `doc_too_large`, from the editor's
+  doc-sync or the frame's sender of closed pages. A 401 is not: the sender
+  used to drop the page from its unsent list on any non-network error; it now
+  keeps it on a 401 and stops. A later acknowledged save of the same page
+  (access came back) clears its entry. A page create the outbox saw refused
+  is listed when its device copy holds text.
+- **The list is reachable from the top bar** as well as Settings → My
+  account: when nothing else is showing and something is unsynced, a cloud
+  with a mark opens it.
+- **The Markdown converter** builds an unmounted BlockNote editor from the
+  app's schema and converts `yXmlFragmentToBlocks` with
+  `blocksToMarkdownLossy`; the page title is added as a `#` heading. Its chunk
+  loads on demand (not in the service worker's precache), so an export made
+  offline needs it to have been loaded once.
+- **The wipe** closes this tab's open device copies first and binds no new
+  ones after (nothing is written back), deletes the union of the registry
+  (`localStorage` `keeper:<usr>:databases`, written before each database is
+  opened) and `indexedDB.databases()`, removes `<prefix>.offline-account`,
+  `<prefix>.unsent.<usr>.*` and `keeper:<usr>:*` keys, and deletes the
+  `keeper-pages-*` caches from the page (`caches.delete`; no message to the
+  worker is needed). Signing in as someone else without signing out deletes
+  nothing (design §5 says it may); storage names keep the two apart.
+- **Sidebar rows**: offline, a page whose document is not recorded as held
+  shows faint. Pages held on the device before KN-4 (no offline-set record
+  yet) show faint until opened or fetched once, but still open.
+
+## KN-4 — checked before merge
+
+Jest (`tests/web-console-next`, fake-indexeddb, injected timers):
+selection by window, favourites and caps (200 pages, 50 MB), never evicting
+unsent or open pages, docs to fetch; the background task settling, fetching
+one at a time after idleness, pausing offline/on saveData/on a network
+error, waiting out a 429's `Retry-After`, dropping a 404 page, evicting by
+size after fetching; stale page records without a visit; the unsynced
+list, refusal classes, Markdown export plumbing (converter mocked); the
+registry-driven wipe with `indexedDB.databases()` removed (every database of
+the person gone, the other person's kept, keys and `keeper-pages-*` caches
+removed, nothing written back after); second-account naming isolation.
+The stage checks (a real network cut, sign-out in devtools, a second
+account) are pending deploy.
 
 ## KN-3 — checked before merge
 

@@ -5,7 +5,9 @@ import { wrap } from "@/lib/api";
 import { useApiQuery, qk, type AsyncState } from "@/lib/query";
 import { readStoredToken, useSession } from "@/lib/session";
 import { appConfig } from "@/lib/app-config";
+import { closeAllLocalDocs } from "@/lib/local-doc";
 import { readOfflineAccount, wipeLocalData } from "@/lib/offline-cache";
+import { resetOfflineRuntime } from "@/lib/offline-runtime";
 import { LOGIN_PATH } from "@/lib/routes";
 import { beginSignOut } from "@/lib/use-require-auth";
 import type { AuthUser } from "@saas/contracts/auth";
@@ -30,10 +32,12 @@ export function useProfile(enabled = true): AsyncState<AuthUser> {
 }
 
 /**
- * Log out: tell the API (best-effort), delete what this device kept of the
- * person (their page documents and cached records, KN-2), forget the token,
- * go to sign in. A full navigation, so nothing of the session survives in
- * memory.
+ * Log out: tell the API (best-effort), delete everything this device kept of
+ * the person (every `keeper:<usr>:*` database: page documents, the outbox,
+ * the offline set, unsynced changes, cached records; the offline code's
+ * `localStorage` keys; the service worker's page cache — KN-2, KN-4), forget
+ * the token, go to sign in. A full navigation, so nothing of the session
+ * survives in memory.
  */
 export function useSignOut(): () => Promise<void> {
   const { client, setToken } = useSession();
@@ -41,7 +45,9 @@ export function useSignOut(): () => Promise<void> {
     await wrap(() => client.auth.logout());
     const prefix = appConfig().storagePrefix;
     const storage = typeof window === "undefined" ? null : window.localStorage;
-    await wipeLocalData(readOfflineAccount(storage, prefix, readStoredToken()), storage, prefix);
+    const userId = readOfflineAccount(storage, prefix, readStoredToken());
+    await wipeLocalData(userId, storage, prefix, { closeOpen: closeAllLocalDocs });
+    resetOfflineRuntime();
     beginSignOut();
     setToken(null);
     window.location.assign(LOGIN_PATH);

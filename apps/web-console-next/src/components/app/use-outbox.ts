@@ -12,13 +12,37 @@ import {
   outboxLockName,
   webLocks,
   withMemoryFallback,
+  type OutboxEntry,
   type OutboxStore,
 } from "@/lib/outbox";
+import * as Y from "yjs";
+import { bindLocalDoc, localDocName } from "@/lib/local-doc";
+import { unsyncedListFor } from "@/lib/offline-runtime";
+import { docHasText } from "@/lib/unsynced";
 import { registerOutbox } from "@/lib/outbox-runtime";
 import { reapplyPending, refusalMessage, settleApplied, undoRefused } from "@/lib/page-cache";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 import { syncStatus } from "@/lib/sync-status";
+
+/** List refused page creates whose device copy holds text under Unsynced changes. */
+async function keepRefusedCreates(userId: string, orgId: string, entries: readonly OutboxEntry[]): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
+  for (const { op } of entries) {
+    if (op.kind !== "page.create") continue;
+    const doc = new Y.Doc();
+    const local = bindLocalDoc(localDocName(userId, orgId, op.id), doc);
+    try {
+      await local.whenSynced;
+      if (docHasText(doc)) await unsyncedListFor(userId, orgId).add(op.id, op.title, "create_refused");
+    } catch {
+      /* nothing kept to list */
+    } finally {
+      await local.destroy();
+      doc.destroy();
+    }
+  }
+}
 
 /** Without the Web Locks API: one lock per page (the Idempotency-Key covers two tabs). */
 const fallbackLocks = new InProcessLocks();
@@ -68,6 +92,9 @@ export function useOutbox(orgId: string | undefined, userId: string | undefined)
       onRefused: (failed, _error, dropped) => {
         undoRefused(qc, orgId, [failed, ...dropped]);
         toast(refusalMessage(failed, dropped));
+        // A page made here and refused keeps what was written in it, for
+        // export: listed under Unsynced changes when it holds text (KN-4).
+        if (userId) void keepRefusedCreates(userId, orgId, [failed, ...dropped]);
       },
       onState: (state) => syncStatus.setOutbox(state),
     });

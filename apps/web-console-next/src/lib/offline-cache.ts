@@ -3,21 +3,25 @@
  * person's workspaces, their profile, and the records of the pages and tree
  * they opened, kept on the device from TanStack Query's cache, so a reload
  * without a network paints the frame and the page around the document that
- * local-doc.ts keeps. KN-4 widens this into the full persisted cache and the
- * offline set (design §2, §4).
+ * local-doc.ts keeps. Those queries (workspaces, tree children, page records,
+ * favourites, recents) are also what the sidebar, Home and quick find read
+ * offline (KN-4); the offline set (offline-set.ts) adds the records of the
+ * pages it keeps.
  *
  * Whose cache: the database is per person (`keeper:<usr_id>:query-cache`).
  * Which person a stored bearer token belongs to is remembered in
  * `localStorage` with a tag of the token, written once the profile has loaded
  * for it; a different token (someone else signed in) matches no tag, so
  * nothing of the previous person is restored. Sign-out deletes every
- * `keeper:<usr_id>:*` database (`wipeLocalData`).
+ * `keeper:<usr_id>:*` database and the service worker's data caches
+ * (`wipeLocalData`, KN-4).
  *
  * The persister and the pure helpers have no React; IndexedDB is reached only
  * inside the functions that need it.
  */
 
 import { localDbPrefix, type KeyValueStorage } from "./local-doc";
+import { clearLocalRegistry, noteLocalDb, registeredLocalDbs } from "./local-registry";
 
 /** Persisted for at most this long (TanStack's `maxAge`). */
 export const OFFLINE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -85,6 +89,7 @@ const KEY = "tanstack";
 
 function openKv(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    noteLocalDb(name);
     const req = indexedDB.open(name, 1);
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
@@ -175,38 +180,108 @@ export function localDatabasesOf(userId: string, names: Iterable<string>): strin
   return [...names].filter((n) => n.startsWith(prefix));
 }
 
-/**
- * Sign-out: delete every local database of the person (their documents and
- * cached records), and forget which person the token was. Best effort; a
- * browser without `indexedDB.databases()` loses the query cache only.
- */
-export async function wipeLocalData(userId: string | null, storage: KeyValueStorage | null, prefix: string): Promise<void> {
-  clearOfflineAccount(storage, prefix);
-  if (!userId || typeof indexedDB === "undefined") return;
-  let names: string[] = [queryCacheDbName(userId)];
-  try {
-    if (typeof indexedDB.databases === "function") {
-      const all = await indexedDB.databases();
-      names = localDatabasesOf(userId, all.map((d) => d.name ?? ""));
-    }
-  } catch {
-    /* fall back to the query cache alone */
-  }
-  await Promise.all(
-    names.map(
-      (name) =>
-        new Promise<void>((resolve) => {
-          const req = indexedDB.deleteDatabase(name);
-          req.onsuccess = req.onerror = req.onblocked = () => resolve();
-        }),
-    ),
+/** The service worker's caches that hold anything of a person: the cached page documents (KN-2). */
+export const SW_DATA_CACHE_PREFIX = "keeper-pages-";
+
+/** The part of `CacheStorage` the wipe uses. */
+export interface CacheNames {
+  keys(): Promise<string[]>;
+  delete(name: string): Promise<boolean>;
+}
+
+export interface WipeOptions {
+  idb?: IDBFactory | undefined;
+  caches?: CacheNames | null | undefined;
+  /** Close what this tab has open first (local-doc's `closeAllLocalDocs`). */
+  closeOpen?: () => Promise<void>;
+}
+
+/** Whether `localStorage` key `key` is something the offline code wrote for the person. */
+export function isOfflineStorageKey(key: string, userId: string, prefix: string): boolean {
+  return (
+    key === `${prefix}.offline-account` ||
+    key.startsWith(`${prefix}.unsent.${userId}.`) ||
+    key.startsWith(`keeper:${userId}:`)
   );
+}
+
+/** Every key of a storage that can list them (`Storage`, or anything with `length` and `key()`). */
+function storageKeys(storage: KeyValueStorage | null): string[] {
+  const s = storage as (KeyValueStorage & { length?: number; key?: (i: number) => string | null }) | null;
+  if (!s || typeof s.length !== "number" || typeof s.key !== "function") return [];
+  const keys: string[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const k = s.key(i);
+    if (k) keys.push(k);
+  }
+  return keys;
+}
+
+/**
+ * Sign-out (KN-4, design §5): delete everything this device kept of the
+ * person. Every `keeper:<usr>:*` IndexedDB database (page documents, the
+ * outbox, the offline set and unsynced changes, the persisted query cache),
+ * found from the registry (local-registry.ts, so Firefox before 126 is
+ * covered) and from `indexedDB.databases()` where it exists; the
+ * `localStorage` keys the offline code wrote; and the service worker's data
+ * caches (`keeper-pages-*`; the static chunk cache holds no one's data and is
+ * kept). Best effort throughout: each step runs whatever the others did.
+ */
+export async function wipeLocalData(
+  userId: string | null,
+  storage: KeyValueStorage | null,
+  prefix: string,
+  opts: WipeOptions = {},
+): Promise<void> {
+  clearOfflineAccount(storage, prefix);
   try {
-    for (let i = (storage as Storage | null)?.length ?? 0; i-- > 0; ) {
-      const key = (storage as Storage).key(i);
-      if (key && key.startsWith(`${prefix}.unsent.${userId}.`)) storage!.removeItem(key);
-    }
+    await opts.closeOpen?.();
   } catch {
     /* ignore */
+  }
+  const idb = "idb" in opts ? opts.idb : typeof indexedDB === "undefined" ? undefined : indexedDB;
+  if (userId && idb) {
+    const names = new Set<string>([queryCacheDbName(userId), ...registeredLocalDbs(userId, storage)]);
+    try {
+      if (typeof idb.databases === "function") {
+        const all = await idb.databases();
+        for (const n of localDatabasesOf(userId, all.map((d) => d.name ?? ""))) names.add(n);
+      }
+    } catch {
+      /* the registry alone */
+    }
+    await Promise.all(
+      [...names].map(
+        (name) =>
+          new Promise<void>((resolve) => {
+            try {
+              const req = idb.deleteDatabase(name);
+              // Blocked: deleted once the last connection closes (the
+              // navigation to sign-in closes this tab's).
+              req.onsuccess = req.onerror = req.onblocked = () => resolve();
+            } catch {
+              resolve();
+            }
+          }),
+      ),
+    );
+  }
+  if (userId) {
+    try {
+      for (const key of storageKeys(storage)) if (isOfflineStorageKey(key, userId, prefix)) storage!.removeItem(key);
+    } catch {
+      /* ignore */
+    }
+    clearLocalRegistry(userId, storage);
+  }
+  const cacheStorage =
+    "caches" in opts ? opts.caches : typeof caches === "undefined" ? null : (caches as unknown as CacheNames);
+  if (cacheStorage) {
+    try {
+      const names = await cacheStorage.keys();
+      await Promise.all(names.filter((n) => n.startsWith(SW_DATA_CACHE_PREFIX)).map((n) => cacheStorage.delete(n)));
+    } catch {
+      /* ignore */
+    }
   }
 }
