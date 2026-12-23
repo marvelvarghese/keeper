@@ -679,15 +679,6 @@ export const manifest: MigrationManifest = {
         "Finds the API keys somebody made, to end them when they leave the workspace (keeper-teams KT-7)",
     },
     {
-      id: "800_meetings_chat_depth",
-      context: "meetings",
-      path: "800_meetings_chat_depth/up.sql",
-      checksum:
-        "1e8f1c258d8e2766aad2c7abc14ab741b05280dba6e7fd63d1b5b49cf16fd29c",
-      description:
-        "Whether a workspace fixed the chat to Fast or Deep (kg_workspace_prefs.chat_depth) (keeper-chat KH-7)",
-    },
-    {
       id: "780_identity_login_attempts",
       context: "identity",
       path: "780_identity_login_attempts/up.sql",
@@ -695,6 +686,15 @@ export const manifest: MigrationManifest = {
         "66a10ffc2f0e515927f9eed4fe4e9b6a80dacd5af8242c9ce95006b0817ed581",
       description:
         "How many wrong codes were tried on a sign-in code (keeper-release KR-13)",
+    },
+    {
+      id: "800_meetings_chat_depth",
+      context: "meetings",
+      path: "800_meetings_chat_depth/up.sql",
+      checksum:
+        "1e8f1c258d8e2766aad2c7abc14ab741b05280dba6e7fd63d1b5b49cf16fd29c",
+      description:
+        "Whether a workspace fixed the chat to Fast or Deep (kg_workspace_prefs.chat_depth) (keeper-chat KH-7)",
     },
   ],
 };
