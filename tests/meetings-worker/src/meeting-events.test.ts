@@ -88,6 +88,38 @@ describe("meeting.created", () => {
   });
 });
 
+it("a create sent twice says nothing more once its page is in the trash", async () => {
+  const m = await create();
+  world.database.db.prepare("UPDATE kp_pages SET trashed_at = '2026-01-01', trashed_root = id WHERE id = ?").run(uuidOf(m.pageId));
+  const again = await createMeetingsRepository(executor()).createMeeting({
+    id: uuidOf(m.id), orgId: ORG_A, pageId: uuidOf(m.pageId), actor: OWNER.subjectId, createdAt: new Date(), by: { actorType: "user", actorId: OWNER.subjectId, requestId: "req_test" },
+  });
+  expect(again).toEqual({ ok: false, error: { kind: "conflict", entity: "page" } });
+  expect(events()).toHaveLength(1);
+});
+
+it("no event looks through the workspace's pages or meetings", async () => {
+  const plans: string[] = [];
+  const m = await create({ calendarEvent: EVENT });
+  await upload(m, 0);
+  const token = (await world.call("POST", `/meetings/${m.id}/participant-link`)).body.data.token as string;
+  world.database.intercept = (query) => {
+    if (!/INSERT INTO events_event_log|UPDATE kg_meetings SET state = 'transcribing'/.test(query)) return;
+    const plan = world.database.db.prepare(`EXPLAIN QUERY PLAN ${query}`).all(...Array.from({ length: Math.max(...[...query.matchAll(/\?(\d+)/g)].map((n) => Number(n[1])), (query.match(/\?(?!\d)/g) ?? []).length) }, () => "x")) as Array<{ detail: string }>;
+    plans.push(...plan.map((row) => row.detail));
+  };
+  world.pages.blocks.set(m.pageId, [{ id: crypto.randomUUID(), type: "paragraph", props: {}, content: [{ type: "text", text: "note", styles: {} }] }]);
+  await route(new Request(`https://meetings.internal/v1/public/recordings/${token}/stop`, { method: "POST", headers: { "x-internal-caller": "api-edge" } }), world.env, { waitUntil: () => undefined });
+  world.database.db.prepare("UPDATE kg_meetings SET state = 'ready' WHERE id = ?").run(uuidOf(m.id));
+  expect((await world.call("POST", `/meetings/${m.id}/enhance`, { body: {} })).status).toBe(200);
+  await create({ title: "Another" });
+  world.database.intercept = null;
+  expect(events().map((e) => e.type)).toEqual(["meeting.created", "meeting.recording_stopped", "meeting.notes_ready", "meeting.created"]);
+  // Each table row by its own key: never by the workspace alone, nor all of them.
+  expect(plans.length).toBeGreaterThan(10);
+  expect(plans.filter((p) => /^SCAN (m|p|o|kp_pages|kg_meetings)\b/.test(p) || /^SEARCH (m|p|o|kp_pages|kg_meetings) .*\((org_id=\?)\)$/.test(p))).toEqual([]);
+});
+
 describe("meeting.recording_stopped", () => {
   it("is sent once, with how long the recording is", async () => {
     const m = await create();
@@ -220,7 +252,7 @@ describe("meeting.shared", () => {
     await executeBatch(executor(), [
       meetingEventStatement({
         type: "meeting.shared", by: { actorType: "user", actorId: BUILDER.subjectId, requestId: "req_test" },
-        where: "m.org_id = $7 AND m.id = $8", params: [ORG_A, uuidOf(m.id), 3], data: { count: "$9" },
+        where: "m.org_id = $6 AND m.id = $7", params: [ORG_A, uuidOf(m.id), 3], data: { count: "$8" },
       }),
     ]);
     expect(events("meeting.shared").map((e) => e.data)).toEqual([{ ...about(m), title: "Weekly", count: 3 }]);

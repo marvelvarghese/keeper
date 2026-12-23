@@ -177,7 +177,7 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
                    SELECT $2, value ->> 0, $1, value ->> 1, 'app', $3 FROM json_each($4) WHERE ${made}`,
             params: [...key, rows],
           })),
-          meetingEventStatement({ type: "meeting.created", by: input.by, where: "m.org_id = $7 AND m.id = $8", params: [input.orgId, input.id] }),
+          meetingEventStatement({ type: "meeting.created", by: input.by, where: "m.org_id = $6 AND m.id = $7", params: [input.orgId, input.id] }),
         ]);
         return { ok: true, value: (meeting?.rowCount ?? 0) > 0 };
       } catch {

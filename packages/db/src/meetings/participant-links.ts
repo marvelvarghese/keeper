@@ -57,11 +57,13 @@ function internal(message: string): MeetingsResult<never> {
   return { ok: false, error: { kind: "internal", message } };
 }
 
-/** The meetings a link stops, once it is marked with the time. */
+/** The meetings a link stops, once it is marked with the time. Two halves: an OR would look at every meeting of the workspace. */
 const withLink = (token: string, at: string) => `
+  SELECT l.meeting_id FROM kw_session_links l WHERE l.token_hash = ${token} AND l.stopped_at = ${at}
+  UNION
   SELECT o.id FROM kw_session_links l
   JOIN kg_meetings m ON m.org_id = l.org_id AND m.id = l.meeting_id
-  JOIN kg_meetings o ON o.org_id = m.org_id AND (o.id = m.id OR (${SAME_MEETING}))
+  JOIN kg_meetings o ON ${SAME_MEETING}
   WHERE l.token_hash = ${token} AND l.stopped_at = ${at}`;
 
 const OPEN = `m.state IN ('idle', 'recording')`;
@@ -126,7 +128,7 @@ export function createParticipantLinksRepository(executor: SqlExecutor): Partici
                      AND EXISTS (SELECT 1 FROM kg_meetings m WHERE m.org_id = kw_session_links.org_id AND m.id = kw_session_links.meeting_id AND ${OPEN})`,
             params: [tokenHash, now],
           },
-          recordingStopped(by, `m.id IN (${withLink("$7", "$8")})`, [tokenHash, now]),
+          recordingStopped(by, `m.id IN (${withLink("$6", "$7")})`, [tokenHash, now]),
           {
             text: `UPDATE kg_meetings SET state = 'transcribing', ended_at = $2, updated_at = $2
                    WHERE state IN ('idle', 'recording')

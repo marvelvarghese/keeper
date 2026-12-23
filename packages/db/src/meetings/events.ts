@@ -22,7 +22,11 @@ export interface MeetingEventBy {
 export interface MeetingEventInput {
   type: MeetingEventType;
   by: MeetingEventBy;
-  /** Which meetings, on `m` (kg_meetings). Its placeholders start at `$7`. */
+  /**
+   * Which meetings, on `m` (kg_meetings) and `p` (its page). Its placeholders
+   * start at `$6`. Name them on `m` itself: what is only inside an EXISTS has
+   * every page of the workspace looked at.
+   */
   where: string;
   params: unknown[];
   /** More of `data`: names, and SQL for their values, on `m` and the same params. */
@@ -51,13 +55,13 @@ export function meetingEventStatement({ type, by, where, params, data = {} }: Me
   const restricted = PAGE_RESTRICTED("p.org_id", "p.id");
   const more = Object.entries(data).map(([name, sql]) => `, '${name}', ${sql}`).join("");
   return {
-    // The time is the write's own: a webhook run passes over what is stamped long before it is written.
+    // The time is the database's, as it writes: a webhook run passes over what is stamped long before it is written.
     text: `INSERT INTO events_event_log
              (id, type, version, source, occurred_at, actor_type, actor_id, org_id,
               subject_kind, subject_id, subject_name, request_id, payload, redact_paths)
-           SELECT ${UUID}, $1, 1, $2, $3, $4, $5, e.org_id, 'page', e.page_id,
+           SELECT ${UUID}, $1, 1, $2, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), $3, $4, e.org_id, 'page', e.page_id,
                   CASE WHEN e.closed THEN 'In a teamspace' WHEN e.restricted THEN 'A restricted page' WHEN e.title = '' THEN 'Untitled' ELSE e.title END,
-                  $6,
+                  $5,
                   json_set(e.data, '$.title', CASE WHEN e.closed OR e.restricted THEN NULL ELSE e.title END),
                   '[]'
            FROM (
@@ -66,6 +70,6 @@ export function meetingEventStatement({ type, by, where, params, data = {} }: Me
              FROM kg_meetings m JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id
              WHERE ${where}
            ) e`,
-    params: [type, "meetings-worker", new Date().toISOString(), by.actorType, by.actorId, by.requestId, ...params],
+    params: [type, "meetings-worker", by.actorType, by.actorId, by.requestId, ...params],
   };
 }

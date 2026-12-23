@@ -1,6 +1,7 @@
 import type { SqlExecutor } from "../d1/executor.js";
 
-const MAX_DEPTH = 64;
+/** As far up as the audit log looks for a restriction (pages-worker, unnamed-events.ts). */
+const MAX_DEPTH = 200;
 
 /** SQL: whether the page, or one above it, is restricted. Takes SQL for its organization and id. */
 export const PAGE_RESTRICTED = (org: string, page: string): string => `EXISTS (

@@ -315,7 +315,8 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
             input.calendarEvent ? JSON.stringify(input.calendarEvent.event) : null,
             input.calendarEvent ? input.calendarEvent.key : null,
           ],
-        }, meetingEventStatement({ type: "meeting.created", by: input.by, where: "m.org_id = $7 AND m.id = $8", params: [input.orgId, input.id] })]);
+        }, meetingEventStatement({ type: "meeting.created", by: input.by, // As the insert has it: a page in the trash may hold the meeting this create already made.
+          where: "m.org_id = $6 AND m.id = $7 AND m.page_id = $8 AND p.trashed_at IS NULL", params: [input.orgId, input.id, input.pageId] })]);
         if ((inserted?.rowCount ?? 0) === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
       } catch (err) {
         if (isUniqueViolation(err)) return { ok: false, error: { kind: "conflict", entity: "meeting" } };
@@ -930,7 +931,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       let stopped = false;
       try {
         const [, result] = await executeBatch(executor, [
-          recordingStopped(by, "m.org_id = $7 AND m.id = $8", [orgId, meetingId]),
+          recordingStopped(by, "m.org_id = $6 AND m.id = $7", [orgId, meetingId]),
           {
             text: `UPDATE kg_meetings
                    SET state = 'transcribing', ended_at = $3, updated_at = $3
@@ -1139,8 +1140,8 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         meetingEventStatement({
           type: "meeting.notes_ready",
           by: input.by,
-          where: "EXISTS (SELECT 1 FROM kg_enhance_runs r WHERE r.org_id = $7 AND r.id = $8 AND r.state = 'running' AND r.org_id = m.org_id AND r.meeting_id = m.id)",
-          params: [input.orgId, input.runId],
+          where: "m.org_id = $6 AND m.id = $7 AND EXISTS (SELECT 1 FROM kg_enhance_runs r WHERE r.org_id = $6 AND r.id = $8 AND r.meeting_id = m.id AND r.state = 'running')",
+          params: [input.orgId, input.meetingId, input.runId],
           data: { runId: "'enh_' || replace($8, '-', '')" },
         }),
         {
