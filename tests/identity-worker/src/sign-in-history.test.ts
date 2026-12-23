@@ -3,6 +3,8 @@
 // nobody is signed out by its deletion. The worker's real cron handler on a
 // real SQLite with every migration applied.
 
+import { createSqlExecutor } from "@saas/db/d1";
+import { createSignInHistoryRepository, SIGN_IN_HISTORY_TABLES } from "@saas/db/identity";
 import worker from "../../../apps/identity-worker/src/index";
 import { DELETE_BATCH, DELETE_MAX_BATCHES, deleteOldSignInHistory } from "../../../apps/identity-worker/src/sign-in-history";
 import { createScimWorld, EMAIL, type ScimWorld } from "./helpers/scim-world";
@@ -57,23 +59,27 @@ describe("what is deleted", () => {
     session("t-old-expired", ago(366 * DAY), ago(336 * DAY));
     session("t-old-just-expired", ago(366 * DAY), ago(1));
     session("t-old-revoked-expired", ago(366 * DAY), ago(336 * DAY), { revokedAt: ago(350 * DAY) });
+    session("t-old-app-expired", ago(800 * DAY), ago(700 * DAY), { label: "Web clipper" });
+    session("t-old-revoked-unexpired", ago(366 * DAY), ago(-DAY), { revokedAt: ago(350 * DAY) });
     session("t-old-expires-now", ago(366 * DAY), ago(0));
     session("t-old-works", ago(366 * DAY), ago(-MINUTE));
     session("t-old-app-works", ago(800 * DAY), ago(-DAY), { label: "Web clipper" });
     session("t-364-expired", ago(364 * DAY), ago(334 * DAY));
     session("t-365-expired", ago(365 * DAY), ago(335 * DAY));
     session("t-new-expired", ago(31 * DAY), ago(DAY));
-    expect(await run()).toEqual({ deleted: { ...NOTHING, identity_sessions: 3 }, failed: [] });
-    expect(ids("identity_sessions")).toEqual(["t-364-expired", "t-365-expired", "t-new-expired", "t-old-app-works", "t-old-expires-now", "t-old-works"]);
+    expect(await run()).toEqual({ deleted: { ...NOTHING, identity_sessions: 4 }, failed: [] });
+    expect(ids("identity_sessions")).toEqual(["t-364-expired", "t-365-expired", "t-new-expired", "t-old-app-works", "t-old-expires-now", "t-old-revoked-unexpired", "t-old-works"]);
   });
 
   it("sign-in codes that are both that old and expired", async () => {
     code("t-old-expired", ago(366 * DAY), ago(366 * DAY - 10 * MINUTE));
     code("t-old-works", ago(366 * DAY), ago(-MINUTE));
+    code("t-old-expires-now", ago(366 * DAY), ago(0));
+    code("t-365-expired", ago(365 * DAY), ago(365 * DAY - 10 * MINUTE));
     code("t-364-expired", ago(364 * DAY), ago(364 * DAY - 10 * MINUTE));
     code("t-new", ago(0), ago(-10 * MINUTE));
     expect(await run()).toEqual({ deleted: { ...NOTHING, identity_login_challenges: 1 }, failed: [] });
-    expect(ids("identity_login_challenges")).toEqual(["t-364-expired", "t-new", "t-old-works"]);
+    expect(ids("identity_login_challenges")).toEqual(["t-364-expired", "t-365-expired", "t-new", "t-old-expires-now", "t-old-works"]);
   });
 });
 
@@ -134,6 +140,28 @@ describe("a run", () => {
     expect((await run()).deleted.identity_security_events).toBe(DELETE_BATCH + 1);
   });
 
+  it("takes the oldest first and no more than its limit, from every table", async () => {
+    const repo = createSignInHistoryRepository(createSqlExecutor(world.env.PLATFORM_DB!));
+    const batch = { before: new Date(now.getTime() - 365 * DAY), now, limit: 2 };
+    for (const [id, days] of [["t-b", 500], ["t-d", 366], ["t-a", 600], ["t-c", 400]] as const) {
+      event(id, ago(days * DAY));
+      session(id, ago(days * DAY), ago((days - 30) * DAY));
+      code(id, ago(days * DAY), ago(days * DAY - 10 * MINUTE));
+    }
+    for (const table of SIGN_IN_HISTORY_TABLES) {
+      expect(await repo.deleteBatch(table, batch)).toEqual({ ok: true, value: 2 });
+      expect(ids(table)).toEqual(["t-c", "t-d"]);
+    }
+  });
+
+  it("counts what went before a table failed", async () => {
+    many(DELETE_BATCH + 1, 400);
+    let deletes = 0;
+    world.breakSql = { test: (sql: string) => sql.includes("DELETE FROM identity_security_events") && ++deletes === 2 } as unknown as RegExp;
+    expect(await run()).toEqual({ deleted: { ...NOTHING, identity_security_events: DELETE_BATCH }, failed: ["identity_security_events"] });
+    expect(left()).toBe(1);
+  });
+
   it("goes on with the other tables when one fails, whichever it is", async () => {
     const tables = ["identity_security_events", "identity_sessions", "identity_login_challenges"] as const;
     for (const broken of tables) {
@@ -142,7 +170,7 @@ describe("a run", () => {
       code("t-1", ago(366 * DAY), ago(366 * DAY));
       world.breakSql = new RegExp(`DELETE FROM ${broken}`);
       logged.length = 0;
-      await cron();
+      await expect(cron()).rejects.toThrow("could not be deleted");
       world.breakSql = null;
       expect(logged).toEqual([`error ${JSON.stringify({ level: "error", msg: "identity.sign_in_history", deleted: { ...NOTHING, ...Object.fromEntries(tables.filter((t) => t !== broken).map((t) => [t, 1])) }, failed: [broken] })}`]);
       expect(ids(broken)).toEqual(["t-1"]);

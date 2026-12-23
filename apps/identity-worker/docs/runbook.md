@@ -98,21 +98,23 @@ theirs.
 
 Every run writes one line, `identity.sign_in_history`, with how many rows went
 from each table (`deleted`) and the tables that failed (`failed`). It never
-names a row.
+names a row. A run in which a table failed also shows as failed in the past
+events of the Worker's cron trigger in Cloudflare.
 
 - **No line for a day**: the run did not start, or it threw. Check the Worker's
   cron triggers and their past events in Cloudflare.
 - **`failed` names a table**: what is left goes the next day. If it fails again,
-  check that migration `760_identity_sign_in_history` was applied and that D1
-  is well.
+  check that D1 is well. Without migration `760_identity_sign_in_history` the
+  deletion still works, but reads the whole table.
 - **20,000 from a table, day after day**: more is due than a run may take. The
   limits are in `src/sign-in-history.ts`.
 - **Too much was deleted**: remove the cron first, then restore from D1 Time
   Travel, which goes back 30 days. It restores the whole database, so ask the
   owner before.
 
-Before 2027-12-09 nothing in Keeper is 12 months old, so any other count than 0
-is a bug.
+Before 2027-12-09 nothing in Keeper is 12 months old, so any count but 0
+on prod is a bug. On stage the exception is rows back-dated for a check; write
+their times as `2025-01-01T00:00:00.000Z`, the format they are compared in.
 
 ## Common failures
 
