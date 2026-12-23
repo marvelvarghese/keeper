@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KV1 — who spoke, in which language | KV-1 and KV-2 shipped (KV-2's desktop half is its own pull request); KV-3 shipped | #187, #190, #191, #192 |
 | KV2 — a transcript you can use | Shipped; KV-5 is dormant without the LLM key | #193, #194, #195 |
-| KV3 — speakers by name, and transcripts from elsewhere | KV-7 shipped; KV-8 in review; KV-9 waits for KU-8's extension, KV-10 for signed desktop builds | #196 |
+| KV3 — speakers by name, and transcripts from elsewhere | KV-7 and KV-8 shipped; KV-9 waits for KU-8's extension, KV-10 for signed desktop builds | #196, #197, #198, #199 |
 
 ## KV-1: what Nova-3 accepts (probed on stage, 2026-12-22)
 
@@ -24,6 +24,7 @@ app's own encoder. The probe route is gone again (KV-2 removed it).
 | Speakers over a whole recording | 3 of 3 found, every word given to the right voice (196 of 196 browser, 198 of 198 desktop), and the same numbers from start to end over 20 minutes (3,366 words; that file is the conversation repeated 17 times) |
 | The longest request tried | 20 minutes, 4.6 MB, answered in 17 s. Longer was not tried |
 | `multichannel` | Works: one transcript per channel of a stereo file |
+| Word times | On time with no language given (English). About 0.8 s late whenever a language is named or detected, while the speakers' turns are not: found in KV-8, not in the probe |
 | Key terms | A list works (`Orunbase` and `Zyntriq` spelled right; `Orin Base` and `Centric` without) |
 | Languages | `es` right, and right again with `detect_language` and with `multi`. The answer does not say which language it detected. `es-MX` and unknown codes are refused (8007), so the provider sends the primary subtag and hands a language Nova lacks to Whisper |
 | Audio it cannot read | Refused with 8007, not answered as silence |
@@ -60,6 +61,21 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   the date a transcript will go, a value not offered is refused, and the
   settings and the panel's line were looked at in a browser. Not tried: an
   actual expiry on stage, which takes a day at least (tests only).
+- **KV-7 (2026-12-22).** Through the API: WebVTT with two voices, SubRip, and
+  20,000 lines of `Name: words` in 2.8 s; a PDF, an empty text and one over
+  2 MB each say why, and make nothing. In a browser: a refused file, then a
+  `.txt` that opens as a page with its speakers and no times. Search finds a
+  word near the end of a two-hour transcript. Not tried: Enhance and Ask on an
+  imported meeting (no LLM key on stage).
+- **KV-8 (2026-12-22).** The scripted three-voice recording, one source:
+  three speakers, 15 of 15 segments right, labelled 9 to 17 s after Stop; the
+  same through the app in Chromium with that recording as its microphone, and
+  the new notice was seen. Thirty minutes of it (75 chunks): with the meeting
+  set to English, 3 speakers and 375 of 375 segments right in 69 s; with the
+  language detected by Nova, the same person became three speakers now and
+  then (5 in all, 44 of 405 segments under a second label for them). So the
+  pass now looks for English first. Not tried: people in a room, other
+  languages over a long recording, and more than 30 minutes.
 
 ## Departures from the design
 
@@ -93,3 +109,8 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   call sends none either.
 - **KV-8: recordings of more than 32 MB**, about two hours and twenty minutes,
   get no pass: the Worker holds the whole of it in memory.
+- **KV-8: a change of speaker inside a sentence is moved to the sentence's
+  end** when one is within 1.5 s, because of those late word times.
+- **KV-8: Whisper is asked whether the recording is English** at three places
+  in it, when no language is set, and if so Nova's English model hears it.
+  The multilingual one splits a voice in a long recording and is late.
