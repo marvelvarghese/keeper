@@ -46,5 +46,7 @@ jobs:
       - name: Render the Workers' configs from their fixtures
         run: pnpm -r --if-present run wire:fixture
       # --continue: one failing suite does not hide the others.
+      # --concurrency=1: some tests guard against slow input with a time
+      # limit, and two suites at once on one runner fail them for lack of CPU.
       - name: Test
-        run: pnpm exec turbo run test --continue --concurrency=2 --output-logs=errors-only
+        run: pnpm exec turbo run test --continue --concurrency=1 --output-logs=errors-only
