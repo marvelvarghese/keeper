@@ -33,8 +33,8 @@ async function folder(title = "Team notes"): Promise<string> {
 }
 const parentOf = (m: PublicMeeting) => (world.database.db.prepare("SELECT parent_id, teamspace_id FROM kp_pages WHERE id = ?").get(uuidOf(m.pageId)) as { parent_id: string | null; teamspace_id: string | null });
 const moveTo = (m: PublicMeeting, parent: string | null) => world.database.db.prepare("UPDATE kp_pages SET parent_id = ? WHERE id = ?").run(parent && uuidOf(parent), uuidOf(m.pageId));
-const series = async (m: PublicMeeting, method = "GET", actor: Actor = OWNER) => {
-  const res = await world.call(method, `/meetings/${m.id}/series`, { actor, ...(method === "PUT" ? { body: {} } : {}) });
+const series = async (m: PublicMeeting, method = "GET", actor: Actor = OWNER, others = true) => {
+  const res = await world.call(method, `/meetings/${m.id}/series`, { actor, ...(method === "PUT" ? { body: { others } } : {}) });
   return { status: res.status, series: (res.body.data as SeriesResponse | undefined)?.series };
 };
 const moves = () => world.pages.calls.filter((c) => c.method === "PATCH").length;
@@ -122,6 +122,81 @@ it("says whether anyone else can open what is filed there", async () => {
   expect((await series(first)).series!.here!.others).toBe(false);
   world.pages.shared.add(place);
   expect((await series(first)).series!.here!.others).toBe(true);
+});
+
+describe("a place that was theirs alone and has been shared since", () => {
+  /** Filed there while nobody else could read, as the member was shown. */
+  async function alone() {
+    const place = await folder("Mine");
+    world.pages.restricted.add(place);
+    const first = await make({ title: "Weekly", calendarEvent: event() });
+    moveTo(first, place);
+    expect((await series(first, "PUT", OWNER, false)).series).toMatchObject({ state: "here", place: { others: false } });
+    expect(parentOf(await make({ title: "Weekly", calendarEvent: event() })).parent_id).toBe(uuidOf(place));
+    return place;
+  }
+
+  it("takes no more until the member, told so, agrees; then whoever is added is its own business", async () => {
+    const place = await alone();
+    world.pages.shared.add(place);
+    const next = await make({ title: "Weekly", calendarEvent: event() });
+    expect(parentOf(next).parent_id).toBeNull();
+    expect((await series(next)).series).toMatchObject({ state: "shared", here: null, place: { pageId: place, title: "Mine", others: true } });
+    // Not without having been told.
+    expect((await series(next, "PUT", OWNER, false)).status).toBe(409);
+    expect(parentOf(next).parent_id).toBeNull();
+    expect((await series(next, "PUT")).series).toMatchObject({ state: "here", here: { pageId: place } });
+    expect(parentOf(next).parent_id).toBe(uuidOf(place));
+    expect(parentOf(await make({ title: "Weekly", calendarEvent: event() })).parent_id).toBe(uuidOf(place));
+  });
+
+  it("nor where that can't be asked; a later one goes there again", async () => {
+    const place = await alone();
+    world.pages.failAccess = true;
+    expect(parentOf(await make({ title: "Weekly", calendarEvent: event() })).parent_id).toBeNull();
+    world.pages.failAccess = false;
+    expect(parentOf(await make({ title: "Weekly", calendarEvent: event() })).parent_id).toBe(uuidOf(place));
+  });
+
+  it("holds them to what they were shown, though it was shared as they pressed", async () => {
+    const place = await folder("Mine");
+    const first = await make({ title: "Weekly", calendarEvent: event() });
+    moveTo(first, place);
+    expect((await series(first, "PUT", OWNER, false)).series).toMatchObject({ state: "here", place: { others: true } });
+    expect(parentOf(await make({ title: "Weekly", calendarEvent: event() })).parent_id).toBeNull();
+  });
+
+  it("can be given up instead", async () => {
+    const place = await alone();
+    world.pages.shared.add(place);
+    const next = await make({ title: "Weekly", calendarEvent: event() });
+    expect((await series(next, "DELETE")).series).toMatchObject({ state: "none" });
+  });
+});
+
+it("a meeting made on a colleague's page leaves the page where it is", async () => {
+  const place = await folder();
+  const first = await make({ title: "Weekly", calendarEvent: event() });
+  moveTo(first, place);
+  await series(first, "PUT");
+  const theirs = (await make({ title: "A colleague's page" }, BUILDER)).pageId;
+  world.database.db.prepare("DELETE FROM kg_meetings WHERE page_id = ?").run(uuidOf(theirs));
+  const before = moves();
+  const made = await make({ id: clientMeetingId(), pageId: theirs, calendarEvent: event() });
+  expect(parentOf(made).parent_id).toBeNull();
+  expect((await series(made)).series).toMatchObject({ state: "elsewhere" });
+  expect((await series(made, "PUT")).status).toBe(409);
+  expect(moves()).toBe(before);
+});
+
+it("a template is saved though the series' can't be", async () => {
+  const m = await make({ title: "Weekly", calendarEvent: event() });
+  world.database.intercept = (query) => {
+    if (query.includes("UPDATE kg_series")) throw new Error("D1 is away");
+  };
+  const res = await world.call("PATCH", `/meetings/${m.id}`, { body: { templateId: "builtin:standup" } });
+  world.database.intercept = null;
+  expect([res.status, res.body.data.meeting.templateId]).toEqual([200, "builtin:standup"]);
 });
 
 it("is the maker's alone", async () => {

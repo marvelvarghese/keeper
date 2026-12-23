@@ -22,17 +22,19 @@ export interface PagePlace {
 
 export interface MeetingSeries extends PagePlace {
   templateId: string | null;
+  /** They chose the place told that others can read there. */
+  othersTold: boolean;
 }
 
 export interface MeetingSeriesRepository {
   get(series: SeriesKey): Promise<MeetingSeries | null>;
   /** `templateId` null keeps the one it has. */
-  put(series: SeriesKey, place: PagePlace, templateId: string | null, now: Date): Promise<void>;
+  put(series: SeriesKey, place: PagePlace, templateId: string | null, othersTold: boolean, now: Date): Promise<void>;
   /** The template of a series that is remembered; nothing for one that is not. */
   setTemplate(series: SeriesKey, templateId: string | null, now: Date): Promise<void>;
   delete(series: SeriesKey): Promise<void>;
   /** Where a page is now; null when it is gone or in the trash. */
-  placeOf(orgId: string, pageId: string): Promise<PagePlace | null>;
+  placeOf(orgId: string, pageId: string): Promise<(PagePlace & { createdBy: string }) | null>;
   /** A page's title. Only for who was found to be able to open it. */
   titleOf(orgId: string, pageId: string): Promise<string | null>;
 }
@@ -44,16 +46,16 @@ export function createMeetingSeriesRepository(executor: SqlExecutor): MeetingSer
   const own = (s: SeriesKey) => [s.orgId, s.userId, s.key];
   return {
     async get(series) {
-      const { rows } = await executor.execute<Row>(`SELECT parent_page_id, teamspace_id, template_id FROM kg_series WHERE ${OWN}`, own(series));
+      const { rows } = await executor.execute<Row>(`SELECT parent_page_id, teamspace_id, template_id, others_told FROM kg_series WHERE ${OWN}`, own(series));
       const r = rows[0];
-      return r ? { parentPageId: id(r.parent_page_id), teamspaceId: id(r.teamspace_id), templateId: id(r.template_id) } : null;
+      return r ? { parentPageId: id(r.parent_page_id), teamspaceId: id(r.teamspace_id), templateId: id(r.template_id), othersTold: Number(r.others_told) === 1 } : null;
     },
-    async put(series, place, templateId, now) {
+    async put(series, place, templateId, othersTold, now) {
       await executor.execute(
-        `INSERT INTO kg_series (org_id, user_id, series_key, parent_page_id, teamspace_id, template_id, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+        `INSERT INTO kg_series (org_id, user_id, series_key, parent_page_id, teamspace_id, template_id, others_told, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
          ON CONFLICT (org_id, user_id, series_key) DO UPDATE SET parent_page_id = excluded.parent_page_id, teamspace_id = excluded.teamspace_id,
-           template_id = COALESCE(excluded.template_id, kg_series.template_id), updated_at = excluded.updated_at`,
-        [...own(series), place.parentPageId, place.parentPageId ? null : place.teamspaceId, templateId, now.toISOString()],
+           template_id = COALESCE(excluded.template_id, kg_series.template_id), others_told = excluded.others_told, updated_at = excluded.updated_at`,
+        [...own(series), place.parentPageId, place.parentPageId ? null : place.teamspaceId, templateId, othersTold ? 1 : 0, now.toISOString()],
       );
     },
     async setTemplate(series, templateId, now) {
@@ -63,8 +65,8 @@ export function createMeetingSeriesRepository(executor: SqlExecutor): MeetingSer
       await executor.execute(`DELETE FROM kg_series WHERE ${OWN}`, own(series));
     },
     async placeOf(orgId, pageId) {
-      const { rows } = await executor.execute<Row>(`SELECT parent_id, teamspace_id FROM kp_pages WHERE org_id = $1 AND id = $2 AND trashed_at IS NULL`, [orgId, pageId]);
-      return rows[0] ? { parentPageId: id(rows[0].parent_id), teamspaceId: id(rows[0].teamspace_id) } : null;
+      const { rows } = await executor.execute<Row>(`SELECT parent_id, teamspace_id, created_by FROM kp_pages WHERE org_id = $1 AND id = $2 AND trashed_at IS NULL`, [orgId, pageId]);
+      return rows[0] ? { parentPageId: id(rows[0].parent_id), teamspaceId: id(rows[0].teamspace_id), createdBy: String(rows[0].created_by) } : null;
     },
     async titleOf(orgId, pageId) {
       const { rows } = await executor.execute<Row>(`SELECT title FROM kp_pages WHERE org_id = $1 AND id = $2`, [orgId, pageId]);

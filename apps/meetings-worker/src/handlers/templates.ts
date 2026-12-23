@@ -296,7 +296,8 @@ export async function handleUpdateMeeting(ctx: RouteContext, meetingId: Uuid): P
     if (!updated.ok) return updated.error.kind === "not_found" ? notFoundResponse(requestId) : unavailable(requestId);
     // KX-5: a series that is remembered goes by its last meeting's choice.
     const series = setsTemplate && actor.subjectId === meeting.createdBy ? seriesOf(meeting) : null;
-    if (series) await createMeetingSeriesRepository(createSqlExecutor(bindings.db)).setTemplate(series, templateId, new Date());
+    // The meeting has its template: what the series goes by is not worth failing that for.
+    if (series) await createMeetingSeriesRepository(createSqlExecutor(bindings.db)).setTemplate(series, templateId, new Date()).catch(() => undefined);
     const data: UpdateMeetingResponse = { meeting: toPublicMeeting(updated.value, ctx.actor.subjectId) };
     return successResponse(data, requestId);
   });

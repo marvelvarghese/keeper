@@ -737,7 +737,7 @@ export const manifest: MigrationManifest = {
       context: "meetings",
       path: "830_meetings_series/up.sql",
       checksum:
-        "842631d61b6135c8cfe80f1a574a95006a46eb005abfbce61b390d96259c071b",
+        "888720007ab778cbd42508588f9cdb39498cf362e9834525c7858b4180138aa4",
       description:
         "Where a member files a recurring meeting, and the template its notes follow (kg_series) (keeper-followup KX-5)",
     },

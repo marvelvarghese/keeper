@@ -20,6 +20,7 @@ import {
   type ListEnhanceRunsResponse,
   type GetTranscriptResponse,
   type ListMeetingsResponse,
+  type RememberSeriesRequest,
   type SeriesResponse,
   type ShareMeetingRequest,
   type ShareMeetingResponse,
@@ -217,10 +218,10 @@ export class MeetingsClient {
     return this.transport.request<ActionItemsResponse>({ method: "POST", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/action-items`, body }, opts);
   }
 
-  /** …/meetings/{id}/series: where this recurring meeting is filed (KX-5). `remember` keeps where this one is; `forget` drops it. */
-  series(orgId: string, meetingId: string, action: "read" | "remember" | "forget" = "read", opts: RequestOptions = {}): Promise<SeriesResponse> {
-    const method = action === "read" ? "GET" : action === "remember" ? "PUT" : "DELETE";
-    return this.transport.request<SeriesResponse>({ method, path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/series`, ...(method === "PUT" ? { body: {} } : {}) }, opts);
+  /** …/meetings/{id}/series: where this recurring meeting is filed (KX-5). `remember` keeps where this one is, with whether the member was told that others can read there; `forget` drops it. */
+  series(orgId: string, meetingId: string, action: "read" | "forget" | { remember: RememberSeriesRequest } = "read", opts: RequestOptions = {}): Promise<SeriesResponse> {
+    const method = action === "read" ? "GET" : action === "forget" ? "DELETE" : "PUT";
+    return this.transport.request<SeriesResponse>({ method, path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/series`, ...(typeof action === "object" ? { body: action.remember } : {}) }, opts);
   }
 
   /** POST …/meetings/{id}/share: once its page was given to these people, says so, and whether guests read the transcript (KX-4). */
