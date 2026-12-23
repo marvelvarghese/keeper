@@ -39,7 +39,7 @@ import {
 } from "@saas/db/meetings";
 import { requestAutoNotes, type AutoNotesMember } from "../auto-notes.js";
 import { audioKey, resolveAudioStore, type AudioStore } from "../audio/store.js";
-import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
+import { eventBy, isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
@@ -343,7 +343,7 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
     if (meeting === "unavailable") return unavailable(requestId);
 
     const member = await readStopMember(ctx);
-    const stopped = await repo.stopMeeting(orgId, meetingId, new Date());
+    const stopped = await repo.stopMeeting(orgId, meetingId, new Date(), eventBy(ctx));
     if (!stopped.ok) return unavailable(requestId);
     const state = stopped.value.meeting.state;
     // Stop again on a meeting already transcribing retries what is left; on a
