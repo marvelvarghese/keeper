@@ -12,6 +12,11 @@ spec:
     - "default/keeper/web-console-next"
     - "default/keeper/web-console-next-tests"
     - "default/keeper/contracts"
+    - "default/keeper/blocks"
+    - "default/keeper/db"
+    - "default/keeper/sdk"
+    - "default/keeper/api-edge"
+    - "default/keeper/sync-worker"
     - "specs/epics/keeper-chat/IMPLEMENTATION-STATUS.md"
     - "tasks/KH-4.TaskContract.yaml"
   doneWhen:

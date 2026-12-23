@@ -5,8 +5,8 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KH1 — ask everything | KH-1 and KH-2 shipped; KH-3 in review | #188, #210 |
-| KH2 — act when asked | | |
+| KH1 — ask everything | KH-1, KH-2 and KH-3 shipped | #188, #210, #217 |
+| KH2 — act when asked | KH-4 in review | #231 |
 | KH3 — in the meeting, and good enough to trust | | |
 
 ## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
@@ -36,11 +36,20 @@ on every route and no socket, and read nothing of the first one's page.
 stage, where a question answers 503 `llm_not_configured`. On prod nobody can
 sign in, so only its deploy and health were seen.
 
-## KH-2 — reading
+## KH-2 — reading (PR #210, deployed to stage and prod on 2026-12-23)
 
 Six tools: `search_pages`, `read_page`, `list_databases`, `query_database`,
 `search_meetings`, `read_transcript`. Checked by tests against the real
-pages-worker for two members; the stage check follows its deploy.
+pages-worker for two members.
+
+**On stage** (2026-12-23), as two throwaway members, with `script` for the model:
+all six tools answered both; a page closed to the second was neither read nor found
+nor named in anything they were sent; outside addresses were taken out of the answer
+and a citation of nothing was dropped; a restricted transcript was neither read nor
+found by the second and still was by who recorded it; asking was refused with AI
+questions off. What was said is found once the sweep has indexed the meeting, 168
+seconds after an import; until then only the page's own words are. No model was
+asked: there is no key.
 
 **The independent review** (2026-12-23) found no way to read, list or count
 what a member cannot open. It did find that an outside link could be left in a
@@ -100,7 +109,7 @@ back to the model as that chat's history; the transcript is not read again.
 **For KH-3 (a gate):** the text of an answer still being written has not been
 through `withoutLinks`. The screen must not load or link anything in it.
 
-## KH-3 — the panel
+## KH-3 — the panel (PR #217)
 
 Opens from the sidebar and cmd-J, and from Ask your meetings, which starts a
 chat over everything with the question. The scope is above the input: this page
@@ -124,8 +133,68 @@ already open, 390px, 1100px and 1440px, light and dark.
 - **`POST …/meetings/ask` stays** for the SDK; the app no longer calls it.
 - **Guests have no chat**: they see pages only.
 
+## KH-4 — changing
+
+Five tools propose: `propose_append`, `propose_replace`, `propose_page`,
+`propose_rows`, `propose_row_changes`. None writes. A proposal is kept in the
+answer as the very blocks and values that would be written; the app draws those,
+and Apply sends only its id.
+
+- **Applying** is the member's own request, decided by pages-worker as any edit of
+  theirs. A page is written while its document is at the version shown
+  (`expectedSeq`), rows while each value is the one shown, all in one batch.
+  Otherwise nothing is written and the proposal is made again over what is there
+  now, to be looked at and applied again.
+  A page's live room is asked to save what is being typed first. Rows are shown
+  again too when a column or an option is called something else by now.
+- **Undo** is held to the same: it restores the version before, puts the values
+  back, or puts what was added in the trash while nobody has touched it: written on
+  it, commented, linked to it, shared it, or put a page under it. Else it refuses.
+- **Again is safe.** Blocks, pages and rows have their ids from the proposal, so
+  one applied twice, or after a lost answer, is there once.
+- **What can be written** is a closed set of blocks: words and their look
+  (`@saas/blocks/proposed`). A link becomes its words, a diagram stays code, and
+  characters that cannot be seen are taken out. A web address goes into a
+  property only when the member's question has that very address, and a person only
+  if a member. The card says when a public link or a guest can open the place, and it
+  is shown again when that became so after it was proposed.
+
+**The independent review** (2026-12-23) found no write without a click and no way
+past access. It did find that a proposed code block could be drawn as a diagram the
+member was not shown; that Undo could take away what others had written since, after a
+lost answer or under a new row; that a change someone else had made could be taken
+for the chat's own and undone; a new page that could stay empty; part of an address
+passing for the member's; and text written that the card could not show. Its second
+round found the same of a place made public after the proposal, and of comments,
+icons and links on what Undo took away. All are fixed, with tests. Left as they are:
+rows half added after an error have no Undo until Apply is sent again and finishes
+(when it never can, because a column was deleted meanwhile, they are removed by hand),
+and a colleague's words that have not reached the page's room yet are not seen.
+The third round found that Undo of changed rows was refused in every database people
+outside can open, and that Undo of an addition took away blocks with comments; both
+are fixed, with tests.
+
+**What Undo of rows costs.** Each row's page is asked to save what is being typed, so
+undoing ten added rows is about 31 calls between Workers, by the reviewer's count; the
+documented limit is 32 for one request. Over it, Undo would answer that it could not
+be done and write nothing. Not measured on stage yet.
+
+**Restricted transcripts.** A proposal made before a workspace restricts its
+transcripts can still be applied after, like any words a member copies from an answer
+they already have. The owner decided that saved answers stay; that Apply can put those
+words where others read them was not asked about.
+
 ## Departures from the design
 
+- **Rows' names, relations and files are not changed by the chat** (KH-4), and
+  blocks that hold a link, a mention, an image or a colour are not replaced: a
+  replacement would lose them. The chat says so instead.
+- **Undo of an addition puts it in the trash**, from where it can be restored.
+- **After a lost answer, a page's addition can be undone only from its history.**
+- **A proposal can be applied while AI questions are turned off.** Applying is the
+  member's edit and asks no model.
+- **At most 10 rows at once**, and rows changed run the database's automations, as
+  a member's own edit does. Undo does not take back what those did.
 - **A `script` stands in for the model** (KH-1), refused on prod: the probe, and
   how tools are checked on an environment without a key. Its calls run as the
   member who sent it, through the same tools and access checks.

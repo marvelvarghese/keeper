@@ -73,6 +73,10 @@ export function chatMessagePublicId(uuid: string): string {
   return `msg_${uuidToHex(uuid)}`;
 }
 
+export function parseChatMessagePublicId(publicId: string): Uuid | null {
+  return /^msg_[0-9a-f]{32}$/.test(publicId) ? uuidFromPublicId(publicId, "msg") : null;
+}
+
 /** An Enhance run's public id: `enh_<32 hex>`. */
 export function enhanceRunPublicId(uuid: string): string {
   return `enh_${uuidToHex(uuid)}`;

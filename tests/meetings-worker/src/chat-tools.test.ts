@@ -102,6 +102,8 @@ async function call(actor: Actor, name: string, input: Record<string, unknown>, 
     requestId: "req_test",
     scope,
     sources,
+    question: "",
+    proposals: [],
   };
   requests = 0;
   const result = await runTool(ctx, name, input);

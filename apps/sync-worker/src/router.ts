@@ -4,7 +4,7 @@
 //   GET  /v1/organizations/{org}/pages/{id}/room?ticket=  from api-edge, the WebSocket upgrade, passed whole
 //   POST /internal/rooms/{org}/{page}/apply               from pages-worker: a write not made by the room
 //   POST /internal/rooms/{org}/{page}/recheck             from pages-worker: who may open the page changed (KS-5)
-//   POST /internal/rooms/{org}/{page}/save                from pages-worker: saves what was typed now (KE-7)
+//   POST /internal/rooms/{org}/{page}/save                from pages-worker: saves what was typed now (KE-7, KH-4)
 //   GET  /health
 //
 // The worker has no public address; api-edge forwards only the first two
@@ -19,7 +19,8 @@ import { newNonce, signTicket, TICKET_TTL_MS, verifyTicket } from "./ticket.js";
 const TICKET_RE = /^\/v1\/organizations\/([^/]+)\/pages\/([^/]+)\/room-ticket$/;
 const ROOM_RE = /^\/v1\/organizations\/([^/]+)\/pages\/([^/]+)\/room$/;
 const APPLY_RE = /^\/internal\/rooms\/([^/]+)\/([^/]+)\/apply$/;
-const RECHECK_RE = /^\/internal\/rooms\/([^/]+)\/([^/]+)\/(recheck|save)$/;
+/** What the room is asked to do, with no body. */
+const ASK_RE = /^\/internal\/rooms\/([^/]+)\/([^/]+)\/(recheck|save)$/;
 /** Public ids are a short prefix and 32 hex; anything else is not a page. */
 const PUBLIC_ID_RE = /^[a-z]{2,4}_[0-9a-f]{32}$/;
 
@@ -80,13 +81,13 @@ export async function route(request: Request, env: Env, now: () => number = Date
     if (request.method !== "POST") return error("unsupported", "Method not allowed", 405, requestId);
     return applyToRoom(request, env, m[1]!, m[2]!, requestId);
   }
-  m = url.pathname.match(RECHECK_RE);
+  m = url.pathname.match(ASK_RE);
   if (m) {
     if (request.method !== "POST") return error("unsupported", "Method not allowed", 405, requestId);
     if (!PUBLIC_ID_RE.test(m[1]!) || !PUBLIC_ID_RE.test(m[2]!)) return notFound(requestId);
     const stub = roomStub(env, m[1]!, m[2]!);
     if (!stub) return error("internal_error", "Service unavailable", 503, requestId);
-    return stub.fetch(new Request(`${ROOM_HOST}/${m[3]}`, { method: "POST" }));
+    return stub.fetch(new Request(`${ROOM_HOST}/${m[3]!}`, { method: "POST" }));
   }
   return notFound(requestId);
 }

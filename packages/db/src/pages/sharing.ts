@@ -74,6 +74,8 @@ export interface GuestSummary {
 export interface SharingRepository {
   /** The page's grants and restriction chain, for the access list (design §4). */
   chain(orgId: string, pageId: string): Promise<PagesResult<ChainEntry>>;
+  /** KH-4: whether someone outside the workspace can open the page: by a public link or a guest's grant, on it or on what it inherits from. Throws when it cannot be told. */
+  outsiders(orgId: string, pageId: string): Promise<{ public: boolean; guests: boolean }>;
   /**
    * Writes or changes the principal's grant on the page; answers the grant.
    * `conflict` when it would lower the last member's full grant on a
@@ -170,6 +172,21 @@ export function createSharingRepository(executor: SqlExecutor): SharingRepositor
       } catch {
         return internal("Failed to read the page's access");
       }
+    },
+
+    async outsiders(orgId, pageId) {
+      // Up to and with the first restricted page: nothing is inherited past it.
+      const { rows } = await executor.execute<Row>(
+        `WITH RECURSIVE chain(page_id, parent_id, depth) AS (
+           SELECT id, parent_id, 0 FROM kp_pages WHERE org_id = $1 AND id = $2
+           UNION ALL
+           SELECT p.id, p.parent_id, c.depth + 1 FROM chain c JOIN kp_pages p ON p.org_id = $1 AND p.id = c.parent_id
+            WHERE c.depth < ${MAX_DEPTH} AND NOT EXISTS (SELECT 1 FROM kp_page_restrictions r WHERE r.org_id = $1 AND r.page_id = c.page_id))
+         SELECT EXISTS (SELECT 1 FROM chain c JOIN kp_public_links l ON l.org_id = $1 AND l.page_id = c.page_id) AS link,
+                EXISTS (SELECT 1 FROM chain c JOIN kp_page_grants g ON g.org_id = $1 AND g.page_id = c.page_id AND g.principal LIKE 'email:%') AS guest`,
+        [orgId, pageId],
+      );
+      return { public: Number(rows[0]?.link) === 1, guests: Number(rows[0]?.guest) === 1 };
     },
 
     async putGrant(input) {

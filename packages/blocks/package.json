@@ -12,6 +12,7 @@
     "./html": "./src/html.ts",
     "./unlinked": "./src/unlinked.ts",
     "./answer": "./src/answer.ts",
+    "./proposed": "./src/proposed.ts",
     "./seed": "./src/seed.ts",
     "./embeds": "./src/embeds.ts",
     "./reminders": "./src/reminders.ts"
