@@ -836,7 +836,7 @@ export class MeetingSession {
 
   /** KW-5: nothing goes on with the number the talk ended in: say it, or hide it when it is a piece of one. */
   private async numberIsOver(): Promise<void> {
-    if (this.recent.length > 0) await this.rewriteRecent(hideNumbers(this.recent.map((row) => row.raw), { cutAtStart: this.cut, cutAtEnd: true }));
+    if (this.recent.length > 0) await this.rewriteRecent(hideNumbers(this.recent.map((row) => row.raw), { cutAtStart: this.cut, cutAtEnd: true, cutAtLines: true }));
   }
 
   private async rewriteRecent(texts: readonly string[]): Promise<void> {

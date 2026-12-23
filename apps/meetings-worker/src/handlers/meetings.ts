@@ -12,7 +12,7 @@ import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createMeetingsRepository, type Meeting, type MeetingRef, type MeetingsRepository, type MeetingsResult } from "@saas/db/meetings";
 import { agentListLimit } from "../agent.js";
-import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
+import { eventBy, isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseMeetingPublicId, pagePublicId, parsePagePublicId, teamspacePublicId } from "../ids.js";
@@ -234,6 +234,7 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
       actor: actor.subjectId,
       createdAt: now,
       ...(calendar ? { calendarEvent: calendar } : {}),
+      by: eventBy(ctx),
     });
     if (!inserted.ok) {
       // A client id taken meanwhile (here, or in another organization).
@@ -290,6 +291,7 @@ async function attachMeeting(
       actor: actor.subjectId,
       createdAt: new Date(),
       ...(calendar ? { calendarEvent: calendar } : {}),
+      by: eventBy(ctx),
     });
     if (inserted.ok) {
       const data: CreateMeetingResponse = { meeting: toPublicMeeting(inserted.value, actor.subjectId) };
