@@ -11,7 +11,7 @@
 //! it is text, and this module never touches the disk or the network. The text
 //! is trimmed of fillers by rule, not by a model, so it is what was said.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,9 @@ use crate::SAMPLE_RATE;
 
 /// The longest one dictation: what is said after it is not heard.
 pub const MAX_SECONDS: usize = 120;
+/// Whoever started one ends it by then. If not they are gone (the page was
+/// loaded again), and the microphone is let go of without them.
+const ABANDONED: Duration = Duration::from_secs(MAX_SECONDS as u64 + 10);
 /// Shorter than this is a key pressed by mistake.
 const MIN_SAMPLES: usize = SAMPLE_RATE as usize * 3 / 10;
 /// whisper hears a second at least; a word may be shorter.
@@ -86,6 +89,8 @@ impl FrameSink for Buffer {
 }
 
 struct Running {
+    /// Which one it is: the end of its time ends no later one.
+    number: u64,
     capture: Box<dyn Capture>,
     samples: Samples,
     cut: Arc<AtomicBool>,
@@ -106,6 +111,8 @@ pub struct Dictation(Arc<Inner>);
 struct Inner {
     mic: MicFactory,
     provider: Arc<dyn SttProvider>,
+    abandoned: Duration,
+    started: AtomicU64,
     running: Mutex<Option<Running>>,
     engine: Mutex<Option<Loaded>>,
 }
@@ -123,7 +130,11 @@ fn forget(samples: &Samples) {
 
 impl Dictation {
     pub fn new(mic: MicFactory, provider: Arc<dyn SttProvider>) -> Self {
-        Dictation(Arc::new(Inner { mic, provider, running: Mutex::new(None), engine: Mutex::new(None) }))
+        Self::abandoned_after(mic, provider, ABANDONED)
+    }
+
+    fn abandoned_after(mic: MicFactory, provider: Arc<dyn SttProvider>, abandoned: Duration) -> Self {
+        Dictation(Arc::new(Inner { mic, provider, abandoned, started: AtomicU64::new(0), running: Mutex::new(None), engine: Mutex::new(None) }))
     }
 
     pub fn is_running(&self) -> bool {
@@ -144,7 +155,14 @@ impl Dictation {
         capture
             .start(CaptureOptions { mic: true, system: false }, Box::new(sink))
             .map_err(|e| DictationError::Mic(e.to_string()))?;
-        *running = Some(Running { capture, samples, cut });
+        let number = self.0.started.fetch_add(1, Ordering::Relaxed) + 1;
+        *running = Some(Running { number, capture, samples, cut });
+        // Without the thread that ends it, it does not begin.
+        if let Err(error) = self.end_if_abandoned(number) {
+            drop(running);
+            self.cancel();
+            return Err(DictationError::Mic(error.to_string()));
+        }
         drop(running);
         let warm = self.clone();
         let _ = std::thread::Builder::new().name("keeper-dictation-load".into()).spawn(move || {
@@ -159,10 +177,28 @@ impl Dictation {
 
     /// Let go of the microphone and drop what it heard. False when none ran.
     pub fn cancel(&self) -> bool {
-        let Some(mut running) = lock(&self.0.running).take() else { return false };
+        let running = lock(&self.0.running).take();
+        self.drop_heard(running)
+    }
+
+    fn drop_heard(&self, running: Option<Running>) -> bool {
+        let Some(mut running) = running else { return false };
         running.capture.stop();
         forget(&running.samples);
+        self.unload_later();
         true
+    }
+
+    fn end_if_abandoned(&self, number: u64) -> std::io::Result<()> {
+        let inner = Arc::downgrade(&self.0);
+        let abandoned = self.0.abandoned;
+        std::thread::Builder::new().name("keeper-dictation-end".into()).spawn(move || {
+            std::thread::sleep(abandoned);
+            let Some(inner) = inner.upgrade() else { return };
+            let running = lock(&inner.running).take_if(|r| r.number == number);
+            Dictation(inner).drop_heard(running);
+        })?;
+        Ok(())
     }
 
     /// Let go of the microphone and write down what it heard. `language` is
@@ -363,6 +399,9 @@ mod tests {
         loads: Arc<Mutex<u32>>,
     }
     fn bench(seconds: f32, loudness: f32, says: &'static str) -> Bench {
+        bench_for(seconds, loudness, says, ABANDONED)
+    }
+    fn bench_for(seconds: f32, loudness: f32, says: &'static str, abandoned: Duration) -> Bench {
         let open = Arc::new(AtomicBool::new(false));
         let mic_open = open.clone();
         let mic: MicFactory = Arc::new(move || {
@@ -372,7 +411,27 @@ mod tests {
         let heard: Heard = Arc::default();
         let loads = Arc::new(Mutex::new(0));
         let provider = Provider { says, heard: heard.clone(), loads: loads.clone() };
-        Bench { dictation: Dictation::new(mic, Arc::new(provider)), open, heard, loads }
+        Bench { dictation: Dictation::abandoned_after(mic, Arc::new(provider), abandoned), open, heard, loads }
+    }
+
+    #[test]
+    fn one_that_nobody_ends_lets_go_of_the_microphone_and_no_later_one_does() {
+        let b = bench_for(2.0, 0.1, "Hello.", Duration::from_millis(300));
+        b.dictation.start().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        b.dictation.cancel();
+        // The first one's time ends during the second, and leaves it alone.
+        b.dictation.start().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(b.dictation.is_running() && b.open.load(Ordering::SeqCst));
+        let until = Instant::now() + Duration::from_secs(10);
+        while b.dictation.is_running() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!b.dictation.is_running() && !b.open.load(Ordering::SeqCst));
+        assert_eq!(b.dictation.stop(None, &[]), Err(DictationError::NotRunning));
+        assert!(lock(&b.heard).is_empty());
     }
 
     #[test]

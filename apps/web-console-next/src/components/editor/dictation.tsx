@@ -90,7 +90,11 @@ function Offered({ editor, root, orgId }: { editor: Editor; root: HTMLElement | 
       onState: setState,
     });
     dictation.current = mine;
+    // Loaded again or left for another site, the page is not told to clean up.
+    const leave = () => mine.close();
+    window.addEventListener("pagehide", leave);
     return () => {
+      window.removeEventListener("pagehide", leave);
       dictation.current = null;
       mine.close();
     };
