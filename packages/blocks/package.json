@@ -10,6 +10,7 @@
     "./markdown": "./src/markdown.ts",
     "./markdown-guard": "./src/markdown-guard.ts",
     "./html": "./src/html.ts",
+    "./unlinked": "./src/unlinked.ts",
     "./seed": "./src/seed.ts",
     "./embeds": "./src/embeds.ts",
     "./reminders": "./src/reminders.ts"

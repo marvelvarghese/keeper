@@ -31,6 +31,17 @@ export function unchangedStatement(orgId: string, rowId: string, propertyId: str
   };
 }
 
+/** Stops the batch it is in unless the row still links to these live rows, and no others but `aside`, in a relation of its own. */
+export function unchangedLinksStatement(orgId: string, rowId: string, propertyId: string, targets: readonly string[], aside: readonly string[]): SqlStatement {
+  return {
+    text: `SELECT json(CASE WHEN (SELECT json_group_array(id) FROM (
+                SELECT r.target_row_id AS id FROM kp_row_relations r JOIN kp_pages p ON p.org_id = r.org_id AND p.id = r.target_row_id AND p.trashed_at IS NULL
+                 WHERE r.org_id = $1 AND r.row_id = $2 AND r.property_id = $3 AND r.target_row_id NOT IN (SELECT value FROM json_each($5)) ORDER BY r.target_row_id)) = $4
+              THEN '1' ELSE 'changed meanwhile' END)`,
+    params: [orgId, rowId, propertyId, JSON.stringify([...targets].sort()), JSON.stringify(aside)],
+  };
+}
+
 export async function readFills(executor: SqlExecutor, orgId: string, rowId: string): Promise<Map<string, string>> {
   const { rows } = await executor.execute<Row>(`SELECT property_id, value_hash FROM kp_row_fills WHERE org_id = $1 AND row_id = $2`, [orgId, rowId]);
   return new Map(rows.map((r) => [String(r.property_id), String(r.value_hash)]));

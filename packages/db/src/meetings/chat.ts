@@ -70,6 +70,8 @@ export interface ChatRepository {
   finish(orgId: Uuid, messageId: Uuid, input: FinishMessageInput, at: Date): Promise<MeetingsResult<boolean>>;
   /** The conversation's running answer, ended as `stopped` where no run is left to end it. */
   stopRunning(owner: ConversationOwner, id: Uuid): Promise<MeetingsResult<boolean>>;
+  /** KH-2: members of the workspace (`usr_…`) by the name others see; one who is not a member is left out. */
+  memberNames(orgId: Uuid, userIds: readonly string[]): Promise<MeetingsResult<Map<string, string>>>;
   /** Answers running since before `before` have no run left: failed, `interrupted`. */
   failStale(before: Date): Promise<MeetingsResult<number>>;
   /** KH-F: the conversations of people no longer in the workspace, removed. */
@@ -252,6 +254,24 @@ export function createChatRepository(executor: SqlExecutor): ChatRepository {
         return { ok: true, value: result.rows.length > 0 };
       } catch {
         return internal("Failed to stop the answer");
+      }
+    },
+
+    async memberNames(orgId, userIds) {
+      const names = new Map<string, string>();
+      if (userIds.length === 0) return { ok: true, value: names };
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT m.subject_id, COALESCE(NULLIF(TRIM(u.display_name), ''), u.email) AS name
+             FROM membership_organization_members m
+             JOIN identity_users u ON 'usr_' || replace(u.id, '-', '') = m.subject_id
+            WHERE m.org_id = $1 AND m.status = 'active' AND m.subject_id IN (SELECT value FROM json_each($2))`,
+          [orgId, JSON.stringify([...new Set(userIds)])],
+        );
+        for (const row of result.rows) names.set(String(row.subject_id), String(row.name));
+        return { ok: true, value: names };
+      } catch {
+        return internal("Failed to name members");
       }
     },
 

@@ -26,14 +26,14 @@ export function orgToken(orgId: string): string {
   return `o${orgId.replace(/-/g, "").toLowerCase()}`;
 }
 
-/** The MATCH expression, or null when the query has no word. */
-export function buildMatch(orgId: string, q: string): string | null {
+/** The MATCH expression, or null when the query has no word. `any` (KH-2) takes a page with one of them, each a prefix. */
+export function buildMatch(orgId: string, q: string, mode: "all" | "any" = "all"): string | null {
   const words = searchWords(q);
   if (words.length === 0) return null;
-  const phrases = words.map((w, i) => `"${w}"${i === words.length - 1 ? "*" : ""}`);
+  const phrases = words.map((w, i) => `"${w}"${mode === "any" || i === words.length - 1 ? "*" : ""}`);
   // The words match the title and body only: unscoped, a last word like "o"
   // would match every row's org token as a prefix (KS-2 review).
-  return `org:${orgToken(orgId)} AND {title body}: (${phrases.join(" ")})`;
+  return `org:${orgToken(orgId)} AND {title body}: (${phrases.join(mode === "any" ? " OR " : " ")})`;
 }
 
 /** A word with the punctuation at its ends trimmed, to find it in a block's text ("plan," → "plan"). */

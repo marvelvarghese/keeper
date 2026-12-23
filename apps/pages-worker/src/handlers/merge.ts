@@ -21,6 +21,7 @@ import { executeBatch, type SqlExecutor } from "@saas/db/d1";
 import { fills, type DbProperty } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createSharingRepository, type PagesRepository } from "@saas/db/pages";
+import { effectiveActorId } from "../agent-scope.js";
 import { accessTo, atLeast, filterReadable, resolveAccess } from "../access.js";
 import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.js";
 import { stableUuid } from "../automations/run.js";
@@ -38,9 +39,9 @@ import { roomBroadcast, roomSave } from "../room-broadcast.js";
 import { syncedReferenceCheck } from "../synced-access.js";
 import { handleUpdateValues } from "./databases.js";
 import { handleGetContent } from "./doc.js";
-import { handleDeletePage, handleUpdatePage } from "./pages.js";
+import { handleDeletePage } from "./pages.js";
 import { handleChangeRelations, relationOf } from "./relations.js";
-import { done, isChoices } from "./share.js";
+import { isChoices } from "./share.js";
 import { appendPageEvent, readSmallJsonObject, withDatabase, type RouteContext } from "./shared.js";
 
 /** Links moved in one merge; a row with more is too much for one request. */
@@ -445,7 +446,7 @@ export async function handleMergeRows(ctx: RouteContext, keepId: Uuid, otherPubl
 }
 
 /** Writes the values that come from the other. False when one of them was changed on the row that stays since it was read. */
-async function writeValues(ctx: RouteContext, { executor, keep, other }: Merging, write: readonly Pair[], wrote: Map<string, string>, renamed: <T>(value: T) => T): Promise<boolean> {
+async function writeValues(ctx: RouteContext, { repo, executor, keep, other }: Merging, write: readonly Pair[], wrote: Map<string, string>, renamed: <T>(value: T) => T): Promise<boolean> {
   const keepId = keep.page.id as Uuid;
   let part: Record<string, PropertyValue> = {};
   let as: ReturnType<typeof fills.unchangedStatement>[] = [];
@@ -458,25 +459,32 @@ async function writeValues(ctx: RouteContext, { executor, keep, other }: Merging
     [part, as] = [{}, []];
     return response.ok;
   };
-  for (const { key, property, theirs } of write) {
+  for (const { key, property, mine, theirs } of write) {
     if (!property) continue;
     const relation = relationOf(property);
     if (relation) await fills.dropTrashedLinks(executor, ctx.orgId, relation, keepId);
     if (new TextEncoder().encode(JSON.stringify({ ...part, [key]: theirs })).length > VALUES_AT_ONCE && !(await flush())) return false;
     part[key] = theirs;
     const stored = keep.values.get(property.id) ?? null;
-    if (!relation) as.push(fills.unchangedStatement(ctx.orgId, keepId, property.id, stored === null ? null : JSON.stringify(stored)));
+    if (relation) as.push(fills.unchangedLinksStatement(ctx.orgId, keepId, property.id, ((mine ?? []) as string[]).map((id) => parsePagePublicId(id)!), [keepId, other.page.id]));
+    else as.push(fills.unchangedStatement(ctx.orgId, keepId, property.id, stored === null ? null : JSON.stringify(stored)));
   }
   if (!(await flush())) return false;
   const name = write.find((p) => !p.property);
   // An icon or a cover comes along where there is none; its file is a file of this page by now.
   const cover = other.page.cover && renamed(other.page.cover);
   const look = {
-    ...(name ? { title: name.theirs } : {}),
+    ...(name ? { title: other.page.title } : {}),
     ...(!keep.page.icon && other.page.icon ? { icon: other.page.icon } : {}),
     ...(!keep.page.cover && cover && (cover.startsWith("preset:") || cover !== other.page.cover) ? { cover } : {}),
   };
-  if (Object.keys(look).length > 0) await done(handleUpdatePage(inProcess(ctx, "PATCH", look), keepId));
+  if (Object.keys(look).length > 0) {
+    const was = { ...("title" in look ? { title: keep.page.title } : {}), ...("icon" in look ? { icon: keep.page.icon } : {}), ...("cover" in look ? { cover: keep.page.cover } : {}) };
+    const written = await repo.updatePage(ctx.orgId, keepId, { ...look, was, actor: effectiveActorId(ctx.actor), updatedAt: new Date() });
+    if (!written.ok && written.error.kind !== "conflict") throw new FillLater();
+    if (!written.ok) return false;
+    if (name) await recomputeAfter(executor, ctx.orgId, [{ databaseId: keep.databaseId, rowIds: [keepId] }]);
+  }
   if (name) wrote.set(name.key, JSON.stringify(name.theirs));
   return true;
 }

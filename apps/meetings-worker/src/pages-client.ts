@@ -7,10 +7,12 @@ import type {
   GetFileResponse,
   GetPageContentResponse,
   PublicPage,
+  ReadableDatabasesResponse,
   ReadablePageContentsResponse,
   ReadablePagesResponse,
+  SearchPagesResponse,
 } from "@saas/contracts/pages";
-import type { MyTask, MyTasksResponse } from "@saas/contracts/databases";
+import type { MyTask, MyTasksResponse, PublicDatabase, QueryDatabaseRequest, QueryDatabaseResponse } from "@saas/contracts/databases";
 import type { AboutMeTextResponse, BriefSourcesRequest, BriefSourcesResponse, FillKnowledgeRequest, FillKnowledgeResponse, FillTasksRequest, FillTasksResponse, KnowledgeResponse } from "@saas/contracts/knowledge";
 import type { ActorContext } from "./authz.js";
 
@@ -337,6 +339,54 @@ export async function readablePageIds(
   if (pageIds.length === 0) return new Set();
   const result = await readablePages<ReadablePagesResponse>(pages, orgPublicId, actor, requestId, { pageIds });
   return result.ok && Array.isArray(result.value.pageIds) ? new Set(result.value.pageIds) : null;
+}
+
+// ── The chat's reads (keeper-chat KH-2) ──────────────────────
+
+export type ReadablePage = ReadablePageContentsResponse["pages"][number];
+
+/** One page as the actor may read it, title and version with it. Not found is `status: 404`. */
+export async function readPage(
+  pages: Fetcher,
+  orgPublicId: string,
+  pagePublicId: string,
+  actor: ActorContext,
+  requestId: string,
+): Promise<PagesCallResult<ReadablePage>> {
+  const result = await readablePages<ReadablePageContentsResponse>(pages, orgPublicId, actor, requestId, { pageIds: [pagePublicId], content: true });
+  if (!result.ok) return result;
+  const page = result.value.pages[0];
+  return page ? { ok: true, value: page } : { ok: false, status: result.value.failed > 0 ? 503 : 404, code: null };
+}
+
+async function getOrPost<T>(pages: Fetcher, orgPublicId: string, rest: string, actor: ActorContext, requestId: string, body?: unknown): Promise<PagesCallResult<T>> {
+  try {
+    const response = await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/${rest}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: actorHeaders(actor, requestId, body !== undefined),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return await readEnvelope<T>(response);
+  } catch {
+    return { ok: false, status: null, code: null };
+  }
+}
+
+export function searchPages(pages: Fetcher, orgPublicId: string, query: { q: string; teamspaceId?: string }, actor: ActorContext, requestId: string) {
+  const params = new URLSearchParams({ q: query.q, any: "1", ...(query.teamspaceId ? { teamspace: query.teamspaceId } : {}) });
+  return getOrPost<SearchPagesResponse>(pages, orgPublicId, `search?${params.toString()}`, actor, requestId);
+}
+
+export function readableDatabases(pages: Fetcher, orgPublicId: string, body: { query?: string; teamspaceId?: string }, actor: ActorContext, requestId: string) {
+  return getOrPost<ReadableDatabasesResponse>(pages, orgPublicId, "readable-databases", actor, requestId, body);
+}
+
+export function getDatabase(pages: Fetcher, orgPublicId: string, databaseId: string, actor: ActorContext, requestId: string) {
+  return getOrPost<{ database: PublicDatabase }>(pages, orgPublicId, `databases/${encodeURIComponent(databaseId)}`, actor, requestId);
+}
+
+export function queryDatabase(pages: Fetcher, orgPublicId: string, databaseId: string, body: QueryDatabaseRequest, actor: ActorContext, requestId: string) {
+  return getOrPost<QueryDatabaseResponse>(pages, orgPublicId, `databases/${encodeURIComponent(databaseId)}/query`, actor, requestId, body);
 }
 
 /** The blocks of those of these pages the actor can open, by page id; null when pages-worker failed. */

@@ -95,7 +95,7 @@ export async function routeChats(ctx: RouteContext, segments: string[]): Promise
 
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
-  if (!(await isAllowed(bindings, actor, ctx.orgId, ["page.read"], requestId))) return notFoundResponse(requestId);
+  if (!(await isAllowed(bindings, actor, ctx.orgId, ["page.read", "meeting.read"], requestId))) return notFoundResponse(requestId);
   const executor = createSqlExecutor(bindings.db);
   try {
     const chat: ChatContext = { ...ctx, bindings, owner: { orgId: ctx.orgId, userId: actor.subjectId }, chats: createChatRepository(executor) };
@@ -235,7 +235,7 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
 
   // From here an answer is running: if its run cannot start, it has failed.
   const started = await (async (): Promise<boolean> => {
-    const history = await ctx.chats.messages(ctx.owner, id, HISTORY_MESSAGES + 1);
+    const [history, names] = await Promise.all([ctx.chats.messages(ctx.owner, id, HISTORY_MESSAGES + 1), ctx.chats.memberNames(ctx.orgId, [ctx.owner.userId])]);
     if (!history.ok) return false;
     const about = ctx.env.PAGES_WORKER ? await aboutMe(ctx.env.PAGES_WORKER, ctx.orgPublicId, ctx.actor, requestId) : null;
     const run: StartRun = {
@@ -247,6 +247,7 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
       answer,
       answerId,
       history: historyMessages(history.value),
+      memberName: names.ok ? (names.value.get(ctx.owner.userId) ?? null) : null,
       day: typeof body.day === "string" ? body.day : now.toISOString().slice(0, 10),
       scope: scope ?? (mine.value.scope as ChatScope),
       ...(about ? { about } : {}),
