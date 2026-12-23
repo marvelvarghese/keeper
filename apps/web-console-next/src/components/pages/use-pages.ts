@@ -27,7 +27,7 @@ import {
   seedPageRecords,
   undoRefused,
 } from "@/lib/page-cache";
-import { isMeetingPage, isUnfiledMeeting } from "@/lib/meetings/filing";
+import { isMeetingPage, isUnfiled, isUnfiledMeeting } from "@/lib/meetings/filing";
 import { qk } from "@/lib/query-keys";
 import {
   pageTitle,
@@ -78,8 +78,13 @@ export function useChildren(orgId: string, parentId: string | null, opts: { team
     initialPageParam: undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
-  // The server leaves them out; this one, for what is made or moved on this device.
-  const pages = React.useMemo(() => flatten(q.data)?.filter((p) => !isUnfiledMeeting(p)), [q.data]);
+  // The server leaves them out. This is for what is made or moved on this
+  // device, and for a level kept here by a version that did not.
+  const qc = useQueryClient();
+  const pages = React.useMemo(
+    () => flatten(q.data)?.filter((p) => !isUnfiledMeeting(p) && !(p.meeting === undefined && isUnfiled(p) && isMeetingPage(qc, orgId, p))),
+    [q.data, qc, orgId],
+  );
   return {
     pages,
     loading: q.isLoading,
@@ -335,6 +340,7 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
       if (intent.afterId !== undefined) op.afterId = intent.afterId;
       else if (intent.beforeId !== undefined) op.beforeId = intent.beforeId;
       if (intent.teamspaceId !== undefined) op.teamspaceId = intent.teamspaceId;
+      if (isMeetingPage(qc, orgId, current)) op.meeting = true;
       applyOptimistic(qc, orgId, op);
       if (intent.parentId) toggle(intent.parentId, true);
       return enqueue(op, { label: pageTitle(current), before: { parentId: current.parentId, teamspaceId: current.teamspaceId ?? null } }, "Couldn't move that page");

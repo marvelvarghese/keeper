@@ -92,6 +92,25 @@ describe("filing", () => {
     qc.clear();
   });
 
+  it("out again after a reload, its page's record saying nothing of a meeting, it is still not among the pages", () => {
+    const qc = new QueryClient();
+    answer(qc, [page("pg_a")]);
+    qc.setQueryData(qk.page(ORG, "pg_m"), { page: page("pg_m", { parentId: "pg_b" }), breadcrumb: [] });
+    reapplyPending(qc, ORG, [entry({ ...out, meeting: true } as OutboxOp)]);
+    expect(shown(qc)).toEqual(["pg_a"]);
+    settleApplied(qc, ORG, { ...out, meeting: true } as OutboxOp, { page: page("pg_m") });
+    expect(shown(qc)).toEqual(["pg_a"]);
+    // One stored before the ops said so: a list of meetings knows it.
+    const old = new QueryClient();
+    answer(old, [page("pg_a")]);
+    old.setQueryData(qk.page(ORG, "pg_m"), { page: page("pg_m", { parentId: "pg_b" }), breadcrumb: [] });
+    old.setQueryData<MeetingPages>(qk.allMeetings(ORG, "mine"), { pages: [{ meetings: [meeting("m")], nextCursor: null }], pageParams: [null] });
+    reapplyPending(old, ORG, [entry(out)]);
+    expect(shown(old)).toEqual(["pg_a"]);
+    qc.clear();
+    old.clear();
+  });
+
   it("the list of meetings follows, waiting and landed", () => {
     const list = [meeting("m", { page: { parentId: null, teamspaceId: null, icon: "📅", hasChildren: true } })];
     expect(withDevice(list, [entry(under)], null)[0]!.page).toEqual({ parentId: "pg_a", teamspaceId: null, icon: "📅", hasChildren: true });
@@ -144,7 +163,7 @@ describe("the sidebar's rows", () => {
 
 describe("who can read it now", () => {
   const teamspaces = [{ id: "prj_open", name: "Open", access: "open" as const }, { id: "prj_sales", name: "Sales", access: "closed" as const }, { id: "prj_board", name: "Board", access: "private" as const }];
-  const at = (teamspaceId: string | null, restricted: string | null = null, emails: string[] = []): Audience => ({ teamspaceId, restricted: restricted ? { id: restricted, title: restricted } : null, emails });
+  const at = (teamspaceId: string | null, restricted: string | null = null, shared: string[] = [], published = false): Audience => ({ teamspaceId, restricted: restricted ? { id: restricted, title: restricted } : null, shared, published });
   const say = (from: Audience, to: Audience) => nowReadableBy(from, to, teamspaces, "Alder");
   it("is said when more people can", () => {
     expect(say(at("prj_board"), at(null))).toBe("Everyone in Alder can read it now.");
@@ -152,7 +171,22 @@ describe("who can read it now", () => {
     expect(say(at(null, "Plans"), at("prj_sales"))).toBe("Everyone in Sales can read it now.");
     expect(say(at("prj_board"), at("prj_sales"))).toBe("Everyone in Sales can read it now.");
     expect(say(at("prj_board"), at(null, "Hiring"))).toBe("Everyone “Hiring” is shared with can read it now.");
-    expect(say(at(null), at(null, null, ["guest@example.com"]))).toBe("People that page is shared with by email can read it now.");
+    // Shared with one more person, group, key or guest than the place it left.
+    for (const who of ["usr_zed", "grp_1", "sp_1", "guest@example.com"]) {
+      expect(say(at("prj_board"), at("prj_board", null, [who]))).toBe("Others that page is shared with can read it now.");
+      expect(say(at(null, "Plans"), at(null, "Plans", [who]))).toBe("Others that page is shared with can read it now.");
+    }
+    expect(say(at(null), at(null, null, ["guest@example.com"]))).toBe("Others that page is shared with can read it now.");
+    // A grant to the workspace opens a private or a restricted place to everyone.
+    expect(say(at("prj_board"), at("prj_board", null, ["workspace"]))).toBe("Everyone in Alder can read it now.");
+    expect(say(at(null, "Plans"), at(null, "Hiring", ["workspace"]))).toBe("Everyone in Alder can read it now.");
+  });
+  it("says so first when it is on the web now, wherever it was", () => {
+    for (const from of [at(null), at("prj_board"), at(null, "Plans")]) expect(say(from, at(null, null, [], true))).toBe("Anyone on the web can read it now.");
+    expect(say(at(null, null, [], true), at(null, null, [], true))).toBeNull();
+  });
+  it("a teamspace this person does not know is not taken for one open to everyone", () => {
+    expect(say(at("prj_unknown"), at(null))).toBe("Everyone in Alder can read it now.");
   });
   it("is not said when nobody new can", () => {
     for (const [from, to] of [
@@ -162,11 +196,15 @@ describe("who can read it now", () => {
       [at("prj_sales"), at("prj_sales")],
       [at(null, "Plans"), at(null, "Plans")],
       [at(null, null, ["a@example.com"]), at(null, null, ["a@example.com"])],
+      // Everyone reads it already: a person or a group in the workspace is not new.
+      [at(null), at(null, null, ["usr_zed", "grp_1", "workspace"])],
+      [at("prj_board", null, ["usr_zed"]), at("prj_board", null, ["usr_zed"])],
+      [at(null, null, ["workspace"]), at("prj_board", null, ["workspace"])],
     ] as const) expect(say(from, to)).toBeNull();
   });
   it("reads the server's answer about a place", () => {
-    const access = { restricted: { pageId: "pg_r", title: "Plans", inherited: true }, entries: [{ principal: { email: "g@example.com" } }, { principal: { workspace: true } }] } as unknown as GetPageAccessResponse;
-    expect(audienceOf("prj_sales", access)).toEqual({ restricted: { id: "pg_r", title: "Plans" }, teamspaceId: "prj_sales", emails: ["g@example.com"] });
+    const access = { restricted: { pageId: "pg_r", title: "Plans", inherited: true }, entries: [{ principal: { email: "g@example.com" } }, { principal: { workspace: true } }, { principal: { userId: "usr_1" } }, { principal: { groupId: "grp_1" } }, { principal: { serviceId: "sp_1" } }], published: true } as unknown as GetPageAccessResponse;
+    expect(audienceOf("prj_sales", access)).toEqual({ restricted: { id: "pg_r", title: "Plans" }, teamspaceId: "prj_sales", shared: ["g@example.com", "workspace", "usr_1", "grp_1", "sp_1"], published: true });
     expect(audienceOf(null, null)).toEqual(at(null));
   });
 });

@@ -161,7 +161,7 @@ function UnderAPage({ page, onBack, close }: { page: PublicPage; onBack: () => v
             className="min-h-9 gap-2.5 rounded-sm px-2 py-1.5 text-sm font-normal touch:min-h-11 touch:text-[15px]"
             onSelect={() => {
               close();
-              void filing.place(page, { id: page.id, parentId: p.id }, `“${pageTitle(p)}”`, p);
+              void filing.place(page, { id: page.id, parentId: p.id }, `“${pageTitle(p)}”`, { under: p });
             }}
           >
             {p.icon ? (

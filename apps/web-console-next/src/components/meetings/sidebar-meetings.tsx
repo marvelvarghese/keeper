@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, X } from "lucide-react";
 import type { PublicMeeting } from "@saas/contracts/meetings";
 import type { GetPageResponse } from "@saas/contracts/pages";
@@ -13,10 +13,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { readMeetingsMovedSeen, readMeetingsOpen, writeMeetingsMovedSeen, writeMeetingsOpen } from "@/lib/local-state";
 import { sidebarMeetings } from "@/lib/meetings/filing";
-import { findCached, seedPageRecords } from "@/lib/page-cache";
+import { listNotice, waitingPages } from "@/lib/meetings/all-meetings";
+import { seedPageRecords } from "@/lib/page-cache";
 import { qk } from "@/lib/query-keys";
 import { pageIdFromPath, workspaceMeetingsPath } from "@/lib/routes";
-import { useAllMeetings, useIsOnline } from "./use-all-meetings";
+import { useCached } from "@/lib/use-cached";
+import { useAllMeetings, useIsOnline, useWaiting } from "./use-all-meetings";
 import { useFiling } from "./use-filing";
 
 /**
@@ -84,13 +86,13 @@ export function SidebarMeetings({ row }: { row: React.ReactNode }) {
 
 /** The meeting page being read, once it is known to be one. The page's own screen asks. */
 function useReading(orgId: string) {
-  const qc = useQueryClient();
   const pageId = pageIdFromPath(usePathname() ?? "") ?? "";
-  const meeting = useQuery<PublicMeeting | null>({ queryKey: qk.meetingByPage(orgId, pageId), queryFn: () => null, enabled: false }).data;
-  const record = useQuery<GetPageResponse | null>({ queryKey: qk.page(orgId, pageId), queryFn: () => null, enabled: false }).data;
-  if (!pageId || !meeting) return null;
-  const page = record?.page ?? findCached(qc, orgId, pageId);
-  return page && !page.trashedAt ? page : null;
+  const meeting = useCached<PublicMeeting | null>(qk.meetingByPage(orgId, pageId));
+  const page = useCached<GetPageResponse>(qk.page(orgId, pageId))?.page;
+  const waiting = useWaiting(orgId);
+  if (!pageId || !meeting || !page || page.trashedAt) return null;
+  // On its way to the trash from this device: its record does not say so yet.
+  return waitingPages(waiting).trashed.has(pageId) ? null : page;
 }
 
 const LINE = "flex min-h-[30px] items-center px-2.5 text-sm text-muted-foreground";
@@ -106,7 +108,7 @@ function Latest({ orgId }: { orgId: string }) {
   // Its record, so a row can be moved or opened offline like any in the tree.
   React.useEffect(() => void seedPageRecords(qc, orgId, rows), [qc, orgId, rows]);
 
-  const loaded = query.data !== undefined;
+  const notice = listNotice({ online, loaded: query.data !== undefined, failed: query.isError, rows: rows.length, more: query.hasNextPage });
   return (
     <RowScope.Provider value="meetings">
       {rows.length > 0 ? (
@@ -121,23 +123,23 @@ function Latest({ orgId }: { orgId: string }) {
         </div>
       ) : null}
       {/* A failure or no network never reads as "none". */}
-      {!loaded && !online ? (
+      {notice === "offline-empty" || notice === "offline-new" || (notice === "offline" && rows.length === 0) ? (
         <p className={LINE}>Your meetings show once you&apos;re online</p>
-      ) : !loaded && query.isError ? (
+      ) : notice === "failed" || (notice === "stale" && rows.length === 0) ? (
         <p className={LINE}>
           Couldn&apos;t load meetings
           <button type="button" onClick={() => void query.refetch()} className="ml-1.5 font-semibold text-foreground underline underline-offset-2 touch:h-11">
             Try again
           </button>
         </p>
-      ) : !loaded ? (
+      ) : notice === "loading" ? (
         <div aria-busy className="space-y-px">
           <span className="sr-only">Loading your meetings</span>
           {[96, 72].map((w) => (
             <Skeleton key={w} className="mx-2.5 my-2 h-3" style={{ width: w }} />
           ))}
         </div>
-      ) : rows.length === 0 && !query.hasNextPage ? (
+      ) : notice === "empty" ? (
         <p className={LINE}>No meetings of yours yet</p>
       ) : null}
       <Link
@@ -153,16 +155,17 @@ function Latest({ orgId }: { orgId: string }) {
 }
 
 /**
- * KG-N: said once, under Pages, to someone who had meetings there: until it is
- * closed. Someone with none has nothing to be told.
+ * KG-N: said once, under Pages, until it is closed, where meetings used to be
+ * among the pages: anyone's, as the tree showed them all. A workspace with
+ * none has nothing to be told. The list is asked for until then only.
  */
 export function MeetingsMovedLine() {
   const { workspace, user } = useFrame();
   const userId = user?.id ?? null;
-  const { query, meetings } = useAllMeetings(workspace.id, "mine", userId);
   // The person may not be known on the first paint.
   const [closed, setClosed] = React.useState(false);
   const seen = React.useMemo(() => closed || userId === null || readMeetingsMovedSeen(userId), [closed, userId]);
+  const { query, meetings } = useAllMeetings(workspace.id, "everyone", userId, !seen);
   const none = query.isSuccess && !query.hasNextPage && meetings.length === 0;
   React.useEffect(() => {
     if (userId && none && !seen) {
@@ -173,7 +176,7 @@ export function MeetingsMovedLine() {
   if (seen || !userId || !query.data || meetings.length === 0) return null;
   return (
     <p role="note" className="mt-2 flex items-start gap-1 rounded-[10px] bg-hover py-1 pl-2.5 pr-1 text-[13px] text-muted-foreground">
-      <span className="py-1">Your meetings are now under Meetings, above.</span>
+      <span className="py-1">Meetings are now under Meetings, above.</span>
       <button
         type="button"
         aria-label="Close"

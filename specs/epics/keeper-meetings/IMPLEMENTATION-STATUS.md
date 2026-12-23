@@ -1008,19 +1008,32 @@ the code departed from `design.md`.
 - **Filing.** `lib/meetings/filing.ts` and `use-filing.ts`: dragging, *Move to*
   with *Under a page…* for every page, *Move to Meetings*, and a drop on the
   Meetings row. The toast has Undo, and says who can read the page now when
-  more people can: from what `GET …/pages/{id}/access` says of the two places.
-  When that cannot be asked, it says that it follows the new place.
+  more people can: from what `GET …/pages/{id}/access` says of the two places,
+  whoever they are shared with. That answer has `published` now: a page under
+  a published one is on the web too, and the toast says that first. When it
+  cannot be asked, the toast says that it follows the new place. An ordinary
+  page that is dragged says something only when more people can read it.
+- **Under a page the member cannot open** a meeting's row says it is at the top.
+  So where it is, and who can read it, are asked before it leaves; it cannot be
+  put back there, and the toast says so instead of offering Undo.
 - **Departures from design §17**
   - The list of meetings has `page` (parent, teamspace, icon, whether anything
     is inside), which the rows need. Under a page the caller cannot open it
     says the same as at the top, and an agent does not get it.
   - *Under a page…* finds pages the member can change with `can=edit` on
-    `GET …/search`. Before anything is typed it shows recent pages, which can
-    hold one they only read; the server refuses that move and it is taken back.
+    `GET …/search`: the best 20, no databases or rows. Before anything is typed
+    it shows recent pages, which can hold one they only read; the server
+    refuses that move and it is taken back.
   - *Move to* now confirms every move, an ordinary page's too.
 - **Also here, left from KG-32**: a change that lands during *Load more* no
   longer flickers, and leaving a long list while offline trims it.
 - **Known limits**: the pages *New note* and quick find know without the network
   no longer hold unfiled meetings from the tree, only the ones in the lists of
   meetings and recents. A server from before this ignores the parameter, so for
-  the minutes of a deploy the tree can still show meetings.
+  the minutes of a deploy the tree can still show meetings. Offline, a tree
+  kept by the version before shows the meetings this device does not know as
+  such, until it is asked for again.
+- **Reviewed** by a fresh reviewer, who blocked it: the sidebar could overwrite
+  the open page's data, and the toast said nothing of people, groups and the
+  whole workspace a page is shared with. Both are fixed with tests, as are its
+  other findings. The published page was found while fixing the second.

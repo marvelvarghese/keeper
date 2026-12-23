@@ -76,8 +76,8 @@ export const WORKSPACE_SECTION = "Workspace";
 
 /**
  * Where "Move to" can put a page: the top of each section the member can write
- * in, but the one it is at the top of already. Empty when there is nowhere
- * else, and the menu then does not offer it.
+ * in, but the one it is at the top of already. Empty when there is no other;
+ * the dialog still has "Under a page…" (KG-33).
  */
 export function moveTargets(
   page: Pick<PublicPage, "parentId" | "teamspaceId" | "kind">,

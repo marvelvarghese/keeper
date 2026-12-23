@@ -21,7 +21,7 @@ export const SEARCH_PAGE_SIZE = 20;
 const SEARCH_CANDIDATES = 60;
 const SEARCH_ROUNDS = 3;
 /** KG-32: the later rounds of a search that gives no cursor look further. */
-const SEARCH_MEETING_CANDIDATES = 300;
+const SEARCH_FAR_CANDIDATES = 300;
 const BACKLINKS_MAX = 100;
 
 export async function handleSearch(ctx: RouteContext): Promise<Response> {
@@ -52,6 +52,8 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
   const rawCan = url.searchParams.get("can");
   if (rawCan !== null && rawCan !== "edit") return validationError(requestId, { can: ["Must be edit"] });
   const needed = rawCan === "edit" ? "edit" : "view";
+  const onePage = onlyMeetings || needed === "edit";
+  if (needed === "edit" && rawCursor !== null) return validationError(requestId, { cursor: ["Not with can=edit, which has one page"] });
 
   return withDatabase(bindings.db, requestId, async (repo) => {
     if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId))) return denied(requestId);
@@ -65,8 +67,8 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
     let more = false;
     let rounds = SEARCH_ROUNDS;
     for (let round = 0; round < rounds && results.length < SEARCH_PAGE_SIZE; round += 1) {
-      const candidates = onlyMeetings && offset > 0 ? SEARCH_MEETING_CANDIDATES : SEARCH_CANDIDATES;
-      const found = await repo.searchPages(orgId, match, candidates, offset, teamspaceId, onlyMeetings);
+      const candidates = onePage && offset > 0 ? SEARCH_FAR_CANDIDATES : SEARCH_CANDIDATES;
+      const found = await repo.searchPages(orgId, match, candidates, offset, teamspaceId, { onlyMeetings, onlyPlainPages: needed === "edit" });
       if (!found.ok) return unavailable(requestId);
       // KS-4: only pages the caller may open.
       const levels = await resolveAccess(bindings, actor, orgId, found.value.map((h) => h.page.id), requestId);
@@ -97,7 +99,7 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
     }
     // KS-6 (review L3): a page of nothing the caller can open ends the search,
     // so a cursor never says that hidden pages matched.
-    const body: SearchPagesResponse = { results, nextCursor: !orAny && !onlyMeetings && more && results.length > 0 && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
+    const body: SearchPagesResponse = { results, nextCursor: !orAny && !onePage && more && results.length > 0 && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
     return successResponse(body, requestId);
   });
 }

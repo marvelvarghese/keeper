@@ -38,6 +38,7 @@ import {
   createPagesRepository,
   createSharingRepository,
   createTeamspacesRepository,
+  createPublicLinksRepository,
   createWorkspaceSettingsRepository,
   type ChainGrant,
   type Page,
@@ -243,9 +244,10 @@ export async function handleGetPageAccess(
   if (bindings instanceof Response) return bindings;
   const at = await pageAt(ctx, bindings, pageId, "view");
   if (at instanceof Response) return at;
-  const [chain, settings] = await Promise.all([
+  const [chain, settings, published] = await Promise.all([
     createSharingRepository(createSqlExecutor(bindings.db)).chain(orgId, pageId),
     createWorkspaceSettingsRepository(createSqlExecutor(bindings.db)).get(orgId),
+    createPublicLinksRepository(createSqlExecutor(bindings.db)).isPublished(orgId, pageId),
   ]);
   if (!chain.ok) return unavailable(requestId);
   // (review) Grants on an ancestor the caller cannot open stay unnamed: a
@@ -276,6 +278,7 @@ export async function handleGetPageAccess(
         }
       : null,
     entries,
+    ...(published.ok ? { published: published.value } : {}),
     ...(settings.ok ? { allowed: { guests: settings.value.guestsAllowed, publish: settings.value.publishAllowed, export: settings.value.exportAllowed } } : {}),
   };
   return successResponse(body, requestId);

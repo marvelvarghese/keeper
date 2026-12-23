@@ -148,3 +148,30 @@ it("search for a page to put another under finds only pages the caller may chang
   expect(await find("&can=edit", OWNER)).toEqual(["Plan A", "Plan B", "Plan C"]);
   expect((await world.call("GET", "/search?q=plan&can=full")).status).toBe(422);
 });
+
+it("search for a page to put another under is not filled by rows and databases, and has one page", async () => {
+  await page("Acme rollout plan");
+  for (let i = 0; i < 25; i++) {
+    const id = await page("Acme");
+    world.database.db.prepare(`UPDATE kp_pages SET kind = ? WHERE id = ?`).run(i % 5 ? "row" : "database", pageUuid(id));
+  }
+  const res = await world.call("GET", "/search?q=acme&can=edit");
+  expect((res.body.data.results as Array<{ page: { title: string } }>).map((r) => r.page.title)).toEqual(["Acme rollout plan"]);
+  expect(res.body.data.nextCursor).toBeNull();
+  expect((await world.call("GET", "/search?q=acme")).body.data.results).toHaveLength(20);
+  expect((await world.call("GET", "/search?q=acme&can=edit&cursor=eyJzIjoyMH0")).status).toBe(422);
+});
+
+it("a page's access says when it is on the web, by itself or by a page above, and not past a restriction", async () => {
+  const site = await page("Site");
+  const inside = await page("Inside", { parentId: site });
+  const closed = await page("Closed", { parentId: site });
+  const below = await page("Below", { parentId: closed });
+  const other = await page("Other");
+  world.database.db
+    .prepare(`INSERT INTO kp_public_links (page_id, org_id, slug, indexable, created_by, created_at) VALUES (?, ?, ?, 0, ?, '2026-12-01')`)
+    .run(pageUuid(site), ORG_A, "a".repeat(22), OWNER.subjectId);
+  restrict(closed);
+  const published = async (id: string) => (await world.call("GET", `/pages/${id}/access`, { actor: OWNER })).body.data.published;
+  expect([await published(site), await published(inside), await published(closed), await published(below), await published(other)]).toEqual([true, true, false, false, false]);
+});

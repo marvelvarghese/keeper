@@ -8,6 +8,7 @@ import type { OutboxEntry } from "@/lib/outbox";
 import { OFFLINE_CACHE_MAX_AGE_MS } from "@/lib/offline-cache";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
+import { useCached } from "@/lib/use-cached";
 import { landedSince, leaveMeetingList, type LandedMeeting } from "@/lib/meetings/all-meetings-cache";
 import { waitingPages, withDevice, type MeetingPages, type MeetingsShow } from "@/lib/meetings/all-meetings";
 
@@ -28,7 +29,7 @@ export function useIsOnline(): boolean {
 const NONE: readonly OutboxEntry[] = [];
 
 /** What still waits on this device for the workspace. */
-function useWaiting(orgId: string): readonly OutboxEntry[] {
+export function useWaiting(orgId: string): readonly OutboxEntry[] {
   const subscribe = React.useCallback((fn: () => void) => subscribeOutbox(orgId, fn), [orgId]);
   return React.useSyncExternalStore(subscribe, () => outboxFor(orgId)?.waiting ?? NONE, () => NONE);
 }
@@ -38,7 +39,7 @@ function useWaiting(orgId: string): readonly OutboxEntry[] {
  * with Load more, and with what waits on this device over it. Kept on the
  * device, so the ones last seen are there offline.
  */
-export function useAllMeetings(orgId: string, show: MeetingsShow, userId: string | null) {
+export function useAllMeetings(orgId: string, show: MeetingsShow, userId: string | null, enabled = true) {
   const { client } = useSession();
   const waiting = useWaiting(orgId);
   const query = useInfiniteQuery({
@@ -50,11 +51,12 @@ export function useAllMeetings(orgId: string, show: MeetingsShow, userId: string
     staleTime: 0,
     gcTime: OFFLINE_CACHE_MAX_AGE_MS,
     refetchOnWindowFocus: true,
+    enabled,
   });
   const qc = useQueryClient();
   React.useEffect(() => () => void leaveMeetingList(qc, qk.allMeetings(orgId, show)), [qc, orgId, show]);
   // Written as meetings land (all-meetings-cache.ts), never asked for.
-  const landed = useQuery<LandedMeeting[]>({ queryKey: qk.landedMeetings(orgId), queryFn: () => [], enabled: false }).data;
+  const landed = useCached<LandedMeeting[]>(qk.landedMeetings(orgId));
   const meetings = React.useMemo(() => {
     const listed = (query.data?.pages ?? []).flatMap((p) => p.meetings);
     // A server from before `mine` answers with everyone's.

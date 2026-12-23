@@ -14,6 +14,7 @@ import type { PagesPage } from "@saas/sdk";
 import type { GetPageResponse, PublicFavorite, PublicPage, PublicRecent } from "@saas/contracts/pages";
 import { insertSibling, patchInList, removeFromList, settleInList, sortSiblings } from "./page-tree";
 import { qk } from "./query-keys";
+import { isMeetingPage } from "./meetings/filing";
 import { meetingRefusalMessage } from "./meetings/offline-meeting";
 import { isMeetingOp, type OutboxContext, type OutboxEntry, type OutboxOp, type OutboxResult, type PageOutboxOp } from "./outbox";
 
@@ -320,7 +321,9 @@ export function applyOptimistic(
       const current = findCached(qc, orgId, op.id);
       if (!current) return;
       const section = sectionUnder(qc, orgId, op.parentId, op.teamspaceId !== undefined ? op.teamspaceId : (current.teamspaceId ?? null));
-      const moved: PublicPage = { ...current, parentId: op.parentId, teamspaceId: section };
+      // A record asked for since does not say that it holds a meeting (KG-33).
+      const meeting = op.meeting === true || isMeetingPage(qc, orgId, current);
+      const moved: PublicPage = { ...current, parentId: op.parentId, teamspaceId: section, ...(meeting ? { meeting } : {}) };
       // Out of every other list (a re-laid create may have put it back in
       // its first parent's), into the new parent's unless already there.
       const left = removeFromTree(qc, orgId, op.id, qk.pageChildren(orgId, op.parentId, section));
@@ -330,7 +333,7 @@ export function applyOptimistic(
         list.some((p) => p.id === op.id) ? list : insertSibling(list, moved, placement),
         section,
       );
-      patchEverywhere(qc, orgId, op.id, { parentId: op.parentId });
+      patchEverywhere(qc, orgId, op.id, { parentId: op.parentId, ...(meeting ? { meeting } : {}) });
       patchSection(qc, orgId, op.id, section);
       noteEmptied(
         qc,
@@ -378,7 +381,7 @@ export function reapplyPending(qc: QueryClient, orgId: string, entries: readonly
 export function settleApplied(qc: QueryClient, orgId: string, op: OutboxOp, result: OutboxResult): void {
   const answered = "page" in result ? result.page : null;
   // An answer about one page does not say whether it holds a meeting (KG-33).
-  const known = answered && ((op.kind === "page.create" && op.meeting) || findCached(qc, orgId, answered.id)?.meeting);
+  const known = answered && (((op.kind === "page.create" || op.kind === "page.move") && op.meeting) || findCached(qc, orgId, answered.id)?.meeting || isMeetingPage(qc, orgId, answered));
   const page: PublicPage | null = answered && known ? { ...answered, meeting: true } : answered;
   switch (op.kind) {
     case "page.create":

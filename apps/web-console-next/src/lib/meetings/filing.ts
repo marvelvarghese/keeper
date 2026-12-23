@@ -11,7 +11,7 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 import type { PublicMeeting } from "@saas/contracts/meetings";
-import type { GetPageAccessResponse, PublicPage, PublicTeamspace } from "@saas/contracts/pages";
+import type { GetPageAccessResponse, GrantPrincipal, PublicPage, PublicTeamspace } from "@saas/contracts/pages";
 import type { MoveIntent } from "../page-tree";
 import { qk } from "../query-keys";
 import { meetingAt, type MeetingPages } from "./all-meetings";
@@ -101,8 +101,10 @@ export interface Audience {
   /** The nearest restricted page at or above the place, with its title. */
   restricted: { id: string; title: string } | null;
   teamspaceId: string | null;
-  /** Emails it is shared with, people outside the workspace among them. */
-  emails: readonly string[];
+  /** Who it, or a page above, is shared with: `usr_…`, `grp_…`, `sp_…`, an email, or `workspace`. */
+  shared: readonly string[];
+  /** On the web: it is published, or a page above it is. */
+  published: boolean;
 }
 
 /** A place's audience: the page it is under (its access as the server says it), or the top of a section. */
@@ -110,8 +112,17 @@ export function audienceOf(teamspaceId: string | null, access: GetPageAccessResp
   return {
     restricted: access?.restricted ? { id: access.restricted.pageId, title: access.restricted.title } : null,
     teamspaceId,
-    emails: (access?.entries ?? []).flatMap((e) => ("email" in e.principal ? [e.principal.email] : [])),
+    shared: (access?.entries ?? []).map((e) => principalKey(e.principal)),
+    published: access?.published === true,
   };
+}
+
+function principalKey(p: GrantPrincipal): string {
+  if ("workspace" in p) return "workspace";
+  if ("userId" in p) return p.userId;
+  if ("groupId" in p) return p.groupId;
+  if ("serviceId" in p) return p.serviceId;
+  return p.email;
 }
 
 /**
@@ -121,8 +132,10 @@ export function audienceOf(teamspaceId: string | null, access: GetPageAccessResp
  */
 export function nowReadableBy(from: Audience, to: Audience, teamspaces: readonly Pick<PublicTeamspace, "id" | "name" | "access">[], workspace: string): string | null {
   const nameOf = (id: string) => teamspaces.find((t) => t.id === id)?.name ?? "that teamspace";
+  if (to.published && !from.published) return "Anyone on the web can read it now.";
   /** Open to the whole workspace, or the one group of people it is open to. */
   const reach = (a: Audience): "everyone" | string => {
+    if (a.shared.includes("workspace")) return "everyone";
     if (a.restricted) return `page:${a.restricted.id}`;
     if (a.teamspaceId === null || teamspaces.find((t) => t.id === a.teamspaceId)?.access === "open") return "everyone";
     return a.teamspaceId;
@@ -133,6 +146,8 @@ export function nowReadableBy(from: Audience, to: Audience, teamspaces: readonly
     if (to.restricted) return `Everyone “${to.restricted.title.trim() || "Untitled"}” is shared with can read it now.`;
     return `Everyone in ${nameOf(to.teamspaceId!)} can read it now.`;
   }
-  // Into a page shared with someone by email: a guest, who sees nothing else here.
-  return to.emails.some((e) => !from.emails.includes(e)) ? "People that page is shared with by email can read it now." : null;
+  const added = to.shared.filter((who) => who !== "workspace" && !from.shared.includes(who));
+  // Where everyone in the workspace reads it already, only someone from outside is new.
+  const isNew = before === "everyone" ? added.some((who) => who.includes("@")) : added.length > 0;
+  return isNew ? "Others that page is shared with can read it now." : null;
 }

@@ -81,7 +81,7 @@ import { localDataHalted, noteLocalDb } from "./local-registry";
 export type PageOutboxOp =
   | { kind: "page.create"; id: string; parentId: string | null; title: string; afterId?: string; /** KT-3: at the top of this teamspace. */ teamspaceId?: string; /** KG-33: a meeting is made on it next; for this device only, never sent. */ meeting?: true }
   | { kind: "page.update"; id: string; title?: string; icon?: string | null; cover?: string | null }
-  | { kind: "page.move"; id: string; parentId: string | null; afterId?: string; beforeId?: string; /** KT-3: to the top of this section (null: the workspace's own). */ teamspaceId?: string | null }
+  | { kind: "page.move"; id: string; parentId: string | null; afterId?: string; beforeId?: string; /** KT-3: to the top of this section (null: the workspace's own). */ teamspaceId?: string | null; /** KG-33: the page holds a meeting; for this device only, never sent. */ meeting?: true }
   | { kind: "favorite.put" | "favorite.delete"; id: string }
   | { kind: "page.trash" | "page.restore"; id: string };
 

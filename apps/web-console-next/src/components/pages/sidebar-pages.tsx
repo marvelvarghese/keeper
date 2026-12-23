@@ -15,7 +15,6 @@ import { useTeamspaceActions, useTeamspaces } from "@/components/teamspaces/use-
 import { MeetingsMovedLine } from "@/components/meetings/sidebar-meetings";
 import { useFiling } from "@/components/meetings/use-filing";
 import { isUnfiled } from "@/lib/meetings/filing";
-import { findCached } from "@/lib/page-cache";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
@@ -53,6 +52,8 @@ const INSET = 8;
 
 interface DragState {
   dragging: string | null;
+  /** The page as its row has it: a record kept from before may say it is elsewhere. */
+  page?: PublicPage;
   over: { id: string; zone: DropZone } | null;
 }
 
@@ -88,7 +89,6 @@ export const RowScope = React.createContext<"pages" | "meetings">("pages");
 export function SidebarTree({ onNavigate, children }: { onNavigate?: () => void; children: React.ReactNode }) {
   const { workspace, user } = useFrame();
   const orgId = workspace.id;
-  const qc = useQueryClient();
   const actions = usePageActions(orgId, workspace.slug);
   const held = useHeldOffline(orgId, user?.id);
   const favorites = useFavorites(orgId);
@@ -97,7 +97,7 @@ export function SidebarTree({ onNavigate, children }: { onNavigate?: () => void;
   const favoriteIds = React.useMemo(() => new Set((favorites.data ?? []).map((f) => f.page.id)), [favorites.data]);
   const teamspaces = useTeamspaces(orgId).data;
   const sectionName = (id: string | null) => (id === null ? WORKSPACE_SECTION : teamspaces?.find((t) => t.id === id)?.name);
-  const dragged = () => (drag.dragging ? (findCached(qc, orgId, drag.dragging) ?? null) : null);
+  const dragged = () => (drag.dragging ? (drag.page ?? null) : null);
   return <Ctx.Provider value={{ orgId, slug: workspace.slug, onNavigate, drag, setDrag, renaming, setRenaming, actions, favoriteIds, held, dragged, sectionName }}>{children}</Ctx.Provider>;
 }
 
@@ -502,7 +502,7 @@ export function PageRow({
         onDragStart: (e: React.DragEvent) => {
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("application/x-keeper-page", page.id);
-          tree.setDrag({ dragging: page.id, over: null });
+          tree.setDrag({ dragging: page.id, page, over: null });
         },
         onDragEnd: () => tree.setDrag({ dragging: null, over: null }),
         onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
