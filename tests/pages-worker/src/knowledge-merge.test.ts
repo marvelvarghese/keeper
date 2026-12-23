@@ -844,3 +844,35 @@ test("the page is written on just before the copy would be changed: the new word
   db().exec("DROP TRIGGER wrote");
   expect([await count(keep, /Alpha/g), await count(keep, /Alpha two/g)]).toEqual([2, 1]);
 });
+test("a line emptied or shortened on the page after a refused merge is copied again", async () => {
+  const [keep, other] = await T2();
+  await write(other, "Alpha precious");
+  await write(other, "Beta precious");
+  await write(other, "Gamma");
+  await refuse(keep, other);
+  await put(keep, await find(keep, "Alpha"), "");
+  await put(keep, await find(keep, "Beta"), "Beta");
+  expect(await G(keep, other, await role(keep))).toEqual([200, undefined]);
+  expect([await count(keep, /Alpha precious/g), await count(keep, /Beta precious/g), await count(keep, /Gamma/g)]).toEqual([1, 1, 1]);
+});
+test("a comment deleted on the other after a refused merge stays on the page, also in a second round", async () => {
+  const [keep, other] = await T2();
+  await write(other, "Line");
+  const comment = (await ok("POST", `/pages/${other}/comments`, { blockId: await find(other, "Line"), body: "Remark" })).comment.id;
+  await refuse(keep, other);
+  await ok("DELETE", `/pages/${other}/comments/${comment}`);
+  during({ [COPIED]: () => write(other, "More") });
+  expect(await G(keep, other, await role(keep))).toEqual([200, undefined]);
+  expect(db().prepare(`SELECT deleted_at d FROM kp_comments WHERE page_id = ?`).all(pageUuid(keep))).toEqual([{ d: null }]);
+});
+test("a reminder with another date after a refused merge is one of its own", async () => {
+  const [keep, other] = await T2();
+  const line = (due: string) => ({ type: "paragraph", content: [{ type: "dateMention", props: { date: due, endDate: "", includeTime: false, reminder: JSON.stringify({ id: "rem_0123456789abcdef0123456789abcdef", offset: "at", userId: BUILDER.subjectId, dueAt: `${due}T09:00:00.000Z` }) } }] });
+  await ok("POST", `/pages/${other}/blocks`, { blocks: [line("2099-12-24")] });
+  await refuse(keep, other);
+  await ok("PATCH", `/pages/${other}/blocks/${(await blocksOf(other))[0].id}`, { block: line("2099-06-01") });
+  expect(await G(keep, other, await role(keep))).toEqual([200, undefined]);
+  await write(keep, "An edit");
+  const due = db().prepare(`SELECT due_at d FROM kp_reminders WHERE page_id = ? AND status = 'scheduled' ORDER BY due_at`).all(pageUuid(keep)) as any[];
+  expect(due.map((r) => r.d.slice(0, 10))).toEqual(["2099-06-01", "2099-12-24"]);
+});

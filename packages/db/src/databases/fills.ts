@@ -368,11 +368,11 @@ export async function copyReminders(executor: SqlExecutor, orgId: string, pageId
 }
 
 /** Gives the row that stays what the other had: links, comments and addresses. Each can be done again. Shares are not moved: they are found through the merge. */
-export function moveToRowStatements(orgId: string, fromRow: string, intoRow: string, comments: readonly CopiedComment[], keyIds: readonly string[], again: boolean): SqlStatement[] {
+export function moveToRowStatements(orgId: string, fromRow: string, intoRow: string, comments: readonly CopiedComment[], keyIds: readonly string[], justAdded: readonly string[]): SqlStatement[] {
   const params = [orgId, fromRow, intoRow];
   // A copy from an earlier merge may have been changed since, and then stands.
   // One made a moment ago, by this same merge, follows the comment it is of, unless someone changed it.
-  const state = again ? "COALESCE(kp_comments.edited_at, '') <= COALESCE(excluded.edited_at, '')" : "kp_comments.deleted_at IS NOT NULL";
+  const state = "(kp_comments.deleted_at IS NOT NULL OR (kp_comments.id IN (SELECT value FROM json_each($5)) AND COALESCE(kp_comments.edited_at, '') <= COALESCE(excluded.edited_at, '')))";
   const theirs = `(kp_comments.deleted_at IS NOT NULL OR COALESCE(excluded.edited_at, '') > COALESCE(kp_comments.edited_at, ''))`;
   return [
     {
@@ -392,7 +392,7 @@ export function moveToRowStatements(orgId: string, fromRow: string, intoRow: str
                     deleted_at = CASE WHEN ${state} THEN excluded.deleted_at ELSE kp_comments.deleted_at END,
                     resolved_at = CASE WHEN ${state} THEN excluded.resolved_at ELSE kp_comments.resolved_at END,
                     resolved_by = CASE WHEN ${state} THEN excluded.resolved_by ELSE kp_comments.resolved_by END`,
-      params: [...params, JSON.stringify(comments)],
+      params: [...params, JSON.stringify(comments), JSON.stringify(justAdded)],
     },
     { text: `INSERT INTO kp_row_aliases (org_id, key_id, row_id, from_row) SELECT $1, value, $3, $2 FROM json_each($4) WHERE true ON CONFLICT (key_id) DO UPDATE SET row_id = excluded.row_id, from_row = excluded.from_row`, params: [...params, JSON.stringify(keyIds)] },
     // Merged there and back: the row that stays is not part of another.

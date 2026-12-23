@@ -101,7 +101,9 @@ the code departed from `design.md`.
   words in the live room, a page made inside the row meanwhile, a value changed
   while the dialog was open, and a stop with the row in the trash. One of those
   fixes could take a line off the page that stays (high); it was found in the
-  next check and is gone, with four medium ones. All are fixed and tested.
+  next check and is gone, with four medium ones; the check after that found one
+  more medium, a line emptied on the page that stays after a refused merge. All
+  are fixed and tested.
   Left, all low: a
   member who can edit in a teamspace is told that its People is closed to them
   (on purpose); links to rows in the trash, above; a link refused late leaves the
