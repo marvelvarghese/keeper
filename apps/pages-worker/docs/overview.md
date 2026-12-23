@@ -94,6 +94,15 @@ meetings a person or company was in and the pages that mention it (from
 …/linked/{page}` takes one off for good. Rows of other databases answer
 `listed: false` and keep their backlinks.
 
+**Action items as tasks (KE-4).** meetings-worker posts a meeting's items to
+`…/knowledge/tasks`, as the member; the edge has no such route.
+`src/knowledge/tasks.ts` picks the place: the meeting's teamspace's Tasks when
+it has one the member can edit, else their own. A row's id is derived from the
+database, the meeting and the words, and an item that says nearly the same as a
+task this meeting made is that task. A task that is there is never changed, and
+one a person deleted is not added again. A teamspace's Tasks is set with
+`…/knowledge?teamspace=prj_…`.
+
 Agents and API keys get a 404 from `…/knowledge`. The ids of the pages and columns are written
 before the pages are made, so a set-up that stopped goes on when asked again.
 

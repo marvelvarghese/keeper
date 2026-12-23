@@ -5,8 +5,10 @@
 //   PUT    /knowledge/{role}      { databaseId, columns?, allowShared? }   uses a database the member has
 //   DELETE /knowledge/{role}      Keeper stops filling it; the database stays
 //   POST   /knowledge/fill        one meeting's people, from meetings-worker only (KE-2)
+//   POST   /knowledge/tasks       one meeting's action items, likewise (KE-4)
 //
-// They are the caller's own: no one else's can be named here, by an owner of
+// With `?teamspace=prj_…` they are a teamspace's (KE-4: its Tasks), for the
+// people who can edit there. Without it they are the caller's own: no one else's can be named here, by an owner of
 // the workspace either, and an agent or an API key has none.
 //
 // Making them: the ids of the pages and of their columns are written first
@@ -21,6 +23,7 @@ import {
   matchColumns,
   missingRequired,
   type FillKnowledgeRequest,
+  type FillTasksRequest,
   type KnowledgeColumn,
   type KnowledgeRole,
 } from "@saas/contracts/knowledge";
@@ -46,8 +49,9 @@ import { denied, requireBindings, type PageRouteEnv } from "../authz.js";
 import { stableUuid } from "../automations/run.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { newOptionId, pagePublicId, parsePagePublicId, parsePropertyPublicId, propertyPublicId } from "../ids.js";
+import { newOptionId, pagePublicId, parsePagePublicId, parsePropertyPublicId, parseTeamspacePublicId, propertyPublicId, teamspacePublicId } from "../ids.js";
 import { fillMeeting } from "../knowledge/fill.js";
+import { fillTasks } from "../knowledge/tasks.js";
 import { asMatchable, HOME, isShared, liveDatabases, presentKnowledge, readKnowledge, type Knowledge, type RoleNow } from "../knowledge/roles.js";
 import { keyAfter } from "../positions.js";
 import { appendToPage } from "./doc.js";
@@ -67,7 +71,13 @@ interface Around {
   repo: PagesRepository;
   executor: SqlExecutor;
   canSetUp: boolean;
+  /** Whose: the member's public id, or the teamspace's. */
+  owner: string;
+  teamspaceId: Uuid | null;
 }
+
+/** What a teamspace can have of its own today. */
+const TEAMSPACE_ROLES: readonly KnowledgeRole[] = ["tasks"];
 
 /** A member of the workspace, in person; anyone else finds nothing. */
 async function asMember(ctx: RouteContext, run: (around: Around) => Promise<Response>): Promise<Response> {
@@ -75,15 +85,21 @@ async function asMember(ctx: RouteContext, run: (around: Around) => Promise<Resp
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
   if (notAPerson(actor) || !(await workspaceAccess(bindings, actor, orgId, requestId)).member) return denied(requestId);
-  const canSetUp = atLeast((await sectionAccess(bindings, actor, orgId, null, requestId)).level, "edit");
-  return withDatabase(bindings.db, requestId, (repo, executor) => run({ ctx, bindings, repo, executor, canSetUp }));
+  const named = new URL(ctx.request.url).searchParams.get("teamspace");
+  const teamspaceId = named === null ? null : parseTeamspacePublicId(named);
+  if (named !== null && !teamspaceId) return denied(requestId);
+  const section = await sectionAccess(bindings, actor, orgId, teamspaceId, requestId);
+  if (teamspaceId && !atLeast(section.level, "view")) return denied(requestId);
+  const canSetUp = atLeast(section.level, "edit") && !section.teamspace?.archivedAt;
+  const owner = teamspaceId ? teamspacePublicId(teamspaceId) : actor.subjectId;
+  return withDatabase(bindings.db, requestId, (repo, executor) => run({ ctx, bindings, repo, executor, canSetUp, owner, teamspaceId }));
 }
 
-const read = ({ ctx, bindings, executor }: Around) => readKnowledge(executor, bindings, ctx.actor, ctx.orgId, ctx.requestId);
+const read = ({ ctx, bindings, executor, owner }: Around) => readKnowledge(executor, bindings, ctx.actor, ctx.orgId, ctx.requestId, owner);
 
 async function answer(around: Around): Promise<Response> {
-  const { ctx, executor, canSetUp } = around;
-  return successResponse(await presentKnowledge(executor, ctx.orgId, ctx.actor.subjectId, await read(around), canSetUp), ctx.requestId);
+  const { ctx, executor, canSetUp, owner } = around;
+  return successResponse(await presentKnowledge(executor, ctx.orgId, owner, await read(around), canSetUp), ctx.requestId);
 }
 
 export function handleGetKnowledge(ctx: RouteContext): Promise<Response> {
@@ -140,8 +156,8 @@ function freeName(wanted: string, taken: readonly DbProperty[]): string {
 
 /** The statements that add a linking column to a database that is there, and note it. None when it has it. */
 function addLinkColumn(around: Around, now: RoleNow, column: LinkColumn, at: Date): SqlStatement[] {
-  const { orgId, actor } = around.ctx;
-  const note = addColumnsStatement(orgId, actor.subjectId, now.role, now.row.pageId, { [column.key]: column.id }, at);
+  const { orgId } = around.ctx;
+  const note = addColumnsStatement(orgId, around.owner, now.role, now.row.pageId, { [column.key]: column.id }, at);
   if (now.properties.some((p) => p.id === column.id)) return [note];
   const property: NewProperty = {
     id: column.id,
@@ -202,19 +218,20 @@ class NotNow extends Error {}
 
 /** The page with its first contents in one batch, restricted to the member if asked. False when it was there already. */
 async function makePage(
-  { ctx, repo, executor }: Around,
+  { ctx, repo, executor, teamspaceId }: Around,
   input: { id: string; parentId: Uuid | null; kind: "page" | "database"; title: string; icon: string; restrict: boolean; with: SqlStatement[] },
 ): Promise<boolean> {
   const { orgId, actor } = ctx;
   const id = input.id as Uuid;
   for (let attempt = 0; attempt < POSITION_ATTEMPTS; attempt += 1) {
-    const last = await repo.lastChildPosition(orgId, input.parentId, null);
+    const last = await repo.lastChildPosition(orgId, input.parentId, input.parentId ? null : teamspaceId);
     if (!last.ok) throw new NotNow();
     const at = new Date();
     const made = await repo.createPage({
       id,
       orgId,
       parentId: input.parentId,
+      teamspaceId: input.parentId ? null : teamspaceId,
       kind: input.kind,
       title: input.title,
       icon: input.icon,
@@ -238,8 +255,8 @@ async function makePage(
 /** Every role in `wanted` gets a database of the member's own, or the one it has turned back on. */
 async function setUp(around: Around, wanted: readonly KnowledgeRole[]): Promise<void> {
   const { ctx, bindings, executor } = around;
-  const { orgId, actor } = ctx;
-  const owner = actor.subjectId;
+  const { orgId } = ctx;
+  const { owner, teamspaceId } = around;
   const table = createKnowledgeRepository(executor);
   const before = await read(around);
   const at = new Date();
@@ -251,7 +268,8 @@ async function setUp(around: Around, wanted: readonly KnowledgeRole[]): Promise<
   // trash, or no longer the member's to edit, is left there and gets another.
   const claims: Parameters<typeof table.claim>[2][number][] = [];
   const home = before.home;
-  if (!home || (home.page && !home.live)) claims.push({ role: HOME, pageId: crypto.randomUUID(), columns: {}, ...(home ? { replaces: home.row.pageId } : {}) });
+  // A teamspace is a place already: its databases stand in it, open to its people.
+  if (!teamspaceId && (!home || (home.page && !home.live))) claims.push({ role: HOME, pageId: crypto.randomUUID(), columns: {}, ...(home ? { replaces: home.row.pageId } : {}) });
   for (const role of making) {
     const now = before.roles[role];
     if (now && !now.page) {
@@ -264,17 +282,17 @@ async function setUp(around: Around, wanted: readonly KnowledgeRole[]): Promise<
   await table.claim(orgId, owner, claims, at);
 
   let knowledge = await read(around);
-  const homeId = knowledge.home!.row.pageId as Uuid;
-  const madeHome = !knowledge.home!.page && (await makePage(around, { id: homeId, parentId: null, kind: "page", title: "Knowledge", icon: "📇", restrict: true, with: [] }));
+  const homeId = teamspaceId ? null : (knowledge.home!.row.pageId as Uuid);
+  const madeHome = homeId !== null && !knowledge.home!.page && (await makePage(around, { id: homeId, parentId: null, kind: "page", title: "Knowledge", icon: "📇", restrict: true, with: [] }));
   // The member may have shared the page since: what is new is still only theirs.
-  const restrict = await isShared(executor, orgId, homeId, owner);
+  const restrict = homeId !== null && (await isShared(executor, orgId, homeId, owner));
   const made: RoleNow[] = [];
   for (const role of making) {
     const now = knowledge.roles[role]!;
     if (!now.page && (await makeDatabase(around, knowledge, now, making, homeId, restrict))) made.push(now);
     knowledge = await read(around);
   }
-  if (!madeHome || made.length === 0) return;
+  if (!homeId || !madeHome || made.length === 0) return;
   const blocks: PageBlockInput[] = [
     { type: "paragraph", content: [{ type: "text", text: "The people and companies you meet, and what you said you would do. Only you can open this page, and everything on it is yours to rename, change, share or delete.", styles: {} }] },
     ...made.map((r) => ({ type: "paragraph", content: [{ type: "pageLink", props: { pageId: pagePublicId(r.row.pageId) } }] })),
@@ -283,8 +301,8 @@ async function setUp(around: Around, wanted: readonly KnowledgeRole[]): Promise<
   await appendToPage(ctx, bindings, around.repo, executor, { pageId: homeId, blocks, replaceBlockIds: [seedBlockIdForPage(pagePublicId(homeId))] }).catch(() => null);
 }
 
-async function makeDatabase(around: Around, knowledge: Knowledge, now: RoleNow, making: readonly KnowledgeRole[], homeId: Uuid, restrict: boolean): Promise<boolean> {
-  const { orgId, actor } = around.ctx;
+async function makeDatabase(around: Around, knowledge: Knowledge, now: RoleNow, making: readonly KnowledgeRole[], homeId: Uuid | null, restrict: boolean): Promise<boolean> {
+  const { orgId } = around.ctx;
   const at = new Date();
   const { role } = now;
   const id = now.row.pageId;
@@ -322,7 +340,7 @@ async function makeDatabase(around: Around, knowledge: Knowledge, now: RoleNow, 
     restrict,
     with: [
       ...createDatabaseStatements(orgId, id, { inline: false, properties, views: startingViews(role, properties, columns), now: at }),
-      addColumnsStatement(orgId, actor.subjectId, role, id, columns, at),
+      addColumnsStatement(orgId, around.owner, role, id, columns, at),
       ...beside,
     ],
   });
@@ -331,9 +349,10 @@ async function makeDatabase(around: Around, knowledge: Knowledge, now: RoleNow, 
 export async function handleSetUpKnowledge(ctx: RouteContext): Promise<Response> {
   const body = await readSmallJsonObject(ctx.request, ctx.requestId);
   if (body instanceof Response) return body;
-  const roles = body.roles ?? KNOWLEDGE_ROLES;
-  if (!Array.isArray(roles) || roles.length === 0 || !roles.every((r) => KNOWLEDGE_ROLES.includes(r as KnowledgeRole))) {
-    return validationError(ctx.requestId, { roles: [`Must be some of ${KNOWLEDGE_ROLES.join(", ")}`] });
+  const allowed = new URL(ctx.request.url).searchParams.has("teamspace") ? TEAMSPACE_ROLES : KNOWLEDGE_ROLES;
+  const roles = body.roles ?? allowed;
+  if (!Array.isArray(roles) || roles.length === 0 || !roles.every((r) => allowed.includes(r as KnowledgeRole))) {
+    return validationError(ctx.requestId, { roles: [`Must be some of ${allowed.join(", ")}`] });
   }
   return asMember(ctx, async (around) => {
     if (!around.canSetUp) return errorResponse("forbidden", "Your role here cannot create pages", 403, ctx.requestId);
@@ -370,11 +389,14 @@ export async function handleUseDatabase(ctx: RouteContext, role: KnowledgeRole):
   }
 
   return asMember(ctx, async (around) => {
-    const { bindings, repo, executor } = around;
+    const { bindings, repo, executor, owner, teamspaceId } = around;
+    if (teamspaceId && (!around.canSetUp || !TEAMSPACE_ROLES.includes(role))) return denied(requestId);
     if (!atLeast(await accessTo(bindings, actor, orgId, databaseId, requestId), "edit")) return denied(requestId);
     const page = await repo.getPage(orgId, databaseId);
     if (!page.ok && page.error.kind !== "not_found") return unavailable(requestId);
     if (!page.ok || page.value.kind !== "database" || page.value.trashedAt) return denied(requestId);
+    // A teamspace's is one of its own: others could not open what its people are told is there.
+    if (teamspaceId && page.value.teamspaceId !== teamspaceId) return validationError(requestId, { databaseId: ["Must be a database in the teamspace"] });
     const knowledge = await read(around);
     if (Object.values(knowledge.roles).some((r) => r.role !== role && r.live && r.row.pageId === databaseId)) {
       return validationError(requestId, { databaseId: ["Is already used for something else here"] });
@@ -396,7 +418,7 @@ export async function handleUseDatabase(ctx: RouteContext, role: KnowledgeRole):
     if (new Set(Object.values(columns)).size < Object.keys(columns).length) wrong.push("One column cannot be used twice");
     for (const name of missingRequired(role, columns)) wrong.push(`${name} is needed, or Keeper cannot tell two rows apart`);
     if (wrong.length > 0) return validationError(requestId, { columns: wrong });
-    if (body.allowShared !== true && (await isShared(executor, orgId, databaseId, actor.subjectId))) {
+    if (!teamspaceId && body.allowShared !== true && (await isShared(executor, orgId, databaseId, actor.subjectId))) {
       return errorResponse(KNOWLEDGE_ERROR_CODES.SHARED, "Other people can open this database, and would see what Keeper adds from your meetings", 409, requestId);
     }
 
@@ -404,7 +426,7 @@ export async function handleUseDatabase(ctx: RouteContext, role: KnowledgeRole):
     const at = new Date();
     const stored: Record<string, string> = Object.fromEntries(Object.entries(columns).map(([key, v]) => [key, parsePropertyPublicId(v)!]));
     const now: RoleNow = { role, row: { role, pageId: databaseId, columns: stored, on: true, sharedOk: body.allowShared === true, since: at.toISOString() }, page: page.value, live: true, properties: [...listed.value], columns: new Map() };
-    const statements: SqlStatement[] = [useDatabaseStatement(orgId, actor.subjectId, role, databaseId, stored, body.allowShared === true, at)];
+    const statements: SqlStatement[] = [useDatabaseStatement(orgId, owner, role, databaseId, stored, body.allowShared === true, at)];
     for (const link of LINKS) {
       const source = link.forward.role === role ? now : knowledge.roles[link.forward.role];
       const target = link.target === role ? now : knowledge.roles[link.target];
@@ -416,7 +438,7 @@ export async function handleUseDatabase(ctx: RouteContext, role: KnowledgeRole):
       if (own) {
         // It has a relation to it: the other end of that one is the other database's column.
         const far = farEnd(own);
-        if (otherEnd && far && otherDatabase(relationOf(own)!) === other.row.pageId) statements.push(addColumnsStatement(orgId, actor.subjectId, other.role, other.row.pageId, { [otherEnd.key]: far }, at));
+        if (otherEnd && far && otherDatabase(relationOf(own)!) === other.row.pageId) statements.push(addColumnsStatement(orgId, owner, other.role, other.row.pageId, { [otherEnd.key]: far }, at));
         continue;
       }
       for (const column of await linkColumns(link, source.row.pageId, target.row.pageId)) statements.push(...addLinkColumn(around, column.role === role ? now : other, column, at));
@@ -428,7 +450,8 @@ export async function handleUseDatabase(ctx: RouteContext, role: KnowledgeRole):
 
 export function handleStopKnowledge(ctx: RouteContext, role: KnowledgeRole): Promise<Response> {
   return asMember(ctx, async (around) => {
-    if (!(await createKnowledgeRepository(around.executor).setOn(ctx.orgId, ctx.actor.subjectId, role, false, new Date()))) return denied(ctx.requestId);
+    if (around.teamspaceId && !around.canSetUp) return denied(ctx.requestId);
+    if (!(await createKnowledgeRepository(around.executor).setOn(ctx.orgId, around.owner, role, false, new Date()))) return denied(ctx.requestId);
     return answer(around);
   });
 }
@@ -453,13 +476,52 @@ function readFill(body: Record<string, unknown>): FillKnowledgeRequest | null {
 }
 
 /** Only meetings-worker asks, over its binding: the edge has no such route and forwards no such header. */
+const fromMeetings = ({ request }: RouteContext) => request.headers.get("x-internal-caller") === "meetings-worker" && new URL(request.url).hostname === "pages.internal";
+
 export async function handleFillKnowledge(ctx: RouteContext): Promise<Response> {
   const { requestId } = ctx;
-  if (ctx.request.headers.get("x-internal-caller") !== "meetings-worker" || new URL(ctx.request.url).hostname !== "pages.internal") return denied(requestId);
+  if (!fromMeetings(ctx)) return denied(requestId);
   const body = await readSmallJsonObject(ctx.request, requestId);
   if (body instanceof Response) return body;
   const fill = readFill(body);
   const meetingId = fill && parsePagePublicId(fill.meetingPageId);
   if (!fill || !meetingId) return validationError(requestId, { body: ["Is not a meeting to fill from"] });
   return asMember(ctx, async ({ bindings, repo, executor }) => successResponse(await fillMeeting(ctx, bindings, repo, executor, meetingId, fill), requestId));
+}
+
+// ── POST /knowledge/tasks (KE-4) ─────────────────────────────
+
+const ITEMS_MAX = 100;
+
+function readTasks(body: Record<string, unknown>): FillTasksRequest | null {
+  const { meetingPageId, items, add } = body;
+  if (typeof meetingPageId !== "string" || !Array.isArray(items) || items.length > ITEMS_MAX) return null;
+  if (add !== "mine" && add !== "none" && !(Array.isArray(add) && add.every((i) => Number.isInteger(i)))) return null;
+  const read: FillTasksRequest["items"] = [];
+  for (const raw of items as Array<Record<string, unknown> | null>) {
+    if (!raw || typeof raw.owner !== "string" || typeof raw.task !== "string" || !raw.task.trim() || raw.task.length > 1000) return null;
+    read.push({
+      owner: raw.owner.slice(0, 200),
+      task: raw.task.trim(),
+      mine: raw.mine === true,
+      ms: typeof raw.ms === "number" && Number.isFinite(raw.ms) ? raw.ms : null,
+      due: typeof raw.due === "string" && DAY_RE.test(raw.due) && !Number.isNaN(Date.parse(raw.due)) ? raw.due : null,
+    });
+  }
+  return { meetingPageId, items: read, add: add as FillTasksRequest["add"] };
+}
+
+/** A meeting's action items, as tasks; from meetings-worker only. */
+export async function handleFillTasks(ctx: RouteContext): Promise<Response> {
+  const { requestId } = ctx;
+  if (!fromMeetings(ctx)) return denied(requestId);
+  const body = await readSmallJsonObject(ctx.request, requestId);
+  if (body instanceof Response) return body;
+  const tasks = readTasks(body);
+  const meetingId = tasks && parsePagePublicId(tasks.meetingPageId);
+  if (!tasks || !meetingId) return validationError(requestId, { body: ["Are not action items"] });
+  return asMember(ctx, async ({ bindings, repo, executor }) => {
+    const filled = await fillTasks(ctx, bindings, repo, executor, meetingId, tasks);
+    return filled ? successResponse(filled, requestId) : denied(requestId);
+  });
 }

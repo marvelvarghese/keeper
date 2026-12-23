@@ -6,26 +6,39 @@ import type { RequestOptions, Transport } from "./transport.js";
  * Tasks databases, and which of their columns Keeper fills.
  */
 export class KnowledgeClient {
-  constructor(private readonly transport: Transport) {}
+  /** `teamspaceId`: a teamspace's own (KE-4: its Tasks) in place of the member's. */
+  constructor(
+    private readonly transport: Transport,
+    private readonly teamspaceId?: string,
+  ) {}
+
+  /** A teamspace's Tasks, for those who can edit there. */
+  ofTeamspace(teamspaceId: string): KnowledgeClient {
+    return new KnowledgeClient(this.transport, teamspaceId);
+  }
+
+  private path(orgId: string, role = ""): string {
+    return `${base(orgId)}${role && `/${role}`}${this.teamspaceId ? `?teamspace=${encodeURIComponent(this.teamspaceId)}` : ""}`;
+  }
 
   /** GET …/knowledge */
   get(orgId: string, opts: RequestOptions = {}): Promise<KnowledgeResponse> {
-    return this.transport.request<KnowledgeResponse>({ method: "GET", path: base(orgId) }, opts);
+    return this.transport.request<KnowledgeResponse>({ method: "GET", path: this.path(orgId) }, opts);
   }
 
   /** POST …/knowledge: makes the databases named (all without `roles`), or turns them back on. */
   setUp(orgId: string, body: SetUpKnowledgeRequest = {}, opts: RequestOptions = {}): Promise<KnowledgeResponse> {
-    return this.transport.request<KnowledgeResponse>({ method: "POST", path: base(orgId), body }, opts);
+    return this.transport.request<KnowledgeResponse>({ method: "POST", path: this.path(orgId), body }, opts);
   }
 
   /** PUT …/knowledge/{role}: uses a database the member has. 409 `database_shared` until `allowShared`, when others can open it. */
   use(orgId: string, role: KnowledgeRole, body: UseDatabaseRequest, opts: RequestOptions = {}): Promise<KnowledgeResponse> {
-    return this.transport.request<KnowledgeResponse>({ method: "PUT", path: `${base(orgId)}/${role}`, body }, opts);
+    return this.transport.request<KnowledgeResponse>({ method: "PUT", path: this.path(orgId, role), body }, opts);
   }
 
   /** DELETE …/knowledge/{role}: Keeper stops filling it; the database stays. */
   stop(orgId: string, role: KnowledgeRole, opts: RequestOptions = {}): Promise<KnowledgeResponse> {
-    return this.transport.request<KnowledgeResponse>({ method: "DELETE", path: `${base(orgId)}/${role}` }, opts);
+    return this.transport.request<KnowledgeResponse>({ method: "DELETE", path: this.path(orgId, role) }, opts);
   }
 
   /** GET …/pages/{row}/linked: a person's or company's meetings and the pages that mention it (KE-3). */

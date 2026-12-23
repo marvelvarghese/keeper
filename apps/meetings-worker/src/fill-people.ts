@@ -8,7 +8,7 @@
 
 import { FILL_ATTENDEES_MAX, type FillKnowledgeRequest, type FillKnowledgeResponse, type MeetingPeopleResponse } from "@saas/contracts/knowledge";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createMeetingFillsRepository, type FillState, type MeetingToFill } from "@saas/db/meetings";
+import { createMeetingFillsRepository, type FillState, type Meeting, type MeetingToFill } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings } from "./authz.js";
 import { storedCalendarEvent } from "./calendar-event.js";
 import type { Env } from "./env.js";
@@ -58,6 +58,21 @@ async function fillOne(env: Env, meeting: MeetingToFill): Promise<Exclude<FillKn
     if (result.value.status !== "more") return result.value.status;
   }
   return null;
+}
+
+/**
+ * KE-4: reads one meeting for people now, if it is due, so that its tasks can
+ * be linked to them. The sweeper does it otherwise; trouble here is left to it.
+ */
+export async function fillBefore(env: Env, meeting: Meeting, now: Date): Promise<void> {
+  if (!fillsPeople(env) || !env.PLATFORM_DB || !meeting.calendarEvent) return;
+  try {
+    const repo = createMeetingFillsRepository(createSqlExecutor(env.PLATFORM_DB));
+    const due = await repo.due(new Date(now.getTime() - FILL_WITHIN_MS), now, 1, meeting.id);
+    if (due[0] && (await fillOne(env, due[0])) === "done") await repo.record(due[0], "done", due[0].tries + 1, now, now);
+  } catch {
+    // The sweeper asks again.
+  }
 }
 
 export async function fillPeople(env: Env, now: Date, outOfTime: () => boolean = () => false): Promise<number> {
