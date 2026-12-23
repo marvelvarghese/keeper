@@ -198,6 +198,16 @@ describe("the cached lists when an op lands", () => {
       qc.clear();
     });
 
+    it("nothing is taken from under a reader who is back on it", async () => {
+      const qc = new QueryClient();
+      qc.setQueryData<MeetingPages>(key, data);
+      await leaveMeetingList(qc, key, () => true);
+      expect(qc.getQueryData<MeetingPages>(key)!.pages).toHaveLength(9);
+      await leaveMeetingList(qc, key, () => false);
+      expect(qc.getQueryData<MeetingPages>(key)!.pages).toHaveLength(KEPT_PAGES);
+      qc.clear();
+    });
+
     it("one the server refused goes, and one that failed on the way stays as it was", async () => {
       for (const [status, left] of [[404, undefined], [503, 9]] as const) {
         const qc = new QueryClient();

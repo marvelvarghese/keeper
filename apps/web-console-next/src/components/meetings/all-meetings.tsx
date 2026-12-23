@@ -48,7 +48,7 @@ export function AllMeetings() {
   const [show, setShow] = React.useState<MeetingsShow>(readMeetingsShow);
   const [text, setText] = React.useState("");
   const typed = text.trim();
-  const { query, meetings } = useAllMeetings(orgId, show, user?.id ?? null);
+  const { query, meetings } = useAllMeetings(orgId, show, user?.id ?? null, { screen: true });
 
   const choose = (next: MeetingsShow) => {
     setShow(next);
@@ -134,6 +134,7 @@ function Listed({
   // the focus, so a keyboard carries on from there.
   const list = React.useRef<HTMLDivElement>(null);
   const [said, setSaid] = React.useState("");
+  const [focusOn, setFocusOn] = React.useState<ReadonlySet<string> | null>(null);
   const loadMore = async () => {
     const before = query.data?.pages.length ?? 0;
     const result = await query.fetchNextPage();
@@ -141,12 +142,16 @@ function Listed({
     if (brought.length === 0) return;
     // How many there are now: "50 more" twice would be said once.
     setSaid(`${result.data!.pages.reduce((n, p) => n + p.meetings.length, 0)} meetings shown`);
-    requestAnimationFrame(() => {
-      const ids = new Set(brought.map((m) => m.id));
-      const links = list.current?.querySelectorAll<HTMLElement>("[data-meeting]") ?? [];
-      [...links].find((el) => ids.has(el.dataset.meeting!))?.focus({ preventScroll: true });
-    });
+    setFocusOn(new Set(brought.map((m) => m.id)));
   };
+  // Once they are drawn, which on a slow device is not by the next frame.
+  React.useEffect(() => {
+    if (!focusOn) return;
+    const first = [...(list.current?.querySelectorAll<HTMLElement>("[data-meeting]") ?? [])].find((el) => focusOn.has(el.dataset.meeting!));
+    first?.focus({ preventScroll: true });
+    // In the list but not drawn (all of them waiting for the trash): not later either.
+    if (first || query.data?.pages.some((p) => p.meetings.some((m) => focusOn.has(m.id)))) setFocusOn(null);
+  }, [focusOn, meetings, query.data]);
 
   return (
     <div ref={list} aria-busy={notice === "loading"}>

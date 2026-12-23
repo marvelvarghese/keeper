@@ -183,10 +183,10 @@ export function useCreateMeeting(orgId: string, workspaceSlug: string) {
     const calendarEvent = from?.event ? meetingCalendarEvent(from.event) : undefined;
     const firstLines = from?.event ? [attendeesLine(from.event)].filter((l): l is string => l !== null) : [];
     const userId = qc.getQueryData<AuthUser>(qk.profile())?.id ?? null;
-    const pageOp: OutboxOp = { kind: "page.create", id: pageId, parentId: null, title };
+    const pageOp: OutboxOp = { kind: "page.create", id: pageId, parentId: null, title, meeting: true };
     try {
       if (!outbox) throw new Error("no outbox");
-      const page = localPageRecord({ id: pageId, orgId, parentId: null, title, userId, now: now.toISOString() });
+      const page = localPageRecord({ id: pageId, orgId, parentId: null, title, userId, now: now.toISOString(), meeting: true });
       applyOptimistic(qc, orgId, pageOp, { page });
       const meeting = localMeeting({
         id: meetingId,
