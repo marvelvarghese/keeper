@@ -193,14 +193,14 @@ are fixed, with tests.
 undoing ten added rows is about 31 calls between Workers, by the reviewer's count; the
 documented limit is 32 for one request. Over it, Undo would answer that it could not
 be done and write nothing. On stage ten rows were added, and undone, without meeting
-it. Each took 16 seconds, one row after another; since KH-5 five are written at once.
+it. Each took 16 seconds, one row after another; since KH-5, five at once, under 6.
 
 **Restricted transcripts.** A proposal made before a workspace restricts its
 transcripts can still be applied after, like any words a member copies from an answer
 they already have. The owner decided that saved answers stay; that Apply can put those
 words where others read them was not asked about.
 
-## KH-5 — saved prompts (PR #232)
+## KH-5 — saved prompts (PR #232, on stage since 2026-12-23)
 
 `GET`/`POST …/chat-prompts`, `PATCH`/`DELETE …/chat-prompts/{id}`; migration
 `750_meetings_chat_prompts`. A member's own are theirs alone and go when they are
@@ -210,7 +210,12 @@ Any can be copied to change. At most 50 of a member's own, and 50 shared.
 
 They run from *Prompts* above the chat's input, and from the slash menu of a page,
 where the question goes to the chat over that page. Seen in a browser against a
-stand-in for the API (2026-12-23), at 390px and 1440px; not yet on stage.
+stand-in for the API (2026-12-23), at 390px and 1440px.
+
+**On stage** (2026-12-23), as two throwaway members: a builder made and changed their
+own and could not share one; the owner shared one, and neither saw nor could change
+the builder's; one was run from *Prompts* and all were in the slash menu. Typing
+`/ask` there found *Database* first: fixed in KH-7.
 
 ## KH-6 — while a meeting is recorded
 
