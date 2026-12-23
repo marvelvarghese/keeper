@@ -15,10 +15,19 @@ function seg(seq: number, startMs: number, text: string, source: TranscriptSegme
 }
 
 describe("mergeTranscript", () => {
-  it("keeps one entry per seq, the stored one first", () => {
-    const stored = [seg(500, 0, "Stored text", "live")];
-    const live = [seg(500, 0, "Live text", "live"), seg(501, 4_000, "Next", "live")];
-    expect(mergeTranscript(stored, live).map((s) => s.text)).toEqual(["Stored text", "Next"]);
+  it("keeps one entry per seq: what was last said of a live line, the stored one of any other", () => {
+    const stored = [seg(0, 0, "Stored batch"), seg(500, 1, "It is …", "live"), seg(502, 8_000, "In 2026", "live")];
+    const live = [seg(0, 0, "Heard here", "device"), seg(500, 1, "It is [card number]", "live"), seg(501, 4_000, "Next", "live"), seg(502, 8_000, "In …", "live")];
+    expect(mergeTranscript(stored, live).map((s) => s.text)).toEqual(["Stored batch", "It is [card number]", "Next", "In 2026"]);
+  });
+
+  it("KW-5: a number one of the two hides stays hidden, and the stored speaker stands", () => {
+    const at = (text: string, speaker: string) => [{ ...seg(500, 0, text, "live"), speaker }];
+    const both = (stored: string, live: string) => mergeTranscript(at(stored, "s1"), at(live, "them")).map((s) => [s.text, s.speaker]);
+    expect(both("my card is [card number]", "my card is 4242")).toEqual([["my card is [card number]", "s1"]]);
+    expect(both("my card is 4242", "my card is [card number]")).toEqual([["my card is [card number]", "s1"]]);
+    expect(both("four two four two, thanks", ", thanks")).toEqual([[", thanks", "s1"]]);
+    expect(both("Hello", "Hello")).toEqual([["Hello", "s1"]]);
   });
 
   it("leaves out empty text (coverage markers)", () => {
@@ -49,15 +58,20 @@ describe("LiveTranscriptStore", () => {
     const off = store.subscribe(() => calls++);
     const before = store.getSnapshot();
     expect(store.addSegment(liveToSegment({ type: "segment", seq: 500, startMs: 0, endMs: 4_000, text: "Hi", source: "live" }))).toBe(true);
-    expect(store.addSegment(seg(500, 0, "Hi again", "live"))).toBe(false);
+    expect(store.addSegment(seg(500, 0, "Hi", "live"))).toBe(false);
+    expect(store.addSegment(seg(500, 0, "Heard here", "device"))).toBe(false);
     expect(store.getSnapshot().segments.map((s) => s.text)).toEqual(["Hi"]);
     expect(store.getSnapshot().segments[0]).toMatchObject({ speaker: null, source: "live" });
     // A new snapshot object on change (useSyncExternalStore compares them).
     expect(store.getSnapshot()).not.toBe(before);
     expect(calls).toBe(1);
+    // KW-5: a line is said again once it is known whether it held a number.
+    expect(store.addSegment(seg(500, 0, "Hi there", "live"))).toBe(true);
+    expect(store.getSnapshot().segments.map((s) => s.text)).toEqual(["Hi there"]);
+    expect(calls).toBe(2);
     off();
     store.addSegment(seg(501, 4_000, "x", "live"));
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
   });
 
   it("keeps the same snapshot when nothing changed", () => {

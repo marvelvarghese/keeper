@@ -97,7 +97,10 @@ export interface MeetingLiveInterimMessage {
   text: string;
 }
 
-/** A final segment, stored in the transcript with `source = live`. */
+/**
+ * A final segment, stored in the transcript with `source = live`. One with a
+ * `seq` that came before says that line again: its text was put right (KW-5).
+ */
 export interface MeetingLiveSegmentMessage {
   type: "segment";
   seq: number;

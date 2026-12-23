@@ -85,6 +85,7 @@ describe("contracts: pages constants", () => {
       COMMENT_NOT_FOUND: "comment_not_found",
       NOT_EMBEDDABLE: "not_embeddable",
       TURNED_OFF: "turned_off_by_workspace",
+      PAGE_CHANGED: "page_changed",
     });
     const baseline = Object.values(ERROR_CODES) as string[];
     for (const code of Object.values(PAGE_ERROR_CODES)) expect(baseline).not.toContain(code);

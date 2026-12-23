@@ -112,6 +112,8 @@ export const PAGE_ERROR_CODES = {
   NOT_EMBEDDABLE: "not_embeddable",
   /** 403 — the workspace's settings turn this off (KT-5). `details.setting` names which. */
   TURNED_OFF: "turned_off_by_workspace",
+  /** 409 — a write made for one version of the page (`expectedSeq`), which has another by now (KH-4). Nothing was written. */
+  PAGE_CHANGED: "page_changed",
 } as const;
 
 export type PageErrorCode = (typeof PAGE_ERROR_CODES)[keyof typeof PAGE_ERROR_CODES];
@@ -453,7 +455,7 @@ export interface PublicPageVersion {
    * agent's write, or the state kept before one), `restore`, or `manual`.
    */
   reason: "autosave" | "agent" | "restore" | "manual";
-  /** The internal worker a write came through (`meetings-worker` for Enhance), or null. */
+  /** What a write came through (`meetings-worker` for Enhance, `keeper-chat` for a change proposed in the chat), or null. */
   via: string | null;
   createdAt: string;
 }
@@ -471,7 +473,7 @@ export interface GetPageVersionResponse {
   state: string;
 }
 
-/** `POST …/pages/{id}/versions/{ver}/restore`. */
+/** `POST …/pages/{id}/versions/{ver}/restore[?expectedSeq=]`: with it (KH-4), only while the page's document is at that version, else 409 `page_changed`. */
 export interface RestorePageVersionResponse {
   seq: number;
   /** The restore's own version, or null when the page already held that content. */
@@ -817,6 +819,9 @@ export interface ReadablePageContentsResponse {
     /** The document's version, for a write that must not overwrite a newer one. */
     seq: number;
     trashed: boolean;
+    /** KH-4, with `forWrite`: whether the caller may edit it, and who else reads it. */
+    mayEdit?: boolean;
+    openTo?: PageOutsiders;
   }[];
   failed: number;
 }
@@ -871,6 +876,8 @@ export interface AppendBlocksRequest {
    * left this is a plain append. At most 200.
    */
   replaceBlockIds?: string[];
+  /** KH-4: write only while the page's document is at this version; else 409 `page_changed`. */
+  expectedSeq?: number;
 }
 
 export interface AppendBlocksResponse {
@@ -882,10 +889,12 @@ export interface AppendBlocksResponse {
    * Null (or absent, from older workers) otherwise.
    */
   versionId?: string | null;
+  /** With `versionId`: the version kept of the page as it was just before, to go back to. Null for a page that had no document. */
+  beforeVersionId?: string | null;
 }
 
 /** Internal callers pages-worker attributes on page versions (`x-internal-caller`; KG-4). */
-export const PAGE_ATTRIBUTED_INTERNAL_CALLERS = ["meetings-worker"] as const;
+export const PAGE_ATTRIBUTED_INTERNAL_CALLERS = ["meetings-worker", "keeper-chat"] as const;
 
 export interface UpdateBlockRequest {
   block: PageBlockInput;
@@ -901,6 +910,50 @@ export interface DeleteBlockResponse {
 
 /** KG-30: days a page stays in the trash before it is deleted for good. */
 export const TRASH_RETENTION_DAYS = 30;
+
+// ── KH-4: rows changed together, for the chat ────────────────
+
+/**
+ * Between Workers only, not at the edge: `POST …/row-changes`. Up to
+ * ROW_CHANGES_MAX rows of one database, added, updated or removed, as the
+ * member. One of the three. Values are by property id (`prop_…`); a relation
+ * is not written here.
+ *
+ * An update is written whole, in one batch, and only while every value it
+ * replaces is still the one given in `was`: otherwise nothing is, and the answer is
+ * `changed` with the values as they are now. When every row holds the new values
+ * already, whoever wrote them, nothing is written and the answer is `already`.
+ */
+export const ROW_CHANGES_MAX = 10;
+export interface RowChangesRequest {
+  databaseId: string;
+  /** Who from outside the member was shown can open it, for `add` and `update`: when more can by now, the answer is `changed`. */
+  openTo?: PageOutsiders;
+  /** This `update` puts back what was there before: nothing new to show anyone, so who can open it does not matter. */
+  undo?: boolean;
+  /** Checks access and values, and answers the rows as they are. Writes nothing. */
+  check?: boolean;
+  /** `id`: a page id made from a v4 UUID, so that the same request adds a row once. */
+  add?: { id: string; title: string; values: Record<string, unknown> }[];
+  update?: { id: string; was: Record<string, unknown>; to: Record<string, unknown> }[];
+  /** To the trash, all of them or none: only while each is as it was added, with this title and these values, and nobody has written on it, commented, linked to it, shared it or put a page under it. */
+  remove?: { id: string; title: string; values: Record<string, unknown> }[];
+}
+export interface RowChangesResponse {
+  outcome: "checked" | "done" | "already" | "changed";
+  /** The database's title. */
+  title: string;
+  /** For an update, `was` holds the values as they are of the properties it writes; null for none. */
+  rows: { id: string; title: string; was: Record<string, unknown> }[];
+  /** Who from outside the workspace can open the database. */
+  openTo: PageOutsiders;
+}
+
+/** KH-4: whether a page can be opened from outside the workspace: by a public link on it or above it, or by a guest. */
+export interface PageOutsiders {
+  public: boolean;
+  guests: boolean;
+}
 
 // ── KS-2: full-text search and backlinks ─────────────────────────────────
 

@@ -119,7 +119,7 @@ function mapMeeting(row: Row): Meeting {
 }
 
 function mapMemberPrefs(row: Row | undefined): MemberPrefs {
-  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, autoEnhance: true, transcriptDays: null, noticeOffer: true, noticeText: null, updatedAt: null };
+  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, autoEnhance: true, transcriptDays: null, noticeOffer: true, noticeText: null, hideNumbers: false, updatedAt: null };
   return {
     autoRecord: row.auto_record === "accepted" ? "accepted" : "off",
     defaultTemplateId: text(row.default_template_id),
@@ -129,6 +129,7 @@ function mapMemberPrefs(row: Row | undefined): MemberPrefs {
     transcriptDays: days(row.transcript_days),
     noticeOffer: Number(row.notice_offer ?? 1) === 1,
     noticeText: text(row.notice_text),
+    hideNumbers: Number(row.hide_numbers ?? 0) === 1,
     updatedAt: date(row.updated_at),
   };
 }
@@ -423,7 +424,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async getMemberPrefs(orgId, userId): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const result = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, hide_numbers, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         return { ok: true, value: mapMemberPrefs(result.rows[0]) };
@@ -435,7 +436,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async putMemberPrefs(orgId, userId, patch, at): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const current = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, hide_numbers, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         const before = mapMemberPrefs(current.rows[0]);
@@ -448,10 +449,11 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           transcriptDays: patch.transcriptDays !== undefined ? patch.transcriptDays : before.transcriptDays,
           noticeOffer: patch.noticeOffer ?? before.noticeOffer,
           noticeText: patch.noticeText !== undefined ? patch.noticeText : before.noticeText,
+          hideNumbers: patch.hideNumbers ?? before.hideNumbers,
         };
         await executor.execute(
-          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, hide_numbers, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
            ON CONFLICT (org_id, user_id) DO UPDATE SET
              auto_record = excluded.auto_record,
              default_template_id = excluded.default_template_id,
@@ -461,8 +463,9 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
              transcript_days = excluded.transcript_days,
              notice_offer = excluded.notice_offer,
              notice_text = excluded.notice_text,
+             hide_numbers = excluded.hide_numbers,
              updated_at = excluded.updated_at`,
-          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, next.language, next.autoEnhance ? 1 : 0, next.transcriptDays, next.noticeOffer ? 1 : 0, next.noticeText, at.toISOString()],
+          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, next.language, next.autoEnhance ? 1 : 0, next.transcriptDays, next.noticeOffer ? 1 : 0, next.noticeText, next.hideNumbers ? 1 : 0, at.toISOString()],
         );
         return { ok: true, value: { ...next, updatedAt: at } };
       } catch {

@@ -33,6 +33,7 @@ import {
   handleSeedDoc,
   handleUpdateBlock,
 } from "./handlers/doc.js";
+import { handleRowChanges } from "./handlers/row-changes.js";
 import { handleGetVersion, handleListVersions, handleRestoreVersion } from "./handlers/versions.js";
 import { handleCreateComment, handleDeleteComment, handleListComments, handleUpdateComment } from "./handlers/comments.js";
 import { handleInbox } from "./handlers/inbox.js";
@@ -256,7 +257,7 @@ const INTERNAL_AGENT_RESOLVE_PATH = "/v1/internal/pages/agent-connections/resolv
 
 // Everything under one organization: the first capture is the org, the second
 // the rest of the path.
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces|readable-pages|workspace-settings|slack-destinations|knowledge|readable-databases)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(pages|files|link-previews|trash|favorites|recents|agent-connections|databases|search|shared|guests|restricted-pages|imports|formulas|templates|synced-blocks|embeds|reminders|teamspaces|readable-pages|workspace-settings|slack-destinations|knowledge|readable-databases|row-changes)(?:\/(.*))?$/;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type PageHandler = (ctx: RouteContext, pageId: Uuid) => Promise<Response>;
@@ -346,6 +347,8 @@ const RECENTS: Partial<Record<Method, CollectionHandler>> = { GET: handleListRec
 // KG-17: for meetings-worker; not at the edge.
 const READABLE_PAGES: Partial<Record<Method, CollectionHandler>> = { POST: handleReadablePages };
 // KH-2: for the chat in meetings-worker; not at the edge.
+// KH-4: between Workers only.
+const ROW_CHANGES: Partial<Record<Method, CollectionHandler>> = { POST: handleRowChanges };
 const READABLE_DATABASES: Partial<Record<Method, CollectionHandler>> = { POST: handleReadableDatabases };
 const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch };
 // KA-3: a formula checked against a database without saving it.
@@ -574,6 +577,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
   if (resource === "reminders") return { collection: REMINDERS };
   if (resource === "readable-pages") return { collection: READABLE_PAGES };
   if (resource === "readable-databases") return { collection: READABLE_DATABASES };
+  if (resource === "row-changes") return { collection: ROW_CHANGES };
   if (resource === "search") return { collection: SEARCH };
   if (resource === "shared") return { collection: SHARED };
   if (resource === "restricted-pages") return { collection: RESTRICTED_PAGES };

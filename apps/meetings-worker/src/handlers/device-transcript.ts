@@ -42,13 +42,14 @@ import {
   type AudioActivity,
 } from "@saas/contracts/meetings-activity";
 import type { Uuid } from "@saas/db/ids";
-import type { AudioChunk, TranscriptSegmentRow } from "@saas/db/meetings";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createSpeechRepository, type AudioChunk, type TranscriptSegmentRow } from "@saas/db/meetings";
 import { resolveAudioStore } from "../audio/store.js";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
 import { toPublicMeeting } from "../present.js";
 import { refusedByRule } from "../rules.js";
-import { SEGMENTS_PER_CHUNK } from "../transcription.js";
+import { SEGMENTS_PER_CHUNK, withoutNumbers } from "../transcription.js";
 import { accessibleMeeting, meetingClosed, noteRecorder } from "./audio.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
 
@@ -191,7 +192,11 @@ export async function handlePutDeviceTranscript(ctx: RouteContext, meetingId: Uu
     // server's own pass computes it.
     const offset = await repo.chunkOffset(orgId, meetingId, chunkSeq);
     if (!offset.ok) return unavailable(requestId);
-    const rows = deviceSegmentRows(chunkSeq, offset.value.offsetMs, segments, activity);
+    // KW-5: not known is not stored: the app sends it again.
+    const hide = await createSpeechRepository(createSqlExecutor(bindings.db)).hidesNumbers(orgId, [actor.subjectId, meeting.createdBy, meeting.recordedBy]);
+    if (!hide.ok) return unavailable(requestId);
+    const said = hide.value ? withoutNumbers(segments, { cutAtStart: chunkSeq > 0, cutAtEnd: true }) : segments;
+    const rows = deviceSegmentRows(chunkSeq, offset.value.offsetMs, said, activity);
     const length = existing.value?.durationMs ?? durationMs;
 
     const stored = await repo.storeDeviceTranscript({

@@ -68,6 +68,10 @@ export interface ChatRepository {
   ): Promise<MeetingsResult<ConversationMessage[]>>;
   /** Only a running answer is finished: a second finish changes nothing. False then. */
   finish(orgId: Uuid, messageId: Uuid, input: FinishMessageInput, at: Date): Promise<MeetingsResult<boolean>>;
+  /** KH-4: one message of the member's. */
+  message(owner: ConversationOwner, id: Uuid, messageId: Uuid): Promise<MeetingsResult<ConversationMessage>>;
+  /** KH-4: a finished message's parts, while they are still `from`. False when they are not. */
+  swapParts(owner: ConversationOwner, message: Pick<ConversationMessage, "id" | "conversationId">, from: unknown[], to: unknown[]): Promise<MeetingsResult<boolean>>;
   /** The conversation's running answer, ended as `stopped` where no run is left to end it. */
   stopRunning(owner: ConversationOwner, id: Uuid): Promise<MeetingsResult<boolean>>;
   /** KH-2: members of the workspace (`usr_…`) by the name others see; one who is not a member is left out. */
@@ -241,6 +245,31 @@ export function createChatRepository(executor: SqlExecutor): ChatRepository {
         return { ok: true, value: (results[0]?.rows.length ?? 0) > 0 };
       } catch {
         return internal("Failed to finish the answer");
+      }
+    },
+
+    async message(owner, id, messageId) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kh_messages WHERE id = $4 AND conversation_id IN (SELECT id FROM kh_conversations WHERE ${MINE})`,
+          [owner.orgId, owner.userId, id, messageId],
+        );
+        return result.rows[0] ? { ok: true, value: mapMessage(result.rows[0]) } : NOT_FOUND;
+      } catch {
+        return internal("Failed to read the message");
+      }
+    },
+
+    async swapParts(owner, message, from, to) {
+      try {
+        const result = await executor.execute<Row>(
+          `UPDATE kh_messages SET parts = $6
+            WHERE id = $4 AND parts = $5 AND status <> 'running' AND conversation_id IN (SELECT id FROM kh_conversations WHERE ${MINE}) RETURNING id`,
+          [owner.orgId, owner.userId, message.conversationId, message.id, JSON.stringify(from), JSON.stringify(to)],
+        );
+        return { ok: true, value: result.rows.length > 0 };
+      } catch {
+        return internal("Failed to change the message");
       }
     },
 

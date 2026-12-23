@@ -6,9 +6,10 @@ import type { ChatToolDefinition } from "./model.js";
 import { FAILED, line, refused, type Tool, type ToolContext, type ToolResult } from "./tool.js";
 import { listDatabases, queryDatabase } from "./tools-databases.js";
 import { readTranscriptPart, searchMeetings } from "./tools-meetings.js";
+import { proposeAppend, proposePage, proposeReplace, proposeRowChanges, proposeRows } from "./tools-propose.js";
 import { readPageTool, searchPagesTool } from "./tools-pages.js";
 
-const TOOLS: readonly Tool[] = [searchPagesTool, readPageTool, listDatabases, queryDatabase, searchMeetings, readTranscriptPart];
+const TOOLS: readonly Tool[] = [searchPagesTool, readPageTool, listDatabases, queryDatabase, searchMeetings, readTranscriptPart, proposeAppend, proposeReplace, proposePage, proposeRows, proposeRowChanges];
 
 export const CHAT_TOOLS: ChatToolDefinition[] = TOOLS.map((tool) => tool.definition);
 

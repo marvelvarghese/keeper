@@ -979,9 +979,8 @@ the code departed from `design.md`.
   app are fixed: a landed trash or rename came back, a new meeting was lost to
   a first answer already on its way, long search results scrolled a phone
   sideways, and the kept list could be dropped.
-- **Also fixed**: leaving a page for Home or Meetings replaced the app with
-  "Something went wrong". The top bar wrote its title as a bare string into
-  the box the page's breadcrumb is portaled into.
+- **Found on the way**: leaving a page for Home or Meetings replaced the app
+  with "Something went wrong" (the top bar's title); fixed ahead of this in #235.
 - **Tests**: `tests/meetings-worker/src/list-access.test.ts` (two members, a
   restricted page and a private teamspace, and an agent),
   `tests/pages-worker/src/search.test.ts`,

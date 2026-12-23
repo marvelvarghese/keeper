@@ -42,6 +42,8 @@ export interface LiveTranscriptRepository {
    * were written. None once someone in the meeting has stopped it (KW-2).
    */
   storeLiveSegments(orgId: Uuid, meetingId: Uuid, rows: LiveSegmentRow[], at: Date): Promise<MeetingsResult<number>>;
+  /** KW-5: the text of a segment, once what followed told whether it held a number. False when it is no longer there. */
+  rewriteLiveSegment(orgId: Uuid, meetingId: Uuid, seq: number, text: string): Promise<MeetingsResult<boolean>>;
   /** Whether the meeting has any live segment (markers included). */
   hasLiveSegments(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<boolean>>;
   /** The live segments (markers included) that overlap `[fromMs, toMs)`, by start. */
@@ -86,6 +88,18 @@ export function createLiveTranscriptRepository(executor: SqlExecutor): LiveTrans
         return { ok: true, value: results.reduce((sum, result) => sum + (result?.rowCount ?? 0), 0) };
       } catch {
         return internal("Failed to store live segments");
+      }
+    },
+
+    async rewriteLiveSegment(orgId, meetingId, seq, text) {
+      try {
+        const result = await executor.execute(
+          `UPDATE kg_transcript_segments SET text = $4 WHERE org_id = $1 AND meeting_id = $2 AND seq = $3 AND source = 'live' RETURNING seq`,
+          [orgId, meetingId, seq, text],
+        );
+        return { ok: true, value: result.rowCount > 0 };
+      } catch {
+        return internal("Failed to rewrite a live segment");
       }
     },
 
