@@ -22,8 +22,14 @@ export const CHAT_TEXT_MAX_LENGTH = 8_000;
 export const CHAT_TITLE_MAX_LENGTH = 120;
 /** Steps that may use tools in one answer; the turn after the last must answer. */
 export const CHAT_MAX_STEPS = 12;
-/** Tool calls run in one step: each may cost six of the 32 Worker invocations a step has. */
+/** Tool calls run in one step. */
 export const CHAT_MAX_CALLS_PER_STEP = 3;
+/**
+ * Requests to pages-worker the calls of one step may make between them. Each
+ * is six Worker invocations (its own, the roles and four decisions), and
+ * Cloudflare documents 32 an invocation.
+ */
+export const CHAT_MAX_PAGE_REQUESTS_PER_STEP = 5;
 
 /** What a conversation asks over. */
 export type ChatScope =
@@ -66,6 +72,26 @@ export interface ChatToolPart {
   status: "running" | "done" | "failed";
 }
 
+/**
+ * Something the answer cites (KH-2). The text says `[n]`; the server numbers
+ * only what a tool handed out in this answer, so `n` always has its part. That
+ * is of `[n]` as it stands in the text, outside code: `\[2\]` and `[&#50;]`
+ * read as one once parsed and are only words.
+ */
+export interface ChatSourcePart {
+  type: "source";
+  n: number;
+  kind: "page" | "database" | "row" | "meeting";
+  /** The page to open: the meeting's own, for a meeting. */
+  pageId: string;
+  title: string;
+  /** The block it was found in. */
+  blockId?: string;
+  meetingId?: string;
+  /** Where in the recording, in milliseconds. */
+  ms?: number;
+}
+
 /** One step of a scripted run (never on prod): what the platform was asked to do in one invocation. */
 export interface ChatTraceStep {
   step: number;
@@ -76,6 +102,8 @@ export interface ChatTraceStep {
   bindingCalls: number;
   /** The status of each, or the error it threw. */
   results: string[];
+  /** What each call gave the model, cut. */
+  output: string[];
 }
 
 export interface ChatTracePart {
@@ -83,7 +111,7 @@ export interface ChatTracePart {
   steps: ChatTraceStep[];
 }
 
-export type ChatPart = ChatTextPart | ChatToolPart | ChatTracePart;
+export type ChatPart = ChatTextPart | ChatToolPart | ChatSourcePart | ChatTracePart;
 
 export interface PublicChatMessage {
   /** `msg_<32 hex>` */
@@ -168,6 +196,11 @@ export const CHAT_ERROR_CODES = {
 // ── The socket, server to client ─────────────────────────────
 // The client sends nothing. A socket opened while an answer runs gets it whole
 // so far, then what is added; so one that dropped just opens another.
+//
+// Text of an answer still `running` is as the model wrote it: a page may have
+// told it to write a link, an image or an address. Show it with none of them
+// followed, loaded or clickable (`withoutLinks` in @saas/blocks/unlinked). Only
+// the final message has been through that, and has its sources.
 
 /** The answer as it stands: replaces what the client has. The last one has a final status. */
 export interface ChatLiveMessage {
@@ -203,6 +236,9 @@ export function parseChatScope(value: unknown): ChatScope | null {
   }
   return null;
 }
+
+/** A citation as an answer writes it: `[3]`, `[3, 7]`, `[3@12:40]`. */
+export const CHAT_CITATION_RE = /\[(\d{1,5}(?:@\d{1,4}(?::\d{2}){1,2})?(?:\s{0,3},\s{0,3}\d{1,5}(?:@\d{1,4}(?::\d{2}){1,2})?){0,20})\]/g;
 
 /** `parts` with text added, as both ends add it. */
 export function appendChatText(parts: readonly ChatPart[], text: string): ChatPart[] {

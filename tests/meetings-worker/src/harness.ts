@@ -173,12 +173,21 @@ function fetcherOf(handle: (request: Request) => Promise<Response> | Response): 
   } as unknown as Fetcher;
 }
 
+/** KH-2: a person's role in a teamspace, which a test may give and take. */
+export interface TeamspaceRole {
+  subjectId: string;
+  orgId: string;
+  projectId: string;
+  role: string;
+}
+
 /** membership-worker's authorization-context seam: the caller's role facts. */
-export function membershipWorker(): Fetcher {
+export function membershipWorker(roles: readonly TeamspaceRole[] = []): Fetcher {
   return fetcherOf(async (request) => {
     const { subject, orgId } = (await request.json()) as { subject: { id: string }; orgId: string };
     const role = MEMBERSHIPS[subject.id]?.[orgId];
-    const memberships = role ? [{ kind: "role_assignment", role, scope: { kind: "organization", orgId } }] : [];
+    const memberships: unknown[] = role ? [{ kind: "role_assignment", role, scope: { kind: "organization", orgId } }] : [];
+    for (const r of roles) if (r.subjectId === subject.id && r.orgId === orgId) memberships.push({ kind: "role_assignment", role: r.role, scope: { kind: "project", orgId, projectId: r.projectId } });
     return jsonResponse({ data: { memberships }, meta: { requestId: "req_test", cursor: null } });
   });
 }
@@ -280,7 +289,15 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       const readable = asked.pageIds.filter((id) => !stub.unreadable.has(id) && !(agentId !== undefined && agentRefuses(agentId, "GET", id)));
       return jsonResponse({
         data: asked.content
-          ? { pages: readable.map((pageId) => ({ pageId, blocks: structuredClone(stub.blocks.get(pageId) ?? []) })), failed: 0 }
+          ? { pages: readable.map((pageId) => ({
+                pageId,
+                blocks: structuredClone(stub.blocks.get(pageId) ?? []),
+                title: "Notes",
+                kind: "page",
+                databaseId: null,
+                seq: 1,
+                trashed: false,
+              })), failed: 0 }
           : { pageIds: readable },
       });
     }
@@ -495,6 +512,7 @@ export interface World {
   env: Env;
   pages: PagesStub;
   policy: Fetcher & { actions: string[] };
+  roles: TeamspaceRole[];
   audio: MemoryAudioStore;
   transcriber: TestTranscriber;
   /** KG-4: the notes model Enhance calls. */
@@ -522,13 +540,14 @@ export function createWorld(): World {
   const database = createTestDatabase();
   const pages = pagesWorker(database);
   const policy = policyWorker();
+  const roles: TeamspaceRole[] = [];
   const audio = memoryAudioStore();
   const transcriber = testTranscriber();
   const notes = createFakeNotesModel();
   const env = {
     PLATFORM_DB: database.binding,
     PAGES_WORKER: pages,
-    MEMBERSHIP_WORKER: membershipWorker(),
+    MEMBERSHIP_WORKER: membershipWorker(roles),
     POLICY_WORKER: policy,
     AUDIO_STORE: audio,
     TRANSCRIBER: transcriber,
@@ -547,6 +566,7 @@ export function createWorld(): World {
     env,
     pages,
     policy,
+    roles,
     audio,
     transcriber,
     notes,

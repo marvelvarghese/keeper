@@ -441,6 +441,8 @@ export interface PagesRepository {
     match: string,
     limit: number,
     offset: number,
+    /** KH-2: only pages of this teamspace. */
+    teamspaceId?: Uuid | null,
   ): Promise<PagesResult<Array<{ page: Page; snippet: string }>>>;
   /** KS-2: the first block of the page whose text holds `word` (any case), or null. */
   firstBlockContaining(orgId: Uuid, pageId: Uuid, word: string): Promise<PagesResult<string | null>>;

@@ -806,8 +806,36 @@ export interface ReadablePagesResponse {
 }
 /** With `content: true`: those pages' blocks; `failed` counts the ones that could not be loaded. */
 export interface ReadablePageContentsResponse {
-  pages: { pageId: string; blocks: unknown[] }[];
+  pages: {
+    pageId: string;
+    blocks: unknown[];
+    /** KH-2: what it is, for a reader that shows or cites it. */
+    title: string;
+    kind: PageKind;
+    /** The database a row belongs to. */
+    databaseId: string | null;
+    /** The document's version, for a write that must not overwrite a newer one. */
+    seq: number;
+    trashed: boolean;
+  }[];
   failed: number;
+}
+
+/**
+ * Between Workers only (KH-2), not at the edge: `POST …/readable-databases`
+ * `{ query?, teamspaceId? }`, the databases the caller may read whose title or
+ * properties have one of the query's words, the last edited first.
+ */
+export const READABLE_DATABASES_MAX = 30;
+export interface ReadableDatabasesResponse {
+  databases: {
+    /** `pg_…` */
+    id: string;
+    title: string;
+    properties: { name: string; type: string; options?: string[] }[];
+  }[];
+  /** There are more than were returned. */
+  more: boolean;
 }
 
 /** The largest Markdown one content write takes, in bytes of UTF-8 (KU-1). */

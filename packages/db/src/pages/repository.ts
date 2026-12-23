@@ -1370,17 +1370,17 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
       }
     },
 
-    async searchPages(orgId, match, limit, offset) {
+    async searchPages(orgId, match, limit, offset, teamspaceId = null) {
       try {
         const result = await executor.execute<Row>(
           `SELECT p.*, snippet(kp_search_fts, 2, char(57344), char(57345), '…', 12) AS search_snippet
            FROM kp_search_fts f
            JOIN kp_search_docs d ON d.rid = f.rowid AND d.org_id = $1
            JOIN kp_pages p ON p.id = d.page_id AND p.org_id = $1 AND p.trashed_at IS NULL
-           WHERE kp_search_fts MATCH $2
+           WHERE kp_search_fts MATCH $2 AND ($5 IS NULL OR p.teamspace_id = $5)
            ORDER BY bm25(kp_search_fts, 0.0, 5.0, 1.0), p.id
            LIMIT $3 OFFSET $4`,
-          [orgId, match, limit, offset],
+          [orgId, match, limit, offset, teamspaceId],
         );
         return {
           ok: true,
