@@ -261,7 +261,7 @@ export async function handleMeetingsRoute(
     // stored, nor replayed to whoever sends the same key. A question to the
     // chat is the member's own words: kept in their conversation only. And a
     // participants' link (KW-2) is told once, and kept nowhere. A draft (KX-2)
-    // is its member's, and this store knows a key by its workspace only: so
-    // for a share's answer (KX-4), which has the maker's invite.
+    // is its member's, and a share's answer (KX-4) has the maker's invite:
+    // neither is kept.
   }, isMeetingQuestion(pathname, request.method) || ORG_MEETING_BRIEFS_RE.test(pathname) || isChatQuestion(pathname, request.method) || ORG_MEETING_PARTICIPANT_LINK_RE.test(pathname) || ORG_MEETING_SHARE_RE.test(pathname) || ORG_FOLLOW_UPS_RE.test(pathname) || ORG_FOLLOW_UP_ID_RE.test(pathname) ? { idempotency: "off" } : {});
 }
