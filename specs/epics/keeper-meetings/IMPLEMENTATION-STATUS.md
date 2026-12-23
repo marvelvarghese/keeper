@@ -1038,7 +1038,8 @@ the code departed from `design.md`.
     refuses that move and it is taken back.
   - *Move to* now confirms every move, an ordinary page's too.
 - **Also here, left from KG-32**: a change that lands during *Load more* no
-  longer flickers, and leaving a long list while offline trims it.
+  longer flickers, leaving a long list while offline trims it, and the first
+  meeting *Load more* brings takes the focus on a slow device too.
 - **Known limits**: the pages *New note* and quick find know without the network
   no longer hold unfiled meetings from the tree, only the ones in the lists of
   meetings and recents. A server from before this ignores the parameter, so for

@@ -134,6 +134,7 @@ function Listed({
   // the focus, so a keyboard carries on from there.
   const list = React.useRef<HTMLDivElement>(null);
   const [said, setSaid] = React.useState("");
+  const [focusOn, setFocusOn] = React.useState<ReadonlySet<string> | null>(null);
   const loadMore = async () => {
     const before = query.data?.pages.length ?? 0;
     const result = await query.fetchNextPage();
@@ -141,12 +142,16 @@ function Listed({
     if (brought.length === 0) return;
     // How many there are now: "50 more" twice would be said once.
     setSaid(`${result.data!.pages.reduce((n, p) => n + p.meetings.length, 0)} meetings shown`);
-    requestAnimationFrame(() => {
-      const ids = new Set(brought.map((m) => m.id));
-      const links = list.current?.querySelectorAll<HTMLElement>("[data-meeting]") ?? [];
-      [...links].find((el) => ids.has(el.dataset.meeting!))?.focus({ preventScroll: true });
-    });
+    setFocusOn(new Set(brought.map((m) => m.id)));
   };
+  // Once they are drawn, which on a slow device is not by the next frame.
+  React.useEffect(() => {
+    if (!focusOn) return;
+    const first = [...(list.current?.querySelectorAll<HTMLElement>("[data-meeting]") ?? [])].find((el) => focusOn.has(el.dataset.meeting!));
+    if (!first) return;
+    first.focus({ preventScroll: true });
+    setFocusOn(null);
+  }, [focusOn, meetings]);
 
   return (
     <div ref={list} aria-busy={notice === "loading"}>

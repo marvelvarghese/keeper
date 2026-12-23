@@ -156,7 +156,8 @@ describe("the sidebar's rows", () => {
   });
   it("say where each is, and that it is a meeting; a list kept from before says neither parent nor teamspace", () => {
     expect(meetingPage(meeting("m", { page: { parentId: "pg_a", teamspaceId: "prj_1", icon: "x", hasChildren: true } }), ORG)).toMatchObject({ parentId: "pg_a", teamspaceId: "prj_1", icon: "x", hasChildren: true, meeting: true });
-    const { page: _none, ...old } = meeting("m");
+    const old = meeting("m");
+    delete old.page;
     expect(meetingPage(old, ORG)).toMatchObject({ parentId: null, teamspaceId: null });
   });
 });
@@ -260,8 +261,9 @@ describe("what a move did", () => {
   it("does not guess what was not answered", () => {
     expect(run({ own: undefined }).unknown).toBe(true);
     expect(run({ into: undefined }).unknown).toBe(true);
-    const { published: _none, ...older } = access();
-    expect(run({ into: older as GetPageAccessResponse }).unknown).toBe(true);
+    const older = access();
+    delete older.published;
+    expect(run({ into: older }).unknown).toBe(true);
   });
 });
 
