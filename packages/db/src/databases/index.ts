@@ -16,6 +16,7 @@ export { checkValue, typedColumns, type TypedColumns, type ValueCheck } from "./
 export * from "./automations.js";
 export * from "./slack.js";
 export * from "./github.js";
+export * from "./knowledge.js";
 export * as relations from "./relations.js";
 export type { Relation, RelationSide, LinkChange, LinkedRow } from "./relations.js";
 
@@ -193,6 +194,20 @@ function insertViewStatement(orgId: string, databaseId: string, v: NewView, at: 
   };
 }
 
+/** The kp_databases row and its first properties and views, for a caller's batch. */
+export function createDatabaseStatements(orgId: string, pageId: string, input: { inline: boolean; properties: NewProperty[]; views: NewView[]; now: Date }): SqlStatement[] {
+  const at = input.now.toISOString();
+  return [
+    {
+      text: `INSERT INTO kp_databases (page_id, org_id, inline, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)
+             RETURNING page_id, org_id, inline, created_at, updated_at`,
+      params: [pageId, orgId, input.inline ? 1 : 0, at],
+    },
+    ...input.properties.map((p) => insertPropertyStatement(orgId, pageId, p, at)),
+    ...input.views.map((v) => insertViewStatement(orgId, pageId, v, at)),
+  ];
+}
+
 export function createDatabasesRepository(executor: SqlExecutor): DatabasesRepository {
   async function one<T>(sql: string, params: unknown[], map: (row: Row) => T, failure: string): Promise<PagesResult<T>> {
     try {
@@ -208,18 +223,8 @@ export function createDatabasesRepository(executor: SqlExecutor): DatabasesRepos
 
   const repo: DatabasesRepository = {
     async createDatabase(orgId, pageId, input) {
-      const at = input.now.toISOString();
-      const statements: SqlStatement[] = [
-        {
-          text: `INSERT INTO kp_databases (page_id, org_id, inline, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)
-                 RETURNING page_id, org_id, inline, created_at, updated_at`,
-          params: [pageId, orgId, input.inline ? 1 : 0, at],
-        },
-        ...input.properties.map((p) => insertPropertyStatement(orgId, pageId, p, at)),
-        ...input.views.map((v) => insertViewStatement(orgId, pageId, v, at)),
-      ];
       try {
-        const results = await executeBatch(executor, statements);
+        const results = await executeBatch(executor, createDatabaseStatements(orgId, pageId, input));
         const row = results[0]?.rows[0];
         if (!row) return internal("Failed to create the database");
         return { ok: true, value: mapDatabase(row) };
