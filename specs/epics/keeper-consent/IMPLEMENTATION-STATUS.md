@@ -15,6 +15,12 @@ the code departed from `design.md`.
   someone else invited offers the notice, Copy puts it on the clipboard, and
   Close takes it away. The workspace's and the member's own text, and the notice
   required for everyone, are saved and read back through the API.
+- **KW-2** (#201, 2026-12-23): the copied notice has a link; opened signed out
+  and without scripts it says who records and since when, and nothing of the
+  meeting; Stop there ended the recording in the recorder's browser in under a
+  second; a later chunk was answered 409 `recording_stopped`, and what was
+  recorded before was transcribed. Not tried: the desktop and phone apps, and a
+  recorder who is offline.
 
 ## Departures from the design
 

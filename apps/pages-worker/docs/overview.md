@@ -88,7 +88,13 @@ keeps a hash of what Keeper wrote: a cell is written when it is empty and never
 was filled, or still holds that. `kp_row_page_links` links a row to the
 meeting. Someone in the trash, or gone from it, is not added again.
 
-Agents and API keys get a 404. The ids of the pages and columns are written
+**What a row is linked to (KE-3).** `GET …/pages/{row}/linked` lists the
+meetings a person or company was in and the pages that mention it (from
+`kp_links`), newest first, each checked for the reader; `DELETE
+…/linked/{page}` takes one off for good. Rows of other databases answer
+`listed: false` and keep their backlinks.
+
+Agents and API keys get a 404 from `…/knowledge`. The ids of the pages and columns are written
 before the pages are made, so a set-up that stopped goes on when asked again.
 
 ### What the workspace allows (KT-5)
