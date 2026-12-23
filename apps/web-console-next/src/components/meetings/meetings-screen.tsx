@@ -60,6 +60,7 @@ export function MeetingsScreen() {
   const { workspace } = useFrame();
   const orgId = workspace.id;
   const now = useNow();
+  const aiChat = useMeetingPrefs(orgId).data?.workspace?.aiChat;
   const thisWeek = startOfWeek(now);
   const [monday, setMonday] = React.useState(thisWeek);
   const [selectedKey, setSelectedKey] = React.useState<string | null>(null);
@@ -129,7 +130,7 @@ export function MeetingsScreen() {
         </div>
       </header>
 
-      <AskMeetings orgId={orgId} slug={workspace.slug} />
+      {aiChat === false ? null : <AskMeetings orgId={orgId} slug={workspace.slug} />}
 
       <div className="mt-4 flex flex-wrap items-center gap-2 empty:hidden">
         {!accounts.isLoading && !active && available.length > 0 ? (

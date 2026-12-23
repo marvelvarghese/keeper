@@ -269,21 +269,39 @@ export async function copyFiles(executor: SqlExecutor, orgId: string, pageId: st
   return made.map((f) => f.as);
 }
 
-/**
- * Notes that one row becomes part of another, and how many blocks of its notes
- * are to be copied. Null while either is part of a merge that is under way
- * (begun after `since`), so that nothing comes twice or reaches a row that has
- * been read already. Else how many an earlier try set out to copy: 0 for none.
- */
-export async function beginMerge(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string, blocks: number, at: Date, since: Date): Promise<number | null> {
-  const before = await executor.execute<Row>(`SELECT blocks FROM kp_row_merges WHERE org_id = $1 AND from_row = $2 AND into_row = $3`, [orgId, fromRow, intoRow]);
+/** Which copy each block of a row's notes has on the row it goes to: its id there, and a hash of what was copied. */
+export type CopiedNotes = Record<string, [as: string, hash: string]>;
+
+/** Says that a merge is under way, or null when one of the two is in another. `copied` is what an earlier try left, if any. */
+export async function beginMerge(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string, at: Date, since: Date): Promise<{ copied: CopiedNotes | null } | null> {
   const { rows } = await executor.execute<Row>(
-    `INSERT INTO kp_row_merges (org_id, from_row, into_row, merged_at, blocks)
-     SELECT $1, $2, $3, $4, $6 WHERE NOT EXISTS (SELECT 1 FROM kp_row_merges WHERE org_id = $1 AND (from_row IN ($2, $3) OR into_row = $2) AND merged_at > $5)
-     ON CONFLICT (from_row) DO UPDATE SET into_row = excluded.into_row, merged_at = excluded.merged_at, blocks = excluded.blocks RETURNING from_row`,
-    [orgId, fromRow, intoRow, at.toISOString(), since.toISOString(), blocks],
+    `INSERT INTO kp_row_merges (org_id, from_row, into_row, merged_at)
+     SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM kp_row_merges WHERE org_id = $1 AND (from_row IN ($2, $3) OR into_row IN ($2, $3)) AND merged_at > $5)
+     ON CONFLICT (from_row) DO UPDATE SET copied = CASE WHEN kp_row_merges.into_row = excluded.into_row THEN kp_row_merges.copied END, into_row = excluded.into_row, merged_at = excluded.merged_at
+     RETURNING copied`,
+    [orgId, fromRow, intoRow, at.toISOString(), since.toISOString()],
   );
-  return rows.length === 0 ? null : Number(before.rows[0]?.blocks ?? 0);
+  if (rows.length === 0) return null;
+  return { copied: rows[0]!.copied == null ? null : (JSON.parse(String(rows[0]!.copied)) as CopiedNotes) };
+}
+
+export async function setCopied(executor: SqlExecutor, orgId: string, fromRow: string, copied: CopiedNotes): Promise<void> {
+  await executor.execute(`UPDATE kp_row_merges SET copied = $3 WHERE org_id = $1 AND from_row = $2`, [orgId, fromRow, JSON.stringify(copied)]);
+}
+
+/** Said before the row goes to the trash, and unsaid when it is back or all of it is known to be copied. */
+export async function setGoing(executor: SqlExecutor, orgId: string, fromRow: string, going: boolean): Promise<void> {
+  await executor.execute(`UPDATE kp_row_merges SET going = $3 WHERE org_id = $1 AND from_row = $2`, [orgId, fromRow, going ? 1 : 0]);
+}
+
+/** Whether the row is in the trash by a merge into `intoRow` that does not know yet that all of it was copied, and whether that one is still at it. */
+export async function leftGoing(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string, since: Date): Promise<"under way" | "stopped" | null> {
+  const { rows } = await executor.execute<Row>(
+    `SELECT m.merged_at > $4 AS busy FROM kp_row_merges m JOIN kp_pages p ON p.id = m.from_row AND p.org_id = m.org_id AND p.trashed_root = p.id
+      WHERE m.org_id = $1 AND m.from_row = $2 AND m.into_row = $3 AND m.going = 1`,
+    [orgId, fromRow, intoRow, since.toISOString()],
+  );
+  return rows.length === 0 ? null : Number(rows[0]!.busy) === 1 ? "under way" : "stopped";
 }
 
 /** The merge is not under way any more, whether it was done or stopped. */
@@ -308,9 +326,54 @@ export async function commentsOf(executor: SqlExecutor, orgId: string, pageId: s
   return rows.map((r) => ({ id: String(r.id), threadId: String(r.thread_id), blockId: String(r.block_id) }));
 }
 
+/**
+ * All that a merge copies from a row, as one text: read before and after, it
+ * says whether anything was written meanwhile. Links to the row are not in it,
+ * since the merge itself moves those.
+ */
+export async function stateOfRow(executor: SqlExecutor, orgId: string, rowId: string): Promise<string> {
+  const { rows } = await executor.execute<Row>(
+    `SELECT json_array(
+       (SELECT json_array(p.title, p.icon, p.cover) FROM kp_pages p WHERE p.org_id = $1 AND p.id = $2),
+       (SELECT d.seq FROM kp_page_docs d WHERE d.org_id = $1 AND d.page_id = $2),
+       (SELECT json_group_array(json_array(property_id, value)) FROM (SELECT v.property_id, v.value FROM kp_row_values v JOIN kp_db_properties t ON t.id = v.property_id AND t.type NOT IN ('relation', 'rollup', 'formula') WHERE v.org_id = $1 AND v.page_id = $2 ORDER BY v.property_id)),
+       (SELECT json_group_array(json_array(id, body, edited_at, resolved_at, deleted_at)) FROM (SELECT * FROM kp_comments WHERE org_id = $1 AND page_id = $2 ORDER BY id)),
+       (SELECT json_group_array(json_array(property_id, target_row_id)) FROM (SELECT * FROM kp_row_relations WHERE org_id = $1 AND row_id = $2 ORDER BY property_id, target_row_id)),
+       (SELECT json_group_array(id) FROM (SELECT id FROM kp_files WHERE org_id = $1 AND page_id = $2 AND deleted_at IS NULL ORDER BY id)),
+       (SELECT json_group_array(json_array(page_id, kind, removed_at)) FROM (SELECT * FROM kp_row_page_links WHERE org_id = $1 AND row_id = $2 ORDER BY page_id, kind)),
+       (SELECT json_group_array(id) FROM (SELECT id FROM kp_pages WHERE org_id = $1 AND parent_id = $2 ORDER BY id))
+     ) AS state`,
+    [orgId, rowId],
+  );
+  return String(rows[0]?.state ?? "");
+}
+
+/** The reminders set on a page that are still to come, whoever set them. */
+export async function remindersOf(executor: SqlExecutor, orgId: string, pageId: string): Promise<Array<{ id: string; blockId: string }>> {
+  const { rows } = await executor.execute<Row>(`SELECT id, block_id FROM kp_reminders WHERE org_id = $1 AND page_id = $2 AND status IN ('scheduled', 'failed')`, [orgId, pageId]);
+  return rows.map((r) => ({ id: String(r.id), blockId: String(r.block_id) }));
+}
+
+/** The same reminders on another page, each for the person who set it. */
+export async function copyReminders(executor: SqlExecutor, orgId: string, pageId: string, reminders: ReadonlyArray<{ id: string; as: string; blockId: string }>, now: Date): Promise<void> {
+  if (reminders.length === 0) return;
+  await executor.execute(
+    `INSERT INTO kp_reminders (id, org_id, page_id, block_id, user_id, due_at, status, attempts, created_at, updated_at)
+     SELECT json_extract(m.value, '$.as'), r.org_id, $2, json_extract(m.value, '$.blockId'), r.user_id, r.due_at, r.status, r.attempts, $4, $4
+       FROM json_each($3) m JOIN kp_reminders r ON r.id = json_extract(m.value, '$.id') AND r.org_id = $1 WHERE true
+     ON CONFLICT (id) DO UPDATE SET block_id = excluded.block_id, due_at = excluded.due_at, status = excluded.status, attempts = excluded.attempts, updated_at = excluded.updated_at
+       WHERE kp_reminders.status <> 'sent' AND kp_reminders.user_id = excluded.user_id`,
+    [orgId, pageId, JSON.stringify(reminders), now.toISOString()],
+  );
+}
+
 /** Gives the row that stays what the other had: links, comments and addresses. Each can be done again. Shares are not moved: they are found through the merge. */
-export function moveToRowStatements(orgId: string, fromRow: string, intoRow: string, comments: readonly CopiedComment[], keyIds: readonly string[]): SqlStatement[] {
+export function moveToRowStatements(orgId: string, fromRow: string, intoRow: string, comments: readonly CopiedComment[], keyIds: readonly string[], justAdded: readonly string[]): SqlStatement[] {
   const params = [orgId, fromRow, intoRow];
+  // A copy from an earlier merge may have been changed since, and then stands.
+  // One made a moment ago, by this same merge, follows the comment it is of, unless someone changed it.
+  const state = "(kp_comments.deleted_at IS NOT NULL OR (kp_comments.id IN (SELECT value FROM json_each($5)) AND COALESCE(kp_comments.edited_at, '') <= COALESCE(excluded.edited_at, '')))";
+  const theirs = `(kp_comments.deleted_at IS NOT NULL OR COALESCE(excluded.edited_at, '') > COALESCE(kp_comments.edited_at, ''))`;
   return [
     {
       text: `INSERT INTO kp_row_page_links (org_id, row_id, page_id, kind, source, at, removed_at)
@@ -323,9 +386,13 @@ export function moveToRowStatements(orgId: string, fromRow: string, intoRow: str
       text: `INSERT INTO kp_comments (id, org_id, page_id, block_id, thread_id, author, author_type, body, resolved_at, resolved_by, edited_at, deleted_at, created_at)
              SELECT json_extract(m.value, '$.as.id'), c.org_id, $3, json_extract(m.value, '$.as.blockId'), json_extract(m.value, '$.as.threadId'), c.author, c.author_type, c.body, c.resolved_at, c.resolved_by, c.edited_at, c.deleted_at, c.created_at
                FROM json_each($4) m JOIN kp_comments c ON c.id = json_extract(m.value, '$.id') AND c.org_id = $1 AND c.page_id = $2 WHERE true
-             ON CONFLICT (id) DO UPDATE SET body = excluded.body, deleted_at = excluded.deleted_at, block_id = excluded.block_id
-              WHERE kp_comments.deleted_at IS NOT NULL OR kp_comments.block_id <> excluded.block_id`,
-      params: [...params, JSON.stringify(comments)],
+             ON CONFLICT (id) DO UPDATE SET block_id = excluded.block_id,
+                    body = CASE WHEN ${theirs} THEN excluded.body ELSE kp_comments.body END,
+                    edited_at = CASE WHEN ${theirs} THEN excluded.edited_at ELSE kp_comments.edited_at END,
+                    deleted_at = CASE WHEN ${state} THEN excluded.deleted_at ELSE kp_comments.deleted_at END,
+                    resolved_at = CASE WHEN ${state} THEN excluded.resolved_at ELSE kp_comments.resolved_at END,
+                    resolved_by = CASE WHEN ${state} THEN excluded.resolved_by ELSE kp_comments.resolved_by END`,
+      params: [...params, JSON.stringify(comments), JSON.stringify(justAdded)],
     },
     { text: `INSERT INTO kp_row_aliases (org_id, key_id, row_id, from_row) SELECT $1, value, $3, $2 FROM json_each($4) WHERE true ON CONFLICT (key_id) DO UPDATE SET row_id = excluded.row_id, from_row = excluded.from_row`, params: [...params, JSON.stringify(keyIds)] },
     // Merged there and back: the row that stays is not part of another.

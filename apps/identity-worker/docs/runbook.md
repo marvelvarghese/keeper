@@ -80,7 +80,10 @@ What the provider's log shows, and what it means:
   not change emails; remove the person there and add them with the new one.
   Turning somebody off works all the same.
 - **403**: the workspace is at its plan's member limit.
-- **409** when removing someone: they are the workspace's last owner.
+- **409** when removing someone: they are an owner of the workspace. An owner
+  changes their role in Settings → Members, and the provider tries again. If
+  they are the only owner, make somebody else one first.
+  Until then they are still a member and signed in.
 - **409 `uniqueness`** for a group: a group of that name was made in Keeper.
   Rename one of them.
 - **400 `invalidValue`** for a group: it has more than 2,000 people, or the
@@ -89,13 +92,23 @@ What the provider's log shows, and what it means:
 
 What a provider did is in the workspace's audit log, by "SCIM".
 
-**When an admin leaves**, look at the SCIM tokens (Settings → Security) and the
-API keys they made: both go on working, and with one they could let themselves
-back in. Make a new one, give it to the provider or the script, and revoke
-theirs.
+**When an admin leaves**, the API keys they made stop working, within 30
+seconds, and stay revoked if they come back. A script that used one needs a new
+key; the audit log has "its maker left the workspace" for each. The SCIM tokens
+they made (Settings → Security) go on working, and with one they could let
+themselves back in: make a new one, give it to the provider, and revoke theirs.
+
+Keys of somebody who left before this was so (December 2026) are not revoked,
+and have no access: a key does no more than its maker's role allows. Settings →
+API keys lists them as "No access". If the person comes back they work again,
+within the role they come back with, so revoke them by hand.
 
 ## Common failures
 
+- **An API key does less than it did, or nothing**: the role of whoever made it
+  went down, or they left the workspace. A key never holds more than its maker
+  does now (membership-worker's overview says how). Settings → API keys shows
+  what each may do. Somebody with the role makes a new key for the script.
 - **Missing `WIRING_*` secret at deploy**: the infrastructure terraform
   upstream has not applied — check that lane first; within one
   convergence run the DAG guarantees order.

@@ -1,6 +1,7 @@
 import type { EnhanceRunState, MeetingState, PublicEnhanceRun, PublicMeeting } from "@saas/contracts/meetings";
 import type { EnhanceRun, Meeting } from "@saas/db/meetings";
 import { storedCalendarEvent } from "./calendar-event.js";
+import { isUnrecorded, mayReadTranscript } from "./workspace-choices.js";
 import { enhanceRunPublicId, meetingPublicId, pagePublicId } from "./ids.js";
 
 export function toPublicEnhanceRun(run: EnhanceRun): PublicEnhanceRun {
@@ -44,6 +45,7 @@ export function toPublicMeeting(meeting: Meeting, viewer?: string): PublicMeetin
     separatingSpeakers: meeting.state === "ready" && meeting.finalPassWaits,
     transcriptDeletesAt: deletes ? new Date(deletes.getTime() + meeting.transcriptDays! * 86_400_000).toISOString() : null,
     stoppedByParticipant: meeting.participantStopped,
+    ...(viewer !== undefined ? { transcriptShared: mayReadTranscript(meeting, viewer) || isUnrecorded(meeting) } : {}),
     calendarEvent: viewer !== undefined && viewer === meeting.createdBy ? storedCalendarEvent(meeting.calendarEvent) : null,
     notesAt: meeting.notesAt ? meeting.notesAt.toISOString() : null,
     createdAt: meeting.createdAt.toISOString(),

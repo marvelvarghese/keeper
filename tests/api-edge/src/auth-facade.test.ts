@@ -341,7 +341,7 @@ describe("api-edge auth facade", () => {
       expect(forwarded.get("traceparent")).toBe(traceparent);
     });
 
-    it("preserves idempotency-key header", async () => {
+    it("does not forward an idempotency-key: nothing here is replayed", async () => {
       const { fetcher, calls } = createFakeFetcher();
       const request = new Request("https://api.example.com/v1/auth/login/start", {
         method: "POST",
@@ -360,7 +360,7 @@ describe("api-edge auth facade", () => {
       );
 
       const forwarded = new Headers(calls[0]!.init.headers as HeadersInit);
-      expect(forwarded.get("idempotency-key")).toBe("idem_123");
+      expect(forwarded.get("idempotency-key")).toBeNull();
     });
 
     it("preserves query string", async () => {

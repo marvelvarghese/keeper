@@ -86,14 +86,42 @@ the code departed from `design.md`.
 - Merging copies the other's notes whole to the end of the page, with their
   comments and files, unless the page has all of them already. The row in the
   trash keeps its own. Restoring it undoes what the merge remembered: addresses,
-  shares and mentions. What was copied stays.
+  shares and mentions. What was copied stays, and tasks, meetings and links that
+  moved are not moved back; the dialog says so.
+- Someone may be writing on either while they are merged. The live room saves
+  first (`POST /internal/rooms/{org}/{page}/save` in sync-worker), and what was
+  copied is held against what is there before and after the other goes to the
+  trash. If it changed, the other comes back and it goes round again, up to four
+  times, then says to try later. A line changed in between is changed in its copy
+  too when this same request made the copy and nobody touched it; else the new
+  wording is added. Merging never takes anything off the page that stays, so
+  after a refused merge a line may be there in two wordings, or although it was
+  taken off the other. Merging the other way round after a refusal doubles notes. A value of either
+  row that changed since the dialog showed it is asked about again.
+- A merge that stopped with the other in the trash, not all of it copied, brings
+  it back when it is asked for again.
+- Reminders come along for whoever set them. An icon or a cover comes along
+  where the row that stays has none.
+- Not carried: the other's version history, its icon or cover where both have
+  one. Restored after a merge, the other has its reminders again, as their copies
+  do: both are sent.
 - A link between the row that goes and a row in the trash stays with them.
 - **Independent review**, four rounds before the merge: no leak in sharing, and
   the purge is as it was for pages never merged. In merging, five high, sixteen
   medium and a number of low findings, most of them after an undo or a stop half
   way. Every high and medium one is fixed, with a test in
-  `tests/pages-worker/src/knowledge-merge.test.ts`. The fixes of the fourth
-  round, which were small, were tested and not reviewed again. Left, all low: a
+  `tests/pages-worker/src/knowledge-merge.test.ts`. A fifth
+  round, by someone who had not seen the code, found no high one and three
+  medium: what is written on either row during the merge, two rows merged into
+  one at once, and other people's reminders. Checking those fixes, the same
+  reviewer found five more medium: a line being typed was doubled, the last
+  words in the live room, a page made inside the row meanwhile, a value changed
+  while the dialog was open, and a stop with the row in the trash. One of those
+  fixes could take a line off the page that stays (high); it was found in the
+  next check and is gone, with four medium ones; the check after that found one
+  more medium, a line emptied on the page that stays after a refused merge. All
+  are fixed and tested.
+  Left, all low: a
   member who can edit in a teamspace is told that its People is closed to them
   (on purpose); links to rows in the trash, above; a link refused late leaves the
   other row there with some values copied already; and a company restored from

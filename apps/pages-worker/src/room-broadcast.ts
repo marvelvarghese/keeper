@@ -77,3 +77,18 @@ export function roomRecheck(ctx: Pick<RouteContext, "env" | "requestId" | "execu
     .catch(() => undefined);
   if (ctx.execution) ctx.execution.waitUntil(sent);
 }
+
+/**
+ * KE-7: has the page's room save what is being typed, and waits for it. False
+ * when it could not, so that a page is not copied without its last words.
+ */
+export async function roomSave(ctx: Pick<RouteContext, "env" | "requestId">, orgPublic: string, pagePublic: string): Promise<boolean> {
+  const sync = ctx.env.SYNC_WORKER;
+  if (!sync) return true;
+  try {
+    const response = await sync.fetch(`${SYNC_ORIGIN}/internal/rooms/${orgPublic}/${pagePublic}/save`, { method: "POST", headers: { "x-request-id": ctx.requestId } });
+    return response.ok && ((await response.json()) as { saved?: boolean }).saved === true;
+  } catch {
+    return false;
+  }
+}

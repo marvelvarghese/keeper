@@ -27,7 +27,7 @@ export function MergeRowsDialog({ orgId, rowId, databaseId, title, other, open, 
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[460px]">
         <DialogTitle>Merge into {title || "Untitled"}</DialogTitle>
-        <DialogDescription>The other&apos;s notes, comments, meetings and tasks come here, and it goes to the trash.</DialogDescription>
+        <DialogDescription>The other&apos;s notes, comments, meetings and tasks come here, and it goes to the trash. Restoring it later does not bring them back to it.</DialogDescription>
         {!open ? null : otherId ? (
           <Choose key={otherId} orgId={orgId} rowId={rowId} otherId={otherId} onDone={() => onOpenChange(false)} />
         ) : (
@@ -80,19 +80,31 @@ function Choose({ orgId, rowId, otherId, onDone }: { orgId: string; rowId: strin
   });
   const [choices, setChoices] = React.useState<Record<string, Choice>>({});
   const [busy, setBusy] = React.useState(false);
-  if (preview.isError) return <p className="text-sm text-muted-foreground">{mergeProblem(preview.error)}</p>;
+  if (preview.isError)
+    return (
+      <>
+        <p className="text-sm text-muted-foreground">{mergeProblem(preview.error)}</p>
+        <DialogFooter>
+          <Button variant="secondary" loading={preview.isFetching} onClick={() => void preview.refetch()}>
+            Try again
+          </Button>
+        </DialogFooter>
+      </>
+    );
   if (!preview.data) return <Skeleton className="h-32 w-full" />;
   const { keep, other, fields } = preview.data;
   const merge = async () => {
     setBusy(true);
     try {
-      await client.knowledge.merge(orgId, rowId, otherId, { choices });
+      await client.knowledge.merge(orgId, rowId, otherId, { choices, seen: Object.fromEntries(fields.map((f) => [f.key, f.seen])) });
       void qc.invalidateQueries({ queryKey: qk.pages(orgId) });
       void qc.invalidateQueries({ queryKey: ["databases", orgId] });
       toast(`Merged ${other.title || "Untitled"} into ${keep.title || "Untitled"}`);
       onDone();
     } catch (error) {
       toast(mergeProblem(error));
+      // What was chosen may not be what is there now.
+      setChoices({});
       void preview.refetch();
       setBusy(false);
     }

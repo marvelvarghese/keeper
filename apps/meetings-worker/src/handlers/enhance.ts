@@ -46,6 +46,7 @@ import { buildEnhancePrompt, type TranscriptLine } from "../llm/prompt.js";
 import { aboutMe, appendPageBlocks, getPageContent, fillTasks } from "../pages-client.js";
 import { toPublicEnhanceRun, toPublicMeeting } from "../present.js";
 import { accessibleMeeting } from "./audio.js";
+import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
 import { preferredTemplate } from "./prefs.js";
 import { readTemplateId, resolveTemplate, unknownTemplate } from "./templates.js";
@@ -207,6 +208,11 @@ export async function enhanceMeeting(ctx: RouteContext, meetingId: Uuid, options
     const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "write");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
+    // KW-4.
+    const chosen = await repo.getWorkspacePrefs(orgId);
+    if (!chosen.ok) return unavailable(requestId);
+    if (!chosen.value.aiNotes) return turnedOff(requestId, "aiNotes");
+    if (!mayReadTranscript(meeting, actor.subjectId)) return turnedOff(requestId, "transcriptSharing");
     if (!ENHANCEABLE.has(meeting.state)) {
       return errorResponse("conflict", "The meeting is not ready to enhance", 409, requestId, { state: meeting.state });
     }

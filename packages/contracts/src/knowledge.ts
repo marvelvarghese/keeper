@@ -383,13 +383,15 @@ export interface ShareRowResponse {
 export interface MergePreviewResponse {
   keep: { pageId: string; title: string };
   other: { pageId: string; title: string };
-  /** `mine` is the row that stays, `theirs` the one that goes. */
-  fields: Array<{ key: string; name: string; mine: string; theirs: string }>;
+  /** `mine` is the row that stays, `theirs` the one that goes. `seen` stands for the two, to send with the choice. */
+  fields: Array<{ key: string; name: string; mine: string; theirs: string; seen: string }>;
 }
 
 /** `POST …/pages/{row}/merge/{other}`: the other's values, notes and links go to the row; the other goes to the trash. */
 export interface MergeRowsRequest {
   choices?: Record<string, ValueChoice>;
+  /** `seen` of each field chosen: a value changed since is asked about again. */
+  seen?: Record<string, string>;
 }
 
 export interface MergeRowsResponse {

@@ -1777,6 +1777,7 @@ describe("@saas/mcp-worker", () => {
         [422, { code: "nothing_to_enhance", message: "x" }, "Nothing to enhance"],
         [502, { code: "enhance_failed", message: "x", details: { run: { ...SAMPLE_RUN, state: "failed", error: "refusal" } } }, "reason: refusal"],
         [404, { code: "not_found", message: "Not found" }, "Meeting not found"],
+        [403, { code: "turned_off_by_workspace", message: "This workspace has turned AI notes off" }, "turned AI notes off"],
       ];
       let next = 0;
       const { env, kv } = createTestEnv({

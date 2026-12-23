@@ -14,11 +14,12 @@ export type KeyAccess = (typeof KEY_ACCESS)[number];
 export const KEY_ACCESS_LABELS: Record<KeyAccess, string> = { read: "Read", write: "Read and write" };
 export const KEY_ROLES: Record<KeyAccess, "viewer" | "builder"> = { read: "viewer", write: "builder" };
 
-/** What a key in the list may do, from its role on the wire. */
+/** What a key in the list may do now, from its role on the wire: `none` when its maker's role leaves it nothing. */
 export function keyAccessLabel(role: string): string {
   if (role === "viewer") return KEY_ACCESS_LABELS.read;
   if (role === "builder") return KEY_ACCESS_LABELS.write;
   if (role === "admin" || role === "owner") return "Everything";
+  if (role === "none") return "No access";
   return "Limited";
 }
 
@@ -59,7 +60,7 @@ export interface ShareConnection {
   name: string;
   /** "sk_1a2b… · Read": two keys can share a label. */
   detail: string;
-  /** False once expired: it still names its row, and is not offered. */
+  /** False once expired or without access: it still names its row, and is not offered. */
   works: boolean;
   /** The roles that mean something for it: a key never gets more than its own access. */
   roles: AccessRole[];
@@ -78,7 +79,7 @@ export function connectionsOf(keys: ReadonlyArray<ApiKeyLike>, now: Date = new D
         serviceId: k.servicePrincipal.subjectId,
         name: k.label,
         detail: `${k.prefix}… · ${access}`,
-        works: !isExpired(k, now),
+        works: !isExpired(k, now) && k.servicePrincipal.role !== "none",
         roles: access === KEY_ACCESS_LABELS.read ? ["view"] : ["edit", "comment", "view"],
       };
     });
