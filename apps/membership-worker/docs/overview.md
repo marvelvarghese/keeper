@@ -21,12 +21,13 @@ Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage
 - **projects-worker** — Cloudflare Worker for the Projects runtime
 - **webhooks-worker** — Cloudflare Worker for webhook endpoint, subscription, and delivery-attempt management
 
-## Who may make an owner
+## Who may make or remove an owner
 
-Owners and admins change roles and invite (policy:
-`organization.member.update_role`, `organization.invitation.create`). Only an
-owner may give the owner role, by either route, or change the role of someone
-who holds it; an admin gets 403 `forbidden`. The policy decides on the action
+Owners and admins change roles, invite and remove (policy:
+`organization.member.update_role`, `organization.invitation.create`,
+`organization.member.remove`). Only an owner may give the owner role, by role
+change or invitation, or change the role of someone who holds it or remove
+them; an admin gets 403 `forbidden`. The policy decides on the action
 alone, so the handlers check the role (`isOrganizationOwner`). An API key for
 an owner is held to the same in identity-worker, and a person let in by domain,
 single sign-on or SCIM gets `viewer` or `builder`, or what they were invited as.
