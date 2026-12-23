@@ -12,10 +12,9 @@
 
 - `list_meetings {cursor?, limit? (1–50, default 20)}` → meetings the
   connection can see, newest first: title, date, state, `mtg_…`, `pg_…` and
-  the page URL, inside `<keeper-meetings … untrusted-content="true">`. A
-  confined connection may get fewer than `limit` per page: meetings-worker
-  filters each page of the list to the connection's root tree; follow the
-  cursor.
+  the page URL, inside `<keeper-meetings … untrusted-content="true">`. It
+  sees what its member can open, inside its root page when it has one; there
+  is a cursor only when there is more to see (KG-31).
 - `get_transcript {meetingId, cursor?, limit? (1–500, default 200)}` →
   `[mm:ss] speaker: text` lines inside
   `<keeper-meeting-transcript id="mtg_…" title="…" untrusted-content="true">`.

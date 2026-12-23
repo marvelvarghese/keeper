@@ -14,7 +14,7 @@ the code departed from `design.md`.
 | KG6 — the phone app | in progress: KG-13 (iOS and Android from the desktop crate; native mic recording with the screen locked; CI simulator and debug builds) in review, on KG-12's branch — Rust, Swift and Kotlin compiled by CI only; the static-export spike builds but the KG-D fallback (load the hosted app) is taken; a ten-minute screen-locked meeting on real phones not yet recorded | |
 | KG7 — the calendar | in progress: KG-15 (Google Calendar, read-only; Today's meetings; Take notes; the "starting now" ask) merged and deployed (#70) — dormant on stage until the OAuth client secret and the two integrations keys are set (integrations-worker runbook, "The calendar"). KG-21 (the calendar offline: connections, the day's events and event lookups kept in the per-person offline cache; the ask works offline) in review. KG-16 (Microsoft 365, the same flow) merged (#172) — dormant until the owner registers the Microsoft app (below) | |
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
-| KG8 — ask your meetings | KG-17 (a question across the meetings a member can open, answered with links to their pages) built — dormant until the owner sets the model key (`MEETINGS_LLM_API_KEY`); not yet looked at in a signed-in browser | |
+| KG8 — ask your meetings | KG-31 (the list of meetings says nothing of those the caller cannot open) in review; KG-17 (a question across the meetings a member can open, answered with links to their pages) built — dormant until the owner sets the model key (`MEETINGS_LLM_API_KEY`); not yet looked at in a signed-in browser | |
 | KG11 — your day, the meetings calendar and the library | built: KG-22 to KG-30 merged. On stage the day brief is written by the fixed template until the owner sets the model key (`MEETINGS_LLM_API_KEY`), and the calendar parts wait on the calendar OAuth secrets (KG-15) | #73, #74, #75, #77, #78, #79, #80, #81, #82 |
 
 ## Verified on stage
@@ -236,7 +236,7 @@ the code departed from `design.md`.
   list filters a confined connection's page of meetings with the pages
   repository's `isPageInSubtree` — at most 50 per page (an agent's list is
   capped at 50), so a page may hold fewer than `limit`; the cursor advances
-  over every meeting.
+  over every meeting. (Superseded by KG-31: pages-worker confines the list.)
 - **KG-9 — agents reach five routes only.** List, get, transcript,
   enhance-runs and `POST …/enhance`; create, stop and audio answer 404 to any
   agent, whatever its access. `enhance_meeting` takes no template yet
@@ -739,6 +739,36 @@ the code departed from `design.md`.
 - **Pending, needs that key and a signed-in browser**: ask on stage as two
   members with one restricted meeting page, follow a citation, then tick parity
   rows 44 and 46. No real model has answered a question yet.
+
+## KG-31 as built (the list says nothing of hidden meetings)
+
+- KT-2 had already dropped from `GET …/meetings` the meetings whose page the
+  caller cannot open. What was left, found by asking the real pages-worker:
+  - the cursor was the last meeting *read*, so a hidden one's id and time were
+    in it, and a short page with a cursor said that hidden meetings exist;
+  - a read-only agent connection got 503 for any list with a meeting in it:
+    pages-worker refused it `POST …/readable-pages` as a write;
+  - `?pageId=` answered an empty list when pages-worker failed.
+- Now a page is filled past the hidden meetings, the cursor is the last one
+  shown and is given only when another follows, `?pageId=` asks as the rest of
+  the list does (503 when it cannot be told), and `readable-pages` counts as a
+  read. An agent's root page is applied by pages-worker there; the list's own
+  check per meeting is gone.
+- **Not search's rule** (a page of nothing ends the search): the list is in
+  time order, so a member with a page of hidden recent meetings would have lost
+  every older one.
+- **Known limits**: a request looks at some 6,000 meetings (ids only). When that
+  runs out, a short page still gets a cursor, so nothing is lost but the page
+  hints that others exist; behind 6,000 hidden meetings in a row the list ends.
+  While pages-worker is down, 503 against an empty list tells whether a page
+  whose id is known holds a meeting.
+- **Reviewed** by a fresh reviewer: no leak of a title or an id, no wider access
+  for agents. Its one real finding, open meetings lost at `limit=100` when few of
+  thousands are open, is fixed with a test, and the rounds read ids only.
+- **Tests**: `tests/meetings-worker/src/list-access.test.ts`, against the real
+  pages-worker router, for a member and for a read-only agent acting for them;
+  the same walk with and without hidden meetings answers the same.
+- **Pending**: not checked signed in on stage.
 
 ## KG-23 as built
 
