@@ -23,3 +23,12 @@ export function organizationRoleOf(
   for (const role of RANK) if (held.includes(role)) return role;
   return held[0]!;
 }
+
+/**
+ * Whether the caller is an owner of the workspace. The policy lets an admin
+ * change roles and invite; giving the owner role, or changing an owner's, is
+ * an owner's alone, so the handlers that do either ask this as well.
+ */
+export function isOrganizationOwner(assignments: Parameters<typeof organizationRoleOf>[0]): boolean {
+  return organizationRoleOf(assignments) === "owner";
+}
