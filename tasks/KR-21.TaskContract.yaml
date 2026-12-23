@@ -7,8 +7,6 @@ spec:
   affects:
     - default/keeper/api-edge
     - default/keeper/api-edge-tests
-    - specs/epics/keeper-release/epic.yaml
-    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
     - tasks/KR-21.TaskContract.yaml
   doneWhen:
     - a monitor that asks every few seconds, and a burst of billing events, are answered
