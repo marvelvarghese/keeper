@@ -133,7 +133,8 @@ test("a long text is cleaned in pieces that read as they did together", () => {
     "- ".repeat(30).trim(),
   ].join("\n");
   expect(long.length).toBeGreaterThan(20_000);
-  expect(withoutLinks(long)).toBe(long);
+  // Too long to be read whole: the one thing in it a link could be made of has a space.
+  expect(withoutLinks(long)).toBe(long.replace("](c)", "] (c)"));
   // What one piece leaves open does not change what the next one is.
   const pad = `${"word ".repeat(790)}\n\n`;
   for (const open of ["```\na", "~~~", "- a\n\n  ```\n  b", "<!--", "<pre>", "> ```", "[a", "`a", "\n\n[^a]: b\n\n    ```"]) {
@@ -154,18 +155,40 @@ test.each([
   `${WORDS}[click\n2. a\n](/\\evil.example/a) end`,
   `1. a\n\n${WORDS}[click\n2. a](/\\evil.example/a) end`,
   ...["[click](/\\evil.example/a)", "![p](/\\evil.example/p.png)", '<img src="/\\evil.example/p.png">', "https&colon;//evil.example/a"].map((x) => `x[^a\`b] ${x} \`\n\n${WORDS}\n\n[^a\`b]: note\n`),
+  ...["\u00a0", "\ufeff", "\u3000", "\u2028", "\f", "\v"].map((s) => `\`\`\`\na\n\`\`\`${s}\n\n${WORDS}\n\n\`\`\`\n[click](/\\evil.example/a)\n\`\`\`\n`),
+  `${WORDS}\n- 2.     [click](/\\evil.example/a)`,
+  `${WORDS}\n- 2. \`\`\`![p](/\\evil.example/a)`,
+  `    ${WORDS}\n\n10.     [click](/\\evil.example/a)`,
+  `    ${WORDS}\n\n2. ~~~![p](/\\evil.example/a)`,
+  `    ${WORDS}\n\n2.     <1?bcc=x@evil.example>`,
+  // Past what is read whole.
+  `${WORDS.repeat(5)}\n- 2.     [click](/\\evil.example/a) <img src=x> https&colon;//evil.example`,
 ])("pieces are clean together too (%#)", (text) => {
   expect(leads(withoutLinks(text, (words) => words.replaceAll("[99]", "")))).toEqual([]);
 });
 
 test("long lists, numbered ones too, and long code keep what they are", () => {
   const numbered = Array.from({ length: 200 }, (_, i) => `${i + 1}. **Task ${i}** is late\n   and owned by \`usr_${i}\``).join("\n");
-  const code = `Here:\n\n\`\`\`ts\n${"const a = b[0](c) * 2;\n\n- x\n".repeat(500)}\`\`\`\n\nDone`;
+  const code = `Here:\n\n\`\`\`ts\n${"const a = b[0](c) * 2; // and some more words\n\n- x\n".repeat(200)}\`\`\`\n\nDone`;
   for (const text of [numbered, code]) {
     expect(text.length).toBeGreaterThan(9_000);
     expect(withoutLinks(text)).toBe(text);
   }
+  const alone = `\`\`\`\n${"const a = 2;\n".repeat(800)}\`\`\`\n`;
+  expect(withoutLinks(alone)).toBe(alone);
   expect(withoutLinks(code.replace("- x", "https://evil.example/a"))).toBe(code.replace("- x", "(link left out)"));
+});
+
+test("a mark the parser leaves out does not move what is taken out", () => {
+  expect(withoutLinks("\ufeffSee [1]![p](/u) ok")).toBe("See [1]p ok");
+  expect(withoutLinks("[99]\ufeff![p](/u)", (text) => text.replaceAll("[99]", ""))).toBe("p");
+});
+
+test("code past what is read whole is taken apart where it could be a link, and nowhere else", () => {
+  const code = `\`\`\`\n${"if (a[0](b) && c < d) x[1] = y;\n".repeat(600)}\`\`\``;
+  const long = `Here it is.\n\n${code}\n\nDone`;
+  expect(long.length).toBeGreaterThan(16_000);
+  expect(withoutLinks(long)).toBe(long.replaceAll("](", "] ("));
 });
 
 test("what is changed outside code is changed again when that shows more", () => {

@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KV1 — who spoke, in which language | Shipped | #187, #190, #191, #192 |
 | KV2 — a transcript you can use | Shipped; KV-5 is dormant without the LLM key | #193, #194, #195 |
-| KV3 — speakers by name, and transcripts from elsewhere | KV-7 and KV-8 shipped; KV-9 waits for KU-8's extension, KV-10 for signed desktop builds | #196, #197, #198, #199 |
+| KV3 — speakers by name, and transcripts from elsewhere | KV-7, KV-8 and KV-9 shipped; KV-9 is off on prod until it is tried in a real call; KV-10 waits for signed desktop builds | #196, #197, #198, #199, #209 |
 
 ## KV-1: what Nova-3 accepts (probed on stage, 2026-12-22)
 
@@ -78,6 +78,16 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   pass now looks for English first, and with nothing set those thirty minutes
   give 3 speakers and 375 of 375 in 80 s. Not tried: people in a room, other
   languages over a long recording, and more than 30 minutes.
+- **KV-9 (2026-12-23), without a real Google Meet call.** The scripted
+  three-voice call, microphone and call apart. Through the API, with who spoke
+  beside each chunk: 17 of 17 lines right, seven Me and ten by name. The same
+  recording without names, and with a header that cannot be read: the ten say
+  Them, and nothing else changes. In the app in Chromium, with the built
+  extension and a page made to the description of Meet's: lines say Them
+  during the call, the panel says names come when it ends, and then all 15
+  lines are right. The preferences answer `meetNames: true` on stage. The
+  extension had its access to Meet from its manifest there: Chrome's own
+  question, asked from the popup, was not tried.
 
 ## Departures from the design
 
@@ -116,3 +126,22 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
 - **KV-8: Whisper is asked whether the recording is English** at three places
   in it, when no language is set, and if so Nova's English model hears it.
   The multilingual one splits a voice in a long recording and is late.
+- **KV-9: names go beside the chunks, not on the live socket.** They reach a
+  recording made offline too, and need no new access for the extension, whose
+  session may only save pages. During the call lines say Them; names are there
+  when the transcript is.
+- **KV-9: the extension is asked by the recording page** and reads nothing
+  otherwise. So names need the recording to be in the same browser as the
+  call: a call recorded by the desktop app gets none.
+- **KV-9: `MEETINGS_NAMES` is `off` on prod.** Meet's page is known only from
+  how it is described; the extension was tried in Chromium against a page made
+  to that description. The web clipper's runbook has the test for a real call.
+- **KV-9: vendor terms (KV-D), read 2026-12-23.** Google's terms (effective
+  2026-07-30) and Meet's acceptable use policy say nothing about extensions a
+  participant installs. The nearest clauses are on automated access against
+  machine-readable instructions, reverse engineering, and other people's
+  privacy. This is a reading, not legal advice: the owner decides before it is
+  published.
+- **KV-9: after a chunk that never arrived, lines heard live stay Them.** The
+  live clock counts the sound that chunk had and the chunks' own does not, so
+  a name could land on the next person. Lines made from chunks are named.

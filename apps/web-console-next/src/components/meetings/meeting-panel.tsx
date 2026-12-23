@@ -52,11 +52,13 @@ import { useMeetingPrefs } from "./use-meeting-prefs";
 import { useMeetingTemplates, useMeetingWaiting, useSetMeeting, useTranscript } from "./use-meetings";
 import { useMeetingRecording, type MeetingRecording } from "./use-meeting-recording";
 import { takeRecordOnOpen } from "@/lib/calendar";
+import { meetNamesLine } from "@/lib/meetings/meet-names";
 import { segmentAt } from "@/lib/meetings/stamps";
 import { localDay } from "@/lib/todos";
 import { useFrame } from "@/components/app/frame-context";
 import { useCallEnded } from "./desktop-calls";
 import { RecordingNotice } from "./recording-notice";
+import { RecordingEndedDialog, useRecordingGate } from "./recording-gate";
 
 /**
  * The meeting screen's parts (KG-5), on a page that holds a meeting:
@@ -136,13 +138,17 @@ export function MeetingBar({
     void rec.start({ shareTab: wantsCallAudio });
   };
 
-  const record = () => {
-    if (!readRecordingConsent(orgId)) {
-      setConsentOpen(true);
-      return;
-    }
-    startRecording();
-  };
+  // KW-3: what the workspace's rules say comes before anything else.
+  const canRecordHere = editable && (rec.phase === "idle" || rec.phase === "interrupted") && !meeting.stoppedByParticipant;
+  const gate = useRecordingGate(orgId, meeting, canRecordHere);
+  const record = () =>
+    void gate.pass(() => {
+      if (!readRecordingConsent(orgId)) {
+        setConsentOpen(true);
+        return;
+      }
+      startRecording();
+    });
 
   // KG-15: "Take notes and record" from a calendar event — press Record once
   // as the page opens, when the recorder is ready. Asked once per page.
@@ -196,7 +202,8 @@ export function MeetingBar({
             editable={editable}
             shareTab={shareTab}
             onShareTab={setShareTab}
-            onRecord={record}
+            checking={gate.busy}
+          onRecord={record}
           />
           <div className="ml-auto flex items-center gap-1.5">
             <Button
@@ -226,6 +233,8 @@ export function MeetingBar({
           </div>
         </div>
       </div>
+      {gate.dialog}
+      <RecordingEndedDialog rule={rec.refusedBy} onClose={rec.readRefusal} />
       <ConsentDialog
         open={consentOpen}
         onOpenChange={setConsentOpen}
@@ -257,6 +266,7 @@ function RecordControls({
   editable,
   shareTab,
   onShareTab,
+  checking,
   onRecord,
 }: {
   rec: MeetingRecording;
@@ -267,6 +277,8 @@ function RecordControls({
   editable: boolean;
   shareTab: boolean;
   onShareTab: (v: boolean) => void;
+  /** KW-3: the workspace's rules are being asked. */
+  checking: boolean;
   onRecord: () => void;
 }) {
   const summary = chunkSummary(rec.chunks);
@@ -362,7 +374,7 @@ function RecordControls({
   }
   return (
     <>
-      <Button className="ink-bar-action h-11 rounded-[14px] px-5 font-bold" onClick={onRecord} loading={rec.starting}>
+      <Button className="ink-bar-action h-11 rounded-[14px] px-5 font-bold" onClick={onRecord} loading={rec.starting || checking}>
         <span className="h-[9px] w-[9px] rounded-full bg-destructive-strong" aria-hidden />
         {rec.phase === "interrupted" ? "Resume" : "Record"}
       </Button>
@@ -999,6 +1011,11 @@ export function TranscriptPanel({
       {separating && segments.length > 0 ? (
         <p className="px-6 pb-2 text-sm text-muted-foreground" role="status">
           Telling the speakers apart…
+        </p>
+      ) : null}
+      {meetNamesLine(snap.meetNames) ? (
+        <p className="px-6 pb-2 text-sm text-muted-foreground" role="status">
+          {meetNamesLine(snap.meetNames)}
         </p>
       ) : null}
       {deletes ? <p className="px-6 pb-2 text-sm text-muted-foreground">{deletes}</p> : null}

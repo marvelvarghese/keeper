@@ -28,6 +28,8 @@ const PASSES = 12;
 const PIECE = 4_000;
 /** A block that cannot be cut, such as a table. */
 const PIECE_MAX = 8_000;
+/** A long text that has something in it a link could be made of is read whole, up to this. */
+const WHOLE_MAX = 16_000;
 const LINES_MAX = 1_000;
 const MARKS_RE = /[[\]*_~<!`&\\]/g;
 const MARKS_MAX = 4_000;
@@ -65,9 +67,9 @@ function words(text: string): string {
 const extensions = gfmFromMarkdown().map((extension) => ({ ...extension, transforms: [] }));
 
 /** Throws for what the parser would nest too deep in, or take seconds over. */
-export function parse(markdown: string): Root {
+export function parse(markdown: string, max = PIECE_MAX + 100): Root {
   assertSafeMarkdownInput(markdown);
-  if (markdown.length > PIECE_MAX + 100 || (markdown.match(MARKS_RE)?.length ?? 0) > MARKS_MAX || RUN_RE.test(markdown)) throw new Error("too much to parse");
+  if (markdown.length > max || (markdown.match(MARKS_RE)?.length ?? 0) > MARKS_MAX || RUN_RE.test(markdown)) throw new Error("too much to parse");
   const lines = markdown.split(/\r\n?|\n/);
   if (lines.length > LINES_MAX) throw new Error("too many lines");
   let nested = 0;
@@ -190,9 +192,9 @@ function changed(source: string, code: ReadonlyArray<[number, number]>, change: 
 }
 
 /** An item with something in it: an empty one does not end the paragraph before it. */
-const ITEM_RE = /^[-*+] +[^\s]/;
+const ITEM_RE = /^[-*+] {1,4}(?!>|(?:[-*+]|\d{1,9}[.)])(?:\s|$))[^\s]/;
 /** So does a number, unless what is before it is such a list. */
-const NUMBERED_RE = /^\d{1,9}[.)] +[^\s]/;
+const NUMBERED_RE = /^\d{1,9}[.)] {1,4}(?!>|(?:[-*+]|\d{1,9}[.)])(?:\s|$))[^\s]/;
 /** The marker of the item a text starts with, or "". */
 const markerOf = (text: string): string => (ITEM_RE.test(text) || NUMBERED_RE.test(text) ? /^\S+ /.exec(text)![0] : "");
 
@@ -237,13 +239,21 @@ function isFence(piece: string): boolean {
   return lines.findIndex((line, i) => i > 0 && closes(line)) === lines.length - 1;
 }
 
+/** Without the spaces and line ends Markdown knows at its end. JavaScript's own would take more, and a fence with one of those after it is not closed. */
+function trimmed(text: string): string {
+  let end = text.length;
+  while (end > 0 && " \t\n\r".includes(text[end - 1]!)) end -= 1;
+  return text.slice(0, end);
+}
+
 /** Whether what comes after `text` starts a block of its own, whatever is in `text`. */
 function closed(text: string, next: string): boolean {
-  if (isFence(text.trimEnd())) return true;
+  if (isFence(trimmed(text))) return true;
   try {
-    const last = parse(`${text}${markerOf(next)}zz`).children.at(-1);
+    const marker = markerOf(next);
+    const last = parse(`${text}${marker}zz`).children.at(-1);
     const block = last?.type === "list" ? last.children.at(-1) : last;
-    return (last?.type === "list" || last?.type === "paragraph") && block?.position?.start.offset === text.length;
+    return last?.type === (marker ? "list" : "paragraph") && block?.position?.start.offset === text.length;
   } catch {
     return false;
   }
@@ -278,7 +288,7 @@ function flat(piece: string, change: Change): string {
 
 /** One piece with its Markdown kept, or null when it is past what is parsed. */
 function clean(piece: string, change: Change): string | null {
-  if (piece.length > PIECE_MAX && isFence(piece)) return withoutAddresses(piece);
+  if (piece.length > PIECE_MAX && isFence(trimmed(piece))) return withoutAddresses(piece);
   try {
     let source = piece;
     for (let pass = 0; pass < PASSES; pass++) {
@@ -306,6 +316,27 @@ function clean(piece: string, change: Change): string | null {
   return null;
 }
 
+// What every link, image, definition and tag is made of, exactly as it has to
+// stand in the text, and an entity, which could spell one.
+const MADE_OF_RE = /\](?=[(:])|<(?=[^\s<>]*@|[a-z/!?])|&(?=[#a-z])/gi;
+const SPELLED_RE = /(?:(?:https?|ftp)\\?:\\?\/\\?\/|www\\?\.|(?:mailto|xmpp)\\?:)\S*/gi;
+
+/**
+ * A text put together from pieces, sure to lead nowhere. How it was cut does not
+ * count here: a text with none of the above in it has no link however it is
+ * read. One that has (in code, say) is read whole, and when that cannot be done
+ * or finds something, they are taken apart with a space.
+ */
+function sure(text: string): string {
+  if (text.search(MADE_OF_RE) < 0 && text.search(SPELLED_RE) < 0) return text;
+  try {
+    if (editsOf(parse(text, WHOLE_MAX), text).length === 0) return text;
+  } catch {
+    // Too much to read whole.
+  }
+  return text.replace(SPELLED_RE, LINK_LEFT_OUT).replace(MADE_OF_RE, "$& ");
+}
+
 /**
  * `markdown` with nothing in it that leads anywhere. `change` is made to what
  * is not code, again whenever that shows more: what it takes out can put a link
@@ -313,17 +344,19 @@ function clean(piece: string, change: Change): string | null {
  * it wrote itself.
  */
 export function withoutLinks(markdown: string, change: Change = (text) => text): string {
-  const all = pieces(markdown);
+  // The parser leaves this one out at the start, and then no position is right.
+  const all = pieces(markdown.replaceAll("\uFEFF", ""));
   let out = "";
   // Whether an item may follow without an empty line between.
   let open = false;
   for (const [i, piece] of all.entries()) {
-    const body = piece.trimEnd();
+    const body = all.length > 1 ? trimmed(piece) : piece;
     const space = piece.slice(body.length);
     const next = all[i + 1];
     let text = clean(body, change);
-    // Each piece was read alone, so none may run on into the next, nor go on
-    // from the one before: then the whole reads as its pieces do.
+    // Each piece was read alone, so none should run on into the next, nor go on
+    // from the one before: then the whole reads as its pieces do. (That keeps
+    // an answer as it was meant; `sure` is what keeps links out.)
     if (text !== null && next !== undefined && !closed(text + space, next)) text = null;
     if (text !== null && i > 0 && /^\s/.test(text)) text = null;
     const plain = text === null;
@@ -332,5 +365,5 @@ export function withoutLinks(markdown: string, change: Change = (text) => text):
     open = !plain;
     out += text + space;
   }
-  return out;
+  return all.length > 1 ? sure(out) : out;
 }

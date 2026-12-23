@@ -60,23 +60,30 @@ answer's length took up to 83 seconds to clean; and that taking a link or a
 citation out could turn code into words, with a number in it that has no source.
 The parser takes time by the square of what it is given, so a long answer is now
 cleaned in pieces of about 4,000 characters, cut where a block ends, which the
-parser confirms; what it still cannot take is kept as plain words. Of some
-30,000 random patterns of up to 64,000 characters the slowest took under 3
-seconds. Thousands of lines of nested lists took 5, so those are plain words too.
-Random texts (over 160,000 short ones, 5,000 long ones) left no link; one such
+parser confirms; what it still cannot take is kept as plain words. Random texts (over 160,000 short ones, 5,000 long ones) left no link; one such
 search had found that `www.x@host` read as an e-mail address and was linked as a
 web address. Also fixed: a row of many long values went past what one call may
 give (`properties` now picks which to read whole), and a linked row in the trash
 counted as "1 more". A single quote, table or paragraph over 8,000
 characters loses its formatting, not its words.
 
-**Its fourth round** found two ways that pieces, each clean, were not clean
-together: an empty list item does not end the paragraph it was cut from, and a
-footnote defined in one piece changed what was code in another. Footnotes now
-define nothing, a cut is made only before an item with something in it, and long
-numbered lists and code keep their formatting. The random search that ran before
-could not have found either. One that cuts every dozen characters can: over
-100,000 texts it found the old code wrong 33 times and the new code never.
+**Its fourth and fifth rounds** found more ways that pieces, each clean, were not
+clean together: what is cut off can change what is code in the rest. Each fix
+left another, so safety no longer rests on where the cuts are. Every link, image,
+definition and tag is made of a few exact characters (`](`, `]:`, `<` before a
+letter, an entity, an address). A long answer with none of them left leads
+nowhere however it is read. One that has some, in code say, is read whole; when
+it is too long for that (16,000 characters, 1,000 lines) or something is found,
+they are taken apart with a space, so `b[0](c)` in such an answer reads
+`b[0] (c)`. A random search that cuts every dozen characters found the version
+before wrong 425 times in 146,000 texts, and this one never. Of some 57,000
+patterns the slowest took under 3 seconds. Footnotes define nothing.
+
+**Its sixth round** tried to break that and found no web link, image, definition
+or tag in over a million random texts. It found two small things, both fixed: an
+e-mail link with a recipient hidden in it, and our own mark for a citation left
+in a text with made-up ones nested twelve deep. In a long text a number may stay
+where its context turned code into words; the app shows none without a source.
 
 **For KH-3 (a gate):** the text of an answer still being written has not been
 through `withoutLinks`. The screen must not load or link anything in it.

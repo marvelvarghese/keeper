@@ -13,6 +13,7 @@
  */
 
 import type { PublicMeeting } from "@saas/contracts/meetings";
+import { recordingRefusal, refusedLine, type RecordingRefusal } from "./rules";
 import { isChunkOp, isMeetingOp, type MeetingOutboxOp, type OutboxEntry } from "../outbox";
 
 /** `Meeting 2026-12-16`: the day, in UTC — what meetings-worker names a meeting made without a title. */
@@ -112,19 +113,15 @@ export function isNetworkError(err: unknown): boolean {
   return e.code === undefined || e.code === "network_error";
 }
 
-/** KW-2: the server's word that someone in the meeting stopped its recording. */
-export function isRecordingStopped(err: unknown): boolean {
-  return (err as { code?: unknown } | null)?.code === "recording_stopped";
-}
-
 /** The one line a refused meeting op says. */
 export function meetingRefusalMessage(failed: OutboxEntry, dropped: readonly OutboxEntry[], error?: unknown): string {
   const name = failed.context.label?.trim() ? `'${failed.context.label.trim()}'` : "the meeting";
   const code = (error as { code?: unknown } | null)?.code;
   const op = failed.op;
-  // KW-2: said once for the chunk and those after it: none of them is kept,
-  // from before the stop or after: the server cannot tell.
-  if (code === "recording_stopped") return `Someone in the meeting stopped the recording of ${name}. What hadn't been sent wasn't kept`;
+  // KW-2, KW-3: said once for the chunk and those after it: none of them is
+  // kept, from before a stop or after: the server cannot tell.
+  const refusal = recordingRefusal(error);
+  if (refusal) return refusedLine(refusal, name);
   let line: string;
   switch (op.kind) {
     case "meeting.create":
@@ -138,6 +135,9 @@ export function meetingRefusalMessage(failed: OutboxEntry, dropped: readonly Out
       break;
     case "transcript.device":
       line = `Part of the transcript of ${name} couldn't be saved`;
+      break;
+    case "meeting.confirm":
+      line = `Couldn't confirm the recording of ${name}`;
       break;
     case "meeting.stop":
       line = `Couldn't finish the recording of ${name}`;
@@ -175,4 +175,17 @@ export function onMeetingOpApplied(fn: Listener): () => void {
 
 export function emitMeetingOpApplied(op: MeetingOutboxOp): void {
   for (const fn of [...listeners]) fn({ kind: op.kind, meetingId: op.id, pageId: op.pageId });
+}
+
+type RefusedListener = (event: { meetingId: string; refusal: RecordingRefusal }) => void;
+const refusedListeners = new Set<RefusedListener>();
+
+/** Hear that the server takes no more of a recording whose chunks go through the outbox (KW-2, KW-3). */
+export function onRecordingRefused(fn: RefusedListener): () => void {
+  refusedListeners.add(fn);
+  return () => void refusedListeners.delete(fn);
+}
+
+export function emitRecordingRefused(meetingId: string, refusal: RecordingRefusal): void {
+  for (const fn of [...refusedListeners]) fn({ meetingId, refusal });
 }
