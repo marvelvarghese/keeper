@@ -4,7 +4,6 @@ import { errorResponse } from "./http";
 import { replayOrExecute } from "./idempotency";
 import { cacheApiStore, bearerToken } from "./actor-cache";
 
-const LOGIN_COMPLETE_PATH = "/v1/auth/login/complete";
 const LOGOUT_PATH = "/v1/auth/logout";
 const DELEGATE_PATH = "/v1/auth/sessions/delegate";
 // KU-8: end a session made for an app.
@@ -56,7 +55,6 @@ const FORWARDED_HEADERS = [
   "content-type",
   "x-request-id",
   "traceparent",
-  "idempotency-key",
   // Forwarded so the OAuth callback can read the state cookie set by `start`
   // (double-submit CSRF defense). Cookies are first-party to api-edge.
   "cookie",
@@ -103,15 +101,13 @@ export async function handleAuthRoute(
       return errorResponse("forbidden", "Connect an app from Keeper", 403, requestId);
     }
   }
-  if (pathname === DELEGATE_PATH || pathname === LOGIN_COMPLETE_PATH) {
-    // The answer holds a token, so it is never kept in the replay store.
-    const headers = new Headers(request.headers);
-    headers.delete("idempotency-key");
-    request = new Request(request, { headers });
-  }
 
   // An office signs in from one address, and each of these is one of several
   // steps: they have a budget of their own, and leave the codes' alone.
+  //
+  // No answer from here is stored for a replay. The store keeps them by key and
+  // path, whoever asks and whatever they send, and these are a person's own: a
+  // session token, a code, a profile, or a logout that has to happen.
   return replayOrExecute(request, requestId, env, sso ? "sso" : "auth", async () => {
     if (!env.IDENTITY_WORKER) {
       return errorResponse(
@@ -167,5 +163,5 @@ export async function handleAuthRoute(
         requestId,
       );
     }
-  });
+  }, { idempotency: "off" });
 }

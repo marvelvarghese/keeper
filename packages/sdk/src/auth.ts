@@ -34,7 +34,8 @@ import type { RequestOptions, Transport } from "./transport.js";
  * Stripe parity: `loginStart`, `loginComplete`, and `logout` are POSTs that
  * accept a caller-owned `idempotencyKey` via `RequestOptions`. The SDK MUST
  * NOT auto-generate one — it is forwarded verbatim if present, omitted
- * otherwise.
+ * otherwise. The API ignores it here: no answer under `/v1/auth` is stored for
+ * a replay, so a repeated call runs again.
  *
  * Note: `/v1/auth/resolve` is intentionally NOT exposed — that endpoint is
  * internal to service-binding bearer resolution. `/v1/auth/security-events`

@@ -2,7 +2,7 @@ import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
 import type { Leaving, MembershipRepository, RecordGroupChange } from "@saas/db/membership";
 import type { SqlExecutor } from "@saas/db/d1";
-import type { Uuid } from "@saas/db/ids";
+import { uuidFromPublicId, type Uuid } from "@saas/db/ids";
 import type { EventsRepository } from "@saas/db/events";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createMembershipRepository, leaveOrganization } from "@saas/db/membership";
@@ -13,7 +13,7 @@ import { successResponse, errorResponse } from "../http.js";
 import { recheckTeamspaces } from "../teamspace-recheck.js";
 import { recordGroupChange } from "./groups.js";
 import { recordTeamspacesLeft } from "./project-members.js";
-import { invitationPublicId, memberPublicId, parseMemberPublicId, parseOrgPublicId, projectPublicId } from "../ids.js";
+import { invitationPublicId, memberPublicId, orgPublicId, parseMemberPublicId, parseOrgPublicId, projectPublicId } from "../ids.js";
 
 export interface RemoveMemberDeps {
   repo: Pick<MembershipRepository, "listRoleAssignments" | "getMemberById" | "removeMember" | "countActiveOwners" | "revokeAllRoleAssignments">;
@@ -205,6 +205,7 @@ type Removed =
 export interface RemovalOptions {
   description: string;
   /** KT-7: see `LeaveInput`. */
+  keepOwner?: boolean;
   keepManagedGroups?: boolean;
   email?: string | null;
   done?: string | null;
@@ -213,7 +214,7 @@ export interface RemovalOptions {
 }
 
 /**
- * Takes a member out of the workspace, their groups and their teamspaces, with
+ * Takes a member out of the workspace, their groups and their teamspaces, and ends the API keys they made, with
  * the entries that say so, all in one batch. Whether `actor` may is the
  * caller's to check. Open pages are asked to check again afterwards.
  */
@@ -225,15 +226,21 @@ export async function removeFromOrganization(
   orgUuid: Uuid,
   subjectId: string,
   now: Date,
-  { description, keepManagedGroups = false, email = null, done = null, bar = false, genId = () => randomHex(16) }: RemovalOptions,
+  { description, keepOwner = false, keepManagedGroups = false, email = null, done = null, bar = false, genId = () => randomHex(16) }: RemovalOptions,
 ): Promise<Removed> {
-  const entry = (type: string, subject: { kind: string; id: string }, payload: Record<string, unknown>, text: string): RecordGroupChange => {
+  const entry = (
+    type: string,
+    subject: { kind: string; id: string; name?: string },
+    payload: Record<string, unknown>,
+    text: string,
+    { category = "membership", projectId = null }: { category?: string; projectId?: string | null } = {},
+  ): RecordGroupChange => {
     const input = {
       event: {
         id: genId(), type, version: 1, source: "membership-worker", occurredAt: now, actorType: actor.subjectType, actorId: actor.subjectId,
-        orgId: orgUuid, subjectKind: subject.kind, subjectId: subject.id, requestId, payload,
+        orgId: orgUuid, projectId, subjectKind: subject.kind, subjectId: subject.id, ...(subject.name === undefined ? {} : { subjectName: subject.name }), requestId, payload,
       },
-      audit: { id: genId(), category: "membership", description: text },
+      audit: { id: genId(), category, description: text, projectId },
     };
     return (only) => eventWithAuditStatements(input, only(EVENT_PARAMS + 1));
   };
@@ -241,6 +248,7 @@ export async function removeFromOrganization(
     orgId: orgUuid,
     subjectId,
     at: now,
+    keepOwner,
     keepManagedGroups,
     email,
     done,
@@ -262,6 +270,16 @@ export async function removeFromOrganization(
     ],
     recordInvitation: ({ id, role }) =>
       entry("invite.revoked", { kind: "invitation", id }, { invitationId: invitationPublicId(id), role }, `Invitation ${invitationPublicId(id)} revoked`),
+    // As identity-worker writes it when somebody revokes a key by hand.
+    recordKey: ({ id, label, prefix, projectId }) =>
+      entry(
+        "api_key.revoked",
+        { kind: "api_key", id, name: label },
+        { apiKeyId: id, orgId: orgPublicId(orgUuid), label, prefix, reason: "maker_left", madeBy: subjectId },
+        `Revoked API key "${label}": its maker left the workspace`,
+        { category: "api_keys", projectId },
+      ),
+    by: actor.subjectType === "scim" ? null : uuidFromPublicId(actor.subjectId),
   });
   if (!left.ok) return { error: "internal" };
   if (left.value.kind === "last_owner") return { error: "last_owner" };
