@@ -151,12 +151,12 @@ const CODE_IS_DEAD = {
  */
 const wrongLength = (length: number) => ({
   error: "wrong_code_length" as const,
-  message: `The code has ${length} digits. If they don't all fit, this page is out of date: close it, open it again and ask for a new code.`,
+  message: `The code has ${length} digits. If they don't all fit, this page is out of date: choose Reload if it is offered, or close all its windows and open it again. Then ask for a new code.`,
 });
-/** "a minute", "23 minutes", "3 hours": rounded up, so that it is never too early. */
+const RETRY_STEP_MS = 5 * 60 * 1000;
+/** "25 minutes", "3 hours": rounded up, so that it is never too early. */
 function waitInWords(seconds: number): string {
   const minutes = Math.ceil(seconds / 60);
-  if (minutes <= 1) return "a minute";
   return minutes <= 90 ? `${minutes} minutes` : `${Math.ceil(minutes / 60)} hours`;
 }
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
@@ -188,6 +188,21 @@ export function createAuthService(deps: AuthServiceDeps) {
       userAgent: ctx?.userAgent ?? null,
       occurredAt: now(),
     };
+  }
+
+  /** KR-14: no code this time. Those already sent go on working. */
+  async function refuseCode({ scope, retryAt }: { scope: "address" | "network"; retryAt: Date }, userId: string | null): Promise<StartLoginError> {
+    await repo.recordSecurityEvent({
+      ...eventBase(),
+      eventType: "login.challenge.refused",
+      outcome: scope === "address" ? "too_many_codes_for_address" : "too_many_codes_from_network",
+      ...(userId ? { userId } : {}),
+      metadata: { method: "email_code" },
+    });
+    // In steps of five minutes: when exactly a code was asked for is the person's own business.
+    const retryAfterSeconds = Math.max(1, Math.ceil((retryAt.getTime() - now().getTime()) / RETRY_STEP_MS)) * (RETRY_STEP_MS / 1000);
+    const sent = scope === "address" ? "Codes were sent to this email recently." : "Many codes were asked for from your network recently.";
+    return { error: "too_many_codes", message: `${sent} You can ask for another in ${waitInWords(retryAfterSeconds)}.`, retryAfterSeconds };
   }
 
   async function resolveOrCreateUser(email: string, emailLower: string): Promise<IdentityResult<User>> {
@@ -331,6 +346,13 @@ export function createAuthService(deps: AuthServiceDeps) {
 
     async startLogin(email: string): Promise<StartLoginResult | StartLoginError> {
       const emailLower = email.trim().toLowerCase();
+      // KR-14: before an account is looked for or made. The address's own limit
+      // needs the account, and is kept where the code is saved.
+      if (ctx?.clientNetwork) {
+        const refused = await repo.codesRefused({ userId: null, clientNetwork: ctx.clientNetwork }, now());
+        if (!refused.ok) return { error: "internal_error", message: "Failed to read the codes sent" };
+        if (refused.value) return refuseCode(refused.value, null);
+      }
       const userResult = await resolveOrCreateUser(email.trim(), emailLower);
       if (!userResult.ok) {
         return { error: "internal_error", message: "Failed to resolve user" };
@@ -369,18 +391,7 @@ export function createAuthService(deps: AuthServiceDeps) {
       });
 
       if (!challengeResult.ok && challengeResult.error.kind === "too_many_codes") {
-        // KR-14: the codes already sent go on working.
-        const { scope, retryAt } = challengeResult.error;
-        await repo.recordSecurityEvent({
-          ...eventBase(),
-          eventType: "login.challenge.refused",
-          outcome: scope === "address" ? "too_many_codes_for_address" : "too_many_codes_from_network",
-          userId: userResult.value.id,
-          metadata: { method: "email_code" },
-        });
-        const retryAfterSeconds = Math.max(1, Math.ceil((retryAt.getTime() - currentTime.getTime()) / 1000));
-        const sent = scope === "address" ? "Codes were sent to this email recently." : "Many codes were asked for from your network recently.";
-        return { error: "too_many_codes", message: `${sent} You can ask for another in ${waitInWords(retryAfterSeconds)}.`, retryAfterSeconds };
+        return refuseCode(challengeResult.error, userResult.value.id);
       }
       if (!challengeResult.ok) {
         return { error: "internal_error", message: "Failed to create login challenge" };

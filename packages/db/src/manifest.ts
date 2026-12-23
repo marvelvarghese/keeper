@@ -710,7 +710,7 @@ export const manifest: MigrationManifest = {
       context: "identity",
       path: "790_identity_code_sends/up.sql",
       checksum:
-        "bb11df780605d0a5e12342a92159efac5fb840ed436ef0cfa890d6471efacaf3",
+        "65d01225431a60bda249ff17abcfd6b824351a04058fb3cd7bfcc782a0bf6d5d",
       description:
         "How long a sign-in code is and which client network asked for it, to limit the codes sent (keeper-release KR-14)",
     },

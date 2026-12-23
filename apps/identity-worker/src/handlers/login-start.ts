@@ -12,7 +12,9 @@ import {
   buildIdempotencyKey,
 } from "@saas/notifications-client";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// KR-14: not the characters that separate or wrap addresses, nor a dot at the
+// end: one mailbox would then have several spellings, each with its own limits.
+const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;".]+$/;
 
 /**
  * Pre-org sentinel `orgId` for identity-level transactional notifications.

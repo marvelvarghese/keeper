@@ -9,5 +9,5 @@ ALTER TABLE identity_login_challenges ADD COLUMN code_length INTEGER NOT NULL DE
 ALTER TABLE identity_login_challenges ADD COLUMN client_network TEXT;
 
 CREATE INDEX IF NOT EXISTS login_challenges_network_created_idx
-  ON identity_login_challenges (client_network, created_at)
+  ON identity_login_challenges (client_network, created_at, consumed_at)
   WHERE client_network IS NOT NULL;

@@ -36,14 +36,6 @@ the code departed from `design.md`.
 | KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
 | KR-9 scan, name, public | Not started | The owner: the name (KR-B), approval of identity data, KS-6, and making the repository public |
 
-## Known limits
-
-- **Codes for one address can be held up by somebody else for a while**
-  (KR-13, KR-14), by asking for them or by wrong tries, from several networks.
-  It ends by itself, and open sessions and the other ways of signing in are
-  untouched. Later: a passkey, or counting a browser that signed in before
-  apart from strangers.
-
 ## Departures from the design
 
 - **KR-4: the zip cap is 100 MB, not 500 MB.** Cloudflare refuses request

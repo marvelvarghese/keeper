@@ -129,8 +129,13 @@ export async function handleAuthRoute(
     }
 
     // KR-14: identity-worker limits the codes one client network may ask for.
-    const ip = request.headers.get("CF-Connecting-IP");
-    if (pathname === LOGIN_START_PATH && ip) headers.set(CLIENT_NETWORK_HEADER, clientNetwork(ip));
+    // Cloudflare sets the address on every request from outside. One without it
+    // would share a limit with all such, so it is logged: something is wrong.
+    if (pathname === LOGIN_START_PATH) {
+      const ip = request.headers.get("CF-Connecting-IP");
+      if (!ip) console.warn(JSON.stringify({ level: "warn", msg: "auth.login_start.no_client_address", requestId }));
+      headers.set(CLIENT_NETWORK_HEADER, clientNetwork(ip ?? "unknown"));
+    }
 
     const url = new URL(request.url);
     const target = new URL(pathname + url.search, "https://identity.internal");

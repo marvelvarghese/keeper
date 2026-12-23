@@ -70,7 +70,7 @@ describe("a code's length", () => {
     const r = await auth.startLogin(EMAIL);
     if ("error" in r) throw new Error(r.error);
     for (let i = 0; i < 20; i++) {
-      expect(await auth.completeLogin(r.challengeId, r.rawCode.slice(0, 6))).toEqual({ error: "wrong_code_length", message: expect.stringMatching(/has 8 digits.*open it again/) });
+      expect(await auth.completeLogin(r.challengeId, r.rawCode.slice(0, 6))).toEqual({ error: "wrong_code_length", message: expect.stringMatching(/has 8 digits.*Reload.*open it again/) });
     }
     expect(count("failed_attempts > 0 OR consumed_at IS NOT NULL")).toBe(0);
     expect(await auth.completeLogin(r.challengeId, r.rawCode)).toHaveProperty("token");
@@ -109,8 +109,11 @@ describe("the codes one address is sent", () => {
     clock += 5 * MINUTE;
     expect(await start()).toEqual({ error: "too_many_codes", message: "Codes were sent to this email recently. You can ask for another in 45 minutes.", retryAfterSeconds: 45 * 60 });
     expect(refusals()).toEqual(["too_many_codes_for_address"]);
-    clock += 45 * MINUTE - 1000;
-    expect(wait(await start())).toEqual(["too_many_codes", 1]);
+    // Rounded up to five minutes, whenever in them the code was asked for.
+    clock += 41 * MINUTE + 7000;
+    expect(wait(await start())).toEqual(["too_many_codes", 300]);
+    clock += 4 * MINUTE - 8000;
+    expect(wait(await start())).toEqual(["too_many_codes", 300]);
     clock += 1000;
     expect(wait(await start())).toBe("sent");
     // The nine others are still inside the hour.
@@ -183,12 +186,44 @@ describe("the codes one network asks for", () => {
     expect(wait(await start("new@example.com", HERE))).toEqual(["too_many_codes", 18 * 3600]);
   });
 
+  it("make no account once it is reached, for any address", async () => {
+    for (let i = 0; i < CODES_PER_NETWORK.hour; i++) await sent(`p${i}@example.com`, HERE);
+    const people = () => Number(world.rows(`SELECT COUNT(*) AS n FROM identity_users`)[0]!.n);
+    const before = people();
+    const known = await start("p1@example.com", HERE);
+    expect(known).toHaveProperty("error", "too_many_codes");
+    expect(await start("stranger@example.com", HERE)).toEqual(known);
+    expect(people()).toBe(before);
+    expect(world.rows(`SELECT DISTINCT user_id FROM identity_security_events WHERE event_type = 'login.challenge.refused'`)).toEqual([{ user_id: null }]);
+  });
+
+  it("don't count once used, so people who sign in don't use it up for each other", async () => {
+    for (let i = 0; i < CODES_PER_NETWORK.hour + 10; i++) {
+      const r = await sent(`p${i}@example.com`, HERE);
+      expect(await service(HERE).completeLogin(r.challengeId, r.rawCode)).toHaveProperty("token");
+    }
+    // One address's own limits count every code.
+    for (let i = 0; i < CODES_PER_ADDRESS_FROM_ONE_NETWORK.hour; i++) {
+      const r = await sent(EMAIL, HERE);
+      await service(HERE).completeLogin(r.challengeId, r.rawCode);
+    }
+    expect(wait(await start(EMAIL, HERE))).toEqual(["too_many_codes", 3600]);
+  });
+
   it("are not counted together where the network isn't known", async () => {
     for (let i = 0; i <= CODES_PER_NETWORK.hour; i++) await sent(`p${i}@example.com`);
   });
 });
 
 describe("over the API", () => {
+  it.each(["<kim@example.com>", "kim@example.com.", "kim@example.com,", "a@b.c;kim@example.com", '"kim"@example.com', "kim@example"])("takes no other spelling of a mailbox: %s", async (email) => {
+    expect((await world.send("POST", "/v1/auth/login/start", { body: { email } })).status).toBe(422);
+  });
+
+  it.each(["kim+keeper@example.com", "o'neil@mail.example.co.uk", "zoë@exämple.com"])("takes %s", async (email) => {
+    expect((await world.send("POST", "/v1/auth/login/start", { body: { email } })).status).toBe(200);
+  });
+
   it("answers the same for an address with an account and one without", async () => {
     await sent("known@example.com");
     const person = world.rows(`SELECT id FROM identity_users WHERE email_lower = 'known@example.com'`)[0]!.id;
@@ -218,6 +253,28 @@ describe("over the API", () => {
       expect((await ask(99, "2001:db8:1:3::1")).status).toBe(200);
       expect(edge.rows(`SELECT DISTINCT client_network AS n FROM identity_login_challenges WHERE client_network IS NOT NULL ORDER BY n`)).toEqual([{ n: "2001:db8:1:2::/64" }, { n: "2001:db8:1:3::/64" }]);
     } finally {
+      edge.close();
+    }
+  });
+});
+
+describe("a request the edge sees no address of", () => {
+  it("counts with the others like it, and is logged", async () => {
+    const edge = await createScimWorld();
+    const { warn } = console;
+    const warnings: string[] = [];
+    console.warn = (line: string) => warnings.push(line);
+    try {
+      const ask = (headers: Record<string, string>) => edge.call("POST", "/v1/auth/login/start", null, { email: EMAIL }, headers);
+      await ask({ "CF-Connecting-IP": HERE });
+      const logged = () => warnings.filter((line) => line.includes("auth.login_start.no_client_address"));
+      expect(logged()).toEqual([]);
+      await ask({ [CLIENT_NETWORK_HEADER]: "192.0.2.9" });
+      expect(logged()).toHaveLength(1);
+      expect(logged()[0]).not.toContain(EMAIL);
+      expect(edge.rows(`SELECT client_network AS n FROM identity_login_challenges WHERE client_network IS NOT NULL ORDER BY n`)).toEqual([{ n: HERE }, { n: "unknown" }]);
+    } finally {
+      console.warn = warn;
       edge.close();
     }
   });

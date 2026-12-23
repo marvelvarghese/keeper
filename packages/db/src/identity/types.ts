@@ -244,6 +244,11 @@ export interface IdentityRepository {
   createAuthIdentity(input: CreateAuthIdentityInput): Promise<IdentityResult<AuthIdentity>>;
   getAuthIdentityByProviderSubject(provider: string, subject: string): Promise<IdentityResult<AuthIdentity>>;
 
+  /**
+   * KR-14: the limit on codes sent that this person or network has reached, or
+   * null. `createLoginChallenge` decides; this is for asking before anything is made.
+   */
+  codesRefused(who: { userId: string | null; clientNetwork: string | null }, now: Date): Promise<IdentityResult<{ scope: "address" | "network"; retryAt: Date } | null>>;
   /** KR-14: refuses with `too_many_codes` once the address or the network has asked for enough. */
   createLoginChallenge(input: CreateLoginChallengeInput): Promise<IdentityResult<LoginChallenge>>;
   getLoginChallengeById(id: string): Promise<IdentityResult<LoginChallenge>>;

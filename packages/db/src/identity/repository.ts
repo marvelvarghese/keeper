@@ -75,9 +75,9 @@ const HOUR_MS = 60 * 60 * 1000;
 
 /**
  * KR-14: how many codes are sent, over an hour and a day. An address gets more
- * than a person needs who loses a few emails. One network may use up at most
- * half of that, so it alone can't keep somebody elsewhere from getting a code.
- * A network's own total leaves room for an office signing in on one morning.
+ * than a person needs who loses a few emails, and one network at most half of it.
+ * A network's own total counts the codes nobody used, so people who sign in
+ * from one office or carrier's address don't use it up for each other.
  */
 export const CODES_PER_ADDRESS = { hour: 10, day: 24 };
 export const CODES_PER_ADDRESS_FROM_ONE_NETWORK = { hour: 5, day: 12 };
@@ -88,13 +88,13 @@ const SEND_LIMITS = [
   { whose: ["user_id", "client_network"], limits: CODES_PER_ADDRESS_FROM_ONE_NETWORK, scope: "address" },
   { whose: ["client_network"], limits: CODES_PER_NETWORK, scope: "network" },
 ].flatMap(({ whose, limits, scope }) =>
-  (["hour", "day"] as const).map((span) => ({ whose, span, most: limits[span], scope: scope as "address" | "network", windowMs: span === "hour" ? HOUR_MS : 24 * HOUR_MS })),
+  (["hour", "day"] as const).map((span) => ({ whose, unusedOnly: scope === "network", span, most: limits[span], scope: scope as "address" | "network", windowMs: span === "hour" ? HOUR_MS : 24 * HOUR_MS })),
 );
 
 /** SQL for each limit: the send that has to age out before another may go, or NULL when there is room. */
 const blockingSends = (param: { user_id: string; client_network: string; hour: string; day: string }) =>
-  SEND_LIMITS.map(({ whose, span, most }) => {
-    const theirs = whose.map((column) => `c.${column} = ${param[column as "user_id" | "client_network"]}`).join(" AND ");
+  SEND_LIMITS.map(({ whose, unusedOnly, span, most }) => {
+    const theirs = whose.map((column) => `c.${column} = ${param[column as "user_id" | "client_network"]}`).join(" AND ") + (unusedOnly ? " AND c.consumed_at IS NULL" : "");
     return `(SELECT c.created_at FROM identity_login_challenges c WHERE ${theirs} AND c.created_at > ${param[span]} ORDER BY c.created_at DESC LIMIT 1 OFFSET ${most - 1})`;
   });
 
@@ -310,6 +310,23 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
       }
     },
 
+    async codesRefused(who: { userId: string | null; clientNetwork: string | null }, now: Date) {
+      try {
+        const found = await executor.execute<Record<string, unknown>>(
+          `SELECT ${blockingSends({ user_id: "$1", client_network: "$2", hour: "$3", day: "$4" }).map((send, i) => `${send} AS at${i}`).join(", ")}`,
+          [who.userId, who.clientNetwork, ...pauseWindows(now)],
+        );
+        // The last of the limits reached to have room again.
+        const reached = SEND_LIMITS.flatMap(({ scope, windowMs }, i) => {
+          const at = found.rows[0]?.[`at${i}`];
+          return at ? [{ scope, retryAt: new Date(new Date(at as string).getTime() + windowMs) }] : [];
+        }).sort((a, b) => b.retryAt.getTime() - a.retryAt.getTime());
+        return { ok: true, value: reached[0] ?? null };
+      } catch {
+        return safeError("Failed to read the codes sent");
+      }
+    },
+
     /**
      * One code, if there is room for it, in one statement: D1 runs statements
      * one at a time, so codes asked for together each see the ones before.
@@ -327,16 +344,8 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
           [input.id, input.userId, input.method, input.codeHash, input.expiresAt.toISOString(), input.createdAt.toISOString(), input.codeLength ?? 6, network, ...windows],
         );
         if (result.rowCount === 0) {
-          // Which limit, and when the last of those reached has room again.
-          const found = await executor.execute<Record<string, unknown>>(
-            `SELECT ${blockingSends({ user_id: "$1", client_network: "$2", hour: "$3", day: "$4" }).map((send, i) => `${send} AS at${i}`).join(", ")}`,
-            [input.userId, network, ...windows],
-          );
-          const reached = SEND_LIMITS.flatMap(({ scope, windowMs }, i) => {
-            const at = found.rows[0]?.[`at${i}`];
-            return at ? [{ scope, retryAt: new Date(new Date(at as string).getTime() + windowMs) }] : [];
-          }).sort((a, b) => b.retryAt.getTime() - a.retryAt.getTime());
-          if (reached[0]) return { ok: false, error: { kind: "too_many_codes", ...reached[0] } };
+          const refused = await this.codesRefused({ userId: input.userId, clientNetwork: network }, input.createdAt);
+          if (refused.ok && refused.value) return { ok: false, error: { kind: "too_many_codes", ...refused.value } };
           return { ok: false, error: { kind: "conflict", entity: "login_challenge" } };
         }
         return { ok: true, value: mapLoginChallenge(result.rows[0]!) };
