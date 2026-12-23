@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KT1 — teamspaces | KT-1, KT-2 and KT-3 merged | [#170](https://github.com/marvelvarghese/keeper/pull/170), [#174](https://github.com/marvelvarghese/keeper/pull/174), [#177](https://github.com/marvelvarghese/keeper/pull/177) |
 | KT2 — groups, audit log and admin settings | KT-4 and KT-5 merged | [#179](https://github.com/marvelvarghese/keeper/pull/179), [#183](https://github.com/marvelvarghese/keeper/pull/183) |
-| KT3 — single sign-on and provisioning | KT-6 merged; KT-7 in progress, no pull request yet | [#186](https://github.com/marvelvarghese/keeper/pull/186) |
+| KT3 — single sign-on and provisioning | KT-6 and KT-7 merged | [#186](https://github.com/marvelvarghese/keeper/pull/186), [#208](https://github.com/marvelvarghese/keeper/pull/208) |
 
 ## Departures from the design
 
@@ -424,7 +424,9 @@ Kept as they are:
   every other kind of credential on every SCIM route
   (`tests/api-edge/src/scim-facade.test.ts`). The screen was checked in a
   browser against a local fake of the API (1211px and 375px).
-- **Not checked:** a real provider, and anything on stage or prod. Those need
+- **Deployed** to stage and prod. Signed out, on both: a request without a token
+  and one with a made-up token are 401.
+- **Not checked:** a real provider, and anything signed in on stage or prod. Those need
   an owner signed in, a verified domain and a provider account. So the
   contract's stage check, parity row 42 (left unticked) and KT3's exit criteria
   wait for prod sign-in (KR-1).
