@@ -39,7 +39,7 @@ export function WorkspaceChoices() {
         <div className="mt-1">
           <Toggle
             label="Write notes"
-            hint="Enhance, notes that write themselves after a meeting, and the written day on Home. Off stops them for everyone at once. Notes already written stay, and recordings are still transcribed."
+            hint="Enhance, notes that write themselves after a meeting, the points before one, and the written day on Home. Off stops them for everyone at once. Notes already written stay, and recordings are still transcribed."
             checked={chosen.aiNotes !== false}
             disabled={busy}
             onChange={(workspaceAiNotes) => update.mutate({ workspaceAiNotes })}

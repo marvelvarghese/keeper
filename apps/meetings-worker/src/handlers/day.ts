@@ -21,7 +21,7 @@ import { renderSafeMarkdown } from "../enhance/markdown-guard.js";
 import { successResponse, validationError } from "../http.js";
 import { meetingPublicId, pagePublicId } from "../ids.js";
 import { resolveNotesModel } from "../llm/model.js";
-import { filterReadable, getPageContent } from "../pages-client.js";
+import { filterReadable, getPageContent, myTasks } from "../pages-client.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 // KG-28: `POST …/day`, the member's day on Home. The app sends its day, its
@@ -99,11 +99,13 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.read", "page.read"], requestId))) return notFoundResponse(requestId);
 
   return withRepository(bindings.db, requestId, async (repo) => {
-    const [prefs, todos, yesterdayList, recentList] = await Promise.all([
+    const [prefs, todos, yesterdayList, recentList, tasks] = await Promise.all([
       repo.getMemberPrefs(orgId, actor.subjectId),
       repo.listTodos(orgId, actor.subjectId, day, dayStart),
       repo.listMeetings(orgId, { limit: 20, cursor: null, from: new Date(dayStart.getTime() - DAY_MS), to: dayStart }),
       repo.listMeetings(orgId, { limit: 100, cursor: null, from: new Date(dayStart.getTime() - LOOKBACK_MS), to: dayStart }),
+      // KE-6: a member with a Tasks database has their action items there. Without an answer the day is told without them.
+      myTasks(bindings.pages, ctx.orgPublicId, actor, requestId),
     ]);
     if (!prefs.ok || !todos.ok || !yesterdayList.ok || !recentList.ok) return unavailable(requestId);
 
@@ -160,9 +162,13 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
           late: t.dueDay < day,
           sourceTitle: t.sourceTitle,
           sourcePageId: t.sourcePageId ? pagePublicId(t.sourcePageId) : null,
-        })),
+        }))
+        .concat(
+          (tasks ?? []).flatMap((t) => (t.due && t.due.start.slice(0, 10) <= day ? [{ id: t.id, text: t.title || "Untitled", late: (t.due.end ?? t.due.start).slice(0, 10) < day, sourceTitle: t.title || null, sourcePageId: t.id }] : [])),
+        ),
       yesterday,
       next,
+      ...(tasks?.length ? { tasks: tasks.length } : {}),
       ...(request.calendarUnread ? { calendarUnread: true as const } : {}),
     };
 
