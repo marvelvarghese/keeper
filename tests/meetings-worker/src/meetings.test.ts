@@ -273,7 +273,7 @@ describe("GET /meetings", () => {
     expect(other.body.data.meetings).toEqual([]);
   });
 
-  it("leaves out meetings whose page the caller cannot open (KT-2), and pages on past them", async () => {
+  it("leaves out meetings whose page the caller cannot open (KT-2), and fills the page past them (KG-31)", async () => {
     const kept = await createMeeting({ title: "Kept" });
     await new Promise((r) => setTimeout(r, 5));
     const secret = await createMeeting({ title: "Secret" });
@@ -282,9 +282,8 @@ describe("GET /meetings", () => {
     expect(res.body.data.meetings.map((m: PublicMeeting) => m.id)).toEqual([kept.id]);
     expect(JSON.stringify(res.body)).not.toContain("Secret");
     const first = await world.call("GET", "/meetings?limit=1");
-    expect(first.body.data.meetings).toEqual([]);
-    const next = await world.call("GET", `/meetings?limit=1&cursor=${encodeURIComponent(first.body.data.nextCursor)}`);
-    expect(next.body.data.meetings.map((m: PublicMeeting) => m.id)).toEqual([kept.id]);
+    expect(first.body.data.meetings.map((m: PublicMeeting) => m.id)).toEqual([kept.id]);
+    expect(first.body.data.nextCursor).toBeNull();
   });
 
   it("asks for meeting.read and page.read", async () => {
@@ -318,8 +317,12 @@ describe("GET /meetings?pageId= (KG-5)", () => {
     expect(res.body.data.nextCursor).toBeNull();
     expect(world.policy.actions).toEqual(["meeting.read", "page.read"]);
     expect(world.pages.calls).toHaveLength(1);
-    expect(world.pages.calls[0]!.method).toBe("GET");
-    expect(world.pages.calls[0]!.path).toBe(`/v1/organizations/${ORG_A_PUBLIC}/pages/${created.pageId}`);
+    expect(world.pages.calls[0]).toMatchObject({
+      method: "POST",
+      path: `/v1/organizations/${ORG_A_PUBLIC}/readable-pages`,
+      headers: { "x-actor-subject-id": OWNER.subjectId },
+      body: { pageIds: [created.pageId] },
+    });
   });
 
   it("answers an empty list for a page that holds no meeting, or one the actor cannot open", async () => {
