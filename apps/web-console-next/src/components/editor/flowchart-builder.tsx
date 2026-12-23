@@ -18,7 +18,8 @@ import {
   type FlowShape,
 } from "@/lib/flowchart";
 import { describeDiagramError } from "@/lib/mermaid";
-import { isDarkMode, renderSvg, setDiagramSvg } from "./mermaid-preview";
+import { renderSvg } from "./diagram-frame";
+import { isDarkMode, setDiagramSvg } from "./mermaid-preview";
 
 /**
  * Build a flowchart without writing Mermaid: steps with a shape and a label,

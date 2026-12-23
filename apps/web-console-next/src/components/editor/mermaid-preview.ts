@@ -2,14 +2,12 @@ import {
   DIAGRAM_PICTURE_MESSAGE,
   describeDiagramError,
   diagramSource,
-  hasOutsidePicture,
   isLocalAddress,
   isMermaidLanguage,
   isUnsafeDiagramCss,
   sanitizeDiagramCss,
-  mermaidConfig,
-  nextDiagramId,
 } from "@/lib/mermaid";
+import { renderSvg } from "./diagram-frame";
 import { flowchartFromBlockText } from "@/lib/flowchart";
 
 /**
@@ -21,72 +19,42 @@ import { flowchartFromBlockText } from "@/lib/flowchart";
  * attached or dropped there; edits to the code only change the text, so a
  * MutationObserver on the code element redraws, debounced.
  *
- * Mermaid (about a megabyte) is imported on first use, so a page without a
- * diagram never downloads it.
+ * Mermaid draws in a frame of its own (`diagram-frame.ts`), loaded on first
+ * use, so a page without a diagram never downloads it.
  */
-
-type MermaidApi = typeof import("mermaid").default;
-
-let mermaidPromise: Promise<MermaidApi> | null = null;
-
-function loadMermaid(): Promise<MermaidApi> {
-  if (!mermaidPromise) {
-    mermaidPromise = import("mermaid").then((mod) => mod.default);
-    mermaidPromise.catch(() => {
-      mermaidPromise = null;
-    });
-  }
-  return mermaidPromise;
-}
 
 export function isDarkMode(): boolean {
   return document.documentElement.classList.contains("dark");
 }
 
-/** Mermaid's config is global: render one diagram at a time. */
-let queue: Promise<unknown> = Promise.resolve();
-
-export function renderSvg(source: string, dark: boolean): Promise<string> {
-  const job = queue.then(async () => {
-    const mermaid = await loadMermaid();
-    mermaid.initialize(mermaidConfig(dark));
-    // parse first: a failed render can leave a stray element in <body>.
-    await mermaid.parse(source);
-    // A picture is fetched as it is drawn, so ask before drawing.
-    if (hasOutsidePicture((await mermaid.mermaidAPI.getDiagramFromText(source)).db)) throw new Error(DIAGRAM_PICTURE_MESSAGE);
-    const { svg } = await mermaid.render(nextDiagramId(), source);
-    return svg;
-  });
-  queue = job.catch(() => undefined);
-  return job;
-}
-
 /** Elements that show something from an address. */
-const LOADS = "img, image, feImage, use, picture, source, video, audio, iframe, object, embed, link";
-const ADDRESSES = ["href", "xlink:href", "src", "srcset", "data", "poster"];
+const LOADS = "img, image, feImage, use, picture, source, video, audio, iframe, object, embed, link, input";
+const ADDRESSES = ["href", "xlink:href", "src", "srcset", "data", "poster", "background"];
 
 /**
- * Puts a rendered SVG into `el`. Mermaid's strict mode sanitizes the SVG it
- * returns (DOMPurify), and `mermaidConfig` says what a label may hold; as a
- * second line, whatever could load something from elsewhere is taken out here,
- * in a template, where nothing loads.
+ * Puts a rendered SVG into `el`; true when it had something from outside the
+ * page, which is left out. Mermaid's strict mode sanitizes the SVG
+ * (DOMPurify). What would load is taken out in a template, where nothing
+ * loads, before it gets here.
  */
-export function setDiagramSvg(el: HTMLElement, svg: string): void {
+export function setDiagramSvg(el: HTMLElement, svg: string): boolean {
   const template = document.createElement("template");
   template.innerHTML = svg;
+  let left = false;
   template.content.querySelectorAll(LOADS).forEach((node) => {
-    if (ADDRESSES.some((name) => !isLocalAddress(node.getAttribute(name) ?? ""))) node.remove();
+    if (ADDRESSES.every((name) => isLocalAddress(node.getAttribute(name) ?? ""))) return;
+    node.remove();
+    left = true;
   });
   template.content.querySelectorAll("*").forEach((node) => {
-    if (node.localName === "style") {
-      const css = node.textContent ?? "";
-      if (isUnsafeDiagramCss(css)) node.textContent = sanitizeDiagramCss(css);
-    }
-    for (const attribute of [...node.attributes]) {
-      if (isUnsafeDiagramCss(attribute.value)) node.setAttribute(attribute.name, sanitizeDiagramCss(attribute.value));
+    if (node.localName === "style" && isUnsafeDiagramCss(node.textContent ?? "")) node.textContent = sanitizeDiagramCss(node.textContent ?? "");
+    node.removeAttribute("background");
+    for (const { name, value } of Array.from(node.attributes)) {
+      if (name !== "href" && name !== "xlink:href" && isUnsafeDiagramCss(value)) node.setAttribute(name, sanitizeDiagramCss(value));
     }
   });
   el.replaceChildren(template.content);
+  return left;
 }
 
 /** Fired on window when "Edit flowchart" is clicked under a block. */
@@ -137,13 +105,17 @@ function attachPreview(view: RenderedView, blockId: string | undefined): Rendere
     preview.appendChild(edit);
   };
 
-  const showMessage = (text: string) => {
-    preview.dataset.state = "message";
-    preview.replaceChildren();
+  const addLine = (text: string) => {
     const line = document.createElement("div");
     line.className = "keeper-mermaid-message";
     line.textContent = text;
     preview.appendChild(line);
+  };
+
+  const showMessage = (text: string) => {
+    preview.dataset.state = "message";
+    preview.replaceChildren();
+    addLine(text);
     addEditButton();
   };
 
@@ -169,7 +141,7 @@ function attachPreview(view: RenderedView, blockId: string | undefined): Rendere
       (svg) => {
         if (destroyed || mine !== seq) return;
         preview.dataset.state = "ok";
-        setDiagramSvg(preview, svg);
+        if (setDiagramSvg(preview, svg)) addLine(DIAGRAM_PICTURE_MESSAGE);
         addEditButton();
       },
       (err: unknown) => {

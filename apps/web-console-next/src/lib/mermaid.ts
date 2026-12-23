@@ -29,15 +29,12 @@ export const MAX_DIAGRAM_SOURCE = 10_000;
 /**
  * Removes the parts of a diagram that configure Mermaid rather than describe
  * the diagram: `%%{init: …}%%` directives and a leading `---` front-matter
- * block. Mermaid keeps `securityLevel` out of their reach, but not
- * `themeCSS`, `fontFamily` or `themeVariables`, which land in a <style> in
- * the SVG; a member or an agent could use them to make every viewer fetch a
- * URL. Keeper sets the theme itself.
+ * block, read as Mermaid reads them. Keeper sets the theme itself.
  */
 export function stripDiagramConfig(text: string): string {
   // Lines end as Mermaid reads them, a lone \r included.
   let out = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-  const frontMatter = /^\s*---[ \t]*\n[\s\S]*?\n[ \t]*---[ \t]*(?:\n|$)/;
+  const frontMatter = /^\s*---\s*\n[\s\S]*?\n[^\S\n]*---\s*(?:\n|$)/;
   // Taking one out can leave another: until there is none.
   for (let before = ""; before !== out; ) {
     before = out;
@@ -45,18 +42,6 @@ export function stripDiagramConfig(text: string): string {
   }
   return out;
 }
-
-/** What a label may use: text formatting and formulas (`$$…$$`), and nothing with an address in it. */
-const LABEL_TAGS = [
-  "b", "i", "em", "strong", "u", "s", "del", "small", "sub", "sup", "mark", "code", "pre", "br", "hr", "p", "span", "div", "ul", "ol", "li", "font",
-  "math", "semantics", "mrow", "mi", "mn", "mo", "ms", "mtext", "mspace", "msup", "msub", "msubsup", "mfrac", "msqrt", "mroot",
-  "munder", "mover", "munderover", "mtable", "mtr", "mtd", "mstyle", "mpadded", "mphantom", "menclose", "mmultiscripts", "mprescripts",
-];
-const LABEL_ATTRIBUTES = [
-  "class", "color", "xmlns", "display", "mathvariant", "mathcolor", "mathsize", "stretchy", "fence", "separator", "lspace", "rspace", "minsize", "maxsize",
-  "accent", "accentunder", "movablelimits", "largeop", "symmetric", "linethickness", "scriptlevel", "displaystyle", "columnalign", "rowalign",
-  "columnspacing", "rowspacing", "columnlines", "rowlines", "width", "height", "depth", "voffset", "notation",
-];
 
 /** What only Keeper sets: a diagram's own `init` or front matter never does. */
 const KEEPER_SETS = [
@@ -68,47 +53,71 @@ const KEEPER_SETS = [
 /** Whether an address stays in the page: a part of the same drawing, or a picture written out in it. */
 export function isLocalAddress(value: string): boolean {
   const address = value.trim();
-  return address === "" || address.startsWith("#") || /^data:image\/(?:png|jpeg|gif|webp);/i.test(address);
+  return address === "" || address.startsWith("#") || /^data:image\/[a-z0-9.+-]+[;,]/i.test(address);
 }
 
-/** Said for a diagram with a picture from another site: readers' browsers don't load those from a diagram. */
-export const DIAGRAM_PICTURE_MESSAGE = "Diagrams can't show pictures from other sites.";
+/** A page for Mermaid to draw in, that loads the app's own styles, fonts and Mermaid, and nothing else. */
+export function diagramFrameDocument(input: { origin: string; script: string; styles: ReadonlyArray<{ href: string } | { css: string }> }): string {
+  const attribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const policy = `default-src 'none'; script-src ${input.origin}; style-src ${input.origin} 'unsafe-inline'; font-src ${input.origin} data:; img-src data:; base-uri 'none'; form-action 'none'`;
+  const styles = input.styles.map((style) =>
+    "href" in style ? `<link rel="stylesheet" href="${attribute(style.href)}">` : `<style>${style.css.replace(/<\/style/gi, "<\\/style")}</style>`,
+  );
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${attribute(policy)}">${styles.join("")}<script src="${attribute(input.script)}"></script></head><body></body></html>`;
+}
+
+/** Said for a diagram with a picture that is not written out in it. */
+export const DIAGRAM_PICTURE_MESSAGE = "Diagrams only show pictures that are written out in them.";
 
 /** The same for a parsed diagram: the addresses of the pictures its nodes show. */
 export function hasOutsidePicture(db: unknown): boolean {
   const vertices = (db as { getVertices?: () => unknown } | null)?.getVertices?.();
-  const nodes: unknown[] = vertices instanceof Map ? [...vertices.values()] : Object.values((vertices as object | undefined) ?? {});
+  // Not `instanceof Map`: it comes from the frame, which has a Map of its own.
+  const map = vertices as { values?: () => Iterable<unknown> } | undefined;
+  const nodes = typeof map?.values === "function" ? [...map.values()] : Object.values(map ?? {});
   return nodes.some((node) => {
     const img = (node as { img?: unknown } | null)?.img;
     return img !== undefined && img !== null && !(typeof img === "string" && isLocalAddress(img));
   });
 }
 
-// `url(…)` that is not a same-document `#fragment` (Mermaid's own CSS points
-// at its markers, gradients and shadows that way).
-const EXTERNAL_URL = /url\s*\((?![\s'"]*#)[^)]*\)/gi;
-const IMPORT_RULE = /@import[^;]*;?/gi;
-const RISKY_FUNCTION = /(?:-webkit-)?(?:image-set|expression)\s*\(/gi;
+/** CSS with its escapes read, as the browser reads them: `\\75rl(` is `url(`. */
+function plainCss(css: string): string {
+  return css.replace(/\\(?:([0-9a-f]{1,6})(?:\r\n|\s)?|(\r\n|[\s\S]))/gi, (_, hex: string | undefined, char: string | undefined) => {
+    if (hex === undefined) return /^[\r\n\f]/.test(char!) ? "" : char!;
+    const code = parseInt(hex, 16);
+    return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? "\ufffd" : String.fromCodePoint(code);
+  });
+}
 
-/** True when diagram CSS could reach the network. */
+// `url(…)` that is not a same-document `#fragment` (Mermaid's own CSS points
+// at its markers, gradients and shadows that way) nor a picture written out.
+const EXTERNAL_URL = /url\s*\((?!\s*['"]?\s*(?:#|data:image\/))[^)]*\)?/gi;
+const IMPORT_RULE = /@import[^;]*;?/gi;
+const RISKY_FUNCTION = /(?:(?:-webkit-)?(?:image-set|expression|cross-fade)|(?<![\w-])(?:src|image))\s*\(/gi;
+
+/** True when diagram CSS names something outside the page. */
 export function isUnsafeDiagramCss(css: string): boolean {
-  const probe = (re: RegExp) => {
+  const plain = plainCss(css);
+  return [EXTERNAL_URL, IMPORT_RULE, RISKY_FUNCTION].some((re) => {
     re.lastIndex = 0;
-    return re.test(css);
-  };
-  return probe(EXTERNAL_URL) || probe(IMPORT_RULE) || probe(RISKY_FUNCTION);
+    return re.test(plain);
+  });
 }
 
 /**
- * Diagram CSS with every way out to the network neutralised: external
- * `url()` becomes `none`, `@import` goes, and `image-set()`/`expression()`
- * become an invalid function the browser ignores. `url(#…)` stays.
+ * Diagram CSS with nothing from outside the page: an outside `url()` becomes
+ * `none`, `@import` goes, and `image-set()` and its like become an invalid
+ * function the browser ignores. `url(#…)` stays.
  */
 export function sanitizeDiagramCss(css: string): string {
-  return css
-    .replace(IMPORT_RULE, "")
-    .replace(EXTERNAL_URL, "none")
-    .replace(RISKY_FUNCTION, "keeper-blocked(");
+  let out = plainCss(css);
+  // Taking one out can leave another: until there is none.
+  for (let before = ""; before !== out; ) {
+    before = out;
+    out = out.replace(IMPORT_RULE, "").replace(EXTERNAL_URL, "none").replace(RISKY_FUNCTION, "keeper-blocked(");
+  }
+  return out;
 }
 
 export type DiagramSource =
@@ -150,8 +159,6 @@ export function mermaidConfig(dark: boolean) {
     theme: mermaidThemeFor(dark),
     fontFamily: "inherit",
     secure: KEEPER_SETS,
-    // Labels are drawn as HTML while Mermaid measures them.
-    dompurifyConfig: { ALLOWED_TAGS: LABEL_TAGS, ALLOWED_ATTR: LABEL_ATTRIBUTES, ALLOW_DATA_ATTR: false },
     // A failed draw otherwise leaves Mermaid's error graphic in <body>.
     suppressErrorRendering: true,
   };

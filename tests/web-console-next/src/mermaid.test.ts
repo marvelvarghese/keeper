@@ -3,6 +3,7 @@ import {
   MERMAID_LANGUAGE,
   MERMAID_STARTER,
   describeDiagramError,
+  diagramFrameDocument,
   diagramSource,
   hasOutsidePicture,
   isLocalAddress,
@@ -51,7 +52,7 @@ describe("lib/mermaid", () => {
     expect(diagramSource("%%{init: {}}%%")).toEqual({ kind: "empty" });
   });
 
-  it("leaves no config behind, whatever the line ends and however it is nested", () => {
+  it("reads a diagram without its config", () => {
     const init = '{init: {"themeCSS":".a{}"}}%%';
     expect(stripDiagramConfig(`%%%%{a}%%${init}\nflowchart TD`).trim()).toBe("flowchart TD");
     const front = "---\nconfig: {}\n---\n";
@@ -60,18 +61,37 @@ describe("lib/mermaid", () => {
     expect(stripDiagramConfig("flowchart TD\r\n A-->B")).toBe("flowchart TD\n A-->B");
   });
 
-  it("keeps what Keeper sets, and labels to text and formulas", () => {
-    const config = mermaidConfig(false);
-    for (const key of ["secure", "securityLevel", "maxTextSize", "themeCSS", "themeVariables", "fontFamily", "dompurifyConfig"]) expect(config.secure).toContain(key);
-    const { ALLOWED_TAGS: tags, ALLOWED_ATTR: attributes } = config.dompurifyConfig;
-    for (const tag of ["b", "i", "br", "span", "math", "mfrac"]) expect(tags).toContain(tag);
-    for (const tag of ["img", "image", "svg", "use", "video", "picture", "source", "iframe", "link", "style", "a", "mglyph"]) expect(tags).not.toContain(tag);
-    for (const name of ["src", "srcset", "href", "xlink:href", "style", "poster", "background"]) expect(attributes).not.toContain(name);
+  it("keeps what Keeper sets", () => {
+    const { secure } = mermaidConfig(false);
+    for (const key of ["secure", "securityLevel", "maxTextSize", "themeCSS", "themeVariables", "fontFamily", "dompurifyConfig"]) expect(secure).toContain(key);
+  });
+
+  it("draws in a page that loads the app's own files only", () => {
+    const html = diagramFrameDocument({
+      origin: "https://app.example",
+      script: 'https://app.example/_next/static/media/mermaid.js?a=1&b="2"',
+      styles: [{ href: "https://app.example/_next/static/css/a.css" }, { css: ".a{}</style><b>" }],
+    });
+    const policy = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html)![1]!;
+    expect(policy.split("; ")).toEqual([
+      "default-src 'none'", "script-src https://app.example", "style-src https://app.example 'unsafe-inline'", "font-src https://app.example data:", "img-src data:", "base-uri 'none'", "form-action 'none'",
+    ]);
+    expect(html.indexOf("Content-Security-Policy")).toBeLessThan(html.indexOf("<link"));
+    expect(html).toContain('<script src="https://app.example/_next/static/media/mermaid.js?a=1&amp;b=&quot;2&quot;"></script>');
+    expect(html).not.toContain("</style><b>");
+  });
+
+  it("reads CSS as the browser does", () => {
+    for (const css of ["mask:u\\72l(https://site.example/a)", "mask:\\55 RL(//site.example/a", "@\\69mport 'x';", "background:src('x')", "background:cross-fade(x, y)", 'background:url("https://site.example/a")', "mask:url(data:text/html,x)"]) {
+      expect([css, isUnsafeDiagramCss(css)]).toEqual([css, true]);
+      expect(isUnsafeDiagramCss(sanitizeDiagramCss(css))).toBe(false);
+    }
+    for (const css of ["fill:url(#a)", 'marker-end:url("#a")', "background:url(data:image/png;base64,AA)", "content:'\\201C'", "transform:translate(1px,2px)", "--my-image:x"]) expect([css, isUnsafeDiagramCss(css)]).toEqual([css, false]);
   });
 
   it("knows a picture written out in the diagram from one kept elsewhere", () => {
-    for (const address of ["", "#arrow", " #a ", "data:image/png;base64,AAAA"]) expect(isLocalAddress(address)).toBe(true);
-    for (const address of ["https://site.example/a.png", "//site.example/a.png", "/a.png", "a.png", "data:image/svg+xml,<svg/>", "data:text/html,x"]) expect(isLocalAddress(address)).toBe(false);
+    for (const address of ["", "#arrow", " #a ", "data:image/png;base64,AAAA", "data:image/svg+xml,<svg/>"]) expect(isLocalAddress(address)).toBe(true);
+    for (const address of ["https://site.example/a.png", "//site.example/a.png", "/a.png", "a.png", "data:text/html,x"]) expect(isLocalAddress(address)).toBe(false);
     const db = (...imgs: unknown[]) => ({ getVertices: () => new Map(imgs.map((img, i) => [`n${i}`, { id: `n${i}`, img }])) });
     expect(hasOutsidePicture(db(undefined, "data:image/png;base64,AAAA"))).toBe(false);
     expect(hasOutsidePicture(db(undefined, "https://site.example/a.png"))).toBe(true);

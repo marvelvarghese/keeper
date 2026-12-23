@@ -10,8 +10,8 @@ spec:
     - tasks/KR-17.TaskContract.yaml
   doneWhen:
     - drawing any kind of diagram asks no other site for anything
-    - a picture written out in the diagram still shows, and one from another site gets a line that says why it is not drawn
-    - text formatting, icons and formulas in labels draw as before
+    - a picture written out in the diagram still shows, and for any other the block says why it is not there
+    - every kind of diagram draws as before, with its text, icons, colours and formulas
     - the theme and fonts of a diagram are Keeper's
     - stage shows a page of diagrams of each kind
   gates: []
