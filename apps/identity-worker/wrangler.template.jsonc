@@ -36,7 +36,7 @@
   "vars": {
     "ENVIRONMENT": "local",
     "DEBUG_DELIVERY": "true",
-    "SIGN_IN_CODE_LENGTH": "6",
+    "SIGN_IN_CODE_LENGTH": "8",
     "GITHUB_OAUTH_CLIENT_ID": "",
     "GOOGLE_OAUTH_CLIENT_ID": "",
     "OAUTH_REDIRECT_BASE_URL": "http://localhost:8787",
@@ -49,7 +49,7 @@
       "vars": {
         "ENVIRONMENT": "dev",
         "DEBUG_DELIVERY": "true",
-        "SIGN_IN_CODE_LENGTH": "6",
+        "SIGN_IN_CODE_LENGTH": "8",
         "GITHUB_OAUTH_CLIENT_ID": "",
         "GOOGLE_OAUTH_CLIENT_ID": "",
         "OAUTH_REDIRECT_BASE_URL": "",
@@ -70,7 +70,7 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "DEBUG_DELIVERY": "true",
-        "SIGN_IN_CODE_LENGTH": "6",
+        "SIGN_IN_CODE_LENGTH": "8",
         "GITHUB_OAUTH_CLIENT_ID": "Ov23liKBsjAqJJsmBavV",
         "GOOGLE_OAUTH_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
         "OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-stage.cookpool.workers.dev",
@@ -112,7 +112,7 @@
       "vars": {
         "ENVIRONMENT": "prod",
         "DEBUG_DELIVERY": "false",
-        "SIGN_IN_CODE_LENGTH": "6",
+        "SIGN_IN_CODE_LENGTH": "8",
         "GITHUB_OAUTH_CLIENT_ID": "Ov23lilp2aoyeBDVU8Vc",
         "GOOGLE_OAUTH_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
         "OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-prod.cookpool.workers.dev",
