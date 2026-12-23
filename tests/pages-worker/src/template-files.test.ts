@@ -1,6 +1,6 @@
 // keeper-release KR-22: which files a copy made from a template brings along.
 
-import { BUILDER, OWNER, createWorld, type Actor, type World } from "./harness.js";
+import { BUILDER, OWNER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
 
 let world: World;
 beforeEach(() => {
@@ -56,6 +56,51 @@ describe("a file of a page outside the template", () => {
     const beside = await shown(await use(inside.template, { parentId: above }));
     expect(beside).not.toBe(inside.file);
     expect([await opens(beside, OWNER), await opens(beside, BUILDER)]).toEqual([true, false]);
+  });
+
+  test("stays when the copy goes to guests, or on the web, and its page does not", async () => {
+    const { template, file } = await templateShowing(await page("Open"));
+    const client = await page("Client");
+    await ok("PUT", `/pages/${client}/grants`, { principal: { email: "guest@example.com" }, role: "view" });
+    const web = await page("On the web");
+    await ok("PUT", `/pages/${web}/public-link`, {});
+    for (const parentId of [client, web]) expect(await shown(await use(template, { parentId }))).toBe(file);
+    // With a page of the same guest, it comes along.
+    const theirs = await page("Theirs");
+    await ok("PUT", `/pages/${theirs}/grants`, { principal: { email: "guest@example.com" }, role: "view" });
+    const both = await templateShowing(theirs);
+    expect(await shown(await use(both.template, { parentId: client }))).not.toBe(both.file);
+  });
+
+  test("shown on a restricted page and an open one, it opens for the people of the open one", async () => {
+    const template = await page("Weekly");
+    const closed = await page("Closed", template);
+    const open = await page("Open", template);
+    const file = await upload(await page("Home"));
+    for (const id of [closed, open]) await show(id, file);
+    await ok("PUT", `/pages/${closed}/restriction`);
+    await ok("PUT", `/pages/${template}/template`);
+    const pages = (await ok("GET", `/pages?parent=${await use(template)}`)).pages as Array<{ id: string; title: string }>;
+    const inOpen = await shown(pages.find((p) => p.title === "Open")!.id);
+    expect(inOpen).not.toBe(file);
+    expect(await opens(inOpen, BUILDER)).toBe(true);
+    expect(await shown(pages.find((p) => p.title === "Closed")!.id)).toBe(inOpen);
+  });
+
+  test("a cover is as any file: it comes along, or keeps its page's", async () => {
+    const template = await page("Weekly");
+    await ok("PUT", `/pages/${template}/template`);
+    const cover = async (home: string) => {
+      const file = await upload(home);
+      world.database.db.prepare(`UPDATE kp_pages SET cover = ? WHERE id = ?`).run(file, pageUuid(template));
+      return [file, (await ok("GET", `/pages/${await use(template)}`)).page.cover as string] as const;
+    };
+    const [own, copied] = await cover(template);
+    expect([copied === own, await opens(copied, BUILDER)]).toEqual([false, true]);
+    const secret = await page("Private");
+    await ok("PUT", `/pages/${secret}/restriction`);
+    const [kept, same] = await cover(secret);
+    expect([same, await opens(same, BUILDER)]).toEqual([kept, false]);
   });
 
   test("the template's own files always come along", async () => {

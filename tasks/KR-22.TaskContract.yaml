@@ -11,6 +11,6 @@ spec:
   doneWhen:
     - the template's own files always come along
     - a file kept on a page outside the template comes along when that page is for the same people as the copy
-    - any other file stays with its page, and shows in the copy for the people of that page
+    - any other file stays with its page, and shows in the copy for the people of that page, as a cover too
     - stage shows a copy with a file of its template
   gates: []
