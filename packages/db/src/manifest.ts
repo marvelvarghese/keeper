@@ -746,7 +746,7 @@ export const manifest: MigrationManifest = {
       context: "pages",
       path: "840_pages_note_posts/up.sql",
       checksum:
-        "0c7cc64bf586d4ca354aea6599d6dfc8c00e7519546af95e716e9cc0ac018555",
+        "6f242dbcb4f094729475c086fd8e43c591784847c50bcf5e975adee3511eee3a",
       description:
         "Which Slack channel the meeting notes of a teamspace or of a member's recurring meeting are posted to (kx_note_rules), and each post (kx_note_posts) (keeper-followup KX-6)",
     },

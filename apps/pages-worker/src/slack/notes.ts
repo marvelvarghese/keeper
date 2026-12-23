@@ -8,12 +8,18 @@
 // its title, up to five points of its Enhanced notes and a link; never the
 // transcript, nor what the member typed.
 //
+// Whoever chose it agreed to the people who read the channel and the
+// teamspace then. With another URL it may be another channel, and a teamspace
+// that has been closed since was not closed to them: neither is posted until
+// it is chosen again.
+//
 // Once for a meeting: a message Slack took but did not answer for is not sent
 // again, unlike an automation's (KU-6), and its log says it may have arrived.
 
 import { ENHANCED_NOTES_HEADING } from "@saas/contracts/meetings";
+import type { NotePostsPaused } from "@saas/contracts/note-posts";
 import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
-import { createNotePostsRepository, createSlackRepository, NOTE_POST_RETRY_MINUTES, type NotePost, type NotePostsRepository } from "@saas/db/databases";
+import { createNotePostsRepository, createSlackRepository, NOTE_POST_RETRY_MINUTES, type NotePost, type NotePostsRepository, type NoteRule, type NoteScope, type SlackDestination } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createPagesRepository, type BlockRow, type Page } from "@saas/db/pages";
 import { AccessUnavailableError, accessTo, atLeast, workspaceAccess } from "../access.js";
@@ -80,6 +86,23 @@ export function noteMessage(page: Pick<Page, "title">, blocks: readonly Block[],
   return { text: [title, ...notePoints(blocks).map((p) => `• ${p}`)].join("\n"), link: { url, title: "Open the notes" } };
 }
 
+/** What whoever chooses the channel now agrees to. */
+export async function seenNow(repo: NotePostsRepository, orgId: string, s: NoteScope, destination: SlackDestination): Promise<Pick<NoteRule, "channelSeen" | "accessSeen">> {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(destination.urlEnc)));
+  return {
+    channelSeen: [...hash].map((b) => b.toString(16).padStart(2, "0")).join(""),
+    accessSeen: s.scope === "teamspace" ? ((await repo.teamspaceAccess(orgId, s.scopeId)) ?? "private") : null,
+  };
+}
+
+const CLOSED = ["open", "closed", "private"];
+/** Why nothing is posted until the channel is chosen again. */
+export async function pausedFor(repo: NotePostsRepository, rule: NoteRule, destination: SlackDestination): Promise<NotePostsPaused | null> {
+  const now = await seenNow(repo, rule.orgId, rule, destination);
+  if (now.channelSeen !== rule.channelSeen) return "channel";
+  return now.accessSeen !== null && CLOSED.indexOf(now.accessSeen) > CLOSED.indexOf(rule.accessSeen ?? "open") ? "teamspace" : null;
+}
+
 /** Not posted, and trying again will not change that. */
 class Skip extends Error {}
 /** Not now. */
@@ -107,6 +130,8 @@ async function postOne(env: Env, executor: SqlExecutor, repo: NotePostsRepositor
   const destination = await channels.get(orgId, post.destinationId);
   if (!destination) throw new Skip("The channel was removed from Settings");
   if (destination.disabledAt) throw new Skip(`${destination.name} is turned off in Settings`);
+  const paused = await pausedFor(repo, rule, destination);
+  if (paused) throw new Skip(paused === "channel" ? `${destination.name} has a new webhook, and was not chosen again since` : "The teamspace is less open than when the channel was chosen");
   const wait = destination.nextSendMs - Date.now();
   if (wait > WAIT_MS) throw new Pause(wait);
 

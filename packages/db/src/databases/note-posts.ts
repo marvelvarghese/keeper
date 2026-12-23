@@ -20,6 +20,10 @@ export interface NoteRule extends NoteScope {
   orgId: string;
   destinationId: string;
   author: string;
+  /** A hash of the channel's encrypted URL as it was when it was chosen. */
+  channelSeen: string;
+  /** How open the teamspace was then; null for a series. */
+  accessSeen: string | null;
 }
 
 export interface NotePost {
@@ -59,6 +63,8 @@ export interface NotePostsRepository {
   pause(orgId: string, id: string, next: string): Promise<void>;
   /** Those cut off are failed, not made again: they may have arrived. */
   failStuck(orgId: string, now: Date): Promise<void>;
+  /** open, closed or private; null when there is no such teamspace. */
+  teamspaceAccess(orgId: string, id: string): Promise<string | null>;
   /** Whether the workspace lets AI write notes (KW-4). */
   notesAllowed(orgId: string): Promise<boolean>;
 }
@@ -71,6 +77,8 @@ const toRule = (r: Row): NoteRule => ({
   owner: String(r.owner),
   destinationId: String(r.destination_id),
   author: String(r.author),
+  channelSeen: String(r.channel_seen),
+  accessSeen: r.access_seen == null ? null : String(r.access_seen),
 });
 
 const toPost = (r: Row): NotePost => ({
@@ -90,7 +98,9 @@ const toPost = (r: Row): NotePost => ({
 /**
  * Queues a meeting's posts, for the batch that finishes run `$3` of its notes,
  * while it still runs. One for each channel a rule of its teamspace, or of its
- * maker's series, names; none for a channel this meeting was posted to.
+ * maker's series, names; none for a channel this meeting was posted to. A
+ * series posts only the pages its member made: a meeting can be recorded on
+ * someone else's.
  * Where both name one channel the post is the teamspace's.
  */
 export function queueNotePosts(orgId: string, meetingId: string, runId: string, at: string): SqlStatement {
@@ -101,7 +111,7 @@ export function queueNotePosts(orgId: string, meetingId: string, runId: string, 
              JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id
              JOIN kx_note_rules r ON r.org_id = m.org_id AND (
                (r.scope = 'teamspace' AND r.scope_id = p.teamspace_id)
-               OR (r.scope = 'series' AND r.owner = m.created_by AND r.scope_id = json_extract(m.calendar_event, '$.provider') || ':' || json_extract(m.calendar_event, '$.seriesId')))
+               OR (r.scope = 'series' AND r.owner = m.created_by AND p.created_by = m.created_by AND r.scope_id = json_extract(m.calendar_event, '$.provider') || ':' || json_extract(m.calendar_event, '$.seriesId')))
             WHERE m.org_id = $1 AND m.id = $2
               AND EXISTS (SELECT 1 FROM kg_enhance_runs e WHERE e.org_id = $1 AND e.id = $3 AND e.meeting_id = $2 AND e.state = 'running')
             ORDER BY r.scope DESC
@@ -130,9 +140,9 @@ export function createNotePostsRepository(executor: SqlExecutor): NotePostsRepos
     },
     async putRule(r, at) {
       await executor.execute(
-        `INSERT INTO kx_note_rules (id, org_id, scope, scope_id, owner, destination_id, author, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-         ON CONFLICT (org_id, scope, scope_id, owner) DO UPDATE SET destination_id = excluded.destination_id, author = excluded.author, updated_at = excluded.updated_at`,
-        [r.id, r.orgId, r.scope, r.scopeId, r.owner, r.destinationId, r.author, at],
+        `INSERT INTO kx_note_rules (id, org_id, scope, scope_id, owner, destination_id, author, channel_seen, access_seen, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+         ON CONFLICT (org_id, scope, scope_id, owner) DO UPDATE SET destination_id = excluded.destination_id, author = excluded.author, channel_seen = excluded.channel_seen, access_seen = excluded.access_seen, updated_at = excluded.updated_at`,
+        [r.id, r.orgId, r.scope, r.scopeId, r.owner, r.destinationId, r.author, r.channelSeen, r.accessSeen, at],
       );
     },
     async deleteRule(orgId, id, at) {
@@ -170,6 +180,10 @@ export function createNotePostsRepository(executor: SqlExecutor): NotePostsRepos
     },
     async failStuck(orgId, now) {
       await executor.execute(`UPDATE kx_note_posts SET status = 'failed', error = $3, finished_at = $4 WHERE org_id = $1 AND status = 'running' AND started_at <= $2`, [orgId, new Date(now.getTime() - STUCK_MS).toISOString(), STUCK_ERROR, now.toISOString()]);
+    },
+    async teamspaceAccess(orgId, id) {
+      const row = await one(`SELECT access FROM kp_teamspaces WHERE org_id = $1 AND project_id = $2`, [orgId, id]);
+      return row ? String(row.access) : null;
     },
     async notesAllowed(orgId) {
       return (await one(`SELECT 1 AS off FROM kg_workspace_prefs WHERE org_id = $1 AND ai_notes = 0`, [orgId])) === undefined;

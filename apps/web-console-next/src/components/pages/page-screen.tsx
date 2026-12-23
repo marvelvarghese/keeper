@@ -306,8 +306,8 @@ function LoadedPage({
   const isMeetingPage = meeting !== null;
   // KX-5: a recurring meeting goes where the last one was filed.
   const series = useMeetingSeries(workspace.id, meeting, page, guest === null);
-  // KX-6: its notes posted to Slack each time; for whoever made it.
-  const seriesKey = guest === null && meeting?.createdBy === user?.id ? seriesKeyOf(meeting?.calendarEvent) : null;
+  // KX-6: its notes posted to Slack each time; for whoever made both it and its page.
+  const seriesKey = guest === null && meeting?.createdBy === user?.id && page.createdBy === user?.id ? seriesKeyOf(meeting?.calendarEvent) : null;
   const [notePostsOpen, setNotePostsOpen] = React.useState(false);
   // KP-16: once Enhance has written, the Enhanced / My notes switch.
   const notesScope = React.useRef<HTMLDivElement>(null);
