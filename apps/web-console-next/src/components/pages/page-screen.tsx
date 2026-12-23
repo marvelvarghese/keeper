@@ -316,6 +316,18 @@ function LoadedPage({
     setTranscriptOpen(true);
     setJump({ ms, at: Date.now() });
   }, [isMeetingPage]);
+  // KH-3: a source of the chat about the page already open changes only the fragment.
+  React.useEffect(() => {
+    if (!isMeetingPage) return;
+    const onHash = () => {
+      const ms = stampFromHref(window.location.hash);
+      if (ms === null) return;
+      setTranscriptOpen(true);
+      setJump({ ms, at: Date.now() });
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [isMeetingPage]);
   // KG-7: the live transcript, one store per meeting; the bar's recording
   // writes it, the panel reads it. The panel opens when this tab starts
   // recording.
