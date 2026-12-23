@@ -259,15 +259,13 @@ async function isForOthers(executor: SqlExecutor, orgId: Uuid, source: Audience 
   );
 }
 
-/** Those of the pages with a restriction of their own, and what everyone in the workspace may do on each (null: nothing). */
-async function restrictedAmong(executor: SqlExecutor, orgId: Uuid, ids: readonly string[]): Promise<Map<string, string | null>> {
-  const { rows } = await executor.execute<{ page_id: string; role: string | null }>(
-    `SELECT r.page_id, g.role FROM kp_page_restrictions r
-       LEFT JOIN kp_page_grants g ON g.org_id = $1 AND g.page_id = r.page_id AND g.principal = 'workspace'
-      WHERE r.org_id = $1 AND r.page_id IN (SELECT value FROM json_each($2))`,
+/** Those of the pages with a restriction of their own. */
+async function restrictedAmong(executor: SqlExecutor, orgId: Uuid, ids: readonly string[]): Promise<Set<string>> {
+  const { rows } = await executor.execute<{ page_id: string }>(
+    `SELECT page_id FROM kp_page_restrictions WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))`,
     [orgId, JSON.stringify(ids)],
   );
-  return new Map(rows.map((r) => [r.page_id, r.role]));
+  return new Set(rows.map((r) => r.page_id));
 }
 
 export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Promise<Response> {
@@ -328,7 +326,7 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
     // holds it: for a guest or an API key what is restricted is not copied.
     const closing = async () => {
       const set = await restrictedAmong(executor, orgId, subtree.map((r) => r.id));
-      if (await isForOthers(executor, orgId, await audienceOf(executor, orgId, templateId), parent)) set.set(templateId, null);
+      if (await isForOthers(executor, orgId, await audienceOf(executor, orgId, templateId), parent)) set.add(templateId);
       else set.delete(templateId);
       return set;
     };
@@ -354,20 +352,8 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
       originals.set(row.id, page.value);
     }
 
-    const restriction = (row: SubtreeRow, id: Uuid): { with?: SqlStatement[] } => {
-      if (!closed.has(row.id)) return {};
-      const at = new Date();
-      const statements = restrictStatements({ orgId, pageId: id, actor: actor.subjectId, grantId: crypto.randomUUID(), at });
-      // Shared with everyone in the workspace, its copy is too, unless the whole copy is the copier's.
-      const everyone = closed.get(row.id);
-      if (everyone && !closed.has(templateId)) {
-        statements.push({
-          text: `INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at) VALUES ($1, $2, $3, 'workspace', $4, $5, $6, $6)`,
-          params: [crypto.randomUUID(), orgId, id, everyone, actor.subjectId, at.toISOString()],
-        });
-      }
-      return { with: statements };
-    };
+    const restriction = (row: SubtreeRow, id: Uuid) =>
+      closed.has(row.id) ? { with: restrictStatements({ orgId, pageId: id, actor: actor.subjectId, grantId: crypto.randomUUID(), at: new Date() }) } : {};
 
     const maps: IdMaps = { pages: new Map(), properties: new Map(), views: new Map(), files: new Map() };
     for (const row of kept) maps.pages.set(row.id, crypto.randomUUID());

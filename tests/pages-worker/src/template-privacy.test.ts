@@ -179,25 +179,15 @@ describe("a copy keeps the privacy of the page it was made from", () => {
     expect(restricted(await use(template, { parentId: row }))).toBe(false);
   });
 
-  test("a restricted page inside that everyone in the workspace may read is copied for them, and nobody else", async () => {
+  test("a restricted page inside is the copier's, whomever it was shared with", async () => {
     const template = await page("Weekly");
     const sub = await page("Notes", { parentId: template });
     await restrict(sub);
     await ok("PUT", `/pages/${sub}/grants`, { principal: { workspace: true }, role: "view" });
     await mark(template);
-    const folder = await page("Shared");
-    await ok("PUT", `/pages/${folder}/grants`, { principal: { email: "guest@example.com" }, role: "edit" });
-    const copy = await use(template, { parentId: folder });
-    const [made] = await inside(copy);
-    expect(restricted(made!.id)).toBe(true);
+    const [made] = await inside(await use(template, {}, BUILDER), BUILDER);
     expect(await opens(made!.id, BUILDER)).toBe(true);
-    const asGuest = async (id: string) => (await world.call("GET", `/pages/${id}`, { actor: GUEST, headers: GUEST_EMAIL })).status;
-    expect([await asGuest(copy), await asGuest(made!.id)]).toEqual([200, 404]);
-    expect(await inside(await use(template, {}, AGENT), BUILDER)).toEqual([]);
-    // Inside a copy that is the copier's, it is theirs too.
-    await restrict(template);
-    const [mine] = await inside(await use(template));
-    expect(await opens(mine!.id, BUILDER)).toBe(false);
+    expect(await opens(made!.id, OWNER)).toBe(false);
   });
 
   test("a database beside itself on a published page is for the same people", async () => {
