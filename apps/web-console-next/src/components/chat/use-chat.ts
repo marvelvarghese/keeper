@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ChatScope, GetChatResponse, ListChatsResponse, PublicChatMessage } from "@saas/contracts/chat";
+import type { ChatProposalOutcome, ChatScope, GetChatResponse, ListChatsResponse, PublicChatMessage } from "@saas/contracts/chat";
 import { browserSocket } from "@/components/meetings/use-live-transcript";
 import { applyLive, isRunning, sendFailure } from "@/lib/chat/chat";
 import { ChatSocket, chatSocketUrl } from "@/lib/chat/chat-socket";
@@ -124,6 +124,26 @@ export function useChat(orgId: string) {
     }
   }, [chatId, client, orgId, qc]);
 
+  /** Applies what an answer proposed, or undoes it (KH-4). Null when that was not answered. */
+  const decide = React.useCallback(
+    async (messageId: string, proposalId: string, what: "apply" | "undo"): Promise<ChatProposalOutcome | null> => {
+      if (!chatId) return null;
+      try {
+        const { outcome, message } = await client.chats[what](orgId, chatId, messageId, proposalId);
+        qc.setQueryData<GetChatResponse>(qk.chat(orgId, chatId), (data) => (data ? { ...data, messages: data.messages.map((m) => (m.id === message.id ? message : m)) } : data));
+        // The page itself follows in its room; lists, rows and the sidebar are read again.
+        if (outcome === "done") {
+          void qc.invalidateQueries({ queryKey: qk.pages(orgId) });
+          void qc.invalidateQueries({ queryKey: ["databases", orgId] });
+        }
+        return outcome;
+      } catch {
+        return null;
+      }
+    },
+    [chatId, client, orgId, qc],
+  );
+
   const open = React.useCallback((id: string | null) => {
     setFailure(null);
     setChatId(id);
@@ -139,5 +159,5 @@ export function useChat(orgId: string) {
     [client, orgId, qc],
   );
 
-  return { chat: query.data?.chat ?? null, chatId, messages, running, sending, failure, loading: chatId !== null && query.isPending, broken: query.isError && !query.data, reload: query.refetch, ask, stop, open, remove };
+  return { chat: query.data?.chat ?? null, chatId, messages, running, sending, failure, loading: chatId !== null && query.isPending, broken: query.isError && !query.data, reload: query.refetch, ask, stop, decide, open, remove };
 }

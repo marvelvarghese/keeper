@@ -60,6 +60,23 @@ export function roomBroadcast(ctx: RouteContext): ((change: Uint8Array) => void)
 }
 
 /**
+ * KH-4: has the page's room save what people have typed and it still holds, for
+ * a write that must not go over it: `expectedSeq` is compared after. False when
+ * the room could not, and so when it is not known. `pageId` when the request is
+ * not for the page itself.
+ */
+export async function roomSaved(ctx: Pick<RouteContext, "env" | "requestId" | "request">, pageId?: string): Promise<boolean> {
+  const sync = ctx.env.SYNC_WORKER;
+  const { pathname } = new URL(ctx.request.url);
+  const org = /^\/v1\/organizations\/([^/]+)\//.exec(pathname)?.[1];
+  const page = pageId ?? pathname.match(PAGE_PATH_RE)?.[2];
+  if (!sync || !org || !page) return true;
+  const answer = await askToSave(ctx, sync, org, page);
+  // Without `typed`: a sync-worker from before KH-4, for the minutes of a deploy.
+  return (answer?.typed ?? answer?.saved) === true;
+}
+
+/**
  * KS-5: tells the page's room that who may open it changed (a grant, a
  * restriction), so it asks again for everyone there and closes the sockets of
  * people who lost access. Fire and forget; the room also re-checks every five
@@ -85,10 +102,17 @@ export function roomRecheck(ctx: Pick<RouteContext, "env" | "requestId" | "execu
 export async function roomSave(ctx: Pick<RouteContext, "env" | "requestId">, orgPublic: string, pagePublic: string): Promise<boolean> {
   const sync = ctx.env.SYNC_WORKER;
   if (!sync) return true;
+  return (await askToSave(ctx, sync, orgPublic, pagePublic))?.saved === true;
+}
+
+/** What the room answered; null when it could not be asked. */
+async function askToSave(ctx: Pick<RouteContext, "requestId">, sync: Fetcher, org: string, page: string): Promise<{ saved?: boolean; typed?: boolean } | null> {
   try {
-    const response = await sync.fetch(`${SYNC_ORIGIN}/internal/rooms/${orgPublic}/${pagePublic}/save`, { method: "POST", headers: { "x-request-id": ctx.requestId } });
-    return response.ok && ((await response.json()) as { saved?: boolean }).saved === true;
+    const response = await sync.fetch(`${SYNC_ORIGIN}/internal/rooms/${org}/${page}/save`, { method: "POST", headers: { "x-request-id": ctx.requestId } });
+    if (response.ok) return (await response.json()) as { saved?: boolean; typed?: boolean };
+    await response.body?.cancel();
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }

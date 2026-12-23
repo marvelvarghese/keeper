@@ -47,8 +47,23 @@ export interface PageRouteEnv {
   policy: Fetcher;
 }
 
+const shared = new WeakMap<Env, PageRouteEnv>();
+
+/**
+ * KH-4: an env for the handlers one request runs one after another: they share
+ * its bindings, and so what was decided of the caller's roles (access.ts),
+ * which each would otherwise ask for again. For this request only.
+ */
+export function shareBindings(env: Env, bindings: PageRouteEnv): Env {
+  const own = { ...env };
+  shared.set(own, bindings);
+  return own;
+}
+
 /** 503 when a binding is missing — the same answer every worker gives. */
 export function requireBindings(env: Env, requestId: string): PageRouteEnv | Response {
+  const known = shared.get(env);
+  if (known) return known;
   if (!env.PLATFORM_DB || !env.MEMBERSHIP_WORKER || !env.POLICY_WORKER) {
     return errorResponse("internal_error", "Service unavailable", 503, requestId);
   }

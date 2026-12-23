@@ -7,7 +7,7 @@
 // What comes back is bounded, inside <keeper-data> tags the text cannot close,
 // and numbered for citing (sources.ts).
 
-import type { ChatScope } from "@saas/contracts/chat";
+import type { ChatProposalPart, ChatScope } from "@saas/contracts/chat";
 import type { Uuid } from "@saas/db/ids";
 import { neutralize } from "../ask/compose.js";
 import type { ActorContext } from "../authz.js";
@@ -27,6 +27,10 @@ export interface ToolContext {
   requestId: string;
   scope: ChatScope;
   sources: Sources;
+  /** The question being answered, in the member's own words. */
+  question: string;
+  /** KH-4: what the answer has proposed so far; a tool adds to it. */
+  proposals: ChatProposalPart[];
 }
 
 export interface ToolResult {

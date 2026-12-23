@@ -60,6 +60,8 @@ function noteFor(version: PublicPageVersion): string | null {
   // KC-13: a checkpoint the person kept with Cmd-S.
   if (version.reason === "manual") return "Saved";
   if (version.via === "meetings-worker") return "Enhance";
+  // KH-4: a change the member applied in the chat.
+  if (version.via === "keeper-chat") return "Chat";
   return null;
 }
 

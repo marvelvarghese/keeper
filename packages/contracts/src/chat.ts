@@ -8,6 +8,8 @@
 //   POST   /v1/organizations/{org}/chats/{chat}/messages    { text, scope?, day? } → 202
 //   POST   /v1/organizations/{org}/chats/{chat}/stop
 //   GET    /v1/organizations/{org}/chats/{chat}/live        Upgrade: websocket
+//   POST   /v1/organizations/{org}/chats/{chat}/messages/{msg}/proposals/{id}/apply   KH-4
+//   POST   /v1/organizations/{org}/chats/{chat}/messages/{msg}/proposals/{id}/undo
 //
 // A conversation is one member's: anyone else, an agent and an API key
 // included, gets 404. A question is a request, checked and counted as any
@@ -111,7 +113,84 @@ export interface ChatTracePart {
   steps: ChatTraceStep[];
 }
 
-export type ChatPart = ChatTextPart | ChatToolPart | ChatSourcePart | ChatTracePart;
+// ── Proposals (KH-4, design §5) ──────────────────────────────
+// A change the answer proposes. Nothing is written until the member applies it:
+// a request of theirs, decided as any edit of theirs is. What is shown is what
+// is written: the app draws these very blocks and values.
+
+/** Changes one answer may propose. */
+export const CHAT_MAX_PROPOSALS = 5;
+/** The most text one may hold, in characters. */
+export const CHAT_PROPOSAL_MAX_CHARS = 20_000;
+
+/** Words and their look: no link, mention or equation. */
+export interface ProposedText {
+  type: "text";
+  text: string;
+  styles: { bold?: true; italic?: true; strike?: true; underline?: true; code?: true };
+}
+export const PROPOSED_TEXT_BLOCKS = ["paragraph", "heading", "bulletListItem", "numberedListItem", "checkListItem", "toggleListItem", "quote", "callout", "codeBlock"] as const;
+/** What a proposal writes to a page: a closed set, none of which leads anywhere, loads anything or tells anyone. */
+export type ProposedBlock =
+  | {
+      type: (typeof PROPOSED_TEXT_BLOCKS)[number];
+      id?: string;
+      props: { level?: number; checked?: boolean; language?: string; emoji?: string };
+      content: ProposedText[];
+      children: ProposedBlock[];
+    }
+  | { type: "divider"; id?: string }
+  | { type: "table"; id?: string; content: { type: "tableContent"; headerRows?: number; rows: { cells: ProposedText[][] }[] } };
+
+export interface ProposedColumn {
+  /** `prop_…` */
+  id: string;
+  name: string;
+}
+interface ProposedPlace {
+  /** Set when people outside the workspace could open it as it was proposed. */
+  openTo?: { public: boolean; guests: boolean };
+}
+export type ChatProposalChange = ProposedPlace & ProposedChange;
+type ProposedChange =
+  | { kind: "append"; pageId: string; title: string; seq: number; blocks: ProposedBlock[] }
+  /** The blocks named, one after the other on the page, give way to `blocks`. */
+  | { kind: "replace_blocks"; pageId: string; title: string; seq: number; blockIds: string[]; before: ProposedBlock[]; blocks: ProposedBlock[] }
+  /** `pageId` is the new page's, chosen here. `parentTitle` null for the top level. */
+  | { kind: "create_page"; pageId: string; title: string; parentId: string | null; parentTitle: string | null; teamspaceId: string | null; blocks: ProposedBlock[] }
+  /** `shown` are the values as the member reads them, by column. */
+  | { kind: "add_rows"; databaseId: string; title: string; columns: ProposedColumn[]; rows: { id: string; title: string; values: Record<string, unknown>; shown: Record<string, string> }[] }
+  | {
+      kind: "update_rows";
+      databaseId: string;
+      title: string;
+      columns: ProposedColumn[];
+      rows: { id: string; title: string; was: Record<string, unknown>; to: Record<string, unknown>; shownWas: Record<string, string>; shownTo: Record<string, string> }[];
+    };
+
+export interface ChatProposalPart {
+  type: "proposal";
+  id: string;
+  change: ChatProposalChange;
+  state: "open" | "applied" | "undone";
+  /** What it changes had changed when it was last applied: it is shown as it is now, to be looked at again. */
+  moved?: boolean;
+  /** What Undo needs; none when it can no longer be undone from here. */
+  undo?: { seq?: number; versionId?: string };
+}
+
+/**
+ * How applying or undoing went. `changed`: what it is about has changed since,
+ * so nothing was written; the proposal is as it would be now. `gone`: what it is
+ * about is no longer there, or the member may no longer change it.
+ */
+export type ChatProposalOutcome = "done" | "changed" | "gone";
+export interface ChatProposalResponse {
+  outcome: ChatProposalOutcome;
+  message: PublicChatMessage;
+}
+
+export type ChatPart = ChatTextPart | ChatToolPart | ChatSourcePart | ChatTracePart | ChatProposalPart;
 
 export interface PublicChatMessage {
   /** `msg_<32 hex>` */

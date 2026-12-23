@@ -1198,6 +1198,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         },
       ];
 
+      let beforeIndex = -1;
       if (input.version) {
         if (input.version.beforeVersion) {
           const bv = input.version.beforeVersion;
@@ -1222,6 +1223,12 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
               bv.stateB64,
               bv.createdAt.toISOString(),
             ],
+          });
+          // KH-4: the one there was, when it held that state already.
+          beforeIndex = statements.length;
+          statements.push({
+            text: `SELECT id FROM kp_page_versions WHERE page_id = $1 AND org_id = $2 AND state_b64 = $3 ORDER BY created_at DESC, id DESC LIMIT 1`,
+            params: [input.pageId, input.orgId, bv.stateB64],
           });
         }
         const versionParams: unknown[] = [
@@ -1359,6 +1366,7 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           ok: true,
           value: {
             seq: Number(row.seq),
+            ...(beforeIndex >= 0 ? { beforeVersionId: (results[beforeIndex]?.rows[0]?.id as string | undefined) ?? null } : {}),
             mentionItems: written.map((r) => ({ id: String(r.id), userId: String(r.user_id), blockId: String(r.block_id) })),
           },
         };

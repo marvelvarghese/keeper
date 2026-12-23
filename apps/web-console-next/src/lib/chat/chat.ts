@@ -23,7 +23,8 @@ export function textOf(message: PublicChatMessage): string {
   return message.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n\n");
 }
 
-export const toolsOf = (parts: readonly ChatPart[]): ChatToolPart[] => parts.filter((p) => p.type === "tool");
+/** Where it looked. What it proposed (KH-4) is shown as what it is. */
+export const toolsOf = (parts: readonly ChatPart[]): ChatToolPart[] => parts.filter((p): p is ChatToolPart => p.type === "tool" && !(p.name.startsWith("propose_") && p.status === "done"));
 export const sourcesOf = (parts: readonly ChatPart[]): ChatSourcePart[] => parts.filter((p) => p.type === "source");
 
 /** Where a source opens: its page, at the block it was found in or the moment it was said. */
