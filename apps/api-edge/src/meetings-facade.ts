@@ -82,7 +82,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_EVENT_PREFS_RE, methods: new Set(["PUT"]) },
 ];
 
-const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms"];
+const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms", "x-meeting-names"];
 
 const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
 

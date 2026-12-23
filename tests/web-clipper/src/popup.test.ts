@@ -14,12 +14,16 @@ const PLACES: Place[] = [{ id: "pg_1", title: "Reading list" }, { id: "pg_2", ti
 const asked: PopupRequest[] = [];
 let hold: Promise<void> = Promise.resolve();
 let refuse = true;
+let grant = false;
+const wantedNow: unknown[] = [];
 (globalThis as Record<string, unknown>).chrome = {
   runtime: {
-    getManifest: () => ({ host_permissions: [] }),
+    getManifest: () => ({ host_permissions: [], optional_host_permissions: ["https://meet.google.com/*"] }),
     sendMessage: async (r: PopupRequest) => {
       asked.push(r);
       if (r.type === "state") return { ok: true, value: { connected: true, workspaces: [{ id: "org_1", name: "Acme", slug: "acme" }], orgId: "org_1", places: {} } };
+      if (r.type === "names" || r.type === "names-off") return { ok: true, value: false };
+      if (r.type === "names-set") return { ok: true, value: true };
       if (r.type === "places") {
         await (r.query ? hold : undefined);
         return { ok: true, value: PLACES.filter((p) => p.title.toLowerCase().includes(r.query.toLowerCase())) };
@@ -27,6 +31,7 @@ let refuse = true;
       return refuse ? { ok: false, error: "Try again." } : { ok: true, value: { url: "https://app.test/w/acme/p/pg_9", cut: false } };
     },
   },
+  permissions: { request: async (wanted: unknown) => (wantedNow.push(wanted), grant) },
   tabs: { query: async () => [{ id: 1, url: "https://news.test/a" }] },
   scripting: { executeScript: async () => [{ result: { url: "https://news.test/a", title: "Story", page: "Hi", selection: "Hi" } }] },
 };
@@ -89,4 +94,17 @@ test("every field has a name, and what happens is announced", () => {
   for (const id of ["workspace", "search", "title"]) expect(doc.querySelector(`label[for=${id}]`)?.textContent).toBeTruthy();
   expect($("search").getAttribute("aria-controls")).toBe("places");
   expect($("message").getAttribute("role")).toBe("status");
+});
+
+test("names from Google Meet are off until they are turned on and the browser agrees", async () => {
+  const box = $<HTMLInputElement>("names-on");
+  expect([$("names").hidden, box.checked]).toEqual([false, false]);
+  const click = async () => (box.click(), wait(10));
+  await click();
+  expect([box.checked, wantedNow]).toEqual([false, [{ origins: ["https://meet.google.com/*"] }]]);
+  grant = true;
+  await click();
+  expect(box.checked).toBe(true);
+  await click();
+  expect([box.checked, asked.at(-1)]).toEqual([false, { type: "names-off" }]);
 });

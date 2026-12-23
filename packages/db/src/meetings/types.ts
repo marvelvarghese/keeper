@@ -1,4 +1,5 @@
 import type { FinalPassRepository } from "./final-pass.js";
+import type { SpokenNamesRepository } from "./spoken-names.js";
 import type { TranscriptRepository } from "./transcripts.js";
 import type { Uuid } from "../ids/index.js";
 
@@ -424,7 +425,7 @@ export interface UpdateMeetingTemplateInput {
   now: Date;
 }
 
-export interface MeetingsRepository extends TranscriptRepository, FinalPassRepository {
+export interface MeetingsRepository extends TranscriptRepository, FinalPassRepository, SpokenNamesRepository {
   /**
    * Insert a meeting in state `idle` for a live page of the organization.
    * `conflict/page` when the page is not live in the organization,

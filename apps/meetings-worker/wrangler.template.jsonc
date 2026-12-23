@@ -24,6 +24,8 @@
         "MEETINGS_STT_PROVIDER": "workers-ai",
         // KV-8: tell the speakers of a one-source recording apart after Stop; "off" keeps no audio for it.
         "MEETINGS_SPEAKER_PASS": "nova-3",
+        // KV-9: names from Google Meet, by the browser extension.
+        "MEETINGS_NAMES": "meet",
         // KG-7: whisper-window. Flux through the Workers AI binding fails within ~5 s on stage
         // (the binding sends a KeepAlive text message Flux rejects); see the runbook.
         "MEETINGS_LIVE_PROVIDER": "whisper-window",
@@ -81,6 +83,8 @@
         "MEETINGS_STT_PROVIDER": "workers-ai",
         // KV-8: tell the speakers of a one-source recording apart after Stop; "off" keeps no audio for it.
         "MEETINGS_SPEAKER_PASS": "nova-3",
+        // KV-9: "meet" once names have been seen right in a real Google Meet call.
+        "MEETINGS_NAMES": "off",
         // KG-6: whisper-window (default) or workers-ai-stream (Flux; off until a deploy test).
         "MEETINGS_LIVE_PROVIDER": "whisper-window",
         "MEETINGS_LLM_PROVIDER": "anthropic",

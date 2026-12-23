@@ -18,6 +18,11 @@ export interface Env {
   /** `workers-ai` (Whisper, default), `nova-3` (KV-1) or `fake` (never in stage or prod). */
   MEETINGS_STT_PROVIDER?: string;
   /**
+   * KV-9: `meet` takes the names Google Meet shows, from the member's browser
+   * extension. Anything else: they are not asked for, and dropped if sent.
+   */
+  MEETINGS_NAMES?: string;
+  /**
    * KV-8: `nova-3` tells the speakers of a one-source recording apart after
    * Stop, and keeps its audio until then. Anything else: no pass, and audio
    * is deleted as it is transcribed.

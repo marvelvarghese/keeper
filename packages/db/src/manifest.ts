@@ -553,6 +553,15 @@ export const manifest: MigrationManifest = {
         "The notice a member can paste when they record: whether it is offered or required, and its text (kg_member_prefs, kg_workspace_prefs) (keeper-consent KW-1)",
     },
     {
+      id: "680_meetings_spoken_names",
+      context: "meetings",
+      path: "680_meetings_spoken_names/up.sql",
+      checksum:
+        "5ca86ddf95fa6b2b3e850b44b280cbce1623d0ba69a856466d8a09de74ce66e5",
+      description:
+        "Who a call showed as speaking, held until its transcript is finished (kg_spoken_names) (keeper-transcripts KV-9)",
+    },
+    {
       id: "700_identity_delegated_sessions",
       context: "identity",
       path: "700_identity_delegated_sessions/up.sql",

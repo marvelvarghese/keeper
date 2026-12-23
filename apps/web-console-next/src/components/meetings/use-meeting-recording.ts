@@ -1,5 +1,7 @@
 "use client";
 
+import { MEET_NAMES_ASK_MS } from "@saas/contracts/meetings-names";
+import { MeetNamesReader } from "@/lib/meetings/meet-names";
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AuthUser } from "@saas/contracts/auth";
@@ -106,6 +108,7 @@ import { useSetMeeting } from "./use-meetings";
 type SessionCapture = Pick<Capture, "level" | "tapPcm" | "release">;
 
 interface Session {
+  meetNames: MeetNamesReader | null;
   capture: SessionCapture;
   recorder: Pick<ChunkRecorder, "stop">;
   queue: UploadQueue;
@@ -223,6 +226,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
   const [starting, setStarting] = React.useState(false);
   const [stopBlocked, setStopBlocked] = React.useState(false);
   const [deferred, setDeferred] = React.useState(false);
+  const meetNamesTaken = prefs.data?.meetNames ?? false;
   const session = React.useRef<Session | null>(null);
   const stoppedAt = React.useRef<number>(0);
 
@@ -269,6 +273,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           contentType: chunk.contentType,
           ...(chunk.activity ? { activity: chunk.activity } : {}),
           ...(chunk.oneSource ? { oneSource: true as const } : {}),
+          ...(chunk.names ? { names: chunk.names } : {}),
         },
         { label: title },
         { idempotencyKey: key },
@@ -394,7 +399,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
                 meetingId,
                 seq,
                 chunk.body,
-                { durationMs: chunk.durationMs, contentType: chunk.contentType, ...(chunk.activity ? { activity: chunk.activity } : {}), ...(chunk.oneSource ? { oneSource: true } : {}) },
+                { durationMs: chunk.durationMs, contentType: chunk.contentType, ...(chunk.activity ? { activity: chunk.activity } : {}), ...(chunk.oneSource ? { oneSource: true } : {}), ...(chunk.names ? { names: chunk.names } : {}) },
                 { idempotencyKey: key },
               );
               showMeeting(res.meeting);
@@ -422,6 +427,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       let tabAudio = false;
       // KV-8: said only once it is known that no call is in the recording.
       let oneSource = false;
+      // KV-9: who Google Meet shows speaking, where the extension is there to say.
+      let meetNames: MeetNamesReader | null = null;
       const sources = () => (oneSource ? { oneSource: true as const } : {});
       if (nativeNow && bridge) {
         // Native (KG-11): the shell captures and chunks; its chunks join the queue.
@@ -491,12 +498,17 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
               // KV-2: who was loud while this chunk ran.
               ...(browserCapture.activity ? { activity: browserCapture.activity.between(c.startedAt, c.startedAt + c.durationMs) } : {}),
               ...sources(),
+              ...(meetNames ? meetNames.take(c.startedAt) : {}),
             }),
           onError: () => toast("A part of the recording failed. Recording goes on."),
         });
         browserCapture.onTabEnded(() => toast("Tab audio stopped. Recording the microphone."));
         tabAudio = browserCapture.hasTabAudio;
         oneSource = !tabAudio;
+        if (tabAudio && browserCapture.activity && meetNamesTaken) {
+          meetNames = new MeetNamesReader(window, (state) => live.setMeetNames(state), () => browserCapture.activity!.lately(MEET_NAMES_ASK_MS) === "call");
+          meetNames.start();
+        }
       }
 
       // The live transcript (KG-7): this tab is the writer. Its segments go
@@ -541,6 +553,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         startedAt: Date.now(),
         liveSocket,
         stopTap,
+        meetNames,
         flags: state,
         offOnline: () => window.removeEventListener("online", onOnline),
       };
@@ -557,6 +570,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       live,
       meeting.language,
       prefs.data?.prefs.language,
+      meetNamesTaken,
       meeting.startedAt,
       meeting.state,
       meetingId,
@@ -658,6 +672,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     dispatch({ type: "stop" });
     const s = session.current;
     if (s) {
+      // KV-9: what was said last is asked for before the last chunk goes.
+      await s.meetNames?.finish();
       await s.recorder.stop();
       // The live session transcribes its last audio and closes (up to 3 s);
       // the stored transcript replaces the live view once the meeting is ready.
@@ -749,6 +765,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       live.setConnection(null, null, null);
       void (async () => {
         try {
+          s.meetNames?.stop();
           await s.recorder.stop();
           await endLive(s);
         } finally {

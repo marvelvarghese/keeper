@@ -49,4 +49,5 @@ export type { LiveSegmentRow, LiveRange, LiveTranscriptRepository } from "./live
 export { createLiveTranscriptRepository } from "./live.js";
 export { createSpeechRepository, type SpeechRepository, type SpeechSettings, type Vocabulary } from "./speech.js";
 export type { FinalPassAudio, FinalPassRepository } from "./final-pass.js";
+export type { SpokenNamesRepository } from "./spoken-names.js";
 export { deleteTranscriptStatements, type SpeakerName, type SpeakerNameSource, type TranscriptRepository, type WorkspaceMeetingPrefs } from "./transcripts.js";

@@ -162,6 +162,30 @@ $("disconnect").addEventListener("click", () => {
     .catch((err: Error) => say(err.message));
 });
 
+// ── Names from Google Meet ────────────────────────────────────
+
+const names = $<HTMLInputElement>("names-on");
+names.addEventListener("change", () => {
+  // Asked first thing, right after the click, as Connect does.
+  const work = names.checked
+    ? chrome.permissions.request({ origins: chrome.runtime.getManifest().optional_host_permissions ?? [] }).then((granted) => granted && ask<boolean>({ type: "names-set" }))
+    : ask<boolean>({ type: "names-off" });
+  work.then(
+    (on) => void (names.checked = on),
+    (err: Error) => {
+      names.checked = !names.checked;
+      say(err.message);
+    },
+  );
+});
+void ask<boolean>({ type: "names" }).then(
+  (on) => {
+    names.checked = on;
+    $("names").hidden = false;
+  },
+  () => undefined,
+);
+
 /** Reads the tab. Null where a clipper may not: the browser's own pages, and its shop. */
 async function captureTab(): Promise<Captured | null> {
   try {

@@ -1,6 +1,8 @@
 // What the popup and the connect page's script ask the background worker,
 // which alone has the token.
 
+import type { SpokenName } from "@saas/contracts/meetings-names";
+
 export interface Workspace {
   id: string;
   name: string;
@@ -17,6 +19,9 @@ export interface Place {
 export const newPageId = (): string => `pg_${crypto.randomUUID().replace(/-/g, "")}`;
 
 export type PopupRequest =
+  | { type: "names" }
+  | { type: "names-set" }
+  | { type: "names-off" }
   | { type: "state" }
   | { type: "connect" }
   | { type: "disconnect" }
@@ -31,5 +36,8 @@ export interface Saved {
 
 /** From the script on /clipper/connect. */
 export type ConnectRequest = { type: "opened"; nonce: string } | { type: "token"; nonce: string; token: string };
+
+/** What the script on a Meet page says when it is asked. */
+export type MeetTabAnswer = { call: false } | { call: true; lost: boolean; spoken: SpokenName[] };
 
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; signedOut?: true };

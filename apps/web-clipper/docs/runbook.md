@@ -39,6 +39,22 @@ Then click the extension, Connect, and Connect again on the page it opens.
 - **"This page can't be saved"**: the browser's own pages, its extension store
   and its PDF viewer are closed to extensions.
 
+- **No names from Google Meet**: names are on in the popup, the recording
+  shares the Meet tab's sound, Meet is in this browser and profile, and one
+  call is open. The transcript panel says when they stop. If a call shows
+  tiles and none is read, Meet's page has changed: mend `src/meet-page.ts`.
+  To stop taking names from everyone, set `MEETINGS_NAMES` to `off` in
+  meetings-worker.
+
+## Try names in a real call (before `MEETINGS_NAMES` is `meet` on prod)
+
+1. Load the stage build, Connect, and turn on Names from Google Meet.
+2. Join a call with two other people. Record it on stage with "Share a tab's
+   audio", choosing the Meet tab. Let each person speak a few sentences.
+3. Stop. The others' lines should carry their Meet names, and yours Me.
+4. Do it once with the Meet tab out of sight, once with someone presenting,
+   and once with the pointer moving over the tiles.
+
 ## Publish (owner)
 
 Raise `version` in `package.json`, build for prod, zip the contents of each

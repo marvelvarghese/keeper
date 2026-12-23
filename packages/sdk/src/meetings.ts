@@ -39,6 +39,7 @@ import {
   type TodoResponse,
   type UpdateTodoRequest,
 } from "@saas/contracts/meetings";
+import { encodeSpokenNames, MEETING_NAMES_HEADER, type SpokenName } from "@saas/contracts/meetings-names";
 import { AUDIO_ACTIVITY_PARAM, encodeActivity, type AudioActivity } from "@saas/contracts/meetings-activity";
 import type { RequestOptions, Transport } from "./transport.js";
 
@@ -225,6 +226,7 @@ export class MeetingsClient {
       ...(opts.headers ?? {}),
       "content-type": audio.contentType ?? "audio/webm",
       [MEETING_AUDIO_DURATION_HEADER]: String(Math.round(audio.durationMs)),
+      ...(audio.names && audio.names.length > 0 ? { [MEETING_NAMES_HEADER]: encodeSpokenNames(audio.names) } : {}),
     };
     // Copy bytes into a fresh ArrayBuffer-backed view so TS DOM BodyInit accepts it.
     const rawBody: BodyInit =
@@ -420,6 +422,8 @@ export interface UploadAudioOptions {
    * until its speakers are told apart, 24 hours at most.
    */
   oneSource?: boolean;
+  /** Who the call showed speaking (KV-9), relative to the chunk. */
+  names?: readonly SpokenName[];
 }
 
 /** Query for {@link MeetingsClient.getTranscript}. */

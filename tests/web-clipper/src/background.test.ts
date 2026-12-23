@@ -10,8 +10,28 @@ let stored: Record<string, unknown> = {};
 let tabs: Array<{ id: number; url: string }> = [];
 let listener: (message: unknown, sender: unknown, respond: (r: Reply) => void) => boolean;
 const accessLevels: unknown[] = [];
+// Names from Google Meet: permissions, registered scripts, open tabs.
+let granted = false;
+let registered: Array<{ id: string }> = [];
+let open: Array<{ id: number; url: string; answer?: unknown }> = [];
+const injected: Array<[number, string[]]> = [];
+const heard: Record<string, () => void> = {};
+const names = {
+  permissions: {
+    contains: async () => granted,
+    remove: async () => void (granted = false),
+    onAdded: { addListener: (f: () => void) => void (heard.added = f) },
+    onRemoved: { addListener: (f: () => void) => void (heard.removed = f) },
+  },
+  scripting: {
+    getRegisteredContentScripts: async () => registered,
+    unregisterContentScripts: async () => void (registered = []),
+    registerContentScripts: async (scripts: Array<{ id: string }>) => void registered.push(...scripts),
+    executeScript: async ({ target, files }: { target: { tabId: number }; files: string[] }) => void injected.push([target.tabId, files]),
+  },
+};
 (globalThis as Record<string, unknown>).chrome = {
-  runtime: { id: "me", getURL: (p: string) => `chrome-extension://me/${p}`, onMessage: { addListener: (f: typeof listener) => void (listener = f) } },
+  runtime: { id: "me", onInstalled: { addListener: (f: () => void) => void (heard.installed = f) }, getURL: (p: string) => `chrome-extension://me/${p}`, onMessage: { addListener: (f: typeof listener) => void (listener = f) } },
   storage: {
     local: {
       get: async (keys: string[]) => Object.fromEntries(keys.filter((k) => k in stored).map((k) => [k, structuredClone(stored[k])])),
@@ -21,7 +41,15 @@ const accessLevels: unknown[] = [];
       setAccessLevel: async (l: unknown) => void accessLevels.push(l),
     },
   },
+  ...names,
   tabs: {
+    query: async ({ url }: { url: string | string[] }) => open.filter((t) => [url].flat().some((u) => t.url.startsWith(u.slice(0, -1)))),
+    sendMessage: async (id: number, message: unknown) => {
+      expect(message).toEqual({ type: "meet-names" });
+      const answer = open.find((t) => t.id === id)!.answer;
+      if (answer === undefined) throw new Error("no receiver");
+      return answer;
+    },
     create: async ({ url }: { url: string }) => (tabs.push({ id: tabs.length + 7, url }), tabs.at(-1)),
     update: async (id: number, { url }: { url: string }) => void (tabs.find((t) => t.id === id)!.url = url),
   },
@@ -203,5 +231,51 @@ describe("saving", () => {
     stored = { token: TOKEN };
     answer = usual;
     expect(await send({ ...clip, orgId: "org_9" })).toMatchObject({ ok: false, error: expect.stringContaining("no longer") });
+  });
+});
+
+describe("names from Google Meet", () => {
+  const app = (over: Record<string, unknown> = {}) => page({ url: `${APP}/w/acme/p/pg_1`, ...over });
+  const ask = (sender: unknown = app()) => send({ type: "meet-names" }, sender);
+  const spoken = [{ name: "Priya", fromMs: 1, toMs: 2 }];
+  const call = (id: number, over: Record<string, unknown> = {}) => ({ id, url: "https://meet.google.com/abc-defg-hij", answer: { call: true, lost: false, spoken, ...over } });
+  beforeEach(() => {
+    granted = true;
+    registered = [];
+    open = [];
+    injected.length = 0;
+  });
+
+  test("asks the one tab with a call, and says so when there is none, more than one, or it cannot be read", async () => {
+    expect(await ask()).toEqual({ ok: true, value: { state: "none", spoken: [] } });
+    open = [call(1), { id: 2, url: "https://meet.google.com/landing", answer: { call: false } }, { id: 3, url: "https://meet.google.com/old-page-xyz" }, { id: 4, url: "https://news.test/" }];
+    expect(await ask()).toEqual({ ok: true, value: { state: "meet", spoken } });
+    open = [call(1), call(2)];
+    expect(await ask()).toEqual({ ok: true, value: { state: "several", spoken: [] } });
+    open = [call(1, { lost: true, spoken: [] })];
+    expect(await ask()).toEqual({ ok: true, value: { state: "lost", spoken: [] } });
+  });
+
+  test("answers the app's own top page only, and nothing without the permission", async () => {
+    open = [call(1)];
+    expect(await ask(app({ url: "https://evil.test/w/acme" }))).toBe("ignored");
+    expect(await ask(app({ frameId: 3 }))).toBe("ignored");
+    expect(await ask(app({ id: "other" }))).toBe("ignored");
+    granted = false;
+    expect(await ask()).toEqual({ ok: true, value: { state: "none", spoken: [] } });
+  });
+
+  test("on puts the scripts in, open pages too; an update puts them back; off takes them away", async () => {
+    open = [call(1), { id: 5, url: `${APP}/w/acme/home` }, { id: 6, url: "https://news.test/" }];
+    expect(await send({ type: "names-set" })).toEqual({ ok: true, value: true });
+    expect(registered.map((s) => s.id)).toEqual(["meet", "names-bridge"]);
+    expect(injected).toEqual([[1, ["meet.js"]], [5, ["names-bridge.js"]]]);
+    registered = [];
+    heard.installed!();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(registered).toHaveLength(2);
+    expect(await send({ type: "names-off" })).toEqual({ ok: true, value: false });
+    expect([registered, granted]).toEqual([[], false]);
+    expect(await send({ type: "names" })).toEqual({ ok: true, value: false });
   });
 });
