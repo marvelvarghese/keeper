@@ -82,6 +82,34 @@ A sign-in through a provider takes these steps:
   `too_many_tries`, `address_paused`.
 - api-edge also limits signing in per client IP (`auth` in `rate-limit.ts`).
 
+### Length, and how many are sent (KR-14)
+
+- **A code has six or eight digits.** `SIGN_IN_CODE_LENGTH` says which is sent;
+  both are taken, each challenge knows its own (`code_length`), and
+  `delivery.codeLength` tells the app how long its field is. A code of the other length is not a
+  try: it answers 422 `wrong_code_length`, with a sentence that also tells
+  somebody with an old copy of the app, whose field holds six, to open it anew.
+- **Codes sent are limited** over an hour and a day, in the statement that
+  saves the code (`createLoginChallenge`), so requests sent together are each
+  counted. A network past its limit is refused before an account is looked for
+  or made:
+
+  | | An hour | A day | Why |
+  |---|---|---|---|
+  | One address | 10 | 24 | More than somebody needs whose emails go astray |
+  | One address, from one client network | 5 | 12 | Half of the address's |
+  | One client network, all addresses, codes nobody used | 60 | 300 | An office or a mobile carrier behind one IPv4 address: whoever signs in uses up nothing |
+
+- **Past a limit** `login/start` answers 429 `too_many_codes` with when to ask
+  again, in steps of five minutes (`details.retryAfterSeconds`, `Retry-After`, and in the sentence).
+  It is the same whether or not the address had an account, and codes already
+  sent go on working. The event is `login.challenge.refused` with
+  `too_many_codes_for_address` or `too_many_codes_from_network`.
+- **The client network** is an IPv4 address or an IPv6 /64, which api-edge
+  passes on in `x-client-network` for `login/start` alone. It is kept with the
+  code for the limit and cleared by the first daily run after
+  it is 24 hours old, so within two days.
+
 ## SCIM (keeper-teams KT-7)
 
 `src/handlers/scim-tokens.ts` keeps a workspace's tokens (hashed, at most

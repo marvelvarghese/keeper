@@ -14,7 +14,7 @@ token, through `@saas/sdk`. Nothing authenticates on the server.
 | Address | What it is |
 |---|---|
 | `/` | Redirects: signed out to `/login`; signed in to the last workspace's Home |
-| `/login` | Sign in: an email, then the six-digit code sent to it; a button per configured OAuth provider |
+| `/login` | Sign in: an email, then the code sent to it (six or eight digits, as the API says); a button per configured OAuth provider |
 | `/auth/callback` | Where an OAuth sign-in returns (the token arrives in the URL fragment) |
 | `/welcome` | First run, shown once after a person's first sign-in: name the workspace, or skip |
 | `/invite/[token]` | Where an invitation's link opens: sign in if needed, then "Join <workspace>" |

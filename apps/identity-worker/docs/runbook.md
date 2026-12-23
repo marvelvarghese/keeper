@@ -24,7 +24,8 @@ UPDATE identity_sessions SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
  WHERE label IS NOT NULL AND revoked_at IS NULL;
 ```
 
-Migration 700 stays: older code does not read the column. So does 780 (KR-13).
+Migration 700 stays: older code does not read the column. So do 780 (KR-13)
+and 790 (KR-14).
 
 ## Verify
 
@@ -54,6 +55,23 @@ stop. Until then they can use Google,
 GitHub or their workspace's provider with the same email. Their open sessions
 are untouched. `identity_security_events` has the tries: `login.complete.failed`
 by challenge, and `login.challenge.refused` by user.
+
+## Someone is told that codes were sent recently
+
+Their address, or their network, has asked for as many codes as it gets in an
+hour or a day (KR-14, see architecture.md). The message says when there is room
+again. The last code sent still works for its 10 minutes, and Google, GitHub or
+their workspace's provider work at once. If a whole office meets the network's
+limit, raise `CODES_PER_NETWORK` in `packages/db/src/identity/repository.ts`.
+
+## Changing how many digits a code has
+
+Set `SIGN_IN_CODE_LENGTH` to `"8"` or `"6"` for stage and prod in
+`wrangler.template.jsonc` and deploy this Worker. Going to 8, the app that asks
+the API for the length (KR-14) must be live first. Codes on their way keep
+working either way. A copy of the app from before that shows room for six
+digits only: it is told to open anew, and the new version is then there. Going
+back to 6 is safe at any time.
 
 ## Someone cannot sign in through their provider
 
