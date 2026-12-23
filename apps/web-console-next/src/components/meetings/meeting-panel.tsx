@@ -861,7 +861,9 @@ export function TranscriptPanel({
   const nameOf = (speaker: string) => transcriptSpeaker(speaker, mine, t.speakers);
 
   // The stored transcript and the live segments, one per seq, in time order.
-  const segments = React.useMemo(() => mergeTranscript(t.segments, snap.segments), [t.segments, snap.segments]);
+  // KW-4: what this tab loaded before the workspace kept it to others goes too; what it records itself does not.
+  const visible = shared || snap.recordingHere;
+  const segments = React.useMemo(() => (visible ? mergeTranscript(t.segments, snap.segments) : []), [visible, t.segments, snap.segments]);
   // KV-7: an imported text may not say when.
   const timed = hasTimes(segments);
   const search = useTranscriptSearch(segments, t.hasMore ? t.loadAll : null);
@@ -911,7 +913,7 @@ export function TranscriptPanel({
   }, [segments.length, capturing]);
 
   let body: React.ReactNode;
-  if (!shared && segments.length === 0) body = <p className="px-6 py-4 text-muted-foreground">{TRANSCRIPT_PRIVATE}</p>;
+  if (!visible) body = <p className="px-6 py-4 text-muted-foreground">{TRANSCRIPT_PRIVATE}</p>;
   else if (t.loading && segments.length === 0) {
     body = (
       <div aria-busy className="space-y-3 p-4">
@@ -979,7 +981,7 @@ export function TranscriptPanel({
             </p>
           </li>
         ))}
-        {t.hasMore ? (
+        {visible && t.hasMore ? (
           <li>
             <Button size="sm" variant="quiet" onClick={t.loadMore} loading={t.loadingMore}>
               Load more

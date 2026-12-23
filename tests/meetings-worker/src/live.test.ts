@@ -688,6 +688,32 @@ describe("MeetingSession", () => {
     expect(liveRows(meeting).map((row) => row.text).filter(Boolean)).toEqual([]);
   });
 
+  it("KW-4: once transcripts are kept to who recorded, others stop hearing it within a minute, and none come", async () => {
+    liveUsesGated();
+    stt.auto = true;
+    const meeting = await createMeeting();
+    const early = await openLive(meeting, { role: "viewer", actor: VIEWER });
+    const { socket } = await openLive(meeting);
+    await sendAudio(meeting, socket!, tone(6_000));
+    await settle();
+    expect(early.socket!.messages().some((m) => m.type === "segment")).toBe(true);
+    await world.call("PATCH", "/meeting-prefs", { body: { workspaceTranscriptSharing: "recorder" } });
+    rt.time += 60_000;
+    await sendAudio(meeting, socket!, tone(250));
+    await settle();
+    expect(early.socket!.closed).toEqual({ code: MEETING_LIVE_CLOSE_CODES.transcript_private, reason: "transcript_private" });
+    const heard = early.socket!.messages().length;
+    await sendAudio(meeting, socket!, tone(6_000));
+    await settle();
+    expect(early.socket!.messages()).toHaveLength(heard);
+    expect(socket!.closed).toBeNull();
+    expect((await openLive(meeting, { role: "viewer", actor: VIEWER })).status).toBe(403);
+    // Waiting on one nobody has recorded yet is refused too; its maker may.
+    const idle = await createMeeting();
+    expect((await openLive(idle, { role: "viewer", actor: VIEWER })).status).toBe(403);
+    expect((await openLive(idle, { role: "viewer" })).status).toBe(101);
+  });
+
   it("a 2 s pause in the frames cuts the partial window", async () => {
     liveUsesGated();
     stt.auto = true;

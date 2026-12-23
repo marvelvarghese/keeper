@@ -13,13 +13,24 @@ import type { RouteContext } from "./handlers/meetings.js";
 import { errorResponse } from "./http.js";
 import { orgPublicId } from "./ids.js";
 
+interface Kept {
+  transcriptPrivate: boolean;
+  createdBy: string;
+  recordedBy: string | null;
+}
+
 /**
  * Whether someone who can open the meeting's page may read its transcript.
- * Where the workspace keeps transcripts to who made or recorded the meeting,
- * a meeting nobody has recorded has none to keep.
+ * One with no recorder may still have text, brought from elsewhere (KV-7) or
+ * from before recorders were noted: then it is its maker's alone.
  */
-export function mayReadTranscript(meeting: { transcriptPrivate: boolean; createdBy: string; recordedBy: string | null }, subjectId: string): boolean {
-  return !meeting.transcriptPrivate || meeting.recordedBy === null || meeting.recordedBy === subjectId || meeting.createdBy === subjectId;
+export function mayReadTranscript(meeting: Kept, subjectId: string): boolean {
+  return !meeting.transcriptPrivate || meeting.recordedBy === subjectId || meeting.createdBy === subjectId;
+}
+
+/** Nobody has recorded it: there is nothing to keep from anyone yet, and whoever starts is its recorder. */
+export function isUnrecorded(meeting: Kept & { state: string }): boolean {
+  return meeting.state === "idle" && meeting.recordedBy === null;
 }
 
 const TURNED_OFF = {
