@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KV1 — who spoke, in which language | KV-1 and KV-2 shipped (KV-2's desktop half is its own pull request); KV-3 shipped | #187, #190, #191, #192 |
+| KV1 — who spoke, in which language | Shipped | #187, #190, #191, #192 |
 | KV2 — a transcript you can use | Shipped; KV-5 is dormant without the LLM key | #193, #194, #195 |
 | KV3 — speakers by name, and transcripts from elsewhere | KV-7 and KV-8 shipped; KV-9 waits for KU-8's extension, KV-10 for signed desktop builds | #196, #197, #198, #199 |
 
@@ -40,7 +40,8 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   with the activity the app's own capture measured: 17 of 17 segments right
   with headphones, 17 of 17 with the call echoing into the microphone, and 17
   of 17 live. The same call as one source has no labels. Not tried: a real
-  call between people, and the desktop app.
+  call between people, and a call recorded with the desktop app, whose half
+  is checked by its own tests on Linux, Windows and macOS only.
 - **KV-3 (2026-12-22).** With `Orunbase` and `Zyntriq` in the two
   vocabularies, Whisper writes both right; without, the same chunk gave
   "Oran Base" and "Zintric". A Spanish meeting is right with the language set
@@ -74,7 +75,8 @@ gives word times, which KV-2 uses. **KV-8 goes ahead.**
   set to English, 3 speakers and 375 of 375 segments right in 69 s; with the
   language detected by Nova, the same person became three speakers now and
   then (5 in all, 44 of 405 segments under a second label for them). So the
-  pass now looks for English first. Not tried: people in a room, other
+  pass now looks for English first, and with nothing set those thirty minutes
+  give 3 speakers and 375 of 375 in 80 s. Not tried: people in a room, other
   languages over a long recording, and more than 30 minutes.
 
 ## Departures from the design
