@@ -11,6 +11,7 @@ import {
   checkBillingEntitlement,
   decideMembersLimit,
 } from "../billing-client.js";
+import { isOrganizationOwner } from "../organization-role.js";
 import { successResponse, errorResponse, validationError } from "../http.js";
 import { parseOrgPublicId, orgPublicId, invitationPublicId, generateInvitationToken } from "../ids.js";
 import { enqueueNotification, buildIdempotencyKey, type EnqueueNotificationResult } from "@saas/notifications-client";
@@ -189,6 +190,10 @@ export async function handleCreateInvitation(
 
     if (!authResult.allow) {
       return errorResponse("not_found", "Organization not found", 404, requestId);
+    }
+
+    if (validRole === "owner" && !isOrganizationOwner(rolesResult.value)) {
+      return errorResponse("forbidden", "Only an owner can invite an owner", 403, requestId);
     }
 
     // ── Billing entitlement gate (Task 0080) ─────────────────────
