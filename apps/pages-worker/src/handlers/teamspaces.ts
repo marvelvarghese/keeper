@@ -82,6 +82,7 @@ function positionsFor(teamspaces: readonly Teamspace[], workspace: WorkspaceAcce
     stored(position: string, moved: Teamspace): string {
       if (managesAll) return position;
       const others = known.filter((t) => t.projectId !== moved.projectId);
+      if (others.length === 0) return moved.position;
       const next = others.findIndex((t) => shown.get(t.projectId)! > position);
       const before = others[next === -1 ? others.length - 1 : next - 1]?.position ?? null;
       // Right after the one before it, or right before the first: no other has the key.

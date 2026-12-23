@@ -725,6 +725,13 @@ describe("the order of teamspaces (KR-20)", () => {
     expect(await all()).toEqual(["P0", "Mine", "One", "P1", "P2", "Two", "P3"]);
   });
 
+  test("the only one a person knows of stays where it is", async () => {
+    await make("P", "private");
+    const mine = await make("Mine", "open", BUILDER);
+    expect((await world.call("PATCH", `/teamspaces/${mine}`, { actor: BUILDER, body: { position: "a5" } })).body.data.teamspace.position).toBe("a0");
+    expect((await listed(OWNER, "?all=1")).map((t) => [t.name, t.position])).toEqual([["P", "a0"], ["Mine", "a1"]]);
+  });
+
   test("two with one position: a move goes after both", async () => {
     const [a, b] = [await make("A", "open"), await make("B", "open")];
     await make("C", "open");
