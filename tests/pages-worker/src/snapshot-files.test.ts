@@ -103,6 +103,97 @@ describe("deleting files for meetings-worker", () => {
   });
 });
 
+describe("KY-2: taking them out of the page with the file", () => {
+  const image = (fileId: string, more: object = {}) => ({ type: "image", props: { url: `keeper://file/${fileId}` }, ...more });
+  const blocksOf = async (pageId: string) => (await world.call("GET", `/pages/${pageId}/content`)).body.data.blocks as Array<{ id: string; type: string; children?: unknown[] }>;
+  const removeAs = (fileId: string) =>
+    request("POST", "/v1/internal/pages/files/delete", { headers: { "content-type": "application/json", "x-internal-caller": "meetings-worker" }, body: JSON.stringify({ orgId: ORG_A_PUBLIC, fileIds: [fileId], by: BUILDER.subjectId }) });
+  const types = (blocks: unknown): unknown[] => (blocks as Array<{ type: string; children?: unknown[] }>).map((b) => (b.children?.length ? [b.type, types(b.children)] : b.type));
+
+  it("keeps what is nested under one, and a column it stood alone in", async () => {
+    const { pageId, fileId } = await pictured();
+    const other = `file_${"e".repeat(12)}4eee8${"e".repeat(15)}`;
+    const text = (content: string) => ({ type: "paragraph", content });
+    const added = await world.call("POST", `/pages/${pageId}/blocks`, {
+      body: {
+        blocks: [
+          text("Before"),
+          image(fileId),
+          image(fileId, { children: [text("Nested")] }),
+          image(other),
+          { type: "columnList", children: [{ type: "column", children: [image(fileId)] }, { type: "column", children: [text("Right"), image(fileId)] }] },
+        ],
+      },
+    });
+    expect(added.status).toBeLessThan(300);
+    expect((await removeAs(fileId)).status).toBe(200);
+    const after = await blocksOf(pageId);
+    expect(JSON.stringify(after)).not.toContain(fileId);
+    // The first is a new page's own empty line.
+    expect(types(after)).toEqual(["paragraph", "paragraph", ["paragraph", ["paragraph"]], "image", ["columnList", [["column", ["paragraph"]], ["column", ["paragraph"]]]]]);
+    expect(JSON.stringify(after)).toMatch(/Before.*Nested.*Right/);
+    // Once more is no error and no write.
+    const seq = () => world.database.db.prepare("SELECT seq FROM kp_page_docs WHERE page_id = ?").get(pageUuid(pageId));
+    const was = seq();
+    expect((await removeAs(fileId)).status).toBe(200);
+    expect(seq()).toEqual(was);
+  });
+
+  it("two at the same moment, in one column or of one picture, lose nothing beside them", async () => {
+    const { pageId, fileId } = await pictured();
+    const text = (content: string) => ({ type: "paragraph", content });
+    const send = async () => ((await (await request("POST", `/v1/organizations/${ORG_A_PUBLIC}/pages/${pageId}/files`, { headers: { "content-type": "image/webp", "content-length": "1" }, body: new Uint8Array(1) })).json()) as { data: { file: { id: string } } }).data.file.id;
+    const second = await send();
+    const right = { type: "column", children: [text("Right")] };
+    await world.call("POST", `/pages/${pageId}/blocks`, {
+      body: { blocks: [{ type: "columnList", children: [{ type: "column", children: [image(fileId), image(second)] }, right] }, image(fileId, { children: [text("Nested")] }), text("After")] },
+    });
+    const during = async (first: string, then: string) => {
+      let once = true;
+      world.database.intercept = async (query) => {
+        if (!once || !/kp_page_docs/.test(query) || !/^\s*(INSERT|UPDATE)/i.test(query)) return;
+        once = false;
+        expect((await removeAs(then)).status).toBe(200);
+      };
+      expect((await removeAs(first)).status).toBe(200);
+      world.database.intercept = null;
+      expect(once).toBe(false);
+    };
+    await during(fileId, second);
+    const after = await blocksOf(pageId);
+    expect(JSON.stringify(after)).toMatch(/Right.*Nested.*After/);
+    expect(JSON.stringify(after)).not.toContain("keeper://file/");
+    expect(types(after)).toEqual(["paragraph", ["columnList", [["column", ["paragraph"]], ["column", ["paragraph"]]]], ["paragraph", ["paragraph"]], "paragraph"]);
+
+    const third = await send();
+    await world.call("POST", `/pages/${pageId}/blocks`, { body: { blocks: [{ type: "columnList", children: [{ type: "column", children: [image(third)] }, { type: "column", children: [text("Kept")] }] }] } });
+    await during(third, third);
+    expect(JSON.stringify(await blocksOf(pageId))).toContain("Kept");
+  });
+
+  it("is asked for again when the page could not be read just then", async () => {
+    const { pageId, fileId } = await pictured();
+    await world.call("POST", `/pages/${pageId}/blocks`, { body: { blocks: [image(fileId)] } });
+    world.database.intercept = (query) => {
+      if (/FROM kp_page_docs|JOIN kp_page_docs/.test(query)) throw new Error("d1 down");
+    };
+    expect((await removeAs(fileId)).status).toBe(503);
+    world.database.intercept = null;
+    expect((await removeAs(fileId)).status).toBe(200);
+    expect(JSON.stringify(await blocksOf(pageId))).not.toContain(fileId);
+  });
+
+  it("leaves the page alone when no one is named, and goes on when it is in the trash", async () => {
+    const [kept, trashed] = [await pictured(), await pictured()];
+    for (const { pageId, fileId } of [kept, trashed]) await world.call("POST", `/pages/${pageId}/blocks`, { body: { blocks: [image(fileId)] } });
+    await remove([kept.fileId]);
+    expect(JSON.stringify(await blocksOf(kept.pageId))).toContain(kept.fileId);
+    await world.call("DELETE", `/pages/${trashed.pageId}`);
+    expect((await removeAs(trashed.fileId)).status).toBe(200);
+    expect(await open(trashed.fileId, OWNER)).toBe(404);
+  });
+});
+
 describe("an id chosen before the file is made", () => {
   it("is meetings-worker's to choose, and no one else's", async () => {
     const pageId = (await world.call("POST", "/pages", { body: { title: "Demo" } })).body.data.page.id as string;

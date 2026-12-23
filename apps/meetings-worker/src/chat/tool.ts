@@ -10,6 +10,7 @@
 import type { ChatProposalPart, ChatScope } from "@saas/contracts/chat";
 import type { Uuid } from "@saas/db/ids";
 import { neutralize } from "../ask/compose.js";
+import type { AudioStore } from "../audio/store.js";
 import type { ActorContext } from "../authz.js";
 import type { PagesCallResult } from "../pages-client.js";
 import type { ChatToolDefinition } from "./model.js";
@@ -27,6 +28,8 @@ export interface ToolContext {
   requestId: string;
   scope: ChatScope;
   sources: Sources;
+  /** KY-2: where slides are read from; null where there is none. */
+  store: AudioStore | null;
   /** The question being answered, in the member's own words. */
   question: string;
   /** KH-4: what the answer has proposed so far; a tool adds to it. */
@@ -39,7 +42,15 @@ export interface ToolResult {
   content: string;
   /** What the member sees it looked at, once that is known. */
   label?: string;
+  /** KY-2: pictures that come with it, each under a line of ours. */
+  pictures?: Array<{ label: string; bytes: Uint8Array }>;
 }
+
+/**
+ * The most bytes of pictures one step's results hold: they are kept with the
+ * step, as base64, in one value of at most 2 MB.
+ */
+export const STEP_PICTURES_BYTES = 1_200_000;
 
 export interface Tool {
   definition: ChatToolDefinition;

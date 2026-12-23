@@ -5,6 +5,7 @@
 import type { ChatPart, ChatScope } from "@saas/contracts/chat";
 import { finishParts, Sources } from "@meetings-worker/chat/sources";
 import { partFromEnd, partOf, type ToolContext, type ToolResult } from "@meetings-worker/chat/tool";
+import { withPictures } from "@meetings-worker/chat/conversation";
 import { CHAT_TOOLS, runTool, toolRequests } from "@meetings-worker/chat/tools";
 import { sweep } from "@meetings-worker/sweeper";
 import { route as pagesRoute } from "@pages-worker/router";
@@ -87,6 +88,14 @@ async function meeting(title: string, said: Array<[number, string, string]>, mor
   await sweep({ ...world.env, AUDIO_STORE: undefined, NOTES_MODEL: undefined } as never);
   return made;
 }
+/** A slide kept of it; its bytes end in `mark`. */
+function slide(m: { id: string; pageId: string }, atMs: number, mark: string): void {
+  const file = crypto.randomUUID();
+  const bytes = new TextEncoder().encode(`RIFF0000WEBPVP8 ${mark}`);
+  world.audio.objects.set(`files/${file}`, { bytes, contentType: "image/webp", activity: null });
+  world.database.db.prepare(`INSERT INTO kp_files (id, org_id, page_id, r2_key, name, mime, size, kind, created_by) VALUES (?, ?, ?, ?, 'Slide.webp', 'image/webp', ?, 'image', 'usr_1')`).run(file, ORG_A, uuidOf(m.pageId), `files/${file}`, bytes.byteLength);
+  world.database.db.prepare(`INSERT INTO kg_snapshots (id, org_id, meeting_id, file_id, at_ms, hash, width, height, created_by, created_at) VALUES (?, ?, ?, ?, ?, 'aa', 10, 10, 'usr_1', '2026-12-01T00:00:00.000Z')`).run(crypto.randomUUID(), ORG_A, uuidOf(m.id), file, atMs);
+}
 /** Only the owner may open it, and what is under it. */
 async function restrict(pageId: string): Promise<void> {
   expect((await api("PUT", `/pages/${pageId}/restriction`, {})).status).toBeLessThan(300);
@@ -102,6 +111,7 @@ async function call(actor: Actor, name: string, input: Record<string, unknown>, 
     requestId: "req_test",
     scope,
     sources,
+    store: world.audio,
     question: "",
     proposals: [],
   };
@@ -182,6 +192,40 @@ describe("each tool", () => {
     expect(sources.list[0]).toMatchObject({ kind: "meeting", meetingId: m.id, pageId: m.pageId, seconds: [760, 5] });
   });
 
+  it("look_at_slides says when each was shown, and shows those asked for (KY-2)", async () => {
+    const m = await meeting("Roadmap", [[5_000, "me", "As you can see"]]);
+    expect((await call(BUILDER, "look_at_slides", { meeting_id: m.id })).content).toBe("No slides were kept of this meeting.");
+    slide(m, 4_000, "first");
+    slide(m, 65_400, "second");
+    expect((await call(BUILDER, "read_transcript", { meeting_id: m.id })).content).toContain("2 slides of it were kept");
+    const listed = await call(BUILDER, "look_at_slides", { meeting_id: m.id });
+    expect(listed.content).toContain("00:04 slide\n01:05 slide");
+    expect(listed.pictures).toBeUndefined();
+    // The one on screen at that moment, once.
+    const seen = await call(BUILDER, "look_at_slides", { meeting_id: m.id, at: ["01:05", "[02:30]"] });
+    expect(seen.pictures!.map((p) => [p.label, new TextDecoder().decode(p.bytes).slice(-6)])).toEqual([["The slide at 01:05, cite as [1@01:05]:", "second"]]);
+    expect(sources.list[0]).toMatchObject({ kind: "meeting", meetingId: m.id, heard: true, seconds: expect.arrayContaining([4, 65]) });
+    for (const at of [["soon"], "01:05", ["1", "2"], ["00:01", "00:02", "00:03", "00:04"]]) expect((await call(BUILDER, "look_at_slides", { meeting_id: m.id, at })).ok).toBe(false);
+    // As closed as the transcript, and off where the workspace turned slides off.
+    const prefs = (set: string) => world.database.db.prepare(`INSERT INTO kg_workspace_prefs (org_id, ${set.split("=")[0]}) VALUES (?, ?) ON CONFLICT (org_id) DO UPDATE SET ${set.split("=")[0]} = excluded.${set.split("=")[0]}`).run(ORG_A, set.split("=")[1]!);
+    prefs("snapshots=0");
+    expect((await call(BUILDER, "look_at_slides", { meeting_id: m.id, at: ["01:05"] })).ok).toBe(false);
+    prefs("snapshots=1");
+    prefs("transcript_sharing=recorder");
+    const closed = await call(BUILDER, "look_at_slides", { meeting_id: m.id, at: ["01:05"] });
+    expect([closed.ok, closed.pictures]).toEqual([false, undefined]);
+  });
+
+  it("a step holds only so much of pictures, and says what was left out", () => {
+    const big = { label: "The slide at 00:01:", bytes: new Uint8Array(700_000) };
+    const [text, first, second] = withPictures([{ ok: true, content: "plain" }, { ok: true, content: "a", pictures: [big] }, { ok: true, content: "b", pictures: [big] }]);
+    expect(text).toBe("plain");
+    expect((first as Array<{ type: string }>).map((c) => c.type)).toEqual(["text", "text", "image"]);
+    expect((second as Array<{ type: string; text?: string }>).map((c) => c.type)).toEqual(["text", "text"]);
+    expect((second as Array<{ text?: string }>)[1]!.text).toContain("did not fit");
+    expect(JSON.stringify([text, first, second]).length).toBeLessThan(2_000_000);
+  });
+
   it("takes names of tools and inputs that are not ours calmly, and declares a schema for each", async () => {
     expect(await call(BUILDER, "delete_page", { page_id: "x" })).toMatchObject({ ok: false });
     for (const tool of CHAT_TOOLS) {
@@ -199,6 +243,7 @@ describe("what a member cannot open", () => {
     const db = await database("Layoff tracker", { parentId: top });
     const inside = await row(db, "Layoff Sam", { Notes: "redundancy" });
     const talk = await meeting("Layoff talk", [[3_000, "me", "redundancies in May"]], { parentId: top });
+    slide(talk, 3_000, "Layoffs in May");
     await restrict(top);
     return { top, under, db, inside, talk };
   }
@@ -212,6 +257,8 @@ describe("what a member cannot open", () => {
       ["list_databases", { query: "layoff" }],
       ["search_meetings", { query: "redundancies" }],
       ["search_meetings", {}],
+      ["look_at_slides", { meeting_id: s.talk.id }],
+      ["look_at_slides", { meeting_id: s.talk.id, at: ["00:03"] }],
       ["read_page", { page_id: s.top }],
       ["read_page", { page_id: s.under }],
       ["read_page", { page_id: s.inside }],

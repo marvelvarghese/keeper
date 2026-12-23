@@ -11,6 +11,8 @@ import { createAnthropicChatModel } from "./anthropic.js";
 
 export type ChatModelMessage = Anthropic.Beta.BetaMessageParam;
 export type ChatModelBlock = Anthropic.Beta.BetaContentBlock;
+/** What a tool's answer is made of, when it is more than text (KY-2). */
+export type ToolResultContent = Anthropic.Beta.BetaTextBlockParam | Anthropic.Beta.BetaImageBlockParam;
 export type ChatToolDefinition = Anthropic.Beta.BetaTool;
 
 export interface ChatTurnInput {

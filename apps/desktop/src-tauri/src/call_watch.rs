@@ -223,6 +223,11 @@ pub fn start(app: AppHandle, base: Url, audio: AudioState, watch: Arc<CallWatch>
                     continue;
                 }
                 let recording = audio.is_recording();
+                // KY-4: nor is someone dictating a call, where the system does
+                // not say whose the busy microphone is.
+                if cfg!(target_os = "macos") && !recording && audio.is_dictating() {
+                    continue;
+                }
                 // While Keeper records, the busy microphone is ours: only the
                 // systems that name processes can still tell the call app
                 // apart (Windows, Linux); macOS cannot, and waits for Stop.
