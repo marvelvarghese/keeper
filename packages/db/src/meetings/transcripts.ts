@@ -30,6 +30,16 @@ export interface ImportMeetingInput {
   speakers: ReadonlyArray<{ key: string; name: string }>;
 }
 
+/** `kg_workspace_prefs`: a workspace's meeting settings. */
+export interface WorkspaceMeetingPrefs {
+  /** KV-6: days it keeps transcripts; null keeps them. */
+  transcriptDays: number | null;
+  /** KW-1: the notice is offered at every recording, whatever its member chose. */
+  noticeRequired: boolean;
+  /** KW-1: the notice's text, before any member's; null leaves it to them. */
+  noticeText: string | null;
+}
+
 export interface TranscriptRepository {
   /**
    * KV-7: a finished meeting on the page, with its transcript and its
@@ -54,9 +64,10 @@ export interface TranscriptRepository {
    * place in the search index, in one batch. The page and its notes stay.
    */
   deleteTranscript(orgId: Uuid, meetingId: Uuid, at: Date): Promise<MeetingsResult<DeleteTranscriptOutcome>>;
-  /** KV-6: days the workspace keeps transcripts; null keeps them. */
-  getWorkspaceTranscriptDays(orgId: Uuid): Promise<MeetingsResult<number | null>>;
-  setWorkspaceTranscriptDays(orgId: Uuid, days: number | null, at: Date): Promise<MeetingsResult<void>>;
+  /** What the workspace chose for everyone's meetings; the defaults when it chose nothing. */
+  getWorkspacePrefs(orgId: Uuid): Promise<MeetingsResult<WorkspaceMeetingPrefs>>;
+  /** Change those named; the others stay as they are. */
+  putWorkspacePrefs(orgId: Uuid, patch: Partial<WorkspaceMeetingPrefs>, at: Date): Promise<MeetingsResult<void>>;
   /** KV-6, all organizations: transcripts kept longer than was chosen, the oldest first. */
   listExpiredTranscripts(at: Date, limit: number): Promise<MeetingsResult<Array<{ orgId: Uuid; meetingId: Uuid }>>>;
 }
@@ -202,25 +213,42 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
       }
     },
 
-    async getWorkspaceTranscriptDays(orgId) {
+    async getWorkspacePrefs(orgId) {
       try {
-        const result = await executor.execute<{ transcript_days: number | null }>(`SELECT transcript_days FROM kg_workspace_prefs WHERE org_id = $1`, [orgId]);
-        return { ok: true, value: result.rows[0]?.transcript_days ?? null };
+        const result = await executor.execute<{ transcript_days: number | null; notice_required: number; notice_text: string | null }>(
+          `SELECT transcript_days, notice_required, notice_text FROM kg_workspace_prefs WHERE org_id = $1`,
+          [orgId],
+        );
+        const row = result.rows[0];
+        return {
+          ok: true,
+          value: {
+            transcriptDays: row?.transcript_days ?? null,
+            noticeRequired: Number(row?.notice_required ?? 0) === 1,
+            noticeText: row?.notice_text ?? null,
+          },
+        };
       } catch {
-        return internal("Failed to read the workspace's transcript retention");
+        return internal("Failed to read the workspace's meeting settings");
       }
     },
 
-    async setWorkspaceTranscriptDays(orgId, days, at) {
+    async putWorkspacePrefs(orgId, patch, at) {
+      const named: Array<[column: string, value: unknown]> = [];
+      if (patch.transcriptDays !== undefined) named.push(["transcript_days", patch.transcriptDays]);
+      if (patch.noticeRequired !== undefined) named.push(["notice_required", patch.noticeRequired ? 1 : 0]);
+      if (patch.noticeText !== undefined) named.push(["notice_text", patch.noticeText]);
+      if (named.length === 0) return { ok: true, value: undefined };
+      const columns = [...named.map(([column]) => column), "updated_at"];
       try {
         await executor.execute(
-          `INSERT INTO kg_workspace_prefs (org_id, transcript_days, updated_at) VALUES ($1, $2, $3)
-           ON CONFLICT (org_id) DO UPDATE SET transcript_days = excluded.transcript_days, updated_at = excluded.updated_at`,
-          [orgId, days, at.toISOString()],
+          `INSERT INTO kg_workspace_prefs (org_id, ${columns.join(", ")}) VALUES ($1, ${columns.map((_, i) => `$${i + 2}`).join(", ")})
+           ON CONFLICT (org_id) DO UPDATE SET ${columns.map((column) => `${column} = excluded.${column}`).join(", ")}`,
+          [orgId, ...named.map(([, value]) => value), at.toISOString()],
         );
         return { ok: true, value: undefined };
       } catch {
-        return internal("Failed to save the workspace's transcript retention");
+        return internal("Failed to save the workspace's meeting settings");
       }
     },
 

@@ -7,6 +7,7 @@ import type { AuthUser } from "@saas/contracts/auth";
 import type { CalendarEvent } from "@saas/contracts/calendar";
 import type { GetTranscriptResponse, PublicMeeting, PublicMeetingTemplate, TranscriptSegment } from "@saas/contracts/meetings";
 import { markUnsent, unsentRegistry } from "@/components/app/use-device-sync";
+import { noteCall } from "@/lib/meetings/notice";
 import { attendeesLine, meetingCalendarEvent, meetingTitleFor, requestRecordOnOpen } from "@/lib/calendar";
 import { useToast } from "@/components/ui/toast";
 import { defaultMeetingTitle, localMeeting, overlayMeeting } from "@/lib/meetings/offline-meeting";
@@ -157,6 +158,8 @@ export interface CreateMeetingFrom {
   /** KG-20: a title when there is no event ("Zoom call"). */
   title?: string;
   record?: boolean;
+  /** KW-1: the desktop app noticed a call: there are others to tell. */
+  call?: boolean;
 }
 
 export function useCreateMeeting(orgId: string, workspaceSlug: string) {
@@ -206,6 +209,7 @@ export function useCreateMeeting(orgId: string, workspaceSlug: string) {
         { label: title },
       );
       if (from?.event) qc.setQueryData(qk.meetingByCalendarEvent(orgId, from.event.key), meeting);
+      if (from?.call) noteCall(pageId);
       if (from?.record) requestRecordOnOpen(pageId);
       void qc.invalidateQueries({ queryKey: qk.meetings(orgId), refetchType: "none" });
       router.push(pagePath(workspaceSlug, pageId));
