@@ -13,12 +13,15 @@ export interface Place {
   icon?: string | null;
 }
 
+/** A page id of our choosing: asking again with the same one makes no second page. */
+export const newPageId = (): string => `pg_${crypto.randomUUID().replace(/-/g, "")}`;
+
 export type PopupRequest =
   | { type: "state" }
   | { type: "connect" }
   | { type: "disconnect" }
   | { type: "places"; orgId: string; query: string }
-  | { type: "save"; orgId: string; place: Place; title: string; url: string; body: string; key: string };
+  | { type: "save"; orgId: string; place: Place; title: string; url: string; body: string; id: string };
 
 export type State = { connected: false } | { connected: true; workspaces: Workspace[]; orgId: string | null; places: Record<string, Place> };
 export interface Saved {

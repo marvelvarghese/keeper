@@ -229,6 +229,15 @@ connection releases its installation. The App
   who a token is lasts that long, as for a sign-in.
 - **KU-8, a long article is cut** to what a page takes (about 180 blocks) with a
   line that says so.
+- **KU-8, where a workspace requires single sign-on (KT-6)** a clipper's session
+  ends with the sign-in it came from, 30 days at most, so the provider is asked
+  as often as without one. Turning the requirement on ends no session there
+  already is, a clipper's (up to 90 days) included.
+- **KU-8, `/v1/auth/joinable-workspaces` (KT-6) refuses a delegated session.** It
+  goes to identity past the edge's gate, and would have let a clipper join a
+  workspace. A new route of that kind must ask for the session's label itself.
+- **KU-8, `GET /v1/auth/resolve` and the edge answer 401 when identity's
+  database fails**, as before. The clipper therefore keeps its token on a 401.
 - **KU-8, "Save to" offers pages**, not databases or their rows.
 - **KU-8, it is called "Memorize Web Clipper"**, the product's name in the app
   and on the desktop, not "Keeper Web Clipper".

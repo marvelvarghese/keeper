@@ -21,7 +21,11 @@ The token is in `chrome.storage.local`, closed to scripts on pages
 (`setAccessLevel`) where the browser has that. The edge lets a delegated session
 do three things (`isDelegatedRoute` in `@saas/contracts/auth`): list workspaces,
 list and search pages, and create a page. Settings → My account → Connected apps
-lists it and ends it.
+lists it and ends it. Connecting again ends the session there was. A 401 keeps
+the token, since the edge also answers it when identity is down.
+
+A save sends a page id of its own choosing, the same for every try of one clip,
+so trying again never makes a second page.
 
 The messages are in `@saas/contracts/clipper`, which the app shares.
 
@@ -30,7 +34,8 @@ The messages are in `@saas/contracts/clipper`, which the app shares.
 The capture script reads the page a person is looking at when they open the
 popup, and nothing else (`activeTab`). What it reads is untrusted: scripts,
 forms and frames are dropped, links keep only `http(s)` and `mailto`, and every
-character that could start one of Keeper's own blocks or a formula is escaped.
+character that could start one of Keeper's own blocks or a formula is escaped,
+in pictures' descriptions too; titles of links and pictures are left out.
 `tests/web-clipper` parses the results with the parser pages-worker uses.
 
 ## Permissions

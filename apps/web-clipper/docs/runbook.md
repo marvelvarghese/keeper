@@ -32,8 +32,10 @@ Then click the extension, Connect, and Connect again on the page it opens.
 - **"Open this from the clipper"** on the connect page: it wasn't opened by the
   extension's Connect, or the build is for another environment, or 30 minutes
   passed. Start again from the popup.
-- **"The clipper was disconnected"**: the session was ended in Settings, or is
-  90 days old. Connect again.
+- **The popup shows Connect, or "didn't accept the connection"**: the session
+  was ended in Settings or has run out (90 days, or that of the sign-in where
+  the workspace requires single sign-on). Memorize says the same for a moment
+  when it can't look sessions up, so open the popup once more before connecting.
 - **"This page can't be saved"**: the browser's own pages, its extension store
   and its PDF viewer are closed to extensions.
 

@@ -1,4 +1,5 @@
 import type { Captured } from "./capture.js";
+import { newPageId } from "./messages.js";
 import type { Place, PopupRequest, Reply, Saved, State } from "./messages.js";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -21,7 +22,8 @@ let state: Extract<State, { connected: true }>;
 let captured: Captured | null = null;
 let place: Place | undefined;
 /** One a clip, so that a second try of the same makes no second page. */
-let key = crypto.randomUUID();
+let ids = { page: newPageId(), selection: newPageId() };
+const another = () => void (ids = { page: newPageId(), selection: newPageId() });
 
 const orgId = () => $<HTMLSelectElement>("workspace").value;
 const top = (): Place => ({ id: null, title: state.workspaces.find((w) => w.id === orgId())?.name ?? "Workspace" });
@@ -36,7 +38,7 @@ let asked = 0;
 
 function pick(next: Place): void {
   place = next;
-  key = crypto.randomUUID();
+  another();
   search.value = next.id === null ? `${next.title} (top level)` : next.title;
   close();
 }
@@ -91,6 +93,9 @@ search.addEventListener("focus", () => (search.select(), void look("")));
 search.addEventListener("blur", () => (clearTimeout(typing), pickAgain()));
 search.addEventListener("input", () => {
   clearTimeout(typing);
+  // What the list still shows, or is about to, is not what was typed: Enter must not pick from it.
+  options = [];
+  close();
   typing = setTimeout(() => void look(search.value.trim()), 200);
 });
 /** Left without a choice: what was chosen stays. */
@@ -129,7 +134,7 @@ async function save(what: "page" | "selection"): Promise<void> {
   busy(true);
   say("Saving…");
   try {
-    const saved = await ask<Saved>({ type: "save", orgId: orgId(), place: to, title: title.value.trim() || captured.title, url: captured.url, body: captured[what] ?? "", key: `${key}-${what}` });
+    const saved = await ask<Saved>({ type: "save", orgId: orgId(), place: to, title: title.value.trim() || captured.title, url: captured.url, body: captured[what] ?? "", id: ids[what] });
     say(saved.cut ? "The page was long, so only its start was saved." : "");
     $("saved-to").textContent = `Saved to ${to.title}`;
     $<HTMLAnchorElement>("open").href = saved.url;
@@ -142,7 +147,7 @@ async function save(what: "page" | "selection"): Promise<void> {
 }
 $("form").addEventListener("submit", (e) => (e.preventDefault(), void save("page")));
 saveSelection.addEventListener("click", () => void save("selection"));
-title.addEventListener("input", () => (key = crypto.randomUUID()));
+title.addEventListener("input", another);
 
 $("connect-button").addEventListener("click", () => {
   // Asked first thing: a browser that has not granted these (Firefox) only asks right after a click.

@@ -35,6 +35,12 @@ export interface AuthServiceDeps {
    * throws, nobody is signed in.
    */
   permit?: (email: string) => Promise<boolean>;
+  /**
+   * KU-8: whether the account with this email must sign in through a provider.
+   * A session it makes for an app then lasts no longer than its own sign-in,
+   * so that the provider is asked as often as without one.
+   */
+  ssoRequired?: (email: string) => Promise<boolean>;
 }
 
 export interface StartLoginResult {
@@ -144,7 +150,7 @@ function emailHint(email: string): string {
 }
 
 export function createAuthService(deps: AuthServiceDeps) {
-  const { repo, now, ctx, permit } = deps;
+  const { repo, now, ctx, permit, ssoRequired } = deps;
   const notPermitted = { error: "email_not_permitted" as const, message: "This account can't sign in this way" };
 
   function eventBase() {
@@ -224,14 +230,14 @@ export function createAuthService(deps: AuthServiceDeps) {
    * The person signed in with `token`, by a sign-in of their own: a delegated
    * session can neither make another nor see or end them (KU-8).
    */
-  async function signedIn(token: string): Promise<{ userId: string; sessionId: string } | DelegatedError> {
+  async function signedIn(token: string): Promise<{ userId: string; sessionId: string; email: string; expiresAt: Date } | DelegatedError> {
     const result = await getSession(token);
     if ("error" in result) return result;
     if (result.session.label !== null) return { error: "forbidden", message: "A connected app cannot do this" };
     const userId = parseUserPublicId(result.user.id);
     const parsed = parseSessionToken(token);
     if (!userId || !parsed) return { error: "internal_error", message: "Invalid user ID format" };
-    return { userId, sessionId: parsed.sessionId };
+    return { userId, sessionId: parsed.sessionId, email: result.user.email, expiresAt: result.session.expiresAt };
   }
 
   return {
@@ -244,11 +250,13 @@ export function createAuthService(deps: AuthServiceDeps) {
       const id = generateSessionId();
       const secret = generateTokenSecret();
       const createdAt = now();
+      const full = new Date(createdAt.getTime() + DELEGATED_TTL_MS);
+      const expiresAt = (await ssoRequired?.(person.email)) && person.expiresAt < full ? person.expiresAt : full;
       const created = await repo.createSession({
         id,
         userId: person.userId,
         tokenHash: await hashSha256(secret),
-        expiresAt: new Date(createdAt.getTime() + DELEGATED_TTL_MS),
+        expiresAt,
         createdAt,
         label,
       });

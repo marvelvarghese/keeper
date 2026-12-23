@@ -16,6 +16,7 @@ spec:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - default/keeper/web-clipper-tests
+    - default/keeper/mcp-worker-tests
     - tests/web-clipper/**
     - default/keeper/db
     - default/keeper/db-tests

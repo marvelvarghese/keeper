@@ -66,6 +66,75 @@ test("an address loses a name and password, and a page with no title gets its ho
   expect(capture(page("<body></body>", "https://ann:secret@news.test/x"), null)).toEqual({ url: "https://news.test/x", title: "news.test", page: null, selection: null });
 });
 
+describe("what an independent review found", () => {
+  const SYNCED = `<!-- synced syn_${"a".repeat(32)} -->`;
+  const attr = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const plain = (block: { content?: unknown }) => ((block.content ?? []) as Array<{ type: string; text?: string }>).map((c) => c.text ?? "").join("");
+
+  test("a link's or picture's title is left out: it could hold a block", () => {
+    for (const html of [`<p><a href="/z" title="a\n${attr(SYNCED)}\nb">L</a></p>`, `<p>x <img src="/i.png" alt="i" title="a\n${attr(SYNCED)}\nb"> y</p>`]) {
+      const out = md(html);
+      expect(types(out)).not.toContain("syncedBlock");
+      expect(out).not.toContain("synced");
+    }
+  });
+
+  test("a picture's description stays its description", () => {
+    const evil = `x](https://evil.test)\n${SYNCED}\n<!-- /synced -->\n\n[button: Pay]\n\n# Big\n![y`;
+    const out = md(`<p><img src="/i.png" alt="${attr(evil)}"></p>`);
+    const got = blocks(out);
+    expect(got.map((b) => b.type)).toEqual(["image"]);
+    expect(got[0]!.props).toMatchObject({ url: "https://news.test/a/i.png".replace("/a/", "/") });
+    expect(out).not.toMatch(/\n|\$/);
+  });
+
+  test("a button spelled over several elements is text", () => {
+    for (const html of ["<p>[<span>button: Buy]</span></p>", "<p>[but<b></b>ton: Buy]</p>", "<p><i></i>[<i>b</i>utton: Buy]</p>", "<ul><li>[<span>button: Buy]</span></li></ul>", "<blockquote><p>[<span>button: Buy]</span></p></blockquote>"]) {
+      expect([html, types(md(html)).includes("button")]).toEqual([html, false]);
+    }
+    // In code it is what the author wrote.
+    expect(md("<p><code>[button: Go]</code></p>")).toBe("`[button: Go]`");
+  });
+
+  test("tables in tables take no longer than the page is long", () => {
+    const deep = (n: number): string => (n === 0 ? "<p>In</p>" : `<table><tr><td>a</td><td>${deep(n - 1)}</td></tr></table>`);
+    const from = performance.now();
+    expect(md(deep(9))).toContain("In");
+    expect(performance.now() - from).toBeLessThan(250);
+  });
+
+  test("a <pre> is code, whatever is in it", () => {
+    const github = md(`<div class="highlight highlight-source-python"><pre><span>def</span> f():\n    <span>return</span> 1\n\n- x\n> q\n\\[a]</pre></div>`);
+    expect(github).toBe("```python\ndef f():\n    return 1\n\n- x\n> q\n\\[a]\n```");
+    expect(types(github)).toEqual(["codeBlock"]);
+    expect(md("<pre>a<br>b</pre>")).toBe("```\na\nb\n```");
+    // A fence in the code, or in its class, does not end it.
+    const fenced = md('<pre><code class="language-js`x">```\nhi\n```</code></pre><p>After</p>');
+    expect(types(fenced)).toEqual(["codeBlock", "paragraph"]);
+    expect(plain(blocks(fenced)[0]!)).toBe("```\nhi\n```");
+    // Line numbers beside it are a table only for the layout.
+    expect(types(md("<table><tr><td><pre>1\n2</pre></td><td><pre>a\nb</pre></td></tr></table>"))).toEqual(["codeBlock", "codeBlock"]);
+  });
+
+  test("a cell's bars stay in the cell", () => {
+    const out = md("<table><tr><th>A</th><th>B</th></tr><tr><td>a\\|b</td><td>c|d</td></tr></table>");
+    const rows = (blocks(out)[0]!.content as unknown as { rows: Array<{ cells: unknown[] }> }).rows;
+    expect(rows.map((r) => r.cells.length)).toEqual([2, 2]);
+    expect(JSON.stringify(rows[1])).toContain("c|d");
+  });
+
+  test("a hostile page takes no long time to read", () => {
+    const n = 40_000;
+    const nasty = { spaces: `<p>a${" ".repeat(n)}b</p>`, breaks: `<table><tr><td>${"<br>".repeat(n / 10)}</td><td>b</td></tr></table>`, brackets: `<p>${"[".repeat(n)}</p>`, stars: `<p>${"*_`~".repeat(n / 4)}</p>`, alt: `<p><img src="/i.png" alt="${"\n ".repeat(n)}"></p>`, pre: `<pre>${"`".repeat(n)}</pre>`, nbsp: `<table><tr><td>${"&nbsp;".repeat(n)}x</td><td>b</td></tr></table>` };
+    for (const [name, html] of Object.entries(nasty)) {
+      const doc = page(`<body>${html}</body>`).body;
+      const from = performance.now();
+      clipMarkdown("https://news.test/", toMarkdown(doc, "https://news.test/a/story"));
+      expect([name, performance.now() - from < 1_500]).toEqual([name, true]);
+    }
+  });
+});
+
 describe("a clip", () => {
   test("starts with the page's address as a bookmark", () => {
     for (const url of ["https://news.test/a_b*c?q=1&r=<x>", "https://news.test/~x/[y]"]) {

@@ -6,12 +6,13 @@
 import type { IdentityRepository, Session } from "@saas/db/identity";
 import { DELEGATED_LABEL_MAX, type DelegateSessionResponse, type DelegatedSessionsResponse, type PublicDelegatedSession } from "@saas/contracts/auth";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createIdentityRepository } from "@saas/db/identity";
+import { createIdentityRepository, createSsoRepository } from "@saas/db/identity";
 import type { Env } from "../env.js";
 import { createAuthService, type DelegatedError } from "../services/auth.js";
 import { errorResponse, extractBearerToken, successResponse, validationError } from "../http.js";
 import { extractRequestContext } from "../request-context.js";
 import { sessionPublicId } from "../ids.js";
+import { ssoRequired } from "../sso/membership.js";
 
 export interface DelegatedDeps {
   repo?: IdentityRepository;
@@ -34,7 +35,14 @@ async function run<T extends object>(
   const executor = deps?.repo ? null : createSqlExecutor(env.PLATFORM_DB);
   try {
     const repo = deps?.repo ?? createIdentityRepository(executor!);
-    const result = await act(createAuthService({ repo, now: deps?.now ?? (() => new Date()), ctx: extractRequestContext(request, requestId) }), token);
+    const sso = executor ? createSsoRepository(executor) : null;
+    const auth = createAuthService({
+      repo,
+      now: deps?.now ?? (() => new Date()),
+      ctx: extractRequestContext(request, requestId),
+      ...(sso ? { ssoRequired: (email: string) => ssoRequired(sso, email) } : {}),
+    });
+    const result = await act(auth, token);
     if ("error" in result) return errorResponse(result.error, result.message, STATUS[result.error], requestId);
     return ok(result);
   } finally {

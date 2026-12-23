@@ -7,6 +7,7 @@ import type { ListOrganizationsResponse } from "@saas/contracts/membership";
 import type { PublicPage } from "@saas/contracts/pages";
 import { API_ORIGIN, APP_ORIGIN } from "./config.js";
 import { clipMarkdown } from "./clip.js";
+import { newPageId } from "./messages.js";
 import type { ConnectRequest, Place, PopupRequest, Reply, Saved, State } from "./messages.js";
 
 /** A connect that was started: its page may be signed in to first. */
@@ -40,7 +41,7 @@ class Told extends Error {
   }
 }
 
-async function api<T>(method: string, path: string, init: { body?: unknown; key?: string } = {}): Promise<T> {
+async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const { token } = await read();
   if (!token) throw new Told("Connect the clipper to Memorize first.", 401, true);
   let res: Response;
@@ -50,19 +51,17 @@ async function api<T>(method: string, path: string, init: { body?: unknown; key?
       credentials: "omit",
       headers: {
         authorization: `Bearer ${token}`,
-        ...(init.body === undefined ? {} : { "content-type": "application/json" }),
-        ...(init.key ? { "idempotency-key": init.key } : {}),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
-      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(30_000),
     });
   } catch {
     throw new Told("Memorize can't be reached. Check your connection and try again.");
   }
   if (res.status === 401) {
-    // Only this token: a new one may have been stored meanwhile.
-    if ((await read()).token === token) await chrome.storage.local.remove("token");
-    throw new Told("The clipper was disconnected. Connect it again.", 401, true);
+    // The edge says this too while it can't look the token up, so it is kept and tried again next time.
+    throw new Told("Memorize didn't accept the connection. Try again, or Connect again.", 401, true);
   }
   if (!res.ok) throw new Told("Memorize couldn't do that. Try again.", res.status);
   return ((await res.json()) as { data: T }).data;
@@ -110,19 +109,30 @@ async function save(r: Extract<PopupRequest, { type: "save" }>): Promise<Saved> 
   const slug = workspaces?.find((w) => w.id === r.orgId)?.slug;
   if (!slug) throw new Told("You're no longer in that workspace. Pick another.");
   // Blocks are counted roughly here and exactly there, so a page it finds too long is tried shorter.
-  for (const share of [1, 0.5, 0.2]) {
-    const { markdown, cut } = clipMarkdown(r.url, r.body, share);
+  const shares = [1, 0.5, 0.2];
+  let { id } = r;
+  for (let i = 0; i < shares.length; ) {
+    const { markdown, cut } = clipMarkdown(r.url, r.body, shares[i]);
     try {
       const { page } = await api<{ page: PublicPage }>("POST", `/v1/organizations/${encodeURIComponent(r.orgId)}/pages`, {
-        body: { title: r.title.trim().slice(0, 500), parentId: r.place.id, content: { markdown } },
-        key: `${r.key}-${share}`,
+        id,
+        title: r.title.trim().slice(0, 500),
+        parentId: r.place.id,
+        content: { markdown },
       });
       const stored = await read();
       await write({ orgId: r.orgId, places: { ...stored.places, [r.orgId]: r.place } });
       return { url: `${APP_ORIGIN}/w/${encodeURIComponent(slug)}/p/${page.id}`, cut };
     } catch (err) {
       if (err instanceof Told && (err.status === 403 || err.status === 404)) throw new Told(`You can't add pages to ${r.place.title}. Pick another place.`);
-      if (!(err instanceof Told) || (err.status !== 422 && err.status !== 413)) throw err;
+      if (!(err instanceof Told)) throw err;
+      if (err.status === 409 && id === r.id) {
+        // A try before this one left its page in the trash, or found its place taken: nothing was kept.
+        id = newPageId();
+        continue;
+      }
+      if (err.status !== 422 && err.status !== 413) throw err;
+      i += 1;
     }
   }
   throw new Told("Memorize couldn't take this page. Try saving a selection.");
@@ -153,9 +163,12 @@ async function fromConnectPage(r: ConnectRequest, sender: chrome.runtime.Message
   if (!(await expected(r.nonce, sender))) return false;
   if (r.type === "opened") return true;
   if (r.type !== "token" || typeof r.token !== "string" || !/^[\w.-]{16,512}$/.test(r.token)) return false;
+  const before = (await read()).token;
   await write({ token: r.token });
   // Used once.
   await chrome.storage.local.remove("pending");
+  // The one it takes the place of would stay in Connected apps for months.
+  if (before && before !== r.token) void fetch(`${API_ORIGIN}/v1/auth/logout`, { method: "POST", credentials: "omit", headers: { authorization: `Bearer ${before}` } }).catch(() => undefined);
   return true;
 }
 

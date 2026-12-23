@@ -32,7 +32,7 @@ const POPUP = { id: "me", url: "chrome-extension://me/popup.html" };
 const page = (over: Record<string, unknown> = {}) => ({ id: "me", url: `${APP}/clipper/connect?nonce=x`, frameId: 0, tab: { id: 7 }, ...over });
 const send = (message: unknown, sender: unknown = POPUP) => new Promise<Reply | "ignored">((done) => (listener(message, sender, done) ? undefined : done("ignored")));
 
-const calls: Array<{ method: string; path: string; auth: string | null; key: string | null; body: { title: string; parentId: string | null; content: { markdown: string } } | null }> = [];
+const calls: Array<{ method: string; path: string; auth: string | null; key: string | null; body: { id?: string; title: string; parentId: string | null; content: { markdown: string } } | null }> = [];
 let answer: (path: string, method: string) => Response;
 const ORG = { id: "org_1", name: "Acme", slug: "acme" };
 const usual = (path: string, method: string): Response =>
@@ -88,6 +88,16 @@ describe("connecting", () => {
     expect(stored.token).toBeUndefined();
   });
 
+  test("connecting again ends the session there was", async () => {
+    stored = { token: TOKEN };
+    const nonce = await opened();
+    const next = "sps_ses_another_one_here";
+    expect(await send({ type: "token", nonce, token: next }, page())).toEqual({ ok: true, value: true });
+    expect(stored.token).toBe(next);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toMatchObject([{ method: "POST", path: "/v1/auth/logout", auth: `Bearer ${TOKEN}` }]);
+  });
+
   test("the page can ask for nothing the popup can", async () => {
     stored = { token: TOKEN };
     for (const type of ["state", "disconnect", "places", "save"]) expect(await send({ type, orgId: "org_1", query: "" }, page())).toMatchObject({ value: false });
@@ -112,7 +122,9 @@ describe("the popup", () => {
     stored = { token: TOKEN };
     answer = () => new Response("", { status: 401 });
     expect(await send({ type: "state" })).toEqual({ ok: true, value: { connected: false } });
-    expect(stored.token).toBeUndefined();
+    // The edge answers the same while identity is down for a moment: the token is kept, and tried again.
+    answer = usual;
+    expect(await send({ type: "state" })).toMatchObject({ ok: true, value: { connected: true } });
   });
 
   test("keeps the token when Keeper can't be reached", async () => {
@@ -133,12 +145,13 @@ describe("the popup", () => {
 });
 
 describe("saving", () => {
-  const clip = { type: "save", orgId: "org_1", place: { id: "pg_1", title: "Reading" }, title: " Story ", url: "https://news.test/a", body: "Hello", key: "k" };
+  const ID = "pg_00000000000040008000000000000001";
+  const clip = { type: "save", orgId: "org_1", place: { id: "pg_1", title: "Reading" }, title: " Story ", url: "https://news.test/a", body: "Hello", id: ID };
   beforeEach(() => void (stored = { token: TOKEN }));
 
   test("makes a page there, and remembers where", async () => {
     expect(await send(clip)).toEqual({ ok: true, value: { url: `${APP}/w/acme/p/pg_new`, cut: false } });
-    expect(calls.at(-1)).toMatchObject({ path: "/v1/organizations/org_1/pages", key: "k-1", body: { title: "Story", parentId: "pg_1", content: { markdown: "<https://news.test/a>\n\nHello" } } });
+    expect(calls.at(-1)).toMatchObject({ path: "/v1/organizations/org_1/pages", key: null, body: { id: ID, title: "Story", parentId: "pg_1", content: { markdown: "<https://news.test/a>\n\nHello" } } });
     expect(await send({ type: "state" })).toMatchObject({ value: { orgId: "org_1", places: { org_1: clip.place } } });
   });
 
@@ -149,15 +162,43 @@ describe("saving", () => {
     expect(await send({ ...clip, body })).toMatchObject({ ok: true, value: { cut: true } });
     const [first, second] = calls.filter((c) => c.method === "POST");
     expect(second!.body!.content.markdown.length).toBeLessThan(first!.body!.content.markdown.length);
-    expect(second!.key).not.toBe(first!.key);
+    // A create that was refused made nothing, so the id is still free.
+    expect(second!.body!.id).toBe(first!.body!.id);
+  });
+
+  test("tried again after no answer, asks for the same page, not a second one", async () => {
+    let lost = 1;
+    answer = (path, method) => {
+      if (method === "POST" && lost-- > 0) throw new DOMException("late", "TimeoutError");
+      return usual(path, method);
+    };
+    expect(await send(clip)).toMatchObject({ ok: false });
+    expect(await send(clip)).toMatchObject({ ok: true });
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts.map((c) => [c.body!.id, c.key])).toEqual([[ID, null], [ID, null]]);
+  });
+
+  test("an id that is no use any more is changed, once", async () => {
+    // What was made with it is in the trash: its content could not be written.
+    answer = (path, method) => (method === "POST" && calls.filter((c) => c.method === "POST").length === 1 ? new Response("{}", { status: 409 }) : usual(path, method));
+    expect(await send(clip)).toMatchObject({ ok: true });
+    const ids = calls.filter((c) => c.method === "POST").map((c) => c.body!.id);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(ID);
+    expect(ids[1]).toMatch(/^pg_[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/);
+    expect(ids[1]).not.toBe(ID);
+    calls.length = 0;
+    answer = (path, method) => (method === "POST" ? new Response("{}", { status: 409 }) : usual(path, method));
+    expect(await send(clip)).toMatchObject({ ok: false });
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(2);
   });
 
   test("says why it could not", async () => {
-    for (const [status, words] of [[404, "can't add pages to Reading"], [403, "can't add pages to Reading"], [500, "Try again"], [422, "selection"], [401, "disconnected"]] as const) {
+    for (const [status, words] of [[404, "can't add pages to Reading"], [403, "can't add pages to Reading"], [500, "Try again"], [422, "selection"], [401, "Connect"]] as const) {
       stored = { token: TOKEN };
       answer = (path, method) => (method === "POST" ? new Response("{}", { status }) : usual(path, method));
       expect(await send(clip)).toMatchObject({ ok: false, error: expect.stringContaining(words) });
-      expect(stored.token).toBe(status === 401 ? undefined : TOKEN);
+      expect(stored.token).toBe(TOKEN);
     }
     stored = { token: TOKEN };
     answer = usual;

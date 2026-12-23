@@ -1,3 +1,4 @@
+import { safeRedirectTarget } from "@web-console-next/lib/redirect";
 import { clipperNonce, connectClipper, findClipper } from "@web-console-next/lib/clipper";
 import { isClipperMessage } from "@saas/contracts/clipper";
 
@@ -67,4 +68,9 @@ test("a token message needs a token", () => {
   const event = (data: unknown) => ({ data, origin: ORIGIN, source: win });
   expect(isClipperMessage(event({ type: "keeper-clipper", nonce: NONCE, token: "t" }), win, "keeper-clipper", NONCE)).toBe(true);
   for (const data of [null, "x", { type: "keeper-clipper", nonce: NONCE }, { type: "keeper-clipper", nonce: NONCE, token: "" }]) expect(isClipperMessage(event(data), win, "keeper-clipper", NONCE)).toBe(false);
+});
+
+it("signing in first comes back to the same connect, nonce and all", () => {
+  const there = `/clipper/connect?nonce=${NONCE}`;
+  expect(safeRedirectTarget(there)).toBe(there);
 });

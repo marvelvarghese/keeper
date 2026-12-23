@@ -33,7 +33,7 @@ function setup(delegated = true) {
   } as unknown as Env;
   const send = (method: string, path: string, headers: Record<string, string> = {}) =>
     worker.fetch(
-      new Request(`https://edge.test${path}`, { method, headers: { authorization: "Bearer sps_ses_x", "content-type": "application/json", ...headers }, ...(method === "GET" ? {} : { body: "{}" }) }),
+      new Request(`https://edge.test${path}`, { method, headers: { authorization: "Bearer sps_ses_x", "content-type": "application/json", ...headers }, ...(method === "GET" || method === "HEAD" ? {} : { body: "{}" }) }),
       env,
     );
   return { env, calls, kept, send };
@@ -73,6 +73,17 @@ it("refuses it everything else, before any other worker is asked", async () => {
     const { status } = await send(method, path);
     expect([method, path, status >= 400]).toEqual([method, path, true]);
   }
+  expect(beyond(calls)).toEqual([]);
+});
+
+it("refuses a path spelled another way", async () => {
+  const { send, calls } = setup();
+  const odd = [`${BASE}/pages/`, `${BASE}//pages`, `${BASE}/pages/%2e%2e/members`, `${BASE}/pages/../members`, `${BASE}/pages%2Fpg_1`, `${BASE}/%70ages`, `${BASE}/pages;x`, "/v1/organizations/", "/v1/organizations/org_1%2Fpages/pages/pg_1", "/V1/organizations"];
+  for (const path of odd) {
+    __resetRateLimitMemoryForTest();
+    for (const method of ["GET", "POST"]) expect([method, path, (await send(method, path)).status >= 400]).toEqual([method, path, true]);
+  }
+  for (const method of ["HEAD", "PUT", "PATCH", "DELETE"]) expect((await send(method, `${BASE}/pages`)).status).toBeGreaterThanOrEqual(400);
   expect(beyond(calls)).toEqual([]);
 });
 
