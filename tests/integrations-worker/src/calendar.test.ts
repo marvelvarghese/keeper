@@ -341,6 +341,9 @@ describe("mapGoogleEvent", () => {
   const base = { id: "x", start: { dateTime: "2026-12-16T09:00:00Z" }, end: { dateTime: "2026-12-16T09:30:00Z" } };
 
   it("skips cancelled events and what is not a meeting", () => {
+    // KX-5: which series it is one of.
+    expect(mapGoogleEvent({ ...base, recurringEventId: "weekly" })?.seriesId).toBe("weekly");
+    expect(mapGoogleEvent(base)?.seriesId).toBeNull();
     expect(mapGoogleEvent({ ...base, status: "cancelled" })).toBeNull();
     expect(mapGoogleEvent({ ...base, eventType: "outOfOffice" })).toBeNull();
     expect(mapGoogleEvent({ ...base, eventType: "focusTime" })).toBeNull();

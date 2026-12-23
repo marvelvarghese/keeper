@@ -64,6 +64,8 @@ const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
 const ORG_MEETING_DEVICE_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/transcript\\/device\\/[^/]+$`);
 // KW-2: a link for the people in the meeting.
 const ORG_MEETING_PARTICIPANT_LINK_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/participant-link$`);
+// KX-5: where a recurring meeting is filed.
+const ORG_MEETING_SERIES_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/series$`);
 // KX-4: notes shared with the people who were there.
 const ORG_MEETING_SHARE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/share$`);
 // KW-3: which meetings may be recorded, and what applies to one.
@@ -99,6 +101,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_TEMPLATES_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_TEMPLATE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_PARTICIPANT_LINK_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_MEETING_SERIES_RE, methods: new Set(["GET", "PUT", "DELETE"]) },
   { pattern: ORG_MEETING_SHARE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_RECORDING_RULES_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_RECORDING_RULE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },

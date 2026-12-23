@@ -127,6 +127,8 @@ interface GoogleAttendee {
 
 interface GoogleEvent {
   id?: string;
+  /** On one of a recurring event: that event's id. */
+  recurringEventId?: string;
   status?: string;
   eventType?: string;
   summary?: string;
@@ -191,6 +193,7 @@ export function mapGoogleEvent(e: GoogleEvent): CalendarEvent | null {
   return {
     provider: "google",
     id: e.id,
+    seriesId: e.recurringEventId || null,
     key: calendarEventKey("google", e.id),
     title: e.summary?.trim() || "Untitled event",
     startsAt: start.iso,

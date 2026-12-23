@@ -962,3 +962,27 @@ export interface ShareMeetingResponse {
 
 /** The most people one share names: as many as a meeting keeps of its invite. */
 export const SHARE_MEETING_PEOPLE_MAX = 100;
+
+// ── Recurring meetings (keeper-followup KX-5) ──
+
+/** A page, or the top of a teamspace, that the member may put pages in. */
+export interface PublicPlace {
+  pageId: string | null;
+  teamspaceId: string | null;
+  title: string;
+  /** Someone else can open what is there. */
+  others: boolean;
+}
+
+/** `GET`, `PUT` and `DELETE …/meetings/{id}/series`. Null for a meeting that is not one of a series, and for anyone but its maker. */
+export interface SeriesResponse {
+  series: {
+    /** What the calendar calls it. */
+    title: string;
+    /** Where this one is filed; null at the top of the workspace, or where nothing can be put. */
+    here: PublicPlace | null;
+    /** Where the next ones go; null when none is remembered, or it is gone or no longer theirs to edit. */
+    place: PublicPlace | null;
+    state: "none" | "here" | "elsewhere" | "gone";
+  } | null;
+}

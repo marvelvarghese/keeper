@@ -216,6 +216,12 @@ export interface PagesStub extends Fetcher {
   unreadable: Set<string>;
   /** Pages the caller may open and not change. */
   viewOnly: Set<string>;
+  /** KX-5: what `GET /teamspaces` lists. */
+  teamspaces: Array<Record<string, unknown>>;
+  /** KX-5: pages someone else has a grant on. */
+  shared: Set<string>;
+  /** KX-5: pages only those they are shared with can open. */
+  restricted: Set<string>;
   /** Pages the caller has full access to. */
   sharable: Set<string>;
   /** When true, the access question answers 503. */
@@ -270,7 +276,7 @@ export function pagesWorker(database: TestDatabase): PagesStub {
   let stub!: PagesStub;
   const fetcher = fetcherOf(async (request) => {
     const url = new URL(request.url);
-    const text = request.method === "POST" ? await request.text() : "";
+    const text = request.method === "POST" || request.method === "PATCH" ? await request.text() : "";
     const headers: Record<string, string> = {};
     request.headers.forEach((value, key) => {
       headers[key] = value;
@@ -328,11 +334,13 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     // KT-2 review: the caller's level on one page.
     const asked = url.pathname.match(/^\/v1\/organizations\/([^/]+)\/pages\/([^/]+)\/access$/);
     if (asked && request.method === "GET") {
-      const row = database.db.prepare(`SELECT id FROM kp_pages WHERE org_id = ? AND id = ?`).get(uuidOf(asked[1]!), uuidOf(asked[2]!));
+      const row = database.db.prepare(`SELECT id, trashed_at FROM kp_pages WHERE org_id = ? AND id = ?`).get(uuidOf(asked[1]!), uuidOf(asked[2]!)) as { trashed_at: string | null } | undefined;
       if (!row || stub.unreadable.has(asked[2]!)) return jsonResponse({ error: { code: "not_found" } }, 404);
       if (stub.failAccess) return jsonResponse({ error: { code: "internal_error" } }, 503);
-      return jsonResponse({ data: { read: true, level: stub.viewOnly.has(asked[2]!) ? "view" : stub.sharable.has(asked[2]!) ? "full" : "edit", canShare: stub.sharable.has(asked[2]!) } });
+      return jsonResponse({ data: { read: true, level: stub.viewOnly.has(asked[2]!) ? "view" : stub.sharable.has(asked[2]!) ? "full" : "edit", canShare: stub.sharable.has(asked[2]!), write: !stub.viewOnly.has(asked[2]!) && row.trashed_at === null, restricted: stub.restricted.has(asked[2]!) ? { pageId: asked[2], title: "", inherited: false } : null, entries: stub.shared.has(asked[2]!) ? [{ principal: { email: "x@y.example" } }] : [{ principal: { userId: headers["x-actor-subject-id"] } }] } });
     }
+
+    if (url.pathname.endsWith("/teamspaces")) return jsonResponse({ data: { teamspaces: stub.teamspaces } });
 
     const match = url.pathname.match(PAGE_PATH_RE);
     if (!match) return jsonResponse({ error: { code: "not_found" } }, 404);
@@ -372,6 +380,14 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       if (request.method === "GET") {
         if (stub.unreadable.has(match[2])) return jsonResponse({ error: { code: "not_found" } }, 404);
         return jsonResponse({ data: { page: { id: match[2] }, breadcrumb: [] } });
+      }
+      // KX-5: a move, refused where the caller may not put a page.
+      if (request.method === "PATCH") {
+        const to = JSON.parse(text) as { parentId?: string | null; teamspaceId?: string };
+        const parent = to.parentId ? (database.db.prepare(`SELECT teamspace_id, trashed_at FROM kp_pages WHERE org_id = ? AND id = ?`).get(orgId, uuidOf(to.parentId)) as { teamspace_id: string | null; trashed_at: string | null } | undefined) : null;
+        if (parent === undefined || parent?.trashed_at || (to.parentId && (stub.viewOnly.has(to.parentId) || stub.unreadable.has(to.parentId)))) return jsonResponse({ error: { code: "not_found" } }, 404);
+        database.db.prepare(`UPDATE kp_pages SET parent_id = ?, teamspace_id = ? WHERE id = ?`).run(to.parentId ? uuidOf(to.parentId) : null, parent ? parent.teamspace_id : to.teamspaceId ? uuidOf(to.teamspaceId) : null, pageId);
+        return jsonResponse({ data: { page: { id: match[2] } } });
       }
       if (request.method === "DELETE") {
         const now = new Date().toISOString();
@@ -433,6 +449,9 @@ export function pagesWorker(database: TestDatabase): PagesStub {
     unreadable: new Set<string>(),
     viewOnly: new Set<string>(),
     sharable: new Set<string>(),
+    teamspaces: [],
+    shared: new Set<string>(),
+    restricted: new Set<string>(),
     failAccess: false,
     refuseCreate: null as Response | null,
     failCreate: false,

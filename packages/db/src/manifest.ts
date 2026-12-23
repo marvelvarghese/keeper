@@ -714,5 +714,14 @@ export const manifest: MigrationManifest = {
       description:
         "Whether a meeting's transcript is open to guests of its page, off by default, and when it was last shared with attendees (keeper-followup KX-4)",
     },
+    {
+      id: "830_meetings_series",
+      context: "meetings",
+      path: "830_meetings_series/up.sql",
+      checksum:
+        "842631d61b6135c8cfe80f1a574a95006a46eb005abfbce61b390d96259c071b",
+      description:
+        "Where a member files a recurring meeting, and the template its notes follow (kg_series) (keeper-followup KX-5)",
+    },
   ],
 };

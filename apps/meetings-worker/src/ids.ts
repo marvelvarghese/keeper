@@ -119,3 +119,8 @@ export function parseTemplatePublicId(publicId: string): Uuid | null {
   if (!TEMPLATE_PUBLIC_ID_RE.test(publicId)) return null;
   return uuidFromPublicId(publicId, "tpl");
 }
+
+/** KX-5: a teamspace's public id. */
+export function teamspacePublicId(uuid: string): string {
+  return `prj_${uuidToHex(uuid)}`;
+}

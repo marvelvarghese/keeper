@@ -6,14 +6,15 @@ import type {
   PublicMeetingPrefs,
   PutEventPrefsResponse,
 } from "@saas/contracts/meetings";
-import type { EventPrefs, MeetingsRepository, MemberPrefs, WorkspaceMeetingPrefs } from "@saas/db/meetings";
+import type { EventPrefs, Meeting, MeetingsRepository, MemberPrefs, WorkspaceMeetingPrefs } from "@saas/db/meetings";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createRecordingRulesRepository } from "@saas/db/meetings";
+import { createMeetingSeriesRepository, createRecordingRulesRepository } from "@saas/db/meetings";
 import type { Uuid } from "@saas/db/ids";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
 import { auditChoices, changed } from "../workspace-choices.js";
 import { unavailable, withRepository, type RouteContext } from "./meetings.js";
+import { seriesOf } from "./series.js";
 import { readTemplateId, resolveTemplate, unknownTemplate } from "./templates.js";
 
 // KG-25: a member's own meeting settings and their choices per calendar
@@ -210,13 +211,14 @@ export async function handlePutEventPrefs(ctx: RouteContext, rawKey: string): Pr
 /**
  * The template a meeting's Enhance falls back to when neither the request
  * nor the meeting names one (KG-25): the maker's choice for the meeting's
- * calendar event, else the enhancing member's default. A template since
+ * calendar event, else for its series (KX-5), else the enhancing member's default. A template since
  * deleted is passed over.
  */
 export async function preferredTemplate(
+  db: D1Database,
   repo: MeetingsRepository,
   orgId: Uuid,
-  meeting: { createdBy: string; calendarEventKey: string | null },
+  meeting: Pick<Meeting, "orgId" | "createdBy" | "calendarEventKey" | "calendarEvent">,
   actorSubjectId: string,
 ): Promise<string | null> {
   const candidates: string[] = [];
@@ -225,6 +227,10 @@ export async function preferredTemplate(
     const chosen = events.ok ? events.value[0]?.templateId : null;
     if (chosen) candidates.push(chosen);
   }
+  // KX-5: else its series'.
+  const series = seriesOf(meeting);
+  const remembered = series && (await createMeetingSeriesRepository(createSqlExecutor(db)).get(series).catch(() => null));
+  if (remembered?.templateId) candidates.push(remembered.templateId);
   const prefs = await repo.getMemberPrefs(orgId, actorSubjectId);
   if (prefs.ok && prefs.value.defaultTemplateId) candidates.push(prefs.value.defaultTemplateId);
   for (const id of candidates) {

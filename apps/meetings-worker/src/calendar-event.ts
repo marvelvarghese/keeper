@@ -64,6 +64,7 @@ export function parseMeetingCalendarEvent(value: unknown): CalendarEventParse {
   // KE-2: neither is worth refusing a meeting for.
   const ownAddress = typeof v.ownAddress === "string" && v.ownAddress.includes("@") && v.ownAddress.length <= PERSON_FIELD_MAX ? v.ownAddress : null;
   const day = typeof v.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.day) && !Number.isNaN(Date.parse(v.day)) ? v.day : null;
+  const seriesId = typeof v.seriesId === "string" && v.seriesId.length > 0 && v.seriesId.length <= EVENT_ID_MAX ? v.seriesId : null;
   const event: MeetingCalendarEvent = {
     provider: v.provider,
     eventId: v.eventId,
@@ -73,6 +74,7 @@ export function parseMeetingCalendarEvent(value: unknown): CalendarEventParse {
     attendees,
     ...(ownAddress ? { ownAddress } : {}),
     ...(day ? { day } : {}),
+    ...(seriesId ? { seriesId } : {}),
   };
   return { ok: true, event, key: calendarEventKey(event.provider, event.eventId) };
 }
