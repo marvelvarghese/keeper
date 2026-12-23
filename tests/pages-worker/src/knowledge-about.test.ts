@@ -2,7 +2,7 @@
 // company as an agent does.
 
 import { ABOUT_ME_MAX } from "@saas/contracts/knowledge";
-import { BUILDER, OUTSIDER, OWNER, VIEWER, createWorld, type Actor, type World } from "./harness.js";
+import { BUILDER, OUTSIDER, OWNER, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
 
 let world: World;
 beforeEach(() => {
@@ -91,6 +91,33 @@ describe("About me", () => {
     expect(await text()).toBeNull();
     expect((await ok("GET", "/knowledge")).about).toEqual({ pageId: id, use: true, shared: true });
     await ok("DELETE", `/pages/${id}/restriction`);
+    expect(await text()).toBeNull();
+  });
+
+  test("in a copy of Knowledge made as a template, it is only the copier's", async () => {
+    const made = await ok("PUT", "/knowledge/about", { use: true });
+    await write(made.about.pageId, "Secretwords");
+    await write(made.pageId, "Openwords");
+    await ok("PUT", `/pages/${made.pageId}/template`);
+    const copy = (await ok("POST", `/templates/${made.pageId}/use`, {})).page.id as string;
+    const seen = async (actor: Actor) => JSON.stringify((await world.call("GET", "/search?q=Secretwords", { actor })).body);
+    expect((await world.call("GET", `/pages/${copy}`, { actor: OWNER })).status).toBe(200);
+    for (const actor of [OWNER, VIEWER]) expect(await seen(actor)).not.toContain("pg_");
+    expect((JSON.parse(await seen(BUILDER)).data.results as unknown[]).length).toBe(2);
+    // The copy is a page like any other: it is not what Keeper reads.
+    expect((await ok("GET", "/knowledge")).about.pageId).toBe(made.about.pageId);
+  });
+
+  test("on the web with Knowledge only when the member lifted its own restriction; the databases never are", async () => {
+    await ok("POST", "/knowledge", {});
+    const made = await ok("PUT", "/knowledge/about", { use: true });
+    await write(made.about.pageId, "Mine");
+    world.database.db.prepare(`INSERT INTO kp_public_links (org_id, page_id, slug, created_by, created_at) SELECT org_id, id, 'slug-1', 'u', created_at FROM kp_pages WHERE id = ?`).run(pageUuid(made.pageId));
+    const now = await ok("GET", "/knowledge");
+    expect([now.about.shared, now.roles.people.shared, now.roles.people.waiting]).toEqual([false, false, false]);
+    expect(await text()).toBe("Mine");
+    await ok("DELETE", `/pages/${made.about.pageId}/restriction`);
+    expect((await ok("GET", "/knowledge")).about.shared).toBe(true);
     expect(await text()).toBeNull();
   });
 

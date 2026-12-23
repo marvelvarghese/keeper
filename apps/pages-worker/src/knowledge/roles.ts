@@ -90,14 +90,15 @@ export function asMatchable(p: DbProperty) {
   return { id: propertyPublicId(p.id), name: p.name, type: p.type, config: p.config as { targetDatabaseId?: string } };
 }
 
-/** Whether anyone but the member can open the page, on the web included. When it can't be told, yes. */
+/** Whether anyone but the member can open the page, on the web included. When it can't be told, yes. Published with a page above it, a page is on the web too; a database is not. */
 export async function isShared(executor: SqlExecutor, orgId: Uuid, pageId: string, member: string): Promise<boolean> {
   const sharing = createSharingRepository(executor);
   const chain = await sharing.chain(orgId, pageId as Uuid);
   if (!chain.ok || !chain.value.restrictedAt) return true;
   if (chain.value.grants.some((g) => g.principal !== member)) return true;
-  // On the web by itself, or with a page it stands in.
-  return (await sharing.outsiders(orgId, pageId as Uuid)).public;
+  if (!(await sharing.outsiders(orgId, pageId as Uuid)).public) return false;
+  const { rows } = await executor.execute(`SELECT 1 AS hit FROM kp_pages p WHERE p.org_id = $1 AND p.id = $2 AND (p.kind = 'page' OR EXISTS (SELECT 1 FROM kp_public_links l WHERE l.org_id = $1 AND l.page_id = p.id))`, [orgId, pageId]);
+  return rows.length > 0;
 }
 
 /** A teamspace's databases are its people's: being shared is what they are for. */
