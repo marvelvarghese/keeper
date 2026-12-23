@@ -165,3 +165,14 @@ export function readCaptureAuto(): boolean {
 export function writeCaptureAuto(on: boolean): void {
   write("localStorage", key("capture-auto"), on ? "1" : "0");
 }
+
+// --- People, companies and tasks (KE-1) ------------------------------------------
+// Home's offer to make them, once the member has said "Not now" to it.
+
+export function readKnowledgeOfferDismissed(orgId: string): boolean {
+  return read("localStorage", key(`knowledge-offer.${orgId}`)) === "0";
+}
+
+export function writeKnowledgeOfferDismissed(orgId: string): void {
+  write("localStorage", key(`knowledge-offer.${orgId}`), "0");
+}
