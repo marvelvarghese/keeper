@@ -39,6 +39,10 @@ Then click the extension, Connect, and Connect again on the page it opens.
 - **"This page can't be saved"**: the browser's own pages, its extension store
   and its PDF viewer are closed to extensions.
 
+- **The notice wasn't posted in Google Meet:** the app's notice card says why. If
+  it says the chat couldn't be opened in a call that has one, Meet's page has
+  probably changed: compare the selectors in `src/meet.ts`.
+
 ## Publish (owner)
 
 Raise `version` in `package.json`, build for prod, zip the contents of each

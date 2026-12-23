@@ -1,4 +1,5 @@
 import type { Captured } from "./capture.js";
+import { NOTICE_ORIGINS } from "./config.js";
 import { newPageId } from "./messages.js";
 import type { Place, PopupRequest, Reply, Saved, State } from "./messages.js";
 
@@ -161,6 +162,20 @@ $("disconnect").addEventListener("click", () => {
     .then(() => show("connect"))
     .catch((err: Error) => say(err.message));
 });
+
+// KW-6. The browser may close the popup while it asks; the background worker
+// hears of the answer by itself.
+const notice = $<HTMLInputElement>("notice");
+const showNotice = async () => {
+  notice.checked = await chrome.permissions.contains({ origins: NOTICE_ORIGINS });
+  $("notice-field").hidden = false;
+};
+notice.addEventListener("change", () => {
+  const origins = NOTICE_ORIGINS;
+  const change = notice.checked ? chrome.permissions.request({ origins }) : chrome.permissions.remove({ origins });
+  void change.catch((err: Error) => say(err.message)).then(showNotice);
+});
+void showNotice().catch(() => undefined);
 
 /** Reads the tab. Null where a clipper may not: the browser's own pages, and its shop. */
 async function captureTab(): Promise<Captured | null> {

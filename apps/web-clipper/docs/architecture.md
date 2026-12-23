@@ -38,6 +38,18 @@ character that could start one of Keeper's own blocks or a formula is escaped,
 in pictures' descriptions too; titles of links and pictures are left out.
 `tests/web-clipper` parses the results with the parser pages-worker uses.
 
+## The recording notice in Google Meet (KW-6)
+
+Off until someone turns it on in the popup, which asks for Meet's pages and the
+app's (`optional_host_permissions`). `src/notice.ts` then runs on the app's
+pages. When a recording starts, the app posts it the notice's text and the
+meeting's id; the background worker (`src/notices.ts`) finds the one Meet tab
+that is in a call and runs `src/meet.ts` there, which opens the chat, writes the
+text, sends it and closes the chat. It looks for buttons and the message field
+only and never reads messages; `tests/web-clipper` fails if it does. A meeting's
+id is noted before posting, so nothing is posted twice, also when it isn't known
+whether it went. The app's side is `src/lib/meetings/meet-notice.ts`.
+
 ## Permissions
 
 `activeTab`, `scripting`, `storage`, and the API's host. Firefox also needs the

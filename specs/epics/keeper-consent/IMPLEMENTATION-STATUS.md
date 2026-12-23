@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KW1 — everyone knows | In review | KW-1 #200, KW-2 #201 |
 | KW2 — a workspace's rules | In review | KW-3 #202, KW-4 #203 |
-| KW3 — less to leak | KW-5 in review; KW-6 waits for KU-8 | KW-5 #204 |
+| KW3 — less to leak | In review | KW-5 #204, KW-6 |
 
 ## What was verified on stage
 
@@ -110,3 +110,16 @@ the code departed from `design.md`.
   and it is deleted as before. A transcript made on the device passes through
   on the server: until then the device's own screen, and its queue when
   offline, have it as it was said.
+- **KW-6: turned on in the extension, once for all meetings.** Its popup has the
+  switch; turning it on asks the browser for access to Google Meet's pages and
+  the app's, and having that access is what being on means. Then the notice is
+  posted when a recording starts for which the app offers it, once a meeting.
+- **KW-6: only when exactly one Meet call is open in that browser.** With two it
+  does not guess. A call in another browser or in an app gets nothing, and the
+  card says so beside Copy.
+- **KW-6: Meet is known by its page**, which Google can change at any time and
+  which is not a public interface: the icon names of its buttons and the field a
+  message is written in. When they are not found, the card says it was not
+  posted. Tried only on a stand-in for that page, not yet in a real call.
+- **KW-6: the extension is not in the stores** (KU-8), so today this reaches
+  only who loads it unpacked. The store listing must name the optional access.

@@ -10,8 +10,10 @@ let stored: Record<string, unknown> = {};
 let tabs: Array<{ id: number; url: string }> = [];
 let listener: (message: unknown, sender: unknown, respond: (r: Reply) => void) => boolean;
 const accessLevels: unknown[] = [];
+const never = { addListener: () => undefined };
 (globalThis as Record<string, unknown>).chrome = {
-  runtime: { id: "me", getURL: (p: string) => `chrome-extension://me/${p}`, onMessage: { addListener: (f: typeof listener) => void (listener = f) } },
+  permissions: { contains: async () => false, onAdded: never, onRemoved: never },
+  runtime: { onInstalled: never, onStartup: never, id: "me", getURL: (p: string) => `chrome-extension://me/${p}`, onMessage: { addListener: (f: typeof listener) => void (listener = f) } },
   storage: {
     local: {
       get: async (keys: string[]) => Object.fromEntries(keys.filter((k) => k in stored).map((k) => [k, structuredClone(stored[k])])),

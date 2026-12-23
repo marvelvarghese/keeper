@@ -30,6 +30,17 @@ let refuse = true;
   tabs: { query: async () => [{ id: 1, url: "https://news.test/a" }] },
   scripting: { executeScript: async () => [{ result: { url: "https://news.test/a", title: "Story", page: "Hi", selection: "Hi" } }] },
 };
+let granted = false;
+const permissions: string[] = [];
+let allow = true;
+Object.assign((globalThis as unknown as { chrome: object }).chrome, {
+  permissions: {
+    contains: async () => granted,
+    request: async ({ origins }: { origins: string[] }) => (permissions.push(`ask ${origins.join(" ")}`), (granted = allow)),
+    remove: async () => (permissions.push("give back"), (granted = false), true),
+  },
+});
+Object.assign(globalThis, { __APP_ORIGIN__: "https://app.test", __API_ORIGIN__: "https://api.test" });
 await import("@web-clipper/popup");
 
 const $ = <T extends HTMLElement>(id: string) => doc.getElementById(id) as T;
@@ -89,4 +100,22 @@ test("every field has a name, and what happens is announced", () => {
   for (const id of ["workspace", "search", "title"]) expect(doc.querySelector(`label[for=${id}]`)?.textContent).toBeTruthy();
   expect($("search").getAttribute("aria-controls")).toBe("places");
   expect($("message").getAttribute("role")).toBe("status");
+});
+
+test("posting the recording notice is off until the person gives Meet's pages, and off again when taken back", async () => {
+  const notice = $<HTMLInputElement>("notice");
+  expect([$("notice-field").hidden, notice.checked]).toEqual([false, false]);
+  allow = false;
+  notice.click();
+  await wait();
+  expect(notice.checked).toBe(false);
+  allow = true;
+  notice.click();
+  await wait();
+  expect(notice.checked).toBe(true);
+  notice.click();
+  await wait();
+  expect(notice.checked).toBe(false);
+  const ask = "ask https://meet.google.com/* https://app.test/*";
+  expect(permissions).toEqual([ask, ask, "give back"]);
 });

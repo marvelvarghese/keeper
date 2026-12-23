@@ -9,9 +9,10 @@ import { useMeetingWaiting } from "./use-meetings";
 /**
  * KW-2: the link with which the people in a meeting see its recording and can
  * stop it. Made when first `wanted`. Without one (offline, a meeting still on
- * this device, a refusal) the notice goes without it.
+ * this device, a refusal) the notice goes without it. `settled`: there is one,
+ * or there will be none.
  */
-export function useParticipantLink(orgId: string, meetingId: string, wanted: boolean): { url: string | null; loading: boolean } {
+export function useParticipantLink(orgId: string, meetingId: string, wanted: boolean): { url: string | null; loading: boolean; settled: boolean } {
   const { client } = useSession();
   const { created } = useMeetingWaiting(orgId, meetingId);
   const [token, setToken] = React.useState<string | null>(() => keptParticipantToken(meetingId));
@@ -34,5 +35,5 @@ export function useParticipantLink(orgId: string, meetingId: string, wanted: boo
       alive = false;
     };
   }, [ask, client, meetingId, orgId]);
-  return { url: token ? participantUrl(window.location.origin, token) : null, loading: ask };
+  return { url: token ? participantUrl(window.location.origin, token) : null, loading: ask, settled: token !== null || asked };
 }

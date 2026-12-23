@@ -8,7 +8,8 @@ import type { PublicPage } from "@saas/contracts/pages";
 import { API_ORIGIN, APP_ORIGIN } from "./config.js";
 import { clipMarkdown } from "./clip.js";
 import { newPageId } from "./messages.js";
-import type { ConnectRequest, Place, PopupRequest, Reply, Saved, State } from "./messages.js";
+import { followNotices, noticesOn, postNotice } from "./notices.js";
+import type { ConnectRequest, NoticeRequest, Place, PopupRequest, Reply, Saved, State } from "./messages.js";
 
 /** A connect that was started: its page may be signed in to first. */
 interface Pending {
@@ -29,6 +30,13 @@ const write = (values: Stored) => chrome.storage.local.set(values);
 
 // Pages the clipper reads run its script beside their own: they get no storage.
 void chrome.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
+
+// KW-6: on, off, or a new version of the extension, which forgets what it registered.
+const follow = () => void followNotices().catch(() => undefined);
+chrome.permissions.onAdded.addListener(follow);
+chrome.permissions.onRemoved.addListener(follow);
+chrome.runtime.onInstalled.addListener(follow);
+chrome.runtime.onStartup.addListener(follow);
 
 /** Something to tell the person. */
 class Told extends Error {
@@ -184,5 +192,10 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
   };
   if (sender.url.split(/[?#]/)[0] === chrome.runtime.getURL("popup.html")) return reply(fromPopup(message as PopupRequest));
   if (from.origin === APP_ORIGIN && from.pathname === CLIPPER_CONNECT_PATH && sender.frameId === 0) return reply(fromConnectPage(message as ConnectRequest, sender));
+  if (from.origin === APP_ORIGIN && sender.frameId === 0) {
+    const request = message as NoticeRequest | null;
+    if (request?.type === "notice-on") return reply(noticesOn());
+    if (request?.type === "notice") return reply(postNotice(request));
+  }
   return false;
 });

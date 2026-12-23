@@ -32,4 +32,7 @@ export interface Saved {
 /** From the script on /clipper/connect. */
 export type ConnectRequest = { type: "opened"; nonce: string } | { type: "token"; nonce: string; token: string };
 
+/** KW-6, from the script on the app's pages: whether posting the notice is on, and to post it. */
+export type NoticeRequest = { type: "notice-on" } | { type: "notice"; meetingId: string; text: string };
+
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; signedOut?: true };
