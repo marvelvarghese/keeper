@@ -73,6 +73,31 @@ export const LOGIN_TRIES_PER_HOUR = 20;
 export const LOGIN_TRIES_PER_DAY = 50;
 const HOUR_MS = 60 * 60 * 1000;
 
+/**
+ * KR-14: how many codes are sent, over an hour and a day. An address gets more
+ * than a person needs who loses a few emails, and one network at most half of it.
+ * A network's own total counts the codes nobody used, so people who sign in
+ * from one office or carrier's address don't use it up for each other.
+ */
+export const CODES_PER_ADDRESS = { hour: 10, day: 24 };
+export const CODES_PER_ADDRESS_FROM_ONE_NETWORK = { hour: 5, day: 12 };
+export const CODES_PER_NETWORK = { hour: 60, day: 300 };
+
+const SEND_LIMITS = [
+  { whose: ["user_id"], limits: CODES_PER_ADDRESS, scope: "address" },
+  { whose: ["user_id", "client_network"], limits: CODES_PER_ADDRESS_FROM_ONE_NETWORK, scope: "address" },
+  { whose: ["client_network"], limits: CODES_PER_NETWORK, scope: "network" },
+].flatMap(({ whose, limits, scope }) =>
+  (["hour", "day"] as const).map((span) => ({ whose, unusedOnly: scope === "network", span, most: limits[span], scope: scope as "address" | "network", windowMs: span === "hour" ? HOUR_MS : 24 * HOUR_MS })),
+);
+
+/** SQL for each limit: the send that has to age out before another may go, or NULL when there is room. */
+const blockingSends = (param: { user_id: string; client_network: string; hour: string; day: string }) =>
+  SEND_LIMITS.map(({ whose, unusedOnly, span, most }) => {
+    const theirs = whose.map((column) => `c.${column} = ${param[column as "user_id" | "client_network"]}`).join(" AND ") + (unusedOnly ? " AND c.consumed_at IS NULL" : "");
+    return `(SELECT c.created_at FROM identity_login_challenges c WHERE ${theirs} AND c.created_at > ${param[span]} ORDER BY c.created_at DESC LIMIT 1 OFFSET ${most - 1})`;
+  });
+
 /** SQL: whether the user's codes from the last hour, or day, had too many wrong tries. */
 function addressPaused(userId: string, hourAgo: string, dayAgo: string): string {
   const tries = (since: string) =>
@@ -285,16 +310,42 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
       }
     },
 
+    async codesRefused(who: { userId: string | null; clientNetwork: string | null }, now: Date) {
+      try {
+        const found = await executor.execute<Record<string, unknown>>(
+          `SELECT ${blockingSends({ user_id: "$1", client_network: "$2", hour: "$3", day: "$4" }).map((send, i) => `${send} AS at${i}`).join(", ")}`,
+          [who.userId, who.clientNetwork, ...pauseWindows(now)],
+        );
+        // The last of the limits reached to have room again.
+        const reached = SEND_LIMITS.flatMap(({ scope, windowMs }, i) => {
+          const at = found.rows[0]?.[`at${i}`];
+          return at ? [{ scope, retryAt: new Date(new Date(at as string).getTime() + windowMs) }] : [];
+        }).sort((a, b) => b.retryAt.getTime() - a.retryAt.getTime());
+        return { ok: true, value: reached[0] ?? null };
+      } catch {
+        return safeError("Failed to read the codes sent");
+      }
+    },
+
+    /**
+     * One code, if there is room for it, in one statement: D1 runs statements
+     * one at a time, so codes asked for together each see the ones before.
+     */
     async createLoginChallenge(input: CreateLoginChallengeInput): Promise<IdentityResult<LoginChallenge>> {
+      const network = input.clientNetwork ?? null;
+      const windows = pauseWindows(input.createdAt);
       try {
         const result = await executor.execute<Record<string, unknown>>(
-          `INSERT INTO identity_login_challenges (id, user_id, method, code_hash, expires_at, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6)
+          `INSERT INTO identity_login_challenges (id, user_id, method, code_hash, expires_at, created_at, code_length, client_network)
+           SELECT $1, $2, $3, $4, $5, $6, $7, $8
+           WHERE ${blockingSends({ user_id: "$2", client_network: "$8", hour: "$9", day: "$10" }).map((send) => `${send} IS NULL`).join("\n             AND ")}
            ON CONFLICT (id) DO NOTHING
            RETURNING *`,
-          [input.id, input.userId, input.method, input.codeHash, input.expiresAt.toISOString(), input.createdAt.toISOString()],
+          [input.id, input.userId, input.method, input.codeHash, input.expiresAt.toISOString(), input.createdAt.toISOString(), input.codeLength ?? 6, network, ...windows],
         );
         if (result.rowCount === 0) {
+          const refused = await this.codesRefused({ userId: input.userId, clientNetwork: network }, input.createdAt);
+          if (refused.ok && refused.value) return { ok: false, error: { kind: "too_many_codes", ...refused.value } };
           return { ok: false, error: { kind: "conflict", entity: "login_challenge" } };
         }
         return { ok: true, value: mapLoginChallenge(result.rows[0]!) };
@@ -335,17 +386,17 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
      * happens once the challenge has expired, was used, or has had its wrong
      * tries, or while its address has had too many (loginPaused).
      */
-    async consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date): Promise<IdentityResult<LoginChallenge>> {
+    async consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date, codeLength = 6): Promise<IdentityResult<LoginChallenge>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
           `UPDATE identity_login_challenges
            SET consumed_at = CASE WHEN code_hash = $2 THEN $3 ELSE NULL END,
                failed_attempts = failed_attempts + CASE WHEN code_hash = $2 THEN 0 ELSE 1 END
            WHERE id = $1 AND consumed_at IS NULL AND expires_at > $3
-             AND failed_attempts < ${LOGIN_TRIES_PER_CODE}
+             AND failed_attempts < ${LOGIN_TRIES_PER_CODE} AND code_length = $6
              AND NOT ${addressPaused("identity_login_challenges.user_id", "$4", "$5")}
            RETURNING *`,
-          [id, codeHash, consumedAt.toISOString(), ...pauseWindows(consumedAt)],
+          [id, codeHash, consumedAt.toISOString(), ...pauseWindows(consumedAt), codeLength],
         );
         const row = result.rows[0];
         if (row) {
@@ -355,7 +406,7 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
 
         // Nothing was tried. Why is for the security event alone.
         const found = await executor.execute<Record<string, unknown>>(
-          `SELECT expires_at, consumed_at, failed_attempts FROM identity_login_challenges WHERE id = $1`,
+          `SELECT expires_at, consumed_at, failed_attempts, code_length FROM identity_login_challenges WHERE id = $1`,
           [id],
         );
         const challenge = found.rows[0];
@@ -363,6 +414,8 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
         if (challenge.consumed_at) return { ok: false, error: { kind: "already_consumed" } };
         if (new Date(challenge.expires_at as string) <= consumedAt) return { ok: false, error: { kind: "expired" } };
         if (Number(challenge.failed_attempts) >= LOGIN_TRIES_PER_CODE) return { ok: false, error: { kind: "too_many_tries" } };
+        const sent = Number(challenge.code_length);
+        if (sent !== codeLength) return { ok: false, error: { kind: "wrong_length", length: sent } };
         return { ok: false, error: { kind: "address_paused" } };
       } catch {
         return safeError("Failed to consume login challenge");

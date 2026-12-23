@@ -64,6 +64,7 @@ const SAMPLE_CHALLENGE_ROW = {
   expires_at: FUTURE.toISOString(),
   consumed_at: null,
   created_at: NOW.toISOString(),
+  code_length: 6,
 };
 
 const SAMPLE_SESSION_ROW = {
@@ -381,8 +382,9 @@ describe("IdentityRepository", () => {
       expect(queries[0]!.text).toContain("consumed_at IS NULL");
       expect(queries[0]!.text).toContain("expires_at > $3");
       expect(queries[0]!.text).toContain("failed_attempts < 5");
-      // KR-13: then where the last hour and the last day begin.
-      expect(queries[0]!.params).toEqual(["ch-001", "sha256-hashed-code", NOW.toISOString(), "2026-01-15T09:00:00.000Z", "2026-01-14T10:00:00.000Z"]);
+      expect(queries[0]!.text).toContain("code_length = $6");
+      // KR-13: then where the last hour and the last day begin. KR-14: and the code's length.
+      expect(queries[0]!.params).toEqual(["ch-001", "sha256-hashed-code", NOW.toISOString(), "2026-01-15T09:00:00.000Z", "2026-01-14T10:00:00.000Z", 6]);
       expect(queries).toHaveLength(1);
     });
 
@@ -400,6 +402,12 @@ describe("IdentityRepository", () => {
       const result = await repo.consumeLoginChallenge("ch-001", "sha256-hashed-code", NOW);
 
       expect(result).toEqual({ ok: false, error: { kind } });
+    });
+
+    it("says how long the code is when another length was tried", async () => {
+      const answers = [[], [{ ...SAMPLE_CHALLENGE_ROW, failed_attempts: 0, code_length: 8 }]];
+      const executor = { execute: async () => ({ rows: answers[0]!, rowCount: answers.shift()!.length }) } as unknown as SqlExecutor;
+      expect(await createIdentityRepository(executor).consumeLoginChallenge("ch-001", "h", NOW)).toEqual({ ok: false, error: { kind: "wrong_length", length: 8 } });
     });
 
     it.each([[4, false], [5, true]])("returns wrong_code when the row was counted and not consumed (%s tries)", async (tries, lastTry) => {

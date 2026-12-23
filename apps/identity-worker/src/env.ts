@@ -5,6 +5,8 @@ export interface Env {
   NOTIFICATIONS_WORKER?: Fetcher;
   ENVIRONMENT: string;
   DEBUG_DELIVERY: string;
+  /** KR-14: how many digits a new sign-in code has: "8", or 6 for any other value. Codes of both lengths are taken. */
+  SIGN_IN_CODE_LENGTH?: string;
   // M0 / Solo profile switch. "true" auto-provisions one invisible personal
   // organization per user on first session (see ./solo-mode.ts); absent or any
   // other value leaves that to FIRST_WORKSPACE. Deploy-time var, not a secret.
