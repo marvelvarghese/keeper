@@ -104,3 +104,15 @@ a time.
 
 Rejected as a shortcut to prod sign-in: it returns sign-in codes in the API
 response, so anyone could sign in as anyone by typing their address.
+
+## KR-M — a daily job that deletes (RISK, KR-11)
+
+A wrong condition would sign people out or remove history that is still
+needed. Mitigations: a session or code is deleted only when it is both old and
+expired; the tests hold rows on each side of both edges; the task gets an
+independent review before it merges; and Keeper is younger than 12 months, so
+the first real deletion is months after the deploy. Stage is checked with
+back-dated rows of a throwaway account.
+
+The 12 months is a choice, not a legal figure. The owner's lawyer confirms it
+with the privacy page; changing it is one constant.

@@ -58,6 +58,10 @@
       // edge's service binding. Its API-key admin routes take the actor
       // from x-actor-* headers, which only the edge may set.
       "workers_dev": false,
+      // KR-11: deletes sign-in history older than 12 months (src/sign-in-history.ts).
+      "triggers": {
+        "crons": ["43 3 * * *"]
+      },
       "vars": {
         "ENVIRONMENT": "stage",
         "DEBUG_DELIVERY": "true",
@@ -95,6 +99,10 @@
       // edge's service binding. Its API-key admin routes take the actor
       // from x-actor-* headers, which only the edge may set.
       "workers_dev": false,
+      // KR-11: deletes sign-in history older than 12 months (src/sign-in-history.ts).
+      "triggers": {
+        "crons": ["43 3 * * *"]
+      },
       "vars": {
         "ENVIRONMENT": "prod",
         "DEBUG_DELIVERY": "false",
