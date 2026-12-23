@@ -56,7 +56,9 @@ export function sameScope(a: ChatScope, b: ChatScope): boolean {
   return b.kind === "all";
 }
 
-export function suggestions(scope: ChatScope): string[] {
+/** `live`: the page asked about is of a meeting being recorded (KH-6). */
+export function suggestions(scope: ChatScope, live = false): string[] {
+  if (scope.kind === "page" && live) return ["What did I miss?", "What has been decided so far?", "What is still open from last time?"];
   if (scope.kind === "page") return ["Summarize this page", "What is still open on this page?", "What else do we have about this?"];
   return ["What did we decide in this week's meetings?", "Which of my tasks are due soon?", "What changed in the last few days?"];
 }

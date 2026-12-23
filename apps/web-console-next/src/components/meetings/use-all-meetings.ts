@@ -8,6 +8,7 @@ import type { OutboxEntry } from "@/lib/outbox";
 import { OFFLINE_CACHE_MAX_AGE_MS } from "@/lib/offline-cache";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
+import { useCached } from "@/lib/use-cached";
 import { landedSince, leaveMeetingList, type LandedMeeting } from "@/lib/meetings/all-meetings-cache";
 import { waitingPages, withDevice, type MeetingPages, type MeetingsShow } from "@/lib/meetings/all-meetings";
 
@@ -25,10 +26,13 @@ export function useIsOnline(): boolean {
   return React.useSyncExternalStore(subscribeOnline, () => navigator.onLine !== false, () => true);
 }
 
+/** The lists on screen, counted: the sidebar looks at one of them all the time (KG-33). */
+const onScreen = new Map<string, number>();
+
 const NONE: readonly OutboxEntry[] = [];
 
 /** What still waits on this device for the workspace. */
-function useWaiting(orgId: string): readonly OutboxEntry[] {
+export function useWaiting(orgId: string): readonly OutboxEntry[] {
   const subscribe = React.useCallback((fn: () => void) => subscribeOutbox(orgId, fn), [orgId]);
   return React.useSyncExternalStore(subscribe, () => outboxFor(orgId)?.waiting ?? NONE, () => NONE);
 }
@@ -38,7 +42,7 @@ function useWaiting(orgId: string): readonly OutboxEntry[] {
  * with Load more, and with what waits on this device over it. Kept on the
  * device, so the ones last seen are there offline.
  */
-export function useAllMeetings(orgId: string, show: MeetingsShow, userId: string | null) {
+export function useAllMeetings(orgId: string, show: MeetingsShow, userId: string | null, { screen = false }: { /** The list itself is on screen, with Load more: only the latest are kept once it is left. */ screen?: boolean } = {}) {
   const { client } = useSession();
   const waiting = useWaiting(orgId);
   const query = useInfiniteQuery({
@@ -52,9 +56,18 @@ export function useAllMeetings(orgId: string, show: MeetingsShow, userId: string
     refetchOnWindowFocus: true,
   });
   const qc = useQueryClient();
-  React.useEffect(() => () => void leaveMeetingList(qc, qk.allMeetings(orgId, show)), [qc, orgId, show]);
+  React.useEffect(() => {
+    if (!screen) return;
+    const key = qk.allMeetings(orgId, show);
+    const id = key.join();
+    onScreen.set(id, (onScreen.get(id) ?? 0) + 1);
+    return () => {
+      onScreen.set(id, (onScreen.get(id) ?? 1) - 1);
+      void leaveMeetingList(qc, key, () => (onScreen.get(id) ?? 0) > 0);
+    };
+  }, [qc, orgId, show, screen]);
   // Written as meetings land (all-meetings-cache.ts), never asked for.
-  const landed = useQuery<LandedMeeting[]>({ queryKey: qk.landedMeetings(orgId), queryFn: () => [], enabled: false }).data;
+  const landed = useCached<LandedMeeting[]>(qk.landedMeetings(orgId));
   const meetings = React.useMemo(() => {
     const listed = (query.data?.pages ?? []).flatMap((p) => p.meetings);
     // A server from before `mine` answers with everyone's.

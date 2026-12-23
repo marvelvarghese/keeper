@@ -249,6 +249,8 @@ describe.each(callers)("the page a meeting is filed under, for %s (KG-32)", (_na
     const theirs = await list(as(BUILDER));
     expect(filed(theirs)).toEqual([["Shared two", null], ["Shared one", null]]);
     for (const said of ["Restructuring", "Board", restricted.pageId, teamspace.pageId]) expect(spelledOut(theirs)).not.toContain(said);
+    // KG-33: nor does where the page is say that there is one, or name its teamspace.
+    for (const m of theirs.meetings) expect(m.page ?? { parentId: null, teamspaceId: null }).toMatchObject({ parentId: null, teamspaceId: null });
     expect(filed(await list(as(OWNER)))).toEqual([
       ["Shared two", { pageId: teamspace.pageId, title: "Board" }],
       ["Board", null],
@@ -256,6 +258,28 @@ describe.each(callers)("the page a meeting is filed under, for %s (KG-32)", (_na
       ["Restructuring", null],
     ]);
   });
+});
+
+it("says where each meeting's page is to a member, and not to an agent (KG-33)", async () => {
+  const project = await meeting("Project");
+  await meeting("Kick-off", { parentId: project.pageId });
+  const mine = await list(member(OWNER), "?mine=1");
+  expect(mine.meetings.map((m) => [m.title, m.page])).toEqual([
+    ["Kick-off", { parentId: project.pageId, teamspaceId: null, icon: null, hasChildren: false }],
+    ["Project", { parentId: null, teamspaceId: null, icon: null, hasChildren: true }],
+  ]);
+  for (const m of (await list(agentOf(OWNER, project.pageId))).meetings) expect(m).not.toHaveProperty("page");
+});
+
+it("asks about the pages above in the call that asks about the meetings (KG-33)", async () => {
+  const project = await meeting("Project");
+  calls = 0;
+  await list(member(OWNER));
+  const before = calls;
+  await meeting("Kick-off", { parentId: project.pageId });
+  calls = 0;
+  expect((await list(member(OWNER))).meetings[0]!.filedUnder).toEqual({ pageId: project.pageId, title: "Project" });
+  expect(calls).toBe(before);
 });
 
 it("keeps a confined agent to its tree and to what its member can open", async () => {

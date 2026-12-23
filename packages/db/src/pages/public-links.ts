@@ -52,6 +52,8 @@ export interface PublicLinksRepository {
    * one of `parents` (an inline database on a published page).
    */
   databaseTitles(orgId: string, ids: readonly string[], parents: readonly string[]): Promise<PagesResult<Map<string, string>>>;
+  /** KG-33: whether the page is in a published tree: it has a link, or one above it does with no restriction between. */
+  isPublished(orgId: string, pageId: string): Promise<PagesResult<boolean>>;
   /** The published tree: the page, then its live unrestricted pages below, by depth and position. */
   tree(orgId: string, pageId: string): Promise<PagesResult<PublishedPage[]>>;
 }
@@ -149,6 +151,26 @@ export function createPublicLinksRepository(executor: SqlExecutor): PublicLinksR
         return { ok: true, value: new Map(result.rows.map((r) => [String(r.id), String(r.title ?? "")])) };
       } catch {
         return internal("Failed to read database titles");
+      }
+    },
+
+    async isPublished(orgId, pageId) {
+      try {
+        const result = await executor.execute<Row>(
+          `WITH RECURSIVE up(id, parent_id, depth) AS (
+             SELECT id, parent_id, 0 FROM kp_pages WHERE org_id = $1 AND id = $2
+             UNION ALL
+             SELECT p.id, p.parent_id, up.depth + 1
+               FROM kp_pages p JOIN up ON p.id = up.parent_id
+              WHERE p.org_id = $1 AND up.depth < 64
+                AND NOT EXISTS (SELECT 1 FROM kp_page_restrictions r WHERE r.org_id = $1 AND r.page_id = up.id)
+           )
+           SELECT EXISTS (SELECT 1 FROM up JOIN kp_public_links l ON l.page_id = up.id AND l.org_id = $1) AS published`,
+          [orgId, pageId],
+        );
+        return { ok: true, value: Number(result.rows[0]?.published ?? 0) === 1 };
+      } catch {
+        return internal("Failed to read whether the page is published");
       }
     },
 

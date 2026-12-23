@@ -35,6 +35,30 @@ const TEXTS: Readonly<Record<string, readonly [says: string, link: string]>> = {
   zh: ["我正在使用 {app} 做笔记。它会录音以生成文字记录，之后录音会被删除。", "查看或停止录音："],
 };
 
+/** KY-1: after the notice, ours or theirs, while slides are kept. In the languages above. */
+const SLIDES: Readonly<Record<string, string>> = {
+  en: "Pictures of the slides shown are kept too.",
+  da: "Billeder af de viste slides gemmes også.",
+  de: "Auch Bilder der gezeigten Folien werden gespeichert.",
+  es: "También se guardan imágenes de las diapositivas que se muestran.",
+  fi: "Myös näytettävistä dioista tallennetaan kuvat.",
+  fr: "Des images des diapositives affichées sont aussi conservées.",
+  hi: "दिखाई गई स्लाइड की तस्वीरें भी रखी जाती हैं।",
+  id: "Gambar slide yang ditampilkan juga disimpan.",
+  it: "Vengono conservate anche le immagini delle slide mostrate.",
+  ja: "表示されたスライドの画像も保存されます。",
+  ko: "화면에 표시된 슬라이드의 이미지도 저장됩니다.",
+  nl: "Ook afbeeldingen van de getoonde dia's worden bewaard.",
+  no: "Bilder av lysbildene som vises, lagres også.",
+  pl: "Zapisywane są też obrazy pokazywanych slajdów.",
+  pt: "As imagens dos slides exibidos também são guardadas.",
+  ru: "Изображения показанных слайдов тоже сохраняются.",
+  sv: "Bilder av de presentationsbilder som visas sparas också.",
+  tr: "Gösterilen slaytların görüntüleri de saklanır.",
+  uk: "Зображення показаних слайдів також зберігаються.",
+  zh: "展示的幻灯片画面也会被保存。",
+};
+
 /** The first of these languages we have a text in: `pt-BR` finds `pt`; else English. */
 export function noticeLanguage(...wanted: ReadonlyArray<string | null | undefined>): string {
   for (const tag of wanted) {
@@ -53,17 +77,21 @@ export interface NoticeWords {
   app: string;
   /** Where the people in the meeting see the recording and can stop it; null while there is none. */
   link: string | null;
+  /** KY-1: slides are kept too. */
+  slides?: boolean;
 }
 
 /** The notice, ready to paste. */
-export function noticeText({ workspace, own, languages, app, link }: NoticeWords): string {
+export function noticeText({ workspace, own, languages, app, link, slides = false }: NoticeWords): string {
   const written = workspace?.trim() || own?.trim();
+  const language = noticeLanguage(...languages);
+  const also = slides ? ` ${SLIDES[language]!}` : "";
   if (written) {
-    if (written.includes(RECORDING_NOTICE_LINK)) return written.split(RECORDING_NOTICE_LINK).join(link ?? "").trim();
-    return link ? `${written} ${link}` : written;
+    if (written.includes(RECORDING_NOTICE_LINK)) return written.split(RECORDING_NOTICE_LINK).join(link ?? "").trim() + also;
+    return link ? `${written}${also} ${link}` : written + also;
   }
-  const [says, before] = TEXTS[noticeLanguage(...languages)]!;
-  const text = says.replace("{app}", app);
+  const [says, before] = TEXTS[language]!;
+  const text = says.replace("{app}", app) + also;
   return link ? `${text} ${before} ${link}` : text;
 }
 

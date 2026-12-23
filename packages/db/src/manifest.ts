@@ -706,6 +706,15 @@ export const manifest: MigrationManifest = {
         "How many wrong codes were tried on a sign-in code (keeper-release KR-13)",
     },
     {
+      id: "800_meetings_chat_depth",
+      context: "meetings",
+      path: "800_meetings_chat_depth/up.sql",
+      checksum:
+        "1e8f1c258d8e2766aad2c7abc14ab741b05280dba6e7fd63d1b5b49cf16fd29c",
+      description:
+        "Whether a workspace fixed the chat to Fast or Deep (kg_workspace_prefs.chat_depth) (keeper-chat KH-7)",
+    },
+    {
       id: "810_meetings_follow_ups",
       context: "meetings",
       path: "810_meetings_follow_ups/up.sql",
@@ -740,6 +749,15 @@ export const manifest: MigrationManifest = {
         "0c7cc64bf586d4ca354aea6599d6dfc8c00e7519546af95e716e9cc0ac018555",
       description:
         "Which Slack channel the meeting notes of a teamspace or of a member's recurring meeting are posted to (kx_note_rules), and each post (kx_note_posts) (keeper-followup KX-6)",
+    },
+    {
+      id: "870_meetings_snapshots",
+      context: "meetings",
+      path: "870_meetings_snapshots/up.sql",
+      checksum:
+        "2577ae8b57440bfe01f4445683c67474af63e09c0b7068dc6f16dfe9cacdb525",
+      description:
+        "Pictures of what a shared tab or window showed while a meeting was recorded (kg_snapshots) (keeper-capture KY-1)",
     },
   ],
 };

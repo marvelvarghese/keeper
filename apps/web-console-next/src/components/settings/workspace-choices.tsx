@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import type { ChatDepth } from "@saas/contracts/chat";
 import type { TranscriptSharing } from "@saas/contracts/meetings";
 import { useFrame } from "@/components/app/frame-context";
 import { useMeetingPrefs, useUpdateMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
@@ -52,6 +53,22 @@ export function WorkspaceChoices() {
             onChange={(workspaceAiChat) => update.mutate({ workspaceAiChat })}
           />
         </div>
+        {chosen.aiChat !== false && chosen.chatDepth !== undefined ? (
+          <div className="mt-3">
+            <Field label="How long the chat thinks">
+              <Select value={chosen.chatDepth ?? "each"} disabled={busy} onValueChange={(v) => update.mutate({ workspaceChatDepth: v === "each" ? null : (v as ChatDepth) })}>
+                <SelectTrigger className="w-full max-w-[420px]" aria-label="How long the chat thinks">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="each">Each member chooses</SelectItem>
+                  <SelectItem value="fast">Always Fast</SelectItem>
+                  <SelectItem value="deep">Always Deep</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+        ) : null}
       </div>
 
       <div className="space-y-6">
@@ -73,6 +90,15 @@ export function WorkspaceChoices() {
             Notes and chat answers already written are not changed, also where they quote a transcript. Notes on the page are read by everyone who can open it,
             and text someone has copied is out of reach.
           </p>
+        </Field>
+        <Field label="Slides">
+          <Toggle
+            label="Let members keep the slides of a shared tab or window"
+            hint="While they record, and only when they ask for it: a picture of each slide, never of a whole screen. Slides are for whoever can open the meeting's page, or for whoever reads its transcript when that is fewer, and are deleted with the transcript. Off stops new ones at once; those already kept stay."
+            checked={chosen.snapshots !== false}
+            disabled={busy}
+            onChange={(workspaceSnapshots) => update.mutate({ workspaceSnapshots })}
+          />
         </Field>
         <Field label="Numbers in transcripts">
           <Toggle

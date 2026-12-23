@@ -26,6 +26,7 @@ import {
   CHAT_MAX_CALLS_PER_STEP,
   CHAT_MAX_PAGE_REQUESTS_PER_STEP,
   CHAT_MAX_STEPS,
+  type ChatDepth,
   type ChatLiveServerMessage,
   type ChatPart,
   type ChatProposalPart,
@@ -89,8 +90,12 @@ export interface StartRun {
   scope: ChatScope;
   /** What the member asked, as they wrote it (KH-4). */
   question: string;
+  /** The meeting on the page asked about, when it was being recorded as the question was asked (KH-6). */
+  liveMeetingId?: string;
   /** KE-8: the member's About me, when they let the chat read it. */
   about?: string;
+  /** KH-7: as the member asked, or the workspace fixed. */
+  depth?: ChatDepth;
   script?: ChatScript;
 }
 
@@ -309,7 +314,7 @@ export class Conversation {
     if (run.attempt > MAX_ATTEMPTS) return this.finish("failed", "interrupted");
     await this.state.storage.put("run", run);
 
-    const model: ChatModel | null = run.script ? createScriptedModel(run.script, run.step) : resolveChatModel(this.env);
+    const model: ChatModel | null = run.script ? createScriptedModel(run.script, run.step) : resolveChatModel(this.env, run.depth);
     const { PAGES_WORKER: pages, PLATFORM_DB: db } = this.env;
     if (!model || !pages || !db) return this.finish("failed", "provider_error");
     // KW-4: what a workspace turns off is off at once: asked before the model is
@@ -336,7 +341,7 @@ export class Conversation {
     try {
       turn = await model.turn({
         system: CHAT_SYSTEM,
-        context: chatContext({ day: run.day, scope: run.scope, memberId: run.actor.subjectId, memberName: run.memberName, about: run.about ?? null }),
+        context: chatContext({ day: run.day, scope: run.scope, memberId: run.actor.subjectId, memberName: run.memberName, liveMeetingId: run.liveMeetingId ?? null, about: run.about ?? null }),
         tools: CHAT_TOOLS,
         messages,
         mayUseTools: run.step < CHAT_MAX_STEPS,
@@ -458,7 +463,7 @@ export class Conversation {
       quantity,
       idempotencyKey: `${MEETING_LLM_TOKENS_METRIC}:chat:${run.answer.id}:${run.step}:${run.attempt}`,
       // Never the question, nor what was read: usage is read by admins.
-      metadata: { kind: "chat", model: usage.model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
+      metadata: { kind: "chat", depth: run.depth ?? "fast", model: usage.model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
       at: new Date(this.rt.now()),
     });
     if (!recorded.ok) this.log("chat.meter_failed", run);

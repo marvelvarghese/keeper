@@ -32,7 +32,10 @@ import {
   type PutEventPrefsRequest,
   type PutEventPrefsResponse,
   type UpdateMeetingPrefsRequest,
+  type AddSnapshotResponse,
+  type DeleteSnapshotResponse,
   type DeleteTranscriptResponse,
+  type ListSnapshotsResponse,
   type NameSpeakerResponse,
   type ConfirmRecordingRequest,
   type CreateRecordingRuleRequest,
@@ -333,6 +336,30 @@ export class MeetingsClient {
   /** DELETE …/meetings/:meetingId/transcript — for good (KV-4); the page and its notes stay. 409 until it is finished. */
   deleteTranscript(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<DeleteTranscriptResponse> {
     return this.transport.request<DeleteTranscriptResponse>({ method: "DELETE", path: `${meetingPath(orgId, meetingId)}/transcript` }, opts);
+  }
+
+  /**
+   * POST …/meetings/:meetingId/snapshots — a picture of what a shared tab or
+   * window shows (KY-1), as WebP. 403 where the workspace keeps none, 409 when
+   * the meeting takes no recording or has its fill of them.
+   */
+  addSnapshot(orgId: string, meetingId: string, picture: Blob | Uint8Array, at: { atMs: number; hash: string }, opts: RequestOptions = {}): Promise<AddSnapshotResponse> {
+    const query = new URLSearchParams({ atMs: String(Math.round(at.atMs)), hash: at.hash }).toString();
+    const rawBody: BodyInit = picture instanceof Uint8Array ? new Uint8Array(picture) : picture;
+    return this.transport.request<AddSnapshotResponse>(
+      { method: "POST", path: `${meetingPath(orgId, meetingId)}/snapshots?${query}`, rawBody },
+      { ...opts, headers: { ...(opts.headers ?? {}), "content-type": "image/webp" } },
+    );
+  }
+
+  /** GET …/meetings/:meetingId/snapshots — in the order they were shown. */
+  listSnapshots(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<ListSnapshotsResponse> {
+    return this.transport.request<ListSnapshotsResponse>({ method: "GET", path: `${meetingPath(orgId, meetingId)}/snapshots` }, opts);
+  }
+
+  /** DELETE …/meetings/:meetingId/snapshots/:snapshotId — the picture and its file, for good. */
+  deleteSnapshot(orgId: string, meetingId: string, snapshotId: string, opts: RequestOptions = {}): Promise<DeleteSnapshotResponse> {
+    return this.transport.request<DeleteSnapshotResponse>({ method: "DELETE", path: `${meetingPath(orgId, meetingId)}/snapshots/${encodeURIComponent(snapshotId)}` }, opts);
   }
 
   /** PUT …/meetings/:meetingId/speakers/:key — name a speaker in the whole transcript (KV-4); null takes the name away. */

@@ -56,6 +56,24 @@ export function parseRulePublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "rul");
 }
 
+/** KY-1: a snapshot's public id: `snp_<32 hex>`. */
+export function snapshotPublicId(uuid: string): string {
+  return `snp_${uuidToHex(uuid)}`;
+}
+
+export function parseSnapshotPublicId(publicId: string): Uuid | null {
+  return /^snp_[0-9a-f]{32}$/.test(publicId) ? uuidFromPublicId(publicId, "snp") : null;
+}
+
+/** An uploaded file's public id: `file_<32 hex>`. */
+export function filePublicId(uuid: string): string {
+  return `file_${uuidToHex(uuid)}`;
+}
+
+export function parseFilePublicId(publicId: string): Uuid | null {
+  return /^file_[0-9a-f]{32}$/.test(publicId) ? uuidFromPublicId(publicId, "file") : null;
+}
+
 /** KH-1: a conversation's public id: `chat_<32 hex>`. */
 export function chatPublicId(uuid: string): string {
   return `chat_${uuidToHex(uuid)}`;
@@ -113,6 +131,10 @@ export function parsePagePublicId(publicId: string): Uuid | null {
 }
 
 /** KH-2: a teamspace is a project: `prj_<32 hex>`. */
+export function teamspacePublicId(uuid: string): string {
+  return `prj_${uuidToHex(uuid)}`;
+}
+
 export function parseTeamspacePublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "prj");
 }
@@ -127,9 +149,4 @@ const TEMPLATE_PUBLIC_ID_RE = /^tpl_[0-9a-f]{32}$/;
 export function parseTemplatePublicId(publicId: string): Uuid | null {
   if (!TEMPLATE_PUBLIC_ID_RE.test(publicId)) return null;
   return uuidFromPublicId(publicId, "tpl");
-}
-
-/** KX-5: a teamspace's public id. */
-export function teamspacePublicId(uuid: string): string {
-  return `prj_${uuidToHex(uuid)}`;
 }

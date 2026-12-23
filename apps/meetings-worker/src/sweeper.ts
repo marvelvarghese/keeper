@@ -22,12 +22,14 @@
 //      own People and Companies (KE-2);
 //  11. points written for meetings long past → deleted (KE-6);
 //  12. drafts of follow-ups past their time → deleted (KX-2);
-//  13. notes to post to Slack whose wake was lost → pages-worker woken (KX-6).
+//  13. pictures of what was shown, deleted with their transcript or by
+//      themselves → their files (KY-1);
+//  14. notes to post to Slack whose wake was lost → pages-worker woken (KX-6).
 
 import { createSqlExecutor } from "@saas/db/d1";
 import { workspacesWithOverduePosts } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
-import { createChatRepository, createFollowUpsRepository, createMeetingBriefsRepository, createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
+import { createChatRepository, createFollowUpsRepository, createMeetingBriefsRepository, createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSnapshotsRepository, createSpeechRepository } from "@saas/db/meetings";
 import { AUTO_NOTES_MIN_SPEECH_MS, AUTO_NOTES_WITHIN_MS, requestAutoNotes } from "./auto-notes.js";
 import { BRIEF_KEEP_MS } from "./handlers/brief.js";
 import { fillPeople } from "./fill-people.js";
@@ -37,6 +39,7 @@ import { deleteGivenUpAudio, FINAL_PASS_ASK_AFTER_MS, FINAL_PASS_KEEP_MS, speake
 import { generateRequestId, orgPublicId } from "./ids.js";
 import { resolveNotesModel } from "./llm/model.js";
 import { wakeNotePosts } from "./pages-client.js";
+import { deleteGoneSnapshots } from "./snapshots/files.js";
 import { meetNamesOn, useSpokenNames } from "./spoken-names.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
 import { transcribeChunk, transcribeIfInOrder, type ChunkOutcome, type TranscriptionDeps } from "./transcription.js";
@@ -74,10 +77,11 @@ export interface SweepSummary {
   expired: number;
   chats: number;
   people: number;
+  pictures: number;
 }
 
 export async function sweep(env: Env, now: () => Date = () => new Date()): Promise<SweepSummary> {
-  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0, expired: 0, chats: 0, people: 0 };
+  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0, expired: 0, chats: 0, people: 0, pictures: 0 };
   if (!env.PLATFORM_DB) return summary;
   const repo = createMeetingsRepository(createSqlExecutor(env.PLATFORM_DB));
   const store = resolveAudioStore(env);
@@ -157,6 +161,13 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
     if (deleted.ok && deleted.value === "deleted") summary.expired += 1;
   }
 
+  // 13. Pictures of meetings nobody stopped, kept as long as a transcript would
+  // be; then the files of all that were deleted or never kept (KY-1).
+  const snapshots = createSnapshotsRepository(createSqlExecutor(env.PLATFORM_DB));
+  const old = await snapshots.listExpired(now(), SWEEP_MAX_EXPIRED);
+  for (const { orgId, meetingId } of old.ok ? old.value : []) await snapshots.removeAll(orgId, meetingId, now());
+  summary.pictures = await deleteGoneSnapshots(env, snapshots, generateRequestId(), now());
+
   // 6. Notes that write themselves (KV-5): what Stop could not ask for yet.
   if (env.MEETING_SESSION && resolveNotesModel(env)) {
     const due = await repo.listMeetingsDueNotes(new Date(now().getTime() - AUTO_NOTES_WITHIN_MS), AUTO_NOTES_MIN_SPEECH_MS, SWEEP_MAX_NOTES);
@@ -175,7 +186,7 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
   // 12. Drafts past their 30 days, or of a page deleted for good (KX-2), once an hour.
   if (now().getUTCMinutes() < 2) await createFollowUpsRepository(createSqlExecutor(env.PLATFORM_DB)).deleteOld(now()).catch(() => undefined);
 
-  // 13. Notes to post to Slack that nobody was told of (KX-6).
+  // 14. Notes to post to Slack that nobody was told of (KX-6).
   if (env.PAGES_WORKER) {
     const overdue = await workspacesWithOverduePosts(createSqlExecutor(env.PLATFORM_DB), new Date(now().getTime() - SWEEP_POSTS_AFTER_MS).toISOString(), SWEEP_MAX_POSTS).catch(() => []);
     for (const orgId of overdue) await wakeNotePosts(env.PAGES_WORKER, orgPublicId(orgId), generateRequestId());

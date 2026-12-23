@@ -38,6 +38,7 @@ import {
   createPagesRepository,
   createSharingRepository,
   createTeamspacesRepository,
+  createPublicLinksRepository,
   createWorkspaceSettingsRepository,
   type ChainGrant,
   type Page,
@@ -64,6 +65,7 @@ import {
   orgPublicId,
   pagePublicId,
   parseGrantPublicId,
+  teamspacePublicId,
 } from "../ids.js";
 import { INTERNAL_CALLER, lookupUsers } from "../inbox-email.js";
 import { fetchAuthorizationContext, lookupGroups } from "../membership-client.js";
@@ -243,9 +245,10 @@ export async function handleGetPageAccess(
   if (bindings instanceof Response) return bindings;
   const at = await pageAt(ctx, bindings, pageId, "view");
   if (at instanceof Response) return at;
-  const [chain, settings] = await Promise.all([
+  const [chain, settings, published] = await Promise.all([
     createSharingRepository(createSqlExecutor(bindings.db)).chain(orgId, pageId),
     createWorkspaceSettingsRepository(createSqlExecutor(bindings.db)).get(orgId),
+    createPublicLinksRepository(createSqlExecutor(bindings.db)).isPublished(orgId, pageId),
   ]);
   if (!chain.ok) return unavailable(requestId);
   // (review) Grants on an ancestor the caller cannot open stay unnamed: a
@@ -276,6 +279,13 @@ export async function handleGetPageAccess(
         }
       : null,
     entries,
+    // KG-33. Not for an agent, which is told nothing of what is above its root page.
+    ...(actor.agent
+      ? {}
+      : {
+          ...(published.ok ? { published: published.value } : {}),
+          place: { parentId: at.page.parentId ? pagePublicId(at.page.parentId) : null, teamspaceId: at.page.teamspaceId ? teamspacePublicId(at.page.teamspaceId) : null },
+        }),
     ...(settings.ok ? { allowed: { guests: settings.value.guestsAllowed, publish: settings.value.publishAllowed, export: settings.value.exportAllowed } } : {}),
   };
   return successResponse(body, requestId);

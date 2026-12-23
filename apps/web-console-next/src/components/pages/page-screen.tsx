@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, Download, FileText, FolderInput, Hash, History, ImagePlus, LayoutTemplate, Link2, Mail, MessageSquare, MoreHorizontal, Repeat, SmilePlus, Star, Trash2 } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, Download, FileText, FolderInput, Hash, History, ImagePlus, LayoutTemplate, Link2, Mail, MessageSquare, MoreHorizontal, Repeat, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import type { PublicChatPrompt } from "@saas/contracts/chat";
 import { useFrame } from "@/components/app/frame-context";
@@ -53,7 +53,9 @@ import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/m
 import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
 import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
-import { MoveToDialog, useMoveTargets } from "@/components/teamspaces/move-to-dialog";
+import { useFiling } from "@/components/meetings/use-filing";
+import { isUnfiled } from "@/lib/meetings/filing";
+import { MoveToDialog, useCanMove } from "@/components/teamspaces/move-to-dialog";
 import { ExportDialog } from "./export-dialog";
 import { ShareButton } from "./share-dialog";
 import { usePageAccess } from "./use-sharing";
@@ -385,7 +387,7 @@ function LoadedPage({
   return (
     <>
       {topbar.title
-        ? createPortal(<Breadcrumb page={page} crumbs={breadcrumb} saveState={meeting ? saveStateWord(status) : null} backOnPhone={meeting !== null} />, topbar.title)
+        ? createPortal(<Breadcrumb page={page} crumbs={breadcrumb} saveState={meeting ? saveStateWord(status) : null} backOnPhone={meeting !== null} inMeetings={meeting !== null && !guest && isUnfiled(page)} />, topbar.title)
         : null}
       {topbar.actions
         ? createPortal(
@@ -798,11 +800,14 @@ function Breadcrumb({
   crumbs,
   saveState = null,
   backOnPhone = false,
+  inMeetings = false,
 }: {
   page: PublicPage;
   crumbs: GetPageResponse["breadcrumb"];
   saveState?: string | null;
   backOnPhone?: boolean;
+  /** KG-33: an unfiled meeting: its path starts at Meetings. */
+  inMeetings?: boolean;
 }) {
   const { workspace } = useFrame();
   // KP-19: on a phone a meeting page's bar goes back — to its parent page, else to Meetings.
@@ -817,6 +822,20 @@ function Breadcrumb({
           <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden />
           <span className="truncate">{parent ? pageTitle(parent) : "Meetings"}</span>
         </Link>
+      ) : null}
+      {inMeetings ? (
+        <>
+          <Link
+            href={workspaceMeetingsPath(workspace.slug)}
+            className="hidden h-6 min-w-0 items-center gap-1.5 rounded-sm px-1.5 text-muted-foreground hover:bg-hover hover:text-foreground sm:flex"
+          >
+            <CalendarDays className="h-4 w-4 shrink-0 text-faint" aria-hidden />
+            Meetings
+          </Link>
+          <span className="hidden px-0.5 text-faint sm:inline" aria-hidden>
+            /
+          </span>
+        </>
       ) : null}
       {crumbs.map((c) => (
         <React.Fragment key={c.id}>
@@ -901,7 +920,9 @@ function PageActions({
   const marked = isTemplate(templates.data, page.id);
   const [exportOpen, setExportOpen] = React.useState(false);
   // KT-3: to the top of a teamspace, or of the workspace's own pages.
-  const canMove = useMoveTargets(page, !trashed && !guest).length > 0;
+  const canMove = useCanMove(page, !trashed && !guest);
+  const filing = useFiling();
+  const filedMeeting = canMove && !isUnfiled(page) && filing.isMeeting(page);
   const [moveOpen, setMoveOpen] = React.useState(false);
   return (
     <>
@@ -985,6 +1006,12 @@ function PageActions({
             <DropdownMenuItem onSelect={() => setMoveOpen(true)}>
               <FolderInput aria-hidden />
               Move to
+            </DropdownMenuItem>
+          ) : null}
+          {filedMeeting ? (
+            <DropdownMenuItem onSelect={() => void filing.toMeetings(page)}>
+              <CalendarDays aria-hidden />
+              Move to Meetings
             </DropdownMenuItem>
           ) : null}
           {onStopFiling ? (

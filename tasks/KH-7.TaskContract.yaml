@@ -10,6 +10,8 @@ spec:
     - "default/keeper/web-console-next"
     - "default/keeper/web-console-next-tests"
     - "default/keeper/contracts"
+    - "default/keeper/db"
+    - "default/keeper/db-migrate"
     - "specs/epics/keeper-chat/IMPLEMENTATION-STATUS.md"
     - "tasks/KH-7.TaskContract.yaml"
   doneWhen:
