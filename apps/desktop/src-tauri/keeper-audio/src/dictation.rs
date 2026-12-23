@@ -11,7 +11,7 @@
 //! it is text, and this module never touches the disk or the network. The text
 //! is trimmed of fillers by rule, not by a model, so it is what was said.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,9 @@ use crate::SAMPLE_RATE;
 
 /// The longest one dictation: what is said after it is not heard.
 pub const MAX_SECONDS: usize = 120;
+/// Whoever started one ends it by then. If not they are gone (the page was
+/// loaded again), and the microphone is let go of without them.
+const ABANDONED: Duration = Duration::from_secs(MAX_SECONDS as u64 + 10);
 /// Shorter than this is a key pressed by mistake.
 const MIN_SAMPLES: usize = SAMPLE_RATE as usize * 3 / 10;
 /// whisper hears a second at least; a word may be shorter.
@@ -86,6 +89,8 @@ impl FrameSink for Buffer {
 }
 
 struct Running {
+    /// Which one it is: the end of its time ends no later one.
+    number: u64,
     capture: Box<dyn Capture>,
     samples: Samples,
     cut: Arc<AtomicBool>,
@@ -106,6 +111,11 @@ pub struct Dictation(Arc<Inner>);
 struct Inner {
     mic: MicFactory,
     provider: Arc<dyn SttProvider>,
+    abandoned: Duration,
+    keep: Duration,
+    /// Someone waits to drop the engine.
+    waits: AtomicBool,
+    started: AtomicU64,
     running: Mutex<Option<Running>>,
     engine: Mutex<Option<Loaded>>,
 }
@@ -117,58 +127,97 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Overwrite the speech before its memory is given back.
 fn forget(samples: &Samples) {
     let mut held = lock(samples);
-    held.fill(0.0);
+    silence(&mut held);
     *held = Vec::new();
+}
+
+fn silence(held: &mut [f32]) {
+    held.fill(0.0);
 }
 
 impl Dictation {
     pub fn new(mic: MicFactory, provider: Arc<dyn SttProvider>) -> Self {
-        Dictation(Arc::new(Inner { mic, provider, running: Mutex::new(None), engine: Mutex::new(None) }))
+        Self::with_times(mic, provider, ABANDONED, KEEP_ENGINE)
+    }
+
+    fn with_times(mic: MicFactory, provider: Arc<dyn SttProvider>, abandoned: Duration, keep: Duration) -> Self {
+        Dictation(Arc::new(Inner { mic, provider, abandoned, keep, waits: AtomicBool::new(false), started: AtomicU64::new(0), running: Mutex::new(None), engine: Mutex::new(None) }))
     }
 
     pub fn is_running(&self) -> bool {
         lock(&self.0.running).is_some()
     }
 
-    /// Open the microphone. Blocks while the system asks for it. The engine
+    /// Open the microphone, and answer this dictation's number. Blocks while the
+    /// system asks for it. The engine
     /// loads on a thread of its own, so that it is there when the key is let go.
-    pub fn start(&self) -> Result<(), DictationError> {
+    pub fn start(&self) -> Result<u64, DictationError> {
         let mut running = lock(&self.0.running);
         if running.is_some() {
             return Err(DictationError::Busy);
         }
-        let samples: Samples = Arc::new(Mutex::new(Vec::new()));
+        // All its room at once: made larger later it would leave copies of the speech behind.
+        let samples: Samples = Arc::new(Mutex::new(Vec::with_capacity(MAX_SECONDS * SAMPLE_RATE as usize)));
         let cut = Arc::new(AtomicBool::new(false));
         let mut capture = (self.0.mic)();
         let sink = Buffer { samples: samples.clone(), cut: cut.clone() };
         capture
             .start(CaptureOptions { mic: true, system: false }, Box::new(sink))
             .map_err(|e| DictationError::Mic(e.to_string()))?;
-        *running = Some(Running { capture, samples, cut });
+        let number = self.0.started.fetch_add(1, Ordering::Relaxed) + 1;
+        *running = Some(Running { number, capture, samples, cut });
+        // Without the thread that ends it, it does not begin.
+        if let Err(error) = self.end_if_abandoned(number) {
+            drop(running);
+            self.cancel(Some(number));
+            return Err(DictationError::Mic(error.to_string()));
+        }
         drop(running);
         let warm = self.clone();
         let _ = std::thread::Builder::new().name("keeper-dictation-load".into()).spawn(move || {
             // Its failure is told when it is needed.
             let mut engine = lock(&warm.0.engine);
             if warm.0.load(&mut engine).is_ok() {
-                let _ = engine.as_mut().map(|e| e.engine.warm());
+                if let Some(loaded) = engine.as_mut() {
+                    let _ = loaded.engine.warm();
+                    loaded.used = Instant::now();
+                }
             }
+            drop(engine);
+            warm.unload_when_idle();
         });
-        Ok(())
+        Ok(number)
     }
 
-    /// Let go of the microphone and drop what it heard. False when none ran.
-    pub fn cancel(&self) -> bool {
-        let Some(mut running) = lock(&self.0.running).take() else { return false };
+    /// Take the one that runs, if it is this one; `None`: whichever it is.
+    fn take(&self, number: Option<u64>) -> Option<Running> {
+        lock(&self.0.running).take_if(|r| number.is_none_or(|n| r.number == n))
+    }
+
+    /// Let go of the microphone and drop what it heard. False when it did not
+    /// run. `number`: only that one, so that a late cancel ends no other.
+    pub fn cancel(&self, number: Option<u64>) -> bool {
+        let Some(mut running) = self.take(number) else { return false };
         running.capture.stop();
         forget(&running.samples);
         true
     }
 
+    fn end_if_abandoned(&self, number: u64) -> std::io::Result<()> {
+        let inner = Arc::downgrade(&self.0);
+        let abandoned = self.0.abandoned;
+        std::thread::Builder::new().name("keeper-dictation-end".into()).spawn(move || {
+            std::thread::sleep(abandoned);
+            let Some(inner) = inner.upgrade() else { return };
+            Dictation(inner).cancel(Some(number));
+        })?;
+        Ok(())
+    }
+
     /// Let go of the microphone and write down what it heard. `language` is
     /// whisper's code, or `None` to detect it; `terms` are spelled as given.
-    pub fn stop(&self, language: Option<&str>, terms: &[String]) -> Result<Dictated, DictationError> {
-        let mut running = lock(&self.0.running).take().ok_or(DictationError::NotRunning)?;
+    pub fn stop(&self, number: Option<u64>, language: Option<&str>, terms: &[String]) -> Result<Dictated, DictationError> {
+        let mut running = self.take(number).ok_or(DictationError::NotRunning)?;
         running.capture.stop();
         let result = self.write_down(&running, language, terms);
         forget(&running.samples);
@@ -178,6 +227,10 @@ impl Dictation {
     fn write_down(&self, running: &Running, language: Option<&str>, terms: &[String]) -> Result<Dictated, DictationError> {
         let cut = running.cut.load(Ordering::Acquire);
         let mut pcm = lock(&running.samples);
+        // Not one sound, not even noise: macOS gives this when it was told no.
+        if pcm.len() >= MIN_SAMPLES && pcm.iter().all(|&s| s == 0.0) {
+            return Err(DictationError::Mic("it gives nothing but zeros".into()));
+        }
         if pcm.len() < MIN_SAMPLES || is_quiet(&pcm) {
             return Ok(Dictated { text: String::new(), cut: false });
         }
@@ -189,8 +242,6 @@ impl Dictation {
         let loaded = engine.as_mut().expect("loaded above");
         let spoken = loaded.engine.dictate(&pcm, language, terms).map_err(DictationError::Engine)?;
         loaded.used = Instant::now();
-        drop(engine);
-        self.unload_later();
         Ok(Dictated { text: tidy(&spoken.text, spoken.language.as_deref().or(language)), cut })
     }
 
@@ -199,16 +250,33 @@ impl Dictation {
         *lock(&self.0.engine) = None;
     }
 
-    fn unload_later(&self) {
+    /// One thread at a time waits until the engine was not used for
+    /// [`KEEP_ENGINE`], however the dictations in between ended.
+    fn unload_when_idle(&self) {
+        if self.0.waits.swap(true, Ordering::SeqCst) {
+            return;
+        }
         let inner = Arc::downgrade(&self.0);
-        let _ = std::thread::Builder::new().name("keeper-dictation-idle".into()).spawn(move || {
-            std::thread::sleep(KEEP_ENGINE + Duration::from_secs(1));
-            let Some(inner) = inner.upgrade() else { return };
-            let mut engine = lock(&inner.engine);
-            if engine.as_ref().is_some_and(|e| e.used.elapsed() >= KEEP_ENGINE) {
-                *engine = None;
+        let keep = self.0.keep;
+        let waiting = std::thread::Builder::new().name("keeper-dictation-idle".into()).spawn(move || {
+            let mut wait = keep;
+            loop {
+                std::thread::sleep(wait);
+                let Some(inner) = inner.upgrade() else { return };
+                let mut engine = lock(&inner.engine);
+                let idle = engine.as_ref().map_or(keep, |e| e.used.elapsed());
+                if idle >= keep {
+                    *engine = None;
+                    // Under the engine's lock: whoever loads it next finds no one waiting.
+                    inner.waits.store(false, Ordering::SeqCst);
+                    return;
+                }
+                wait = keep - idle;
             }
         });
+        if waiting.is_err() {
+            self.0.waits.store(false, Ordering::SeqCst);
+        }
     }
 }
 
@@ -363,6 +431,9 @@ mod tests {
         loads: Arc<Mutex<u32>>,
     }
     fn bench(seconds: f32, loudness: f32, says: &'static str) -> Bench {
+        bench_for(seconds, loudness, says, ABANDONED, KEEP_ENGINE)
+    }
+    fn bench_for(seconds: f32, loudness: f32, says: &'static str, abandoned: Duration, keep: Duration) -> Bench {
         let open = Arc::new(AtomicBool::new(false));
         let mic_open = open.clone();
         let mic: MicFactory = Arc::new(move || {
@@ -372,7 +443,27 @@ mod tests {
         let heard: Heard = Arc::default();
         let loads = Arc::new(Mutex::new(0));
         let provider = Provider { says, heard: heard.clone(), loads: loads.clone() };
-        Bench { dictation: Dictation::new(mic, Arc::new(provider)), open, heard, loads }
+        Bench { dictation: Dictation::with_times(mic, Arc::new(provider), abandoned, keep), open, heard, loads }
+    }
+
+    #[test]
+    fn one_that_nobody_ends_lets_go_of_the_microphone_and_no_later_one_does() {
+        let b = bench_for(2.0, 0.1, "Hello.", Duration::from_millis(300), KEEP_ENGINE);
+        b.dictation.start().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        b.dictation.cancel(None);
+        // The first one's time ends during the second, and leaves it alone.
+        b.dictation.start().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(b.dictation.is_running() && b.open.load(Ordering::SeqCst));
+        let until = Instant::now() + Duration::from_secs(10);
+        while b.dictation.is_running() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!b.dictation.is_running() && !b.open.load(Ordering::SeqCst));
+        assert_eq!(b.dictation.stop(None, None, &[]), Err(DictationError::NotRunning));
+        assert!(lock(&b.heard).is_empty());
     }
 
     #[test]
@@ -381,11 +472,11 @@ mod tests {
         b.dictation.start().unwrap();
         assert!(b.dictation.is_running() && b.open.load(Ordering::SeqCst));
         assert_eq!(b.dictation.start(), Err(DictationError::Busy));
-        let said = b.dictation.stop(Some("en"), &["Orunbase".into()]).unwrap();
+        let said = b.dictation.stop(None, Some("en"), &["Orunbase".into()]).unwrap();
         assert_eq!(said, Dictated { text: "Ship it on Friday.".into(), cut: false });
         assert!(!b.dictation.is_running() && !b.open.load(Ordering::SeqCst));
         assert_eq!(*lock(&b.heard), vec![(32_000, Some("en".into()), vec!["Orunbase".into()])]);
-        assert_eq!(b.dictation.stop(None, &[]), Err(DictationError::NotRunning));
+        assert_eq!(b.dictation.stop(None, None, &[]), Err(DictationError::NotRunning));
     }
 
     #[test]
@@ -393,7 +484,7 @@ mod tests {
         for (seconds, loudness) in [(3.0, 0.001), (0.2, 0.5), (0.0, 0.0)] {
             let b = bench(seconds, loudness, "Thank you.");
             b.dictation.start().unwrap();
-            assert_eq!(b.dictation.stop(None, &[]).unwrap().text, "");
+            assert_eq!(b.dictation.stop(None, None, &[]).unwrap().text, "");
             assert!(lock(&b.heard).is_empty());
         }
     }
@@ -402,7 +493,7 @@ mod tests {
     fn a_short_word_is_given_the_second_the_engine_needs() {
         let b = bench(0.5, 0.1, "Yes.");
         b.dictation.start().unwrap();
-        b.dictation.stop(None, &[]).unwrap();
+        b.dictation.stop(None, None, &[]).unwrap();
         assert_eq!(lock(&b.heard)[0].0, PAD_TO_SAMPLES);
     }
 
@@ -410,7 +501,7 @@ mod tests {
     fn a_long_one_is_cut_and_says_so() {
         let b = bench(MAX_SECONDS as f32 + 5.0, 0.1, "On and on.");
         b.dictation.start().unwrap();
-        assert!(b.dictation.stop(None, &[]).unwrap().cut);
+        assert!(b.dictation.stop(None, None, &[]).unwrap().cut);
         assert_eq!(lock(&b.heard)[0].0, MAX_SECONDS * SAMPLE_RATE as usize);
     }
 
@@ -418,10 +509,10 @@ mod tests {
     fn cancelled_nothing_is_written_down() {
         let b = bench(2.0, 0.1, "Never mind.");
         b.dictation.start().unwrap();
-        assert!(b.dictation.cancel());
-        assert!(!b.dictation.cancel());
+        assert!(b.dictation.cancel(None));
+        assert!(!b.dictation.cancel(None));
         assert!(!b.open.load(Ordering::SeqCst));
-        assert_eq!(b.dictation.stop(None, &[]), Err(DictationError::NotRunning));
+        assert_eq!(b.dictation.stop(None, None, &[]), Err(DictationError::NotRunning));
         assert!(lock(&b.heard).is_empty());
     }
 
@@ -430,7 +521,7 @@ mod tests {
         for says in ["fail", "no model"] {
             let b = bench(2.0, 0.1, says);
             b.dictation.start().unwrap();
-            assert_eq!(b.dictation.stop(None, &[]).unwrap_err().code(), "engine-failed");
+            assert_eq!(b.dictation.stop(None, None, &[]).unwrap_err().code(), "engine-failed");
             assert!(!b.dictation.is_running());
             b.dictation.start().unwrap();
         }
@@ -441,17 +532,20 @@ mod tests {
         let b = bench(2.0, 0.1, "One.");
         for _ in 0..3 {
             b.dictation.start().unwrap();
-            b.dictation.stop(None, &[]).unwrap();
+            b.dictation.stop(None, None, &[]).unwrap();
         }
         assert_eq!(*lock(&b.loads), 1);
         b.dictation.unload();
         b.dictation.start().unwrap();
-        b.dictation.stop(None, &[]).unwrap();
+        b.dictation.stop(None, None, &[]).unwrap();
         assert_eq!(*lock(&b.loads), 2);
     }
 
     #[test]
     fn the_audio_is_overwritten_before_it_is_dropped() {
+        let mut held = vec![0.5; 10];
+        silence(&mut held);
+        assert_eq!(held, vec![0.0; 10]);
         let samples: Samples = Arc::new(Mutex::new(vec![0.5; 10]));
         forget(&samples);
         assert_eq!(lock(&samples).capacity(), 0);
@@ -483,5 +577,46 @@ mod tests {
         assert_eq!(tidy("Há um problema.", Some("pt")), "Há um problema.");
         assert_eq!(tidy("Er kommt um acht.", None), "Er kommt um acht.");
         assert_eq!(tidy("今日は会議です。", Some("ja")), "今日は会議です。");
+    }
+
+    #[test]
+    fn the_end_of_one_ends_no_other() {
+        let b = bench(2.0, 0.1, "Two.");
+        let first = b.dictation.start().unwrap();
+        assert!(b.dictation.cancel(Some(first)));
+        let second = b.dictation.start().unwrap();
+        assert!(!b.dictation.cancel(Some(first)));
+        assert_eq!(b.dictation.stop(Some(first), None, &[]), Err(DictationError::NotRunning));
+        assert_eq!(b.dictation.stop(Some(second), None, &[]).unwrap().text, "Two.");
+    }
+
+    #[test]
+    fn a_microphone_that_gives_only_zeros_was_refused() {
+        let b = bench(2.0, 0.0, "Thank you.");
+        b.dictation.start().unwrap();
+        assert_eq!(b.dictation.stop(None, None, &[]).unwrap_err().code(), "no-microphone");
+        assert!(lock(&b.heard).is_empty());
+    }
+
+    /// Also after a cancel, and after nothing was heard.
+    #[test]
+    fn the_engine_is_dropped_when_it_was_not_used_for_a_while() {
+        let b = bench_for(2.0, 0.001, "One.", ABANDONED, Duration::from_millis(100));
+        let gone = || {
+            let until = Instant::now() + Duration::from_secs(10);
+            while (lock(&b.dictation.0.engine).is_some() || *lock(&b.loads) == 0 || b.dictation.0.waits.load(Ordering::SeqCst)) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            lock(&b.dictation.0.engine).is_none()
+        };
+        b.dictation.start().unwrap();
+        b.dictation.cancel(None);
+        assert!(gone());
+        b.dictation.start().unwrap();
+        assert_eq!(b.dictation.stop(None, None, &[]).unwrap().text, "");
+        while *lock(&b.loads) < 2 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(gone());
     }
 }

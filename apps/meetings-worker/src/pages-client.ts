@@ -1,5 +1,9 @@
 import type { MarkdownBlock } from "@saas/blocks/markdown";
+import { INTERNAL_FILES_DELETE_PATH } from "@saas/contracts/pages";
 import type {
+  DeleteFilesRequest,
+  PublicFile,
+  UploadFileResponse,
   AppendBlocksRequest,
   AppendBlocksResponse,
   CreatePageRequest,
@@ -256,6 +260,49 @@ export async function getFileBytes(
     return bytes.byteLength > 0 && bytes.byteLength <= limit.maxBytes ? bytes : null;
   } catch {
     return null;
+  }
+}
+
+/** KY-1: add a file to the page, as the actor (`POST …/pages/{id}/files`). */
+export async function uploadFile(
+  pages: Fetcher,
+  orgPublicId: string,
+  pagePublicId: string,
+  actor: ActorContext,
+  requestId: string,
+  file: { id: string; bytes: Uint8Array; mime: string; name: string },
+): Promise<PagesCallResult<PublicFile>> {
+  try {
+    const headers = actorHeaders(actor, requestId, false);
+    headers.set("content-type", file.mime);
+    headers.set("content-length", String(file.bytes.byteLength));
+    headers.set("x-file-name", encodeURIComponent(file.name));
+    // Known before it is made, so that it can be deleted whatever becomes of the answer.
+    headers.set("x-file-id", file.id);
+    headers.set("x-internal-caller", INTERNAL_CALLER);
+    const result = await readEnvelope<UploadFileResponse>(await pages.fetch(pagesUrl(orgPublicId, `/${encodeURIComponent(pagePublicId)}/files`), { method: "POST", headers, body: new Uint8Array(file.bytes) }));
+    return result.ok ? { ok: true, value: result.value.file } : result;
+  } catch {
+    return { ok: false, status: null, code: null };
+  }
+}
+
+/**
+ * KY-1: delete files this worker made, for good, whoever asked or nobody did
+ * (retention). No member's access is checked: whoever may delete what was
+ * recorded was checked here. The edge has no such route.
+ */
+export async function deleteFiles(pages: Fetcher, orgPublicId: string, fileIds: readonly string[], requestId: string): Promise<boolean> {
+  try {
+    const response = await pages.fetch(`${PAGES_ORIGIN}${INTERNAL_FILES_DELETE_PATH}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-request-id": requestId, "x-internal-caller": INTERNAL_CALLER },
+      body: JSON.stringify({ orgId: orgPublicId, fileIds } satisfies DeleteFilesRequest),
+    });
+    await response.body?.cancel().catch(() => undefined);
+    return response.status === 200;
+  } catch {
+    return false;
   }
 }
 

@@ -5,18 +5,20 @@ import {
   type FileKind,
 } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
+import { withheldSnapshotFiles } from "@saas/db/meetings";
 import { effectiveActorId, isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { signFileUrl, verifyFileUrlSignature } from "../files/signing.js";
 import type { FileStoreRange } from "../files/store.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { filePublicId, orgPublicId, parseFilePublicId } from "../ids.js";
+import { filePublicId, orgPublicId, parseFilePublicId, parseOrgPublicId } from "../ids.js";
 import { toPublicFile } from "../present.js";
 import {
   appendFileEvent,
   pageInTrash,
   pageNotFound,
+  readSmallJsonObject,
   resolveFileStore,
   unavailable,
   withDatabase,
@@ -43,6 +45,11 @@ class UploadStreamError extends Error {
     super(message);
     this.code = code;
   }
+}
+
+/** Over its binding; the edge forwards no such header. */
+function fromMeetingsWorker(request: Request): boolean {
+  return request.headers.get("x-internal-caller") === "meetings-worker" && new URL(request.url).hostname === "pages.internal";
 }
 
 function parseMime(raw: string | null): string | null {
@@ -162,6 +169,9 @@ export async function handleUploadFile(ctx: RouteContext, pageId: Uuid): Promise
     });
   }
 
+  // KY-1: meetings-worker chooses the id, to know the file before it is made. No one else's is read.
+  const givenId = fromMeetingsWorker(ctx.request) ? parseFilePublicId(ctx.request.headers.get("x-file-id") ?? "") : null;
+
   if (declaredLength > 0 && !ctx.request.body) {
     return validationError(requestId, {
       "content-length": ["Declared Content-Length did not match the uploaded body"],
@@ -180,7 +190,7 @@ export async function handleUploadFile(ctx: RouteContext, pageId: Uuid): Promise
     }
     if (page.value.trashedAt) return pageInTrash(requestId);
 
-    const fileId = crypto.randomUUID() as Uuid;
+    const fileId = givenId ?? (crypto.randomUUID() as Uuid);
     const r2Key = `files/${orgId}/${fileId}`;
     const kind = classifyKind(mime);
 
@@ -293,7 +303,7 @@ export async function handleGetFile(ctx: RouteContext, fileId: Uuid): Promise<Re
   const secret = ctx.env.FILE_URL_SECRET;
   if (!secret) return unavailable(requestId);
 
-  return withDatabase(bindings.db, requestId, async (repo) => {
+  return withDatabase(bindings.db, requestId, async (repo, executor) => {
     const file = await repo.getFile(orgId, fileId);
     if (!file.ok) {
       return file.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
@@ -312,6 +322,9 @@ export async function handleGetFile(ctx: RouteContext, fileId: Uuid): Promise<Re
       return denied(requestId);
     }
 
+    // KY-1: a picture of a recording that the workspace keeps to who recorded it.
+    if ((await withheldSnapshotFiles(executor, orgId, [file.value.id], actor.subjectId)).size > 0) return denied(requestId);
+
     const nowSec = Math.floor(Date.now() / 1000);
     const exp = nowSec + FILE_URL_TTL_SECONDS;
     const publicId = filePublicId(file.value.id);
@@ -327,6 +340,33 @@ export async function handleGetFile(ctx: RouteContext, fileId: Uuid): Promise<Re
       },
       requestId,
     );
+  });
+}
+
+// ── POST /v1/internal/pages/files/delete (KY-1) ──────────────
+
+const DELETE_FILES_MAX = 100;
+
+/** Only meetings-worker asks, over its binding, once it has checked who may delete what was recorded. */
+export async function handleDeleteFiles(request: Request, env: Env, requestId: string): Promise<Response> {
+  if (!fromMeetingsWorker(request)) return pageNotFound(requestId);
+  const store = resolveFileStore(env);
+  if (!env.PLATFORM_DB || !store) return unavailable(requestId);
+  const body = await readSmallJsonObject(request, requestId);
+  if (body instanceof Response) return body;
+  const orgId = typeof body.orgId === "string" ? parseOrgPublicId(body.orgId) : null;
+  const ids = Array.isArray(body.fileIds) && body.fileIds.length <= DELETE_FILES_MAX ? body.fileIds.map((id) => (typeof id === "string" ? parseFilePublicId(id) : null)) : [null];
+  if (!orgId || ids.some((id) => id === null)) return validationError(requestId, { body: [`Must be an organization and at most ${DELETE_FILES_MAX} files`] });
+  return withDatabase(env.PLATFORM_DB, requestId, async (repo) => {
+    const keys = await repo.deleteFiles(orgId, ids as Uuid[], new Date());
+    if (!keys.ok) return unavailable(requestId);
+    // The bytes last: if this fails the same call again takes them.
+    try {
+      if (keys.value.length > 0) await store.delete(keys.value);
+    } catch {
+      return unavailable(requestId);
+    }
+    return successResponse({ deleted: ids.length }, requestId);
   });
 }
 

@@ -101,7 +101,7 @@ impl Elsewhere {
         let state = self.clone();
         let spawned = std::thread::Builder::new().name("memorize-dictation".into()).spawn(move || {
             let at_work = state.at_work.clone();
-            work(&from, &at_work, HOLD_MOST, &mut Speaking { app, audio, state, base });
+            work(&from, &at_work, HOLD_MOST, &mut Speaking { app, audio, state, base, number: None });
         });
         if let Err(error) = spawned {
             eprintln!("memorize: dictation into other apps is off: {error}");
@@ -228,6 +228,8 @@ struct Speaking {
     audio: AudioState,
     state: Arc<Elsewhere>,
     base: Url,
+    /// The dictation of this hold: neither its end nor its cancel touches a page's.
+    number: Option<u64>,
 }
 
 impl Speaking {
@@ -256,7 +258,8 @@ impl Work<Option<Target>> for Speaking {
         if desk.secret() {
             return Err("secret".into());
         }
-        crate::dictation::begin(&self.audio)
+        self.number = Some(crate::dictation::begin(&self.audio)?);
+        Ok(())
     }
 
     fn listening(&mut self) {
@@ -269,7 +272,7 @@ impl Work<Option<Target>> for Speaking {
             let hints = locked(&self.state.hints);
             (hints.language.clone(), hints.terms.clone())
         };
-        let text = match self.audio.0.dictation.stop(language.as_deref(), &terms) {
+        let text = match self.audio.0.dictation.stop(self.number, language.as_deref(), &terms) {
             Ok(said) if said.text.is_empty() => return self.note("nothing", true),
             Ok(said) => said.text,
             // `not-running`: a meeting recording took the microphone.
@@ -289,7 +292,7 @@ impl Work<Option<Target>> for Speaking {
     }
 
     fn dropped(&mut self) {
-        self.audio.0.dictation.cancel();
+        self.audio.0.dictation.cancel(self.number);
         self.note("moved", true);
     }
 

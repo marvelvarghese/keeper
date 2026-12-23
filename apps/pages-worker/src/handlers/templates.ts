@@ -23,6 +23,7 @@ import { FILE_URL_PREFIX, type PageBlockInput } from "@saas/contracts/pages";
 import { TEMPLATE_ERROR_CODES, TEMPLATE_FILE_BYTES_MAX, TEMPLATE_FILES_MAX, TEMPLATE_PAGES_MAX, TEMPLATE_TITLE_MAX, type PublicTemplate } from "@saas/contracts/templates";
 import { executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
 import { createDatabasesRepository, relations, type DbProperty, type DbView, type NewProperty, type NewView, type ValueWrite } from "@saas/db/databases";
+import { withheldSnapshotFiles } from "@saas/db/meetings";
 import type { Uuid } from "@saas/db/ids";
 import { restrictStatements } from "@saas/db/pages";
 import type { Page, PagesRepository } from "@saas/db/pages";
@@ -806,6 +807,8 @@ async function copyFiles(
   if (refs.size === 0) return;
   const found = new Map<string, Awaited<ReturnType<PagesRepository["getFile"]>>>();
   for (const fileId of refs.keys()) found.set(fileId, await repo.getFile(ctx.orgId, fileId as Uuid));
+  // KY-1: a picture of a recording kept to who recorded it goes into no copy.
+  const withheld = await withheldSnapshotFiles(executor, ctx.orgId, [...refs.keys()], ctx.actor.subjectId);
   const owners = [...found.values()].flatMap((f) => (f.ok && !keptIds.has(f.value.pageId) ? [f.value.pageId] : []));
   const levels = owners.length > 0 ? await resolveAccess(bindings, ctx.actor, ctx.orgId, owners, ctx.requestId) : new Map();
   // Which files the caller may copy: on a copied page, or on a page they can
@@ -823,7 +826,7 @@ async function copyFiles(
   let bytes = 0;
   for (const fileId of refs.keys()) {
     const file = found.get(fileId)!;
-    if (!file.ok || file.value.deletedAt) continue;
+    if (!file.ok || file.value.deletedAt || withheld.has(fileId)) continue;
     if (keptIds.has(file.value.pageId)) homes.set(fileId, maps.pages.get(file.value.pageId)! as Uuid);
     else {
       if (!atLeast(levels.get(file.value.pageId) ?? "none", "view")) continue;

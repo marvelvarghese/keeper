@@ -384,8 +384,13 @@ pub fn run() {
                     }
                     if let Some(main) = app.get_webview_window(MAIN_LABEL) {
                         let window = main.clone();
+                        let audio = app.try_state::<audio::AudioState>().map(|s| s.inner().clone());
                         main.on_window_event(move |event| {
                             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                                // KY-4: nobody is listened to without a window that says so.
+                                if let Some(audio) = audio.clone() {
+                                    std::thread::spawn(move || audio.0.dictation.cancel(None));
+                                }
                                 if watch.settings().watch {
                                     api.prevent_close();
                                     let _ = window.hide();

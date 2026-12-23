@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, ChevronLeft, Download, FileText, FolderInput, History, ImagePlus, LayoutTemplate, Link2, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, Download, FileText, FolderInput, History, ImagePlus, LayoutTemplate, Link2, Mail, MessageSquare, MoreHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import type { PublicChatPrompt } from "@saas/contracts/chat";
 import { useFrame } from "@/components/app/frame-context";
@@ -45,6 +45,7 @@ import { useMeetingByPage } from "@/components/meetings/use-meetings";
 import { meetingLine } from "@/lib/meetings/meeting-line";
 import { MeetingBrief } from "@/components/meetings/meeting-brief";
 import { MeetingTasks } from "@/components/meetings/meeting-tasks";
+import { FollowUpDialog } from "@/components/meetings/follow-up";
 import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/meetings/notes-view";
 import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
 import { CoverPicker } from "./cover-picker";
@@ -287,6 +288,9 @@ function LoadedPage({
     }
   }, [historyClient, qc, historyToast, workspace.id, page.id]);
   const isDatabase = page.kind === "database";
+  // KX-2: a follow-up drafted from the page's notes, for members.
+  const [followUpOpen, setFollowUpOpen] = React.useState(false);
+  const onFollowUp = trashed || guest || isDatabase ? null : () => setFollowUpOpen(true);
 
   // KG-5: a page that holds a meeting shows the meeting bar and the transcript.
   const meetingQ = useMeetingByPage(workspace.id, page.id);
@@ -393,10 +397,12 @@ function LoadedPage({
                 setCommentsOpen((open) => !open);
               }}
               commentsOpen={commentsOpen}
+              onFollowUp={onFollowUp}
             />,
             topbar.actions,
           )
         : null}
+      {onFollowUp ? <FollowUpDialog page={page} open={followUpOpen} onOpenChange={setFollowUpOpen} /> : null}
       <div className="flex min-h-full">
         <div ref={pageColumn} className={cn("min-w-0 flex-1", meeting && "flex flex-col")}>
           {hasCover ? <PageCover page={page} editable={editable} /> : null}
@@ -505,6 +511,7 @@ function LoadedPage({
                 }}
                 indicatorSlot={topbar.title}
                 live={liveStore}
+                onFollowUp={onFollowUp}
               />
               </div>
             ) : null}
@@ -872,6 +879,7 @@ function PageActions({
   historyOpen,
   onComments,
   commentsOpen,
+  onFollowUp,
 }: {
   page: PublicPage;
   present: Present[];
@@ -879,6 +887,8 @@ function PageActions({
   historyOpen: boolean;
   onComments: () => void;
   commentsOpen: boolean;
+  /** KX-2; null where there is none to draft. */
+  onFollowUp: (() => void) | null;
 }) {
   const { workspace, guest } = useFrame();
   const { toast } = useToast();
@@ -986,6 +996,12 @@ function PageActions({
             <DropdownMenuItem onSelect={() => void filing.toMeetings(page)}>
               <CalendarDays aria-hidden />
               Move to Meetings
+            </DropdownMenuItem>
+          ) : null}
+          {onFollowUp ? (
+            <DropdownMenuItem onSelect={onFollowUp}>
+              <Mail aria-hidden />
+              Draft follow-up
             </DropdownMenuItem>
           ) : null}
           {trashed ? null : (

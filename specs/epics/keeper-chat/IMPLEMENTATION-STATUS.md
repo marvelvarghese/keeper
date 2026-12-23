@@ -7,7 +7,14 @@ the code departed from `design.md`.
 |---|---|---|
 | KH1 — ask everything | KH-1, KH-2 and KH-3 shipped | #188, #210, #217 |
 | KH2 — act when asked | KH-4 and KH-5 shipped | #231, #232 |
-| KH3 — in the meeting, and good enough to trust | KH-6 shipped; KH-7 in review | #233, #234 |
+| KH3 — in the meeting, and good enough to trust | KH-6 and KH-7 shipped; the quality scores wait for a key | #233, #234 |
+
+**What needs a model key.** `MEETINGS_LLM_API_KEY` is set on neither stage nor here, so
+no real answer has been given. Every stage check below ran the real chat, tools and
+access checks with a `script` where the model would be. Still to be seen with a key:
+whether the model picks the right tools and sources, whether it proposes well, how it
+treats orders written in a page (the checks show that such a page can lead nowhere and
+that nothing is written without a click), and the scores of the quality set.
 
 ## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
 
@@ -217,7 +224,7 @@ own and could not share one; the owner shared one, and neither saw nor could cha
 the builder's; one was run from *Prompts* and all were in the slash menu. Typing
 `/ask` there found *Database* first: fixed in KH-7.
 
-## KH-6 — while a meeting is recorded (PR #233)
+## KH-6 — while a meeting is recorded (PR #233, on stage since 2026-12-23)
 
 `read_transcript` of a meeting that is being recorded begins with its last
 minutes. When the page asked about is of such a meeting, and the member may read
@@ -227,9 +234,15 @@ transcript at that moment and stops it following along.
 
 The chat reads the lines the recording has stored, as they come in, and asks the
 recording nothing: a failing chat leaves the meeting's rows as they were (a test).
+
+**On stage** (2026-12-23), as two throwaway members, the meeting's lines sent as a
+device sends its own transcript: of a transcript in three parts the last came first,
+a line sent just before the question could be cited, and the start could be asked for;
+the panel offered "What did I miss?" and the source opened its line; a restricted
+transcript was not read by the second member; the meeting and its lines were as before.
 Not yet tried in a real recording.
 
-## KH-7 — quality, Fast and Deep
+## KH-7 — quality, Fast and Deep (PR #234, on stage since 2026-12-23)
 
 **The set.** 46 questions over a made-up workspace (`tests/meetings-worker/src/quality`):
 in a page's own words, in other words, from rows, from what was said, from more
@@ -265,6 +278,11 @@ words. Until then search stays full text, as the design has it.
 own; neither is set. The choice is above the input and remembered on the device. An
 admin can fix one for everyone in *Settings > Recording and AI* (migration
 `800_meetings_chat_depth`).
+
+**On stage** (2026-12-23): Fast was chosen until Deep was, and the question was then
+sent with it; a builder could not fix one for everyone and the owner could, after which
+the choice was not shown; a third value was refused. `/ask` in a page found the prompts
+first, and Enter ran one over that page. How much better Deep answers is not known.
 
 ## Departures from the design
 

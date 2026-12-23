@@ -1,13 +1,14 @@
 // KY-4: voice typing in a page: what is asked of the desktop app, when, and
 // what the member sees.
 
-import { Dictation, dictationText, DICTATION_MAX_MS, DICTATION_NOTE_MS, endsDictationChord, isDictationChord, joined, type DictationState } from "@web-console-next/lib/dictation";
+import { Dictation, dictationText, DICTATION_MAX_MS, DICTATION_NOTE_MS, HoldKeys, isDictationChord, joined, type DictationState } from "@web-console-next/lib/dictation";
 
 function setUp(answers: Partial<Record<string, () => unknown>> = {}) {
   const calls: Array<[string, unknown]> = [];
   const timers: Array<{ run: () => void; ms: number; live: boolean }> = [];
   const states: DictationState[] = [];
   const inserted: string[] = [];
+  answers = { dictation_start: () => 7, ...answers };
   const dictation = new Dictation({
     bridge: {
       invoke: async <T,>(cmd: string, args?: Record<string, unknown>) => {
@@ -42,8 +43,8 @@ describe("speaking", () => {
     await s.dictation.stop();
     expect(s.seen()).toEqual(["opening", "listening", "working", "idle"]);
     expect(s.inserted).toEqual(["Hello there."]);
-    const [, args] = s.calls[1]! as [string, { language: string; terms: string[] }];
-    expect([s.calls.map(([c]) => c), args.language, args.terms.length]).toEqual([["dictation_start", "dictation_stop"], "es", 200]);
+    const [, args] = s.calls[1]! as [string, { number: number; language: string; terms: string[] }];
+    expect([s.calls.map(([c]) => c), args.number, args.language, args.terms.length]).toEqual([["dictation_start", "dictation_stop"], 7, "es", 200]);
   });
 
   it("says when nothing was heard, for a while, and writes nothing", async () => {
@@ -57,12 +58,12 @@ describe("speaking", () => {
   });
 
   it("let go of before the microphone is open, it stops as soon as it is", async () => {
-    const open = later<void>();
+    const open = later<number>();
     const s = setUp({ dictation_start: () => open.promise, dictation_stop: () => ({ text: "Hi", cut: false }) });
     const started = s.dictation.start();
     await s.dictation.stop();
     expect(s.calls).toHaveLength(1);
-    open.done();
+    open.done(3);
     await started;
     expect(s.inserted).toEqual(["Hi"]);
   });
@@ -93,18 +94,18 @@ describe("cancelling", () => {
     answer.done({ text: "Secret" });
     await stopped;
     expect(s.inserted).toEqual([]);
-    expect(s.calls.at(-1)![0]).toBe("dictation_cancel");
+    expect(s.calls.at(-1)).toEqual(["dictation_cancel", { number: 7 }]);
     expect(s.seen().at(-1)).toBe("idle");
   });
 
-  it("while the microphone opens, lets go of it once it is open", async () => {
-    const open = later<void>();
+  it("while the microphone opens, lets go of that one once it is open, and of no other", async () => {
+    const open = later<number>();
     const s = setUp({ dictation_start: () => open.promise });
     const started = s.dictation.start();
     s.dictation.close();
-    open.done();
+    open.done(3);
     await started;
-    expect(s.calls.map(([c]) => c)).toEqual(["dictation_start", "dictation_cancel", "dictation_cancel"]);
+    expect(s.calls).toEqual([["dictation_start", undefined], ["dictation_cancel", { number: 3 }]]);
     expect(s.seen()).toEqual(["opening", "idle"]);
   });
 });
@@ -123,22 +124,68 @@ describe("what goes wrong", () => {
     expect(s.dictation.active).toBe(false);
   });
 
-  it("a meeting that began to record took the microphone", async () => {
-    const s = setUp({ dictation_stop: refuse("not-running") });
-    await s.dictation.start();
-    await s.dictation.stop();
-    expect(s.seen().at(-1)).toBe("recording");
+  it("ended by the desktop app, it says so, and blames a meeting only when there is one", async () => {
+    for (const [code, seen] of [["not-running", "ended"], ["recording", "recording"]] as const) {
+      const s = setUp({ dictation_stop: refuse(code) });
+      await s.dictation.start();
+      await s.dictation.stop();
+      expect(s.seen().at(-1)).toBe(seen);
+    }
   });
 });
 
-it("joins the text before it with a space where one is needed", () => {
+it("joins what stands around it with a space where two words would touch", () => {
   for (const before of ["", "Hello ", "(", "“", "one\n"]) expect(joined(before, "Then")).toBe("Then");
   for (const before of ["Hello", "Hello.", "5"]) expect(joined(before, "then")).toBe(" then");
+  expect(joined("beta ", "Hello.", "two")).toBe("Hello. ");
+  for (const after of ["", " two", ".", ")", "\n"]) expect(joined("", "Hello", after)).toBe("Hello");
+  expect(joined("東京", "に行く", "人")).toBe("に行く");
 });
 
-it("is held with Ctrl+Shift+Space, and ends with any of them", () => {
-  const key = (more: object) => ({ key: " ", code: "Space", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, ...more });
-  expect(isDictationChord(key({}))).toBe(true);
-  for (const not of [{ ctrlKey: false }, { shiftKey: false }, { altKey: true }, { metaKey: true }, { code: "KeyK" }]) expect(isDictationChord(key(not))).toBe(false);
-  expect(["Control", "Shift", "a"].map((k) => endsDictationChord({ key: k, code: "" }))).toEqual([true, true, false]);
+describe("holding Ctrl+Shift+Space", () => {
+  const key = (more: object = {}) => ({ key: " ", code: "Space", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, repeat: false, ...more });
+  const hold = () => {
+    const did: string[] = [];
+    return { did, keys: new HoldKeys({ start: () => did.push("start"), stop: () => did.push("stop") }) };
+  };
+
+  it("is those keys and no others, and only where the cursor is", () => {
+    expect(isDictationChord(key())).toBe(true);
+    for (const not of [{ ctrlKey: false }, { shiftKey: false }, { altKey: true }, { metaKey: true }, { code: "KeyK" }]) expect(isDictationChord(key(not))).toBe(false);
+    const { did, keys } = hold();
+    expect(keys.down(key(), false)).toBe(false);
+    expect(keys.down(key({ ctrlKey: false, shiftKey: false }), true)).toBe(false);
+    expect(did).toEqual([]);
+  });
+
+  it("starts once, however long it is held, and ends with the first key let go", () => {
+    for (const first of ["Control", "Shift", " "]) {
+      const { did, keys } = hold();
+      expect(keys.down(key(), true)).toBe(true);
+      expect(keys.down(key({ repeat: true }), true)).toBe(true);
+      keys.up({ key: first, code: first === " " ? "Space" : first });
+      keys.up({ key: "Alt", code: "AltLeft" });
+      expect(did).toEqual(["start", "stop"]);
+    }
+  });
+
+  it("writes no space while Space is still down after another key was let go", () => {
+    const { did, keys } = hold();
+    keys.down(key(), true);
+    keys.up({ key: "Control", code: "ControlLeft" });
+    expect(keys.down(key({ ctrlKey: false, repeat: true }), true)).toBe(true);
+    keys.up({ key: " ", code: "Space" });
+    expect(keys.down(key({ ctrlKey: false, shiftKey: false }), true)).toBe(false);
+    expect(did).toEqual(["start", "stop"]);
+  });
+
+  it("ends when another window takes the keys, and does nothing after Escape", () => {
+    const { did, keys } = hold();
+    keys.down(key(), true);
+    keys.lost();
+    keys.down(key(), true);
+    keys.dropped();
+    keys.up({ key: " ", code: "Space" });
+    expect(did).toEqual(["start", "stop", "start"]);
+  });
 });

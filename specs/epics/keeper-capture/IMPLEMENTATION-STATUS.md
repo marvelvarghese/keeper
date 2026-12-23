@@ -5,12 +5,48 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KY1 — what was on screen | | |
-| KY2 — speak instead of type | KY-4 in review; KY-5 built, not merged: it waits for KN-7 | |
+| KY1 — what was on screen | KY-1 merged | #254 |
+| KY2 — speak instead of type | KY-4 in review; KY-5 built, not merged: it waits for KN-7 | #257 |
+
+## What was measured
+
+- **KY-1, in a container's Chromium, not on stage:** a made-up deck in a shared
+  tab, a new slide every 11 seconds, through the app's own capture code:
+  20 slides
+  gave 20 pictures of 20 to 40 KB, the first a second after it was shown and
+  the others within 30 ms. A real talk, and one inside a call, were not tried.
 
 ## Departures from the design
 
-None yet.
+- **KY-1: a part of the picture that never keeps still is left out of the
+  comparison** (a face beside the slides, a film in one). By the design's rule
+  alone a talk in a call's own tab would give no slide at all, as its faces
+  move. With more than half of the picture moving nothing is kept.
+- **KY-1: the moment is when the last frame came**, not when the 5-second look
+  found it, so it is nearer when nothing else on the slide moves.
+- **KY-1: slides are not kept for later without a network.** They wait in memory
+  and go when it is back; what has not gone up when the recording stops, after
+  5 seconds more, is lost, and the app says how many. Sound is kept on the
+  device (KG-10); pictures of a screen are not left there.
+- **KY-1: "off until the member turns them on" is remembered in this browser**,
+  and so is having turned them off in a meeting. A recording whose slides were
+  turned off cannot turn them on again without sharing again.
+- **KY-1: the server takes one until the recording is stopped, also before its
+  first audio has arrived**, as audio is.
+- **KY-1: where a workspace keeps transcripts to who recorded (KW-4), its slides
+  are kept to them too**, though the design gives them the page's access: they
+  are of the same meeting. One that is on the page is the page's.
+- **KY-1: deleting the transcript deletes the slides**, by hand or by retention.
+- **KY-1: the notice for the others and their link's page say that slides are
+  kept** (KW-1, KW-2), also after a member's or a workspace's own text. The page
+  says it from the first one on.
+- **KY-1: slides of a meeting nobody stopped expire by their own age**, where
+  transcripts have one: such a meeting never gets a finished transcript.
+- **KY-1: a copy is a copy.** A page someone who may see the slides copies takes
+  its own copy of those shown on it, which stays when the transcript is deleted.
+- **KY-1: numbers are not hidden in pictures** (KW-5 is about transcripts).
+- **KY-1: "deleting one that a block shows asks first" comes with KY-2**, which
+  is what puts them in blocks.
 
 ## KY-4
 
@@ -26,13 +62,19 @@ one undo step.
   and the chat do not take it.
 - **It is Ctrl+Shift+Space on a Mac too**: a page is not told when a key held
   with ⌘ is let go.
-- **Two minutes at most**, then what was said is written.
+- **Two minutes at most**, then what was said is written. The plan's "within two
+  seconds" holds for a sentence or two: 38 seconds of speech took 5.3 in the
+  container.
+- **Closing the window ends a dictation**, and nothing is written.
+- **Selected table cells are not replaced**: the words go in a line after the table.
 - **The model is asked for, not fetched**: without it the page points to Settings.
 
 A person must still check on a Mac and on a Windows machine: the system asks for
 the microphone the first time; hold, speak, let go writes the words; a second
 language; Bluetooth headphones; that a meeting being recorded refuses it; and
-that Keeper does not take it for a call.
+that Keeper does not take it for a call. On the Mac also: refuse the microphone,
+and see that Keeper says so and not "Nothing heard"; and press Record while
+holding the shortcut, and see that only the recording has the microphone.
 
 ## KY-5
 

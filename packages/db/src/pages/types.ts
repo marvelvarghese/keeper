@@ -366,6 +366,8 @@ export interface PagesRepository {
   ): Promise<PagesResult<number>>;
   /** Delete a trashed page, its subtree and everything hanging off them. Value = pages deleted. */
   purgePage(orgId: Uuid, pageId: Uuid): Promise<PagesResult<number>>;
+  /** Delete these files (KY-1). Answers the stored objects no file shows any more, also of those deleted before. */
+  deleteFiles(orgId: Uuid, fileIds: readonly string[], at: Date): Promise<PagesResult<string[]>>;
   /**
    * Same atomic batch as `purgePage`, also returning the `kp_files` rows that
    * were actually soft-deleted by the batch (`RETURNING *`) so the caller only

@@ -684,6 +684,16 @@ export interface UploadFileResponse {
   file: PublicFile;
 }
 
+/** KY-1: files deleted for meetings-worker, over its binding alone; the edge has no such route. */
+export const INTERNAL_FILES_DELETE_PATH = "/v1/internal/pages/files/delete";
+
+/** At most 100. One that is gone already is no error. */
+export interface DeleteFilesRequest {
+  /** `org_…` */
+  orgId: string;
+  fileIds: readonly string[];
+}
+
 export interface GetFileResponse {
   file: PublicFile;
   downloadUrl: string;
