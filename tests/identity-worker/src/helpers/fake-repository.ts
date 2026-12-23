@@ -158,10 +158,9 @@ export function createFakeRepository(): IdentityRepository & {
 
     async consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date): Promise<IdentityResult<LoginChallenge>> {
       const c = challenges.get(id);
-      if (!c) return { ok: false, error: { kind: "not_found" } };
-      if (c.consumedAt !== null) return { ok: false, error: { kind: "already_consumed" } };
+      // As the real one: a miss is "already_consumed", and only the right code hears "expired".
+      if (!c || c.codeHash !== codeHash || c.consumedAt !== null) return { ok: false, error: { kind: "already_consumed" } };
       if (c.expiresAt.getTime() <= consumedAt.getTime()) return { ok: false, error: { kind: "expired" } };
-      if (c.codeHash !== codeHash) return { ok: false, error: { kind: "not_found" } };
       c.consumedAt = consumedAt;
       return { ok: true, value: c };
     },

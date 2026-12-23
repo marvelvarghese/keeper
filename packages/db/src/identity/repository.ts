@@ -310,12 +310,19 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
         const result = await executor.execute<Record<string, unknown>>(
           `UPDATE identity_login_challenges
            SET consumed_at = $3
-           WHERE id = $1 AND code_hash = $2 AND consumed_at IS NULL
+           WHERE id = $1 AND code_hash = $2 AND consumed_at IS NULL AND expires_at > $3
            RETURNING *`,
           [id, codeHash, consumedAt.toISOString()],
         );
         if (result.rowCount === 0) {
-          return { ok: false, error: { kind: "already_consumed" } };
+          // Only somebody with the right code learns that it expired; every
+          // other miss gets one answer.
+          const expired = await executor.execute<Record<string, unknown>>(
+            `SELECT id FROM identity_login_challenges
+             WHERE id = $1 AND code_hash = $2 AND consumed_at IS NULL AND expires_at <= $3`,
+            [id, codeHash, consumedAt.toISOString()],
+          );
+          return { ok: false, error: { kind: expired.rowCount === 0 ? "already_consumed" : "expired" } };
         }
         return { ok: true, value: mapLoginChallenge(result.rows[0]!) };
       } catch {
