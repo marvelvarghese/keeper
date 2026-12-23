@@ -12,7 +12,9 @@ the code departed from `design.md`.
 
 - **KY-1, in a container's Chromium, not on stage:** a made-up deck in a shared
   tab, a new slide every 11 seconds, through the app's own capture code:
-  TALK20
+  20 slides
+  gave 20 pictures of 20 to 40 KB, the first a second after it was shown and
+  the others within 30 ms. A real talk, and one inside a call, were not tried.
 
 ## Departures from the design
 
