@@ -110,6 +110,7 @@ screen exists.
 
 **Tasks**
 - KG-17: retrieval and answers across meetings
+- KG-31: the list of meetings says nothing of those the caller cannot open
 
 ## KG11 — your day, the meetings calendar and the library
 

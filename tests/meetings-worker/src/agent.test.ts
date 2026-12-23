@@ -1,8 +1,8 @@
 // KG-9: MCP agent connections reach meetings — only from mcp-worker, over the
 // internal host, with a live connection of the same member in the same
 // organization. Read-only connections may only GET; root-page confinement is
-// pages-worker's (the harness stub refuses as it does), and the list filters
-// with the pages repository's subtree check. An agent's Enhance write carries
+// pages-worker's (the harness stub refuses as it does; list-access.test.ts
+// asks the real one). An agent's Enhance write carries
 // the agent's connection id, which pages-worker records in place of
 // meetings-worker's attribution (tests/pages-worker proves that side).
 

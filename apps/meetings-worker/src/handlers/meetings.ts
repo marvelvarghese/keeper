@@ -5,11 +5,11 @@ import {
   type GetMeetingResponse,
   type ListMeetingsResponse,
 } from "@saas/contracts/meetings";
-import type { CreatePageRequest } from "@saas/contracts/pages";
+import { READABLE_PAGES_MAX, type CreatePageRequest } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createMeetingsRepository, type Meeting, type MeetingsRepository } from "@saas/db/meetings";
-import { agentListLimit, filterToAgentScope } from "../agent.js";
+import { createMeetingsRepository, type Meeting, type MeetingRef, type MeetingsRepository, type MeetingsResult } from "@saas/db/meetings";
+import { agentListLimit } from "../agent.js";
 import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -331,6 +331,13 @@ function parseWindow(
   return { ok: true, value: { from, to } };
 }
 
+/**
+ * How many more meetings are looked at, round by round, when too few of the
+ * first ones are open to the caller. A round costs up to six of the 32 Worker
+ * calls a request may make, so there are three at most.
+ */
+const LIST_FILL_SIZES = [READABLE_PAGES_MAX, READABLE_PAGES_MAX];
+
 export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
@@ -346,58 +353,40 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     return notFoundResponse(requestId);
   }
 
-  // KG-9: a confined agent sees only meetings under its root page. KT-2:
-  // everyone sees only meetings whose page they can open.
-  const visible = async (meetings: Meeting[]): Promise<Meeting[] | null> => {
-    const scoped = await filterToAgentScope(bindings.db, orgId, actor, meetings);
-    return scoped && filterReadable(bindings.pages, ctx.orgPublicId, scoped, pagePublicId, actor, requestId);
+  // Those whose page the caller can open: for an agent, what its member can
+  // open, inside the connection's root page. Null when pages-worker could not
+  // say, which answers 503: an empty list would read as "there are none".
+  const visible = <T extends { pageId: string }>(meetings: T[]): Promise<T[] | null> =>
+    filterReadable(bindings.pages, ctx.orgPublicId, meetings, pagePublicId, actor, requestId);
+  const answer = (meetings: Meeting[], nextCursor: string | null): Response =>
+    successResponse({ meetings: meetings.map((m) => toPublicMeeting(m, actor.subjectId)), nextCursor } satisfies ListMeetingsResponse, requestId);
+  /** A list of zero or one: a meeting looked up by what it belongs to. */
+  const zeroOrOne = async (found: MeetingsResult<Meeting>): Promise<Response> => {
+    if (!found.ok) return found.error.kind === "not_found" ? answer([], null) : unavailable(requestId);
+    const items = await visible([found.value]);
+    return items ? answer(items, null) : unavailable(requestId);
   };
 
-  // KG-5: `?pageId=pg_…` finds the meeting a page holds (the app asks it of
-  // every page it opens). The answer is a list of zero or one, never a 404, so
-  // an ordinary page costs no error. Like GET /meetings/{id}, it includes a
-  // meeting whose page is in the trash, and asks pages-worker whether the
-  // actor may open the page.
   const calendarParam = new URL(ctx.request.url).searchParams.get("calendarEvent");
   if (calendarParam !== null) {
     // KG-15: the actor's own meeting for a calendar event, zero or one.
     if (calendarParam.length === 0 || calendarParam.length > 1100 || !/^(google|microsoft):./.test(calendarParam)) {
       return validationError(requestId, { calendarEvent: ["Must be provider:eventId"] });
     }
-    return withRepository(bindings.db, requestId, async (repo) => {
-      const found = await repo.getMeetingByCalendarEvent(orgId, actor.subjectId, calendarParam);
-      const none: ListMeetingsResponse = { meetings: [], nextCursor: null };
-      if (!found.ok) {
-        return found.error.kind === "not_found" ? successResponse(none, requestId) : unavailable(requestId);
-      }
-      const items = await visible([found.value]);
-      if (!items) return unavailable(requestId);
-      const data: ListMeetingsResponse = { meetings: items.map((m) => toPublicMeeting(m, actor.subjectId)), nextCursor: null };
-      return successResponse(data, requestId);
-    });
+    return withRepository(bindings.db, requestId, async (repo) =>
+      zeroOrOne(await repo.getMeetingByCalendarEvent(orgId, actor.subjectId, calendarParam)),
+    );
   }
 
+  // KG-5: `?pageId=pg_…` finds the meeting a page holds (the app asks it of
+  // every page it opens). The answer is a list of zero or one, never a 404, so
+  // an ordinary page costs no error. Like GET /meetings/{id}, it includes a
+  // meeting whose page is in the trash.
   const pageParam = new URL(ctx.request.url).searchParams.get("pageId");
   if (pageParam !== null) {
     const pageUuid = parsePagePublicId(pageParam);
     if (!pageUuid) return validationError(requestId, { pageId: ["Must be a page id"] });
-    return withRepository(bindings.db, requestId, async (repo) => {
-      const found = await repo.getMeetingByPageId(orgId, pageUuid);
-      const none: ListMeetingsResponse = { meetings: [], nextCursor: null };
-      if (!found.ok) {
-        return found.error.kind === "not_found" ? successResponse(none, requestId) : unavailable(requestId);
-      }
-      const readable = await canReadPage(
-        bindings.pages,
-        ctx.orgPublicId,
-        pagePublicId(found.value.pageId),
-        actor,
-        requestId,
-      );
-      if (!readable) return successResponse(none, requestId);
-      const data: ListMeetingsResponse = { meetings: [toPublicMeeting(found.value, actor.subjectId)], nextCursor: null };
-      return successResponse(data, requestId);
-    });
+    return withRepository(bindings.db, requestId, async (repo) => zeroOrOne(await repo.getMeetingByPageId(orgId, pageUuid)));
   }
 
   // KG-24: a window by when the meeting happened, at most 31 days.
@@ -405,18 +394,32 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
   if (!window.ok) return validationError(requestId, { [window.field]: [window.reason] });
 
   return withRepository(bindings.db, requestId, async (repo) => {
+    // KG-31: a page is filled with meetings the caller can open, and its
+    // cursor is the last of them, given only when another follows. So neither
+    // a short page nor a cursor (it holds a meeting's id and time) says that
+    // hidden meetings exist. Only when the rounds run out on thousands of
+    // meetings is a short page given with a cursor: better that than to lose
+    // the older ones the caller can open.
     const limit = agentListLimit(actor, params.value.limit);
-    const listed = await repo.listMeetings(orgId, { ...params.value, ...window.value, limit });
-    if (!listed.ok) return unavailable(requestId);
-    const { nextCursor } = listed.value;
-    // The cursor walks every meeting, so a page may hold fewer than `limit`.
-    const items = await visible(listed.value.items);
-    if (!items) return unavailable(requestId);
-    const data: ListMeetingsResponse = {
-      meetings: items.map((m) => toPublicMeeting(m, actor.subjectId)),
-      nextCursor: nextCursor ? encodeTimeCursor(nextCursor.at, nextCursor.id) : null,
-    };
-    return successResponse(data, requestId);
+    const kept: MeetingRef[] = [];
+    let cursor = params.value.cursor;
+    let more = true;
+    for (const size of [limit + 1, ...LIST_FILL_SIZES]) {
+      const listed = await repo.listMeetingRefs(orgId, { ...window.value, limit: size, cursor });
+      if (!listed.ok) return unavailable(requestId);
+      const items = await visible(listed.value.items);
+      if (!items) return unavailable(requestId);
+      kept.push(...items);
+      more = listed.value.more;
+      if (kept.length > limit || !more) break;
+      const read = listed.value.items.at(-1)!;
+      cursor = { at: read.createdAt.toISOString(), id: read.id };
+    }
+    const shown = kept.slice(0, limit);
+    const last = shown.at(-1);
+    const meetings = await repo.listMeetingsByIds(orgId, shown.map((m) => m.id));
+    if (!meetings.ok) return unavailable(requestId);
+    return answer(meetings.value, last && (kept.length > limit || more) ? encodeTimeCursor(last.createdAt.toISOString(), last.id) : null);
   });
 }
 
