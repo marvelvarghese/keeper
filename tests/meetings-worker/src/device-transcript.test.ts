@@ -269,7 +269,7 @@ describe("PUT /meetings/{id}/transcript/device/{chunkSeq}", () => {
 describe("the device body and rows", () => {
   it("holds an end that runs past the chunk to the chunk, and trims text", () => {
     const parsed = parseDeviceTranscript({ durationMs: 1000, segments: [{ startMs: 900, endMs: 1300, text: " hi " }] });
-    expect(parsed).toEqual({ ok: true, durationMs: 1000, segments: [{ startMs: 900, endMs: 1000, text: "hi" }] });
+    expect(parsed).toEqual({ ok: true, durationMs: 1000, segments: [{ startMs: 900, endMs: 1000, text: "hi" }], activity: null });
   });
 
   it("numbers rows chunkSeq × 1000 + index, drops empty text, shifts by the offset", () => {

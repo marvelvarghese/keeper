@@ -107,13 +107,15 @@ export function writeSidebarState(state: SidebarState): void {
 // --- Recording consent (KG-5) -----------------------------------------------
 // The first recording in a workspace shows a consent notice; once the person
 // continues past it, it is not shown again in that workspace on this browser.
+// KV-8 changed how long the audio is kept, and so what the notice says: the
+// key is new, and everyone sees it once more.
 
 export function readRecordingConsent(orgId: string): boolean {
-  return read("localStorage", key(`recording-consent.${orgId}`)) === "1";
+  return read("localStorage", key(`recording-consent-2.${orgId}`)) === "1";
 }
 
 export function writeRecordingConsent(orgId: string): void {
-  write("localStorage", key(`recording-consent.${orgId}`), "1");
+  write("localStorage", key(`recording-consent-2.${orgId}`), "1");
 }
 
 // --- Which notes a meeting page shows (KP-16) -------------------------------

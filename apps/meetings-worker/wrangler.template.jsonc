@@ -22,9 +22,8 @@
       "vars": {
         "ENVIRONMENT": "stage",
         "MEETINGS_STT_PROVIDER": "workers-ai",
-        // KV-1: the speech provider probe (src/stt/probe.ts), for one throwaway
-        // workspace. Temporary, stage only.
-        "MEETINGS_STT_PROBE": "org_75e3546648444aafbf60f5bd55e51a50",
+        // KV-8: tell the speakers of a one-source recording apart after Stop; "off" keeps no audio for it.
+        "MEETINGS_SPEAKER_PASS": "nova-3",
         // KG-7: whisper-window. Flux through the Workers AI binding fails within ~5 s on stage
         // (the binding sends a KeepAlive text message Flux rejects); see the runbook.
         "MEETINGS_LIVE_PROVIDER": "whisper-window",
@@ -80,6 +79,8 @@
       "vars": {
         "ENVIRONMENT": "prod",
         "MEETINGS_STT_PROVIDER": "workers-ai",
+        // KV-8: tell the speakers of a one-source recording apart after Stop; "off" keeps no audio for it.
+        "MEETINGS_SPEAKER_PASS": "nova-3",
         // KG-6: whisper-window (default) or workers-ai-stream (Flux; off until a deploy test).
         "MEETINGS_LIVE_PROVIDER": "whisper-window",
         "MEETINGS_LLM_PROVIDER": "anthropic",

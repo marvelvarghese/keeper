@@ -40,6 +40,8 @@ export interface Chunk {
   body: Blob;
   durationMs: number;
   contentType: string;
+  /** When its recorder started, on the recorder's clock (KV-2: to ask what was loud then). */
+  startedAt: number;
 }
 
 export interface ChunkRecorderOptions {
@@ -187,6 +189,6 @@ export class ChunkRecorder {
     const durationMs = Math.min(this.maxChunkMs, Math.max(1, Math.round(end - run.startedAt)));
     const body = new Blob(run.parts, { type: this.options.contentType });
     if (body.size === 0) return;
-    this.options.onChunk({ index: run.index, body, durationMs, contentType: this.options.contentType });
+    this.options.onChunk({ index: run.index, body, durationMs, contentType: this.options.contentType, startedAt: run.startedAt });
   }
 }

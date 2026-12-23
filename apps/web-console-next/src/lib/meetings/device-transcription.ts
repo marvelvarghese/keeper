@@ -24,6 +24,7 @@
  * is plain TypeScript, tested with a fake bridge.
  */
 
+import { speakerOf, type AudioActivity } from "@saas/contracts/meetings-activity";
 import type {
   DeviceTranscriptSegment,
   PutDeviceTranscriptRequest,
@@ -160,7 +161,7 @@ export function shouldTranscribeOnDevice(status: Pick<NativeStatus, "deviceTrans
 }
 
 /** The shell's segments as the transcript panel's: on the meeting's clock, numbered as the server will. */
-export function deviceToSegments(t: Pick<DeviceChunkTranscript, "seq" | "offsetMs" | "segments">): TranscriptSegment[] {
+export function deviceToSegments(t: Pick<DeviceChunkTranscript, "seq" | "offsetMs" | "segments" | "activity">): TranscriptSegment[] {
   return t.segments
     .filter((s) => s.text.trim().length > 0)
     .slice(0, SEGMENTS_PER_CHUNK)
@@ -168,17 +169,22 @@ export function deviceToSegments(t: Pick<DeviceChunkTranscript, "seq" | "offsetM
       seq: t.seq * SEGMENTS_PER_CHUNK + i,
       startMs: t.offsetMs + s.startMs,
       endMs: t.offsetMs + Math.max(s.startMs, s.endMs),
-      speaker: null,
+      speaker: t.activity ? speakerOf(t.activity, s.startMs, Math.max(s.startMs, s.endMs)) : null,
       text: s.text.trim(),
       source: "device" as const,
     }));
 }
 
 /** A chunk's device transcript as the request body. */
-export function deviceTranscriptBody(durationMs: number, segments: readonly DeviceTranscriptSegment[]): PutDeviceTranscriptRequest {
+export function deviceTranscriptBody(
+  durationMs: number,
+  segments: readonly DeviceTranscriptSegment[],
+  activity?: readonly AudioActivity[],
+): PutDeviceTranscriptRequest {
   return {
     durationMs: Math.max(1, Math.round(durationMs)),
     segments: segments.map((s) => ({ startMs: s.startMs, endMs: s.endMs, text: s.text })),
+    ...(activity ? { activity: [...activity] } : {}),
   };
 }
 
@@ -189,9 +195,9 @@ export function deviceTranscriptOp(
   seq: number,
   durationMs: number,
   segments: readonly DeviceTranscriptSegment[],
+  activity?: readonly AudioActivity[],
 ): Extract<MeetingOutboxOp, { kind: "transcript.device" }> {
-  const body = deviceTranscriptBody(durationMs, segments);
-  return { kind: "transcript.device", id: meetingId, pageId, seq, durationMs: body.durationMs, segments: body.segments };
+  return { kind: "transcript.device", id: meetingId, pageId, seq, ...deviceTranscriptBody(durationMs, segments, activity) };
 }
 
 /** The Idempotency-Key of a chunk's device transcript: one per recording and chunk, the same on every retry. */

@@ -1,5 +1,6 @@
 import {
   MEETING_AUDIO_DURATION_HEADER,
+  MEETING_AUDIO_SOURCES_PARAM,
   type AskMeetingsRequest,
   type AskMeetingsResponse,
   type CreateMeetingRequest,
@@ -14,6 +15,7 @@ import {
   type EnhanceMeetingRequest,
   type EnhanceMeetingResponse,
   type GetMeetingResponse,
+  type ImportTranscriptRequest,
   type ListEnhanceRunsResponse,
   type GetTranscriptResponse,
   type ListMeetingsResponse,
@@ -26,6 +28,10 @@ import {
   type PutEventPrefsRequest,
   type PutEventPrefsResponse,
   type UpdateMeetingPrefsRequest,
+  type DeleteTranscriptResponse,
+  type NameSpeakerResponse,
+  type StopMeetingRequest,
+  type VocabularyResponse,
   type CreateTodoRequest,
   type DayRequest,
   type DayResponse,
@@ -33,6 +39,7 @@ import {
   type TodoResponse,
   type UpdateTodoRequest,
 } from "@saas/contracts/meetings";
+import { AUDIO_ACTIVITY_PARAM, encodeActivity, type AudioActivity } from "@saas/contracts/meetings-activity";
 import type { RequestOptions, Transport } from "./transport.js";
 
 /** Query for {@link MeetingsClient.list}. */
@@ -92,6 +99,18 @@ export class MeetingsClient {
   create(orgId: string, body: CreateMeetingRequest = {}, opts: RequestOptions = {}): Promise<CreateMeetingResponse> {
     return this.transport.request<CreateMeetingResponse>(
       { method: "POST", path: `${orgPath(orgId)}/meetings`, body },
+      opts,
+    );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/meeting-imports — a finished meeting from a
+   * transcript made elsewhere: the text of a .vtt or .srt file, or plain text
+   * (KV-7). 422 with the reason when it cannot be read; nothing is made then.
+   */
+  importTranscript(orgId: string, body: ImportTranscriptRequest, opts: RequestOptions = {}): Promise<CreateMeetingResponse> {
+    return this.transport.request<CreateMeetingResponse>(
+      { method: "POST", path: `${orgPath(orgId)}/meeting-imports`, body },
       opts,
     );
   }
@@ -210,9 +229,27 @@ export class MeetingsClient {
     // Copy bytes into a fresh ArrayBuffer-backed view so TS DOM BodyInit accepts it.
     const rawBody: BodyInit =
       body instanceof Uint8Array ? new Uint8Array(body) : body instanceof ArrayBuffer ? new Uint8Array(body) : body;
+    const query = audio.activity
+      ? `?${AUDIO_ACTIVITY_PARAM}=${encodeURIComponent(encodeActivity(audio.activity))}`
+      : audio.oneSource
+        ? `?${MEETING_AUDIO_SOURCES_PARAM}=1`
+        : "";
     return this.transport.request<UploadAudioChunkResponse>(
-      { method: "PUT", path: `${meetingPath(orgId, meetingId)}/audio/${encodeURIComponent(String(seq))}`, rawBody },
+      { method: "PUT", path: `${meetingPath(orgId, meetingId)}/audio/${encodeURIComponent(String(seq))}${query}`, rawBody },
       { ...opts, headers },
+    );
+  }
+
+  /** DELETE …/meetings/:meetingId/transcript — for good (KV-4); the page and its notes stay. 409 until it is finished. */
+  deleteTranscript(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<DeleteTranscriptResponse> {
+    return this.transport.request<DeleteTranscriptResponse>({ method: "DELETE", path: `${meetingPath(orgId, meetingId)}/transcript` }, opts);
+  }
+
+  /** PUT …/meetings/:meetingId/speakers/:key — name a speaker in the whole transcript (KV-4); null takes the name away. */
+  nameSpeaker(orgId: string, meetingId: string, key: string, name: string | null, opts: RequestOptions = {}): Promise<NameSpeakerResponse> {
+    return this.transport.request<NameSpeakerResponse>(
+      { method: "PUT", path: `${meetingPath(orgId, meetingId)}/speakers/${encodeURIComponent(key)}`, body: { name } },
+      opts,
     );
   }
 
@@ -249,9 +286,9 @@ export class MeetingsClient {
    * Ends the recording and transcribes what is left (202). The meeting comes
    * back `ready`, or `transcribing` while the server finishes; poll `get`.
    */
-  stop(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<StopMeetingResponse> {
+  stop(orgId: string, meetingId: string, opts: RequestOptions = {}, body: StopMeetingRequest = {}): Promise<StopMeetingResponse> {
     return this.transport.request<StopMeetingResponse>(
-      { method: "POST", path: `${meetingPath(orgId, meetingId)}/stop` },
+      { method: "POST", path: `${meetingPath(orgId, meetingId)}/stop`, ...(Object.keys(body).length > 0 ? { body } : {}) },
       opts,
     );
   }
@@ -373,6 +410,16 @@ export interface UploadAudioOptions {
   durationMs: number;
   /** `audio/webm` (default) or `audio/ogg`, with parameters such as `codecs` if wanted. */
   contentType?: string;
+  /**
+   * Which source was loud when (KV-2), relative to the chunk: for a recording
+   * of the microphone and a call, so its transcript says Me and Them.
+   */
+  activity?: readonly AudioActivity[];
+  /**
+   * The recording is the microphone alone (KV-8): the server keeps its audio
+   * until its speakers are told apart, 24 hours at most.
+   */
+  oneSource?: boolean;
 }
 
 /** Query for {@link MeetingsClient.getTranscript}. */
@@ -415,6 +462,24 @@ export class MeetingPrefsClient {
   update(orgId: string, body: UpdateMeetingPrefsRequest, opts: RequestOptions = {}): Promise<GetMeetingPrefsResponse> {
     return this.transport.request<GetMeetingPrefsResponse>(
       { method: "PATCH", path: `${orgPath(orgId)}/meeting-prefs`, body },
+      opts,
+    );
+  }
+
+  /** GET …/meeting-vocabulary — the terms spelled as given: the member's own and the workspace's (KV-3). */
+  getVocabulary(orgId: string, opts: RequestOptions = {}): Promise<VocabularyResponse> {
+    return this.transport.request<VocabularyResponse>({ method: "GET", path: `${orgPath(orgId)}/meeting-vocabulary` }, opts);
+  }
+
+  /** PUT …/meeting-vocabulary/{own|workspace} — replace a list; the workspace's needs an owner or admin. */
+  putVocabulary(
+    orgId: string,
+    whose: "own" | "workspace",
+    terms: readonly string[],
+    opts: RequestOptions = {},
+  ): Promise<VocabularyResponse> {
+    return this.transport.request<VocabularyResponse>(
+      { method: "PUT", path: `${orgPath(orgId)}/meeting-vocabulary/${whose}`, body: { terms } },
       opts,
     );
   }

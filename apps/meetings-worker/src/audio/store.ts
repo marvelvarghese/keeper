@@ -11,23 +11,29 @@ import type { Env } from "../env.js";
 export interface AudioObject {
   bytes: ArrayBuffer;
   contentType: string | null;
+  /** KV-2: the chunk's activity as it was sent (meetings-activity.ts); null for a recording of one source. */
+  activity: string | null;
 }
 
 export interface AudioStore {
-  put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  /** `activity` is kept beside the audio, as the object's metadata, and goes with it. */
+  put(key: string, bytes: Uint8Array, contentType: string, activity?: string | null): Promise<void>;
   get(key: string): Promise<AudioObject | null>;
   delete(keys: string[]): Promise<void>;
 }
 
 export function createR2AudioStore(bucket: R2Bucket): AudioStore {
   return {
-    async put(key, bytes, contentType) {
-      await bucket.put(key, bytes, { httpMetadata: { contentType } });
+    async put(key, bytes, contentType, activity = null) {
+      await bucket.put(key, bytes, {
+        httpMetadata: { contentType },
+        ...(activity !== null ? { customMetadata: { activity } } : {}),
+      });
     },
     async get(key) {
       const object = await bucket.get(key);
       if (!object) return null;
-      return { bytes: await object.arrayBuffer(), contentType: object.httpMetadata?.contentType ?? null };
+      return { bytes: await object.arrayBuffer(), contentType: object.httpMetadata?.contentType ?? null, activity: object.customMetadata?.activity ?? null };
     },
     async delete(keys) {
       if (keys.length > 0) await bucket.delete(keys);

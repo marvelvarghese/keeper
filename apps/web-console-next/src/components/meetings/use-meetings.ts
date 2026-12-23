@@ -5,8 +5,9 @@ import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type Que
 import { useRouter } from "next/navigation";
 import type { AuthUser } from "@saas/contracts/auth";
 import type { CalendarEvent } from "@saas/contracts/calendar";
-import type { GetTranscriptResponse, PublicMeeting, PublicMeetingTemplate } from "@saas/contracts/meetings";
+import type { GetTranscriptResponse, PublicMeeting, PublicMeetingTemplate, TranscriptSegment } from "@saas/contracts/meetings";
 import { markUnsent, unsentRegistry } from "@/components/app/use-device-sync";
+import { noteCall } from "@/lib/meetings/notice";
 import { attendeesLine, meetingCalendarEvent, meetingTitleFor, requestRecordOnOpen } from "@/lib/calendar";
 import { useToast } from "@/components/ui/toast";
 import { defaultMeetingTitle, localMeeting, overlayMeeting } from "@/lib/meetings/offline-meeting";
@@ -48,6 +49,8 @@ export function useMeetingByPage(orgId: string, pageId: string) {
       const server = await client.meetings.getByPage(orgId, pageId);
       return overlayMeeting(server, outboxFor(orgId)?.waiting ?? [], pageId, userId);
     },
+    // KV-8: until its speakers are told apart; it does not take long.
+    refetchInterval: (q) => (q.state.data?.separatingSpeakers ? 4_000 : false),
   });
 }
 
@@ -113,8 +116,21 @@ export function useTranscript(orgId: string, meetingId: string, enabled: boolean
     refetchInterval: pollMs,
   });
   const segments = React.useMemo(() => (q.data?.pages ?? []).flatMap((p) => p.segments), [q.data]);
+  // KV-4: the names are the whole transcript's, so the page read last has them.
+  const speakers = React.useMemo(() => q.data?.pages.at(-1)?.speakers ?? [], [q.data]);
+  /** The rest of the transcript, for what needs all of it (search, copy). */
+  const loadAll = async (): Promise<TranscriptSegment[]> => {
+    let result: Pick<typeof q, "hasNextPage" | "data" | "isError"> = q;
+    while (result.hasNextPage) {
+      result = await q.fetchNextPage();
+      if (result.isError) throw new Error("The transcript could not be read");
+    }
+    return (result.data?.pages ?? []).flatMap((p) => p.segments);
+  };
   return {
     segments,
+    speakers,
+    loadAll,
     loading: q.isLoading,
     error: q.error,
     hasMore: q.hasNextPage,
@@ -142,6 +158,8 @@ export interface CreateMeetingFrom {
   /** KG-20: a title when there is no event ("Zoom call"). */
   title?: string;
   record?: boolean;
+  /** KW-1: the desktop app noticed a call: there are others to tell. */
+  call?: boolean;
 }
 
 export function useCreateMeeting(orgId: string, workspaceSlug: string) {
@@ -191,6 +209,7 @@ export function useCreateMeeting(orgId: string, workspaceSlug: string) {
         { label: title },
       );
       if (from?.event) qc.setQueryData(qk.meetingByCalendarEvent(orgId, from.event.key), meeting);
+      if (from?.call) noteCall(pageId);
       if (from?.record) requestRecordOnOpen(pageId);
       void qc.invalidateQueries({ queryKey: qk.meetings(orgId), refetchType: "none" });
       router.push(pagePath(workspaceSlug, pageId));

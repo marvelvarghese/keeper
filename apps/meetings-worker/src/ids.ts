@@ -14,6 +14,10 @@ export function parseOrgPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "org");
 }
 
+export function orgPublicId(uuid: string): string {
+  return `org_${uuidToHex(uuid)}`;
+}
+
 /** A meeting's public id: `mtg_<32 hex>`. */
 export function meetingPublicId(uuid: string): string {
   return `mtg_${uuidToHex(uuid)}`;
