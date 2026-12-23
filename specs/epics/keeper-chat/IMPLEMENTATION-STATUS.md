@@ -109,7 +109,7 @@ back to the model as that chat's history; the transcript is not read again.
 **For KH-3 (a gate):** the text of an answer still being written has not been
 through `withoutLinks`. The screen must not load or link anything in it.
 
-## KH-3 — the panel (PR #217)
+## KH-3 — the panel (PR #217, on stage since 2026-12-23)
 
 Opens from the sidebar and cmd-J, and from Ask your meetings, which starts a
 chat over everything with the question. The scope is above the input: this page
@@ -121,8 +121,16 @@ the answer's sources. A test draws hostile text and looks at every node, and in 
 browser such an answer, still being written, had no link or image and made no
 request.
 
-**Seen in a browser against a stand-in for the API** (2026-12-23), not yet on
-stage: empty, looking, streaming, done with sources, nothing found, stopped,
+**On stage** (2026-12-23), in a browser, as a throwaway member, with `script` for the
+model: cmd-J opens it; an answer came over the live socket with its sources; a
+hostile answer had no image and no link but the sources, and asked nothing outside;
+a page source opened the page and a transcript source its line; a question without a
+script said that chat isn't set up; the chat was there after a reload; with AI
+questions off there was no input; on a phone nothing was wider than the screen. The
+meeting bar's buttons stuck out of it with the transcript and the chat both open at
+1440px or less: fixed in KH-4, by page margins that shrink with the page.
+
+**Seen in a browser against a stand-in for the API** (2026-12-23): empty, looking, streaming, done with sources, nothing found, stopped,
 failed with *Ask again*, over the limit, not set up, offline, a dropped socket
 that picks the answer up again, history opened and deleted, a source on the page
 already open, 390px, 1100px and 1440px, light and dark.

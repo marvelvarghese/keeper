@@ -164,7 +164,7 @@ function Column({ children, hasCover = false, className }: { children: React.Rea
   return (
     <div
       className={cn(
-        "mx-auto w-full max-w-[900px] px-6 pb-40 md:px-24",
+        "mx-auto w-full max-w-[900px] px-6 pb-40 md:px-[clamp(48px,calc(50%-180px),96px)]",
         className,
         hasCover ? "pt-8" : "pt-10 md:pt-20",
       )}
