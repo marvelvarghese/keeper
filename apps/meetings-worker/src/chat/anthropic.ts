@@ -40,7 +40,7 @@ export function turnFromMessage(message: Anthropic.Beta.BetaMessage): ChatTurnOu
   }
 }
 
-export function createAnthropicChatModel(options: { apiKey: string; model: string; client?: Client }): ChatModel {
+export function createAnthropicChatModel(options: { apiKey: string; model: string; effort?: "medium" | "high"; client?: Client }): ChatModel {
   const client: Client = options.client ?? new Anthropic({ apiKey: options.apiKey });
   return {
     async turn(input: ChatTurnInput): Promise<ChatTurnOutput> {
@@ -54,7 +54,7 @@ export function createAnthropicChatModel(options: { apiKey: string; model: strin
             max_tokens: CHAT_MAX_TOKENS,
             betas: [FALLBACK_BETA],
             fallbacks: "default",
-            output_config: { effort: "medium" },
+            output_config: { effort: options.effort ?? "medium" },
             cache_control: { type: "ephemeral" },
             system: [
               { type: "text", text: input.system, cache_control: { type: "ephemeral" } },

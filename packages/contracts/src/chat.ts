@@ -33,6 +33,10 @@ export const CHAT_MAX_CALLS_PER_STEP = 3;
  */
 export const CHAT_MAX_PAGE_REQUESTS_PER_STEP = 5;
 
+/** KH-7: how much an answer may think: `fast` as the chat always has, `deep` longer, for a question worth waiting for. */
+export const CHAT_DEPTHS = ["fast", "deep"] as const;
+export type ChatDepth = (typeof CHAT_DEPTHS)[number];
+
 /** What a conversation asks over. */
 export type ChatScope =
   | { kind: "all" }
@@ -253,6 +257,8 @@ export interface SendChatMessageRequest {
   scope?: ChatScope;
   /** The member's own day, YYYY-MM-DD, for "today" and "last week". UTC's without it. */
   day?: string;
+  /** `fast` without it. The workspace's own choice, where it made one, comes first. */
+  depth?: ChatDepth;
   script?: ChatScript;
 }
 /** 202: the question, and the answer that is being written. */
