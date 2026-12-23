@@ -485,6 +485,17 @@ describe("joining by email domain", () => {
     for (const bad of ["", "sk_0123", "sps_ses_x.y"]) expect((await joinable(bad)).status).toBe(401);
   });
 
+  it("is not for a connected app, such as the web clipper (KU-8)", async () => {
+    await autoJoin();
+    const { token, user } = (await byCode("rae@acme.com")).body.data;
+    world.members.get(ORG)!.delete(user.id);
+    const app = (await world.send("POST", "/v1/auth/sessions/delegate", { token, body: { label: "Web clipper" } })).body.data.token;
+    expect((await joinable(app)).status).toBe(403);
+    expect((await join(app)).status).toBe(403);
+    expect(world.members.get(ORG)!.has(user.id)).toBe(false);
+    expect((await joinable(token)).status).toBe(200);
+  });
+
   it("does not offer it where SSO is required: signing in through it is the way in", async () => {
     await autoJoin();
     const { token } = (await byCode("rae@acme.com")).body.data;
@@ -497,5 +508,21 @@ describe("joining by email domain", () => {
     await world.admin("PATCH", `/domains/${domain}`, { body: { requireSso: true } });
     expect((await joinable(token)).body.data).toEqual({ workspaces: [] });
     expect((await join(token)).status).toBe(404);
+  });
+});
+
+describe("a connected app where SSO is required (KU-8)", () => {
+  it("lasts no longer than the sign-in it came from", async () => {
+    const days = (s: { createdAt: string; expiresAt: string }) => Math.round((Date.parse(s.expiresAt) - Date.parse(s.createdAt)) / 86_400_000);
+    const delegate = async (token: string) => (await world.send("POST", "/v1/auth/sessions/delegate", { token, body: { label: "Web clipper" } })).body.data.session;
+    const domain = await world.verified("acme.com");
+    const { token } = (await byCode("rae@acme.com")).body.data;
+    expect(days(await delegate(token))).toBe(90);
+    const id = await world.connected("oidc");
+    const theirs = fragment(await backWithCode(world, await goToProvider(world), id)).get("token")!;
+    expect((await world.admin("PATCH", `/domains/${domain}`, { body: { requireSso: true } })).status).toBe(200);
+    for (const signIn of [theirs, token]) expect(days(await delegate(signIn))).toBe(30);
+    // Another company's rule is not theirs.
+    expect(days(await delegate((await byCode("ada@elsewhere.org")).body.data.token))).toBe(90);
   });
 });

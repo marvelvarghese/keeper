@@ -508,6 +508,15 @@ export const manifest: MigrationManifest = {
         "Email domains a workspace has verified, its identity provider connections and one-time sign-in keys (identity_org_domains, identity_sso_connections, identity_sso_once) (keeper-teams KT-6)",
     },
     {
+      id: "570_meetings_chat",
+      context: "meetings",
+      path: "570_meetings_chat/up.sql",
+      checksum:
+        "88423db54ea1fc4d746b6321d8d022196b1d64fc11a79b922dd9d5dfd40034e5",
+      description:
+        "A member's conversations with the chat over their workspace, and their messages (kh_conversations, kh_messages) (keeper-chat KH-1)",
+    },
+    {
       id: "590_meetings_vocabulary",
       context: "meetings",
       path: "590_meetings_vocabulary/up.sql",
@@ -587,6 +596,15 @@ export const manifest: MigrationManifest = {
         "e89e4e3938d5b2a89f27ab2840f94b0c843878c86e5775cdbb3e94424aa34437",
       description:
         "Whether card, bank and ID numbers are taken out of transcripts before they are stored (kg_member_prefs, kg_workspace_prefs) (keeper-consent KW-5)",
+    },
+    {
+      id: "700_identity_delegated_sessions",
+      context: "identity",
+      path: "700_identity_delegated_sessions/up.sql",
+      checksum:
+        "2a5a5a587afd199e237a20e316cc0694ed454a092650fd6895445c2eca2c717a",
+      description:
+        "A session made for an app of the person's, such as the web clipper: its label (keeper-automation KU-8)",
     },
   ],
 };
