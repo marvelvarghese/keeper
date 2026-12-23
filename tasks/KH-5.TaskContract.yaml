@@ -15,6 +15,7 @@ spec:
     - "default/keeper/db-tests"
     - "default/keeper/db-migrate"
     - "default/keeper/contracts"
+    - "default/keeper/sdk"
     - "specs/epics/keeper-chat/IMPLEMENTATION-STATUS.md"
     - "tasks/KH-5.TaskContract.yaml"
   doneWhen:

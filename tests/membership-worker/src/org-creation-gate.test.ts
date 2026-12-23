@@ -5,7 +5,8 @@ import { handleCreateOrganization } from "@membership-worker/handlers/create-org
 import { isSoloMode } from "@membership-worker/solo-mode";
 import { decideOrgCreationGate } from "@membership-worker/billing-client";
 import type { Env } from "@membership-worker/env";
-import type { ActorContext } from "@membership-worker/router";
+import { route, type ActorContext } from "@membership-worker/router";
+import { BUILDER, OWNER, createWorld, sp, type Json, type World } from "./harness";
 import type { CheckBillingEntitlementResponse } from "@saas/contracts/billing";
 import type {
   Organization,
@@ -30,6 +31,50 @@ function denied(key: string, reason: "disabled" | "not_configured"): CheckBillin
 
 const MULTI = "feature.multi_org";
 const LIMIT = "limit.organizations";
+
+describe("who creates a workspace", () => {
+  let world: World;
+  beforeEach(() => {
+    world = createWorld();
+    world.join(OWNER, "owner");
+  });
+  afterEach(() => world.close());
+
+  const create = async (subjectId: string, subjectType: string) => {
+    const response = await route(
+      new Request("https://membership.internal/v1/organizations", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-actor-subject-id": subjectId, "x-actor-subject-type": subjectType },
+        body: JSON.stringify({ name: "Acme" }),
+      }),
+      world.env,
+    );
+    return { status: response.status, body: (await response.json()) as Json };
+  };
+  const workspaces = () => Number(world.rows(`SELECT COUNT(*) AS n FROM membership_organizations`)[0]!.n);
+
+  it("a signed-in person does, and owns it", async () => {
+    const before = workspaces();
+    const res = await create(BUILDER, "user");
+    expect([res.status, res.body.data.organization.role]).toEqual([201, "owner"]);
+    expect(workspaces()).toBe(before + 1);
+  });
+
+  it.each([
+    ["an API key", sp(1), "service_principal"],
+    ["an agent", "agc_1", "agent"],
+    ["a workflow", "wf_1", "workflow"],
+    ["the system", "system", "system"],
+    ["a directory", "scim_1", "scim"],
+  ])("%s does not", async (_who, subjectId, subjectType) => {
+    world.rows(`DELETE FROM membership_role_assignments WHERE subject_id = ?`, subjectId);
+    if (subjectType === "service_principal") world.join(subjectId, "owner");
+    const before = workspaces();
+    const res = await create(subjectId, subjectType);
+    expect([res.status, res.body.error?.code]).toEqual([403, "forbidden"]);
+    expect(workspaces()).toBe(before);
+  });
+});
 
 describe("decideOrgCreationGate", () => {
   it("denies when multi_org is disabled", () => {

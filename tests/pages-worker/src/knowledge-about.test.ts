@@ -101,6 +101,9 @@ describe("About me", () => {
     await ok("PUT", `/pages/${made.pageId}/template`);
     const copy = (await ok("POST", `/templates/${made.pageId}/use`, {})).page.id as string;
     const seen = async (actor: Actor) => JSON.stringify((await world.call("GET", "/search?q=Secretwords", { actor })).body);
+    // KR-15: Knowledge is private, so its copy is too until its maker opens it.
+    expect((await world.call("GET", `/pages/${copy}`, { actor: OWNER })).status).toBe(404);
+    await ok("DELETE", `/pages/${copy}/restriction`);
     expect((await world.call("GET", `/pages/${copy}`, { actor: OWNER })).status).toBe(200);
     for (const actor of [OWNER, VIEWER]) expect(await seen(actor)).not.toContain("pg_");
     expect((JSON.parse(await seen(BUILDER)).data.results as unknown[]).length).toBe(2);

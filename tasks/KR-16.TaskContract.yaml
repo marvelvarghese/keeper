@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-16
+spec:
+  goal: A workspace is created by a signed-in person, and whether somebody is an owner is asked in the batch in which an admin removes them.
+  affects:
+    - default/keeper/membership-worker
+    - default/keeper/membership-worker-tests
+    - default/keeper/identity-worker-tests
+    - docs/api/README.md
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-16.TaskContract.yaml
+  doneWhen:
+    - a signed-in person creates a workspace and owns it, in the app and on a first sign-in
+    - any other caller of that route gets 403 and nothing is made
+    - an admin does not remove an owner, and that is asked in the batch that removes
+    - admins still remove everyone else, and the last owner stays
+    - stage shows a person creating a workspace, and a key getting 403
+  gates: []

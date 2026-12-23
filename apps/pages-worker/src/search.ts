@@ -44,9 +44,9 @@ export function bareWord(word: string): string {
 /** The deepest offset a cursor may carry; past it the search ends. */
 export const SEARCH_MAX_OFFSET = 10_000;
 
-/** A cursor: the rank offset to read from next. */
+/** A cursor, before it is sealed: the rank offset to read from next. All are as long. */
 export function encodeSearchCursor(offset: number): string {
-  return btoa(JSON.stringify({ s: offset })).replace(/=+$/, "");
+  return btoa(JSON.stringify({ s: offset }).padEnd(12)).replace(/=+$/, "");
 }
 
 export function decodeSearchCursor(cursor: string): number | null {
