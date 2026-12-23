@@ -9,8 +9,6 @@ spec:
     - default/keeper/api-edge-tests
     - docs/api/README.md
     - docs/keeper/STATE.md
-    - specs/epics/keeper-release/epic.yaml
-    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
     - tasks/KR-18.TaskContract.yaml
   doneWhen:
     - a caller who sends a write again with its key gets the first answer, also after signing in again
