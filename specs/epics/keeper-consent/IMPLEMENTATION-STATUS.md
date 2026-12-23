@@ -5,14 +5,9 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KW1 — everyone knows | In review | KW-1 #200, KW-2 #201 |
-<<<<<<< HEAD
-| KW2 — a workspace's rules | In review | KW-3 #202, KW-4 #203 |
-| KW3 — less to leak | KW-5 in review; KW-6 waits for KU-8 | KW-5 #204 |
-=======
+| KW1 — everyone knows | Shipped | KW-1 #200, KW-2 #201 |
 | KW2 — a workspace's rules | KW-3 shipped, KW-4 in review | KW-3 #202, KW-4 #203 |
-| KW3 — less to leak | | |
->>>>>>> orun/KW-4-what-is-kept
+| KW3 — less to leak | KW-5 in review; KW-6 in review | KW-5 #204 |
 
 ## What was verified on stage
 
