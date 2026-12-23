@@ -771,15 +771,9 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_page_links WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR page_id IN (SELECT id FROM sub))`, params },
           // KE-7: a share ends with either row; a merge with the row that stayed.
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_shares WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR shared_row_id IN (SELECT id FROM sub))`, params },
+          // One removed for good is not made again under an address it had from a merge either.
+          { text: `${TRASHED_SUBTREE} INSERT INTO kp_row_fills (org_id, row_id, property_id, value_hash, filled_at) SELECT org_id, key_id, 'row', '', $3 FROM kp_row_aliases WHERE org_id = $1 AND row_id IN (SELECT id FROM sub) ON CONFLICT DO NOTHING`, params: [...params, deletedAt] },
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_aliases WHERE org_id = $1 AND row_id IN (SELECT id FROM sub)`, params },
-          {
-            // A row that was merged into this one and is live again has its files back.
-            text: `${TRASHED_SUBTREE} UPDATE kp_files SET page_id = (SELECT m.from_row FROM kp_row_merges m WHERE m.into_row = kp_files.page_id AND EXISTS (SELECT 1 FROM json_each(m.files) f WHERE f.value = kp_files.id))
-                   WHERE org_id = $1 AND page_id IN (SELECT id FROM sub) AND EXISTS (
-                     SELECT 1 FROM kp_row_merges m JOIN kp_pages t ON t.id = m.from_row AND t.org_id = $1 AND t.id NOT IN (SELECT id FROM sub), json_each(m.files) f
-                      WHERE m.org_id = $1 AND m.into_row = kp_files.page_id AND f.value = kp_files.id)`,
-            params,
-          },
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_merges WHERE org_id = $1 AND into_row IN (SELECT id FROM sub)`, params },
         );
         const filesIndex = statements.length;
@@ -796,7 +790,10 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
         const results = await executeBatch(executor, statements);
         const purgedCount = results[results.length - 1]?.rowCount ?? 0;
         if (purgedCount === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
-        const deletedFiles = (results[filesIndex]?.rows ?? []).map(mapFile);
+        const gone = (results[filesIndex]?.rows ?? []).map(mapFile);
+        // KE-7: a merged row's notes show the same file as a file of their own: what it holds stays while either is there.
+        const kept = gone.length === 0 ? [] : (await executor.execute<Row>(`SELECT r2_key FROM kp_files WHERE org_id = $1 AND deleted_at IS NULL AND r2_key IN (SELECT value FROM json_each($2))`, [orgId, JSON.stringify(gone.map((f) => f.r2Key))])).rows.map((r) => String(r.r2_key));
+        const deletedFiles = gone.filter((f) => !kept.includes(f.r2Key));
         return { ok: true, value: { purgedCount, deletedFiles } };
       } catch {
         return internal("Failed to purge page");

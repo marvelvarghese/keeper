@@ -1,3 +1,5 @@
+import { fills } from "@saas/db/databases";
+import { executeBatch } from "@saas/db/d1";
 import { recomputeAfter } from "../databases/compute.js";
 import { COVER_PRESETS, PAGE_ERROR_CODES, PAGE_JSON_BODY_MAX_BYTES, isClientPageId, type PageBlockInput } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
@@ -987,6 +989,8 @@ export async function handleRestorePage(ctx: RouteContext, pageId: Uuid): Promis
     if (restoredCount === null) {
       return errorResponse("conflict", "The page changed while it was being restored; try again", 409, requestId);
     }
+    // KE-7: a row that was merged into another stands for itself again.
+    await executeBatch(executor, fills.undoMergeStatements(orgId, pageId));
 
     const page = await repo.getPage(orgId, pageId);
     if (!page.ok) return unavailable(requestId);

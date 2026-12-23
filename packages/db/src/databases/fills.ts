@@ -206,13 +206,44 @@ export async function sharesOf(executor: SqlExecutor, orgId: string, rowId: stri
   return rows.map((r) => ({ teamspaceId: String(r.teamspace_id), id: String(r.id), title: String(r.title ?? ""), databaseId: String(r.database_id) }));
 }
 
-/** The live row that has a key's address or domain besides its own, since a merge. */
-export async function mergedInto(executor: SqlExecutor, orgId: string, databaseId: string, keyId: string): Promise<string | null> {
+/** The row that has a key's address or domain besides its own, since a merge; it may be in the trash. */
+export async function mergedInto(executor: SqlExecutor, orgId: string, databaseId: string, keyId: string): Promise<{ id: string; trashed: boolean } | null> {
   const { rows } = await executor.execute<Row>(
-    `SELECT a.row_id FROM kp_row_aliases a JOIN kp_pages p ON p.org_id = a.org_id AND p.id = a.row_id AND p.database_id = $2 AND p.trashed_at IS NULL WHERE a.org_id = $1 AND a.key_id = $3`,
+    `SELECT a.row_id, p.trashed_at FROM kp_row_aliases a JOIN kp_pages p ON p.org_id = a.org_id AND p.id = a.row_id AND p.database_id = $2 WHERE a.org_id = $1 AND a.key_id = $3`,
     [orgId, databaseId, keyId],
   );
-  return rows[0] ? String(rows[0].row_id) : null;
+  return rows[0] ? { id: String(rows[0].row_id), trashed: rows[0].trashed_at != null } : null;
+}
+
+/** A merge that is over or was refused: the row stands for itself again, and has its addresses back. */
+export function undoMergeStatements(orgId: string, fromRow: string): SqlStatement[] {
+  return ["kp_row_aliases", "kp_row_merges"].map((table) => ({ text: `DELETE FROM ${table} WHERE org_id = $1 AND from_row = $2`, params: [orgId, fromRow] }));
+}
+
+/** Lets go of a row's links to rows in the trash through one column: nobody sees them, and a column for one row counts them. */
+export async function dropTrashedLinks(executor: SqlExecutor, orgId: string, via: { relation: Relation; side: RelationSide }, rowId: string): Promise<void> {
+  const [own, other] = via.side === "forward" ? ["row_id", "target_row_id"] : ["target_row_id", "row_id"];
+  await executor.execute(
+    `DELETE FROM kp_row_relations WHERE org_id = $1 AND property_id = $2 AND ${own} = $3 AND EXISTS (SELECT 1 FROM kp_pages p WHERE p.org_id = $1 AND p.id = kp_row_relations.${other} AND p.trashed_at IS NOT NULL)`,
+    [orgId, via.relation.forwardId, rowId],
+  );
+}
+
+export async function filesOf(executor: SqlExecutor, orgId: string, pageId: string): Promise<string[]> {
+  const { rows } = await executor.execute<Row>(`SELECT id FROM kp_files WHERE org_id = $1 AND page_id = $2 AND deleted_at IS NULL`, [orgId, pageId]);
+  return rows.map((r) => String(r.id));
+}
+
+/** The same files as files of another page. What they hold is not copied: the purge keeps it while any of them is there. */
+export async function copyFiles(executor: SqlExecutor, orgId: string, pageId: string, files: ReadonlyArray<{ id: string; as: string }>): Promise<void> {
+  if (files.length === 0) return;
+  await executor.execute(
+    `INSERT INTO kp_files (id, org_id, page_id, r2_key, name, mime, size, kind, created_by, created_at)
+     SELECT json_extract(m.value, '$.as'), f.org_id, $2, f.r2_key, f.name, f.mime, f.size, f.kind, f.created_by, f.created_at
+       FROM json_each($3) m JOIN kp_files f ON f.id = json_extract(m.value, '$.id') AND f.org_id = $1 AND f.deleted_at IS NULL WHERE true
+     ON CONFLICT (id) DO UPDATE SET deleted_at = NULL`,
+    [orgId, pageId, JSON.stringify(files)],
+  );
 }
 
 /**
@@ -242,7 +273,7 @@ export async function commentsOf(executor: SqlExecutor, orgId: string, pageId: s
   return rows.map((r) => ({ id: String(r.id), threadId: String(r.thread_id), blockId: String(r.block_id) }));
 }
 
-/** Gives the row that stays what the other had: links, shares, comments, files and addresses. Each can be done again. */
+/** Gives the row that stays what the other had: links, shares, comments and addresses. Each can be done again. */
 export function moveToRowStatements(orgId: string, fromRow: string, intoRow: string, comments: readonly CopiedComment[], keyIds: readonly string[]): SqlStatement[] {
   const params = [orgId, fromRow, intoRow];
   return [
@@ -259,17 +290,12 @@ export function moveToRowStatements(orgId: string, fromRow: string, intoRow: str
       text: `INSERT INTO kp_comments (id, org_id, page_id, block_id, thread_id, author, author_type, body, resolved_at, resolved_by, edited_at, deleted_at, created_at)
              SELECT json_extract(m.value, '$.as.id'), c.org_id, $3, json_extract(m.value, '$.as.blockId'), json_extract(m.value, '$.as.threadId'), c.author, c.author_type, c.body, c.resolved_at, c.resolved_by, c.edited_at, c.deleted_at, c.created_at
                FROM json_each($4) m JOIN kp_comments c ON c.id = json_extract(m.value, '$.id') AND c.org_id = $1 AND c.page_id = $2 WHERE true
-             ON CONFLICT (id) DO NOTHING`,
+             ON CONFLICT (id) DO UPDATE SET body = excluded.body, deleted_at = excluded.deleted_at, block_id = excluded.block_id
+              WHERE kp_comments.deleted_at IS NOT NULL OR kp_comments.block_id <> excluded.block_id`,
       params: [...params, JSON.stringify(comments)],
     },
-    {
-      text: `UPDATE kp_row_merges SET files = (SELECT json_group_array(id) FROM (SELECT f.id FROM kp_files f WHERE f.org_id = $1 AND f.page_id = $2 UNION SELECT e.value FROM json_each(kp_row_merges.files) e))
-              WHERE org_id = $1 AND from_row = $2 AND into_row = $3`,
-      params,
-    },
-    { text: `UPDATE kp_files SET page_id = $3 WHERE org_id = $1 AND page_id = $2`, params },
     { text: `UPDATE kp_row_aliases SET row_id = $3 WHERE org_id = $1 AND row_id = $2`, params },
-    { text: `INSERT INTO kp_row_aliases (org_id, key_id, row_id) SELECT $1, value, $2 FROM json_each($3) WHERE true ON CONFLICT (key_id) DO UPDATE SET row_id = excluded.row_id`, params: [orgId, intoRow, JSON.stringify(keyIds)] },
+    { text: `INSERT INTO kp_row_aliases (org_id, key_id, row_id, from_row) SELECT $1, value, $3, $2 FROM json_each($4) WHERE true ON CONFLICT (key_id) DO UPDATE SET row_id = excluded.row_id, from_row = excluded.from_row`, params: [...params, JSON.stringify(keyIds)] },
     { text: `UPDATE kp_row_merges SET into_row = $3 WHERE org_id = $1 AND into_row = $2`, params },
     // Merged there and back: the row that stays is not part of another.
     { text: `DELETE FROM kp_row_merges WHERE org_id = $1 AND from_row = $2`, params: [orgId, intoRow] },

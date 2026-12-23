@@ -197,6 +197,8 @@ export async function handleShareRow(ctx: RouteContext, rowId: Uuid): Promise<Re
     const works = now.columns.get("company");
     if (send.has("company") && employer && works && roles.companies?.live) {
       const id = await companyThere(s, roles.companies, employer);
+      const relation = relationOf(works);
+      if (match && relation) await fills.dropTrashedLinks(executor, orgId, relation, match.page.id);
       if (id) values[propertyPublicId(works.id)] = [pagePublicId(id)];
     }
 

@@ -71,7 +71,7 @@ async function findRow(f: Filling, now: RoleNow, keyColumn: DbProperty, keys: re
   if (known[0] && !known[0].trashed) return known[0].id as Uuid;
   // Merged into another row, which has another address (KE-7).
   const merged = await fills.mergedInto(f.executor, orgId, now.row.pageId, derived);
-  if (merged) return merged as Uuid;
+  if (merged) return merged.trashed ? null : (merged.id as Uuid);
   if (known[0]) return null;
   const page = await f.repo.getPage(orgId, derived);
   // Its address was changed by hand, or it is in the trash.
@@ -296,7 +296,10 @@ async function metInTeamspace(f: Filling, now: RoleNow | undefined, column: stri
   if (!now || !key) return;
   const { ctx } = f;
   let id = (await fills.rowsByText(f.executor, ctx.orgId, now.row.pageId, key.id, keys)).find((r) => !r.trashed)?.id ?? null;
-  id ??= await fills.mergedInto(f.executor, ctx.orgId, now.row.pageId, await keyedRowId(now.row.pageId, keys[0]!));
+  if (!id) {
+    const merged = await fills.mergedInto(f.executor, ctx.orgId, now.row.pageId, await keyedRowId(now.row.pageId, keys[0]!));
+    id = merged && !merged.trashed ? merged.id : null;
+  }
   if (!id || f.linked.has(id) || !atLeast(await accessTo(f.bindings, ctx.actor, ctx.orgId, id as Uuid, ctx.requestId), "edit")) return;
   const lastMet = now.columns.get("lastMet");
   if (lastMet) await fillRow(f, id as Uuid, new Map<DbProperty, PropertyValue>([[lastMet, { start: f.day }]]), null);

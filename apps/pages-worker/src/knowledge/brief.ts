@@ -33,7 +33,8 @@ async function rowBy(executor: SqlExecutor, orgId: string, now: RoleNow | undefi
   if (!now || !key) return null;
   const found = await fills.rowsByText(executor, orgId, now.row.pageId, key.id, keys);
   if (found[0] && !found[0].trashed) return found[0].id as Uuid;
-  return (await fills.mergedInto(executor, orgId, now.row.pageId, await keyedRowId(now.row.pageId, keys[0]!))) as Uuid | null;
+  const merged = await fills.mergedInto(executor, orgId, now.row.pageId, await keyedRowId(now.row.pageId, keys[0]!));
+  return merged && !merged.trashed ? (merged.id as Uuid) : null;
 }
 
 export async function briefSources(ctx: RouteContext, bindings: PageRouteEnv, repo: PagesRepository, executor: SqlExecutor, request: BriefSourcesRequest): Promise<BriefSourcesResponse> {

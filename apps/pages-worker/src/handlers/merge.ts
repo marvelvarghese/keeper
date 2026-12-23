@@ -6,11 +6,12 @@
 //
 // Both are rows of one People or Companies, and the caller can edit both. They
 // are never matched by name. Each step can be repeated: a merge that stopped
-// half way is finished by asking again. A block or a comment that was copied
-// has an id made from what it was copied from, so it is there once however
-// often it is asked for, and one that is missing is copied again. The row that
-// goes keeps its own notes and comments, and can be restored for as long as
-// anything in the trash can. What would be lost without a word is refused.
+// half way is finished by asking again. A block is copied unless the page has
+// one that says exactly the same, so nothing is there twice and nothing that
+// was changed or cleared counts as copied. The row that goes keeps its own
+// notes, comments and files, and can be restored for as long as anything in
+// the trash can; restoring it undoes what the merge remembered. What would be
+// lost without a word is refused.
 
 import type { PropertyValue } from "@saas/contracts/databases";
 import { COMPUTED_PROPERTY_TYPES, DERIVED_PROPERTY_TYPES } from "@saas/contracts/databases";
@@ -25,9 +26,9 @@ import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.
 import { stableUuid } from "../automations/run.js";
 import { appendBlocks } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { pagePublicId, parsePagePublicId, propertyPublicId } from "../ids.js";
+import { filePublicId, pagePublicId, parsePagePublicId, propertyPublicId } from "../ids.js";
 import { readUsers } from "../inbox-email.js";
-import { FillLater, hashOf, inProcess } from "../knowledge/fill.js";
+import { FillLater, inProcess } from "../knowledge/fill.js";
 import { keyedRowId } from "../knowledge/removed.js";
 import { knownRow, type KnownRow } from "../knowledge/row.js";
 import { cellText, isEmpty } from "../knowledge/values.js";
@@ -45,11 +46,11 @@ import { readSmallJsonObject, withDatabase, type RouteContext } from "./shared.j
 const LINKS_MAX = 200;
 /** How long the same two may not be merged the other way round. */
 const OTHER_WAY_MS = 2 * 60_000;
-/** Values written in one request, in characters of JSON: under what a small body may be. */
+/** Values written in one request, in bytes of JSON: under what a small body may be. */
 const VALUES_AT_ONCE = 12_000;
 
 /** What is left when a link was refused: the other is still there, with all it had. */
-const LINKS_LEFT = "Some links could not be moved, so the other one was kept. Try again.";
+const LINKS_LEFT = "Some links could not be moved, so the other one was kept.";
 
 interface Merging {
   bindings: PageRouteEnv;
@@ -107,7 +108,8 @@ async function pairs(ctx: RouteContext, { bindings, executor, keep, other }: Mer
       out.push({ ...pair, mine: keep.values.get(property.id) ?? null, theirs: other.values.get(property.id) ?? null });
     } else if (relationOf(property)?.side === "forward" && property.config.limit === "one") {
       const one = async (links: typeof mine) => {
-        const ids = links!.from.filter((l) => l.propertyId === property.id).map((l) => l.targetId);
+        // Neither is the one of the other: they are becoming the same.
+        const ids = links!.from.filter((l) => l.propertyId === property.id && l.targetId !== keep.page.id && l.targetId !== other.page.id).map((l) => l.targetId);
         return (await filterReadable(bindings, ctx.actor, ctx.orgId, ids, (id) => id, ctx.requestId)).map(pagePublicId);
       };
       out.push({ ...pair, mine: await one(mine), theirs: await one(theirs) });
@@ -155,17 +157,34 @@ export function handleMergePreview(ctx: RouteContext, keepId: Uuid, otherPublic:
 
 const isBlank = (b: PageBlockInput) => b.type === "paragraph" && !b.children?.length && (!b.content || (Array.isArray(b.content) && b.content.length === 0));
 
-/** The blocks as they are on the page that stays, and what became of each block's id. An edited block is another block. */
-async function asCopies(blocks: readonly PageBlockInput[], keepId: Uuid, otherId: Uuid): Promise<{ copies: PageBlockInput[]; ids: Map<string, string> }> {
+/** What a block says, whichever page it is on. */
+const withoutIds = (b: PageBlockInput): unknown => ({ type: b.type, props: b.props ?? {}, content: b.content ?? [], children: (b.children ?? []).map(withoutIds) });
+
+/** The blocks the page that stays does not have, as new ones, and what each block of the other is there. */
+function toCopy(theirs: readonly PageBlockInput[], mine: readonly PageBlockInput[]): { missing: PageBlockInput[]; ids: Map<string, string> } {
   const ids = new Map<string, string>();
-  const copy = async (block: PageBlockInput, content: string, place: string): Promise<PageBlockInput> => {
-    const id = await stableUuid(`merge:${keepId}:${otherId}:${content}:${block.id ?? place}`);
-    if (block.id) ids.set(block.id, id);
-    const { children, ...rest } = block;
-    return { ...rest, id, ...(children?.length ? { children: await Promise.all(children.map((c, i) => copy(c, content, `${place}.${i}`))) } : {}) };
+  const same = (from: PageBlockInput, to: PageBlockInput) => {
+    if (from.id && to.id) ids.set(from.id, to.id);
+    from.children?.forEach((c, i) => same(c, to.children![i]!));
   };
-  const copies = await Promise.all(blocks.map(async (b, i) => copy(b, await hashOf(b), String(i))));
-  return { copies, ids };
+  const fresh = (b: PageBlockInput): PageBlockInput => {
+    const id: string = crypto.randomUUID();
+    if (b.id) ids.set(b.id, id);
+    const { children, ...rest } = b;
+    return { ...rest, id, ...(children?.length ? { children: children.map(fresh) } : {}) };
+  };
+  const there = new Map<string, PageBlockInput[]>();
+  for (const b of mine) {
+    const says = JSON.stringify(withoutIds(b));
+    there.set(says, [...(there.get(says) ?? []), b]);
+  }
+  const missing: PageBlockInput[] = [];
+  for (const b of theirs) {
+    const match = there.get(JSON.stringify(withoutIds(b)))?.shift();
+    if (match) same(b, match);
+    else missing.push(fresh(b));
+  }
+  return { missing, ids };
 }
 
 /** Whether the caller can open every row either is linked to, and change every row that links to the other: a link they cannot move would be lost. */
@@ -198,11 +217,13 @@ export async function handleMergeRows(ctx: RouteContext, keepId: Uuid, otherPubl
     const blocksOf = async (response: Response) => ((await response.json()) as { data: { blocks: PageBlockInput[] } }).data.blocks;
     const content = await blocksOf(read);
     while (content.length > 0 && isBlank(content.at(-1)!)) content.pop();
-    const { copies, ids } = await asCopies(content, keepId, otherId);
-    const present = new Set((await blocksOf(there)).map((b) => b.id));
-    const missing = copies.filter((b) => !present.has(b.id));
+    // Its files become files of the page that stays too, under other names in its notes and values.
+    const files = await Promise.all((await fills.filesOf(executor, orgId, otherId)).map(async (id) => ({ id, as: (await stableUuid(`merge:${keepId}:${id}`)) as string })));
+    const renamed = <T>(value: T): T => (files.length === 0 ? value : (JSON.parse(files.reduce((text, f) => text.replaceAll(filePublicId(f.id as Uuid), filePublicId(f.as as Uuid)), JSON.stringify(value))) as T));
+    const { missing, ids } = toCopy(renamed(content), await blocksOf(there));
 
     if (!(await fills.beginMerge(executor, orgId, otherId, keepId, new Date(), new Date(Date.now() - OTHER_WAY_MS)))) return cannot("These two are being merged the other way round. Try again in a few minutes.");
+    await fills.copyFiles(executor, orgId, keepId, files);
     if (missing.length > 0) {
       // All of them or none. People who are mentioned were told when it was written.
       const added = await appendBlocks(
@@ -211,7 +232,10 @@ export async function handleMergeRows(ctx: RouteContext, keepId: Uuid, otherPubl
         { repo, onApplied: roomBroadcast(ctx), syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId), onReminders: remindersChanged(ctx) },
       );
       if (!added.ok) {
-        if (added.error === "doc_too_large") return cannot("The notes of both are too long for one page.");
+        if (added.error === "doc_too_large") {
+          await executeBatch(executor, fills.undoMergeStatements(orgId, otherId));
+          return cannot("The notes of both are too long for one page.");
+        }
         throw new FillLater();
       }
     }
@@ -221,8 +245,10 @@ export async function handleMergeRows(ctx: RouteContext, keepId: Uuid, otherPubl
       if (Object.keys(part).length > 0) await done(handleUpdateValues(inProcess(ctx, "PATCH", part), keepId));
       part = {};
     };
-    for (const p of write.filter((w) => w.property)) {
-      if (JSON.stringify({ ...part, [p.key]: p.theirs }).length > VALUES_AT_ONCE) await flush();
+    for (const p of write.filter((w) => w.property).map((w) => ({ ...w, theirs: renamed(w.theirs) }))) {
+      const relation = relationOf(p.property!);
+      if (relation) await fills.dropTrashedLinks(executor, orgId, relation, keepId);
+      if (new TextEncoder().encode(JSON.stringify({ ...part, [p.key]: p.theirs })).length > VALUES_AT_ONCE) await flush();
       part[p.key] = p.theirs;
     }
     await flush();

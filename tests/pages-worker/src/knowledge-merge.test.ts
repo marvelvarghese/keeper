@@ -248,7 +248,7 @@ test("nobody is told of a mention twice", async () => {
 test("notes too long for one page: refused, and nothing was taken or added", async () => {
   const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
   const long = "words ".repeat(20_000);
-  for (const id of [keep, other]) for (let i = 0; i < 5; i += 1) await ok("POST", `/pages/${id}/blocks`, { blocks: [para(`${long}${i}`)] });
+  for (const id of [keep, other]) for (let i = 0; i < 5; i += 1) await ok("POST", `/pages/${id}/blocks`, { blocks: [para(`${long}${i}${id}`)] });
   const before = [await textOf(keep), await textOf(other)];
   expect(await refused("POST", `/pages/${keep}/merge/${other}`, {})).toEqual([409, "cannot_merge"]);
   expect([await textOf(keep), await textOf(other)]).toEqual(before);
@@ -257,4 +257,175 @@ test("the same two the other way round at once: one is refused, and one row is l
   const [a, b] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
   await Promise.all([refused("POST", `/pages/${a}/merge/${b}`, {}), refused("POST", `/pages/${b}/merge/${a}`, {})]);
   expect(await rows(mine.people)).toHaveLength(1);
+});
+
+// ── What a second review found, mostly after an undo ─────────
+
+const two = async () => [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})] as [string, string];
+const go = (k: string, o: string, choices = {}) => refused("POST", `/pages/${k}/merge/${o}`, { choices });
+const blocksOf = async (p: string) => (await ok("GET", `/pages/${p}/content`)).blocks as any[];
+test("large values in other scripts", async () => {
+  const [keep, other] = await two();
+  for (let i = 0; i < 6; i++) {
+    const p = (await ok("POST", `/databases/${mine.people.databaseId}/properties`, { name: `T${i}`, type: "text" })).property.id;
+    await ok("PATCH", `/pages/${other}/values`, { [p]: "\u6f22".repeat(1900) });
+  }
+  expect(await go(keep, other)).toEqual([200, undefined]);
+});
+test("a copy that was cleared is copied again after an undo", async () => {
+  const [keep, other] = await two();
+  await write(other, "Precious");
+  await go(keep, other);
+  await ok("POST", `/pages/${other}/restore`);
+  const b = (await blocksOf(keep)).find((x) => JSON.stringify(x).includes("Precious"));
+  await ok("PATCH", `/pages/${keep}/blocks/${b.id}`, { block: { type: "paragraph", content: [] } });
+  expect(await go(keep, other)).toEqual([200, undefined]);
+  expect(await count(keep, /Precious/g)).toBe(1);
+});
+test("blocks moved about after an undo are never there twice under one id", async () => {
+  const [keep, other] = await two();
+  await ok("POST", `/pages/${other}/blocks`, { blocks: [para("Parent", [para("Child")])] });
+  await go(keep, other);
+  await ok("POST", `/pages/${other}/restore`);
+  const p = (await blocksOf(keep)).find((x) => JSON.stringify(x).includes("Parent"));
+  const child = p.children[0];
+  await ok("DELETE", `/pages/${keep}/blocks/${p.id}`);
+  await ok("POST", `/pages/${keep}/blocks`, { blocks: [{ ...para("Wrap"), children: [child] }] });
+  const res = await go(keep, other);
+  const ids: string[] = []; const walk = (l: any[]) => l.forEach((x) => { ids.push(x.id); walk(x.children ?? []); }); walk(await blocksOf(keep));
+  expect([res[0], ids.length - new Set(ids).size]).toEqual([200, 0]);
+});
+test("a comment deleted on the copy comes back with the next merge", async () => {
+  const [keep, other] = await two();
+  await write(other, "Noted");
+  const b = (await blocksOf(other)).find((x) => JSON.stringify(x).includes("Noted"));
+  await ok("POST", `/pages/${other}/comments`, { blockId: b.id, body: "Remember this" });
+  await go(keep, other);
+  await ok("POST", `/pages/${other}/restore`);
+  const c = (await ok("GET", `/pages/${keep}/comments?state=all`)).threads[0].comments[0];
+  await ok("DELETE", `/pages/${keep}/comments/${c.id}`);
+  await go(keep, other);
+  expect(JSON.stringify(await ok("GET", `/pages/${keep}/comments?state=all`))).toContain("Remember this");
+});
+test("undone, each address leads to its own row again", async () => {
+  await fill("ada@acme.example", "2098-01-01"); await fill("bo@else.example", "2098-01-01");
+  const all = await rows(mine.people);
+  const by = (e: string) => all.find((r) => r.values[C().email!] === e)!.id;
+  const [a, bo] = [by("ada@acme.example"), by("bo@else.example")];
+  expect((await go(a, bo, { title: "mine", [C().email!]: "mine", [C().company!]: "mine" }))[0]).toBe(200);
+  await ok("POST", `/pages/${bo}/restore`);
+  await ok("PATCH", `/pages/${bo}/values`, { [C().email!]: "bo@new.example" });
+  await fill("bo@else.example", "2099-01-01");
+  const now = await rows(mine.people);
+  expect(now.map((r) => [r.id === a ? "ada" : "bo", r.values[C().lastMet!].start]).sort()).toEqual([["ada", "2098-01-01"], ["bo", "2099-01-01"]]);
+});
+test("undone and then removed, a person stays removed", async () => {
+  const [a, bo] = [await row(mine.people, "Ada", { email: "ada@acme.example" }), await row(mine.people, "Bo", { email: "bo@else.example" })];
+  await go(a, bo, { title: "mine", [C().email!]: "mine" });
+  await ok("POST", `/pages/${bo}/restore`);
+  await ok("DELETE", `/pages/${bo}`);
+  await fill("bo@else.example", "2099-01-01");
+  expect((await rows(mine.people)).map((r) => [r.title, r.values[C().lastMet!]?.start])).toEqual([["Ada", undefined]]);
+});
+const file = (id: string, page: string) => {
+  const org = (world.database.db.prepare(`SELECT org_id o FROM kp_pages WHERE id = ?`).get(pageUuid(page)) as any).o;
+  world.database.db.prepare(`INSERT INTO kp_files (id, org_id, page_id, r2_key, name, mime, size, kind, created_by, created_at) VALUES (?, ?, ?, 'k', 'a.png', 'image/png', 1, 'image', 'u', '2026-12-01')`).run(id, org, pageUuid(page));
+};
+const purge = async (p: string) => { await world.call("DELETE", `/pages/${p}`, { actor: BUILDER }); await ok("DELETE", `/pages/${p}?permanent=1`); };
+/** The live pages that show the file. */
+const keepers = () => (world.database.db.prepare(`SELECT page_id p FROM kp_files WHERE r2_key = 'k' AND deleted_at IS NULL`).all() as any[]).map((r) => r.p as string);
+const f1 = () => world.database.db.prepare(`SELECT page_id p, deleted_at d FROM kp_files WHERE id='f1'`).get() as any;
+test("files through two merges", async () => {
+  const [a, b] = await two(); const c = await row(mine.people, "Ada", {});
+  file("f1", a);
+  await go(b, a); await go(c, b);
+  await ok("DELETE", `/pages/${a}?permanent=1`);
+  await ok("POST", `/pages/${b}/restore`);
+  await purge(c);
+  expect(keepers()).toEqual([pageUuid(b)]);
+});
+test("a refused merge takes no file", async () => {
+  const [a, b] = await two(); const c = await row(mine.people, "Ada", {});
+  file("f1", a);
+  await go(b, a);
+  await ok("POST", `/pages/${a}/restore`);
+  const long = "words ".repeat(20_000);
+  for (const id of [a, c]) for (let i = 0; i < 5; i += 1) await ok("POST", `/pages/${id}/blocks`, { blocks: [para(`${long}${i}${id}`)] });
+  expect((await go(c, a))[0]).toBe(409);
+  await purge(b);
+  expect({ ...f1() }).toEqual({ p: pageUuid(a), d: null });
+});
+test("a file outlives the first of two rows it went to", async () => {
+  const [a, b] = await two(); const c = await row(mine.people, "Ada", {});
+  file("f1", a);
+  await go(b, a);
+  await ok("POST", `/pages/${a}/restore`);
+  expect((await go(c, a))[0]).toBe(200);
+  await purge(b);
+  expect(keepers()).toContain(pageUuid(c));
+});
+test("a mention stays after its page is edited", async () => {
+  const [keep, other] = await two();
+  const plan = (await ok("POST", "/pages", { title: "Plan" })).page.id;
+  await ok("POST", `/pages/${plan}/blocks`, { blocks: [{ type: "paragraph", content: [{ type: "pageLink", props: { pageId: other } }] }] });
+  await go(keep, other);
+  await ok("DELETE", `/pages/${other}?permanent=1`);
+  await write(plan, "One more line");
+  expect((await ok("GET", `/pages/${keep}/linked`)).links.map((l: any) => l.page.title)).toEqual(["Plan"]);
+});
+test("a company in the trash does not stop a merge", async () => {
+  const [x, y] = [await row(mine.companies, "X", { domain: "x.example" }), await row(mine.companies, "Y", { domain: "y.example" })];
+  const [keep, other] = [await row(mine.people, "Ada", { company: [x] }), await row(mine.people, "Ada", { company: [y] })];
+  await ok("DELETE", `/pages/${x}`);
+  expect([await go(keep, other), await go(keep, other)]).toEqual([[200, undefined], [200, undefined]].map((v, i) => i ? [404, "not_found"] : v));
+});
+test("nor sharing", async () => {
+  await ok("POST", `/knowledge?teamspace=${sales}`, { roles: ["people", "companies"] }, OWNER);
+  const there = await team();
+  const co = await row(there.companies, "Old", { domain: "old.example" }, OWNER);
+  await row(there.people, "Ada", { email: "ada@acme.example", company: [co] }, OWNER);
+  await ok("DELETE", `/pages/${co}`, undefined, OWNER);
+  const acme = await row(mine.companies, "Acme", { domain: "acme.example" });
+  const id = await row(mine.people, "Ada", { email: "ada@acme.example", company: [acme] });
+  expect(await refused("POST", `/pages/${id}/share`, { teamspaceId: sales, fields: ["company"] })).toEqual([200, undefined]);
+});
+test("a row is not its own only link", async () => {
+  const p = (await ok("POST", `/databases/${mine.people.databaseId}/properties`, { name: "Boss", type: "relation", config: { targetDatabaseId: mine.people.databaseId, limit: "one" } })).property.id;
+  const [keep, other] = await two();
+  await ok("PATCH", `/pages/${other}/values`, { [p]: [keep] });
+  const r = await go(keep, other);
+  expect([r[0], (await rows(mine.people))[0]!.values[p] ?? []]).toEqual([200, []]);
+});
+test("a refused merge leaves nothing behind", async () => {
+  const [keep, other] = await two();
+  const plan = (await ok("POST", "/pages", { title: "Plan" })).page.id;
+  await ok("POST", `/pages/${plan}/blocks`, { blocks: [{ type: "paragraph", content: [{ type: "pageLink", props: { pageId: other } }] }] });
+  const long = "words ".repeat(20_000);
+  for (const id of [keep, other]) for (let i = 0; i < 5; i += 1) await ok("POST", `/pages/${id}/blocks`, { blocks: [para(`${long}${i}${id}`)] });
+  expect((await go(keep, other))[0]).toBe(409);
+  await ok("DELETE", `/pages/${other}`);
+  expect((await ok("GET", `/pages/${keep}/linked`)).links).toEqual([]);
+});
+test("removed after a merge, a person stays removed under either address", async () => {
+  const [keep, other] = [await row(mine.people, "Ada", { email: "ada@acme.example" }), await row(mine.people, "Ada", { email: "ada@else.example" })];
+  await go(keep, other, { [C().email!]: "theirs" });
+  await ok("DELETE", `/pages/${keep}`);
+  await fill("ada@acme.example", "2099-01-01");
+  expect(await rows(mine.people)).toEqual([]);
+});
+test("what a file holds is deleted with the last row that shows it, and its copy is what the notes name", async () => {
+  const [keep, other] = await two();
+  const id = "11111111-1111-4111-8111-111111111111";
+  file(id, other);
+  const said = `file_${id.replaceAll("-", "")}`;
+  await ok("POST", `/pages/${other}/blocks`, { blocks: [{ type: "image", props: { url: `keeper-file://${said}` } }] });
+  const deleted: string[] = [];
+  Object.assign(world.env, { FILES: { delete: async (keys: string[]) => void deleted.push(...keys) } });
+  await go(keep, other);
+  expect(JSON.stringify(await blocksOf(keep))).not.toContain(said);
+  expect(JSON.stringify(await blocksOf(keep))).toMatch(/keeper-file:..file_[0-9a-f]{32}/);
+  await ok("DELETE", `/pages/${other}?permanent=1`);
+  expect([deleted, keepers()]).toEqual([[], [pageUuid(keep)]]);
+  await purge(keep);
+  expect(keepers()).toEqual([]);
 });
