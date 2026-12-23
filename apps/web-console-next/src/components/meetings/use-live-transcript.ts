@@ -36,9 +36,13 @@ export function useLiveViewer(
   state: MeetingState,
   store: LiveTranscriptStore,
   recordingHere: boolean,
+  /** The server let this viewer go, or would not have it: the meeting may say why. */
+  onRefused: () => void,
 ): void {
   const { target, token } = useSession();
   const enabled = state === "recording" && !recordingHere && !!token;
+  const refused = React.useRef(onRefused);
+  refused.current = onRefused;
   React.useEffect(() => {
     if (!enabled || !token) return;
     let done = false;
@@ -53,6 +57,7 @@ export function useLiveViewer(
       online: () => typeof navigator === "undefined" || navigator.onLine !== false,
       onState: (s, reason) => {
         if (mine()) store.setConnection("viewer", s, reason);
+        if (reason === "refused" && !done) refused.current();
       },
       onSegment: (m) => {
         if (mine()) store.addSegment(liveToSegment(m));

@@ -95,6 +95,7 @@ with throwaway `…@example.com` addresses.
 | The people in a recorded calendar meeting go to its member's own People and Companies, linked to the meeting, from the sweeper; past meetings only after the member agrees (`GET`/`POST …/meeting-people`). **On in stage, off in prod** (`KNOWLEDGE_FILL` in meetings-worker's template) until the privacy page says so | meetings-worker `src/fill-people.ts`, migration `690_meetings_fills`, pages-worker `src/knowledge/{attendees,fill}.ts`, migration `680_pages_row_fills` | KE-2 |
 | Linked, on a person's or company's page and in its peek: their meetings and the pages that mention them, only those the reader can open; a link can be removed and is not put back (`GET`/`DELETE …/pages/{row}/linked`) | pages-worker `src/handlers/linked.ts`, `packages/db/src/databases/fills.ts`, web-console-next `src/components/knowledge/linked.tsx` | KE-3 |
 | Action items as tasks: Enhance adds the member's own to their Tasks (or the meeting's teamspace's, set in its settings) instead of the to-do list; other people's are offered with a tick each under the notes (`GET`/`POST …/meetings/{id}/action-items`, `…/knowledge?teamspace=prj_…`) | meetings-worker `src/handlers/action-items.ts`, `src/enhance/due.ts`, pages-worker `src/knowledge/tasks.ts`, web-console-next `src/components/meetings/meeting-tasks.tsx`, `src/components/teamspaces/teamspace-tasks.tsx` | KE-4 |
+| The brief before a meeting with someone from outside, under the next meeting on Home and on the meeting's page until it is recorded: who, last time and its decisions, open tasks with them, and up to three points the model writes from the last three meetings' notes, each with its page; `POST …/meeting-briefs`. The points are kept for an invite (`kg_meeting_briefs`, migration 740) and need `MEETINGS_LLM_API_KEY`; the rest does not | meetings-worker `src/handlers/brief.ts`, `src/brief/compose.ts`, pages-worker `src/knowledge/brief.ts`, web-console-next `src/components/meetings/meeting-brief.tsx` | KE-6 |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -232,10 +233,10 @@ One task, one branch, one pull request. Everything below is done with `git`,
 
 - Worker tests are jest under `tests/<component>`: `cd tests/<component> &&
   pnpm test`. The SDK, CLI and webhook-verifier use vitest in their package.
-- **The baseline's CI does not run the old jest suites** (their component
-  profile is `quick-check`). New test components (`tests/pages-worker`) use
-  `profile: verify` so they gate. Local runs are the evidence for the rest:
-  report exact commands and counts in the PR.
+- **Every suite runs on every pull request and on main**, in
+  `.github/workflows/tests.yml` (KR-12): the check is "every test suite".
+  `ci.yml` alone does not do that: it runs a suite only when the suite's own
+  files changed, and not at all where its component is `quick-check`.
 - `tests/api-edge`, `tests/membership-worker` (and other suites that read a
   rendered config) need `pnpm --filter @saas/<worker> wire:fixture` first on
   a fresh checkout.

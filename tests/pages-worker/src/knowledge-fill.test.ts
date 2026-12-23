@@ -338,3 +338,78 @@ describe("when not to", () => {
     expect((await ask({ page: await meeting(OWNER), attendees: [ADA] }, VIEWER)).body.data).toEqual({ status: "off" });
   });
 });
+
+// ── KE-6: what is known before a meeting ─────────────────────
+
+describe("the brief's sources", () => {
+  const brief = async (body: Record<string, unknown>, actor: Actor = BUILDER, caller = "meetings-worker") =>
+    world.call("POST", "/knowledge/brief", { actor, headers: { "x-internal-caller": caller }, body: { attendees: [ADA, CY], before: "2099-02-01T10:00:00.000Z", ...body } });
+  const sources = async (body: Record<string, unknown> = {}, actor?: Actor) => {
+    const res = await brief(body, actor);
+    expect([res.status, res.body.error]).toEqual([200, undefined]);
+    return res.body.data as { outside: boolean; people: any[]; meetings: any[]; tasks: any[]; pages: any[] };
+  };
+
+  test("the member's rows, their meetings newest first and before this one, and the open tasks", async () => {
+    const { people, companies, tasks } = await setUp();
+    const first = await fill({ attendees: [ADA], endedAt: "2099-01-05T10:00:00.000Z" });
+    const second = await fill({ attendees: [ADA, CY], endedAt: "2099-01-07T10:00:00.000Z" });
+    const later = await fill({ attendees: [ADA], endedAt: "2099-03-07T10:00:00.000Z" });
+    const [ada, cy] = await rows(people.databaseId);
+    const [acme] = await rows(companies.databaseId);
+    const status = (await ok("GET", `/databases/${tasks.databaseId}`)).database.properties.find((p: { id: string }) => p.id === tasks.columns.status).config.options;
+    const task = async (title: string, values: Record<string, unknown>) => (await ok("POST", `/databases/${tasks.databaseId}/rows`, { title, values })).page.id as string;
+    const open = await task("Send the price", { [tasks.columns.person!]: [ada!.id], [tasks.columns.due!]: { start: "2099-01-20" }, [tasks.columns.status!]: status[0].id });
+    const theirs = await task("Renew the contract", { [tasks.columns.company!]: [acme!.id] });
+    await task("Done already", { [tasks.columns.person!]: [ada!.id], [tasks.columns.status!]: status.at(-1).id });
+    await task("Nobody's", {});
+
+    const got = await sources();
+    expect(got.outside).toBe(true);
+    const company = { name: "Acme", pageId: acme!.id };
+    expect(got.people).toEqual([
+      { name: "Ada Lind", email: "ada@acme.example", pageId: ada!.id, company },
+      { name: "Cy Moor", email: "cy@acme.example", pageId: cy!.id, company },
+    ]);
+    expect(got.meetings.map((m) => m.pageId)).toEqual([second, first]);
+    expect(got.tasks).toEqual([
+      { pageId: open, databaseId: tasks.databaseId, title: "Send the price", due: "2099-01-20" },
+      { pageId: theirs, databaseId: tasks.databaseId, title: "Renew the contract", due: null },
+    ]);
+    // Its own page is not its last time, nor one in the trash.
+    await ok("DELETE", `/pages/${second}`);
+    expect((await sources({ exceptPageId: first, pages: [first, second, later] })).meetings).toEqual([]);
+    expect((await sources({ pages: [first, second] })).pages.map((p) => p.pageId)).toEqual([first]);
+    // Nothing was written.
+    expect(await rows(people.databaseId)).toHaveLength(2);
+  });
+
+  test("someone new from a known company brings that company's meetings; a stranger brings nothing", async () => {
+    await setUp();
+    const met = await fill({ attendees: [ADA] });
+    const news = await sources({ attendees: [CY] });
+    expect([news.people[0].pageId, news.people[0].company.name, news.meetings.map((m) => m.pageId)]).toEqual([null, "Acme", [met]]);
+    const stranger = await sources({ attendees: [{ name: "Flo", email: "flo@else.example" }] });
+    expect(stranger).toEqual({ outside: true, people: [{ name: "Flo", email: "flo@else.example", pageId: null, company: { name: "Else", pageId: null } }], meetings: [], tasks: [], pages: [] });
+  });
+
+  test("another member sees none of it, and names no page they cannot open", async () => {
+    const { people } = await setUp();
+    const met = await fill({ attendees: [ADA] });
+    await ok("PUT", `/pages/${met}/restriction`, undefined, OWNER);
+    members[1] = { subjectId: VIEWER.subjectId, email: "vic@elsewhere.example" };
+    const got = await sources({ pages: [met, people.databaseId] }, VIEWER);
+    expect([got.meetings, got.tasks, got.pages, got.people.map((p) => p.pageId)]).toEqual([[], [], [], [null, null]]);
+  });
+
+  test("colleagues only when asked; not from the edge; a failed read is not nobody", async () => {
+    await setUp();
+    const attendees = [{ name: "Olu", email: "olu@elsewhere.example" }, { email: "bea@home.example" }];
+    expect(await sources({ attendees })).toMatchObject({ outside: false, people: [] });
+    expect(await sources({ attendees, ask: true })).toMatchObject({ outside: false, people: [{ name: "Olu", company: null }] });
+    expect((await brief({}, BUILDER, "api-edge")).status).toBe(404);
+    expect((await brief({ before: "soon" })).status).toBe(422);
+    membersAnswer = 500;
+    expect((await brief({})).status).toBe(503);
+  });
+});

@@ -93,7 +93,9 @@ the code departed from `design.md`.
   until an owner or admin chooses.
 - **KW-4: "AI off" is two switches.** *Write notes* stops Enhance, automatic
   notes and the model's brief of the day (Home then shows the one put together
-  without a model). *Answer questions* stops Ask and new questions to the
+  without a model), and the points a model writes in a meeting's brief (KE-6).
+  A day or points it wrote before are not shown while it is off; both are
+  kept, and come back when it is on. *Answer questions* stops Ask and new questions to the
   chat (KH-1); an answer already under way ends as it would. What the chat reads
   must ask `mayReadTranscript` once it reads transcripts (KH-2).
 - **KW-4: transcripts kept to "who made or recorded the meeting"** means its

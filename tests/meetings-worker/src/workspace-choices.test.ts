@@ -75,12 +75,23 @@ describe("AI notes off", () => {
   it("the day is still written, by no model", async () => {
     const day = async (key: string) =>
       (await world.call("POST", "/day", { body: { day: "2026-12-23", tz: 0, events: [{ key, title: "Call", startsAt: "2026-12-23T10:00:00Z", endsAt: "2026-12-23T11:00:00Z", others: 1 }] } })).body.data;
-    await day("google:1");
+    world.notes.behaviour = { kind: "markdown", markdown: "A plain day." };
+    expect((await day("google:1")).brief.source).toBe("llm");
     const before = world.notes.inputs.length;
     expect(before).toBeGreaterThan(0);
     await set({ workspaceAiNotes: false });
     // What a model wrote this morning goes as well.
     expect((await day("google:1")).brief.source).toBe("template");
+    // And is back when it is on, unasked.
+    await set({ workspaceAiNotes: true });
+    expect((await day("google:1")).brief.source).toBe("llm");
+    expect(world.notes.inputs).toHaveLength(before);
+    world.database.intercept = (query) => {
+      if (/SELECT \* FROM kg_workspace_prefs/.test(query)) throw new Error("d1 down");
+    };
+    expect((await day("google:1")).brief.source).toBe("template");
+    world.database.intercept = null;
+    await set({ workspaceAiNotes: false });
     expect((await day("google:2")).brief.source).toBe("template");
     expect(world.notes.inputs).toHaveLength(before);
   });

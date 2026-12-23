@@ -43,6 +43,23 @@ the code departed from `design.md`.
 - Which teamspace's meetings use a teamspace database is set in the teamspace's
   settings, by someone who can edit there, not per meeting (KE-4).
 
+- The brief needs a table (migration 740), so KE-6 touches db, db-migrate,
+  pages-worker, api-edge and the SDK as well as what its contract lists.
+- On Home it is under the **next** meeting, not every meeting of the day (KE-6).
+- Your day counts tasks as well as to-dos, since action items go to Tasks (KE-6).
+
+## KE-6 — as built
+
+- Points come from the notes of the last three meetings with these people, or
+  with their company when none of them was met before. Nobody known: the
+  member's own last meeting of the same name.
+- Without a notes model key there are no points; who, last time and tasks stand.
+- A promise made after the points were written is not in them until the invite
+  changes. Open tasks and last time are always current.
+- In a workspace of over 2,000 people nobody counts as from outside, so a brief
+  is shown only when asked for (as in KE-2).
+- At most ten people, five tasks and thirty written briefs a member a day.
+
 ## KE-4 — as built
 
 - The items offered are read from the page as it is, so one a person rewrote is

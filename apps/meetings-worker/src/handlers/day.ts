@@ -21,7 +21,7 @@ import { renderSafeMarkdown } from "../enhance/markdown-guard.js";
 import { successResponse, validationError } from "../http.js";
 import { meetingPublicId, pagePublicId } from "../ids.js";
 import { resolveNotesModel } from "../llm/model.js";
-import { filterReadable, getPageContent } from "../pages-client.js";
+import { filterReadable, getPageContent, myTasks } from "../pages-client.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 // KG-28: `POST …/day`, the member's day on Home. The app sends its day, its
@@ -99,11 +99,13 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.read", "page.read"], requestId))) return notFoundResponse(requestId);
 
   return withRepository(bindings.db, requestId, async (repo) => {
-    const [prefs, todos, yesterdayList, recentList] = await Promise.all([
+    const [prefs, todos, yesterdayList, recentList, tasks] = await Promise.all([
       repo.getMemberPrefs(orgId, actor.subjectId),
       repo.listTodos(orgId, actor.subjectId, day, dayStart),
       repo.listMeetings(orgId, { limit: 20, cursor: null, from: new Date(dayStart.getTime() - DAY_MS), to: dayStart }),
       repo.listMeetings(orgId, { limit: 100, cursor: null, from: new Date(dayStart.getTime() - LOOKBACK_MS), to: dayStart }),
+      // KE-6: a member with a Tasks database has their action items there. Without an answer the day is told without them.
+      myTasks(bindings.pages, ctx.orgPublicId, actor, requestId),
     ]);
     if (!prefs.ok || !todos.ok || !yesterdayList.ok || !recentList.ok) return unavailable(requestId);
 
@@ -160,9 +162,13 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
           late: t.dueDay < day,
           sourceTitle: t.sourceTitle,
           sourcePageId: t.sourcePageId ? pagePublicId(t.sourcePageId) : null,
-        })),
+        }))
+        .concat(
+          (tasks ?? []).flatMap((t) => (t.due && t.due.start.slice(0, 10) <= day ? [{ id: t.id, text: t.title || "Untitled", late: (t.due.end ?? t.due.start).slice(0, 10) < day, sourceTitle: t.title || null, sourcePageId: t.id }] : [])),
+        ),
       yesterday,
       next,
+      ...(tasks?.length ? { tasks: tasks.length } : {}),
       ...(request.calendarUnread ? { calendarUnread: true as const } : {}),
     };
 
@@ -201,10 +207,13 @@ async function currentBrief(
   const hash = await hashInputs(inputs);
   const stored = await repo.getDayBrief(orgId, actor.subjectId, inputs.day);
   if (!stored.ok) return null;
-  // KW-4: with AI off the template writes it, as when nothing could be read,
-  // and what a model wrote before that is not shown again.
+  // KW-4: with AI notes off, or not known to be on, the template writes the day
+  // and what a model wrote is not shown. It stays for when they are on: what is
+  // written meanwhile from the same day is not kept.
   const chosen = await repo.getWorkspacePrefs(orgId);
-  if (stored.value && stored.value.inputsHash === hash && !(stored.value.source === "llm" && chosen.ok && !chosen.value.aiNotes)) {
+  const off = !chosen.ok || !chosen.value.aiNotes;
+  if (stored.value && stored.value.inputsHash === hash) {
+    if (off && stored.value.source === "llm") return { sentences: templateBrief(inputs, now, tz), source: "template", writtenAt: now.toISOString() };
     const sentences = readStoredSentences(stored.value.brief);
     if (sentences) return { sentences, source: stored.value.source, writtenAt: stored.value.writtenAt.toISOString() };
   }
@@ -215,7 +224,7 @@ async function currentBrief(
   // template writes it, so a member (or a script) changing the events in a
   // loop cannot run the model without end.
   const written = await repo.countDayBriefWrites(orgId, actor.subjectId, inputs.day);
-  const model = chosen.ok && chosen.value.aiNotes && written.ok && written.value < MODEL_WRITES_PER_DAY ? resolveNotesModel(ctx.env) : null;
+  const model = !off && written.ok && written.value < MODEL_WRITES_PER_DAY ? resolveNotesModel(ctx.env) : null;
   if (model) {
     try {
       const output = await model.write({ system: briefSystemPrompt(), template: "", user: briefUserMessage(inputs, now, tz) });
