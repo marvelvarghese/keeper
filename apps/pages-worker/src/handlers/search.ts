@@ -52,7 +52,7 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
     let more = false;
     let rounds = SEARCH_ROUNDS;
     for (let round = 0; round < rounds && results.length < SEARCH_PAGE_SIZE; round += 1) {
-      const found = await repo.searchPages(orgId, match, SEARCH_CANDIDATES, offset);
+      const found = await repo.searchPages(orgId, match, SEARCH_CANDIDATES, offset, teamspaceId);
       if (!found.ok) return unavailable(requestId);
       // KS-4: only pages the caller may open.
       const levels = await resolveAccess(bindings, actor, orgId, found.value.map((h) => h.page.id), requestId);
@@ -60,7 +60,6 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
       for (const hit of found.value) {
         used += 1;
         if (!atLeast(levels.get(hit.page.id) ?? "none", "view")) continue;
-        if (teamspaceId && hit.page.teamspaceId !== teamspaceId) continue;
         if (rootPageId && !(await isPageAllowedForAgent(repo, orgId, actor, hit.page.id as Uuid))) continue;
         const block = await repo.firstBlockContaining(orgId, hit.page.id as Uuid, firstWord);
         results.push({

@@ -1,7 +1,8 @@
 import { cell, resolveFilter, resolveSorts, showValue, ValueError } from "@saas/contracts/database-values";
-import type { PropertyValue, PublicDatabase, QueryDatabaseRequest, QueryDatabaseResponse } from "@saas/contracts/databases";
+import type { PropertyValue, PublicDatabase, PublicRow, QueryDatabaseRequest, QueryDatabaseResponse } from "@saas/contracts/databases";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createChatRepository } from "@saas/db/meetings";
+import { createChatRepository, createMeetingSearch } from "@saas/db/meetings";
+import { parsePagePublicId } from "../ids.js";
 import { getDatabase, queryDatabase as query, readableDatabases } from "../pages-client.js";
 import { asData, line, pagesFailure, plain, refused, RESULT_MAX, type Tool } from "./tool.js";
 
@@ -9,6 +10,9 @@ const PAGE_ID_RE = /^pg_[0-9a-f]{32}$/;
 /** Rows one call reads. */
 export const QUERY_ROWS = 50;
 const CELL_MAX = 300;
+/** With `full`: fewer rows, their values whole. */
+const FULL_ROWS = 5;
+const FULL_CELL_MAX = 8_000;
 /** What pages-worker's query takes (src/databases/query.ts there). */
 const OPS =
   'A condition is {"property","op","value"}, e.g. {"and":[{"property":"Status","op":"group_is","value":"To-do"},{"property":"Due","op":"before","value":"2026-12-31"}]}. Ops: text equals, contains, does_not_contain, starts_with; number = != > < >= <=; select and status is, is_not, is_any_of, and status also group_is To-do, In progress or Complete; multi_select and person contains, contains_any; date on, before, after, within {"start","end"}; checkbox is; relation contains, does_not_contain, contains_any; any is_empty, is_not_empty.';
@@ -37,7 +41,7 @@ export const listDatabases: Tool = {
     );
     if (!found.ok) return pagesFailure(found, "workspace");
     const { databases, more } = found.value;
-    if (databases.length === 0) return { ok: true, content: words ? "None found by that name or with such a property. Without `query`, all are listed." : "There are none." };
+    if (databases.length === 0) return { ok: true, content: words ? "None found by that name or with such a property. Without `query`, the last edited are listed." : "There are none." };
     const rows = databases.map((db) => {
       const n = ctx.sources.add({ kind: "database", pageId: db.id, title: db.title });
       const properties = db.properties.map((p) => `${line(p.name, 80)} (${p.type}${p.options ? `: ${p.options.map((o) => line(o, 60)).join(" | ")}` : ""})`);
@@ -52,7 +56,7 @@ export const queryDatabase: Tool = {
   requests: 2,
   definition: {
     name: "query_database",
-    description: `A database's rows as a table, ${QUERY_ROWS} at a time, filtered and sorted. Each row has a number to cite. Filters name properties and options as the member does. ${OPS} A person is filtered by member id (usr_…), a relation by row id. "Name" is the row's title.`,
+    description: `A database's rows as a table, ${QUERY_ROWS} at a time, filtered and sorted. Each row has a number to cite. Filters name properties and options as the member does. ${OPS} A person is filtered by member id (usr_…), a relation by row id. "Name" is the row's title. A long value is cut and ends in …: ask again with full, and a filter for the row, to read it whole.`,
     input_schema: {
       type: "object",
       properties: {
@@ -62,6 +66,7 @@ export const queryDatabase: Tool = {
           type: "array",
           items: { type: "object", properties: { property: { type: "string" }, direction: { type: "string", enum: ["asc", "desc"] } }, required: ["property"] },
         },
+        full: { type: "boolean", description: `Values whole, ${FULL_ROWS} rows at a time` },
         cursor: { type: "string", description: "From the last call, for the next rows, with the same filter and sorts" },
       },
       required: ["database_id"],
@@ -75,10 +80,15 @@ export const queryDatabase: Tool = {
     const shape = await getDatabase(ctx.pages, ctx.orgPublicId, id, ctx.actor, ctx.requestId);
     if (!shape.ok) return pagesFailure(shape, "database");
     const { database } = shape.value;
-    const request: QueryDatabaseRequest = { limit: QUERY_ROWS, count: input.cursor === undefined };
+    const full = input.full === true;
+    const request: QueryDatabaseRequest = { limit: full ? FULL_ROWS : QUERY_ROWS, count: input.cursor === undefined };
     try {
       if (input.filter && Object.keys(input.filter as object).length > 0) request.filter = resolveFilter(database, input.filter);
-      if (Array.isArray(input.sorts) && input.sorts.length > 0) request.sorts = resolveSorts(database, input.sorts as Array<{ property: string; direction?: "asc" | "desc" }>);
+      if (input.sorts !== undefined) {
+        const sorts = input.sorts as Array<{ property: string; direction?: "asc" | "desc" }>;
+        if (!Array.isArray(sorts) || !sorts.every((s) => s && typeof s === "object" && typeof s.property === "string")) return refused('sorts must be a list of {"property","direction"}');
+        if (sorts.length > 0) request.sorts = resolveSorts(database, sorts);
+      }
     } catch (err) {
       // Its own words name properties and options, which people wrote.
       if (err instanceof ValueError) return refused(asData({ kind: "error" }, plain(err.message)));
@@ -92,10 +102,12 @@ export const queryDatabase: Tool = {
     const label = `Reading ${database.title ? `“${database.title.slice(0, 80)}”` : "a database"}`;
     const n = ctx.sources.add({ kind: "database", pageId: database.id, title: database.title });
     const { total, rows, nextCursor } = found.value;
+    const trashed = await createMeetingSearch(createSqlExecutor(ctx.db)).isTrashed(ctx.orgId, parsePagePublicId(id)!);
+    if (trashed.ok && trashed.value) return { ok: true, label, content: `Cite as [${n}].\nThis database is in the trash: its rows are not read.` };
     const head = `Cite the database as [${n}], a row by its own number.${total !== undefined ? ` ${total} rows match.` : ""}`;
     if (rows.length === 0) return { ok: true, label, content: `${head}\nNo rows.` };
     const names = await peopleIn(ctx, database, found.value);
-    const show = (text: string): string => cell(line(text, CELL_MAX));
+    const show = (text: string): string => cell(line(text, full ? FULL_CELL_MAX : CELL_MAX));
     const table = [
       `| | Row id | Name | ${database.properties.map((p) => show(p.name)).join(" | ")} |`,
       `|---|---|---|${database.properties.map(() => "---").join("|")}|`,
@@ -103,7 +115,7 @@ export const queryDatabase: Tool = {
     let size = 0;
     let shown = 0;
     for (const row of rows) {
-      const values = database.properties.map((p) => show(valueText(p, row.values[p.id], names, found.value)));
+      const values = database.properties.map((p) => show(valueText(p, row, names, found.value)));
       const text = `${row.id} | ${show(row.title || "Untitled")} | ${values.join(" | ")} |`;
       size += text.length;
       if (size > RESULT_MAX && shown > 0) break;
@@ -119,9 +131,16 @@ export const queryDatabase: Tool = {
 type Property = PublicDatabase["properties"][number];
 const PEOPLE = new Set(["person", "created_by"]);
 
-function valueText(property: Property, value: PropertyValue | undefined, names: ReadonlyMap<string, string>, found: QueryDatabaseResponse): string {
+function valueText(property: Property, row: PublicRow, names: ReadonlyMap<string, string>, found: QueryDatabaseResponse): string {
+  const value = row.values[property.id];
   if (PEOPLE.has(property.type)) return ids(value).map((id) => (names.has(id) ? `${names.get(id)} (${id})` : id)).join(", ");
-  if (property.type === "relation") return ids(value).map((id) => found.related?.[id]?.title || id).join(", ");
+  if (property.type === "relation") {
+    // A cell holds the first links only, less those the member cannot open: both are said, as the app says them.
+    const shown = ids(value);
+    const { total = shown.length, hidden = 0 } = row.relations?.[property.id] ?? {};
+    const more = total - shown.length - hidden;
+    return [...shown.map((id) => found.related?.[id]?.title || id), ...(hidden > 0 ? [`${hidden} without access`] : []), ...(more > 0 ? [`and ${more} more`] : [])].join(", ");
+  }
   return showValue(property, value);
 }
 

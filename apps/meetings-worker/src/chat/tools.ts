@@ -1,6 +1,7 @@
 // The chat's tools by name (keeper-chat design §3). What each may do is in
 // tool.ts and the files beside it.
 
+import { withoutAddresses } from "@saas/blocks/unlinked";
 import type { ChatToolDefinition } from "./model.js";
 import { FAILED, line, refused, type Tool, type ToolContext, type ToolResult } from "./tool.js";
 import { listDatabases, queryDatabase } from "./tools-databases.js";
@@ -18,7 +19,12 @@ function asInput(input: unknown): Record<string, unknown> {
 }
 
 export function toolLabel(name: string, input: unknown): string {
-  return byName(name)?.label(asInput(input)).slice(0, 120) ?? "Looking";
+  return shownLabel(byName(name)?.label(asInput(input)) ?? "Looking");
+}
+
+/** A label is plain text to the member; it names no address either. */
+export function shownLabel(label: string): string {
+  return withoutAddresses(label).slice(0, 120);
 }
 
 /** Requests to pages-worker the call may make; a step has a few to share. */

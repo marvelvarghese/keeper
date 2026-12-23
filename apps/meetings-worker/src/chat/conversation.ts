@@ -48,7 +48,7 @@ import { CHAT_SYSTEM, chatContext } from "./prompt.js";
 import { createScriptedModel } from "./script.js";
 import { finishParts, Sources, withoutCitations, type Source } from "./sources.js";
 import { asData, line } from "./tool.js";
-import { CHAT_TOOLS, runTool, toolLabel, toolRequests } from "./tools.js";
+import { CHAT_TOOLS, runTool, shownLabel, toolLabel, toolRequests } from "./tools.js";
 
 /** The host of the worker's calls to the object. */
 export const CONVERSATION_HOST = "https://conversation.internal";
@@ -291,7 +291,7 @@ export class Conversation {
           call.name,
           call.input,
         );
-        shown[i] = { ...shown[i]!, ...(result.label ? { label: result.label.slice(0, 120) } : {}), status: result.ok ? "done" : "failed" };
+        shown[i] = { ...shown[i]!, ...(result.label ? { label: shownLabel(result.label) } : {}), status: result.ok ? "done" : "failed" };
         if (this.run === run && !this.stopping) this.show([...base, ...shown]);
         return result;
       }),

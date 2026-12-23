@@ -412,6 +412,25 @@ describe("a step that was cut off", () => {
     expect(inputs[2]!.messages).toEqual(inputs[1]!.messages);
   });
 
+  it("starts clean when it was cut off while its tools ran: the same numbers, nothing twice", async () => {
+    const page = await newPage("x");
+    const chat = await newChat();
+    turns = [call(["read_page", { page_id: page }])];
+    await ask(chat, "q");
+    const real = world.env.PAGES_WORKER!;
+    world.env.PAGES_WORKER = { fetch: () => new Promise<never>(() => undefined) } as unknown as Fetcher;
+    void objectFor(uuidOf(chat)).alarm();
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+    objects.delete(uuidOf(chat));
+    world.env.PAGES_WORKER = real;
+    turns = [call(["read_page", { page_id: page }]), say("Yes [1].")];
+    await objectFor(uuidOf(chat)).alarm();
+    await settle(chat);
+    const { parts } = (await read(chat)).messages[1]!;
+    expect(parts.map((p) => p.type)).toEqual(["tool", "text", "source"]);
+    expect(inputs.at(-1)!.messages).toHaveLength(3);
+  });
+
   it("is given up after three tries", async () => {
     const chat = await newChat();
     await ask(chat, "q");

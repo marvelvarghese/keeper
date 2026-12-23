@@ -51,8 +51,8 @@ export async function handleReadablePages(ctx: RouteContext): Promise<Response> 
       const content = await readExpandedContent({ bindings, executor, repo, actor, orgId, requestId }, pageId);
       const page = content.ok ? await repo.getPage(orgId, pageId) : null;
       if (content.ok && page?.ok) {
-        const { title, kind, databaseId } = page.value;
-        pages.push({ pageId: pagePublicId(pageId), blocks: content.value.blocks, title, kind: kind as PageKind, databaseId: databaseId ? pagePublicId(databaseId) : null, seq: content.value.seq });
+        const { title, kind, databaseId, trashedAt } = page.value;
+        pages.push({ pageId: pagePublicId(pageId), blocks: content.value.blocks, title, kind: kind as PageKind, databaseId: databaseId ? pagePublicId(databaseId) : null, seq: content.value.seq, trashed: trashedAt !== null });
       } else if (content.ok) failed += 1;
       else if (content.error !== "not_found") failed += 1;
     }
@@ -95,17 +95,25 @@ export async function handleReadableDatabases(ctx: RouteContext): Promise<Respon
     const dbs = createDatabasesRepository(executor);
     const databases: ReadableDatabasesResponse["databases"] = [];
     let more = false;
+    const holds = (name: string | null): boolean => words.some((w) => (name ?? "").toLowerCase().includes(w));
+    const withProperty = new Set<string>();
+    if (words.length > 0) {
+      const props = await executor.execute<{ database_id: string; name: string }>(
+        `SELECT database_id, name FROM kp_db_properties WHERE org_id = $1 AND database_id IN (SELECT value FROM json_each($2))`,
+        [orgId, JSON.stringify(open.map((row) => row.id))],
+      );
+      for (const p of props.rows) if (holds(p.name)) withProperty.add(p.database_id);
+    }
     // Those named by the query first; then those with a property it names.
-    const named = open.filter((row) => words.length === 0 || words.some((w) => (row.title ?? "").toLowerCase().includes(w)));
-    const others = words.length === 0 ? [] : open.filter((row) => !named.includes(row)).slice(0, 100);
-    for (const [row, matched] of [...named.map((r) => [r, true] as const), ...others.map((r) => [r, false] as const)]) {
+    const named = words.length === 0 ? open : open.filter((row) => holds(row.title));
+    const others = open.filter((row) => withProperty.has(row.id) && !named.includes(row));
+    for (const row of [...named, ...others]) {
       if (databases.length === READABLE_DATABASES_MAX) {
         more = true;
         break;
       }
       const listed = await dbs.listProperties(orgId, row.id as Uuid);
       if (!listed.ok) return unavailable(requestId);
-      if (!matched && !words.some((w) => listed.value.some((p) => p.name.toLowerCase().includes(w)))) continue;
       databases.push({
         id: pagePublicId(row.id),
         title: row.title ?? "",

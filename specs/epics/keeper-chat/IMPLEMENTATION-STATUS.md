@@ -42,6 +42,21 @@ Six tools: `search_pages`, `read_page`, `list_databases`, `query_database`,
 `search_meetings`, `read_transcript`. Checked by tests against the real
 pages-worker for two members; the stage check follows its deploy.
 
+**The independent review** (2026-12-23) found no way to read, list or count
+what a member cannot open. It did find that an outside link could be left in a
+stored answer, by an entity, an escape, or a made-up citation whose removal put
+the address back together. Answers now go through `withoutLinks`
+(`@saas/blocks/unlinked`), which works on what a Markdown parser makes of the
+text and repeats until nothing leads anywhere; every trick it listed is a test.
+Also fixed from it: a teamspace search that missed its page when many others
+matched; a meeting search of only common words that passed the latest meetings
+off as matches; dates applied after the latest thousand; a long run outgrowing
+its storage; long values, further relations and rows in the trash that were cut
+without a word.
+
+**For KH-3 (a gate):** the text of an answer still being written has not been
+through `withoutLinks`. The screen must not load or link anything in it.
+
 ## Departures from the design
 
 - **A `script` stands in for the model** (KH-1), refused on prod: the probe, and
@@ -52,6 +67,8 @@ pages-worker for two members; the stage check follows its deploy.
   scope is what the member asked about, not what they may open.
 - **"This page" is told to the model, not enforced**: it reads that page first
   and may look further.
+- **An e-mail address in an answer stays, as words.** It is often what was
+  asked for, and opens no page. No other address does.
 - **`search_pages` falls back to any of the words** when nothing the member can
   open has all of them.
 - **People's names** come from the workspace's members in the same database, so

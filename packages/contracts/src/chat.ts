@@ -194,6 +194,11 @@ export const CHAT_ERROR_CODES = {
 // ── The socket, server to client ─────────────────────────────
 // The client sends nothing. A socket opened while an answer runs gets it whole
 // so far, then what is added; so one that dropped just opens another.
+//
+// Text of an answer still `running` is as the model wrote it: a page may have
+// told it to write a link, an image or an address. Show it with none of them
+// followed, loaded or clickable (`withoutLinks` in @saas/blocks/unlinked). Only
+// the final message has been through that, and has its sources.
 
 /** The answer as it stands: replaces what the client has. The last one has a final status. */
 export interface ChatLiveMessage {

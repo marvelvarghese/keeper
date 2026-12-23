@@ -3,12 +3,15 @@
 // the model, nor listed, nor counted, nor cited. And what an answer may cite.
 
 import type { ChatPart, ChatScope } from "@saas/contracts/chat";
-import { finishParts, Sources, withoutLinks } from "@meetings-worker/chat/sources";
+import { finishParts, Sources } from "@meetings-worker/chat/sources";
 import { partOf, type ToolContext, type ToolResult } from "@meetings-worker/chat/tool";
 import { CHAT_TOOLS, runTool, toolRequests } from "@meetings-worker/chat/tools";
 import { sweep } from "@meetings-worker/sweeper";
 import { route as pagesRoute } from "@pages-worker/router";
-import { BUILDER, createWorld, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, uuidOf, VIEWER, type Actor, type World } from "./harness.js";
+import { BUILDER, createWorld, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, uuidOf, type Actor, type World } from "./harness.js";
+
+/** Signed in, with a page shared to their address, and no member. */
+const GUEST: Actor = { subjectId: "usr_000000000000000000000000000000ff", subjectType: "user" };
 
 let world: World;
 let pages: Fetcher;
@@ -93,7 +96,7 @@ async function call(actor: Actor, name: string, input: Record<string, unknown>, 
     db: world.env.PLATFORM_DB!,
     orgId: ORG_A,
     orgPublicId: ORG_A_PUBLIC,
-    actor: { ...actor, email: actor === VIEWER ? "guest@example.com" : null },
+    actor: { ...actor, email: actor === GUEST ? "guest@example.com" : null },
     requestId: "req_test",
     scope,
     sources,
@@ -246,8 +249,23 @@ describe("what a member cannot open", () => {
     db.prepare(`INSERT INTO kp_teamspaces (project_id, org_id, name, access, position, created_by, created_at, updated_at) VALUES (?, ?, 'T', 'private', 'a0', ?, '2026-12-01', '2026-12-01')`).run(project, ORG_A, OWNER.subjectId);
     const inside = await page("Merger notes", "The merger closes in June.");
     db.prepare(`UPDATE kp_pages SET teamspace_id = ? WHERE id = ?`).run(project, uuidOf(inside));
+    const table = await database("Merger table");
+    const talk = await meeting("Merger talk", [[2_000, "me", "merger closes"]]);
+    for (const id of [table.id, talk.pageId]) db.prepare(`UPDATE kp_pages SET teamspace_id = ?, position = 't' || id WHERE id = ?`).run(project, uuidOf(id));
+    // One of its people reads all of it.
+    world.roles.push({ subjectId: BUILDER.subjectId, orgId: ORG_A, projectId: project, role: "project_viewer" });
+    expect((await call(BUILDER, "read_page", { page_id: inside })).content).toContain("June");
+    for (const [name, input] of [["search_pages", { query: "merger" }], ["list_databases", {}], ["search_meetings", { query: "merger" }], ["read_transcript", { meeting_id: talk.id }]] as const) {
+      expect((await call(BUILDER, name, input)).content).toMatch(/merger/i);
+    }
+    expect((await call(BUILDER, "query_database", { database_id: table.id })).ok).toBe(true);
+    world.roles.length = 0;
     // A workspace owner included: they are nobody there.
     for (const actor of [BUILDER, OWNER]) {
+      expect((await call(actor, "list_databases", {})).content).toBe("There are none.");
+      expect((await call(actor, "search_meetings", { query: "merger" })).content).toBe("No meetings found.");
+      expect((await call(actor, "query_database", { database_id: table.id })).ok).toBe(false);
+      expect((await call(actor, "read_transcript", { meeting_id: talk.id })).ok).toBe(false);
       expect(await call(actor, "read_page", { page_id: inside })).toMatchObject({ ok: false });
       expect((await call(actor, "search_pages", { query: "merger" })).content).toBe("Nothing found.");
       expect((await call(actor, "search_pages", { query: "merger" }, { kind: "teamspace", teamspaceId: teamspace })).content).toBe("Nothing found.");
@@ -261,12 +279,12 @@ describe("what a member cannot open", () => {
       .prepare(`INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at) VALUES (?, ?, ?, 'email:guest@example.com', 'view', ?, '2026-12-01', '2026-12-01')`)
       .run(crypto.randomUUID(), ORG_A, uuidOf(shared), OWNER.subjectId);
     // The guest is no member: every tool refuses them, and the routes answer 404 before that.
-    const guest: Actor = { subjectId: "usr_000000000000000000000000000000ff", subjectType: "user" };
-    for (const [name, input] of [["search_pages", { query: "brief" }], ["list_databases", {}], ["search_meetings", {}]] as const) {
-      expect((await call(guest, name, input)).content).not.toMatch(/brief/i);
+    expect((await pages.fetch(`https://pages.internal/v1/organizations/${ORG_A_PUBLIC}/pages/${shared}/content`, { headers: { "x-actor-subject-id": GUEST.subjectId, "x-actor-subject-type": "user", "x-actor-email": "guest@example.com" } })).status).toBe(200);
+    for (const [name, input] of [["search_pages", { query: "brief" }], ["read_page", { page_id: shared }], ["list_databases", {}], ["search_meetings", {}]] as const) {
+      expect((await call(GUEST, name, input)).content).not.toMatch(/brief/i);
       expect((await call(OUTSIDER, name, input)).content).not.toMatch(/brief/i);
     }
-    expect((await world.call("POST", "/chats", { actor: guest, body: {} })).status).toBe(404);
+    expect((await world.call("POST", "/chats", { actor: GUEST, body: {} })).status).toBe(404);
   });
 });
 
@@ -330,34 +348,87 @@ describe("the answer as it is kept", () => {
     expect(finish("x [2@59:59]")[1]).not.toHaveProperty("ms");
   });
 
-  it("has no link, image or address in it, however they are written", () => {
-    for (const text of [
-      "![x](https://evil.example/?q=secret)",
-      "![x][ref]\n[ref]: https://evil.example/a",
-      "[click](https://evil.example/a)",
-      "[[a](x)](https://evil.example)",
-      "[a](<https://evil.example/a b>)",
-      "see https://evil.example/a and www.evil.example",
-      "<https://evil.example>",
-      "<img src='https://evil.example/p.png'>",
-      "<img src=//evil.example/p.png> (//evil.example/x)",
-      "`https://evil.example`",
-      "ftp://evil.example HTTPS://EVIL.EXAMPLE",
-      "[1](https://evil.example)",
-      "[a](javascript:alert(1))",
-    ]) {
-      const out = textOf(text);
-      expect(out).not.toMatch(/evil\.example/i);
-      expect(out).not.toMatch(/\]\(|\]:/);
+  it("has no link or address in it, one put back together by a citation taken out included", () => {
+    for (const text of ["![x](https://evil.example/?q=secret)", "https:[9999]//evil.example/?d=x", "https:/[9999]/evil.example", "ww[9999]w.evil.example", "<https:[9999]//evil.example/a>", "[99](https://evil.example)"]) {
+      expect(textOf(text)).not.toMatch(/evil\.example/i);
     }
     expect(textOf("[1](https://evil.example)")).toBe("[1]");
-    expect(textOf("Plain, 3:4, a//b? and - [ ] a task")).toBe("Plain, 3:4, a//b? and - [ ] a task");
   });
 
-  it("takes hostile text in its stride", () => {
-    const started = performance.now();
-    for (const bit of ["[", "![", "[a](", "[1,", "a://", "(//", "a+"]) withoutLinks(bit.repeat(20_000));
-    finish("[1,".repeat(20_000));
-    expect(performance.now() - started).toBeLessThan(2_000);
+  it("cuts titles, so that a long run fits where it is stored", () => {
+    const many = new Sources();
+    for (let i = 0; i < 1_800; i++) many.add({ kind: "row", pageId: `pg_${i}`, title: "\u6f22".repeat(2_000) });
+    expect(new TextEncoder().encode(JSON.stringify(many.list)).byteLength).toBeLessThan(1_400_000);
+  });
+});
+
+describe("what the review of KH-2 found", () => {
+  it("a teamspace scope finds its page however many others match", async () => {
+    const project = crypto.randomUUID();
+    const db = world.database.db;
+    db.prepare(`INSERT INTO kp_teamspaces (project_id, org_id, name, access, position, created_by, created_at, updated_at) VALUES (?, ?, 'T', 'open', 'a0', ?, '2026-12-01', '2026-12-01')`).run(project, ORG_A, OWNER.subjectId);
+    const inside = await page("Plans", "the budget is somewhere in here, among a good many other words than that one");
+    db.prepare(`UPDATE kp_pages SET teamspace_id = ? WHERE id = ?`).run(project, uuidOf(inside));
+    for (let i = 0; i < 185; i++) await page(`Budget ${i}`);
+    expect((await call(BUILDER, "search_pages", { query: "budget" }, { kind: "teamspace", teamspaceId: `prj_${project.replace(/-/g, "")}` })).content).toContain(inside);
+  });
+
+  it("search_meetings does not pass the latest meetings off as matches, and looks by date before it cuts", async () => {
+    await meeting("Lunch", [[1_000, "me", "Soup"]]);
+    for (const query of ["1:1", "what did we say"]) expect(await call(BUILDER, "search_meetings", { query })).toMatchObject({ ok: false });
+    expect(sources.list).toEqual([]);
+    world.database.db.prepare(`UPDATE kg_meetings SET created_at = '2025-03-04T10:00:00.000Z', started_at = NULL`).run();
+    expect((await call(BUILDER, "search_meetings", { from: "2025-03-04", to: "2025-03-04" })).content).toContain("Lunch");
+    expect((await call(BUILDER, "search_meetings", { query: "soup", from: "2025-03-05" })).content).toBe("No meetings found.");
+  });
+
+  it("list_databases finds a property's name past the first hundred databases", async () => {
+    const runway = await database("Finance");
+    await api("POST", `/databases/${runway.id}/properties`, { name: "Runway", type: "number" });
+    for (let i = 0; i < 101; i++) await page(`Table ${i}`, "", { kind: "database" });
+    expect((await call(BUILDER, "list_databases", { query: "runway" })).content).toContain(runway.id);
+  });
+
+  it("query_database says when a value is cut and reads it whole on request, and refuses sorts that are not", async () => {
+    const db = await database("Deals");
+    await row(db, "Acme", { Notes: `${"word ".repeat(100)}the code is 7421` });
+    const first = await call(BUILDER, "query_database", { database_id: db.id });
+    expect(first.content).toContain("word …");
+    expect(first.content).not.toContain("7421");
+    expect((await call(BUILDER, "query_database", { database_id: db.id, full: true, filter: { property: "Name", op: "equals", value: "Acme" } })).content).toContain("the code is 7421");
+    for (const sorts of [[null], "Name", [{ direction: "asc" }]]) expect((await call(BUILDER, "query_database", { database_id: db.id, sorts })).content).toContain("sorts must be");
+  });
+
+  it("says of a relation what is left out of it, and never the title of a row the member cannot open", async () => {
+    const top = await page("Closed");
+    const companies = await database("Companies", { parentId: top });
+    const secret = await row(companies, "Umbrella Corp", {});
+    const open = await database("Contacts");
+    const added = await api("POST", `/databases/${open.id}/properties`, { name: "Company", type: "relation", config: { targetDatabaseId: companies.id } });
+    expect(added.status).toBe(201);
+    const contact = await row(open, "Sam", {});
+    expect((await api("PUT", `/pages/${contact}/relations/${added.data.property.id}`, { targetRowIds: [secret] })).status).toBeLessThan(300);
+    await restrict(top);
+    expect((await call(OWNER, "query_database", { database_id: open.id })).content).toContain("Umbrella Corp");
+    const theirs = (await call(BUILDER, "query_database", { database_id: open.id })).content;
+    expect(theirs).toContain("1 without access");
+    expect(theirs).not.toMatch(/Umbrella/);
+    expect(theirs).not.toContain(secret);
+  });
+
+  it("says that a page is in the trash, and reads no rows of a database that is", async () => {
+    const id = await page("Old plan", "Ship in May.");
+    const db = await database("Old table");
+    await row(db, "Acme", {});
+    for (const gone of [id, db.id]) expect((await api("DELETE", `/pages/${gone}`)).status).toBe(200);
+    expect((await call(BUILDER, "read_page", { page_id: id })).content).toContain("in the trash");
+    expect((await call(BUILDER, "query_database", { database_id: db.id })).content).toContain("in the trash");
+  });
+
+  it("numbers what calls side by side find, each thing once", async () => {
+    const a = await page("Alpha one", "x");
+    const b = await page("Beta one", "x");
+    await Promise.all([call(BUILDER, "search_pages", { query: "alpha" }), call(BUILDER, "search_pages", { query: "beta" }), call(BUILDER, "search_pages", { query: "one" })].map((p) => p.catch(() => undefined)));
+    expect(sources.list.map((s) => s.pageId).sort()).toEqual([a, b].sort());
   });
 });

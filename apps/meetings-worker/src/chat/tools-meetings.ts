@@ -2,7 +2,7 @@ import { speakerLabel } from "@saas/contracts/meetings-activity";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createMeetingSearch, createMeetingsRepository, type MeetingCandidate } from "@saas/db/meetings";
 import { fuse, questionTerms } from "../ask/compose.js";
-import { readTranscript } from "../handlers/enhance.js";
+import { ENHANCE_MAX_SEGMENTS, readTranscript } from "../handlers/enhance.js";
 import { meetingPublicId, pagePublicId, parseMeetingPublicId, parseTeamspacePublicId } from "../ids.js";
 import { formatOffset } from "../llm/prompt.js";
 import { readablePageIds } from "../pages-client.js";
@@ -31,16 +31,18 @@ export const searchMeetings: Tool = {
     const { from, to } = input as { from?: string; to?: string };
     const words = typeof input.query === "string" ? input.query.trim().slice(0, 400) : "";
     const terms = questionTerms(words);
+    if (words && terms.length === 0) return refused("Those words are in nearly every meeting. Give more telling ones, or no query for the latest meetings.");
+    const days = { from, to };
     const executor = createSqlExecutor(ctx.db);
     const search = createMeetingSearch(executor);
     const found =
       terms.length > 0
-        ? await Promise.all([search.byPage(ctx.orgId, terms, CANDIDATES), search.byTranscript(ctx.orgId, terms, CANDIDATES)])
-        : [await search.latest(ctx.orgId, CANDIDATES)];
+        ? await Promise.all([search.byPage(ctx.orgId, terms, CANDIDATES, days), search.byTranscript(ctx.orgId, terms, CANDIDATES, days)])
+        : [await search.latest(ctx.orgId, CANDIDATES, days)];
     const lists: MeetingCandidate[][] = [];
     for (const list of found) {
       if (!list.ok) return FAILED;
-      lists.push(list.value.filter((m) => inDays(m.at, from, to)));
+      lists.push(list.value);
     }
     let candidates = terms.length > 0 ? fuse(lists.map((items) => ({ items, weight: 1 })), (m) => m.meetingId) : lists[0]!;
     if (ctx.scope.kind === "teamspace") {
@@ -79,11 +81,6 @@ export const searchMeetings: Tool = {
     return { ok: true, content: asData({ kind: "meetings" }, text.join("\n")) + more };
   },
 };
-
-function inDays(at: Date, from?: string, to?: string): boolean {
-  const day = at.toISOString().slice(0, 10);
-  return (!from || day >= from) && (!to || day <= to);
-}
 
 export const readTranscriptPart: Tool = {
   requests: 1,
@@ -124,10 +121,11 @@ export const readTranscriptPart: Tool = {
     if (part > parts) return refused(`The transcript has ${parts} part${parts === 1 ? "" : "s"}.`);
     const seconds = said.flatMap((l) => (l.startMs !== null && text.includes(`${formatOffset(l.startMs)} `) ? [Math.floor(l.startMs / 1000)] : []));
     const n = ctx.sources.add({ ...source, seconds });
+    const cut = lines.length >= ENHANCE_MAX_SEGMENTS && part === parts ? "\nThe transcript goes on, past what can be read here." : "";
     return {
       ok: true,
       label,
-      content: `Cite as [${n}], or [${n}@mm:ss] for the moment of a line.\n${asData({ meeting: source.meetingId, title: meeting.title || "Untitled", date: meeting.at.toISOString().slice(0, 10), part: `${part} of ${parts}` }, text)}`,
+      content: `Cite as [${n}], or [${n}@mm:ss] for the moment of a line.\n${asData({ meeting: source.meetingId, title: meeting.title || "Untitled", date: meeting.at.toISOString().slice(0, 10), part: `${part} of ${parts}` }, text)}${cut}`,
     };
   },
 };

@@ -816,6 +816,7 @@ export interface ReadablePageContentsResponse {
     databaseId: string | null;
     /** The document's version, for a write that must not overwrite a newer one. */
     seq: number;
+    trashed: boolean;
   }[];
   failed: number;
 }

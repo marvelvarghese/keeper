@@ -20,6 +20,9 @@ export interface MeetingCandidate {
 const INDEX_MAX_CHARS = 450_000;
 
 const CANDIDATE = `m.id AS meeting_id, m.page_id, p.title, COALESCE(m.started_at, m.created_at) AS at`;
+const DAY = `substr(COALESCE(m.started_at, m.created_at), 1, 10)`;
+/** The meeting's day within the two days bound at `$n` and the next, null for no bound. */
+const inDays = (n: number): string => `($${n} IS NULL OR ${DAY} >= $${n}) AND ($${n + 1} IS NULL OR ${DAY} <= $${n + 1})`;
 /** A live page of the organization: a meeting in the trash is never a candidate. */
 const LIVE_PAGE = `JOIN kp_pages p ON p.id = m.page_id AND p.org_id = $1 AND p.trashed_at IS NULL`;
 
@@ -55,19 +58,27 @@ export interface MatchingLine {
   text: string;
 }
 
+/** Days (UTC, YYYY-MM-DD) a meeting happened in, both included. */
+export interface MeetingDays {
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
 export interface MeetingSearch {
   /** KH-2: the meeting and its page, live, by id. Null when there is none. */
   byId(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<MeetingCandidate | null>>;
   /** KH-2: of these pages, the ones in the teamspace. */
   inTeamspace(orgId: Uuid, pageIds: readonly string[], teamspaceId: Uuid): Promise<MeetingsResult<Set<string>>>;
+  /** KH-2: whether the page is in the trash. Ask only about one the member may open. */
+  isTrashed(orgId: Uuid, pageId: Uuid): Promise<MeetingsResult<boolean>>;
   /** KH-2: the meeting's first lines with one of the terms. Its page must be open to the member: ask first. */
   matchingLines(orgId: Uuid, meetingId: Uuid, terms: readonly string[], limit: number): Promise<MeetingsResult<MatchingLine[]>>;
   /** Meetings whose transcript holds any of the terms, best first. */
-  byTranscript(orgId: Uuid, terms: readonly string[], limit: number): Promise<MeetingsResult<MeetingCandidate[]>>;
+  byTranscript(orgId: Uuid, terms: readonly string[], limit: number, days?: MeetingDays): Promise<MeetingsResult<MeetingCandidate[]>>;
   /** Meetings whose page (its title and its notes, enhanced ones included) holds any of the terms, best first. */
-  byPage(orgId: Uuid, terms: readonly string[], limit: number): Promise<MeetingsResult<MeetingCandidate[]>>;
+  byPage(orgId: Uuid, terms: readonly string[], limit: number, days?: MeetingDays): Promise<MeetingsResult<MeetingCandidate[]>>;
   /** The workspace's latest meetings. */
-  latest(orgId: Uuid, limit: number): Promise<MeetingsResult<MeetingCandidate[]>>;
+  latest(orgId: Uuid, limit: number, days?: MeetingDays): Promise<MeetingsResult<MeetingCandidate[]>>;
   /**
    * All organizations: take out of the index the meetings whose page is in the
    * trash or gone, and index finished ones that are not, or no longer, up to
@@ -87,7 +98,7 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
   }
 
   return {
-    async byTranscript(orgId, terms, limit) {
+    async byTranscript(orgId, terms, limit, days) {
       const match = matchAny(orgId, "body", terms);
       if (!match) return { ok: true, value: [] };
       return candidates(
@@ -96,14 +107,14 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
            JOIN kg_search_docs d ON d.rid = f.rowid AND d.org_id = $1
            JOIN kg_meetings m ON m.id = d.meeting_id AND m.org_id = $1
            ${LIVE_PAGE}
-          WHERE kg_search_fts MATCH $2
+          WHERE kg_search_fts MATCH $2 AND ${inDays(4)}
           ORDER BY bm25(kg_search_fts, 0.0, 1.0), m.id
           LIMIT $3`,
-        [orgId, match, limit],
+        [orgId, match, limit, days?.from ?? null, days?.to ?? null],
       );
     },
 
-    async byPage(orgId, terms, limit) {
+    async byPage(orgId, terms, limit, days) {
       const match = matchAny(orgId, "title body", terms);
       if (!match) return { ok: true, value: [] };
       return candidates(
@@ -112,10 +123,10 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
            JOIN kp_search_docs d ON d.rid = f.rowid AND d.org_id = $1
            JOIN kg_meetings m ON m.page_id = d.page_id AND m.org_id = $1
            ${LIVE_PAGE}
-          WHERE kp_search_fts MATCH $2
+          WHERE kp_search_fts MATCH $2 AND ${inDays(4)}
           ORDER BY bm25(kp_search_fts, 0.0, 5.0, 1.0), m.id
           LIMIT $3`,
-        [orgId, match, limit],
+        [orgId, match, limit, days?.from ?? null, days?.to ?? null],
       );
     },
 
@@ -133,6 +144,15 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
         return { ok: true, value: new Set(result.rows.map((row) => String(row.id))) };
       } catch {
         return { ok: false, error: { kind: "internal", message: "Failed to read pages" } };
+      }
+    },
+
+    async isTrashed(orgId, pageId) {
+      try {
+        const result = await executor.execute<Row>(`SELECT 1 AS hit FROM kp_pages WHERE org_id = $1 AND id = $2 AND trashed_at IS NOT NULL`, [orgId, pageId]);
+        return { ok: true, value: result.rows.length > 0 };
+      } catch {
+        return { ok: false, error: { kind: "internal", message: "Failed to read the page" } };
       }
     },
 
@@ -155,11 +175,11 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
       }
     },
 
-    async latest(orgId, limit) {
+    async latest(orgId, limit, days) {
       return candidates(
         `SELECT ${CANDIDATE} FROM kg_meetings m ${LIVE_PAGE}
-          WHERE m.org_id = $1 ORDER BY m.created_at DESC, m.id DESC LIMIT $2`,
-        [orgId, limit],
+          WHERE m.org_id = $1 AND ${inDays(3)} ORDER BY m.created_at DESC, m.id DESC LIMIT $2`,
+        [orgId, limit, days?.from ?? null, days?.to ?? null],
       );
     },
 

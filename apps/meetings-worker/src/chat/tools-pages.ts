@@ -73,16 +73,17 @@ export const readPageTool: Tool = {
     const { text, parts } = partOf(markdown, part);
     if (part > parts) return refused(`The page has ${parts} part${parts === 1 ? "" : "s"}.`);
     const n = ctx.sources.add({ kind: page.kind, pageId: page.pageId, title: page.title });
+    const trash = page.trashed ? "(This page is in the trash: it is no longer current. Say so if you use it.)\n" : "";
     const note =
       page.kind === "database"
         ? "(This is a database: read its rows with query_database.)\n"
         : page.kind === "row"
-          ? `(This is a row of database ${page.databaseId ?? ""}: its properties are read with query_database.)\n`
+          ? `(This is a row of database ${page.databaseId ?? ""}: its properties are read with query_database, long ones whole with full.)\n`
           : "";
     return {
       ok: true,
       label: `Reading ${page.title ? `“${page.title.slice(0, 80)}”` : "an untitled page"}`,
-      content: `Cite as [${n}].\n${asData({ page: page.pageId, title: page.title || "Untitled", part: `${part} of ${parts}` }, note + (text.trim() || "(Nothing is written on it.)"))}`,
+      content: `Cite as [${n}].\n${asData({ page: page.pageId, title: page.title || "Untitled", part: `${part} of ${parts}` }, trash + note + (text.trim() || "(Nothing is written on it.)"))}`,
     };
   },
 };
