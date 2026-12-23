@@ -27,7 +27,7 @@ function fetcher(respond: (call: Call) => Response): { fetcher: Fetcher; calls: 
   };
 }
 
-function setup(data: unknown = { state: "recording", recorderId: USER, since: "2026-12-23T10:00:00.000Z" }, status = 200, user: unknown = { id: USER, displayName: "Ada", email: "ada@x.example" }) {
+function setup(data: unknown = { state: "recording", recorderId: USER, since: "2026-12-23T10:00:00.000Z", heardAt: "2026-12-23T10:05:00.000Z" }, status = 200, user: unknown = { id: USER, displayName: "Ada", email: "ada@x.example" }) {
   const meetings = fetcher(() => Response.json(status === 200 ? { data } : { error: { code: "not_found" } }, { status }));
   const identity = fetcher(() => (user === null ? new Response("down", { status: 500 }) : Response.json({ data: { users: [user] } })));
   const env = { ENVIRONMENT: "stage", MEETINGS_WORKER: meetings.fetcher, IDENTITY_WORKER: identity.fetcher } as unknown as Env;
@@ -44,7 +44,7 @@ describe("the page of a recording (KW-2)", () => {
     const res = await call();
     expect(res.status).toBe(200);
     const text = await res.text();
-    expect(JSON.parse(text).data).toEqual({ state: "recording", recorder: "Ada", since: "2026-12-23T10:00:00.000Z" });
+    expect(JSON.parse(text).data).toEqual({ state: "recording", recorder: "Ada", since: "2026-12-23T10:00:00.000Z", heardAt: "2026-12-23T10:05:00.000Z" });
     for (const secret of [USER, "ada@x.example"]) expect(text).not.toContain(secret);
     expect(res.headers.get("x-robots-tag")).toBe("noindex");
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -52,7 +52,7 @@ describe("the page of a recording (KW-2)", () => {
   });
 
   it("never falls back to an email address: no name, or nobody to ask, is null", async () => {
-    for (const user of [{ id: USER, displayName: null, email: "ada@x.example" }, null]) {
+    for (const user of [{ id: USER, displayName: null, email: "ada@x.example" }, { id: USER, displayName: "ada@x.example" }, null]) {
       const res = await setup(undefined, 200, user).call();
       expect(((await res.json()) as { data: { recorder: unknown } }).data.recorder).toBeNull();
     }
@@ -86,7 +86,8 @@ describe("the page of a recording (KW-2)", () => {
   });
 
   it("is limited by address, whatever token or bearer comes with it, and by token", async () => {
-    expect(__rateLimitConfigForTest.public_recording).toEqual({ identity: { limit: 30, windowSec: 60 }, org: { limit: 120, windowSec: 60 } });
+    expect(__rateLimitConfigForTest.public_recording.identity).toEqual({ limit: 30, windowSec: 60 });
+    expect(__rateLimitConfigForTest.public_recording_token.identity).toEqual({ limit: 120, windowSec: 60 });
     const { call } = setup();
     for (let i = 0; i < 30; i += 1) expect((await call(PATH, { headers: { authorization: `Bearer t${i}` } })).status).toBe(200);
     const denied = await call(PATH.replace("4fZ", "5fZ"), { headers: { authorization: "Bearer other" } });
@@ -97,6 +98,22 @@ describe("the page of a recording (KW-2)", () => {
     for (let i = 0; i < 120; i += 1) expect((await call(PATH, {}, `198.51.100.${i}`)).status).toBe(200);
     expect((await call(PATH, {}, "198.51.100.200")).status).toBe(429);
     expect((await call(PATH.replace("4fZ", "5fZ"), {}, "198.51.100.201")).status).toBe(200);
+  });
+
+  it("nobody can use up Stop for the others: not from one address, not by asking for what is no route, not by reading", async () => {
+    const state = new Map<string, string>();
+    const kv = { get: (key: string) => Promise.resolve(state.get(key) ?? null), put: (key: string, value: string) => (state.set(key, value), Promise.resolve()) };
+    const meetings = fetcher(() => Response.json({ data: { state: "stopped" } }));
+    const env = { ENVIRONMENT: "stage", IDEMPOTENCY_KV: kv, MEETINGS_WORKER: meetings.fetcher } as unknown as Env;
+    const send = async (path: string, method: string, ip: string) => (await worker.fetch(new Request(`https://api.test${path}`, { method, headers: { "cf-connecting-ip": ip } }), env)).status;
+    for (let i = 0; i < 130; i += 1) expect(await send(PATH, "POST", "1.1.1.1")).toBe(405);
+    expect(await send(`${PATH}/stop`, "POST", "1.1.1.1")).toBe(200);
+    for (let i = 0; i < 160; i += 1) await send(`${PATH}/stop`, "POST", "1.1.1.1");
+    expect(await send(`${PATH}/stop`, "POST", "1.1.1.1")).toBe(429);
+    for (let i = 0; i < 40; i += 1) await send(PATH, "GET", "3.3.3.3");
+    expect(await send(PATH, "GET", "3.3.3.3")).toBe(429);
+    expect(await send(PATH, "GET", "2.2.2.2")).toBe(200);
+    expect(await send(`${PATH}/stop`, "POST", "2.2.2.2")).toBe(200);
   });
 
   it("the member's route is a meetings route, and its token is stored for no replay", async () => {

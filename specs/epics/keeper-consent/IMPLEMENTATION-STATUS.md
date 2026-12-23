@@ -24,11 +24,23 @@ Nothing yet: no part of this epic is merged.
   `stopped_at`.
 - **KW-2: for a day after someone stopped it, the page says so** instead of
   answering 404 at once, to everyone with one of its links. It names no one.
-- **KW-2: a stop also holds for another meeting its maker has for the same
-  calendar event.** Without that, making a second one would start over. A
-  meeting made without the event is not covered, and the page does not claim it.
-- **KW-2: what the live session had not yet written down is dropped at the
-  stop**, a few seconds at most. Audio already uploaded in chunks is still
-  transcribed: it was recorded before the stop.
+- **KW-2: a stop also ends any other meeting its maker has for the same
+  calendar event**, and holds for one made later. Without that, making a second
+  one would start over. A meeting made without the event is not covered, nor is
+  a colleague's own recording of the same call, and the page claims neither.
+- **KW-2: what had not reached the server at the stop is not kept**, also when
+  it was recorded before it: the live text not yet written down, the chunk in
+  the making (30 seconds at most online), and all of a recording made offline.
+  The server cannot tell when audio was recorded, and does not take the
+  device's word. Chunks already uploaded are still transcribed.
+- **KW-2: nothing ends a recording whose device died**, so the page says "was
+  recording" once nothing has come for five minutes, and a link silent for 24
+  hours is dead.
+- **KW-2: a limit per token holds for reading only.** On Stop it would let one
+  person with the link keep the others from stopping.
+- **KW-2: a recording with no live socket learns of a stop within 10 seconds**
+  by asking; one whose device is offline, when it is back.
+- **KW-2, known gap:** chunks a desktop app left on disk when it crashed in a
+  meeting that was then stopped stay there until sign-out. They are never sent.
 - **KW-2: a link's token is told once**, so the app asks for another after a
   reload that lost it. A meeting has 50 links at most, and all of them work.

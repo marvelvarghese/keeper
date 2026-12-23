@@ -439,7 +439,7 @@ describe("a refused meeting op", () => {
     expect(isRecordingStopped(httpError(409, "conflict"))).toBe(false);
     expect(classifyEntryError(chunk(1), error, 1)).toMatchObject({ kind: "refused" });
     expect(meetingRefusalMessage(chunk(1), dependentsOf(chunk(1), [chunk(2), chunk(3)], 409), error)).toBe(
-      "Someone in the meeting stopped the recording of 'Weekly'. What came after wasn't kept",
+      "Someone in the meeting stopped the recording of 'Weekly'. What hadn't been sent wasn't kept",
     );
   });
 

@@ -577,7 +577,7 @@ export const RECORDING_NOTICE_LINK = "{link}";
 //
 // Unknown and finished recordings answer the same 404.
 
-/** 22 base62 characters: 131 bits. */
+/** 22 base62 characters, from 128 random bits. */
 export const PARTICIPANT_TOKEN_PATTERN = /^[0-9A-Za-z]{22}$/;
 
 export interface ParticipantLinkResponse {
@@ -592,6 +592,8 @@ export type PublicRecordingResponse =
       /** The name of the member who records; null when they gave none. */
       recorder: string | null;
       since: string;
+      /** When something of it last reached the server: long ago, and it may be over. */
+      heardAt: string;
     }
   /** Someone in the meeting stopped it, less than a day ago. */
   | { state: "stopped" };
@@ -602,7 +604,7 @@ export interface StopPublicRecordingResponse {
 }
 
 /** What meetings-worker answers api-edge, which puts the name in the place of the id. */
-export type InternalRecordingResponse = { state: "recording"; recorderId: string; since: string } | { state: "stopped" };
+export type InternalRecordingResponse = { state: "recording"; recorderId: string; since: string; heardAt: string } | { state: "stopped" };
 
 /**
  * KV-6: how long transcripts can be kept, in days from the end of the

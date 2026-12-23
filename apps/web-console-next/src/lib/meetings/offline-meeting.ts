@@ -122,8 +122,9 @@ export function meetingRefusalMessage(failed: OutboxEntry, dropped: readonly Out
   const name = failed.context.label?.trim() ? `'${failed.context.label.trim()}'` : "the meeting";
   const code = (error as { code?: unknown } | null)?.code;
   const op = failed.op;
-  // KW-2: said once for the chunk and those after it: none of them is kept.
-  if (code === "recording_stopped") return `Someone in the meeting stopped the recording of ${name}. What came after wasn't kept`;
+  // KW-2: said once for the chunk and those after it: none of them is kept,
+  // from before the stop or after: the server cannot tell.
+  if (code === "recording_stopped") return `Someone in the meeting stopped the recording of ${name}. What hadn't been sent wasn't kept`;
   let line: string;
   switch (op.kind) {
     case "meeting.create":

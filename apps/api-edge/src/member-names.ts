@@ -65,7 +65,9 @@ async function namesOf(identity: Fetcher, userIds: readonly string[], requestId:
 
 /** KW-2: what one person calls themselves; null when they said nothing or identity cannot be asked. Never their email. */
 export async function nameOfUser(identity: Fetcher, userId: string, requestId: string): Promise<string | null> {
-  return (await namesOf(identity, [userId], requestId)).get(userId)?.displayName ?? null;
+  const name = (await namesOf(identity, [userId], requestId)).get(userId)?.displayName ?? null;
+  // An identity provider may have put the address where the name goes.
+  return name && /\S@\S/.test(name) ? null : name;
 }
 
 /**

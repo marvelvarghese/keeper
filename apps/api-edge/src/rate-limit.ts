@@ -77,8 +77,9 @@ export type RouteFamily =
   // KA-7: the public form routes, no session: per client IP, and per form.
   | "public_forms"
   | "public_page"
-  // KW-2: the page of a recording, no session: per client IP, and per token.
+  // KW-2: the page of a recording, no session: per client IP, then (to read it) per token.
   | "public_recording"
+  | "public_recording_token"
   // KU-1: the OpenAPI document, no session, per client IP.
   | "docs";
 
@@ -276,9 +277,15 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   },
   // `/v1/public/recordings/{token}[/stop]` (KW-2): opened by the people in one
   // meeting, a few at a time. 30 a minute from one address (an office behind
-  // it); the second bucket is keyed on the token, 120 a minute.
+  // it). Reading is also 120 a minute per token, asked only once the address
+  // has passed, so one address cannot use it up. Stop is not: whoever has the
+  // link could otherwise keep the others from stopping.
   public_recording: {
     identity: { limit: 30, windowSec: 60 },
+    org: { limit: 30, windowSec: 60 },
+  },
+  public_recording_token: {
+    identity: { limit: 120, windowSec: 60 },
     org: { limit: 120, windowSec: 60 },
   },
   // `GET /v1/openapi.json` (KU-1): one static document a client fetches once.
@@ -423,12 +430,6 @@ export async function enforceRateLimit(
   const formSlug = routeFamily === "public_forms" ? PUBLIC_FORM_SLUG_RE.exec(url.pathname)?.[1] : undefined;
   if (formSlug) {
     buckets.push({ scope: "org", key: `${KV_PREFIX}:form:${routeFamily}:${formSlug}`, limits: config.org });
-  }
-  // KW-2: and so is a recording's page, whose second bucket is its token.
-  const recording = routeFamily === "public_recording" ? PUBLIC_RECORDING_TOKEN_RE.exec(url.pathname)?.[1] : undefined;
-  if (recording) {
-    // By its hash: a token that still works is kept nowhere.
-    buckets.push({ scope: "org", key: `${KV_PREFIX}:recording:${routeFamily}:${await sha256Hex(recording)}`, limits: config.org });
   }
   buckets.push({
     scope: "identity",
@@ -745,6 +746,10 @@ async function deriveIdentityKey(
   request: Request,
   routeFamily: RouteFamily,
 ): Promise<string> {
+  if (routeFamily === "public_recording_token") {
+    // By its hash: a token that still works is kept nowhere.
+    return `token:${await sha256Hex(PUBLIC_RECORDING_TOKEN_RE.exec(new URL(request.url).pathname)?.[1] ?? "")}`;
+  }
   // IP-only families (public signed file downloads and the companion `/mcp`
   // per-IP guard) ignore Authorization so a caller cannot rotate arbitrary
   // Bearer headers to bypass the IP limit.

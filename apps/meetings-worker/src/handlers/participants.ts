@@ -19,7 +19,7 @@ import { resolveAudioStore } from "../audio/store.js";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse } from "../http.js";
-import { LIVE_HALT_BUDGET_MS, haltLiveSession } from "../live/client.js";
+import { LIVE_HALT_BUDGET_MS, LIVE_HALT_RETRY_MS, haltLiveSession } from "../live/client.js";
 import { transcribePending } from "../transcription.js";
 import { accessibleMeeting, refusesRecording, STOP_TRANSCRIBE_BUDGET_MS, transcriptionDeps } from "./audio.js";
 import { unavailable, withRepository, type RouteContext } from "./meetings.js";
@@ -28,6 +28,9 @@ export const PUBLIC_RECORDING_RE = /^\/v1\/public\/recordings\/([0-9A-Za-z]{22})
 
 /** How long the page of a recording that someone stopped still says so. */
 export const STOPPED_SAID_FOR_MS = 24 * 60 * 60_000;
+
+/** A link whose recording has been silent this long is dead: nobody pressed Stop, and nobody is recording. */
+export const LINK_SILENT_MS = 24 * 60 * 60_000;
 
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -100,12 +103,19 @@ export async function handlePublicRecording(ctx: PublicContext, token: string, s
   if (stop) {
     const stopped = await links.stopWithLink(tokenHash, now);
     if (!stopped.ok) return unavailable(requestId);
-    if (stopped.value) {
-      const { orgId, meetingId } = stopped.value;
+    if (stopped.value.length > 0) {
       // From here nothing is taken, whatever the recorder's app does. Closing
       // its socket tells it at once.
-      await haltLiveSession(env, meetingId, LIVE_HALT_BUDGET_MS);
-      ctx.waitUntil(finishStopped(env, db, orgId, meetingId).catch(() => undefined));
+      await Promise.all(
+        stopped.value.map(async ({ orgId, meetingId }) => {
+          const told = await haltLiveSession(env, meetingId, LIVE_HALT_BUDGET_MS);
+          ctx.waitUntil(
+            (told ? Promise.resolve(true) : haltLiveSession(env, meetingId, LIVE_HALT_RETRY_MS))
+              .then(() => finishStopped(env, db, orgId, meetingId))
+              .catch(() => undefined),
+          );
+        }),
+      );
       return successResponse({ state: "stopped" } satisfies StopPublicRecordingResponse, requestId);
     }
   }
@@ -114,11 +124,13 @@ export async function handlePublicRecording(ctx: PublicContext, token: string, s
   if (!found.ok) return unavailable(requestId);
   const link = found.value;
   if (link?.stoppedAt && now.getTime() - link.stoppedAt.getTime() < STOPPED_SAID_FOR_MS) {
+    // Pressed again: perhaps because the recorder's socket could not be closed.
+    if (stop) ctx.waitUntil(haltLiveSession(env, link.meetingId, LIVE_HALT_RETRY_MS));
     return successResponse({ state: "stopped" } satisfies StopPublicRecordingResponse, requestId);
   }
   // Pressed Stop, and it was over already: nothing to stop.
-  if (!link?.recording || link.stoppedAt || stop) return notFoundResponse(requestId);
-  const data: InternalRecordingResponse = { state: "recording", recorderId: link.createdBy, since: link.since.toISOString() };
+  if (!link?.recording || stop || now.getTime() - link.heardAt.getTime() >= LINK_SILENT_MS) return notFoundResponse(requestId);
+  const data: InternalRecordingResponse = { state: "recording", recorderId: link.createdBy, since: link.since.toISOString(), heardAt: link.heardAt.toISOString() };
   return successResponse(data, requestId);
 }
 

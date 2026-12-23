@@ -6,7 +6,9 @@ import { isAgentRoute } from "@meetings-worker/agent";
 import { hashParticipantToken, newParticipantToken } from "@meetings-worker/handlers/participants";
 import { route } from "@meetings-worker/router";
 import { sweep } from "@meetings-worker/sweeper";
-import { BUILDER, createWorld, ORG_B_PUBLIC, OUTSIDER, OWNER, uuidOf, VIEWER, type Actor, type Envelope, type World } from "./harness.js";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createLiveTranscriptRepository } from "@saas/db/meetings";
+import { BUILDER, createWorld, ORG_A, ORG_B_PUBLIC, OUTSIDER, OWNER, uuidOf, VIEWER, type Actor, type Envelope, type World } from "./harness.js";
 
 let world: World;
 beforeEach(() => {
@@ -93,7 +95,7 @@ describe("the page", () => {
     const token = await link(meeting);
     const seen = await open(token);
     expect(seen.status).toBe(200);
-    expect(seen.body.data).toEqual({ state: "recording", recorderId: OWNER.subjectId, since: (await get(meeting)).startedAt });
+    expect(seen.body.data).toEqual({ state: "recording", recorderId: OWNER.subjectId, since: (await get(meeting)).startedAt, heardAt: expect.any(String) });
     for (const secret of ["Secret", "acme", meeting.id, meeting.pageId, uuidOf(meeting.id), "org_"]) expect(seen.text).not.toContain(secret);
   });
 
@@ -162,6 +164,80 @@ describe("Stop, by someone in the meeting", () => {
     expect((await open(token, true)).status).toBe(200);
     expect((await upload(meeting, 0)).body.error?.code).toBe("recording_stopped");
     expect(world.audio.objects.size).toBe(0);
+  });
+
+  it("stops every meeting its maker has open for the event, whichever has the link, and a colleague's not", async () => {
+    const calendarEvent = { provider: "google", eventId: "twice", title: "T", startsAt: "2026-12-23T10:00:00Z", endsAt: "2026-12-23T11:00:00Z", attendees: [] };
+    const first = await createMeeting({ calendarEvent });
+    // Made while the first is recorded: its page in the trash frees the event.
+    world.database.db.prepare("UPDATE kp_pages SET trashed_at = ?, trashed_root = id WHERE id = ?").run(new Date().toISOString(), uuidOf(first.pageId));
+    const second = await createMeeting({ calendarEvent });
+    const colleague = await createMeeting({ calendarEvent }, BUILDER);
+    await upload(first, 0);
+    await upload(second, 0);
+    await upload(colleague, 0, BUILDER);
+    const [one, two, theirs] = [await link(first), await link(second), await link(colleague, BUILDER)];
+    expect((await open(one, true)).status).toBe(200);
+    await world.settle();
+    for (const meeting of [first, second]) {
+      expect(await get(meeting)).toMatchObject({ state: "ready", stoppedByParticipant: true });
+      expect((await upload(meeting, 1)).body.error?.code).toBe("recording_stopped");
+      // Live text of either is refused at the store.
+      const stored = await createLiveTranscriptRepository(createSqlExecutor(world.env.PLATFORM_DB!)).storeLiveSegments(
+        ORG_A, uuidOf(meeting.id), [{ seq: 900, startMs: 0, endMs: 1, speaker: null, text: "late" }], new Date(),
+      );
+      expect(stored).toEqual({ ok: true, value: 0 });
+    }
+    expect((await open(two)).body.data).toEqual({ state: "stopped" });
+    expect((await open(theirs)).body.data.state).toBe("recording");
+    expect((await upload(colleague, 1, BUILDER)).status).toBe(201);
+  });
+
+  it("wins over an upload that was let in just before it: its audio is not kept", async () => {
+    const meeting = await createMeeting();
+    const token = await link(meeting);
+    const put = world.audio.put.bind(world.audio);
+    world.audio.put = async (...args) => {
+      await put(...args);
+      await open(token, true);
+    };
+    const late = await upload(meeting, 0);
+    expect([late.status, late.body.error?.code]).toEqual([409, "recording_stopped"]);
+    expect([world.audio.objects.size, world.database.count("kg_audio_chunks")]).toEqual([0, 0]);
+  });
+
+  it("the page knows when it last heard, and a link silent for a day is dead", async () => {
+    const meeting = await createMeeting();
+    const token = await link(meeting);
+    await upload(meeting, 0);
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    world.database.db.prepare("UPDATE kg_meetings SET started_at = ?").run(ago(30));
+    world.database.db.prepare("UPDATE kg_audio_chunks SET received_at = ?").run(ago(2));
+    const heard = Date.parse((await open(token)).body.data.heardAt as string);
+    expect(Math.round((Date.now() - heard) / 3_600_000)).toBe(2);
+    world.database.db.prepare("UPDATE kg_audio_chunks SET received_at = ?").run(ago(25));
+    expect((await open(token)).status).toBe(404);
+  });
+
+  it("asks the live session again when it did not answer, and when Stop is pressed again", async () => {
+    let halts = 0;
+    world.env.MEETING_SESSION = {
+      idFromName: (name: string) => ({ name }),
+      get: () => ({
+        fetch: (request: Request) => {
+          if (new URL(request.url).pathname !== "/halt") return Promise.resolve(new Response(null, { status: 204 }));
+          halts += 1;
+          return Promise.resolve(new Response(null, { status: halts === 1 ? 500 : 204 }));
+        },
+      }),
+    } as unknown as DurableObjectNamespace;
+    const token = await link(await createMeeting());
+    expect((await open(token, true)).body.data).toEqual({ state: "stopped" });
+    expect(halts).toBe(2);
+    await open(token);
+    expect(halts).toBe(2);
+    await open(token, true);
+    expect(halts).toBe(3);
   });
 
   it("stops being said after a day", async () => {

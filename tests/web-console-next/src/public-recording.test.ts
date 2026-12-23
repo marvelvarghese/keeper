@@ -1,5 +1,5 @@
 import { keepParticipantToken, keptParticipantToken } from "@web-console-next/lib/meetings/participant-link";
-import { participantUrl, publicRecordingPath, recordingView, sinceLine } from "@web-console-next/lib/public-recording";
+import { heardLine, participantUrl, publicRecordingPath, recordingView, sinceLine } from "@web-console-next/lib/public-recording";
 
 // KW-2: the page of a recording, for the people in the meeting.
 
@@ -16,25 +16,39 @@ describe("the address", () => {
 });
 
 describe("what it shows", () => {
-  const recording = { state: "recording" as const, recorder: "Ada", since };
+  const recording = { state: "recording" as const, recorder: "Ada", since, heardAt: since };
+  const now = Date.parse(since) + 60_000;
 
   it("asks before it stops, and says when it could not", () => {
-    expect(recordingView(recording, {})).toEqual({ kind: "recording", recorder: "Ada", since, failed: false });
-    expect(recordingView(recording, { stop: "1" })).toMatchObject({ kind: "ask", failed: false });
-    expect(recordingView(recording, { failed: "1" })).toMatchObject({ kind: "ask", failed: true });
-    expect(recordingView(recording, { stop: ["1", "1"] })).toMatchObject({ kind: "recording" });
+    expect(recordingView(recording, {}, now)).toEqual({ kind: "recording", ...recording, state: undefined, failed: false });
+    expect(recordingView(recording, { stop: "1" }, now)).toMatchObject({ kind: "ask", failed: false });
+    expect(recordingView(recording, { failed: "1" }, now)).toMatchObject({ kind: "ask", failed: true });
+    expect(recordingView(recording, { stop: ["1", "1"] }, now)).toMatchObject({ kind: "recording" });
   });
 
   it("believes the server alone that it is stopped or over", () => {
-    expect(recordingView({ state: "stopped" }, {})).toEqual({ kind: "stopped" });
-    expect(recordingView(null, { stop: "1" })).toEqual({ kind: "over" });
-    expect(recordingView(recording, { stopped: "1" } as never)).toMatchObject({ kind: "recording" });
+    expect(recordingView({ state: "stopped" }, {}, now)).toEqual({ kind: "stopped" });
+    expect(recordingView(null, { stop: "1" }, now)).toEqual({ kind: "over" });
+    expect(recordingView(recording, { stopped: "1" } as never, now)).toMatchObject({ kind: "recording" });
+  });
+
+  it("does not say someone is recording when nothing has come for five minutes", () => {
+    const at = Date.parse(since);
+    expect(recordingView(recording, {}, at + 299_000)).toMatchObject({ kind: "recording" });
+    expect(recordingView(recording, {}, at + 300_000)).toMatchObject({ kind: "quiet" });
+    expect(recordingView(recording, { stop: "1" }, at + 300_000)).toMatchObject({ kind: "ask" });
+    expect(heardLine(since, at + 300_000)).toBe("The last of it arrived 5 minutes ago, at 10:00 UTC.");
+  });
+
+  it("still offers Stop when the server cannot say", () => {
+    expect(recordingView("unknown", {}, 0)).toEqual({ kind: "unknown", failed: false });
+    expect(recordingView("unknown", { failed: "1" }, 0)).toEqual({ kind: "unknown", failed: true });
   });
 
   it("names the recorder in one line, or says Someone", () => {
-    expect(recordingView({ ...recording, recorder: null }, {})).toMatchObject({ recorder: "Someone" });
-    expect(recordingView({ ...recording, recorder: "  " }, {})).toMatchObject({ recorder: "Someone" });
-    expect(recordingView({ ...recording, recorder: `Ada\n\nLovelace ${"x".repeat(200)}` }, {})).toMatchObject({ recorder: expect.stringMatching(/^Ada Lovelace x{67}$/) as string });
+    expect(recordingView({ ...recording, recorder: null }, {}, now)).toMatchObject({ recorder: "Someone" });
+    expect(recordingView({ ...recording, recorder: "  " }, {}, now)).toMatchObject({ recorder: "Someone" });
+    expect(recordingView({ ...recording, recorder: `Ada\n\nLovelace ${"x".repeat(200)}` }, {}, now)).toMatchObject({ recorder: expect.stringMatching(/^Ada Lovelace x{67}$/) as string });
   });
 
   it("says since when, without knowing the reader's clock", () => {

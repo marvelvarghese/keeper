@@ -146,6 +146,9 @@ function browserOnline(): boolean {
 /** A meeting just made here waits this long for its create to land before recording goes to the device. */
 const CREATE_WAIT_MS = 5_000;
 
+/** KW-2: how often a recording without a live socket asks whether it was stopped. */
+const STOPPED_POLL_MS = 10_000;
+
 export interface MeetingRecording {
   phase: MeetingPhase;
   /**
@@ -321,6 +324,31 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
   const haltRef = React.useRef(halt);
   haltRef.current = halt;
 
+  // However the app hears of it: a chunk that went through the outbox is
+  // refused there, and the meeting read again says it was stopped.
+  const stoppedForUs = meeting.stoppedByParticipant ?? false;
+  React.useEffect(() => {
+    if (stoppedForUs && phase === "recording") void haltRef.current();
+  }, [stoppedForUs, phase]);
+
+  // The live socket says it at once. Without one (offline before, transcribed
+  // on this device), ask.
+  React.useEffect(() => {
+    if (phase !== "recording") return;
+    let asking = false;
+    const id = window.setInterval(() => {
+      if (asking || !browserOnline() || session.current?.liveSocket?.state === "live" || outboxFor(orgId)?.isPendingCreate(meetingId)) return;
+      asking = true;
+      void client.meetings
+        .get(orgId, meetingId)
+        .then((r) => (r.meeting.stoppedByParticipant ? haltRef.current() : undefined), () => undefined)
+        .finally(() => {
+          asking = false;
+        });
+    }, STOPPED_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [phase, client, orgId, meetingId]);
+
   // --- Start ---------------------------------------------------------------
 
   const start = React.useCallback(
@@ -369,6 +397,11 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         await handedOff(seq).catch(() => undefined);
         await haltRef.current();
       };
+      /** KW-2: an upload lost to the network while the recording was being stopped is not kept for later. */
+      const dropHalted = async (seq: number): Promise<never> => {
+        await handedOff(seq).catch(() => undefined);
+        throw Object.assign(new Error("The recording was stopped"), { code: "recording_stopped", status: 409 });
+      };
       // KG-12: transcribe this recording on the device (the model is there and the switch on).
       const onDevice = bridge !== null && shouldTranscribeOnDevice(nativeNow, readDeviceTranscription());
       /** KG-12: a chunk's device transcript, straight up or (offline) into the outbox. */
@@ -399,6 +432,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           state.deferred = true;
           setDeferred(true);
         }
+        if (state.halted) return dropHalted(seq);
         const outbox = outboxFor(orgId);
         if (!outbox) throw Object.assign(new Error("No outbox"), { code: "device_unavailable" });
         await outbox.enqueue(
@@ -458,6 +492,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
             state.deferred = true;
             setDeferred(true);
           }
+          if (state.halted) return dropHalted(seq);
           // Throws unless the chunk and its op are both kept: only then is it safe.
           const saved = await spill(state, seq, chunk, key);
           await handedOff(seq);
@@ -500,7 +535,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
             language: meeting.language ?? prefs.data?.prefs.language ?? null,
             offsetMs: firstSeq * CHUNK_MS,
             onDeviceSegments: (t) => {
-              for (const segment of deviceToSegments(t)) live.addSegment(segment);
+              if (!state.halted) for (const segment of deviceToSegments(t)) live.addSegment(segment);
             },
           });
         } catch (err) {
