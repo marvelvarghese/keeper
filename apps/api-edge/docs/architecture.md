@@ -69,6 +69,15 @@ the token past the actor cache, and on 401/403 sends `{"type":"closed",
 close it. `index.ts` returns a 101 as it is (no CORS headers: rebuilding the
 response would drop its socket). Nothing logs the token.
 
+## Auth routes
+
+`src/auth-facade.ts` passes `{ idempotency: "off" }` for everything under
+`/v1/auth`: an `Idempotency-Key` header is ignored, not validated and not
+forwarded, and no answer is stored. The store finds an answer by key and path,
+not by caller or body, and these answers hold session tokens, codes and
+profiles. A retried sign-in therefore runs again: a second `login/start` sends
+a second code, and a second `login/complete` is told the code was used.
+
 ## Single sign-on routes
 
 `src/auth-facade.ts` forwards the sign-in steps under `/v1/auth/sso/…` and
