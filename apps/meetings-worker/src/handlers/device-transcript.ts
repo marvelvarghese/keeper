@@ -45,10 +45,10 @@ import type { Uuid } from "@saas/db/ids";
 import type { AudioChunk, TranscriptSegmentRow } from "@saas/db/meetings";
 import { resolveAudioStore } from "../audio/store.js";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
-import { errorResponse, successResponse, validationError } from "../http.js";
+import { successResponse, validationError } from "../http.js";
 import { toPublicMeeting } from "../present.js";
 import { SEGMENTS_PER_CHUNK } from "../transcription.js";
-import { accessibleMeeting, noteRecorder } from "./audio.js";
+import { accessibleMeeting, meetingClosed, noteRecorder } from "./audio.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 const SEQ_RE = /^(0|[1-9][0-9]{0,4})$/;
@@ -182,6 +182,8 @@ export async function handlePutDeviceTranscript(ctx: RouteContext, meetingId: Uu
       return successResponse(data, requestId, 200);
     }
 
+    if (meeting.participantStopped) return meetingClosed(requestId, meeting);
+
     // Where the chunk starts: the durations of the chunks before it, as the
     // server's own pass computes it.
     const offset = await repo.chunkOffset(orgId, meetingId, chunkSeq);
@@ -202,7 +204,7 @@ export async function handlePutDeviceTranscript(ctx: RouteContext, meetingId: Uu
     const outcome = stored.value;
     if (outcome.kind === "not_found") return notFoundResponse(requestId);
     if (outcome.kind === "closed") {
-      return errorResponse("conflict", "The meeting is not recording", 409, requestId, { state: outcome.meeting.state });
+      return meetingClosed(requestId, outcome.meeting);
     }
     if (outcome.kind === "transcribed") {
       const data: PutDeviceTranscriptResponse = { chunk: toPublicChunk(outcome.chunk), meeting: toPublicMeeting(outcome.meeting, ctx.actor.subjectId) };

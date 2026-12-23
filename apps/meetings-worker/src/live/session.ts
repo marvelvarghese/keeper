@@ -146,6 +146,8 @@ function send(ws: WebSocket, message: MeetingLiveServerMessage): void {
 export class MeetingSession {
   private readonly rt: LiveRuntime;
   private loaded = false;
+  /** KW-2: someone in the meeting stopped the recording. */
+  private halted = false;
   private meta: Meta | null = null;
   private clock: Clock = { samples: 0, seq: { bucket: -1, next: 0 } };
   private times: SessionTimes | null = null;
@@ -197,10 +199,33 @@ export class MeetingSession {
       await this.stop("stopped");
       return new Response(null, { status: 204 });
     }
+    if (url.pathname === "/halt" && request.method === "POST") {
+      await this.halt();
+      return new Response(null, { status: 204 });
+    }
     if (url.pathname === "/notes" && request.method === "POST") {
       return this.noteAutoNotes((await request.json()) as AutoNotesRequest);
     }
     return new Response("not found", { status: 404 });
+  }
+
+  /**
+   * KW-2: someone in the meeting stopped it. Nothing more is heard: what is
+   * buffered or being transcribed is dropped (the store refuses it too), and
+   * every socket closes at once. For good.
+   */
+  private async halt(): Promise<void> {
+    this.halted = true;
+    await this.state.storage.put("halted", true);
+    this.queue.length = 0;
+    this.windower = null;
+    const stream = this.stream;
+    this.stream = null;
+    this.streamPending = [];
+    this.streamPendingBytes = 0;
+    void stream?.finish().catch(() => undefined);
+    this.closeAll("participant_stopped");
+    await this.endSession();
   }
 
   /** KV-5: remember who stopped the recording, and (`run`) write its notes from the alarm. */
@@ -303,6 +328,7 @@ export class MeetingSession {
     const orgId = request.headers.get(LIVE_ORG_HEADER);
     const meetingId = request.headers.get(LIVE_MEETING_HEADER);
     if (!orgId || !meetingId) return new Response("missing meeting", { status: 400 });
+    if (this.halted) return new Response("recording stopped", { status: 409 });
     if (this.meta && (this.meta.meetingId !== meetingId || this.meta.orgId !== orgId)) {
       return new Response("another meeting's session", { status: 409 });
     }
@@ -346,6 +372,11 @@ export class MeetingSession {
   private async stop(reason: MeetingLiveCloseReason): Promise<void> {
     await this.endAudio();
     await this.drained(STOP_DRAIN_MS);
+    this.closeAll(reason);
+    await this.endSession();
+  }
+
+  private closeAll(reason: MeetingLiveCloseReason): void {
     for (const ws of this.state.getWebSockets()) {
       send(ws, { type: "closed", reason });
       try {
@@ -354,7 +385,6 @@ export class MeetingSession {
         // Already closed.
       }
     }
-    await this.endSession();
   }
 
   private async endSession(): Promise<void> {
@@ -422,6 +452,7 @@ export class MeetingSession {
   }
 
   private async audio(bytes: ArrayBuffer, source: AudioSource | null | undefined): Promise<void> {
+    if (this.halted) return;
     const now = this.rt.now();
     if (this.times) this.times.lastAudioAt = now;
     this.cancelPartialFlush?.();
@@ -667,15 +698,17 @@ export class MeetingSession {
 
   private async load(): Promise<void> {
     if (this.loaded) return;
-    const [meta, clock, times] = await Promise.all([
+    const [meta, clock, times, halted] = await Promise.all([
       this.state.storage.get<Meta>("meta"),
       this.state.storage.get<Clock>("clock"),
       this.state.storage.get<SessionTimes>("session"),
+      this.state.storage.get<boolean>("halted"),
     ]);
     if (this.loaded) return;
     this.meta = meta ?? null;
     if (clock) this.clock = clock;
     this.times = times ?? null;
+    this.halted ||= halted === true;
     this.loaded = true;
   }
 

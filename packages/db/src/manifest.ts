@@ -552,5 +552,14 @@ export const manifest: MigrationManifest = {
       description:
         "The notice a member can paste when they record: whether it is offered or required, and its text (kg_member_prefs, kg_workspace_prefs) (keeper-consent KW-1)",
     },
+    {
+      id: "640_meetings_participant_links",
+      context: "meetings",
+      path: "640_meetings_participant_links/up.sql",
+      checksum:
+        "0061f86fd191f6c7a39edc826343d7a70725f8b1e49f3503887b6beb3278cd83",
+      description:
+        "Links with which the people in a meeting see who records it and stop it (kw_session_links) (keeper-consent KW-2)",
+    },
   ],
 };

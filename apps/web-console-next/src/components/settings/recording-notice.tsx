@@ -1,12 +1,14 @@
 "use client";
 
 import * as React from "react";
-import type { GetMeetingPrefsResponse } from "@saas/contracts/meetings";
+import { RECORDING_NOTICE_LINK, type GetMeetingPrefsResponse } from "@saas/contracts/meetings";
 import { useUpdateMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
 import { Button } from "@/components/ui/button";
 import { appName } from "@/lib/app-config";
 import { noticeProblem, noticeText } from "@/lib/meetings/notice";
 import { Field } from "./field";
+
+const LINK_HELP = `A link to see or stop the recording is added at the end, or where you write ${RECORDING_NOTICE_LINK}.`;
 
 /** KW-1: the notice to paste when recording others: a member's, and the workspace's before it. */
 export function RecordingNoticeSettings({ orgId, data }: { orgId: string; data: GetMeetingPrefsResponse }) {
@@ -34,7 +36,7 @@ export function RecordingNoticeSettings({ orgId, data }: { orgId: string; data: 
             Your workspace wrote the text: <span className="whitespace-pre-wrap">{workspace.noticeText}</span>
           </p>
         ) : (
-          <NoticeTextField label="Your notice" saved={prefs.noticeText} ours={ours} onSave={(text) => update.mutateAsync({ noticeText: text })} />
+          <NoticeTextField label="Your notice" help={LINK_HELP} saved={prefs.noticeText} ours={ours} onSave={(text) => update.mutateAsync({ noticeText: text })} />
         )}
       </Field>
       {workspace?.canEdit ? (
@@ -53,6 +55,7 @@ export function RecordingNoticeSettings({ orgId, data }: { orgId: string; data: 
           </p>
           <NoticeTextField
             label="The workspace's notice"
+            help={LINK_HELP}
             saved={workspace.noticeText ?? null}
             ours="Leave empty to use each member's own"
             onSave={(text) => update.mutateAsync({ workspaceNoticeText: text })}
@@ -65,11 +68,13 @@ export function RecordingNoticeSettings({ orgId, data }: { orgId: string; data: 
 
 function NoticeTextField({
   label,
+  help,
   saved,
   ours,
   onSave,
 }: {
   label: string;
+  help: string;
   saved: string | null;
   /** What is used while the box is empty. */
   ours: string;
@@ -99,17 +104,15 @@ function NoticeTextField({
         rows={3}
         aria-label={label}
         aria-invalid={problem !== null}
-        aria-describedby={problem ? `${id}-problem` : undefined}
+        aria-describedby={`${id}-help`}
         value={text}
         placeholder={ours}
         onChange={(e) => setDraft(e.target.value)}
         className="w-full max-w-[420px] rounded-md border bg-background px-2.5 py-2 text-base leading-normal placeholder:text-muted-foreground md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
-      {problem ? (
-        <p id={`${id}-problem`} role="alert" className="mt-1 text-sm text-destructive">
-          {problem}
-        </p>
-      ) : null}
+      <p id={`${id}-help`} role={problem ? "alert" : undefined} className={problem ? "mt-1 text-sm text-destructive" : "mt-1 text-sm text-muted-foreground"}>
+        {problem ?? help}
+      </p>
       {draft !== null && draft !== (saved ?? "") ? (
         <div className="mt-2 flex gap-2">
           <Button size="sm" disabled={problem !== null} loading={saving} onClick={() => void save()}>

@@ -63,6 +63,8 @@ export interface PublicMeeting {
   transcriptDeletesAt?: string | null;
   /** KV-8: the transcript is there, and its speakers are still being told apart. Absent from older servers. */
   separatingSpeakers?: boolean;
+  /** KW-2: someone in the meeting stopped the recording: it cannot be resumed. Absent from older servers. */
+  stoppedByParticipant?: boolean;
   /** The calendar event the meeting was made from (KG-15), else null. */
   calendarEvent: MeetingCalendarEvent | null;
   createdAt: string;
@@ -368,6 +370,8 @@ export type EnhanceRunState = (typeof ENHANCE_RUN_STATES)[number];
 
 /** Error codes the meetings routes answer with, beyond the baseline's. */
 export const MEETING_ERROR_CODES = {
+  /** 409: someone in the meeting stopped its recording (KW-2). No more of it is taken. */
+  RECORDING_STOPPED: "recording_stopped",
   /** 503 — no LLM key (`MEETINGS_LLM_API_KEY`) or an unknown provider in this environment. */
   LLM_NOT_CONFIGURED: "llm_not_configured",
   /** 422 — the meeting has no transcript and the page no notes: nothing to write from. */
@@ -560,6 +564,45 @@ export const RECORDING_NOTICE_MAX_LENGTH = 1000;
 
 /** KW-1: what the link for the people in the meeting takes the place of, in a notice's own text; without it the link goes at the end. */
 export const RECORDING_NOTICE_LINK = "{link}";
+
+// ── The people in the meeting (KW-2) ─────────────────────────
+//
+// A member who records can give the others a link. Whoever has it sees,
+// signed out, who records and since when, and nothing of the meeting, and can
+// stop it for good:
+//
+//   POST …/meetings/{id}/participant-link     a new link, while it can be recorded
+//   GET  /v1/public/recordings/{token}        who, since when
+//   POST /v1/public/recordings/{token}/stop
+//
+// Unknown and finished recordings answer the same 404.
+
+/** 22 base62 characters: 131 bits. */
+export const PARTICIPANT_TOKEN_PATTERN = /^[0-9A-Za-z]{22}$/;
+
+export interface ParticipantLinkResponse {
+  /** Shown once: the server keeps its hash. */
+  token: string;
+}
+
+/** `GET /v1/public/recordings/{token}` */
+export type PublicRecordingResponse =
+  | {
+      state: "recording";
+      /** The name of the member who records; null when they gave none. */
+      recorder: string | null;
+      since: string;
+    }
+  /** Someone in the meeting stopped it, less than a day ago. */
+  | { state: "stopped" };
+
+/** `POST /v1/public/recordings/{token}/stop` */
+export interface StopPublicRecordingResponse {
+  state: "stopped";
+}
+
+/** What meetings-worker answers api-edge, which puts the name in the place of the id. */
+export type InternalRecordingResponse = { state: "recording"; recorderId: string; since: string } | { state: "stopped" };
 
 /**
  * KV-6: how long transcripts can be kept, in days from the end of the

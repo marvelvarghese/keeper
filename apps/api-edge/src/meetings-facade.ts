@@ -53,6 +53,8 @@ const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
 // JSON). Counted in the `meetings` family, not `meetings_audio`: no audio
 // crosses, and a reconnect replays a recording's worth of them at once.
 const ORG_MEETING_DEVICE_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/transcript\\/device\\/[^/]+$`);
+// KW-2: a link for the people in the meeting.
+const ORG_MEETING_PARTICIPANT_LINK_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/participant-link$`);
 // KG-6.
 const ORG_MEETING_LIVE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/live$`);
 
@@ -70,6 +72,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_ENHANCE_RUNS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_TEMPLATES_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_TEMPLATE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
+  { pattern: ORG_MEETING_PARTICIPANT_LINK_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_LIVE_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_PREFS_RE, methods: new Set(["GET", "PATCH"]) },
   { pattern: ORG_MEETING_VOCABULARY_RE, methods: new Set(["GET"]) },
@@ -190,5 +193,6 @@ export async function handleMeetingsRoute(
     }
     // An answer is written from what this member may open now: it is never
     // stored, nor replayed to whoever sends the same key.
-  }, isMeetingQuestion(pathname, request.method) ? { idempotency: "off" } : {});
+    // Nor is a participants' link (KW-2): the token is told once, and kept nowhere.
+  }, isMeetingQuestion(pathname, request.method) || ORG_MEETING_PARTICIPANT_LINK_RE.test(pathname) ? { idempotency: "off" } : {});
 }

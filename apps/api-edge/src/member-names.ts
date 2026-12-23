@@ -63,6 +63,11 @@ async function namesOf(identity: Fetcher, userIds: readonly string[], requestId:
   }
 }
 
+/** KW-2: what one person calls themselves; null when they said nothing or identity cannot be asked. Never their email. */
+export async function nameOfUser(identity: Fetcher, userId: string, requestId: string): Promise<string | null> {
+  return (await namesOf(identity, [userId], requestId)).get(userId)?.displayName ?? null;
+}
+
 /**
  * KT-5: the audit log with each person named, on the same terms: only after
  * events-worker authorized the reader, and only as an addition.

@@ -329,3 +329,19 @@ specific attribution wins, as for every MCP write; the page's history then
 names the connection that asked for the notes. The Enhance run's `created_by`
 is the same `agc_…`. Authority is unchanged: policy is still asked about the
 member, and pages-worker still checks the member's `page.update`.
+
+## The people in the meeting (KW-2)
+
+`POST …/meetings/{id}/participant-link` gives a member who may record a token
+for a link (`/r/<token>` in the app); `kw_session_links` keeps its SHA-256.
+`GET /v1/public/recordings/{token}` and `POST …/stop` answer api-edge alone
+(`x-internal-caller`), with no actor: api-edge limits them by address and by
+token and puts the recorder's name in the place of their id.
+
+A stop marks the link and moves the meeting to `transcribing` in one batch,
+then tells the `MeetingSession` to halt: its sockets close with 4003
+`participant_stopped`, and it takes no writer again. From the batch on, uploads,
+device transcripts and the live route answer 409 `recording_stopped`, and the
+store refuses live segments (`storeLiveSegments`). `Meeting.participantStopped`
+(`PARTICIPANT_STOPPED` in `packages/db/src/meetings/participant-links.ts`) is
+what they read.

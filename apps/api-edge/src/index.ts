@@ -18,6 +18,7 @@ import {
 import { isPublicFileContentRoute, handlePublicFileContentRoute } from "./files-facade";
 import { isPublicFormRoute, handlePublicFormRoute } from "./public-forms-facade";
 import { isDocsRoute, handleDocsRoute } from "./docs-facade";
+import { isPublicRecordingRoute, handlePublicRecordingRoute } from "./public-recordings-facade";
 import { isPublicPageRoute, handlePublicPageRoute } from "./public-pages-facade";
 import { isAuditRoute, handleAuditRoute } from "./audit-facade";
 import { isConfigRoute, handleConfigRoute } from "./config-facade";
@@ -102,6 +103,9 @@ export default {
     } else if (isPublicPageRoute(url.pathname)) {
       // KS-9: a published page, for anyone (no session); rate-limited per IP.
       response = await handlePublicPageRoute(request, env, requestId, url.pathname);
+    } else if (isPublicRecordingRoute(url.pathname)) {
+      // KW-2: who is recording a meeting, and Stop, for the people in it (no session).
+      response = await handlePublicRecordingRoute(request, env, requestId, url.pathname);
     } else if (isWebhooksRoute(url.pathname)) {
       response = await handleWebhooksRoute(request, env, requestId, url.pathname);
     } else if (isNotificationsRoute(url.pathname)) {

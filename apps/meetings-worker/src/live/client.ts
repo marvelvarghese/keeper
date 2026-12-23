@@ -14,14 +14,26 @@ export const LIVE_STOP_BUDGET_MS = 10_000;
  * batch pass looks at what the live segments cover. Bounded: a session that
  * does not answer in time is closed by its own idle check.
  */
-export async function stopLiveSession(env: Env, meetingId: Uuid, budgetMs: number): Promise<void> {
+export function stopLiveSession(env: Env, meetingId: Uuid, budgetMs: number): Promise<void> {
+  return tellSession(env, meetingId, "/stop", budgetMs);
+}
+
+/** How long a participant's stop waits for the recorder's sockets to close. */
+export const LIVE_HALT_BUDGET_MS = 3_000;
+
+/** KW-2: close the live session at once, for good, transcribing nothing more. */
+export function haltLiveSession(env: Env, meetingId: Uuid, budgetMs: number): Promise<void> {
+  return tellSession(env, meetingId, "/halt", budgetMs);
+}
+
+async function tellSession(env: Env, meetingId: Uuid, path: "/stop" | "/halt", budgetMs: number): Promise<void> {
   const sessions = env.MEETING_SESSION;
   if (!sessions) return;
   const stub = sessions.get(sessions.idFromName(meetingId));
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
-      stub.fetch(new Request(`${LIVE_SESSION_HOST}/stop`, { method: "POST" })).then((res) => res.body?.cancel()),
+      stub.fetch(new Request(`${LIVE_SESSION_HOST}${path}`, { method: "POST" })).then((res) => res.body?.cancel()),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, budgetMs);
       }),

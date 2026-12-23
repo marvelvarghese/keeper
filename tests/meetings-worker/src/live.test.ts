@@ -588,6 +588,52 @@ describe("MeetingSession", () => {
     expect(liveRows(meeting)).toHaveLength(1);
   });
 
+  it("KW-2: a participant's stop closes every socket at once and drops what was not yet written down, for good", async () => {
+    liveUsesGated();
+    const meeting = await createMeeting();
+    const { socket } = await openLive(meeting);
+    const viewer = (await openLive(meeting, { role: "viewer" })).socket!;
+    await sendAudio(meeting, socket!, tone(6000));
+    await settle();
+    stt.calls[0]!.release("before");
+    await settle();
+    await sendAudio(meeting, socket!, tone(7000));
+    await settle();
+    expect(stt.calls).toHaveLength(2);
+
+    const { token } = (await world.call("POST", `/meetings/${meeting.id}/participant-link`)).body.data as { token: string };
+    const waiting: Promise<unknown>[] = [];
+    const stopped = await route(
+      new Request(`https://meetings.internal/v1/public/recordings/${token}/stop`, { method: "POST", headers: { "x-internal-caller": "api-edge" } }),
+      world.env,
+      { waitUntil: (promise) => void waiting.push(promise) },
+    );
+    expect(stopped.status).toBe(200);
+    for (const ws of [socket!, viewer]) {
+      expect(ws.closed).toEqual({ code: MEETING_LIVE_CLOSE_CODES.participant_stopped, reason: "participant_stopped" });
+      expect(ws.messages().at(-1)).toEqual({ type: "closed", reason: "participant_stopped" });
+    }
+    // The window being written down, and frames still on their way, come to nothing.
+    stt.calls[1]!.release("after");
+    await objectOf(meeting).webSocketMessage(socket as unknown as WebSocket, tone(250));
+    await settle();
+    await Promise.all(waiting);
+    expect(liveRows(meeting).map((row) => row.text).filter(Boolean)).toEqual(["before"]);
+    expect(stt.calls).toHaveLength(2);
+
+    const again = await openLive(meeting);
+    expect(again.status).toBe(409);
+    expect(((await again.response.json()) as { error: { code: string } }).error.code).toBe("recording_stopped");
+    // And past the worker's check, from the object, which remembers after a restart too.
+    const restarted = new MeetingSession(stateOf(meeting) as unknown as DurableObjectState, world.env);
+    const upgrade = await restarted.fetch(
+      new Request("https://meeting-session.internal/live", {
+        headers: { upgrade: "websocket", "x-live-org-id": ORG_A, "x-live-meeting-id": uuidOf(meeting.id), "x-live-role": "writer" },
+      }),
+    );
+    expect(upgrade.status).toBe(409);
+  });
+
   it("a 2 s pause in the frames cuts the partial window", async () => {
     liveUsesGated();
     stt.auto = true;

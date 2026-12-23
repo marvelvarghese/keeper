@@ -25,10 +25,8 @@ import {
   LIVE_ROLE_HEADER,
   LIVE_SESSION_HOST,
 } from "../live/session.js";
-import { accessibleMeeting, noteRecorder } from "./audio.js";
+import { accessibleMeeting, noteRecorder, refusesRecording } from "./audio.js";
 import { unavailable, type RouteContext } from "./meetings.js";
-
-const WRITER_STATES: ReadonlySet<string> = new Set(["idle", "recording"]);
 
 export async function handleLiveSession(ctx: RouteContext, meetingId: Uuid): Promise<Response> {
   const { requestId, orgId, actor, request, env } = ctx;
@@ -85,9 +83,8 @@ async function checkMeeting(
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
     if (role === "writer") {
-      if (!WRITER_STATES.has(meeting.state)) {
-        return errorResponse("conflict", "The meeting is not recording", 409, requestId, { state: meeting.state });
-      }
+      const refused = refusesRecording(requestId, meeting);
+      if (refused) return refused;
       if (meeting.state === "idle") {
         const started = await createLiveTranscriptRepository(executor).startRecording(orgId, meetingId, new Date());
         if (!started.ok) return unavailable(requestId);

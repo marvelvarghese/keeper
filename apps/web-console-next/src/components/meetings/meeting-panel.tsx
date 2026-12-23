@@ -151,6 +151,7 @@ export function MeetingBar({
   React.useEffect(() => {
     if (!autoRecord.current || rec.phase !== "idle") return;
     autoRecord.current = false;
+    if (meeting.stoppedByParticipant) return;
     record();
     // Once, when the recorder is first idle: `record` is re-made every render.
   }, [rec.phase]);
@@ -191,6 +192,7 @@ export function MeetingBar({
           <RecordControls
             rec={rec}
             waiting={waiting.pending}
+            stopped={meeting.stoppedByParticipant ?? false}
             editable={editable}
             shareTab={shareTab}
             onShareTab={setShareTab}
@@ -251,6 +253,7 @@ export function MeetingBar({
 function RecordControls({
   rec,
   waiting,
+  stopped,
   editable,
   shareTab,
   onShareTab,
@@ -259,6 +262,8 @@ function RecordControls({
   rec: MeetingRecording;
   /** KG-10: the meeting has ops waiting on this device. */
   waiting: boolean;
+  /** KW-2: someone in the meeting stopped its recording: it is not offered again. */
+  stopped: boolean;
   editable: boolean;
   shareTab: boolean;
   onShareTab: (v: boolean) => void;
@@ -312,6 +317,14 @@ function RecordControls({
     return (
       <span className="text-muted-foreground" role="status" aria-live="polite">
         Saving the recording…
+      </span>
+    );
+  }
+
+  if (stopped) {
+    return (
+      <span className="text-muted-foreground" role="status" aria-live="polite">
+        Someone in the meeting stopped this recording
       </span>
     );
   }

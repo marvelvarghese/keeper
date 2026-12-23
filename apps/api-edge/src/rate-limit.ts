@@ -77,6 +77,8 @@ export type RouteFamily =
   // KA-7: the public form routes, no session: per client IP, and per form.
   | "public_forms"
   | "public_page"
+  // KW-2: the page of a recording, no session: per client IP, and per token.
+  | "public_recording"
   // KU-1: the OpenAPI document, no session, per client IP.
   | "docs";
 
@@ -272,6 +274,13 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 60, windowSec: 60 },
     org: { limit: 600, windowSec: 60 },
   },
+  // `/v1/public/recordings/{token}[/stop]` (KW-2): opened by the people in one
+  // meeting, a few at a time. 30 a minute from one address (an office behind
+  // it); the second bucket is keyed on the token, 120 a minute.
+  public_recording: {
+    identity: { limit: 30, windowSec: 60 },
+    org: { limit: 120, windowSec: 60 },
+  },
   // `GET /v1/openapi.json` (KU-1): one static document a client fetches once.
   docs: {
     identity: { limit: 60, windowSec: 60 },
@@ -282,6 +291,7 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
 const KV_PREFIX = "rl:v1";
 const KV_TTL_SECONDS = 600;
 const ORG_PATH_RE = /^\/v1\/organizations\/([^/]+)/;
+const PUBLIC_RECORDING_TOKEN_RE = /^\/v1\/public\/recordings\/([0-9A-Za-z]{22})(?:\/|$)/;
 const PUBLIC_FORM_SLUG_RE = /^\/v1\/public\/forms\/([A-Za-z0-9_-]{24})(?:\/|$)/;
 
 // Families counted in the durable limiter whatever their method: the OAuth
@@ -413,6 +423,12 @@ export async function enforceRateLimit(
   const formSlug = routeFamily === "public_forms" ? PUBLIC_FORM_SLUG_RE.exec(url.pathname)?.[1] : undefined;
   if (formSlug) {
     buckets.push({ scope: "org", key: `${KV_PREFIX}:form:${routeFamily}:${formSlug}`, limits: config.org });
+  }
+  // KW-2: and so is a recording's page, whose second bucket is its token.
+  const recording = routeFamily === "public_recording" ? PUBLIC_RECORDING_TOKEN_RE.exec(url.pathname)?.[1] : undefined;
+  if (recording) {
+    // By its hash: a token that still works is kept nowhere.
+    buckets.push({ scope: "org", key: `${KV_PREFIX}:recording:${routeFamily}:${await sha256Hex(recording)}`, limits: config.org });
   }
   buckets.push({
     scope: "identity",
@@ -739,7 +755,8 @@ async function deriveIdentityKey(
     routeFamily !== "sso" &&
     routeFamily !== "pages_room_socket" &&
     routeFamily !== "public_forms" &&
-    routeFamily !== "public_page"
+    routeFamily !== "public_page" &&
+    routeFamily !== "public_recording"
   ) {
     const auth = request.headers.get("authorization");
     if (auth) {
