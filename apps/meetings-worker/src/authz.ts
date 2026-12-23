@@ -1,6 +1,7 @@
 import type { MeetingAction } from "@saas/contracts/meetings";
 import type { PageAction } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
+import type { AgentScope } from "./agent.js";
 import type { Env } from "./env.js";
 import { errorResponse } from "./http.js";
 import { fetchAuthorizationContext } from "./membership-client.js";
@@ -13,6 +14,12 @@ export interface ActorContext {
   subjectType: string;
   /** Forwarded to pages-worker unchanged when present. */
   email: string | null;
+  /**
+   * KG-9: the MCP agent connection the member is acting through, checked by
+   * `attachAgent`. Sent on to pages-worker on every page call, so its read/
+   * write access and root-page confinement hold here too.
+   */
+  agent?: AgentScope;
 }
 
 /** The bindings a meeting route needs, proven present. */

@@ -7,8 +7,15 @@ spec:
   affects:
     - "default/keeper/mcp-worker"
     - "default/keeper/mcp-worker-tests"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/config-worker-tests"
     - "apps/meetings-worker/**"
     - "tests/meetings-worker/**"
+    - "tests/pages-worker/**"
+    - "tests/config-worker/**"
+    - "docs/keeper/STATE.md"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
     - "tasks/KG-9.TaskContract.yaml"
   doneWhen:

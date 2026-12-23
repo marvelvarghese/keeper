@@ -39,6 +39,11 @@
         {
           "binding": "MEMBERSHIP_WORKER",
           "service": "keeper-membership-worker-stage"
+        },
+        // KG-9: the meeting tools.
+        {
+          "binding": "MEETINGS_WORKER",
+          "service": "keeper-meetings-worker-stage"
         }
       ]
     },
@@ -62,6 +67,11 @@
         {
           "binding": "MEMBERSHIP_WORKER",
           "service": "keeper-membership-worker-prod"
+        },
+        // KG-9: the meeting tools.
+        {
+          "binding": "MEETINGS_WORKER",
+          "service": "keeper-meetings-worker-prod"
         }
       ]
     }

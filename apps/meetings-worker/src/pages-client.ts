@@ -23,6 +23,10 @@ function actorHeaders(actor: ActorContext, requestId: string, json: boolean): He
   headers.set("x-actor-subject-id", actor.subjectId);
   headers.set("x-actor-subject-type", actor.subjectType);
   if (actor.email) headers.set("x-actor-email", actor.email);
+  // KG-9: an agent's page calls carry its connection, so pages-worker applies
+  // the connection's access and root-page confinement, and attributes writes
+  // to it.
+  if (actor.agent) headers.set("x-agent-connection-id", actor.agent.connectionId);
   if (json) headers.set("content-type", "application/json");
   return headers;
 }
@@ -106,6 +110,11 @@ export async function canReadPage(
  * makes (`kp_page_versions.via`), so the page's history shows Enhance and the
  * version before it can be restored. Attribution, not authority: the write is
  * still checked as the actor's.
+ *
+ * KG-9: when an agent runs Enhance the write also carries the agent's
+ * `x-agent-connection-id`, and pages-worker records the agent instead (actor
+ * `agc_…`, type `agent`, no `via`): the more specific attribution wins, as it
+ * does for every MCP write.
  */
 export const INTERNAL_CALLER = "meetings-worker";
 

@@ -204,7 +204,8 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
       meetingId,
       templateId: meeting.templateId,
       model: model.model,
-      actor: actor.subjectId,
+      // KG-9: a run an agent starts is the agent's, as its page write is.
+      actor: actor.agent?.connectionId ?? actor.subjectId,
       now,
       staleBefore: new Date(now.getTime() - ENHANCE_STALE_MS),
     });

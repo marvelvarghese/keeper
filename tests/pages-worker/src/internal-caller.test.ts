@@ -160,6 +160,32 @@ describe("internal-caller attribution (KG-4)", () => {
     expect(versions(pageId).every((row) => row.reason === "autosave")).toBe(true);
   });
 
+  it("KG-9: an agent's Enhance through meetings-worker is recorded as the agent, not as meetings-worker", async () => {
+    const pageId = await createPage();
+    const made = await world.call("POST", "/agent-connections", {
+      body: { name: "Claude", access: "write" },
+      actor: OWNER,
+    });
+    expect(made.status).toBe(201);
+    const conn = made.body.data.connection.id as string;
+    world.database.db.prepare("DELETE FROM kp_page_versions").run();
+
+    // meetings-worker sends both: the agent's connection wins, being the more specific.
+    const res = await world.call("POST", `/pages/${pageId}/blocks`, {
+      headers: { ...ENHANCE, "x-agent-connection-id": conn },
+      body: { blocks: [{ type: "heading", props: { level: 1 }, content: "Enhanced notes" }] },
+    });
+    expect(res.status).toBe(201);
+
+    const rows = versions(pageId);
+    expect(rows.every((row) => row.via === null)).toBe(true);
+    expect(rows.at(-1)).toMatchObject({ actor: conn, actor_type: "agent", reason: "agent" });
+    const page = world.database.db
+      .prepare("SELECT updated_by FROM kp_pages WHERE id = ?")
+      .get(pageUuid(pageId)) as { updated_by: string };
+    expect(page.updated_by).toBe(conn);
+  });
+
   it("is attribution, not authority: a viewer through meetings-worker still cannot write", async () => {
     const pageId = await createPage();
     const res = await world.call("POST", `/pages/${pageId}/blocks`, {

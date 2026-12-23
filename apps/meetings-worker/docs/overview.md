@@ -27,7 +27,7 @@ All under `/v1/organizations/{org}`, in the `{ data, meta }` envelope.
 | `GET /health` | Whether the four bindings are configured | none |
 | cron `*/2 * * * *` (stage, prod) | The sweeper: transcribes what is left, finishes and fails meetings, deletes a failed meeting's audio | none |
 
-A meeting that does not exist, one the actor may not see, a malformed id and an unknown organization all answer 404 `not_found`, as pages-worker answers for a page. A request made through an agent connection (`x-agent-connection-id`) answers 404 until KG-9. A missing binding answers 503.
+A meeting that does not exist, one the actor may not see, a malformed id and an unknown organization all answer 404 `not_found`, as pages-worker answers for a page. A request made through an agent connection (`x-agent-connection-id`) is accepted only from mcp-worker (KG-9; see architecture.md, "Agent connections"); anything wrong with the connection answers 404. A missing binding answers 503.
 
 ## Depends on
 
