@@ -3,6 +3,7 @@
 // tree, search, moves between sections, and the ways a private teamspace
 // could leak to someone who is not in it.
 
+import { keyBetween } from "@pages-worker/positions";
 import { decideAccess, sectionBase, type Level, type WorkspaceAccess } from "@pages-worker/access";
 import { route } from "@pages-worker/router";
 import { purgeExpiredTrash } from "@pages-worker/trash/purge";
@@ -672,4 +673,81 @@ it("a change of people asks a bounded number of rooms to check again", async () 
   expect(recheckBudget(1)).toBe(200);
   for (const n of [1, 3, 10, 100]) expect(recheckBudget(n) * n).toBeLessThanOrEqual(RECHECK_TOTAL);
   expect(recheckBudget(100)).toBeGreaterThan(0);
+});
+
+describe("the order of teamspaces (KR-20)", () => {
+  const make = async (name: string, access: string, actor = OWNER) =>
+    (await world.call("POST", "/teamspaces", { actor, body: { name, access } })).body.data.teamspace.id as string;
+  const listed = async (actor = VIEWER, query = "") =>
+    ((await world.call("GET", `/teamspaces${query}`, { actor })).body.data.teamspaces as Array<{ id: string; name: string; position: string }>).sort((a, b) => (a.position < b.position ? -1 : 1));
+
+  test("a member's positions follow one another; who manages all has the stored ones", async () => {
+    await make("One", "open");
+    for (const name of ["P1", "P2"]) await make(name, "private");
+    await make("Two", "open");
+    expect((await listed()).map((t) => [t.name, t.position])).toEqual([["One", "a0"], ["Two", "a1"]]);
+    expect((await listed(OWNER, "?all=1")).map((t) => t.position)).toEqual(["a0", "a1", "a2", "a3"]);
+  });
+
+  test("its owner moves a teamspace by the positions they see", async () => {
+    await make("One", "open");
+    await make("P", "private");
+    await make("Two", "open");
+    const mine = await make("Mine", "open", BUILDER);
+    const move = (position: string) => world.call("PATCH", `/teamspaces/${mine}`, { actor: BUILDER, body: { position } });
+    const [one, two, last] = await listed(BUILDER);
+    expect((await move(last!.position)).body.data.teamspace.position).toBe(last!.position);
+    const between = await move(keyBetween(one!.position, two!.position)!);
+    expect(between.status).toBe(200);
+    expect((await listed(BUILDER)).map((t) => t.name)).toEqual(["One", "Mine", "Two"]);
+    expect(between.body.data.teamspace.position).toBe((await listed(BUILDER))[1]!.position);
+    await move(keyBetween(null, one!.position)!);
+    expect((await listed()).map((t) => t.name)).toEqual(["Mine", "One", "Two"]);
+    expect((await move("b05")).status).toBe(200);
+    expect((await listed(OWNER, "?all=1")).map((t) => t.name).filter((n) => n !== "P")).toEqual(["One", "Two", "Mine"]);
+  });
+
+  test("a move gives a position no other teamspace has", async () => {
+    for (const [name, access] of [["P0", "private"], ["One", "open"], ["P1", "private"], ["P2", "private"], ["Two", "open"], ["P3", "private"]] as const) await make(name, access);
+    const mine = await make("Mine", "open", BUILDER);
+    const all = async () => {
+      const stored = await listed(OWNER, "?all=1");
+      expect(new Set(stored.map((t) => t.position)).size).toBe(stored.length);
+      return stored.map((t) => t.name);
+    };
+    const move = async (position: string) => expect((await world.call("PATCH", `/teamspaces/${mine}`, { actor: BUILDER, body: { position } })).status).toBe(200);
+    const [one, two] = await listed(BUILDER);
+    await move(keyBetween(one!.position, two!.position)!);
+    expect(await all()).toEqual(["P0", "One", "Mine", "P1", "P2", "Two", "P3"]);
+    await move("b05");
+    expect(await all()).toEqual(["P0", "One", "P1", "P2", "Two", "Mine", "P3"]);
+    await move(keyBetween(null, one!.position)!);
+    expect(await all()).toEqual(["P0", "Mine", "One", "P1", "P2", "Two", "P3"]);
+  });
+
+  test("the only one a person knows of stays where it is", async () => {
+    await make("P", "private");
+    const mine = await make("Mine", "open", BUILDER);
+    expect((await world.call("PATCH", `/teamspaces/${mine}`, { actor: BUILDER, body: { position: "a5" } })).body.data.teamspace.position).toBe("a0");
+    expect((await listed(OWNER, "?all=1")).map((t) => [t.name, t.position])).toEqual([["P", "a0"], ["Mine", "a1"]]);
+  });
+
+  test("two with one position: a move goes after both", async () => {
+    const [a, b] = [await make("A", "open"), await make("B", "open")];
+    await make("C", "open");
+    const mine = await make("Mine", "open", BUILDER);
+    world.database.db.prepare(`UPDATE kp_teamspaces SET position = 'a0' WHERE name IN ('A', 'B')`).run();
+    const [first, second] = await listed(BUILDER);
+    expect(new Set([first!.id, second!.id])).toEqual(new Set([a, b]));
+    await world.call("PATCH", `/teamspaces/${mine}`, { actor: BUILDER, body: { position: keyBetween(first!.position, second!.position)! } });
+    expect((await listed(BUILDER)).map((t) => t.name).slice(2)).toEqual(["Mine", "C"]);
+  });
+
+  test("an archived one leaves no gap for who is not in it", async () => {
+    await make("One", "open");
+    const old = await make("Old", "open");
+    await make("Two", "open");
+    await world.call("POST", `/teamspaces/${old}/archive`);
+    expect((await listed()).map((t) => t.position)).toEqual(["a0", "a1"]);
+  });
 });

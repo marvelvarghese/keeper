@@ -99,24 +99,31 @@ export function createProjectsRepository(executor: SqlExecutor): ProjectsReposit
       }
     },
 
-    async listProjectsPaged(orgId: string, params: PageQueryParams): Promise<ProjectsResult<PagedResult<Project>>> {
+    async listProjectsPaged(orgId: string, params: PageQueryParams & { privateIn?: readonly string[] }): Promise<ProjectsResult<PagedResult<Project>>> {
       try {
         const fetchLimit = params.limit + 1;
         let sql: string;
         let values: unknown[];
+        const own = params.privateIn ? [JSON.stringify(params.privateIn)] : [];
+        const shown = (n: number) =>
+          own.length === 0
+            ? ""
+            : `
+             AND NOT EXISTS (SELECT 1 FROM kp_teamspaces t WHERE t.org_id = $1 AND t.project_id = projects_projects.id AND t.access = 'private'
+                               AND t.project_id NOT IN (SELECT value FROM json_each($${n})))`;
         if (params.cursor) {
           sql = `SELECT * FROM projects_projects
-           WHERE org_id = $1 AND status = 'active'
+           WHERE org_id = $1 AND status = 'active'${shown(5)}
              AND (created_at, id) < ($3, $4)
            ORDER BY created_at DESC, id DESC
            LIMIT $2`;
-          values = [orgId, fetchLimit, params.cursor.createdAt, params.cursor.id];
+          values = [orgId, fetchLimit, params.cursor.createdAt, params.cursor.id, ...own];
         } else {
           sql = `SELECT * FROM projects_projects
-           WHERE org_id = $1 AND status = 'active'
+           WHERE org_id = $1 AND status = 'active'${shown(3)}
            ORDER BY created_at DESC, id DESC
            LIMIT $2`;
-          values = [orgId, fetchLimit];
+          values = [orgId, fetchLimit, ...own];
         }
         const result = await executor.execute<Record<string, unknown>>(sql, values);
         const rows = result.rows.map(mapProject);
@@ -129,6 +136,18 @@ export function createProjectsRepository(executor: SqlExecutor): ProjectsReposit
         return { ok: true, value: { items: rows, nextCursor } };
       } catch {
         return safeError("Failed to list projects");
+      }
+    },
+
+    async teamspaceAccess(orgId: string, projectId: string): Promise<ProjectsResult<"open" | "closed" | "private" | null>> {
+      try {
+        const { rows } = await executor.execute<{ access: "open" | "closed" | "private" }>(
+          `SELECT access FROM kp_teamspaces WHERE org_id = $1 AND project_id = $2`,
+          [orgId, projectId],
+        );
+        return { ok: true, value: rows[0]?.access ?? null };
+      } catch {
+        return safeError("Failed to read the teamspace");
       }
     },
 

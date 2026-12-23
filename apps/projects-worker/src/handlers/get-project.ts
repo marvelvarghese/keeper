@@ -6,6 +6,7 @@ import { createProjectsRepository } from "@saas/db/projects";
 import { createSqlExecutor } from "@saas/db/d1";
 import { fetchAuthorizationContext } from "../membership-client.js";
 import { authorizeViaPolicy } from "../policy-client.js";
+import { projectFor } from "../teamspaces.js";
 import { successResponse, errorResponse } from "../http.js";
 import { toPublicProject } from "./create-project.js";
 
@@ -58,9 +59,11 @@ export async function handleGetProject(
   const executor = createSqlExecutor(env.PLATFORM_DB);
   try {
     const repo = deps?.projectsRepo ?? createProjectsRepository(executor);
+    const shown = await projectFor(repo, env.POLICY_WORKER, actor, orgId, projectId, contextResult.memberships, requestId);
+    if (shown === "unavailable") return errorResponse("internal_error", "Service unavailable", 503, requestId);
     const result = await repo.getProjectById(orgId, projectId);
 
-    if (!result.ok) {
+    if (!result.ok || shown === "hidden") {
       return errorResponse("not_found", "Not found", 404, requestId);
     }
 
