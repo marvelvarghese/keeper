@@ -25,7 +25,8 @@
 //! added at start, lets the MAIN window call the seven `audio_*` commands
 //! (and KG-12's three `whisper_model_*` ones: status, download from a URL
 //! fixed in Rust, remove; and KY-4's three `dictation_*` ones, which answer
-//! text and never audio) and listen to events, and only while it shows the
+//! text and never audio, with KY-5's `dictation_elsewhere`, its switch) and
+//! listen to events, and only while it shows the
 //! app's own origin
 //! (`remote.urls` = `<app origin>/*`, `local` off). The quick-note window,
 //! any other site the main window navigates to, and the bundled placeholder
@@ -52,7 +53,11 @@ mod call_watch;
 #[cfg(desktop)]
 mod calls;
 #[cfg(desktop)]
+mod dictate_elsewhere;
+#[cfg(desktop)]
 mod dictation;
+#[cfg(desktop)]
+mod hold;
 mod links;
 #[cfg(mobile)]
 mod mobile_audio;
@@ -201,12 +206,16 @@ pub fn run() {
                             let base = shortcut_base.clone();
                             tauri::async_runtime::spawn(async move { open_quick_note(&app, &base) });
                         }
+                        // KY-5.
+                        if shortcut == &dictate_elsewhere::shortcut() {
+                            dictate_elsewhere::pressed(app, event.state());
+                        }
                     })
                     .build(),
             )
             .plugin(
                 tauri_plugin_window_state::Builder::default()
-                    .with_denylist(&[QUICK_NOTE_LABEL, call_watch::PROMPT_LABEL])
+                    .with_denylist(&[QUICK_NOTE_LABEL, call_watch::PROMPT_LABEL, dictate_elsewhere::NOTE_LABEL])
                     .build(),
             )
             // KG-20: "Open at login" (off until the member turns it on in the
@@ -233,6 +242,7 @@ pub fn run() {
             dictation::dictation_start,
             dictation::dictation_stop,
             dictation::dictation_cancel,
+            dictate_elsewhere::dictation_elsewhere,
         ]);
     }
 
@@ -349,6 +359,22 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 if let Ok(dir) = app.path().app_data_dir() {
+                    // KY-5: the shortcut is the page's while the main window is in front.
+                    let elsewhere = dictate_elsewhere::Elsewhere::new(dir.join("dictation.json"));
+                    app.manage(elsewhere.clone());
+                    if let Some(main) = app.get_webview_window(MAIN_LABEL) {
+                        let handle = app.handle().clone();
+                        if let Some(audio) = app.try_state::<audio::AudioState>() {
+                            elsewhere.start(handle.clone(), audio.inner().clone(), base.clone());
+                        }
+                        // When it comes to the front it says so.
+                        elsewhere.sync(&handle, main.is_focused().unwrap_or(false));
+                        main.on_window_event(move |event| {
+                            if let tauri::WindowEvent::Focused(focused) = event {
+                                elsewhere.sync(&handle, *focused);
+                            }
+                        });
+                    }
                     let watch = call_watch::CallWatch::new(dir.join("calls.json"));
                     if let Err(err) = call_watch::tray(app.handle(), watch.clone()) {
                         eprintln!("memorize: no menu bar / tray icon: {err}");

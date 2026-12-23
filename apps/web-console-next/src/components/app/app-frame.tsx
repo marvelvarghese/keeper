@@ -39,6 +39,7 @@ import { useOutbox } from "./use-outbox";
 import { useUnsynced } from "./use-unsynced";
 import { CalendarPrompt } from "@/components/meetings/calendar-prompt";
 import { DesktopCallListener } from "@/components/meetings/desktop-calls";
+import { DictationElsewhere } from "@/components/meetings/dictation-elsewhere";
 
 // KH-3: its own chunk: the Markdown parser comes with it.
 const ChatPanel = dynamic(() => import("@/components/chat/chat-panel").then((m) => m.ChatPanel), { ssr: false });
@@ -310,6 +311,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           <LaunchAction />
           <CalendarPrompt />
           <DesktopCallListener />
+          <DictationElsewhere />
           <SettingsDialog
             section={section}
             focusInvite={focusInvite}

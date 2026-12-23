@@ -2,6 +2,7 @@ import {
   CHUNK_EVENT,
   DEVICE_SEGMENT_EVENT,
   MODEL_PROGRESS_EVENT,
+  DICTATION_SAID_EVENT,
   NATIVE_COMMANDS,
   deviceOf,
   type DeviceChunkTranscript,
@@ -162,6 +163,8 @@ describe("tauriBridge", () => {
     expect(rust).toContain(`pub const CHUNK_EVENT: &str = "${CHUNK_EVENT}"`);
     expect(rust).toContain(`pub const PCM_EVENT: &str = "${PCM_EVENT}"`);
     expect(rust).toContain(`pub const DEVICE_SEGMENT_EVENT: &str = "${DEVICE_SEGMENT_EVENT}"`);
+    const elsewhere = readFileSync(new URL("../../../apps/desktop/src-tauri/src/dictate_elsewhere.rs", import.meta.url), "utf8");
+    expect(elsewhere).toContain(`pub const SAID_EVENT: &str = "${DICTATION_SAID_EVENT}"`);
     const whisper = readFileSync(new URL("../../../apps/desktop/src-tauri/src/whisper.rs", import.meta.url), "utf8");
     expect(whisper).toContain(`pub const PROGRESS_EVENT: &str = "${MODEL_PROGRESS_EVENT}"`);
   });

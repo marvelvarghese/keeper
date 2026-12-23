@@ -33,25 +33,27 @@ async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T, String> + S
     tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
-pub async fn dictation_start(state: State<'_, AudioState>) -> Result<u64, String> {
-    let state = state.inner().clone();
+/// Open the microphone, for a page or (KY-5) for another app. It blocks.
+pub(crate) fn begin(state: &AudioState) -> Result<u64, String> {
     if state.is_recording() {
         return Err("recording".into());
     }
     if state.0.models.ready_path().is_none() {
         return Err("no-model".into());
     }
-    blocking(move || {
-        let number = state.0.dictation.start().map_err(code)?;
-        // A recording may have started while the system asked for the microphone.
-        if state.is_recording() {
-            state.0.dictation.cancel(Some(number));
-            return Err("recording".into());
-        }
-        Ok(number)
-    })
-    .await
+    let number = state.0.dictation.start().map_err(code)?;
+    // A recording may have started while the system asked for the microphone.
+    if state.is_recording() {
+        state.0.dictation.cancel(Some(number));
+        return Err("recording".into());
+    }
+    Ok(number)
+}
+
+#[tauri::command]
+pub async fn dictation_start(state: State<'_, AudioState>) -> Result<u64, String> {
+    let state = state.inner().clone();
+    blocking(move || begin(&state)).await
 }
 
 #[tauri::command]

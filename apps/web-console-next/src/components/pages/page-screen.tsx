@@ -51,6 +51,7 @@ import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/m
 import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
 import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
+import { KeepDictationItem } from "./keep-dictation";
 import { useFiling } from "@/components/meetings/use-filing";
 import { isUnfiled } from "@/lib/meetings/filing";
 import { MoveToDialog, useCanMove } from "@/components/teamspaces/move-to-dialog";
@@ -981,6 +982,7 @@ function PageActions({
             Copy link
           </DropdownMenuItem>
           <CopyDesktopLinkItem />
+          {trashed || guest ? null : <KeepDictationItem pageId={page.id} />}
           {trashed || guest || page.kind === "row" ? null : (
             <DropdownMenuItem
               aria-checked={marked}

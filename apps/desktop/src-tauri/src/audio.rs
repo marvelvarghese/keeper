@@ -87,6 +87,8 @@ pub const COMMANDS: &[&str] = &[
     "dictation_start",
     "dictation_stop",
     "dictation_cancel",
+    // KY-5 (dictate_elsewhere.rs).
+    "dictation_elsewhere",
 ];
 
 /// The capability's identifier.
@@ -436,7 +438,13 @@ pub async fn audio_chunk_done(state: State<'_, AudioState>, meeting_id: String, 
 /// with the rest) and delete every chunk. The model is not the member's
 /// data and stays (Settings removes it).
 #[tauri::command]
-pub async fn audio_wipe(state: State<'_, AudioState>) -> Result<(), String> {
+pub async fn audio_wipe(app: AppHandle, state: State<'_, AudioState>) -> Result<(), String> {
+    #[cfg(desktop)]
+    if let Some(elsewhere) = tauri::Manager::try_state::<Arc<crate::dictate_elsewhere::Elsewhere>>(&app) {
+        elsewhere.sign_out(&app);
+    }
+    #[cfg(mobile)]
+    let _ = app;
     #[cfg(desktop)]
     end_dictation(state.inner()).await?;
     if let Some(recorder) = state.take_active() {
@@ -471,6 +479,10 @@ mod tests {
     fn every_command_is_registered_with_the_handler() {
         let lib_rs = include_str!("lib.rs");
         for command in COMMANDS {
+            if *command == "dictation_elsewhere" {
+                assert!(lib_rs.contains("dictate_elsewhere::dictation_elsewhere,"));
+                continue;
+            }
             let module = match command.split('_').next() {
                 Some("whisper") => "whisper",
                 Some("dictation") => "dictation",

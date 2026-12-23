@@ -116,3 +116,46 @@ language; Bluetooth headphones; that a meeting being recorded refuses it; and
 that Keeper does not take it for a call. On the Mac also: refuse the microphone,
 and see that Keeper says so and not "Nothing heard"; and press Record while
 holding the shortcut, and see that only the recording has the microphone.
+
+## KY-5
+
+Built, and **not to be merged before signed builds (KN-7)**. What is missing is
+the owner's: an Apple Developer certificate with notarisation, and a Windows code
+signing certificate. Tested in a container: one hold at a time, the order of a paste
+and every reason not to paste, with a stand-in for the system. The Mac and Windows code is
+compiled, and never ran.
+
+- **The shortcut is the page's one**, taken from the system only while Keeper's
+  main window is not in front.
+- **A password field is one the system tells of.** On a Mac any app's secure
+  input stops it, as the design says. On Windows a text field that does not say
+  is taken for a plain one, and anything else that does not say is not pasted
+  into. A password asked for in a terminal is not noticed on either.
+- **While one is being written another cannot begin**: the small window says so.
+- **Signing out turns it off** on that computer.
+- **If another app came to the front meanwhile nothing is pasted.** The words are
+  lost then, unless the member keeps them in a page.
+- **Keeping them in a page needs the network**, and is chosen on each computer.
+- **Linux is not offered it.**
+
+A person must check on a Mac and on Windows, with signed builds:
+
+1. Turned on, a Mac shows the reason, then macOS's question; refused, nothing is
+   ever pasted and Settings says what to do; taken back later, the same.
+2. In a mail, a document in a browser, a chat, a terminal and a code editor: the
+   words land at the cursor, once.
+3. A picture, formatted text and files on the clipboard are there again after.
+   The words are not in Windows' clipboard history (Win+V) or a clipboard manager.
+4. A password field of the system, of each browser and of a password manager:
+   nothing is pasted. On Windows also which apps are refused though they have a
+   plain field.
+5. Going to another app while it writes: nothing is pasted in either.
+6. The small window takes no focus, also over a full-screen app.
+7. A keyboard layout on which V is elsewhere (Dvorak), on the Mac.
+8. An app that runs as administrator, on Windows: nothing breaks.
+9. After an update of the app, the permission is still there.
+10. Hold it, and while holding click Keeper's window: the microphone is let go of
+    (the system's sign for it goes off). Two short sentences one after the other.
+11. On a Mac that asks before an app reads the clipboard: what is asked, and that
+    refusing it pastes nothing and loses nothing.
+12. On Windows first of all that the small window opens and nothing hangs.

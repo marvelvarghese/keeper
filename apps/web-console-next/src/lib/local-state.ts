@@ -218,6 +218,24 @@ export function writeSlidesOffFor(meetingId: string): void {
   write("localStorage", key("slides-off"), [meetingId, ...slidesOff().filter((id) => id !== meetingId)].slice(0, SLIDES_OFF_KEPT).join(","));
 }
 
+// --- Dictate into other apps (KY-5) --------------------------------------------
+// The page this member keeps what they dictated in, on this device, whichever
+// workspace is open; none: it is kept nowhere.
+
+export interface DictationPage {
+  orgId: string;
+  pageId: string;
+}
+
+export function readDictationPage(userId: string): DictationPage | null {
+  const [orgId, pageId] = (read("localStorage", key(`dictation-page.${userId}`)) ?? "").split(" ");
+  return orgId && pageId ? { orgId, pageId } : null;
+}
+
+export function writeDictationPage(userId: string, page: DictationPage | null): void {
+  write("localStorage", key(`dictation-page.${userId}`), page ? `${page.orgId} ${page.pageId}` : "");
+}
+
 // --- New note (KP-10) ------------------------------------------------------------
 // "Pick the page for me": on, a note's suggested page is chosen when the
 // composer opens; off, a new page is, and the suggestion is only offered.
