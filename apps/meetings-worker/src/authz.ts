@@ -53,7 +53,7 @@ export async function isAllowed(
   bindings: MeetingRouteEnv,
   actor: ActorContext,
   orgId: Uuid,
-  actions: ReadonlyArray<MeetingAction | PageAction>,
+  actions: ReadonlyArray<MeetingAction | PageAction | "organization.security.manage">,
   requestId: string,
   meetingId?: Uuid,
 ): Promise<boolean> {
@@ -71,7 +71,7 @@ export async function isAllowed(
       ? meetingId
         ? { kind: "meeting", id: meetingId, orgId }
         : { kind: "meeting", orgId }
-      : { kind: "page", orgId };
+      : { kind: action.startsWith("organization.") ? "organization" : "page", orgId };
     const decision = await authorizeViaPolicy(
       bindings.policy,
       actor.subjectId,

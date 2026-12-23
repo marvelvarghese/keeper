@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bot, Building2, CalendarDays, CircleUser, Contact, FileInput, KeyRound, Layers, Plug, ScrollText, ShieldCheck, Users, UsersRound, Webhook, type LucideIcon } from "lucide-react";
+import { Bot, Building2, CalendarDays, CircleUser, Contact, FileInput, KeyRound, Layers, Mic, Plug, ScrollText, ShieldCheck, Users, UsersRound, Webhook, type LucideIcon } from "lucide-react";
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useFrame } from "@/components/app/frame-context";
 import { cn } from "@/lib/cn";
@@ -17,6 +17,7 @@ import { ImportSection } from "./import-section";
 import { KnowledgeSection } from "./knowledge-section";
 import { MeetingsSection } from "./meetings-section";
 import { MembersSection } from "./members-section";
+import { RecordingSection } from "./recording-section";
 import { SecuritySection } from "./security-section";
 import { TeamspacesSection } from "./teamspaces-section";
 import { WorkspaceSection } from "./workspace-section";
@@ -30,6 +31,7 @@ const ICONS: Record<SettingsSection, LucideIcon> = {
   groups: UsersRound,
   teamspaces: Layers,
   security: ShieldCheck,
+  recording: Mic,
   audit: ScrollText,
   agents: Bot,
   integrations: Plug,
@@ -113,6 +115,7 @@ export function SettingsDialog({
               {shown === "groups" ? <GroupsSection /> : null}
               {shown === "teamspaces" ? <TeamspacesSection /> : null}
               {shown === "security" ? <SecuritySection /> : null}
+              {shown === "recording" ? <RecordingSection /> : null}
               {shown === "audit" ? <AuditSection /> : null}
               {shown === "agents" ? <AgentsSection /> : null}
               {shown === "integrations" ? <IntegrationsSection /> : null}
