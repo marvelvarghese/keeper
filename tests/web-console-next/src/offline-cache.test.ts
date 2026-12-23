@@ -10,7 +10,9 @@ import { bindLocalDoc, localDocName, type KeyValueStorage } from "@web-console-n
 import {
   OFFLINE_CACHE_MAX_AGE_MS,
   createOfflinePersister,
+  isOfflineStorageKey,
   isPersistedQueryKey,
+  isStoredQuery,
   localDatabasesOf,
   queryCacheDbName,
   readOfflineAccount,
@@ -61,8 +63,27 @@ describe("what is kept on the device", () => {
     expect(isPersistedQueryKey(qk.calendarEvents("org_1", "2026-12-16"))).toBe(true);
     expect(isPersistedQueryKey(qk.meetingByCalendarEvent("org_1", "google:e1"))).toBe(true);
     expect(isPersistedQueryKey(qk.meetings("org_1"))).toBe(false);
+    // KG-32: the list of meetings last seen, but no search.
+    expect(isPersistedQueryKey(qk.allMeetings("org_1", "mine"))).toBe(true);
+    expect(isPersistedQueryKey(qk.meetingSearch("org_1", "plan"))).toBe(false);
     expect(isPersistedQueryKey(qk.meetingTemplates("org_1"))).toBe(false);
     expect(OFFLINE_CACHE_MAX_AGE_MS).toBe(7 * 24 * 3600 * 1000);
+  });
+
+  it("keeps the list of meetings through a failure on the way, and drops it when the server says no (KG-32)", () => {
+    const stored = (queryKey: readonly unknown[], error: unknown, hasData = true) => isStoredQuery({ queryKey, state: { status: error ? "error" : "success", data: hasData ? {} : undefined, error } });
+    const list = qk.allMeetings("org_1", "mine");
+    expect(stored(list, null)).toBe(true);
+    for (const error of [new Error("network"), { status: 503 }, { status: 429 }]) expect(stored(list, error)).toBe(true);
+    for (const error of [{ status: 401 }, { status: 404 }]) expect(stored(list, error)).toBe(false);
+    expect(stored(list, new Error("network"), false)).toBe(false);
+    // Seven days from its answer, however often the store is written; the pages' rule is their own.
+    const aged = (queryKey: readonly unknown[], days: number) => isStoredQuery({ queryKey, state: { status: "success", data: {}, dataUpdatedAt: 1e12 } }, 1e12 + days * 86_400_000);
+    for (const queryKey of [list, qk.calendarEvents("org_1", "2026-12-16"), qk.chats("org_1")]) expect([aged(queryKey, 6), aged(queryKey, 8)]).toEqual([true, false]);
+    expect(aged(qk.page("org_1", "pg_1"), 60)).toBe(true);
+    // Everything else as before.
+    expect(stored(qk.page("org_1", "pg_1"), { status: 503 })).toBe(false);
+    expect(isOfflineStorageKey("keeper.next.meetings-show", "usr_a", "keeper.next")).toBe(true);
   });
 
   it("restores a person's cache only for the token it was seen with", () => {

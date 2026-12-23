@@ -113,7 +113,15 @@ links and files to the row and puts the other in the trash. `kp_row_merges`
 remembers it, so a mention of the other, or a meeting with its address, finds
 the row that stayed.
 
-Agents and API keys get a 404 from `…/knowledge`. The ids of the pages and columns are written
+**About me, and finding someone (KE-8).** `PUT …/knowledge/about` makes a page
+the member writes about themselves, private and unread until they say
+otherwise. meetings-worker asks for its text at `…/knowledge/about-text`, which
+answers null unless it is on. `GET …/knowledge/find` looks for a person or
+company in the member's databases and in those of teamspaces they can open; it
+is the one knowledge route an agent may use, and every row, value and page is
+checked against its connection. Neither of the last two is at the edge.
+
+Agents and API keys get a 404 from the rest of `…/knowledge`. The ids of the pages and columns are written
 before the pages are made, so a set-up that stopped goes on when asked again.
 
 ### What the workspace allows (KT-5)

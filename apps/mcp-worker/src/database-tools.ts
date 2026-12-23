@@ -16,6 +16,7 @@ import type {
   QueryDatabaseRequest,
   SelectOption,
 } from "@saas/contracts/databases";
+import type { FindKnownResponse } from "@saas/contracts/knowledge";
 import type { Env } from "./env.js";
 import { DATABASE_UNTRUSTED_CONTENT_NOTICE, formatUntrustedEnvelope, sanitizeSingleLine } from "./envelope.js";
 import { runIdempotentWrite } from "./idempotency.js";
@@ -157,6 +158,26 @@ export function registerDatabaseReadTools(server: McpServer, client: PagesClient
     },
   );
 
+  for (const [tool, role, what] of [
+    ["find_person", "people", "A person the member knows, by name or email address"],
+    ["find_company", "companies", "A company the member knows, by name or web domain"],
+  ] as const) {
+    server.tool(
+      tool,
+      `${what}: what is noted about them, and the meetings and pages they are linked to, newest first. Looks in the member's own list and their teamspaces'. ${DATABASE_UNTRUSTED_CONTENT_NOTICE}`,
+      TOOL_INPUT_SCHEMAS[tool],
+      async ({ name }) => {
+        try {
+          const { matches } = await client.findKnown(role, name);
+          if (matches.length === 0) return okText(`No ${role === "people" ? "person" : "company"} found by that name.`);
+          return okText(formatUntrustedEnvelope("keeper-database", { id: role }, matches.map(describeKnown).join("\n\n")));
+        } catch (err) {
+          return formatError(err);
+        }
+      },
+    );
+  }
+
   server.tool(
     "aggregate_database",
     `Counts or sums a database's rows, grouped by one property ("how many tasks are open per assignee?"), computed by the server over every row. ${DATABASE_UNTRUSTED_CONTENT_NOTICE}`,
@@ -183,6 +204,16 @@ export function registerDatabaseReadTools(server: McpServer, client: PagesClient
       }
     },
   );
+}
+
+/** KE-8: one person or company, with the ids get_page and update_row take. */
+function describeKnown(m: FindKnownResponse["matches"][number]): string {
+  return [
+    `# ${sanitizeSingleLine(m.title || "Untitled")}`,
+    `Row ID: ${m.pageId} (in ${sanitizeSingleLine(m.databaseTitle || "Untitled")}, ${m.databaseId})`,
+    ...m.values.map((v) => `- ${sanitizeSingleLine(v.name)}: ${sanitizeSingleLine(v.text)}`),
+    ...(m.linked.length > 0 ? ["Linked:", ...m.linked.map((l) => `- ${l.at.slice(0, 10)} ${l.kind}: ${sanitizeSingleLine(l.title || "Untitled")} (${l.pageId})`)] : []),
+  ].join("\n");
 }
 
 /** A group-by field: a property by name or id, or one of the row's own fields. */

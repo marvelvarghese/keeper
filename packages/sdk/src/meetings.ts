@@ -1,4 +1,4 @@
-import type { ActionItemsResponse, AddActionItemsRequest, MeetingBriefRequest, MeetingBriefResponse, MeetingPeopleResponse } from "@saas/contracts/knowledge";
+import type { ActionItemsResponse, AddActionItemsRequest, AboutMeDraftResponse, MeetingBriefRequest, MeetingBriefResponse, MeetingPeopleResponse } from "@saas/contracts/knowledge";
 import {
   MEETING_AUDIO_DURATION_HEADER,
   MEETING_AUDIO_SOURCES_PARAM,
@@ -60,6 +60,8 @@ export interface ListMeetingsQuery {
   from?: string;
   /** …to this one, at most 31 days later. */
   to?: string;
+  /** KG-32: only meetings the caller made or recorded; for an agent, its member. Goes with every option but `pageId` and `calendarEvent`. */
+  mine?: boolean;
   /** `nextCursor` from the previous page. */
   cursor?: string;
   /**
@@ -209,6 +211,11 @@ export class MeetingsClient {
     return this.transport.request<ActionItemsResponse>({ method: "POST", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/action-items`, body }, opts);
   }
 
+  /** POST …/about-me-draft: writes a first About me from the member's own meetings. 503 without a notes model (KE-8). */
+  draftAboutMe(orgId: string, opts: RequestOptions = {}): Promise<AboutMeDraftResponse> {
+    return this.transport.request<AboutMeDraftResponse>({ method: "POST", path: `${orgPath(orgId)}/about-me-draft`, body: {} }, opts);
+  }
+
   /** POST …/meeting-briefs: what the member's own notes say of the people of an invite (KE-6). */
   brief(orgId: string, body: MeetingBriefRequest, opts: RequestOptions = {}): Promise<MeetingBriefResponse> {
     return this.transport.request<MeetingBriefResponse>({ method: "POST", path: `${orgPath(orgId)}/meeting-briefs`, body }, opts);
@@ -240,6 +247,7 @@ export class MeetingsClient {
     if (query.calendarEvent !== undefined) params.calendarEvent = query.calendarEvent;
     if (query.from !== undefined) params.from = query.from;
     if (query.to !== undefined) params.to = query.to;
+    if (query.mine) params.mine = "1";
     return this.transport.request<ListMeetingsResponse>(
       { method: "GET", path: `${orgPath(orgId)}/meetings`, query: params },
       opts,

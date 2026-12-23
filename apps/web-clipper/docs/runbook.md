@@ -46,6 +46,10 @@ Then click the extension, Connect, and Connect again on the page it opens.
   To stop taking names from everyone, set `MEETINGS_NAMES` to `off` in
   meetings-worker.
 
+- **The notice wasn't posted in Google Meet:** the app's notice card says why. If
+  it says the chat couldn't be opened in a call that has one, Meet's page has
+  probably changed: compare the selectors in `src/post-notice.ts`.
+
 ## Try names in a real call (before `MEETINGS_NAMES` is `meet` on prod)
 
 1. Load the stage build, Connect, and turn on Names from Google Meet.

@@ -19,9 +19,11 @@ export interface Place {
 export const newPageId = (): string => `pg_${crypto.randomUUID().replace(/-/g, "")}`;
 
 export type PopupRequest =
-  | { type: "names" }
-  | { type: "names-set" }
-  | { type: "names-off" }
+  | { type: "names" | "notice" }
+  /** Before the browser asks: this one was clicked, and the other was on, or not. */
+  | { type: "names-asked" | "notice-asked"; other: boolean }
+  | { type: "names-set" | "notice-set" }
+  | { type: "names-off" | "notice-off" }
   | { type: "state" }
   | { type: "connect" }
   | { type: "disconnect" }
@@ -45,5 +47,8 @@ export interface MeetTabCall {
   people: boolean;
 }
 export type MeetTabRequest = { type: "meet-call" } | { type: "meet-names" };
+
+/** KW-6, from the script on the app's pages: whether posting the notice is on, and to post it. */
+export type NoticeRequest = { type: "notice-on" } | { type: "notice"; meetingId: string; text: string };
 
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; signedOut?: true };

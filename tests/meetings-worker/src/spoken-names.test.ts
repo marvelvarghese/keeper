@@ -5,7 +5,7 @@ import { encodeSpokenNames, fitsCall, MEETING_NAMES_HEADER, MEETING_NAMES_MAX_IN
 import { createSqlExecutor } from "@saas/db/d1";
 import { createLiveTranscriptRepository, createMeetingsRepository } from "@saas/db/meetings";
 import { sweep } from "@meetings-worker/sweeper";
-import { createWorld, ORG_A, uuidOf, type World } from "./harness.js";
+import { createWorld, ORG_A, OWNER, uuidOf, type World } from "./harness.js";
 
 const said = (name: string, fromMs: number, toMs: number): SpokenName => ({ name, fromMs, toMs });
 
@@ -132,7 +132,7 @@ describe("a recorded call", () => {
 
   it("the sweeper names what Stop did not finish, and drops what is left over", async () => {
     const meeting = await record([{ text: "a", activity: "c0-1000", names: [said("Priya", 0, 1_000)] }], false);
-    await createMeetingsRepository(createSqlExecutor(world.database.binding)).stopMeeting(ORG_A, uuidOf(meeting.id), new Date());
+    await createMeetingsRepository(createSqlExecutor(world.database.binding)).stopMeeting(ORG_A, uuidOf(meeting.id), new Date(), { actorType: "user", actorId: OWNER.subjectId, requestId: "req_test" });
     await sweep(world.env);
     expect(await read(meeting)).toEqual(["Priya: a"]);
 
@@ -184,5 +184,14 @@ describe("a recorded call", () => {
     expect(held()).toBe(0);
     await world.call("POST", `/meetings/${meeting.id}/stop`);
     expect(await read(meeting)).toEqual(["them: a"]);
+  });
+
+  it("KW-5: a caller whose name is their number is not named by it, nor is it held, where numbers are hidden", async () => {
+    await world.call("PATCH", "/meeting-prefs", { body: { hideNumbers: true } });
+    const names = [said("+1 415 555 0123", 0, 1_000)];
+    const meeting = await record([{ text: "a", activity: "c0-1000", names }], false);
+    expect(JSON.stringify(world.database.db.prepare("SELECT spoken FROM kg_spoken_names").all())).not.toMatch(/555/);
+    await world.call("POST", `/meetings/${meeting.id}/stop`);
+    expect(await read(meeting)).toEqual(["[phone number]: a"]);
   });
 });

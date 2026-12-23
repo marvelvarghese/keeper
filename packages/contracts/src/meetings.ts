@@ -27,7 +27,21 @@ export type MeetingAction = (typeof MEETING_ACTIONS)[number];
 /** The longest title a meeting (and so its page) may carry. */
 export const MEETING_TITLE_MAX_LENGTH = 500;
 
+/** KG-32: the page a meeting's page is under. */
+export interface MeetingFiledUnder {
+  /** `pg_<32 hex>` */
+  pageId: string;
+  title: string;
+}
+
 export interface PublicMeeting {
+  /**
+   * KG-32, in the list only: the page this meeting is filed under. Null when
+   * it is under none, and equally when the caller cannot open that page.
+   * Absent from every other answer, a lookup by `pageId` or `calendarEvent`
+   * included, and from older servers.
+   */
+  filedUnder?: MeetingFiledUnder | null;
   /**
    * KG-24: when notes were last written by Enhance (its latest successful
    * run); null while the meeting has none. Absent from older servers.
@@ -143,6 +157,11 @@ export interface GetMeetingResponse {
  * how the app tells a meeting page from an ordinary one. With
  * `?calendarEvent=<provider>:<eventId>` (KG-15) it answers the actor's own
  * meeting for that event, again as zero or one.
+ *
+ * With `?mine=1` (KG-32) it lists only the meetings the actor made or
+ * recorded; for an agent, those its member did. Any other value of `mine` is
+ * 422. It goes with `limit`, `cursor`, `from` and `to`, and is ignored with
+ * `pageId` or `calendarEvent`.
  */
 export interface ListMeetingsResponse {
   /** Newest first. */
@@ -563,6 +582,8 @@ export interface PublicMeetingPrefs {
   noticeOffer: boolean;
   /** KW-1: their own text of it, with `RECORDING_NOTICE_LINK` where the participants' link goes; null uses the app's. */
   noticeText: string | null;
+  /** KW-5: card, bank and ID numbers, phone numbers and addresses are taken out of the transcripts of meetings they made or recorded, before they are stored. */
+  hideNumbers: boolean;
 }
 
 /** KW-1: the longest text of a recording notice. */
@@ -784,6 +805,8 @@ export interface GetMeetingPrefsResponse {
     snapshots?: boolean;
     /** KW-4: who reads a transcript: whoever can open the page, or only who made or recorded the meeting. */
     transcriptSharing?: TranscriptSharing;
+    /** KW-5: numbers are taken out of every transcript, whatever `hideNumbers` says. Absent from older servers. */
+    hideNumbers?: boolean;
     canEdit: boolean;
   };
   /** KV-9: the names Google Meet shows are taken, from the browser extension. Absent from older servers. */
@@ -804,6 +827,8 @@ export interface UpdateMeetingPrefsRequest extends Partial<PublicMeetingPrefs> {
   workspaceAiChat?: boolean;
   workspaceSnapshots?: boolean;
   workspaceTranscriptSharing?: TranscriptSharing;
+  /** KW-5: the same. */
+  workspaceHideNumbers?: boolean;
 }
 
 /** `PUT …/meeting-prefs/events/{eventKey}` (the key URL-encoded); both null clears it. */

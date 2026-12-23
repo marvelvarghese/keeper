@@ -39,10 +39,11 @@ import {
 } from "@saas/db/meetings";
 import { requestAutoNotes, type AutoNotesMember } from "../auto-notes.js";
 import { audioKey, resolveAudioStore, type AudioStore } from "../audio/store.js";
-import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
+import { eventBy, isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
+import { hideNumbers } from "../hide-numbers.js";
 import { speakerPassOn } from "../final-pass.js";
 import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
 import { canEditPage, canReadPage } from "../pages-client.js";
@@ -287,7 +288,12 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
     await noteRecorder(bindings.db, put.value.meeting, ctx.actor);
     // KV-9: who the call showed speaking. Kept before the chunk is
     // transcribed; without them its lines say Them.
-    if (names && names.length > 0) await repo.putSpokenNames(orgId, meetingId, seq, names, new Date());
+    if (names && names.length > 0) {
+      // KW-5: someone who dialled in shows their number as their name. Not known whether to hide it: no names.
+      const hide = await createSpeechRepository(createSqlExecutor(bindings.db)).hidesNumbers(orgId, [ctx.actor.subjectId, put.value.meeting.createdBy, put.value.meeting.recordedBy]);
+      const kept = hide.ok && hide.value ? names.map((shown) => ({ ...shown, name: hideNumbers([shown.name])[0]! })) : names;
+      if (hide.ok) await repo.putSpokenNames(orgId, meetingId, seq, kept, new Date());
+    }
     // A replacement sent as the other media type lives under another key.
     if (existing.value && existing.value.r2Key !== key) {
       await store.delete([existing.value.r2Key]).catch(() => undefined);
@@ -337,7 +343,7 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
     if (meeting === "unavailable") return unavailable(requestId);
 
     const member = await readStopMember(ctx);
-    const stopped = await repo.stopMeeting(orgId, meetingId, new Date());
+    const stopped = await repo.stopMeeting(orgId, meetingId, new Date(), eventBy(ctx));
     if (!stopped.ok) return unavailable(requestId);
     const state = stopped.value.meeting.state;
     // Stop again on a meeting already transcribing retries what is left; on a

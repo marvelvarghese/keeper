@@ -1,6 +1,7 @@
 import type { MeetingAction } from "@saas/contracts/meetings";
 import type { PageAction } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
+import type { MeetingEventBy } from "@saas/db/meetings";
 import type { AgentScope } from "./agent.js";
 import type { Env } from "./env.js";
 import { errorResponse } from "./http.js";
@@ -20,6 +21,12 @@ export interface ActorContext {
    * write access and root-page confinement hold here too.
    */
   agent?: AgentScope;
+}
+
+/** KX-1: who an event says did it: the agent's connection when a member acts through one. */
+export function eventBy(ctx: { actor: ActorContext; requestId: string }): MeetingEventBy {
+  const { actor, requestId } = ctx;
+  return actor.agent ? { actorType: "agent", actorId: actor.agent.connectionId, requestId } : { actorType: actor.subjectType, actorId: actor.subjectId, requestId };
 }
 
 /** The bindings a meeting route needs, proven present. */

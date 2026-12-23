@@ -598,6 +598,15 @@ export const manifest: MigrationManifest = {
         "What AI may do in a workspace and who reads its transcripts (kg_workspace_prefs) (keeper-consent KW-4)",
     },
     {
+      id: "670_meetings_hide_numbers",
+      context: "meetings",
+      path: "670_meetings_hide_numbers/up.sql",
+      checksum:
+        "e89e4e3938d5b2a89f27ab2840f94b0c843878c86e5775cdbb3e94424aa34437",
+      description:
+        "Whether card, bank and ID numbers are taken out of transcripts before they are stored (kg_member_prefs, kg_workspace_prefs) (keeper-consent KW-5)",
+    },
+    {
       id: "680_pages_row_fills",
       context: "pages",
       path: "680_pages_row_fills/up.sql",
