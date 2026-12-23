@@ -28,6 +28,7 @@ import { isRestricted } from "../unnamed-events.js";
 import { createDatabaseFor } from "./databases.js";
 import { toPublicCrumb, toPublicLibraryPage, toPublicPage } from "../present.js";
 import { sealCursor, unsealCursorParam } from "../cursor-seal.js";
+import { rememberRemoved } from "../knowledge/removed.js";
 import { recheckRooms } from "./sharing.js";
 import {
   appendFileEvent,
@@ -876,6 +877,7 @@ async function purgePage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
 
     // Asked now: after the purge there is nothing left to ask about.
     const [wasRestricted, heldRestricted] = await Promise.all([isRestricted(executor, orgId, pageId), isRestricted(executor, orgId, pageId, true)]);
+    await rememberRemoved(executor, orgId, pageId);
     const purged = await repo.purgePageWithFiles(orgId, pageId);
     if (!purged.ok) return purged.error.kind === "conflict" ? notInTrash() : unavailable(requestId);
 

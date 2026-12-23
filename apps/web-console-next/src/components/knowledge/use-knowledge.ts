@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { KnowledgeResponse } from "@saas/contracts/knowledge";
+import type { KnowledgeResponse, MeetingPeopleResponse } from "@saas/contracts/knowledge";
+import { useToast } from "@/components/ui/toast";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 
@@ -31,4 +32,36 @@ export function useKnowledgeChange(orgId: string) {
     [qc, orgId],
   );
   return { run, busy };
+}
+
+/** KE-2: past meetings whose people could be added; asked again while some are being read. */
+export function useMeetingPeople(orgId: string) {
+  const { client } = useSession();
+  return useQuery<MeetingPeopleResponse>({
+    queryKey: qk.meetingPeople(orgId),
+    queryFn: () => client.meetings.people(orgId),
+    staleTime: 60_000,
+    retry: 1,
+    refetchInterval: (query) => ((query.state.data?.waiting ?? 0) > 0 ? 30_000 : false),
+  });
+}
+
+/** The member said yes to their past meetings. */
+export function useAddPast(orgId: string) {
+  const { client } = useSession();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [adding, setAdding] = React.useState(false);
+  const add = React.useCallback(async () => {
+    setAdding(true);
+    try {
+      qc.setQueryData(qk.meetingPeople(orgId), await client.meetings.usePastPeople(orgId));
+      toast("Adding them over the next few minutes");
+    } catch {
+      toast("Couldn't start. Try again.");
+    } finally {
+      setAdding(false);
+    }
+  }, [client, orgId, qc, toast]);
+  return { add, adding };
 }

@@ -21,6 +21,16 @@ Part of the keeper runtime: a Cloudflare Worker deployed per environment (`stage
 - **projects-worker** — Cloudflare Worker for the Projects runtime
 - **webhooks-worker** — Cloudflare Worker for webhook endpoint, subscription, and delivery-attempt management
 
+## Who may make an owner
+
+Owners and admins change roles and invite (policy:
+`organization.member.update_role`, `organization.invitation.create`). Only an
+owner may give the owner role, by either route, or change the role of someone
+who holds it; an admin gets 403 `forbidden`. The policy decides on the action
+alone, so the handlers check the role (`isOrganizationOwner`). An API key for
+an owner is held to the same in identity-worker, and a person let in by domain,
+single sign-on or SCIM gets `viewer` or `builder`, or what they were invited as.
+
 ## Teamspaces (keeper-teams)
 
 A teamspace is a project, and its people are project-scoped rows of
@@ -70,3 +80,24 @@ A group SCIM manages (`managedBy: "scim"`) keeps its name and people from the
 identity provider (409 `managed_by_scim`); what it is given is still set here.
 A group is never a teamspace's last owner. The Worker deploys after
 `db-migrate`: the authorization context reads these tables on every request.
+
+## SCIM (keeper-teams KT-7)
+
+`src/handlers/scim-groups.ts` is `/scim/v2/{org}/Groups`, from api-edge only
+and with a SCIM token as the actor. It sees and changes groups made over SCIM;
+one made in Keeper is 404 there. People who have never been in the workspace are
+left out of a group rather than refused. Somebody it has turned off keeps their place in
+its groups, which gives them nothing until they are back; deleting them, or an
+admin removing them, takes them out. identity-worker, which answers `Users`, asks this
+Worker for who is a member (`POST /v1/internal/membership/members/standing`),
+to add someone (`…/members`, `via: "scim"`, which also brings back a removed
+person, at the role given) and to remove them (`…/members/remove`, the same
+code as removing a member in the app).
+
+## Leaving the workspace
+
+`leaveOrganization` (`packages/db/src/membership/leave.ts`) writes a removal in
+one D1 batch: the member's row, their roles, their groups and the audit
+entries, all or none. Whether they are the only owner is asked inside it, so of
+two owners removed at once one stays. pages-worker is then told who left, and
+the live rooms check again.

@@ -1,4 +1,4 @@
-import { isEmail, memberRows, ownerCount, pendingInvitations } from "@web-console-next/lib/members";
+import { isEmail, madeBy, memberRows, ownerCount, pendingInvitations } from "@web-console-next/lib/members";
 
 const member = (id: string, subjectId: string, role: string, joinedAt: string, status = "active") => ({
   id,
@@ -146,5 +146,29 @@ describe("isEmail", () => {
     for (const bad of ["", "ada", "ada@", "@example.com", "ada@example", "ada @example.com", "a@b@c.com"]) {
       expect(isEmail(bad)).toBe(false);
     }
+  });
+});
+
+// KT-7: API keys and SCIM tokens go on working when whoever made them leaves.
+describe("madeBy", () => {
+  const people = [
+    { ...member("mem_1", "usr_a", "admin", "2026-01-01T00:00:00Z"), displayName: "Ada Example", email: "ada@example.test" },
+    { ...member("mem_2", "usr_b", "admin", "2026-01-01T00:00:00Z"), email: "bo@example.test" },
+    member("mem_3", "usr_c", "admin", "2026-01-01T00:00:00Z"),
+    member("mem_4", "usr_d", "admin", "2026-01-01T00:00:00Z", "removed"),
+  ];
+  it("names a member, and says when it is nobody in the workspace", () => {
+    expect(["usr_a", "usr_b", "usr_c", "usr_d", "usr_e"].map((id) => madeBy(id, people))).toEqual([
+      { text: "Made by Ada Example", left: false },
+      { text: "Made by bo@example.test", left: false },
+      { text: "Made by a member", left: false },
+      { text: "Made by someone who has left", left: true },
+      { text: "Made by someone who has left", left: true },
+    ]);
+  });
+  it("does not say somebody left before it knows who is here, or of a key", () => {
+    expect(madeBy("usr_a", undefined)).toBeNull();
+    expect(madeBy(undefined, people)).toBeNull();
+    expect(madeBy("sp_1", people)).toEqual({ text: "Made with an API key", left: false });
   });
 });

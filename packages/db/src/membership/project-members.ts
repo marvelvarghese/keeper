@@ -65,8 +65,6 @@ export interface ProjectMembersRepository {
   list(orgId: Uuid, projectId: Uuid): Promise<MembershipResult<ProjectMember[]>>;
   set(input: { id: string; orgId: Uuid; projectId: Uuid; subjectId: string; role: ProjectMemberRole; at: Date; mode?: SetProjectMemberMode; record?: RecordChange }): Promise<MembershipResult<SetProjectMemberResult>>;
   remove(input: { orgId: Uuid; projectId: Uuid; subjectId: string; at: Date; record?: RecordChange }): Promise<MembershipResult<RemoveProjectMemberResult>>;
-  /** Of these projects, the ones no active member of the workspace owns. */
-  withoutOwner(orgId: Uuid, projectIds: readonly string[]): Promise<MembershipResult<string[]>>;
 }
 
 const RANK: readonly string[] = PROJECT_MEMBER_ROLES;
@@ -215,25 +213,6 @@ export function createProjectMembersRepository(executor: SqlExecutor): ProjectMe
         return { ok: true, value: left.role === null ? { kind: "not_found" } : { kind: "last_owner" } };
       } catch (err) {
         return failure("Failed to remove a teamspace member", err);
-      }
-    },
-
-    async withoutOwner(orgId, projectIds) {
-      if (projectIds.length === 0) return { ok: true, value: [] };
-      try {
-        const { rows } = await executor.execute<Record<string, unknown>>(
-          `SELECT j.value AS id FROM json_each($2) j
-            WHERE NOT EXISTS (
-              SELECT 1 FROM membership_role_assignments o
-                JOIN membership_organization_members om
-                  ON om.org_id = o.org_id AND om.subject_id = o.subject_id AND om.status = 'active'
-               WHERE o.org_id = $1 AND o.scope_kind = 'project' AND o.scope_ref = j.value
-                 AND o.subject_type = 'user' AND o.role = 'project_admin' AND o.revoked_at IS NULL)`,
-          [orgId, JSON.stringify(projectIds)],
-        );
-        return { ok: true, value: rows.map((r) => String(r.id)) };
-      } catch (err) {
-        return failure("Failed to look up teamspace owners", err);
       }
     },
   };

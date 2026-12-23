@@ -1,3 +1,4 @@
+import type { MeetingPeopleResponse } from "@saas/contracts/knowledge";
 import {
   MEETING_AUDIO_DURATION_HEADER,
   MEETING_AUDIO_SOURCES_PARAM,
@@ -194,6 +195,16 @@ export class MeetingsClient {
    */
   day(orgId: string, body: DayRequest, opts: RequestOptions = {}): Promise<DayResponse> {
     return this.transport.request<DayResponse>({ method: "POST", path: `${orgPath(orgId)}/day`, body }, opts);
+  }
+
+  /** GET …/meeting-people: past meetings whose people could go to the member's own databases (KE-2). */
+  people(orgId: string, opts: RequestOptions = {}): Promise<MeetingPeopleResponse> {
+    return this.transport.request<MeetingPeopleResponse>({ method: "GET", path: `${orgPath(orgId)}/meeting-people` }, opts);
+  }
+
+  /** POST …/meeting-people: use them. They are read over the next minutes. */
+  usePastPeople(orgId: string, opts: RequestOptions = {}): Promise<MeetingPeopleResponse> {
+    return this.transport.request<MeetingPeopleResponse>({ method: "POST", path: `${orgPath(orgId)}/meeting-people`, body: {} }, opts);
   }
 
   /**

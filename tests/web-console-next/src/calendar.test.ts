@@ -115,6 +115,8 @@ describe("Take notes", () => {
         { name: "Jonah", email: "jonah@x.test" },
         { name: null, email: "priya@x.test" },
       ],
+      ownAddress: "ada@x.test",
+      day: "2026-12-16",
     });
   });
 

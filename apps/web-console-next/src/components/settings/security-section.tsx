@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 import { publishedLine } from "@/lib/workspace-settings";
+import { ScimSection } from "./scim-section";
 import { SsoSection } from "./sso-section";
 import { Toggle } from "./toggle";
 
@@ -130,6 +131,7 @@ export function SecuritySection() {
         onConfirm={unpublishAll}
       />
       <SsoSection />
+      <ScimSection />
     </div>
   );
 }
