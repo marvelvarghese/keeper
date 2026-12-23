@@ -449,17 +449,24 @@ export async function roleDatabases(executor: SqlExecutor, orgId: string, role: 
   return rows.map((r) => ({ id: String(r.id), title: String(r.title ?? ""), key: r.key_column == null ? null : String(r.key_column) }));
 }
 
-/** Live rows whose name, address or domain has these words, the closest first. */
+/**
+ * Live rows whose name, address or domain has these words, the closest first.
+ * Not LIKE: D1 refuses a pattern over 50 bytes. SQLite folds only ASCII, so the
+ * words are also looked for as typed, in capitals and with capitals first.
+ */
 export async function findRows(executor: SqlExecutor, orgId: string, within: ReadonlyArray<{ databaseId: string; keyColumn: string | null }>, words: string, limit: number): Promise<Array<{ id: string; title: string; databaseId: string }>> {
-  const plain = words.toLowerCase();
-  const like = `%${plain.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const typed = words.normalize("NFC");
+  const small = typed.toLowerCase();
+  const ascii = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const forms = [...new Set([small, typed, typed.toUpperCase(), small.replace(/(^|[\s'-])(\p{L})/gu, (_, before: string, c: string) => before + c.toUpperCase())].map(ascii))];
   const { rows } = await executor.execute<Row>(
     `SELECT p.id, p.title, p.database_id FROM kp_pages p
        JOIN json_each($2) w ON json_extract(w.value, '$.databaseId') = p.database_id
        LEFT JOIN kp_row_values v ON v.org_id = p.org_id AND v.page_id = p.id AND v.property_id = json_extract(w.value, '$.keyColumn')
-      WHERE p.org_id = $1 AND p.kind = 'row' AND p.trashed_at IS NULL AND (lower(p.title) LIKE $3 ESCAPE '\\' OR v.sort_text LIKE $3 ESCAPE '\\')
-      ORDER BY (lower(p.title) = $4 OR v.sort_text = $4) DESC, w.key, p.updated_at DESC, p.id LIMIT $5`,
-    [orgId, JSON.stringify(within), like, plain, limit],
+      WHERE p.org_id = $1 AND p.kind = 'row' AND p.trashed_at IS NULL
+        AND EXISTS (SELECT 1 FROM json_each($3) f WHERE instr(lower(p.title), f.value) > 0 OR instr(lower(v.sort_text), f.value) > 0)
+      ORDER BY EXISTS (SELECT 1 FROM json_each($3) f WHERE lower(p.title) = f.value OR lower(v.sort_text) = f.value) DESC, w.key, p.updated_at DESC, p.id LIMIT $4`,
+    [orgId, JSON.stringify(within), JSON.stringify(forms), limit],
   );
   return rows.map((r) => ({ id: String(r.id), title: String(r.title ?? ""), databaseId: String(r.database_id) }));
 }

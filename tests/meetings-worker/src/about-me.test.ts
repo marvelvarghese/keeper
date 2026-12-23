@@ -11,12 +11,14 @@ let world: World;
 let about: string | null;
 let made: Array<{ method: string; body: unknown }>;
 let page: string;
+let place: { shared: boolean; canSetUp: boolean };
 const saved = (["warn", "info", "log"] as const).map((level) => [level, console[level]] as const);
 beforeEach(async () => {
   world = createWorld();
   for (const [level] of saved) Reflect.set(console, level, () => undefined);
   about = null;
   made = [];
+  place = { shared: false, canSetUp: true };
   const pages = world.env.PAGES_WORKER!;
   page = (await world.call("POST", "/meetings", { body: { title: "Holder" } })).body.data.meeting.pageId;
   let there = false;
@@ -24,7 +26,7 @@ beforeEach(async () => {
     fetch: async (input: string, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/knowledge/about-text")) return Response.json({ data: { text: new Headers(init?.headers).get("x-actor-subject-id") === OWNER.subjectId ? about : null } });
-      if (url.endsWith("/knowledge")) return Response.json({ data: { about: { pageId: there ? page : null, use: false } } });
+      if (url.endsWith("/knowledge")) return Response.json({ data: { canSetUp: place.canSetUp, about: { pageId: there ? page : null, use: false, shared: there && place.shared } } });
       if (url.endsWith("/knowledge/about")) {
         made.push({ method: init!.method!, body: JSON.parse(String(init!.body)) });
         there = true;
@@ -113,6 +115,29 @@ describe("a first version", () => {
     delete (world.env as { NOTES_MODEL?: unknown }).NOTES_MODEL;
     expect((await draft()).body.error?.code).toBe("llm_not_configured");
     expect(made).toEqual([]);
+    expect(pageText()).not.toContain("Words");
+  });
+
+  test("from theirs also when others have made a hundred since, and not from one someone else recorded", async () => {
+    await meeting("Pilot", "Me and Grace run the pilot.");
+    const other = await meeting("Lent", "Words of the one who recorded.");
+    world.database.db.prepare("UPDATE kg_meetings SET recorded_by = ? WHERE id = ?").run(BUILDER.subjectId, uuidOf(other.id));
+    world.database.db.prepare("UPDATE kg_meetings SET created_at = '2026-01-01T00:00:00.000Z' WHERE id <> ?").run(uuidOf(other.id));
+    for (let i = 0; i < 101; i += 1) await meeting(`T${i}`, "Theirs.", BUILDER);
+    world.notes.behaviour = { kind: "markdown", markdown: "## What I do\n- I run the pilot" };
+    expect((await draft()).status).toBe(200);
+    const { user } = world.notes.inputs[0]!;
+    expect([user.match(/<meeting>/g)!.length, user.includes("Grace"), user.includes("who recorded")]).toEqual([1, true, false]);
+  });
+
+  test("nowhere to write it: no model is asked", async () => {
+    await meeting("Pilot", "Words.");
+    place.canSetUp = false;
+    expect((await draft()).status).toBe(403);
+    place = { shared: true, canSetUp: true };
+    await world.env.PAGES_WORKER!.fetch("https://pages.internal/x/knowledge/about", { method: "PUT", body: "{}" });
+    expect((await draft()).body.error?.code).toBe("conflict");
+    expect(world.notes.inputs).toHaveLength(0);
     expect(pageText()).not.toContain("Words");
   });
 

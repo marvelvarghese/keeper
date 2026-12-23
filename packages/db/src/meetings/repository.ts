@@ -72,6 +72,10 @@ function listWhere(orgId: Uuid, params: ListMeetingsParams): { extra: string; va
     values.push(params.to.toISOString());
     extra += ` AND COALESCE(m.started_at, m.created_at) < $${values.length}`;
   }
+  if (params.madeBy) {
+    values.push(params.madeBy);
+    extra += ` AND m.created_by = $${values.length}`;
+  }
   return { extra, values };
 }
 

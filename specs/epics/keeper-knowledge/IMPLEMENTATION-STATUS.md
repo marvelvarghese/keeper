@@ -72,6 +72,21 @@ the code departed from `design.md`.
 - A draft goes to the end of the page and turns nothing on.
 - A connection limited to a page tree finds someone only when the tree holds
   them, and is shown only values and links inside it.
+- About me is always restricted to its member, whatever becomes of the page it
+  stands in. If the member opens it to others, Keeper does not read it and
+  writes no draft there, and Settings says so.
+- An agent connection that may open all of the member's pages can open this one,
+  as any private page, whether or not Keeper may use it. Keeper itself never
+  gives it to an agent.
+- Turned off while an answer is being written, that answer still has it. It is
+  deleted with the run. A synced block on the page is read with what others
+  wrote in it.
+- **Independent review** by someone who had not seen the code: one high (sharing
+  Knowledge after About me was made shared that too) and three medium (find
+  failed over 48 bytes on D1, missed names with a capital like É, and the draft
+  overlooked the member's meetings in a busy workspace). All are fixed and
+  tested, with most of the low ones. Left: finding someone takes many small
+  queries when a database has many relation columns.
 
 ## KE-7 — as built
 

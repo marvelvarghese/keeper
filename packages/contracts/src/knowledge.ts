@@ -81,7 +81,12 @@ export interface KnowledgeResponse {
   canSetUp: boolean;
   roles: Record<KnowledgeRole, PublicKnowledgeRole>;
   /** KE-8: the member's About me page, and whether Keeper reads it. Left out for a teamspace. */
-  about?: { pageId: string | null; use: boolean };
+  about?: {
+    pageId: string | null;
+    use: boolean;
+    /** Others can open it, so Keeper does not read it, whatever `use` says, and writes no draft there. */
+    shared: boolean;
+  };
 }
 
 /** `POST …/knowledge`: makes, or turns back on, the roles named (all of them without `roles`). */

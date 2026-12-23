@@ -583,6 +583,11 @@ export async function handleAboutMe(ctx: RouteContext): Promise<Response> {
     if (around.teamspaceId) return denied(requestId);
     const table = createKnowledgeRepository(around.executor);
     let now = await read(around);
+    // Stopping needs nothing but the wish, also from someone who may no longer edit.
+    if (!use && now.about?.page && !now.about.live) {
+      await table.setOn(orgId, actor.subjectId, ABOUT, false, new Date());
+      if (!around.canSetUp) return answer(around);
+    }
     if (!now.about?.live) {
       if (!around.canSetUp) return errorResponse("forbidden", "Your role here cannot create pages", 403, requestId);
       const claims: Parameters<typeof table.claim>[2][number][] = [];
@@ -597,8 +602,8 @@ export async function handleAboutMe(ctx: RouteContext): Promise<Response> {
       now = await read(around);
       const homeId = now.home!.row.pageId as Uuid;
       if (!now.home!.page) await makePage(around, { id: homeId, parentId: null, kind: "page", title: "Knowledge", icon: "📇", restrict: true, with: [] });
-      // The member may have shared the page it stands in: this one is still only theirs.
-      if (!now.about!.page) await makePage(around, { id: now.about!.row.pageId, parentId: homeId, kind: "page", title: "About me", icon: "🙂", restrict: await isShared(around.executor, orgId, homeId, actor.subjectId), with: [] });
+      // Only theirs, also when they share the page it stands in, before or after.
+      if (!now.about!.page) await makePage(around, { id: now.about!.row.pageId, parentId: homeId, kind: "page", title: "About me", icon: "🙂", restrict: true, with: [] });
     }
     await table.setOn(orgId, actor.subjectId, ABOUT, use, new Date());
     return answer(around);
@@ -606,15 +611,20 @@ export async function handleAboutMe(ctx: RouteContext): Promise<Response> {
 }
 
 export async function handleAboutMeText(ctx: RouteContext): Promise<Response> {
-  const { requestId } = ctx;
+  const { requestId, orgId, actor } = ctx;
   if (!fromMeetings(ctx)) return denied(requestId);
   return asMember(ctx, async (around) => {
-    const { about } = await read(around);
     const none: AboutMeTextResponse = { text: null };
-    if (!about?.live || !about.row.on) return successResponse(none, requestId);
+    // Asked at every question and every Enhance: most members have none.
+    const rows = await createKnowledgeRepository(around.executor).list(orgId, actor.subjectId);
+    if (!rows.some((r) => r.role === ABOUT && r.on)) return successResponse(none, requestId);
+    const { about } = await read(around);
+    // What others can open they may have written, and it would be read as the member's own words.
+    if (!about?.live || !about.row.on || (await isShared(around.executor, orgId, about.row.pageId, actor.subjectId))) return successResponse(none, requestId);
     const content = await handleGetContent({ ...ctx, request: new Request("https://pages.internal/about?format=markdown") }, about.row.pageId as Uuid);
     if (!content.ok) throw new NotNow();
     const { markdown } = ((await content.json()) as { data: { markdown: string } }).data;
-    return successResponse({ text: markdown.trim().slice(0, ABOUT_ME_MAX) || null } satisfies AboutMeTextResponse, requestId);
+    return successResponse({ text: // Never half a character at the end.
+      markdown.trim().slice(0, ABOUT_ME_MAX).replace(/[\uD800-\uDBFF]$/, "") || null } satisfies AboutMeTextResponse, requestId);
   });
 }

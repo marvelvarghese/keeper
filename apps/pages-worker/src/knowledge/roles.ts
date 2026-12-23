@@ -92,15 +92,22 @@ export function asMatchable(p: DbProperty) {
 
 /** Whether anyone but the member can open the page, on the web included. When it can't be told, yes. */
 export async function isShared(executor: SqlExecutor, orgId: Uuid, pageId: string, member: string): Promise<boolean> {
-  const chain = await createSharingRepository(executor).chain(orgId, pageId as Uuid);
+  const sharing = createSharingRepository(executor);
+  const chain = await sharing.chain(orgId, pageId as Uuid);
   if (!chain.ok || !chain.value.restrictedAt) return true;
   if (chain.value.grants.some((g) => g.principal !== member)) return true;
-  const { rows } = await executor.execute(`SELECT 1 AS hit FROM kp_public_links WHERE org_id = $1 AND page_id = $2`, [orgId, pageId]);
-  return rows.length > 0;
+  // On the web by itself, or with a page it stands in.
+  return (await sharing.outsiders(orgId, pageId as Uuid)).public;
 }
 
 /** A teamspace's databases are its people's: being shared is what they are for. */
 export const isTeamspace = (owner: string) => owner.startsWith("prj_");
+
+/** The member's page about themselves, as they see it. One that others can open is not read: they may write on it, too. */
+async function presentAbout(executor: SqlExecutor, orgId: Uuid, owner: string, about: Knowledge["about"]): Promise<NonNullable<KnowledgeResponse["about"]>> {
+  if (!about?.live) return { pageId: null, use: false, shared: false };
+  return { pageId: pagePublicId(about.row.pageId), use: about.row.on, shared: await isShared(executor, orgId, about.row.pageId, owner) };
+}
 
 export async function presentKnowledge(executor: SqlExecutor, orgId: Uuid, owner: string, knowledge: Knowledge, canSetUp: boolean): Promise<KnowledgeResponse> {
   const roles = {} as Record<KnowledgeRole, PublicKnowledgeRole>;
@@ -120,6 +127,6 @@ export async function presentKnowledge(executor: SqlExecutor, orgId: Uuid, owner
     pageId: knowledge.home?.live ? pagePublicId(knowledge.home.row.pageId) : null,
     canSetUp,
     roles,
-    ...(isTeamspace(owner) ? {} : { about: { pageId: knowledge.about?.live ? pagePublicId(knowledge.about.row.pageId) : null, use: Boolean(knowledge.about?.live && knowledge.about.row.on) } }),
+    ...(isTeamspace(owner) ? {} : { about: await presentAbout(executor, orgId, owner, knowledge.about) }),
   };
 }

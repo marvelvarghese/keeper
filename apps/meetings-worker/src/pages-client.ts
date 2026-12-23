@@ -470,14 +470,26 @@ export async function aboutMe(pages: Fetcher, orgPublicId: string, actor: ActorC
   return read.ok ? read.value.text : null;
 }
 
-/** Makes the member's About me page, or finds it, without changing whether it is read. */
-export async function aboutMePage(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string): Promise<PagesCallResult<string>> {
-  const at = `${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/knowledge`;
+/** Where a draft of About me would go: the page, whether others can open it, and whether the member may make one. */
+export async function aboutMePlace(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string): Promise<PagesCallResult<{ pageId: string | null; shared: boolean; canMake: boolean }>> {
   try {
-    const now = await readEnvelope<KnowledgeResponse>(await pages.fetch(at, { method: "GET", headers: actorHeaders(actor, requestId, false) }));
+    const now = await readEnvelope<KnowledgeResponse>(await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/knowledge`, { method: "GET", headers: actorHeaders(actor, requestId, false) }));
     if (!now.ok) return now;
-    if (now.value.about?.pageId) return { ok: true, value: now.value.about.pageId };
-    const made = await readEnvelope<KnowledgeResponse>(await pages.fetch(`${at}/about`, { method: "PUT", headers: actorHeaders(actor, requestId, true), body: JSON.stringify({ use: false }) }));
+    return { ok: true, value: { pageId: now.value.about?.pageId ?? null, shared: now.value.about?.shared === true, canMake: now.value.canSetUp } };
+  } catch {
+    return { ok: false, status: null, code: null };
+  }
+}
+
+/** Makes the member's About me page, or finds it, without changing whether it is read. Null when others can open it by now. */
+export async function aboutMePage(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string): Promise<PagesCallResult<string | null>> {
+  const now = await aboutMePlace(pages, orgPublicId, actor, requestId);
+  if (!now.ok) return now;
+  if (now.value.pageId) return { ok: true, value: now.value.shared ? null : now.value.pageId };
+  try {
+    const made = await readEnvelope<KnowledgeResponse>(
+      await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/knowledge/about`, { method: "PUT", headers: actorHeaders(actor, requestId, true), body: JSON.stringify({ use: false }) }),
+    );
     if (!made.ok) return made;
     return made.value.about?.pageId ? { ok: true, value: made.value.about.pageId } : { ok: false, status: null, code: null };
   } catch {

@@ -63,7 +63,7 @@ export function AboutMe({ about, canSetUp, busy, run }: { about: NonNullable<Kno
           <span>
             Use it in my notes and chat
             <span id={hint} className="block text-muted-foreground">
-              Keeper reads it when it writes your meeting notes and answers you.
+              {about.shared ? "Others can open this page, so Keeper doesn't read it. Share it with no one to use it." : "Keeper reads it when it writes your meeting notes and answers you."}
             </span>
           </span>
         </label>

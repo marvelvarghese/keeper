@@ -12,7 +12,6 @@ import { COMPUTED_PROPERTY_TYPES } from "@saas/contracts/databases";
 import { createDatabasesRepository, fills, relations } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { filterReadable } from "../access.js";
-import { isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
@@ -39,12 +38,8 @@ export async function handleFindKnown(ctx: RouteContext): Promise<Response> {
   if (actor.subjectType !== "user" || !(await isAllowed(bindings, actor, orgId, "page.read", requestId))) return denied(requestId);
 
   return withDatabase(bindings.db, requestId, async (repo, executor) => {
-    const open = async <T>(items: readonly T[], idOf: (item: T) => string): Promise<T[]> => {
-      const readable = await filterReadable(bindings, actor, orgId, items, idOf, requestId);
-      if (!actor.agent?.rootPageId) return readable;
-      const inTree = await Promise.all(readable.map((item) => isPageAllowedForAgent(repo, orgId, actor, idOf(item) as Uuid)));
-      return readable.filter((_, i) => inTree[i]);
-    };
+    // A connection's page tree is part of what it may open.
+    const open = <T>(items: readonly T[], idOf: (item: T) => string): Promise<T[]> => filterReadable(bindings, actor, orgId, items, idOf, requestId);
     const databases = await open(await fills.roleDatabases(executor, orgId, role as "people" | "companies", actor.subjectId), (d) => d.id);
     const found = databases.length === 0 ? [] : await fills.findRows(executor, orgId, databases.map((d) => ({ databaseId: d.id, keyColumn: d.key })), q, FIND_MAX * 4);
     const rows = (await open(found, (r) => r.id)).slice(0, FIND_MAX);

@@ -21,7 +21,7 @@ describe("About me", () => {
   const text = async (actor: Actor = BUILDER) => (await ok("POST", "/knowledge/about-text", {}, actor, { "x-internal-caller": "meetings-worker" })).text as string | null;
 
   test("made private and unread; read once the member says so, and not after they stop", async () => {
-    expect((await ok("GET", "/knowledge")).about).toEqual({ pageId: null, use: false });
+    expect((await ok("GET", "/knowledge")).about).toEqual({ pageId: null, use: false, shared: false });
     expect(await text()).toBeNull();
     const made = await ok("PUT", "/knowledge/about", { use: false });
     const id = made.about.pageId as string;
@@ -30,7 +30,7 @@ describe("About me", () => {
     for (const actor of [OWNER, VIEWER]) expect((await world.call("GET", `/pages/${id}`, { actor })).status).toBe(404);
     await write(id, "I run the pilot");
     expect(await text()).toBeNull();
-    expect((await ok("PUT", "/knowledge/about", { use: true })).about).toEqual({ pageId: id, use: true });
+    expect((await ok("PUT", "/knowledge/about", { use: true })).about).toEqual({ pageId: id, use: true, shared: false });
     expect(await text()).toBe("I run the pilot");
     expect(await text(OWNER)).toBeNull();
     await write(id, "x".repeat(ABOUT_ME_MAX));
@@ -45,7 +45,7 @@ describe("About me", () => {
     const first = (await ok("PUT", "/knowledge/about", { use: true })).about.pageId as string;
     await write(first, "Old");
     await ok("DELETE", `/pages/${first}`);
-    expect((await ok("GET", "/knowledge")).about).toEqual({ pageId: null, use: false });
+    expect((await ok("GET", "/knowledge")).about).toEqual({ pageId: null, use: false, shared: false });
     expect(await text()).toBeNull();
     const again = await ok("PUT", "/knowledge/about", { use: false });
     expect(again.about.pageId).not.toBe(first);
@@ -61,6 +61,43 @@ describe("About me", () => {
     const id = (await ok("PUT", "/knowledge/about", { use: true })).about.pageId;
     expect((await world.call("GET", `/pages/${home}`, { actor: OWNER })).status).toBe(200);
     expect((await world.call("GET", `/pages/${id}`, { actor: OWNER })).status).toBe(404);
+  });
+
+  test("made first, it is still only theirs when they share or open Knowledge after", async () => {
+    const made = await ok("PUT", "/knowledge/about", { use: true });
+    const [id, home] = [made.about.pageId as string, made.pageId as string];
+    await write(id, "Secretwords");
+    const hidden = async () => {
+      for (const actor of [OWNER, VIEWER]) {
+        for (const path of [`/pages/${id}`, `/pages/${id}/content`, `/pages/${id}/versions`]) expect([path, (await world.call("GET", path, { actor })).status]).toEqual([path, 404]);
+        expect(JSON.stringify((await world.call("GET", "/search?q=Secretwords", { actor })).body)).not.toContain(id);
+        expect((await world.call("POST", `/pages/${id}/blocks`, { actor, body: { blocks: [{ type: "paragraph" }] } })).status).toBe(404);
+      }
+      expect(await text()).toBe("Secretwords");
+    };
+    await ok("PUT", `/pages/${home}/grants`, { principal: { userId: OWNER.subjectId }, role: "full" });
+    expect((await world.call("GET", `/pages/${home}`, { actor: OWNER })).status).toBe(200);
+    await hidden();
+    await ok("DELETE", `/pages/${home}/restriction`);
+    expect((await world.call("GET", `/pages/${home}`, { actor: VIEWER })).status).toBe(200);
+    await hidden();
+  });
+
+  test("shared by the member themselves, it is not read: others may have written on it", async () => {
+    const id = (await ok("PUT", "/knowledge/about", { use: true })).about.pageId as string;
+    await write(id, "Mine");
+    await ok("PUT", `/pages/${id}/grants`, { principal: { userId: OWNER.subjectId }, role: "edit" });
+    await write(id, "Not mine", OWNER);
+    expect(await text()).toBeNull();
+    expect((await ok("GET", "/knowledge")).about).toEqual({ pageId: id, use: true, shared: true });
+    await ok("DELETE", `/pages/${id}/restriction`);
+    expect(await text()).toBeNull();
+  });
+
+  test("never cut in the middle of a character", async () => {
+    const id = (await ok("PUT", "/knowledge/about", { use: true })).about.pageId as string;
+    await write(id, `${"x".repeat(ABOUT_ME_MAX - 1)}🦊 and more`);
+    expect(await text()).toBe("x".repeat(ABOUT_ME_MAX - 1));
   });
 
   test("refused: from the edge, a viewer who cannot make pages, outsiders, agents, nonsense", async () => {
@@ -101,6 +138,12 @@ describe("finding someone", () => {
     expect(await find("%")).toMatchObject([{ title: "Bo 100%" }]);
     expect(await find("a_a")).toEqual([]);
     expect(await find("nobody")).toEqual([]);
+  });
+
+  test("long words, and capitals SQLite does not know", async () => {
+    const long = `${"Vereinigte ".repeat(7)}Werke`;
+    const ids = [await add(mine.people, "Élodie Øst", {}), await add(mine.people, "Łukasz Nowak", {}), await add(mine.people, long, { email: `${"a".repeat(60)}@acme.example` })];
+    for (const [q, i] of [["Élodie", 0], ["élodie øst", 0], ["ÉLODIE", 0], ["Łukasz Nowak", 1], ["łukasz", 1], [long, 2], [`${"A".repeat(60)}@acme.example`, 2]] as const) expect([q, (await find(q)).map((m) => m.pageId)]).toEqual([q, [ids[i]]]);
   });
 
   test("another member finds none of it; a teamspace's are found by those who can open them", async () => {

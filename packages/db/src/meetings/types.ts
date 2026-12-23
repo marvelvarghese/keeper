@@ -181,6 +181,8 @@ export interface ListMeetingsParams {
    */
   from?: Date;
   to?: Date;
+  /** KE-8: only those this person made. */
+  madeBy?: string;
 }
 
 /** KG-31: what deciding who sees a meeting, and where a page of the list ends, needs. */

@@ -11,7 +11,7 @@ import { parseSafeMarkdown, renderSafeMarkdown } from "../enhance/markdown-guard
 import { errorResponse, successResponse } from "../http.js";
 import { pagePublicId } from "../ids.js";
 import { resolveNotesModel, type NotesModelInput } from "../llm/model.js";
-import { aboutMePage, appendPageBlocks, filterReadable, getPageContent } from "../pages-client.js";
+import { aboutMePage, aboutMePlace, appendPageBlocks, filterReadable, getPageContent } from "../pages-client.js";
 import { turnedOff } from "../workspace-choices.js";
 import { unavailable, withRepository, type RouteContext } from "./meetings.js";
 
@@ -54,10 +54,10 @@ export async function handleAboutMeDraft(ctx: RouteContext): Promise<Response> {
     if (!chosen.ok) return unavailable(requestId);
     if (!chosen.value.aiNotes) return turnedOff(requestId, "aiNotes");
     const now = new Date();
-    const listed = await repo.listMeetings(orgId, { limit: 100, cursor: null, from: new Date(now.getTime() - LOOKBACK_MS), to: now });
+    const listed = await repo.listMeetings(orgId, { limit: 100, cursor: null, from: new Date(now.getTime() - LOOKBACK_MS), to: now, madeBy: actor.subjectId });
     if (!listed.ok) return unavailable(requestId);
-    // Their own: what someone else recorded says who that person is.
-    const own = listed.value.items.filter((m) => m.createdBy === actor.subjectId && m.state === "ready").slice(0, DRAFT_MEETINGS * 2);
+    // Their own: in what someone else recorded, "me" is that person.
+    const own = listed.value.items.filter((m) => m.state === "ready" && (m.recordedBy === null || m.recordedBy === actor.subjectId)).slice(0, DRAFT_MEETINGS * 2);
     const readable = await filterReadable(bindings.pages, ctx.orgPublicId, own, pagePublicId, actor, requestId);
     if (!readable) return unavailable(requestId);
     const meetings: Array<{ title: string; date: string; notes: string }> = [];
@@ -69,6 +69,11 @@ export async function handleAboutMeDraft(ctx: RouteContext): Promise<Response> {
     }
     const nothing = () => errorResponse(MEETING_ERROR_CODES.NOTHING_TO_ENHANCE, "Your meetings have no notes to write it from yet", 422, requestId);
     if (meetings.length === 0) return nothing();
+    // Asked before a model is: whether there is somewhere to write it.
+    const place = await aboutMePlace(bindings.pages, ctx.orgPublicId, actor, requestId);
+    if (!place.ok) return unavailable(requestId);
+    if (place.value.shared) return errorResponse("conflict", "Others can open your About me page, so nothing from your meetings is written on it", 409, requestId);
+    if (!place.value.pageId && !place.value.canMake) return errorResponse("forbidden", "Your role here cannot create pages", 403, requestId);
     let markdown: string;
     try {
       const output = await model.write(draftPrompt(meetings));
@@ -88,6 +93,7 @@ export async function handleAboutMeDraft(ctx: RouteContext): Promise<Response> {
     if (markdown === "" || /^none\.?$/i.test(markdown)) return nothing();
     const page = await aboutMePage(bindings.pages, ctx.orgPublicId, actor, requestId);
     if (!page.ok) return page.status === 403 ? errorResponse("forbidden", "Your role here cannot create pages", 403, requestId) : unavailable(requestId);
+    if (page.value === null) return errorResponse("conflict", "Others can open your About me page, so nothing from your meetings is written on it", 409, requestId);
     let blocks;
     try {
       blocks = parseSafeMarkdown(markdown);

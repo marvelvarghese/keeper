@@ -98,6 +98,7 @@ export function mergeProblem(error: unknown): string {
 export function draftProblem(code: string | null): string {
   if (code === "llm_not_configured") return "Drafts aren't set up here. You can write the page yourself.";
   if (code === "nothing_to_enhance") return "Your meetings have no notes to write it from yet.";
+  if (code === "conflict") return "Others can open your About me page, so Keeper won't write on it.";
   if (code === TURNED_OFF_CODE) return "Your workspace has turned AI notes off. You can write the page yourself.";
   return "Couldn't write the draft. Try again.";
 }
