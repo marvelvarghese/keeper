@@ -752,7 +752,9 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           },
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_search_docs WHERE page_id IN (SELECT id FROM sub)`, params },
           {
-            text: `${TRASHED_SUBTREE} DELETE FROM kp_links WHERE source_page_id IN (SELECT id FROM sub) OR target_page_id IN (SELECT id FROM sub)`,
+            text: `${TRASHED_SUBTREE} DELETE FROM kp_links WHERE source_page_id IN (SELECT id FROM sub)
+                   OR (target_page_id IN (SELECT id FROM sub) AND target_page_id NOT IN (SELECT from_row FROM kp_row_merges WHERE org_id = $1))
+                   OR target_page_id IN (SELECT m.from_row FROM kp_row_merges m WHERE m.org_id = $1 AND m.into_row IN (SELECT id FROM sub) AND NOT EXISTS (SELECT 1 FROM kp_pages t WHERE t.id = m.from_row))`,
             params,
           },
         );
@@ -769,6 +771,15 @@ export function createPagesRepository(executor: SqlExecutor): PagesRepository {
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_page_links WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR page_id IN (SELECT id FROM sub))`, params },
           // KE-7: a share ends with either row; a merge with the row that stayed.
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_shares WHERE org_id = $1 AND (row_id IN (SELECT id FROM sub) OR shared_row_id IN (SELECT id FROM sub))`, params },
+          { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_aliases WHERE org_id = $1 AND row_id IN (SELECT id FROM sub)`, params },
+          {
+            // A row that was merged into this one and is live again has its files back.
+            text: `${TRASHED_SUBTREE} UPDATE kp_files SET page_id = (SELECT m.from_row FROM kp_row_merges m WHERE m.into_row = kp_files.page_id AND EXISTS (SELECT 1 FROM json_each(m.files) f WHERE f.value = kp_files.id))
+                   WHERE org_id = $1 AND page_id IN (SELECT id FROM sub) AND EXISTS (
+                     SELECT 1 FROM kp_row_merges m JOIN kp_pages t ON t.id = m.from_row AND t.org_id = $1 AND t.id NOT IN (SELECT id FROM sub), json_each(m.files) f
+                      WHERE m.org_id = $1 AND m.into_row = kp_files.page_id AND f.value = kp_files.id)`,
+            params,
+          },
           { text: `${TRASHED_SUBTREE} DELETE FROM kp_row_merges WHERE org_id = $1 AND into_row IN (SELECT id FROM sub)`, params },
         );
         const filesIndex = statements.length;

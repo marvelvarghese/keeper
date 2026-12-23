@@ -1,0 +1,260 @@
+// keeper-knowledge KE-7: what an independent review of merging and sharing
+// found, as tests: nothing is lost, doubled or replaced without a word.
+
+import { BUILDER, OUTSIDER, OWNER, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
+
+let world: World;
+let membersOf: Array<{ subjectId: string; email: string }>;
+type Role = { databaseId: string; columns: Record<string, string> };
+let mine: Record<"people" | "companies" | "tasks", Role>;
+let sales: string;
+beforeEach(async () => {
+  world = createWorld();
+  membersOf = [{ subjectId: BUILDER.subjectId, email: "bea@home.example" }, { subjectId: OWNER.subjectId, email: "olu@home.example" }];
+  const membership = world.env.MEMBERSHIP_WORKER!;
+  world.env.MEMBERSHIP_WORKER = {
+    fetch: async (input: string, init?: RequestInit) => (init?.method === "GET" ? Response.json({ data: { members: membersOf }, meta: { cursor: null } }) : membership.fetch(input, init)),
+  } as unknown as Fetcher;
+  world.env.IDENTITY_WORKER = {
+    fetch: async (_i: string, init?: RequestInit) => {
+      const { userIds } = JSON.parse(String(init?.body)) as { userIds: string[] };
+      return Response.json({ data: { users: membersOf.filter((m) => userIds.includes(m.subjectId)).map((m) => ({ id: m.subjectId, email: m.email, displayName: "" })) } });
+    },
+  } as unknown as Fetcher;
+  mine = (await ok("POST", "/knowledge", {})).roles;
+  sales = (await ok("POST", "/teamspaces", { name: "Sales", access: "open" })).teamspace.id;
+  await ok("POST", `/teamspaces/${sales}/join`, undefined, OWNER);
+});
+afterEach(() => world.close());
+
+async function ok(method: string, path: string, body?: unknown, actor: Actor = BUILDER): Promise<any> {
+  const res = await world.call(method, path, { actor, ...(body === undefined ? {} : { body }) });
+  expect([method, path, res.body.error]).toEqual([method, path, undefined]);
+  return res.body.data;
+}
+const refused = async (method: string, path: string, body?: unknown, actor: Actor = BUILDER) => {
+  const res = await world.call(method, path, { actor, ...(body === undefined ? {} : { body }) });
+  return [res.status, res.body.error?.code] as const;
+};
+const row = async (role: Role, title: string, values: Record<string, unknown> = {}, actor: Actor = BUILDER) =>
+  (await ok("POST", `/databases/${role.databaseId}/rows`, { title, values: Object.fromEntries(Object.entries(values).map(([k, v]) => [role.columns[k] ?? k, v])) }, actor)).page.id as string;
+const rows = async (role: Role, actor: Actor = BUILDER) => (await ok("POST", `/databases/${role.databaseId}/query`, {}, actor)).rows as Array<{ id: string; title: string; values: Record<string, any> }>;
+const team = async (actor: Actor = OWNER) => (await ok("GET", `/knowledge?teamspace=${sales}`, undefined, actor)).roles as typeof mine;
+const write = (page: string, text: string, actor: Actor = BUILDER) => ok("POST", `/pages/${page}/blocks`, { blocks: [{ type: "paragraph", content: [{ type: "text", text, styles: {} }] }] }, actor);
+const textOf = async (page: string, actor: Actor = BUILDER) => (await ok("GET", `/pages/${page}/content?format=markdown`, undefined, actor)).markdown as string;
+const preview = (id: string) => ok("GET", `/pages/${id}/share?teamspace=${sales}`);
+const share = (id: string, fields: string[], choices = {}) => ok("POST", `/pages/${id}/share`, { teamspaceId: sales, fields, choices });
+const about = async (id: string, actor: Actor = BUILDER) => (await ok("GET", `/pages/${id}/linked`, undefined, actor)).about;
+
+/** Ada of Acme, with everything about them that is the member's own. */
+async function ada() {
+  const acme = await row(mine.companies, "Acme", { domain: "acme.example" });
+  const id = await row(mine.people, "Ada Lind", { email: "ada@acme.example", company: [acme], role: "Secretrole", lastMet: { start: "2026-12-01" } });
+  await write(id, "Secretnote about the budget");
+  const own = await ok("POST", `/databases/${mine.people.databaseId}/properties`, { name: "Secretcolumn", type: "text" });
+  await ok("PATCH", `/pages/${id}/values`, { [own.property.id]: "Secretvalue" });
+  await row(mine.tasks, "Secrettask", { person: [id], company: [acme] });
+  const call = (await ok("POST", "/pages", { title: "Secretcall", parentId: (await ok("GET", "/knowledge")).pageId })).page.id as string;
+  world.database.db.prepare(`INSERT INTO kp_row_page_links (org_id, row_id, page_id, kind, source, at) SELECT org_id, ?, id, 'meeting', 'fill', '2026-12-01T00:00:00.000Z' FROM kp_pages WHERE id = ?`).run(pageUuid(id), pageUuid(call));
+  await write(call, "Secretwords");
+  await ok("POST", `/pages/${call}/blocks`, { blocks: [{ type: "paragraph", content: [{ type: "pageLink", props: { pageId: id } }] }] });
+  return { id, acme, call };
+}
+
+
+const C = () => mine.people.columns;
+const count = async (p: string, re: RegExp, a: Actor = BUILDER) => ((await textOf(p, a)).match(re) ?? []).length;
+const para = (t: string, children?: any[]) => ({ type: "paragraph", content: [{ type: "text", text: t, styles: {} }], ...(children ? { children } : {}) });
+const fill = async (email: string, day: string, page?: string) => {
+  const p = page ?? (await ok("POST", "/pages", { title: "Call" })).page.id;
+  return world.call("POST", "/knowledge/fill", { actor: BUILDER, headers: { "x-internal-caller": "meetings-worker" }, body: { meetingPageId: p, endedAt: `${day}T10:00:00.000Z`, day, attendees: [{ name: "Ada", email }] } });
+};
+
+test("long and nested notes go over whole, once", async () => {
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  await ok("POST", `/pages/${other}/blocks`, { blocks: Array.from({ length: 50 }, (_, i) => para(`first${i}x`)) });
+  for (let j = 0; j < 2; j++) await ok("POST", `/pages/${other}/blocks`, { blocks: Array.from({ length: 25 }, (_, i) => para(`n${j}_${i}`, [1, 2, 3, 4, 5].map((k) => para(`c${k}`)))) });
+  const a = await refused("POST", `/pages/${keep}/merge/${other}`, {});
+  expect([a[0], await count(keep, /first0x/g), await count(keep, /n1_24/g)]).toEqual([200, 1, 1]);
+});
+test("many small nested blocks are not too much", async () => {
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  for (let j = 0; j < 2; j++) await ok("POST", `/pages/${other}/blocks`, { blocks: Array.from({ length: 25 }, (_, i) => para(`n${j}_${i}`, [1, 2, 3, 4, 5].map((k) => para(`c${k}`)))) });
+  expect(await refused("POST", `/pages/${keep}/merge/${other}`, {})).toEqual([200, undefined]);
+});
+test("stopped at its start, nothing is doubled", async () => {
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  await write(other, "Only once");
+  const db = world.database.db;
+  db.exec(`CREATE TRIGGER stop BEFORE INSERT ON kp_row_merges BEGIN SELECT RAISE(ABORT, 'stop'); END`);
+  const a = await refused("POST", `/pages/${keep}/merge/${other}`, {});
+  db.exec("DROP TRIGGER stop");
+  await ok("POST", `/pages/${keep}/merge/${other}`, {});
+  expect([a[0], await count(keep, /Only once/g)]).toEqual([503, 1]);
+});
+test("merged, undone, the copy deleted, merged again: the notes are copied again", async () => {
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  await write(other, "Precious");
+  await ok("POST", `/pages/${keep}/merge/${other}`, {});
+  await ok("POST", `/pages/${other}/restore`);
+  const blocks = (await ok("GET", `/pages/${keep}/content`)).blocks as any[];
+  for (const b of blocks) if (JSON.stringify(b).includes("Precious")) await ok("DELETE", `/pages/${keep}/blocks/${b.id}`);
+  expect(await count(keep, /Precious/g)).toBe(0);
+  await ok("POST", `/pages/${keep}/merge/${other}`, {});
+  expect(await count(keep, /Precious/g)).toBe(1);
+});
+test("links the member cannot open are not dropped: the merge is refused", async () => {
+  const led = (await ok("POST", "/teamspaces", { name: "Led", access: "open" }, OWNER)).teamspace.id;
+  await ok("POST", `/teamspaces/${led}/join`);
+  await ok("POST", `/knowledge?teamspace=${led}`, { roles: ["people", "companies"] }, OWNER);
+  const there = (await ok("GET", `/knowledge?teamspace=${led}`, undefined, OWNER)).roles;
+  const deals = (await ok("POST", "/pages", { kind: "database", title: "Deals", teamspaceId: led }, OWNER)).page.id;
+  const open = (await ok("POST", "/pages", { kind: "database", title: "Open", teamspaceId: led }, OWNER)).page.id;
+  const prop = (await ok("POST", `/databases/${there.people.databaseId}/properties`, { name: "Deals", type: "relation", config: { targetDatabaseId: deals } }, OWNER)).property.id;
+  const one = (await ok("POST", `/databases/${there.people.databaseId}/properties`, { name: "Main", type: "relation", config: { targetDatabaseId: deals, limit: "one" } }, OWNER)).property.id;
+  const into = (await ok("POST", `/databases/${deals}/properties`, { name: "Contact", type: "relation", config: { targetDatabaseId: there.people.databaseId } }, OWNER)).property.id;
+  const keep = await row(there.people, "Ada", {}, OWNER);
+  const other = await row(there.people, "Ada", {}, OWNER);
+  const deal = (await ok("POST", `/databases/${deals}/rows`, { title: "Big deal", values: { [into]: [other] } }, OWNER)).page.id;
+  await ok("PATCH", `/pages/${other}/values`, { [prop]: [deal], [one]: [deal] }, OWNER);
+  const was = (await rows(there.people, OWNER)).find((r) => r.id === other)!;
+  expect([was.values[prop], was.values[one]]).toEqual([[deal], [deal]]);
+  await ok("PUT", `/pages/${deals}/restriction`, undefined, OWNER);
+  const res = await refused("POST", `/pages/${keep}/merge/${other}`, {});
+  const now = (await rows(there.people, OWNER)).find((r) => r.id === other)!;
+  const d = (await ok("POST", `/databases/${deals}/query`, {}, OWNER)).rows[0];
+  expect([res[0], now.values[prop], now.values[one], d.values[into]]).toEqual([409, [deal], [deal], [other]]);
+  // Someone who can open them may.
+  await ok("POST", `/pages/${keep}/merge/${other}`, {}, OWNER);
+  const kept = (await rows(there.people, OWNER)).find((r) => r.id === keep)!;
+  expect([kept.values[prop], kept.values[one], (await ok("POST", `/databases/${deals}/query`, {}, OWNER)).rows[0].values[into]]).toEqual([[deal], [deal], [keep]]);
+});
+test("whichever address stays, a meeting with the other finds the row", async () => {
+  const keep = await row(mine.people, "Ada", { email: "ada@acme.example" });
+  const other = await row(mine.people, "Ada", { email: "ada@else.example" });
+  await ok("POST", `/pages/${keep}/merge/${other}`, { choices: { [C().email!]: "theirs" } });
+  await fill("ada@acme.example", "2099-01-01");
+  expect((await rows(mine.people)).map((r) => [r.id, r.values[C().email!]])).toEqual([[keep, "ada@else.example"]]);
+});
+test("a company of the same name, or other capitals, is a difference to choose", async () => {
+  await ok("POST", `/knowledge?teamspace=${sales}`, { roles: ["people", "companies"] }, OWNER);
+  const there = await team();
+  const co = await row(there.companies, "Acme", { domain: "acme.test" }, OWNER);
+  const theirs = await row(there.people, "ada LIND", { email: "ada@acme.example", role: "vp Sales", company: [co] }, OWNER);
+  const acme = await row(mine.companies, "Acme", { domain: "acme.example" });
+  const id = await row(mine.people, "Ada Lind", { email: "ada@acme.example", role: "VP sales", company: [acme] });
+  expect((await preview(id)).fields.filter((f: { differs: boolean }) => f.differs).map((f: { key: string; mine: string; theirs: string }) => [f.key, f.mine, f.theirs])).toEqual([["title", "Ada Lind", "ada LIND"], ["company", "Acme (acme.example)", "Acme (acme.test)"], ["role", "VP sales", "vp Sales"]]);
+  expect(await refused("POST", `/pages/${id}/share`, { teamspaceId: sales, fields: ["title", "role", "company"] })).toEqual([409, "choose_values"]);
+  const now = (await rows(there.people, OWNER)).find((r) => r.id === theirs)!;
+  expect([now.title, now.values[there.people.columns.role!], now.values[there.people.columns.company!]]).toEqual(["ada LIND", "vp Sales", [co]]);
+});
+test("mentions outlive the row that went", async () => {
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  const plan = (await ok("POST", "/pages", { title: "Plan" })).page.id;
+  await ok("POST", `/pages/${plan}/blocks`, { blocks: [{ type: "paragraph", content: [{ type: "pageLink", props: { pageId: other } }] }] });
+  await ok("POST", `/pages/${keep}/merge/${other}`, {});
+  await ok("DELETE", `/pages/${other}?permanent=1`);
+  expect((await ok("GET", `/pages/${keep}/linked`)).links.map((l: any) => l.page.title)).toEqual(["Plan"]);
+});
+test("a restored row has its files back when the one that stayed is purged", async () => {
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  const org = (world.database.db.prepare(`SELECT org_id o FROM kp_pages WHERE id = ?`).get(pageUuid(keep)) as any).o;
+  world.database.db.prepare(`INSERT INTO kp_files (id, org_id, page_id, r2_key, name, mime, size, kind, created_by, created_at) VALUES ('f1', ?, ?, 'k', 'a.png', 'image/png', 1, 'image', 'u', '2026-12-01')`).run(org, pageUuid(other));
+  await ok("POST", `/pages/${keep}/merge/${other}`, {});
+  await ok("POST", `/pages/${other}/restore`);
+  await ok("DELETE", `/pages/${keep}`);
+  await ok("DELETE", `/pages/${keep}?permanent=1`);
+  expect((world.database.db.prepare(`SELECT deleted_at d FROM kp_files`).get() as any).d).toBeNull();
+});
+test("a value of an option that is gone does not stop it", async () => {
+  const p = (await ok("POST", `/databases/${mine.people.databaseId}/properties`, { name: "Kind", type: "select", config: { options: [{ id: "opt_aaaaaaaa", name: "A", color: "gray" }, { id: "opt_bbbbbbbb", name: "B", color: "gray" }] } })).property;
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  await ok("PATCH", `/pages/${other}/values`, { [p.id]: p.config.options[0].id });
+  await ok("PATCH", `/databases/${mine.people.databaseId}/properties/${p.id}`, { config: { options: [p.config.options[1]] } });
+  expect(await refused("POST", `/pages/${keep}/merge/${other}`, {})).toEqual([200, undefined]);
+});
+test("comments come along", async () => {
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  await write(other, "Noted");
+  const b = ((await ok("GET", `/pages/${other}/content`)).blocks as any[]).find((x) => JSON.stringify(x).includes("Noted"));
+  await ok("POST", `/pages/${other}/comments`, { blockId: b.id, body: "Remember this" });
+  await ok("POST", `/pages/${keep}/merge/${other}`, {});
+  expect(JSON.stringify(await ok("GET", `/pages/${keep}/comments?state=all`))).toContain("Remember this");
+});
+test("what was added after a stop comes along, the rest once", async () => {
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  await write(other, "Only once");
+  const db = world.database.db;
+  db.exec(`CREATE TRIGGER stop BEFORE UPDATE OF trashed_at ON kp_pages WHEN NEW.trashed_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'stop'); END`);
+  await refused("POST", `/pages/${keep}/merge/${other}`, {});
+  db.exec("DROP TRIGGER stop");
+  await write(other, "Added later");
+  await ok("POST", `/pages/${keep}/merge/${other}`, {});
+  expect([await count(keep, /Only once/g), await count(keep, /Added later/g)]).toEqual([1, 1]);
+});
+test("large values", async () => {
+  const long = "x".repeat(1900);
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  for (let i = 0; i < 10; i++) {
+    const p = (await ok("POST", `/databases/${mine.people.databaseId}/properties`, { name: `T${i}`, type: "text" })).property.id;
+    await ok("PATCH", `/pages/${other}/values`, { [p]: long });
+  }
+  expect(await refused("POST", `/pages/${keep}/merge/${other}`, {})).toEqual([200, undefined]);
+});
+test("synced blocks survive", async () => {
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  const sb = (await ok("POST", "/synced-blocks", { originPageId: other, blocks: [{ type: "paragraph", content: "Shared words" }] })).syncedBlock.id;
+  await ok("POST", `/pages/${other}/blocks`, { blocks: [{ type: "syncedBlock", props: { syncedId: sb } }] });
+  await ok("POST", `/pages/${keep}/merge/${other}`, {});
+  await ok("DELETE", `/pages/${other}?permanent=1`);
+  expect(await textOf(keep)).toContain("Shared words");
+});
+test("a row is not linked to itself", async () => {
+  const p = (await ok("POST", `/databases/${mine.people.databaseId}/properties`, { name: "Knows", type: "relation", config: { targetDatabaseId: mine.people.databaseId } })).property.id;
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  await ok("PATCH", `/pages/${keep}/values`, { [p]: [other] });
+  await ok("POST", `/pages/${keep}/merge/${other}`, {});
+  expect((await rows(mine.people))[0]!.values[p] ?? []).toEqual([]);
+});
+test("an address written with a name is found and sent as an address", async () => {
+  const db = (await ok("POST", "/pages", { kind: "database", title: "Contacts" })).page.id;
+  const e = (await ok("POST", `/databases/${db}/properties`, { name: "Email", type: "text" })).property.id;
+  await ok("PUT", "/knowledge/people", { databaseId: db, allowShared: true, columns: { email: e } });
+  const id = (await ok("POST", `/databases/${db}/rows`, { title: "Ada", values: { [e]: "Ada <ada@acme.example>" } })).page.id;
+  expect(await refused("POST", `/pages/${id}/share`, { teamspaceId: sales, fields: ["title"] })).toEqual([200, undefined]);
+});
+
+test("keys, guests, viewers and outsiders find nothing", async () => {
+  await ok("POST", `/knowledge?teamspace=${sales}`, { roles: ["people", "companies"] }, OWNER);
+  const there = await team();
+  const [k, o] = [await row(there.people, "A", {}, OWNER), await row(there.people, "B", {}, OWNER)];
+  const key: Actor = { subjectId: "sp_00000000000000000000000000000001", subjectType: "service_principal" } as any;
+  const guest: Actor = { subjectId: "usr_00000000000000000000000000000009", subjectType: "user" };
+  const out = [];
+  const mineId = await row(mine.people, "Ada", { email: "ada@acme.example" });
+  for (const a of [key, guest, VIEWER, OUTSIDER]) out.push((await refused("POST", `/pages/${k}/merge/${o}`, { choices: { title: "mine" } }, a))[0], (await refused("GET", `/pages/${k}/merge/${o}`, undefined, a))[0], (await refused("GET", `/pages/${mineId}/share?teamspace=${sales}`, undefined, a))[0], (await refused("POST", `/pages/${mineId}/share`, { teamspaceId: sales, fields: [] }, a))[0]);
+  expect(out).toEqual(out.map(() => 404));
+});
+test("nobody is told of a mention twice", async () => {
+  await ok("POST", `/knowledge?teamspace=${sales}`, { roles: ["people", "companies"] }, OWNER);
+  const there = await team();
+  const [k, o] = [await row(there.people, "A", {}), await row(there.people, "A", {})];
+  await ok("POST", `/pages/${o}/blocks`, { blocks: [{ type: "paragraph", content: [{ type: "mention", props: { userId: OWNER.subjectId, name: "Olu" } }] }] });
+  const n = () => (world.database.db.prepare(`SELECT count(*) n FROM kp_inbox_items`).get() as any).n;
+  const before = n();
+  await ok("POST", `/pages/${k}/merge/${o}`, {});
+  expect([before, n()]).toEqual([1, 1]);
+});
+test("notes too long for one page: refused, and nothing was taken or added", async () => {
+  const [keep, other] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  const long = "words ".repeat(20_000);
+  for (const id of [keep, other]) for (let i = 0; i < 5; i += 1) await ok("POST", `/pages/${id}/blocks`, { blocks: [para(`${long}${i}`)] });
+  const before = [await textOf(keep), await textOf(other)];
+  expect(await refused("POST", `/pages/${keep}/merge/${other}`, {})).toEqual([409, "cannot_merge"]);
+  expect([await textOf(keep), await textOf(other)]).toEqual(before);
+});
+test("the same two the other way round at once: one is refused, and one row is left", async () => {
+  const [a, b] = [await row(mine.people, "Ada", {}), await row(mine.people, "Ada", {})];
+  await Promise.all([refused("POST", `/pages/${a}/merge/${b}`, {}), refused("POST", `/pages/${b}/merge/${a}`, {})]);
+  expect(await rows(mine.people)).toHaveLength(1);
+});

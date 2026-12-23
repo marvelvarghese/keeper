@@ -64,10 +64,16 @@ the code departed from `design.md`.
 - A meeting's page that is closed to some of the teamspace updates nothing there.
 - A teamspace's People that is closed to a member is neither replaced by set-up
   nor shared to by them.
-- Merging refuses a row with pages inside it, or shared on its own, and says so.
-  Comments stay with the row in the trash.
-- Merging copies the notes to the end of the page. Asked for again after it
-  stopped, it copies nothing twice.
+- Merging refuses, and says why, when a row has pages inside it, is shared on
+  its own, or is linked to a page the member cannot change.
+- Merging copies the notes to the end of the page and the comments with them. A
+  copy's id is made from what it was copied from, so asking again copies only
+  what is missing. The row in the trash keeps its own.
+- A link between the row that goes and a row in the trash stays with them.
+- **Independent review** (before the merge): no leak in sharing; in merging four
+  high, seven medium and five low findings. Fixed, each with a test in
+  `tests/pages-worker/src/knowledge-merge.test.ts`, except one kept on purpose:
+  a member who can edit in a teamspace is told that its People is closed to them.
 
 ## KE-6 — as built
 

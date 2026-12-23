@@ -97,13 +97,17 @@ const FIELDS = {
 
 async function fieldsOf(s: Sharing, now: RoleNow | undefined, match: KnownRow | null, employer: Employer | null): Promise<ShareField[]> {
   const { row, own, ctx, executor } = s;
-  const theirEmployer = async (): Promise<string | null> => {
+  const theirEmployer = async (): Promise<{ name: string; domain: string | null } | null> => {
     const relation = now?.columns.get("company") && relationOf(now.columns.get("company")!);
     if (!match || !relation) return null;
     const [link] = await relations.listLinks(executor, ctx.orgId, relation.relation, relation.side, match.page.id, 1, 0);
-    const page = link ? await s.repo.getPage(ctx.orgId, link.id as Uuid) : null;
-    return page?.ok && !page.value.trashedAt ? page.value.title : null;
+    const company = link ? await knownRow(executor, s.repo, ctx.orgId, link.id as Uuid) : null;
+    return company && { name: company.page.title, domain: company.key };
   };
+  const there = await theirEmployer();
+  const sameCompany = Boolean(employer && there && (there.domain ? there.domain === employer.domain : there.name.trim().toLowerCase() === employer.name.trim().toLowerCase()));
+  // Two of one name are told apart by their domains.
+  const called = (c: { name: string; domain: string | null } | null) => c && (employer && there && !sameCompany && employer.name === there.name && c.domain ? `${c.name} (${c.domain})` : c.name);
   const text = (columns: ReadonlyMap<string, DbProperty> | undefined, of: KnownRow | null, key: string) => {
     const property = columns?.get(key);
     return property && of ? cellText(property, of.values.get(property.id)) : null;
@@ -112,7 +116,7 @@ async function fieldsOf(s: Sharing, now: RoleNow | undefined, match: KnownRow | 
   for (const key of FIELDS[row.role]) {
     const fixed = key === "email" || key === "domain";
     const [mine, theirs] =
-      key === "title" ? [row.page.title || null, match?.page.title || null] : key === "company" ? [employer?.name ?? null, await theirEmployer()] : [text(own.columns, row, key), text(now?.columns, match, key)];
+      key === "title" ? [row.page.title || null, match?.page.title || null] : key === "company" ? [called(employer), called(there)] : fixed ? [row.key, match?.key ?? null] : [text(own.columns, row, key), text(now?.columns, match, key)];
     if (mine === null) continue;
     out.push({
       key,
@@ -121,7 +125,7 @@ async function fieldsOf(s: Sharing, now: RoleNow | undefined, match: KnownRow | 
       theirs,
       ...(fixed ? { fixed } : {}),
       // An address is the same however it is written; of two days they were met on, the later one stands.
-      differs: theirs !== null && !fixed && key !== "lastMet" && mine.trim().toLowerCase() !== theirs.trim().toLowerCase(),
+      differs: theirs !== null && !fixed && key !== "lastMet" && (key === "company" ? !sameCompany : mine !== theirs),
     });
   }
   return out;
@@ -171,15 +175,16 @@ export async function handleShareRow(ctx: RouteContext, rowId: Uuid): Promise<Re
     const wanted = (await fieldsOf(s, now, match, employer)).filter((f) => f.fixed || fields.includes(f.key));
     const open = wanted.filter((f) => f.differs && !choices[f.key]).map((f) => f.key);
     if (open.length > 0) return errorResponse(SHARE_ERROR_CODES.CHOOSE, "Choose which value to keep where the two differ", 409, requestId, { fields: open });
-    const send = new Set(wanted.filter((f) => !(f.differs && choices[f.key] === "theirs")).map((f) => f.key));
+    // A company that is the same one there already is not written again.
+    const send = new Set(wanted.filter((f) => !(f.differs && choices[f.key] === "theirs") && !(f.key === "company" && f.theirs !== null && !f.differs)).map((f) => f.key));
 
     const values: Record<string, PropertyValue> = {};
     const remembered: Array<{ property: DbProperty; value: PropertyValue }> = [];
     for (const key of send) {
       const [from, to] = [own.columns.get(key), now.columns.get(key)];
       if (key === "title" || key === "company" || !from || !to) continue;
-      const value = row.values.get(from.id) ?? null;
-      if (isEmpty(value)) continue;
+      const value = key === "email" || key === "domain" ? row.key : (row.values.get(from.id) ?? null);
+      if (value === null || isEmpty(value)) continue;
       const theirs = match?.values.get(to.id);
       if (key === "lastMet") {
         const day = (v: PropertyValue | undefined) => (v && typeof v === "object" && !Array.isArray(v) ? (v as { start: string }).start.slice(0, 10) : "");

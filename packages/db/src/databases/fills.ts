@@ -99,7 +99,7 @@ export async function linkedPages(executor: SqlExecutor, orgId: string, rowId: s
        SELECT DISTINCT l.source_page_id, 'mention', NULL FROM kp_links l
         WHERE l.org_id = $1 AND l.source_page_id <> $2
           AND (l.target_page_id = $2 OR l.target_page_id IN (
-            SELECT g.from_row FROM kp_row_merges g JOIN kp_pages t ON t.id = g.from_row AND t.org_id = $1 AND t.trashed_at IS NOT NULL WHERE g.org_id = $1 AND g.into_row = $2))
+            SELECT g.from_row FROM kp_row_merges g LEFT JOIN kp_pages t ON t.id = g.from_row WHERE g.org_id = $1 AND g.into_row = $2 AND (t.id IS NULL OR t.trashed_at IS NOT NULL)))
           AND l.source_page_id NOT IN (SELECT page_id FROM meetings)
           AND NOT EXISTS (SELECT 1 FROM kp_row_page_links r WHERE r.row_id = $2 AND r.page_id = l.source_page_id AND r.removed_at IS NOT NULL)
      )
@@ -206,37 +206,44 @@ export async function sharesOf(executor: SqlExecutor, orgId: string, rowId: stri
   return rows.map((r) => ({ teamspaceId: String(r.teamspace_id), id: String(r.id), title: String(r.title ?? ""), databaseId: String(r.database_id) }));
 }
 
-/** The live row that took the place of the one a key's id stands for. */
+/** The live row that has a key's address or domain besides its own, since a merge. */
 export async function mergedInto(executor: SqlExecutor, orgId: string, databaseId: string, keyId: string): Promise<string | null> {
   const { rows } = await executor.execute<Row>(
-    `SELECT m.into_row FROM kp_row_merges m JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.into_row AND p.database_id = $2 AND p.trashed_at IS NULL
-      WHERE m.org_id = $1 AND m.key_id = $3 ORDER BY m.merged_at DESC LIMIT 1`,
+    `SELECT a.row_id FROM kp_row_aliases a JOIN kp_pages p ON p.org_id = a.org_id AND p.id = a.row_id AND p.database_id = $2 AND p.trashed_at IS NULL WHERE a.org_id = $1 AND a.key_id = $3`,
     [orgId, databaseId, keyId],
   );
-  return rows[0] ? String(rows[0].into_row) : null;
+  return rows[0] ? String(rows[0].row_id) : null;
 }
 
-export async function mergedBody(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string): Promise<string | null> {
-  const { rows } = await executor.execute<Row>(`SELECT body_hash FROM kp_row_merges WHERE org_id = $1 AND from_row = $2 AND into_row = $3`, [orgId, fromRow, intoRow]);
-  return rows[0] ? String(rows[0].body_hash) : null;
+/**
+ * Notes that one row becomes part of another. False while the same two are
+ * being merged the other way round (begun after `otherWaySince`): both would go.
+ */
+export async function beginMerge(executor: SqlExecutor, orgId: string, fromRow: string, intoRow: string, at: Date, otherWaySince: Date): Promise<boolean> {
+  const { rows } = await executor.execute<Row>(
+    `INSERT INTO kp_row_merges (org_id, from_row, into_row, merged_at)
+     SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM kp_row_merges WHERE org_id = $1 AND from_row = $3 AND into_row = $2 AND merged_at > $5)
+     ON CONFLICT (from_row) DO UPDATE SET into_row = excluded.into_row, merged_at = excluded.merged_at RETURNING from_row`,
+    [orgId, fromRow, intoRow, at.toISOString(), otherWaySince.toISOString()],
+  );
+  return rows.length > 0;
 }
 
-/** Notes a merge; what was merged into the row that goes now leads to the one that stays. */
-export function mergeStatements(orgId: string, fromRow: string, intoRow: string, keyId: string | null, bodyHash: string, at: Date): SqlStatement[] {
-  return [
-    {
-      text: `INSERT INTO kp_row_merges (org_id, from_row, into_row, key_id, body_hash, merged_at) VALUES ($1, $2, $3, $4, $5, $6)
-             ON CONFLICT (from_row) DO UPDATE SET into_row = excluded.into_row, key_id = excluded.key_id, body_hash = excluded.body_hash, merged_at = excluded.merged_at`,
-      params: [orgId, fromRow, intoRow, keyId, bodyHash, at.toISOString()],
-    },
-    // Merged there and back: the row that stays is not part of another.
-    { text: `DELETE FROM kp_row_merges WHERE org_id = $1 AND from_row = $2`, params: [orgId, intoRow] },
-    { text: `UPDATE kp_row_merges SET into_row = $3 WHERE org_id = $1 AND into_row = $2`, params: [orgId, fromRow, intoRow] },
-  ];
+export interface CopiedComment {
+  id: string;
+  threadId: string;
+  blockId: string;
+  /** What each becomes on the page that stays. */
+  as: { id: string; threadId: string; blockId: string };
 }
 
-/** Gives the row that stays what the other was linked to and shared as, and the files its notes show. */
-export function moveLinksStatements(orgId: string, fromRow: string, intoRow: string): SqlStatement[] {
+export async function commentsOf(executor: SqlExecutor, orgId: string, pageId: string): Promise<Array<{ id: string; threadId: string; blockId: string }>> {
+  const { rows } = await executor.execute<Row>(`SELECT id, thread_id, block_id FROM kp_comments WHERE org_id = $1 AND page_id = $2`, [orgId, pageId]);
+  return rows.map((r) => ({ id: String(r.id), threadId: String(r.thread_id), blockId: String(r.block_id) }));
+}
+
+/** Gives the row that stays what the other had: links, shares, comments, files and addresses. Each can be done again. */
+export function moveToRowStatements(orgId: string, fromRow: string, intoRow: string, comments: readonly CopiedComment[], keyIds: readonly string[]): SqlStatement[] {
   const params = [orgId, fromRow, intoRow];
   return [
     {
@@ -247,7 +254,25 @@ export function moveLinksStatements(orgId: string, fromRow: string, intoRow: str
     },
     { text: `INSERT INTO kp_row_shares (org_id, row_id, teamspace_id, shared_row_id, created_by, created_at) SELECT org_id, $3, teamspace_id, shared_row_id, created_by, created_at FROM kp_row_shares WHERE org_id = $1 AND row_id = $2 ON CONFLICT (row_id, teamspace_id) DO NOTHING`, params },
     { text: `UPDATE kp_row_shares SET shared_row_id = $3 WHERE org_id = $1 AND shared_row_id = $2`, params },
+    {
+      // In one statement, so a long discussion is one more of the batch, not hundreds.
+      text: `INSERT INTO kp_comments (id, org_id, page_id, block_id, thread_id, author, author_type, body, resolved_at, resolved_by, edited_at, deleted_at, created_at)
+             SELECT json_extract(m.value, '$.as.id'), c.org_id, $3, json_extract(m.value, '$.as.blockId'), json_extract(m.value, '$.as.threadId'), c.author, c.author_type, c.body, c.resolved_at, c.resolved_by, c.edited_at, c.deleted_at, c.created_at
+               FROM json_each($4) m JOIN kp_comments c ON c.id = json_extract(m.value, '$.id') AND c.org_id = $1 AND c.page_id = $2 WHERE true
+             ON CONFLICT (id) DO NOTHING`,
+      params: [...params, JSON.stringify(comments)],
+    },
+    {
+      text: `UPDATE kp_row_merges SET files = (SELECT json_group_array(id) FROM (SELECT f.id FROM kp_files f WHERE f.org_id = $1 AND f.page_id = $2 UNION SELECT e.value FROM json_each(kp_row_merges.files) e))
+              WHERE org_id = $1 AND from_row = $2 AND into_row = $3`,
+      params,
+    },
     { text: `UPDATE kp_files SET page_id = $3 WHERE org_id = $1 AND page_id = $2`, params },
+    { text: `UPDATE kp_row_aliases SET row_id = $3 WHERE org_id = $1 AND row_id = $2`, params },
+    { text: `INSERT INTO kp_row_aliases (org_id, key_id, row_id) SELECT $1, value, $2 FROM json_each($3) WHERE true ON CONFLICT (key_id) DO UPDATE SET row_id = excluded.row_id`, params: [orgId, intoRow, JSON.stringify(keyIds)] },
+    { text: `UPDATE kp_row_merges SET into_row = $3 WHERE org_id = $1 AND into_row = $2`, params },
+    // Merged there and back: the row that stays is not part of another.
+    { text: `DELETE FROM kp_row_merges WHERE org_id = $1 AND from_row = $2`, params: [orgId, intoRow] },
   ];
 }
 

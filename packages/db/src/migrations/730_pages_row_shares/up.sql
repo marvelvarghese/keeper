@@ -29,18 +29,27 @@ CREATE TABLE IF NOT EXISTS kp_row_merges (
   org_id     TEXT NOT NULL,
   from_row   TEXT NOT NULL,
   into_row   TEXT NOT NULL,
-  key_id     TEXT,
-  body_hash  TEXT NOT NULL,
+  files      TEXT NOT NULL DEFAULT '[]',
   merged_at  TEXT NOT NULL,
   PRIMARY KEY (from_row)
 );
 
--- table kp_row_merges: A row that became part of another of the same database. It holds while the first is in the trash or gone.
--- column kp_row_merges.key_id: The id a meeting would give the address or domain of the row that went, so the next meeting finds the one that stayed.
--- column kp_row_merges.body_hash: Of the notes that were copied, so a merge asked for again copies nothing twice.
+-- table kp_row_merges: A row that became part of another of the same database. It holds while the first is in the trash or gone, and says nothing while it is live again.
+-- column kp_row_merges.files: JSON list of the files that went along with its notes, given back when the row that stayed is purged and the other is live.
+-- column kp_row_merges.merged_at: When it was last begun: the same two the other way round wait a little.
 
 CREATE INDEX IF NOT EXISTS kp_row_merges_into_idx
   ON kp_row_merges (into_row);
 
-CREATE INDEX IF NOT EXISTS kp_row_merges_key_idx
-  ON kp_row_merges (org_id, key_id);
+CREATE TABLE IF NOT EXISTS kp_row_aliases (
+  org_id  TEXT NOT NULL,
+  key_id  TEXT NOT NULL,
+  row_id  TEXT NOT NULL,
+  PRIMARY KEY (key_id)
+);
+
+-- table kp_row_aliases: Another address or domain of a row that was merged, so the next meeting with it finds the row.
+-- column kp_row_aliases.key_id: The id a meeting would give a row for that address: a hash, from which it cannot be read.
+
+CREATE INDEX IF NOT EXISTS kp_row_aliases_row_idx
+  ON kp_row_aliases (row_id);

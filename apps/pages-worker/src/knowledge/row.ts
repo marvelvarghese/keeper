@@ -7,6 +7,7 @@ import type { SqlExecutor } from "@saas/db/d1";
 import { createDatabasesRepository, fills, type DbProperty } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import type { Page, PagesRepository } from "@saas/db/pages";
+import { domainOf } from "./attendees.js";
 import { FillLater, domainForms } from "./fill.js";
 import { plainKey } from "./removed.js";
 
@@ -36,7 +37,9 @@ export async function knownRow(executor: SqlExecutor, repo: PagesRepository, org
   const mine = values.value.get(rowId) ?? new Map<string, PropertyValue>();
   const keyColumn = properties.value.find((p) => p.id === about.key) ?? null;
   const typed = keyColumn ? mine.get(keyColumn.id) : null;
-  const key = typeof typed === "string" ? plainKey(typed) || null : null;
+  // A text column may say `Ada <ada@acme.example>`.
+  const said = typeof typed === "string" ? plainKey(about.role === "people" ? (/<([^<>\s]+@[^<>\s]+)>/.exec(typed)?.[1] ?? typed) : typed) : "";
+  const key = said && (about.role === "companies" || domainOf(said)) ? said : null;
   return { page: page.value, databaseId, role: about.role, owners: about.owners, properties: properties.value, values: mine, keyColumn, key };
 }
 
