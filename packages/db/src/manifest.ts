@@ -643,9 +643,9 @@ export const manifest: MigrationManifest = {
         "The points written for a member before a meeting (kg_meeting_briefs) (keeper-knowledge KE-6)",
     },
     {
-      id: "770_identity_login_attempts",
+      id: "780_identity_login_attempts",
       context: "identity",
-      path: "770_identity_login_attempts/up.sql",
+      path: "780_identity_login_attempts/up.sql",
       checksum:
         "66a10ffc2f0e515927f9eed4fe4e9b6a80dacd5af8242c9ce95006b0817ed581",
       description:

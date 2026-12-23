@@ -24,7 +24,7 @@ UPDATE identity_sessions SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
  WHERE label IS NOT NULL AND revoked_at IS NULL;
 ```
 
-Migration 700 stays: older code does not read the column. So does 770 (KR-13).
+Migration 700 stays: older code does not read the column. So does 780 (KR-13).
 
 ## Verify
 
