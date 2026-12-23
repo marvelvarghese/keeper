@@ -26,8 +26,8 @@ export function organizationRoleOf(
 
 /**
  * Whether the caller is an owner of the workspace. The policy lets an admin
- * change roles and invite; giving the owner role, or changing an owner's, is
- * an owner's alone, so the handlers that do either ask this as well.
+ * change roles, invite and remove; giving the owner role, changing an owner's
+ * and removing an owner are an owner's alone, so those handlers ask this too.
  */
 export function isOrganizationOwner(assignments: Parameters<typeof organizationRoleOf>[0]): boolean {
   return organizationRoleOf(assignments) === "owner";

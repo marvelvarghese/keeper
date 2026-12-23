@@ -8,6 +8,7 @@ import { createSqlExecutor } from "@saas/db/d1";
 import { createMembershipRepository, leaveOrganization } from "@saas/db/membership";
 import { EVENT_PARAMS, eventWithAuditStatements } from "@saas/db/events";
 import { authorizeViaPolicy } from "../policy-client.js";
+import { isOrganizationOwner } from "../organization-role.js";
 import { successResponse, errorResponse } from "../http.js";
 import { recheckTeamspaces } from "../teamspace-recheck.js";
 import { recordGroupChange } from "./groups.js";
@@ -80,12 +81,20 @@ export async function handleRemoveMember(
       return errorResponse("not_found", "Organization not found", 404, requestId);
     }
 
+    const byOwner = isOrganizationOwner(rolesResult.value);
+    const ownersOnly = () => errorResponse("forbidden", "Only an owner can remove an owner", 403, requestId);
+
     const now = deps?.now ? deps.now() : new Date();
     const genId = deps?.generateId ?? (() => randomHex(16));
 
     if (executor) {
       const member = await repo.getMemberById(orgUuid, memberUuid);
       if (!member.ok) return errorResponse("not_found", "Member not found", 404, requestId);
+      if (!byOwner) {
+        const theirs = await repo.listRoleAssignments(orgUuid, member.value.subjectId);
+        if (!theirs.ok) return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+        if (isOrganizationOwner(theirs.value)) return ownersOnly();
+      }
       const result = await removeFromOrganization(env, executor, requestId, actor, orgUuid, member.value.subjectId, now, {
         description: `Member ${memberPublicId(memberUuid)} removed from organization`,
         genId,
@@ -124,6 +133,7 @@ export async function handleRemoveMember(
     }
 
     const isOwner = targetRoles.value.some((r) => r.scopeKind === "organization" && r.role === "owner");
+    if (isOwner && !byOwner) return ownersOnly();
     if (isOwner) {
       const ownerCount = await repo.countActiveOwners(orgUuid);
       if (!ownerCount.ok) {

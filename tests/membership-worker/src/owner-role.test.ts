@@ -1,6 +1,6 @@
-// Only an owner makes an owner, or changes one's role. Through the worker's
+// Only an owner makes an owner, changes one's role or removes one. Through the worker's
 // router, on a real SQLite with the real policy engine: the policy lets an
-// admin change roles and invite, so which role is the handlers' to check.
+// admin change roles, invite and remove, so which role is the handlers' to check.
 
 import { ADMIN, BUILDER, ORG, OTHER, OUTSIDER, OWNER, ORG_PUBLIC, OTHER_ORG, VIEWER, createWorld, sp, usr, type World } from "./harness";
 
@@ -92,5 +92,32 @@ describe("inviting", () => {
     expect((await invite(OWNER, "owner")).body.data.invitation.role).toBe("owner");
     for (const role of ["admin", "builder", "viewer", "billing_admin"]) expect([role, (await invite(ADMIN, role)).status]).toEqual([role, 201]);
     expect((await invite(BUILDER, "owner")).status).toBe(404);
+  });
+});
+
+describe("removing", () => {
+  const remove = (actor: string, subject: string) => world.call("DELETE", `/members/${memberId(subject)}`, { actor });
+  const standing = (subject: string) => world.rows(`SELECT status FROM membership_organization_members WHERE org_id = ? AND subject_id = ?`, ORG, subject)[0]!.status;
+
+  it.each([["an admin", ADMIN], ["an admin's API key", ADMIN_KEY]])("%s cannot remove an owner", async (_who, actor) => {
+    const res = await remove(actor, SECOND_OWNER);
+    expect([res.status, res.body.error?.code]).toEqual([403, "forbidden"]);
+    expect([standing(SECOND_OWNER), rolesOf(SECOND_OWNER)]).toEqual(["active", ["owner"]]);
+    expect(count("events_audit_entries")).toBe(0);
+  });
+
+  it("an owner removes an owner, or leaves; the last one cannot", async () => {
+    expect((await remove(OWNER, SECOND_OWNER)).status).toBe(200);
+    expect([standing(SECOND_OWNER), rolesOf(SECOND_OWNER)]).toEqual(["removed", []]);
+    expect((await remove(OWNER, OWNER)).status).toBe(422);
+    expect((await setRole(OWNER, BUILDER, "owner")).status).toBe(200);
+    expect((await remove(OWNER, OWNER)).status).toBe(200);
+    expect(standing(OWNER)).toBe("removed");
+  });
+
+  it("an admin still removes everyone else, and a member nobody", async () => {
+    for (const subject of [OTHER, VIEWER]) expect((await remove(ADMIN, subject)).status).toBe(200);
+    expect((await remove(BUILDER, SECOND_OWNER)).status).toBe(404);
+    expect((await remove(OUTSIDER, SECOND_OWNER)).status).toBe(404);
   });
 });
