@@ -10,6 +10,7 @@ export * from "./events.js";
 export * from "./projects.js";
 export * from "./pages.js";
 export * from "./meetings.js";
+export * from "./meetings-activity.js";
 export * from "./chat.js";
 export * from "./config.js";
 export * from "./security-events.js";

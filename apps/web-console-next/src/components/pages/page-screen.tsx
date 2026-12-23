@@ -34,6 +34,7 @@ import { pageIdFromPath, pagePath, workspaceHomePath, workspaceMeetingsPath } fr
 import { LiveTranscriptStore } from "@/lib/meetings/live-transcript";
 import { canPurgePages } from "@/lib/roles";
 import { useSession } from "@/lib/session";
+import { scalePhoto } from "@/lib/meetings/photo";
 import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel";
 import { stampFromHref } from "@/lib/meetings/stamps";
 import { useMeetingByPage } from "@/components/meetings/use-meetings";
@@ -442,6 +443,7 @@ function LoadedPage({
               userId={user?.id}
               onStatus={onStatus}
               onReadOnly={onReadOnly}
+              prepareUpload={isMeetingPage ? scalePhoto : undefined}
               onCreateSubpage={onCreateSubpage}
               onSubpageLinked={onSubpageLinked}
               onCreateDatabase={onCreateDatabase}
@@ -501,6 +503,7 @@ function LoadedPage({
             meeting={meeting}
             live={liveStore}
             jump={jump}
+            editable={editable}
             onClose={() => setTranscriptOpen(false)}
           />
         ) : null}

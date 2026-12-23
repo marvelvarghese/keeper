@@ -15,7 +15,7 @@ import { parseWhisperOutput, toBase64, WHISPER_MODEL, createWorkersAiTranscriber
 import { sweep } from "@meetings-worker/sweeper";
 import { transcribeChunk } from "@meetings-worker/transcription";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createMeetingsRepository } from "@saas/db/meetings";
+import { createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
 import { createWorld, ORG_A, OUTSIDER, OWNER, uuidOf, VIEWER, type Actor, type World } from "./harness.js";
 
 let world: World;
@@ -327,9 +327,8 @@ describe("POST /meetings/{id}/stop", () => {
     const repo = createMeetingsRepository(createSqlExecutor(world.database.binding));
     const chunk = await repo.getAudioChunk(ORG_A, uuidOf(meeting.id), 0);
     const outcome = await transcribeChunk(
-      { repo, store: world.audio, transcriber: world.transcriber, now: () => new Date() },
+      { repo, store: world.audio, transcriber: world.transcriber, now: () => new Date(), speech: createSpeechRepository(createSqlExecutor(world.database.binding)) },
       chunk.ok ? chunk.value! : (null as never),
-      null,
     );
     expect(outcome).toBe("already");
     expect(world.transcriber.calls).toBe(calls);
@@ -342,10 +341,10 @@ describe("POST /meetings/{id}/stop", () => {
     await withoutTranscriber(() => upload(meeting, 0, "a|b"));
     const repo = createMeetingsRepository(createSqlExecutor(world.database.binding));
     const chunk = await repo.getAudioChunk(ORG_A, uuidOf(meeting.id), 0);
-    const deps = { repo, store: world.audio, transcriber: world.transcriber, now: () => new Date() };
+    const deps = { repo, store: world.audio, transcriber: world.transcriber, now: () => new Date(), speech: createSpeechRepository(createSqlExecutor(world.database.binding)) };
     const outcomes = await Promise.all([
-      transcribeChunk(deps, chunk.ok ? chunk.value! : (null as never), null),
-      transcribeChunk(deps, chunk.ok ? chunk.value! : (null as never), null),
+      transcribeChunk(deps, chunk.ok ? chunk.value! : (null as never)),
+      transcribeChunk(deps, chunk.ok ? chunk.value! : (null as never)),
     ]);
     expect(outcomes.sort()).toEqual(["already", "transcribed"].sort());
     expect(world.database.count("kg_transcript_segments")).toBe(2);

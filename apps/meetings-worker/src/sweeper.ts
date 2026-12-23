@@ -12,22 +12,33 @@
 //   4. pending chunks of failed meetings → their audio deleted, not kept;
 //   5. finished meetings → their transcripts searchable, for questions across
 //      meetings (KG-17); trashed ones taken out;
-//   6. chat answers whose run is gone → failed; the conversations of people
+//   6. finished meetings whose notes are due → written (KV-5);
+//   7. transcripts kept as long as was chosen → deleted (KV-6);
+//   8. audio kept for telling speakers apart → the pass asked for again, given
+//      up 24 hours after Stop at the latest, and deleted (KV-8);
+//   9. chat answers whose run is gone → failed; the conversations of people
 //      removed from the workspace → deleted (KH-1, risk KH-F).
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createChatRepository, createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository } from "@saas/db/meetings";
+import { createChatRepository, createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
+import { AUTO_NOTES_MIN_SPEECH_MS, AUTO_NOTES_WITHIN_MS, requestAutoNotes } from "./auto-notes.js";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
+import { deleteGivenUpAudio, FINAL_PASS_ASK_AFTER_MS, FINAL_PASS_KEEP_MS, speakerPassOn } from "./final-pass.js";
+import { resolveNotesModel } from "./llm/model.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
 import { transcribeChunk, transcribeIfInOrder, type ChunkOutcome, type TranscriptionDeps } from "./transcription.js";
 
 export const SWEEP_CHUNK_MIN_AGE_MS = 60_000;
 export const SWEEP_STUCK_AFTER_MS = 30 * 60_000;
+/** How long a chunk waits for one missing before it: under FINAL_PASS_KEEP_MS. */
+export const SWEEP_GAP_AFTER_MS = 22 * 60 * 60_000;
 export const SWEEP_MAX_CHUNKS = 25;
 export const SWEEP_MAX_MEETINGS = 100;
 export const SWEEP_MAX_INDEXED = 20;
+export const SWEEP_MAX_NOTES = 20;
+export const SWEEP_MAX_EXPIRED = 50;
 /** A meeting is indexed once nothing about it has changed for this long. */
 export const SWEEP_INDEX_AFTER_MS = 60_000;
 /** Longer than any answer: 13 turns of at most five minutes, each tried three times, never take this long. */
@@ -44,11 +55,13 @@ export interface SweepSummary {
   failedMeetings: number;
   purged: number;
   indexed: number;
+  notes: number;
+  expired: number;
   chats: number;
 }
 
 export async function sweep(env: Env, now: () => Date = () => new Date()): Promise<SweepSummary> {
-  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, chats: 0 };
+  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0, expired: 0, chats: 0 };
   if (!env.PLATFORM_DB) return summary;
   const repo = createMeetingsRepository(createSqlExecutor(env.PLATFORM_DB));
   const store = resolveAudioStore(env);
@@ -58,15 +71,17 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
   // 1. Transcribe what was left.
   if (store && transcriber) {
     const live = createLiveTranscriptRepository(createSqlExecutor(env.PLATFORM_DB));
-    const deps: TranscriptionDeps = { repo, store, transcriber, now, live };
+    const deps: TranscriptionDeps = { repo, store, transcriber, now, live, speech: createSpeechRepository(createSqlExecutor(env.PLATFORM_DB)) };
     const stale = await repo.listStalePendingChunks(new Date(now().getTime() - SWEEP_CHUNK_MIN_AGE_MS), SWEEP_MAX_CHUNKS);
     if (stale.ok) {
       for (const chunk of stale.value) {
         if (Date.now() - started >= SWEEP_BUDGET_MS) break;
         const outcome: ChunkOutcome | "deferred" =
-          chunk.meetingState === "recording"
-            ? await transcribeIfInOrder(deps, chunk, chunk.meetingLanguage)
-            : await transcribeChunk(deps, chunk, chunk.meetingLanguage);
+          // A gap before it that a day has not filled is not going to be: it is
+          // written down where it stands, while its audio may still be kept.
+          chunk.meetingState === "recording" && now().getTime() - chunk.receivedAt.getTime() < SWEEP_GAP_AFTER_MS
+            ? await transcribeIfInOrder(deps, chunk)
+            : await transcribeChunk(deps, chunk);
         if (outcome === "deferred") summary.deferred += 1;
         else if (outcome === "failed") summary.failed += 1;
         else summary.transcribed += 1;
@@ -98,6 +113,35 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
     }
   }
 
+  // 8. Audio kept for the final pass (KV-8).
+  // With the pass switched off nothing waits for it.
+  const given = await repo.expireFinalPasses(new Date(now().getTime() - (speakerPassOn(env) ? FINAL_PASS_KEEP_MS : 0)));
+  if (!given.ok) {
+    // eslint-disable-next-line no-console -- structured operational line: the 24-hour promise depends on it
+    console.error(JSON.stringify({ level: "error", msg: "meetings.final_pass.expire_failed" }));
+  }
+  if (store) summary.purged += await deleteGivenUpAudio(repo, store, now());
+  if (env.MEETING_SESSION && speakerPassOn(env)) {
+    const waiting = await repo.listFinalPassesDue(new Date(now().getTime() - FINAL_PASS_ASK_AFTER_MS), SWEEP_MAX_NOTES);
+    await Promise.all((waiting.ok ? waiting.value : []).map(({ orgId, meetingId }) => requestAutoNotes(env, { orgId, meetingId, run: true })));
+  }
+
+  // 7. Transcripts kept as long as their member or workspace chose (KV-6).
+  const expired = await repo.listExpiredTranscripts(now(), SWEEP_MAX_EXPIRED);
+  for (const { orgId, meetingId } of expired.ok ? expired.value : []) {
+    const deleted = await repo.deleteTranscript(orgId, meetingId, now());
+    if (deleted.ok && deleted.value === "deleted") summary.expired += 1;
+  }
+
+  // 6. Notes that write themselves (KV-5): what Stop could not ask for yet.
+  if (env.MEETING_SESSION && resolveNotesModel(env)) {
+    const due = await repo.listMeetingsDueNotes(new Date(now().getTime() - AUTO_NOTES_WITHIN_MS), AUTO_NOTES_MIN_SPEECH_MS, SWEEP_MAX_NOTES);
+    if (due.ok) {
+      await Promise.all(due.value.map(({ orgId, meetingId }) => requestAutoNotes(env, { orgId, meetingId, run: true })));
+      summary.notes = due.value.length;
+    }
+  }
+
   // 5. Searchable.
   const indexed = await createMeetingSearch(createSqlExecutor(env.PLATFORM_DB)).indexPending(
     SWEEP_MAX_INDEXED,
@@ -110,7 +154,7 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
     console.warn(JSON.stringify({ level: "warn", msg: "meetings.index.failed", meetingId }));
   }
 
-  // 6. The chat.
+  // 9. The chat.
   const chats = createChatRepository(createSqlExecutor(env.PLATFORM_DB));
   const stale = await chats.failStale(new Date(now().getTime() - SWEEP_CHAT_STALE_MS));
   const former = await chats.removeFormerMembers(SWEEP_MAX_CHATS);

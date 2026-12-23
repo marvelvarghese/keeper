@@ -1,10 +1,11 @@
+import { isMeetingLanguage, RECORDING_NOTICE_MAX_LENGTH, TRANSCRIPT_DAYS_CHOICES } from "@saas/contracts/meetings";
 import type {
   GetMeetingPrefsResponse,
   PublicEventPrefs,
   PublicMeetingPrefs,
   PutEventPrefsResponse,
 } from "@saas/contracts/meetings";
-import type { EventPrefs, MeetingsRepository, MemberPrefs } from "@saas/db/meetings";
+import type { EventPrefs, MeetingsRepository, MemberPrefs, WorkspaceMeetingPrefs } from "@saas/db/meetings";
 import type { Uuid } from "@saas/db/ids";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
@@ -19,7 +20,7 @@ const EVENT_KEY_RE = /^(google|microsoft):.{1,1024}$/;
 const EVENTS_MAX = 100;
 
 function toPublicPrefs(prefs: MemberPrefs): PublicMeetingPrefs {
-  return { autoRecord: prefs.autoRecord, defaultTemplateId: prefs.defaultTemplateId, dayBrief: prefs.dayBrief };
+  return { autoRecord: prefs.autoRecord, defaultTemplateId: prefs.defaultTemplateId, dayBrief: prefs.dayBrief, language: prefs.language, autoEnhance: prefs.autoEnhance, transcriptDays: prefs.transcriptDays, noticeOffer: prefs.noticeOffer, noticeText: prefs.noticeText };
 }
 
 function toPublicEvent(prefs: EventPrefs): PublicEventPrefs {
@@ -33,6 +34,16 @@ async function readBody(request: Request): Promise<Record<string, unknown> | nul
   } catch {
     return null;
   }
+}
+
+const NOTICE_TEXT_RULE = `Must be a text of at most ${RECORDING_NOTICE_MAX_LENGTH} characters, or null`;
+
+/** KW-1: a notice's own text; a blank one is none. Undefined when it is not named. */
+function readNoticeText(value: unknown): { text: string | null } | "invalid" | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return { text: null };
+  if (typeof value !== "string" || value.length > RECORDING_NOTICE_MAX_LENGTH) return "invalid";
+  return { text: value.trim() || null };
 }
 
 /** A template id the workspace knows, or null; an error response otherwise. */
@@ -62,12 +73,15 @@ export async function handleGetPrefs(ctx: RouteContext): Promise<Response> {
   }
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId))) return notFoundResponse(requestId);
   return withRepository(bindings.db, requestId, async (repo) => {
-    const [prefs, events] = await Promise.all([
+    const [prefs, events, chosen, canEdit] = await Promise.all([
       repo.getMemberPrefs(orgId, actor.subjectId),
       repo.listEventPrefs(orgId, actor.subjectId, keys),
+      repo.getWorkspacePrefs(orgId),
+      isAllowed(bindings, actor, orgId, ["meeting.template.manage"], requestId),
     ]);
-    if (!prefs.ok || !events.ok) return unavailable(requestId);
-    const data: GetMeetingPrefsResponse = { prefs: toPublicPrefs(prefs.value), events: events.value.map(toPublicEvent) };
+    if (!prefs.ok || !events.ok || !chosen.ok) return unavailable(requestId);
+    const workspace = { ...chosen.value, canEdit };
+    const data: GetMeetingPrefsResponse = { prefs: toPublicPrefs(prefs.value), workspace, events: events.value.map(toPublicEvent) };
     return successResponse(data, requestId);
   });
 }
@@ -83,8 +97,34 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
     fields.autoRecord = ["Must be off or accepted"];
   }
   if (body.dayBrief !== undefined && typeof body.dayBrief !== "boolean") fields.dayBrief = ["Must be true or false"];
+  for (const key of ["transcriptDays", "workspaceTranscriptDays"] as const) {
+    const days = body[key];
+    if (days !== undefined && days !== null && !(TRANSCRIPT_DAYS_CHOICES as readonly unknown[]).includes(days)) {
+      fields[key] = [`Must be one of ${TRANSCRIPT_DAYS_CHOICES.join(", ")}, or null`];
+    }
+  }
+  for (const key of ["noticeOffer", "workspaceNoticeRequired"] as const) {
+    if (body[key] !== undefined && typeof body[key] !== "boolean") fields[key] = ["Must be true or false"];
+  }
+  const noticeText = readNoticeText(body.noticeText);
+  const workspaceNoticeText = readNoticeText(body.workspaceNoticeText);
+  if (noticeText === "invalid") fields.noticeText = [NOTICE_TEXT_RULE];
+  if (workspaceNoticeText === "invalid") fields.workspaceNoticeText = [NOTICE_TEXT_RULE];
+  if (body.autoEnhance !== undefined && typeof body.autoEnhance !== "boolean") fields.autoEnhance = ["Must be true or false"];
+  if (body.language !== undefined && body.language !== null && !isMeetingLanguage(body.language)) {
+    fields.language = ["Not a language meetings can be set to"];
+  }
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId))) return notFoundResponse(requestId);
+  // KV-6: what a workspace sets for everyone's meetings needs what its templates need.
+  const forEveryone: Partial<WorkspaceMeetingPrefs> = {
+    ...(body.workspaceTranscriptDays !== undefined ? { transcriptDays: body.workspaceTranscriptDays as number | null } : {}),
+    ...(body.workspaceNoticeRequired !== undefined ? { noticeRequired: body.workspaceNoticeRequired as boolean } : {}),
+    ...(typeof workspaceNoticeText === "object" ? { noticeText: workspaceNoticeText.text } : {}),
+  };
+  if (Object.keys(forEveryone).length > 0 && !(await isAllowed(bindings, actor, orgId, ["meeting.template.manage"], requestId))) {
+    return notFoundResponse(requestId);
+  }
   return withRepository(bindings.db, requestId, async (repo) => {
     let defaultTemplateId: string | null | undefined;
     if (body.defaultTemplateId !== undefined) {
@@ -92,6 +132,8 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
       if (!checked.ok) return checked.response;
       defaultTemplateId = checked.id;
     }
+    const set = await repo.putWorkspacePrefs(orgId, forEveryone, new Date());
+    if (!set.ok) return unavailable(requestId);
     const saved = await repo.putMemberPrefs(
       orgId,
       actor.subjectId,
@@ -99,6 +141,11 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
         ...(body.autoRecord !== undefined ? { autoRecord: body.autoRecord as "off" | "accepted" } : {}),
         ...(defaultTemplateId !== undefined ? { defaultTemplateId } : {}),
         ...(body.dayBrief !== undefined ? { dayBrief: body.dayBrief as boolean } : {}),
+        ...(body.transcriptDays !== undefined ? { transcriptDays: body.transcriptDays as number | null } : {}),
+        ...(body.noticeOffer !== undefined ? { noticeOffer: body.noticeOffer as boolean } : {}),
+        ...(typeof noticeText === "object" ? { noticeText: noticeText.text } : {}),
+        ...(body.autoEnhance !== undefined ? { autoEnhance: body.autoEnhance as boolean } : {}),
+        ...(body.language !== undefined ? { language: body.language as string | null } : {}),
       },
       new Date(),
     );

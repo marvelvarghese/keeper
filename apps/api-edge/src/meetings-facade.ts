@@ -26,6 +26,8 @@ const ORG_MEETING_ID_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+$`);
 const ORG_MEETING_AUDIO_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/audio\\/[^/]+$`);
 const ORG_MEETING_STOP_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/stop$`);
 const ORG_MEETING_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/transcript$`);
+// KV-4: a speaker's name.
+const ORG_MEETING_SPEAKER_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/speakers\\/[^/]+$`);
 // KG-4.
 const ORG_MEETING_ENHANCE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance$`);
 const ORG_MEETING_ENHANCE_RUNS_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance-runs$`);
@@ -35,10 +37,15 @@ const ORG_MEETING_TEMPLATE_ID_RE = new RegExp(`^${ORG}\\/meeting-templates\\/[^/
 // KG-25: the member's own meeting settings, and one calendar event's.
 const ORG_MEETING_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs$`);
 const ORG_MEETING_EVENT_PREFS_RE = new RegExp(`^${ORG}\\/meeting-prefs\\/events\\/[^/]+$`);
+// KV-3: names and terms to spell as given: the member's own and the workspace's.
+const ORG_MEETING_VOCABULARY_RE = new RegExp(`^${ORG}\\/meeting-vocabulary$`);
+const ORG_MEETING_VOCABULARY_LIST_RE = new RegExp(`^${ORG}\\/meeting-vocabulary\\/(?:own|workspace)$`);
 // KG-28: the member's day on Home.
 const ORG_DAY_RE = new RegExp(`^${ORG}\\/day$`);
 // KG-17: a question across the meetings the member can open.
 const ORG_MEETING_QUESTIONS_RE = new RegExp(`^${ORG}\\/meeting-questions$`);
+// KV-7: a transcript made elsewhere, as text in JSON.
+const ORG_MEETING_IMPORTS_RE = new RegExp(`^${ORG}\\/meeting-imports$`);
 // KG-27: the member's own to-dos.
 const ORG_TODOS_RE = new RegExp(`^${ORG}\\/todos$`);
 const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
@@ -64,7 +71,8 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_ID_RE, methods: new Set(["GET", "PATCH"]) },
   { pattern: ORG_MEETING_AUDIO_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_STOP_RE, methods: new Set(["POST"]) },
-  { pattern: ORG_MEETING_TRANSCRIPT_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_MEETING_TRANSCRIPT_RE, methods: new Set(["GET", "DELETE"]) },
+  { pattern: ORG_MEETING_SPEAKER_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_DEVICE_TRANSCRIPT_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_ENHANCE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_ENHANCE_RUNS_RE, methods: new Set(["GET"]) },
@@ -72,9 +80,12 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_TEMPLATE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_LIVE_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_PREFS_RE, methods: new Set(["GET", "PATCH"]) },
+  { pattern: ORG_MEETING_VOCABULARY_RE, methods: new Set(["GET"]) },
+  { pattern: ORG_MEETING_VOCABULARY_LIST_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_TODOS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_DAY_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_QUESTIONS_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_MEETING_IMPORTS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_TODO_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_EVENT_PREFS_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_CHATS_RE, methods: new Set(["GET", "POST"]) },

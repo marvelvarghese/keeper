@@ -1,12 +1,9 @@
 // KV-1: the Nova-3 transcriber — what it sends, how it reads the answer, and
-// what it does with an answer that is not a transcript. And the stage probe's
-// gate.
+// what it does with an answer that is not a transcript.
 
-import type { PublicMeeting } from "@saas/contracts/meetings";
-import { createNovaTranscriber, NOVA_MODEL, parseNovaOutput } from "@meetings-worker/stt/nova";
+import { createNovaTranscriber, NOVA_MODEL, parseNovaOutput, snapTurns } from "@meetings-worker/stt/nova";
 import { resolveTranscriber, type AiBinding } from "@meetings-worker/stt/transcriber";
 import type { Env } from "@meetings-worker/env";
-import { createWorld, ORG_A_PUBLIC, OUTSIDER } from "./harness.js";
 
 interface W {
   word: string;
@@ -41,7 +38,7 @@ describe("what Nova is sent", () => {
     const ai = binding(answer([]));
     await createNovaTranscriber(ai).transcribe(AUDIO, {
       contentType: "audio/webm",
-      language: "es",
+      language: "es-MX",
       keyterms: ["Orunbase", "Priya"],
       diarize: true,
     });
@@ -74,7 +71,7 @@ describe("how Nova's answer is read", () => {
         { detected_language: "en" },
       ),
     );
-    expect(segments).toEqual([
+    expect(segments.map(({ words: _words, ...rest }) => rest)).toEqual([
       { startMs: 100, endMs: 800, text: "Hello there.", speaker: "s1" },
       { startMs: 900, endMs: 1200, text: "Hi!", speaker: "s2" },
     ]);
@@ -90,7 +87,7 @@ describe("how Nova's answer is read", () => {
         { word: "four", start: 8.6, end: 9 },
       ]),
     );
-    expect(segments).toEqual([
+    expect(segments.map(({ words: _words, ...rest }) => rest)).toEqual([
       { startMs: 0, endMs: 500, text: "one" },
       { startMs: 2000, endMs: 8500, text: "two. three." },
       { startMs: 8600, endMs: 9000, text: "four" },
@@ -111,7 +108,7 @@ describe("how Nova's answer is read", () => {
 
   it("drops words it cannot place", () => {
     const words = [{ word: "x" }, null, { word: " ", start: 1, end: 2 }, { word: "ok", start: 1, end: 0.5, speaker: -1 }];
-    expect(parseNovaOutput({ results: { channels: [{ alternatives: [{ transcript: "ok", words }] }] } }).segments).toEqual([{ startMs: 1000, endMs: 1000, text: "ok" }]);
+    expect(parseNovaOutput({ results: { channels: [{ alternatives: [{ transcript: "ok", words }] }] } }).segments).toMatchObject([{ startMs: 1000, endMs: 1000, text: "ok" }]);
   });
 
   it.each([null, "error", {}, { results: {} }, { results: { channels: [] } }, { results: { channels: [{}] } }, { results: { channels: [{ alternatives: [] }] } }, { results: { channels: [{ alternatives: [{}] }] } }, { results: { channels: [{ alternatives: [{ transcript: "", words: [{}] }] }] } }])("throws on %j rather than call it silence", (output) => {
@@ -121,6 +118,26 @@ describe("how Nova's answer is read", () => {
   it("lets a provider error through, so the chunk stays pending", async () => {
     const nova = createNovaTranscriber(binding(new Error("400 bad audio")));
     await expect(nova.transcribe(AUDIO, { contentType: "audio/webm" })).rejects.toThrow("400");
+  });
+});
+
+describe("a language Nova does not have", () => {
+  it("goes to Whisper; any other refusal does not", async () => {
+    const calls: string[] = [];
+    const ai = (message: string): AiBinding => ({
+      run(model) {
+        calls.push(model);
+        if (model === NOVA_MODEL) return Promise.reject(new Error(message));
+        return Promise.resolve({ text: "salve", transcription_info: { duration: 1 } });
+      },
+    });
+    const result = await createNovaTranscriber(ai("8007: Bad Request: No such model/language/tier combination found.")).transcribe(AUDIO, {
+      contentType: "audio/webm",
+      language: "la",
+    });
+    expect(result.segments).toEqual([{ startMs: 0, endMs: 1000, text: "salve" }]);
+    await expect(createNovaTranscriber(ai("3040: Capacity temporarily exceeded")).transcribe(AUDIO, { contentType: "audio/webm" })).rejects.toThrow("3040");
+    expect(calls).toEqual([NOVA_MODEL, "@cf/openai/whisper-large-v3-turbo", NOVA_MODEL]);
   });
 });
 
@@ -134,50 +151,31 @@ describe("which provider runs", () => {
   });
 });
 
-describe("the stage probe", () => {
-  async function probe(env: Partial<Env>, outsider = false) {
-    const world = createWorld();
-    try {
-      const created = await world.call("POST", "/meetings", { body: { title: "Probe" } });
-      const meeting = created.body.data.meeting as PublicMeeting;
-      const ai = binding(answer([]));
-      Object.assign(world.env, { AI: ai }, env);
-      const query = encodeURIComponent(JSON.stringify({ options: { diarize: true, redact: "x" } }));
-      const res = await world.call("PUT", `/meetings/${meeting.id}/audio/0?probe=${query}`, {
-        bytes: "opus",
-        headers: { "content-type": "audio/webm", "content-length": "4", "x-audio-duration-ms": "1000" },
-        ...(outsider ? { actor: OUTSIDER } : {}),
-      });
-      return { res, ai, chunks: world.database.count("kg_audio_chunks"), objects: world.audio.objects.size };
-    } finally {
-      world.close();
+describe("snapTurns (KV-8)", () => {
+  /** `0:Shall 0:we 1:start?` a word every 0.3 s; back as the text of each turn. */
+  const turns = (line: string) => {
+    const words = line.split(" ").map((part, i) => ({ start: i * 0.3, speaker: Number(part.split(":")[0]), text: part.slice(part.indexOf(":") + 1) }));
+    const out: string[] = [];
+    let last: number | undefined;
+    for (const { speaker, text } of snapTurns(words)) {
+      if (speaker === last) out[out.length - 1] += ` ${text}`;
+      else out.push(`${speaker}: ${text}`);
+      last = speaker!;
     }
-  }
+    return out;
+  };
 
-  it("answers what the model said and stores nothing", async () => {
-    const { res, ai, chunks, objects } = await probe({ ENVIRONMENT: "stage", MEETINGS_STT_PROBE: ORG_A_PUBLIC });
-    expect(res.status).toBe(200);
-    expect(res.body.data.output).toEqual(answer([]));
-    expect(ai.calls[0]!.inputs).toMatchObject({ diarize: true });
-    expect(ai.calls[0]!.inputs).not.toHaveProperty("redact");
-    expect(chunks).toBe(0);
-    expect(objects).toBe(0);
+  it("gives the end of a sentence back to who began it", () => {
+    expect(turns("0:the 0:page 0:for 1:Orin 1:Base? 1:Yeah. 1:I 1:finished 2:it. 2:Fine, 2:good.")).toEqual(["0: the page for Orin Base?", "1: Yeah. I finished it.", "2: Fine, good."]);
   });
 
-  it("is an ordinary upload for a workspace it does not name, or with none named", async () => {
-    for (const named of [undefined, "", "on", "org_other"]) {
-      const { res, chunks } = await probe({ ENVIRONMENT: "stage", ...(named === undefined ? {} : { MEETINGS_STT_PROBE: named }) });
-      expect(res.status).toBe(201);
-      expect(chunks).toBe(1);
-    }
+  it("and its beginning to who goes on with it", () => {
+    expect(turns("0:All 0:done. 0:I 1:still 1:have 1:a 1:question.")).toEqual(["0: All done.", "1: I still have a question."]);
   });
 
-  it("is an ordinary upload anywhere but stage, and 404 to who cannot write the meeting", async () => {
-    const prod = await probe({ ENVIRONMENT: "prod", MEETINGS_STT_PROBE: ORG_A_PUBLIC });
-    expect(prod.res.status).toBe(201);
-    expect(prod.chunks).toBe(1);
-    const outsider = await probe({ ENVIRONMENT: "stage", MEETINGS_STT_PROBE: ORG_A_PUBLIC }, true);
-    expect(outsider.res.status).toBe(404);
-    expect(outsider.ai.calls).toHaveLength(0);
+  it("leaves a change at a sentence's end, an interruption, and a turn of one sentence", () => {
+    expect(turns("0:Ready? 1:Yes. 0:Then 0:go.")).toEqual(["0: Ready?", "1: Yes.", "0: Then go."]);
+    expect(turns("0:so 0:what 0:we 0:need 0:is 0:more 1:no 1:wait 1:that 1:is 1:not 1:what 1:they 1:said")).toHaveLength(2);
+    expect(turns("0:and 0:then 1:Yes. 0:we 0:go")).toEqual(["0: and then", "1: Yes.", "0: we go"]);
   });
 });

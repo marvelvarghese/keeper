@@ -214,8 +214,8 @@ class FakeServer implements OutboxPagesClient, OutboxMeetingsClient {
       return { chunk: { seq, bytes: 0, transcribed: true }, meeting: m };
     });
   }
-  stop(_o: string, id: string, opts: OutboxRequestOptions) {
-    return this.call({ what: "meeting.stop", id, key: opts.idempotencyKey }, () => {
+  stop(_o: string, id: string, opts: OutboxRequestOptions, body?: unknown) {
+    return this.call({ what: "meeting.stop", id, key: opts.idempotencyKey, body }, () => {
       const m = { ...(this.meetings.get(id) ?? meetingOf(id, "pg_x")), state: "ready" as const };
       this.meetings.set(id, m);
       return { meeting: m };
@@ -323,7 +323,7 @@ describe("a meeting made and recorded offline", () => {
     const { pageId, meetingId } = await makeOffline(h);
     const keys = [];
     for (const seq of [0, 1, 2]) keys.push(await recordOffline(h, meetingId, pageId, seq));
-    await h.outbox.enqueue({ kind: "meeting.stop", id: meetingId, pageId }, { label: "Meeting" });
+    await h.outbox.enqueue({ kind: "meeting.stop", id: meetingId, pageId, day: "2026-12-24", names: ["Ana"] }, { label: "Meeting" });
     await settle();
     // Offline: nothing went.
     expect(h.server.calls).toHaveLength(0);
@@ -346,6 +346,8 @@ describe("a meeting made and recorded offline", () => {
     expect(h.server.calls.map((c) => c.key)).toEqual(stored.map((e) => e.idempotencyKey));
     expect(h.server.calls.slice(2, 5).map((c) => c.key)).toEqual(keys);
     expect(h.server.calls[1]!.body).toEqual({ id: meetingId, pageId });
+    // KV-5: for the notes that write themselves.
+    expect(h.server.calls[5]!.body).toEqual({ day: "2026-12-24", names: ["Ana"] });
     expect(h.server.calls[2]!.bytes).toEqual([...new Uint8Array(chunkOf(meetingId, 0).bytes)]);
     expect(h.server.calls[2]!.body).toEqual({ durationMs: 30_000, contentType: "audio/webm" });
     // Every chunk was deleted from the device once the server had it.

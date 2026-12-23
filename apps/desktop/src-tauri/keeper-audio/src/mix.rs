@@ -78,6 +78,14 @@ pub fn mix(sources: &[&SourceBuffer], n: usize) -> Vec<f32> {
     out
 }
 
+/// The same sum from the microphone and the call, with each one's own samples
+/// beside it (KV-2: who was loud is measured before the mix).
+pub fn mix_two(mic: &SourceBuffer, call: &SourceBuffer, n: usize) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+    let (mic, call) = (mix(&[mic], n), mix(&[call], n));
+    let mixed = mic.iter().zip(&call).map(|(m, c)| (m + c).clamp(-1.0, 1.0)).collect();
+    (mixed, mic, call)
+}
+
 /// The input level of a block, 0…1: its RMS, scaled as the browser's meter
 /// is (capture.ts), so ordinary speech reaches the upper half.
 pub fn level(samples: &[f32]) -> f32 {
@@ -108,6 +116,15 @@ mod tests {
         let system = SourceBuffer::new();
         mic.push(&[0.5, 0.5]);
         assert_eq!(mix(&[&mic, &system], 4), vec![0.5, 0.5, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn two_sources_are_mixed_and_kept_apart() {
+        let mic = SourceBuffer::new();
+        let call = SourceBuffer::new();
+        mic.push(&[0.8, 0.5]);
+        call.push(&[0.8]);
+        assert_eq!(mix_two(&mic, &call, 2), (vec![1.0, 0.5], vec![0.8, 0.5], vec![0.8, 0.0]));
     }
 
     #[test]

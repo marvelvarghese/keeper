@@ -2,6 +2,7 @@
 // `MEETINGS_STT_PROVIDER` per environment. KG-3 ships Workers AI Whisper and
 // a fake for tests; a streaming vendor arrives with the live transcript (KG2).
 
+import type { TimedWord } from "@saas/contracts/meetings-activity";
 import type { Env } from "../env.js";
 import { createFakeTranscriber } from "./fake.js";
 import { createNovaTranscriber } from "./nova.js";
@@ -14,6 +15,8 @@ export interface TranscribedSegment {
   endMs: number;
   text: string;
   speaker?: string;
+  /** KV-2: the segment's words with their times, when the provider gives them. */
+  words?: TimedWord[];
 }
 
 export interface TranscriptionResult {

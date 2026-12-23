@@ -137,6 +137,7 @@ export function meetingRefusalMessage(failed: OutboxEntry, dropped: readonly Out
     case "meeting.enhance":
       if (code === "llm_not_configured") return "Enhance isn't set up for this workspace yet.";
       if (code === "enhanced_notes_edited") line = `You edited the Enhanced notes of ${name}. Press Enhance to replace them`;
+      else if (code === "transcript_deleted") line = `The transcript of ${name} was deleted, so its notes are kept`;
       else if (code === "enhance_failed") line = `Enhance couldn't write the notes for ${name}`;
       else if (code === "transcript_not_ready") line = `The transcript of ${name} took too long. Press Enhance again later`;
       else line = `Couldn't enhance ${name}`;

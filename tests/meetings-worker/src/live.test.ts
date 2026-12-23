@@ -446,8 +446,8 @@ describe("MeetingSession", () => {
     ]);
     const segments = viewer.messages().filter((m) => m.type === "segment");
     expect(segments).toEqual([
-      { type: "segment", seq: 500, startMs: 0, endMs: 6000, text: "hello there", source: "live" },
-      { type: "segment", seq: 501, startMs: 6000, endMs: 12000, text: "general kenobi", source: "live" },
+      { type: "segment", seq: 500, startMs: 0, endMs: 6000, text: "hello there", speaker: null, source: "live" },
+      { type: "segment", seq: 501, startMs: 6000, endMs: 12000, text: "general kenobi", speaker: null, source: "live" },
     ]);
     expect(writer.messages().filter((m) => m.type === "segment")).toHaveLength(2);
 
@@ -457,6 +457,58 @@ describe("MeetingSession", () => {
       ["hello there", "live"],
       ["general kenobi", "live"],
     ]);
+  });
+
+  describe("two sources (KV-2)", () => {
+    const say = (meeting: PublicMeeting, socket: FakeSocket, source: unknown) =>
+      objectOf(meeting).webSocketMessage(socket as unknown as WebSocket, JSON.stringify({ type: "source", source }));
+    const rows = (meeting: PublicMeeting) =>
+      world.database.db
+        .prepare(`SELECT start_ms, end_ms, speaker FROM kg_transcript_segments WHERE meeting_id = ? ORDER BY seq`)
+        .all(uuidOf(meeting.id)) as Array<{ start_ms: number; end_ms: number; speaker: string | null }>;
+
+    it("cuts a window where the other person starts, and says who spoke in each", async () => {
+      liveUsesGated();
+      stt.auto = true;
+      const meeting = await createMeeting();
+      const writer = (await openLive(meeting)).socket!;
+      await say(meeting, writer, "mic");
+      await sendAudio(meeting, writer, tone(3_000));
+      await say(meeting, writer, "call");
+      await sendAudio(meeting, writer, tone(2_000));
+      await say(meeting, writer, null);
+      await sendAudio(meeting, writer, silence(500));
+      await objectOf(meeting).webSocketMessage(writer as unknown as WebSocket, JSON.stringify({ type: "stop" }));
+      await settle();
+      expect(rows(meeting)).toEqual([
+        { start_ms: 0, end_ms: 3000, speaker: "me" },
+        { start_ms: 3000, end_ms: 5500, speaker: "them" },
+      ]);
+      expect(writer.messages().filter((m) => m.type === "segment").map((m) => m.speaker)).toEqual(["me", "them"]);
+    });
+
+    it("does not cut a window too short to transcribe: it goes to who spoke most of it", async () => {
+      liveUsesGated();
+      stt.auto = true;
+      const meeting = await createMeeting();
+      const writer = (await openLive(meeting)).socket!;
+      await say(meeting, writer, "mic");
+      await sendAudio(meeting, writer, tone(500));
+      await say(meeting, writer, "call");
+      await sendAudio(meeting, writer, tone(5_500));
+      await settle();
+      expect(rows(meeting)).toEqual([{ start_ms: 0, end_ms: 6000, speaker: "them" }]);
+    });
+
+    it("refuses a source that is not one, and a viewer's", async () => {
+      const meeting = await createMeeting();
+      const writer = (await openLive(meeting)).socket!;
+      const viewer = (await openLive(meeting, { role: "viewer" })).socket!;
+      await say(meeting, writer, "tab");
+      await say(meeting, viewer, "mic");
+      expect(writer.messages().at(-1)).toEqual({ type: "error", code: "bad_message" });
+      expect(viewer.messages().at(-1)).toEqual({ type: "error", code: "read_only" });
+    });
   });
 
   it("a silent window is not transcribed: an empty marker is stored and never listed", async () => {
