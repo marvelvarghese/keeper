@@ -50,7 +50,9 @@ that is in a call and runs `src/post-notice.ts` there, which opens the chat, wri
 text, sends it and closes the chat. It looks for buttons and the message field
 only and never reads messages; `tests/web-clipper` fails if it does. A meeting's
 id is noted before posting, so nothing is posted twice, also when it isn't known
-whether it went. The app's side is `src/lib/meetings/meet-notice.ts`.
+whether it went; then the card keeps saying so. What the person types meanwhile
+is neither sent nor lost. The app hands over only the notice of a recording that
+hears a call. The app's side is `src/lib/meetings/meet-notice.ts`.
 
 ## Names from Google Meet
 

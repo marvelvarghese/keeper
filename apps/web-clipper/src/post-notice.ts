@@ -37,7 +37,8 @@ export async function postToChat(text: string): Promise<Exclude<MeetNoticeOutcom
     found = await until(field, 6_000);
   }
   const leave = <T>(outcome: T): T => {
-    if (opened) chat()?.click();
+    // Closed by the person since, or written in: left as it is.
+    if (opened && field()?.value === "") chat()?.click();
     return outcome;
   };
   const box = found;
@@ -52,6 +53,11 @@ export async function postToChat(text: string): Promise<Exclude<MeetNoticeOutcom
     box.dispatchEvent(new Event("input", { bubbles: true }));
   };
   write(text);
+  // As the field has it. Whatever else is in there from now on is the person's.
+  const ours = box.value;
+  const takeBack = () => {
+    if (box.value.includes(ours)) write(box.value.replace(ours, () => ""));
+  };
   const send = await until(() => {
     let around: HTMLElement | null = box.parentElement;
     for (let i = 0; around && i < 8; i += 1, around = around.parentElement) {
@@ -60,13 +66,16 @@ export async function postToChat(text: string): Promise<Exclude<MeetNoticeOutcom
     }
     return null;
   }, 3_000);
-  if (!send) {
-    write("");
-    return leave("failed");
+  // The chat was closed meanwhile.
+  if (!box.isConnected) return leave("failed");
+  if (!send || box.value !== ours) {
+    const typed = box.value !== ours;
+    takeBack();
+    return leave(typed ? "draft" : "failed");
   }
   send.click();
-  // Meet empties the field when it takes the message.
-  if (await until(() => box.value === "", 5_000)) return leave("posted");
-  write("");
+  // Meet empties the field when it takes the message; the person may already write the next.
+  if (await until(() => !box.value.includes(ours), 5_000)) return leave("posted");
+  takeBack();
   return leave("unsure");
 }

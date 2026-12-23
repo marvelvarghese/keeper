@@ -129,3 +129,16 @@ test("the recording notice is a choice of its own, and what was on besides is sa
   await wait(10);
   expect([notice.checked, asked.at(-1)]).toEqual([false, { type: "notice-off" }]);
 });
+
+test("the other one is as it was clicked, also before the worker has answered", async () => {
+  const [names, notice] = [$<HTMLInputElement>("names-on"), $<HTMLInputElement>("notice-on")];
+  grant = true;
+  if (!names.checked) names.click();
+  await wait(10);
+  expect([names.checked, notice.checked]).toEqual([true, false]);
+  asked.length = 0;
+  names.click();
+  notice.click();
+  expect(asked).toEqual([{ type: "names-off" }, { type: "notice-asked", other: false }]);
+  await wait(10);
+});

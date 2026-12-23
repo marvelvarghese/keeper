@@ -161,6 +161,14 @@ the code departed from `design.md`.
   pages, so having it no longer means names are on: each is a choice of its own,
   and turning on one never turns on the other. Then the notice is posted when a
   recording starts for which the app offers it, once a meeting.
+- **KW-6: only a recording that hears a call hands its notice over**: with a
+  tab's or the computer's sound, or started from a call the desktop app noticed.
+  A meeting in a room would otherwise tell whoever is in the Meet call that
+  happens to be open. So one recorded with the microphone alone is not posted,
+  also when it is of that call; Copy is there. A Zoom call recorded while one
+  other Meet call is open still posts there.
+- **KW-6: it never says "posted" unless Meet took the message.** When that is not
+  known it says so, also after a reload, and does not try again.
 - **KW-6: only when exactly one Meet call is open in that browser.** With two it
   does not guess. A call in another browser or in an app gets nothing, and the
   card says so beside Copy.

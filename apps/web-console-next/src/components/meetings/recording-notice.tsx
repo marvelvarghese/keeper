@@ -37,8 +37,9 @@ export function RecordingNotice({
   // The text copied, so a link that comes later is offered to be copied again.
   const [copiedText, setCopied] = React.useState<string | null>(null);
 
+  const call = hearsCall || isCall(meeting.pageId);
   const others = withOthers({
-    call: hearsCall || isCall(meeting.pageId),
+    call,
     attendees: meeting.calendarEvent?.attendees ?? [],
     myEmail: user?.email,
   });
@@ -52,10 +53,11 @@ export function RecordingNotice({
     app: appName(),
     link: link.url,
   });
-  // KW-6: once a recording, with its link when it has one.
+  // KW-6: once a recording, with its link when it has one. Only of a call: a
+  // meeting in a room is no business of whoever is in the call that is open.
   const [inMeet, setInMeet] = React.useState<{ busy: boolean; says: string } | null>(null);
   const handed = React.useRef<string | null>(null);
-  const ready = offered && link.settled;
+  const ready = offered && call && link.settled;
   React.useEffect(() => {
     if (!ready || handed.current === meeting.id) return;
     handed.current = meeting.id;

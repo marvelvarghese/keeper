@@ -5,6 +5,7 @@
 // neither is wanted, and taking it away in the browser turns both off.
 
 import { MEET_ORIGINS } from "./config.js";
+import { hasNames } from "./has-names.js";
 
 export type MeetUse = "names" | "notice";
 type Chosen = Partial<Record<MeetUse, boolean>>;
@@ -22,7 +23,7 @@ const USES = Object.keys(SCRIPTS) as MeetUse[];
 const readChosen = async (): Promise<Chosen> => ((await chrome.storage.local.get(["meet"])) as { meet?: Chosen }).meet ?? {};
 
 /** Names alone could be on before there was a choice to keep: then the access was given for them. */
-const wanted = (chosen: Chosen, use: MeetUse): boolean => chosen[use] ?? use === "names";
+const wanted = (chosen: Chosen, use: MeetUse): boolean => (use === "names" ? hasNames() && (chosen.names ?? true) : chosen[use] === true);
 
 export async function isOn(use: MeetUse): Promise<boolean> {
   return wanted(await readChosen(), use) && (await chrome.permissions.contains({ origins: MEET_ORIGINS }));

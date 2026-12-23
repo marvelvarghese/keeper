@@ -8,8 +8,8 @@ import { MEET_NOTICE_MAX_LENGTH, readMeetNoticeMessage, type MeetNoticeMessage, 
 
 type Win = Pick<Window, "addEventListener" | "removeEventListener" | "postMessage" | "location">;
 
-/** How it went; null when no extension answers, or it is not turned on. `heard` once one does. */
-export function postInMeet(win: Win, notice: { meetingId: string; text: string }, heard: () => void, waits = { heard: 1_500, done: 40_000 }): Promise<MeetNoticeOutcome | null> {
+/** How it went; null when no extension answers, or it is not turned on. `heard` once one does. Nothing waits for it, so a worker that is slow to start has its time. */
+export function postInMeet(win: Win, notice: { meetingId: string; text: string }, heard: () => void, waits = { heard: 10_000, done: 40_000 }): Promise<MeetNoticeOutcome | null> {
   if (notice.text.length > MEET_NOTICE_MAX_LENGTH) return Promise.resolve(null);
   const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   return new Promise((resolve) => {

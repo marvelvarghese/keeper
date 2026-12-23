@@ -41,7 +41,7 @@ const names = {
   },
 };
 (globalThis as Record<string, unknown>).chrome = {
-  runtime: { id: "me", onInstalled: { addListener: (f: () => void) => void (heard.installed = f) }, getURL: (p: string) => `chrome-extension://me/${p}`, onMessage: { addListener: (f: typeof listener) => void (listener = f) } },
+  runtime: { getManifest: () => ({}), id: "me", onInstalled: { addListener: (f: () => void) => void (heard.installed = f) }, getURL: (p: string) => `chrome-extension://me/${p}`, onMessage: { addListener: (f: typeof listener) => void (listener = f) } },
   storage: {
     local: {
       get: async (keys: string[]) => Object.fromEntries(keys.filter((k) => k in stored).map((k) => [k, structuredClone(stored[k])])),

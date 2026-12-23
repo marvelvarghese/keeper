@@ -1,4 +1,5 @@
 import type { Captured } from "./capture.js";
+import { hasNames } from "./has-names.js";
 import { newPageId } from "./messages.js";
 import type { Place, PopupRequest, Reply, Saved, State } from "./messages.js";
 
@@ -166,7 +167,7 @@ $("disconnect").addEventListener("click", () => {
 
 const meetUses = { names: $<HTMLInputElement>("names-on"), notice: $<HTMLInputElement>("notice-on") };
 type MeetUse = keyof typeof meetUses;
-/** As the background worker last said: what the other one was when one is clicked. */
+/** As last clicked, or as the background worker said: what the other one is when one is clicked. */
 const on: Record<MeetUse, boolean> = { names: false, notice: false };
 
 async function showUse(use: MeetUse): Promise<void> {
@@ -175,6 +176,7 @@ async function showUse(use: MeetUse): Promise<void> {
 for (const use of ["names", "notice"] as const) {
   meetUses[use].addEventListener("change", () => {
     const box = meetUses[use];
+    on[use] = box.checked;
     let work: Promise<boolean>;
     if (box.checked) {
       // Sent before the browser asks, which may close this popup; and not waited
@@ -196,8 +198,7 @@ for (const use of ["names", "notice"] as const) {
 }
 async function showMeet(): Promise<void> {
   await Promise.all([showUse("names"), showUse("notice")]);
-  // Not in Firefox: a tab's sound can't be recorded there, so there is no call to name.
-  $("names").hidden = "browser_specific_settings" in chrome.runtime.getManifest();
+  $("names").hidden = !hasNames();
   $("meet").hidden = false;
 }
 void showMeet().catch(() => undefined);

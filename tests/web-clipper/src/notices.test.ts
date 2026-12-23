@@ -9,6 +9,7 @@ Object.assign(globalThis, { __APP_ORIGIN__: APP, __API_ORIGIN__: "https://api.te
 
 type Reply = { ok: boolean; value?: unknown };
 let granted = true;
+let manifest: Record<string, unknown> = {};
 let stored: Record<string, unknown> = {};
 let tabs: Array<{ id: number; url: string; inCall?: boolean }> = [];
 let registered: string[] = [];
@@ -20,7 +21,7 @@ const heard: Array<() => void> = [];
 const on = { addListener: (f: () => void) => void heard.push(f) };
 (globalThis as Record<string, unknown>).chrome = {
   permissions: { contains: async () => granted, onAdded: on, onRemoved: on },
-  runtime: { id: "me", getURL: (p: string) => `chrome-extension://me/${p}`, onInstalled: on, onStartup: on, onMessage: { addListener: (f: typeof listener) => void (listener = f) } },
+  runtime: { id: "me", getManifest: () => manifest, getURL: (p: string) => `chrome-extension://me/${p}`, onInstalled: on, onStartup: on, onMessage: { addListener: (f: typeof listener) => void (listener = f) } },
   storage: { local: { get: async () => structuredClone(stored), set: async (v: Record<string, unknown>) => void Object.assign(stored, structuredClone(v)) } },
   tabs: { query: async ({ url }: { url: string | string[] }) => tabs.filter((t) => [url].flat().some((u) => t.url.startsWith(u.slice(0, -1)))) },
   scripting: {
@@ -46,6 +47,7 @@ const CALL = { id: 5, url: "https://meet.google.com/abc-defg-hij?authuser=0", in
 
 beforeEach(() => {
   granted = true;
+  manifest = {};
   stored = { meet: { names: false, notice: true } };
   tabs = [CALL];
   posted.length = put.length = 0;
@@ -78,8 +80,37 @@ describe("the worker", () => {
   test("not knowing whether it was posted, never posts it again", async () => {
     run = () => undefined;
     expect(await notice()).toEqual({ ok: true, value: "unsure" });
-    expect(await notice()).toEqual({ ok: true, value: "already" });
+    // And says so again: "already" would read as posted.
+    expect(await notice()).toEqual({ ok: true, value: "unsure" });
     expect(posted).toHaveLength(1);
+  });
+
+  test("a worker that is stopped while it posts does not post again when it is back", async () => {
+    let noted: unknown;
+    run = () => ((noted = structuredClone(stored.notices)), "posted");
+    await notice();
+    expect(noted).toEqual({ [MEETING]: { at: expect.any(Number), sure: false } });
+    stored.notices = noted;
+    expect(await notice()).toEqual({ ok: true, value: "unsure" });
+    expect(posted).toHaveLength(1);
+  });
+
+  test("remembers a meeting for as long as it can be recorded, and not for good", async () => {
+    const hours = (n: number) => ({ [MEETING]: { at: Date.now() - n * 3_600_000, sure: true } });
+    stored.notices = hours(47);
+    expect(await notice()).toEqual({ ok: true, value: "already" });
+    stored.notices = hours(49);
+    expect(await notice()).toEqual({ ok: true, value: "posted" });
+  });
+
+  test("in Firefox the access alone never reads names", async () => {
+    manifest = { browser_specific_settings: {} };
+    stored = {};
+    await new Promise((r) => (heard[0]!(), setTimeout(r, 5)));
+    expect(registered).toEqual([]);
+    manifest = {};
+    await new Promise((r) => (heard[0]!(), setTimeout(r, 5)));
+    expect(registered).toEqual(["meet", "names-bridge"]);
   });
 
   test("turned off, or asked by anything but the app's own page, does nothing", async () => {
@@ -110,7 +141,7 @@ describe("the worker", () => {
 });
 
 /** A Meet call as far as these scripts know it. */
-function call({ open = false, chat = true, takes = true, value = "", max = 500, disabled = false } = {}) {
+function call({ open = false, chat = true, takes = true, ready = 0, next = "", value = "", max = 500, disabled = false } = {}) {
   const doc = page(
     `<button><i>call_end</i></button>${chat ? '<button id="chat"><i>chat</i></button>' : ""}<div id="panel"></div>`,
     CALL.url,
@@ -127,16 +158,16 @@ function call({ open = false, chat = true, takes = true, value = "", max = 500, 
     const button = panel.querySelector("button")!;
     box.value = value;
     box.disabled = disabled;
-    box.addEventListener("input", () => (button.disabled = box.value === ""));
+    box.addEventListener("input", () => void setTimeout(() => (button.disabled = box.value === ""), ready));
     button.addEventListener("click", () => {
       if (!takes) return;
       sent.push(box.value);
-      box.value = "";
+      box.value = next;
     });
   };
   if (open) show();
   doc.getElementById("chat")?.addEventListener("click", () => (panel.firstChild ? panel.replaceChildren() : setTimeout(show, 20)));
-  return { sent, isOpen: () => panel.firstChild !== null, box: () => panel.querySelector("textarea") };
+  return { sent, isOpen: () => panel.firstChild !== null, box: () => panel.querySelector("textarea"), close: () => panel.replaceChildren() };
 }
 
 describe("in the call", () => {
@@ -173,10 +204,76 @@ describe("in the call", () => {
     expect(stuck.box()!.value).toBe("");
   }, 10_000);
 
+  test("what the person types while it posts is not sent with it, and not lost", async () => {
+    const typing = async (over: Parameters<typeof call>[0], after: number) => {
+      const it = call({ open: true, ...over });
+      const going = postToChat("NOTICE");
+      setTimeout(() => (it.box()!.value += " my draft"), after);
+      return [await going, it.sent, it.box()!.value];
+    };
+    expect(await typing({ ready: 150 }, 50)).toEqual(["draft", [], " my draft"]);
+    // Send never comes alive.
+    expect(await typing({ ready: 4_000 }, 1_000)).toEqual(["draft", [], " my draft"]);
+    // It was clicked, and the call does not take it.
+    expect(await typing({ takes: false }, 1_000)).toEqual(["unsure", [], " my draft"]);
+    // Already writing the next one: this one was taken.
+    const next = call({ open: true, next: "And I" });
+    expect([await postToChat("NOTICE"), next.sent, next.box()!.value]).toEqual(["posted", ["NOTICE"], "And I"]);
+  }, 20_000);
+
+  test("when Send never comes alive the text is taken back", async () => {
+    const it = call({ ready: 4_000 });
+    expect(await postToChat("NOTICE")).toBe("failed");
+    expect([it.sent, it.isOpen()]).toEqual([[], false]);
+    const open = call({ open: true, ready: 4_000 });
+    await postToChat("NOTICE");
+    expect(open.box()!.value).toBe("");
+  }, 10_000);
+
+  test("a chat the person closes meanwhile stays closed", async () => {
+    const it = call({ ready: 400 });
+    const going = postToChat("NOTICE");
+    setTimeout(it.close, 300);
+    expect(await going).toBe("failed");
+    await new Promise((r) => setTimeout(r, 60));
+    expect([it.sent, it.isOpen()]).toEqual([[], false]);
+  }, 15_000);
+
   test("sent as source to another page, each function still works", async () => {
     const there = call();
     const again = (0, eval)(`(${postToChat.toString()})`) as typeof postToChat;
     expect(await again("Hi")).toBe("posted");
     expect(there.sent).toEqual(["Hi"]);
+  });
+});
+
+describe("the script on the app's pages", () => {
+  const NONCE = "n".repeat(32);
+  /** The page, its worker answering with `on` and `reply`; what the page was told, and what the worker was asked. */
+  async function there(on: unknown, reply: unknown, framed = false): Promise<[told: unknown[], asked: unknown[]]> {
+    const doc = page("<p></p>", `${APP}/w/acme/p/pg_1`);
+    const win = doc.defaultView!;
+    const told: unknown[] = [];
+    const asked: unknown[] = [];
+    Object.assign(win, { postMessage: (message: unknown) => void told.push(message) });
+    Object.assign(globalThis, { location: win.location, keeperNotice: undefined, window: framed ? Object.create(win, { top: { value: {} } }) : win });
+    const { runtime } = (globalThis as unknown as { chrome: { runtime: Record<string, unknown> } }).chrome;
+    runtime.sendMessage = async (request: { type: string }) => (asked.push(request), request.type === "notice-on" ? on : reply);
+    (import.meta as unknown as { jest: { resetModules(): void } }).jest.resetModules();
+    await import("@web-clipper/notice");
+    win.dispatchEvent(new win.MessageEvent("message", { data: { type: "keeper-notice", nonce: NONCE, meetingId: MEETING, text: "Hi" }, origin: APP, source: win as unknown as Window }));
+    await new Promise((r) => setTimeout(r, 10));
+    return [told, asked];
+  }
+  const heardIt = { type: "keeper-notice-heard", nonce: NONCE };
+  const done = (outcome: string) => ({ type: "keeper-notice-done", nonce: NONCE, outcome });
+
+  test("hands the notice on and says how it went; turned off, or in a frame, it is silent; without an answer it is unsure", async () => {
+    const on = { ok: true, value: true };
+    expect(await there(on, { ok: true, value: "posted" })).toEqual([[heardIt, done("posted")], [{ type: "notice-on" }, { type: "notice", meetingId: MEETING, text: "Hi" }]]);
+    expect(await there({ ok: true, value: false }, { ok: true, value: "posted" })).toEqual([[], [{ type: "notice-on" }]]);
+    expect(await there(undefined, undefined)).toEqual([[], [{ type: "notice-on" }]]);
+    for (const none of [undefined, { ok: false, error: "x" }]) expect((await there(on, none))[0]).toEqual([heardIt, done("unsure")]);
+    expect(await there(on, { ok: true, value: "posted" }, true)).toEqual([[], []]);
   });
 });

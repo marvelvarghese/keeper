@@ -9,8 +9,8 @@ import { useMeetingWaiting } from "./use-meetings";
 /**
  * KW-2: the link with which the people in a meeting see its recording and can
  * stop it. Made when first `wanted`. Without one (offline, a meeting still on
- * this device, a refusal) the notice goes without it. `settled`: there is one,
- * or there will be none.
+ * this device, a refusal) the notice is offered without it. `settled`: there is
+ * one, or the server refused; not while the meeting is only on this device.
  */
 export function useParticipantLink(orgId: string, meetingId: string, wanted: boolean): { url: string | null; loading: boolean; settled: boolean } {
   const { client } = useSession();
