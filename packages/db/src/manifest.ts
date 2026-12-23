@@ -652,6 +652,15 @@ export const manifest: MigrationManifest = {
         "The points written for a member before a meeting (kg_meeting_briefs) (keeper-knowledge KE-6)",
     },
     {
+      id: "750_meetings_chat_prompts",
+      context: "meetings",
+      path: "750_meetings_chat_prompts/up.sql",
+      checksum:
+        "f2eff83b1a1cb583bb61942c91e2e53da9429dbe240da64b2de4ef3f02c6aaf5",
+      description:
+        "Prompts members save for the chat, their own or the workspace's (kh_prompts) (keeper-chat KH-5)",
+    },
+    {
       id: "770_identity_key_makers",
       context: "identity",
       path: "770_identity_key_makers/up.sql",
