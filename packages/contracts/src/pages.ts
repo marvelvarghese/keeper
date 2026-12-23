@@ -48,6 +48,18 @@ export type FileKind = (typeof FILE_KINDS)[number];
 export const COVER_PRESETS = ["sand", "sky", "sage", "rose", "slate", "dusk"] as const;
 export type CoverPreset = (typeof COVER_PRESETS)[number];
 
+/**
+ * A page id a client may choose for `POST …/pages` (`CreatePageRequest.id`,
+ * KN-1): `pg_` and the 32 lowercase hex digits of a version 4 UUID (version
+ * nibble `4`, variant nibble `8`–`b`), as `crypto.randomUUID()` makes one.
+ */
+export const CLIENT_PAGE_ID_PATTERN = /^pg_[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/;
+
+/** Whether `value` is a page id a client may choose (`CLIENT_PAGE_ID_PATTERN`). */
+export function isClientPageId(value: unknown): value is string {
+  return typeof value === "string" && CLIENT_PAGE_ID_PATTERN.test(value);
+}
+
 export const PAGE_KINDS = ["page", "database", "row"] as const;
 export type PageKind = (typeof PAGE_KINDS)[number];
 
@@ -135,6 +147,19 @@ export interface PublicPageCrumb {
 }
 
 export interface CreatePageRequest {
+  /**
+   * The new page's id, chosen by the client (KN-1): a v4 UUID as
+   * `pg_<32 hex>` (`isClientPageId`); anything else answers 422. Omit it and
+   * the server makes one. The id is not a capability: whether the page may be
+   * created is decided by its parent, as without one.
+   *
+   * Sending the same create again (the same id, parent and title, the page
+   * not in the trash) answers 200 with the page that exists — a replay, with
+   * no second document seed and no second place in the tree. The same id
+   * with a different parent or title, a trashed page, or an id taken in
+   * another workspace answers 409 `conflict`, with no details.
+   */
+  id?: string;
   /** Omit or null for a top-level page. */
   parentId?: string | null;
   title?: string;

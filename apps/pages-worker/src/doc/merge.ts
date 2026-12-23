@@ -33,6 +33,7 @@ import {
   type SaveDocVersionInput,
 } from "@saas/db/pages";
 import { base64ToBytes, bytesToBase64 } from "../base64.js";
+import { pagePublicId } from "../ids.js";
 import { getEditor, type DocEditor } from "./editor.js";
 import { projectBlocks } from "./project.js";
 
@@ -318,6 +319,12 @@ export async function mergeUpdate(
  * shows one. Seeding at creation means every reader starts from the same root,
  * so everything written afterwards lands in one tree.
  *
+ * THE SEED IS DETERMINISTIC (KN-1): `seedUpdateForPage` in `@saas/blocks/seed`
+ * makes the same bytes for a page wherever it runs — here, and in a browser
+ * that created the page offline. Two seeds of one page are then one Yjs
+ * insert, and merging them leaves one root paragraph. Pages seeded before
+ * KN-1 keep their random seeds; nothing is migrated.
+ *
  * It goes through `mergeUpdate` like every other content write, and it is best
  * effort: a page whose seed failed is still a valid page with an empty
  * document at seq 0.
@@ -329,11 +336,22 @@ export async function seedDoc(
 ): Promise<MergeResult<MergedDoc>> {
   let update: Uint8Array;
   try {
-    update = await buildAppendBlocksUpdate(null, [{ type: "paragraph" }]);
+    update = await buildSeedUpdate(input.pageId);
   } catch {
     return { ok: false, error: "internal" };
   }
   return mergeUpdate(db, { ...input, update }, { ...options, skipVersion: true });
+}
+
+/**
+ * The deterministic seed of a page (see `seedDoc`). Loaded lazily, like the
+ * editor, and after it: the two share BlockNote's module graph, and Jest's ESM
+ * linker races when both load at once (docs/keeper/STATE.md §7).
+ */
+async function buildSeedUpdate(pageId: Uuid): Promise<Uint8Array> {
+  await getEditor();
+  const { seedUpdateForPage } = await import("@saas/blocks/seed");
+  return seedUpdateForPage(pagePublicId(pageId));
 }
 
 /**
@@ -373,7 +391,7 @@ export async function ensureSeeded(
     let state: Uint8Array;
     let blocks: BlockRow[];
     try {
-      state = appendUpdate(editor, null, [{ type: "paragraph" }]);
+      state = await buildSeedUpdate(input.pageId);
       blocks = projectState(editor, state);
     } catch {
       return { ok: false, error: "internal" };

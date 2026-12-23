@@ -130,6 +130,28 @@ describe("PagesClient — the tree", () => {
     expect(result.page.title).toBe("Notes");
   });
 
+  it("create passes a client-chosen id through, and resolves a replay's 200 like a 201 (KN-1)", async () => {
+    const CLIENT_ID = "pg_0123456789ab4def8123456789abcdef";
+    const { fetch, calls } = captureFetch(ok({ page: page(CLIENT_ID, { title: "Offline" }) }, null, 200));
+    const result = await client(fetch).pages.create(
+      ORG,
+      { id: CLIENT_ID, title: "Offline", parentId: OTHER },
+      { idempotencyKey: "create-offline-1" },
+    );
+    expect(calls[0]!.init.method).toBe("POST");
+    expect(calls[0]!.url).toBe(`${BASE}/pages`);
+    expect(bodyOf(calls[0]!)).toEqual({ id: CLIENT_ID, title: "Offline", parentId: OTHER });
+    expect(headersOf(calls[0]!).get("idempotency-key")).toBe("create-offline-1");
+    expect(result.page.id).toBe(CLIENT_ID);
+  });
+
+  it("create with a clashing client id rejects with ConflictError", async () => {
+    const { fetch } = captureFetch(failure("conflict", 409));
+    await expect(
+      client(fetch).pages.create(ORG, { id: "pg_0123456789ab4def8123456789abcdef", title: "x" }),
+    ).rejects.toBeInstanceOf(ConflictError);
+  });
+
   it("create with no arguments sends an empty object (an untitled top-level page)", async () => {
     const { fetch, calls } = captureFetch(ok({ page: page(PAGE, { title: "" }) }, null, 201));
     await client(fetch).pages.create(ORG);

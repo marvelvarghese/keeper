@@ -1,4 +1,4 @@
-import { COVER_PRESETS, PAGE_ERROR_CODES } from "@saas/contracts/pages";
+import { COVER_PRESETS, PAGE_ERROR_CODES, isClientPageId } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
 import type { Page, PagesResult, UpdatePageInput } from "@saas/db/pages";
 import {
@@ -68,6 +68,27 @@ function readText(
 
 // ── POST /pages ──────────────────────────────────────────────
 
+/** 409 for a client-chosen id that is taken otherwise: nothing about the page that holds it. */
+function pageIdTaken(requestId: string): Response {
+  return errorResponse("conflict", "This page id is already in use", 409, requestId);
+}
+
+/**
+ * What a create with a client-chosen id (KN-1) answers when that id already
+ * names `existing`, a page of this organization: the same create again — same
+ * parent, same title, a live page — is a replay and gets the page (200, no
+ * second seed, no second place in the tree); anything else is a clash (409).
+ */
+function replayOrClash(existing: Page, parent: Uuid | null, title: string, requestId: string): Response {
+  const same =
+    existing.kind === "page" &&
+    existing.trashedAt === null &&
+    (existing.parentId ?? null) === parent &&
+    existing.title === title;
+  if (!same) return pageIdTaken(requestId);
+  return successResponse({ page: toPublicPage(existing) }, requestId, 200);
+}
+
 export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
@@ -77,6 +98,13 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
   if (body instanceof Response) return body;
 
   const fields: Fields = {};
+  // A client-chosen id (KN-1): a v4 UUID, so it is as unguessable as one the
+  // server makes. It grants nothing: the parent decides, below, as always.
+  let clientId: Uuid | null = null;
+  if (body.id !== undefined) {
+    clientId = isClientPageId(body.id) ? parsePagePublicId(body.id) : null;
+    if (!clientId) fields.id = ["Must be a page id made from a version 4 UUID: pg_ and 32 lowercase hex digits"];
+  }
   const title = readText(body, "title", TITLE_MAX, false, fields) ?? "";
   const icon = readText(body, "icon", ICON_MAX, true, fields) ?? null;
   const parentId = readPageId(body.parentId, true);
@@ -98,6 +126,12 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
       if (!parent || !(await isPageAllowedForAgent(repo, orgId, actor, parent))) {
         return denied(requestId);
       }
+    }
+    if (clientId) {
+      // Already made (by this same create, the first time it was sent)?
+      const existing = await repo.getPage(orgId, clientId);
+      if (existing.ok) return replayOrClash(existing.value, parent, title, requestId);
+      if (existing.error.kind !== "not_found") return unavailable(requestId);
     }
     if (parent) {
       const parentPage = await repo.getPage(orgId, parent);
@@ -131,7 +165,7 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
       }
 
       created = await repo.createPage({
-        id: crypto.randomUUID() as Uuid,
+        id: clientId ?? (crypto.randomUUID() as Uuid),
         orgId,
         parentId: parent,
         kind: "page",
@@ -144,6 +178,15 @@ export async function handleCreatePage(ctx: RouteContext): Promise<Response> {
       if (created.ok || !isPositionTaken(created)) break;
     }
     if (!created) return unavailable(requestId);
+    if (!created.ok && created.error.kind === "conflict" && created.error.entity === "page") {
+      // The id was taken between the read above and the insert: by this same
+      // create sent twice at once (a replay), or by another page. Or it is
+      // taken in another organization, which this one must learn nothing of.
+      if (!clientId) return unavailable(requestId);
+      const existing = await repo.getPage(orgId, clientId);
+      if (existing.ok) return replayOrClash(existing.value, parent, title, requestId);
+      return existing.error.kind === "not_found" ? pageIdTaken(requestId) : unavailable(requestId);
+    }
     if (!created.ok) {
       if (isPositionTaken(created)) return positionConflict(requestId);
       // The parent was trashed or removed between the check and the insert.

@@ -1,5 +1,6 @@
 import * as contracts from "@saas/contracts";
 import {
+  CLIENT_PAGE_ID_PATTERN,
   PAGE_ACTIONS,
   PAGE_DOC_FRAGMENT,
   PAGE_DOC_MAX_BYTES,
@@ -9,6 +10,7 @@ import {
   PAGE_VERSION_AUTOSAVE_INTERVAL_MS,
   PAGE_VERSION_REASONS,
   PAGE_VERSION_RETENTION,
+  isClientPageId,
 } from "@saas/contracts/pages";
 import type {
   CreatePageRequest,
@@ -97,6 +99,50 @@ describe("contracts: pages constants", () => {
   it("is re-exported from the package root", () => {
     expect(contracts.PAGE_DOC_FRAGMENT).toBe(PAGE_DOC_FRAGMENT);
     expect(contracts.PAGE_ERROR_CODES).toBe(PAGE_ERROR_CODES);
+    expect(contracts.isClientPageId).toBe(isClientPageId);
+    expect(contracts.CLIENT_PAGE_ID_PATTERN).toBe(CLIENT_PAGE_ID_PATTERN);
+  });
+});
+
+describe("contracts: client-chosen page ids (KN-1)", () => {
+  it("accepts pg_ and a v4 UUID's hex, as randomUUID() makes one", () => {
+    expect(isClientPageId("pg_0123456789ab4def8123456789abcdef")).toBe(true);
+    for (const variant of ["8", "9", "a", "b"]) {
+      expect(isClientPageId(`pg_0123456789ab4def${variant}123456789abcdef`)).toBe(true);
+    }
+    // Random v4 UUIDs.
+    for (const uuid of [
+      "fbe0aecb-0f8f-4033-a7bf-6072e9f73072",
+      "f9947ca2-9378-41d8-b2d0-a94566e57694",
+      "208fb473-90e9-4af5-95be-d2818773c0d1",
+      "a2dddddb-4681-40f2-8339-71e6392ee7bd",
+    ]) {
+      expect(isClientPageId(`pg_${uuid.replace(/-/g, "")}`)).toBe(true);
+    }
+  });
+
+  it("refuses everything else", () => {
+    for (const value of [
+      "pg_0123456789ab1def8123456789abcdef", // version 1
+      "pg_0123456789ab4def7123456789abcdef", // variant 0
+      "pg_0123456789ab4defc123456789abcdef", // variant 110
+      "pg_0123456789AB4DEF8123456789ABCDEF", // upper case
+      "pg_0123456789ab4def8123456789abcde", // short
+      "pg_0123456789ab4def8123456789abcdef0", // long
+      "0123456789ab4def8123456789abcdef", // no prefix
+      "file_0123456789ab4def8123456789abcdef",
+      "pg_01234567-89ab-4def-8123-456789abcdef",
+      "",
+      null,
+      42,
+    ]) {
+      expect(isClientPageId(value)).toBe(false);
+    }
+  });
+
+  it("CreatePageRequest carries the optional id", () => {
+    const withId: CreatePageRequest = { id: "pg_0123456789ab4def8123456789abcdef", title: "Offline note" };
+    expect(withId.id).toBe("pg_0123456789ab4def8123456789abcdef");
   });
 });
 

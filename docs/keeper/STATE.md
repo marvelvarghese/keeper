@@ -97,7 +97,11 @@ then the later parity epics.
   `mergeUpdate` in `apps/pages-worker/src/doc/merge.ts`, the only writer of
   page content. The app binds BlockNote to the document (fragment
   `PAGE_DOC_FRAGMENT = "document"`) and never creates content locally; new
-  pages are seeded server-side. `appendBlocksUpdate` adds blocks without
+  pages are seeded server-side, with a deterministic seed (KN-1,
+  `seedUpdateForPage` in `@saas/blocks/seed`: Yjs client 0, block id
+  `seed-<12 hex of the page id>`) that a browser can make byte-identically.
+  `POST …/pages` accepts a client-chosen v4 `id`; the same create again
+  answers 200, a clash 409. `appendBlocksUpdate` adds blocks without
   touching existing ones; projection reads a copy, never the stored doc.
 - The app (`apps/web-console-next`) is Next 15.0.3 on a React 19 RC pin,
   fully client-rendered, calling the edge cross-origin through `@saas/sdk`
@@ -223,6 +227,15 @@ One task, one branch, one pull request. Everything below is done with `git`,
   read-only with "Reload to edit"; it also opens read-only when `GET …/doc`
   says the page is newer. Deploy pages-worker and the app together after a
   bump. keeper-offline (KN) relies on this for weeks-old cached apps.
+- **The seed bytes are a contract (KN-1).** Every new page's seed is
+  `seedUpdateForPage(pageId)` (`@saas/blocks/seed`), made the same in
+  pages-worker and in an offline browser so the two merge as one root.
+  `tests/blocks/src/seed.test.ts` pins its bytes and checks the workerd and
+  browser bundles agree. A schema or BlockNote change that fails the pin
+  changes what every new page starts from: plan it (a new seed client id),
+  never re-pin. Pages seeded before KN-1 keep random seeds. A client page
+  id must be a v4 UUID (`isClientPageId`); the primary key is global, so an
+  id taken in another workspace answers a generic 409 and nothing else.
 - **Cron triggers and Workers AI:** crons exist on integrations-worker,
   metering-worker, webhooks-worker and (KG-3) meetings-worker. The account
   was once at the free plan's 5-cron limit; it is on Workers Paid now. An
