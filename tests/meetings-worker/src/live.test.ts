@@ -979,6 +979,18 @@ describe("live providers", () => {
       expect(sentTo(socket)).not.toMatch(/is 4143|0, 1/);
     });
 
+    it.each([
+      [["The new phone number is 999", "dollars at launch"]],
+      [["Call me on 12 5", "2026 in the morning"]],
+      [["My number is 450", "for the quarter"]],
+      [["On mobile it's 400", "milliseconds slower"]],
+    ])("an ordinary number is written out once the next line tells: %j", async (says) => {
+      const { meeting, socket } = await begin();
+      await talk(meeting, socket, says);
+      expect(texts(meeting)).toEqual(says);
+      expect(sentTo(socket)).not.toContain("[number]");
+    });
+
     it("digits without an end are in neither", async () => {
       const { meeting, socket } = await begin();
       await talk(meeting, socket, [...Array.from({ length: 25 }, () => "4242 4242"), "thanks"]);

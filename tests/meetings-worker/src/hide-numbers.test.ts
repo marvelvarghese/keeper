@@ -160,6 +160,10 @@ describe("a number the audio was cut in", () => {
     [["my card number is 4242", "the the the 4242, right"], ["my card number is [number]", "the the the [number], right"]],
     [["call me on 415", "Okay.", "I'm I'm 0 1 2 3 thanks"], ["call me on [number]", "Okay.", "I'm I'm [number] thanks"]],
     [["the account number is 5577.", "We go on."], ["the account number is [number].", "We go on."]],
+    // The second piece heard well.
+    [["My phone number is 415", "555", "I'm, I'm, 0123, thanks"], ["My phone number is [number]", "", "I'm, I'm, [number], thanks"]],
+    [["My phone number is 415", "555 and then I forget the rest"], ["My phone number is [number]", "and then I forget the rest"]],
+    [["My phone number is", "415", "I'm, I'm, 0123."], ["My phone number is", "[number]", "I'm, I'm, [number]."]],
     // Heard whole after all.
     [["my phone number is 415", "555 0123 thanks"], ["my phone number is [phone number]", "thanks"]],
   ])("%j", (said, kept) => {
@@ -177,6 +181,20 @@ describe("a number the audio was cut in", () => {
     [["my card is $400", "and 300"]],
     [["The phone costs 400", "dollars"]],
     [["my phone number is long", "I'm, I'm, 0, 1, 2, 3."]],
+    // What a review found hidden.
+    [["The phone number is 450", "thousand of them"]],
+    [["Call me on 12 5", "2026 in the morning"]],
+    [["My number is 350", "for the quarter, and I am confident"]],
+    [["On mobile it's 400", "milliseconds slower than desktop"]],
+    [["The visa is for 180", "days and then you renew"]],
+    [["The business card is 350", "gram paper"]],
+    [["We tested the card on 300", "devices"]],
+    [["Our phone number is on 300", "flyers and mugs"]],
+    [["If it breaks, call me.", "It's 250", "people we have to move"]],
+    [["That is the phone number. It's 250", "for the team"]],
+    [["On my phone it's 1130", "so let's stop here"]],
+    [["Call me on 1130", "or so"]],
+    [["The new phone is 999", "dollars at launch"]],
   ])("left alone: %j", (said) => {
     expect(live(...said)).toEqual(said);
   });
@@ -186,6 +204,10 @@ describe("a number the audio was cut in", () => {
     expect(live("my phone number is 4143", "I'm, I'm, 500 people came")).toEqual(["my phone number is [number]", "I'm, I'm, 500 people came"]);
     expect(live("my phone number is 4143", "We sold 500.", "I'm, I'm, 300.")).toEqual(["my phone number is [number]", "We sold 500.", "I'm, I'm, 300."]);
     expect(live("my phone number is 4143", "I'm, I'm, 2026.")).toEqual(["my phone number is [number]", "I'm, I'm, 2026."]);
+  });
+
+  it("an answer after an okay is not taken for the rest of it", () => {
+    expect(live("Call me on 415.", "Okay.", "300.", "That's what we sold")).toEqual(["Call me on [number].", "Okay.", "300.", "That's what we sold"]);
   });
 
   it("where nothing was cut, nothing changes", () => {
