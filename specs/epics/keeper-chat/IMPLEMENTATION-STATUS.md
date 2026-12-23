@@ -5,8 +5,8 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KH1 — ask everything | KH-1 and KH-2 shipped; KH-3 in review | #188, #210 |
-| KH2 — act when asked | KH-4 and KH-5 in review | |
+| KH1 — ask everything | KH-1, KH-2 and KH-3 shipped | #188, #210, #217 |
+| KH2 — act when asked | KH-4 and KH-5 in review | #231, #232 |
 | KH3 — in the meeting, and good enough to trust | KH-6 and KH-7 in review | |
 
 ## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
@@ -36,11 +36,20 @@ on every route and no socket, and read nothing of the first one's page.
 stage, where a question answers 503 `llm_not_configured`. On prod nobody can
 sign in, so only its deploy and health were seen.
 
-## KH-2 — reading
+## KH-2 — reading (PR #210, deployed to stage and prod on 2026-12-23)
 
 Six tools: `search_pages`, `read_page`, `list_databases`, `query_database`,
 `search_meetings`, `read_transcript`. Checked by tests against the real
-pages-worker for two members; the stage check follows its deploy.
+pages-worker for two members.
+
+**On stage** (2026-12-23), as two throwaway members, with `script` for the model:
+all six tools answered both; a page closed to the second was neither read nor found
+nor named in anything they were sent; outside addresses were taken out of the answer
+and a citation of nothing was dropped; a restricted transcript was neither read nor
+found by the second and still was by who recorded it; asking was refused with AI
+questions off. What was said is found once the sweep has indexed the meeting, 168
+seconds after an import; until then only the page's own words are. No model was
+asked: there is no key.
 
 **The independent review** (2026-12-23) found no way to read, list or count
 what a member cannot open. It did find that an outside link could be left in a
@@ -100,7 +109,7 @@ back to the model as that chat's history; the transcript is not read again.
 **For KH-3 (a gate):** the text of an answer still being written has not been
 through `withoutLinks`. The screen must not load or link anything in it.
 
-## KH-3 — the panel
+## KH-3 — the panel (PR #217)
 
 Opens from the sidebar and cmd-J, and from Ask your meetings, which starts a
 chat over everything with the question. The scope is above the input: this page

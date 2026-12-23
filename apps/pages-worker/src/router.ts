@@ -112,6 +112,8 @@ import {
 import { GITHUB_PULL_REQUESTS_CHANGED_PATH, handlePullRequestsChanged } from "./github/links.js";
 import { handleBriefSources, handleFillKnowledge, handleFillTasks, handleGetKnowledge, handleSetUpKnowledge, handleStopKnowledge, handleUseDatabase, knowledgeRole } from "./handlers/knowledge.js";
 import { handleListLinked, handleRemoveLink } from "./handlers/linked.js";
+import { handleMergePreview, handleMergeRows } from "./handlers/merge.js";
+import { handleSharePreview, handleShareRow } from "./handlers/share.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleListTemplates, handleMarkTemplate, handleUnmarkTemplate, handleUseTemplate } from "./handlers/templates.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
@@ -354,6 +356,9 @@ const FORMULA_CHECK: Partial<Record<Method, CollectionHandler>> = { POST: handle
 // KE-3: a person's or company's meetings and mentions; the block id slot carries the linked page's public id.
 const PAGE_LINKED: Partial<Record<Method, PageHandler>> = { GET: handleListLinked };
 const PAGE_LINK: Partial<Record<Method, PageBlockHandler>> = { DELETE: handleRemoveLink };
+// KE-7: a person or company copied to a teamspace, and two rows made one.
+const PAGE_SHARE: Partial<Record<Method, PageHandler>> = { GET: handleSharePreview, POST: handleShareRow };
+const PAGE_MERGE: Partial<Record<Method, PageBlockHandler>> = { GET: handleMergePreview, POST: handleMergeRows };
 const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBacklinks };
 // KB-7: the caller's reminders.
 const REMINDERS: Partial<Record<Method, CollectionHandler>> = { GET: handleListReminders };
@@ -426,6 +431,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
         return null;
       }
       if (more.length > 0) return null;
+      if (second === "merge") return { pageBlock: { handlers: PAGE_MERGE, publicId: first, blockId: third } };
       if (second === "linked") return { pageBlock: { handlers: PAGE_LINK, publicId: first, blockId: third } };
       if (second === "relations") return { pageBlock: { handlers: PAGE_RELATIONS, publicId: first, blockId: third } };
       if (second === "blocks") {
@@ -453,6 +459,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "comments") return { page: { handlers: PAGE_COMMENTS, publicId: first } };
     if (second === "values") return { page: { handlers: PAGE_VALUES, publicId: first } };
     if (second === "files") return { page: { handlers: PAGE_FILES, publicId: first } };
+    if (second === "share") return { page: { handlers: PAGE_SHARE, publicId: first } };
     if (second === "linked") return { page: { handlers: PAGE_LINKED, publicId: first } };
     if (second === "backlinks") return { page: { handlers: PAGE_BACKLINKS, publicId: first } };
     if (second === "template") return { page: { handlers: PAGE_TEMPLATE, publicId: first } };

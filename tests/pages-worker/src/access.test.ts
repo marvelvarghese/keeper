@@ -205,6 +205,8 @@ describe("every page route goes through the access function", () => {
       PAGE_BACKLINKS: [["GET", `/pages/${secret}/backlinks`]],
       // KE-3: a person's or company's row and what is linked to it.
       PAGE_LINKED: [["GET", `/pages/${row}/linked`]],
+      PAGE_SHARE: [["GET", `/pages/${row}/share?teamspace=prj_${"0".repeat(32)}`], ["POST", `/pages/${row}/share`, { teamspaceId: `prj_${"0".repeat(32)}`, fields: [] }]],
+      PAGE_MERGE: [["GET", `/pages/${row}/merge/${secret}`], ["POST", `/pages/${row}/merge/${secret}`, {}]],
       PAGE_LINK: [["DELETE", `/pages/${row}/linked/${secret}`]],
       FAVORITE: [["PUT", `/favorites/${secret}`], ["DELETE", `/favorites/${secret}`]],
       // KR-7: marking needs edit on the page, a use read on the template.
