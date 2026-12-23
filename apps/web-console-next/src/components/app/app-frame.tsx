@@ -28,7 +28,8 @@ import { CaptureDialog } from "@/components/capture/capture-dialog";
 import { SearchDialog } from "./search-dialog";
 import { TabBar } from "./tab-bar";
 import { Sidebar, SidebarSkeleton } from "./sidebar";
-import { SidebarPages } from "@/components/pages/sidebar-pages";
+import { SidebarMeetings } from "@/components/meetings/sidebar-meetings";
+import { SidebarPages, SidebarTree } from "@/components/pages/sidebar-pages";
 import { useSharedWithMe } from "@/components/pages/use-sharing";
 import { GuestSidebar } from "./guest-frame";
 import { Topbar } from "./topbar";
@@ -245,7 +246,9 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           isGuest ? (
             <GuestSidebar onCollapse={() => setDocked("collapsed")} />
           ) : (
-            <Sidebar pages={<SidebarPages />} onCollapse={() => setDocked("collapsed")} />
+            <SidebarTree>
+              <Sidebar pages={<SidebarPages />} meetings={(row) => <SidebarMeetings row={row} />} onCollapse={() => setDocked("collapsed")} />
+            </SidebarTree>
           )
         ) : (
           <SidebarSkeleton />
@@ -287,10 +290,13 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
               {isGuest ? (
                 <GuestSidebar onNavigate={() => setDrawerOpen(false)} />
               ) : (
-                <Sidebar
-                  pages={<SidebarPages onNavigate={() => setDrawerOpen(false)} />}
-                  onNavigate={() => setDrawerOpen(false)}
-                />
+                <SidebarTree onNavigate={() => setDrawerOpen(false)}>
+                  <Sidebar
+                    pages={<SidebarPages onNavigate={() => setDrawerOpen(false)} />}
+                    meetings={(row) => <SidebarMeetings row={row} />}
+                    onNavigate={() => setDrawerOpen(false)}
+                  />
+                </SidebarTree>
               )}
             </SheetContent>
           </Sheet>

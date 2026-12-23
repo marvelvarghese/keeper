@@ -167,7 +167,7 @@ export interface PublicPage {
    * workspace section (those are under Meetings in the app); absent otherwise,
    * which then says nothing either way.
    */
-  meeting?: true;
+  meeting?: boolean;
 }
 
 /** One step of a breadcrumb: an ancestor, outermost first. */

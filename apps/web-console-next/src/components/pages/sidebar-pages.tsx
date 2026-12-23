@@ -4,14 +4,18 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, FileText, FolderInput, Layers, Library, Link2, LogOut, MoreHorizontal, Pencil, Plus, Settings as SettingsIcon, Star, StarOff, Table2, Trash2, Users } from "lucide-react";
+import { CalendarDays, ChevronRight, FileText, FolderInput, Layers, Library, Link2, LogOut, MoreHorizontal, Pencil, Plus, Settings as SettingsIcon, Star, StarOff, Table2, Trash2, Users } from "lucide-react";
 import type { PublicPage, PublicTeamspace } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
-import { MoveToDialog, useMoveTargets } from "@/components/teamspaces/move-to-dialog";
+import { MoveToDialog, useCanMove } from "@/components/teamspaces/move-to-dialog";
 import { TeamspaceDirectory } from "@/components/teamspaces/teamspace-directory";
 import { TeamspaceIcon } from "@/components/teamspaces/teamspace-icon";
 import { TeamspaceSettingsDialog } from "@/components/teamspaces/teamspace-settings";
 import { useTeamspaceActions, useTeamspaces } from "@/components/teamspaces/use-teamspaces";
+import { MeetingsMovedLine } from "@/components/meetings/sidebar-meetings";
+import { useFiling } from "@/components/meetings/use-filing";
+import { isUnfiled } from "@/lib/meetings/filing";
+import { findCached } from "@/lib/page-cache";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
@@ -34,7 +38,6 @@ import { CopyDesktopLinkItem } from "./copy-desktop-link";
 import { TrashPopover } from "./trash-popover";
 import {
   cachedChildren,
-  cachedTreePages,
   isCachedDescendant,
   useChildren,
   useExpanded,
@@ -65,14 +68,38 @@ interface TreeCtx {
   favoriteIds: Set<string>;
   /** Offline (KN-4): whether a page is on this device; null while online. */
   held: ((pageId: string) => boolean) | null;
+  /** The page being dragged. */
+  dragged: () => PublicPage | null;
+  /** A section's name, as its label says it. */
+  sectionName: (teamspaceId: string | null) => string | undefined;
 }
 
 const Ctx = React.createContext<TreeCtx | null>(null);
-const useTree = () => {
+export const useTree = () => {
   const c = React.useContext(Ctx);
-  if (!c) throw new Error("useTree outside SidebarPages");
+  if (!c) throw new Error("useTree outside SidebarTree");
   return c;
 };
+
+/** Which list a row is in: a filed meeting has one in each, and only the one asked to is renamed (KG-33). */
+export const RowScope = React.createContext<"pages" | "meetings">("pages");
+
+/** What the rows of the sidebar share, around the whole of it: a meeting is dragged from Meetings into the tree and back (KG-33). */
+export function SidebarTree({ onNavigate, children }: { onNavigate?: () => void; children: React.ReactNode }) {
+  const { workspace, user } = useFrame();
+  const orgId = workspace.id;
+  const qc = useQueryClient();
+  const actions = usePageActions(orgId, workspace.slug);
+  const held = useHeldOffline(orgId, user?.id);
+  const favorites = useFavorites(orgId);
+  const [drag, setDrag] = React.useState<DragState>({ dragging: null, over: null });
+  const [renaming, setRenaming] = React.useState<string | null>(null);
+  const favoriteIds = React.useMemo(() => new Set((favorites.data ?? []).map((f) => f.page.id)), [favorites.data]);
+  const teamspaces = useTeamspaces(orgId).data;
+  const sectionName = (id: string | null) => (id === null ? WORKSPACE_SECTION : teamspaces?.find((t) => t.id === id)?.name);
+  const dragged = () => (drag.dragging ? (findCached(qc, orgId, drag.dragging) ?? null) : null);
+  return <Ctx.Provider value={{ orgId, slug: workspace.slug, onNavigate, drag, setDrag, renaming, setRenaming, actions, favoriteIds, held, dragged, sectionName }}>{children}</Ctx.Provider>;
+}
 
 /**
  * The sidebar's pages: "Favorites" and "Shared" (when there are any; KS-8), a page
@@ -81,19 +108,11 @@ const useTree = () => {
  * the phone's drawer.
  */
 export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
-  const { workspace, user } = useFrame();
+  const { workspace } = useFrame();
   const orgId = workspace.id;
-  const actions = usePageActions(orgId, workspace.slug);
-  const held = useHeldOffline(orgId, user?.id);
   const favorites = useFavorites(orgId);
   // KS-8: pages shared with the member whose parent they cannot open.
   const shared = useSharedPages(orgId);
-  const [drag, setDrag] = React.useState<DragState>({ dragging: null, over: null });
-  const [renaming, setRenaming] = React.useState<string | null>(null);
-  const favoriteIds = React.useMemo(() => new Set((favorites.data ?? []).map((f) => f.page.id)), [favorites.data]);
-
-  const ctx: TreeCtx = { orgId, slug: workspace.slug, onNavigate, drag, setDrag, renaming, setRenaming, actions, favoriteIds, held };
-
   // KT-3: the member's teamspaces, the directory, and one teamspace's settings.
   const teamspaces = useTeamspaces(orgId);
   const sections = React.useMemo(() => sidebarTeamspaces(teamspaces.data), [teamspaces.data]);
@@ -102,7 +121,7 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
   const [settings, setSettings] = React.useState<{ id: string; members: boolean } | null>(null);
 
   return (
-    <Ctx.Provider value={ctx}>
+    <>
       {favorites.data && favorites.data.length > 0 ? (
         <section className="mt-4" aria-label="Favorites">
           <SectionLabel>Favorites</SectionLabel>
@@ -135,6 +154,7 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
       {showWorkspaceSection(sections.length, own.pages) ? (
         <TreeSection label={sections.length > 0 ? WORKSPACE_SECTION : "Pages"} teamspaceId={null} canAdd />
       ) : null}
+      <MeetingsMovedLine />
       <div className="mt-2 space-y-px">
         <AllPagesRow slug={workspace.slug} onNavigate={onNavigate} />
         <button
@@ -153,7 +173,7 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
         focusMembers={settings?.members === true}
         onClose={() => setSettings(null)}
       />
-    </Ctx.Provider>
+    </>
   );
 }
 
@@ -176,7 +196,8 @@ function TreeSection({
   canAdd: boolean;
   menu?: React.ReactNode;
 }) {
-  const { actions, onNavigate, drag, setDrag } = useTree();
+  const { actions, onNavigate, drag, setDrag, dragged } = useTree();
+  const filing = useFiling();
   const add = async () => {
     const page = await actions.create(null, { teamspaceId });
     if (page) onNavigate?.();
@@ -195,9 +216,9 @@ function TreeSection({
         onDragLeave: () => setDrag((d) => (d.over?.id === key ? { ...d, over: null } : d)),
         onDrop: (e: React.DragEvent) => {
           e.preventDefault();
-          const id = drag.dragging;
+          const page = dragged();
           setDrag({ dragging: null, over: null });
-          if (id) void actions.move({ id, parentId: null, teamspaceId });
+          if (page) filing.drop(page, { id: page.id, parentId: null, teamspaceId }, label);
         },
       }
     : {};
@@ -408,7 +429,7 @@ function PageIcon({ icon, className }: { icon: string | null; className?: string
   );
 }
 
-function PageRow({
+export function PageRow({
   page,
   depth,
   siblings,
@@ -420,13 +441,18 @@ function PageRow({
   favorite?: boolean;
 }) {
   const tree = useTree();
+  const scope = React.useContext(RowScope);
+  const renameKey = `${scope}:${page.id}`;
+  // A meeting at the top of Meetings has no neighbours to be put between.
+  const loose = scope === "meetings" && depth === 0;
+  const filing = useFiling();
   const qc = useQueryClient();
   const pathname = usePathname() ?? "";
   const { expanded, toggle } = useExpanded(tree.orgId);
   const [menuOpen, setMenuOpen] = React.useState(false);
   const isOpen = !favorite && expanded.has(page.id);
   const current = pageIdFromPath(pathname) === page.id;
-  const renaming = tree.renaming === page.id && !favorite;
+  const renaming = tree.renaming === renameKey && !favorite;
   const over = !favorite && tree.drag.over?.id === page.id ? tree.drag.over.zone : null;
   const dragging = tree.drag.dragging === page.id;
   const href = pagePath(tree.slug, page.id);
@@ -463,7 +489,7 @@ function PageRow({
       case "F2":
         if (favorite) break;
         e.preventDefault();
-        tree.setRenaming(page.id);
+        tree.setRenaming(renameKey);
         break;
     }
   };
@@ -486,7 +512,7 @@ function PageRow({
           e.preventDefault();
           e.dataTransfer.dropEffect = "move";
           const rect = e.currentTarget.getBoundingClientRect();
-          const zone = dropZoneAt(e.clientY - rect.top, rect.height, isOpen && page.hasChildren);
+          const zone = loose ? "inside" : dropZoneAt(e.clientY - rect.top, rect.height, isOpen && page.hasChildren);
           if (tree.drag.over?.id !== page.id || tree.drag.over.zone !== zone) {
             tree.setDrag((d) => ({ ...d, over: { id: page.id, zone } }));
           }
@@ -497,7 +523,7 @@ function PageRow({
           const zone = tree.drag.over?.id === page.id ? tree.drag.over.zone : null;
           tree.setDrag({ dragging: null, over: null });
           if (!draggingId || !zone) return;
-          const dragged = cachedTreePages(qc, tree.orgId).find((p) => p.id === draggingId) ?? null;
+          const dragged = tree.dragged();
           const intent = resolveDrop({
             draggedId: draggingId,
             dragged,
@@ -506,7 +532,9 @@ function PageRow({
             siblings: siblings ?? cachedChildren(qc, tree.orgId, page.parentId, page.teamspaceId ?? null) ?? [],
             isDescendant: (a, b) => isCachedDescendant(qc, tree.orgId, a, b),
           });
-          if (intent) void tree.actions.move(intent);
+          if (!intent || !dragged) return;
+          const into = intent.parentId ? `“${filing.nameOf(intent.parentId)}”` : (tree.sectionName(page.teamspaceId ?? null) ?? "the teamspace");
+          filing.drop(dragged, intent, into);
         },
       };
 
@@ -681,8 +709,12 @@ function RowMenu({
   // Rename puts a field in the row: the menu must not take focus back to its
   // trigger when it closes.
   const renaming = React.useRef(false);
-  // KT-3: to the top of another section.
-  const canMove = useMoveTargets(page, !favoriteRow).length > 0;
+  const scope = React.useContext(RowScope);
+  const filing = useFiling();
+  // KT-3, KG-33: under another page, or to the top of a section.
+  const canMove = useCanMove(page, !favoriteRow);
+  // Asked of the caches when the menu opens.
+  const filedMeeting = open && canMove && !isUnfiled(page) && filing.isMeeting(page);
   const [moveOpen, setMoveOpen] = React.useState(false);
   return (
     <>
@@ -704,7 +736,7 @@ function RowMenu({
           // The field mounts once the menu has let go of focus.
           e.preventDefault();
           renaming.current = false;
-          tree.setRenaming(page.id);
+          tree.setRenaming(`${scope}:${page.id}`);
         }}>
         <DropdownMenuItem onSelect={() => void tree.actions.setFavorite(page, !isFavorite)}>
           {isFavorite ? <StarOff aria-hidden /> : <Star aria-hidden />}
@@ -742,6 +774,12 @@ function RowMenu({
           <DropdownMenuItem onSelect={() => setMoveOpen(true)}>
             <FolderInput aria-hidden />
             Move to
+          </DropdownMenuItem>
+        ) : null}
+        {filedMeeting ? (
+          <DropdownMenuItem onSelect={() => void filing.toMeetings(page)}>
+            <CalendarDays aria-hidden />
+            Move to Meetings
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuSeparator />

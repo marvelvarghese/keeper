@@ -1,0 +1,138 @@
+/**
+ * Where meetings show (keeper-meetings KG-33, design §17). Pure TypeScript,
+ * no DOM; tested in tests/web-console-next.
+ *
+ * A meeting is unfiled when its page has no parent and no teamspace. An
+ * unfiled one is under Meetings in the sidebar and not in the page tree; a
+ * filed one is in the tree where the member put it, and under Meetings too.
+ * It is one page in both, and nothing here is stored: it follows from where
+ * the page is.
+ */
+
+import type { QueryClient } from "@tanstack/react-query";
+import type { PublicMeeting } from "@saas/contracts/meetings";
+import type { GetPageAccessResponse, PublicPage, PublicTeamspace } from "@saas/contracts/pages";
+import type { MoveIntent } from "../page-tree";
+import { qk } from "../query-keys";
+import { meetingAt, type MeetingPages } from "./all-meetings";
+import type { LandedMeeting } from "./all-meetings-cache";
+
+type Placed = Pick<PublicPage, "parentId" | "teamspaceId">;
+
+/** At the top of the workspace's own section. */
+export function isUnfiled(page: Placed): boolean {
+  return page.parentId === null && (page.teamspaceId ?? null) === null;
+}
+
+/** A page the tree leaves out: the server does too, and this is for what is made or moved here meanwhile. */
+export function isUnfiledMeeting(page: Placed & Pick<PublicPage, "meeting">): boolean {
+  return page.meeting === true && isUnfiled(page);
+}
+
+/** Whether this device knows the page to hold a meeting: the tree says so, the page was opened, or a list has it. */
+export function isMeetingPage(qc: QueryClient, orgId: string, page: Pick<PublicPage, "id" | "meeting">): boolean {
+  if (page.meeting === true || qc.getQueryData(qk.meetingByPage(orgId, page.id))) return true;
+  for (const [, data] of qc.getQueriesData<MeetingPages>({ queryKey: qk.allMeetings(orgId) })) {
+    if (data?.pages.some((p) => p.meetings.some((m) => m.pageId === page.id))) return true;
+  }
+  return (qc.getQueryData<LandedMeeting[]>(qk.landedMeetings(orgId)) ?? []).some((l) => l.meeting.pageId === page.id);
+}
+
+/** How many of the member's meetings the sidebar shows. */
+export const SIDEBAR_MEETINGS = 5;
+
+/**
+ * The sidebar's rows: the latest by when they happened, and the one being read
+ * after them when it is not among them.
+ */
+export function sidebarMeetings(mine: readonly PublicMeeting[], reading: PublicPage | null, orgId: string): PublicPage[] {
+  const latest = [...mine].sort((a, b) => meetingAt(b).getTime() - meetingAt(a).getTime()).slice(0, SIDEBAR_MEETINGS);
+  const rows = latest.map((m) => meetingPage(m, orgId));
+  return reading && !rows.some((p) => p.id === reading.id) ? [...rows, { ...reading, meeting: true }] : rows;
+}
+
+/** A meeting's page as the tree's rows take one. */
+export function meetingPage(meeting: PublicMeeting, orgId: string): PublicPage {
+  return {
+    id: meeting.pageId,
+    orgId,
+    parentId: meeting.page?.parentId ?? null,
+    teamspaceId: meeting.page?.teamspaceId ?? null,
+    kind: "page",
+    databaseId: null,
+    title: meeting.title,
+    icon: meeting.page?.icon ?? null,
+    cover: null,
+    position: "",
+    createdBy: meeting.createdBy,
+    updatedBy: meeting.createdBy,
+    createdAt: meeting.createdAt,
+    updatedAt: meeting.updatedAt,
+    trashedAt: null,
+    trashedRoot: null,
+    hasChildren: meeting.page?.hasChildren ?? false,
+    meeting: true,
+  };
+}
+
+/** The section a move lands in, when it lands at the top; the page's own when it does not say. */
+export function landsUnfiled(page: Placed, intent: Pick<MoveIntent, "parentId" | "teamspaceId">): boolean {
+  if (intent.parentId !== null) return false;
+  return (intent.teamspaceId !== undefined ? intent.teamspaceId : (page.teamspaceId ?? null)) === null;
+}
+
+/** The move that takes `page` back to where it is now; `siblings` are its level, in order. */
+export function moveBack(page: Placed & Pick<PublicPage, "id">, siblings: readonly Pick<PublicPage, "id">[]): MoveIntent {
+  const i = siblings.findIndex((s) => s.id === page.id);
+  const before = i > 0 ? siblings[i - 1] : undefined;
+  const after = i >= 0 ? siblings[i + 1] : undefined;
+  return {
+    id: page.id,
+    parentId: page.parentId,
+    ...(page.parentId === null ? { teamspaceId: page.teamspaceId ?? null } : {}),
+    ...(before ? { afterId: before.id } : after ? { beforeId: after.id } : {}),
+  };
+}
+
+// --- Who can read it ------------------------------------------------------------
+
+/** What decides who can read a page that is put somewhere. */
+export interface Audience {
+  /** The nearest restricted page at or above the place, with its title. */
+  restricted: { id: string; title: string } | null;
+  teamspaceId: string | null;
+  /** Emails it is shared with, people outside the workspace among them. */
+  emails: readonly string[];
+}
+
+/** A place's audience: the page it is under (its access as the server says it), or the top of a section. */
+export function audienceOf(teamspaceId: string | null, access: GetPageAccessResponse | null): Audience {
+  return {
+    restricted: access?.restricted ? { id: access.restricted.pageId, title: access.restricted.title } : null,
+    teamspaceId,
+    emails: (access?.entries ?? []).flatMap((e) => ("email" in e.principal ? [e.principal.email] : [])),
+  };
+}
+
+/**
+ * The sentence a move needs when it lets people read the page who could not
+ * before; null when it lets in nobody. The server decides who can read it:
+ * this only says what follows from the two places.
+ */
+export function nowReadableBy(from: Audience, to: Audience, teamspaces: readonly Pick<PublicTeamspace, "id" | "name" | "access">[], workspace: string): string | null {
+  const nameOf = (id: string) => teamspaces.find((t) => t.id === id)?.name ?? "that teamspace";
+  /** Open to the whole workspace, or the one group of people it is open to. */
+  const reach = (a: Audience): "everyone" | string => {
+    if (a.restricted) return `page:${a.restricted.id}`;
+    if (a.teamspaceId === null || teamspaces.find((t) => t.id === a.teamspaceId)?.access === "open") return "everyone";
+    return a.teamspaceId;
+  };
+  const [before, after] = [reach(from), reach(to)];
+  if (after !== before && before !== "everyone") {
+    if (after === "everyone") return `Everyone in ${workspace} can read it now.`;
+    if (to.restricted) return `Everyone “${to.restricted.title.trim() || "Untitled"}” is shared with can read it now.`;
+    return `Everyone in ${nameOf(to.teamspaceId!)} can read it now.`;
+  }
+  // Into a page shared with someone by email: a guest, who sees nothing else here.
+  return to.emails.some((e) => !from.emails.includes(e)) ? "People that page is shared with by email can read it now." : null;
+}
