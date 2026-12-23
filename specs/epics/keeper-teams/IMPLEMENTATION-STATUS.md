@@ -171,6 +171,8 @@ the code departed from `design.md`.
   looked up; the design had `scim` alone.
 - **Sessions end only while the person's email is at a domain the workspace has
   verified.** Otherwise a workspace could sign out people who are not its own.
+- **SCIM does not remove an owner** (409). KT-7 shipped with only the last one
+  kept. An owner changes their role first.
 - **An email (`userName`) cannot be changed over SCIM** (400 `mutability`), and a
   name only applies to an account SCIM makes: it is the person's afterwards.
   Somebody whose address changes at the provider is refused at each of its syncs
@@ -181,10 +183,15 @@ the code departed from `design.md`.
   groups too, until the provider sends them again.
 - **People in a pushed group who have never been in the workspace** are left
   out, not refused.
-- **Tokens and API keys go on working when whoever made them leaves**: they are
-  the workspace's, and provisioning must not stop with an admin. So somebody
-  who kept one can let themselves back in. Settings says who made each, and
-  when that person has left, asks for it to be replaced.
+- **API keys stop working when whoever made them leaves** (the owner's
+  decision, 2026-12-23), and so do the keys made with these; they stay revoked if
+  the person comes back. Keys of people who left before that go on, until their
+  provider turns them off once more; Settings points out those they made
+  themselves.
+- **SCIM tokens go on working**: they are the workspace's, and provisioning
+  must not stop with an admin. So somebody who kept one can let themselves back
+  in. Settings says who made each, and when that person has left, asks for it to
+  be replaced.
 - **At most five tokens** a workspace.
 - **A signed-out session can work for up to 30 seconds more**, as long as the
   edge keeps what it knows of one.
@@ -432,10 +439,8 @@ Kept as they are:
   wait for prod sign-in (KR-1).
 - Left as it is: groups made over SCIM stay read-only in Keeper after a
   workspace stops using SCIM.
-- **The suites were run by hand.** CI's job for a test component
-  (`quick-check`) installs it and does not run its tests, so a green check says
-  nothing of them. `tests/contracts` fails twice on `main` too: "pages
-  constants" does not know of KT-5's and other later changes.
+- **KT-7's suites were run by hand**: CI ran few of them until KR-12, which runs
+  them all on every pull request.
 
 ### Independent review of KT-7
 
@@ -468,7 +473,7 @@ The second: none high, 3 medium, 8 low.
 |---|---|
 | Medium: `GET /Groups` read every group's people by the whole workspace's index, 11.5 s for 500 groups of 1,000 | One query a page, by the group; the filter is in the SQL |
 | Medium: a token outlives its maker, who can use it to come back | Kept, and shown: see the departures (`tests/web-console-next/src/members.test.ts`) |
-| Medium: so does an API key, and an admin's can send its maker an invitation. Older than KT-7 | The same; keys now have `createdBy` (`tests/identity-worker/src/api-key-admin.test.ts`) |
+| Medium: so does an API key, and an admin's can send its maker an invitation. Older than KT-7 | Keys have `createdBy` (`tests/identity-worker/src/api-key-admin.test.ts`), and since the change after this one end when their maker leaves (`keys-on-leaving.test.ts`) |
 | Low: somebody who joined while they were being turned off stayed in | Taken out again |
 | Low: a group whose people could not be written was left behind, empty, and the retry refused | One batch |
 | Low: without the domain, each sync revoked an admin's new invitation | Once a removal |
@@ -486,6 +491,20 @@ The third: 3 low.
 | Low: after a sign-out that failed, the next try revoked an invitation sent in between | The removal is noted before the sign-out |
 | Low: a request that could not be read whole still changed `externalId` as it turned somebody off | It only turns them off |
 
-Not KT-7's, and listed as follow-ups: changing the role of the last two owners
-at once can still leave none (`update-member-role.ts` counts before it writes);
-a page shared with an email address stays open to that address (KS).
+Not KT-7's, and listed as a follow-up: a page shared with an email address stays
+open to that address (KS).
+
+### API keys that end with their maker
+
+After KT-7, with migration `770_identity_key_makers` (an index). An independent
+review found 1 medium and 5 low; tests are in
+`tests/identity-worker/src/keys-on-leaving.test.ts`.
+
+| Finding | What was done |
+|---|---|
+| Medium: a role changed while its member was being removed was given to them all the same, and with it they could make a key. Older than KT-7 | A role changes in one batch, and only a member's; a key needs a member too. The last two owners changed at once now leave one |
+| Low: a provider that turns somebody off again ends the keys of a person who left earlier | Kept, and said above |
+| Low: finding the keys took the square of their number, so with very many a removal could fail | By an index: see the numbers in the pull request |
+| Low: a refused key could leave a role that nothing cleared | Cleared when they leave |
+| Low: comments and docs said that keys go on working | Corrected |
+| Low: an entry that could not be written after the batch was lost in silence | Logged with the keys' ids |
